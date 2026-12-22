@@ -9,8 +9,10 @@ import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
 import { mockNow, now } from "../../../lib/time";
 import webClientCompatibility from "../../../lib/web-client-compatibility.json";
+import { flushWaitUntilForTest } from "../../context/wait-until";
 import { chatThreadRoutes } from "../chat-threads";
 import { composerDraftRoutes } from "../composer-draft";
+import { captureAblyPublications } from "./helpers/ably-publications";
 import { updateFeatureSwitchesForUser } from "./helpers/feature-switches";
 
 const context = testContext();
@@ -29,6 +31,7 @@ async function signInNewRealtimeMember() {
     orgId: `org_${randomUUID()}`,
   };
   await updateFeatureSwitchesForUser(context, member, { realtimeDrafts: true });
+  return member;
 }
 
 function ios(version: string) {
@@ -59,7 +62,8 @@ function cookies(response: { headers: Headers }) {
 }
 
 test("the submitted iOS build saves a workspace draft that a realtime client can continue editing", async () => {
-  await signInNewRealtimeMember();
+  const member = await signInNewRealtimeMember();
+  const publications = captureAblyPublications(context);
   const old = { ...ios("0.105.0"), "X-Client-Distribution": "testflight" };
   const read = await accept(
     workspace.get({ headers, extraHeaders: old }),
@@ -80,15 +84,22 @@ test("the submitted iOS build saves a workspace draft that a realtime client can
     }),
     [204],
   );
-  expect(context.mocks.ably.publish).toHaveBeenCalledWith(
-    "draftChanged:new",
-    null,
-  );
   const current = { headers, extraHeaders: ios("0.111.0") };
   const updated = await accept(workspace.get(current), [200]);
   expect(updated.headers.get("set-cookie")).toBeNull();
   expect(updated.body.draftUserMessage).toStrictEqual(first.draftUserMessage);
   expect(updated.body.sync?.revision).toBe(1);
+  expect(updated.body.sync?.signature).toMatch(/\S/u);
+  await flushWaitUntilForTest();
+  expect(publications).toContainEqual({
+    channel: `user-org:${member.userId}:${member.orgId}`,
+    name: "draftChanged:new",
+    data: {
+      epoch: 0,
+      revision: 1,
+      signature: updated.body.sync?.signature,
+    },
+  });
   const next = textDraft("On the phone and tablet");
   await accept(
     workspace.sync({ ...current, body: { ...next, sync: updated.body.sync } }),

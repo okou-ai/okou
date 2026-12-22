@@ -267,6 +267,9 @@ function appendParagraphParts(
       const parsed = remoteDeviceMentionSchema.safeParse({
         type: "remote_device",
         deviceId: node.attrs.deviceId,
+        ...(node.attrs.chromeProfiles && {
+          chromeProfiles: node.attrs.chromeProfiles,
+        }),
         nameSnapshot: node.attrs.nameSnapshot,
       });
       if (!parsed.success) {
@@ -1056,7 +1059,11 @@ function restoredContent(input: readonly UserMessagePart[]): JSONContent[] {
     } else if (part.type === "remote_device") {
       paragraph().push({
         type: DEVICE_MENTION_NODE_NAME,
-        attrs: { deviceId: part.deviceId, nameSnapshot: part.nameSnapshot },
+        attrs: {
+          deviceId: part.deviceId,
+          nameSnapshot: part.nameSnapshot,
+          ...(part.chromeProfiles && { chromeProfiles: part.chromeProfiles }),
+        },
       });
     } else if (part.type === "project") {
       paragraph().push({
@@ -1340,6 +1347,7 @@ function restoreDraftText(
   return {
     type: "remote_device",
     deviceId: part.remoteDeviceId,
+    ...(part.chromeProfiles && { chromeProfiles: part.chromeProfiles }),
     nameSnapshot: part.text.slice(1),
   };
 }

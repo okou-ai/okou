@@ -1,7 +1,5 @@
 import { createNodeSidebar, type NodeSidebarSlot } from "../remote-node.ts";
 import type { ChatThreadWorkflowAutomation } from "@okouai/api-contracts/contracts/workflows";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
-import { featureSwitches$ } from "../external/feature-switch.ts";
 import {
   attachmentPreviewSignalsFor,
   createAttachmentPreviewSignals,
@@ -300,7 +298,7 @@ export interface ThreadSidebarSignals {
   /** Delete an open mail draft and close this thread's sidebar if it is still active. */
   readonly deleteMailDraft$: Command<
     Promise<void>,
-    [MailDraftSignals, AbortSignal]
+    [MailDraftSignals, string | undefined, AbortSignal]
   >;
   /** Clear presentation before another navigation owns the URL. */
   readonly dismiss$: Command<void, []>;
@@ -530,11 +528,6 @@ function createThreadSidebarTargetSignals(
         if (!batchId) {
           return;
         }
-        const features = await get(featureSwitches$);
-        signal.throwIfAborted();
-        if (!features[FeatureSwitchKey.MailBatchSend]) {
-          return;
-        }
         const signals = set(mailBatchRegistry.register$, batchId);
         set(mailBatchRegistry.subscribe$, signal);
         await set(signals.preparePanel$, signal);
@@ -637,8 +630,15 @@ function createSidebarMailCloseCommands(
     set(closeThreadMailLocation$, threadId);
   });
   const deleteMailDraft$ = command(
-    async ({ get, set }, draft: MailDraftSignals, signal: AbortSignal) => {
-      await set(draft.delete$, signal);
+    async (
+      { get, set },
+      draft: MailDraftSignals,
+      reviewedMessageId: string | undefined,
+      signal: AbortSignal,
+    ) => {
+      if (!(await set(draft.delete$, reviewedMessageId, signal))) {
+        return;
+      }
       signal.throwIfAborted();
       const target = get(target$);
       if (target?.type === "email-draft" && target.signals === draft) {

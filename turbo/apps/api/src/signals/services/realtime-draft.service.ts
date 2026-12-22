@@ -22,10 +22,9 @@ import { nowDate } from "../../lib/time";
 import { env } from "../../lib/env";
 import { badRequestMessage, chatThreadNotFound } from "../../lib/error";
 import { db$, writeDb$, type ReadonlyDb } from "../external/db";
-import { publishChatDatabaseSignal } from "../external/realtime";
+import { publishChatDatabaseSignal$ } from "../external/realtime";
 import { createUserFeatureSwitchContext } from "./feature-switches.service";
 import { persistChatThreadDraft$ } from "./chat-thread-draft-write.service";
-import { canWriteProjectReferences } from "./project-reference.service";
 import { repairUserMessageText } from "./chat-user-message.service";
 import { iosDraftReadSignature$ } from "./ios-composer-draft.service";
 
@@ -237,15 +236,23 @@ type DraftEdit =
     }
   | { kind: "ios"; readSignature: string; body: ChatThreadDraftRequest };
 
+const publishDraftChanged$ = command(
+  ({ set }, target: Target, { epoch, revision, signature }: DraftSnapshot) => {
+    return set(
+      publishChatDatabaseSignal$,
+      target,
+      "draftChanged:" + (target.threadId ?? "new"),
+      {
+        epoch,
+        revision,
+        signature,
+      },
+    );
+  },
+);
+
 const writeDraft$ = command(
-  async (
-    { get, set },
-    target: Target,
-    edit: DraftEdit,
-    signal: AbortSignal,
-  ) => {
-    const auth = get(organizationAuthContext$);
-    const topic = "draftChanged:" + (target.threadId ?? "new");
+  async ({ set }, target: Target, edit: DraftEdit, signal: AbortSignal) => {
     const sent = edit.kind === "sync" && edit.sent;
     const db = set(writeDb$);
     // Compare-and-swap the projection and its full document in the same row.
@@ -268,7 +275,7 @@ const writeDraft$ = command(
       }
       // Sending ends the whole epoch, including any autosaves that raced it.
       if (edit.kind === "sync" && edit.epoch !== epoch) {
-        await publishChatDatabaseSignal(target, topic);
+        await set(publishDraftChanged$, target, current.sync);
         signal.throwIfAborted();
         return {
           status: 200 as const,
@@ -283,9 +290,6 @@ const writeDraft$ = command(
         sent ? emptyDraft() : Buffer.from(ydoc, "base64"),
         branch,
       );
-      if (!canWriteProjectReferences(auth, merged.content.draftUserMessage)) {
-        return badRequestMessage("Projects unavailable");
-      }
       const fields = {
         draftEpoch: sent ? epoch + 1 : epoch,
         draftRevision: revision + 1,
@@ -330,8 +334,6 @@ const writeDraft$ = command(
           continue;
         }
       }
-      await publishChatDatabaseSignal(target, topic);
-      signal.throwIfAborted();
       // When a concurrent edit merged, the typing device still has its own
       // branch on screen. Keep that baseline until it installs the merged view.
       const local = signed(
@@ -340,9 +342,25 @@ const writeDraft$ = command(
         fields.draftRevision,
         branch,
       );
+      const refresh = local.ydoc !== fields.draftYdoc;
+      // Subscribers compare against the committed document, even when the
+      // writer's receipt has the same revision but a different branch.
+      await set(
+        publishDraftChanged$,
+        target,
+        refresh
+          ? signed(
+              target,
+              fields.draftEpoch,
+              fields.draftRevision,
+              merged.bytes,
+            )
+          : local,
+      );
+      signal.throwIfAborted();
       return {
         status: 200 as const,
-        body: { sync: local, refresh: local.ydoc !== fields.draftYdoc },
+        body: { sync: local, refresh },
       };
     }
   },

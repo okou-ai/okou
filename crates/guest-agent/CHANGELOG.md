@@ -1,5 +1,52 @@
 # Changelog
 
+## [0.143.0](https://github.com/okou-ai/okou/compare/guest-agent-v0.142.1...guest-agent-v0.143.0) (2026-12-22)
+
+
+### Features
+
+* refresh personal subscription usage from run heartbeats ([#58360](https://github.com/okou-ai/okou/issues/58360)) ([2add2c6](https://github.com/okou-ai/okou/commit/2add2c6fc8093a119b5a26d9998e97cf2f61441e))
+
+
+### Performance Improvements
+
+* **runner:** reclaim temporary shared memory files before sandbox reuse ([#58451](https://github.com/okou-ai/okou/issues/58451)) ([35b1e38](https://github.com/okou-ai/okou/commit/35b1e386d560f99a016be6c119d9f5eed68921df))
+
+## [0.142.1](https://github.com/okou-ai/okou/compare/guest-agent-v0.142.0...guest-agent-v0.142.1) (2026-12-22)
+
+
+### Bug Fixes
+
+* use catalog routes for native models and reasoning efforts ([#58452](https://github.com/okou-ai/okou/issues/58452)) ([1953480](https://github.com/okou-ai/okou/commit/19534805fc5f4b77682624d2e6ac7f90a73901ca))
+
+## [0.142.0](https://github.com/okou-ai/okou/compare/guest-agent-v0.141.6...guest-agent-v0.142.0) (2026-12-22)
+
+
+### Features
+
+* **runner:** stage sessions on home eviction and upload asynchronously ([#58075](https://github.com/okou-ai/okou/issues/58075)) ([85d4f8e](https://github.com/okou-ai/okou/commit/85d4f8e115b47114932850e4ea211bda32da9349))
+
+## [0.141.6](https://github.com/okou-ai/okou/compare/guest-agent-v0.141.5...guest-agent-v0.141.6) (2026-12-22)
+
+## [0.141.5](https://github.com/okou-ai/okou/compare/guest-agent-v0.141.4...guest-agent-v0.141.5) (2026-12-21)
+
+
+### Bug Fixes
+
+* isolate thread host failures and defer background diagnostics ([#58287](https://github.com/okou-ai/okou/issues/58287)) ([6cd696c](https://github.com/okou-ai/okou/commit/6cd696c5f7da752b169db462c53169dfc2ee35c6))
+
+
+### Refactoring
+
+* retire seven feature switches including computers at full rollout ([#58202](https://github.com/okou-ai/okou/issues/58202)) ([f250e28](https://github.com/okou-ai/okou/commit/f250e281ae81e9eaa40d9ba6ce5500fb65ef22b4))
+
+## [0.141.4](https://github.com/okou-ai/okou/compare/guest-agent-v0.141.3...guest-agent-v0.141.4) (2026-12-21)
+
+
+### Bug Fixes
+
+* **runner:** report control heartbeat failures on run completion ([#58129](https://github.com/okou-ai/okou/issues/58129)) ([8bc00e1](https://github.com/okou-ai/okou/commit/8bc00e119d8bd7bf851d60492b507cd08f9e33e3))
+
 ## [0.141.3](https://github.com/okou-ai/okou/compare/guest-agent-v0.141.2...guest-agent-v0.141.3) (2026-12-21)
 
 

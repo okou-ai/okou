@@ -16,11 +16,12 @@ import { bodyResultOf } from "../context/request";
 import {
   downloadS3BufferWithMaxBytes$,
   isS3NotFoundError,
+  listS3Objects$,
   S3ObjectSizeLimitError,
-  s3ObjectHead,
+  s3ObjectHead$,
 } from "../external/s3";
 import type { RouteEntry } from "../route-entry";
-import { importMarketingFiles$ } from "../services/marketing-handoff.service";
+import { importPrefillFiles$ } from "../services/marketing-handoff.service";
 import { rejectSuspendedOrg$ } from "../services/org-suspension.service";
 import { safeJsonParse, settle } from "../utils";
 
@@ -29,7 +30,7 @@ const unavailable = () => {
 };
 
 const readPrefill$ = command(
-  async ({ get, set }, id: string, signal: AbortSignal) => {
+  async ({ set }, id: string, signal: AbortSignal) => {
     set(setResHeader$, "Cache-Control", "private, no-store");
     const auth = await set(requiredAuthContext$, {}, signal);
     if ("status" in auth) {
@@ -44,7 +45,6 @@ const readPrefill$ = command(
     }
     if (
       [
-        env("R2_MARKETING_HANDOFF_BUCKET_NAME"),
         env("R2_PRIVATE_ARTIFACTS_BUCKET_NAME"),
         env("R2_USER_ARTIFACTS_BUCKET_NAME"),
         env("R2_STATIC_BUCKET_NAME"),
@@ -94,21 +94,33 @@ const readPrefill$ = command(
         key: `${prefix}/files/${index}`,
       };
     });
-    const heads = await Promise.all(
-      files.map(({ key }) => {
-        return get(s3ObjectHead(bucket, key, undefined, signal));
-      }),
-    );
-    signal.throwIfAborted();
-    if (
-      heads.some((head, index) => {
-        return (
-          head.kind === "missing" ||
-          head.contentLength !== files[index]?.file.size
-        );
-      })
-    ) {
-      return unavailable();
+    const [only] = files;
+    if (files.length > 1) {
+      const objects = await set(
+        listS3Objects$,
+        bucket,
+        `${prefix}/files/`,
+        signal,
+      );
+      signal.throwIfAborted();
+      const sizes = new Map(
+        objects.map(({ key, size }) => {
+          return [key, size] as const;
+        }),
+      );
+      if (
+        files.some(({ key, file }) => {
+          return sizes.get(key) !== file.size;
+        })
+      ) {
+        return unavailable();
+      }
+    } else if (only) {
+      const head = await set(s3ObjectHead$, bucket, only.key, signal);
+      signal.throwIfAborted();
+      if (head.kind === "missing" || head.contentLength !== only.file.size) {
+        return unavailable();
+      }
     }
     return { auth, bucket, manifest, files };
   },
@@ -154,10 +166,10 @@ const importFiles$ = command(async ({ get, set }, signal: AbortSignal) => {
     files.push(entry);
   }
   const imported = await set(
-    importMarketingFiles$,
+    importPrefillFiles$,
     {
       bucket: result.bucket,
-      hash: id.toLowerCase(),
+      prefillId: id.toLowerCase(),
       intentId,
       files,
       orgId,

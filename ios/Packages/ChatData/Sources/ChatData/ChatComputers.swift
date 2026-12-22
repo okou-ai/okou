@@ -19,6 +19,7 @@ public struct ChatComputer: Sendable, Identifiable, Equatable {
   public var shared: Bool { device.sharedWithMe == true }
   public var connection: ChatRemoteDevice.Connection? { device.connections.first }
   public var lastSeen: Date? { host?.lastSeenAt ?? connection?.lastSeenAt }
+  public var isAndroid: Bool { connection?.hostKind == .android }
   public var isMac: Bool { device.software?.product == "desktop" }
   public var needsUpdate: Bool {
     device.supportsTunnelV3 == false || device.serviceSessions == false
@@ -84,7 +85,7 @@ public struct ChatComputerDirectory: Sendable, Equatable {
 }
 
 extension ChatRemoteDevices {
-  private struct Allowance: Decodable, Sendable { let computerLimit: Int? }
+  private struct Allowance: Decodable, Sendable { let computerLimit: Int }
 
   /// Individual host lookups can fail independently of directory membership.
   /// Bound fan-out and retain the directory order even on slow connections.

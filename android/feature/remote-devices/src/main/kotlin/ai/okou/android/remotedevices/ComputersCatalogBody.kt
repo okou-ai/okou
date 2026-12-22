@@ -82,6 +82,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -101,6 +102,7 @@ import androidx.compose.ui.unit.dp
 import kotlin.time.Instant
 
 const val CloudComputersItemKey = "cloud-computers"
+private const val SetupEntryKey = "section-mine"
 
 fun activeCloudChatRowKey(id: String): String = "cloud-active-chat-$id"
 
@@ -143,6 +145,7 @@ internal fun computersReturnRowPosition(
     activeChats: List<ActiveCloudChat> = emptyList(),
     showEmptyActiveChats: Boolean = false,
     showActiveChatsScopeHint: Boolean = false,
+    showConnect: Boolean = false,
 ): RowPosition? {
     var offset = 0
     if (showCloudCard) {
@@ -159,7 +162,8 @@ internal fun computersReturnRowPosition(
         }
     }
     if (sections == null) return null
-    if (sections.mine.isNotEmpty()) {
+    if (showConnect && key == SetupEntryKey) return RowPosition(key, offset)
+    if (sections.mine.isNotEmpty() || showConnect) {
         offset++ // section-mine heading
         val mineIndex = sections.mine.indexOfFirst { computerRowKey(it.id) == key }
         if (mineIndex >= 0) return RowPosition(key, offset + mineIndex)
@@ -175,6 +179,7 @@ internal fun computersReturnRowPosition(
 
 @Composable
 fun ComputersCatalogBody(
+    model: RemoteDeviceDirectoryModel?,
     state: RemoteDeviceDirectoryUiState,
     scope: ComputersDirectoryScope,
     query: String,
@@ -191,7 +196,7 @@ fun ComputersCatalogBody(
     fallbackFocus: FocusRequester,
     filterFocus: FocusRequester,
     rowStillPresent: (String) -> Boolean,
-    waitingForWorkspace: Boolean,
+    workspaceReady: Boolean,
     onClearQuery: () -> Unit,
     onScope: (ComputersDirectoryScope) -> Unit,
     onSelectDevice: (RemoteDeviceItem) -> Unit,
@@ -219,6 +224,10 @@ fun ComputersCatalogBody(
         }
     val showCloudCard =
         scope == ComputersDirectoryScope.All && query.isEmpty() && startupRecovery == null
+    val input = LocalInputModeManager.current
+    val showConnect =
+        query.isEmpty() && scope != ComputersDirectoryScope.SharedWithMe && model != null
+    val connect: () -> Unit = { model?.openComputerSetup() }
     val visibleDevices =
         remember(sections) {
             if (sections == null) emptyList() else sections.mine + sections.shared
@@ -234,7 +243,7 @@ fun ComputersCatalogBody(
             key(scope, query) {
                 rememberContentPresentationSkeleton(
                     directory.directoryStartedAt,
-                    preparing = waitingForWorkspace,
+                    preparing = model == null,
                 )
             }
     val showCloudSkeleton =
@@ -243,7 +252,7 @@ fun ComputersCatalogBody(
             !directory.cloudFailed &&
             rememberContentPresentationSkeleton(
                 directory.cloudStartedAt,
-                preparing = waitingForWorkspace,
+                preparing = model == null,
             )
 
     val notices =
@@ -276,6 +285,7 @@ fun ComputersCatalogBody(
             activeChats = activeChats,
             showEmptyActiveChats = showEmptyActiveChats,
             showActiveChatsScopeHint = showActiveChatsScopeHint,
+            showConnect = showConnect,
         )
     }
     val hasFocusableRows =
@@ -463,7 +473,7 @@ fun ComputersCatalogBody(
                         }
                     }
                     sections.isEmpty -> {
-                        item(key = "computers-empty") {
+                        item(key = if (showConnect) SetupEntryKey else "computers-empty") {
                             val emptyLayout =
                                 if (showCloudCard) ContentIllustrationLayout.Section
                                 else ContentIllustrationLayout.Viewport
@@ -492,20 +502,25 @@ fun ComputersCatalogBody(
                                         title = R.string.computers_empty_mine,
                                         viewportHeight = bodyHeight,
                                         layout = emptyLayout,
+                                        action =
+                                            R.string.computers_setup_title.takeIf { showConnect },
+                                        actionEnabled = workspaceReady,
+                                        modifier = focusableRowModifier(SetupEntryKey) { true },
+                                        onAction = connect,
                                     )
                             }
                         }
                     }
                     else -> {
-                        if (sections.mine.isNotEmpty()) {
-                            item(key = "section-mine") {
+                        if (sections.mine.isNotEmpty() || showConnect) {
+                            item(key = SetupEntryKey) {
                                 val quota =
                                     computerLimit
                                         ?.takeIf { query.isEmpty() }
                                         ?.let { limit ->
                                             stringResource(
                                                 R.string.computers_quota_value,
-                                                directory.myDevices.size,
+                                                directory.linkedComputerCount,
                                                 limit,
                                             )
                                         }
@@ -513,6 +528,19 @@ fun ComputersCatalogBody(
                                     title = stringResource(R.string.computers_scope_mine),
                                     trailingLabel = quota,
                                     topPadding = if (showCloudCard) 12.dp else 8.dp,
+                                    action =
+                                        if (showConnect) {
+                                            {
+                                                ConnectComputerButton(
+                                                    enabled = workspaceReady,
+                                                    onClick = connect,
+                                                    modifier =
+                                                        focusableRowModifier(SetupEntryKey) {
+                                                            true
+                                                        },
+                                                )
+                                            }
+                                        } else null,
                                 )
                             }
                             itemsIndexed(
@@ -592,6 +620,25 @@ fun ComputersCatalogBody(
             }
         }
     }
+
+    if (model != null && state.setup != null && showConnect) {
+        ComputerSetupSheet(
+            model = model,
+            state = state,
+            setup = state.setup,
+            computerLimit = computerLimit,
+            now = now,
+            dates = dates,
+            onDismiss = {
+                model.dismissComputerSetup()
+                returnFocus.returningFrom(SetupEntryKey, input.inputMode)
+            },
+            onSelect = {
+                model.dismissComputerSetup()
+                onSelectDevice(it)
+            },
+        )
+    }
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -639,7 +686,7 @@ private fun CloudComputersCard(
                             },
                     ) {
                         Icon(
-                            painterResource(R.drawable.ic_cloud),
+                            painterResource(R.drawable.okou_ic_cloud),
                             contentDescription = null,
                             modifier = Modifier.size(20.dp),
                             tint = colors.onSurfaceVariant,
@@ -954,40 +1001,67 @@ private fun CloudConcurrencySkeleton() {
 }
 
 @Composable
+private fun ConnectComputerButton(enabled: Boolean, onClick: () -> Unit, modifier: Modifier) {
+    OkouActionButton(
+        label = stringResource(R.string.computers_connect),
+        enabled = enabled,
+        onClick = onClick,
+        treatment = OkouActionTreatment.Text,
+        contentPadding = PaddingValues(horizontal = 0.dp),
+        modifier = modifier,
+        leadingIcon = {
+            Icon(
+                painterResource(UiR.drawable.okou_ic_add),
+                contentDescription = null,
+                modifier = Modifier.size(18.dp),
+            )
+        },
+    )
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
 private fun ComputersSectionHeading(
     title: String,
     trailingLabel: String?,
     topPadding: Dp,
+    action: (@Composable () -> Unit)? = null,
 ) {
-    Row(
+    FlowRow(
         Modifier.fillMaxWidth()
             .padding(start = 16.dp, end = 16.dp, top = topPadding, bottom = 8.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically,
+        itemVerticalAlignment = Alignment.CenterVertically,
     ) {
-        WorkspaceSearchGroupHeading(
-            title,
-            Modifier.weight(1f),
-            topPadding = 0.dp,
-            bottomPadding = 0.dp,
-        )
-        if (trailingLabel != null) {
-            Spacer(Modifier.width(8.dp))
-            Text(
-                trailingLabel,
-                style =
-                    MaterialTheme.typography.labelMedium.copy(
-                        fontFeatureSettings = "tnum",
-                        textDirection = TextDirection.Ltr,
-                    ),
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+        Row(
+            modifier = if (action == null) Modifier.fillMaxWidth() else Modifier,
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            WorkspaceSearchGroupHeading(
+                title,
+                Modifier.weight(1f, fill = action == null),
+                topPadding = 0.dp,
+                bottomPadding = 0.dp,
             )
+            if (trailingLabel != null) {
+                Text(
+                    trailingLabel,
+                    style =
+                        MaterialTheme.typography.labelMedium.copy(
+                            fontFeatureSettings = "tnum",
+                            textDirection = TextDirection.Ltr,
+                        ),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
         }
+        action?.invoke()
     }
 }
 
 @Composable
-private fun ComputerDirectoryRow(
+internal fun ComputerDirectoryRow(
     device: RemoteDeviceItem,
     presence: RemoteDeviceHostPresence?,
     hasUpdate: Boolean,
@@ -1019,10 +1093,7 @@ private fun ComputerDirectoryRow(
         segmented = segmented,
         leading = {
             Icon(
-                painterResource(
-                    if (device.sharedWithMe) UiR.drawable.okou_ic_group
-                    else UiR.drawable.okou_ic_computer,
-                ),
+                painterResource(device.iconResource()),
                 contentDescription = null,
                 modifier = Modifier.size(20.dp),
             )
@@ -1110,7 +1181,9 @@ private fun ComputersDirectoryEmpty(
     title: Int,
     viewportHeight: Dp,
     layout: ContentIllustrationLayout,
+    modifier: Modifier = Modifier,
     action: Int? = null,
+    actionEnabled: Boolean = true,
     onAction: () -> Unit = {},
 ) {
     val recovery: (@Composable () -> Unit)? =
@@ -1119,6 +1192,8 @@ private fun ComputersDirectoryEmpty(
             {
                 OkouActionButton(
                     label = stringResource(action),
+                    enabled = actionEnabled,
+                    modifier = modifier,
                     onClick = onAction,
                     treatment = OkouActionTreatment.Text,
                 )

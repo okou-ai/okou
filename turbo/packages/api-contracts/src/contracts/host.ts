@@ -284,10 +284,34 @@ export const hostedSiteFilesResponseSchema = object({
   artifactUrl: artifactUrlSchema.optional(),
   aliasUrl: url().optional(),
   downloadExpiresAt: iso.datetime(),
+  manifestHash: string().regex(/^[a-f0-9]{64}$/u),
   fileCount: number().int().nonnegative(),
   size: number().int().nonnegative(),
   files: array(hostedSiteDownloadFileSchema),
 });
+
+export const hostedSiteDownloadQuerySchema = object({
+  expectedDeploymentId: uuid().optional(),
+  expectedManifestHash: string()
+    .regex(/^[a-f0-9]{64}$/u)
+    .optional(),
+});
+
+export type HostedSiteDownloadQuery = zInfer<
+  typeof hostedSiteDownloadQuerySchema
+>;
+
+export function matchesHostedSiteDownload(
+  site: HostedSiteFilesResponse,
+  expected: HostedSiteDownloadQuery,
+): boolean {
+  return (
+    (expected.expectedDeploymentId === undefined ||
+      site.deploymentId === expected.expectedDeploymentId) &&
+    (expected.expectedManifestHash === undefined ||
+      site.manifestHash === expected.expectedManifestHash)
+  );
+}
 
 const hostedSiteDeploymentSummarySchema = object({
   deploymentId: uuid(),
@@ -611,6 +635,7 @@ export const hostContract = c.router({
       // data/consumer retirement gates. Current CLI selects publication URLs.
       version: coerce.number().int().positive().optional(),
       hostname: string().min(1).max(253).optional(),
+      ...hostedSiteDownloadQuerySchema.shape,
     }),
     headers: authHeadersSchema,
     responses: {

@@ -56,7 +56,7 @@ private enum class LinkPanel {
 }
 
 @Composable
-fun ArtifactLinkControls(
+internal fun ArtifactLinkControls(
     previewId: String,
     source: ArtifactLinkSource?,
     title: String,
@@ -149,8 +149,8 @@ private suspend fun Clipboard.copyArtifactLink(link: ArtifactLink): CopyFeedback
     copyPlainTextWithFeedback(
         link.address.toString(),
         if (link.audience == ArtifactAudience.PRIVATE) R.string.artifact_private_link_copied
-        else R.string.artifact_link_copied,
-        R.string.artifact_link_copy_failed,
+        else UiR.string.okou_link_copied,
+        UiR.string.okou_link_copy_failed,
     )
 
 private fun ArtifactLinkActions.toViewerOverflowActions(): ViewerOverflowActions =
@@ -232,7 +232,7 @@ private fun ArtifactLinkActions.menuItems(): List<WorkspaceMenuItem> {
         return buildList {
             add(
                 WorkspaceMenuItem(
-                    stringResource(R.string.artifact_copy_link),
+                    stringResource(UiR.string.okou_copy_link),
                     UiR.drawable.okou_ic_content_copy,
                     onClick = copy,
                 ),
@@ -240,7 +240,7 @@ private fun ArtifactLinkActions.menuItems(): List<WorkspaceMenuItem> {
             if (link.audience != ArtifactAudience.PRIVATE || openWebsiteLink != null)
                 add(
                     WorkspaceMenuItem(
-                        stringResource(R.string.artifact_share_link),
+                        stringResource(UiR.string.okou_share_link),
                         UiR.drawable.okou_ic_share,
                         onClick = openWebsiteLink ?: share,
                     ),
@@ -248,7 +248,7 @@ private fun ArtifactLinkActions.menuItems(): List<WorkspaceMenuItem> {
             if (link.canManage)
                 add(
                     WorkspaceMenuItem(
-                        stringResource(R.string.artifact_manage_access),
+                        stringResource(UiR.string.okou_manage_access),
                         UiR.drawable.okou_ic_settings,
                         onClick = manage,
                     ),
@@ -258,7 +258,7 @@ private fun ArtifactLinkActions.menuItems(): List<WorkspaceMenuItem> {
         when (state.phase) {
             ArtifactLinkPhase.Idle,
             ArtifactLinkPhase.Loading -> R.string.artifact_link_loading
-            ArtifactLinkPhase.Unavailable -> R.string.artifact_link_unavailable
+            ArtifactLinkPhase.Unavailable -> UiR.string.okou_link_unavailable
             ArtifactLinkPhase.ReadFailed -> R.string.artifact_link_load_failed
             else -> UiR.string.settings_saving
         }
@@ -266,7 +266,7 @@ private fun ArtifactLinkActions.menuItems(): List<WorkspaceMenuItem> {
         if (openWebsiteLink != null)
             add(
                 WorkspaceMenuItem(
-                    stringResource(R.string.artifact_share_link),
+                    stringResource(UiR.string.okou_share_link),
                     UiR.drawable.okou_ic_share,
                     onClick = openWebsiteLink,
                 ),
@@ -297,7 +297,7 @@ private fun ArtifactLinkPanel(
     val privateLink = usable?.audience == ArtifactAudience.PRIVATE
     val normalAction =
         if (manage) UiR.string.instructions_save
-        else if (privateLink) R.string.artifact_copy_link else R.string.artifact_share_link
+        else if (privateLink) UiR.string.okou_copy_link else UiR.string.okou_share_link
     val action =
         when (state.phase) {
             ArtifactLinkPhase.Unavailable -> null
@@ -308,9 +308,9 @@ private fun ArtifactLinkPanel(
     val shareTitle = usable?.accessLabel()
     val message =
         when {
-            state.phase == ArtifactLinkPhase.Unavailable -> R.string.artifact_link_unavailable
+            state.phase == ArtifactLinkPhase.Unavailable -> UiR.string.okou_link_unavailable
             state.phase == ArtifactLinkPhase.ReadFailed -> R.string.artifact_link_load_failed
-            state.phase == ArtifactLinkPhase.SaveFailed -> R.string.artifact_link_save_failed
+            state.phase == ArtifactLinkPhase.SaveFailed -> UiR.string.okou_link_save_failed
             state.phase == ArtifactLinkPhase.AccessChanged -> R.string.artifact_access_changed
             else -> actionFailure
         }
@@ -348,16 +348,16 @@ private fun ArtifactLinkPanel(
                 context.startActivity(Intent.createChooser(intent, null))
                 dismiss()
             } catch (_: ActivityNotFoundException) {
-                actionFailure = R.string.artifact_link_handoff_failed
+                actionFailure = UiR.string.okou_link_handoff_failed
             } catch (_: SecurityException) {
-                actionFailure = R.string.artifact_link_handoff_failed
+                actionFailure = UiR.string.okou_link_handoff_failed
             }
         }
     }
     SettingsSheet(
         title =
             stringResource(
-                if (manage) R.string.artifact_manage_access else R.string.artifact_share_link,
+                if (manage) UiR.string.okou_manage_access else UiR.string.okou_share_link,
             ),
         onDismiss = dismiss,
         modifier =
@@ -374,7 +374,7 @@ private fun ArtifactLinkPanel(
                 actionLabels =
                     listOf(R.string.artifact_link_loading) +
                         if (manage) listOf(UiR.string.instructions_save, UiR.string.settings_saving)
-                        else listOf(R.string.artifact_copy_link, R.string.artifact_share_link),
+                        else listOf(UiR.string.okou_copy_link, UiR.string.okou_share_link),
                 enabled = if (manage) state.canSave else usable != null && !copying,
                 pending = state.busy || state.phase == ArtifactLinkPhase.Loading || copying,
                 status = message,
@@ -382,12 +382,12 @@ private fun ArtifactLinkPanel(
                     state.phase != ArtifactLinkPhase.SaveFailed || !state.accessUnconfirmed,
                 statusLabels =
                     listOf(
-                        R.string.artifact_link_unavailable,
+                        UiR.string.okou_link_unavailable,
                         R.string.artifact_link_load_failed,
-                        R.string.artifact_link_save_failed,
+                        UiR.string.okou_link_save_failed,
                         R.string.artifact_access_changed,
-                        R.string.artifact_link_handoff_failed,
-                        R.string.artifact_link_copy_failed,
+                        UiR.string.okou_link_handoff_failed,
+                        UiR.string.okou_link_copy_failed,
                     ),
                 onClick = ::submit,
             )
@@ -404,7 +404,7 @@ private fun ArtifactLinkPanel(
             }
         ShareLinkNote(
             if (version == null) artifactTitle
-            else stringResource(UiR.string.artifact_metadata, artifactTitle, version),
+            else stringResource(UiR.string.okou_metadata, artifactTitle, version),
         )
         if (confirmed != null) {
             ShareLinkAccess(confirmed.accessLabel(), confirmed = !state.accessUnconfirmed)
@@ -463,10 +463,10 @@ private fun ArtifactAccessChoices(
                 ),
                 ShareLinkChoice(
                     ArtifactAudience.PUBLIC,
-                    R.string.artifact_link_public,
+                    UiR.string.okou_link_public,
                     stringResource(
                         if (enteringPublic) R.string.artifact_public_first_hint
-                        else R.string.artifact_public_link_hint,
+                        else UiR.string.okou_public_link_hint,
                     ),
                 ),
             ),
@@ -516,11 +516,11 @@ private fun ArtifactLink.accessLabel(): String {
         }
     val roleLabel =
         stringResource(
-            UiR.string.artifact_metadata,
+            UiR.string.okou_metadata,
             stringResource(audience.roleHeading()),
             stringResource(role),
         )
-    return stringResource(UiR.string.artifact_metadata, scope, roleLabel)
+    return stringResource(UiR.string.okou_metadata, scope, roleLabel)
 }
 
 @StringRes
@@ -533,5 +533,5 @@ private fun ArtifactAudience.label() =
     when (this) {
         ArtifactAudience.PRIVATE -> R.string.artifact_link_private
         ArtifactAudience.ORGANIZATION -> R.string.artifact_link_workspace
-        ArtifactAudience.PUBLIC -> R.string.artifact_link_public
+        ArtifactAudience.PUBLIC -> UiR.string.okou_link_public
     }

@@ -10,7 +10,7 @@ import { env } from "../../lib/env";
 import { authRoute } from "../auth/auth-route";
 import { authorization$, setResHeader$ } from "../context/hono";
 import { db$, writeDb$ } from "../external/db";
-import { publishMembersSignal } from "../external/realtime";
+import { publishMembersSignal$ } from "../external/realtime";
 import { settle } from "../utils";
 import { getMemberRoleAndUpdateCache$ } from "./auth.service";
 
@@ -140,7 +140,13 @@ export const publishOrgAdminSignal$ = command(
         return admin.userId;
       }),
     ];
-    await publishMembersSignal(args.orgId, userIds, args.topic, args.payload);
+    await set(
+      publishMembersSignal$,
+      args.orgId,
+      userIds,
+      args.topic,
+      args.payload,
+    );
     signal.throwIfAborted();
   },
 );

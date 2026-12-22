@@ -1,15 +1,13 @@
 package ai.okou.android.updates
 
 import ai.okou.android.api.ApiFailure
-import ai.okou.android.api.generated.AndroidUpdates
-import ai.okou.android.api.generated.AndroidUpdatesRelease
 import java.io.File
 import java.io.IOException
 import java.net.SocketTimeoutException
 import kotlinx.coroutines.CompletableDeferred
 
 fun updateRelease(version: String = "0.13.0") =
-    AndroidUpdatesRelease(
+    UpdateRelease(
         version,
         24,
         1234,
@@ -20,21 +18,27 @@ fun updateRelease(version: String = "0.13.0") =
 
 class MemoryUpdateStore(var record: UpdateRecord? = null) : UpdateStore {
     var fail = false
+    var heldLoad: CompletableDeferred<Unit>? = null
+    var heldSave: CompletableDeferred<Unit>? = null
 
-    override suspend fun load() = record
+    override suspend fun load(): UpdateRecord? {
+        heldLoad?.await()
+        return record
+    }
 
     override suspend fun save(record: UpdateRecord) {
+        heldSave?.await()
         if (fail) throw IOException("disk")
         this.record = record
     }
 }
 
 class ControlledUpdates : UpdateService {
-    override suspend fun initialize(retainedRelease: AndroidUpdatesRelease?) {
+    override suspend fun initialize(retainedRelease: UpdateRelease?) {
         heldInitialization?.await()
     }
 
-    var response = AndroidUpdates(null, updateRelease())
+    var response = UpdateInfo(null, updateRelease())
     var heldInitialization: CompletableDeferred<Unit>? = null
     var heldCheck: CompletableDeferred<Unit>? = null
     var failCheck = false
@@ -46,10 +50,10 @@ class ControlledUpdates : UpdateService {
     var progress: ((Long) -> Unit)? = null
     var recoverFailure: UpdateProblem? = null
     var heldRecovery: CompletableDeferred<Unit>? = null
-    val downloadedReleases = mutableListOf<AndroidUpdatesRelease>()
-    val recoveredReleases = mutableListOf<AndroidUpdatesRelease>()
+    val downloadedReleases = mutableListOf<UpdateRelease>()
+    val recoveredReleases = mutableListOf<UpdateRelease>()
 
-    override suspend fun check(): AndroidUpdates {
+    override suspend fun check(): UpdateInfo {
         checks++
         heldCheck?.await()
         checkRejection?.let { throw it }
@@ -58,14 +62,14 @@ class ControlledUpdates : UpdateService {
         return response
     }
 
-    override suspend fun recover(release: AndroidUpdatesRelease): File? {
+    override suspend fun recover(release: UpdateRelease): File? {
         recoveredReleases += release
         heldRecovery?.await()
         recoverFailure?.let { throw UpdateException(it) }
         return downloaded
     }
 
-    override suspend fun download(release: AndroidUpdatesRelease, progress: (Long) -> Unit): File {
+    override suspend fun download(release: UpdateRelease, progress: (Long) -> Unit): File {
         downloadedReleases += release
         this.progress = progress
         return transfer.await().also { downloaded = it }

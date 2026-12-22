@@ -56,14 +56,12 @@ internal fun elicitationFixtureRequest(fields: String = "", required: String = "
         .request
 
 internal fun memberConfirmationFixtureLink(
-    payload: String =
-        """{"v":1,"confirmation":"member","source":"Spoofed source","title":"Spoofed title","message":"Spoofed message","requestedSchema":{"type":"object","properties":{}}}""",
+    payload: String = """{"v":1,"confirmation":"member"}""",
     thread: String = CHAT_PERSONAL,
 ): String = elicitationLink(payload, thread)
 
 internal fun memberConfirmationFixtureRequest(
-    payload: String =
-        """{"v":1,"confirmation":"member","source":"Spoofed source","title":"Spoofed title","message":"Spoofed message","requestedSchema":{"type":"object","properties":{}}}""",
+    payload: String = """{"v":1,"confirmation":"member"}""",
     thread: String = CHAT_PERSONAL,
 ): ElicitationActionRequest =
     (classifyConversationActionUrl(
@@ -100,14 +98,8 @@ class McpElicitationCodecTest {
 
     @Test
     fun memberConfirmationClassifiesAsNativeElicitationOnlyInItsOwnThread() {
-        val linkA =
-            elicitationLink(
-                """{"v":1,"confirmation":"member","message":"Review","requestedSchema":{"type":"object","properties":{}}}""",
-            )
-        val linkB =
-            elicitationLink(
-                """{"v":1,"confirmation":"member","title":"Different","message":"Other","requestedSchema":{"type":"object","properties":{}}}""",
-            )
+        val linkA = memberConfirmationFixtureLink()
+        val linkB = elicitationLink("""{"confirmation":"member","v":1}""")
         val url = "https://app.okou.ai$linkA"
         val context = ConversationActionContext(CHAT_PERSONAL)
         val relative =
@@ -118,6 +110,22 @@ class McpElicitationCodecTest {
             classifyConversationActionUrl(linkB, context) as ConversationActionBlock.Elicitation
         assertEquals(relative.request, absolute.request)
         assertTrue(relative.request.payload.requiresMemberConfirmation)
+        val grant =
+            memberConfirmationFixtureRequest(
+                """{"v":1,"confirmation":"member","grant":{"slug":"gmail","toolName":"create_label"}}""",
+            )
+        assertEquals("create_label", grant.payload.grant?.toolName)
+        assertNotEquals(relative.request.resourceKey, grant.resourceKey)
+        for (invalid in
+            listOf(
+                """{"v":1,"confirmation":"member","message":"Spoofed","requestedSchema":{"type":"object","properties":{}}}""",
+                """{"v":1,"confirmation":"member","grant":{"slug":"gmail","toolName":"bad name"}}""",
+            )) {
+            assertTrue(
+                classifyConversationActionUrl(elicitationLink(invalid), context)
+                    is ConversationActionBlock.Unavailable,
+            )
+        }
         assertEquals(relative.request.resourceKey, duplicate.request.resourceKey)
         assertNotEquals(
             elicitationFixtureRequest().resourceKey,

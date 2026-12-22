@@ -12,7 +12,7 @@ import { chatThreads } from "@okouai/db/runtime/chat-thread";
 import { and, eq, isNotNull, sql, type SQL } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 
-import { publishChatThreadReadCursorUpdatedSafely } from "../external/realtime";
+import { publishChatThreadReadCursorUpdatedSafely$ } from "../external/realtime";
 import { nowDate } from "../../lib/time";
 import { assistantEventIdForRunEvent } from "./assistant-event-id";
 import { chatEventsInsertSql } from "./chat-event.service";
@@ -95,11 +95,7 @@ interface ChatThreadTouchOptions {
   readonly authorizedScope?: AuthorizedChatThreadTouchScope;
   /** Retain the authorized scope on the UPDATE itself. */
   readonly orgId?: string;
-  /**
-   * Set only for a completed or failed run's terminal marker: that marker makes
-   * the thread unread, so an archived thread also returns to the default
-   * sidebar list. Cancellation is user-initiated and leaves it archived.
-   */
+  /** A completed or failed Run can reopen an unmuted thread even when marked read. */
   readonly unarchive?: boolean;
   /** External notification delivery consumes unread state for the whole thread. */
   readonly markRead?: boolean;
@@ -208,7 +204,8 @@ export const touchChatThreadLastMessageAtIndependently$ = command(
     );
     signal.throwIfAborted();
     if (thread && !thread.hidden && thread.lastReadAt && thread.hadUnread) {
-      await publishChatThreadReadCursorUpdatedSafely(
+      await set(
+        publishChatThreadReadCursorUpdatedSafely$,
         { userId: thread.userId, orgId: thread.orgId },
         { threadId, lastReadAt: thread.lastReadAt.toISOString() },
       );

@@ -210,7 +210,7 @@ export const integrationsDiscordMessageRoutes: readonly RouteEntry[] = [
       {
         requireOrganization: true,
         missingOrganizationStatus: 401,
-        requiredCapability: "discord:write",
+        agentAccess: true,
       },
       sendMessage$,
     ),

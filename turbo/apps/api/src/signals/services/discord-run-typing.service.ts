@@ -1,21 +1,17 @@
 import { command } from "ccstate";
-import { and, eq, inArray } from "drizzle-orm";
+import { and, eq, gt, inArray } from "drizzle-orm";
 import { activeAgentRuns } from "@okouai/db/schema/active-agent-run";
+import { providerResponseCache } from "@okouai/db/schema/provider-response-cache";
 import { discordChatThreadRoutes } from "@okouai/db/schema/discord-chat-thread-route";
 
-import {
-  liveExpiringEntry,
-  setBoundedExpiringEntry,
-  type ExpiringEntry,
-} from "../../lib/bounded-expiring-map";
 import { logger } from "../../lib/log";
-import { singleton } from "../../lib/singleton";
-import { now } from "../../lib/time";
+import { now, nowDate } from "../../lib/time";
 import { waitUntil } from "../context/wait-until";
-import { db$ } from "../external/db";
+import { db$, writeDb$ } from "../external/db";
 import { discordClient } from "../external/discord-client";
+import { storeProviderResponse$ } from "../external/provider-response-cache";
 import { recordSandboxOperation } from "../external/sandbox-op-log";
-import { onRejection, tapError } from "../utils";
+import { tapError } from "../utils";
 import { requireDiscordBinding$ } from "./discord-access.service";
 import type { DiscordFailureResponse } from "./discord-api-response";
 import type { DiscordDeliveryTarget } from "./discord-chat-callback-payload";
@@ -25,25 +21,18 @@ import { resolveDiscordProviderAccess } from "./discord-provider-access";
 const L = logger("DiscordRunTyping");
 
 const ACTIVE_RUN_STATUSES = ["pending", "running"] as const;
-/** A skipped first heartbeat must not push the next refresh past ten seconds. */
-const TYPING_REPEAT_HOLD_MS = 1000;
 /**
  * Typing reuses a destination's Discord permission reads for this long so an
  * active run costs one typing request per refresh instead of the full
  * multi-request check. Only typing reads it; delivery always rechecks.
  */
 const TYPING_ACCESS_REUSE_MS = 45_000;
-const MAX_TYPING_ENTRIES = 1000;
 
 interface TypingContext {
   readonly phase: "admission" | "refresh";
   readonly ingressId?: string;
   readonly admittedAt?: number;
   readonly runId?: string;
-}
-
-interface TypingHold extends ExpiringEntry {
-  readonly reason: "recent_success" | "rate_limit";
 }
 
 function recordTypingOutcome(
@@ -81,138 +70,119 @@ function recordTypingOutcome(
   });
 }
 
-/**
- * Process-local suppression for repeated sends and Discord `retry_after`, and
- * typing-only reuse of permission reads. Entries expire at their deadline and
- * each table has a hard capacity; another API instance may still send once,
- * which the Runner cadence bounds.
- */
-const typingHoldTable = singleton(() => {
-  return new Map<string, TypingHold>();
-});
-const typingAccessTable = singleton(() => {
-  return new Map<string, ExpiringEntry>();
-});
-const typingInFlight = singleton(() => {
-  return new Set<string>();
-});
-/** Kept outside the bounded tables so eviction can never drop it. */
-const globalTypingHold = singleton(() => {
-  return { until: 0 };
-});
+const GLOBAL_LIMIT_KEY = "discord-typing-limit:global";
 
-function typingHeld(channelId: string, context: TypingContext): boolean {
-  const global = globalTypingHold();
-  if (global.until <= now()) {
-    global.until = 0;
-  }
-  const hold = liveExpiringEntry(typingHoldTable(), channelId);
-  const reason =
-    global.until > 0
-      ? "global_rate_limit"
-      : typingInFlight().has(channelId)
-        ? "in_flight"
-        : hold?.reason;
-  if (!reason) {
-    return false;
-  }
-  recordTypingOutcome(context, "skipped", {
-    channelId,
-    reason,
-  });
-  return true;
+function channelLimitKey(channelId: string): string {
+  return `discord-typing-limit:channel:${channelId}`;
 }
 
-function holdTyping(
-  channelId: string,
-  durationMs: number,
-  reason: TypingHold["reason"],
-): void {
-  setBoundedExpiringEntry(
-    typingHoldTable(),
-    channelId,
-    {
-      until: now() + durationMs,
-      reason,
-    },
-    MAX_TYPING_ENTRIES,
-  );
-}
-
-/** Any rate limit typing sees pauses all typing; status must yield first. */
-function holdAllTyping(durationMs: number): void {
-  const global = globalTypingHold();
-  global.until = Math.max(global.until, now() + durationMs);
-}
-
-async function sendTypingOnce(
-  args: {
-    readonly botToken: string;
-    readonly channelId: string;
-    readonly accessKey?: string;
-  },
-  context: TypingContext,
-  signal: AbortSignal,
-): Promise<void> {
-  // Check and claim synchronously so concurrent callers send at most once.
-  if (typingHeld(args.channelId, context)) {
-    return;
-  }
-  const inFlight = typingInFlight();
-  if (inFlight.size >= MAX_TYPING_ENTRIES) {
+/** Discord's `retry_after` deadlines hold for every request, not just one. */
+const typingRateLimited$ = command(
+  async (
+    { get },
+    channelId: string,
+    context: TypingContext,
+    signal: AbortSignal,
+  ): Promise<boolean> => {
+    const limits = await get(db$)
+      .select({ key: providerResponseCache.key })
+      .from(providerResponseCache)
+      .where(
+        and(
+          inArray(providerResponseCache.key, [
+            GLOBAL_LIMIT_KEY,
+            channelLimitKey(channelId),
+          ]),
+          gt(providerResponseCache.expiresAt, nowDate()),
+        ),
+      );
+    signal.throwIfAborted();
+    if (limits.length === 0) {
+      return false;
+    }
     recordTypingOutcome(context, "skipped", {
-      channelId: args.channelId,
-      reason: "in_flight_capacity",
+      channelId,
+      reason: limits.some(({ key }) => {
+        return key === GLOBAL_LIMIT_KEY;
+      })
+        ? "global_rate_limit"
+        : "rate_limit",
     });
-    return;
-  }
-  inFlight.add(args.channelId);
-  const startedAt = now();
-  const result = await onRejection(
-    discordClient.sendDiscordTyping(
+    return true;
+  },
+);
+
+const holdTyping$ = command(
+  async (
+    { set },
+    key: string,
+    durationMs: number,
+    signal: AbortSignal,
+  ): Promise<void> => {
+    await set(
+      storeProviderResponse$,
+      { key, value: {}, expiresAt: new Date(now() + durationMs) },
+      signal,
+    );
+  },
+);
+
+/** The caller has just checked the rate limits. */
+const sendTyping$ = command(
+  async (
+    { set },
+    args: {
+      readonly botToken: string;
+      readonly channelId: string;
+      readonly routeId?: string;
+    },
+    context: TypingContext,
+    signal: AbortSignal,
+  ): Promise<void> => {
+    const startedAt = now();
+    const result = await discordClient.sendDiscordTyping(
       { botToken: args.botToken, channelId: args.channelId },
       signal,
-    ),
-    () => {
-      inFlight.delete(args.channelId);
-    },
-  );
-  // A failed request releases concurrency ownership without a success hold.
-  inFlight.delete(args.channelId);
-  const durationMs = now() - startedAt;
-  if (result.kind === "ok") {
-    holdTyping(args.channelId, TYPING_REPEAT_HOLD_MS, "recent_success");
-    recordTypingOutcome(context, "sent", {
+    );
+    const durationMs = now() - startedAt;
+    if (result.kind === "ok") {
+      recordTypingOutcome(context, "sent", {
+        channelId: args.channelId,
+        durationMs,
+      });
+      return;
+    }
+    recordTypingOutcome(context, "failed", {
       channelId: args.channelId,
       durationMs,
+      status: result.status,
+      ...(result.kind === "discord-error"
+        ? { retryAfterMs: result.retryAfterMs, global: result.global }
+        : {}),
     });
-    return;
-  }
-  if (result.kind === "discord-error" && result.retryAfterMs !== undefined) {
-    if (result.global) {
-      holdAllTyping(result.retryAfterMs);
-    } else {
-      holdTyping(args.channelId, result.retryAfterMs, "rate_limit");
+    L.warn("Discord typing indicator was not sent", {
+      ...context,
+      channelId: args.channelId,
+      duration_ms: durationMs,
+      status: result.status,
+    });
+    if (result.kind === "discord-error" && result.retryAfterMs !== undefined) {
+      await set(
+        holdTyping$,
+        result.global ? GLOBAL_LIMIT_KEY : channelLimitKey(args.channelId),
+        result.retryAfterMs,
+        signal,
+      );
     }
-  }
-  if (result.kind === "unavailable" && args.accessKey !== undefined) {
-    typingAccessTable().delete(args.accessKey);
-  }
-  recordTypingOutcome(context, "failed", {
-    channelId: args.channelId,
-    durationMs,
-    status: result.status,
-    ...(result.kind === "discord-error"
-      ? { retryAfterMs: result.retryAfterMs, global: result.global }
-      : {}),
-  });
-  L.warn("Discord typing indicator was not sent", {
-    ...context,
-    channelId: args.channelId,
-    duration_ms: durationMs,
-    status: result.status,
-  });
-}
+    if (result.kind === "unavailable" && args.routeId !== undefined) {
+      await set(writeDb$)
+        .update(discordChatThreadRoutes)
+        .set({ typingAccessKey: null, typingAccessUntil: null })
+        .where(eq(discordChatThreadRoutes.id, args.routeId));
+      signal.throwIfAborted();
+    }
+  },
+);
 
 function scheduleTyping(
   work: Promise<void>,
@@ -222,6 +192,7 @@ function scheduleTyping(
   const startedAt = now();
   // Status is cosmetic: it must never delay or fail admission or delivery.
   waitUntil(
+    "send_discord_typing",
     tapError(work, (error) => {
       recordTypingOutcome(context, "failed", {
         channelId,
@@ -239,48 +210,73 @@ function scheduleTyping(
 }
 
 /** Admission has just fenced write access to the destination with this token. */
-export function scheduleDiscordAdmissionTyping(args: {
-  readonly botToken: string;
-  readonly channelId: string;
-  readonly ingressId: string;
-  readonly admittedAt: Date;
-}): void {
-  const backgroundSignal = new AbortController().signal;
-  const context = {
-    phase: "admission",
-    ingressId: args.ingressId,
-    admittedAt: args.admittedAt.getTime(),
-  } as const;
-  scheduleTyping(
-    sendTypingOnce(args, context, backgroundSignal),
-    context,
-    args.channelId,
-  );
-}
+export const scheduleDiscordAdmissionTyping$ = command(
+  (
+    { set },
+    args: {
+      readonly botToken: string;
+      readonly channelId: string;
+      readonly ingressId: string;
+      readonly admittedAt: Date;
+    },
+  ): void => {
+    const backgroundSignal = new AbortController().signal;
+    const context = {
+      phase: "admission",
+      ingressId: args.ingressId,
+      admittedAt: args.admittedAt.getTime(),
+    } as const;
+    const sendUnlessLimited = async () => {
+      const limited = await set(
+        typingRateLimited$,
+        args.channelId,
+        context,
+        backgroundSignal,
+      );
+      if (!limited) {
+        await set(sendTyping$, args, context, backgroundSignal);
+      }
+    };
+    scheduleTyping(sendUnlessLimited(), context, args.channelId);
+  },
+);
 
 /** Returns null when access is gone; throws when the failure is transient. */
-function typingAccessDenied(
-  response: DiscordFailureResponse,
-  fields: {
-    readonly runId: string;
-    readonly channelId: string;
-    readonly reason: "binding_unavailable" | "provider_access_unavailable";
+const typingAccessDenied$ = command(
+  async (
+    { set },
+    response: DiscordFailureResponse,
+    fields: {
+      readonly runId: string;
+      readonly channelId: string;
+      readonly reason: "binding_unavailable" | "provider_access_unavailable";
+    },
+    signal: AbortSignal,
+  ): Promise<null> => {
+    if (response.status === 429) {
+      // Any rate limit typing sees pauses all typing; status must yield first.
+      await set(
+        holdTyping$,
+        GLOBAL_LIMIT_KEY,
+        (response.body.error.retryAfterSeconds ?? 1) * 1000,
+        signal,
+      );
+    }
+    if (response.status === 403 || response.status === 404) {
+      recordTypingOutcome(
+        { phase: "refresh", runId: fields.runId },
+        "skipped",
+        {
+          channelId: fields.channelId,
+          reason: fields.reason,
+          status: response.status,
+        },
+      );
+      return null;
+    }
+    throw new Error(`Discord typing access check failed: ${response.status}`);
   },
-): null {
-  const retryAfterSeconds = response.body.error.retryAfterSeconds;
-  if (response.status === 429) {
-    holdAllTyping((retryAfterSeconds ?? 1) * 1000);
-  }
-  if (response.status === 403 || response.status === 404) {
-    recordTypingOutcome({ phase: "refresh", runId: fields.runId }, "skipped", {
-      channelId: fields.channelId,
-      reason: fields.reason,
-      status: response.status,
-    });
-    return null;
-  }
-  throw new Error(`Discord typing access check failed: ${response.status}`);
-}
+);
 
 /**
  * The route, feature, binding and membership checks run on every refresh.
@@ -299,12 +295,16 @@ const currentTypingAccess$ = command(
     signal: AbortSignal,
   ): Promise<{
     readonly botToken: string;
-    readonly accessKey: string;
+    readonly routeId: string;
     readonly channelId: string;
   } | null> => {
     const plan = discordChatRouteReadPlan(args);
     const [route] = await get(db$)
-      .select(plan.columns)
+      .select({
+        ...plan.columns,
+        typingAccessKey: discordChatThreadRoutes.typingAccessKey,
+        typingAccessUntil: discordChatThreadRoutes.typingAccessUntil,
+      })
       .from(discordChatThreadRoutes)
       .where(plan.condition)
       .limit(plan.limit);
@@ -318,7 +318,13 @@ const currentTypingAccess$ = command(
     const channelId = route.destinationChannelId ?? route.channelId;
     // Before the first reply creates a native thread, the callback target is
     // its future thread ID. Admission already typed in the actual source.
-    if (typingHeld(channelId, { phase: "refresh", runId: args.runId })) {
+    const limited = await set(
+      typingRateLimited$,
+      channelId,
+      { phase: "refresh", runId: args.runId },
+      signal,
+    );
+    if (limited) {
       return null;
     }
     const current = await set(
@@ -332,11 +338,16 @@ const currentTypingAccess$ = command(
     );
     signal.throwIfAborted();
     if (current.kind === "denied") {
-      return typingAccessDenied(current.response, {
-        runId: args.runId,
-        channelId,
-        reason: "binding_unavailable",
-      });
+      return await set(
+        typingAccessDenied$,
+        current.response,
+        {
+          runId: args.runId,
+          channelId,
+          reason: "binding_unavailable",
+        },
+        signal,
+      );
     }
     if (
       current.binding.connectionId !== args.target.connectionId ||
@@ -354,8 +365,17 @@ const currentTypingAccess$ = command(
       args.target.guildId,
       channelId,
     ].join(":");
-    if (liveExpiringEntry(typingAccessTable(), accessKey)) {
-      return { botToken: current.botToken, accessKey, channelId };
+    const allowed = {
+      botToken: current.botToken,
+      routeId: route.id,
+      channelId,
+    };
+    if (
+      route.typingAccessKey === accessKey &&
+      route.typingAccessUntil !== null &&
+      route.typingAccessUntil.getTime() > now()
+    ) {
+      return allowed;
     }
     const access = await resolveDiscordProviderAccess(
       {
@@ -368,19 +388,26 @@ const currentTypingAccess$ = command(
     );
     signal.throwIfAborted();
     if (access.kind === "denied") {
-      return typingAccessDenied(access.response, {
-        runId: args.runId,
-        channelId,
-        reason: "provider_access_unavailable",
-      });
+      return await set(
+        typingAccessDenied$,
+        access.response,
+        {
+          runId: args.runId,
+          channelId,
+          reason: "provider_access_unavailable",
+        },
+        signal,
+      );
     }
-    setBoundedExpiringEntry(
-      typingAccessTable(),
-      accessKey,
-      { until: now() + TYPING_ACCESS_REUSE_MS },
-      MAX_TYPING_ENTRIES,
-    );
-    return { botToken: current.botToken, accessKey, channelId };
+    await set(writeDb$)
+      .update(discordChatThreadRoutes)
+      .set({
+        typingAccessKey: accessKey,
+        typingAccessUntil: new Date(now() + TYPING_ACCESS_REUSE_MS),
+      })
+      .where(eq(discordChatThreadRoutes.id, route.id));
+    signal.throwIfAborted();
+    return allowed;
   },
 );
 
@@ -421,9 +448,6 @@ const refreshDiscordRunTyping$ = command(
     signal: AbortSignal,
   ): Promise<void> => {
     const context = { phase: "refresh", runId: args.runId } as const;
-    if (typingHeld(args.target.channelId, context)) {
-      return;
-    }
     const run = await set(loadActiveDiscordRun$, args, signal);
     if (!run) {
       recordTypingOutcome(context, "skipped", {
@@ -447,15 +471,7 @@ const refreshDiscordRunTyping$ = command(
       });
       return;
     }
-    await sendTypingOnce(
-      {
-        botToken: access.botToken,
-        channelId: access.channelId,
-        accessKey: access.accessKey,
-      },
-      context,
-      signal,
-    );
+    await set(sendTyping$, access, context, signal);
   },
 );
 

@@ -12,6 +12,8 @@ public enum NodeControlMessage: Sendable, Equatable {
   case refreshIrohTransport
   case v3Presence(String)
   case v3Response(String, JSONValue)
+  case chrome(String?)
+  case chromeManage(profile: String, name: String?)
   case prepareUpdate
   case accessRevoked
   case goaway(reason: String)
@@ -50,6 +52,15 @@ public enum NodeControlMessage: Sendable, Equatable {
       value = .object(["type": .string("v3Presence"), "channel": .string(channel)])
     case .v3Response(let id, let body):
       value = .object(["type": .string("v3Response"), "id": .string(id), "body": body])
+    case .chrome(let id):
+      value = .object([
+        "type": .string("chrome"), "extension": id.map(JSONValue.string) ?? .null,
+      ])
+    case .chromeManage(let profile, let name):
+      value = .object([
+        "type": .string("chromeManage"), "profile": .string(profile),
+        "name": name.map(JSONValue.string) ?? .null,
+      ])
     case .prepareUpdate:
       value = .object(["type": .string("prepareUpdate")])
     case .accessRevoked:
@@ -109,6 +120,53 @@ public typealias NodeLauncher =
     _ onExit: @escaping @Sendable () -> Void
   ) throws -> any NodeProcessHandle
 
+public struct ChromeProfile: Decodable, Sendable, Identifiable, Equatable {
+  public let profileId: String
+  public var id: String { profileId }
+  public let name: String
+  public let active: Int
+  public let version: String
+  public let compatible: Bool
+}
+
+private struct ChromeProfileEnvelope: Decodable {
+  let profiles: [ChromeProfile]
+}
+
+public struct ChromeRegistration: Sendable {
+  public let extensionID: String
+  private let manifest: URL
+  private let helper: URL
+  private let name: String
+
+  public init?(extensionID: String, development: Bool, helper: URL, support: URL) {
+    guard extensionID.utf8.count == 32, extensionID.utf8.allSatisfy({ (97...112).contains($0) })
+    else { return nil }
+    self.extensionID = extensionID
+    self.helper = helper
+    let host = development ? "ai.okou.chrome.dev" : "ai.okou.chrome"
+    name = host
+    manifest = support.appendingPathComponent("Google/Chrome/NativeMessagingHosts")
+      .appendingPathComponent(host + ".json")
+  }
+
+  public func install() throws {
+    let registration: [String: Any] = [
+      "name": name, "type": "stdio", "description": "Okou Desktop",
+      "path": helper.path, "allowed_origins": ["chrome-extension://\(extensionID)/"],
+    ]
+    let data = try JSONSerialization.data(
+      withJSONObject: registration, options: [.sortedKeys, .withoutEscapingSlashes])
+    let files = FileManager.default
+    guard files.isExecutableFile(atPath: helper.path) else {
+      throw DesktopFailure("missing_helper", "Install the latest Okou Desktop to connect Chrome.")
+    }
+    if files.contents(atPath: manifest.path) == data { return }
+    try files.createDirectory(at: manifest.deletingLastPathComponent(), withIntermediateDirectories: true)
+    try data.write(to: manifest, options: .atomic)
+  }
+}
+
 /// Supervises the resident `okou-node desktop` child process.
 ///
 /// Okou.app launches the node directly, so macOS attributes the node's Screen
@@ -144,6 +202,23 @@ public actor NodeProcessManager {
   private var v3Requests: AsyncStream<JSONValue>.Continuation?
   public private(set) var irohTransport: JSONValue?
   private var hostId: String?
+  private var chromeExtensionID: String?
+  private var chromeReady = false
+  public private(set) var chromeProfiles: [ChromeProfile] = []
+
+  public func configureChrome(_ id: String?) {
+    let next = nativeScreenEnabled ? id : nil
+    guard isReady, chromeExtensionID != next, send(.chrome(next)) else { return }
+    chromeExtensionID = next
+    chromeReady = false
+    chromeProfiles = []
+    notifyReadinessObserver()
+  }
+
+  public func manageChrome(profile: String, name: String?) {
+    guard chromeProfiles.contains(where: { $0.profileId == profile }) else { return }
+    _ = send(.chromeManage(profile: profile, name: name))
+  }
   private var installationId: String?
   private var irohRelays: [String] = []
   private var irohRelayToken: String?
@@ -173,6 +248,7 @@ public actor NodeProcessManager {
     guard isAvailable, isReady else { return [] }
     var capabilities = Self.capabilities
     if nativeScreenEnabled { capabilities.append("node.screen.v2") }
+    if nativeScreenEnabled && chromeReady { capabilities.append("node.chrome.v2") }
     if irohTransport != nil {
       capabilities.append(NodeProcessManager.nodeTunnelV3Capability)
     }
@@ -307,6 +383,9 @@ public actor NodeProcessManager {
     restartTask?.cancel()
     restartTask = nil
     isReady = false
+    chromeProfiles = []
+    chromeExtensionID = nil
+    chromeReady = false
     irohTransport = nil
     irohRelays = []
     irohRelayToken = nil
@@ -347,6 +426,7 @@ public actor NodeProcessManager {
 
   public func setHostId(_ id: String?) {
     guard hostId != id else { return }
+    configureChrome(nil)
     hostId = id
     sendConfiguration()
   }
@@ -373,6 +453,7 @@ public actor NodeProcessManager {
   public func updatePermissions(_ value: JSONValue) {
     guard permissions != value else { return }
     permissions = value
+    if !nativeScreenEnabled { configureChrome(nil) }
     sendConfiguration()
   }
 
@@ -417,6 +498,24 @@ public actor NodeProcessManager {
   private func handleOutput(_ line: Data, generation: Int) {
     guard generation == processGeneration, wanted, exitWaiters.isEmpty, process != nil else { return }
     guard let value = try? JSONDecoder().decode(JSONValue.self, from: line) else { return }
+    if value["type"].string == "chromeProfiles" {
+      guard let chromeExtensionID else { return }
+      if value["extension"].string == chromeExtensionID,
+        let envelope = try? JSONDecoder().decode(ChromeProfileEnvelope.self, from: line)
+      {
+        chromeProfiles = envelope.profiles
+        if !chromeReady {
+          chromeReady = true
+          notifyReadinessObserver()
+        }
+      } else if value["extension"].string == nil {
+        self.chromeExtensionID = nil
+        chromeProfiles = []
+        chromeReady = false
+        notifyReadinessObserver()
+      }
+      return
+    }
     if value["type"].string == "v3Request" {
       v3Requests?.yield(value)
       return
@@ -461,6 +560,9 @@ public actor NodeProcessManager {
     ]))
     let wasReady = isReady
     isReady = false
+    chromeProfiles = []
+    chromeExtensionID = nil
+    chromeReady = false
     irohTransport = nil
     irohRelayToken = nil
     if wasReady { notifyReadinessObserver() }

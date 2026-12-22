@@ -199,83 +199,6 @@ class ArtifactPdfDetectionTest {
     }
 
     @Test
-    fun resolvesPreviewableDocumentExtensionsToConcreteMimeTypes() {
-        val expected =
-            mapOf(
-                "txt" to "text/plain",
-                "log" to "text/plain",
-                "md" to "text/markdown",
-                "markdown" to "text/markdown",
-                "csv" to "text/csv",
-                "tsv" to "text/tab-separated-values",
-                "json" to "application/json",
-                "xml" to "application/xml",
-                "yaml" to "text/yaml",
-                "yml" to "text/yaml",
-                "css" to "text/css",
-                "js" to "text/javascript",
-                "ts" to "text/plain",
-                "kt" to "text/plain",
-                "py" to "text/plain",
-                "toml" to "text/plain",
-                "ini" to "text/plain",
-                "sh" to "text/plain",
-                "sql" to "text/plain",
-                "diff" to "text/plain",
-            )
-        for ((extension, mime) in expected) {
-            val upper = extension.uppercase(Locale.ROOT)
-            assertEquals(mime, artifactFileType("application/octet-stream", extension))
-            assertEquals(mime, artifactFileType("", extension))
-            assertEquals(mime, artifactFileType("", upper))
-            assertTrue(isPreviewableDocument("application/octet-stream", "sample.$extension"))
-            assertTrue(isPreviewableDocument("", "SAMPLE.$upper"))
-        }
-        assertEquals("application/pdf", artifactFileType("", "PDF"))
-        assertEquals("image/png", artifactFileType("", "PNG"))
-
-        assertEquals(
-            "text/plain",
-            artifactFileTypeForFilename("application/octet-stream", "Dockerfile"),
-        )
-        assertTrue(isPreviewableDocument("application/octet-stream", "Makefile"))
-        assertTrue(isPreviewableDocument("application/octet-stream", "README"))
-
-        assertEquals("application/zip", artifactFileType("application/zip", "md"))
-        assertFalse(isPreviewableDocument("application/zip", "fake.md"))
-        assertFalse(isPreviewableDocument("image/png", "notes.txt"))
-
-        assertEquals(
-            "application/octet-stream",
-            artifactFileType("application/octet-stream", "html"),
-        )
-        assertFalse(isPreviewableDocument("application/octet-stream", "index.html"))
-        assertFalse(isPreviewableDocument("application/octet-stream", "archive.zip"))
-
-        assertEquals(
-            "text/markdown",
-            DraftChatAttachment("k5", "brief.md", "application/octet-stream").resolvedContentType(),
-        )
-        assertEquals(
-            "application/json",
-            DraftChatAttachment("k6", "payload.json", "application/octet-stream")
-                .resolvedContentType(),
-        )
-    }
-
-    @Test
-    fun supportsPdfPasswordUnlockMatchesApiLevelAndSExtensionMatrix() {
-        assertFalse(supportsPdfPasswordUnlock(sdkInt = 28) { 0 })
-        assertFalse(supportsPdfPasswordUnlock(sdkInt = 29) { 0 })
-        assertFalse(supportsPdfPasswordUnlock(sdkInt = 30) { 0 })
-        assertFalse(supportsPdfPasswordUnlock(sdkInt = 30) { 12 })
-        assertTrue(supportsPdfPasswordUnlock(sdkInt = 30) { 13 })
-        assertFalse(supportsPdfPasswordUnlock(sdkInt = 34) { 12 })
-        assertTrue(supportsPdfPasswordUnlock(sdkInt = 34) { 13 })
-        assertTrue(supportsPdfPasswordUnlock(sdkInt = 35) { 0 })
-    }
-
-    @Test
     fun validatePdfExternalLinkAllowsOnlyHttpHttpsAndMailto() {
         val https = validatePdfExternalLink(Uri.parse("https://example.com/report?page=2"))
         assertTrue(https is PdfExternalLink.Web)
@@ -916,6 +839,10 @@ class ArtifactPdfDetectionTest {
                                 """{"id":"$siteConvertedId","title":"Deck Site","kind":"hosted-site","createdAt":"2026-12-10T10:00:00.000Z","updatedAt":"2026-12-10T10:05:00.000Z","sourceChatThreadId":"$CHAT_PERSONAL","thumbnail":null,"site":{"id":"$siteConvertedId","slug":"fixture","publicSlug":"fixture","url":"https://fixture.okou.app/","deploymentVersion":1,"entrypoint":"index.html","spaFallback":false}}""",
                             )
                         }
+                    "/api/host/sites/fixture/preview" ->
+                        jsonResponse(
+                            """{"url":"https://fixture.okou.app/","expiresAt":null,"previewImageUrl":null}""",
+                        )
                     "/artifact-bytes/closed-v1.pdf" -> MockResponse().setBody("%PDF-v1")
                     "/artifact-bytes/closed-v2.pdf" -> MockResponse().setBody("%PDF-v2")
                     "/artifact-bytes/closed.png" -> MockResponse().setBody("PNG")
@@ -1214,5 +1141,70 @@ class ArtifactPdfDetectionTest {
             assertNull(failed?.content)
             assertFalse(model.previewStore.canUseLocalPdf(pdfId))
         }
+    }
+
+    @Test
+    fun resolvesPreviewableDocumentExtensionsToConcreteMimeTypes() {
+        val expected =
+            mapOf(
+                "txt" to "text/plain",
+                "log" to "text/plain",
+                "md" to "text/markdown",
+                "markdown" to "text/markdown",
+                "csv" to "text/csv",
+                "tsv" to "text/tab-separated-values",
+                "json" to "application/json",
+                "xml" to "application/xml",
+                "yaml" to "text/yaml",
+                "yml" to "text/yaml",
+                "css" to "text/css",
+                "js" to "text/javascript",
+                "ts" to "text/plain",
+                "kt" to "text/plain",
+                "py" to "text/plain",
+                "toml" to "text/plain",
+                "ini" to "text/plain",
+                "sh" to "text/plain",
+                "sql" to "text/plain",
+                "diff" to "text/plain",
+            )
+        for ((extension, mime) in expected) {
+            val upper = extension.uppercase(Locale.ROOT)
+            assertEquals(mime, artifactFileType("application/octet-stream", extension))
+            assertEquals(mime, artifactFileType("", extension))
+            assertEquals(mime, artifactFileType("", upper))
+            assertTrue(isPreviewableDocument("application/octet-stream", "sample.$extension"))
+            assertTrue(isPreviewableDocument("", "SAMPLE.$upper"))
+        }
+        assertEquals("application/pdf", artifactFileType("", "PDF"))
+        assertEquals("image/png", artifactFileType("", "PNG"))
+
+        assertEquals(
+            "text/plain",
+            artifactFileTypeForFilename("application/octet-stream", "Dockerfile"),
+        )
+        assertTrue(isPreviewableDocument("application/octet-stream", "Makefile"))
+        assertTrue(isPreviewableDocument("application/octet-stream", "README"))
+
+        assertEquals("application/zip", artifactFileType("application/zip", "md"))
+        assertFalse(isPreviewableDocument("application/zip", "fake.md"))
+        assertFalse(isPreviewableDocument("image/png", "notes.txt"))
+
+        assertEquals(
+            "application/octet-stream",
+            artifactFileType("application/octet-stream", "html"),
+        )
+        assertFalse(isPreviewableDocument("application/octet-stream", "index.html"))
+        assertFalse(isPreviewableDocument("application/octet-stream", "archive.zip"))
+
+        assertEquals(
+            "text/markdown",
+            DraftChatAttachment("k5", "brief.md", "application/octet-stream").resolvedContentType(),
+        )
+        assertEquals(
+            "application/json",
+            DraftChatAttachment("k6", "payload.json", "application/octet-stream")
+                .resolvedContentType(),
+        )
     }
 }

@@ -3,7 +3,7 @@ package ai.okou.android
 import ai.okou.android.api.WorkspaceTokenProvider
 import ai.okou.android.artifacts.ArtifactMediaCache
 import ai.okou.android.artifacts.ArtifactMediaHost
-import ai.okou.android.artifacts.configureAnimatedImageDecoding
+import ai.okou.android.artifacts.GatedAnimatedImageDecoderFactory
 import ai.okou.android.auth.Authentication
 import ai.okou.android.auth.CanonicalWorkspaceSession
 import ai.okou.android.auth.ClerkAuthentication
@@ -44,6 +44,7 @@ import ai.okou.android.share.IncomingShareInbox
 import ai.okou.android.updates.AndroidUpdateClient
 import ai.okou.android.updates.AppUpdates
 import ai.okou.android.updates.FileUpdateStore
+import ai.okou.android.updates.UpdateInstaller
 import ai.okou.android.web.AuthenticatedWebPolicy
 import ai.okou.android.web.AuthenticatedWebProfileStore
 import ai.okou.android.web.AuthenticatedWebSessionTransfer
@@ -151,15 +152,13 @@ open class OkouApplication :
         if (zipDiskCacheLazy.isInitialized()) zipDiskCacheLazy.value.shutdown()
     }
 
-    protected open val animatedImageDecodingEnabled: Boolean = true
-
     private val imageLoader by lazy {
         configureImageLoader(
                 ImageLoader.Builder(this)
                     .serviceLoaderEnabled(false)
-                    .configureAnimatedImageDecoding { animatedImageDecodingEnabled }
                     .components {
                         add(OkHttpNetworkFetcherFactory(callFactory = { imageHttp }))
+                        add(GatedAnimatedImageDecoderFactory())
                         add(SvgDecoder.Factory())
                         add(VideoFrameDecoder.Factory())
                     }
@@ -216,6 +215,8 @@ open class OkouApplication :
         if (dirs.isEmpty()) return
         applicationScope.launch { dirs.forEach { it.deleteRecursively() } }
     }
+
+    internal val updateInstaller by lazy { UpdateInstaller(this) }
 
     open val updates by lazy {
         AppUpdates(

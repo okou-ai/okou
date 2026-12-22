@@ -5,6 +5,7 @@ import ai.okou.android.api.generated.remotedevices.ComputerUseHostStatus
 import ai.okou.android.api.generated.remotedevices.ComputerUseHostStatusStatus
 import ai.okou.android.api.generated.remotedevices.RemoteDeviceDirectoryDevicesItem
 import ai.okou.android.api.generated.remotedevices.RemoteDeviceDirectoryDevicesItemConnectionsItem
+import ai.okou.android.api.generated.remotedevices.RemoteDeviceDirectoryDevicesItemConnectionsItemHostKind
 import ai.okou.android.api.generated.remotedevices.RemoteDeviceDirectoryDevicesItemResourcePolicy
 import ai.okou.android.api.generated.remotedevices.RemoteDeviceDirectoryDevicesItemResourcePolicyAction
 import ai.okou.android.api.generated.remotedevices.RemoteDeviceDirectoryDevicesItemServicesItem
@@ -103,7 +104,7 @@ class CanonicalRemoteDeviceDirectoryService(
         transport.read(service) { remoteDeviceReleases(it) }.toDomain()
 
     override suspend fun hostPresence(hostId: String): RemoteDeviceHostPresence =
-        transport.read(service) { computerUseHost(it, hostId) }.toPresence()
+        transport.readHostPresence(service, hostId)
 
     override suspend fun orgMembers(): List<WorkspaceMemberSummary> =
         workspaceResources.orgMembers()
@@ -230,6 +231,11 @@ private fun RemoteDeviceDirectoryDevicesItem.toDetailItem(): RemoteDeviceItem =
         batchAccess = batchAccess == true,
         serviceSessions = serviceSessions == true,
         supportsTunnelV3 = supportsTunnelV3 == true,
+        supportsResources = supportsResources == true,
+        isAndroidHost =
+            connections.any {
+                it.hostKind == RemoteDeviceDirectoryDevicesItemConnectionsItemHostKind.ANDROID
+            },
         services = services?.map(RemoteDeviceDirectoryDevicesItemServicesItem::toDomain),
         software = software?.toDomain(),
         resourcePolicy = resourcePolicy?.toDomain(),
@@ -307,6 +313,11 @@ private fun RemoteDeviceDirectoryDevicesItemResourcePolicy.toDomain(): RemoteDev
 
 private fun RemoteDeviceReleases.toDomain(): RemoteDeviceReleasesInfo =
     RemoteDeviceReleasesInfo(desktop = desktop, node = node)
+
+internal suspend fun ApiTransport.readHostPresence(
+    service: ApiTransport.Service<RemoteDevicesApi>,
+    hostId: String,
+): RemoteDeviceHostPresence = read(service) { computerUseHost(it, hostId) }.toPresence()
 
 private fun ComputerUseHostStatus.toPresence(): RemoteDeviceHostPresence =
     RemoteDeviceHostPresence(

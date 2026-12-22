@@ -115,7 +115,7 @@ test("API preview consumers receive the verified Worker deployment", () => {
   const names = [
     contractName,
     workerName,
-    "Verify API Worker health and serving revision",
+    "Verify API Worker serving revision",
     "Post API preview URL",
   ];
   assert.match(
@@ -159,7 +159,7 @@ test("API preview consumers receive the verified Worker deployment", () => {
   assert.deepEqual(executionOwners, ["deploy-api"]);
 });
 
-test("preview health requires the correct origin and live revision before advertising it", () => {
+test("preview verification requires the correct origin and live revision before advertising it", () => {
   const sha = "a".repeat(40);
   const url = "https://okou-api-preview-pr-42.vm0.workers.dev";
   const verify = (overrides = {}) =>
@@ -168,13 +168,12 @@ test("preview health requires the correct origin and live revision before advert
       [
         "-c",
         `
-      sleep() { :; }
+      sleep() { SERVED_SHA="\${NEXT_SHA:-$SERVED_SHA}"; }
       curl() {
         echo "probe" >&2
         read -r header
         [[ "$header" == "x-vercel-protection-bypass: fixture-only" ]] || return 1
         case "$*" in
-          *"$API_PREVIEW_URL/health") echo '{"status":"ok"}' ;;
           *"$API_PREVIEW_URL/api/build-info") printf '{"commitSha":"%s"}' "$SERVED_SHA" ;;
           *) return 1 ;;
         esac
@@ -201,16 +200,29 @@ test("preview health requires the correct origin and live revision before advert
 
   const current = verify();
   assert.equal(current.status, 0, current.stderr);
-  const stale = verify({ SERVED_SHA: "b".repeat(40) });
+  assert.equal(current.stderr.match(/^probe$/gm)?.length, 1);
+  const oldSha = "b".repeat(40);
+  const updated = verify({ SERVED_SHA: oldSha, NEXT_SHA: sha });
+  assert.equal(updated.status, 0, updated.stderr);
+  assert.equal(updated.stderr.match(/^probe$/gm)?.length, 2);
+  const stale = verify({ SERVED_SHA: oldSha });
   assert.equal(stale.status, 1);
+  assert.equal(stale.stderr.match(/^probe$/gm)?.length, 15);
+  assert.ok(stale.stderr.includes(oldSha));
   assert.match(stale.stdout, /did not serve/);
+  const invalid = verify({ SERVED_SHA: "private-body-value" });
+  assert.equal(invalid.status, 1);
+  assert.doesNotMatch(
+    invalid.stdout + invalid.stderr,
+    /private-body-value|fixture-only/,
+  );
   const other = url.replace("pr-42", "pr-43");
   const mismatched = verify({ WORKER_URL: other, API_PREVIEW_URL: other });
   assert.equal(mismatched.status, 1);
   assert.doesNotMatch(mismatched.stderr, /probe/);
 });
 
-test("production release requires a verified API Worker before reporting success", () => {
+test("production release requires a successful Worker deployment before reporting success", () => {
   const production = jobs(read("release-please.yml"))["promote-api-production"];
   const productionSteps = steps(production);
   const byId = (id) => {
@@ -221,54 +233,19 @@ test("production release requires a verified API Worker before reporting success
     return matches[0];
   };
   const worker = byId("api-worker-deploy");
-  const verify = byId("api-worker-verify");
-  const cronCheck = byId("check-vercel-crons");
-  assert.ok(
-    productionSteps.indexOf(byId("deploy")) <
-      productionSteps.indexOf(cronCheck),
-  );
-  assert.ok(
-    productionSteps.indexOf(cronCheck) < productionSteps.indexOf(worker),
-  );
-  const checkSchedules = (definitions) =>
-    spawnSync(
-      "bash",
-      [
-        "-c",
-        `
-      curl() {
-        [[ "$*" != *"$VERCEL_TOKEN"* ]] || return 1
-        read -r header || return 1
-        [[ "$header" == "Authorization: Bearer $VERCEL_TOKEN" ]] || return 1
-        printf '%s\n' "$PROJECT_RESPONSE"
-      }
-      ${field(cronCheck, "run", 8)}
-    `,
-      ],
-      {
-        env: {
-          PATH: process.env.PATH,
-          VERCEL_TOKEN: "fixture-vercel-secret",
-          PROJECT: "api",
-          TEAM: "team",
-          PROJECT_RESPONSE: JSON.stringify({
-            id: "api",
-            accountId: "team",
-            crons: { definitions },
-          }),
-        },
-      },
-    ).status;
-  assert.equal(checkSchedules([]), 0);
-  assert.equal(checkSchedules([{ path: "/api/cron/process-usage-events" }]), 1);
+  const build = byId("api-worker-build");
   const migrations = byId("production-migrations");
+  assert.equal(field(build, "run", 8), "pnpm --dir turbo/apps/api build");
+  assert.equal(
+    field(worker, "run", 8),
+    "node .github/scripts/api-worker-preview.cjs deploy-production",
+  );
   assert.match(
     field(migrations, "run", 8),
     /^pnpm -F @okouai\/db db:migrate$/m,
   );
   assert.ok(
-    productionSteps.indexOf(migrations) <
-      productionSteps.indexOf(byId("deploy")),
+    productionSteps.indexOf(build) < productionSteps.indexOf(migrations),
   );
   // Official Runs routed by the promoted API require their managed key.
   const proactiveKey = byId("proactive-model-key");
@@ -284,17 +261,21 @@ test("production release requires a verified API Worker before reporting success
     productionSteps.indexOf(migrations) < productionSteps.indexOf(proactiveKey),
   );
   assert.ok(
-    productionSteps.indexOf(proactiveKey) <
-      productionSteps.indexOf(byId("deploy")),
+    productionSteps.indexOf(proactiveKey) < productionSteps.indexOf(worker),
   );
+  const finish = productionSteps.find((step) =>
+    step.includes("name: Finish GitHub Deployment"),
+  );
+  assert.ok(productionSteps.indexOf(worker) < productionSteps.indexOf(finish));
+  assert.equal(field(finish, "env_url", 10), "https://api.okou.ai");
+  assert.equal(field(finish, "status", 10), "${{ job.status }}");
   assert.equal(field(production, "environment"), "production");
   assert.match(
     production,
     /ref: \$\{\{ needs.release-please.outputs.release_target \}\}/,
   );
   assert.doesNotMatch(production, /^    continue-on-error: (?!false\s*$)/m);
-  assert.doesNotMatch(byId("deploy"), /^        continue-on-error: true/m);
-  for (const step of [byId("api-worker-checks"), cronCheck, worker, verify]) {
+  for (const step of [byId("api-worker-checks"), build, worker]) {
     assert.doesNotMatch(step, /^        (continue-on-error|if):/m);
   }
   assert.equal(
@@ -318,125 +299,53 @@ test("production release requires a verified API Worker before reporting success
       `production-${name}`,
     );
   }
-
-  const directory = fs.mkdtempSync(
-    path.join(os.tmpdir(), "api-worker-release-"),
-  );
-  try {
-    const sha = "4".repeat(40);
-    const url = "https://okou-api-production.example.workers.dev";
-    // The external HTTP boundary returns a healthy Worker at the uploaded SHA.
-    fs.writeFileSync(
-      path.join(directory, "curl"),
-      `#!/usr/bin/env bash
-set -euo pipefail
-printf '%s\\n' "\${!#}" >> "$REQUESTS_FILE"
-case "\${!#}" in
-  "$WORKER_URL/health") printf '%s\\n' '{"status":"ok"}' ;;
-  "$WORKER_URL/api/build-info") printf '{"commitSha":"%s"}\\n' "$FIXTURE_SHA" ;;
-  *) exit 1 ;;
-esac
-`,
-      { mode: 0o700 },
-    );
-    const data = {
-      steps: {
-        "api-worker-deploy": {
-          outputs: { "worker-url": url, "source-sha": sha },
-        },
-      },
-    };
-    const requests = path.join(directory, "requests");
-    const summary = path.join(directory, "summary");
-    const probe = (servedSha) =>
-      spawnSync("bash", ["-eu", "-c", field(verify, "run", 8)], {
-        encoding: "utf8",
-        env: {
-          ...process.env,
-          PATH: `${directory}${path.delimiter}${process.env.PATH}`,
-          WORKER_URL: render(field(verify, "WORKER_URL", 10), data),
-          EXPECTED_SOURCE_SHA: render(
-            field(verify, "EXPECTED_SOURCE_SHA", 10),
-            data,
-          ),
-          FIXTURE_SHA: servedSha,
-          REQUESTS_FILE: requests,
-          GITHUB_STEP_SUMMARY: summary,
-        },
-      });
-    const result = probe(sha);
-    assert.equal(result.status, 0, result.stderr);
-    assert.deepEqual(fs.readFileSync(requests, "utf8").trim().split("\n"), [
-      `${url}/health`,
-      `${url}/api/build-info`,
-    ]);
-    assert.ok(fs.readFileSync(summary, "utf8").includes(sha));
-    assert.equal(probe("5".repeat(40)).status, 1);
-  } finally {
-    fs.rmSync(directory, { recursive: true, force: true });
-  }
 });
 
-test("paired rollback keeps Vercel required and Worker failures non-blocking with visible results", () => {
+test("production rollback pins a deployable Worker before either job and requires verification", () => {
   const rollbackJobs = jobs(read("rollback-production.yml"));
+  const resolve = rollbackJobs["resolve-target"];
+  const preflight = steps(resolve).find((step) =>
+    step.includes("id: api-worker-target"),
+  );
+  assert.doesNotMatch(preflight, /^        (continue-on-error|if):/m);
+  assert.equal(
+    field(preflight, "TARGET_COMMIT", 10),
+    "${{ steps.resolve.outputs.target_commit }}",
+  );
+  assert.match(
+    field(preflight, "run", 8),
+    /rollback-api-worker-production\.sh resolve$/,
+  );
+  assert.match(
+    field(resolve, "api_worker_version_id", 6),
+    /steps\.api-worker-target\.outputs\.version-id/,
+  );
+  for (const job of ["rollback-api", "rollback-runner"]) {
+    assert.equal(field(rollbackJobs[job], "needs"), "resolve-target");
+  }
   const api = rollbackJobs["rollback-api"];
   const apiSteps = steps(api);
-  const byId = (id) => {
-    const matches = apiSteps.filter((step) =>
-      step.includes(`        id: ${id}\n`),
-    );
-    assert.equal(matches.length, 1, id);
-    return matches[0];
-  };
-  const promote = byId("promote");
-  const worker = byId("api-worker-rollback");
-  assert.ok(apiSteps.indexOf(worker) > apiSteps.indexOf(promote));
-  assert.equal(field(worker, "continue-on-error", 8), "true");
+  const worker = apiSteps.find((step) =>
+    step.includes("id: api-worker-rollback"),
+  );
+  assert.match(
+    field(worker, "run", 8),
+    /rollback-api-worker-production\.sh deploy$/,
+  );
+  assert.match(
+    field(worker, "EXPECTED_VERSION_ID", 10),
+    /needs\.resolve-target\.outputs\.api_worker_version_id/,
+  );
+  assert.doesNotMatch(worker, /^        continue-on-error: true/m);
   assert.doesNotMatch(api, /^    continue-on-error: true/m);
-  assert.doesNotMatch(promote, /^        continue-on-error: true/m);
+  const finish = apiSteps.findIndex((step) =>
+    step.includes("name: Finish GitHub Deployment"),
+  );
+  assert.ok(finish > apiSteps.indexOf(worker));
+  assert.equal(field(apiSteps[finish], "env_url", 10), "https://api.okou.ai");
   assert.equal(
     field(rollbackJobs["verify-production-domains"], "needs"),
     "rollback-api",
-  );
-  for (const [outcome, expected] of [
-    ["success", true],
-    ["failure", false],
-    ["skipped", false],
-  ]) {
-    assert.equal(
-      evaluate(field(worker, "if", 8).replace(/^\$\{\{|\}\}$/g, ""), {
-        cancelled: () => false,
-        steps: { promote: { outcome } },
-      }),
-      expected,
-    );
-  }
-  const slack = apiSteps.find((step) =>
-    step.startsWith("        name: Notify Slack - Success\n"),
-  );
-  const payload = render(field(slack, "payload", 10), {
-    vars: { SLACK_RELEASE_CHANNEL_ID: "release-channel" },
-    needs: { "resolve-target": { outputs: { target_commit: "4".repeat(40) } } },
-    steps: {
-      "slack-start": { outputs: { ts: "123.456" } },
-      "api-worker-rollback": {
-        outcome: "failure",
-        outputs: {
-          status: "missing-version",
-          detail: "Worker left unchanged.",
-        },
-      },
-    },
-    github: {
-      server_url: "https://github.com",
-      repository: "okou-ai/okou",
-      run_id: "123",
-    },
-  });
-  assert.match(payload, /✅ Vercel API rolled back/);
-  assert.match(
-    payload,
-    /API Worker: ⚠️ missing-version — Worker left unchanged/,
   );
 
   const report = rollbackJobs["report-api-rollback"];
@@ -447,7 +356,7 @@ test("paired rollback keeps Vercel required and Worker failures non-blocking wit
   ]);
   const reportStep = steps(report)[0];
   const directory = fs.mkdtempSync(
-    path.join(os.tmpdir(), "paired-rollback-report-"),
+    path.join(os.tmpdir(), "api-rollback-report-"),
   );
   try {
     // Observe the actual dashboard issue comment at the external CLI boundary.
@@ -471,7 +380,6 @@ cp "$5" "$COMMENT_FILE"
         COMMENT_FILE: comment,
         ISSUE_NUMBER: "42",
         TARGET_COMMIT: "4".repeat(40),
-        VERCEL_OUTCOME: "success",
         WORKER_STATUS: "failed",
         WORKER_DETAIL: "Worker build-info did not verify the target SHA.",
         WORKER_VERSION: "33333333-3333-3333-3333-333333333333",
@@ -484,8 +392,8 @@ cp "$5" "$COMMENT_FILE"
     assert.equal(result.status, 0, result.stderr);
     const body = fs.readFileSync(comment, "utf8");
     assert.equal(body, fs.readFileSync(summary, "utf8"));
-    assert.match(body, /Canonical Vercel API \| success/);
-    assert.match(body, /API Worker \(non-blocking\) \| failed/);
+    assert.match(body, /API Worker \| failed/);
+    assert.ok(body.includes("Worker: https://api.okou.ai"));
     assert.ok(body.includes("5".repeat(40)));
     assert.equal(
       body.trimEnd().split("\n").at(-1),
@@ -564,10 +472,7 @@ test("API deployments validate their final environment before migrating or deplo
     "Resolve API production environment",
     "Validate API production environment",
     "Run Production Migrations",
-    "Deploy API Production",
-    "Check API Worker production deployment contracts",
-    "Build and deploy API Worker production",
-    "Verify API Worker production release",
+    "Deploy API Worker production",
     "Finish GitHub Deployment",
     "Notify Slack - Success",
   ]);

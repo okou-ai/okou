@@ -21,7 +21,9 @@ import {
 } from "../../__tests__/helpers/connector-accounts";
 import {
   catalogItem,
+  catalogStatusItem,
   stubConnectorCatalog,
+  stubConnectorCatalogDetail,
 } from "../../__tests__/helpers/connector-catalog";
 import {
   customConnector,
@@ -175,7 +177,7 @@ describe("custom connector URL diagnostics", () => {
     directory = mkdtempSync(join(tmpdir(), "okou-custom-check-"));
     contextPath = join(directory, "accounts.json");
     vi.stubEnv("OKOU_API_BACKEND_URL", ORIGIN);
-    vi.stubEnv("OKOU_TOKEN", capturedRunToken(["connector:read"]));
+    vi.stubEnv("OKOU_TOKEN", capturedRunToken());
     vi.stubEnv("OKOU_CHAT_THREAD_ID", "thread-1");
     vi.stubEnv("OKOU_CONNECTOR_ACCOUNT_CONTEXT_FILE", contextPath);
     writeRunConnectorAccountContext(contextPath, [
@@ -1298,7 +1300,9 @@ describe("custom connector URL diagnostics", () => {
 
   it("reports an unadmitted builtin target without using the current default", async () => {
     server.use(
-      stubConnectorCatalog([catalogItem({ connectorSlug: "github" })]),
+      stubConnectorCatalogDetail([
+        catalogStatusItem({ connectorSlug: "github" }),
+      ]),
     );
     stubDiagnostic({
       outcome: "target-unavailable",
@@ -1407,6 +1411,9 @@ describe("custom connector URL diagnostics", () => {
     "diagnoses a UUID-shaped builtin slug selected by %s",
     async (selector) => {
       server.use(
+        stubConnectorCatalogDetail([
+          catalogStatusItem({ connectorSlug: CUSTOM_ID }),
+        ]),
         stubConnectorCatalog([catalogItem({ connectorSlug: CUSTOM_ID })]),
         stubCustomConnectors([]),
       );

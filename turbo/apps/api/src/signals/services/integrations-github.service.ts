@@ -11,7 +11,7 @@ import { and, eq } from "drizzle-orm";
 import { organizationAuthContext$ } from "../auth/auth-context";
 import { request$ } from "../context/hono";
 import { db$, writeDb$ } from "../external/db";
-import { publishMemberSignal } from "../external/realtime";
+import { publishMemberSignal$ } from "../external/realtime";
 import { env, optionalEnv } from "../../lib/env";
 import { getOAuthApiOrigin } from "../../lib/oauth-origin";
 import {
@@ -176,7 +176,7 @@ export const connectGithubUser$ = command(
           );
     }
 
-    await publishMemberSignal(auth, "github:changed");
+    await set(publishMemberSignal$, auth, "github:changed");
     signal.throwIfAborted();
 
     return { status: 200 as const, body: { ok: true as const } };

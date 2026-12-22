@@ -87,7 +87,7 @@ internal fun ConnectorPolicyApprovalCard(
                     member.identity?.let { ConversationActionText(it) }
                     if (!member.enabled && !followup.isReceipt) {
                         ConversationActionText(stringResource(R.string.chat_connector_member_scope))
-                        DurationRow(
+                        ConnectorPermissionDurationRow(
                             memberDuration,
                             phase == Phase.Ready || phase == Phase.ApplyFailed,
                             inline = true,
@@ -306,7 +306,7 @@ internal fun PermissionReviewSheet(
             .takeIf { it.isNotEmpty() }
             ?.let { ConversationActionText(it) }
         if (action.allow && needed) {
-            DurationRow(
+            ConnectorPermissionDurationRow(
                 duration,
                 !busy && !reading && !readFailed && entry.selectedDuration == null,
                 onSelectDuration = onSelectDuration,
@@ -339,7 +339,7 @@ private fun permissionName(name: String): String =
     } else name
 
 @Composable
-private fun DurationRow(
+internal fun ConnectorPermissionDurationRow(
     duration: PermissionDuration,
     enabled: Boolean,
     inline: Boolean = false,

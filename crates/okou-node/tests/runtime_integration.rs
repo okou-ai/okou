@@ -6,6 +6,33 @@ use uuid::Uuid;
 use okou_node::api::{ApiClient, DeviceTokenPoll, HostPermissions, HostRegisterBody, TokenManager};
 use okou_node::config::NodeConfig;
 
+#[tokio::test]
+async fn shutdown_before_discovery_skips_registration() {
+    use okou_node::runtime::{NodeRuntimeOptions, run_node_service};
+    use tokio_util::sync::CancellationToken;
+
+    let home = tempfile::tempdir().unwrap();
+    let api = MockServer::start_async().await;
+    let register = api
+        .mock_async(|when, then| {
+            when.method(POST).path("/api/node-tunnel/v3/register");
+            then.status(403);
+        })
+        .await;
+    let options = NodeRuntimeOptions {
+        config_path: home.path().join("node.json"),
+        api_url: api.base_url(),
+        token_manager: Arc::new(TokenManager::static_token("test".to_string()).unwrap()),
+        installation_id: Uuid::new_v4().to_string(),
+        host_name: "local-test".into(),
+        home_dir: home.path().into(),
+    };
+    let shutdown = CancellationToken::new();
+    shutdown.cancel();
+    run_node_service(options, shutdown, None).await.unwrap();
+    register.assert_calls_async(0).await;
+}
+
 #[cfg(all(feature = "dev-relay", target_os = "linux"))]
 #[tokio::test]
 async fn standalone_advertises_a_new_standby_while_the_home_relay_stays_online() {
@@ -24,7 +51,7 @@ async fn standalone_advertises_a_new_standby_while_the_home_relay_stays_online()
         .unwrap();
     let api = MockServer::start_async().await;
     api.mock_async(|when, then| {
-        when.method(POST).path("/api/computer-use/hosts/register");
+        when.method(POST).path("/api/node-tunnel/v3/register");
         then.json_body(json!({
             "hostId": "host", "connectionGeneration": 7, "v3Channel": "host",
             "irohRelays": [relay.url()]
@@ -44,11 +71,29 @@ async fn standalone_advertises_a_new_standby_while_the_home_relay_stays_online()
             })
         }
     };
-    let state = "/api/computer-use/hosts/host/state";
+    let generation = json!({"hostId": "host", "connectionGeneration": 7});
+    let presence = api
+        .mock_async(|when, then| {
+            when.method(POST)
+                .path("/api/node-tunnel/v3/realtime-token")
+                .json_body(generation.clone());
+            then.status(503);
+        })
+        .await;
+    let withdraw = api
+        .mock_async(|when, then| {
+            when.method(POST)
+                .path("/api/node-tunnel/v3/unregister")
+                .json_body(generation.clone());
+            then.json_body(json!({"ok": true}));
+        })
+        .await;
+    let state = "/api/node-tunnel/v3/state";
     let initial = api
         .mock_async(|when, then| {
             when.method(POST)
                 .path(state)
+                .json_body_includes(generation.to_string())
                 .is_true(advertises(vec![relay.url()]));
             then.json_body(json!({
                 "hostId": "host", "ok": true, "irohRelays": [relay.url(), standby.url()]
@@ -61,6 +106,7 @@ async fn standalone_advertises_a_new_standby_while_the_home_relay_stays_online()
         .mock_async(|when, then| {
             when.method(POST)
                 .path(state)
+                .json_body_includes(generation.to_string())
                 .is_true(advertises(vec![relay.url(), standby.url()]));
             then.status(403);
         })
@@ -82,6 +128,8 @@ async fn standalone_advertises_a_new_standby_while_the_home_relay_stays_online()
     relay.shutdown().await;
     initial.assert_async().await;
     changed.assert_async().await;
+    assert!(presence.calls_async().await > 0);
+    withdraw.assert_async().await;
     assert_eq!(
         result.unwrap().unwrap_err(),
         okou_node::api::ApiError::Forbidden.to_string()
@@ -303,7 +351,7 @@ async fn oauth_device_flow_enrolls_per_host_credential_and_revokes_on_logout() {
     api_server
         .mock_async(move |when, then| {
             when.method(POST)
-                .path("/api/computer-use/hosts/register")
+                .path("/api/node-tunnel/v3/register")
                 .header("authorization", "Bearer okou_gw_per_host_secret_123");
             then.status(200).json_body(json!({
                 "hostId": host_id_reg,

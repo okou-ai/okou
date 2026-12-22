@@ -334,6 +334,7 @@ class PreviewDesignAlignmentTest {
                     false,
                     {},
                     threadId = threadState.value,
+                    actions = rememberArtifactPreviewActions(),
                 )
             }
             val title = tag("artifact_preview_scope_title")
@@ -369,6 +370,7 @@ class PreviewDesignAlignmentTest {
                     false,
                     {},
                     threadId = CHAT_PERSONAL,
+                    actions = rememberArtifactPreviewActions(),
                 )
             }
             waitForTextOnMain("Checklist")
@@ -787,8 +789,11 @@ class PreviewDesignAlignmentTest {
                     visitState.value,
                     false,
                     {},
-                    listOf(sourceThread),
-                    { openedSources += it },
+                    actions =
+                        rememberArtifactPreviewActions(
+                            threads = listOf(sourceThread),
+                            onSource = { openedSources += it },
+                        ),
                 )
             }
 

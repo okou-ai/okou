@@ -56,10 +56,10 @@ function DesktopPrompt({
   const { t } = useTranslation();
   const phase = useGet(signals.phase$);
   const retry = useSet(signals.retry$);
-  const retryAutomatic = useSet(signals.retryAutomatic$);
-  const manual = useGet(signals.manualResolution$) === connectionId;
-  const offerAutomatic =
-    manual &&
+  const retry1080p = useSet(signals.retry1080p$);
+  const higherResolution = useGet(signals.higherResolution$) === connectionId;
+  const offer1080p =
+    higherResolution &&
     (phase === "nativeUnavailable" ||
       phase === "disconnected" ||
       phase === "connectionFailed");
@@ -71,19 +71,19 @@ function DesktopPrompt({
       <Monitor className="text-muted-foreground" size={26} aria-hidden />
       <p role="status" className="text-sm text-muted-foreground">
         {t(($) => {
-          return manual && phase === "nativeUnavailable"
+          return higherResolution && phase === "nativeUnavailable"
             ? $.remoteDesktop.resolutionFailed
             : $.remoteDesktop[phase];
         })}
       </p>
-      {offerAutomatic && (
+      {offer1080p && (
         <Button
           size="sm"
           className="h-auto min-h-8 whitespace-normal"
-          onClick={retryAutomatic}
+          onClick={retry1080p}
         >
           {t(($) => {
-            return $.remoteDesktop.retryAutomatic;
+            return $.remoteDesktop.retry1080p;
           })}
         </Button>
       )}
@@ -137,6 +137,82 @@ function DesktopControl({
   );
 }
 
+function DisplayChoices({
+  signals,
+  compact,
+}: Pick<DesktopProps, "signals"> & { readonly compact?: boolean }) {
+  const { t } = useTranslation();
+  const catalog = useGet(signals.displays$);
+  const select = useSet(signals.selectDisplay$);
+  if (!catalog || catalog.displays.length < (catalog.selected ? 2 : 1)) {
+    return null;
+  }
+  const label = t(($) => {
+    return $.remoteDesktop.displays;
+  });
+  const choices = (
+    <DropdownMenuRadioGroup
+      value={String(catalog.selected)}
+      onValueChange={(id: string) => {
+        select(Number(id));
+      }}
+    >
+      {catalog.displays.map((display) => {
+        return (
+          <DropdownMenuRadioItem
+            key={display.id}
+            value={String(display.id)}
+            closeOnClick
+          >
+            <span>
+              {t(
+                ($) => {
+                  return $.remoteDesktop.displayNumber;
+                },
+                { number: display.id },
+              )}
+              {display.primary && (
+                <span className="ms-1 text-xs text-muted-foreground">
+                  {t(($) => {
+                    return $.remoteDesktop.primaryDisplay;
+                  })}
+                </span>
+              )}
+            </span>
+            <span className="ms-auto text-xs tabular-nums text-muted-foreground">
+              {display.width} × {display.height}
+            </span>
+            <DropdownMenuRadioItemIndicator />
+          </DropdownMenuRadioItem>
+        );
+      })}
+    </DropdownMenuRadioGroup>
+  );
+  if (compact) {
+    return (
+      <DropdownMenuSub>
+        <DropdownMenuSubTrigger>
+          <Monitor />
+          {label}
+        </DropdownMenuSubTrigger>
+        <DropdownMenuSubContent>{choices}</DropdownMenuSubContent>
+      </DropdownMenuSub>
+    );
+  }
+  return (
+    <>
+      <div className="px-2 py-1.5 text-xs text-muted-foreground">{label}</div>
+      {choices}
+      <DropdownMenuSeparator />
+      <div className="px-2 pt-1.5 text-xs font-medium">
+        {t(($) => {
+          return $.remoteDesktop.resolution;
+        })}
+      </div>
+    </>
+  );
+}
+
 function CaptureResolution({
   signals,
   connectionId,
@@ -153,11 +229,8 @@ function CaptureResolution({
   const label = t(($) => {
     return $.remoteDesktop.resolution;
   });
-  const automatic = t(($) => {
-    return $.remoteDesktop.automatic;
-  });
   function format(height: number) {
-    return height === 0 ? automatic : height === 2160 ? "4K" : `${height}p`;
+    return height === 2160 ? "4K" : `${height}p`;
   }
   const choices = (
     <>
@@ -215,6 +288,7 @@ function CaptureResolution({
         <ChevronDown aria-hidden />
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" localPortal>
+        <DisplayChoices signals={signals} />
         {choices}
       </DropdownMenuContent>
     </DropdownMenu>
@@ -244,6 +318,7 @@ function DesktopMenu({
         })}
         <DropdownMenuCheckboxItemIndicator className="text-primary" />
       </DropdownMenuCheckboxItem>
+      <DisplayChoices signals={signals} compact />
       <CaptureResolution
         signals={signals}
         connectionId={connectionId}
@@ -416,6 +491,7 @@ export function RemoteDesktop({
   const mount = useSet(signals.mount$);
   const phase = useGet(signals.phase$);
   const generation = useGet(signals.generation$);
+  const catalog = useGet(signals.displays$);
   const connected = phase === "watching" || phase === "controlling";
   return (
     <section
@@ -483,6 +559,21 @@ export function RemoteDesktop({
             !connected && "invisible",
           )}
         />
+        {connected && catalog && !catalog.ready && (
+          <div
+            role="status"
+            className="absolute inset-0 grid place-items-center p-6 text-center text-sm text-white"
+          >
+            {t(($) => {
+              if (catalog.selected) {
+                return $.remoteDesktop.connecting;
+              }
+              return catalog.displays.length
+                ? $.remoteDesktop.displayRemoved
+                : $.remoteDesktop.waitingForDisplay;
+            })}
+          </div>
+        )}
         {phase === "controlling" && <ClipboardBar signals={signals} />}
         {!connected && (
           <div className="absolute inset-0 grid place-items-center overflow-auto p-6">

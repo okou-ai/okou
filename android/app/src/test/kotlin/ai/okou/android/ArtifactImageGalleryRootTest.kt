@@ -11,7 +11,6 @@ import ai.okou.android.chat.ChatReadPhase
 import android.os.Looper
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.key.Key
-import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.ComposeTimeoutException
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertIsDisplayed
@@ -20,17 +19,13 @@ import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.assertTextEquals
-import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performKeyInput
-import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
-import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.test.swipeRight
 import androidx.compose.ui.unit.height
@@ -316,7 +311,7 @@ internal class ArtifactImageGalleryRootTest : ArtifactCatalogRootTestFixture() {
     }
 
     @Test
-    fun authorizedImageKeepsPagingWhenItsSourceWasTheOnlyAction() {
+    fun authorizedImageKeepsDetailsAndPagingWhenSourceDisappears() {
         val fixture = installGallery()
         val remote = app.fixture.rowEventTail()
         val opened = fixture.galleryImages.last()
@@ -332,12 +327,17 @@ internal class ArtifactImageGalleryRootTest : ArtifactCatalogRootTestFixture() {
             compose.runOnIdle { ready.chats.refresh() }
         }
         setSourceHidden(24, true)
+        waitGone(hasContentDescription("Back to artifact preview"))
         val image = hasTestTag("artifact_image_transform") and hasContentDescription(opened.title)
         waitExists(image)
-        node(actions).assertDoesNotExist()
-        node(image).assertIsFocused()
-        setSourceHidden(25, false)
         waitExists(actions)
+        node(image).assertIsFocused()
+        node(actions).performClick()
+        awaitText("Image details")
+        text("View source conversation").assertDoesNotExist()
+        setSourceHidden(25, false)
+        awaitText("View source conversation")
+        closeArtifactActions()
         node(image).assertIsFocused()
         pageTo(fixture.image.title, Key.DirectionLeft)
     }
@@ -425,28 +425,23 @@ internal class ArtifactImageGalleryRootTest : ArtifactCatalogRootTestFixture() {
     }
 
     @Test
-    fun chatResourcesRevealsTheOpeningRowWhenTheWindowBecomesShorter() {
-        val originalQualifiers = RuntimeEnvironment.getQualifiers()
-        try {
-            val fixture = installGallery()
-            openChatResources(fixture)
-            val opening = fixture.galleryImages.last()
-            awaitText(opening.title)
-            val list = tag("chat_resources_list")
-            val opened = text(opening.title)
-            val openingOffset = rowOffset(list, opened)
-            opened.performClick()
-            awaitImage(opening.title)
+    fun chatResourcesRevealsTheOpeningRowWhenTheWindowBecomesShorter() = withQualifiers {
+        val fixture = installGallery()
+        openChatResources(fixture)
+        val opening = fixture.galleryImages.last()
+        awaitText(opening.title)
+        val list = tag("chat_resources_list")
+        val opened = text(opening.title)
+        val openingOffset = rowOffset(list, opened)
+        opened.performClick()
+        awaitImage(opening.title)
 
-            RuntimeEnvironment.setQualifiers("en-rUS-w400dp-h280dp")
-            compose.activityRule.scenario.recreate()
-            waitExists(hasContentDescription("Back to chat resources"))
-            backToResources()
-            opened.assertIsDisplayed().assertIsNotFocused()
-            assertTrue(openingOffset > list.getUnclippedBoundsInRoot().height)
-        } finally {
-            RuntimeEnvironment.setQualifiers(originalQualifiers)
-        }
+        RuntimeEnvironment.setQualifiers("en-rUS-w400dp-h280dp")
+        recreate()
+        waitDesc("Back to chat resources")
+        backToResources()
+        opened.assertIsDisplayed().assertIsNotFocused()
+        assertTrue(openingOffset > list.bounds().height)
     }
 
     @Test
@@ -490,12 +485,9 @@ internal class ArtifactImageGalleryRootTest : ArtifactCatalogRootTestFixture() {
             backToResources()
             opened.assertIsFocused()
             val expected = text(if (moveFocus) fixture.checklist.title else fixture.slides.title)
-            if (moveFocus) {
-                expected.performSemanticsAction(SemanticsActions.RequestFocus) { assertTrue(it()) }
-                expected.assertIsFocused()
-            }
+            if (moveFocus) expected.focus().assertIsFocused()
             releaseRefresh.countDown()
-            compose.waitUntilDoesNotExist(hasText(opening.title), 8_000)
+            waitGone(hasText(opening.title), 8_000)
             expected.assertIsFocused()
         }
     }
@@ -607,7 +599,7 @@ internal class ArtifactImageGalleryRootTest : ArtifactCatalogRootTestFixture() {
             waitIdle(4_000) {
                 model.observePreview(fixture.summary.id).value?.content is ArtifactContent.Text
             }
-            tag("image_viewer_pager").performKeyInput { pressKey(Key.DirectionRight) }
+            tag("image_viewer_pager").press(Key.DirectionRight)
             awaitText("help teams move ongoing work forward", partial = true)
             assertEquals(2, summaryReads.get())
         }
@@ -623,8 +615,6 @@ internal class ArtifactImageGalleryRootTest : ArtifactCatalogRootTestFixture() {
         waitExists(hasTestTag("artifact_catalog"))
         tag("image_viewer_pager").assertDoesNotExist()
     }
-
-    private fun serverUrl(path: String) = app.fixture.server.url(path).toString()
 
     private fun backToResources() = desc("Back to chat resources").performClick()
 
@@ -689,7 +679,7 @@ internal class ArtifactImageGalleryRootTest : ArtifactCatalogRootTestFixture() {
     }
 
     private fun rowOffset(list: SemanticsNodeInteraction, item: SemanticsNodeInteraction) =
-        item.getUnclippedBoundsInRoot().top - list.getUnclippedBoundsInRoot().top
+        item.bounds().top - list.bounds().top
 
     private fun installGallery(extraFiles: Int = 0) =
         ArtifactApiFixture(app.fixture, includeGalleryImages = true, extraFiles = extraFiles)
@@ -757,7 +747,7 @@ internal class ArtifactImageGalleryRootTest : ArtifactCatalogRootTestFixture() {
         waitExists(hasTestTag("artifact_image_transform") and hasContentDescription(title))
 
     private fun pageTo(title: String, key: Key = Key.DirectionRight, image: Boolean = true) {
-        tag("image_viewer_pager").performKeyInput { pressKey(key) }
+        tag("image_viewer_pager").press(key)
         if (image) awaitImage(title) else waitExists(hasContentDescription(title))
     }
 }

@@ -10,6 +10,54 @@ import XCTest
 
 @MainActor
 final class AttachmentDraftTests: XCTestCase {
+  func testQueuedFileUploadsOnceWhenARestoredAttachmentFinishesValidation() async throws {
+    let files = (1...3).map { index in
+      ChatAttachment(
+        id: UUID().uuidString.lowercased(), filename: "restored-\(index).txt",
+        contentType: "text/plain", size: 5)
+    }
+    let checks = Dictionary(uniqueKeysWithValues: files.map { ($0.id, HTTPResponseGate()) })
+    defer { for gate in checks.values { gate.open() } }
+    let fixture = AttachmentFlowFixture(fileChecks: checks)
+    let parts = files.map { file in
+      MessageJSON.object([
+        "type": .string("file"), "fileId": .string(file.id),
+        "filenameSnapshot": .string(file.filename), "contentType": .string(file.contentType)
+      ])
+    }
+    fixture.state.value.withLock {
+      $0.draft = ComposerDraft(
+        document: ChatDraftDocument(parts: parts),
+        attachments: files.map { .init(attachment: $0, url: "artifact://\($0.id)") })
+    }
+    let directory = CacheTestDirectory(owner: self)
+    let storage = ChatDraftStorage(scope: fixture.http.memberScope, directory: directory.url)
+    let editor = fixture.conversation(storage: storage)
+    defer { editor.close() }
+    await editor.composer.synchronize()
+
+    editor.attachmentDraft.importFiles([try makeFile()])
+    try await waitForBusinessResult(watching: editor.composer) {
+      editor.attachmentDraft.items.last?.state == .waiting
+    }
+    XCTAssertTrue(fixture.state.value.withLock { $0.preparations.isEmpty })
+    try XCTUnwrap(checks.values.first).open()
+    try await waitForBusinessResult(watching: editor.composer) {
+      editor.attachmentDraft.uploaded.contains { $0.id == AttachmentFlowFixture.fileID }
+    }
+    for gate in checks.values { gate.open() }
+    try await waitForBusinessResult(watching: editor.composer) {
+      editor.attachmentDraft.isReady
+    }
+    await editor.send()
+
+    let sent = try fixture.sentMessages()
+    XCTAssertEqual(
+      sent.map { $0.userMessage.parts.compactMap(\.fileId) },
+      [files.map(\.id) + [AttachmentFlowFixture.fileID]])
+    XCTAssertEqual(fixture.state.value.withLock { $0.uploads }, 1)
+  }
+
   func testAddingSharedFileConsumesOnlyItsSourceWithoutSending() async throws {
     let fixture = AttachmentFlowFixture()
     let editor = fixture.conversation()

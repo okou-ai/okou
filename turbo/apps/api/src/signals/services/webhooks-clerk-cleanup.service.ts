@@ -1,7 +1,6 @@
 import { deleteFeishuOwnerAccounts$ } from "./feishu-account-cleanup.service";
 import { eraseOnboardingDrafts$ } from "./onboarding-draft.service";
 import { deletePersonalInstructions$ } from "./personal-instructions.service";
-import { deleteMarketingContentGrants$ } from "./marketing-handoff.service";
 import { deleteTeamsOwnerAccounts$ } from "./teams-workspace-identity.service";
 import { chatThreads } from "@okouai/db/runtime/chat-thread";
 import { workflowAutomations } from "@okouai/db/runtime/workflow-automation";
@@ -18,7 +17,7 @@ import { alias, QueryBuilder } from "drizzle-orm/pg-core";
 import { logger } from "../../lib/log";
 import { nowDate } from "../../lib/time";
 import { writeDb$ } from "../external/db";
-import { publishCancelToRunnerGroup } from "../external/realtime";
+import { publishCancelToRunnerGroup$ } from "../external/realtime";
 import {
   getStripeClient,
   listAllStripeSubscriptions,
@@ -34,7 +33,7 @@ import { appendCanonicalChatEventsSql } from "./chat-event-append.service";
 import { pendingChatQueueEventCondition } from "./chat-event-queue.service";
 import { finalizeOrgMemberRemovalCleanup$ } from "./org-data.service";
 import { cancelAndRefundOrgBillingForDeletion$ } from "./org-deletion-billing.service";
-import { publishBrowserInvalidationsForRuns } from "./remote-runtime-wakeup.service";
+import { publishBrowserInvalidationsForRuns$ } from "./remote-runtime-wakeup.service";
 import { deleteFeatureGuideReceipts$ } from "./feature-guides.service";
 import { deleteWechatOwnerData$ } from "./wechat-owner-cleanup.service";
 import { deleteEmailOwnerData$ } from "./email-channel-maintenance.service";
@@ -42,24 +41,23 @@ import { workflowScheduleRevocationRows } from "./workflow-automation-enqueue.se
 
 const L = logger("WebhookClerkCleanup");
 
-async function publishCancelBestEffort(
-  runnerGroup: string | null,
-  runId: string,
-): Promise<void> {
-  if (!runnerGroup) {
-    return;
-  }
-  await tapError(
-    publishCancelToRunnerGroup(runnerGroup, runId, "hard"),
-    (error) => {
-      L.warn("failed to publish run cancellation", {
-        runId,
-        runnerGroup,
-        error,
-      });
-    },
-  );
-}
+const publishCancelBestEffort$ = command(
+  async ({ set }, runnerGroup: string | null, runId: string): Promise<void> => {
+    if (!runnerGroup) {
+      return;
+    }
+    await tapError(
+      set(publishCancelToRunnerGroup$, runnerGroup, runId, "hard"),
+      (error) => {
+        L.warn("failed to publish run cancellation", {
+          runId,
+          runnerGroup,
+          error,
+        });
+      },
+    );
+  },
+);
 
 /** Stop future dispatch without removing the owner's stored content or intent. */
 const stopClerkDeletedOwnerSchedules$ = command(
@@ -182,9 +180,9 @@ const stopClerkDeletedOwnerRuns$ = command(
     const runs = await set(cancelClerkDeletedOwnerRuns$, owner, signal);
     signal.throwIfAborted();
     await joinAll([
-      publishBrowserInvalidationsForRuns(runs, null, signal),
+      set(publishBrowserInvalidationsForRuns$, runs, null, signal),
       ...runs.map((run) => {
-        return publishCancelBestEffort(run.runnerGroup, run.runId);
+        return set(publishCancelBestEffort$, run.runnerGroup, run.runId);
       }),
     ]);
     signal.throwIfAborted();
@@ -276,7 +274,6 @@ export const cleanupClerkDeletedOrgBilling$ = command(
 export const cleanupClerkDeletedUser$ = command(
   async ({ set }, userId: string, signal: AbortSignal): Promise<void> => {
     await set(deleteFeatureGuideReceipts$, userId, signal);
-    await set(deleteMarketingContentGrants$, userId, signal);
     await set(cleanupClerkDeletedOwner$, { kind: "user", userId }, signal);
   },
 );
@@ -312,9 +309,9 @@ export const cleanupClerkBannedUser$ = command(
     // Keep runner invalidation inside the post-commit boundary observed below.
     const notifySignal = new AbortController().signal;
     await joinAll([
-      publishBrowserInvalidationsForRuns(cancelled, null, notifySignal),
+      set(publishBrowserInvalidationsForRuns$, cancelled, null, notifySignal),
       ...cancelled.map((run) => {
-        return publishCancelBestEffort(run.runnerGroup, run.runId);
+        return set(publishCancelBestEffort$, run.runnerGroup, run.runId);
       }),
     ]);
     signal.throwIfAborted();

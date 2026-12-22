@@ -13,8 +13,6 @@
     <string name="conversation_turn_continued">In der nächsten Runde fortgesetzt</string>
     <string name="conversation_replying">Antwort wird erstellt …</string>
     <string name="conversation_turn_done">Abgeschlossen</string>
-    <string name="conversation_replies_expanded">Erweitert</string>
-    <string name="conversation_replies_collapsed">Eingeklappt</string>
     <string name="conversation_work_ongoing">In Arbeit</string>
     <string name="conversation_work_elapsed">Seit %1$s aktiv</string>
     <string name="conversation_work_total">%1$s gearbeitet</string>
@@ -28,13 +26,6 @@
         <item quantity="other">%d Schritte</item>
     </plurals>
     <string name="conversation_share_reply">Antwort teilen</string>
-    <string name="conversation_credit_usage">Credit-Nutzung</string>
-    <string name="conversation_total_credits">Credits insgesamt</string>
-    <string name="conversation_usage_avatar">Avatar</string>
-    <string name="conversation_usage_data_search">Datensuche</string>
-    <string name="conversation_usage_image_recognition">Bilderkennung</string>
-    <string name="conversation_usage_translation">Übersetzung</string>
-    <string name="conversation_usage_unspecified">Nutzung</string>
     <string name="conversation_view_run_logs">Ausführungsprotokolle anzeigen</string>
     <string name="conversation_copy_reply">Antwort kopieren</string>
     <string name="conversation_reply_copied">Antwort kopiert</string>
@@ -83,4 +74,19 @@
         <item quantity="one">%1$d Zitat</item>
         <item quantity="other">%1$d Zitate</item>
     </plurals>
+    <string name="response_feedback_good">Gute Antwort</string>
+    <string name="response_feedback_bad">Schlechte Antwort</string>
+    <string name="response_feedback_title">Was könnte besser sein?</string>
+    <string name="response_feedback_reasons">Gründe (optional)</string>
+    <string name="response_feedback_formatting">Schlecht formatiert</string>
+    <string name="response_feedback_inaccurate">Falsches Ergebnis</string>
+    <string name="response_feedback_incomplete">Unvollständiger Inhalt</string>
+    <string name="response_feedback_instructions">Anweisungen nicht befolgt</string>
+    <string name="response_feedback_other">Sonstiges</string>
+    <string name="response_feedback_slow">Zu langsam oder hängt</string>
+    <string name="response_feedback_comment">Zusätzliches Feedback (optional)</string>
+    <string name="response_feedback_count">%1$d / %2$d</string>
+    <string name="response_feedback_submit">Feedback senden</string>
+    <string name="response_feedback_load_failed">Feedback konnte nicht geladen werden.</string>
+    <string name="response_feedback_save_failed">Feedback konnte nicht gespeichert werden.</string>
 </resources>

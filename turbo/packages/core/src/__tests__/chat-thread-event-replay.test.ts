@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { chatThreadEventSchema } from "@okouai/api-contracts/contracts/chat-threads";
-import { replayChatThreadEvents } from "../chat-thread-event-replay";
+import {
+  createChatThreadReplay,
+  replayChatThreadEvents,
+} from "../chat-thread-event-replay";
 
 const created = chatThreadEventSchema.parse({
   id: "00000000-0000-4000-8000-000000000001",
@@ -57,6 +60,22 @@ describe("model settings event replay", () => {
       modelSettings: { "claude-sonnet-5": { effort: "high" } },
     });
   });
+});
+
+it("preserves draft indicators through compaction and clears them without changing recency", () => {
+  const initial = replayChatThreadEvents([], [created]);
+  const edit = chatThreadEventSchema.parse({
+    ...created,
+    kind: "sort_touched",
+    hasDraft: true,
+    createdAt: "2026-09-10T01:00:00.000Z",
+  });
+  const saved = replayChatThreadEvents(initial, [edit]);
+  expect(saved[0]).toEqual({ ...initial[0], hasDraft: true });
+  expect(replayChatThreadEvents(saved, [])).toEqual(saved);
+  expect(replayChatThreadEvents(saved, [{ ...edit, hasDraft: false }])).toEqual(
+    initial,
+  );
 });
 
 describe("mute event replay", () => {
@@ -262,50 +281,100 @@ describe("independently committed activity touches", () => {
   });
 });
 
-describe("hidden thread replay", () => {
-  const visibility = {
-    ...created,
-    kind: "sort_touched" as const,
-    seqId: 2,
-    hidden: true,
-    createdAt: "2026-09-09T01:00:00.000Z",
-  };
-
-  it("retains visibility changes without changing archive state or activity", () => {
-    const snapshot = replayChatThreadEvents([], [created]);
-    const hidden = replayChatThreadEvents(snapshot, [visibility]);
-    expect(hidden).toEqual([{ ...snapshot[0], hidden: true }]);
+describe("sidebar snapshot replay", () => {
+  it("keeps only visible conversations across hidden creation and later updates", () => {
+    const visible = {
+      ...created,
+      chatThreadId: "00000000-0000-4000-8000-000000000003",
+    };
+    const expected = replayChatThreadEvents([], [visible]);
+    const hidden = { ...created, hidden: true };
+    const snapshot = replayChatThreadEvents([], [visible, hidden, selected]);
+    expect(snapshot).toEqual(expected);
     expect(
-      replayChatThreadEvents(hidden, [{ ...visibility, hidden: false }]),
-    ).toEqual(snapshot);
+      replayChatThreadEvents(snapshot, [
+        selected,
+        { ...created, kind: "renamed", title: "Private" },
+      ]),
+    ).toEqual(expected);
   });
 
-  it("retains hidden threads through snapshot activity, unarchive and model updates", () => {
-    const visible = replayChatThreadEvents([], [created])[0];
-    if (!visible) throw new Error("Expected visible thread");
+  it("drops hidden legacy rows and honors previously published hide events", () => {
+    const original = replayChatThreadEvents([], [created]);
+    const thread = original[0];
+    if (!thread) throw new Error("Expected visible thread");
     expect(
-      replayChatThreadEvents(
-        [{ ...visible, hidden: true, archived: true }],
-        [
-          { ...created, kind: "unarchived" },
-          { ...created, kind: "sort_touched", createdAt: selected.createdAt },
-        ],
-      ),
-    ).toEqual([{ ...visible, hidden: true, sortAt: selected.createdAt }]);
+      replayChatThreadEvents([{ ...thread, hidden: true }], [selected]),
+    ).toEqual([]);
     expect(
-      replayChatThreadEvents([], [{ ...created, hidden: true }, selected]),
-    ).toEqual([
-      {
-        ...visible,
-        hidden: true,
-        updatedAt: selected.createdAt,
-        selectedModel: selected.selectedModel,
-        modelSettings: {
-          "claude-sonnet-5": { effort: "high" },
-          "claude-opus-4-8": { effort: "extra" },
+      replayChatThreadEvents(original, [
+        { ...created, kind: "sort_touched", hidden: true },
+        selected,
+      ]),
+    ).toEqual([]);
+  });
+
+  it("normalizes UTC SQL timestamps before applying older touches and comparing ties", () => {
+    const thread = replayChatThreadEvents([], [created])[0];
+    if (!thread) throw new Error("Expected visible thread");
+    const stored = "2026-09-09T01:02:03.123456";
+    const canonical = "2026-09-09T01:02:03.123Z";
+    const peer = {
+      ...created,
+      createdAt: canonical,
+      chatThreadId: "00000000-0000-4000-8000-000000000003",
+    };
+    const result = replayChatThreadEvents(
+      [
+        {
+          ...thread,
+          sortAt: stored,
+          createdAt: stored,
+          updatedAt: stored,
+          renamedAt: stored,
         },
-      },
-    ]);
+      ],
+      [peer, { ...created, kind: "sort_touched" }],
+    );
+    expect(
+      result.map((row) => {
+        return row.id;
+      }),
+    ).toEqual([peer.chatThreadId, thread.id]);
+    expect(result[1]).toMatchObject({
+      sortAt: canonical,
+      createdAt: canonical,
+      updatedAt: canonical,
+      renamedAt: canonical,
+    });
+  });
+
+  it("agrees across page and snapshot boundaries with sequence gaps and an older rename timestamp", () => {
+    const first = {
+      ...created,
+      kind: "renamed" as const,
+      seqId: 4,
+      title: "First",
+      createdAt: selected.createdAt,
+    };
+    const last = {
+      ...first,
+      seqId: 9,
+      title: "Final",
+      createdAt: created.createdAt,
+    };
+    const all = replayChatThreadEvents([], [created, selected, first, last]);
+    const replay = createChatThreadReplay(
+      replayChatThreadEvents([], [created, selected]),
+    );
+    replay.apply(first);
+    replay.apply(last);
+    expect(replay.finish()).toEqual(all);
+    expect(all[0]).toMatchObject({
+      title: "Final",
+      renamedAt: created.createdAt,
+      selectedModel: selected.selectedModel,
+    });
   });
 });
 

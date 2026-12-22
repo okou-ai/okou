@@ -1,8 +1,8 @@
 package ai.okou.android.chat
 
+import ai.okou.android.api.FALLBACK_BINARY_MIME_TYPE
 import ai.okou.android.api.MaxChatAttachmentBytes
 import ai.okou.android.artifacts.ArtifactDocumentFormat
-import ai.okou.android.artifacts.FALLBACK_BINARY_MIME_TYPE
 import ai.okou.android.artifacts.archiveFormatForFilename
 import ai.okou.android.artifacts.artifactDocumentFormat
 import ai.okou.android.artifacts.artifactFileTypeForFilename
@@ -10,9 +10,7 @@ import ai.okou.android.artifacts.detectArchiveFormat
 import ai.okou.android.artifacts.isPreviewableDocument
 import ai.okou.android.artifacts.isSqliteCandidate
 import ai.okou.android.artifacts.isSvgDocument
-import ai.okou.android.artifacts.normalizeConcreteMimeType
 import ai.okou.android.artifacts.probeImageHeader
-import ai.okou.android.artifacts.sanitizeExternalFilename
 import ai.okou.android.artifacts.sqliteMimeTypeForFilename
 import android.content.ContentResolver
 import android.graphics.BitmapFactory
@@ -102,13 +100,6 @@ internal fun isAttachmentSqlite(contentType: String, filename: String): Boolean 
 
 internal fun resolveAttachmentContentType(contentType: String, filename: String): String =
     artifactFileTypeForFilename(contentType, filename)
-
-internal fun normalizeExportMediaType(contentType: String, filename: String): String =
-    normalizeConcreteMimeType(resolveAttachmentContentType(contentType, filename))
-        ?: FALLBACK_BINARY_MIME_TYPE
-
-internal fun sanitizeAttachmentFilename(filename: String): String =
-    sanitizeExternalFilename(filename, fallback = "attachment")
 
 internal fun DraftChatAttachment.resolvedContentType(): String =
     resolveAttachmentContentType(contentType, filename)

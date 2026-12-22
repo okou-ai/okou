@@ -157,7 +157,7 @@ function normalizeRuntimeApiRoute(
   };
 }
 
-function assertUniqueRuntimeApiRoutes(
+export function assertUniqueRuntimeApiRoutes(
   routes: readonly RuntimeApiRouteSnapshot[],
 ): void {
   const ids = new Set<string>();

@@ -2,6 +2,7 @@
 // Regenerate: cd turbo && pnpm -F @okouai/api-contracts generate:kotlin
 package ai.okou.android.api.generated.mail
 
+import ai.okou.android.api.generated.CanonicalInteger1
 import ai.okou.android.api.generated.CanonicalTrue
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
@@ -57,6 +58,14 @@ enum class MailReviewDraftStatus {
 }
 
 @Serializable
+enum class MailReviewDraftGmailReview {
+    @SerialName("ready") READY,
+    @SerialName("approval") APPROVAL,
+    @SerialName("trashing") TRASHING,
+    @SerialName("trashed") TRASHED,
+}
+
+@Serializable
 enum class MailReviewDraftBouncesItemReason {
     @SerialName("address_not_found") ADDRESS_NOT_FOUND,
     @SerialName("domain_not_found") DOMAIN_NOT_FOUND,
@@ -83,6 +92,8 @@ data class MailReviewDraft(
     val `accessStatus`: MailReviewDraftAccessStatus? = null,
     val `status`: MailReviewDraftStatus,
     val `detailAvailable`: Boolean,
+    val `gmailReview`: MailReviewDraftGmailReview? = null,
+    val `gmailMessageId`: String? = null,
     val `bounces`: List<MailReviewDraftBouncesItem>? = null,
 )
 
@@ -141,6 +152,22 @@ data class MailDraftResponseMailDraftAttachmentsItem(
 )
 
 @Serializable
+data class MailDraftResponseMailDraftGmailAttachmentMetadataItem(
+    val `id`: String? = null,
+    val `filename`: String? = null,
+    val `mimeType`: String? = null,
+    val `partId`: String? = null,
+)
+
+@Serializable
+enum class MailDraftResponseMailDraftGmailReview {
+    @SerialName("ready") READY,
+    @SerialName("approval") APPROVAL,
+    @SerialName("trashing") TRASHING,
+    @SerialName("trashed") TRASHED,
+}
+
+@Serializable
 enum class MailDraftResponseMailDraftProvider {
     @SerialName("gmail") GMAIL,
     @SerialName("outlook") OUTLOOK,
@@ -164,6 +191,9 @@ data class MailDraftResponseMailDraft(
     val `bounces`: List<MailDraftResponseMailDraftBouncesItem>? = null,
     val `attachments`: List<MailDraftResponseMailDraftAttachmentsItem>,
     val `gmailDraftId`: String? = null,
+    val `gmailAttachmentMetadata`: List<MailDraftResponseMailDraftGmailAttachmentMetadataItem>? =
+        null,
+    val `gmailReview`: MailDraftResponseMailDraftGmailReview? = null,
     val `gmailThreadId`: String? = null,
     val `gmailMessageId`: String? = null,
     val `provider`: MailDraftResponseMailDraftProvider,
@@ -174,6 +204,54 @@ data class MailDraftResponseMailDraft(
 data class MailDraftResponse(
     val `mailDraftId`: String,
     val `mailDraft`: MailDraftResponseMailDraft,
+)
+
+@Serializable
+data class ReviewedSendRequestAnswer(
+    val `requestId`: String,
+    val `choice`: String,
+)
+
+@Serializable
+data class ReviewedSendRequest(
+    val `messageId`: String,
+    val `answer`: ReviewedSendRequestAnswer? = null,
+)
+
+@Serializable
+data class GmailApprovalPayloadRequestedSchemaPropertiesValueOneOfItem(
+    val `const`: String,
+    val `title`: String,
+)
+
+@Serializable
+data class GmailApprovalPayloadRequestedSchemaPropertiesValue(
+    val `type`: String,
+    val `title`: String? = null,
+    val `description`: String? = null,
+    val `enum`: List<String>? = null,
+    val `enumNames`: List<String>? = null,
+    val `oneOf`: List<GmailApprovalPayloadRequestedSchemaPropertiesValueOneOfItem>? = null,
+)
+
+@Serializable
+data class GmailApprovalPayloadRequestedSchema(
+    val `type`: String,
+    val `properties`: Map<String, GmailApprovalPayloadRequestedSchemaPropertiesValue>,
+)
+
+@Serializable
+data class GmailApprovalPayload(
+    val `v`: CanonicalInteger1,
+    val `source`: String,
+    val `message`: String,
+    val `requestedSchema`: GmailApprovalPayloadRequestedSchema,
+)
+
+@Serializable
+data class GmailApproval(
+    val `requestId`: String,
+    val `payload`: GmailApprovalPayload,
 )
 
 @Serializable

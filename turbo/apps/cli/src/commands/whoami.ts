@@ -101,9 +101,7 @@ async function printWorkspace(): Promise<void> {
   try {
     const org = await getOrg();
     console.log(`Workspace:  ${org.name}`);
-    if (org.tier) {
-      console.log(`Tier:       ${org.tier}`);
-    }
+    console.log(`Tier:       ${org.tier}`);
   } catch {
     // Silently skip — workspace info is supplementary
   }
@@ -274,7 +272,7 @@ export const whoamiCommand = new Command()
   .addHelpText(
     "after",
     `
-Shows your authenticated user, workspace, Chat and Run, plus effective capabilities.
+Shows your authenticated user, workspace, Chat and Run, plus conditional Run permissions.
 Use --permissions for connector enablement, fine-grained permissions and original expiry.
 Accounts admitted to this Run remain authoritative; missing details grant nothing.
 Switching accounts does not reset permissions. Inspect saved personal Instructions

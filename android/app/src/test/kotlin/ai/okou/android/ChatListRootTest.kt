@@ -20,13 +20,13 @@ import android.os.Looper
 import android.view.ViewConfiguration
 import android.view.accessibility.AccessibilityManager
 import androidx.annotation.StringRes
-import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.SemanticsPropertyKey
@@ -49,7 +49,6 @@ import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.assertWidthIsEqualTo
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.click
-import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.hasClickAction
@@ -63,11 +62,11 @@ import androidx.compose.ui.test.isFocused
 import androidx.compose.ui.test.isSelectable
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.longClick
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performFirstLinkClick
-import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performMouseInput
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToIndex
@@ -78,7 +77,6 @@ import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextInputSelection
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
-import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.swipe
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontWeight
@@ -119,9 +117,7 @@ import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
-import org.junit.runners.model.MultipleFailureException
 import org.robolectric.RobolectricTestRunner
-import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
@@ -180,6 +176,154 @@ internal class ChatRenameFormRootTest : ChatListRootTestFixture() {
         chatApp.fixture.interceptThread("rename", handler = handler)
 
     @Test
+    fun chatStatusRetriesFromTheListAndClearsFromTheConversation() = withKeyboardMode {
+        val events = chatApp.fixture.rowEventTail()
+        val writes = AtomicInteger()
+        val release = CountDownLatch(1)
+        interceptPersonalRename { request ->
+            val body = request.jsonCommandBody()
+            if (writes.incrementAndGet() == 1) {
+                release.await()
+                httpStatusResponse(400)
+            } else {
+                events +=
+                    renamedChatEvent(24L + events.size, body.str("title"), body.str("eventId"))
+                httpStatusResponse(204)
+            }
+        }
+        startList()
+        chatRow().focusAndPress(Key.Menu)
+        text("Manage chat").focusAndPress(Key.Enter)
+        text("Chat status").performClick()
+        val urgent = text("Urgent")
+        val choiceBounds = urgent.bounds()
+        val failure = str(R.string.chat_status_failed)
+        text(failure).assertDoesNotExist()
+        releaseLatches(release) {
+            urgent.performClick()
+            waitFor { writes.get() == 1 }
+            urgent.assertIsNotEnabled()
+            assertEquals(choiceBounds, urgent.bounds())
+            text("Done").assertIsNotEnabled()
+            assertEquals("Personal chat", thread()?.title)
+            events += renamedChatEvent(24, "Updated chat")
+            refreshWorkspaceChats()
+            awaitConfirmedTitle("Updated chat")
+            desc(UiR.string.settings_saving).assertIsDisplayed()
+            urgent.assertIsNotEnabled()
+        }
+        waitText(failure)
+        assertEquals(choiceBounds, urgent.bounds())
+        urgent.assertIsEnabled().performClick()
+        waitOne(hasChatRow() and hasText("🔥 Updated chat") and isFocused())
+        assertMissing(urgent, text(failure))
+
+        chatRow().performClick()
+        chooseConversationManagement("Chat status")
+        urgent.assertIsSelected().performClick()
+        urgent.assertDoesNotExist()
+        chooseConversationManagement("Chat status")
+        node(keyDefined(SemanticsProperties.SelectableGroup))
+            .performScrollToNode(hasText("Clear status"))
+        text("Clear status").performClick()
+        waitText("Updated chat")
+        text("Clear status").assertDoesNotExist()
+        assertEquals(3, writes.get())
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w960dp-h800dp")
+    fun chatStatusKeepsTheFailureAndRetryWhenNarrowingHidesTheList() {
+        val events = chatApp.fixture.rowEventTail()
+        val writes = AtomicInteger()
+        interceptPersonalRename { request ->
+            if (writes.incrementAndGet() == 1) httpStatusResponse(400)
+            else {
+                val body = request.jsonCommandBody()
+                events += renamedChatEvent(24, body.str("title"), body.str("eventId"))
+                httpStatusResponse(204)
+            }
+        }
+        startList()
+        chatRow().performClick()
+        chooseRowManagement("Chat status")
+        text("Urgent").performClick()
+        val failure = str(R.string.chat_status_failed)
+        waitText(failure)
+
+        withQualifiers("en-rUS-w400dp-h800dp", recreate = ::recreate) {
+            tag("chat_list").assertDoesNotExist()
+            text(failure).assertIsDisplayed()
+            advance(FEEDBACK_TIMEOUT_MILLIS)
+            text(failure).assertDoesNotExist()
+            assertEquals(1, writes.get())
+            text("Urgent").assertIsDisplayed().assertIsEnabled().performClick()
+            waitText("🔥 Personal chat")
+            assertMissing(text("Urgent"), text(failure))
+            assertEquals(2, writes.get())
+        }
+    }
+
+    @Test
+    fun clearingStatusKeepsItsProgressRowWhenSyncRemovesTheEmoji() {
+        val events = chatApp.fixture.rowEventTail()
+        val started = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        interceptPersonalRename {
+            started.countDown()
+            awaitLatch(release)
+            httpStatusResponse(400)
+        }
+        startList()
+        events += renamedChatEvent(24, "🔥 Personal chat")
+        refreshWorkspaceChats()
+        awaitConfirmedTitle("🔥 Personal chat")
+        chooseRowManagement("Chat status")
+        node(keyDefined(SemanticsProperties.SelectableGroup))
+            .performScrollToNode(hasText("Clear status"))
+        val clear = text("Clear status")
+        val bounds = clear.bounds()
+        releaseLatches(release) {
+            clear.performClick()
+            waitLatch(started)
+            events += renamedChatEvent(25, "Synced chat")
+            refreshWorkspaceChats()
+            awaitConfirmedTitle("Synced chat")
+            clear.assertIsDisplayed().assertIsNotEnabled()
+            assertEquals(bounds, clear.bounds())
+            desc(UiR.string.settings_saving).assertIsDisplayed()
+        }
+        waitText(str(R.string.chat_status_failed))
+        clear.assertDoesNotExist()
+        text("Shipped").assertIsEnabled()
+        assertEquals("Synced chat", thread()?.title)
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w320dp-h400dp")
+    fun chatStatusUsesTheLatestTitleAndKeepsTheLastChoiceReachable() {
+        val events = chatApp.fixture.rowEventTail()
+        interceptPersonalRename { request ->
+            val body = request.jsonCommandBody()
+            events += renamedChatEvent(25, body.str("title"), body.str("eventId"))
+            httpStatusResponse(204)
+        }
+        startList()
+        chooseRowManagement("Chat status")
+        events += renamedChatEvent(24, "🇯🇵 ✅ New 👩🏽‍💻 title")
+        refreshWorkspaceChats()
+        awaitConfirmedTitle("🇯🇵 ✅ New 👩🏽‍💻 title")
+        val list = node(keyDefined(SemanticsProperties.SelectableGroup))
+        list.performScrollToNode(hasText("Current status"))
+        text("Current status").assertIsSelected()
+        list.performScrollToNode(hasText("Remove first emoji"))
+        text("Remove first emoji").assertIsDisplayed()
+        text("Shipped").assertIsDisplayed().performClick()
+        waitOne(hasChatRow() and hasText("🚀 ✅ New 👩🏽‍💻 title"))
+        text("Shipped").assertDoesNotExist()
+    }
+
+    @Test
     fun rejectedChatRenameKeepsEditingStateFromTheListAndConversation() = withKeyboardMode {
         val requests = AtomicInteger()
         interceptPersonalRename {
@@ -190,6 +334,7 @@ internal class ChatRenameFormRootTest : ChatListRootTestFixture() {
         val editor = node(hasSetTextAction() and hasContentDescription("New name"))
 
         fun rejectRename(proposed: String) {
+            text("Manage chat").performClick()
             text("Rename chat").performClick()
             val save = text("Save")
             save.assertIsNotEnabled()
@@ -246,13 +391,13 @@ internal class ChatRenameFormRootTest : ChatListRootTestFixture() {
     fun chatRenameUsesTheLatestConfirmedNameWhileKeepingEditsAndSelection() {
         val events = chatApp.fixture.rowEventTail()
         startList()
-        chooseRowAction("Rename chat")
+        chooseRowManagement("Rename chat")
         val editor = renameEditor()
         val save = text("Save")
         val saveBounds = save.bounds()
         text("Leading and trailing spaces are removed.").assertDoesNotExist()
         editor.performTextReplacement("")
-        val required = str(R.string.chat_rename_required)
+        val required = str(UiR.string.okou_name_required)
         text(required, useUnmergedTree = true).assertIsDisplayed()
         editor.assert(errorState(required))
         save.assertIsNotEnabled()
@@ -300,7 +445,7 @@ internal class ChatRenameFormRootTest : ChatListRootTestFixture() {
         val events = chatApp.fixture.rowEventTail()
         interceptPersonalRename { httpStatusResponse(400) }
         startList()
-        chooseRowAction("Rename chat")
+        chooseRowManagement("Rename chat")
         val editor = renameEditor()
         editor.performTextReplacement("First title")
         text("Save").performClick()
@@ -326,7 +471,7 @@ internal class ChatRenameFormRootTest : ChatListRootTestFixture() {
         }
         startList()
         chatRow().performClick()
-        openChatAction("Rename chat")
+        chooseConversationManagement("Rename chat")
         val editor = renameEditor()
         editor.performTextReplacement("Renamed conversation")
         text("Save").performClick()
@@ -350,7 +495,7 @@ internal class ChatRenameFormRootTest : ChatListRootTestFixture() {
 
         releaseLatches(releaseWrite) {
             val row = chatRow()
-            chooseRowAction("Rename chat")
+            chooseRowManagement("Rename chat")
             val editor = renameEditor()
             editor.performTextReplacement("Submitted title")
             text("Save").performClick()
@@ -362,7 +507,7 @@ internal class ChatRenameFormRootTest : ChatListRootTestFixture() {
 
             assertMissing(editor, text("Chat title saved"))
             row.assert(hasText("Newer title"))
-            chooseRowAction("Rename chat")
+            chooseRowManagement("Rename chat")
             editor.assertTextContains("Newer title")
             text("Save").assertIsNotEnabled()
         }
@@ -399,7 +544,7 @@ internal class ChatRenameFormRootTest : ChatListRootTestFixture() {
             }
         }
         startList()
-        chooseRowAction("Rename chat")
+        chooseRowManagement("Rename chat")
         val editor = renameEditor()
         editor.assertWidthIsEqualTo(608.dp)
         val bounds = editor.bounds()
@@ -451,7 +596,7 @@ internal class ChatRenameFormRootTest : ChatListRootTestFixture() {
             httpStatusResponse(204)
         }
         startList()
-        chooseRowAction("Rename chat")
+        chooseRowManagement("Rename chat")
         val editor = renameEditor()
         val save = text("Save")
         editor.performTextReplacement("Submitted title")
@@ -475,877 +620,13 @@ internal class ChatRenameFormRootTest : ChatListRootTestFixture() {
     @Config(qualifiers = "en-rUS-w760dp-h400dp")
     fun chatRenameKeepsTheEditorAndActionsReachableInAShortWindow() {
         startList()
-        chooseRowAction("Rename chat")
+        chooseRowManagement("Rename chat")
         assertDisplayed(renameEditor(), text("Save"), text("Cancel"))
         desc("Back").assertIsDisplayed().performClick()
         renameEditor().assertDoesNotExist()
         chatRow().assertIsDisplayed()
     }
-}
 
-internal abstract class ChatListRootTestFixture : MainActivityComposeFixture {
-    protected val animationScale = mutableFloatStateOf(1f)
-    private val motion =
-        object : MotionDurationScale {
-            override val scaleFactor: Float
-                get() = animationScale.floatValue
-        }
-
-    @get:Rule
-    override val compose = createAndroidComposeRule<MainActivity>(ComposeUiTestConfig(motion))
-    private var chatJob: Job? = null
-
-    internal val chatApp: ChatListApplication
-        get() = compose.activity.application as ChatListApplication
-
-    protected fun sessionReady() =
-        checkNotNull(
-            ViewModelProvider(compose.activity)[SessionModel::class.java].uiState.value.ready,
-        )
-
-    internal fun readySession() = compose.runOnIdle { sessionReady() }
-
-    protected fun startList(): ChatListApplication = chatApp.also {
-        it.responseGate.countDown()
-        awaitListAndNames()
-    }
-
-    protected fun awaitInlineLink(label: String): SemanticsNodeInteraction {
-        val link =
-            SemanticsMatcher.keyIsDefined(SemanticsProperties.LinkTestMarker) and
-                hasAnyAncestor(hasText(label, substring = true))
-        compose.waitUntil(10_000) {
-            compose.onAllNodes(link, useUnmergedTree = true).fetchSemanticsNodes().size == 1
-        }
-        return compose.onNode(link, useUnmergedTree = true)
-    }
-
-    @Before
-    fun retainActualOwnerForTeardown() {
-        desc("Chats").assertExists()
-        compose.runOnIdle { chatJob = sessionReady().chats.viewModelScope.coroutineContext[Job] }
-    }
-
-    @After
-    fun close() {
-        val app = chatApp
-        app.responseGate.countDown()
-        val failures = mutableListOf<Throwable>()
-        for (cleanup in
-            listOf<() -> Unit>(
-                { compose.activityRule.scenario.close() },
-                {
-                    compose.waitUntil(10_000) {
-                        shadowOf(Looper.getMainLooper()).idle()
-                        chatJob?.isCompleted != false
-                    }
-                },
-                { app.fixture.close() },
-                { app.cacheSnapshot.restore() },
-            )) {
-            try {
-                cleanup()
-            } catch (error: Throwable) {
-                failures += error
-            }
-        }
-        MultipleFailureException.assertEmpty(failures)
-    }
-
-    protected fun setResearchExpanded(expanded: Boolean) {
-        val project = hasText("Research")
-        val before = if (expanded) SemanticsActions.Expand else SemanticsActions.Collapse
-        val after = if (expanded) SemanticsActions.Collapse else SemanticsActions.Expand
-        tag("chat_list").performScrollToNode(project)
-        compose.onNode(project.and(SemanticsMatcher.keyIsDefined(before))).performClick()
-        compose.waitUntil(10_000) {
-            compose
-                .onAllNodes(project.and(SemanticsMatcher.keyIsDefined(after)))
-                .fetchSemanticsNodes()
-                .isNotEmpty()
-        }
-    }
-
-    protected fun awaitRowActionSettled(id: String) {
-        val menuAvailable =
-            hasTestTag("chat_$id").and(SemanticsMatcher.keyIsDefined(SemanticsActions.OnLongClick))
-        compose.waitUntil(10_000) {
-            compose.onAllNodes(menuAvailable).fetchSemanticsNodes().isNotEmpty()
-        }
-    }
-
-    protected fun RecordedRequest.jsonCommandBody() =
-        Json.parseToJsonElement(body.clone().readUtf8()).jsonObject
-
-    protected fun awaitListAndNames() {
-        compose.waitUntil(10_000) {
-            val state = currentList() ?: return@waitUntil false
-            state.confirmedAt != null &&
-                state.projectsPhase != ChatReadPhase.Loading &&
-                state.indicatorsPhase != ChatReadPhase.Loading
-        }
-    }
-
-    internal fun currentList() = compose.runOnIdle {
-        ViewModelProvider(compose.activity)[SessionModel::class.java]
-            .uiState
-            .value
-            .ready
-            ?.chats
-            ?.uiState
-            ?.value
-    }
-
-    protected fun refreshWorkspaceChats() {
-        compose.runOnIdle { sessionReady().chats.refresh() }
-    }
-}
-
-private fun stateDesc(value: String) =
-    SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, value)
-
-private fun errorState(message: String) =
-    SemanticsMatcher.expectValue(SemanticsProperties.Error, message)
-
-private fun keyDefined(key: SemanticsPropertyKey<*>) = SemanticsMatcher.keyIsDefined(key)
-
-private fun hasChatRow(id: String = CHAT_PERSONAL) = hasTestTag("chat_$id")
-
-private fun inTag(tag: String) = hasAnyAncestor(hasTestTag(tag))
-
-private fun inListFeedback() = inTag("chat_list_feedback")
-
-private fun inConversationFeedback() = inTag("conversation_feedback")
-
-private fun inSearchResults() = inTag("chat_search_results")
-
-private fun inDialog() = hasAnyAncestor(isDialog())
-
-private fun awaitLatch(latch: CountDownLatch) = check(latch.await(10, TimeUnit.SECONDS))
-
-private fun assertDisplayed(vararg nodes: SemanticsNodeInteraction) = nodes.forEach {
-    it.assertIsDisplayed()
-}
-
-private fun assertMissing(vararg nodes: SemanticsNodeInteraction) = nodes.forEach {
-    it.assertDoesNotExist()
-}
-
-private fun assertExists(vararg nodes: SemanticsNodeInteraction) = nodes.forEach {
-    it.assertExists()
-}
-
-private fun assertMinTouchTarget(bounds: DpRect) =
-    assertTrue(bounds.right - bounds.left >= 48.dp && bounds.bottom - bounds.top >= 48.dp)
-
-private fun idleForSeconds(seconds: Long) =
-    shadowOf(Looper.getMainLooper()).idleFor(seconds, TimeUnit.SECONDS)
-
-private fun SemanticsNodeInteraction.requestFocusAndAssert(): SemanticsNodeInteraction =
-    performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused()
-
-private fun SemanticsNodeInteraction.press(key: Key): SemanticsNodeInteraction = performKeyInput {
-    pressKey(key)
-}
-
-private fun SemanticsNodeInteraction.secondaryClick(): SemanticsNodeInteraction =
-    performMouseInput {
-        click(button = MouseButton.Secondary)
-    }
-
-private fun SemanticsNodeInteraction.replaceAndSelect(
-    text: String,
-    selection: TextRange,
-): SemanticsNodeInteraction {
-    performTextReplacement(text)
-    performTextInputSelection(selection)
-    return this
-}
-
-private fun SemanticsNodeInteraction.longPress(): SemanticsNodeInteraction = performTouchInput {
-    longClick()
-}
-
-private fun SemanticsNodeInteraction.longClickAction(): SemanticsNodeInteraction =
-    performSemanticsAction(SemanticsActions.OnLongClick)
-
-private fun SemanticsNodeInteraction.swipeArchive(): SemanticsNodeInteraction = performTouchInput {
-    swipe(center.copy(x = width * 0.8f), center)
-}
-
-private fun SemanticsNodeInteraction.focusAndPress(key: Key): SemanticsNodeInteraction {
-    performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused()
-    return press(key)
-}
-
-private fun SemanticsNodeInteraction.bounds() = getUnclippedBoundsInRoot()
-
-private fun SemanticsNodeInteraction.topPx() = fetchSemanticsNode().boundsInRoot.top
-
-private fun SemanticsNodeInteraction.selectionRange(): TextRange =
-    fetchSemanticsNode().config[SemanticsProperties.TextSelectionRange]
-
-private fun JsonObject.str(key: String) = getValue(key).jsonPrimitive.content
-
-private fun RecordedRequest.commandEventId() =
-    Json.parseToJsonElement(body.clone().readUtf8()).jsonObject.str("eventId")
-
-private fun RecordedRequest.lastSegment() = requestUrl?.pathSegments?.lastOrNull()
-
-private fun RecordedRequest.queryParam(name: String) = requestUrl?.queryParameter(name)
-
-internal inline fun ChatListRootTestFixture.withKeyboardMode(
-    recreate: Boolean = true,
-    block: (ChatListApplication) -> Unit,
-) = compose.withKeyboardInput(recreate) { block(chatApp) }
-
-internal inline fun ChatListRootTestFixture.withManualClock(block: () -> Unit) =
-    compose.runWithManualClock(block)
-
-private fun ChatListRootTestFixture.text(@StringRes id: Int) = text(str(id))
-
-private fun ChatListRootTestFixture.desc(@StringRes id: Int) = desc(str(id))
-
-private fun ChatListRootTestFixture.waitLatch(
-    latch: CountDownLatch,
-    timeoutMillis: Long = 10_000,
-) = waitIdle(timeoutMillis) { latch.count == 0L }
-
-private fun ChatListRootTestFixture.waitText(
-    text: String,
-    substring: Boolean = false,
-    timeoutMillis: Long = 10_000,
-) = waitOne(hasText(text, substring = substring), timeoutMillis)
-
-private fun ChatListRootTestFixture.openPersonalChat() {
-    text("Personal chat").performClick()
-}
-
-private fun ChatListRootTestFixture.openFind(query: String? = null): SemanticsNodeInteraction {
-    openChatAction("Find messages")
-    return tag("conversation_find_query").apply { if (query != null) performTextInput(query) }
-}
-
-private fun ChatListRootTestFixture.thread(id: String = CHAT_PERSONAL) =
-    currentList()?.threads?.singleOrNull { it.id == id }
-
-private fun ChatListRootTestFixture.confirmedThread(id: String = CHAT_PERSONAL) =
-    currentList()?.confirmedThreads?.singleOrNull { it.id == id }
-
-internal fun ChatListRootTestFixture.messageInput() =
-    node(hasTestTag("message_input") and hasSetTextAction())
-
-internal fun ChatListRootTestFixture.clickBack() {
-    desc("Back").performClick()
-}
-
-internal fun ChatListRootTestFixture.scrollListTo(matcher: SemanticsMatcher) {
-    tag("chat_list").performScrollToNode(matcher)
-}
-
-internal fun ChatListRootTestFixture.chooseRowAction(label: String, id: String = CHAT_PERSONAL) {
-    chatRow(id).longPress()
-    text(label).performClick()
-}
-
-internal fun ChatListRootTestFixture.confirmProjectDelete(
-    trigger: SemanticsNodeInteraction = text("Research"),
-    viaSecondaryClick: Boolean = false,
-) {
-    if (viaSecondaryClick) trigger.performMouseInput { click(button = MouseButton.Secondary) }
-    else trigger.longPress()
-    text("Delete Project").performClick()
-    text("Delete Project?").assertIsDisplayed()
-    text("Delete Project").performClick()
-}
-
-internal fun ChatListRootTestFixture.awaitConfirmedTitle(
-    title: String,
-    id: String = CHAT_PERSONAL,
-) = waitFor {
-    currentList()?.confirmedThreads?.any { it.id == id && it.title == title } == true
-}
-
-internal fun ChatListRootTestFixture.awaitHistoryPhase(phase: HistoryPhase) {
-    val history = readySession().chats.history
-    waitFor { compose.runOnIdle { history.uiState.value.phase == phase } }
-}
-
-internal fun ChatListRootTestFixture.pressSystemBack() {
-    compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
-}
-
-internal fun ChatListRootTestFixture.openFilter(label: String) {
-    desc("Filter").performClick()
-    text(label).performClick()
-}
-
-internal fun ChatListRootTestFixture.openChatAction(label: String) {
-    desc("Chat actions").performClick()
-    text(label).performClick()
-}
-
-internal fun ChatListRootTestFixture.openWorkspaceSearch(
-    type: String? = null,
-    query: String? = null,
-) {
-    desc("Search workspace").performClick()
-    if (type != null) tag("search_type_$type").performClick()
-    if (query != null) tag("chat_search_query").performTextInput(query)
-}
-
-internal fun ChatListRootTestFixture.chatRow(id: String = CHAT_PERSONAL) = tag("chat_$id")
-
-internal fun ChatListRootTestFixture.waitFor(
-    timeoutMillis: Long = 10_000,
-    condition: () -> Boolean,
-) = compose.waitUntil(timeoutMillis, condition)
-
-internal fun ChatListRootTestFixture.waitOne(
-    matcher: SemanticsMatcher,
-    timeoutMillis: Long = 10_000,
-) = compose.waitUntilExactlyOneExists(matcher, timeoutMillis)
-
-internal fun ChatListRootTestFixture.waitAnyText(
-    text: String,
-    substring: Boolean = false,
-    timeoutMillis: Long = 10_000,
-) =
-    compose.waitUntil(timeoutMillis) {
-        compose.onAllNodesWithText(text, substring = substring).fetchSemanticsNodes().isNotEmpty()
-    }
-
-internal fun projectJson(
-    id: String = CHAT_PROJECT,
-    name: String = "Research",
-    sortOrder: String? = null,
-    archived: Boolean? = null,
-): String {
-    val rank = sortOrder?.let { ""","sortOrder":"$it"""" }.orEmpty()
-    val archivedField = archived?.let { ""","archived":$it""" }.orEmpty()
-    return """{"id":"$id","name":"$name"$rank$archivedField,"createdAt":"$CHAT_DATE","updatedAt":"$CHAT_DATE"}"""
-}
-
-internal fun projectsSnapshotJson(vararg projects: String): MockResponse =
-    jsonResponse(
-        """{"projects":[${projects.joinToString(",")}],"latestEventId":null,"latestSeqId":0}""",
-    )
-
-internal fun projectEventJson(
-    id: String,
-    seq: Long,
-    projectId: String,
-    kind: String,
-    name: String? = null,
-    extra: String = "",
-): String {
-    val nameField = if (name == null) "null" else "\"$name\""
-    return """{"id":"$id","seqId":$seq,"projectId":"$projectId","kind":"$kind","name":$nameField,"createdAt":"$CHAT_DATE"$extra}"""
-}
-
-internal fun ChatListApiFixture.projectEventTail(): MutableList<Pair<Long, String>> {
-    val events = CopyOnWriteArrayList<Pair<Long, String>>()
-    projectEvents = { request ->
-        val since = request.queryParam("sinceSeqId")?.toLong() ?: 0L
-        val tail = events.filter { it.first > since }.joinToString(",") { it.second }
-        jsonResponse("""{"events":[$tail],"hasMore":false}""")
-    }
-    return events
-}
-
-internal fun ChatListApiFixture.setInitialEvents(events: String) {
-    this.events = { request ->
-        val rows = if (request.queryParam("sinceSeqId") == null) events else ""
-        jsonResponse("""{"events":[$rows],"hasMore":false}""")
-    }
-}
-
-internal fun ChatListApiFixture.setInitialEvents(events: List<String>) =
-    setInitialEvents(events.joinToString(","))
-
-internal fun ChatListApiFixture.setEmptyCatchUp() {
-    historyCatchUp = { jsonResponse("""{"events":{},"notFoundThreads":[]}""") }
-}
-
-internal fun ChatListApiFixture.holdProjectDelete(
-    code: Int,
-    retryAfter: String? = null,
-    onHit: (RecordedRequest) -> Unit = {},
-): Pair<CountDownLatch, CountDownLatch> {
-    val started = CountDownLatch(1)
-    val release = CountDownLatch(1)
-    interceptCommandPath("/api/projects/$CHAT_PROJECT", method = "DELETE") { request ->
-        onHit(request)
-        started.countDown()
-        release.await()
-        httpStatusResponse(code, retryAfter)
-    }
-    return started to release
-}
-
-internal fun ChatListApiFixture.interceptThreadHistory(
-    threadId: String = CHAT_PERSONAL,
-    handler: (RecordedRequest, (RecordedRequest) -> MockResponse) -> MockResponse,
-) {
-    val previous = historyRows
-    historyRows = { request ->
-        if (request.requestUrl?.pathSegments?.getOrNull(2) == threadId) handler(request, previous)
-        else previous(request)
-    }
-}
-
-private fun ChatListApiFixture.interceptThread(
-    action: String? = null,
-    threadId: String = CHAT_PERSONAL,
-    method: String? = null,
-    handler: (RecordedRequest) -> MockResponse?,
-) =
-    interceptCommandPath(
-        if (action == null) "/api/chat-threads/$threadId"
-        else "/api/chat-threads/$threadId/$action",
-        method = method,
-        handler = handler,
-    )
-
-private fun renamedChatEvent(
-    seq: Long,
-    title: String,
-    id: String = "000000${seq.toString().padStart(2, '0')}-0000-4000-8000-000000000000",
-) =
-    seq to
-        chatEventWire(id = id, seq = seq, thread = CHAT_PERSONAL, kind = "renamed", title = title)
-
-private fun projectChatEvent(
-    seq: Long = 23,
-    title: String = "Project chat",
-    id: String = "77777777-7777-4777-8777-777777777777",
-) =
-    chatEventWire(
-        id = id,
-        seq = seq,
-        thread = CHAT_IN_PROJECT,
-        extra = ",\"projectId\":\"$CHAT_PROJECT\"",
-        title = title,
-    )
-
-private fun completedEventWire(
-    id: String = HISTORY_LAST_EVENT,
-    seq: Long = 37,
-    thread: String = CHAT_PERSONAL,
-    run: String? = HISTORY_RUN,
-    createdAt: String = CHAT_DATE,
-) = historyEventWire(id, seq, thread, "run.completed", "null", run = run, createdAt = createdAt)
-
-private fun promptEventWire(
-    id: String,
-    seq: Long,
-    text: String,
-    thread: String = CHAT_PERSONAL,
-    run: String? = HISTORY_RUN,
-    revoke: String? = null,
-) =
-    historyEventWire(
-        id = id,
-        seq = seq,
-        thread = thread,
-        type = "input.prompt",
-        payload = """{"userMessage":{"version":1,"parts":[{"type":"text","text":"$text"}]}}""",
-        run = run,
-        revoke = revoke,
-    )
-
-private fun unreadIndicatorsResponse(
-    thread: String? = CHAT_IN_PROJECT,
-    at: String = CHAT_DATE,
-): MockResponse =
-    if (thread == null) jsonResponse("""{"threads":{},"unreadAt":{}}""")
-    else jsonResponse("""{"threads":{"$thread":"unread"},"unreadAt":{"$thread":"$at"}}""")
-
-private fun historyRowsResponse(
-    rows: String,
-    lastEventId: String = HISTORY_LAST_EVENT,
-    lastSeqId: Long = 37,
-): MockResponse =
-    jsonResponse(
-        """{"rows":[$rows],"cursor":{"lastEventId":"$lastEventId","lastSeqId":$lastSeqId},"hasMore":false}""",
-    )
-
-internal fun ChatListApiFixture.installArchiveCommands(
-    threadId: String = CHAT_PERSONAL,
-    extra: MutableList<Pair<Long, String>>.(RecordedRequest) -> MockResponse? = { null },
-): MutableList<Pair<Long, String>> {
-    val events = rowEventTail()
-    val nextSeq = AtomicLong(24)
-    commandResponse = { request ->
-        when (request.requestUrl?.encodedPath) {
-            "/api/chat-threads/$threadId/archive" -> {
-                val seq = nextSeq.getAndIncrement()
-                events += seq to request.rowEvent(seq, threadId, "archived")
-                httpStatusResponse(204)
-            }
-            "/api/chat-threads/$threadId/unarchive" -> {
-                val seq = nextSeq.getAndIncrement()
-                events += seq to request.rowEvent(seq, threadId, "unarchived")
-                httpStatusResponse(204)
-            }
-            else -> events.extra(request)
-        }
-    }
-    return events
-}
-
-private fun numberedChatEvents(
-    range: IntRange,
-    titlePrefix: String,
-    idPrefix: String = "61000000",
-    threadPrefix: String = "62000000",
-    extraFor: (Int) -> String = { "" },
-): String =
-    range.joinToString(",") { index ->
-        val suffix = index.toString().padStart(12, '0')
-        chatEventWire(
-            id = "$idPrefix-0000-4000-8000-$suffix",
-            seq = index.toLong(),
-            thread = "$threadPrefix-0000-4000-8000-$suffix",
-            title = "$titlePrefix $index",
-            extra = extraFor(index),
-        )
-    }
-
-private fun searchMessageResult(
-    content: String,
-    ranges: List<Pair<Int, Int>>,
-    role: String = "assistant",
-    seqId: Int = 23,
-    agentName: String? = "Okou",
-): String {
-    val agent = agentName?.let { """"agentName":"$it",""" }.orEmpty()
-    val rangeJson = ranges.joinToString(",") { (s, e) -> """{"start":$s,"end":$e}""" }
-    return """{"chatThreadId":"$CHAT_PERSONAL",$agent"matchedMessage":{"chatThreadId":"$CHAT_PERSONAL","role":"$role","content":${JsonPrimitive(content)},"createdAt":"$CHAT_DATE","seqId":$seqId,"runId":"$HISTORY_RUN"},"matchedRanges":[$rangeJson]}"""
-}
-
-private fun searchMessagesResponse(vararg items: String): MockResponse =
-    jsonResponse("""{"results":[${items.joinToString(",")}]}""")
-
-private fun searchMessageResponse(
-    content: String,
-    ranges: List<Pair<Int, Int>>,
-    seqId: Int = 23,
-    agentName: String? = "Okou",
-): MockResponse =
-    searchMessagesResponse(
-        searchMessageResult(content, ranges, seqId = seqId, agentName = agentName),
-    )
-
-@RunWith(RobolectricTestRunner::class)
-@Config(
-    sdk = [35],
-    qualifiers = "en-rUS-w1000dp-h800dp",
-    application = ChatListDraftApplication::class,
-)
-internal class ChatListDraftRootTest : ChatListRootTestFixture() {
-    @Test
-    @GraphicsMode(GraphicsMode.Mode.NATIVE)
-    fun wideSingleLineComposerMatchesTheFloatingActionHeightAndBottom() {
-        startList()
-        val newChat = node(hasText("New chat") and hasClickAction())
-        val composer = tag("chat_input_card", useUnmergedTree = true)
-        val editor = hasTestTag("message_input") and hasSetTextAction()
-        fun assertAligned() {
-            waitOne(editor)
-            val action = newChat.assertIsDisplayed().bounds()
-            val card = composer.assertIsDisplayed().bounds()
-            assertEquals(56.dp, action.bottom - action.top)
-            assertEquals(action.top, card.top)
-            assertEquals(action.bottom, card.bottom)
-        }
-        assertAligned()
-
-        chatRow().performClick().assertIsSelected()
-        assertAligned()
-        node(editor).performTextInput("Draft")
-        assertAligned()
-    }
-
-    @Test
-    fun openedChatsDraftReadUpdatesTheMarkerAfterAnOlderIndex() {
-        val webDraft = "Draft saved on Web"
-        val app = startList()
-        waitFor { currentList()?.draftThreadIds?.isEmpty() == true }
-
-        val glyph =
-            node(
-                hasTestTag("chat_draft_icon") and inTag("chat_$CHAT_PERSONAL"),
-                useUnmergedTree = true,
-            )
-        glyph.assertDoesNotExist()
-        app.fixture.setThreadDraft(CHAT_PERSONAL, webDraft)
-        chatRow().performClick().assertIsSelected()
-        waitOne(hasTestTag("message_input") and hasSetTextAction() and hasText(webDraft))
-        glyph.assertIsDisplayed()
-    }
-
-    @Test
-    fun draftMarkerAppearsBesideTheTitleAndKeepsTheActivityState() {
-        val app = chatApp
-        app.fixture.setThreadDraft(CHAT_PERSONAL, "Existing draft")
-        val releaseIndex = CountDownLatch(1)
-        app.fixture.draftIndex = {
-            releaseIndex.await()
-            jsonResponse("""{"draftThreadIds":["$CHAT_PERSONAL"]}""")
-        }
-        val inRow = inTag("chat_$CHAT_PERSONAL")
-        val row = chatRow()
-        val title = node(hasText("Personal chat") and inRow, useUnmergedTree = true)
-        val glyph = node(hasTestTag("chat_draft_icon") and inRow, useUnmergedTree = true)
-        releaseLatches(releaseIndex) {
-            startList()
-            glyph.assertDoesNotExist()
-            val before = title.bounds()
-            val rowBounds = row.bounds()
-            assertEquals(16.dp, before.left - rowBounds.left)
-            assertEquals(56.dp, rowBounds.bottom - rowBounds.top)
-            val activity = row.fetchSemanticsNode().config[SemanticsProperties.StateDescription]
-
-            releaseIndex.countDown()
-            waitFor { currentList()?.draftThreadIds == setOf(CHAT_PERSONAL) }
-            row.performClick().assertIsSelected()
-            val icon = glyph.bounds()
-            val marked = title.bounds()
-            assertEquals(18.dp, icon.right - icon.left)
-            assertEquals(8.dp, marked.left - icon.right)
-            assertEquals(26.dp, marked.left - before.left)
-            assertEquals(rowBounds, row.bounds())
-            assertEquals(
-                "$activity, Has draft",
-                row.fetchSemanticsNode().config[SemanticsProperties.StateDescription],
-            )
-
-            val editor = messageInput()
-            waitOne(hasTestTag("message_input") and hasSetTextAction())
-            editor.performTextInput("A local draft")
-            editor.performTextReplacement("")
-            glyph.assertDoesNotExist()
-            assertEquals(before.left, title.bounds().left)
-            assertEquals(
-                activity,
-                row.fetchSemanticsNode().config[SemanticsProperties.StateDescription],
-            )
-            editor.performTextInput("A local draft")
-            glyph.assertExists()
-        }
-    }
-
-    @Test
-    @Config(qualifiers = "en-rUS-w412dp-h780dp")
-    fun notificationForOpenChatExitsShareSelectionAndRevealsTheRun() {
-        val olderPrompt = "The notification target"
-        withShareConversation(
-            precedingPrompts = listOf(olderPrompt) + List(16) { "Later prompt ${it + 1}" },
-            keyboard = true,
-        ) {
-            val chatActions = desc("Chat actions").requestFocusAndAssert()
-            openShareSelection()
-            desc("Close").assertIsFocused()
-            text(olderPrompt).assertDoesNotExist()
-
-            tapNotification(CHAT_PERSONAL)
-
-            awaitRunAnchor()
-            text(olderPrompt).assertIsDisplayed()
-            text("Selected: 0").assertDoesNotExist()
-            text("Keep this draft").assertIsDisplayed()
-            chatActions.assertIsNotFocused()
-            assertNull(readySession().chats.shareVisit.value)
-        }
-    }
-
-    @Test
-    @Config(qualifiers = "en-rUS-w412dp-h780dp")
-    fun notificationForOpenChatClosesReplyShareWithoutReturningFocus() =
-        withShareConversation(keyboard = true) {
-            val shareReply = desc("Share reply").requestFocusAndAssert()
-            openReplyShare()
-            text("Only me").assertIsFocused()
-
-            tapNotification(CHAT_PERSONAL)
-
-            awaitRunAnchor()
-            tag("conversation_share_panel").assertDoesNotExist()
-            text("Keep this draft").assertIsDisplayed()
-            shareReply.assertIsNotFocused()
-            assertNull(readySession().chats.shareVisit.value)
-            openReplyShare()
-        }
-
-    @Test
-    @Config(qualifiers = "en-rUS-w412dp-h780dp")
-    fun openingReplyShareDuringNotificationLookupKeepsTheCurrentChat() = withShareConversation {
-        val destination = "aac21e05-9fce-4846-b127-bdcc18000001"
-        val started = CountDownLatch(1)
-        val resolve = CountDownLatch(1)
-        val events =
-            chatApp.fixture.rowEventTail {
-                started.countDown()
-                resolve.await()
-            }
-        events +=
-            24L to
-                chatEventWire(
-                    id = "aac21e05-9fce-4846-b127-bdcc18000002",
-                    seq = 24,
-                    thread = destination,
-                    title = "Notification destination",
-                )
-        releaseLatches(resolve) {
-            tapNotification(destination)
-            waitFor(5_000) { started.count == 0L }
-            assertEquals(destination, chatApp.notificationTaps.pending.value?.threadId)
-
-            openReplyShare()
-            resolve.countDown()
-            waitFor(5_000) {
-                shadowOf(Looper.getMainLooper()).idle()
-                readySession().chats.uiState.value.threads.any { it.id == destination }
-            }
-
-            tag("conversation_share_panel").assertIsDisplayed()
-            text("Personal chat").assertIsDisplayed()
-            assertEquals(CHAT_PERSONAL, readySession().chats.shareVisit.value?.threadId)
-            assertNull(chatApp.notificationTaps.pending.value)
-        }
-    }
-
-    @Test
-    @Config(qualifiers = "en-rUS-w412dp-h780dp")
-    fun notificationForAnotherChatExitsShareSelection() = withShareConversation {
-        openShareSelection()
-
-        tapNotification(CHAT_IN_PROJECT)
-
-        awaitRunAnchor()
-        text("Project chat").assertIsDisplayed()
-        text("Selected: 0").assertDoesNotExist()
-        assertNull(readySession().chats.shareVisit.value)
-    }
-
-    @Test
-    @Config(qualifiers = "en-rUS-w412dp-h780dp")
-    fun incomingSystemShareClosesReplyShareAndOpensTheNewChatDraft() = withShareConversation {
-        openReplyShare()
-
-        val sharedText = "Shared to a new chat"
-        compose.runOnIdle { chatApp.incomingShares.submit(IncomingShare(text = sharedText)) }
-
-        waitAnyText(sharedText)
-        tag("message_input").assertTextContains(sharedText)
-        tag("conversation_share_panel").assertDoesNotExist()
-        assertNull(readySession().chats.shareVisit.value)
-    }
-
-    @Test
-    @Config(qualifiers = "en-rUS-w400dp-h800dp")
-    fun missingEmailAppShowsFeedbackInTheOriginatingConversation() {
-        val app = chatApp
-        app.fixture.historyReply = "Contact [Email support](mailto:support@example.org)."
-        startList()
-        openPersonalChat()
-        val reply = "Contact Email support."
-        waitText(reply)
-
-        val android = shadowOf(app)
-        android.checkActivities(true)
-        try {
-            text(reply).performFirstLinkClick()
-            val feedback =
-                hasText(str(UiR.string.mail_app_unavailable)) and inConversationFeedback()
-            waitOne(feedback)
-            node(feedback).assertIsDisplayed()
-        } finally {
-            android.checkActivities(false)
-        }
-    }
-
-    @Test
-    @Config(qualifiers = "en-rUS-w400dp-h800dp")
-    fun missingBrowserLeavesTheWalletCardInPlaceAndShowsConversationFeedback() {
-        val app = chatApp
-        app.fixture.historyReply =
-            "https://hooks.stripe.com/3d_secure_2/hosted/example?signature=a_"
-        startList()
-        openPersonalChat()
-        val label = str(R.string.handoff_wallet_open_link)
-        waitText(label)
-        val button = text(label).assertIsDisplayed()
-        val card = tag("conversation_handoff")
-        val cardHeight = card.bounds().height
-        val feedback = hasText(str(UiR.string.browser_unavailable)) and inConversationFeedback()
-
-        val android = shadowOf(app)
-        android.checkActivities(true)
-        try {
-            button.performClick()
-            waitOne(feedback)
-            node(feedback).assertIsDisplayed()
-            assertEquals(cardHeight, card.bounds().height)
-        } finally {
-            android.checkActivities(false)
-        }
-    }
-
-    private fun withShareConversation(
-        precedingPrompts: List<String>? = null,
-        keyboard: Boolean = false,
-        block: () -> Unit,
-    ) {
-        if (precedingPrompts == null) ConversationShareApiFixture(chatApp.fixture)
-        else ConversationShareApiFixture(chatApp.fixture, precedingPrompts = precedingPrompts)
-        val openAndRun = {
-            chatApp.responseGate.countDown()
-            waitAnyText("Personal chat")
-            openPersonalChat()
-            waitAnyText(SHARE_ANSWER)
-            waitAnyText("Keep this draft")
-            block()
-        }
-        if (keyboard) compose.withKeyboardInput(recreate = true, block = openAndRun)
-        else openAndRun()
-    }
-
-    private fun openShareSelection() {
-        openChatAction("Share conversation")
-        waitAnyText("Selected: 0")
-    }
-
-    private fun openReplyShare() {
-        desc("Share reply").performClick()
-        waitAnyText("Who can view")
-    }
-
-    private fun tapNotification(threadId: String) {
-        compose.runOnIdle {
-            chatApp.notificationTaps.submit(
-                NotificationDestination(
-                    userId = "user-a",
-                    workspaceId = "org-a",
-                    threadId = threadId,
-                    runId = HISTORY_RUN,
-                    notificationId = "share-routing-notification",
-                ),
-            )
-        }
-    }
-
-    private fun awaitRunAnchor() {
-        val anchor = hasTestTag("conversation_find_hit")
-        waitOne(anchor, 5_000)
-        node(anchor).assertIsDisplayed()
-    }
-}
-
-@RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35], qualifiers = "en-rUS-w400dp-h800dp", application = ChatListApplication::class)
-internal class ChatListSyncAndRecoveryRootTest : ChatListRootTestFixture() {
     private val unreadRow = stateDesc("Unread")
 
     private fun chatsModel() = readySession().chats
@@ -1655,152 +936,835 @@ internal class ChatListSyncAndRecoveryRootTest : ChatListRootTestFixture() {
         tag("chat_list").assertIsFocused()
         back.assertDoesNotExist()
     }
+}
 
-    @Test
-    fun emptyInboxWaitsForProjectsAndRecoversFromTheirFirstFailure() {
-        val finishProjects = CountDownLatch(1)
-        val fixture = chatApp.fixture
-        fixture.events = { jsonResponse("""{"events":[],"hasMore":false}""") }
-        fixture.projects = {
-            awaitLatch(finishProjects)
-            httpStatusResponse(400)
-        }
-        val loading = hasContentDescription(str(R.string.chat_loading))
-        val inboxEmpty = text(R.string.chat_empty)
-        val failure = hasTestTag("content-read-failure-illustration")
-        val sitting = tag("content-empty-illustration")
+internal abstract class ChatListRootTestFixture : MainActivityComposeFixture {
+    protected val motion = TestMotionDurationScale()
 
-        releaseLatches(finishProjects) {
-            chatApp.responseGate.countDown()
-            waitFor { currentList()?.confirmedAt != null }
-            waitOne(loading, 5_000)
-            assertMissing(inboxEmpty, sitting)
-            openFilter("Archived")
-            assertDisplayed(text("No archived chats"), sitting)
-            text("Back to Inbox").performClick()
+    @get:Rule
+    override val compose = createAndroidComposeRule<MainActivity>(ComposeUiTestConfig(motion))
+    private var chatJob: Job? = null
 
-            finishProjects.countDown()
-            waitOne(failure, 5_000)
-            assertDisplayed(node(failure), text(UiR.string.composer_new))
-            assertMissing(
-                node(loading),
-                inboxEmpty,
-                sitting,
-                text(R.string.chat_metadata_unavailable),
-            )
+    internal val chatApp: ChatListApplication
+        get() = compose.activity.application as ChatListApplication
 
-            fixture.projects = { projectsSnapshotJson() }
-            refreshWorkspaceChats()
-            waitText(str(R.string.chat_empty), timeoutMillis = 5_000)
-            assertDisplayed(inboxEmpty, sitting)
-            node(failure).assertDoesNotExist()
-        }
+    protected fun sessionReady() =
+        checkNotNull(
+            ViewModelProvider(compose.activity)[SessionModel::class.java].uiState.value.ready,
+        )
+
+    internal fun readySession() = compose.runOnIdle { sessionReady() }
+
+    protected fun startList(): ChatListApplication = chatApp.also {
+        it.responseGate.countDown()
+        awaitListAndNames()
     }
 
-    @Test
-    fun aTerminalIndicatorFailureNotifiesWhenTheFirstListArrives() {
-        val finishList = CountDownLatch(1)
-        val fixture = chatApp.fixture
-        val listEvents = fixture.events
-        fixture.events = { request ->
-            awaitLatch(finishList)
-            listEvents(request)
+    protected fun awaitInlineLink(label: String): SemanticsNodeInteraction {
+        val link =
+            SemanticsMatcher.keyIsDefined(SemanticsProperties.LinkTestMarker) and
+                hasAnyAncestor(hasText(label, substring = true))
+        compose.waitUntil(10_000) {
+            compose.onAllNodes(link, useUnmergedTree = true).fetchSemanticsNodes().size == 1
         }
-        fixture.indicators = { httpStatusResponse(400) }
-        val snackbar = hasText(str(R.string.chat_refresh_failed)) and inListFeedback()
-
-        releaseLatches(finishList) {
-            chatApp.responseGate.countDown()
-            waitFor { currentList()?.indicatorsPhase == ChatReadPhase.Failed }
-            assertNull(currentList()?.confirmedAt)
-            text(R.string.chat_refresh_failed).assertDoesNotExist()
-
-            finishList.countDown()
-            awaitListAndNames()
-            text("Personal chat").assertIsDisplayed()
-            waitOne(snackbar, 5_000)
-            node(snackbar).assertIsDisplayed()
-        }
+        return compose.onNode(link, useUnmergedTree = true)
     }
 
-    @Test
-    fun aLateProjectFailureDoesNotNotifyAfterReturningToTheList() {
-        val fixture = startList().fixture
-        val started = CountDownLatch(1)
-        val finishProject = CountDownLatch(1)
-        fixture.projectEvents = {
-            started.countDown()
-            awaitLatch(finishProject)
-            httpStatusResponse(400)
-        }
-        val snackbar = hasText(str(R.string.chat_metadata_unavailable)) and inListFeedback()
-
-        releaseLatches(finishProject) {
-            refreshWorkspaceChats()
-            waitLatch(started)
-            openPersonalChat()
-            tag("conversation").assertIsDisplayed()
-            tag("chat_list").assertDoesNotExist()
-            clickBack()
-            text("Personal chat").assertIsDisplayed()
-
-            finishProject.countDown()
-            waitFor { currentList()?.projectsPhase == ChatReadPhase.Failed }
-            text(R.string.chat_metadata_unavailable).assertDoesNotExist()
-
-            refreshWorkspaceChats()
-            waitOne(snackbar, 5_000)
-            node(snackbar).assertIsDisplayed()
-        }
+    @Before
+    fun retainActualOwnerForTeardown() {
+        desc("Chats").assertExists()
+        compose.runOnIdle { chatJob = sessionReady().chats.viewModelScope.coroutineContext[Job] }
     }
 
-    @Test
-    @Config(
-        qualifiers = "en-rUS-w320dp-h800dp",
-        application = AssistantRecoveryFirstReadApplication::class,
-    )
-    fun recoveryDetailsUseDelayedAccessibleFeedbackWithMotionDisabled() {
-        val app = compose.activity.application as AssistantRecoveryFirstReadApplication
-        startList()
-        val recovery = compose.runOnIdle {
-            animationScale.floatValue = 0f
-            val workspace = sessionReady()
-            // Let the app load history before measuring the card's presentation.
-            val chat = workspace.chats.uiState.value.threads.single { it.id == CHAT_PERSONAL }
-            workspace.chats.history.open(chat)
-            workspace.recovery
-        }
-        val skeleton = tag("assistant_recovery_skeleton")
-        val loadingLabel = "Loading recovery options…"
-        val action = hasText("Continue") and hasClickAction()
-        try {
-            compose.waitUntil("Recovery details are pending", 10_000) {
-                compose.runOnIdle { recovery.uiState.value.phase == ChatReadPhase.Loading }
-            }
-            withManualClock {
-                openPersonalChat()
-                waitFor {
-                    compose.mainClock.advanceTimeByFrame()
-                    compose
-                        .onAllNodesWithText("Time limit reached")
-                        .fetchSemanticsNodes()
-                        .isNotEmpty()
+    @After
+    fun close() {
+        val app = chatApp
+        app.responseGate.countDown()
+        runAllCleanups(
+            { compose.activityRule.scenario.close() },
+            {
+                compose.waitUntil(10_000) {
+                    shadowOf(Looper.getMainLooper()).idle()
+                    chatJob?.isCompleted != false
                 }
-                advance(208)
-                assertMissing(text(loadingLabel), skeleton, node(action))
+            },
+            { app.fixture.close() },
+            { app.cacheSnapshot.restore() },
+        )
+    }
 
-                advance(80)
-                skeleton.assertContentDescriptionEquals(loadingLabel).assertIsDisplayed()
-                text(loadingLabel).assertDoesNotExist()
+    protected fun setResearchExpanded(expanded: Boolean) {
+        val project = hasText("Research")
+        val before = if (expanded) SemanticsActions.Expand else SemanticsActions.Collapse
+        val after = if (expanded) SemanticsActions.Collapse else SemanticsActions.Expand
+        tag("chat_list").performScrollToNode(project)
+        compose.onNode(project.and(SemanticsMatcher.keyIsDefined(before))).performClick()
+        compose.waitUntil(10_000) {
+            compose
+                .onAllNodes(project.and(SemanticsMatcher.keyIsDefined(after)))
+                .fetchSemanticsNodes()
+                .isNotEmpty()
+        }
+    }
+
+    protected fun awaitRowActionSettled(id: String) {
+        val menuAvailable =
+            hasTestTag("chat_$id").and(SemanticsMatcher.keyIsDefined(SemanticsActions.OnLongClick))
+        compose.waitUntil(10_000) {
+            compose.onAllNodes(menuAvailable).fetchSemanticsNodes().isNotEmpty()
+        }
+    }
+
+    protected fun RecordedRequest.jsonCommandBody() =
+        Json.parseToJsonElement(body.clone().readUtf8()).jsonObject
+
+    protected fun awaitListAndNames() {
+        compose.waitUntil(10_000) {
+            val state = currentList() ?: return@waitUntil false
+            state.confirmedAt != null &&
+                state.projectsPhase != ChatReadPhase.Loading &&
+                state.indicatorsPhase != ChatReadPhase.Loading
+        }
+    }
+
+    internal fun currentList() = compose.runOnIdle {
+        ViewModelProvider(compose.activity)[SessionModel::class.java]
+            .uiState
+            .value
+            .ready
+            ?.chats
+            ?.uiState
+            ?.value
+    }
+
+    protected fun refreshWorkspaceChats() {
+        compose.runOnIdle { sessionReady().chats.refresh() }
+    }
+}
+
+private fun stateDesc(value: String) =
+    SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, value)
+
+private fun errorState(message: String) =
+    SemanticsMatcher.expectValue(SemanticsProperties.Error, message)
+
+private fun keyDefined(key: SemanticsPropertyKey<*>) = SemanticsMatcher.keyIsDefined(key)
+
+private fun hasChatRow(id: String = CHAT_PERSONAL) = hasTestTag("chat_$id")
+
+private fun inTag(tag: String) = hasAnyAncestor(hasTestTag(tag))
+
+private fun inListFeedback() = inTag("chat_list_feedback")
+
+private fun inConversationFeedback() = inTag("conversation_feedback")
+
+private fun inSearchResults() = inTag("chat_search_results")
+
+private fun inDialog() = hasAnyAncestor(isDialog())
+
+private fun awaitLatch(latch: CountDownLatch) = check(latch.await(10, TimeUnit.SECONDS))
+
+private fun assertExists(vararg nodes: SemanticsNodeInteraction) = nodes.forEach {
+    it.assertExists()
+}
+
+private fun assertMinTouchTarget(bounds: DpRect) =
+    assertTrue(bounds.right - bounds.left >= 48.dp && bounds.bottom - bounds.top >= 48.dp)
+
+private fun idleForSeconds(seconds: Long) =
+    shadowOf(Looper.getMainLooper()).idleFor(seconds, TimeUnit.SECONDS)
+
+private fun SemanticsNodeInteraction.requestFocusAndAssert(): SemanticsNodeInteraction =
+    performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused()
+
+private fun SemanticsNodeInteraction.secondaryClick(): SemanticsNodeInteraction =
+    performMouseInput {
+        click(button = MouseButton.Secondary)
+    }
+
+private fun SemanticsNodeInteraction.replaceAndSelect(
+    text: String,
+    selection: TextRange,
+): SemanticsNodeInteraction {
+    performTextReplacement(text)
+    performTextInputSelection(selection)
+    return this
+}
+
+private fun SemanticsNodeInteraction.longPress(): SemanticsNodeInteraction = performTouchInput {
+    longClick()
+}
+
+private fun SemanticsNodeInteraction.longClickAction(): SemanticsNodeInteraction =
+    performSemanticsAction(SemanticsActions.OnLongClick)
+
+private fun SemanticsNodeInteraction.swipeArchive(): SemanticsNodeInteraction = performTouchInput {
+    swipe(center.copy(x = width * 0.8f), center)
+}
+
+private fun SemanticsNodeInteraction.focusAndPress(key: Key): SemanticsNodeInteraction {
+    performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused()
+    return press(key)
+}
+
+private fun SemanticsNodeInteraction.topPx() = fetchSemanticsNode().boundsInRoot.top
+
+private fun JsonObject.str(key: String) = getValue(key).jsonPrimitive.content
+
+private fun RecordedRequest.commandEventId() =
+    Json.parseToJsonElement(body.clone().readUtf8()).jsonObject.str("eventId")
+
+private fun RecordedRequest.lastSegment() = requestUrl?.pathSegments?.lastOrNull()
+
+private fun RecordedRequest.queryParam(name: String) = requestUrl?.queryParameter(name)
+
+internal inline fun ChatListRootTestFixture.withKeyboardMode(
+    recreate: Boolean = true,
+    block: (ChatListApplication) -> Unit,
+) = compose.withKeyboardInput(recreate) { block(chatApp) }
+
+internal inline fun ChatListRootTestFixture.withManualClock(block: () -> Unit) =
+    compose.runWithManualClock(block)
+
+private fun ChatListRootTestFixture.text(@StringRes id: Int) = text(str(id))
+
+private fun ChatListRootTestFixture.desc(@StringRes id: Int) = desc(str(id))
+
+private fun ChatListRootTestFixture.waitLatch(
+    latch: CountDownLatch,
+    timeoutMillis: Long = 10_000,
+) = waitIdle(timeoutMillis) { latch.count == 0L }
+
+private fun ChatListRootTestFixture.waitText(
+    text: String,
+    substring: Boolean = false,
+    timeoutMillis: Long = 10_000,
+) = waitOne(hasText(text, substring = substring), timeoutMillis)
+
+private fun ChatListRootTestFixture.openPersonalChat() {
+    text("Personal chat").performClick()
+}
+
+private fun ChatListRootTestFixture.openFind(query: String? = null): SemanticsNodeInteraction {
+    openChatAction("Find messages")
+    return tag("conversation_find_query").apply { if (query != null) performTextInput(query) }
+}
+
+private fun ChatListRootTestFixture.thread(id: String = CHAT_PERSONAL) =
+    currentList()?.threads?.singleOrNull { it.id == id }
+
+private fun ChatListRootTestFixture.confirmedThread(id: String = CHAT_PERSONAL) =
+    currentList()?.confirmedThreads?.singleOrNull { it.id == id }
+
+internal fun ChatListRootTestFixture.messageInput() =
+    node(hasTestTag("message_input") and hasSetTextAction())
+
+internal fun ChatListRootTestFixture.clickBack() {
+    desc("Back").performClick()
+}
+
+internal fun ChatListRootTestFixture.scrollListTo(matcher: SemanticsMatcher) {
+    tag("chat_list").performScrollToNode(matcher)
+}
+
+internal fun ChatListRootTestFixture.chooseRowAction(label: String, id: String = CHAT_PERSONAL) {
+    chatRow(id).longPress()
+    text(label).performClick()
+}
+
+internal fun ChatListRootTestFixture.chooseRowManagement(label: String) {
+    chooseRowAction("Manage chat")
+    text(label).performClick()
+}
+
+internal fun ChatListRootTestFixture.confirmProjectDelete(
+    trigger: SemanticsNodeInteraction = text("Research"),
+    viaSecondaryClick: Boolean = false,
+) {
+    if (viaSecondaryClick) trigger.performMouseInput { click(button = MouseButton.Secondary) }
+    else trigger.longPress()
+    text("Delete Project").performClick()
+    text("Delete Project?").assertIsDisplayed()
+    text("Delete Project").performClick()
+}
+
+internal fun ChatListRootTestFixture.awaitConfirmedTitle(
+    title: String,
+    id: String = CHAT_PERSONAL,
+) = waitFor {
+    currentList()?.confirmedThreads?.any { it.id == id && it.title == title } == true
+}
+
+internal fun ChatListRootTestFixture.awaitHistoryPhase(phase: HistoryPhase) {
+    val history = readySession().chats.history
+    waitFor { compose.runOnIdle { history.uiState.value.phase == phase } }
+}
+
+internal fun ChatListRootTestFixture.pressSystemBack() {
+    compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
+}
+
+internal fun ChatListRootTestFixture.openFilter(label: String) {
+    desc("Filter").performClick()
+    text(label).performClick()
+}
+
+internal fun ChatListRootTestFixture.openChatAction(label: String) {
+    desc("Chat actions").performClick()
+    text(label).performClick()
+}
+
+internal fun ChatListRootTestFixture.chooseConversationManagement(label: String) {
+    openChatAction("Manage chat")
+    text(label).performClick()
+}
+
+internal fun ChatListRootTestFixture.openWorkspaceSearch(
+    type: String? = null,
+    query: String? = null,
+) {
+    desc("Search workspace").performClick()
+    if (type != null) tag("search_type_$type").performClick()
+    if (query != null) tag("chat_search_query").performTextInput(query)
+}
+
+internal fun ChatListRootTestFixture.chatRow(id: String = CHAT_PERSONAL) = tag("chat_$id")
+
+internal fun ChatListRootTestFixture.waitFor(
+    timeoutMillis: Long = 10_000,
+    condition: () -> Boolean,
+) = compose.waitUntil(timeoutMillis, condition)
+
+internal fun ChatListRootTestFixture.waitOne(
+    matcher: SemanticsMatcher,
+    timeoutMillis: Long = 10_000,
+) = compose.waitUntilExactlyOneExists(matcher, timeoutMillis)
+
+internal fun ChatListRootTestFixture.waitAnyText(
+    text: String,
+    substring: Boolean = false,
+    timeoutMillis: Long = 10_000,
+) =
+    compose.waitUntil(timeoutMillis) {
+        compose.onAllNodesWithText(text, substring = substring).fetchSemanticsNodes().isNotEmpty()
+    }
+
+internal fun projectJson(
+    id: String = CHAT_PROJECT,
+    name: String = "Research",
+    sortOrder: String? = null,
+    archived: Boolean? = null,
+): String {
+    val rank = sortOrder?.let { ""","sortOrder":"$it"""" }.orEmpty()
+    val archivedField = archived?.let { ""","archived":$it""" }.orEmpty()
+    return """{"id":"$id","name":"$name"$rank$archivedField,"createdAt":"$CHAT_DATE","updatedAt":"$CHAT_DATE"}"""
+}
+
+internal fun projectsSnapshotJson(vararg projects: String): MockResponse =
+    jsonResponse(
+        """{"projects":[${projects.joinToString(",")}],"latestEventId":null,"latestSeqId":0}""",
+    )
+
+internal fun projectEventJson(
+    id: String,
+    seq: Long,
+    projectId: String,
+    kind: String,
+    name: String? = null,
+    extra: String = "",
+): String {
+    val nameField = if (name == null) "null" else "\"$name\""
+    return """{"id":"$id","seqId":$seq,"projectId":"$projectId","kind":"$kind","name":$nameField,"createdAt":"$CHAT_DATE"$extra}"""
+}
+
+internal fun ChatListApiFixture.projectEventTail(): MutableList<Pair<Long, String>> {
+    val events = CopyOnWriteArrayList<Pair<Long, String>>()
+    projectEvents = { request ->
+        val since = request.queryParam("sinceSeqId")?.toLong() ?: 0L
+        val tail = events.filter { it.first > since }.joinToString(",") { it.second }
+        jsonResponse("""{"events":[$tail],"hasMore":false}""")
+    }
+    return events
+}
+
+internal fun ChatListApiFixture.setInitialEvents(events: String) {
+    this.events = { request ->
+        val rows = if (request.queryParam("sinceSeqId") == null) events else ""
+        jsonResponse("""{"events":[$rows],"hasMore":false}""")
+    }
+}
+
+internal fun ChatListApiFixture.setInitialEvents(events: List<String>) =
+    setInitialEvents(events.joinToString(","))
+
+internal fun ChatListApiFixture.setEmptyCatchUp() {
+    historyCatchUp = { jsonResponse("""{"events":{},"notFoundThreads":[]}""") }
+}
+
+internal fun ChatListApiFixture.holdProjectDelete(
+    code: Int,
+    retryAfter: String? = null,
+    onHit: (RecordedRequest) -> Unit = {},
+): Pair<CountDownLatch, CountDownLatch> {
+    val started = CountDownLatch(1)
+    val release = CountDownLatch(1)
+    interceptCommandPath("/api/projects/$CHAT_PROJECT", method = "DELETE") { request ->
+        onHit(request)
+        started.countDown()
+        release.await()
+        httpStatusResponse(code, retryAfter)
+    }
+    return started to release
+}
+
+internal fun ChatListApiFixture.interceptThreadHistory(
+    threadId: String = CHAT_PERSONAL,
+    handler: (RecordedRequest, (RecordedRequest) -> MockResponse) -> MockResponse,
+) {
+    val previous = historyRows
+    historyRows = { request ->
+        if (request.requestUrl?.pathSegments?.getOrNull(2) == threadId) handler(request, previous)
+        else previous(request)
+    }
+}
+
+private fun ChatListApiFixture.interceptThread(
+    action: String? = null,
+    threadId: String = CHAT_PERSONAL,
+    method: String? = null,
+    handler: (RecordedRequest) -> MockResponse?,
+) =
+    interceptCommandPath(
+        if (action == null) "/api/chat-threads/$threadId"
+        else "/api/chat-threads/$threadId/$action",
+        method = method,
+        handler = handler,
+    )
+
+private fun renamedChatEvent(
+    seq: Long,
+    title: String,
+    id: String = "000000${seq.toString().padStart(2, '0')}-0000-4000-8000-000000000000",
+) =
+    seq to
+        chatEventWire(id = id, seq = seq, thread = CHAT_PERSONAL, kind = "renamed", title = title)
+
+private fun projectChatEvent(
+    seq: Long = 23,
+    title: String = "Project chat",
+    id: String = "77777777-7777-4777-8777-777777777777",
+) =
+    chatEventWire(
+        id = id,
+        seq = seq,
+        thread = CHAT_IN_PROJECT,
+        extra = ",\"projectId\":\"$CHAT_PROJECT\"",
+        title = title,
+    )
+
+private fun completedEventWire(
+    id: String = HISTORY_LAST_EVENT,
+    seq: Long = 37,
+    thread: String = CHAT_PERSONAL,
+    run: String? = HISTORY_RUN,
+    createdAt: String = CHAT_DATE,
+) = historyEventWire(id, seq, thread, "run.completed", "null", run = run, createdAt = createdAt)
+
+private fun promptEventWire(
+    id: String,
+    seq: Long,
+    text: String,
+    thread: String = CHAT_PERSONAL,
+    run: String? = HISTORY_RUN,
+    revoke: String? = null,
+) =
+    historyEventWire(
+        id = id,
+        seq = seq,
+        thread = thread,
+        type = "input.prompt",
+        payload = """{"userMessage":{"version":1,"parts":[{"type":"text","text":"$text"}]}}""",
+        run = run,
+        revoke = revoke,
+    )
+
+private fun unreadIndicatorsResponse(
+    thread: String? = CHAT_IN_PROJECT,
+    at: String = CHAT_DATE,
+): MockResponse =
+    if (thread == null) jsonResponse("""{"threads":{},"unreadAt":{}}""")
+    else jsonResponse("""{"threads":{"$thread":"unread"},"unreadAt":{"$thread":"$at"}}""")
+
+private fun historyRowsResponse(
+    rows: String,
+    lastEventId: String = HISTORY_LAST_EVENT,
+    lastSeqId: Long = 37,
+): MockResponse =
+    jsonResponse(
+        """{"rows":[$rows],"cursor":{"lastEventId":"$lastEventId","lastSeqId":$lastSeqId},"hasMore":false}""",
+    )
+
+internal fun ChatListApiFixture.installArchiveCommands(
+    threadId: String = CHAT_PERSONAL,
+    extra: MutableList<Pair<Long, String>>.(RecordedRequest) -> MockResponse? = { null },
+): MutableList<Pair<Long, String>> {
+    val events = rowEventTail()
+    val nextSeq = AtomicLong(24)
+    commandResponse = { request ->
+        when (request.requestUrl?.encodedPath) {
+            "/api/chat-threads/$threadId/archive" -> {
+                val seq = nextSeq.getAndIncrement()
+                events += seq to request.rowEvent(seq, threadId, "archived")
+                httpStatusResponse(204)
             }
-        } finally {
-            app.models.complete(
-                UserModelCatalog(DefaultModelPreference(null, null, emptyMap()), emptyList()),
+            "/api/chat-threads/$threadId/unarchive" -> {
+                val seq = nextSeq.getAndIncrement()
+                events += seq to request.rowEvent(seq, threadId, "unarchived")
+                httpStatusResponse(204)
+            }
+            else -> events.extra(request)
+        }
+    }
+    return events
+}
+
+private fun numberedChatEvents(
+    range: IntRange,
+    titlePrefix: String,
+    idPrefix: String = "61000000",
+    threadPrefix: String = "62000000",
+    extraFor: (Int) -> String = { "" },
+): String =
+    range.joinToString(",") { index ->
+        val suffix = index.toString().padStart(12, '0')
+        chatEventWire(
+            id = "$idPrefix-0000-4000-8000-$suffix",
+            seq = index.toLong(),
+            thread = "$threadPrefix-0000-4000-8000-$suffix",
+            title = "$titlePrefix $index",
+            extra = extraFor(index),
+        )
+    }
+
+private fun searchMessageResult(
+    content: String,
+    ranges: List<Pair<Int, Int>>,
+    role: String = "assistant",
+    seqId: Int = 23,
+    agentName: String? = "Okou",
+): String {
+    val agent = agentName?.let { """"agentName":"$it",""" }.orEmpty()
+    val rangeJson = ranges.joinToString(",") { (s, e) -> """{"start":$s,"end":$e}""" }
+    return """{"chatThreadId":"$CHAT_PERSONAL",$agent"matchedMessage":{"chatThreadId":"$CHAT_PERSONAL","role":"$role","content":${JsonPrimitive(content)},"createdAt":"$CHAT_DATE","seqId":$seqId,"runId":"$HISTORY_RUN"},"matchedRanges":[$rangeJson]}"""
+}
+
+private fun searchMessagesResponse(vararg items: String): MockResponse =
+    jsonResponse("""{"results":[${items.joinToString(",")}]}""")
+
+private fun searchMessageResponse(
+    content: String,
+    ranges: List<Pair<Int, Int>>,
+    seqId: Int = 23,
+    agentName: String? = "Okou",
+): MockResponse =
+    searchMessagesResponse(
+        searchMessageResult(content, ranges, seqId = seqId, agentName = agentName),
+    )
+
+@RunWith(RobolectricTestRunner::class)
+@Config(
+    sdk = [35],
+    qualifiers = "en-rUS-w1000dp-h800dp",
+    application = ChatListDraftApplication::class,
+)
+internal class ChatListDraftRootTest : ChatListRootTestFixture() {
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun wideSingleLineComposerMatchesTheFloatingActionHeightAndBottom() {
+        startList()
+        val newChat = node(hasText("New chat") and hasClickAction())
+        val composer = tag("chat_input_card", useUnmergedTree = true)
+        val editor = hasTestTag("message_input") and hasSetTextAction()
+        fun assertAligned() {
+            waitOne(editor)
+            val action = newChat.assertIsDisplayed().bounds()
+            val card = composer.assertIsDisplayed().bounds()
+            assertEquals(56.dp, action.bottom - action.top)
+            assertEquals(action.top, card.top)
+            assertEquals(action.bottom, card.bottom)
+        }
+        assertAligned()
+
+        chatRow().performClick().assertIsSelected()
+        assertAligned()
+        node(editor).performTextInput("Draft")
+        assertAligned()
+    }
+
+    @Test
+    fun openedChatsDraftReadUpdatesTheMarkerBeforeTheListCatchesUp() {
+        val webDraft = "Draft saved on Web"
+        val app = startList()
+
+        val glyph =
+            node(
+                hasTestTag("chat_draft_icon") and inTag("chat_$CHAT_PERSONAL"),
+                useUnmergedTree = true,
+            )
+        glyph.assertDoesNotExist()
+        app.fixture.setThreadDraft(CHAT_PERSONAL, webDraft)
+        chatRow().performClick().assertIsSelected()
+        waitOne(hasTestTag("message_input") and hasSetTextAction() and hasText(webDraft))
+        glyph.assertIsDisplayed()
+    }
+
+    @Test
+    fun draftMarkerAppearsBesideTheTitleAndKeepsTheActivityState() {
+        val app = chatApp
+        app.fixture.setThreadDraft(CHAT_PERSONAL, "Existing draft")
+        app.fixture.setInitialEvents(
+            listOf(
+                chatEventWire(),
+                chatEventWire(
+                    id = "77777777-7777-4777-8777-777777777777",
+                    seq = 23,
+                    kind = "sort_touched",
+                    extra = ",\"hasDraft\":true",
+                ),
+            ),
+        )
+        val inRow = inTag("chat_$CHAT_PERSONAL")
+        val row = chatRow()
+        val title = node(hasText("Personal chat") and inRow, useUnmergedTree = true)
+        val glyph = node(hasTestTag("chat_draft_icon") and inRow, useUnmergedTree = true)
+        startList()
+        val rowBounds = row.bounds()
+        val activity =
+            row.fetchSemanticsNode()
+                .config[SemanticsProperties.StateDescription]
+                .removeSuffix(", Has draft")
+        row.performClick().assertIsSelected()
+        val icon = glyph.bounds()
+        val marked = title.bounds()
+        assertEquals(18.dp, icon.right - icon.left)
+        assertEquals(8.dp, marked.left - icon.right)
+        assertEquals(42.dp, marked.left - rowBounds.left)
+        assertEquals(rowBounds, row.bounds())
+        assertEquals(
+            "$activity, Has draft",
+            row.fetchSemanticsNode().config[SemanticsProperties.StateDescription],
+        )
+
+        val editor = messageInput()
+        waitOne(hasTestTag("message_input") and hasSetTextAction())
+        editor.performTextInput("A local draft")
+        editor.performTextReplacement("")
+        glyph.assertDoesNotExist()
+        assertEquals(16.dp, title.bounds().left - rowBounds.left)
+        assertEquals(
+            activity,
+            row.fetchSemanticsNode().config[SemanticsProperties.StateDescription],
+        )
+        editor.performTextInput("A local draft")
+        glyph.assertExists()
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w412dp-h780dp")
+    fun notificationForOpenChatExitsShareSelectionAndRevealsTheRun() {
+        val olderPrompt = "The notification target"
+        withShareConversation(
+            precedingPrompts = listOf(olderPrompt) + List(16) { "Later prompt ${it + 1}" },
+            keyboard = true,
+        ) {
+            val chatActions = desc("Chat actions").requestFocusAndAssert()
+            openShareSelection()
+            desc("Close").assertIsFocused()
+            text(olderPrompt).assertDoesNotExist()
+
+            tapNotification(CHAT_PERSONAL)
+
+            awaitRunAnchor()
+            text(olderPrompt).assertIsDisplayed()
+            text("Selected: 0").assertDoesNotExist()
+            text("Keep this draft").assertIsDisplayed()
+            chatActions.assertIsNotFocused()
+            assertNull(readySession().chats.shareVisit.value)
+        }
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w412dp-h780dp")
+    fun notificationForOpenChatClosesReplyShareWithoutReturningFocus() =
+        withShareConversation(keyboard = true) {
+            val shareReply = desc("Share reply").requestFocusAndAssert()
+            openReplyShare()
+            text("Only me").assertIsFocused()
+
+            tapNotification(CHAT_PERSONAL)
+
+            awaitRunAnchor()
+            tag("conversation_share_panel").assertDoesNotExist()
+            text("Keep this draft").assertIsDisplayed()
+            shareReply.assertIsNotFocused()
+            assertNull(readySession().chats.shareVisit.value)
+            openReplyShare()
+        }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w412dp-h780dp")
+    fun openingReplyShareDuringNotificationLookupKeepsTheCurrentChat() = withShareConversation {
+        val destination = "aac21e05-9fce-4846-b127-bdcc18000001"
+        val started = CountDownLatch(1)
+        val resolve = CountDownLatch(1)
+        val events =
+            chatApp.fixture.rowEventTail {
+                started.countDown()
+                resolve.await()
+            }
+        events +=
+            24L to
+                chatEventWire(
+                    id = "aac21e05-9fce-4846-b127-bdcc18000002",
+                    seq = 24,
+                    thread = destination,
+                    title = "Notification destination",
+                )
+        releaseLatches(resolve) {
+            tapNotification(destination)
+            waitFor(5_000) { started.count == 0L }
+            assertEquals(destination, chatApp.notificationTaps.pending.value?.threadId)
+
+            openReplyShare()
+            resolve.countDown()
+            waitFor(5_000) {
+                shadowOf(Looper.getMainLooper()).idle()
+                readySession().chats.uiState.value.threads.any { it.id == destination }
+            }
+
+            tag("conversation_share_panel").assertIsDisplayed()
+            text("Personal chat").assertIsDisplayed()
+            assertEquals(CHAT_PERSONAL, readySession().chats.shareVisit.value?.threadId)
+            assertNull(chatApp.notificationTaps.pending.value)
+        }
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w412dp-h780dp")
+    fun notificationForAnotherChatExitsShareSelection() = withShareConversation {
+        openShareSelection()
+
+        tapNotification(CHAT_IN_PROJECT)
+
+        awaitRunAnchor()
+        text("Project chat").assertIsDisplayed()
+        text("Selected: 0").assertDoesNotExist()
+        assertNull(readySession().chats.shareVisit.value)
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w412dp-h780dp")
+    fun incomingSystemShareClosesReplyShareAndOpensTheNewChatDraft() = withShareConversation {
+        openReplyShare()
+
+        val sharedText = "Shared to a new chat"
+        compose.runOnIdle { chatApp.incomingShares.submit(IncomingShare(text = sharedText)) }
+
+        waitAnyText(sharedText)
+        tag("message_input").assertTextContains(sharedText)
+        tag("conversation_share_panel").assertDoesNotExist()
+        assertNull(readySession().chats.shareVisit.value)
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w400dp-h800dp")
+    fun missingEmailAppShowsFeedbackInTheOriginatingConversation() {
+        val app = chatApp
+        app.fixture.historyReply = "Contact [Email support](mailto:support@example.org)."
+        startList()
+        openPersonalChat()
+        val reply = "Contact Email support."
+        waitText(reply)
+
+        withCheckedActivities(app) {
+            text(reply).performFirstLinkClick()
+            val feedback =
+                hasText(str(UiR.string.mail_app_unavailable)) and inConversationFeedback()
+            waitOne(feedback)
+            node(feedback).assertIsDisplayed()
+        }
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w400dp-h800dp")
+    fun missingBrowserLeavesTheWalletCardInPlaceAndShowsConversationFeedback() {
+        val app = chatApp
+        app.fixture.historyReply =
+            "https://hooks.stripe.com/3d_secure_2/hosted/example?signature=a_"
+        startList()
+        openPersonalChat()
+        val label = str(R.string.handoff_wallet_open_link)
+        waitText(label)
+        val button = text(label).assertIsDisplayed()
+        val card = tag("conversation_handoff")
+        val cardHeight = card.bounds().height
+        val feedback = hasText(str(UiR.string.browser_unavailable)) and inConversationFeedback()
+
+        withCheckedActivities(app) {
+            button.performClick()
+            waitOne(feedback)
+            node(feedback).assertIsDisplayed()
+            assertEquals(cardHeight, card.bounds().height)
+        }
+    }
+
+    private fun withShareConversation(
+        precedingPrompts: List<String>? = null,
+        keyboard: Boolean = false,
+        block: () -> Unit,
+    ) {
+        if (precedingPrompts == null) ConversationShareApiFixture(chatApp.fixture)
+        else ConversationShareApiFixture(chatApp.fixture, precedingPrompts = precedingPrompts)
+        val openAndRun = {
+            chatApp.responseGate.countDown()
+            waitAnyText("Personal chat")
+            openPersonalChat()
+            waitAnyText(SHARE_ANSWER)
+            waitAnyText("Keep this draft")
+            block()
+        }
+        if (keyboard) compose.withKeyboardInput(recreate = true, block = openAndRun)
+        else openAndRun()
+    }
+
+    private fun openShareSelection() {
+        openChatAction("Share conversation")
+        waitAnyText("Selected: 0")
+    }
+
+    private fun openReplyShare() {
+        desc("Share reply").performClick()
+        waitAnyText("Who can view")
+    }
+
+    private fun tapNotification(threadId: String) {
+        compose.runOnIdle {
+            chatApp.notificationTaps.submit(
+                NotificationDestination(
+                    userId = "user-a",
+                    workspaceId = "org-a",
+                    threadId = threadId,
+                    runId = HISTORY_RUN,
+                    notificationId = "share-routing-notification",
+                ),
             )
         }
-        waitOne(action)
-        node(action).assertIsDisplayed()
-        skeleton.assertDoesNotExist()
+    }
+
+    private fun awaitRunAnchor() {
+        val anchor = hasTestTag("conversation_find_hit")
+        waitOne(anchor, 5_000)
+        node(anchor).assertIsDisplayed()
     }
 }
 
@@ -1892,7 +1856,7 @@ internal class ChatListRootTest : ChatListRootTestFixture() {
             assertEquals(collapsedTop, followingChat.bounds().top)
             chatRow(CHAT_IN_PROJECT).assertDoesNotExist()
 
-            compose.runOnIdle { animationScale.floatValue = 0f }
+            compose.runOnIdle { motion.scaleFactor = 0f }
             toggle(Key.Enter, SemanticsActions.Collapse)
             assertEquals(expandedTop, followingChat.bounds().top)
         }
@@ -2560,7 +2524,7 @@ internal class ChatConversationLinkRootTest : ChatListRootTestFixture() {
         startList()
         chatRow().performClick()
         awaitInlineLink("Unavailable conversation")
-        openChatAction("Archive chat")
+        chooseConversationManagement("Archive chat")
         val feedback = inConversationFeedback()
         val undo = hasText("Undo") and feedback
         waitOne(undo and isEnabled())
@@ -2902,7 +2866,7 @@ internal class ChatConversationLinkRootTest : ChatListRootTestFixture() {
     fun reversingSearchEntryCancelsAnInProgressRowLongPress() {
         startList()
         val row = chatRow()
-        val rename = text("Rename chat")
+        val manage = text("Manage chat")
         withManualClock {
             row.performTouchInput { down(center) }
             // Activate the controls without releasing the finger on the row.
@@ -2917,12 +2881,12 @@ internal class ChatConversationLinkRootTest : ChatListRootTestFixture() {
             compose.waitForIdle()
             advance(ViewConfiguration.getLongPressTimeout().toLong())
             row.assertIsDisplayed()
-            rename.assertDoesNotExist()
+            manage.assertDoesNotExist()
             row.performTouchInput { up() }
         }
-        rename.assertDoesNotExist()
+        manage.assertDoesNotExist()
         row.longPress()
-        rename.assertIsDisplayed()
+        manage.assertIsDisplayed()
     }
 
     @Test fun phoneSearchExpandsAndContractsInPlace() = verifyTransition { clickBack() }
@@ -3076,7 +3040,7 @@ internal class ChatConversationLinkRootTest : ChatListRootTestFixture() {
                 closing.right > closed.right && closing.right < open.right,
             )
 
-            compose.runOnIdle { animationScale.floatValue = 0f }
+            compose.runOnIdle { motion.scaleFactor = 0f }
             entry.performClick()
             advance(48)
             assertEquals(open, field.bounds())
@@ -3088,6 +3052,81 @@ internal class ChatConversationLinkRootTest : ChatListRootTestFixture() {
             tag("chat_list").assertIsDisplayed()
             field.assertDoesNotExist()
         }
+    }
+
+    @Test
+    fun aTerminalIndicatorFailureNotifiesWhenTheFirstListArrives() {
+        val finishList = CountDownLatch(1)
+        val fixture = chatApp.fixture
+        val listEvents = fixture.events
+        fixture.events = { request ->
+            awaitLatch(finishList)
+            listEvents(request)
+        }
+        fixture.indicators = { httpStatusResponse(400) }
+        val snackbar = hasText(str(R.string.chat_refresh_failed)) and inListFeedback()
+
+        releaseLatches(finishList) {
+            chatApp.responseGate.countDown()
+            waitFor { currentList()?.indicatorsPhase == ChatReadPhase.Failed }
+            assertNull(currentList()?.confirmedAt)
+            text(R.string.chat_refresh_failed).assertDoesNotExist()
+
+            finishList.countDown()
+            awaitListAndNames()
+            text("Personal chat").assertIsDisplayed()
+            waitOne(snackbar, 5_000)
+            node(snackbar).assertIsDisplayed()
+        }
+    }
+
+    @Test
+    @Config(
+        qualifiers = "en-rUS-w320dp-h800dp",
+        application = AssistantRecoveryFirstReadApplication::class,
+    )
+    fun recoveryDetailsUseDelayedAccessibleFeedbackWithMotionDisabled() {
+        val app = compose.activity.application as AssistantRecoveryFirstReadApplication
+        startList()
+        val recovery = compose.runOnIdle {
+            motion.scaleFactor = 0f
+            val workspace = sessionReady()
+            // Let the app load history before measuring the card's presentation.
+            val chat = workspace.chats.uiState.value.threads.single { it.id == CHAT_PERSONAL }
+            workspace.chats.history.open(chat)
+            workspace.recovery
+        }
+        val skeleton = tag("assistant_recovery_skeleton")
+        val loadingLabel = "Loading recovery options…"
+        val action = hasText("Continue") and hasClickAction()
+        try {
+            compose.waitUntil("Recovery details are pending", 10_000) {
+                compose.runOnIdle { recovery.uiState.value.phase == ChatReadPhase.Loading }
+            }
+            withManualClock {
+                openPersonalChat()
+                waitFor {
+                    compose.mainClock.advanceTimeByFrame()
+                    compose
+                        .onAllNodesWithText("Time limit reached")
+                        .fetchSemanticsNodes()
+                        .isNotEmpty()
+                }
+                advance(208)
+                assertMissing(text(loadingLabel), skeleton, node(action))
+
+                advance(80)
+                skeleton.assertContentDescriptionEquals(loadingLabel).assertIsDisplayed()
+                text(loadingLabel).assertDoesNotExist()
+            }
+        } finally {
+            app.models.complete(
+                UserModelCatalog(DefaultModelPreference(null, null, emptyMap()), emptyList()),
+            )
+        }
+        waitOne(action)
+        node(action).assertIsDisplayed()
+        skeleton.assertDoesNotExist()
     }
 }
 
@@ -3358,8 +3397,8 @@ internal class ChatSearchRootTest : ChatListRootTestFixture() {
                 node.config.getOrNull(SemanticsProperties.StateDescription)?.endsWith(str(id)) ==
                     true
             }
-        val collapsed = disclosure(R.string.conversation_replies_collapsed)
-        val expanded = disclosure(R.string.conversation_replies_expanded)
+        val collapsed = disclosure(UiR.string.okou_collapsed)
+        val expanded = disclosure(UiR.string.okou_expanded)
         waitFor(5_000) {
             compose.onAllNodes(otherSummary, useUnmergedTree = true).fetchSemanticsNodes().size == 1
         }
@@ -4188,7 +4227,7 @@ internal class ChatListRowActionsRootTest : ChatListRootTestFixture() {
             row.performClick()
             tag("conversation").assertExists()
             fun openConfirmation() {
-                chooseRowAction("Delete chat")
+                chooseRowManagement("Delete chat")
                 text("Delete chat?").assertIsDisplayed()
             }
             openConfirmation()
@@ -4283,6 +4322,7 @@ internal class ChatListRowActionsRootTest : ChatListRootTestFixture() {
         }
 
     private fun confirmChatDelete() {
+        text("Manage chat").performClick()
         text("Delete chat").performClick()
         text("Delete chat?").assertIsDisplayed()
         text("Delete chat").performClick()
@@ -4367,7 +4407,7 @@ internal class ChatListRowActionsRootTest : ChatListRootTestFixture() {
         waitOne(jump)
         val composer = tag("chat_composer").assertIsDisplayed()
         val bottom = composer.bounds().bottom
-        openChatAction("Archive chat")
+        chooseConversationManagement("Archive chat")
         waitAny(hasText("Undo") and isEnabled())
         val feedbackBounds = tag("conversation_feedback").assertIsDisplayed().bounds()
         val jumpBounds = node(jump).assertIsDisplayed().bounds()
@@ -4409,19 +4449,16 @@ internal class ChatListRowActionsRootTest : ChatListRootTestFixture() {
             tag("conversation_feedback").assertIsDisplayed()
             tag("chat_list_feedback").assertDoesNotExist()
         }
-        openChatAction("Archive chat")
+        chooseConversationManagement("Archive chat")
         assertConversationFeedback("Couldn’t complete “Archive chat”.")
         row.assertIsDisplayed()
 
         accept.set(true)
-        openChatAction("Archive chat")
+        chooseConversationManagement("Archive chat")
         assertConversationFeedback("Undo")
         row.assertDoesNotExist()
 
-        val originalQualifiers = RuntimeEnvironment.getQualifiers()
-        try {
-            RuntimeEnvironment.setQualifiers("en-rUS-w400dp-h800dp")
-            recreate()
+        withQualifiers("en-rUS-w400dp-h800dp", recreate = ::recreate) {
             compose.activityRule.scenario.onActivity {
                 assertEquals(400, it.resources.configuration.screenWidthDp)
             }
@@ -4431,8 +4468,6 @@ internal class ChatListRowActionsRootTest : ChatListRootTestFixture() {
             clickBack()
             tag("chat_list").assertIsDisplayed()
             text("Undo").assertDoesNotExist()
-        } finally {
-            RuntimeEnvironment.setQualifiers(originalQualifiers)
         }
     }
 
@@ -4453,7 +4488,7 @@ internal class ChatListRowActionsRootTest : ChatListRootTestFixture() {
         val inList = inListFeedback()
         waitOne(hasText(PROJECT_DELETE_FAILED) and inList)
 
-        openChatAction("Archive chat")
+        chooseConversationManagement("Archive chat")
         waitOne(hasText("Couldn’t complete “Archive chat”.") and inConversationFeedback())
         node(hasText(PROJECT_DELETE_FAILED) and inList).assertIsDisplayed()
         assertMissing(
@@ -4563,7 +4598,7 @@ internal class ChatListRowActionsRootTest : ChatListRootTestFixture() {
         }
         startList()
         chatRow().performClick()
-        openChatAction("Archive chat")
+        chooseConversationManagement("Archive chat")
         val listHost = inListFeedback()
         val conversationHost = inConversationFeedback()
         val undo = hasText("Undo")
@@ -4743,7 +4778,7 @@ internal class ChatListRowActionsRootTest : ChatListRootTestFixture() {
             val pinned = stateDesc("Active, Pinned")
             val personal = hasChatRow()
             row.longClickAction()
-            text("Rename chat").assertExists()
+            text("Manage chat").assertExists()
             text("Pin chat").performClick()
             waitAny(personal and stateDesc("Active, Pinned, Updating chat…"))
             pinResponse.countDown()
@@ -4998,6 +5033,7 @@ internal class ChatListProjectsRootTest : ChatListRootTestFixture() {
     @Test
     fun keyboardMoveFocusesTheCollapsedDestinationWithoutOpeningIt() = withKeyboardProjectMove {
         chatRow().focusAndPress(Key.Menu)
+        text("Manage chat").focusAndPress(Key.Enter)
         text("Move chat").focusAndPress(Key.Enter)
         chooseResearchByKeyboard()
 
@@ -5102,6 +5138,7 @@ internal class ChatListProjectsRootTest : ChatListRootTestFixture() {
 
     private fun openConversationMovePicker() {
         desc("Chat actions").focusAndPress(Key.Enter)
+        text("Manage chat").focusAndPress(Key.Enter)
         text("Move chat").focusAndPress(Key.Enter)
     }
 
@@ -5243,7 +5280,7 @@ internal class ChatListProjectsRootTest : ChatListRootTestFixture() {
             }
             node(archiveError).assertIsDisplayed()
             node(projectError).assertDoesNotExist()
-            chooseRowAction("Move chat")
+            chooseRowManagement("Move chat")
             node(hasText("Research") and inDialog()).performClick()
             waitFor { thread()?.projectId == CHAT_PROJECT }
 
@@ -5424,5 +5461,132 @@ internal class ChatListProjectsRootTest : ChatListRootTestFixture() {
         waitOne(hasText(PROJECT_DELETE_FAILED) and inListFeedback())
         waitFor { compose.onAllNodesWithText("Research").fetchSemanticsNodes().size == 2 }
         assertEquals(CHAT_PROJECT, thread(CHAT_IN_PROJECT)?.projectId)
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w440dp-h900dp-440dpi")
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun scaledSkeletonMatchesLoadedProjectAndChatRows() = withLargeText {
+        advance(320)
+        val placeholders =
+            compose.onAllNodesWithTag("chat_list_skeleton_row", useUnmergedTree = true)
+        val projectSlot = placeholders[0].assertIsDisplayed().bounds()
+        val chatSlot = placeholders[1].assertIsDisplayed().bounds()
+        startList()
+        val project = text("Research").bounds()
+        val chat = chatRow().bounds()
+        assertEquals(projectSlot.top, project.top)
+        assertEquals(projectSlot.bottom, project.bottom)
+        assertEquals(chatSlot.top, chat.top)
+        assertEquals(chatSlot.bottom, chat.bottom)
+        assertTrue(
+            "Expected a scaled placeholder row: $projectSlot",
+            projectSlot.bottom - projectSlot.top > 56.dp,
+        )
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w1000dp-h800dp-mdpi")
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun rowHoverAndKeyboardFocusKeepTheirOwnFeedback() = withKeyboardMode {
+        startList()
+        val chat = chatRow()
+        val project = text("Research")
+        val colors = resolvePalette(OkouColorPalette.DEFAULT, dark = false)
+        val ordinaryHover = colors.onSurface.copy(alpha = .08f).compositeOver(colors.surface)
+        val selectedHover =
+            colors.onSecondaryContainer.copy(alpha = .08f).compositeOver(colors.secondaryContainer)
+
+        project.requestFocusAndAssert()
+        assertFocusOutline(project, colors.surface, colors.onSurface)
+        project.performMouseInput { moveTo(center) }
+        assertFocusOutline(project, ordinaryHover, colors.onSurface)
+        chat.performMouseInput { moveTo(center) }
+        project.assertIsFocused()
+        assertFocusOutline(project, colors.surface, colors.onSurface)
+        val chatPixels = chat.captureToImage().toPixelMap()
+        assertColorClose(chatPixels[chatPixels.width / 2, 0], ordinaryHover)
+        chat.performMouseInput { exit() }
+        // Keep the native press ripple out of the hover and focus captures.
+        chat
+            .performSemanticsAction(SemanticsActions.OnClick)
+            .assertIsSelected()
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Button))
+        chat.requestFocusAndAssert()
+        assertFocusOutline(chat, colors.secondaryContainer, colors.onSecondaryContainer)
+        chat.performMouseInput { enter(center) }
+        assertFocusOutline(chat, selectedHover, colors.onSecondaryContainer)
+    }
+
+    @Test
+    fun emptyInboxWaitsForProjectsAndRecoversFromTheirFirstFailure() {
+        val finishProjects = CountDownLatch(1)
+        val fixture = chatApp.fixture
+        fixture.events = { jsonResponse("""{"events":[],"hasMore":false}""") }
+        fixture.projects = {
+            awaitLatch(finishProjects)
+            httpStatusResponse(400)
+        }
+        val loading = hasContentDescription(str(R.string.chat_loading))
+        val inboxEmpty = text(R.string.chat_empty)
+        val failure = hasTestTag("content-read-failure-illustration")
+        val sitting = tag("content-empty-illustration")
+
+        releaseLatches(finishProjects) {
+            chatApp.responseGate.countDown()
+            waitFor { currentList()?.confirmedAt != null }
+            waitOne(loading, 5_000)
+            assertMissing(inboxEmpty, sitting)
+            openFilter("Archived")
+            assertDisplayed(text("No archived chats"), sitting)
+            text("Back to Inbox").performClick()
+
+            finishProjects.countDown()
+            waitOne(failure, 5_000)
+            assertDisplayed(node(failure), text(UiR.string.composer_new))
+            assertMissing(
+                node(loading),
+                inboxEmpty,
+                sitting,
+                text(R.string.chat_metadata_unavailable),
+            )
+
+            fixture.projects = { projectsSnapshotJson() }
+            refreshWorkspaceChats()
+            waitText(str(R.string.chat_empty), timeoutMillis = 5_000)
+            assertDisplayed(inboxEmpty, sitting)
+            node(failure).assertDoesNotExist()
+        }
+    }
+
+    @Test
+    fun aLateProjectFailureDoesNotNotifyAfterReturningToTheList() {
+        val fixture = startList().fixture
+        val started = CountDownLatch(1)
+        val finishProject = CountDownLatch(1)
+        fixture.projectEvents = {
+            started.countDown()
+            awaitLatch(finishProject)
+            httpStatusResponse(400)
+        }
+        val snackbar = hasText(str(R.string.chat_metadata_unavailable)) and inListFeedback()
+
+        releaseLatches(finishProject) {
+            refreshWorkspaceChats()
+            waitLatch(started)
+            openPersonalChat()
+            tag("conversation").assertIsDisplayed()
+            tag("chat_list").assertDoesNotExist()
+            clickBack()
+            text("Personal chat").assertIsDisplayed()
+
+            finishProject.countDown()
+            waitFor { currentList()?.projectsPhase == ChatReadPhase.Failed }
+            text(R.string.chat_metadata_unavailable).assertDoesNotExist()
+
+            refreshWorkspaceChats()
+            waitOne(snackbar, 5_000)
+            node(snackbar).assertIsDisplayed()
+        }
     }
 }

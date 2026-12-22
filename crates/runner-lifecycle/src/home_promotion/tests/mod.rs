@@ -7,6 +7,7 @@ use std::sync::Arc;
 fn terminal_report() -> TerminalHomeCachePreparationReport {
     TerminalHomeCachePreparationReport {
         cleanup: crate::idle_reuse_preparation::healthy_reuse_preparation_report(),
+        session_source: None,
     }
 }
 

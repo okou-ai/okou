@@ -41,6 +41,8 @@ class ZipArchiveReaderTest {
         val gpbf: Int = 0,
         val method: Int = ZipEntry.STORED,
         val uncompressedSizeOverride: Int? = null,
+        val localGpbf: Int = gpbf,
+        val localMethod: Int = method,
     )
 
     private fun writeRawZip(name: String, specs: List<RawZipEntrySpec>): File {
@@ -84,8 +86,8 @@ class ZipArchiveReaderTest {
             // Local file header
             out.writeU32(0x04034B50)
             out.writeU16(20)
-            out.writeU16(spec.gpbf)
-            out.writeU16(spec.method)
+            out.writeU16(spec.localGpbf)
+            out.writeU16(spec.localMethod)
             out.writeU16(0)
             out.writeU16(0)
             out.writeU32(crc)
@@ -142,6 +144,27 @@ class ZipArchiveReaderTest {
         assertTrue("Expected Ready, got $result", result is ZipInspectResult.Ready)
         return (result as ZipInspectResult.Ready).index
     }
+
+    private fun rawEntry(
+        name: String,
+        payload: ByteArray,
+        gpbf: Int = 0x0800,
+        method: Int = ZipEntry.STORED,
+        uncompressedSizeOverride: Int? = null,
+    ) =
+        RawZipEntrySpec(
+            nameBytes = name.toByteArray(Charsets.UTF_8),
+            payload = payload,
+            gpbf = gpbf,
+            method = method,
+            uncompressedSizeOverride = uncompressedSizeOverride,
+        )
+
+    private fun extractText(
+        file: File,
+        entry: ZipArchiveEntry = inspectReady(file).entries.single(),
+        maxBytes: Long = MAX_ZIP_TEXT_BYTES,
+    ) = ZipArchiveReader.extractEntryToText(file, entry, maxBytes = maxBytes)
 
     @Test
     fun directoryGroupedFlatOrderingRootFirstAndAlphabeticalSubdirectories() {
@@ -233,22 +256,13 @@ class ZipArchiveReaderTest {
             writeRawZip(
                 "encrypted.zip",
                 listOf(
-                    RawZipEntrySpec(
-                        nameBytes = "plain.txt".toByteArray(Charsets.UTF_8),
-                        payload = "visible".toByteArray(Charsets.UTF_8),
-                        gpbf = 0x0800,
-                    ),
-                    RawZipEntrySpec(
-                        nameBytes = "classic-secret.txt".toByteArray(Charsets.UTF_8),
-                        payload = byteArrayOf(1, 2, 3, 4),
+                    rawEntry("plain.txt", "visible".toByteArray(Charsets.UTF_8)),
+                    rawEntry(
+                        "classic-secret.txt",
+                        byteArrayOf(1, 2, 3, 4),
                         gpbf = 0x0001 or 0x0800,
                     ),
-                    RawZipEntrySpec(
-                        nameBytes = "aes-secret.pdf".toByteArray(Charsets.UTF_8),
-                        payload = byteArrayOf(5, 6, 7, 8),
-                        gpbf = 0x0800,
-                        method = 99,
-                    ),
+                    rawEntry("aes-secret.pdf", byteArrayOf(5, 6, 7, 8), method = 99),
                 ),
             )
         val index = inspectReady(file)
@@ -263,11 +277,11 @@ class ZipArchiveReaderTest {
 
         assertEquals(
             ZipTextExtractResult.Ready("visible"),
-            ZipArchiveReader.extractEntryToText(file, byName.getValue("plain.txt")),
+            extractText(file, byName.getValue("plain.txt")),
         )
         assertEquals(
             ZipTextExtractResult.Encrypted,
-            ZipArchiveReader.extractEntryToText(file, byName.getValue("classic-secret.txt")),
+            extractText(file, byName.getValue("classic-secret.txt")),
         )
         assertEquals(
             ZipExtractResult.Encrypted,
@@ -276,6 +290,37 @@ class ZipArchiveReaderTest {
                 byName.getValue("aes-secret.pdf"),
                 temporary.newFolder("enc-out"),
             ),
+        )
+    }
+
+    @Test
+    fun listsEntriesAsEncryptedWhenEitherZipHeaderMarksThem() {
+        val file =
+            writeRawZip(
+                "mixed.zip",
+                listOf(
+                    // Keep the first local header outside the buffered ZIP tail.
+                    RawZipEntrySpec("flag.bin".toByteArray(), ByteArray(70_000), localGpbf = 1),
+                    RawZipEntrySpec("aes.docx".toByteArray(), byteArrayOf(1), localMethod = 99),
+                    RawZipEntrySpec(
+                        "central.txt".toByteArray(),
+                        byteArrayOf(2),
+                        gpbf = 1,
+                        localGpbf = 0,
+                    ),
+                    RawZipEntrySpec("plain.txt".toByteArray(), "ok".toByteArray()),
+                ),
+            )
+        val index = inspectReady(file)
+        assertEquals(3, index.encryptedCount)
+        assertEquals(
+            setOf("flag.bin", "aes.docx", "central.txt"),
+            index.entries.filter { it.isEncrypted }.map { it.filename }.toSet(),
+        )
+        val plain = index.entries.single { !it.isEncrypted }
+        assertEquals(
+            ZipTextExtractResult.Ready("ok"),
+            ZipArchiveReader.extractEntryToText(file, plain),
         )
     }
 
@@ -446,14 +491,7 @@ class ZipArchiveReaderTest {
         val bombZip =
             writeRawZip(
                 "bomb.zip",
-                listOf(
-                    RawZipEntrySpec(
-                        nameBytes = "bomb.bin".toByteArray(Charsets.UTF_8),
-                        payload = zeroBomb,
-                        gpbf = 0x0800,
-                        method = ZipEntry.DEFLATED,
-                    ),
-                ),
+                listOf(rawEntry("bomb.bin", zeroBomb, method = ZipEntry.DEFLATED)),
             )
         val entry = inspectReady(bombZip).entries.single()
 
@@ -483,6 +521,7 @@ class ZipArchiveReaderTest {
 
     @Test
     fun classifyEntryAndMimeTypeCoverPreviewKindsAndExtensionlessDocs() {
+        assertEquals(MAX_ARTIFACT_TEXT_BYTES, MAX_ZIP_TEXT_BYTES)
         val kindCases =
             listOf(
                 ZipEntryKind.Image to
@@ -494,7 +533,7 @@ class ZipArchiveReaderTest {
                 ZipEntryKind.Zip to
                     "nested.ZIP archive.tar server.log.gz lib.jar sdk.aar pkg.whl comic.cbz",
                 ZipEntryKind.Document to
-                    "app.ts README.md data.csv Main.kt changes.diff fix.patch style.scss native.cxx rules.mk Dockerfile Makefile README LICENSE",
+                    "app.ts README.md index.html PAGE.HTM data.csv Main.kt changes.diff fix.patch style.scss native.cxx rules.mk Dockerfile Makefile README LICENSE",
                 ZipEntryKind.Other to
                     "app.apk bundle.xapk report.docx deck.pptx book.epub archive.7z binaryblob",
             )
@@ -514,6 +553,8 @@ class ZipArchiveReaderTest {
                 "capture.m2ts" to "video/mp2t",
                 "app.ts" to "text/plain",
                 "README.md" to "text/markdown",
+                "index.html" to "text/html",
+                "PAGE.HTM" to "text/html",
                 "data.csv" to "text/csv",
                 "deploy.yaml" to "text/yaml",
                 "deploy.yml" to "text/yaml",
@@ -524,6 +565,9 @@ class ZipArchiveReaderTest {
                 "server.log.gz" to "application/gzip",
                 "pkg.whl" to "application/zip",
                 "README" to "text/plain",
+                "Makefile" to "text/plain",
+                "Dockerfile" to "text/plain",
+                "LICENSE" to "text/plain",
                 "archive.bin" to "application/octet-stream",
             )
         for ((name, expectedMime) in mimeCases) {
@@ -537,11 +581,9 @@ class ZipArchiveReaderTest {
             writeRawZip(
                 "stored-mismatch.zip",
                 listOf(
-                    RawZipEntrySpec(
-                        nameBytes = "bad.txt".toByteArray(Charsets.UTF_8),
-                        payload = "hello world".toByteArray(Charsets.UTF_8),
-                        gpbf = 0x0800,
-                        method = ZipEntry.STORED,
+                    rawEntry(
+                        "bad.txt",
+                        "hello world".toByteArray(Charsets.UTF_8),
                         uncompressedSizeOverride = 5,
                     ),
                 ),
@@ -567,10 +609,7 @@ class ZipArchiveReaderTest {
         val dataPos = validEntry.localHeaderOffset.toInt() + 30 + "data.txt".length
         bytes[dataPos] = (bytes[dataPos].toInt() xor 0xFF).toByte()
         valid.writeBytes(bytes)
-        assertEquals(
-            ZipTextExtractResult.Failed,
-            ZipArchiveReader.extractEntryToText(valid, validEntry),
-        )
+        assertEquals(ZipTextExtractResult.Failed, extractText(valid, validEntry))
     }
 
     @Test
@@ -582,27 +621,12 @@ class ZipArchiveReaderTest {
             writeRawZip(
                 "oversized-text.zip",
                 listOf(
-                    RawZipEntrySpec(
-                        nameBytes = "stored.log".toByteArray(Charsets.UTF_8),
-                        payload = payload,
-                        gpbf = 0x0800,
-                        method = ZipEntry.STORED,
-                    ),
-                    RawZipEntrySpec(
-                        nameBytes = "deflated.log".toByteArray(Charsets.UTF_8),
-                        payload = payload,
-                        gpbf = 0x0800,
-                        method = ZipEntry.DEFLATED,
-                    ),
+                    rawEntry("stored.log", payload, method = ZipEntry.STORED),
+                    rawEntry("deflated.log", payload, method = ZipEntry.DEFLATED),
                 ),
             )
         for (entry in inspectReady(zip).entries) {
-            val result =
-                ZipArchiveReader.extractEntryToText(
-                    archiveFile = zip,
-                    entry = entry,
-                    maxBytes = 30L,
-                ) as ZipTextExtractResult.Ready
+            val result = extractText(zip, entry, maxBytes = 30L) as ZipTextExtractResult.Ready
             assertTrue(entry.filename, result.truncated)
             assertEquals(30L, result.previewBytes)
             assertEquals(payload.size.toLong(), result.totalBytes)
@@ -614,75 +638,34 @@ class ZipArchiveReaderTest {
     fun extractEntryToTextRejectsBinaryPrefixAndSpoofedOrPrematurelyEndedOversizedEntries() {
         val binaryPayload = ByteArray(64) { if (it == 10) 0 else 'x'.code.toByte() }
         val binaryZip = writeStandardZip("oversized-bin.zip", listOf("fake.log" to binaryPayload))
-        assertEquals(
-            ZipTextExtractResult.Binary,
-            ZipArchiveReader.extractEntryToText(
-                binaryZip,
-                inspectReady(binaryZip).entries.single(),
-                maxBytes = 32L,
-            ),
-        )
+        assertEquals(ZipTextExtractResult.Binary, extractText(binaryZip, maxBytes = 32L))
 
-        val shortPayload = "short".encodeToByteArray()
         val prematureZip =
             writeRawZip(
                 "premature.zip",
                 listOf(
-                    RawZipEntrySpec(
-                        nameBytes = "corrupt.log".toByteArray(Charsets.UTF_8),
-                        payload = shortPayload,
-                        gpbf = 0x0800,
+                    rawEntry(
+                        "corrupt.log",
+                        "short".encodeToByteArray(),
                         method = ZipEntry.DEFLATED,
                         uncompressedSizeOverride = 1024,
                     ),
                 ),
             )
-        assertEquals(
-            ZipTextExtractResult.Failed,
-            ZipArchiveReader.extractEntryToText(
-                prematureZip,
-                inspectReady(prematureZip).entries.single(),
-                maxBytes = 32L,
-            ),
-        )
+        assertEquals(ZipTextExtractResult.Failed, extractText(prematureZip, maxBytes = 32L))
 
         val spoofedZip =
             writeRawZip(
                 "spoofed.zip",
                 listOf(
-                    RawZipEntrySpec(
-                        nameBytes = "spoof.log".toByteArray(Charsets.UTF_8),
-                        payload = "a".repeat(128).encodeToByteArray(),
-                        gpbf = 0x0800,
+                    rawEntry(
+                        "spoof.log",
+                        "a".repeat(128).encodeToByteArray(),
                         method = ZipEntry.DEFLATED,
                         uncompressedSizeOverride = 16,
                     ),
                 ),
             )
-        assertEquals(
-            ZipTextExtractResult.TooLarge,
-            ZipArchiveReader.extractEntryToText(
-                spoofedZip,
-                inspectReady(spoofedZip).entries.single(),
-                maxBytes = 32L,
-            ),
-        )
-    }
-
-    @Test
-    fun classifiesSvgAsImageAndHtmlAndExtensionlessFilesAsDocuments() {
-        assertEquals(MAX_ARTIFACT_TEXT_BYTES, MAX_ZIP_TEXT_BYTES)
-        assertEquals(ZipEntryKind.Image, ZipArchiveReader.classifyEntry("diagram.svg"))
-        assertEquals("image/svg+xml", ZipArchiveReader.mimeTypeForEntry("diagram.svg"))
-        assertEquals(ZipEntryKind.Document, ZipArchiveReader.classifyEntry("index.html"))
-        assertEquals("text/html", ZipArchiveReader.mimeTypeForEntry("index.html"))
-        assertEquals(ZipEntryKind.Document, ZipArchiveReader.classifyEntry("PAGE.HTM"))
-        assertEquals("text/html", ZipArchiveReader.mimeTypeForEntry("PAGE.HTM"))
-        for (name in listOf("README", "Makefile", "Dockerfile", "LICENSE")) {
-            assertEquals(name, ZipEntryKind.Document, ZipArchiveReader.classifyEntry(name))
-            assertEquals(name, "text/plain", ZipArchiveReader.mimeTypeForEntry(name))
-        }
-        assertEquals(ZipEntryKind.Document, ZipArchiveReader.classifyEntry("app.ts"))
-        assertEquals("text/plain", ZipArchiveReader.mimeTypeForEntry("app.ts"))
+        assertEquals(ZipTextExtractResult.TooLarge, extractText(spoofedZip, maxBytes = 32L))
     }
 }

@@ -2,13 +2,13 @@ package ai.okou.android
 
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.RequiredUpdate
-import ai.okou.android.api.generated.AndroidUpdates
-import ai.okou.android.api.generated.AndroidUpdatesRelease
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.feature.updates.R as UpdatesR
 import ai.okou.android.updates.AppUpdates
 import ai.okou.android.updates.UpdateCheck
+import ai.okou.android.updates.UpdateInfo
 import ai.okou.android.updates.UpdateRecord
+import ai.okou.android.updates.UpdateRelease
 import ai.okou.android.updates.UpdateService
 import ai.okou.android.updates.UpdateStore
 import ai.okou.android.updates.UpdateTransfer
@@ -57,39 +57,37 @@ class NativeUpdateTest {
             val download = CompletableDeferred<Unit>()
             val release = nativeUpdateRelease()
             val owner =
-                AppUpdates(
-                    object : UpdateService {
-                        override suspend fun initialize(retainedRelease: AndroidUpdatesRelease?) =
-                            Unit
+                autoClose(
+                    AppUpdates(
+                        object : UpdateService {
+                            override suspend fun initialize(retainedRelease: UpdateRelease?) = Unit
 
-                        override suspend fun check() = AndroidUpdates(null, release)
+                            override suspend fun check() = UpdateInfo(null, release)
 
-                        override suspend fun recover(release: AndroidUpdatesRelease): File? =
-                            error("A paused Activity cannot start the install handoff")
+                            override suspend fun recover(release: UpdateRelease): File? =
+                                error("A paused Activity cannot start the install handoff")
 
-                        override suspend fun download(
-                            release: AndroidUpdatesRelease,
-                            progress: (Long) -> Unit,
-                        ): File {
-                            download.await()
-                            return File(app.cacheDir, "updates/native-update-fixture.apk")
-                        }
+                            override suspend fun download(
+                                release: UpdateRelease,
+                                progress: (Long) -> Unit,
+                            ): File {
+                                download.await()
+                                return File(app.cacheDir, "updates/native-update-fixture.apk")
+                            }
 
-                        override fun close() = Unit
-                    },
-                    EmptyUpdateStore,
-                    app.installedVersion.name,
-                    35,
+                            override fun close() = Unit
+                        },
+                        EmptyUpdateStore,
+                        app.installedVersion.name,
+                        35,
+                    ),
                 )
-            val previous = app.updateOwner
             var scenario: ActivityScenario<MainActivity>? = null
-            onCleanup { owner.close() }
-            onCleanup { app.updateOwner = previous }
+            replace(app::updateOwner, owner)
             onCleanup { instrumentation.resetInTouchMode() }
             onCleanup { scenario?.close() }
             onCleanup { download.cancel() }
 
-            app.updateOwner = owner
             val activity = ActivityScenario.launch(MainActivity::class.java)
             scenario = activity
             fun find(selector: BySelector): UiObject2 =
@@ -154,23 +152,23 @@ class NativeUpdateTest {
             val owner =
                 AppUpdates(
                     object : UpdateService {
-                        override suspend fun initialize(retainedRelease: AndroidUpdatesRelease?) {
+                        override suspend fun initialize(retainedRelease: UpdateRelease?) {
                             initialization.await()
                         }
 
-                        override suspend fun check(): AndroidUpdates {
+                        override suspend fun check(): UpdateInfo {
                             gate.await()
                             heldCheck.get()?.await()
                             if (failNextCheck.getAndSet(false))
                                 throw IOException("fixture check failed")
-                            return AndroidUpdates(null, candidate.get())
+                            return UpdateInfo(null, candidate.get())
                         }
 
-                        override suspend fun recover(release: AndroidUpdatesRelease): File? =
+                        override suspend fun recover(release: UpdateRelease): File? =
                             file.takeIf(File::isFile)
 
                         override suspend fun download(
-                            release: AndroidUpdatesRelease,
+                            release: UpdateRelease,
                             progress: (Long) -> Unit,
                         ): File {
                             firstProgress.await()
@@ -184,7 +182,6 @@ class NativeUpdateTest {
                     app.installedVersion.name,
                     35,
                 )
-            val previous = app.updateOwner
             var scenario: ActivityScenario<MainActivity>? = null
             val mode = requireNotNull(app.getSystemService(UiModeManager::class.java))
             val nightMode = mode.nightMode
@@ -193,11 +190,11 @@ class NativeUpdateTest {
             onCleanup { if (adoptedNightModePermission) automation.dropShellPermissionIdentity() }
             onCleanup { if (adoptedNightModePermission) mode.nightMode = nightMode }
             onCleanup { instrumentation.resetInTouchMode() }
-            onCleanup { app.updateOwner = previous }
+            replace(app::updateOwner, owner)
             onCleanup {
                 val _ = file.delete()
             }
-            onCleanup { owner.close() }
+            autoClose(owner)
             onCleanup { scenario?.close() }
             onCleanup {
                 val _ = initialization.complete(Unit)
@@ -205,7 +202,6 @@ class NativeUpdateTest {
                 val _ = heldCheck.get()?.complete(Unit)
                 val _ = firstProgress.complete(Unit)
             }
-            app.updateOwner = owner
 
             scenario = ActivityScenario.launch(MainActivity::class.java)
             fun find(label: BySelector) = device.waitObject(label)
@@ -417,15 +413,14 @@ class NativeUpdateTest {
                     check(
                         device.waitCondition {
                             display = "${displayWidth}x${displayHeight}"
-                            instrumentation.runOnMainSync {
-                                activityScale =
-                                    ActivityLifecycleMonitorRegistry.getInstance()
-                                        .getActivitiesInStage(Stage.RESUMED)
-                                        .filterIsInstance<MainActivity>()
-                                        .singleOrNull()
-                                        ?.let { activity ->
-                                            activity.resources.configuration.fontScale
-                                        }
+                            activityScale = instrumentation.onMain {
+                                ActivityLifecycleMonitorRegistry.getInstance()
+                                    .getActivitiesInStage(Stage.RESUMED)
+                                    .filterIsInstance<MainActivity>()
+                                    .singleOrNull()
+                                    ?.resources
+                                    ?.configuration
+                                    ?.fontScale
                             }
                             display == size && activityScale == scale
                         },
@@ -557,6 +552,7 @@ class NativeUpdateTest {
             assertFalse(device.hasObject(app.pkgText(UpdatesR.string.updates_current)))
             captureState("details-unchecked")
             val initialDetailsBounds = detailsBounds()
+            fun assertDetailsUnchanged() = assertEquals(initialDetailsBounds, detailsBounds())
             closeDetails()
             withShortWindowAndLargeText(width = 1000, height = 1600) {
                 val rowBounds =
@@ -576,7 +572,7 @@ class NativeUpdateTest {
             click(UpdatesR.string.updates_title)
             exists(UiR.string.chat_project_checking)
             captureState("details-checking")
-            assertEquals(initialDetailsBounds, detailsBounds())
+            assertDetailsUnchanged()
             closeDetails()
             revealSettingsUpdate(checking)
             assertSettingsRowSize()
@@ -587,19 +583,19 @@ class NativeUpdateTest {
             exists(UpdatesR.string.updates_error_check)
             button(app.pkgText(UpdatesR.string.updates_retry_check))
             captureState("details-check-failed")
-            assertEquals(initialDetailsBounds, detailsBounds())
+            assertDetailsUnchanged()
             closeDetails()
             assertNotNull(text(checkFailed))
             assertSettingsRowSize()
             captureState("settings-check-failed")
             click(UpdatesR.string.updates_title)
             exists(UpdatesR.string.updates_error_check)
-            assertEquals(initialDetailsBounds, detailsBounds())
+            assertDetailsUnchanged()
             captureState("details-reopened-check-failed")
             click(UpdatesR.string.updates_retry_check)
             exists(UpdatesR.string.updates_current)
             captureState("details-up-to-date")
-            assertEquals(initialDetailsBounds, detailsBounds())
+            assertDetailsUnchanged()
             closeDetails()
             assertNotNull(text(noUpdateNeeded))
             assertSettingsRowSize()
@@ -609,10 +605,10 @@ class NativeUpdateTest {
             heldCheck.set(recheck)
             click(UpdatesR.string.updates_title)
             exists(UpdatesR.string.updates_current)
-            assertEquals(initialDetailsBounds, detailsBounds())
+            assertDetailsUnchanged()
             click(UpdatesR.string.updates_check)
             exists(UiR.string.chat_project_checking)
-            assertEquals(initialDetailsBounds, detailsBounds())
+            assertDetailsUnchanged()
             captureState("details-manual-checking")
             recheck.complete(Unit)
             exists(UpdatesR.string.updates_android_unsupported)
@@ -640,7 +636,7 @@ class NativeUpdateTest {
             exists(UpdatesR.string.updates_download)
             assertNotNull(text(updateTarget))
             device.waitForIdle()
-            assertEquals(initialDetailsBounds, detailsBounds())
+            assertDetailsUnchanged()
 
             val downloadLabel = app.pkgText(UpdatesR.string.updates_download)
             val downloadBounds = button(downloadLabel).visibleBounds
@@ -651,7 +647,7 @@ class NativeUpdateTest {
             val availableVersion = checkNotNull(text(updateTarget))
             assertTrue(latestError.visibleBounds.top >= availableVersion.visibleBounds.bottom)
             assertEquals(downloadBounds, button(downloadLabel).visibleBounds)
-            assertEquals(initialDetailsBounds, detailsBounds())
+            assertDetailsUnchanged()
             captureState("details-compatible-check-failed")
             instrumentation.runOnMainSync { owner.check() }
             assertTrue(device.waitGone(checkError))
@@ -700,54 +696,50 @@ class NativeUpdateTest {
             val filter = app.getString(R.string.chat_filter)
             val newProject = app.getString(R.string.chat_project_create)
             val inbox = app.getString(R.string.chat_inbox)
-            fun awaitMenuFocus(label: String) = device.awaitKeyboardFocus(app.pkgText(label))
+            fun pressAndFocus(target: BySelector, press: () -> Boolean) {
+                assertTrue(press())
+                device.awaitKeyboardFocus(target)
+            }
+            fun pressKeyAndFocus(keyCode: Int, target: BySelector) =
+                pressAndFocus(target) { device.pressKeyCode(keyCode) }
+            fun pressMenuAndFocus(label: String, press: () -> Boolean) =
+                pressAndFocus(app.pkgText(label), press)
             assertNotNull(text(filter))
             assertFalse(device.hasObject(app.pkgText(newProject)))
             assertNotNull(text(app.getString(R.string.settings)))
             instrumentation.setInTouchMode(false)
-            awaitMenuFocus(filter)
-            assertTrue(device.pressDPadCenter())
-            awaitMenuFocus(inbox)
+            device.awaitKeyboardFocus(app.pkgText(filter))
+            pressMenuAndFocus(inbox, device::pressDPadCenter)
             captureState("toolbar-project-filter")
-            assertTrue(device.pressKeyCode(KeyEvent.KEYCODE_MOVE_END))
-            awaitMenuFocus(newProject)
-            assertTrue(device.pressDPadDown())
-            awaitMenuFocus(inbox)
-            assertTrue(device.pressDPadUp())
-            awaitMenuFocus(newProject)
-            assertTrue(device.pressKeyCode(KeyEvent.KEYCODE_MOVE_HOME))
-            awaitMenuFocus(inbox)
-            assertTrue(device.pressKeyCode(KeyEvent.KEYCODE_ESCAPE))
-            awaitMenuFocus(filter)
-            assertTrue(device.pressDPadCenter())
-            awaitMenuFocus(inbox)
+            pressKeyAndFocus(KeyEvent.KEYCODE_MOVE_END, app.pkgText(newProject))
+            pressMenuAndFocus(inbox, device::pressDPadDown)
+            pressMenuAndFocus(newProject, device::pressDPadUp)
+            pressKeyAndFocus(KeyEvent.KEYCODE_MOVE_HOME, app.pkgText(inbox))
+            pressKeyAndFocus(KeyEvent.KEYCODE_ESCAPE, app.pkgText(filter))
+            pressMenuAndFocus(inbox, device::pressDPadCenter)
             // A popup can close without emitting the accessibility event that pressBack awaits.
-            assertTrue(device.pressKeyCode(KeyEvent.KEYCODE_BACK))
-            awaitMenuFocus(filter)
-            assertTrue(device.pressKeyCode(KeyEvent.KEYCODE_BACK))
+            pressKeyAndFocus(KeyEvent.KEYCODE_BACK, app.pkgText(filter))
             val moreLabel = app.getString(UiR.string.chat_more_actions)
-            device.awaitKeyboardFocus(app.pkgDesc(moreLabel))
+            pressKeyAndFocus(KeyEvent.KEYCODE_BACK, app.pkgDesc(moreLabel))
             assertTrue(device.waitGone(app.pkgText(filter)))
-            assertTrue(device.pressKeyCode(KeyEvent.KEYCODE_DPAD_LEFT))
-            device.awaitKeyboardFocus(app.pkgDesc(updateAction))
+            pressKeyAndFocus(KeyEvent.KEYCODE_DPAD_LEFT, app.pkgDesc(updateAction))
             captureState("toolbar-focused")
-            assertTrue(device.pressKeyCode(KeyEvent.KEYCODE_DPAD_RIGHT))
-            device.awaitKeyboardFocus(app.pkgDesc(moreLabel))
-            assertTrue(device.pressDPadCenter())
-            awaitMenuFocus(filter)
-            assertTrue(device.pressDPadCenter())
-            awaitMenuFocus(inbox)
+            pressKeyAndFocus(KeyEvent.KEYCODE_DPAD_RIGHT, app.pkgDesc(moreLabel))
+            pressMenuAndFocus(filter, device::pressDPadCenter)
+            pressMenuAndFocus(inbox, device::pressDPadCenter)
             // Dismissing a popup can leave no accessibility acknowledgement for UiDevice.click.
             device.click(updateBounds.centerX(), updateBounds.centerY())
             assertTrue(device.waitGone(app.pkgText(inbox)))
             assertTrue(device.waitGone(app.pkgText(filter)))
             assertFalse(device.hasObject(app.pkgText(updateTarget)))
-            fun openOverflow() = requireNotNull(device.waitObject(moreAction)).click()
-            openOverflow()
-            click(R.string.settings)
-            revealSettingsUpdate(updateNeeded)
-            assertSettingsRowSize()
-            captureState("settings-available")
+            fun openSettingsUpdateRow(status: String, captureName: String) {
+                requireNotNull(device.waitObject(moreAction)).click()
+                click(R.string.settings)
+                revealSettingsUpdate(status)
+                assertSettingsRowSize()
+                captureState(captureName)
+            }
+            openSettingsUpdateRow(updateNeeded, "settings-available")
             click(UpdatesR.string.updates_title)
             assertNotNull(text(updateTarget))
             captureState("details-available")
@@ -782,11 +774,7 @@ class NativeUpdateTest {
             assertNotNull(text(updateTarget))
             click(UiR.string.updates_close)
 
-            openOverflow()
-            click(R.string.settings)
-            revealSettingsUpdate(updateNeeded)
-            assertSettingsRowSize()
-            captureState("settings-progress")
+            openSettingsUpdateRow(updateNeeded, "settings-progress")
             backToChatList()
 
             download.get().completeExceptionally(IOException("fixture download failed"))
@@ -807,14 +795,14 @@ class NativeUpdateTest {
             }
             exists(UpdatesR.string.updates_error_download)
             assertFalse(device.hasObject(checkError))
-            assertEquals(initialDetailsBounds, detailsBounds())
+            assertDetailsUnchanged()
             candidate.set(release.copy(version = "99.1.0", minimumSdk = 36))
             instrumentation.runOnMainSync { owner.check() }
             exists(UpdatesR.string.updates_android_unsupported)
             assertNotNull(text(app.getString(UpdatesR.string.updates_version, "99.1.0")))
             val downloadError = app.pkgText(UpdatesR.string.updates_error_download)
             assertFalse(device.hasObject(downloadError))
-            assertEquals(initialDetailsBounds, detailsBounds())
+            assertDetailsUnchanged()
             captureState("details-replacement-incompatible")
             candidate.set(release)
             click(UpdatesR.string.updates_check_compatible)
@@ -833,7 +821,7 @@ class NativeUpdateTest {
                 generateSequence(waiting) { it.parent }.any { it.isClickable && it.isEnabled },
             )
             captureState("details-retry-waiting")
-            assertEquals(initialDetailsBounds, detailsBounds())
+            assertDetailsUnchanged()
             val retry = app.pkgText(UpdatesR.string.updates_retry_download)
             withShortWindowAndLargeText(width = 780, detailsOpen = true) {
                 awaitFocusedWindowShowing(retry)
@@ -893,7 +881,7 @@ class NativeUpdateTest {
 
             button(search).click()
             val searchQuery = "fixture query"
-            val searchEditor = app.pkgSelector().clazz("android.widget.EditText")
+            val searchEditor = editText()
             val searchField = requireNotNull(find(searchEditor))
             searchField.setText(searchQuery)
             val searchWithQuery = By.copy(searchEditor).text(searchQuery)
@@ -943,11 +931,7 @@ class NativeUpdateTest {
             captureState("install-permission")
             device.enabledUpdateControl(later, within = normalDialog).click()
             awaitFocusedWindowShowing(chatListRegion(app))
-            openOverflow()
-            click(R.string.settings)
-            revealSettingsUpdate(updateNeeded)
-            assertSettingsRowSize()
-            captureState("settings-ready")
+            openSettingsUpdateRow(updateNeeded, "settings-ready")
             click(UpdatesR.string.updates_title)
             assertNotNull(text(updateTarget))
             captureState("details-ready")
@@ -1043,7 +1027,7 @@ private fun Rect.strictlyContains(inner: Rect): Boolean =
         inner.bottom < bottom
 
 private fun nativeUpdateRelease() =
-    AndroidUpdatesRelease(
+    UpdateRelease(
         "99.0.0",
         24,
         10_200_000,

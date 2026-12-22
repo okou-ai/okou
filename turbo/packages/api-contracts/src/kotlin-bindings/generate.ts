@@ -25,6 +25,7 @@ import {
   CLIENT_SESSION_ID_HEADER,
   CLIENT_REQUEST_ID_HEADER,
 } from "../contracts/client-headers";
+import { desktopUpdatesContract } from "../contracts/desktop-updates";
 import { webFilesContract } from "../contracts/web-files";
 import { connectorNativeCallbackSchema } from "../validators/connectors";
 import {
@@ -234,10 +235,31 @@ function streamingMode(
   return null;
 }
 
+function validateAcceptedResponse(
+  { name, route, acceptedResponse }: KotlinRouteBinding,
+  types: readonly KotlinTypeBinding[],
+) {
+  if (acceptedResponse) {
+    const accepted = types.find((type) => {
+      return type.name === acceptedResponse;
+    });
+    if (
+      !route.responses[200] ||
+      !accepted ||
+      accepted.direction !== "output" ||
+      accepted.schema !== route.responses[202] ||
+      route.query
+    ) {
+      throw new Error(`${name}: expected a canonical 202 response DTO`);
+    }
+  }
+}
+
 function validateRouteBinding(
-  { name, response, request, route }: KotlinRouteBinding,
+  binding: KotlinRouteBinding,
   types: readonly KotlinTypeBinding[],
 ): StreamingMode | null {
+  const { name, response, acceptedResponse, request, route } = binding;
   if (!/^(GET|POST|PUT|PATCH|DELETE)$/u.test(route.method)) {
     throw new Error(`${name}: unsupported Retrofit route`);
   }
@@ -252,7 +274,8 @@ function validateRouteBinding(
   const responseType = types.find((binding) => {
     return binding.name === response;
   });
-  const success = successResponse(route);
+  validateAcceptedResponse(binding, types);
+  const success = successResponse(route, !!acceptedResponse);
   const mode = streamingMode(success);
   const validResponse = mode
     ? response === "ResponseBody" &&
@@ -286,6 +309,11 @@ export function renderKotlinApiHeaders(
     NATIVE_CONNECTOR_CALLBACK_ANDROID:
       connectorNativeCallbackSchema.enum["android-https"],
     CHAT_UPLOADED_FILE_PATH: webFilesContract.fileUrl.path,
+    // Android copies this link for the Mac. The phone never requests the installer.
+    DESKTOP_DMG_PATH: desktopUpdatesContract.dmgDownload.path
+      .replace(":channel", "stable")
+      .replace(":platform", "darwin")
+      .replace(":arch", "arm64"),
   };
   return `${header}\nobject ApiHeaders {\n${Object.entries(constants)
     .map(([name, value]) => {
@@ -318,6 +346,8 @@ function collectRouteImports(
     imports.add("retrofit2.http.Header");
   }
   for (const [index, { route, request, response }] of routes.entries()) {
+    if (routes[index]!.acceptedResponse)
+      imports.add("kotlinx.serialization.json.JsonObject");
     imports.add(`retrofit2.http.${retrofitHttpMethod(route.method, request)}`);
     if (response === "ResponseBody") {
       imports.add("okhttp3.ResponseBody");
@@ -440,7 +470,8 @@ export function renderKotlinFiles(
     if (mode === "binary") {
       return `    @Streaming\n    ${annotation}\n    ${signature}: Call<ResponseBody>`;
     }
-    return `    ${annotation}\n    suspend ${signature}: Response<${typeName(response)}>`;
+    const body = binding.acceptedResponse ? "JsonObject" : typeName(response);
+    return `    ${annotation}\n    suspend ${signature}: Response<${body}>`;
   });
   const routeImports = collectRouteImports(
     routes,

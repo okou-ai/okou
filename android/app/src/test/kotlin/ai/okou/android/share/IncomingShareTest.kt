@@ -52,127 +52,141 @@ class IncomingShareTest {
     private val app: TestOkouApplication
         get() = ApplicationProvider.getApplicationContext()
 
-    @Test
-    fun extractsPlainTextAndPrependsDistinctSubject() {
-        val intent =
-            Intent(Intent.ACTION_SEND).apply {
-                type = "text/plain"
-                putExtra(Intent.EXTRA_SUBJECT, "Quarterly Report")
-                putExtra(Intent.EXTRA_TEXT, "https://example.com/report")
-            }
-        val share = extractIncomingShare(app, intent)
-        assertNotNull(share)
-        assertEquals("Quarterly Report\nhttps://example.com/report", share?.text)
-        assertTrue(share?.uris.orEmpty().isEmpty())
-    }
+    private fun sendIntent(
+        mimeType: String = "text/plain",
+        action: String = Intent.ACTION_SEND,
+        block: Intent.() -> Unit = {},
+    ): Intent =
+        Intent(action).apply {
+            type = mimeType
+            block()
+        }
 
     @Test
-    fun avoidsDuplicatingSubjectAlreadyContainedInText() {
-        val intent =
-            Intent(Intent.ACTION_SEND).apply {
-                type = "text/plain"
-                putExtra(Intent.EXTRA_SUBJECT, "quarterly report")
-                putExtra(Intent.EXTRA_TEXT, "Quarterly Report - https://example.com/report")
-            }
-        val share = extractIncomingShare(app, intent)
-        assertEquals("Quarterly Report - https://example.com/report", share?.text)
-    }
+    fun extractsTextSubjectTitleListExtrasAndIgnoresBlankOrRejectedShares() {
+        val withSubject =
+            extractIncomingShare(
+                app,
+                sendIntent {
+                    putExtra(Intent.EXTRA_SUBJECT, "Quarterly Report")
+                    putExtra(Intent.EXTRA_TEXT, "https://example.com/report")
+                },
+            )
+        assertNotNull(withSubject)
+        assertEquals("Quarterly Report\nhttps://example.com/report", withSubject?.text)
+        assertTrue(withSubject?.uris.orEmpty().isEmpty())
 
-    @Test
-    fun usesTitleForTextOnlySharesButIgnoresChooserTitleForMediaShares() {
-        val linkIntent =
-            Intent(Intent.ACTION_SEND).apply {
-                type = "text/plain"
-                putExtra(Intent.EXTRA_TITLE, "Shared Doc")
-                putExtra(Intent.EXTRA_TEXT, "https://example.com/doc")
-            }
-        assertEquals(
-            "Shared Doc\nhttps://example.com/doc",
-            extractIncomingShare(app, linkIntent)?.text,
-        )
+        val duplicateSubject =
+            extractIncomingShare(
+                app,
+                sendIntent {
+                    putExtra(Intent.EXTRA_SUBJECT, "quarterly report")
+                    putExtra(Intent.EXTRA_TEXT, "Quarterly Report - https://example.com/report")
+                },
+            )
+        assertEquals("Quarterly Report - https://example.com/report", duplicateSubject?.text)
 
-        val uri = Uri.parse("content://com.external.gallery/media/1")
-        val mediaIntent =
-            Intent(Intent.ACTION_SEND).apply {
-                type = "image/png"
-                putExtra(Intent.EXTRA_TITLE, "IMG_001.png")
-                putExtra(Intent.EXTRA_STREAM, uri)
-            }
-        val mediaShare = extractIncomingShare(app, mediaIntent)
+        val textTitle =
+            extractIncomingShare(
+                app,
+                sendIntent {
+                    putExtra(Intent.EXTRA_TITLE, "Shared Doc")
+                    putExtra(Intent.EXTRA_TEXT, "https://example.com/doc")
+                },
+            )
+        assertEquals("Shared Doc\nhttps://example.com/doc", textTitle?.text)
+
+        val mediaUri = Uri.parse("content://com.external.gallery/media/1")
+        val mediaShare =
+            extractIncomingShare(
+                app,
+                sendIntent(mimeType = "image/png") {
+                    putExtra(Intent.EXTRA_TITLE, "IMG_001.png")
+                    putExtra(Intent.EXTRA_STREAM, mediaUri)
+                },
+            )
         assertNotNull(mediaShare)
         assertEquals("", mediaShare?.text)
-        assertEquals(listOf(uri), mediaShare?.uris)
+        assertEquals(listOf(mediaUri), mediaShare?.uris)
+
+        val multiText =
+            extractIncomingShare(
+                app,
+                sendIntent(action = Intent.ACTION_SEND_MULTIPLE) {
+                    putCharSequenceArrayListExtra(
+                        Intent.EXTRA_TEXT,
+                        arrayListOf("First note", "   ", "Second note"),
+                    )
+                },
+            )
+        assertNotNull(multiText)
+        assertEquals("First note\nSecond note", multiText?.text)
+        assertTrue(multiText?.uris.orEmpty().isEmpty())
+
+        assertNull(
+            extractIncomingShare(app, sendIntent { putExtra(Intent.EXTRA_TEXT, "   \n\t ") }),
+        )
+        assertNull(
+            extractIncomingShare(
+                app,
+                sendIntent(mimeType = "*/*") {
+                    putExtra(Intent.EXTRA_STREAM, Uri.parse("file:///tmp/secret.txt"))
+                },
+            ),
+        )
     }
 
     @Test
-    fun extractsCombinedTextAndSingleStream() {
-        val uri = Uri.parse("content://com.external.notes/photo.jpg")
-        val intent =
-            Intent(Intent.ACTION_SEND).apply {
-                type = "image/jpeg"
-                putExtra(Intent.EXTRA_TEXT, "Summarize this receipt")
-                putExtra(Intent.EXTRA_STREAM, uri)
-            }
-        val share = extractIncomingShare(app, intent)
-        assertNotNull(share)
-        assertEquals("Summarize this receipt", share?.text)
-        assertEquals(listOf(uri), share?.uris)
-    }
+    fun extractsSingleClipDataAndDeduplicatedMultipleStreams() {
+        val photo = Uri.parse("content://com.external.notes/photo.jpg")
+        val combined =
+            extractIncomingShare(
+                app,
+                sendIntent(mimeType = "image/jpeg") {
+                    putExtra(Intent.EXTRA_TEXT, "Summarize this receipt")
+                    putExtra(Intent.EXTRA_STREAM, photo)
+                },
+            )
+        assertNotNull(combined)
+        assertEquals("Summarize this receipt", combined?.text)
+        assertEquals(listOf(photo), combined?.uris)
 
-    @Test
-    fun extractsCombinedClipDataTextAndUriWithoutExtraText() {
-        val uri = Uri.parse("content://com.external.notes/clip.jpg")
-        val clip =
-            ClipData.newPlainText("caption", "Clip caption").apply { addItem(ClipData.Item(uri)) }
-        val intent =
-            Intent(Intent.ACTION_SEND).apply {
-                type = "*/*"
-                clipData = clip
-            }
-        val share = extractIncomingShare(app, intent)
-        assertNotNull(share)
-        assertEquals("Clip caption", share?.text)
-        assertEquals(listOf(uri), share?.uris)
-    }
+        val clipUri = Uri.parse("content://com.external.notes/clip.jpg")
+        val clipShare =
+            extractIncomingShare(
+                app,
+                sendIntent(mimeType = "*/*") {
+                    clipData =
+                        ClipData.newPlainText("caption", "Clip caption").apply {
+                            addItem(ClipData.Item(clipUri))
+                        }
+                },
+            )
+        assertNotNull(clipShare)
+        assertEquals("Clip caption", clipShare?.text)
+        assertEquals(listOf(clipUri), clipShare?.uris)
 
-    @Test
-    fun extractsMultipleStreamsInOrderAndDeduplicatesClipData() {
         val first = Uri.parse("content://com.external.files/1")
         val second = Uri.parse("content://com.external.files/2")
-        val intent =
-            Intent(Intent.ACTION_SEND_MULTIPLE).apply {
-                type = "*/*"
-                putParcelableArrayListExtra(Intent.EXTRA_STREAM, arrayListOf(first, second))
-                clipData =
-                    ClipData.newRawUri("shared", first).apply { addItem(ClipData.Item(second)) }
-            }
-        val share = extractIncomingShare(app, intent)
-        assertNotNull(share)
-        assertEquals("", share?.text)
-        assertEquals(listOf(first, second), share?.uris)
-    }
-
-    @Test
-    fun extractsMultipleTextListExtrasForActionSendMultiple() {
-        val intent =
-            Intent(Intent.ACTION_SEND_MULTIPLE).apply {
-                type = "text/plain"
-                putCharSequenceArrayListExtra(
-                    Intent.EXTRA_TEXT,
-                    arrayListOf("First note", "   ", "Second note"),
-                )
-            }
-        val share = extractIncomingShare(app, intent)
-        assertNotNull(share)
-        assertEquals("First note\nSecond note", share?.text)
-        assertTrue(share?.uris.orEmpty().isEmpty())
+        val multiStream =
+            extractIncomingShare(
+                app,
+                sendIntent(mimeType = "*/*", action = Intent.ACTION_SEND_MULTIPLE) {
+                    putParcelableArrayListExtra(Intent.EXTRA_STREAM, arrayListOf(first, second))
+                    clipData =
+                        ClipData.newRawUri("shared", first).apply { addItem(ClipData.Item(second)) }
+                },
+            )
+        assertNotNull(multiStream)
+        assertEquals("", multiStream?.text)
+        assertEquals(listOf(first, second), multiStream?.uris)
     }
 
     @Test
     fun rejectsFileSchemeOwnPackagePrefixUserPrefixedAndSelfUidProviders() {
         val external = Uri.parse("content://com.external.unlisted/item/42")
         val ownPrefix = Uri.parse("content://${app.packageName}.chat-attachments/secret")
-        val userPrefixedOwn = Uri.parse("content://10@${app.packageName}.updates/apk")
+        val userPrefixedOwn = Uri.parse("content://10@${app.packageName}.artifact-shares/private")
         val fileUri = Uri.parse("file:///data/data/${app.packageName}/files/private.json")
 
         val customSelfAuthority = "com.custom.sdk.internal"
@@ -187,8 +201,7 @@ class IncomingShareTest {
         val selfUidUri = Uri.parse("content://$customSelfAuthority/token")
 
         val intent =
-            Intent(Intent.ACTION_SEND_MULTIPLE).apply {
-                type = "*/*"
+            sendIntent(mimeType = "*/*", action = Intent.ACTION_SEND_MULTIPLE) {
                 putParcelableArrayListExtra(
                     Intent.EXTRA_STREAM,
                     arrayListOf(fileUri, ownPrefix, userPrefixedOwn, selfUidUri, external),
@@ -200,31 +213,13 @@ class IncomingShareTest {
     }
 
     @Test
-    fun returnsNullForBlankOrWhollyRejectedShare() {
-        val blankIntent =
-            Intent(Intent.ACTION_SEND).apply {
-                type = "text/plain"
-                putExtra(Intent.EXTRA_TEXT, "   \n\t ")
-            }
-        assertNull(extractIncomingShare(app, blankIntent))
-
-        val rejectedOnlyIntent =
-            Intent(Intent.ACTION_SEND).apply {
-                type = "*/*"
-                putExtra(Intent.EXTRA_STREAM, Uri.parse("file:///tmp/secret.txt"))
-            }
-        assertNull(extractIncomingShare(app, rejectedOnlyIntent))
-    }
-
-    @Test
     @Config(shadows = [ShareUriPermissionsShadow::class])
     fun shareEntryPublishesAllSourcesBeforeLaunchingMainWithOnlyTheHeldGrant() {
         val granted = Uri.parse("content://com.external.docs/granted.pdf")
         val unreadable = Uri.parse("content://com.external.docs/unreadable.pdf")
         val crossUser = Uri.parse("content://10@com.external.docs/cross-user.pdf")
         val incoming =
-            Intent(Intent.ACTION_SEND_MULTIPLE).apply {
-                type = "application/pdf"
+            sendIntent(mimeType = "application/pdf", action = Intent.ACTION_SEND_MULTIPLE) {
                 putExtra(Intent.EXTRA_TEXT, "Review this spec")
                 putParcelableArrayListExtra(
                     Intent.EXTRA_STREAM,
@@ -271,11 +266,9 @@ class IncomingShareTest {
         val appShadow = shadowOf(app)
         shadowOf(app.packageManager).removeActivity(ComponentName(app, MainActivity::class.java))
         appShadow.checkActivities(true)
-        val incoming =
-            Intent(Intent.ACTION_SEND).apply {
-                type = "text/plain"
-                putExtra(Intent.EXTRA_TEXT, "Do not reopen this share after launch failure")
-            }
+        val incoming = sendIntent {
+            putExtra(Intent.EXTRA_TEXT, "Do not reopen this share after launch failure")
+        }
         withShareEntry(incoming) { controller ->
             var published: IncomingShare? = null
             val observation =
@@ -301,8 +294,7 @@ class IncomingShareTest {
     @Test
     fun shareEntryActivityFinishesSilentlyWithoutLaunchingMainOnRejectedShare() {
         val incoming =
-            Intent(Intent.ACTION_SEND).apply {
-                type = "*/*"
+            sendIntent(mimeType = "*/*") {
                 putExtra(
                     Intent.EXTRA_STREAM,
                     Uri.parse("content://${app.packageName}.artifact-shares/internal"),
@@ -317,11 +309,7 @@ class IncomingShareTest {
 
     @Test
     fun shareEntryActivityIgnoresRecreatedInstanceWithNonNullSavedState() {
-        val incoming =
-            Intent(Intent.ACTION_SEND).apply {
-                type = "text/plain"
-                putExtra(Intent.EXTRA_TEXT, "Should not resubmit on recreate")
-            }
+        val incoming = sendIntent { putExtra(Intent.EXTRA_TEXT, "Should not resubmit on recreate") }
         launchShareEntry(incoming, savedState = Bundle()) { activity ->
             assertTrue(activity.isFinishing)
             assertNull(app.incomingShares.pending.value)

@@ -1,6 +1,5 @@
 import { useAttachmentLink } from "./attachment-link.ts";
 import { RunActivity } from "./run-activity.tsx";
-import { computersEnabled$ } from "../../signals/computers.ts";
 import { queueData$ } from "../../signals/queue-page/queue-signals.ts";
 import { ThinkingUsageRow } from "./agent-context.tsx";
 import {
@@ -136,10 +135,7 @@ import {
   Popover,
   PopoverContent,
   PopoverTrigger,
-  Tooltip,
-  TooltipContent,
-  TooltipProvider,
-  TooltipTrigger,
+  TooltipHint,
   ElapsedTime,
   LazySpinner,
   ThinkingMessages,
@@ -296,6 +292,7 @@ import {
   readOnceSchedule,
   gmailMatcherDefaultValue,
   workflowAutomationMatchSummary,
+  workflowOccurrenceLabel,
 } from "../workflows-page/workflow-shared.tsx";
 import {
   WorkflowAutomationCard,
@@ -697,72 +694,67 @@ function ChatThreadEmojiMenuButton({
     useChatThreadEmojiMenuActions({ threadId, title });
 
   return (
-    <TooltipProvider delay={200}>
-      <Popover
-        open={open}
-        onOpenChange={(nextOpen) => {
-          if (nextOpen) {
-            openChatThreadEmojiMenu({ threadId, title });
-          } else {
-            closeMenu();
-          }
-        }}
-      >
-        <Tooltip>
-          <TooltipTrigger
+    <Popover
+      open={open}
+      onOpenChange={(nextOpen) => {
+        if (nextOpen) {
+          openChatThreadEmojiMenu({ threadId, title });
+        } else {
+          closeMenu();
+        }
+      }}
+    >
+      <TooltipHint
+        delay={200}
+        role="tooltip"
+        side="bottom"
+        className="flex flex-col items-center gap-1 py-1.5"
+        render={
+          <PopoverTrigger
             render={
-              <PopoverTrigger
-                render={
-                  <Button
-                    type="button"
-                    aria-label={t(($) => {
-                      return $.chat.thread.changeIcon;
-                    })}
-                    aria-keyshortcuts="Shift+F2"
-                    variant="quiet"
-                    size="icon-xs"
-                    iconSize="md"
-                    className="shrink-0"
+              <Button
+                type="button"
+                aria-label={t(($) => {
+                  return $.chat.thread.changeIcon;
+                })}
+                aria-keyshortcuts="Shift+F2"
+                variant="quiet"
+                size="icon-xs"
+                iconSize="md"
+                className="shrink-0"
+              >
+                {emoji ? (
+                  <span
+                    aria-hidden="true"
+                    className="font-family-emoji text-base leading-none"
                   >
-                    {emoji ? (
-                      <span
-                        aria-hidden="true"
-                        className="font-family-emoji text-base leading-none"
-                      >
-                        {emoji}
-                      </span>
-                    ) : (
-                      <SmilePlus size={18} aria-hidden="true" />
-                    )}
-                  </Button>
-                }
-              />
+                    {emoji}
+                  </span>
+                ) : (
+                  <SmilePlus size={18} aria-hidden="true" />
+                )}
+              </Button>
             }
           />
-          <TooltipContent
-            role="tooltip"
-            side="bottom"
-            className="flex flex-col items-center gap-1 py-1.5"
-          >
-            <span>
-              {t(($) => {
-                return $.chat.thread.icon;
-              })}
-            </span>
-            <kbd className="whitespace-nowrap font-sans text-xs opacity-70">
-              {getShortcutLabel("shift+f2")}
-            </kbd>
-          </TooltipContent>
-        </Tooltip>
-        <PopoverContent align="start" className="w-80 p-0">
-          <ChatThreadEmojiPicker
-            hasEmoji={Boolean(emoji)}
-            onSelect={selectEmoji}
-            onRemove={clearEmoji}
-          />
-        </PopoverContent>
-      </Popover>
-    </TooltipProvider>
+        }
+      >
+        <span>
+          {t(($) => {
+            return $.chat.thread.icon;
+          })}
+        </span>
+        <kbd className="whitespace-nowrap font-sans text-xs opacity-70">
+          {getShortcutLabel("shift+f2")}
+        </kbd>
+      </TooltipHint>
+      <PopoverContent align="start" className="w-80 p-0">
+        <ChatThreadEmojiPicker
+          hasEmoji={Boolean(emoji)}
+          onSelect={selectEmoji}
+          onRemove={clearEmoji}
+        />
+      </PopoverContent>
+    </Popover>
   );
 }
 
@@ -1575,6 +1567,15 @@ function headerWorkflowAutomationRows(
     },
   ];
   if (automation.kind === "schedule") {
+    if (automation.lastOccurrence) {
+      const { triggeredAt, status } = automation.lastOccurrence;
+      rows.push({
+        label: i18n.t(($) => {
+          return $.workflows.automations.schedule.lastTrigger;
+        }),
+        value: `${formatHeaderWorkflowAutomationRun(triggeredAt, formats.dateTime)} · ${workflowOccurrenceLabel(status)}`,
+      });
+    }
     rows.push({
       label: i18n.t(($) => {
         return $.chat.automations.nextRun;
@@ -3552,38 +3553,9 @@ function ThinkingLabel({
   thinkingLabel: string;
   serverThinkingLabel?: ServerThinkingLabel;
 }) {
-  const { t } = useTranslation();
-  const openQueueDrawer = useSet(openQueueDrawer$);
-  const computers = useLastResolved(computersEnabled$);
-
-  // The server holds input without a run. The queue drawer shows the org's
-  // slot usage by member and how to add slots.
-  if (isQueued && computers) {
+  if (isQueued) {
     return <ComputerQueueLabel />;
   }
-  if (isQueued) {
-    const waitingIn = t(($) => {
-      return $.chat.run.waitingIn;
-    });
-    const queueEllipsis = t(($) => {
-      return $.chat.run.queueEllipsis;
-    });
-    return (
-      <ShimmerText className={CHAT_THREAD_RESPONSE_SUPPORTING_TEXT_CLASS}>
-        {waitingIn}{" "}
-        <button
-          type="button"
-          onClick={() => {
-            openQueueDrawer();
-          }}
-          className="underline underline-offset-2"
-        >
-          {queueEllipsis}
-        </button>
-      </ShimmerText>
-    );
-  }
-
   return (
     <ShimmerText
       as="span"
@@ -4384,6 +4356,7 @@ function hasAssistantRecoveryModelPicker(
       recovery.failureReason !== "guest_root_filesystem_full" &&
       recovery.failureReason !== "guest_home_filesystem_full" &&
       recovery.failureReason !== "guest_memory_oom_killed" &&
+      recovery.failureReason !== "sandbox_dns_readiness_failed" &&
       recovery.failureReason !== "codex_access_program_unavailable")
   );
 }
@@ -4748,6 +4721,7 @@ const providerTimeout = recoveryCard(
 const failureCards = Object.freeze({
   unknown: genericFailure,
   finalization_failed: genericFailure,
+  heartbeat_failed: genericFailure,
   provider_stream_error: genericFailure,
   session_history_limit: recoveryCard(
     AlertCircle,
@@ -4757,6 +4731,7 @@ const failureCards = Object.freeze({
   guest_root_filesystem_full: filesystemFull,
   guest_home_filesystem_full: filesystemFull,
   guest_memory_oom_killed: transientFailure(Coffee),
+  sandbox_dns_readiness_failed: transientFailure(Coffee),
   execution_timeout: recoveryCard(Clock, "timeoutTitle", "timeoutDescription"),
   insufficient_credits: () => {
     return {
@@ -5672,31 +5647,30 @@ function RunLogsAction({ runId }: { runId: string }) {
     return $.chat.run.viewLogs;
   });
   return (
-    <TooltipProvider delay={300}>
-      <Tooltip>
-        <TooltipTrigger
-          render={
-            <a
-              href={resolveRunDebugUrl(runId)}
-              target="_blank"
-              rel="noopener noreferrer"
-              aria-label={label}
-              className={cn(
-                buttonVariants({
-                  variant: "quiet",
-                  size: "icon-xs",
-                  iconSize: "sm",
-                }),
-                "text-muted-foreground/60",
-              )}
-            >
-              <ChartLine />
-            </a>
-          }
-        />
-        <TooltipContent side="bottom">{label}</TooltipContent>
-      </Tooltip>
-    </TooltipProvider>
+    <TooltipHint
+      delay={300}
+      side="bottom"
+      render={
+        <a
+          href={resolveRunDebugUrl(runId)}
+          target="_blank"
+          rel="noopener noreferrer"
+          aria-label={label}
+          className={cn(
+            buttonVariants({
+              variant: "quiet",
+              size: "icon-xs",
+              iconSize: "sm",
+            }),
+            "text-muted-foreground/60",
+          )}
+        >
+          <ChartLine />
+        </a>
+      }
+    >
+      {label}
+    </TooltipHint>
   );
 }
 
@@ -7296,31 +7270,30 @@ function RelatedArtifactsDialog({
   );
   return (
     <Dialog>
-      <TooltipProvider delay={300}>
-        <Tooltip>
-          <TooltipTrigger
+      <TooltipHint
+        delay={300}
+        side="bottom"
+        render={
+          <DialogTrigger
             render={
-              <DialogTrigger
-                render={
-                  <Button
-                    type="button"
-                    variant="quiet"
-                    size="xs"
-                    iconSize="sm"
-                    className="gap-1.5 px-2 text-xs text-muted-foreground/60 tabular-nums"
-                    aria-label={triggerLabel}
-                    data-testid="chat-run-related-artifacts-trigger"
-                  >
-                    <Package />
-                    <span>{triggerLabel}</span>
-                  </Button>
-                }
-              />
+              <Button
+                type="button"
+                variant="quiet"
+                size="xs"
+                iconSize="sm"
+                className="gap-1.5 px-2 text-xs text-muted-foreground/60 tabular-nums"
+                aria-label={triggerLabel}
+                data-testid="chat-run-related-artifacts-trigger"
+              >
+                <Package />
+                <span>{triggerLabel}</span>
+              </Button>
             }
           />
-          <TooltipContent side="bottom">{title}</TooltipContent>
-        </Tooltip>
-      </TooltipProvider>
+        }
+      >
+        {title}
+      </TooltipHint>
       <DialogContent
         aria-describedby={undefined}
         smMaxWidth="xl"
@@ -7387,37 +7360,34 @@ function PagedGroupPrimaryActions({
           copyAction={onCopy}
           render={({ onClick, ref }, { copied }) => {
             return (
-              <TooltipProvider delay={300}>
-                <Tooltip>
-                  <TooltipTrigger
-                    render={
-                      <Button
-                        ref={ref}
-                        type="button"
-                        variant="quiet"
-                        size="icon-xs"
-                        iconSize="sm"
-                        onClick={onClick}
-                        className="text-muted-foreground/60"
-                        aria-label={t(($) => {
-                          return $.chat.actions.copyMessage;
-                        })}
-                      >
-                        {copied ? <Check /> : <Copy />}
-                      </Button>
-                    }
-                  />
-                  <TooltipContent side="bottom">
-                    {copied
-                      ? t(($) => {
-                          return $.chat.actions.copied;
-                        })
-                      : t(($) => {
-                          return $.chat.actions.copyMessage;
-                        })}
-                  </TooltipContent>
-                </Tooltip>
-              </TooltipProvider>
+              <TooltipHint
+                delay={300}
+                side="bottom"
+                render={
+                  <Button
+                    ref={ref}
+                    type="button"
+                    variant="quiet"
+                    size="icon-xs"
+                    iconSize="sm"
+                    onClick={onClick}
+                    className="text-muted-foreground/60"
+                    aria-label={t(($) => {
+                      return $.chat.actions.copyMessage;
+                    })}
+                  >
+                    {copied ? <Check /> : <Copy />}
+                  </Button>
+                }
+              >
+                {copied
+                  ? t(($) => {
+                      return $.chat.actions.copied;
+                    })
+                  : t(($) => {
+                      return $.chat.actions.copyMessage;
+                    })}
+              </TooltipHint>
             );
           }}
         />

@@ -6,8 +6,6 @@ import ai.okou.android.api.InterruptibleRetryWait
 import ai.okou.android.api.RequiredUpdate
 import ai.okou.android.api.SignedTransferHttpException
 import ai.okou.android.api.boundedRetryDelayMillis
-import ai.okou.android.api.generated.AndroidUpdates
-import ai.okou.android.api.generated.AndroidUpdatesRelease
 import ai.okou.android.api.httpRejection
 import ai.okou.android.api.isTransientApiFailure
 import ai.okou.android.api.isTransientHttpStatus
@@ -58,16 +56,16 @@ enum class UpdateCheck {
 }
 
 sealed interface UpdateTransfer {
-    data class Recovering(val release: AndroidUpdatesRelease?) : UpdateTransfer
+    data class Recovering(val release: UpdateRelease?) : UpdateTransfer
 
     data object Idle : UpdateTransfer
 
-    data class Downloading(val release: AndroidUpdatesRelease, val downloadedBytes: Long? = null) :
+    data class Downloading(val release: UpdateRelease, val downloadedBytes: Long? = null) :
         UpdateTransfer
 
-    data class Waiting(val release: AndroidUpdatesRelease) : UpdateTransfer
+    data class Waiting(val release: UpdateRelease) : UpdateTransfer
 
-    data class Ready(val release: AndroidUpdatesRelease) : UpdateTransfer
+    data class Ready(val release: UpdateRelease) : UpdateTransfer
 
     data object Failed : UpdateTransfer
 
@@ -84,11 +82,12 @@ enum class UpdateProblem {
     Install,
 }
 
-class UpdateException(val problem: UpdateProblem) : IOException("App update failed: $problem")
+class UpdateException(val problem: UpdateProblem, cause: IOException? = null) :
+    IOException("App update failed: $problem", cause)
 
 data class UpdateUiState(
     val installedVersion: String,
-    val info: AndroidUpdates? = null,
+    val info: UpdateInfo? = null,
     val check: UpdateCheck = UpdateCheck.Unknown,
     val required: Boolean = false,
     val minimum: String? = null,
@@ -127,11 +126,11 @@ data class UpdateUiState(
     internal val offeredRelease
         get() = displayedRelease?.takeIf(::meetsVersionRequirement)
 
-    private fun meetsVersionRequirement(release: AndroidUpdatesRelease) =
+    private fun meetsVersionRequirement(release: UpdateRelease) =
         checkNotNull(compareAndroidVersions(release.version, installedVersion)) > 0 &&
             (minimum == null || checkNotNull(compareAndroidVersions(release.version, minimum)) >= 0)
 
-    fun isEligible(release: AndroidUpdatesRelease) =
+    fun isEligible(release: UpdateRelease) =
         meetsVersionRequirement(release) && release.minimumSdk <= sdk
 
     val canDownload
@@ -153,7 +152,15 @@ data class UpdateUiState(
 private val UpdateUiState.needsRequiredRelease: Boolean
     get() = required && displayedRelease?.let(::isEligible) != true
 
-private fun UpdateUiState.canRetryPackage(release: AndroidUpdatesRelease?): Boolean {
+private fun UpdateUiState.withRequirement(blocked: Boolean, floor: String?): UpdateUiState {
+    val updated = copy(required = required || blocked, minimum = higherMinimum(minimum, floor))
+    val target = (transfer as? UpdateTransfer.Recovering)?.release ?: return updated
+    // Keep downloads disabled until startup has finished working in the APK directory.
+    return if (updated.isEligible(target)) updated
+    else updated.copy(transfer = UpdateTransfer.Recovering(null))
+}
+
+private fun UpdateUiState.canRetryPackage(release: UpdateRelease?): Boolean {
     val current = candidate ?: return false
     return release != null &&
         current.version == release.version &&
@@ -161,7 +168,7 @@ private fun UpdateUiState.canRetryPackage(release: AndroidUpdatesRelease?): Bool
         isEligible(current)
 }
 
-private fun UpdateUiState.withoutObsoleteFailure(previousCandidate: AndroidUpdatesRelease?) =
+private fun UpdateUiState.withoutObsoleteFailure(previousCandidate: UpdateRelease?) =
     if (
         (transfer == UpdateTransfer.Failed || transfer == UpdateTransfer.Interrupted) &&
             !canRetryPackage(previousCandidate)
@@ -170,7 +177,7 @@ private fun UpdateUiState.withoutObsoleteFailure(previousCandidate: AndroidUpdat
     else this
 
 private fun UpdateUiState.withDownloadFailure(
-    release: AndroidUpdatesRelease,
+    release: UpdateRelease,
     failure: UpdateProblem,
     phase: UpdateTransfer = UpdateTransfer.Failed,
 ) =
@@ -178,13 +185,26 @@ private fun UpdateUiState.withDownloadFailure(
     else copy(transfer = UpdateTransfer.Idle, problem = null)
 
 @Serializable
+data class UpdateRelease(
+    val version: String,
+    val minimumSdk: Long,
+    val size: Long,
+    val sha256: String,
+    val url: String,
+    val notes: String,
+)
+
+@Serializable
+data class UpdateInfo(val minimumSupportedVersion: String?, val release: UpdateRelease)
+
+@Serializable
 data class UpdateRecord(
     val installedVersion: String,
-    val info: AndroidUpdates? = null,
+    val info: UpdateInfo? = null,
     val blocked: Boolean = false,
     val minimum: String? = null,
     val checkedAt: Long = 0,
-    val target: AndroidUpdatesRelease? = null,
+    val target: UpdateRelease? = null,
 )
 
 interface UpdateStore {
@@ -194,13 +214,13 @@ interface UpdateStore {
 }
 
 interface UpdateService : Closeable {
-    suspend fun initialize(retainedRelease: AndroidUpdatesRelease?)
+    suspend fun initialize(retainedRelease: UpdateRelease?)
 
-    suspend fun check(): AndroidUpdates
+    suspend fun check(): UpdateInfo
 
-    suspend fun recover(release: AndroidUpdatesRelease): File?
+    suspend fun recover(release: UpdateRelease): File?
 
-    suspend fun download(release: AndroidUpdatesRelease, progress: (Long) -> Unit): File
+    suspend fun download(release: UpdateRelease, progress: (Long) -> Unit): File
 }
 
 /** Application-owned discovery and transfer, shared across visible activities. */
@@ -216,15 +236,18 @@ class AppUpdates(
     private val scope = CoroutineScope(SupervisorJob() + dispatcher)
     private val mutable = MutableStateFlow(UpdateUiState(version, sdk = sdk))
     val state = mutable.asStateFlow()
+    val installation by lazy { UpdateInstallation(this, scope) }
     val required = state.map { it.required }.stateIn(scope, SharingStarted.Eagerly, false)
     private val initialized = CompletableDeferred<Unit>()
-    private val persistence = Mutex()
+    // A live rejection can update state immediately, but saves must wait for restoreRecord.
+    private val persistence = Mutex(locked = true)
     private var checkedAt = 0L
     private var nextVisibleCheck: TimeMark? = null
     private var serverRetryAfter: TimeMark? = null
     private var visibleWindows = 0
     private var windowCheckJob: Job? = null
     private var checkJob: Job? = null
+    private var completedChecks = 0L
     private var transferJob: Job? = null
     private val checkRetry = InterruptibleRetryWait()
     private val downloadRetry = InterruptibleRetryWait()
@@ -232,27 +255,16 @@ class AppUpdates(
 
     init {
         scope.launch {
+            var target: UpdateRelease? = null
             try {
-                val saved = store.load()?.takeIf { it.installedVersion == version }
-                if (saved != null) {
-                    checkedAt = saved.checkedAt
-                    mutable.value =
-                        mutable.value.copy(
-                            info = saved.info,
-                            required = saved.blocked,
-                            minimum = saved.minimum,
-                            check =
-                                if (saved.info != null) UpdateCheck.Checked
-                                else UpdateCheck.Unknown,
-                            transfer = UpdateTransfer.Recovering(saved.target),
-                        )
-                }
-                val target = saved?.target?.takeIf(mutable.value::isEligible)
-                service.initialize(target)
+                restoreRecord()
+                service.initialize(mutable.value.selectedRelease)
+                target = mutable.value.selectedRelease
                 val file = target?.let { service.recover(it) }
                 mutable.update {
                     when {
-                        target == null -> it.copy(transfer = UpdateTransfer.Idle)
+                        target == null || it.selectedRelease != target ->
+                            it.copy(transfer = UpdateTransfer.Idle)
                         file != null -> it.copy(transfer = UpdateTransfer.Ready(target))
                         else ->
                             it.withDownloadFailure(
@@ -267,9 +279,13 @@ class AppUpdates(
                 val failure = classify(error, UpdateProblem.Storage)
                 mutable.update {
                     val selected = it.selectedRelease
-                    if (selected == null || failure == UpdateProblem.Storage)
-                        it.copy(transfer = UpdateTransfer.Failed, problem = failure)
-                    else it.withDownloadFailure(selected, failure)
+                    when {
+                        target != null && selected != target ->
+                            it.copy(transfer = UpdateTransfer.Idle)
+                        selected == null || failure == UpdateProblem.Storage ->
+                            it.copy(transfer = UpdateTransfer.Failed, problem = failure)
+                        else -> it.withDownloadFailure(selected, failure)
+                    }
                 }
             } finally {
                 val elapsed = now() - checkedAt
@@ -285,6 +301,24 @@ class AppUpdates(
                 }
                 initialized.complete(Unit)
             }
+        }
+    }
+
+    private suspend fun restoreRecord() {
+        try {
+            val saved = store.load()?.takeIf { it.installedVersion == version } ?: return
+            checkedAt = saved.checkedAt
+            mutable.update {
+                it.copy(
+                        info = saved.info,
+                        check =
+                            if (saved.info != null) UpdateCheck.Checked else UpdateCheck.Unknown,
+                        transfer = UpdateTransfer.Recovering(saved.target),
+                    )
+                    .withRequirement(saved.blocked, saved.minimum)
+            }
+        } finally {
+            persistence.unlock()
         }
     }
 
@@ -343,7 +377,9 @@ class AppUpdates(
     }
 
     private suspend fun discoverRelease() {
-        val info = readRelease() ?: return
+        val info = readRelease()
+        completedChecks++
+        if (info == null) return
         val floor = higherMinimum(mutable.value.minimum, info.minimumSupportedVersion)
         val blocked =
             mutable.value.required ||
@@ -362,9 +398,9 @@ class AppUpdates(
         }
     }
 
-    private suspend fun readRelease(): AndroidUpdates? {
+    private suspend fun readRelease(): UpdateInfo? {
         serverRetryAfter = null
-        var result: AndroidUpdates? = null
+        var result: UpdateInfo? = null
         val error =
             retryBoundedRead(
                 canRead = { true },
@@ -407,12 +443,9 @@ class AppUpdates(
 
     fun requireUpdate(requirement: RequiredUpdate) {
         scope.launch {
-            initialized.await()
+            val checksAtRejection = completedChecks
             mutable.update {
-                it.copy(
-                        required = true,
-                        minimum = higherMinimum(it.minimum, requirement.minimumSupportedVersion),
-                    )
+                it.withRequirement(blocked = true, floor = requirement.minimumSupportedVersion)
                     .withoutObsoleteFailure(it.candidate)
             }
             retireUnsuitableTransfer()
@@ -421,8 +454,11 @@ class AppUpdates(
             } catch (error: Exception) {
                 reportStorageFailure(error)
             }
+            initialized.await()
+            // A visible or manual check can finish while the rejection is being saved.
             if (
-                mutable.value.needsRequiredRelease &&
+                completedChecks == checksAtRejection &&
+                    mutable.value.needsRequiredRelease &&
                     checkJob == null &&
                     serverRetryAfter?.hasNotPassedNow() != true
             ) {
@@ -431,7 +467,7 @@ class AppUpdates(
         }
     }
 
-    fun download(release: AndroidUpdatesRelease, advanceRetry: Boolean = false): Boolean {
+    fun download(release: UpdateRelease, advanceRetry: Boolean = false): Boolean {
         val offered = mutable.value
         if (transferJob?.isActive == true) {
             return advanceRetry &&
@@ -451,7 +487,17 @@ class AppUpdates(
         return true
     }
 
-    private suspend fun downloadSelected(release: AndroidUpdatesRelease, ticket: Long) {
+    private suspend fun downloadSelected(release: UpdateRelease, ticket: Long) {
+        try {
+            persist()
+        } catch (error: Exception) {
+            currentCoroutineContext().ensureActive()
+            val failure = classify(error, UpdateProblem.Storage)
+            if (ticket == transferTicket)
+                mutable.update { it.withDownloadFailure(release, failure) }
+            return
+        }
+
         var retrying = false
         val error =
             retryBoundedRead(
@@ -478,7 +524,6 @@ class AppUpdates(
                 }
                 retrying = true
                 try {
-                    persist()
                     service.download(release) { bytes ->
                         mutable.update {
                             val transfer = it.transfer
@@ -522,7 +567,7 @@ class AppUpdates(
         }
     }
 
-    suspend fun installationFile(release: AndroidUpdatesRelease): File? {
+    suspend fun installationFile(release: UpdateRelease): File? {
         val snapshot = mutable.value
         val selected = snapshot.transfer as? UpdateTransfer.Ready ?: return null
         if (selected.release != release || !snapshot.canInstall) return null
@@ -540,7 +585,7 @@ class AppUpdates(
         }
     }
 
-    fun installFailed(release: AndroidUpdatesRelease) {
+    fun installFailed(release: UpdateRelease) {
         mutable.update {
             if ((it.transfer as? UpdateTransfer.Ready)?.release == release)
                 it.copy(problem = UpdateProblem.Install)
@@ -548,7 +593,7 @@ class AppUpdates(
         }
     }
 
-    fun clearInstallFailure(release: AndroidUpdatesRelease) {
+    fun clearInstallFailure(release: UpdateRelease) {
         mutable.update {
             if (it.problem == UpdateProblem.Install && it.selectedRelease == release)
                 it.copy(problem = null)

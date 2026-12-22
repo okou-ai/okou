@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       expected_deployment_id:
-        description: "Current production API Vercel deployment ID, recorded before approval"
+        description: "Current production API Cloudflare Worker deployment UUID, recorded before approval"
         required: true
         type: string
 
@@ -38,7 +38,8 @@ jobs:
           AWS_SESSION_TOKEN: ""
           AWS_REGION: ${{ vars.AWS_REGION }}
           SECRETS_KMS_KEY_ID: ${{ secrets.SECRETS_KMS_KEY_ID }}
-          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CF_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CF_API_WORKER_DEPLOY_API_TOKEN }}
           DOPPLER_SERVICE_IDENTITY_ID: ${{ vars.DOPPLER_SERVICE_IDENTITY_ID }}
           EXPECTED_DEPLOYMENT_ID: ${{ inputs.expected_deployment_id }}
         run: python3 ops/kms-migration-32264/kms-production-backup.py

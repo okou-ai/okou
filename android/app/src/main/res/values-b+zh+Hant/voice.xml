@@ -2,6 +2,9 @@
 <resources>
     <string name="voice_record">錄音</string>
     <string name="voice_message">語音訊息</string>
+    <string name="voice_short">語音</string>
+    <string name="voice_loading">載入中</string>
+    <string name="voice_clip_position">%1$d / %2$d 段</string>
     <string name="voice_recording">正在錄音</string>
     <string name="voice_time">%1$02d / %2$d 秒</string>
     <string name="voice_seconds">%1$02d 秒</string>

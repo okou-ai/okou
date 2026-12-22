@@ -226,6 +226,13 @@ pub(super) async fn handle(
     };
     match (exec_request.argv.take(), exec_request.script.take()) {
         (None, Some(script)) => {
+            let Some(activity) = ctx.updates.enter() else {
+                return http::error_response(
+                    StatusCode::SERVICE_UNAVAILABLE,
+                    "draining",
+                    "Node is updating",
+                );
+            };
             let shell = ctx.shell_env().await;
             let job = match exec_job::prepare(exec_request, script, labels, shell) {
                 Ok(job) => job,
@@ -237,7 +244,7 @@ pub(super) async fn handle(
                     );
                 }
             };
-            upgrade.arm(on_upgrade, move |io| job.run(io));
+            upgrade.arm(on_upgrade, move |io| job.run(io, activity));
             http::upgrade_response(UPGRADE_PROTOCOL, &[])
         }
         (Some(argv), None) => {

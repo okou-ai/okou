@@ -126,6 +126,7 @@ internal fun assistantRunFailureCopy(reason: String?): AssistantRunFailureCopy =
             )
         KnownRunFailureReason.UNKNOWN,
         KnownRunFailureReason.FINALIZATION_FAILED,
+        KnownRunFailureReason.HEARTBEAT_FAILED,
         KnownRunFailureReason.PROVIDER_STREAM_ERROR,
         KnownRunFailureReason.FIREWALL_AUTH_FAILED ->
             AssistantRunFailureCopy(
@@ -136,6 +137,11 @@ internal fun assistantRunFailureCopy(reason: String?): AssistantRunFailureCopy =
             AssistantRunFailureCopy(
                 R.string.run_failure_guest_memory_oom_killed_title,
                 R.string.run_failure_guest_memory_oom_killed_description,
+            )
+        KnownRunFailureReason.SANDBOX_DNS_READINESS_FAILED ->
+            AssistantRunFailureCopy(
+                R.string.run_failure_unknown_title,
+                R.string.run_failure_codex_access_program_unavailable_description,
             )
         KnownRunFailureReason.INSUFFICIENT_CREDITS ->
             AssistantRunFailureCopy(

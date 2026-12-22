@@ -1,51 +1,143 @@
+import CCStateSwiftUI
 import ChatData
 import ChatDomain
 import Foundation
 import OSLog
 import Observation
+import SwiftUI
 import WidgetKit
+
+private let widgetLog = Logger(subsystem: "ai.okou.ios", category: "widgets")
+
+@MainActor
+protocol StatusWidgetSystem {
+  func currentKinds() async throws -> [String]
+  func publish(_ snapshot: OkouWidgetSnapshot)
+  func clear()
+}
+
+/// Owns the WidgetKit check for one mounted workspace, independently of chat and draft updates.
+@MainActor @Observable
+final class WorkspaceWidgets {
+  private let system: any StatusWidgetSystem
+  @ObservationIgnored private var phase: ScenePhase?
+  @ObservationIgnored private var check: Task<Void, Never>?
+
+  /// Stable while at least one widget remains. Re-adding one starts a new publication.
+  private(set) var publicationID: UUID?
+
+  init(system: any StatusWidgetSystem = OkouWidgetPublishing()) {
+    self.system = system
+  }
+
+  @discardableResult
+  func setPhase(_ phase: ScenePhase) -> Task<Void, Never>? {
+    guard self.phase != phase else { return check }
+    let starting = self.phase == nil
+    self.phase = phase
+    guard starting || phase == .active else {
+      cancelCheck()
+      return nil
+    }
+    // A workspace can become active while its initial check is still in flight.
+    if let check { return check }
+    let task = Task { [weak self, system] in
+      guard !Task.isCancelled else { return }
+      let enabled: Bool
+      do {
+        enabled = try await system.currentKinds().contains(OkouWidgetPublishing.kind)
+      } catch {
+        guard !Task.isCancelled else { return }
+        // Only a successful lookup can rule out a widget. Retry on the next activation.
+        widgetLog.error(
+          "event=widgets.configurations.failed error_domain=\((error as NSError).domain, privacy: .public) error_code=\((error as NSError).code)"
+        )
+        enabled = true
+      }
+      guard let self, !Task.isCancelled else { return }
+      self.check = nil
+      if enabled {
+        if self.publicationID == nil { self.publicationID = UUID() }
+      } else {
+        self.publicationID = nil
+      }
+    }
+    check = task
+    return task
+  }
+
+  func publish(_ snapshot: OkouWidgetSnapshot, for id: UUID) {
+    guard publicationID == id, !Task.isCancelled else { return }
+    system.publish(snapshot)
+  }
+
+  func clear() {
+    cancelCheck()
+    phase = nil
+    publicationID = nil
+    system.clear()
+  }
+
+  private func cancelCheck() {
+    check?.cancel()
+    check = nil
+  }
+}
 
 /// Publishes the widget snapshot from the workspace's confirmed chat list. The value is derived
 /// from the list on each render; the owning view writes it only when it changes.
-enum OkouWidgetPublishing {
+struct OkouWidgetPublishing: StatusWidgetSystem {
   static let kind = "ai.okou.widgets.status"
   private static let limit = 12
-  private static let log = Logger(subsystem: "ai.okou.ios", category: "widgets")
+
+  func currentKinds() async throws -> [String] {
+    try await WidgetCenter.shared.currentConfigurations().map(\.kind)
+  }
+
+  private enum Priority: Comparable {
+    case finished, working, pinned, recent
+
+    init(_ thread: ChatThread) {
+      if !thread.isMuted && thread.indicator == .unread {
+        self = .finished
+      } else if thread.indicator == .active {
+        self = .working
+      } else {
+        self = thread.pinnedAt == nil ? .recent : .pinned
+      }
+    }
+  }
 
   static func snapshot(
-    workspaceID: String, threads: [ChatThread], name: String?, hasDraft: (String) -> Bool
+    workspaceID: String, threads: [ChatThread], name: String?, hasDraft: (ChatThread) -> Bool
   ) -> OkouWidgetSnapshot {
-    var chats: [OkouWidgetSnapshot.Chat] = []
-    let visible = threads.filter { !$0.isArchived && !$0.isHidden }
-      .sorted { $0.sortAt > $1.sortAt }
-    for thread in visible {
-      let parts = thread.titleParts
-      var state = OkouWidgetSnapshot.Chat.State.idle
-      if thread.indicator == .active {
-        state = .working
-      } else if !thread.isMuted && thread.indicator == .unread {
-        state = .finished
-      } else if hasDraft(thread.id) {
-        state = .draft
+    // Sort lightweight indices. Swift's stable sort keeps input order for equal activity
+    // within a priority, including ties at the cutoff.
+    let ranked =
+      threads.indices.compactMap { index -> (index: Int, priority: Priority)? in
+        let thread = threads[index]
+        guard !thread.isArchived, !thread.isHidden else { return nil }
+        return (index, Priority(thread))
       }
-      chats.append(
-        OkouWidgetSnapshot.Chat(
-          id: thread.id, title: parts.text, emoji: parts.emoji, state: state,
-          isPinned: thread.pinnedAt != nil, activityAt: thread.sortAt))
-    }
-    // Unread results and working chats lead, then pinned ones, then the most recent of the rest.
-    var ordered: [OkouWidgetSnapshot.Chat] = []
-    for chat in chats where chat.state == .finished { ordered.append(chat) }
-    for chat in chats where chat.state == .working { ordered.append(chat) }
-    for chat in chats where chat.isPinned && chat.state != .working && chat.state != .finished {
-      ordered.append(chat)
-    }
-    for chat in chats where !chat.isPinned && chat.state != .working && chat.state != .finished {
-      ordered.append(chat)
+      .sorted { lhs, rhs in
+        if lhs.priority != rhs.priority { return lhs.priority < rhs.priority }
+        return threads[lhs.index].sortAt > threads[rhs.index].sortAt
+      }
+    let chats = ranked.prefix(limit).map { index, priority in
+      let thread = threads[index]
+      let parts = thread.titleParts
+      let state: OkouWidgetSnapshot.Chat.State
+      switch priority {
+      case .finished: state = .finished
+      case .working: state = .working
+      case .pinned, .recent: state = hasDraft(thread) ? .draft : .idle
+      }
+      return OkouWidgetSnapshot.Chat(
+        id: thread.id, title: parts.text, emoji: parts.emoji, state: state,
+        isPinned: thread.pinnedAt != nil, activityAt: thread.sortAt)
     }
     return OkouWidgetSnapshot(
-      workspaceID: workspaceID, greetings: greetings(name: name),
-      chats: Array(ordered.prefix(limit)))
+      workspaceID: workspaceID, greetings: greetings(name: name), chats: chats)
   }
 
   /// The new-chat taglines that suit each part of the day.
@@ -64,28 +156,86 @@ enum OkouWidgetPublishing {
       night: NewChatTagline.text(index: 7, name: name))
   }
 
-  static func publish(_ snapshot: OkouWidgetSnapshot) {
+  func publish(_ snapshot: OkouWidgetSnapshot) {
     guard let store = OkouWidgetSnapshotStore() else { return }
     do {
       try store.write(snapshot)
-      WidgetCenter.shared.reloadTimelines(ofKind: kind)
+      WidgetCenter.shared.reloadTimelines(ofKind: Self.kind)
     } catch {
-      log.error(
+      widgetLog.error(
         "event=widgets.snapshot.write.failed error_domain=\((error as NSError).domain, privacy: .public) error_code=\((error as NSError).code) error=\(error.localizedDescription, privacy: .private)"
       )
     }
   }
 
-  static func clear() {
+  func clear() {
     guard let store = OkouWidgetSnapshotStore() else { return }
     do {
       try store.clear()
-      WidgetCenter.shared.reloadTimelines(ofKind: kind)
+      WidgetCenter.shared.reloadTimelines(ofKind: Self.kind)
     } catch {
-      log.error(
+      widgetLog.error(
         "event=widgets.snapshot.clear.failed error_domain=\((error as NSError).domain, privacy: .public) error_code=\((error as NSError).code) error=\(error.localizedDescription, privacy: .private)"
       )
     }
+  }
+}
+
+/// Mount the graph readers only when needed. A newly added widget gets the current values
+/// immediately on activation, even if none of the chats have changed.
+struct WorkspaceWidgetUpdates: View {
+  let widgets: WorkspaceWidgets
+  let store: WorkspaceStore
+  let workspaceID: String
+  let name: String?
+
+  var body: some View {
+    if let id = widgets.publicationID {
+      SelectedConversationReader(store: store) { selected in
+        WorkspaceWidgetPublisher(
+          store: store, selected: selected, workspaceID: workspaceID,
+          name: name?.trimmingCharacters(in: .whitespacesAndNewlines)
+        ) { widgets.publish($0, for: id) }
+      }
+      .id(id)
+    }
+  }
+}
+
+/// Observe the selected composer and the same thread projection as the sidebar.
+private struct WorkspaceWidgetPublisher: View {
+  let publish: @MainActor (OkouWidgetSnapshot) -> Void
+  let store: WorkspaceStore
+  let workspaceID: String
+  let name: String?
+  private let selectedThreadID: String?
+  @ResolvedValue private var selectedDraft: Bool?
+  @ResolvedValue private var threads: [ChatThread]?
+
+  init(
+    store: WorkspaceStore, selected: ConversationStore?, workspaceID: String, name: String?,
+    publish: @escaping @MainActor (OkouWidgetSnapshot) -> Void
+  ) {
+    self.publish = publish
+    self.store = store
+    self.workspaceID = workspaceID
+    self.name = name
+    selectedThreadID = selected?.thread.id
+    _selectedDraft = ResolvedValue(
+      selected?.composer.unsentContent ?? ComposerDraftSignals.noContent)
+    _threads = ResolvedValue(store.list.threadsValue)
+  }
+
+  var body: some View {
+    let snapshot = OkouWidgetPublishing.snapshot(
+      workspaceID: workspaceID, threads: threads ?? store.list.threads, name: name,
+      hasDraft: { thread in
+        if thread.id == selectedThreadID { return selectedDraft == true }
+        return store.residentComposer(thread.id)?.hasContent ?? thread.hasDraft
+      })
+    Color.clear
+      .frame(width: 0, height: 0)
+      .task(id: snapshot) { [snapshot, publish] in publish(snapshot) }
   }
 }
 

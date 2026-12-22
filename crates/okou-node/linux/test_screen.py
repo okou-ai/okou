@@ -11,6 +11,7 @@ import tempfile
 import threading
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 
 import dbus.service
 from dbus.mainloop.glib import DBusGMainLoop
@@ -238,6 +239,71 @@ class ScreenTest(unittest.TestCase):
         proc.stdin.write(struct.pack(">BI", 1, len(text)) + text)
         self.clip_read(proc, 7)
 
+    def test_display_hotplug_switch_and_input_on_one_stream(self):
+        x = ctypes.CDLL("libX11.so.6")
+        x.XOpenDisplay.restype = ctypes.c_void_p
+        display = ctypes.c_void_p(x.XOpenDisplay(None))
+        self.addCleanup(x.XCloseDisplay, display)
+        root = x.XDefaultRootWindow(display)
+        subprocess.run(["xrandr", "--setmonitor", "left", "640/100x720/120+0+0", "screen"],
+                       check=True)
+        self.addCleanup(subprocess.run, ["xrandr", "--delmonitor", "left"])
+        node = self.helper()
+
+        def command(text):
+            node.stdin.write((text + "\n").encode())
+            node.stdin.flush()
+
+        def read(kind):
+            self.assertTrue(select.select([node.stdout], [], [], 5)[0])
+            actual, length = struct.unpack(">BI", node.stdout.read(5))
+            self.assertEqual(actual, kind)
+            return node.stdout.read(length)
+
+        command("105")  # AVC, 1080p, display switching and video feedback.
+        self.assertEqual(struct.unpack(">HHB", node.stdout.read(5)), (640, 720, 1))
+        command("V")
+        self.assertEqual(struct.unpack_from(">IIIHH", read(4)), (1, 0, 1, 640, 720))
+        command("R 1")
+        read(1)
+        add = ["xrandr", "--setmonitor", "right", "600/100x800/120+640+0", "none"]
+        subprocess.run(add, check=True)
+        catalog = read(4)
+        self.assertEqual(struct.unpack_from(">IIIHH", catalog), (1, 0, 1, 640, 720))
+        self.assertEqual(struct.unpack_from(">IHHB", catalog, 25)[:3], (2, 600, 800))
+        command("S 2")
+        self.assertEqual(struct.unpack_from(">IIIHH", read(4)), (2, 1, 2, 600, 800))
+        command("R 1\nG")
+        self.assertFalse(select.select([node.stdout], [], [], 0.1)[0])
+        command("R 2")
+        read(1)
+        command("P 0 20 30\nS 2")
+        self.assertEqual(struct.unpack_from(">IIIHH", read(4)), (3, 2, 2, 600, 800))
+        fields = [ctypes.c_int() for _ in range(5)]
+        root_return, child = ctypes.c_ulong(), ctypes.c_ulong()
+        x.XQueryPointer(display, root, ctypes.byref(root_return), ctypes.byref(child),
+                        *(ctypes.byref(f) for f in fields))
+        self.assertEqual((fields[0].value, fields[1].value), (660, 30))
+        command("R 3")
+        read(1)
+        # A click can arrive before the viewer learns that its display disappeared.
+        buttons = 4 | 8  # ButtonPressMask | ButtonReleaseMask
+        x.XSelectInput(display, root, buttons)
+        x.XSync(display, False)
+        subprocess.run(["xrandr", "--delmonitor", "right"], check=True)
+        command("P 1 80 50\nP 0 80 50")
+        self.assertEqual(struct.unpack_from(">IIIHH", read(4)), (4, 2, 0, 0, 0))
+        self.assertFalse(x.XCheckWindowEvent(display, root, buttons, (ctypes.c_long * 24)()))
+        subprocess.run(add, check=True)
+        self.addCleanup(subprocess.run, ["xrandr", "--delmonitor", "right"])
+        self.assertEqual(struct.unpack_from(">IHHB", read(4), 25)[0], 3)
+        command("S 2")
+        self.assertEqual(struct.unpack_from(">IIIHH", read(4)), (5, 3, 0, 0, 0))
+        command("S 1")
+        self.assertEqual(struct.unpack_from(">IIIHH", read(4)), (6, 4, 1, 640, 720))
+        command("R 6")
+        read(1)
+
     def test_v3_grants_one_picture_at_a_time_and_closes_while_waiting(self):
         node = self.helper()
         node.stdin.write(b"1\nV\n")
@@ -375,7 +441,7 @@ class ScreenTest(unittest.TestCase):
         for index, visible in enumerate([True, False, True]):
             self.assertEqual(max(pixels[index * size:(index + 1) * size]) > 128, visible)
 
-    def test_pipewire_separates_cursor_for_controllers_and_composites_for_observers(self):
+    def screen_module(self):
         script = (SCREEN.parent / "screen/pipewire.py").read_text() + "\n" + SCREEN.read_text()
         with tempfile.TemporaryDirectory() as tmp:
             mod_path = Path(tmp) / "okou_screen.py"
@@ -384,6 +450,58 @@ class ScreenTest(unittest.TestCase):
             mod = importlib.util.module_from_spec(spec)
             spec.loader.exec_module(mod)
         mod.Gst.init(None)
+        return mod
+
+    def test_wayland_stops_input_when_the_portal_mapping_is_stale(self):
+        mod = self.screen_module()
+
+        class PortalSource(mod.Portal):
+            def __init__(self):
+                self.monitors = [mod.Monitor(51, False, 640, 360)]
+                self.cursor = None
+                self.events = []
+
+            def open(self, monitor):
+                self.stream = monitor.source
+                self.size = monitor.width, monitor.height
+                self.source = "appsrc name=capture is-live=true format=time"
+
+            def close(self):
+                pass
+
+            def notify(self, method, signature, *args):
+                self.events.append((method, *args))
+
+        def click(screen, width, height):
+            source = screen.pipe.get_by_name("capture")
+            negotiated = threading.Event()
+            source.get_static_pad("src").connect("notify::caps", lambda *_: negotiated.set())
+            source.set_property("caps", mod.Gst.Caps.from_string(
+                f"video/x-raw,format=BGRx,width={width},height={height},framerate=60/1"))
+            self.assertTrue(negotiated.wait(2))
+            screen.command(b"P 1 480 180")
+            screen.command(b"P 0 480 180")
+
+        # A monitor can rotate before selection, or resize while it is being captured.
+        for initial, stale in [(None, (720, 1280)), ((1280, 720), (960, 540))]:
+            with self.subTest(initial=initial, stale=stale):
+                portal = PortalSource()
+                closed = threading.Event()
+                screen = mod.Screen(portal, 41, SimpleNamespace(quit=closed.set))
+                self.addCleanup(screen.stop)
+                screen.command(b"R 1")
+                if initial:
+                    # Physical pixels can differ from the portal's logical coordinates.
+                    click(screen, *initial)
+                    self.assertEqual(portal.events[0], ("PointerMotionAbsolute", 51, 480, 180))
+                    self.assertIn(("PointerButton", 272, 1), portal.events)
+                    portal.events.clear()
+                click(screen, *stale)
+                self.assertEqual(portal.events, [])
+                self.assertTrue(closed.wait(2))
+
+    def test_pipewire_separates_cursor_for_controllers_and_composites_for_observers(self):
+        mod = self.screen_module()
 
         fixed_pod = mod.pod(
             0x40003, 4,
@@ -454,12 +572,12 @@ class ScreenTest(unittest.TestCase):
             bitmap = struct.pack("IIIiI", mod.BGRA, 8, 8, 32, 20) + rgba_bytes
             return header + bitmap
 
-        def feed(frame_bytes, cursor_bytes, chunk_size, chunk_flags=0):
+        def feed(frame_bytes, cursor_bytes, chunk_size, chunk_flags=0, data_type=2):
             frame_c = ctypes.create_string_buffer(frame_bytes)
             cursor_c = ctypes.create_string_buffer(cursor_bytes)
             chunk = mod.Chunk(offset=0, size=chunk_size, stride=64 * 4, flags=chunk_flags)
             data = mod.Data(
-                type=2, flags=0, fd=-1, mapoffset=0, maxsize=len(frame_bytes),
+                type=data_type, flags=0, fd=-1, mapoffset=0, maxsize=len(frame_bytes),
                 data=ctypes.addressof(frame_c), chunk=ctypes.pointer(chunk),
             )
             meta = mod.Meta(type=mod.CURSOR, size=len(cursor_bytes), data=ctypes.addressof(cursor_c))
@@ -503,12 +621,16 @@ class ScreenTest(unittest.TestCase):
         read_video_frame()
         self.assertEqual(len(shapes), 2)
 
+        # A new source can supply mapped RGB through SPA_DATA_MemPtr instead of MemFd.
+        feed(b"\xff" * len(black), make_cursor(0, 0, 0, 0, 0), len(black), data_type=1)
+        read_video_frame()
+
         pixels = subprocess.check_output([
             "ffmpeg", "-loglevel", "error", "-f", "h264", "-i", "-",
             "-vf", "scale=out_range=full", "-fps_mode", "passthrough",
             "-pix_fmt", "gray", "-f", "rawvideo", "-",
         ], input=bytes(frames), timeout=10)
-        self.assertEqual(len(pixels), 5 * 64 * 64)
+        self.assertEqual(len(pixels), 6 * 64 * 64)
 
         def peak(frame_index, x0, y0, x1, y1):
             base = frame_index * 64 * 64
@@ -525,6 +647,7 @@ class ScreenTest(unittest.TestCase):
         self.assertLessEqual(peak(3, 0, 0, 64, 64), 128)
         # Frame 4: observer pointer restored at (49..57, 48..56).
         self.assertGreater(peak(4, 48, 47, 58, 57), 128)
+        self.assertGreater(min(pixels[5 * 64 * 64:]), 128)
 
     def test_capture_limits_keep_the_source_aspect_ratio(self):
         for flags, source, expected in [
@@ -546,6 +669,29 @@ class ScreenTest(unittest.TestCase):
                     timeout=10,
                 )
                 self.assertEqual(struct.unpack(">HHB", header)[:2], expected)
+
+    def test_display_extension_works_with_a_separately_installed_login_helper(self):
+        with tempfile.TemporaryDirectory() as root, socket.socket(socket.AF_UNIX) as listener:
+            path = root + "/screen"
+            listener.bind(path)
+            listener.listen()
+            listener.settimeout(5)
+            node = self.helper("--seat", path)
+            node.stdin.write(b"41\nV\n")
+            node.stdin.flush()
+            with listener.accept()[0] as channel:
+                channel.settimeout(5)
+                self.assertEqual(channel.recv(2, socket.MSG_WAITALL), b"9\n")
+                header = struct.pack(">HHB", 640, 480, 1)
+                channel.sendall(header)
+                self.assertEqual(node.stdout.read(5), header)
+                self.assertEqual(node.stdout.read(5), struct.pack(">BI", 4, 25))
+                self.assertEqual(node.stdout.read(25), struct.pack(">IIIHHIHHB",
+                                 1, 0, 1, 640, 480, 1, 640, 480, 1))
+                node.stdin.write(b"R 1\n")
+                node.stdin.flush()
+                self.assertEqual(channel.recv(2, socket.MSG_WAITALL), b"V\n")
+            self.assertEqual(node.wait(timeout=5), 0)
 
     def test_greeter_frame_and_seat_change(self):
         with (

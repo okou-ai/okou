@@ -191,23 +191,25 @@ fun RemoteDeviceApprovalCard(
                 val allowLabel =
                     stringResource(
                         if (!showDuration && duration == RemoteDeviceDuration.HOUR_1)
-                            RemoteDevicesR.string.conversation_action_allow_hour
+                            UiR.string.okou_access_allow_hour
                         else UiR.string.access_allow,
                     )
                 val approvingLabel = stringResource(RemoteDevicesR.string.chat_remote_approving)
                 val continueLabel = stringResource(UiR.string.conversation_action_continue)
                 val sendingLabel = stringResource(UiR.string.composer_sending)
+                val offlineLabel = stringResource(RemoteDevicesR.string.computers_status_offline)
                 val approving = status == Status.Approving
                 val sending = cardState.followup == FollowupState.Sending
                 val primaryLabel =
                     when {
+                        request.deviceId in cardState.offlineDeviceIds -> offlineLabel
                         showContinueAction -> if (sending) sendingLabel else continueLabel
                         approving -> approvingLabel
                         else -> allowLabel
                     }
                 val layoutLabels =
                     if (showContinueAction) listOf(continueLabel, sendingLabel)
-                    else listOf(allowLabel, approvingLabel)
+                    else listOf(allowLabel, approvingLabel, offlineLabel)
                 ConversationActionButtons {
                     OkouActionButton(
                         label = primaryLabel,
@@ -259,7 +261,7 @@ fun RemoteDeviceBatchSheet(
     val allowLabel =
         stringResource(
             if (!showDuration && duration == RemoteDeviceDuration.HOUR_1)
-                RemoteDevicesR.string.conversation_action_allow_hour
+                UiR.string.okou_access_allow_hour
             else UiR.string.access_allow,
         )
     val approvingLabel = stringResource(RemoteDevicesR.string.chat_remote_approving)
@@ -338,7 +340,11 @@ fun RemoteDeviceBatchSheet(
                         modifier = Modifier.padding(top = 8.dp),
                     )
                     ConversationActionText(item.reason)
-                    if (item in cardState.granted) {
+                    if (id in cardState.offlineDeviceIds) {
+                        ConversationActionText(
+                            stringResource(RemoteDevicesR.string.computers_status_offline),
+                        )
+                    } else if (item in cardState.granted) {
                         ConversationActionText(
                             stringResource(RemoteDevicesR.string.chat_remote_allowed),
                         )

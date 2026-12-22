@@ -19,9 +19,9 @@ import {
   DESKTOP_UPDATE_MANIFEST_LOG_TYPE,
   DESKTOP_UPDATE_MANIFEST_PROVIDER,
   desktopUpdateManifestUnavailable,
-  loadDesktopDmgDownloadUrl,
-  loadDesktopReleasePageUrl,
-  loadDesktopUpdateRelease,
+  loadDesktopDmgDownloadUrl$,
+  loadDesktopReleasePageUrl$,
+  loadDesktopUpdateRelease$,
   type DesktopUpdateManifestUnavailable,
 } from "../services/desktop-updates.service";
 import { settle } from "../utils";
@@ -196,7 +196,11 @@ const getDesktopReleasePage$ = command(
         line: UNQUALIFIED_DESKTOP_UPDATE_LINE,
         route: desktopUpdatesContract.releasePage.path,
         load: (line, loadSignal) => {
-          return loadDesktopReleasePageUrl({ line, ...params }, loadSignal);
+          return set(
+            loadDesktopReleasePageUrl$,
+            { line, ...params },
+            loadSignal,
+          );
         },
         missingMessage: "No desktop release is available for this feed.",
       },
@@ -214,7 +218,11 @@ const getDesktopDmgDownload$ = command(
         line: UNQUALIFIED_DESKTOP_UPDATE_LINE,
         route: desktopUpdatesContract.dmgDownload.path,
         load: (line, loadSignal) => {
-          return loadDesktopDmgDownloadUrl({ line, ...params }, loadSignal);
+          return set(
+            loadDesktopDmgDownloadUrl$,
+            { line, ...params },
+            loadSignal,
+          );
         },
         missingMessage: "No desktop DMG is available for this feed.",
       },
@@ -235,7 +243,11 @@ const getProductDesktopReleasePage$ = command(
         line: product,
         route: desktopUpdatesContract.productReleasePage.path,
         load: (line, loadSignal) => {
-          return loadDesktopReleasePageUrl({ line, ...params }, loadSignal);
+          return set(
+            loadDesktopReleasePageUrl$,
+            { line, ...params },
+            loadSignal,
+          );
         },
         missingMessage: "No desktop release is available for this feed.",
       },
@@ -305,7 +317,7 @@ const getProductDesktopAppcast$ = command(
       return notFound("This desktop update line is retired.");
     }
     const loaded = await settleManifestLoad(
-      loadDesktopUpdateRelease({ line: product, ...params }, signal),
+      set(loadDesktopUpdateRelease$, { line: product, ...params }, signal),
       signal,
     );
     if (!loaded.ok) {
@@ -356,7 +368,11 @@ const getProductDesktopDmgDownload$ = command(
         line: product,
         route: desktopUpdatesContract.productDmgDownload.path,
         load: (line, loadSignal) => {
-          return loadDesktopDmgDownloadUrl({ line, ...params }, loadSignal);
+          return set(
+            loadDesktopDmgDownloadUrl$,
+            { line, ...params },
+            loadSignal,
+          );
         },
         missingMessage: "No desktop DMG is available for this feed.",
       },

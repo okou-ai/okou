@@ -6,12 +6,12 @@ import ai.okou.android.auth.WorkspaceIdentity
 import ai.okou.android.chat.ChatCacheStore
 import ai.okou.android.chat.ChatListFilter
 import ai.okou.android.chat.ChatListModel
-import ai.okou.android.chat.ChatListScreen
 import ai.okou.android.chat.ChatListSource
 import ai.okou.android.chat.ChatListUiState
 import ai.okou.android.chat.ChatPinOrderLock
 import ai.okou.android.chat.ChatReadPhase
 import ai.okou.android.chat.ChatRowAction
+import ai.okou.android.chat.ChatStatusSheet
 import ai.okou.android.chat.ConfirmedChat
 import ai.okou.android.chat.ConfirmedProject
 import ai.okou.android.chat.ProjectListUiState
@@ -45,15 +45,13 @@ import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.click
-import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performScrollToKey
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
-import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.swipe
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
@@ -76,6 +74,7 @@ import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 
 internal const val MENU_TEST_DATE = "2026-12-06T00:00:00.000Z"
 internal const val MENU_CHAT_A = "11111111-1111-4111-8111-111111111111"
@@ -129,7 +128,7 @@ internal class ChatListSwipeMotionTest : ChatListInteractionFixture() {
         val child = chat(MENU_CHAT_A, "Draft", projectId = MENU_PROJECT)
         val destinations = mutableListOf<String?>()
         showProjectList(
-            projectList(child, chat(MENU_CHAT_B, "Next")).copy(draftThreadIds = setOf(child.id)),
+            projectList(child.copy(hasDraft = true), chat(MENU_CHAT_B, "Next")),
             fontScale = 2f,
             newChat = { destinations += it },
         )
@@ -1025,7 +1024,8 @@ internal class ChatListMenuStabilityTest : ChatListInteractionFixture() {
                     ProjectListUiState(rows = listOf(project()), source = ChatListSource.Network),
             )
         }
-        assertDisplayed(text("Pin chat"), text("Mark as read"), text("Move chat"))
+        assertDisplayed(text("Pin chat"), text("Mark as read"), text("Manage chat"))
+        text("Move chat").assertDoesNotExist()
 
         // Same-group reorder finishing adds Pin into an already-open menu without closing it.
         uiState.update {
@@ -1035,11 +1035,93 @@ internal class ChatListMenuStabilityTest : ChatListInteractionFixture() {
             )
         }
         text("Pin chat").assertDoesNotExist()
-        text("Rename chat").assertIsDisplayed()
+        text("Manage chat").assertIsDisplayed()
 
         uiState.update { copy(activePinOrderLocks = emptyMap()) }
-        assertDisplayed(text("Pin chat"), text("Rename chat"))
+        assertDisplayed(text("Pin chat"), text("Manage chat"))
+        text("Manage chat").performClick()
+        assertDisplayed(text("Rename chat"), text("Move chat"))
     }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w320dp-h270dp")
+    fun manageChatStartsAtTheTopAfterScrollingTheRowMenuAtLargeFontSize() {
+        setChatListContent(mutableStateOf(networkList(chat(MENU_CHAT_A, "Chat A"))), fontScale = 2f)
+        longClickChat(MENU_CHAT_A)
+        text("Rename chat").assertDoesNotExist()
+        text("Delete chat").assertDoesNotExist()
+        text("Manage chat").performScrollTo().assertIsDisplayed().performClick()
+        text("Pin chat").assertDoesNotExist()
+        text("Rename chat").assertIsDisplayed()
+        text("Delete chat").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
+    fun chatStatusRequiresARealTitleWhileManualRenameRemainsAvailable() {
+        val uiState = mutableStateOf(networkList(chat(MENU_CHAT_A, " ")))
+        setChatListContent(uiState)
+        longClickChat(MENU_CHAT_A)
+        text("Manage chat").performClick()
+        text("Rename chat").assertIsDisplayed()
+        text("Chat status").assertDoesNotExist()
+        uiState.setOnIdle(networkList(chat(MENU_CHAT_A, " \uFEFF ")))
+        text("Rename chat").assertIsDisplayed()
+        text("Chat status").assertDoesNotExist()
+        uiState.setOnIdle(networkList(chat(MENU_CHAT_A, "Chat A")))
+        text("Chat status").assertIsDisplayed()
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w320dp-h400dp")
+    fun emojiOnlyTitleCanBeReplacedButNeverClearedAtLargeFontSize() {
+        var chosen: String? = null
+        compose.setContent {
+            CompositionLocalProvider(
+                LocalDensity provides Density(LocalDensity.current.density, 2f),
+            ) {
+                OkouTheme {
+                    ChatStatusSheet(
+                        title = "\uFEFF🚀\uFEFF",
+                        enabled = true,
+                        pending = null,
+                        snackbar = remember { SnackbarHostState() },
+                        dismiss = {},
+                        select = { chosen = it },
+                    )
+                }
+            }
+        }
+        text("Shipped").assertIsDisplayed()
+        text("Clear status").assertDoesNotExist()
+        text("Watching").assertIsDisplayed().performClick()
+        assertEquals("👀", chosen)
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    @Config(qualifiers = "en-rUS-w320dp-h180dp")
+    fun chatStatusKeepsChoicesReachableInAnUltraShortWindowAtLargeFontSize() =
+        withTouchModeDisabled {
+            withTestFontScale(2f) {
+                var chosen: String? = null
+                compose.setContent {
+                    OkouTheme {
+                        ChatStatusSheet(
+                            title = "🚀",
+                            enabled = true,
+                            pending = null,
+                            snackbar = remember { SnackbarHostState() },
+                            dismiss = {},
+                            select = { chosen = it },
+                        )
+                    }
+                }
+                val last = text("Shipped").assertIsDisplayed().assertIsFocused()
+                last.press(Key.DirectionUp)
+                text("Watching").assertIsDisplayed().assertIsFocused().press(Key.Enter)
+                assertEquals("👀", chosen)
+            }
+        }
 
     @Test
     fun chatRowMenuClosesWithoutReopeningWhenRowBecomesPendingOrIneligible() {
@@ -1049,8 +1131,10 @@ internal class ChatListMenuStabilityTest : ChatListInteractionFixture() {
         val pin = text("Pin chat")
         longClickChat(MENU_CHAT_A)
         pin.assertIsDisplayed()
+        text("Manage chat").performClick()
+        text("Rename chat").assertIsDisplayed()
         assertClosesWithoutReopening(
-            pin,
+            text("Rename chat"),
             {
                 uiState.update {
                     copy(pendingRowActions = mapOf(MENU_CHAT_A to ChatRowAction.Mute))
@@ -1142,23 +1226,21 @@ internal class ChatListMenuStabilityTest : ChatListInteractionFixture() {
                 filter = ChatListFilter.Inbox,
                 indicators = Indicators(emptyMap(), emptyMap()),
             )
-        compose.setContent {
-            OkouTheme {
-                val filterFocus = remember { FocusRequester() }
-                val settingsFocus = remember { FocusRequester() }
-                Row {
-                    WorkspaceToolbarActions(
-                        showFilter = showFilter.value,
-                        listState = remember(list) { mutableStateOf(list) },
-                        selectFilter = if (filterEnabled.value) ({}) else null,
-                        markAllRead = {},
-                        update = update.value,
-                        filterFocus = filterFocus,
-                        settingsFocus = settingsFocus,
-                        openSettings = {},
-                        openProjectCreation = if (filterEnabled.value) ({}) else null,
-                    )
-                }
+        compose.setOkouContent {
+            val filterFocus = remember { FocusRequester() }
+            val settingsFocus = remember { FocusRequester() }
+            Row {
+                WorkspaceToolbarActions(
+                    showFilter = showFilter.value,
+                    listState = remember(list) { mutableStateOf(list) },
+                    selectFilter = if (filterEnabled.value) ({}) else null,
+                    markAllRead = {},
+                    update = update.value,
+                    filterFocus = filterFocus,
+                    settingsFocus = settingsFocus,
+                    openSettings = {},
+                    openProjectCreation = if (filterEnabled.value) ({}) else null,
+                )
             }
         }
 
@@ -1208,18 +1290,16 @@ internal class ChatListMenuStabilityTest : ChatListInteractionFixture() {
     @Config(sdk = [32])
     fun systemBackDismissesOneLayerAndOutsideTouchClosesTheWorkspaceMenu() {
         val page = mutableStateOf(2)
-        compose.setContent {
-            OkouTheme {
-                WorkspaceMenu(
-                    expanded = page.value != 0,
-                    items =
-                        if (page.value != 0)
-                            listOf(WorkspaceMenuItem(if (page.value == 2) "Filter" else "More") {})
-                        else emptyList(),
-                    close = { page.value = 0 },
-                    back = { page.value -= 1 },
-                )
-            }
+        compose.setOkouContent {
+            WorkspaceMenu(
+                expanded = page.value != 0,
+                items =
+                    if (page.value != 0)
+                        listOf(WorkspaceMenuItem(if (page.value == 2) "Filter" else "More") {})
+                    else emptyList(),
+                close = { page.value = 0 },
+                back = { page.value -= 1 },
+            )
         }
         val popup = tag("workspace_popup")
         fun popupWindow() = testPopupWindows().single()
@@ -1264,7 +1344,7 @@ internal class ChatListMenuStabilityTest : ChatListInteractionFixture() {
                 add(WorkspaceMenuItem(toggledThirdLabel.value, key = "item_3") {})
             }
 
-            text("Item 2").assertIsFocused().performKeyInput { pressKey(Key.DirectionDown) }
+            text("Item 2").assertIsFocused().press(Key.DirectionDown)
             text("Item 3").assertIsFocused()
 
             firstEnabled.setOnIdle(false)
@@ -1281,7 +1361,7 @@ internal class ChatListMenuStabilityTest : ChatListInteractionFixture() {
             // Removing the prepended item keeps focus on Item 3 updated and relative navigation
             // intact.
             prependExtra.setOnIdle(false)
-            text("Item 3 updated").assertIsFocused().performKeyInput { pressKey(Key.DirectionUp) }
+            text("Item 3 updated").assertIsFocused().press(Key.DirectionUp)
             text("Item 2").assertIsFocused()
         }
 
@@ -1322,6 +1402,7 @@ internal class ChatListMenuStabilityTest : ChatListInteractionFixture() {
         val confirmTitle = text("Delete chat?")
         fun openDeleteConfirm() {
             longClickChat(MENU_CHAT_A)
+            text("Manage chat").performClick()
             text("Delete chat").performClick()
             confirmTitle.assertIsDisplayed()
         }
@@ -1390,34 +1471,32 @@ internal class ChatListMenuStabilityTest : ChatListInteractionFixture() {
                 )
             val showChatList = mutableStateOf(true)
             val confirmingProjectDelete = mutableStateOf<String?>(MENU_PROJECT)
-            compose.setContent {
-                OkouTheme {
-                    WorkspaceChatFeedback(
-                        chats = chats,
-                        listState = listState,
-                        listSnackbar = remember { SnackbarHostState() },
-                        conversationSnackbar = remember { SnackbarHostState() },
-                        showChatList = showChatList.value,
-                        listNavigationError = null,
-                        dismissListNavigationError = {},
-                        onFocusedListUndo = {},
-                        onFocusedConversationUndo = {},
-                        visibleConversationId = null,
-                        firstSendFailure = null,
-                        dismissFirstSendFailure = {},
-                        navigationError = null,
-                        dismissNavigationError = {},
-                        runControls = null,
-                        copyFeedback = emptyList(),
-                        dismissCopyFeedback = {},
-                        visibleWorkflowId = null,
-                        confirmingProjectDelete = confirmingProjectDelete.value,
-                        dismissProjectDelete = { confirmingProjectDelete.value = null },
-                        confirmProjectDelete = {},
-                        renameEditor = null,
-                        dismissRename = {},
-                    )
-                }
+            compose.setOkouContent {
+                WorkspaceChatFeedback(
+                    chats = chats,
+                    listState = listState,
+                    listSnackbar = remember { SnackbarHostState() },
+                    conversationSnackbar = remember { SnackbarHostState() },
+                    showChatList = showChatList.value,
+                    listNavigationError = null,
+                    dismissListNavigationError = {},
+                    onFocusedListUndo = {},
+                    onFocusedConversationUndo = {},
+                    visibleConversationId = null,
+                    firstSendFailure = null,
+                    dismissFirstSendFailure = {},
+                    navigationError = null,
+                    dismissNavigationError = {},
+                    runControls = null,
+                    copyFeedback = emptyList(),
+                    dismissCopyFeedback = {},
+                    visibleWorkflowId = null,
+                    confirmingProjectDelete = confirmingProjectDelete.value,
+                    dismissProjectDelete = { confirmingProjectDelete.value = null },
+                    confirmProjectDelete = {},
+                    renameEditor = null,
+                    dismissRename = {},
+                )
             }
 
             val deleteProject = text("Delete Project?").assertIsDisplayed()
@@ -1469,8 +1548,6 @@ internal abstract class ChatListInteractionFixture : ComposeRuleFixture {
     protected fun projectActionNode(useUnmergedTree: Boolean = false) =
         text(NEW_IN_PROJECT, useUnmergedTree = useUnmergedTree)
 
-    protected fun SemanticsNodeInteraction.bounds() = getUnclippedBoundsInRoot()
-
     protected fun boundsOf(id: String) = chatNode(id).bounds()
 
     protected fun SemanticsNodeInteraction.displayedBounds() = assertIsDisplayed().bounds()
@@ -1485,14 +1562,6 @@ internal abstract class ChatListInteractionFixture : ComposeRuleFixture {
 
     protected fun longClickText(label: String) {
         text(label).performSemanticsAction(SemanticsActions.OnLongClick)
-    }
-
-    protected fun assertDisplayed(vararg nodes: SemanticsNodeInteraction) = nodes.forEach {
-        it.assertIsDisplayed()
-    }
-
-    protected fun assertMissing(vararg nodes: SemanticsNodeInteraction) = nodes.forEach {
-        it.assertDoesNotExist()
     }
 
     protected fun visibleItem(key: Any) =
@@ -1667,13 +1736,14 @@ internal abstract class ChatListInteractionFixture : ComposeRuleFixture {
 
     protected fun swipeAndTrackNextRow(
         first: String = MENU_CHAT_A,
+        swipeRight: Boolean = false,
         interruptAt: Int = 7,
         onFrame: (() -> Unit)? = null,
         duringExit: ((advanceFrames: (Int) -> Unit) -> Unit)? = null,
     ): List<Dp> {
         val next = chatNode(MENU_CHAT_B)
         return compose.runWithManualClockResult {
-            chatNode(first).swipeLeft()
+            if (swipeRight) chatNode(first).swipeRight() else chatNode(first).swipeLeft()
             val positions = mutableListOf<Dp>()
             fun advanceFrames(count: Int) {
                 repeat(count) {
@@ -1930,40 +2000,15 @@ internal abstract class ChatListInteractionFixture : ComposeRuleFixture {
         ChatListTestTheme(mount.fontScale, mount.layoutDirection, mount.animationScale) {
             val listState = rememberLazyListState()
             chatListState = listState
-            val undoReturnFocus = remember { DirectoryReturnFocus() }
-            ChatListScreen(
+            TestChatListScreen(
                 state = mount.uiState.value,
-                composer = null,
                 open = mount.open,
-                provisionalChats = mount.uiState.value.acceptedNewChats,
-                openProvisional = {},
                 performRowAction = mount.performRowAction,
-                requestMove = {},
-                moveFocus = null,
-                onMoveFocusFinished = {},
-                renameThread = { _, _ -> },
-                renameProject = { _, _ -> },
-                setProjectArchived = { _, _ -> false },
-                stepProject = { _, _ -> false },
-                renameFocus = null,
-                onRenameFocusFinished = {},
-                requestDeleteProject = {},
-                confirmingProjectDelete = null,
-                projectExpansion = null,
                 listState = listState,
-                undoReturnFocus = undoReturnFocus,
                 newChat = mount.newChat,
-                showInbox = {},
-                selectedChatId = null,
-                wide = false,
                 newChatEnabled = mount.newChatEnabled.value,
                 chatActionsEnabled = mount.chatActionsEnabled.value,
-                cachedRowsOpen = false,
-                startupSyncStale = false,
-                startupPending = false,
-                startupRecovery = null,
                 expandProjects = mount.expandProjects,
-                feedback = {},
             )
         }
     }
@@ -2021,17 +2066,14 @@ internal abstract class ChatListInteractionFixture : ComposeRuleFixture {
         archived: Boolean = false,
         muted: Boolean = false,
     ) =
-        ConfirmedChat(
+        testConfirmedChat(
             id = id,
-            projectId = projectId,
             title = title,
-            createdAt = MENU_TEST_DATE,
-            updatedAt = MENU_TEST_DATE,
+            projectId = projectId,
             sortAt = MENU_TEST_DATE,
             pinnedAt = pinnedAt,
+            pinOrder = pinOrder,
             archived = archived,
             muted = muted,
-            renamedAt = null,
-            pinOrder = pinOrder,
         )
 }

@@ -4,7 +4,7 @@ import { command } from "ccstate";
 import { organizationAuthContext$ } from "../auth/auth-context";
 import { authRoute } from "../auth/auth-route";
 import { pathParamsOf } from "../context/request";
-import { publishPersonalModelProvidersChangedSafely } from "../external/realtime";
+import { publishPersonalModelProvidersChangedSafely$ } from "../external/realtime";
 import type { RouteEntry } from "../route-entry";
 import { deleteUserModelProvider$ } from "../services/model-provider.service";
 import { resetDisconnectedMemberModelSelection } from "../services/member-subscription-models.service";
@@ -31,7 +31,7 @@ const deleteInner$ = command(async ({ get, set }, signal: AbortSignal) => {
   }
   await set(resetMemberModelSelection$);
   signal.throwIfAborted();
-  await publishPersonalModelProvidersChangedSafely(auth);
+  await set(publishPersonalModelProvidersChangedSafely$, auth);
   signal.throwIfAborted();
   return { status: 204 as const, body: undefined };
 });

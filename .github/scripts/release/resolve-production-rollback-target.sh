@@ -165,7 +165,9 @@ readonly HOSTED_SITE_URL_ROUTING_PATH=.github/rollback-floors/hosted-site-url-ro
 readonly DESKTOP_MIGRATION_HOP_PATH=turbo/apps/api/src/signals/services/desktop-electron-migration-release.ts
 readonly COMPUTER_USE_COMMAND_NOTIFICATIONS_PATH=.github/rollback-floors/computer-use-command-notifications
 readonly THREAD_NODES_GA_API_PATH=.github/rollback-floors/thread-nodes-ga-api
+readonly SANDBOX_LEASE_INDEPENDENT_API_PATH=.github/rollback-floors/sandbox-lease-independent-api
 readonly THREAD_NODES_RUNNER_PATH=.github/rollback-floors/thread-nodes-runner
+readonly NODE_V3_HOSTS_PATH=.github/rollback-floors/node-v3-hosts
 readonly NODE_TUNNEL_V2_PATH=.github/rollback-floors/node-tunnel-v2
 readonly COMPUTER_USE_HOST_SESSION_ONLY_PATH=turbo/packages/db/src/runtime/computer-use-host.ts
 readonly NATIVE_BRIEF_MEMBER_RUNTIME_PATH=turbo/packages/db/src/runtime/org-members-metadata.ts
@@ -253,10 +255,7 @@ for name in \
   GITHUB_OUTPUT \
   GITHUB_REPOSITORY \
   METAL_USER \
-  TARGET_COMMIT \
-  VERCEL_ORG_ID \
-  VERCEL_PROJECT_ID \
-  VERCEL_TOKEN; do
+  TARGET_COMMIT; do
   require_env "$name"
 done
 
@@ -1349,7 +1348,7 @@ if ! git merge-base --is-ancestor "$seed_skill_bundle_only_api_commit" "$TARGET_
   fail "Rollback target predates the Seed Skill bundle-only publisher: ${seed_skill_bundle_only_api_commit}."
 fi
 
-# The rollback API must publish to the independent catalog without the legacy skills mirror.
+# Earlier APIs query built_in_skills during run startup and publish to it from cron.
 if ! built_in_skill_catalog_api_commit=$(git show "origin/main:${BUILT_IN_SKILL_CATALOG_API_PATH}"); then
   fail "Cannot read the built-in Skill catalog API rollback floor from main."
 fi
@@ -1360,7 +1359,7 @@ if ! git merge-base --is-ancestor "$built_in_skill_catalog_api_commit" origin/ma
   fail "Built-in Skill catalog API rollback floor is not on main."
 fi
 if ! git merge-base --is-ancestor "$built_in_skill_catalog_api_commit" "$TARGET_COMMIT"; then
-  fail "Rollback target predates the independent built-in Skill publisher: ${built_in_skill_catalog_api_commit}."
+  fail "Rollback target predates removal of built-in Skill catalog access: ${built_in_skill_catalog_api_commit}."
 fi
 
 # Captured Connector bundles must retain Workflow precedence, even after the
@@ -1806,6 +1805,28 @@ if ! git merge-base --is-ancestor "$thread_nodes_ga_commit" "$TARGET_COMMIT"; th
   fail "Rollback target predates Thread nodes GA: ${thread_nodes_ga_commit}."
 fi
 
+# The GA API still joins sandbox_nodes during Thread discovery. Rollback
+# restores artifacts only, so require the API that retired both lease tables.
+if ! sandbox_lease_floor=$(git show "origin/main:${SANDBOX_LEASE_INDEPENDENT_API_PATH}") ||
+  [[ ! "$sandbox_lease_floor" =~ ^[0-9a-f]{40}$ ]] ||
+  ! git merge-base --is-ancestor "$sandbox_lease_floor" origin/main; then
+  fail "Cannot resolve the sandbox lease independent API floor on main."
+fi
+if ! git merge-base --is-ancestor "$sandbox_lease_floor" "$TARGET_COMMIT"; then
+  fail "Rollback target predates sandbox lease retirement: ${sandbox_lease_floor}."
+fi
+
+# Installed hosts and draining Guests can keep sending v3 state and network
+# requests after a rollback. Both destinations must include the receivers.
+if ! node_v3_hosts_floor=$(git show "origin/main:${NODE_V3_HOSTS_PATH}") ||
+  [[ ! "$node_v3_hosts_floor" =~ ^[0-9a-f]{40}$ ]] ||
+  ! git merge-base --is-ancestor "$node_v3_hosts_floor" origin/main; then
+  fail "Cannot resolve the v3 host floor on main."
+fi
+if ! git merge-base --is-ancestor "$node_v3_hosts_floor" "$TARGET_COMMIT"; then
+  fail "Rollback API target predates v3 host support: ${node_v3_hosts_floor}."
+fi
+
 # The App and outgoing CLIs require v2 even during rollback. Require
 # Yamux enabled by default (#55814) on the API and the paired Runner
 # release. The relay no longer accepts the old direct-pipe mode.
@@ -1986,27 +2007,6 @@ if ! git merge-base --is-ancestor "$chat_instant_retirement" "$TARGET_COMMIT"; t
   fail "Rollback API target predates chat_instant retirement: ${chat_instant_retirement}."
 fi
 
-deployments=$(curl -fsS --get "https://api.vercel.com/v6/deployments" \
-  -H "Authorization: Bearer ${VERCEL_TOKEN}" \
-  --data-urlencode "teamId=${VERCEL_ORG_ID}" \
-  --data-urlencode "projectId=${VERCEL_PROJECT_ID}" \
-  --data-urlencode "target=production" \
-  --data-urlencode "state=READY" \
-  --data-urlencode "meta-githubCommitSha=${TARGET_COMMIT}" \
-  --data-urlencode "limit=100")
-
-matches=$(jq -c --arg sha "$TARGET_COMMIT" '[
-  (.deployments // [])[]
-  | select(.meta.githubCommitSha == $sha)
-  | select(.state == "READY")
-  | select(.target == "production")
-]' <<<"$deployments")
-match_count=$(jq -r 'length' <<<"$matches")
-if [ "$match_count" -ne 1 ]; then
-  fail "Expected exactly one READY production API deployment for ${TARGET_COMMIT}, found ${match_count}."
-fi
-api_deployment_url="https://$(jq -r '.[0].url' <<<"$matches")"
-
 . "${script_dir}/../runner/runner-image-target.sh"
 runner_version=$(git show "${TARGET_COMMIT}:crates/runner/Cargo.toml" \
   | sed -nE 's/^version = "([^"]+)"/\1/p' \
@@ -2054,14 +2054,18 @@ fi
 if ! git merge-base --is-ancestor "$node_tunnel_v2_floor" "$runner_tag_commit"; then
   fail "Runner release ${runner_tag} predates node tunnel v2: ${node_tunnel_v2_floor}."
 fi
-# Runner rolls back first. Its Guest and bundled CLI need Thread publication.
+# Runner can roll back first. Check the actual tag, even on a newer API release.
+if ! git merge-base --is-ancestor "$node_v3_hosts_floor" "$runner_tag_commit"; then
+  fail "Runner release ${runner_tag} predates v3 host support: ${node_v3_hosts_floor}."
+fi
+# Its Node must also start without the retired dispatch selector.
 if ! thread_nodes_runner_floor=$(git show "origin/main:${THREAD_NODES_RUNNER_PATH}") ||
   [[ ! "$thread_nodes_runner_floor" =~ ^[0-9a-f]{40}$ ]] ||
   ! git merge-base --is-ancestor "$thread_nodes_runner_floor" origin/main; then
   fail "Cannot resolve the Thread nodes Runner floor on main."
 fi
 if ! git merge-base --is-ancestor "$thread_nodes_runner_floor" "$runner_tag_commit"; then
-  fail "Runner release ${runner_tag} predates Thread node support: ${thread_nodes_runner_floor}."
+  fail "Runner release ${runner_tag} requires the retired Thread node selector: ${thread_nodes_runner_floor}."
 fi
 # The production API can keep sending gzip while Runner rollback runs.
 if ! git merge-base --is-ancestor "$DIRECT_DISPATCH_GZIP_READER_COMMIT" "$runner_tag_commit"; then
@@ -2186,7 +2190,6 @@ while IFS= read -r target; do
 done <<<"$runner_targets"
 
 {
-  echo "api_deployment_url=$api_deployment_url"
   echo "runner_matrix=$runner_matrix"
   echo "runner_tag=$runner_tag"
   echo "runner_version=$runner_version"
@@ -2195,6 +2198,5 @@ done <<<"$runner_targets"
 
 echo "Release target: ${TARGET_COMMIT}"
 printf '%s\n' "$release_tags"
-echo "API target: ${api_deployment_url}"
 echo "Runner target: ${runner_tag}"
 jq . <<<"$runner_matrix"

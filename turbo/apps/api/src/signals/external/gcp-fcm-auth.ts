@@ -1,5 +1,5 @@
 import { accept, HttpStatusError } from "@okouai/connectors/accept";
-import { getVercelOidcTokenSync } from "@vercel/oidc";
+import { command } from "ccstate";
 import { delay } from "signal-timers";
 import {
   array,
@@ -16,6 +16,10 @@ import { logger } from "../../lib/log";
 import { currentRequestRuntime } from "../../lib/request-runtime";
 import { now } from "../../lib/time";
 import {
+  readProviderToken$,
+  storeProviderToken$,
+} from "./provider-response-cache";
+import {
   providerTransportReason,
   type ProviderTransportReason,
 } from "./provider-transport";
@@ -23,13 +27,11 @@ import {
   onRejection,
   readBoundedResponseText,
   safeJsonParse,
-  safeSync,
   settle,
   startUntrackedBestEffortCleanup,
 } from "../utils";
 
 const L = logger("GcpFcmAuth");
-const STS_URL = "https://sts.us-west1.rep.googleapis.com/v1/token";
 const MTLS_STS_URL = "https://sts.mtls.googleapis.com/v1/token";
 const CLOUD_PLATFORM_SCOPE = "https://www.googleapis.com/auth/cloud-platform";
 const ACCESS_TOKEN_TYPE = "urn:ietf:params:oauth:token-type:access_token";
@@ -53,18 +55,13 @@ const certificateChainSchema = array(string().regex(/^[A-Za-z0-9+/]+={0,2}$/u))
   .max(5);
 type Configuration = zInfer<typeof baseConfigurationSchema> & {
   readonly serviceAccount: string;
-} & (
-    | { readonly identity: "oidc" }
-    | {
-        readonly identity: "mtls";
-        readonly certificateChain: readonly string[];
-      }
-  );
+  readonly certificateChain: readonly string[];
+};
 
 const fixedBaseConfiguration = envSingleton(() => {
   const result = baseConfigurationSchema.safeParse({
     project: optionalEnv("GCP_LLM_PROJECT_ID"),
-    provider: optionalEnv("GCP_LLM_WORKLOAD_IDENTITY_PROVIDER"),
+    provider: optionalEnv("GCP_MTLS_WORKLOAD_IDENTITY_PROVIDER"),
   });
   return result.success ? result.data : undefined;
 });
@@ -91,18 +88,13 @@ function resolveConfiguration(
   if (!base || !serviceAccount) {
     return undefined;
   }
-  const configuration = { ...base, serviceAccount };
-  const runtime = currentRequestRuntime();
-  if (!runtime) {
-    return { ...configuration, identity: "oidc" };
-  }
   const certificates = fixedCertificateChain();
-  if (!runtime.gcpMtls || !certificates) {
+  if (!currentRequestRuntime()?.gcpMtls || !certificates) {
     return undefined;
   }
   return {
-    ...configuration,
-    identity: "mtls",
+    ...base,
+    serviceAccount,
     certificateChain: certificates,
   };
 }
@@ -114,7 +106,7 @@ export function gcpFcmConfiguration(): Configuration | undefined {
 
 class GcpFcmAuthError extends Error {
   constructor(
-    readonly stage: "oidc" | "mtls" | "sts" | "impersonation",
+    readonly stage: "mtls" | "sts" | "impersonation",
     readonly status: number,
     readonly temporary = false,
     readonly reason:
@@ -133,11 +125,6 @@ interface Credential {
   readonly accessToken: string;
   readonly expiresAt: number;
 }
-
-// Cache completed credentials only; each request owns its token exchange.
-const credentials = envSingleton((): Map<string, Credential> => {
-  return new Map();
-});
 
 const stsResponseSchema = object({
   access_token: string().trim().min(1),
@@ -243,43 +230,21 @@ function stsRequest(
   configuration: Configuration,
   signal: AbortSignal,
 ): () => Promise<Response> {
-  if (configuration.identity === "mtls") {
-    const binding = currentRequestRuntime()?.gcpMtls;
-    if (!binding) {
-      throw new GcpFcmAuthError("mtls", 503, false, "missing_identity");
-    }
-    return () => {
-      return binding.fetch(MTLS_STS_URL, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          grant_type: "urn:ietf:params:oauth:grant-type:token-exchange",
-          audience: `//iam.googleapis.com/${configuration.provider}`,
-          scope: CLOUD_PLATFORM_SCOPE,
-          requested_token_type: ACCESS_TOKEN_TYPE,
-          subject_token_type: "urn:ietf:params:oauth:token-type:mtls",
-          subject_token: JSON.stringify(configuration.certificateChain),
-        }),
-        signal,
-      });
-    };
-  }
-  // Read the current request context without the SDK's local CLI refresh path.
-  const subjectToken = safeSync(getVercelOidcTokenSync);
-  if (!("ok" in subjectToken) || !subjectToken.ok) {
-    throw new GcpFcmAuthError("oidc", 401, false, "missing_identity");
+  const binding = currentRequestRuntime()?.gcpMtls;
+  if (!binding) {
+    throw new GcpFcmAuthError("mtls", 503, false, "missing_identity");
   }
   return () => {
-    return fetch(STS_URL, {
+    return binding.fetch(MTLS_STS_URL, {
       method: "POST",
-      headers: { "Content-Type": "application/x-www-form-urlencoded" },
-      body: new URLSearchParams({
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
         grant_type: "urn:ietf:params:oauth:grant-type:token-exchange",
         audience: `//iam.googleapis.com/${configuration.provider}`,
         scope: CLOUD_PLATFORM_SCOPE,
         requested_token_type: ACCESS_TOKEN_TYPE,
-        subject_token_type: "urn:ietf:params:oauth:token-type:jwt",
-        subject_token: subjectToken.ok,
+        subject_token_type: "urn:ietf:params:oauth:token-type:mtls",
+        subject_token: JSON.stringify(configuration.certificateChain),
       }),
       signal,
     });
@@ -354,21 +319,31 @@ async function refreshCredential(
   });
 }
 
-/** Reuse completed tokens without sharing request-owned authentication I/O. */
-export async function gcpAccessToken(
-  configuration: Configuration,
-  scope: string,
-  signal: AbortSignal,
-): Promise<string> {
-  signal.throwIfAborted();
-  const cacheKey = `${configuration.identity}\0${configuration.serviceAccount}\0${scope}`;
-  const cache = credentials();
-  const cached = cache.get(cacheKey);
-  if (cached && cached.expiresAt > now() + REFRESH_SKEW_MS) {
-    return cached.accessToken;
-  }
-  const credential = await refreshCredential(configuration, scope, signal);
-  signal.throwIfAborted();
-  cache.set(cacheKey, credential);
-  return credential.accessToken;
-}
+/** Reuse completed tokens; each request owns its own token exchange. */
+export const gcpAccessToken$ = command(
+  async (
+    { set },
+    configuration: Configuration,
+    scope: string,
+    signal: AbortSignal,
+  ): Promise<string> => {
+    signal.throwIfAborted();
+    const key = `gcp:${configuration.serviceAccount}:${scope}`;
+    const cached = await set(readProviderToken$, key, signal);
+    if (cached !== undefined) {
+      return cached;
+    }
+    const credential = await refreshCredential(configuration, scope, signal);
+    signal.throwIfAborted();
+    await set(
+      storeProviderToken$,
+      {
+        key,
+        token: credential.accessToken,
+        expiresAt: new Date(credential.expiresAt - REFRESH_SKEW_MS),
+      },
+      signal,
+    );
+    return credential.accessToken;
+  },
+);

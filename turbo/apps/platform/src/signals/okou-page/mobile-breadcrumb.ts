@@ -1,4 +1,3 @@
-import { computersEnabled$ } from "../computers.ts";
 import { computed } from "ccstate";
 import type { RoutePath } from "../route-paths";
 import { isWorkflowDetailRouteKey, ROUTES } from "../route-paths.ts";
@@ -63,10 +62,6 @@ export const mobileBreadcrumb$ = computed(
   async (get): Promise<MobileBreadcrumb | null> => {
     get(locale$);
     const route = get(activeRoute$);
-
-    if (route === "computers" && !(await get(computersEnabled$))) {
-      return null;
-    }
 
     if (route === "workflows" || isWorkflowDetailRouteKey(route)) {
       return await get(workflowsBreadcrumb$);

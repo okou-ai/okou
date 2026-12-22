@@ -745,12 +745,6 @@ public final class RemoteActivityWatcher {
     self.onChange = onChange
   }
 
-  /// Called at startup and on the local permission tick. If the directory or
-  /// log does not exist yet, retry opening it on the next tick.
-  public func refreshIfUnwatched() {
-    if source == nil { refresh() }
-  }
-
   public func refresh() {
     if source == nil { watch() }
     refreshTask?.cancel()
@@ -764,8 +758,23 @@ public final class RemoteActivityWatcher {
   }
 
   private func watch() {
-    let descriptor = open(url.path, O_EVTONLY | O_CLOEXEC)
-    guard descriptor >= 0 else { return }
+    // The first remote command can create both the directory and the file.
+    // Watch the closest existing ancestor until the next component appears.
+    var target = url
+    var missing: URL?
+    while true {
+      let descriptor = open(target.path, O_EVTONLY | O_CLOEXEC)
+      if descriptor >= 0 {
+        observe(descriptor, waitingFor: missing)
+        return
+      }
+      guard errno == ENOENT, target.path != "/" else { return }
+      missing = target
+      target = target.deletingLastPathComponent()
+    }
+  }
+
+  private func observe(_ descriptor: Int32, waitingFor missing: URL?) {
     let invalidated: DispatchSource.FileSystemEvent = [.delete, .rename, .revoke]
     let watcher = DispatchSource.makeFileSystemObjectSource(
       fileDescriptor: descriptor, eventMask: invalidated.union([.write, .extend]), queue: .main)
@@ -773,7 +782,11 @@ public final class RemoteActivityWatcher {
     watcher.setEventHandler { [weak self] in
       MainActor.assumeIsolated {
         guard let self, let source = self.source else { return }
-        if !source.data.isDisjoint(with: invalidated) {
+        let replaced = !source.data.isDisjoint(with: invalidated)
+        if let missing, !replaced, !FileManager.default.fileExists(atPath: missing.path) {
+          return
+        }
+        if replaced || missing != nil {
           source.cancel()
           self.source = nil
         }
@@ -782,6 +795,12 @@ public final class RemoteActivityWatcher {
     }
     source = watcher
     watcher.activate()
+    // Close the gap between the failed open and installing the directory watch.
+    if let missing, FileManager.default.fileExists(atPath: missing.path) {
+      watcher.cancel()
+      source = nil
+      watch()
+    }
   }
 
   public func stop() {

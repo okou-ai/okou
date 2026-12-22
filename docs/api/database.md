@@ -184,6 +184,9 @@ commands; pure calculations and SQL builders accept ordinary values.
 
 ## Query Shape, Pooling, and Performance
 
+For a slow endpoint or a rise in database load, start with
+[API performance diagnosis](performance.md) to identify the work responsible.
+
 Reduce database work by eliminating unnecessary queries first, keeping queries
 simple, and verifying plan assumptions against production-like data before
 shipping optimizations.
@@ -224,36 +227,26 @@ adding indexes:
 - **Avoid ad-hoc application caches and cross-surface locks.** Do not add
   in-memory or distributed caches merely to hide an unindexed or fixable query:
   cache invalidation and consistency bugs cost more than a fast indexed lookup.
-  Reserve caching for immutable hash-addressed data or explicit short-lived
-  authorization grants. Avoid complex cross-tab or distributed locking schemes
+  In-memory caches that outlive a request are not allowed at all; see
+  [No cross-request state](api-ccstate.md#no-cross-request-state). Reserve
+  database-backed copies for provider responses, immutable hash-addressed data
+  or explicit short-lived authorization grants. Avoid complex cross-tab or distributed locking schemes
   unless their benefit clearly outweighs the coordination complexity.
 
 ### Respect Serverless Connection Pools
 
-The Node/Vercel API uses a small per-instance `pg` pool (`min: 1`,
-`DB_POOL_MAX = 10`, `DB_POOL_IDLE_TIMEOUT_MS = 5000`, and `attachDatabasePool`
-in `turbo/apps/api/src/lib/db.ts` and `turbo/apps/api/src/lib/env-schema.ts`;
-Cloudflare Workers uses a per-request Hyperdrive pool with `min: 0` and
-`max: 4` in `turbo/apps/api/src/worker.ts`). A cold instance starts with zero
-connections, and a warm instance retains one idle connection across idle gaps
-while evicting burst connections above `min` before Fluid Compute suspends it.
+The API Worker uses a request-scoped `pg` pool backed by Hyperdrive
+(`min: 0`, `max: min(4, DB_POOL_MAX)` in `turbo/apps/api/src/worker.ts`). The standalone Node
+server shares a pool across requests in `turbo/apps/api/src/lib/db.ts`.
 
-- **Do not raise pool `min` or `max` to optimize latency.** Connections at or
-  below `min` bypass `idleTimeoutMillis` and stay open across Fluid Compute
-  suspension, multiplying idle connections and stale-socket risks across
-  suspended instances and deployments. Raising `DB_POOL_MAX` shifts queueing
-  from the application instance onto PostgreSQL CPU and backend connections,
-  risking database saturation during traffic spikes. Fix latency by removing
-  unnecessary queries, batching N+1 lookups, and keeping indexed queries fast.
+- **Keep pool limits conservative.** Raising connection limits can move queueing
+  to PostgreSQL and saturate the database during traffic spikes. Remove
+  unnecessary queries, batch N+1 lookups, and keep indexed queries fast.
 - **Keep each HTTP request to one active database connection at a time.**
-  Reserve `DB_POOL_MAX` for concurrent HTTP requests sharing a Fluid Compute
-  instance rather than intra-request SQL fan-out. Execute a request's database
-  queries sequentially instead of fanning them out with `Promise.all` or
-  `Promise.allSettled`—including `Promise.all` across distinct SQL-backed
+  Execute a request's database queries sequentially. Avoid `Promise.all` and
+  `Promise.allSettled` across distinct SQL-backed
   `ccstate` `computed` nodes (pure in-memory `computed` derivations and nodes
   sharing one already-loaded source read do not consume extra connections).
-  With `min: 1`, `N` simultaneous queries in one request force `N - 1` cold
-  connections or queue behind `DB_POOL_MAX`.
 - **Default to serial execution (`concurrency = 1`) with fail-fast error
   handling** in cron handlers, maintenance sweeps, and batch preloaders. Do not
   fan out independent database handlers with `Promise.all` or

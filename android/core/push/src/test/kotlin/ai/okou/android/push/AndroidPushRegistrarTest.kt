@@ -426,16 +426,14 @@ class AndroidPushRegistrarTest {
                             PushTokenResult.Unavailable
                     }
                 val registrar =
-                    AndroidPushRegistrar(
+                    testPushRegistrar(
                         authentication = defaultAuth(),
                         store = store,
+                        scope = scope,
                         service = service,
                         tokenProvider = nonGmsProvider,
-                        apiOrigin = "https://api.okou.ai",
                         applicationId = PushApplicationId.AI_OKOU_ANDROID,
                         notificationsEnabled = { false },
-                        ensureChannel = {},
-                        scope = scope,
                     )
 
                 registrar.syncNow()
@@ -501,16 +499,14 @@ class AndroidPushRegistrarTest {
                 val storeFile = temporary.newFolder().resolve("push-shared-service.preferences_pb")
                 val store = AndroidPushStore.create(scope, { "install-shared" }) { storeFile }
                 val registrar =
-                    AndroidPushRegistrar(
+                    testPushRegistrar(
                         authentication = auth,
                         store = store,
+                        scope = scope,
                         service = service,
                         tokenProvider = { PushTokenResult.Available("fcm-shared") },
                         apiOrigin = origin,
                         applicationId = PushApplicationId.AI_OKOU_ANDROID,
-                        notificationsEnabled = { true },
-                        ensureChannel = {},
-                        scope = scope,
                     )
                 val session = checkNotNull(auth.state.value.session)
                 registrar.syncNow()
@@ -569,16 +565,15 @@ class AndroidPushRegistrarTest {
         val storeFile = temporary.newFolder().resolve(fileName)
         val store = AndroidPushStore.create(backgroundScope, { installId }) { storeFile }
         val registrar =
-            AndroidPushRegistrar(
+            testPushRegistrar(
                 authentication = auth,
                 store = store,
+                scope = backgroundScope,
                 service = service,
                 tokenProvider = tokenProvider,
-                apiOrigin = "https://api.okou.ai",
                 applicationId = applicationId,
                 notificationsEnabled = notificationsEnabled,
                 ensureChannel = ensureChannel,
-                scope = backgroundScope,
                 diagnostics = diagnostics,
             )
         return store to registrar

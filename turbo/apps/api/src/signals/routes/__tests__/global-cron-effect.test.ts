@@ -1,12 +1,14 @@
 import { auditEventsContract } from "@okouai/api-contracts/contracts/audit-events";
 import {
   chatSearchContract,
+  chatThreadDraftContract,
   chatThreadSnapshotArchiveSchema,
   chatThreadMetadataContract,
   chatThreadUsageContract,
   chatThreadsContract,
 } from "@okouai/api-contracts/contracts/chat-threads";
 import { connectorCatalogContract } from "@okouai/api-contracts/contracts/connector-catalog";
+import { connectorCheckContract } from "@okouai/api-contracts/contracts/connector-check";
 import { connectorPermissionsContract } from "@okouai/api-contracts/contracts/connector-permissions";
 import { builtinConnectorManualGrantContract } from "@okouai/api-contracts/contracts/connectors";
 import {
@@ -50,10 +52,7 @@ import {
   parseElicitationActionUrlParts,
 } from "@okouai/api-contracts/validators/mcp-elicitation";
 import { SUPPORTED_CONNECTOR_CATALOG_SCHEMA_VERSION } from "@okouai/connectors/connector-catalog/artifacts/artifacts";
-import {
-  AUTO_RUN_PROVIDER,
-  PROACTIVE_USAGE_PRICING_PROVIDER,
-} from "@okouai/core/auto-run-model";
+import { AUTO_RUN_PROVIDER } from "@okouai/core/auto-run-model";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { createStore } from "ccstate";
 import { escapeUTF8 } from "entities";
@@ -62,6 +61,7 @@ import { HttpResponse, http } from "msw";
 import { createHash, randomUUID } from "node:crypto";
 import { gunzipSync } from "node:zlib";
 import {
+  beforeAll,
   beforeEach,
   describe,
   expect,
@@ -88,6 +88,7 @@ import {
   withMockNowForTest,
 } from "../../../lib/time";
 import { server } from "../../../mocks/server";
+import { prepareIsolatedBaseline } from "../../../test-fixtures/case-database";
 import { API_TEST_CONNECTOR_CATALOG } from "../../../test-fixtures/connector-catalog";
 import { createUniqueStaffOrgIdFixture } from "../../../test-fixtures/staff-org";
 import { flushWaitUntilForTest } from "../../context/wait-until";
@@ -96,6 +97,7 @@ import { auditEventsRoutes } from "../audit-events";
 import { chatThreadRoutes } from "../chat-threads";
 import { chatThreadUsageRoutes } from "../chat-threads-usage";
 import { connectorCatalogRoutes } from "../connector-catalog";
+import { connectorCheckRoutes } from "../connector-check";
 import { connectorPermissionsRoutes } from "../connector-permissions";
 import { builtinConnectorsRoutes } from "../connectors";
 import { cronBrowserReconcileRoutes } from "../cron-browser-reconcile";
@@ -186,7 +188,10 @@ import { createThreadSharingFixture } from "./helpers/thread-sharing-fixture";
 import { createUsageCompactionFixture } from "./helpers/usage-compaction-fixture";
 import { signedNotionEvent } from "./helpers/notion-webhook";
 import { checkGmailForwarding } from "./helpers/gmail-forward";
-import { workspaceCatalog } from "./helpers/workspace-catalog";
+import {
+  setupCatalogReleases,
+  workspaceCatalog,
+} from "./helpers/workspace-catalog";
 import { createWorkspaceToolsFixture } from "./helpers/workspace-tools";
 
 // Count collected tests so each parameter row uses one slot.
@@ -531,7 +536,9 @@ describe("chat event snapshots", () => {
   const context = testContext();
   const { bdd, chat, headers, events, sendAuto, coldStartRows } =
     createChatEventSnapshotFixture(context);
-  it("ignores a cross-thread replay until the thread has an event to snapshot", async () => {
+  const { shares, signIn, threadWithMessage, setupVisibilityStorage } =
+    createThreadSharingFixture(context);
+  it("shares a selected archived message and snapshots the replaying thread only after a new event", async () => {
     const operator = await setupApp({
       context,
       routes: [
@@ -557,14 +564,15 @@ describe("chat event snapshots", () => {
       return result.body;
     };
 
-    bdd.acceptStorageWrites();
+    setupVisibilityStorage();
     const owner = bdd.user();
+    const source = await threadWithMessage(owner);
     const input = {
       prompt: "First message",
       clientEventId: randomUUID(),
       model: null,
     };
-    await sendAuto(owner, input);
+    await sendAuto(owner, { ...input, threadId: source.threadId });
     const { id: threadId } = await chat.createThread(owner, { model: null });
     await sendAuto(owner, { ...input, threadId });
     await flushWaitUntilForTest();
@@ -587,6 +595,47 @@ describe("chat event snapshots", () => {
     await archive();
     const published = await accept(snapshot(), [200]);
     expect(published.body.lastEventId).toBe(rows.at(-1)?.id);
+    expect(published.body.lastSeqId).toBe(rows.at(-1)?.seqId);
+
+    const expired = await accept(
+      events(owner).rows({
+        headers,
+        params: { threadId },
+        query: { sinceSeqId: 0 },
+      }),
+      [410],
+    );
+    expect(expired.body.error.code).toBe("CHAT_EVENTS_EXPIRED");
+
+    const nextId = randomUUID();
+    await sendAuto(owner, {
+      threadId,
+      prompt: "After the snapshot",
+      clientEventId: nextId,
+      model: null,
+    });
+    await flushWaitUntilForTest();
+    const tail = await chat.listThreadEventRows(
+      owner,
+      threadId,
+      published.body,
+    );
+    expect(tail[0]).toMatchObject({ id: nextId, eventType: "input.prompt" });
+
+    // A missing ID forces an archive read. UUID casing must work as it does in SQL.
+    const created = await accept(
+      shares.create({
+        headers: signIn(owner),
+        params: { threadId: source.threadId.toUpperCase() },
+        body: { eventIds: [source.eventId.toUpperCase(), randomUUID()] },
+      }),
+      [201],
+    );
+    const read = await accept(
+      shares.get({ headers: signIn(null), params: { id: created.body.id } }),
+      [200],
+    );
+    expect(read.body.messages).toMatchObject([{ content: source.content }]);
   });
 });
 
@@ -846,7 +895,12 @@ describe("chat thread run estimates", () => {
       const day = 24 * 60 * 60 * 1000;
       const midnight = (Math.floor(now() / day) + 1) * day;
       mockNow(midnight - 60_000);
-      mockClassifier({ kind: "website", images: 3 });
+      mockClassifier({
+        kind: "website",
+        images: 3,
+        researchComplexity: "invalid",
+        productionComplexity: "medium",
+      });
       const actor = await autoActor();
       const run = await fixture.sendChatRun(actor, {
         prompt: "Build a portfolio site and generate three images",
@@ -919,6 +973,32 @@ describe("chat thread run estimates", () => {
         (await accept(cron.reconcile({ headers }), [200])).body.reconciled,
       ).toBe(0);
 
+      // The launch estimate was 8–10 minutes and 345 credits.
+      // Auto settled 10 model credits and 2 images at 42 credits each.
+      mockNow(midnight + day + 17 * 60_000);
+      const daily = (await accept(cron.calibrate({ headers }), [200])).body
+        .dailyComplexity;
+      const stats = {
+        kind: "website",
+        samples: 1,
+        hits: 0,
+        overruns: 0,
+        secondsError: -480,
+        absoluteSecondsError: 480,
+        creditsError: -251,
+        absoluteCreditsError: 251,
+        creditsOverDouble: 0,
+      };
+      expect(daily.day).toBe(new Date(midnight).toISOString().slice(0, 10));
+      expect(daily.groups).toMatchObject(
+        steer
+          ? []
+          : [
+              { ...stats, dimension: "research", level: null },
+              { ...stats, dimension: "production", level: "medium" },
+            ],
+      );
+
       // The first instant of the oldest complete UTC day is still in scope.
       mockNow(midnight + 28 * day + 17 * 60_000);
       expect(
@@ -926,6 +1006,10 @@ describe("chat thread run estimates", () => {
       ).toStrictEqual({
         success: true,
         samples,
+        dailyComplexity: {
+          day: new Date(midnight + 27 * day).toISOString().slice(0, 10),
+          groups: [],
+        },
         updatedKinds: [],
         deletedOutcomes: 0,
       });
@@ -937,6 +1021,10 @@ describe("chat thread run estimates", () => {
       ).toStrictEqual({
         success: true,
         samples: 0,
+        dailyComplexity: {
+          day: new Date(midnight + 28 * day).toISOString().slice(0, 10),
+          groups: [],
+        },
         updatedKinds: [],
         deletedOutcomes: 1,
       });
@@ -956,12 +1044,83 @@ describe("chat thread run estimates", () => {
 });
 
 describe("connector catalog preparation", () => {
+  // Cold database cloning can cost more than the first Run. Only setupApp
+  // inside a case can claim this copy, and the next case gets its own.
+  beforeAll(prepareIsolatedBaseline);
   const context = testContext();
   const { headers, useCatalogR2Http } =
     createCatalogPublicationFixture(context);
 
+  function createCatalogRunner() {
+    const fixture = createChatEventsFixture(context);
+    const runs = createRunsApi(context);
+    const actor = fixture.bdd.user();
+    const owner = publicRunOwner(context, actor);
+    runs.acceptStorageDownloads();
+    runs.acceptTelemetryIngest();
+    mockOptionalEnv("OPENROUTER_API_KEY", undefined);
+    fixture.chatCallbacks.disableVapid();
+
+    createRouteMocks(context).clerk.session(
+      actor.userId,
+      actor.orgId,
+      actor.orgRole,
+    );
+
+    async function launchRun(runnerGroup: string, prompt: string) {
+      const sent = await owner.run(() => {
+        return fixture.chat.requestSendEvent(
+          actor,
+          { prompt, model: null, clientEventId: randomUUID() },
+          [201],
+        );
+      });
+      if (sent.status !== 201) {
+        throw new Error("Expected chat send to be accepted");
+      }
+      const execution = await runs.nextReceivedExecution(runnerGroup);
+      owner.rememberExecution(execution.runId, execution.sandboxToken);
+      expect(execution.platformEnvironment.OKOU_CHAT_THREAD_ID).toBe(
+        sent.body.threadId,
+      );
+      return execution;
+    }
+
+    async function completeRun(
+      execution: Awaited<ReturnType<typeof launchRun>>,
+    ) {
+      await fixture.webhooks.requestAgentComplete(
+        {
+          runId: execution.runId,
+          exitCode: 0,
+          completion: {
+            storageOutputs: [],
+          },
+        },
+        { authorization: `Bearer ${execution.sandboxToken}` },
+        [200],
+      );
+    }
+
+    async function launchAndComplete(runnerGroup: string, prompt: string) {
+      const execution = await launchRun(runnerGroup, prompt);
+      await completeRun(execution);
+      return execution;
+    }
+
+    return {
+      fixture,
+      runs,
+      actor,
+      owner,
+      launchRun,
+      completeRun,
+      launchAndComplete,
+    };
+  }
+
   it(
-    "cron-connector-catalog-011 preserves connector policies and skills across warm reuse, partial expansion, and catalog rotation",
+    "cron-connector-catalog-011 preserves connector policies across repeated Runs, partial expansion, and catalog rotation",
     { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const [app] = await joinAll([
@@ -976,26 +1135,19 @@ describe("connector catalog preparation", () => {
       const manualGrant = app(builtinConnectorManualGrantContract);
       const cronHeaders = { authorization: `Bearer ${env("CRON_SECRET")}` };
 
-      const fixture = createChatEventsFixture(context);
-      const runs = createRunsApi(context);
-      const actor = fixture.bdd.user();
-      const owner = publicRunOwner(context, actor);
-      await fixture.connectors.updateFeatureSwitches(actor, {
-        [FeatureSwitchKey.OnDemandConnectorSkills]: false,
-      });
+      const {
+        fixture,
+        runs,
+        actor,
+        owner,
+        launchRun,
+        completeRun,
+        launchAndComplete,
+      } = createCatalogRunner();
       fixture.chatCallbacks.acceptChatObjectStorage();
-      runs.acceptStorageDownloads();
-      runs.acceptTelemetryIngest();
-      mockOptionalEnv("OPENROUTER_API_KEY", undefined);
-      fixture.chatCallbacks.disableVapid();
       const catalogStorage = useCatalogR2Http();
       const ablyBatches = captureAblyBatchPublications(context);
 
-      createRouteMocks(context).clerk.session(
-        actor.userId,
-        actor.orgId,
-        actor.orgRole,
-      );
       const [runnerGroup] = await joinAll([
         runs.configureRunnerGroup(),
         accept(
@@ -1027,60 +1179,18 @@ describe("connector catalog preparation", () => {
         }),
       ]);
 
-      async function launchRun(prompt: string) {
-        const sent = await owner.run(() => {
-          return fixture.chat.requestSendEvent(
-            actor,
-            { prompt, model: null, clientEventId: randomUUID() },
-            [201],
-          );
-        });
-        if (sent.status !== 201) {
-          throw new Error("Expected chat send to be accepted");
-        }
-        const execution = await runs.nextReceivedExecution(runnerGroup);
-        owner.rememberExecution(execution.runId, execution.sandboxToken);
-        expect(execution.platformEnvironment.OKOU_CHAT_THREAD_ID).toBe(
-          sent.body.threadId,
-        );
-        return execution;
-      }
-
-      async function completeRun(
-        execution: Awaited<ReturnType<typeof launchRun>>,
-      ) {
-        await fixture.webhooks.requestAgentComplete(
-          {
-            runId: execution.runId,
-            exitCode: 0,
-            completion: {
-              storageOutputs: [],
-            },
-          },
-          { authorization: `Bearer ${execution.sandboxToken}` },
-          [200],
-        );
-      }
-
-      async function launchAndComplete(prompt: string) {
-        const execution = await launchRun(prompt);
-        await completeRun(execution);
-        return execution;
-      }
-
       const rotationConnectors = API_TEST_CONNECTOR_CATALOG.connectors.filter(
         ({ slug }) => {
           return slug === "figma" || slug === "reap" || slug === "runtime";
         },
       );
-      const initialDigest = catalogStorage.registerRelease({
+      catalogStorage.registerRelease({
         ...API_TEST_CONNECTOR_CATALOG,
         catalogVersion: `20261205-${randomUUID().slice(0, 8)}`,
         connectors: rotationConnectors.filter(({ slug }) => {
           return slug !== "runtime";
         }),
       });
-      mockOptionalEnv("VERCEL_REGION", "iad1");
       const cron = setupApp({
         context,
         routes: cronConnectorCatalogRoutes,
@@ -1091,31 +1201,9 @@ describe("connector catalog preparation", () => {
       );
       expect(initialSync.body.outcome).toBe("accepted");
       await flushWaitUntilForTest();
-      expect(catalogStorage.snapshotUploads).toStrictEqual([
-        {
-          hash: initialDigest,
-          contentType: "application/gzip",
-          ifNoneMatch: "*",
-        },
-      ]);
-      expect(catalogStorage.readUploadedSnapshot(initialDigest)).toMatchObject({
-        schemaVersion: SUPPORTED_CONNECTOR_CATALOG_SCHEMA_VERSION,
-        hash: initialDigest,
-        absentSlugs: ["runtime"],
-        entries: [
-          {
-            entry: {
-              slug: "figma",
-              firewall: { kind: "http" },
-              skillSourceVersionId: null,
-            },
-            skillPublication: { bundle: null, sourceVersionId: null },
-          },
-        ],
-      });
-      expect(catalogStorage.snapshotReads).toStrictEqual([initialDigest]);
 
       const firstExecution = await launchAndComplete(
+        runnerGroup,
         "Run 1 with Figma and a delisted Runtime connector",
       );
       expect(firstExecution.connectorRuntimeTargets).toStrictEqual([
@@ -1151,6 +1239,7 @@ describe("connector catalog preparation", () => {
       );
 
       const secondExecution = await launchAndComplete(
+        runnerGroup,
         "Run 2 adding Reap on the same generation",
       );
       expect(secondExecution.connectorRuntimeTargets).toStrictEqual(
@@ -1173,7 +1262,8 @@ describe("connector catalog preparation", () => {
       });
 
       const thirdExecution = await launchRun(
-        "Run 3 warm reuse on the same generation",
+        runnerGroup,
+        "Run 3 on the same generation",
       );
       expect(thirdExecution.networkPolicies?.figma).toStrictEqual(
         secondExecution.networkPolicies?.figma,
@@ -1181,20 +1271,11 @@ describe("connector catalog preparation", () => {
       expect(thirdExecution.networkPolicies?.reap).toStrictEqual(
         secondExecution.networkPolicies?.reap,
       );
-      expect(
-        thirdExecution.startupInputs.contentBundles.skills.map((skill) => {
-          return skill.name;
-        }),
-      ).not.toContain("figma");
       await flushWaitUntilForTest();
-      expect(catalogStorage.snapshotReads).toStrictEqual([initialDigest]);
 
       const rotatedVersion = `20261206-${randomUUID().slice(0, 8)}`;
       const rotatedFigmaSkillVersionId = createHash("sha256")
         .update(`figma-skill-${rotatedVersion}`)
-        .digest("hex");
-      const rotatedFigmaBundleSha = createHash("sha256")
-        .update(`bundle-figma-${rotatedVersion}`)
         .digest("hex");
       const rotatedArtifact = {
         ...API_TEST_CONNECTOR_CATALOG,
@@ -1240,7 +1321,7 @@ describe("connector catalog preparation", () => {
           };
         }),
       };
-      const rotatedDigest = catalogStorage.registerRelease(rotatedArtifact);
+      catalogStorage.registerRelease(rotatedArtifact);
       const rotatedSync = await accept(
         cron.sync({ headers: cronHeaders }),
         [200],
@@ -1274,46 +1355,12 @@ describe("connector catalog preparation", () => {
       ]);
       expect(ablyBatches[0]?.messages).toHaveLength(2);
       await completeRun(thirdExecution);
-      expect(catalogStorage.snapshotUploads).toStrictEqual([
-        {
-          hash: initialDigest,
-          contentType: "application/gzip",
-          ifNoneMatch: "*",
-        },
-        {
-          hash: rotatedDigest,
-          contentType: "application/gzip",
-          ifNoneMatch: "*",
-        },
-      ]);
-      expect(catalogStorage.readUploadedSnapshot(rotatedDigest)).toMatchObject({
-        schemaVersion: SUPPORTED_CONNECTOR_CATALOG_SCHEMA_VERSION,
-        hash: rotatedDigest,
-        entries: expect.arrayContaining([
-          {
-            entry: expect.objectContaining({
-              slug: "figma",
-              skillSourceVersionId: rotatedFigmaSkillVersionId,
-            }),
-            skillPublication: {
-              sourceVersionId: rotatedFigmaSkillVersionId,
-              bundle: { sha256: rotatedFigmaBundleSha, archiveBytes: 256 },
-            },
-          },
-          expect.objectContaining({
-            entry: expect.objectContaining({ slug: "reap" }),
-          }),
-        ]),
-      });
 
       const fourthExecution = await launchAndComplete(
+        runnerGroup,
         "Run 4 immediately after catalog generation rotation",
       );
       await flushWaitUntilForTest();
-      expect(catalogStorage.snapshotReads).toStrictEqual([
-        initialDigest,
-        rotatedDigest,
-      ]);
       expect(fourthExecution.secretConnectorMap?.RUNTIME_API_KEY).toBe(
         "runtime",
       );
@@ -1329,17 +1376,6 @@ describe("connector catalog preparation", () => {
         ask: [],
         unknownPolicy: "allow",
       });
-      expect(fourthExecution.startupInputs.contentBundles.skills).toStrictEqual(
-        expect.arrayContaining([
-          expect.objectContaining({
-            name: "figma",
-            bundle: expect.objectContaining({
-              sha256: rotatedFigmaBundleSha,
-              archiveBytes: 256,
-            }),
-          }),
-        ]),
-      );
     },
   );
 
@@ -1354,28 +1390,34 @@ describe("connector catalog preparation", () => {
           isolatePg: true,
         })
       )(builtinConnectorManualGrantContract);
-      const cronHeaders = { authorization: `Bearer ${env("CRON_SECRET")}` };
-
-      const fixture = createChatEventsFixture(context);
-      const bdd = createBddApi(context);
-      const actor = bdd.user();
-      const owner = publicRunOwner(context, actor);
-      fixture.chatCallbacks.acceptChatObjectStorage();
-      fixture.api.acceptStorageDownloads();
-      fixture.api.acceptTelemetryIngest();
-      mockOptionalEnv("OPENROUTER_API_KEY", undefined);
-      fixture.chatCallbacks.disableVapid();
-      const catalogStorage = useCatalogR2Http();
+      const { fixture, runs, actor, owner, launchAndComplete } =
+        createCatalogRunner();
       const ablyBatches = captureAblyBatchPublications(context);
 
-      createRouteMocks(context).clerk.session(
-        actor.userId,
-        actor.orgId,
-        actor.orgRole,
-      );
-      const [customConnector] = await Promise.all([
-        owner.run(() => {
-          return fixture.connectors.createCustomConnector(
+      // Slack only supplies the custom permission bundle. Reap is the only
+      // connected builtin and disappears when the second release goes live.
+      const baseline = {
+        ...API_TEST_CONNECTOR_CATALOG,
+        catalogVersion: `20261206-${randomUUID().slice(0, 8)}`,
+        connectors: API_TEST_CONNECTOR_CATALOG.connectors.filter(({ slug }) => {
+          return slug === "slack" || slug === "reap";
+        }),
+      };
+      const catalog = setupCatalogReleases(context, {
+        baseline,
+        candidate: {
+          ...baseline,
+          catalogVersion: `20261207-${randomUUID().slice(0, 8)}`,
+          connectors: baseline.connectors.filter(({ slug }) => {
+            return slug !== "reap";
+          }),
+        },
+      });
+
+      const [runnerGroup, customConnector] = await joinAll([
+        runs.configureRunnerGroup(),
+        owner.run(async () => {
+          const connector = await fixture.connectors.createCustomConnector(
             actor,
             manualHttpCustomConnectorCreateBody({
               displayName: "Folded Slack Metadata Overlay",
@@ -1383,6 +1425,12 @@ describe("connector catalog preparation", () => {
               permissionBundleRef: "builtin:slack@1",
             }),
           );
+          await fixture.connectors.setCustomConnectorSecret(
+            actor,
+            connector.id,
+            "folded-custom-slack-secret",
+          );
+          return connector;
         }),
         accept(
           manualGrant.connect({
@@ -1399,75 +1447,18 @@ describe("connector catalog preparation", () => {
           }),
           [200],
         ),
-        fixture.api.configureRunnerGroup(),
         owner.run(() => {
-          return bdd.bootstrapLimitedFreeOnboarding(actor);
+          return fixture.bdd.provisionWorkspace(actor);
         }),
       ]);
-      await owner.run(() => {
-        return fixture.connectors.setCustomConnectorSecret(
-          actor,
-          customConnector.id,
-          "folded-custom-slack-secret",
-        );
-      });
 
-      async function launchAndComplete(prompt: string) {
-        const launched = await owner.run(() => {
-          return fixture.sendChatRun(actor, { prompt, model: null });
-        });
-        const execution = await owner.executionInput(launched.runId);
-        await createWebhookCallbackApi(context).requestAgentComplete(
-          {
-            runId: launched.runId,
-            exitCode: 0,
-            completion: {
-              storageOutputs: [],
-            },
-          },
-          { authorization: `Bearer ${execution.sandboxToken}` },
-          [200],
-        );
-        return execution;
-      }
-
-      // A positive-only v1 snapshot covers Reap. Slack is a metadata-only
-      // dependency and has no connected builtin account at publication.
-      const initialDigest = catalogStorage.registerRelease({
-        ...API_TEST_CONNECTOR_CATALOG,
-        catalogVersion: `20261206-${randomUUID().slice(0, 8)}`,
-      });
-      mockOptionalEnv("VERCEL_REGION", "iad1");
-      const cron = setupApp({
-        context,
-        routes: cronConnectorCatalogRoutes,
-      })(cronConnectorCatalogContract);
-      const initialSync = await accept(
-        cron.sync({ headers: cronHeaders }),
-        [200],
-      );
+      const initialSync = await catalog.sync();
       expect(initialSync.body.outcome).toBe("accepted");
       expect(ablyBatches).toStrictEqual([]);
       await flushWaitUntilForTest();
-      expect(catalogStorage.snapshotUploads).toStrictEqual([
-        {
-          hash: initialDigest,
-          contentType: "application/gzip",
-          ifNoneMatch: "*",
-        },
-      ]);
-      expect(catalogStorage.readUploadedSnapshot(initialDigest)).toStrictEqual({
-        schemaVersion: SUPPORTED_CONNECTOR_CATALOG_SCHEMA_VERSION,
-        hash: initialDigest,
-        entries: [
-          expect.objectContaining({
-            entry: expect.objectContaining({ slug: "reap" }),
-          }),
-        ],
-      });
-      expect(catalogStorage.snapshotReads).toStrictEqual([initialDigest]);
 
       const firstExecution = await launchAndComplete(
+        runnerGroup,
         "Run 1 with custom Slack bundle dependency and builtin Reap",
       );
       expect(firstExecution.connectorRuntimeTargets).toStrictEqual(
@@ -1496,55 +1487,46 @@ describe("connector catalog preparation", () => {
           ?.deny,
       ).toContain("chat:write");
       await flushWaitUntilForTest();
-      expect(catalogStorage.snapshotReads).toStrictEqual([initialDigest]);
 
-      // Rotate catalog to delist Reap while retaining Slack metadata dependency.
-      const rotatedVersion = `20261207-${randomUUID().slice(0, 8)}`;
-      const rotatedArtifact = {
-        ...API_TEST_CONNECTOR_CATALOG,
-        catalogVersion: rotatedVersion,
-        connectors: API_TEST_CONNECTOR_CATALOG.connectors.filter(
-          (connector) => {
-            return connector.slug !== "reap";
-          },
-        ),
-      };
-      const rotatedDigest = catalogStorage.registerRelease(rotatedArtifact);
-      const rotatedSync = await accept(
-        cron.sync({ headers: cronHeaders }),
-        [200],
+      const diagnostics = setupApp({ context, routes: connectorCheckRoutes })(
+        connectorCheckContract,
       );
+      async function checkReapBinding() {
+        createRouteMocks(context).clerk.session(
+          actor.userId,
+          actor.orgId,
+          actor.orgRole,
+        );
+        return (
+          await accept(
+            diagnostics.check({
+              headers,
+              body: { mode: "environment", environmentName: "REAP_API_KEY" },
+            }),
+            [200],
+          )
+        ).body;
+      }
+      await expect(checkReapBinding()).resolves.toMatchObject({
+        outcome: "resolved",
+        connector: { target: { kind: "builtin", connectorSlug: "reap" } },
+      });
+
+      catalog.restoreCandidate();
+      const rotatedSync = await catalog.sync();
       expect(rotatedSync.body).toStrictEqual({
         outcome: "accepted",
         failureCode: null,
       });
 
-      expect(catalogStorage.snapshotUploads).toStrictEqual([
-        {
-          hash: initialDigest,
-          contentType: "application/gzip",
-          ifNoneMatch: "*",
-        },
-        {
-          hash: rotatedDigest,
-          contentType: "application/gzip",
-          ifNoneMatch: "*",
-        },
-      ]);
-      expect(catalogStorage.readUploadedSnapshot(rotatedDigest)).toMatchObject({
-        hash: rotatedDigest,
-        entries: [],
-        absentSlugs: ["reap"],
+      await expect(checkReapBinding()).resolves.toStrictEqual({
+        outcome: "unknown-environment",
       });
-
       const secondExecution = await launchAndComplete(
+        runnerGroup,
         "Run 2 after delisting Reap on rotated generation",
       );
       await flushWaitUntilForTest();
-      expect(catalogStorage.snapshotReads).toStrictEqual([
-        initialDigest,
-        rotatedDigest,
-      ]);
       expect(secondExecution.connectorRuntimeTargets).toStrictEqual([
         expect.objectContaining({
           kind: "custom",
@@ -1557,13 +1539,10 @@ describe("connector catalog preparation", () => {
       ).toContain("chat:write");
 
       const thirdExecution = await launchAndComplete(
-        "Run 3 warm reuse with delisted Reap cached as absent",
+        runnerGroup,
+        "Run 3 with Reap still delisted",
       );
       await flushWaitUntilForTest();
-      expect(catalogStorage.snapshotReads).toStrictEqual([
-        initialDigest,
-        rotatedDigest,
-      ]);
       expect(thirdExecution.connectorRuntimeTargets).toStrictEqual(
         secondExecution.connectorRuntimeTargets,
       );
@@ -1582,42 +1561,12 @@ describe("Connector tool catalog promotion", () => {
     createWorkspaceToolsFixture(context);
   type ToolRun = Awaited<ReturnType<typeof startTools>>;
 
-  async function prepareAccountsBeforeKeyChange() {
-    const workspace = await prepareWorkspace();
-    const connectors = createConnectorBddApi(context);
-    await Promise.all([
-      connectors.requestManualGrant(
-        workspace.actor,
-        "jira",
-        "api-token",
-        {
-          apiToken: "jira-token",
-          domain: "acme.atlassian.net",
-          email: "jira@example.test",
-        },
-        { statuses: [200] },
-      ),
-      connectors.requestManualGrant(
-        workspace.actor,
-        "figma",
-        "api-token",
-        {
-          accessToken: "figma-token",
-        },
-        { statuses: [200] },
-      ),
-    ]);
-    return workspace;
-  }
-
   async function checkAccountIsolation(
     workspace: Awaited<ReturnType<typeof prepareWorkspace>>,
   ) {
     // The new catalog no longer accepts this account's region. The other
     // accounts predate its required field names.
-    const run = await startTools(workspace, {
-      datadogDomain: "us5.datadoghq.com",
-    });
+    const run = await startTools(workspace);
     const { execution } = run;
     const invalid = ["jira", "figma", "datadog"];
     for (const slug of invalid) {
@@ -1647,19 +1596,21 @@ describe("Connector tool catalog promotion", () => {
     expect(run.connectors).not.toContainEqual(
       expect.objectContaining({ slug: "datadog", runtimeAvailable: true }),
     );
-    const results = await workspace.owner.run(() => {
-      return createRunsApi(context).syncConnectorRuntime(run.runId, {
-        targets: [...invalid, "gmail"].map((connectorSlug) => {
-          return { kind: "builtin" as const, connectorSlug };
-        }),
-      });
-    });
+    const [results] = await joinAll([
+      workspace.owner.run(() => {
+        return workspace.runs.syncConnectorRuntime(run.runId, {
+          targets: [...invalid, "gmail"].map((connectorSlug) => {
+            return { kind: "builtin" as const, connectorSlug };
+          }),
+        });
+      }),
+      run.firewallGmail(undefined, [200]),
+    ]);
     expect(
       results.map((item) => {
         return item.state;
       }),
     ).toStrictEqual(["absent", "absent", "absent", "available"]);
-    await run.firewallGmail(undefined, [200]);
     await createWebhookCallbackApi(context).requestAgentComplete(
       { runId: run.runId, exitCode: 0, completion: { storageOutputs: [] } },
       { authorization: "Bearer " + execution.sandboxToken },
@@ -1667,7 +1618,7 @@ describe("Connector tool catalog promotion", () => {
     );
     await flushWaitUntilForTest();
     const outcome = await workspace.owner.run(() => {
-      return workspace.fixture.api.readThreadRunOutcome(
+      return workspace.runs.readThreadRunOutcome(
         run.actor,
         run.threadId,
         run.runId,
@@ -1728,7 +1679,57 @@ describe("Connector tool catalog promotion", () => {
     clearMockNow();
   }
 
-  it("cron-connector-catalog-013a restores a pruned baseline, migrates permissions across promotion and isolates stale-key accounts", async () => {
+  it("cron-connector-catalog-013a isolates stale accounts after promotion", async () => {
+    const catalog = (
+      await setupApp({
+        context,
+        routes: connectorCatalogRoutes,
+        isolatePg: true,
+      })
+    )(connectorCatalogContract);
+    const setup = workspaceCatalog(context, {
+      slugs: ["gmail", "jira", "figma", "datadog"],
+    });
+    const workspace = await prepareWorkspace("legacy-accounts");
+    // Promote directly from the release that accepted the old keys and region.
+    const release = await accept(catalog.release({ headers }), [200]);
+    const baseline = release.body.catalog;
+    if (!baseline) {
+      throw new Error("Missing catalog for the legacy accounts");
+    }
+    setup.restoreCandidate();
+    const promoted = await accept(
+      setup.promote({ baselineHash: baseline.catalogDigest }),
+      [200],
+    );
+    expect(promoted.body).toStrictEqual({ success: true });
+    await checkAccountIsolation(workspace);
+  });
+
+  async function grantHttpTools() {
+    const grants = setupApp({ context, routes: connectorPermissionsRoutes })(
+      connectorPermissionsContract,
+    );
+    const applied = await accept(
+      grants.apply({
+        headers,
+        body: {
+          target,
+          mode: "patch",
+          grants: [
+            { permission: "__unknown__", action: "allow" },
+            { permission: "create_filter", action: "allow" },
+            { permission: "messages.read", action: "allow" },
+          ],
+        },
+      }),
+      [200],
+    );
+    expect(applied.body.grants).toHaveLength(3);
+    return applied.body.grants;
+  }
+
+  it("cron-connector-catalog-013a-permissions preserves member grants across failed, racing and successful promotions", async () => {
     const grants = (
       await setupApp({
         context,
@@ -1736,36 +1737,33 @@ describe("Connector tool catalog promotion", () => {
         isolatePg: true,
       })
     )(connectorPermissionsContract);
-    const actor = {
-      ...createBddApi(context).user(),
-      orgId: "org_" + randomUUID(),
-    };
-    mockGmailConnectorOAuth();
-    await createWorkflowsBddApi(context).connectConnector(actor, "gmail");
-    createRouteMocks(context).clerk.session(
-      actor.userId,
-      actor.orgId,
-      actor.orgRole,
-    );
-    const second = { ...createBddApi(context).user(), orgId: actor.orgId };
-    mockGmailConnectorOAuth({ subject: "other", email: "other@example.test" });
-    await createWorkflowsBddApi(context).connectConnector(second, "gmail");
-    const sessions = createRouteMocks(context).clerk;
-    const accountsWithStaleKeys = await prepareAccountsBeforeKeyChange();
-    sessions.session(actor.userId, actor.orgId, actor.orgRole);
-    const setup = workspaceCatalog(context);
+    const setup = workspaceCatalog(context, {
+      slugs: [
+        "gmail",
+        "google-drive",
+        "google-calendar",
+        "automatic-mcp-query",
+        "notion",
+      ],
+    });
     const catalog = setupApp({ context, routes: connectorCatalogRoutes })(
       connectorCatalogContract,
     );
     const read = async () => {
       return (await accept(grants.get({ headers, query: target }), [200])).body;
     };
-    await restorePrunedBaseline(setup);
-    const restored = await accept(
-      catalog.get({ headers, params: { connectorSlug: "gmail" } }),
-      [200],
-    );
-    expect(restored.body.connector.slug).toBe("gmail");
+    expect((await setup.sync()).body.outcome).toBe("accepted");
+    await flushWaitUntilForTest();
+    const bdd = createBddApi(context);
+    const workflows = createWorkflowsBddApi(context);
+    const actor = bdd.user();
+    mockGmailConnectorOAuth();
+    await workflows.connectConnector(actor, "gmail");
+    const second = bdd.user({ orgId: actor.orgId });
+    mockGmailConnectorOAuth({ subject: "other", email: "other@example.test" });
+    await workflows.connectConnector(second, "gmail");
+    const sessions = createRouteMocks(context).clerk;
+    sessions.session(actor.userId, actor.orgId, actor.orgRole);
     const httpGrants = await accept(
       grants.apply({
         headers,
@@ -1782,9 +1780,12 @@ describe("Connector tool catalog promotion", () => {
       [200],
     );
     expect(httpGrants.body.grants).toHaveLength(3);
-    // Workspaces with HTTP grants whose names match the new tools must migrate
-    // on the same promotion.
-    const httpGrantOwner = await prepareWorkspace({ httpGrant: true });
+
+    // Distinct HTTP grants in both workspaces must survive the same switch.
+    const other = bdd.user();
+    mockGmailConnectorOAuth({ subject: other.userId, email: other.email });
+    await workflows.connectConnector(other, "gmail");
+    const otherGrants = await grantHttpTools();
     sessions.session(actor.userId, actor.orgId, actor.orgRole);
     const release = async () => {
       return (await accept(catalog.release({ headers }), [200])).body.catalog;
@@ -1838,11 +1839,12 @@ describe("Connector tool catalog promotion", () => {
     });
     await accept(pending, [409]);
     expect(synced.body.outcome).toBe("accepted");
-    await expect(release()).resolves.toMatchObject({
+    const [serving, afterConflict] = await joinAll([release(), read()]);
+    expect(serving).toMatchObject({
       schemaVersion: SUPPORTED_CONNECTOR_CATALOG_SCHEMA_VERSION,
       catalogDigest: baselineHash,
     });
-    expect((await read()).grants).toStrictEqual(httpGrants.body.grants);
+    expect(afterConflict.grants).toStrictEqual(httpGrants.body.grants);
 
     expect(
       (await accept(setup.promote({ baselineHash }), [200])).body,
@@ -1853,8 +1855,6 @@ describe("Connector tool catalog promotion", () => {
       schemaVersion: SUPPORTED_CONNECTOR_CATALOG_SCHEMA_VERSION,
       catalogDigest: setup.catalogHash,
     });
-    // A cold API warms only the serving snapshot.
-    mockOptionalEnv("VERCEL_REGION", "iad1");
     const builtinFirewalls = setupApp({ context, routes: runnersRoutes })(
       runnersBuiltinFirewallCatalogContract,
     );
@@ -1867,9 +1867,6 @@ describe("Connector tool catalog promotion", () => {
       [200],
     );
     await flushWaitUntilForTest();
-    expect(setup.snapshotReads).toStrictEqual([
-      "connectors/v5/run-snapshots/v1/" + setup.catalogHash + ".json.gz",
-    ]);
     const { firewalls } = catalogResponse.body;
     expect(firewalls.gmail?.apis).toMatchObject([
       { mcpEndpoint: "https://gmailmcp.googleapis.com/mcp/v1" },
@@ -1886,29 +1883,6 @@ describe("Connector tool catalog promotion", () => {
       "https://mcp.notion.com/mcp",
       undefined,
     ]);
-    expect(setup.runSnapshot()).toMatchObject({
-      schemaVersion: SUPPORTED_CONNECTOR_CATALOG_SCHEMA_VERSION,
-      entries: expect.arrayContaining([
-        {
-          entry: expect.objectContaining({
-            slug: "gmail",
-            mcp: expect.objectContaining({
-              servers: [
-                expect.objectContaining({
-                  id: "gmail",
-                  toolPermissions: expect.objectContaining({
-                    search_threads: "allow",
-                    trash_message: "deny",
-                  }),
-                }),
-              ],
-            }),
-            firewall: expect.objectContaining({ kind: "http" }),
-          }),
-          skillPublication: expect.any(Object),
-        },
-      ]),
-    });
     const [preview, calendar, currentGrants, beforeReset] = await Promise.all([
       accept(
         catalog.permissions({
@@ -2113,12 +2087,45 @@ describe("Connector tool catalog promotion", () => {
     ).toStrictEqual(permanent.body);
 
     clearMockNow();
-    await checkCredentialRenewal(await startTools(httpGrantOwner), setup);
-    clearMockNow();
-    await checkAccountIsolation(accountsWithStaleKeys);
 
+    sessions.session(other.userId, other.orgId, other.orgRole);
+    expect((await read()).grants).toStrictEqual(otherGrants);
+    const reset = await accept(
+      grants.apply({ headers, body: { target, mode: "replace", grants: [] } }),
+      [200],
+    );
+    expect(reset.body.grants).toStrictEqual([]);
     sessions.session(actor.userId, actor.orgId, actor.orgRole);
     expect((await read()).grants).toStrictEqual(permanent.body.grants);
+  });
+
+  it("cron-connector-catalog-013a-renewal restores a pruned baseline, migrates HTTP grants and renews Run credentials", async () => {
+    const catalog = (
+      await setupApp({
+        context,
+        routes: connectorCatalogRoutes,
+        isolatePg: true,
+      })
+    )(connectorCatalogContract);
+    const setup = workspaceCatalog(context, { slugs: ["gmail"] });
+    // Both HTTP releases keep Gmail's OAuth configuration. Only the
+    // retention operator should see the historical clock.
+    const [httpGrantOwner] = await joinAll([
+      prepareWorkspace(),
+      withMockNowForTest(now(), () => {
+        return restorePrunedBaseline(setup);
+      }),
+    ]);
+    const restored = await accept(
+      catalog.get({ headers, params: { connectorSlug: "gmail" } }),
+      [200],
+    );
+    expect(restored.body.connector.slug).toBe("gmail");
+    await grantHttpTools();
+    setup.restoreCandidate();
+    await accept(setup.promote(), [200]);
+    await checkCredentialRenewal(await startTools(httpGrantOwner), setup);
+    clearMockNow();
   });
 
   it("cron-connector-catalog-013b switches workspaces in one promotion and keeps mixed-connector and Team approvals scoped to each member", async () => {
@@ -2133,8 +2140,8 @@ describe("Connector tool catalog promotion", () => {
     expect((await setup.sync()).body.outcome).toBe("accepted");
     await flushWaitUntilForTest();
     // All Runs must use the same promotion across mixed and Team workspaces.
-    const mixed = await prepareWorkspace();
-    const team = await prepareWorkspace({ tier: "team" });
+    const mixed = await prepareWorkspace("mixed");
+    const team = await prepareWorkspace("team");
     setup.restoreCandidate();
     expect((await accept(setup.promote(), [200])).body).toStrictEqual({
       success: true,
@@ -2155,7 +2162,7 @@ describe("Connector tool catalog promotion", () => {
       },
     });
 
-    const mixedRun = await startTools(mixed, { mixedConnectors: true });
+    const mixedRun = await startTools(mixed);
     await checkRegionalFirewall(mixedRun);
     await checkMixedConnectors(mixedRun);
     clearMockNow();
@@ -3082,27 +3089,28 @@ describe("Connector tool catalog promotion", () => {
         },
       ]);
     };
-    await checkGmailPolicy(initial);
-    await createFirewallApi(context).requestFirewallAuth(
-      { authorization: "Bearer " + execution.firewallToken },
-      {
-        authHeaders: {
-          Authorization: "Bearer " + secretTemplate("GMAIL_TOKEN"),
-        },
-        secretConnectorMap: { GMAIL_TOKEN: "gmail" },
-        secretConnectorMetadataMap: {
-          GMAIL_TOKEN: {
-            sourceType: "connector",
-            sourceId: invoke.connectionId,
+    const [prior] = await joinAll([
+      accept(grants.get({ headers, query: target }), [200]),
+      checkGmailPolicy(initial),
+      createFirewallApi(context).requestFirewallAuth(
+        { authorization: "Bearer " + execution.firewallToken },
+        {
+          authHeaders: {
+            Authorization: "Bearer " + secretTemplate("GMAIL_TOKEN"),
+          },
+          secretConnectorMap: { GMAIL_TOKEN: "gmail" },
+          secretConnectorMetadataMap: {
+            GMAIL_TOKEN: {
+              sourceType: "connector",
+              sourceId: invoke.connectionId,
+            },
           },
         },
-      },
-      [424],
-    );
-    const prior = await accept(grants.get({ headers, query: target }), [200]);
+        [424],
+      ),
+    ]);
     expect(prior.body.grants).toHaveLength(3);
-    const listed = await accept(api.list({ headers: agent }), [200]);
-    expect(listed.body.connectors).toContainEqual(
+    expect(run.connectors).toContainEqual(
       expect.objectContaining({
         slug: invoke.slug,
         server: "gmail",
@@ -3119,7 +3127,7 @@ describe("Connector tool catalog promotion", () => {
         const fields = new URLSearchParams(await request.text());
         refreshes.push(fields.get("refresh_token") ?? "");
         return HttpResponse.json({
-          access_token: "gmail-access-token",
+          access_token: "renewed-gmail-token",
           token_type: "Bearer",
           scope: "https://www.googleapis.com/auth/gmail.modify",
           expires_in: 3600,
@@ -3142,16 +3150,18 @@ describe("Connector tool catalog promotion", () => {
     expect(refreshes).toStrictEqual([]);
     // The approval takes effect immediately, even if Chat has not resumed.
     await saveAnswer(local.body.requestId, { duration: "always" });
-    await checkGmailPolicy(initial);
-    const auth = await run.firewallGmail(undefined, [200]);
+    expect(refreshes).toStrictEqual([]);
+    const [auth, approved] = await joinAll([
+      run.firewallGmail(undefined, [200]),
+      accept(grants.get({ headers, query: target }), [200]),
+      checkGmailPolicy(initial),
+    ]);
     expect(auth.body).toMatchObject({
       mcpAdmitted: true,
-      headers: { Authorization: "Bearer gmail-access-token" },
+      headers: { Authorization: "Bearer renewed-gmail-token" },
     });
     expect(refreshes).toStrictEqual(["gmail-refresh-token"]);
-    expect(
-      (await accept(grants.get({ headers, query: target }), [200])).body.grants,
-    ).toStrictEqual([
+    expect(approved.body.grants).toStrictEqual([
       { permission: invoke.toolName, action: "allow", expiresAt: null },
     ]);
     await accept(
@@ -3187,8 +3197,15 @@ describe("Connector tool catalog promotion", () => {
       server: "gmail",
       arguments: call.arguments,
     });
-    await checkGmailPolicy(initial);
-    await run.firewallGmail(undefined, [200]);
+    const [, reused] = await joinAll([
+      checkGmailPolicy(initial),
+      run.firewallGmail(undefined, [200]),
+    ]);
+    expect(reused.body).toMatchObject({
+      mcpAdmitted: true,
+      headers: { Authorization: "Bearer renewed-gmail-token" },
+    });
+    expect(refreshes).toStrictEqual(["gmail-refresh-token"]);
     // A matching digest and version need only the pointer, even if the release object is unavailable.
     setup.corruptCandidate();
     expect((await setup.sync()).body.outcome).toBe("unchanged");
@@ -3327,7 +3344,11 @@ describe("Connector tool catalog promotion", () => {
       throw new Error("Expected a permission request");
     }
     const query = { threadId, requestId: result.body.requestId };
-    for (const { requestId, actionUrl } of [atLimit.body, result.body]) {
+    const grant = { slug: invoke.slug, toolName: invoke.toolName };
+    for (const { requestId, actionUrl, source } of [
+      atLimit.body,
+      result.body,
+    ]) {
       const parsed = parseElicitationActionUrlParts(
         new URL(actionUrl),
         actionUrl,
@@ -3336,8 +3357,7 @@ describe("Connector tool catalog promotion", () => {
       expect(parsed?.payload).toStrictEqual({
         v: 1,
         confirmation: "member",
-        message: "Review this connector request in Okou.",
-        requestedSchema: { type: "object", properties: {} },
+        ...(source === "okou" ? { grant } : {}),
       });
     }
     const form = await accept(api.toolForm({ headers, query }), [200]);
@@ -3345,11 +3365,45 @@ describe("Connector tool catalog promotion", () => {
       throw new Error("Expected an unanswered tool request");
     }
     expect(form.body.source).toBe("okou");
-    const body = { ...query, token: form.body.token };
+    expect(form.body.payload.grant).toStrictEqual(grant);
+    expect(form.body.payload.message).toContain("all your accounts and chats");
+    expect(JSON.stringify(form.body.payload)).not.toContain("review");
+    expect(JSON.stringify(form.body.payload)).not.toContain(
+      invoke.connectionId,
+    );
+    expect(form.body.payload.toolContext).toBeUndefined();
+    const body = { ...query, token: form.body.token, grant };
     const approval = {
       ...body,
       answer: { action: "accept" as const, content: { duration: "always" } },
     };
+    // Another tool can have exactly the same duration options.
+    for (const other of [
+      undefined,
+      { ...grant, slug: "drive" },
+      { ...grant, toolName: "create_label" },
+    ]) {
+      await accept(
+        api.answerToolForm({ headers, body: { ...approval, grant: other } }),
+        [409],
+      );
+    }
+    await accept(
+      api.answerToolForm({
+        headers,
+        body: {
+          threadId,
+          requestId: atLimit.body.requestId,
+          token: questionForm.body.token,
+          grant,
+          answer: {
+            action: "accept",
+            content: { approval_choice: "ALLOW_ONCE" },
+          },
+        },
+      }),
+      [409],
+    );
     // Both the member session and the matching one-time token are required.
     await accept(api.answerToolForm({ headers: agent, body: approval }), [403]);
     await accept(
@@ -3443,6 +3497,7 @@ describe("Connector tool catalog promotion", () => {
           body: {
             ...query,
             token,
+            grant: form.body.payload.grant,
             answer: { action: "accept", content: { duration } },
           },
         });
@@ -4360,55 +4415,6 @@ describe("browser window reconciliation", () => {
   );
 });
 
-describe("archived thread sharing", () => {
-  const context = testContext();
-  const { shares, signIn, threadWithMessage, setupVisibilityStorage } =
-    createThreadSharingFixture(context);
-  it("shares a selected message from archived history with an anonymous reader", async () => {
-    const operator = await setupApp({
-      context,
-      routes: [
-        ...cronProjectChatEventSearchRoutes,
-        ...cronSnapshotChatEventsRoutes,
-      ],
-      isolatePg: true,
-    });
-    setupVisibilityStorage();
-    const owner = createBddApi(context).user();
-    const { threadId, eventId, content } = await threadWithMessage(owner);
-    await flushWaitUntilForTest();
-    const cronHeaders = { authorization: `Bearer ${env("CRON_SECRET")}` };
-    await accept(
-      operator(cronProjectChatEventSearchContract).project({
-        headers: cronHeaders,
-      }),
-      [200],
-    );
-    const archived = await accept(
-      operator(cronSnapshotChatEventsContract).snapshot({
-        headers: cronHeaders,
-      }),
-      [200],
-    );
-    expect(archived.body.snapshots).toBe(1);
-
-    // A missing ID forces an archive read. UUID casing must work as it does in SQL.
-    const created = await accept(
-      shares.create({
-        headers: signIn(owner),
-        params: { threadId: threadId.toUpperCase() },
-        body: { eventIds: [eventId.toUpperCase(), randomUUID()] },
-      }),
-      [201],
-    );
-    const read = await accept(
-      shares.get({ headers: signIn(null), params: { id: created.body.id } }),
-      [200],
-    );
-    expect(read.body.messages).toMatchObject([{ content }]);
-  });
-});
-
 describe("invoice grant reconciliation", () => {
   const context = testContext();
   const { runs, workspace, deliver } = createInvoiceGrantFixture(context);
@@ -4447,7 +4453,7 @@ describe("invoice grant reconciliation", () => {
         planExpiresAt: ends,
       }),
     );
-    await runs.grantProEntitlement(purchased.admin, {
+    const paid = await runs.grantProEntitlement(purchased.admin, {
       stripeTransport: "http",
       customerId: purchased.customer,
     });
@@ -4465,6 +4471,40 @@ describe("invoice grant reconciliation", () => {
     });
 
     mockNow(Date.parse(ends) + 1000);
+    server.use(
+      http.get(
+        ({ request }) => {
+          const query = new URL(request.url).searchParams;
+          const type = query.get("type");
+          return (
+            request.url.startsWith("https://api.stripe.com/v1/events?") &&
+            query.get("delivery_success") === "false" &&
+            (type === "checkout.session.completed" ||
+              type === "checkout.session.async_payment_succeeded" ||
+              type === "invoice.paid")
+          );
+        },
+        () => {
+          return HttpResponse.json({ data: [], has_more: false });
+        },
+      ),
+      http.get(
+        ({ request }) => {
+          const query = new URL(request.url).searchParams;
+          return (
+            request.url.startsWith("https://api.stripe.com/v1/invoices?") &&
+            query.get("subscription") === paid.subscriptionId &&
+            query.get("status") === "paid"
+          );
+        },
+        () => {
+          return HttpResponse.json({
+            data: [{ ...paid.invoice, status: "paid" }],
+            has_more: false,
+          });
+        },
+      ),
+    );
     const response = await accept(
       cron.reconcile({ headers: { authorization: `Bearer ${secret}` } }),
       [200],
@@ -4669,12 +4709,16 @@ describe("proactive billing", () => {
         memberUsage: [],
       });
 
-      // 1. Sandbox JWT carries @preset/okou-proactive
+      // The Runner and the billing claims must agree on the proactive preset.
+      expect(claimed.piModelConfig).toMatchObject({
+        provider: "openrouter",
+        model: "@preset/okou-proactive",
+      });
       const claims = sandboxBillingClaimsSchema.parse(
         decodeSandboxClaims(claimed.sandboxToken),
       );
       expect(claims.modelBillable).toBeTruthy();
-      expect(claims.modelUsageProvider).toBe(PROACTIVE_USAGE_PRICING_PROVIDER);
+      expect(claims.modelUsageProvider).toBe("@preset/okou-proactive");
 
       // 2. At 0 credits, managed built-in OpenRouter model auth succeeds
       const managedSecret = MODEL_PROVIDER_TYPES[AUTO_RUN_PROVIDER].secretName;
@@ -4760,6 +4804,7 @@ describe("proactive billing", () => {
 
 describe("Morning Brief dispatch", () => {
   const context = testContext();
+  const callbacks = createChatCallbacksApi(context);
   const headers = Object.freeze({ authorization: "Bearer clerk-session" });
   const { deliverOrganizationCreated, morningBrief } =
     createMorningBriefFixture(context);
@@ -4768,7 +4813,6 @@ describe("Morning Brief dispatch", () => {
     const bdd = createBddApi(context);
     const runs = createRunsApi(context);
     const chats = createChatFilesBddApi(context);
-    const callbacks = createChatCallbacksApi(context);
     bdd.acceptStorageWrites();
     callbacks.acceptChatObjectStorage();
     callbacks.disableVapid();
@@ -4968,6 +5012,22 @@ describe("Morning Brief dispatch", () => {
         title: "Draft",
         model: null,
       });
+      const drafts = setupApp({ context, routes: chatThreadRoutes })(
+        chatThreadDraftContract,
+      );
+      await accept(
+        drafts.saveComposer({
+          headers,
+          params: { id: added.id },
+          body: {
+            draftUserMessage: {
+              version: 1,
+              parts: [{ type: "text", text: "Continue writing" }],
+            },
+          },
+        }),
+        [204],
+      );
       await chats.renameThread(actor, added.id, "Updated");
       await chats.requestSetThreadArchived(actor, added.id, true, [204]);
       await expect(compact()).resolves.toMatchObject({ scopes: 0 });
@@ -5003,6 +5063,11 @@ describe("Morning Brief dispatch", () => {
           id: added.id,
           title: "Updated",
           archived: true,
+          hasDraft: true,
+          renamedAt: expect.stringMatching(/\.\d{3}Z$/u),
+          sortAt: expect.stringMatching(/\.\d{3}Z$/u),
+          computerUseHostId: null,
+          cloudBrowserEnabled: true,
         }),
       );
       await chats.requestThreadEvents(
@@ -5085,10 +5150,23 @@ describe("Morning Brief dispatch", () => {
         context,
         routes: webhooksAgentCompleteRoutes,
       })(webhookCompleteContract);
-      const text = "Daily briefing ready";
-      for (const [run, threadId] of [
-        [visible, visibleThreadId],
-        [brief, hidden.chatThreadId],
+      callbacks.enableVapid();
+      await callbacks.registerPushSubscription(actor);
+      const visibleText = "Visible status ready";
+      const briefText = "Daily briefing ready";
+      const completionInputs: string[] = [];
+      callbacks.mockOpenRouterCompletions((request) => {
+        for (const { content } of request.messages) {
+          completionInputs.push(content);
+        }
+        // The queued prompt also requests a structured run estimate.
+        return request.response_format
+          ? JSON.stringify({ kind: "none" })
+          : "Status ready";
+      });
+      for (const [run, threadId, text] of [
+        [visible, visibleThreadId, visibleText],
+        [brief, hidden.chatThreadId, briefText],
       ] as const) {
         const { runId, sandboxToken } = run;
         const auth = { authorization: `Bearer ${sandboxToken}` };
@@ -5127,6 +5205,7 @@ describe("Morning Brief dispatch", () => {
             body: {
               runId,
               exitCode: 0,
+              lastEventSequence: 1,
               completion: {},
             },
           }),
@@ -5134,9 +5213,22 @@ describe("Morning Brief dispatch", () => {
         );
         await flushWaitUntilForTest();
       }
+      expect(completionInputs).toContainEqual(
+        expect.stringContaining(visibleText),
+      );
+      expect(completionInputs).not.toContainEqual(
+        expect.stringContaining(briefText),
+      );
+      expect(
+        context.mocks.webpush.sendNotification,
+      ).toHaveBeenCalledExactlyOnceWith(
+        expect.any(Object),
+        expect.stringContaining(`/chats/${visibleThreadId}`),
+        expect.any(Object),
+      );
       const history = await chats.listThreadEvents(actor, hidden.chatThreadId);
       expect(history.events).toContainEqual(
-        expect.objectContaining({ runId: brief.runId, content: text }),
+        expect.objectContaining({ runId: brief.runId, content: briefText }),
       );
       const topics = context.mocks.ably.publish.mock.calls.map(([topic]) => {
         return topic;
@@ -5273,6 +5365,7 @@ describe("Nightly Learning", () => {
         throw new Error("Expected the member's hidden Learning thread");
       }
       const run = await takeRun(learning.chatThreadId);
+      expect(run.piModelConfig?.model).toBe("@preset/okou-proactive");
       const content =
         "You often ask who will read a report before choosing the format. I'll start there next time.";
       const auth = { authorization: `Bearer ${run.sandboxToken}` };

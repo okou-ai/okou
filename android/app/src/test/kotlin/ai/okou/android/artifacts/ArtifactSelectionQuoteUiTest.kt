@@ -25,11 +25,10 @@ import ai.okou.android.chat.ConfirmedChat
 import ai.okou.android.chat.ConversationLink
 import ai.okou.android.chat.ConversationTextContextMenuKeys
 import ai.okou.android.chat.EditableComposerDraft
-import ai.okou.android.chat.LocalFilePreviewItem
-import ai.okou.android.chat.LocalFilePreviewKind
 import ai.okou.android.chat.LocalFileViewer
 import ai.okou.android.chat.NoOpMagnifierShadow
 import ai.okou.android.chat.ServerDraftTarget
+import ai.okou.android.chat.rememberReadOnlyPreviewMarkdown
 import ai.okou.android.chat.textDraftPart
 import ai.okou.android.own
 import ai.okou.android.releaseLatches
@@ -66,11 +65,8 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.text.TextRange
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import java.io.ByteArrayOutputStream
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
-import java.util.zip.ZipEntry
-import java.util.zip.ZipOutputStream
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.runBlocking
 import okhttp3.HttpUrl.Companion.toHttpUrl
@@ -811,7 +807,7 @@ internal class ArtifactSelectionQuoteUiTest {
                 val provider = renderWithContextMenu {
                     val page = rememberArtifactPageState().also { rootPage = it }
                     val saveLauncher = rememberArtifactSaveLauncher(model, page)
-                    ArtifactPreviewSequence(
+                    ArtifactDocumentHost(
                         model = model,
                         visit = rootVisit,
                         wide = false,
@@ -819,8 +815,11 @@ internal class ArtifactSelectionQuoteUiTest {
                         backLabel = ai.okou.android.core.ui.R.string.okou_back,
                         page = page,
                         saveLauncher = saveLauncher,
-                        quoteHandler = stubHandler,
-                        forwardQuoteToDocumentOverlay = forwardOverlay.value,
+                        actions =
+                            rememberArtifactPreviewActions(
+                                quoteHandler = stubHandler,
+                                forwardQuoteToDocumentOverlay = forwardOverlay.value,
+                            ),
                     )
                 }
                 await {
@@ -1057,16 +1056,7 @@ internal class ArtifactSelectionQuoteUiTest {
     @Test
     fun zipEntryScreenNeverExposesQuoteAction() {
         val zipFile = temporary.newFile("bundle.zip")
-        val zipBytes =
-            ByteArrayOutputStream().use { baos ->
-                ZipOutputStream(baos).use { zos ->
-                    zos.putNextEntry(ZipEntry("notes.txt"))
-                    zos.write("Archived entry text".encodeToByteArray())
-                    zos.closeEntry()
-                }
-                baos.toByteArray()
-            }
-        zipFile.writeBytes(zipBytes)
+        zipFile.writeBytes(textZip("notes.txt" to "Archived entry text"))
         val index =
             checkNotNull(
                 (ZipArchiveReader.inspect(file = zipFile, format = ArchiveFormat.Zip)
@@ -1089,12 +1079,12 @@ internal class ArtifactSelectionQuoteUiTest {
             ),
         )
         val zipProvider = renderWithContextMenu {
-            ZipEntrySequenceScreen(
+            PreviewOverlayHost(
                 overlays = overlays,
-                overlay = overlays.zipEntryStack.single(),
                 wide = false,
-                canExportArchive = { true },
-            )
+                markdown = rememberReadOnlyPreviewMarkdown(),
+                exportAccess = { { true } },
+            ) {}
         }
         await {
             compose.onAllNodes(hasText("Archived entry text")).fetchSemanticsNodes().isNotEmpty()

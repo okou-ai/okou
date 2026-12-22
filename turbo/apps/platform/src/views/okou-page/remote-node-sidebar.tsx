@@ -222,7 +222,7 @@ function Dashboard({
           })}
         </p>
       ) : data ? (
-        <ResourceDetails sidebar data={data} name={name} />
+        <ResourceDetails data={data} name={name} />
       ) : (
         <Skeleton className="h-36" />
       )}
@@ -270,7 +270,6 @@ interface SidebarProps {
   readonly cwd?: string;
   readonly name?: string;
   readonly onClose: () => void;
-  readonly standalone?: boolean;
 }
 
 export function RemoteNodeSidebar({
@@ -288,39 +287,10 @@ export function RemoteNodeSidebar({
       data-connection-id={connectionId}
       data-tab={initial}
     >
-      {panel?.connectionId === connectionId &&
-        panel.initial === initial &&
-        (props.standalone ? (
-          <StandalonePanel {...props} panel={panel} />
-        ) : (
-          <NodePanel {...props} panel={panel} />
-        ))}
+      {panel?.connectionId === connectionId && panel.initial === initial && (
+        <NodePanel {...props} panel={panel} />
+      )}
     </div>
-  );
-}
-
-function StandalonePanel({
-  panel,
-  connectionId,
-  name,
-  cwd,
-  onClose,
-}: SidebarProps & { readonly panel: NodeSidebarSignals }) {
-  const { t } = useTranslation();
-  const props = {
-    connectionId,
-    name:
-      name ??
-      t(($) => {
-        return $.remoteDevices.title;
-      }),
-    onClose,
-    popout: true,
-  };
-  return panel.initial === "terminal" ? (
-    <RemoteTerminal {...props} cwd={cwd} signals={panel.terminal} />
-  ) : (
-    <RemoteDesktop {...props} signals={panel.desktop} />
   );
 }
 

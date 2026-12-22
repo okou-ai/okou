@@ -273,7 +273,6 @@ export const loadChannelChatDeliveryRunAndEvent$ = command(
 
 export function recordChannelChatDelivery(args: {
   readonly actionType:
-    | "slack_chat_delivery"
     | "teams_chat_delivery"
     | "feishu_chat_delivery"
     | "telegram_chat_delivery"
@@ -295,8 +294,7 @@ export function recordChannelChatDelivery(args: {
 
 export async function runChannelChatDeliveryDispatch(
   args: {
-    readonly actionType:
-      | "slack_chat_delivery"
+    readonly actionType?:
       | "teams_chat_delivery"
       | "feishu_chat_delivery"
       | "agentphone_chat_delivery";
@@ -316,13 +314,15 @@ export async function runChannelChatDeliveryDispatch(
   const delivery = await settle(deliver, signal);
   signal.throwIfAborted();
   if (!delivery.ok) {
-    recordChannelChatDelivery({
-      actionType: args.actionType,
-      runId: args.runId,
-      startedAt,
-      success: false,
-      outcome: "failed",
-    });
+    if (args.actionType) {
+      recordChannelChatDelivery({
+        actionType: args.actionType,
+        runId: args.runId,
+        startedAt,
+        success: false,
+        outcome: "failed",
+      });
+    }
     args.log.warn(`Canonical ${args.channelName} delivery failed`, {
       runId: args.runId,
       chatEventId: args.chatEventId,
@@ -330,13 +330,15 @@ export async function runChannelChatDeliveryDispatch(
     });
     return "failed";
   }
-  recordChannelChatDelivery({
-    actionType: args.actionType,
-    runId: args.runId,
-    startedAt,
-    success: true,
-    outcome: delivery.value,
-  });
+  if (args.actionType) {
+    recordChannelChatDelivery({
+      actionType: args.actionType,
+      runId: args.runId,
+      startedAt,
+      success: true,
+      outcome: delivery.value,
+    });
+  }
   if (args.logSkippedRevoked && delivery.value === "skipped_revoked") {
     args.log.debug(
       `Skipped canonical ${args.channelName} delivery after binding revocation`,

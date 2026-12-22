@@ -4,16 +4,8 @@
     <string name="artifact_scope_message_attachments">मैसेज के अटैचमेंट</string>
     <string name="artifact_scope_unsent_images">भेजे जाने वाले चित्र</string>
     <string name="artifact_search">आर्टिफ़ैक्ट खोजें</string>
-    <string name="artifact_return_list">आर्टिफ़ैक्ट सूची पर वापस जाएँ</string>
     <string name="artifact_return_preview">आर्टिफ़ैक्ट के पूर्वावलोकन पर वापस जाएँ</string>
-    <string name="artifact_select_prompt">पूर्वावलोकन के लिए कोई आर्टिफ़ैक्ट चुनें</string>
-    <string name="artifact_preview_loading_more">और नतीजे लोड हो रहे हैं…</string>
     <string name="chat_resources_wechat">WeChat</string>
     <string name="chat_resources_feishu">Feishu</string>
     <string name="chat_resources_messages">मैसेज</string>
-    <string name="artifact_zip_entry_encrypted">यह फ़ाइल एन्क्रिप्टेड है और इसका पूर्वावलोकन नहीं किया जा सकता</string>
-    <string name="artifact_zip_entry_too_large">यह फ़ाइल पूर्वावलोकन के लिए बहुत बड़ी है</string>
-    <string name="artifact_zip_entry_unsafe">इस फ़ाइल का सुरक्षित पूर्वावलोकन नहीं किया जा सकता</string>
-    <string name="artifact_zip_entry_load_failed">यह फ़ाइल नहीं खुल सकी</string>
-    <string name="artifact_zip_back">संग्रह पर वापस जाएं</string>
 </resources>

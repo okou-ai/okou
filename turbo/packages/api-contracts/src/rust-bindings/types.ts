@@ -583,6 +583,9 @@ export const rustTypeBindings = [
         variants: {
           unknown: ["The run failed without a classified cause."],
           finalization_failed: ["Required run output failed to persist."],
+          heartbeat_failed: [
+            "The Guest stopped the run after its control heartbeat failed.",
+          ],
           session_history_limit: ["Session history exceeded its size limit."],
           guest_root_filesystem_full: [
             "The sandbox root filesystem ran out of free blocks or inodes.",
@@ -592,6 +595,9 @@ export const rustTypeBindings = [
           ],
           guest_memory_oom_killed: [
             "The sandbox OOM killer terminated the agent runtime.",
+          ],
+          sandbox_dns_readiness_failed: [
+            "The sandbox failed its DNS readiness check before the agent started.",
           ],
           execution_timeout: ["The run reached its execution time limit."],
           insufficient_credits: ["The vm0 workspace lacks credits."],

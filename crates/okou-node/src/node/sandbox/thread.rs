@@ -1,13 +1,12 @@
 //! A Thread has one ephemeral host. Only the Guest knows the service map.
-use super::{Node, Publication, Registration};
+use super::{Node, Registration};
 use crate::directories::DirectoryBrowser;
 use crate::node::{
     context::{NodeContext, NodeContextOptions, NodeKind},
-    iroh::{
-        host::{HostEvent, IrohHost},
-        identity::{IrohIdentity, IrohTransportRegistration},
-    },
-    ticket::{PublicKeySet, TicketClaims, TicketKeys, now_unix, parse_key_set},
+    host_runtime::{self, Endpoint, Host, Relays},
+    iroh::identity::{IrohIdentity, IrohTransportRegistration},
+    ticket::{PublicKeySet, TicketClaims, TicketKeys, parse_key_set},
+    v3_presence,
 };
 use ably_subscriber::SubscribeConfig;
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
@@ -18,25 +17,28 @@ use std::{
     sync::{Arc, Mutex},
     time::Duration,
 };
-use tokio::sync::watch;
+use tokio::{io::AsyncWriteExt, sync::watch};
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
-fn new_epoch() -> Value {
-    json!({"epoch": Uuid::new_v4().simple().to_string()})
+// Older APIs and exact-target clients require an epoch until their rollout
+// and rollback windows close (#58366). Never expose the local port list.
+fn presence_data() -> Value {
+    json!({"epoch": Uuid::new_v4().simple().to_string(), "tcpScope": true})
 }
 
-struct Local {
-    agent_port: Option<u16>,
-    context: bool,
-    cancelled: CancellationToken,
+pub(in crate::node) struct Local {
+    pub(super) agent_port: Option<u16>,
+    pub(super) context: bool,
+    pub(in crate::node) cancelled: CancellationToken,
 }
 
 pub(crate) struct Services {
     pub(super) dispatch: Dispatch,
-    subject: String,
+    pub(crate) subject: String,
+    pub(super) stopped: CancellationToken,
     local: Mutex<HashMap<String, Arc<Local>>>,
-    epoch: watch::Sender<Value>,
+    presence: watch::Sender<Value>,
 }
 
 pub(super) struct Owner {
@@ -55,7 +57,7 @@ impl Drop for Owner {
 
 impl Services {
     // Only the proxy has the signature. The API verifies the assignment
-    // and returns its authenticated subject before the listener starts.
+    // and returns its authenticated subject before accepting inbound QUIC.
     pub(super) fn from_token(run_id: Uuid, token: &str) -> Option<Arc<Self>> {
         let payload = token.strip_prefix("vm0_sandbox_")?.split('.').nth(1)?;
         let dispatch: Dispatch =
@@ -64,8 +66,9 @@ impl Services {
             Arc::new(Self {
                 subject: format!("{}:{}", dispatch.org_id, dispatch.user_id),
                 dispatch,
+                stopped: CancellationToken::new(),
                 local: Mutex::default(),
-                epoch: watch::channel(new_epoch()).0,
+                presence: watch::channel(presence_data()).0,
             })
         })
     }
@@ -76,55 +79,54 @@ impl Services {
         targets: &[String],
     ) -> Result<Owner, String> {
         let mut entries = self.local.lock().map_err(|_| "Registry unavailable")?;
+        if self.stopped.is_cancelled() {
+            return Err("Thread host unavailable".into());
+        }
         if targets.iter().any(|target| entries.contains_key(target)) {
             return Err("Target already published".into());
         }
         let local = Arc::new(Local {
             agent_port: request.agent_port,
             context: request.context,
-            cancelled: CancellationToken::new(),
+            cancelled: self.stopped.child_token(),
         });
         for target in targets {
             entries.insert(target.clone(), local.clone());
         }
-        // Fence even unused tickets minted before this publication. No clocks,
-        // service names or port inventory cross the presence boundary.
-        self.epoch.send_replace(new_epoch());
+        self.presence.send_replace(presence_data());
         Ok(Owner {
             services: self.clone(),
             local,
         })
     }
 
-    pub(crate) fn resolve(
-        &self,
-        claims: &TicketClaims,
-    ) -> Option<(Publication, CancellationToken)> {
+    pub(in crate::node) fn exact(&self, claims: &TicketClaims) -> Option<Arc<Local>> {
         let [target] = claims.scope.as_slice() else {
             return None;
         };
-        let binding = claims.thread.as_ref()?;
         let entries = self.local.lock().ok()?;
-        let local = entries.get(target)?;
-        if binding.run_id != self.dispatch.run_id
-            || self.epoch.borrow().get("epoch")?.as_str()? != binding.epoch.simple().to_string()
-        {
+        if self.presence.borrow().get("epoch")?.as_str()? != claims.epoch?.simple().to_string() {
             return None;
         }
-        Some((
-            Publication {
-                run_id: self.dispatch.run_id,
-                subject: self.subject.clone(),
-                targets: vec![target.clone()],
-                agent_port: local.agent_port,
-                context: local
-                    .context
-                    .then(|| format!("/tmp/okou-context-{}.sock", self.dispatch.run_id)),
-                endpoint_id: None,
-                transport_path: None,
-            },
-            local.cancelled.clone(),
-        ))
+        entries
+            .get(target)
+            .filter(|local| !local.cancelled.is_cancelled())
+            .cloned()
+    }
+
+    pub(in crate::node) fn tcp(&self, host: &str, port: u16) -> Option<Arc<Local>> {
+        if host != "127.0.0.1" {
+            return None;
+        }
+        self.local
+            .lock()
+            .ok()?
+            .get(&format!("tcp://{host}:{port}"))
+            .cloned()
+    }
+
+    pub(crate) fn run_id(&self) -> Uuid {
+        self.dispatch.run_id
     }
 }
 
@@ -158,8 +160,46 @@ struct Registered {
     iroh_relay_token: String,
 }
 
+// Only the stage and HTTP status are safe to send to the supervising Guest.
+#[derive(Debug, thiserror::Error, serde::Serialize)]
+#[error("{stage} (HTTP {status:?})")]
+struct HostFailure {
+    stage: &'static str,
+    status: Option<u16>,
+}
+
+impl HostFailure {
+    fn new(stage: &'static str) -> Self {
+        Self {
+            stage,
+            status: None,
+        }
+    }
+
+    fn http(stage: &'static str, error: &reqwest::Error) -> Self {
+        Self {
+            stage,
+            status: error.status().map(|s| s.as_u16()),
+        }
+    }
+
+    async fn report(&self) {
+        tracing::warn!(error = %self, "Thread host stopped");
+        if let Ok(mut report) = serde_json::to_vec(self) {
+            report.push(b'\n');
+            let mut stdout = tokio::io::stdout();
+            let _ = stdout.write_all(&report).await;
+            let _ = stdout.flush().await;
+        }
+    }
+}
+
 impl Node {
-    async fn v3<T: DeserializeOwned>(&self, route: &str, body: Value) -> Result<T, String> {
+    async fn v3<T: DeserializeOwned>(
+        &self,
+        route: &'static str,
+        body: Value,
+    ) -> Result<T, HostFailure> {
         self.client
             .post(format!("{}/api/node-tunnel/v3/{route}", self.base))
             .bearer_auth(&self.token)
@@ -167,76 +207,32 @@ impl Node {
             .send()
             .await
             .and_then(reqwest::Response::error_for_status)
-            .map_err(|_| format!("Thread {route} failed"))?
+            .map_err(|e| HostFailure::http(route, &e))?
             .json()
             .await
-            .map_err(|_| format!("Invalid Thread {route} response"))
+            .map_err(|_| HostFailure::new(route))
     }
 
-    async fn register(
+    async fn write_transport(
         &self,
-        services: &Services,
+        route: &'static str,
         transport: &IrohTransportRegistration,
-    ) -> Result<Registered, String> {
-        let reply: Registered = self
-            .v3("register", json!({"irohTransport":transport}))
-            .await?;
+    ) -> Result<Registered, HostFailure> {
+        let reply: Registered = self.v3(route, json!({"irohTransport":transport})).await?;
         if reply.run_id != self.run_id
-            || reply.node_id != services.dispatch.chat_thread_id
-            || reply.subject != services.subject
+            || reply.node_id != self.services.dispatch.chat_thread_id
+            || reply.subject != self.services.subject
             || reply.v3_channel.is_empty()
             || reply.iroh_relays.is_empty()
             || reply.iroh_relay_token.is_empty()
         {
-            return Err("Wrong Thread registration".into());
+            return Err(HostFailure::new("assignment"));
         }
         Ok(reply)
     }
 
-    async fn refresh(
-        &self,
-        host: &mut IrohHost,
-        services: &Services,
-        binding: &str,
-        mut published: IrohTransportRegistration,
-        mut current: Registered,
-    ) -> Result<(), String> {
-        loop {
-            let changed = host
-                .configure(
-                    &current.iroh_relays,
-                    Some(current.iroh_relay_token),
-                    Duration::from_secs(2),
-                )
-                .await?;
-            let mut event = if changed {
-                HostEvent::AddressChanged
-            } else {
-                host.next_event().await.ok_or("Thread endpoint stopped")?
-            };
-            loop {
-                let next = host.registration(binding).await;
-                if matches!(event, HostEvent::RefreshCredentials)
-                    || next.direct_addrs != published.direct_addrs
-                    || next.relay_urls != published.relay_urls
-                {
-                    published = next;
-                    break;
-                }
-                event = host.next_event().await.ok_or("Thread endpoint stopped")?;
-            }
-            let next = self.register(services, &published).await?;
-            if next.v3_channel != current.v3_channel {
-                return Err("Thread assignment changed".into());
-            }
-            current = next;
-        }
-    }
-
-    pub(super) async fn host_thread(
-        self: &Arc<Self>,
-        services: Arc<Services>,
-    ) -> Result<(), String> {
+    pub(super) async fn host_thread(self: &Arc<Self>) {
+        let services = &self.services;
         let thread_id = services.dispatch.chat_thread_id;
         let assignment = &services.dispatch.node_assignment;
         let binding = format!(
@@ -245,81 +241,150 @@ impl Node {
         );
         let identity = IrohIdentity::ephemeral();
         let endpoint_id = identity.endpoint_id_hex();
-        let proof_timestamp = now_unix();
-        let initial = IrohTransportRegistration {
-            endpoint_id: endpoint_id.clone(),
-            endpoint_proof: identity.sign_endpoint_proof(&binding, proof_timestamp),
-            proof_timestamp,
-            direct_addrs: vec![],
-            relay_urls: vec![],
-        };
-        let start = async {
-            let registered = self.register(&services, &initial).await?;
-            let ctx = NodeContext::new(NodeContextOptions {
-                kind: NodeKind::Sandbox,
-                desktop_version: None,
-                keys: TicketKeys::from_keys_url(
-                    format!("{}/api/node-tunnel/keys", self.base),
-                    parse_key_set(&registered.keys),
-                ),
-                directories: Arc::new(DirectoryBrowser::new("/".into())),
-                node_id: Some(thread_id.to_string()),
-            });
-            ctx.thread_services
-                .set(services.clone())
-                .map_err(|_| "Already serving")?;
-            let host = IrohHost::bind(identity, ctx.clone(), self.shutdown.child_token()).await?;
-            Ok::<_, String>((registered, ctx, host))
-        };
-        let unregister = self.v3::<Value>("unregister", json!({"endpointId":endpoint_id}));
-        let (registered, ctx, mut host) = match start.await {
-            Ok(state) => state,
-            Err(error) => {
-                let _ = unregister.await;
-                return Err(error);
-            }
-        };
-        let presence = self.presence(
-            registered.v3_channel.clone(),
+        let host = ThreadHost {
+            node: self.clone(),
             endpoint_id,
-            services.epoch.subscribe(),
-        );
-        let result = tokio::select! {
-            result = self.refresh(&mut host,&services,&binding, initial, registered) => result,
-            result = presence => result,
-            _ = self.shutdown.cancelled() => Ok(()),
         };
-        ctx.shutdown();
-        self.shutdown.cancel();
-        // Start the exact withdrawal immediately, even when QUIC close drains slowly.
-        let (_, withdrawn) = tokio::join!(host.shutdown(), unregister);
-        result.and(withdrawn.map(|_| ()))
+        // The Run adapter reports the terminal cause alongside withdrawal.
+        let _ = host_runtime::run(
+            &host,
+            Endpoint::Run(Box::new(identity)),
+            &binding,
+            watch::channel(()).1,
+            &self.shutdown,
+        )
+        .await;
+    }
+}
+
+struct ThreadHost {
+    node: Arc<Node>,
+    endpoint_id: String,
+}
+
+impl ThreadHost {
+    async fn withdraw(&self) {
+        if let Err(error) = self
+            .node
+            .v3::<Value>("unregister", json!({"endpointId":self.endpoint_id}))
+            .await
+        {
+            tracing::warn!(%error, "Thread withdrawal failed");
+        }
+    }
+}
+
+impl Registered {
+    fn relays(self) -> Relays {
+        Relays {
+            urls: self.iroh_relays,
+            token: Some(self.iroh_relay_token),
+            timeout: Duration::from_secs(2),
+        }
+    }
+}
+
+impl Host for ThreadHost {
+    type Grant = String;
+    type Error = HostFailure;
+    type State = ();
+
+    async fn register(
+        &self,
+        transport: &IrohTransportRegistration,
+        _: &(),
+    ) -> Result<host_runtime::Registration<String>, HostFailure> {
+        let services = &self.node.services;
+        let registered = self.node.write_transport("register", transport).await?;
+        let thread_id = services.dispatch.chat_thread_id;
+        let ctx = NodeContext::new(NodeContextOptions {
+            kind: NodeKind::Sandbox,
+            desktop_version: None,
+            keys: TicketKeys::from_keys_url(
+                format!("{}/api/node-tunnel/keys", self.node.base),
+                parse_key_set(&registered.keys),
+            ),
+            directories: Arc::new(DirectoryBrowser::new("/".into())),
+            node_id: Some(thread_id.to_string()),
+        });
+        ctx.thread_services
+            .set(services.clone())
+            .map_err(|_| HostFailure::new("bind"))?;
+        Ok(host_runtime::Registration {
+            context: ctx,
+            grant: registered.v3_channel.clone(),
+            relays: registered.relays(),
+        })
     }
 
-    async fn presence(
-        self: &Arc<Self>,
-        channel: String,
-        endpoint_id: String,
-        epoch: watch::Receiver<Value>,
-    ) -> Result<(), String> {
-        let node = self.clone();
+    async fn publish(
+        &self,
+        channel: &String,
+        transport: &IrohTransportRegistration,
+        _: &(),
+    ) -> Result<Option<Relays>, HostFailure> {
+        let next = self
+            .node
+            .write_transport("state", transport)
+            .await
+            .map_err(|err| HostFailure {
+                stage: "refresh",
+                ..err
+            })?;
+        if next.v3_channel != *channel {
+            return Err(HostFailure::new("assignment"));
+        }
+        Ok(Some(next.relays()))
+    }
+
+    async fn presence(&self, channel: &String, stop: CancellationToken) -> Result<(), HostFailure> {
+        let node = self.node.clone();
+        let endpoint_id = self.endpoint_id.clone();
         let mut config = SubscribeConfig::new(
             Box::new(move || {
                 let node = node.clone();
                 let body = json!({"endpointId":endpoint_id});
                 Box::pin(async move { Ok(node.v3("realtime-token", body).await?) })
             }),
-            channel,
+            channel.clone(),
         );
         // The signed request supplies its own authorization through the Runner proxy.
         config.token_user_agent = Some("okou-node".into());
-        config.enter_presence = true;
-        config.presence_data = Some(epoch);
-        let mut subscription = ably_subscriber::subscribe(config)
+        config.presence_data = Some(self.node.services.presence.subscribe());
+        v3_presence::listen(config, None, stop.cancelled())
             .await
-            .map_err(|_| "Thread presence unavailable")?;
-        while subscription.next().await.is_some() {}
-        Err("Thread presence ended".into())
+            .map_err(|err| match err {
+                ably_subscriber::Error::TokenFetch(error) => error
+                    .downcast::<HostFailure>()
+                    .map(|failure| *failure)
+                    .unwrap_or_else(|_| HostFailure::new("realtime-token")),
+                ably_subscriber::Error::Http(error) => HostFailure::http("exchange", &error),
+                _ => HostFailure::new("presence"),
+            })?;
+        if stop.is_cancelled() {
+            Ok(())
+        } else {
+            Err(HostFailure::new("presence"))
+        }
+    }
+
+    fn relay_error(&self, _: String) -> Result<(), HostFailure> {
+        Err(HostFailure::new("relay"))
+    }
+    fn endpoint_error(&self) -> HostFailure {
+        HostFailure::new("endpoint")
+    }
+    async fn drain(&self) {
+        self.node.services.stopped.cancel();
+    }
+    async fn unregister(&self, _: Option<&String>, failure: Option<&HostFailure>) {
+        // A slow API must not delay the safe diagnostic sent to the Guest.
+        let report = async {
+            if let Some(error) = failure {
+                error.report().await;
+            }
+        };
+        tokio::join!(report, self.withdraw());
     }
 }
 

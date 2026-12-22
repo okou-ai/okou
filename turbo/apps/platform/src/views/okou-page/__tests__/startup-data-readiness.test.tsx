@@ -231,6 +231,21 @@ test("A burst of threadListChanged events coalesces into leading and trailing re
       context.mocks.ably.trigger("threadListChanged");
     }
 
+    // The message shares the list notifications' ordered Ably channel. Its
+    // catch-up request proves the whole burst arrived while both reads waited.
+    const drained = context.mocks.deferred<void>();
+    context.mocks.api(chatThreadEventsContract.catchUp, ({ respond }) => {
+      drained.resolve();
+      return respond(200, {
+        events: { [workspace.thread.id]: [] },
+        notFoundThreads: [],
+      });
+    });
+    context.mocks.ably.trigger(
+      `chatThreadMessageCreated:${workspace.thread.id}`,
+    );
+    await drained.promise;
+
     expect(projectCalls).toBe(1);
     expect(threadCalls).toBe(1);
 

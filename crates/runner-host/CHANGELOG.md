@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.13.2](https://github.com/okou-ai/okou/compare/runner-host-v0.13.1...runner-host-v0.13.2) (2026-12-22)
+
+## [0.13.1](https://github.com/okou-ai/okou/compare/runner-host-v0.13.0...runner-host-v0.13.1) (2026-12-22)
+
+## [0.13.0](https://github.com/okou-ai/okou/compare/runner-host-v0.12.110...runner-host-v0.13.0) (2026-12-22)
+
+
+### Features
+
+* **runner:** stage sessions on home eviction and upload asynchronously ([#58075](https://github.com/okou-ai/okou/issues/58075)) ([85d4f8e](https://github.com/okou-ai/okou/commit/85d4f8e115b47114932850e4ea211bda32da9349))
+
+## [0.12.110](https://github.com/okou-ai/okou/compare/runner-host-v0.12.109...runner-host-v0.12.110) (2026-12-21)
+
+## [0.12.109](https://github.com/okou-ai/okou/compare/runner-host-v0.12.108...runner-host-v0.12.109) (2026-12-21)
+
 ## [0.12.108](https://github.com/okou-ai/okou/compare/runner-host-v0.12.107...runner-host-v0.12.108) (2026-12-20)
 
 ## [0.12.107](https://github.com/okou-ai/okou/compare/runner-host-v0.12.106...runner-host-v0.12.107) (2026-12-20)

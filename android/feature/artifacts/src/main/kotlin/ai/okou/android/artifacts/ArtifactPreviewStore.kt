@@ -555,7 +555,7 @@ class ArtifactPreviewStore(private val catalog: ArtifactCatalogModel) {
         return true
     }
 
-    fun openDocumentImages(
+    internal fun openDocumentImages(
         id: String,
         focus: String,
         initiallyExpanded: Boolean = false,
@@ -683,20 +683,20 @@ class ArtifactPreviewStore(private val catalog: ArtifactCatalogModel) {
             }
     }
 
-    fun clearDocumentReturn() {
+    internal fun clearDocumentReturn() {
         documentReturn = null
     }
 
-    fun hasPendingDocumentReturn(artifactId: String): Boolean =
+    internal fun hasPendingDocumentReturn(artifactId: String): Boolean =
         documentReturn?.let {
             it.artifactId == artifactId && (it.openingFocus != null || it.codeReturn != null)
         } == true
 
-    fun finishDocumentReturn(returning: ArtifactDocumentReturn?) {
+    internal fun finishDocumentReturn(returning: ArtifactDocumentReturn?) {
         if (returning != null && documentReturn == returning) documentReturn = null
     }
 
-    fun finishDocumentCodeReturn(visit: ArtifactDocumentCodeReturn) {
+    internal fun finishDocumentCodeReturn(visit: ArtifactDocumentCodeReturn) {
         if (documentReturn?.codeReturn == visit) documentReturn = null
     }
 
@@ -784,7 +784,7 @@ class ArtifactPreviewStore(private val catalog: ArtifactCatalogModel) {
         }
     }
 
-    fun loadPreviewEdge(visit: ArtifactPreviewVisit) {
+    internal fun loadPreviewEdge(visit: ArtifactPreviewVisit) {
         val query = visit.query ?: return
         val cursor = visit.nextCursor ?: return
         val visitThreadId = visit.threadId ?: query.chatThreadId
@@ -1517,6 +1517,21 @@ class ArtifactPreviewStore(private val catalog: ArtifactCatalogModel) {
         }
     }
 
+    private fun resolveSiteBrowserUrl(
+        siteUrl: HttpUrl,
+        authorized: HostedArtifactPreviewDetails,
+    ): HttpUrl =
+        if (authorized.expiresAt != null) {
+            authorized.url
+                .newBuilder()
+                .encodedPath(siteUrl.encodedPath)
+                .encodedQuery(siteUrl.encodedQuery)
+                .encodedFragment(siteUrl.encodedFragment)
+                .build()
+        } else {
+            siteUrl
+        }
+
     private suspend fun resolvePreviewInfo(id: String): ArtifactInfo? {
         val details = service.info(id)
         if (failClosedIfUnavailable(id, details)) return null
@@ -1527,22 +1542,14 @@ class ArtifactPreviewStore(private val catalog: ArtifactCatalogModel) {
                     details.item.kind == ArtifactKind.Website &&
                     details.browserUrl == null
             ) {
-                // Check the message link before replacing an authorized preview.
+                // Check the site grant before replacing an authorized preview.
                 val authorized = service.sitePreview(site)
-                val signedBrowserUrl =
-                    if (authorized.expiresAt != null) {
-                        authorized.url
-                            .newBuilder()
-                            .encodedPath(site.url.encodedPath)
-                            .encodedQuery(site.url.encodedQuery)
-                            .encodedFragment(site.url.encodedFragment)
-                            .build()
-                    } else {
-                        site.url
-                    }
                 details.copy(
-                    item = details.item.copy(thumbnail = authorized.coverUrl),
-                    browserUrl = signedBrowserUrl,
+                    item =
+                        details.item.copy(
+                            thumbnail = authorized.coverUrl ?: details.item.thumbnail,
+                        ),
+                    browserUrl = resolveSiteBrowserUrl(site.url, authorized),
                 )
             } else details
         if (failClosedIfUnavailable(id, info)) return null
@@ -1552,6 +1559,13 @@ class ArtifactPreviewStore(private val catalog: ArtifactCatalogModel) {
     private fun ArtifactPreviewState.withLoadedContent(
         loaded: ArtifactContent,
     ): ArtifactPreviewState {
+        if (loaded is ArtifactContent.HostedPresentation) {
+            return copy(
+                content = loaded,
+                problem = null,
+                info = info?.copy(browserUrl = loaded.browserUrl),
+            )
+        }
         val genericType = (loaded as? ArtifactContent.FilePreview).genericFileType
         if (!isSqlite || genericType == null) return copy(content = loaded, problem = null)
         return copy(
@@ -1592,10 +1606,16 @@ class ArtifactPreviewStore(private val catalog: ArtifactCatalogModel) {
             } else if (this.info?.linkSource != null && this.info.linkSource != info.linkSource) {
                 linkEditors.evict(this.info.linkSource)
             }
-            val effectiveInfo =
-                if (sameResource && promotedKind != null)
+            val promotedInfo =
+                if (sameResource && promotedKind != null) {
                     info.copy(item = info.item.copy(kind = promotedKind))
-                else info
+                } else info
+            val effectiveInfo =
+                if (
+                    sameResource && promotedInfo.browserUrl == null && this.info?.browserUrl != null
+                ) {
+                    promotedInfo.copy(browserUrl = this.info.browserUrl)
+                } else promotedInfo
             copy(
                 item = effectiveInfo.item,
                 info = effectiveInfo,
@@ -1616,11 +1636,14 @@ class ArtifactPreviewStore(private val catalog: ArtifactCatalogModel) {
             is ArtifactResource.File -> loadFileContent(id, info, resource, onFileAccess)
             is ArtifactResource.Site ->
                 if (info.item.kind == ArtifactKind.Website) websiteCover(info, before)
-                else
+                else {
+                    val authorized = service.sitePreview(resource)
                     ArtifactContent.HostedPresentation(
-                        service.sitePreview(resource).url,
+                        authorized.url,
                         remainingRetries,
+                        browserUrl = resolveSiteBrowserUrl(resource.url, authorized),
                     )
+                }
             is ArtifactResource.ResolvedHtml -> websiteCover(info, before)
             ArtifactResource.Unsupported -> ArtifactContent.Unsupported
         }

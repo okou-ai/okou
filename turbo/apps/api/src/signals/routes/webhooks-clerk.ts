@@ -149,6 +149,7 @@ async function runWelcomeThreadDelivery(
 
 function enqueueWelcomeThreadDelivery(args: WelcomeThreadDelivery): void {
   waitUntil(
+    "deliver_welcome_thread",
     tapError(runWelcomeThreadDelivery(args), (error) => {
       L.error(`${args.trigger} welcome thread delivery failed`, {
         orgId: args.orgId,
@@ -195,6 +196,7 @@ const enqueueUsagePackInvitationAcceptance$ = command(
     signal: AbortSignal,
   ): void => {
     waitUntil(
+      "accept_usage_pack_invitation",
       tapError(
         (async () => {
           const accepted = await set(
@@ -403,6 +405,7 @@ const handleBannedUserWebhook$ = command(
     }
 
     waitUntil(
+      "cleanup_banned_user",
       tapError(set(cleanupClerkBannedUser$, userId, signal), (error) => {
         L.error("user.banned cleanup failed", { userId, error });
       }),
@@ -427,7 +430,10 @@ const acceptInvitationReward$ = command(
     );
     signal.throwIfAborted();
     if (taskEventId) {
-      waitUntil(set(refreshGetStartedTask$, taskEventId, signal));
+      waitUntil(
+        "refresh_get_started_task",
+        set(refreshGetStartedTask$, taskEventId, signal),
+      );
     }
   },
 );
@@ -567,6 +573,7 @@ const postClerkWebhook$ = command(
       }
 
       waitUntil(
+        "cleanup_deleted_org_membership",
         tapError(
           set(cleanupClerkDeletedOrgMembership$, identity, signal),
           (error) => {

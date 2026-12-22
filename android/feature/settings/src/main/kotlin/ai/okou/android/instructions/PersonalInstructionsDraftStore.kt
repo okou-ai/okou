@@ -66,10 +66,11 @@ class PersonalInstructionsDraftStore(
     private val guard = Any()
     private val latest = mutableMapOf<String, Write>()
     private val editors = mutableMapOf<String, PersonalInstructionsOwner>()
+    internal val clock = monotonicTimeSource(nowMillis)
     private val confirmed =
         TimedLruSnapshots<WorkspaceIdentity, PersonalInstructions>(
             CONFIRMED_SNAPSHOT_CAPACITY,
-            monotonicTimeSource(nowMillis),
+            clock,
         )
     private var closed = false
     private val json = Json {

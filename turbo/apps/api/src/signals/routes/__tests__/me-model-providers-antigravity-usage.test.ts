@@ -7,7 +7,7 @@ import {
 import { thirdPartySubscriptionsMainContract } from "@okouai/api-contracts/contracts/third-party-subscriptions";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { HttpResponse, http } from "msw";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it } from "vitest";
 
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
@@ -22,8 +22,6 @@ import {
   meModelProvidersListRoutes,
   meThirdPartySubscriptionsListRoutes,
 } from "../me-model-providers-list";
-import { meModelProvidersUpsertRoutes } from "../me-model-providers-upsert";
-import { mockClaudeCodeTokenEndpoint } from "./helpers/api-bdd-auth-device";
 import { updateFeatureSwitchesForUser } from "./helpers/feature-switches";
 import { createRouteMocks } from "./helpers/route-test";
 import { mockSecretKmsHttp } from "./helpers/secret-kms-http";
@@ -36,7 +34,7 @@ const deviceAuthClient = setupApp({
 })(antigravityDeviceAuthContract);
 const providersListClient = setupApp({
   context,
-  routes: [...meModelProvidersListRoutes, ...meModelProvidersUpsertRoutes],
+  routes: meModelProvidersListRoutes,
 })(personalModelProvidersMainContract);
 const thirdPartySubscriptionsClient = setupApp({
   context,
@@ -805,7 +803,7 @@ describe("Google AI subscription usage", () => {
         throw new Error("The first refresh completed before requesting quota");
       }),
     ]);
-    const newerAt = start + 7 * 60_000;
+    const newerAt = start + 11 * 60_000;
     mockNow(newerAt);
     google.setTier({ id: "ultra", name: "Ultra" });
     const newer = await settleIncludingAbort(listGoogleAccount());
@@ -822,7 +820,7 @@ describe("Google AI subscription usage", () => {
     expect(superseded).toMatchObject(published);
 
     const cached = await listGoogleAccount();
-    mockNow(start + 13 * 60_000);
+    mockNow(newerAt + 6 * 60_000);
     google.setCloudCodeErrorStatus(503);
     const afterExpiry = await listGoogleAccount();
     expect(cached).toMatchObject(published);
@@ -832,7 +830,7 @@ describe("Google AI subscription usage", () => {
     });
   });
 
-  it("publishes Claude usage while overlapping lists share a pending Google token renewal", async () => {
+  it("shares a pending Google token renewal across overlapping lists", async () => {
     const start = Date.UTC(2029, 0, 1);
     mockNow(start);
     const groups = [
@@ -853,58 +851,34 @@ describe("Google AI subscription usage", () => {
       },
     );
     await connectGoogleAccount();
-    const claude = mockClaudeCodeTokenEndpoint();
-    await accept(
-      providersListClient.upsert({
-        headers: authHeaders(),
-        body: {
-          type: "claude-code-oauth-token",
-          secret: `sk-ant-oat-${randomUUID()}`,
-        },
-      }),
-      [201],
-    );
     const refreshAt = start + 61 * 60_000;
     mockNow(refreshAt);
     google.setTier({ id: "pro", name: "Pro" });
     const first = listGoogleAccount();
     await entered.promise;
-    // Google stays pending for every poll. Claude may still be publishing.
+    // Google stays pending for every poll.
     context.mocks.signalTimers.delay.mockImplementation((_ms, options) => {
       options?.signal?.throwIfAborted();
       return Promise.resolve();
     });
     const other = await settleIncludingAbort(
-      vi.waitUntil(async () => {
-        const { body } = await accept(
-          thirdPartySubscriptionsClient.list({ headers: authHeaders() }),
-          [200],
-        );
-        const claudeRow = body.subscriptions.find((row) => {
-          return row.type === "claude-code-oauth-token";
-        });
-        if (claudeRow?.subscriptionUsageCachedAt === null) {
-          return undefined;
-        }
-        return { claudeRow, subscriptions: body.subscriptions };
-      }),
+      accept(
+        thirdPartySubscriptionsClient.list({ headers: authHeaders() }),
+        [200],
+      ),
     );
     release.resolve();
     const result = await first;
     if (!other.ok) {
       throw other.error;
     }
-    const { subscriptions, claudeRow } = other.value;
+    const { subscriptions } = other.value.body;
     expect(
       subscriptions.find((row) => {
         return row.type === "antigravity";
       }),
     ).toMatchObject({
       subscriptionUsageCachedAt: null,
-    });
-    expect(claudeRow).toMatchObject({
-      subscriptionUsage: { fiveHour: { usedPercent: 12 } },
-      subscriptionUsageCachedAt: new Date(refreshAt).toISOString(),
     });
     expect(result).toMatchObject({ planType: "pro" });
     await expect(listGoogleAccount()).resolves.toMatchObject({
@@ -913,7 +887,6 @@ describe("Google AI subscription usage", () => {
     });
     expect(google.refreshRequests).toHaveLength(1);
     expect(google.quotaRequests).toHaveLength(2);
-    expect(claude.usage).toHaveLength(1);
   });
 
   it("persists plan_type on usage refresh to self-heal NULL rows and retains it when later refreshes fail or omit a known tier", async () => {
@@ -947,6 +920,7 @@ describe("Google AI subscription usage", () => {
     });
 
     // Next successful usage refresh self-heals the stored plan_type and reset columns.
+    mockNow(baseTimeMs + 5 * 60_000);
     google.setCloudCodeErrorStatus(null);
     await expect(listGoogleAccount()).resolves.toMatchObject({
       planType: "pro",
@@ -955,7 +929,7 @@ describe("Google AI subscription usage", () => {
     });
 
     // After the 5-minute usage cache expires, a failed refresh retains the persisted plan_type.
-    mockNow(baseTimeMs + 6 * 60 * 1000);
+    mockNow(baseTimeMs + 10 * 60_000);
     google.setCloudCodeErrorStatus(503);
     await expect(listGoogleAccount()).resolves.toMatchObject({
       planType: "pro",
@@ -965,7 +939,7 @@ describe("Google AI subscription usage", () => {
     });
 
     // An unrecognized tier during refresh never overwrites the persisted plan_type with NULL.
-    mockNow(baseTimeMs + 12 * 60 * 1000);
+    mockNow(baseTimeMs + 15 * 60_000);
     google.setCloudCodeErrorStatus(null);
     google.setTier({ id: "mystery-tier", name: "Mystery" });
     await expect(listGoogleAccount()).resolves.toMatchObject({
@@ -973,14 +947,14 @@ describe("Google AI subscription usage", () => {
       subscriptionResetPeriod: "5-hour window",
       subscriptionNextResetAt: resetAt,
     });
-    mockNow(baseTimeMs + 18 * 60 * 1000);
+    mockNow(baseTimeMs + 20 * 60_000);
     google.setCloudCodeErrorStatus(500);
     await expect(listGoogleAccount()).resolves.toMatchObject({
       planType: "pro",
     });
 
     // A recognized tier change updates the persisted plan_type cleanly.
-    mockNow(baseTimeMs + 24 * 60 * 1000);
+    mockNow(baseTimeMs + 25 * 60_000);
     google.setCloudCodeErrorStatus(null);
     google.setTier({ id: "g1-ultra-tier", name: "Google AI Ultra" });
     await expect(listGoogleAccount()).resolves.toMatchObject({
@@ -1203,7 +1177,7 @@ describe("Google AI subscription usage", () => {
       expect(captured.get("content-type")).toBe("application/json");
     }
 
-    // 2. Runtime 429 on retrieveUserQuotaSummary without Retry-After applies 60s floor.
+    // 2. The automatic interval also covers a 429 without Retry-After.
     const tFloor = start + 180_000 + 6 * 60_000;
     mockNow(tFloor);
     quotaMode = { kind: "429" };
@@ -1211,13 +1185,13 @@ describe("Google AI subscription usage", () => {
     expect(loadHeaders).toHaveLength(3);
     expect(quotaHeaders).toHaveLength(2);
 
-    mockNow(tFloor + 59_000);
+    mockNow(tFloor + 5 * 60_000 - 1);
     await listGoogleAccount();
     expect(loadHeaders).toHaveLength(3);
     expect(quotaHeaders).toHaveLength(2);
 
     // 3. Runtime 429 on loadCodeAssist with Retry-After: 7200 clamps to 60m cap.
-    const tCap = tFloor + 60_000;
+    const tCap = tFloor + 5 * 60_000;
     mockNow(tCap);
     loadMode = { kind: "429", retryAfter: "7200" };
     await listGoogleAccount();

@@ -7,18 +7,12 @@ import {
   pgNullDecoder,
   zodDriverValueDecoder,
 } from "../../lib/db-structured-result";
-import {
-  withPgPoolAcquisitionCapture,
-  withPgQueryExecutionCapture,
-  type PgPoolAcquisitionCapture,
-  type PgQueryExecutionCapture,
-} from "../../lib/db-instrumentation";
-import { monotonicNow, nowDate } from "../../lib/time";
+
+import { nowDate } from "../../lib/time";
 import { db$ } from "../external/db";
-import { safeSync } from "../utils";
+
 import {
   createGlobalModelContext,
-  type ExecutionSnapshotTimingObserver,
   globalModelSnapshotFields,
 } from "./execution-global-model-context.service";
 import { chatThreadOrganizationCondition } from "./chat-thread-organization.service";
@@ -37,7 +31,6 @@ import {
 } from "./execution-org-context.service";
 import { memberModelSourcesAggregate } from "./model-source-context.service";
 import { platformTaskThreadCondition } from "./platform-task-thread.service";
-import { predecessorWarmHostnameSql } from "./runner-reuse-preference";
 
 const rawDecoder = zodDriverValueDecoder(zUnknown());
 const orgRowSchema = object({
@@ -61,53 +54,7 @@ export type ExistingSendThreadRow = Pick<
   keyof typeof existingSendThreadColumns
 > & {
   readonly isPlatformTaskThread: boolean;
-  readonly warmRunnerHostname: string | null;
 };
-
-async function readObservedExecutionSnapshot<T>(
-  statement: PromiseLike<T>,
-  observe: ExecutionSnapshotTimingObserver,
-): Promise<T> {
-  const pool: PgPoolAcquisitionCapture = { acquisitions: [] };
-  const client: PgQueryExecutionCapture = { executions: [] };
-  const startedAt = monotonicNow();
-  const rows = await withPgPoolAcquisitionCapture(pool, () => {
-    return withPgQueryExecutionCapture(client, async () => {
-      return await statement;
-    });
-  });
-  const durationMs = monotonicNow() - startedAt;
-  safeSync(() => {
-    const { acquisitions } = pool;
-    const { executions } = client;
-    const checkout = acquisitions.length === 1 ? acquisitions[0] : undefined;
-    const query = executions.length === 1 ? executions[0] : undefined;
-    observe({
-      context_execution_snapshot_read_ms: durationMs,
-      context_execution_snapshot_pool_acquire_count: acquisitions.length,
-      context_execution_snapshot_client_call_count: executions.length,
-      ...(checkout
-        ? {
-            context_execution_snapshot_pool_acquire_ms: checkout.durationMs,
-            context_execution_snapshot_pool_acquire_path: checkout.path,
-          }
-        : {}),
-      ...(query
-        ? { context_execution_snapshot_client_call_ms: query.durationMs }
-        : {}),
-      ...(checkout && query
-        ? {
-            // Client wall time includes network and driver parsing.
-            context_execution_snapshot_read_remainder_ms: Math.max(
-              0,
-              durationMs - checkout.durationMs - query.durationMs,
-            ),
-          }
-        : {}),
-    });
-  });
-  return rows;
-}
 
 /**
  * Own one preparation statement for a new organization/member identity. A
@@ -122,9 +69,7 @@ export function createExecutionOrgMemberContext(
     readonly includeOrg: boolean;
     readonly sharedGlobalModels?: ReturnType<typeof createGlobalModelContext>;
     readonly existingThreadId?: string;
-    readonly warmRunnerGroup?: string;
     readonly requireVisibleThread?: boolean;
-    readonly observeTiming?: ExecutionSnapshotTimingObserver;
   },
 ) {
   const {
@@ -132,7 +77,6 @@ export function createExecutionOrgMemberContext(
     sharedGlobalModels,
     existingThreadId,
     requireVisibleThread,
-    observeTiming,
   } = options;
   const sources = memberModelSourcesAggregate(owner.orgId, owner.userId);
   const snapshot$ = computed(async (get) => {
@@ -164,10 +108,6 @@ export function createExecutionOrgMemberContext(
               ...selection,
               existingThread: {
                 ...existingSendThreadColumns,
-                warmRunnerHostname: predecessorWarmHostnameSql(
-                  options.warmRunnerGroup,
-                  at,
-                ),
                 isPlatformTaskThread: platformTaskThreadCondition({
                   ...owner,
                   threadId: existingThreadId,
@@ -186,9 +126,7 @@ export function createExecutionOrgMemberContext(
                   : undefined,
               ),
             );
-    const [row] = await (observeTiming
-      ? readObservedExecutionSnapshot(statement, observeTiming)
-      : statement);
+    const [row] = await statement;
     if (!row) {
       throw new Error("Execution organization/member query returned no row");
     }
@@ -222,8 +160,7 @@ export function createExecutionOrgMemberContext(
     },
   );
   return {
-    globalModels:
-      sharedGlobalModels ?? createGlobalModelContext(snapshot$, observeTiming),
+    globalModels: sharedGlobalModels ?? createGlobalModelContext(snapshot$),
     orgRows$,
     metadata$,
     overrides$,

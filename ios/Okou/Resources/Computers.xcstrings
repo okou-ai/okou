@@ -18,23 +18,6 @@
         }
       }
     },
-    "Across your chats, the agent can run commands, access files and the network, control this computer and view resource usage.": {
-      "extractionState": "manual",
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "在你的所有聊天中，Agent 可以执行命令、访问文件和网络、控制这台电脑并查看资源用量。"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "在你的所有聊天中，Agent 可以執行命令、訪問檔案和網路、控制這臺電腦並檢視資源用量。"
-          }
-        }
-      }
-    },
     "Across your chats, the agent can use this computer’s available controls, including commands, files, desktop and resource usage. Network access won’t change.": {
       "extractionState": "manual",
       "localizations": {
@@ -326,6 +309,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "始終允許"
+          }
+        }
+      }
+    },
+    "Arrow keys": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "方向键"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "方向鍵"
           }
         }
       }
@@ -917,6 +917,23 @@
         }
       }
     },
+    "Couldn’t start Picture in Picture.": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法开启画中画。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "無法開啟子母畫面。"
+          }
+        }
+      }
+    },
     "Desktop": {
       "extractionState": "manual",
       "localizations": {
@@ -968,6 +985,74 @@
         }
       }
     },
+    "Display": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "显示器"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "顯示器"
+          }
+        }
+      }
+    },
+    "Display disconnected. Choose another display.": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "显示器已断开，请选择其他显示器。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "顯示器已中斷連線，請選擇其他顯示器。"
+          }
+        }
+      }
+    },
+    "Displays": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "显示器"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "顯示器"
+          }
+        }
+      }
+    },
+    "End Picture in Picture?": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "结束当前画中画？"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "結束目前的子母畫面？"
+          }
+        }
+      }
+    },
     "End terminal": {
       "extractionState": "manual",
       "localizations": {
@@ -998,6 +1083,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "為所有人結束這個終端？"
+          }
+        }
+      }
+    },
+    "End viewing": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "结束观看"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "結束觀看"
           }
         }
       }
@@ -1189,6 +1291,57 @@
         }
       }
     },
+    "Letter keys": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "字母键"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "字母鍵"
+          }
+        }
+      }
+    },
+    "Lock modifier": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "锁定修饰键"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "鎖定輔助鍵"
+          }
+        }
+      }
+    },
+    "Locked": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已锁定"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已鎖定"
+          }
+        }
+      }
+    },
     "Manage computer": {
       "extractionState": "manual",
       "localizations": {
@@ -1223,6 +1376,23 @@
         }
       }
     },
+    "Network access": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "网络访问"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "網路存取"
+          }
+        }
+      }
+    },
     "New terminal": {
       "extractionState": "manual",
       "localizations": {
@@ -1236,6 +1406,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "新建終端"
+          }
+        }
+      }
+    },
+    "Next key": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "下次生效"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "下次生效"
           }
         }
       }
@@ -1447,6 +1634,23 @@
         }
       }
     },
+    "Primary": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "主屏"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "主螢幕"
+          }
+        }
+      }
+    },
     "Reconnect": {
       "extractionState": "manual",
       "localizations": {
@@ -1514,6 +1718,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "重新連線"
+          }
+        }
+      }
+    },
+    "Release all modifiers": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "松开全部修饰键"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "放開所有輔助鍵"
           }
         }
       }
@@ -1654,6 +1875,23 @@
         }
       }
     },
+    "Start Picture in Picture": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "开启画中画"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "開啟子母畫面"
+          }
+        }
+      }
+    },
     "Status unavailable": {
       "extractionState": "manual",
       "localizations": {
@@ -1684,6 +1922,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "停止授權，改為每次先問我"
+          }
+        }
+      }
+    },
+    "Stop network access": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "停止网络访问"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "停止網路存取"
           }
         }
       }
@@ -2098,6 +2353,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "正在觀看終端"
+          }
+        }
+      }
+    },
+    "Waiting for a display…": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在等待显示器接入…"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在等待顯示器連線…"
           }
         }
       }

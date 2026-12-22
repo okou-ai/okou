@@ -14,7 +14,7 @@ use tokio::time::{Instant, timeout};
 use crate::activity_log::{
     ActivityLabels, PipeActivityRecord, append_activity_record, now_iso8601,
 };
-use crate::node::context::NodeContext;
+use crate::node::context::{NodeContext, NodeKind};
 use crate::node::frame::{
     Control, Limits, OpenPayload, StreamAuthorization, read_json, write_json,
 };
@@ -26,7 +26,7 @@ use crate::node::services;
 
 pub const MAX_STREAMS: usize = 128;
 const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(10);
-const TARGET_CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
+pub(super) const TARGET_CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 const GOAWAY_DRAIN_TIMEOUT: Duration = Duration::from_secs(30);
 
 /// The link a session runs on.
@@ -40,7 +40,12 @@ pub enum LinkKind {
         path: String,
     },
     #[serde(skip)]
-    Sandbox(Arc<super::sandbox::Publication>),
+    Sandbox {
+        run_id: uuid::Uuid,
+        subject: String,
+        endpoint_id: String,
+        path: String,
+    },
 }
 
 /// One Desktop activity record per destination, from first open to session end.
@@ -173,7 +178,7 @@ async fn reject_session(stream: &mut TunnelStream, code: &str, message: &str) ->
     reason
 }
 
-async fn reject(stream: &mut TunnelStream, code: &str, message: &str) -> String {
+pub(super) async fn reject(stream: &mut TunnelStream, code: &str, message: &str) -> String {
     let _ = write_json(stream, &error(code, message)).await;
     let _ = stream.shutdown().await;
     format!("rejected: {code}")
@@ -209,24 +214,37 @@ async fn serve_session(
         Ok(claims) => claims,
         Err(err) => return reject_session(&mut control, err.code(), &err.to_string()).await,
     };
-    // A shared Sandbox endpoint selects exactly one local owner after verification.
-    // It must never enter device admission, even with a valid device ticket.
-    let mut withdrawal = None;
+    // TCP streams select a publisher independently. Agent and legacy exact
+    // sessions still end when their original publisher withdraws.
+    let mut publisher = None;
     let kind = match kind {
-        LinkKind::Iroh { endpoint_id, path } if ctx.kind == super::context::NodeKind::Sandbox => {
-            let Some((publication, cancelled)) = ctx
-                .thread_services
-                .get()
-                .and_then(|services| services.resolve(&claims))
-            else {
-                return reject_session(&mut control, "policy_denied", "No matching publication")
-                    .await;
+        LinkKind::Iroh { endpoint_id, path } if ctx.kind == NodeKind::Sandbox => {
+            let Some(services) = ctx.thread_services.get() else {
+                return reject_session(&mut control, "policy_denied", "Thread unavailable").await;
             };
-            withdrawal = Some(cancelled);
-            LinkKind::Sandbox(Arc::new(publication.with_iroh_binding(endpoint_id, path)))
+            if claims.service.is_none() {
+                publisher = services.exact(&claims);
+                if publisher.is_none() {
+                    return reject_session(
+                        &mut control,
+                        "policy_denied",
+                        "No matching publication",
+                    )
+                    .await;
+                }
+            }
+            LinkKind::Sandbox {
+                run_id: services.run_id(),
+                subject: services.subject.clone(),
+                endpoint_id,
+                path,
+            }
         }
         other => other,
     };
+    if ctx.kind == NodeKind::Android && client.kind != "cli" {
+        return reject_session(&mut control, "unauthorized", "Expected a Run client").await;
+    }
     let mut policy = match SessionPolicy::admit(kind, versions, claims, client) {
         Ok(policy) => policy,
         Err(err) => return reject_session(&mut control, err.code, &err.message).await,
@@ -259,16 +277,15 @@ async fn serve_session(
     };
     let transport = match policy.link() {
         LinkKind::Iroh { .. } => "iroh",
-        LinkKind::Sandbox(_) => "sandbox",
+        LinkKind::Sandbox { .. } => "sandbox",
     };
     let (welcome_endpoint_id, welcome_transport_path) = match policy.link() {
         LinkKind::Iroh {
             endpoint_id, path, ..
+        }
+        | LinkKind::Sandbox {
+            endpoint_id, path, ..
         } => (Some(endpoint_id.clone()), Some(path.clone())),
-        LinkKind::Sandbox(publication) => (
-            publication.endpoint_id().map(str::to_owned),
-            publication.transport_path().map(str::to_owned),
-        ),
     };
     // Older clients can mistake an unsolicited frame for a reauth reply.
     // The watcher emits the current state first, then follows this exact endpoint.
@@ -279,6 +296,9 @@ async fn serve_session(
     let mut relay_updates = futures_util::stream::iter(send_relay_updates.then_some(endpoint))
         .flat_map(|ep| ep.home_relay_status().stream())
         .fuse();
+    let Some(_activity) = ctx.updates.enter() else {
+        return reject_session(&mut control, "draining", "Node is updating").await;
+    };
     let mut goaway = ctx.goaway_receiver();
     tracing::info!(
         protocol = version,
@@ -289,6 +309,18 @@ async fn serve_session(
         handshake_ms = started.elapsed().as_millis() as u64,
         "Tunnel session admitted"
     );
+    let mut services = match policy.claims().service {
+        Some(service) => vec![service.name().to_owned()],
+        None => policy.claims().scope.clone(),
+    };
+    if ctx.kind == NodeKind::Android
+        && !ctx
+            .services()
+            .iter()
+            .any(|scope| policy.claims().allows(scope))
+    {
+        services.clear();
+    }
     let welcome = Control::Welcome {
         version,
         node_id,
@@ -299,10 +331,8 @@ async fn serve_session(
         } else {
             Vec::new()
         },
-        services: match policy.claims().service {
-            Some(service) => vec![service.name().to_owned()],
-            None => policy.claims().scope.clone(),
-        },
+        chrome_tab_group_title: policy.claims().allows(super::ticket::SCOPE_CHROME),
+        services,
         session_http: true,
         stream_grants: policy.claims().owner && policy.claims().access_version.is_some(),
         limits: Limits {
@@ -375,45 +405,35 @@ async fn serve_session(
                     incoming = connection.accept_bi(), if tasks.len() < MAX_STREAMS => {
                         let Ok((send, recv)) = incoming else { return "link closed".into() };
                         let stream = tokio::io::join(recv, send);
-                        if let LinkKind::Sandbox(publication) = policy.link() {
+                        if let Some(owner) = &publisher {
+                            let Some(services) = ctx.thread_services.get() else { return "Thread unavailable".into() };
                             let ctx_stream = ctx.clone();
-                            let forward = publication.clone().serve(
-                                stream, policy.clone(), draining, move || ctx_stream.now_unix(),
-                            );
-                            let owner = withdrawal.clone();
-                            tasks.spawn(async move {
-                                if let Some(owner) = owner {
-                                    tokio::select! {
-                                        biased;
-                                        _ = owner.cancelled() => Ok(()),
-                                        result = forward => result,
-                                    }
-                                } else {
-                                    forward.await
-                                }
-                            });
+                            tasks.spawn(services.clone().serve(
+                                stream, policy.clone(), owner.clone(), draining, move || ctx_stream.now_unix(),
+                            ));
                             continue;
                         }
                         tracing::info!(streams=tasks.len()+1,service=?policy.claims().service,"Opening tunnel stream");
-                        tasks.spawn(serve_stream(
+                        tasks.spawn(ctx.tunnel_tasks.track_future(serve_stream(
                             stream,
                             ctx.clone(),
                             policy.clone(),
                             forwards.clone(),
                             interactive.clone(),
                             draining,
-                        ));
+                        )));
                     }
                 }
             };
             let reply = match ctx.verify_ticket(&ticket).await {
-                // An unrelated publisher can rotate the epoch. A renewed
-                // ticket must be current and the session stays pinned to its owner.
+                // Exact grants must still identify the original publisher.
                 Ok(next)
-                    if ctx
-                        .thread_services
-                        .get()
-                        .is_some_and(|services| services.resolve(&next).is_none()) =>
+                    if publisher.as_ref().is_some_and(|owner| {
+                        !ctx.thread_services
+                            .get()
+                            .and_then(|services| services.exact(&next))
+                            .is_some_and(|current| Arc::ptr_eq(&current, owner))
+                    }) =>
                 {
                     error("ticket_invalid", "Stale Thread publication")
                 }
@@ -440,10 +460,10 @@ async fn serve_session(
             reason = session => reason,
         }
     };
-    if let Some(withdrawal) = &withdrawal {
+    if let Some(publisher) = &publisher {
         return tokio::select! {
             biased;
-            _ = withdrawal.cancelled() => "publication_withdrawn".into(),
+            _ = publisher.cancelled.cancelled() => "publication_withdrawn".into(),
             reason = session => reason,
         };
     }
@@ -479,39 +499,71 @@ async fn serve_stream(
             return Ok(());
         }
     };
+    if ctx.kind == NodeKind::Android {
+        return ctx.handlers.serve(target, &mut stream).await;
+    }
     match target {
         Target::Tcp { host, port } => {
-            let mut socket =
-                match timeout(TARGET_CONNECT_TIMEOUT, TcpStream::connect((host, port))).await {
-                    Ok(Ok(socket)) => socket,
-                    Ok(Err(err)) => {
-                        reject(
-                            &mut stream,
-                            "refused",
-                            &format!("Connection refused: {err}"),
-                        )
-                        .await;
-                        return Ok(());
-                    }
-                    Err(_) => {
-                        reject(&mut stream, "timeout", "Target did not accept within 10 s").await;
-                        return Ok(());
-                    }
+            // A Thread ticket is a network grant, never a general-purpose proxy.
+            // Check before DNS or connect and hold the same publisher through EOF.
+            let publisher = if matches!(policy.link(), LinkKind::Sandbox { .. }) {
+                let owner = ctx
+                    .thread_services
+                    .get()
+                    .and_then(|services| services.tcp(host, port));
+                let Some(owner) = owner else {
+                    reject(&mut stream, "policy_denied", "No matching publication").await;
+                    return Ok(());
                 };
-            forwards
-                .lock()
-                .unwrap_or_else(|err| err.into_inner())
-                .opened(
-                    host,
-                    Some(port),
-                    ActivityLabels::new(
-                        open.reason.as_deref(),
-                        open.thread_id.as_deref(),
-                        open.thread_title.as_deref(),
-                    ),
-                );
-            write_json(&mut stream, &Control::Opened).await?;
-            tokio::io::copy_bidirectional(&mut stream, &mut socket).await?;
+                Some(owner)
+            } else {
+                None
+            };
+            let forward = async {
+                let mut socket =
+                    match timeout(TARGET_CONNECT_TIMEOUT, TcpStream::connect((host, port))).await {
+                        Ok(Ok(socket)) => socket,
+                        Ok(Err(err)) => {
+                            reject(
+                                &mut stream,
+                                "refused",
+                                &format!("Connection refused: {err}"),
+                            )
+                            .await;
+                            return Ok(());
+                        }
+                        Err(_) => {
+                            reject(&mut stream, "timeout", "Target did not accept within 10 s")
+                                .await;
+                            return Ok(());
+                        }
+                    };
+                if publisher.is_none() {
+                    forwards
+                        .lock()
+                        .unwrap_or_else(|err| err.into_inner())
+                        .opened(
+                            host,
+                            Some(port),
+                            ActivityLabels::new(
+                                open.reason.as_deref(),
+                                open.thread_id.as_deref(),
+                                open.thread_title.as_deref(),
+                            ),
+                        );
+                }
+                write_json(&mut stream, &Control::Opened).await?;
+                tokio::io::copy_bidirectional(&mut stream, &mut socket).await?;
+                Ok(())
+            };
+            if let Some(owner) = &publisher {
+                return tokio::select! {
+                    biased;
+                    () = owner.cancelled.cancelled() => Ok(()),
+                    result = forward => result,
+                };
+            }
+            return forward.await;
         }
         Target::Service(scope @ (super::ticket::SCOPE_SCREEN | super::ticket::SCOPE_TERMINAL)) => {
             if scope == super::ticket::SCOPE_SCREEN
@@ -562,6 +614,33 @@ async fn serve_stream(
                 result = capture => result?,
                 _ = stopped => {},
                 _ = enabled.changed() => {}
+            }
+        }
+        Target::Service(
+            scope @ (super::ticket::SCOPE_CHROME | super::ticket::SCOPE_CHROME_PROFILES),
+        ) => {
+            if !ctx.chrome.available(&ctx) {
+                reject(
+                    &mut stream,
+                    "unavailable",
+                    "Chrome extension is unavailable",
+                )
+                .await;
+                return Ok(());
+            }
+            write_json(&mut stream, &Control::Opened).await?;
+            if scope == super::ticket::SCOPE_CHROME_PROFILES {
+                return write_json(&mut stream, &ctx.chrome.profiles()).await;
+            }
+            if let Some(expiry) = policy.chrome_expiry() {
+                super::chrome::serve(
+                    &ctx,
+                    &mut stream,
+                    expiry,
+                    open.thread_id.as_deref(),
+                    policy.claims().chrome_run,
+                )
+                .await?;
             }
         }
         Target::Service(scope) => {

@@ -350,17 +350,22 @@ pub fn write_guest_failure_diagnostic(
 }
 
 fn with_cli_termination(
-    mut diagnostic: FailureDiagnostic,
+    diagnostic: FailureDiagnostic,
     cli_termination: Option<CliTerminationDiagnostic>,
 ) -> FailureDiagnostic {
-    if let Some(cli_termination) = cli_termination {
-        if cli_termination.reason == CliTerminationReason::ExecutionTimeout {
-            diagnostic = diagnostic.with_failure_reason(FailureReason::ExecutionTimeout);
+    let Some(termination) = cli_termination else {
+        return diagnostic;
+    };
+    let diagnostic = match termination.reason {
+        CliTerminationReason::ExecutionTimeout => {
+            diagnostic.with_failure_reason(FailureReason::ExecutionTimeout)
         }
-        diagnostic.with_cli_termination(cli_termination)
-    } else {
-        diagnostic
-    }
+        CliTerminationReason::HeartbeatError => {
+            diagnostic.with_failure_reason(FailureReason::HeartbeatFailed)
+        }
+        _ => diagnostic,
+    };
+    diagnostic.with_cli_termination(termination)
 }
 
 fn with_cli_observed_exit(

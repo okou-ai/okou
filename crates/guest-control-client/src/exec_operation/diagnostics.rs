@@ -1,5 +1,6 @@
 use std::io;
 
+use guest_contracts::oom_evidence::OomClassification;
 use guest_control_proto::{
     ExecCapturedOutput, ExecLifecyclePolicy, ExecProcessRole, ExecTermination,
 };
@@ -76,8 +77,7 @@ pub(in crate::exec_operation) struct ExecTerminalLogContext<'a> {
     /// inspected-and-empty capture candidate.
     pub(in crate::exec_operation) evidence_has_proof: bool,
     /// Shared domain attribution; positive evidence may still be unproven.
-    pub(in crate::exec_operation) classification:
-        Option<guest_contracts::oom_evidence::OomClassification>,
+    pub(in crate::exec_operation) classification: Option<OomClassification>,
     /// A line claimed the evidence prefix but broke its bounds or encoding.
     pub(in crate::exec_operation) evidence_malformed: bool,
     pub(in crate::exec_operation) host_cancel_requested: bool,
@@ -215,8 +215,7 @@ impl ExecOperationDiagnostic {
         // are incomplete; uncertainty must not imply tool containment. A plain
         // string keeps the field groupable; `?` formatting would emit
         // `Some(...)` and break equality matching in the log backend.
-        let oom_classification =
-            classification.map_or("", guest_contracts::oom_evidence::OomClassification::as_str);
+        let oom_classification = classification.map_or("", OomClassification::as_str);
         // Parse identity before logging so malformed payload text never becomes
         // an unbounded log field. The owning Runner supplies run_id separately.
         let operation_id = split
@@ -365,7 +364,9 @@ pub(in crate::exec_operation) fn exec_terminal_cancel_is_expected(
         && !context.stream_overflowed
         && !context.actionable_diagnostic
         && !context.evidence_malformed
-        && !context.evidence_has_proof
+        // A contained tool kill describes the workload independently of the host's cancel.
+        && (!context.evidence_has_proof
+            || context.classification == Some(OomClassification::ContainedToolOom))
 }
 
 pub(in crate::exec_operation) fn exec_terminal_log_lifecycle(
@@ -427,8 +428,7 @@ pub(in crate::exec_operation) fn exec_terminal_log_decision(
         // Only proven tool containment is informational. Missing victim records
         // or counters cannot demote an agent-domain or uncertain OOM. Semantic
         // failures remain independent of this domain observation.
-        let contained = context.classification
-            == Some(guest_contracts::oom_evidence::OomClassification::ContainedToolOom);
+        let contained = context.classification == Some(OomClassification::ContainedToolOom);
         return Some(ExecTerminalLogDecision {
             severity: if contained {
                 ExecTerminalLogSeverity::Info

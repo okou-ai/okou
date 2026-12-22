@@ -27,7 +27,7 @@ import {
 import { queuedChatThreads } from "@okouai/db/schema/queued-chat-thread";
 import { db$, writeDb$ } from "../external/db";
 import { waitUntil } from "../context/wait-until";
-import { publishDesktopShellAuthorizationChangedSafely } from "../external/realtime";
+import { publishDesktopShellAuthorizationChangedSafely$ } from "../external/realtime";
 import { nowDate } from "../../lib/time";
 import type { EnqueuedChatInputFacts } from "./chat-run-preparation-facts";
 import type { ReleasedRunSlot } from "./agent-run-terminal-transition.service";
@@ -315,12 +315,15 @@ async function awaitPendingAdmission(
   if (!admitted) {
     return null;
   }
-  waitUntil(settle(admitted.resources.memory));
-  waitUntil(settle(admitted.resources.networkPolicyInputs));
+  waitUntil("read_memory", settle(admitted.resources.memory));
+  waitUntil(
+    "read_network_policy_inputs",
+    settle(admitted.resources.networkPolicyInputs),
+  );
   const pending = await settleIncludingAbort(admitted.pending);
   // Dispatch joins successful preparation. An abandoned read has no consumer.
   if (admitted.early && (!pending.ok || pending.value?.kind !== "pending")) {
-    waitUntil(admitted.early);
+    waitUntil("prepare_early_dispatch", admitted.early);
   }
   if (!pending.ok) {
     throw pending.error;
@@ -421,6 +424,7 @@ function createPickObjects() {
     ({ set }, claim: LeasedThreadClaim, signal: AbortSignal): void => {
       signal.throwIfAborted();
       waitUntil(
+        "pick_chat_run",
         set(
           pick$,
           {
@@ -522,6 +526,7 @@ function createPickObjects() {
         // Signed URLs are already in the payload. Persisting reusable URLs can
         // proceed independently of ownership and delivery.
         waitUntil(
+          "publish_direct_run_cache",
           set(publishDirectRunCache$, preparation.cachePublication, signal),
         );
         dispatched = await set(
@@ -583,7 +588,7 @@ function createPickObjects() {
       }
       // Load the run context only when this claim has work and capacity.
       set(preloadAgentRunContext$, claimed.context, signal);
-      waitUntil(settle(get(claimed.inputResources$)));
+      waitUntil("read_input_resources", settle(get(claimed.inputResources$)));
       signal.throwIfAborted();
       const preparation = set(claimed.prepareRunAdmission$, signal);
       const bundleUrls = set(
@@ -592,9 +597,15 @@ function createPickObjects() {
         signal,
       );
       // The pick owns preparation even if admission loses.
-      waitUntil(settle(bundleUrls));
-      waitUntil(settle(preparation.resources.memoryArchive));
-      waitUntil(settle(preparation.resources.candidateSnapshot));
+      waitUntil("read_bundle_urls", settle(bundleUrls));
+      waitUntil(
+        "read_memory_archive",
+        settle(preparation.resources.memoryArchive),
+      );
+      waitUntil(
+        "read_candidate_snapshot",
+        settle(preparation.resources.candidateSnapshot),
+      );
       const prepared = await preparation.context;
       signal.throwIfAborted();
       const admitted = prepared
@@ -613,6 +624,7 @@ function createPickObjects() {
       }
       if (pending?.getStartedTaskEventId) {
         waitUntil(
+          "refresh_get_started_task",
           set(refreshGetStartedTask$, pending.getStartedTaskEventId, signal),
         );
       }
@@ -621,7 +633,7 @@ function createPickObjects() {
         return { result: { kind: "none" }, cursor };
       }
       const activation = (async () => {
-        await publishDesktopShellAuthorizationChangedSafely(pending.head);
+        await set(publishDesktopShellAuthorizationChangedSafely$, pending.head);
         signal.throwIfAborted();
         await set(claimed.publishPendingRun$, pending, signal);
       })();
@@ -712,7 +724,10 @@ export const scheduleReleasedSlotPicks$ = command(
       }),
     );
     for (const orgId of orgIds) {
-      waitUntil(set(pickOrgQueuedChatThreads$, { orgId }, signal));
+      waitUntil(
+        "pick_queued_threads",
+        set(pickOrgQueuedChatThreads$, { orgId }, signal),
+      );
     }
   },
 );

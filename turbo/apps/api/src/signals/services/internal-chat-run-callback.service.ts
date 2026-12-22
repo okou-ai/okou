@@ -1,4 +1,7 @@
 import { openRouterKey$ } from "./openrouter-key";
+import { isFeatureEnabled } from "@okouai/core/feature-switch";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
+import { loadUserFeatureSwitchContext$ } from "./feature-switches.service";
 import type { IntegrationHeartbeatConfig } from "@okouai/api-contracts/contracts/runners";
 import { publishChatThreadMessageCreated$ } from "./chat-event-publication.service";
 import { deliverEmailChatAdmissionFailure$ } from "./internal-email-chat-run-callback.service";
@@ -66,8 +69,8 @@ import { safeSqlStateCode } from "../../lib/pg-errors";
 import { nowDate } from "../../lib/time";
 import { waitUntil } from "../context/wait-until";
 import {
-  publishChatIndicatorsChangedSafely,
-  publishThreadListChanged,
+  publishChatIndicatorsChangedSafely$,
+  publishThreadListChanged$,
 } from "../external/realtime";
 import { settle, settleIncludingAbort, tapError } from "../utils";
 import type { AgentPhoneDeliveryTarget } from "./agentphone-chat-callback-payload";
@@ -172,6 +175,7 @@ interface TerminalChatEventBaseArgs {
   readonly threadMuted: boolean;
   readonly threadHidden: boolean;
   readonly inputContextType: TerminalChatRunInputContextType;
+  readonly unarchiveOnReply: boolean;
 }
 
 interface DuplicateTerminalCallback {
@@ -209,7 +213,7 @@ const finalizeTerminalChatEvent$ = command(
         touchedAt: args.touchedAt,
         terminalAt: args.touchedAt,
         orgId: args.orgId,
-        unarchive: args.activateThreadState && !externalChannel,
+        unarchive: args.activateThreadState && args.unarchiveOnReply,
         markRead: args.activateThreadState && externalChannel,
         userId: args.userId,
       },
@@ -231,13 +235,13 @@ const finalizeTerminalChatEvent$ = command(
       },
       signal,
     );
-    await publishThreadListChanged({
+    await set(publishThreadListChanged$, {
       userId: args.userId,
       orgId: args.orgId,
     });
     signal.throwIfAborted();
     // Both the Run's status and its terminal marker have committed.
-    await publishChatIndicatorsChangedSafely({
+    await set(publishChatIndicatorsChangedSafely$, {
       userId: args.userId,
       orgId: args.orgId,
     });
@@ -382,13 +386,9 @@ const runTerminalChatCallbackSideEffects$ = command(
         TerminalChatCallbackWork,
         { readonly outcome: "written" }
       >["deferredSideEffects"];
-      readonly sendClientPush: boolean;
     },
     signal: AbortSignal,
   ): Promise<void> => {
-    if (!args.sendClientPush) {
-      return;
-    }
     const { deferredSideEffects } = args;
     const basePush = {
       runId: args.runId,
@@ -616,6 +616,7 @@ const deliverQueuedAdmissionFailureToChannel$ = command(
     signal.throwIfAborted();
     if (channel.kind === "Wechat") {
       waitUntil(
+        "reconcile_wechat_typing",
         set(
           reconcileWechatThreadTyping$,
           { chatThreadId: channel.chatThreadId, target: channel.target },
@@ -666,6 +667,7 @@ export const recordQueuedPromptRunLaunch$ = command(
     set(writeDb$);
     const { threadId, userId, channel } = args;
     waitUntil(
+      "generate_thread_title",
       set(
         generateAndPersistChatThreadTitle$,
         {
@@ -679,6 +681,7 @@ export const recordQueuedPromptRunLaunch$ = command(
       ),
     );
     waitUntil(
+      "estimate_launched_run",
       set(
         estimateLaunchedRun$,
         {
@@ -701,6 +704,7 @@ export const recordQueuedPromptRunLaunch$ = command(
     }
     if (channel?.kind === "Wechat") {
       waitUntil(
+        "reconcile_wechat_typing",
         set(
           reconcileWechatThreadTyping$,
           { chatThreadId: threadId, target: channel.target },
@@ -716,6 +720,7 @@ interface TerminalChatCallbackPreparationArgs {
   readonly run: ChatRunInfo;
   readonly chatThread: ChatThreadForRunRow;
   readonly inputContextType: TerminalChatRunInputContextType;
+  readonly unarchiveOnReply: boolean;
 }
 
 function terminalThreadEventScope(args: TerminalChatCallbackPreparationArgs) {
@@ -729,6 +734,7 @@ function terminalThreadEventScope(args: TerminalChatCallbackPreparationArgs) {
     threadMuted: args.chatThread.muted,
     threadHidden: args.chatThread.hidden,
     inputContextType: args.inputContextType,
+    unarchiveOnReply: args.unarchiveOnReply,
   };
 }
 
@@ -774,6 +780,7 @@ const prepareCompletedTerminalChatCallbackWork$ = command(
     });
     signal.throwIfAborted();
     waitUntil(
+      "record_last_event_to_complete",
       tapError(
         set(recordLastEventToComplete$, args.runId, args.run.completedAt),
         (error) => {
@@ -1109,6 +1116,7 @@ const finishTerminalChatCallbackAfterProjection$ = command(
       // must neither hold the completion ACK nor be cancelled with its request.
       // The thread's queue is woken by whoever releases the run's active slot.
       waitUntil(
+        "clear_integration_status",
         set(
           clearTerminalIntegrationStatus$,
           args.deliveryChannel,
@@ -1125,17 +1133,25 @@ const finishTerminalChatCallbackAfterProjection$ = command(
     );
     signal.throwIfAborted();
 
+    // Hidden threads never need a push summary. Mute and archive state can
+    // change during generation, so delivery still checks the current thread.
+    // Channel failures must not fall back to client push.
+    if (
+      args.chatThread.hidden ||
+      isExternalDeliveryContextType(args.inputContextType)
+    ) {
+      return;
+    }
+
     // Terminal chat events commit at most once per run, so push runs at most once.
-    // Use this Run's source context type, not delivery success.
-    // Channel failures must not fall back to Web push.
     waitUntil(
+      "push_run_notification",
       set(
         runTerminalChatCallbackSideEffects$,
         {
           runId: args.runId,
           chatThread: args.chatThread,
           deferredSideEffects: work.deferredSideEffects,
-          sendClientPush: !isExternalDeliveryContextType(args.inputContextType),
         },
         new AbortController().signal,
       ),
@@ -1172,7 +1188,8 @@ export const handleChatTerminalRun$ = command(
           return null;
         }
         const { run, chatThread, inputContextType, inputContextId } = context;
-        if (isExternalDeliveryContextType(inputContextType)) {
+        const externalChannel = isExternalDeliveryContextType(inputContextType);
+        if (externalChannel) {
           deliveryChannel = await set(
             loadChannelForChatEvent$,
             {
@@ -1188,11 +1205,27 @@ export const handleChatTerminalRun$ = command(
           );
           signal.throwIfAborted();
         }
+        // Resolve rollout before the one-time terminal marker is written.
+        const unarchiveOnReply =
+          !externalChannel ||
+          (chatThread.archived &&
+            !chatThread.muted &&
+            run.status !== "cancelled" &&
+            isFeatureEnabled(
+              FeatureSwitchKey.UnarchiveIntegrationReplies,
+              await set(
+                loadUserFeatureSwitchContext$,
+                chatThread.orgId,
+                chatThread.userId,
+                signal,
+              ),
+            ));
         const preparation = {
           runId,
           run,
           chatThread,
           inputContextType,
+          unarchiveOnReply,
         };
         const work = await (run.status === "completed"
           ? set(prepareCompletedTerminalChatCallbackWork$, preparation, signal)

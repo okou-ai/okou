@@ -35,6 +35,7 @@ sentry {
 }
 
 val appVersion = rootProject.file("version.txt").readText().trim()
+val androidNdkVersion = rootProject.file("ndk-version.txt").readText().trim()
 val captureScenarioDir = providers.gradleProperty("okou.captureScenarioDir").orNull
 val captureScenarioAnimationsEnabled =
     providers.gradleProperty("okou.captureScenarioAnimationsEnabled").orNull == "true"
@@ -75,6 +76,10 @@ require(appVersion.length <= 64 && Regex("[0-9]+\\.[0-9]+\\.[0-9]+").matches(app
     "Android version.txt must contain a stable x.y.z version"
 }
 
+require(Regex("[0-9]+\\.[0-9]+\\.[0-9]+").matches(androidNdkVersion)) {
+    "Android ndk-version.txt must contain a pinned major.minor.build NDK version"
+}
+
 val appVersionCode =
     providers
         .exec {
@@ -101,16 +106,11 @@ val gitCommitSha =
             sha
         }
 
+val releaseAbis = listOf("arm64-v8a", "armeabi-v7a")
+
 android {
-    // The shared iroh JVM bindings also ship desktop binaries. Android loads the AAR's JNI libs.
-    packaging.resources.excludes +=
-        setOf(
-            "darwin-*/libiroh_ffi.dylib",
-            "linux-*/libiroh_ffi.so",
-            "win32-*/iroh_ffi.dll",
-        )
     namespace = "ai.okou.android"
-    ndkVersion = "29.0.14206865"
+    ndkVersion = androidNdkVersion
     defaultConfig {
         applicationId = "ai.okou.android"
         targetSdk = 37
@@ -145,7 +145,7 @@ android {
         debug { applicationIdSuffix = ".debug" }
         release {
             optimization { enable = true }
-            ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
+            ndk { abiFilters += releaseAbis }
         }
     }
     testBuildType = "debug"
@@ -161,6 +161,10 @@ android {
         sourceSets["androidTest"].kotlin.directories.add(directory.resolve("src").absolutePath)
     }
     lint {
+        // Debug lint checks all Android modules with warningsAsErrors = true; avoid duplicating
+        // fatal-only release lint during assembleRelease so PR and publishing builds stay fast
+        // and identical.
+        checkReleaseBuilds = false
         // Direct-distribution Release APKs intentionally exclude x86/x86_64 ABIs.
         informational += "ChromeOsAbiSupport"
     }
@@ -189,13 +193,11 @@ tasks.withType<Test>().configureEach {
             }
             val shardOverrides =
                 if (shardCount == 3) {
-                    // Spread the slow Compose suites that hash to shard 1 across the other runners.
+                    // Spread slow Compose suites that hash to shards 1 and 2 onto shard 0.
                     mapOf(
+                        "ai.okou.android.ArtifactCatalogAccessRootTest" to 0,
                         "ai.okou.android.ArtifactMarkdownRootTest" to 0,
-                        "ai.okou.android.ConversationShareRootTest" to 0,
-                        "ai.okou.android.ArtifactLinkRootTest" to 2,
-                        "ai.okou.android.ChatListRootTest" to 2,
-                        "ai.okou.android.WorkflowRuleRootTest" to 2,
+                        "ai.okou.android.AdaptivePanelAndIconBaselineTest" to 0,
                     )
                 } else {
                     emptyMap()
@@ -459,6 +461,36 @@ private fun pomParent(pom: Element): String? {
     }
 }
 
+@CacheableTask
+abstract class BuildAndroidNode : DefaultTask() {
+    @get:InputFile @get:PathSensitive(PathSensitivity.NONE) abstract val script: RegularFileProperty
+
+    @get:InputFile
+    @get:PathSensitive(PathSensitivity.NONE)
+    abstract val ndkProperties: RegularFileProperty
+
+    @get:InputFiles
+    @get:PathSensitive(PathSensitivity.RELATIVE)
+    abstract val rustSources: ConfigurableFileCollection
+
+    @get:Input abstract val abis: ListProperty<String>
+    @get:OutputDirectory abstract val outputDirectory: DirectoryProperty
+    @get:Inject abstract val execOperations: ExecOperations
+
+    @TaskAction
+    fun build() {
+        execOperations.exec {
+            commandLine(
+                "python3",
+                script.get().asFile,
+                ndkProperties.get().asFile.parentFile,
+                outputDirectory.get().asFile,
+            )
+            args(abis.get())
+        }
+    }
+}
+
 androidComponents.onVariants { variant ->
     variant.outputs.forEach { it.versionCode.set(appVersionCode) }
     // The shared publishing builder consumes this unsigned APK filename.
@@ -470,6 +502,38 @@ androidComponents.onVariants { variant ->
         variant.packaging.jniLibs.useLegacyPackaging.set(true)
     }
     val variantName = variant.name.replaceFirstChar { it.uppercaseChar() }
+    val jniLibs = checkNotNull(variant.sources.jniLibs)
+    val architectures =
+        if (variant.debuggable) releaseAbis + listOf("x86_64", "x86") else releaseAbis
+    val prepared = providers.gradleProperty("okouNodeJniDir").orNull
+    if (prepared != null) {
+        // The Android PR workflow builds once per ABI for all device shards.
+        architectures.forEach { abi ->
+            require(file("$prepared/$abi/libokou_node_android.so").isFile) {
+                "Missing native transport for $abi"
+            }
+        }
+        jniLibs.addStaticSourceDirectory(prepared)
+    } else {
+        val ndk = androidComponents.sdkComponents.ndkDirectory
+        val buildNode =
+            tasks.register<BuildAndroidNode>("build${variantName}Node") {
+                script.set(rootProject.layout.projectDirectory.file("scripts/build-node.py"))
+                ndkProperties.set(ndk.map { it.file("source.properties") })
+                rustSources.from(
+                    rootProject.file("../rust-toolchain.toml"),
+                    rootProject.fileTree("../crates") {
+                        include("Cargo.toml", "Cargo.lock")
+                        for (crate in listOf("ably-subscriber", "okou-node", "okou-node-android")) {
+                            include("$crate/Cargo.toml", "$crate/build.rs", "$crate/src/**")
+                        }
+                    },
+                )
+                abis.set(architectures)
+                outputDirectory.set(layout.buildDirectory.dir("generated/node/${variant.name}"))
+            }
+        jniLibs.addGeneratedSourceDirectory(buildNode) { it.outputDirectory }
+    }
     val generateAppBuildConfig =
         tasks.register<GenerateAppBuildConfig>("generate${variantName}AppBuildConfig") {
             debuggable.set(variant.debuggable)
@@ -553,15 +617,14 @@ dependencies {
     implementation(platform(libs.compose.bom))
     implementation(libs.compose.material3)
     implementation(libs.compose.foundation)
+    implementation(libs.media3.ui.compose)
+    implementation(libs.vectordrawable.seekable)
     implementation(libs.activity.compose)
-    implementation(libs.lifecycle.viewmodel.compose)
     implementation(libs.lifecycle.runtime.compose)
     implementation(libs.navigation3.runtime)
     implementation(libs.navigation3.ui)
     implementation(libs.webkit)
     implementation(libs.coroutines.android)
-    implementation(libs.retrofit)
-    implementation(libs.retrofit.serialization)
     implementation(libs.okhttp)
     implementation(libs.serialization.json)
     implementation(project(":core:api"))
@@ -601,6 +664,7 @@ dependencies {
     testImplementation(libs.sqlite.host)
     testImplementation(libs.compose.ui.test)
     testImplementation(libs.lifecycle.runtime.testing)
+    testImplementation(libs.lifecycle.viewmodel.compose)
     debugImplementation(libs.compose.ui.test.manifest)
     androidTestImplementation(testFixtures(project(":core:chat")))
     androidTestImplementation(testFixtures(project(":core:network")))

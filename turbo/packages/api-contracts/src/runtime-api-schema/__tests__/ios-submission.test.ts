@@ -2,14 +2,19 @@ import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { gzipSync } from "node:zlib";
+import pinnedBuild from "../../../ios-submission/build.json" with { type: "json" };
 import type { ClientResponseTransform } from "../../client-transforms/types";
 import { runRuntimeApiSchemaCli } from "../command";
 import { checkIosSubmission } from "../ios-submission";
-import type {
-  RuntimeApiRouteSnapshot,
-  RuntimeApiSchemaDocument,
+import {
+  readRuntimeApiSchemaDocument,
+  type RuntimeApiRouteSnapshot,
+  type RuntimeApiSchemaDocument,
 } from "../schema";
 
+const pins = join(import.meta.dirname, "../../../ios-submission");
+const pinned = join(pins, "build.json");
+const pinnedSnapshot = join(pins, `${pinnedBuild.commit}.json.gz`);
 const build = { version: "0.73.0", build: "252", commit: "a".repeat(40) };
 const route: RuntimeApiRouteSnapshot = {
   owner: "ios",
@@ -43,13 +48,14 @@ async function submissionLintArgs(
   dir: string,
   manifest: string,
   candidateRoutes: RuntimeApiSchemaDocument["routes"],
+  baselineRoutes: RuntimeApiSchemaDocument["routes"] = [newRoute],
 ): Promise<string[]> {
   const baseline = join(dir, "baseline.json");
   const current = join(dir, "current.json");
   const floor = join(dir, "floor.json");
   await writeFile(
     baseline,
-    JSON.stringify({ ...submitted, routes: [newRoute] }),
+    JSON.stringify({ ...submitted, routes: baselineRoutes }),
   );
   await writeFile(
     current,
@@ -94,6 +100,78 @@ describe("submitted iOS build compatibility", () => {
   });
   afterEach(async () => {
     await rm(dir, { recursive: true, force: true });
+  });
+
+  it("matches the routes used by build 325 by HTTP method and path", async () => {
+    const original = await readRuntimeApiSchemaDocument(pinnedSnapshot);
+    const candidate = {
+      ...original,
+      routes: original.routes.filter(({ path }) => {
+        return ![
+          "/api/chat-connector-overview",
+          "/api/remote-devices",
+          "/api/ios-live-activities",
+          "/api/chat-threads/:threadId/artifacts",
+          "/api/realtime/token",
+          "/api/projects",
+          "/api/user-model-preference",
+        ].includes(path);
+      }),
+    };
+    const errors = await checkIosSubmission(pinned, candidate, null, []);
+    expect(errors).toEqual([
+      expect.stringContaining("GET /api/realtime/token "),
+      expect.stringContaining("POST /api/projects "),
+      expect.stringContaining("POST /api/remote-devices "),
+      expect.stringContaining("PUT /api/user-model-preference "),
+    ]);
+    const allRemoved = await checkIosSubmission(
+      pinned,
+      { ...original, routes: [] },
+      null,
+      [],
+    );
+    expect(allRemoved).toHaveLength(152);
+  });
+
+  it("blocks removal of GET /api/org for production even though build 325 does not use it", async () => {
+    const original = await readRuntimeApiSchemaDocument(pinnedSnapshot);
+    const candidate = original.routes.filter(({ path }) => {
+      return path !== "/api/org";
+    });
+    const args = await submissionLintArgs(
+      dir,
+      pinned,
+      candidate,
+      original.routes,
+    );
+    const report = join(dir, "report.json");
+    expect(
+      await runRuntimeApiSchemaCli([...args, "--report-out", report]),
+    ).toBe(1);
+    expect(JSON.parse(await readFile(report, "utf8"))).toMatchObject({
+      findings: [
+        {
+          owner: "ios",
+          route: "GET /api/org",
+          kind: "route-removed",
+          outcome: "blocking",
+        },
+      ],
+      errors: [],
+    });
+  });
+
+  it("protects the same legacy path for a different upload of the same commit", async () => {
+    const legacy = { ...newRoute, path: "/api/remote-devices" };
+    await writeFile(manifest, JSON.stringify({ ...pinnedBuild, build: "326" }));
+    await writeFile(
+      join(dir, `${pinnedBuild.commit}.json.gz`),
+      gzipSync(JSON.stringify({ ...submitted, routes: [legacy] })),
+    );
+    expect(await checkIosSubmission(manifest, submitted, null, [])).toEqual([
+      expect.stringContaining("GET /api/remote-devices "),
+    ]);
   });
 
   it("blocks a removed route even after both production and main have dropped it", async () => {

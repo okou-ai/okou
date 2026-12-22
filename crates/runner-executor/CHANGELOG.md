@@ -1,5 +1,34 @@
 # Changelog
 
+## [0.38.7](https://github.com/okou-ai/okou/compare/runner-executor-v0.38.6...runner-executor-v0.38.7) (2026-12-22)
+
+## [0.38.6](https://github.com/okou-ai/okou/compare/runner-executor-v0.38.5...runner-executor-v0.38.6) (2026-12-22)
+
+
+### Bug Fixes
+
+* **runner:** preserve sandbox dns and confirmed agent oom failure reasons ([#58423](https://github.com/okou-ai/okou/issues/58423)) ([e3850b6](https://github.com/okou-ai/okou/commit/e3850b68f289813fabbea1a7502673ca9043056f)) [#58416](https://github.com/okou-ai/okou/issues/58416)
+
+## [0.38.5](https://github.com/okou-ai/okou/compare/runner-executor-v0.38.4...runner-executor-v0.38.5) (2026-12-22)
+
+## [0.38.4](https://github.com/okou-ai/okou/compare/runner-executor-v0.38.3...runner-executor-v0.38.4) (2026-12-22)
+
+## [0.38.3](https://github.com/okou-ai/okou/compare/runner-executor-v0.38.2...runner-executor-v0.38.3) (2026-12-21)
+
+
+### Bug Fixes
+
+* **runner:** keep guest telemetry available during cooperative cancellation ([#58221](https://github.com/okou-ai/okou/issues/58221)) ([95102ce](https://github.com/okou-ai/okou/commit/95102cee073e7d231cbd2cda6d14b82c3f292f74))
+
+
+### Refactoring
+
+* retire seven feature switches including computers at full rollout ([#58202](https://github.com/okou-ai/okou/issues/58202)) ([f250e28](https://github.com/okou-ai/okou/commit/f250e281ae81e9eaa40d9ba6ce5500fb65ef22b4))
+
+## [0.38.2](https://github.com/okou-ai/okou/compare/runner-executor-v0.38.1...runner-executor-v0.38.2) (2026-12-21)
+
+## [0.38.1](https://github.com/okou-ai/okou/compare/runner-executor-v0.38.0...runner-executor-v0.38.1) (2026-12-21)
+
 ## [0.38.0](https://github.com/okou-ai/okou/compare/runner-executor-v0.37.8...runner-executor-v0.38.0) (2026-12-20)
 
 

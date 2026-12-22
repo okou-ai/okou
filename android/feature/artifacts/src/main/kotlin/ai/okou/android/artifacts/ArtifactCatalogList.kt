@@ -357,12 +357,12 @@ private fun ArtifactRow(
         segmented = segmented,
         leading = { ArtifactThumbnail(item, model) },
     ) {
-        Text(stringResource(UiR.string.artifact_metadata, stringResource(item.kind.label()), date))
+        Text(stringResource(UiR.string.okou_metadata, stringResource(item.kind.label()), date))
     }
 }
 
 @Composable
-fun ArtifactCatalogModel.rememberThumbnail(
+internal fun ArtifactCatalogModel.rememberThumbnail(
     url: String,
     item: ArtifactItem?,
     accessVersion: String? = null,
@@ -512,7 +512,7 @@ fun ArtifactCatalogFailure.label(chatResources: Boolean = false): Int =
             if (chatResources) R.string.chat_resources_load_failed
             else R.string.artifact_catalog_load_failed
         ArtifactCatalogFailure.Refresh -> R.string.artifact_catalog_refresh_failed
-        ArtifactCatalogFailure.More -> R.string.artifact_catalog_page_failed
+        ArtifactCatalogFailure.More -> UiR.string.okou_load_more_failed
         ArtifactCatalogFailure.Denied -> R.string.artifact_catalog_access_denied
         ArtifactCatalogFailure.Missing -> R.string.artifact_catalog_missing
         ArtifactCatalogFailure.ChatUnavailable -> UiR.string.history_missing

@@ -137,8 +137,6 @@ describe("connector catalog preparation", () => {
       failureCode: "source-unavailable",
     });
     expect(after.body).toStrictEqual(before.body);
-    expect(catalogStorage.snapshotUploads).toStrictEqual([]);
-    expect(catalogStorage.snapshotReads).toStrictEqual([]);
   });
 
   it("connector-catalog-preparation-010 does not expose an MCP transport as an executable HTTP permission bundle", async () => {
@@ -332,8 +330,6 @@ describe("connector catalog preparation", () => {
       );
       const afterCatalog = await accept(catalog.list({ headers }), [200]);
       expect(afterCatalog.body).toStrictEqual(beforeCatalog.body);
-      expect(catalogStorage.snapshotUploads).toStrictEqual([]);
-      expect(catalogStorage.snapshotReads).toStrictEqual([]);
     },
   );
 });

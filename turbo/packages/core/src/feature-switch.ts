@@ -48,31 +48,12 @@ export interface FeatureSwitchContext {
  * Registry of all feature switches
  */
 const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
-  [FeatureSwitchKey.OnDemandConnectorSkills]: {
-    maintainer: "ethan@okou.ai",
-    description:
-      "Suggest relevant connected skills in the background and load them on demand.",
-    enabled: true,
-  },
-  [FeatureSwitchKey.ForYouInnerVoice]: {
-    maintainer: "ethan@okou.ai",
-    description:
-      "Quietly remind Okou to keep For You suggestions up to date when work continues in the linked chat.",
-    enabled: false,
-    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
-  },
   [FeatureSwitchKey.ForYouReflection]: {
     maintainer: "ethan@okou.ai",
     description:
       "With Proactive Suggestions on, let Okou write a personal reflection from Memory and show it when you finish For You.",
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
-  },
-  [FeatureSwitchKey.SessionOutputRpc]: {
-    maintainer: "ethan@okou.ai",
-    description:
-      "Stream assistant replies directly from the Runner through Ably.",
-    enabled: true,
   },
   [FeatureSwitchKey.SessionRestore]: {
     maintainer: "liangyou@okou.ai",
@@ -93,31 +74,16 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
-  [FeatureSwitchKey.WebsiteMotionPreviews]: {
-    maintainer: "bingjie@okou.ai",
-    description:
-      "Play muted previews of visible website templates in the composer.",
-    enabled: false,
-    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
-  },
   [FeatureSwitchKey.ComposerWebsiteCategories]: {
     maintainer: "bingjie@okou.ai",
     description:
-      "Browse website examples by purpose and search them in the composer tray.",
-    enabled: false,
-    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
-  },
-  [FeatureSwitchKey.Computers]: {
-    maintainer: "ethan@okou.ai",
-    description:
-      "Manage personal and shared computers, view active Okou Computers, open connections in the chat sidebar, and choose projects above the composer.",
+      "Filter website examples by purpose, search them, and autoplay muted previews on visible cards.",
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
   [FeatureSwitchKey.ChatForms]: {
     maintainer: "bingjie@okou.ai",
-    description:
-      "Let agents ask questions with inline forms in chat, including asynchronous Codex questions.",
+    description: "Let agents create inline forms and option cards in chat.",
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
@@ -141,21 +107,16 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
       "Record versioned research, generation, and authenticated completion observations in Axiom.",
     enabled: true,
   },
-  [FeatureSwitchKey.RemoteBatchApproval]: {
-    maintainer: "ethan@okou.ai",
+  [FeatureSwitchKey.IosComposerComputers]: {
+    maintainer: "lancy@okou.ai",
+    description: "Open Computers below Connectors in Add to chat on iOS.",
+    enabled: false,
+  },
+  [FeatureSwitchKey.OkouChromeExtension]: {
+    maintainer: "lancy@okou.ai",
     description:
-      "Review and approve remote access to multiple computer services together.",
-    enabled: true,
-  },
-  [FeatureSwitchKey.MailBatchSend]: {
-    maintainer: "bingjie@okou.ai",
-    description: "Review and send multiple email drafts in one card.",
-    enabled: true,
-  },
-  [FeatureSwitchKey.MailBounceStatus]: {
-    maintainer: "bingjie@okou.ai",
-    description: "Check emails sent through Gmail for bounced recipients.",
-    enabled: true,
+      "Use Chrome profiles on a Mac through Okou Desktop with Computer Control.",
+    enabled: false,
   },
   [FeatureSwitchKey.OkouAnimatedAvatar]: {
     maintainer: "tongx@okou.ai",
@@ -168,13 +129,6 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     maintainer: "bingjie@okou.ai",
     description:
       "Render static HTML, CSS, and SVG blocks in chat replies and Markdown reports, including PDF exports.",
-    enabled: false,
-    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
-  },
-  [FeatureSwitchKey.MarkdownFootnotes]: {
-    maintainer: "bingjie@okou.ai",
-    description:
-      "Render Markdown footnote references and definitions in chats, document previews, and PDF exports.",
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
@@ -191,6 +145,13 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
       "Open each chat reply with the agent's avatar and name inside the reading column, and pick messages to share from a checkbox column beside them.",
     enabled: false,
   },
+  [FeatureSwitchKey.UnarchiveIntegrationReplies]: {
+    maintainer: "yuma@okou.ai",
+    description:
+      "Bring archived chats back to the chat list when Okou replies through an integration. Muted chats stay archived.",
+    enabled: false,
+    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
+  },
   [FeatureSwitchKey.CloudBrowserPanel]: {
     maintainer: "tongx@okou.ai",
     description:
@@ -204,17 +165,18 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     enabled: false,
     enabledUserHashes: ["4b458f22"],
   },
-  [FeatureSwitchKey.AccountSettingsDialog]: {
-    maintainer: "ethan@okou.ai",
-    description:
-      "Open account settings in a Clerk dialog from the account menu and mobile Me page.",
-    enabled: true,
-  },
   [FeatureSwitchKey.AuditPermissions]: {
     maintainer: "tongx@okou.ai",
     description:
       "Show current connector and device permissions in Settings under Access history.",
     enabled: true,
+  },
+  [FeatureSwitchKey.AuditPermissionSearch]: {
+    maintainer: "tongx@okou.ai",
+    description:
+      "Search connectors and devices on the Current permissions tab in Settings > Audit Logs.",
+    enabled: false,
+    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
   [FeatureSwitchKey.SubscriptionLinkingEntry]: {
     maintainer: "tongx@okou.ai",
@@ -284,6 +246,12 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     description: "Connect Gmail through Google's official MCP server.",
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
+  },
+  [FeatureSwitchKey.GmailFilterScope]: {
+    maintainer: "yuma@okou.ai",
+    description:
+      "Request filter access when connecting or reconnecting Gmail or Gmail MCP.",
+    enabled: false,
   },
   [FeatureSwitchKey.GoogleOAuthRemediation]: {
     maintainer: "yuma@okou.ai",

@@ -4,6 +4,9 @@ import ai.okou.android.CopyFeedbackNotice
 import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.OkouTheme
 import ai.okou.android.state.SavedStatePolicy
+import ai.okou.android.web.AuthenticatedWebOpener
+import ai.okou.android.web.LocalAuthenticatedWebOpener
+import android.content.Intent
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
 import android.net.Uri
@@ -11,6 +14,7 @@ import android.os.Bundle
 import android.os.Parcelable
 import android.text.TextPaint
 import androidx.activity.ComponentActivity
+import androidx.browser.customtabs.CustomTabsIntent
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
@@ -45,11 +49,12 @@ import androidx.test.platform.app.InstrumentationRegistry
 import java.io.Closeable
 import java.io.File
 import java.io.IOException
-import java.lang.reflect.Field
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
+import okhttp3.HttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrl
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
@@ -61,6 +66,7 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
 @OptIn(ExperimentalTestApi::class)
@@ -104,6 +110,7 @@ internal class ArtifactPdfViewerTest {
         opener: (suspend (Uri, String?) -> PdfDocument)? = null,
         unlock: Boolean? = null,
         launcher: ((PdfExternalLink) -> Boolean)? = null,
+        authenticatedWebOpener: AuthenticatedWebOpener? = null,
         interactive: (() -> Boolean)? = null,
         dark: (() -> Boolean)? = null,
         visible: () -> Boolean = { true },
@@ -120,6 +127,9 @@ internal class ArtifactPdfViewerTest {
                 if (documentOpener != null) add(LocalPdfDocumentOpener provides documentOpener)
                 if (unlock != null) add(LocalPdfPasswordUnlockSupported provides unlock)
                 if (linkLauncher != null) add(LocalPdfExternalLinkLauncher provides linkLauncher)
+                if (authenticatedWebOpener != null) {
+                    add(LocalAuthenticatedWebOpener provides authenticatedWebOpener)
+                }
             }
             val body: @Composable () -> Unit = {
                 CompositionLocalProvider(*locals.toTypedArray()) {
@@ -145,6 +155,7 @@ internal class ArtifactPdfViewerTest {
         content: String = "%PDF-1.7",
         pages: Int = 2,
         launcher: ((PdfExternalLink) -> Boolean)? = null,
+        authenticatedWebOpener: AuthenticatedWebOpener? = null,
         dark: (() -> Boolean)? = null,
         visible: () -> Boolean = { true },
         chrome: @Composable () -> ViewerPageChrome = { ViewerPageChrome() },
@@ -155,6 +166,7 @@ internal class ArtifactPdfViewerTest {
             name,
             opener = { _, _ -> handle.document },
             launcher = launcher,
+            authenticatedWebOpener = authenticatedWebOpener,
             dark = dark,
             visible = visible,
             chrome = chrome,
@@ -186,11 +198,6 @@ internal class ArtifactPdfViewerTest {
         input.performTextInput(password)
         clickText("Unlock")
     }
-
-    private fun requirePdfView(): PdfView =
-        checkNotNull(compose.runOnIdle { findPdfView(compose.activity.window.decorView) }) {
-            "Expected PdfView in hierarchy"
-        }
 
     private fun requireLinkListener(): PdfView.LinkClickListener =
         checkNotNull(
@@ -358,6 +365,39 @@ internal class ArtifactPdfViewerTest {
         clickExternalLink(listener, "javascript:alert(1)")
         waitForText("Couldn’t open this link.")
         assertNoText("Open link?")
+    }
+
+    @Test
+    fun confirmedFirstPartyLinkRoutesThroughAuthenticatedWebOpenerAndThirdPartyUsesCustomTabs() {
+        val openedInApp = mutableListOf<Pair<HttpUrl, String>>()
+        val opener =
+            AuthenticatedWebOpener(
+                canOpen = { it.host == "app.okou.ai" },
+                open = { target, title -> openedInApp += target to title },
+            )
+        openReadyPdf(
+            "routing.pdf",
+            authenticatedWebOpener = opener,
+            chrome = { ViewerPageChrome(shareSnackbar = remember { SnackbarHostState() }) },
+        )
+        val listener = requireLinkListener()
+        val activity = shadowOf(compose.activity)
+
+        clickExternalLink(listener, "https://app.okou.ai/settings/billing")
+        waitForText("Open link?")
+        clickText("Open")
+        compose.waitForIdle()
+        assertEquals(listOf("https://app.okou.ai/settings/billing".toHttpUrl() to ""), openedInApp)
+        assertNull(activity.nextStartedActivity)
+
+        clickExternalLink(listener, "https://example.com/guide")
+        waitForText("Open link?")
+        clickText("Open")
+        compose.waitForIdle()
+        val intent = checkNotNull(activity.nextStartedActivity)
+        assertEquals(Intent.ACTION_VIEW, intent.action)
+        assertEquals("https://example.com/guide", intent.dataString)
+        assertTrue(intent.hasExtra(CustomTabsIntent.EXTRA_SESSION))
     }
 
     @Test
@@ -602,7 +642,7 @@ internal class ArtifactPdfViewerTest {
         val handle = openReadyPdf("themed.pdf", dark = { darkMode.value })
 
         fun resolvedColors(): Pair<Int, Int> {
-            val view = requirePdfView()
+            val view = compose.requirePdfView()
             val bg = view.fastScrollPageIndicatorBackgroundDrawable as GradientDrawable
             assertNotNull(bg.color)
             assertFalse(bg.canApplyTheme())
@@ -624,7 +664,7 @@ internal class ArtifactPdfViewerTest {
     @Test
     fun largePdfDisablesPdfViewSavedStateAndStaysWithinActivityBudget() {
         val _ = openReadyPdf("large.pdf", pages = 2_500)
-        val pdfView = requirePdfView()
+        val pdfView = compose.requirePdfView()
         assertFalse(pdfView.isSaveEnabled)
         assertFalse(pdfView.isSaveFromParentEnabled)
 
@@ -707,12 +747,6 @@ internal class ArtifactPdfViewerTest {
         compose.waitForIdle()
         card.assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.LiveRegion))
     }
-
-    private fun readField(target: Any, match: (Field) -> Boolean): Any? =
-        target.javaClass.declaredFields
-            .firstOrNull(match)
-            ?.apply { isAccessible = true }
-            ?.get(target)
 
     private fun readFastScrollTextColor(view: PdfView): Int? {
         val scroller = view.fastScroller ?: return null

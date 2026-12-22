@@ -33,7 +33,7 @@ To cancel even under backpressure, the CLI writes the ID to the existing
 control socket or child stdin. IDs and records stay on the local machine.
 
 A Thread-addressed Sandbox uses one iroh endpoint per Run. Tickets bind
-the Thread, Run, endpoint, publication epoch and permitted target.
+the Thread, Run, endpoint and permitted service.
 
 ### Browser loopback adapter
 
@@ -69,10 +69,18 @@ using `bufferedAmount`. These messages stay on the local machine.
 
 ### Presence and access
 
+The host routes support two credential types under `/api/node-tunnel/v3`.
+A device sends its installation and runtime state to `register`. Its subsequent
+`state`, `realtime-token` and `unregister` requests carry `hostId` and
+`connectionGeneration` in the body. The same device credential or Desktop
+session must authorize that generation on both these routes and the installed
+`/api/computer-use/hosts` routes. Thread endpoints use the assignment and
+endpoint proof described below. Neither credential can substitute for the other.
+
 Registration returns a generation-specific `v3Channel`. The host authenticates
 with the API to attach and publish presence.
 Ably owns online status and reconnects. Notifications carry no grants,
-credentials or operation payloads. Each new session requires an attached
+credentials or operation payloads. Each new device session requires an attached
 host and a fresh generation-bound access check with the API.
 
 The API excludes hosts below their product's minimum version from new
@@ -96,7 +104,7 @@ relevant counters on admission and throughout the session. A counter advances
 in the same statement as the corresponding revocation, so a rapid regrant
 cannot restore an old ticket. Removing a recipient retires the member ID,
 including for interactive sessions. Interactive access is independent of
-agent service grants. Sandbox tickets use their publication's authorization.
+agent service grants. Sandbox streams require a live local publication.
 
 Interactive streams require `streamGrants: true`. The browser sends
 `connectionId`, `sessionId` and `operation` (`terminal` or `desktop`) to
@@ -116,19 +124,23 @@ Use `POST /api/node-tunnel/v3/connect` to obtain the signed ticket, endpoint
 ID and routes. The caller must request `service=control` or
 `service=network`. The API checks grants and signs one service in `scope`
 with an explicit `operations` allowlist. The welcome advertises that service.
-Sandbox tickets carry the exact allowed target directly.
+Thread dials use `service=sandbox`. A Sandbox network ticket carries the same
+`svc:network` scope and `tcp` operation as a device, plus the Run binding.
+Agent, Context and exact-port tickets name the authorized target directly.
 
 For a new dial, native agents and verified loopback adapters can use registered
 direct addresses if the relay directory is unavailable. Browser WASM needs a
-current relay grant. Renew on the same connection with the original service
-and `renewEndpoint=<endpoint ID>`. The API verifies current access and the
-endpoint again and returns a ticket without fetching new routes or relay
-credentials.
+current relay grant. Device clients renew on the same connection with the
+original service and `renewEndpoint=<endpoint ID>`. The API verifies current
+access and the endpoint again and returns a ticket without fetching new
+routes or relay credentials. Thread clients repeat the original Sandbox dial
+request on demand and check the Thread, Run and endpoint before sending
+`reauth` on the existing connection.
 
-| Service       | Operations                                                        | Example stream header                                                   |
-| ------------- | ----------------------------------------------------------------- | ----------------------------------------------------------------------- |
-| `svc:control` | `exec`, `fs`, `terminal`, `desktop`, `resources`, internal `meta` | `{"target":"svc:control","operation":"fs"}`                             |
-| `svc:network` | `tcp`                                                             | `{"target":"svc:network","operation":"tcp","address":"127.0.0.1:8080"}` |
+| Service       | Operations                                                                            | Example stream header                                                   |
+| ------------- | ------------------------------------------------------------------------------------- | ----------------------------------------------------------------------- |
+| `svc:control` | `exec`, `fs`, `terminal`, `desktop`, `resources`, `meta`, `chrome-profiles`, `chrome` | `{"target":"svc:control","operation":"fs"}`                             |
+| `svc:network` | `tcp`                                                                                 | `{"target":"svc:network","operation":"tcp","address":"127.0.0.1:8080"}` |
 
 Both sides use the existing framing and operation payloads. The Node checks
 the signed operation before dispatch. The browser and an agent have different
@@ -154,6 +166,66 @@ adds `remoteService=control|network`. Installed iOS versions that ignore the
 scope confirm device-wide access for the current recipient. Explicit denials
 and longer grants are retained. Device management surfaces expose Control,
 with Network available through the CLI and explicit requests.
+
+### Chrome operations
+
+Each Chrome session has a single signed Control operation. Web clients may
+only request `chrome-profiles`. Both operations use the effective agent grant,
+including its original deadline and revocation version. The API checks
+`okouChromeExtension` and `node.chrome.v2` on issue and renewal. A Desktop
+that has both system permissions advertises this capability after the
+bundled Node acknowledges the local Native Messaging listener. The Node
+closes active Chrome streams on ticket expiry even if the grant is longer.
+
+After `opened`, frames contain a four-byte big-endian length and UTF-8 JSON.
+The maximum request size is 64 KiB and the maximum reply size is 1 MiB.
+`chrome-profiles` sends one array of profile summaries and ends. A `chrome`
+stream starts with `tabs` for one profile, `action` for one operation, or
+`bind` with its profile ID and
+either an opaque tab handle or a request for a new tab. Binding pins the
+stream to one connection generation. Further frames are method and parameter
+pairs with one outstanding request at a time. The extension reconstructs
+supported actions on that tab. Closing the stream releases the debugger
+without closing the tab. A reconnect requires a new binding.
+
+The Native Messaging protocol version is 2. The API includes `chrome_run` in
+the signed agent ticket for `svc:chrome`. Renewals must preserve this identity.
+The Node supplies it to the extension for both bindings and actions. A stream
+label or caller-provided thread ID cannot authorize access to task state.
+
+For a bound tab, the CLI may opt in to chunked snapshots by including
+`okouSnapshotChunks: true` in `Accessibility.getFullAXTree` parameters. The
+extension consumes the option locally. A complete native reply of at most
+1,000,000 UTF-8 bytes keeps the ordinary single-response format. An older
+extension ignores the option. Without opt-in, the size limit still applies.
+
+For larger replies, the extension retains one filtered `{nodes}` JSON value
+per binding (up to 16 MiB) and returns `{snapshotId, offset, total, chunk, done}`.
+Each `chunk` encodes 384 KiB of bytes as Base64, except for the shorter final
+block. The CLI requests the next block with `Okou.readSnapshotChunk` and
+`{snapshotId, offset}` on the same stream. Offsets and totals count decoded
+bytes. The CLI verifies the sequence and decodes UTF-8 only after receiving
+the entire snapshot. Completion, a new snapshot, navigation, release or a
+60-second expiry discards the retained bytes. A failed read never resumes
+against another document.
+
+An action begins with `{kind: "action", profileId, op, args}`. Node assigns
+a binding and pins it to this profile connection. The extension validates
+the operation and fields before dispatch. A reply ends with `result` or
+`error`, or includes one continuation in `next`.
+
+| next | Caller frame | Meaning |
+| --- | --- | --- |
+| `approve` | `{}` | Wait for a decision from the extension panel |
+| `wait` | `{}` | Poll the outstanding operation |
+| `write` | `{offset, chunk}` | Send base64 bytes at the requested byte offset |
+| `read` | `{offset}` | Acknowledge bytes received and request more |
+
+Only the offset and chunk pass through on continuations. The final read
+includes a byte count. Closing a stream cancels pending consent and frees
+transfer state. The action channel cannot invoke arbitrary debugger methods,
+supply executable code, or read a Mac path. Use `capabilities.get` to list
+the available actions and their fields.
 
 ## Session
 
@@ -194,9 +266,15 @@ opening target streams. On failure the node sends `error` and closes the link.
 }
 ```
 
-`kind` is `desktop`, `standalone` or `sandbox`. The `services` array contains
-one entry. A device advertises `svc:control` or `svc:network`. A Sandbox
-advertises its authorized target.
+`kind` is `desktop`, `standalone`, `android` or `sandbox`. The directory's
+`hostKind` identifies the host independently of its connection category.
+The `services` array contains one entry unless an Android host has no matching
+handler, in which case it is empty. A device advertises `svc:control` or
+`svc:network`. A Sandbox advertises its authorized service.
+
+The `node.android.v1` profile requires `node.tunnel.v3`, `node.v3.presence.v1`
+and `node.service.v1`. The profile does not authorize operations or imply
+desktop resources.
 
 ```json
 { "type": "error", "code": "ticket_expired", "message": "Ticket expired" }
@@ -262,7 +340,7 @@ base64url(header) "." base64url(payload) "." base64url(signature)
 | `sub`            | `<orgId>:<userId>`, suffixed with `:<access_exp>` for time-limited access |
 | `owner`          | Optional true for interactive sessions. Also adds `:owner` to `sub`.      |
 | `access_exp`     | Optional absolute grant deadline in Unix seconds                          |
-| `scope`          | One device service or one exact Sandbox target                            |
+| `scope`          | One device or Sandbox service                                             |
 | `iat`            | Issued-at, Unix seconds                                                   |
 | `exp`            | Expiry in Unix seconds, at most 60 seconds for Sandbox tickets            |
 | `jti`            | Unique ticket ID                                                          |
@@ -343,10 +421,13 @@ authorized by a ticket, the application protocol starts immediately after
 The first application bytes from the node are ASCII `OKS2`. The browser sends a capability
 byte (bit 0 AVC, bit 1 HEVC, bit 2 direct video). At least one video
 codec must be offered. Bits 3–4 select the capture ceiling. Zero preserves
-the automatic choice, 1 requests 1920 × 1080, 2 requests 2560 × 1440 and 3
+the legacy transport default, 1 requests 1920 × 1080, 2 requests 2560 × 1440 and 3
 requests 3840 × 2160. Fit the source within both bounds without upscaling
-or changing the host display. Keep bits 5–7 zero. Changing the ceiling
-requires a fresh desktop stream.
+or changing the host display. Bit 5 opts into display switching only when
+`welcome.screenFeatures` includes `displaySwitch`. Bit 6 requires bit 5
+and the advertised `videoFeedback` feature. Keep bit 7 zero.
+The viewer defaults to 1080p and offers 1080p, 1440p and 4K. Changing the
+ceiling requires a fresh desktop stream. Bandwidth feedback never changes it.
 
 The node replies with
 big-endian u16 width and height, u8 codec (1 AVC, 2 HEVC) and u8 local
@@ -378,13 +459,29 @@ opens the window for more pictures. The window holds one picture plus a
 minimum round trip of pictures at the current cadence, up to the six-picture
 limit. The host uses the selected iroh path's congestion window and excess
 round-trip time to adjust encoder bitrate and cadence after the next decode.
-Changing paths resets the latency baseline. Resolution stays fixed for the
-session.
+Changing paths resets the latency baseline. The codec and capture ceiling
+stay fixed for the session.
 
 The V3 host selects mode V on the private helper pipe. After the first
 picture, each G command permits one more encode of the latest raw frame.
 Input processing continues while the encoder waits. These commands stay
-local to the host. The browser continues to use command 0.
+local to the host.
+
+With bit 6, downstream kind 5 carries one timed delta. Its payload is a
+big-endian u32 access unit length, the access unit and enough trailing
+zeroes to bring the body after the length to at least 28 KiB. Only the
+access unit reaches the decoder. Measure from reading the length to
+receiving the body, including padding. On decode, send command 7 with
+the elapsed time in big-endian u32 microseconds in place of command 0.
+Both commands retire one picture in FIFO order. A timed delta consumes
+one ordinary picture credit.
+
+The sender samples deltas of at least 8 KiB, at most one probe outstanding.
+It normally waits 1.35 seconds between probes. A low sample schedules a
+retest after 130 ms. Two low samples within 950 ms temporarily cap the
+encoder budget at the higher reading. Ignore zero duration and buffered
+reads at or above 90 Mbps. The cap expires after 2.7 seconds and clears
+when the selected path or capture epoch changes.
 
 The tunnel `welcome` advertises `resolution` and `clipboard`
 in `screenFeatures` for screen sessions. These are baseline capabilities.
@@ -402,6 +499,57 @@ Preserve button and key transitions in order.
 An iroh relay sees routing metadata, sizes and timing. View-only mode
 governs browser input and grants no authorization. Closing the stream
 closes the helper pipes. Loss of Mac screen permissions ends active capture.
+
+### Display switching
+
+A desktop grant lets the owner or current sharing recipient select one
+authorized display. Switching keeps the same session, grant and revocation
+checks. A Wayland portal offers only the sources approved for that session.
+Adding another source outside that grant requires reconnecting for consent.
+The portal grant supplies logical input coordinates. If the source changes
+pixel dimensions or its aspect ratio conflicts with the grant, the helper
+stops input and ends the stream. Reconnect to obtain a fresh mapping.
+Without bit 5 the initial geometry stays fixed and no extension packets
+or commands are sent.
+
+With bit 5 the host sends downstream kind 4 after the probe, after every
+selection and whenever the authorized display list or mapping changes.
+It contains the following big-endian fields, with no padding.
+
+| Field        | Format                  | Meaning                                                                             |
+| ------------ | ----------------------- | ----------------------------------------------------------------------------------- |
+| Epoch        | u32                     | Starts at 1. Increments on every selection or change to the active capture mapping. |
+| Selection    | u32                     | Number of SELECT commands processed, initially zero.                                |
+| Active       | u32                     | Active display ID or zero when paused.                                              |
+| Capture size | u16, u16                | Encoded width and height within the negotiated ceiling, both zero when paused.      |
+| Displays     | 0–64 records of 9 bytes | Nonzero u32 ID, u16 logical width, u16 logical height, u8 primary flag (0 or 1).    |
+
+Display IDs are unique within the stream and retired on removal. The
+payload length is 16 + 9 × the record count. A catalog-only update keeps
+the epoch, decoder, selection and input mapping intact. On loss of the
+active source, release held input and pause until an explicit selection,
+even when a single display remains.
+
+- Upstream command 4 (SELECT, u32 ID) requests a listed source. A target
+  that has disappeared leaves the previous source selected if still present.
+  Each request gets a fresh epoch, including stale requests. The viewer
+  stops input on selection and ignores superseded responses.
+- Upstream command 6 (READY, u32 epoch) follows retirement of the previous
+  decoder and its outstanding acknowledgements. Send it once for a new
+  active epoch after processing all pending selections. The host ignores
+  stale READY commands and gates capture and input until a matching READY.
+  This ordered boundary retires earlier frame credits and resets pacing.
+  The first picture must be a key frame with decoder parameters. Enable
+  input only after the replacement picture is displayed, retaining view-only
+  mode. Display packets do not consume picture credits.
+
+With bit 6 the host can extend the periodic key-frame interval to 30
+nominal seconds. On a decoder error or 750 ms without output while pictures
+are pending, the viewer sends one SELECT for the active source. It pauses
+input and discards old pictures without ACK until the matching epoch.
+READY reclaims outstanding credits. Reuse the canvas and reset the decoder
+only for an unchanged source and size. Recreate a closed decoder. A failed
+replacement key frame or a 10-second recovery timeout ends the stream.
 
 ### Clipboard
 
@@ -513,8 +661,11 @@ Revocation and explicit grant deadlines still end them. Reconnect with a fresh g
 after an uncertain outcome.
 
 Frames use a big-endian u32 length and at most
-64 KiB of UTF-8 JSON with a `type` discriminator. Send `list` for `ids`,
-`create` for a new controlling view or `attach` with an `id` to watch.
+64 KiB of UTF-8 JSON with a `type` discriminator. Send `list` for `ids`
+and optional `titles`. The first `list` subscribes this stream until it closes.
+The node pushes the latest full list on creation, removal and OSC title changes.
+Another `list` requests a fresh snapshot without adding a subscription.
+Send `create` for a new controlling view or `attach` with an `id` to watch.
 The host atomically subscribes and sends `snapshot` (id, cols, rows),
 base64 `output` frames (data) for the current screen, then `control`
 (control boolean) and live output. The current view may `take` control.
@@ -718,7 +869,10 @@ The request carries only `irohTransport`. Use the same endpoint proof as a
 device, replacing the installation ID in the signed message with
 `thread:<threadId>:<runId>:<runnerId>:<heartbeatGeneration>` from the signed
 Run claims. The API checks those claims against the currently running,
-attached Run. Refreshes can update hints for the same endpoint. Withdraw an
+attached Run. `POST /api/node-tunnel/v3/state` accepts the same signed body
+and updates only a currently registered endpoint. Use it for address and
+relay credential changes. Older Guests can still repeat `register` to
+refresh hints for the same endpoint. Withdraw an
 endpoint by sending its `endpointId` to `POST /api/node-tunnel/v3/unregister`
 before registering a replacement. Reassignment clears the binding.
 
@@ -728,37 +882,42 @@ credentials and `v3Channel`. Send the registered `endpointId` to
 rights on that instance's channel. Presence never grants tunnel access.
 
 `POST /api/node-tunnel/v3/connect?service=sandbox` accepts `threadId` and one
-exact `target`. Browser sessions can request only `svc:agent:context`.
+service in `target`. Browser sessions can request only `svc:agent:context`.
 A different eligible Run owned by the same user and organization can request
-a canonical `tcp://127.0.0.1:<port>` or, with `chat-event:write`, an agent
-target. The API checks presence and rechecks the Run assignments before
-signing. Tickets last at most 60 seconds and bind `aud` to the Thread ID,
-`runId` to the target Run, `eid` to its endpoint and `scope` to the exact target.
-They convey no device operations. A receiver must check all of those claims,
-isolate built-in Context from custom agent publishers and enforce the current
-local publication before opening a stream. A ticket alone cannot publish
-a service or authorize a replacement publisher.
+`svc:network` or an agent service. The API checks presence
+and rechecks the Run assignments before signing. Tickets last at most 60
+seconds and bind `aud` to the Thread ID, `runId` to the target Run, `eid` to
+its endpoint and `scope` to one service. They grant no device access.
+The receiver verifies those claims on admission and renewal. Built-in
+Context and custom agent sessions stay bound to their individual publishers.
 
 The Guest's existing child owns one in-memory key and the device host's relay
 and address watchers. It never starts a device loopback adapter. Only
 registration, changed hints or a relay credential rejection require a
 transport write. Local publication and withdrawal require no API requests.
 
-The local control socket owns all targets in one atomic publication.
-A new publication rotates a random, endpoint-wide `epoch` in Ably presence.
-The value is a UUID encoded as 32 lowercase hex digits. Presence carries
-no target names, ports or access rules. Reattach publishes the current
-value. The API copies that value into the signed ticket. Until the update
-arrives, new handshakes with a stale epoch fail closed, including unused
-tickets for a previous publisher at the same port. Established sessions
-stay bound to the original control socket. Closing it cancels those
-sessions and their forwarded streams. Reauthentication requires the
-current epoch and the original instance, principal and target.
+A TCP session can open streams to any currently published loopback port.
+Each OPEN carries `target: "svc:network"`, `operation: "tcp"` and a canonical
+`address: "127.0.0.1:<port>"`. The host checks the local registry before
+connecting and binds each stream to the publisher that owns its port.
+Closing a publishing socket withdraws its targets and cancels their streams.
+Other streams and the TCP session survive. Until ticket expiry, a new stream
+can reach a newly published port or a replacement publisher on the same Run.
+
+Presence advertises `tcpScope: true` when the host accepts network grants.
+A host without that capability can still serve exact requests. For
+`tcp://127.0.0.1:<port>` the API signs the exact target and the host echoes
+it in Welcome. Exact port, Agent and Context grants include the random
+publication `epoch` (32 lowercase hex digits) from presence. Each publication
+rotates the epoch. An exact grant with a stale epoch cannot start or renew
+a session. Network grants omit the epoch. Ably re-enters with the latest
+data after reconnect and never receives any port inventory.
 
 In the target Run, keep `okou remote publish --port 3000 --json` running.
 In the calling Run, use the returned Thread ID in
 `okou remote pipe 4000 --thread-id <thread-id> --remote-port 3000 --reason "Preview"`.
-New TCP connections share the session. A new stream near ticket expiry
+The CLI requests `svc:network` once and sends the destination port only
+when opening a stream. New TCP connections share the session. A new stream near ticket expiry
 requests a fresh ticket on demand. A different Run or endpoint requires
 a new pipe. With `--thread-id`, `--service svc:agent` addresses only a
 custom agent port. `--service svc:agent:context` selects the built-in

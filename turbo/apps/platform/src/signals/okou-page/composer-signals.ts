@@ -75,10 +75,7 @@ import {
   type WorkflowComposerSignals,
   type WorkflowComposerSubmissionSnapshot,
 } from "./tiptap-workflow-composer.ts";
-import {
-  createComposerConnectorSignals,
-  type ComposerConnectorSignals,
-} from "./connectors.ts";
+
 import {
   createComposerUiSignals,
   createTemplateRecommendationPreviewCommand,
@@ -87,7 +84,6 @@ import {
 import { buildComposerAdditionalInfo } from "./composer-additional-info.ts";
 import type { ComposerProjectSignals } from "../projects/composer-project.ts";
 import {
-  createConnectorCompletion,
   createComposerDraftActions,
   createComposerTemplatePreviewConfirmation,
   createComposerTemplateSelection,
@@ -156,7 +152,6 @@ type ComposerSuggestionSignals = Pick<
   | "closeSuggestionMenu$"
   | "setSlashHintMenuRef$"
   | "setComputerMentionHintMenuRef$"
-  | "setMentionHintMenuRef$"
   | "setArtifactMentionHintMenuRef$"
   | "clearSlashRange$"
   | "insertSlashText$"
@@ -311,8 +306,6 @@ export interface ComposerSignals {
   readonly feedback: WorkflowComposerSignals["feedback"];
   readonly workflow: ComposerWorkflowEditorSignals;
   readonly suggestion: ComposerSuggestionSignals;
-  readonly connector: ComposerConnectorSignals;
-  readonly connectorCompletion: ReturnType<typeof createConnectorCompletion>;
   readonly draft: ComposerDraftSignals;
   readonly model: ComposerModelSignals;
   readonly computer: ComposerComputerSignals;
@@ -351,7 +344,6 @@ interface CreateComposerSignalsOptions {
   readonly threadId?: string;
   readonly project?: ComposerProjectSignals;
   readonly voiceDraftTarget: string;
-  readonly connector?: ComposerConnectorSignals;
   readonly singleLineOnMobile: boolean;
   readonly forwardComposer: boolean;
   readonly modelSelection$: ComposerModelSignals["modelSelection$"];
@@ -538,7 +530,6 @@ function composerSuggestionSignals(
     closeSuggestionMenu$: composer.closeSuggestionMenu$,
     setSlashHintMenuRef$: composer.setSlashHintMenuRef$,
     setComputerMentionHintMenuRef$: composer.setComputerMentionHintMenuRef$,
-    setMentionHintMenuRef$: composer.setMentionHintMenuRef$,
     setArtifactMentionHintMenuRef$: composer.setArtifactMentionHintMenuRef$,
     clearSlashRange$: composer.clearSlashRange$,
     insertSlashText$: composer.insertSlashText$,
@@ -730,10 +721,8 @@ export function createComposerSignals(
     { voice, create, taskChips },
   );
   const fileInput = createComposerFileInputSignals();
-  const connector = options.connector ?? createComposerConnectorSignals();
   const draftSignals = composerDraftSignals(options.draft, fileInput);
   const annotation = createComposerAttachmentAnnotation(draft, draftSignals);
-  const completion = createConnectorCompletion(connector);
   const googleDrivePicker = createGoogleDrivePickerSignals({
     threadId: options.threadId,
     uploadAttachment$: draft.uploadAttachment$,
@@ -749,7 +738,6 @@ export function createComposerSignals(
     setup$: command(({ set }, signal: AbortSignal) => {
       set(create.restoreCheckout$, options.forwardComposer);
       set(voice.setup$, signal);
-      set(completion.registerConnectHost$, signal);
       if (!options.forwardComposer) {
         set(subscribeProjectSkillsRealtime$, signal);
       }
@@ -769,8 +757,6 @@ export function createComposerSignals(
       mentionSources.artifacts,
       mentionSources.workspaceFiles,
     ),
-    connector,
-    connectorCompletion: completion,
     draft: draftSignals,
     model: {
       ...ui.model,
@@ -1139,8 +1125,9 @@ function createSubmitCurrentInput({
           : undefined;
       const composerAdditionalInfo = buildComposerAdditionalInfo(
         mode,
-        get(create.presentationSlideCount$),
+        selection.slides,
         visualization,
+        selection.imageSize,
       );
       const additionalInfo = joinAdditionalInfo(
         callerAdditionalInfo,

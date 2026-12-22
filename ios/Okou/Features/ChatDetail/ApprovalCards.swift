@@ -93,9 +93,11 @@ final class ApprovalCardRegistry {
   private let didFail: @MainActor (Error) -> Void
 
   var stateStore: CCState.Store { graph }
-  private let remoteBatchEnabled: Computed<Bool>
-  let mailBatchEnabled: Computed<Bool>
-  let mailBounceEnabled: Computed<Bool>
+  private let gmailReviewEnabled: Computed<Bool>
+  private let mailIconLifetime = CCState.State(true)
+  private let mailIconTasks = LifecycleTasks()
+  private let gmailIcon: Computed<Task<ChatConnectorIcon?, Error>>
+  private let outlookIcon: Computed<Task<ChatConnectorIcon?, Error>>
   private let persistedEventIDs: Computed<Set<String>>?
   // Every draft card of this conversation reads within one mailbox budget, matching Web.
   private let mailDraftReads = MailDraftReadLimit(maxConcurrent: 8)
@@ -137,20 +139,35 @@ final class ApprovalCardRegistry {
     self.remoteDevices = remoteDevices
     self.didFail = didFail
     self.client = commands.approvalClient
+    let catalog = ChatComposerAccess(client: commands.approvalClient)
     self.didContinue = didContinue
     self.persistedEventIDs = persistedEventIDs
-    remoteBatchEnabled = Computed { get in
+    gmailReviewEnabled = Computed { get in
       guard let featureSwitches else { return false }
-      return try get(featureSwitches).switches?.isEnabled("remoteBatchApproval") == true
+      return try get(featureSwitches).switches?.isEnabled("_googleOAuthRemediation") == true
     }
-    mailBatchEnabled = Computed { get in
-      guard let featureSwitches else { return false }
-      return try get(featureSwitches).switches?.isEnabled("mailBatchSend") == true
+
+    // Cards share one catalog read per provider until this conversation closes.
+    let lifetime = mailIconLifetime
+    let tasks = mailIconTasks
+    func mailIcon(_ slug: String) -> Computed<Task<ChatConnectorIcon?, Error>> {
+      Computed { get, options in
+        guard try get(lifetime) else { throw CancellationError() }
+        let signal = options.signal
+        let task = Task { @MainActor in
+          try Task.checkCancellation()
+          let connector = try await catalog.catalogConnector(slug: slug)
+          try Task.checkCancellation()
+          try signal.checkCancellation()
+          return connector.icon
+        }
+        tasks.track(task)
+        signal.onCancel { task.cancel() }
+        return task
+      }
     }
-    mailBounceEnabled = Computed { get in
-      guard let featureSwitches else { return false }
-      return try get(featureSwitches).switches?.isEnabled("mailBounceStatus") == true
-    }
+    gmailIcon = mailIcon("gmail")
+    outlookIcon = mailIcon("outlook-mail")
   }
 
   var isBusy: Bool {
@@ -173,12 +190,16 @@ final class ApprovalCardRegistry {
       key, state: lifecycleState,
       make: {
         ElicitationStore(
-          form: form, commands: commands, graph: graph,
+          form: form, commands: commands, graph: graph, gmailReviewEnabled: gmailReviewEnabled,
           persistedEventIDs: persistedEventIDs, didFail: didFail, didContinue: didContinue,
           retain: { [weak self] card in self?.elicitations.retain(card, for: key) },
           release: { [weak self] in self?.elicitations.release(key) })
       },
       activate: { $0.activate() }, close: { $0.close() })
+    // Member links carry a target, not a draft. JSON key order doesn't change that target.
+    if form.requiresMemberConfirmation, card.form.requiresMemberConfirmation {
+      return card.form.grant == form.grant ? card : nil
+    }
     // One event ID cannot safely stand for two different prompts.
     return card.form == form ? card : nil
   }
@@ -188,13 +209,18 @@ final class ApprovalCardRegistry {
     return active ? .active : .inactive
   }
 
-  func mailDraft(_ id: String) -> MailDraftCardStore {
-    let card = resolveMailDraft(id)
-    card.retainStandaloneDemand()
-    return card
+  func mailBatchIcon(for batch: ChatMailDraftBatch?) -> Computed<Task<ChatConnectorIcon?, Error>>? {
+    guard let members = batch?.drafts, let provider = members.first?.provider,
+      members.allSatisfy({ $0.provider == provider })
+    else { return nil }
+    switch provider {
+    case "gmail": return gmailIcon
+    case "outlook": return outlookIcon
+    default: return nil
+    }
   }
 
-  private func resolveMailDraft(_ id: String) -> MailDraftCardStore {
+  func mailDraft(_ id: String) -> MailDraftCardStore {
     let key = id.lowercased()
     return mailDrafts.resolve(
       key, state: lifecycleState,
@@ -202,7 +228,7 @@ final class ApprovalCardRegistry {
         MailDraftCardStore(
           id: key, client: client, readLimit: mailDraftReads, graph: graph, didFail: didFail,
           didBeginMutation: { [weak self] card in self?.mailDrafts.retain(card, for: key) },
-          batchReadAdmission: { [weak self] in self?.allowsMailBatchReads == true })
+          gmailReviewEnabled: gmailReviewEnabled)
       },
       activate: { $0.activate() }, close: { $0.close() })
   }
@@ -222,13 +248,13 @@ final class ApprovalCardRegistry {
   ) -> MailDraftBatchStore {
     let key = action.batchID
     let memberIDs = Set(batch.drafts.map { $0.mailDraftId.lowercased() })
-    let cards = batch.drafts.map { resolveMailDraft($0.mailDraftId) }
+    let cards = batch.drafts.map { mailDraft($0.mailDraftId) }
     return mailDraftBatches.resolve(
       key, state: lifecycleState,
       make: {
         MailDraftBatchStore(
           action: action, title: batch.title, cards: cards, client: client, graph: graph,
-          enabled: mailBatchEnabled, didFail: didFail,
+          didFail: didFail,
           didBeginOperation: { [weak self] card in self?.mailDraftBatches.retain(card, for: key) },
           didEndOperation: { [weak self] in self?.mailDraftBatches.release(key) },
           didChangeBatch: { [weak self] in self?.invalidateMailBatchLinks(ids: memberIDs) })
@@ -239,13 +265,6 @@ final class ApprovalCardRegistry {
   private func invalidateMailBatchLinks(ids: Set<String>?) {
     guard !closed else { return }
     for link in mailDraftBatchLinks.liveCards() { link.invalidate(ids: ids) }
-  }
-
-  private var allowsMailBatchReads: Bool {
-    do { return try graph.get(mailBatchEnabled) } catch {
-      didFail(error)
-      return false
-    }
   }
 
   /// Existing live per-ID resources only: an event never registers arbitrary draft IDs.
@@ -347,7 +366,6 @@ final class ApprovalCardRegistry {
       make: {
         RemoteDeviceApprovalStore(
           action: action, resources: remoteDevices, graph: graph, thread: thread,
-          batchEnabled: remoteBatchEnabled,
           commands: commands, didContinue: didContinue, didFail: didFail,
           didInteract: { [weak self] card in self?.deviceApprovals.retain(card, for: action) })
       },
@@ -375,7 +393,8 @@ final class ApprovalCardRegistry {
     active = false
     deviceApprovals.forEachLive { $0.deactivate() }
     mailDraftBatchLinks.forEachLive { $0.deactivate() }
-    mailDraftBatches.forEachLive { $0.deactivate() }
+    // A dismissed Gmail prompt can synchronously release its batch from interactions.
+    for batch in mailDraftBatches.liveCards() { batch.deactivate() }
     mailDrafts.forEachLive { $0.deactivate() }
     computers.forEachLive { $0.deactivate() }
     browserSessions.forEachLive { $0.deactivate() }
@@ -398,7 +417,10 @@ final class ApprovalCardRegistry {
   }
 
   func close() {
+    guard !closed else { return }
     closed = true
+    mailIconTasks.close()
+    do { try graph.set(mailIconLifetime, false) } catch { didFail(error) }
     active = false
     deviceApprovals.closeAll { $0.deactivate() }
     mailDraftBatchLinks.closeAll { $0.close() }

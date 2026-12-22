@@ -1,4 +1,4 @@
-import { and, eq, inArray, sql } from "drizzle-orm";
+import { and, eq, exists, inArray, sql } from "drizzle-orm";
 import {
   connectorCatalog,
   connectorCatalogEntries,
@@ -39,6 +39,7 @@ import {
 } from "./connector-catalog-columns";
 import {
   nullableDriverValueDecoder,
+  pgBooleanDecoder,
   zodDriverValueDecoder,
 } from "../../lib/db-structured-result";
 import { db$ } from "../external/db";
@@ -222,7 +223,6 @@ export function connectorRuntimeAuthSelectionFromRows(
   const lookup = materializeConnectorRuntimeAuthLookup(source);
   const firewallCatalog =
     createAcceptedConnectorServerFirewallCatalogFromConnectors({
-      catalogIdentity: source.identity,
       connectors: source.connectors.flatMap(
         ({ slug, mcp, label, firewall }) => {
           return label === null || firewall === null
@@ -351,3 +351,50 @@ export function connectorRuntimeSlugSelectionFromRows(
     catalogIdentity: connectorCatalogSlugIdentityFromRows(rows),
   };
 }
+
+/** Binding keys narrow the read. Executable runtime methods still decide ownership. */
+export const readEnvironmentRuntimeSelection$ = command(
+  async ({ get }, environmentName: string, signal: AbortSignal) => {
+    // PostgreSQL jsonb cannot store NUL or unpaired surrogates as object keys.
+    const canBind =
+      !environmentName.includes("\0") &&
+      !/\p{Surrogate}/u.test(environmentName);
+    const db = get(db$);
+    const rows = await db
+      .select({
+        current: catalogIdentityColumns,
+        entry: connectorCatalogRuntimeColumns,
+        hasEntries: exists(
+          db
+            .select({ slug: connectorCatalogEntries.slug })
+            .from(connectorCatalogEntries)
+            .where(eq(connectorCatalogEntries.hash, connectorCatalog.hash)),
+        ).mapWith(pgBooleanDecoder),
+      })
+      .from(connectorCatalog)
+      .leftJoin(
+        connectorCatalogEntries,
+        and(
+          eq(connectorCatalogEntries.hash, connectorCatalog.hash),
+          canBind
+            ? sql`EXISTS (
+                SELECT 1 FROM jsonb_array_elements(${connectorCatalogEntries.authMethods}) AS method
+                WHERE (method->'access'->'envBindings') ? ${environmentName}
+              )`
+            : sql`false`,
+        ),
+      )
+      .where(currentCatalogSchema);
+    signal.throwIfAborted();
+    if (rows[0]?.hasEntries === false) {
+      throw new ExternalConnectorCatalogUnavailableError("missing_entries");
+    }
+    const connectorSlugs = rows.flatMap(({ entry }) => {
+      return entry ? [entry.slug] : [];
+    });
+    return connectorRuntimeSlugSelectionFromRows(
+      { connectorSlugs, metadataConnectorSlugs: [] },
+      rows,
+    );
+  },
+);

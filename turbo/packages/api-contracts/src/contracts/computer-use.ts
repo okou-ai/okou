@@ -407,3 +407,43 @@ export const computerUseSessionHostsContract = c.router({
     summary: "Synchronize workspace-scoped skills discovered on Desktop",
   },
 });
+
+// Device view of the shared host routes. Use the installed generation and
+// response shapes so a single host can transition between both URL families.
+export const deviceNodeContract = c.router({
+  register: {
+    ...computerUseSessionHostsContract.register,
+    path: "/api/node-tunnel/v3/register",
+    body: computerUseHostStartBodySchema.strict(),
+  },
+  state: {
+    method: "POST",
+    path: "/api/node-tunnel/v3/state",
+    headers: authHeadersSchema,
+    body: computerUseSessionHostsContract.state.body
+      .extend(sessionHostPathParamsSchema.shape)
+      .strict(),
+    responses: computerUseSessionHostsContract.state.responses,
+    summary: computerUseSessionHostsContract.state.summary,
+  },
+  realtimeToken: {
+    method: "POST",
+    path: "/api/node-tunnel/v3/realtime-token",
+    headers: authHeadersSchema,
+    body: computerUseSessionHostsContract.realtimeToken.body
+      .extend(sessionHostPathParamsSchema.shape)
+      .strict(),
+    responses: computerUseSessionHostsContract.realtimeToken.responses,
+    summary: computerUseSessionHostsContract.realtimeToken.summary,
+  },
+  unregister: {
+    method: "POST",
+    path: "/api/node-tunnel/v3/unregister",
+    headers: authHeadersSchema,
+    body: computerUseSessionHostsContract.stop.body
+      .extend(sessionHostPathParamsSchema.shape)
+      .strict(),
+    responses: computerUseSessionHostsContract.stop.responses,
+    summary: computerUseSessionHostsContract.stop.summary,
+  },
+});

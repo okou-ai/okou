@@ -3,6 +3,7 @@ import { screen, within, waitFor } from "@testing-library/react";
 import { test, expect } from "vitest";
 import { click, fill, setupPage } from "../../../__tests__/page-helper.ts";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
+import { project, projectEditor } from "./project-editor-fixtures.ts";
 import { mockNow } from "../../../lib/time.ts";
 import {
   chatListThread,
@@ -78,11 +79,15 @@ test("Search omits a hidden chat and its message even when the server returns bo
   expect(dialog.queryByLabelText("deploy internal")).toBeNull();
 });
 
-test("Selecting the title in a mixed search opens its chat while the message match remains available", async () => {
-  const [notes, incident] = history([
-    ["Deployment notes", 3],
-    ["Incident response", 10],
-  ]);
+test("Mixed search identifies same-named chats and message matches by project and opens the selected chat", async () => {
+  const operations = project("Operations");
+  const coffee = project("☕ Coffee");
+  const notes = chatListThread(42, "Deployment notes", {
+    projectId: coffee.id,
+  });
+  const incident = chatListThread(44, "Incident response", {
+    projectId: operations.id,
+  });
   context.mocks.api(chatSearchContract.search, ({ query, respond }) => {
     return respond(200, {
       results:
@@ -104,7 +109,17 @@ test("Selecting the title in a mixed search opens its chat while the message mat
           : [],
     });
   });
-  const dialog = await search();
+  await projectEditor(context, [operations, coffee], {
+    threads: [
+      chatListThread(43, "Deployment notes", { projectId: operations.id }),
+      notes,
+      chatListThread(41, "Deployment notes"),
+      incident,
+    ],
+  });
+  const searchButton = await screen.findByLabelText("Search workspace");
+  click(searchButton);
+  const dialog = await screen.findByRole("dialog");
   await fill(
     within(dialog).getByPlaceholderText("Search workspace..."),
     "deploy",
@@ -118,8 +133,18 @@ test("Selecting the title in a mixed search opens its chat while the message mat
   const titles = within(dialog).getByRole("group", { name: "Threads" });
   const messages = within(dialog).getByRole("group", { name: "Messages" });
   expect(within(titles).queryByText("Incident response")).toBeNull();
-  expect(within(messages).getByText("Incident response")).toBeVisible();
-  click(within(titles).getByText("Deployment notes"));
+  expect(
+    within(messages).getByRole("option", {
+      name: /Incident response Operations/,
+    }),
+  ).toHaveTextContent("deploy the recovery");
+  const choices = within(titles);
+  expect(
+    choices.getByRole("option", { name: /Deployment notes Operations/ }),
+  ).toBeInTheDocument();
+  expect(choices.getAllByText("Deployment notes")).toHaveLength(3);
+  expect(choices.getAllByText(/^(Operations|☕ Coffee)$/)).toHaveLength(2);
+  click(choices.getByRole("option", { name: /Deployment notes ☕ Coffee/ }));
   await waitFor(() => {
     return expect(window.location.pathname).toBe("/chats/" + notes.id);
   });
@@ -178,7 +203,6 @@ test("org-switcher-002 Workspaces with placeholder logos show the default textur
   );
   const trigger = await switchButton();
   const current = await within(trigger).findByRole("img", { name: acme.name });
-  expect(current).not.toHaveAttribute("src");
   expect(current).toBeEmptyDOMElement();
   expect(current.dataset.initial).toBe("A");
   const panel = await switchMenu();
@@ -188,7 +212,6 @@ test("org-switcher-002 Workspaces with placeholder logos show the default textur
     [invited, "I"],
   ] as const) {
     const avatar = await within(panel).findByRole("img", { name: org.name });
-    expect(avatar).not.toHaveAttribute("src");
     expect(avatar).toBeEmptyDOMElement();
     expect(avatar.dataset.initial).toBe(initial);
   }

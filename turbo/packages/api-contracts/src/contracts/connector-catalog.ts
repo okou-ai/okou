@@ -277,6 +277,18 @@ export const connectorCatalogContract = c.router({
     method: "GET",
     path: "/api/connector-catalog",
     headers: authHeadersSchema,
+    /**
+     * Without a filter this returns the whole catalog, for `okou connector list`
+     * and older CLIs. An API that predates the filters also returns the whole
+     * catalog, so callers select from the response themselves.
+     */
+    query: object({
+      /** Comma-separated connector slugs. */
+      connectorSlugs: string().min(1).optional(),
+      /** A slug or label, compared without case. */
+      selector: string().min(1).optional(),
+      generation: string().min(1).optional(),
+    }),
     responses: {
       200: publicConnectorCatalogListResponseSchema,
       401: apiErrorSchema,

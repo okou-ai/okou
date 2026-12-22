@@ -1,4 +1,6 @@
 import { command, computed } from "ccstate";
+import { union } from "zod";
+import { deviceNodeContract } from "@okouai/api-contracts/contracts/computer-use";
 import {
   and,
   eq,
@@ -24,7 +26,10 @@ import { authRoute } from "../auth/auth-route";
 import { setResHeader$ } from "../context/hono";
 import { bodyResultOf } from "../context/request";
 import { db$, writeDb$ } from "../external/db";
-import { createNodePresenceToken, threadNodeEpoch } from "../external/realtime";
+import {
+  createNodePresenceToken$,
+  threadNodePresence$,
+} from "../external/realtime";
 import type { RouteEntry } from "../route-entry";
 import {
   resolveIrohRelaySession$,
@@ -32,6 +37,7 @@ import {
 } from "../services/iroh-transport";
 import { nodeTicketPublicKeys, signNodeTicket } from "../services/node-ticket";
 import { sandboxNodeSources } from "../services/run-execution-defaults";
+import { deviceHostHandlers } from "./computer-use-session-hosts";
 
 const missing = notFound("No matching Thread node");
 const invalidSandboxIroh = {
@@ -105,72 +111,77 @@ function matchesEndpoint(endpointId: string) {
   return sql`${runs.irohTransport} ->> 'endpointId' = ${endpointId}`;
 }
 
-const register$ = command(async ({ get, set }, signal: AbortSignal) => {
-  set(setResHeader$, "Cache-Control", "private, no-store");
-  const dispatch = get(dispatch$);
-  if (!dispatch) {
-    return missing;
-  }
-  signal.throwIfAborted();
-  const body = await get(bodyResultOf(threadNodeContract.register));
-  signal.throwIfAborted();
-  if (!body.ok) {
-    return body.response;
-  }
-  const transport = verifyIrohTransportRegistration(
-    body.data.irohTransport,
-    dispatch.proofBinding,
-    Math.floor(now() / 1000),
-  );
-  if (!transport) {
-    return invalidSandboxIroh;
-  }
-  const { orgId, userId } = get(organizationAuthContext$);
-  const relay = await set(
-    resolveIrohRelaySession$,
-    { orgId, userId, targetRelayUrls: transport.relayUrls },
-    signal,
-  );
-  signal.throwIfAborted();
-  if (!relay) {
-    return irohRelayUnavailable;
-  }
-  // Refreshing the same endpoint is safe. A replacement requires an exact
-  // withdrawal or an assignment change, both of which clear the old binding.
-  const [registered] = await set(writeDb$)
-    .update(runs)
-    .set({ irohTransport: transport })
-    .where(
-      and(
-        dispatch.predicate,
-        or(isNull(runs.irohTransport), matchesEndpoint(transport.endpointId)),
-      ),
-    )
-    .returning({ runId: runs.runId });
-  signal.throwIfAborted();
-  if (!registered) {
-    return missing;
-  }
-  return {
-    status: 200 as const,
-    body: {
-      runId: dispatch.runId,
-      nodeId: dispatch.threadId,
-      v3Channel: channel(
-        dispatch.runId,
-        transport.endpointId,
-        dispatch.nodeAssignment,
-      ),
-      subject: `${orgId}:${userId}`,
-      keys: nodeTicketPublicKeys(),
-      irohRelays: [...relay.relayUrls],
-      irohRelayToken: relay.relayToken,
-    },
-  };
-});
+function registration(operation: "register" | "state") {
+  return command(async ({ get, set }, signal: AbortSignal) => {
+    const dispatch = get(dispatch$);
+    if (!dispatch) {
+      return missing;
+    }
+    signal.throwIfAborted();
+    const body = await get(bodyResultOf(threadNodeContract[operation]));
+    signal.throwIfAborted();
+    if (!body.ok) {
+      return body.response;
+    }
+    const transport = verifyIrohTransportRegistration(
+      body.data.irohTransport,
+      dispatch.proofBinding,
+      Math.floor(now() / 1000),
+    );
+    if (!transport) {
+      return invalidSandboxIroh;
+    }
+    const { orgId, userId } = get(organizationAuthContext$);
+    const relay = await set(
+      resolveIrohRelaySession$,
+      { orgId, userId, targetRelayUrls: transport.relayUrls },
+      signal,
+    );
+    signal.throwIfAborted();
+    if (!relay) {
+      return irohRelayUnavailable;
+    }
+    // Refreshing the same endpoint is safe. A replacement requires an exact
+    // withdrawal or an assignment change, both of which clear the old binding.
+    const [registered] = await set(writeDb$)
+      .update(runs)
+      .set({ irohTransport: transport })
+      .where(
+        and(
+          dispatch.predicate,
+          operation === "state"
+            ? matchesEndpoint(transport.endpointId)
+            : or(
+                isNull(runs.irohTransport),
+                matchesEndpoint(transport.endpointId),
+              ),
+        ),
+      )
+      .returning({ runId: runs.runId });
+    signal.throwIfAborted();
+    if (!registered) {
+      return missing;
+    }
+    return {
+      status: 200 as const,
+      body: {
+        runId: dispatch.runId,
+        nodeId: dispatch.threadId,
+        v3Channel: channel(
+          dispatch.runId,
+          transport.endpointId,
+          dispatch.nodeAssignment,
+        ),
+        subject: `${orgId}:${userId}`,
+        keys: nodeTicketPublicKeys(),
+        irohRelays: [...relay.relayUrls],
+        irohRelayToken: relay.relayToken,
+      },
+    };
+  });
+}
 
 const unregister$ = command(async ({ get, set }, signal: AbortSignal) => {
-  set(setResHeader$, "Cache-Control", "private, no-store");
   const dispatch = get(dispatch$);
   if (!dispatch) {
     return missing;
@@ -190,7 +201,6 @@ const unregister$ = command(async ({ get, set }, signal: AbortSignal) => {
 });
 
 const realtimeToken$ = command(async ({ get, set }, signal: AbortSignal) => {
-  set(setResHeader$, "Cache-Control", "private, no-store");
   const dispatch = get(dispatch$);
   if (!dispatch) {
     return missing;
@@ -210,7 +220,8 @@ const realtimeToken$ = command(async ({ get, set }, signal: AbortSignal) => {
   if (!registered) {
     return missing;
   }
-  const token = await createNodePresenceToken(
+  const token = await set(
+    createNodePresenceToken$,
     channel(dispatch.runId, endpointId, dispatch.nodeAssignment),
     get(organizationAuthContext$).userId,
     signal,
@@ -231,10 +242,7 @@ export const connectThreadNode$ = command(
     if (
       browser
         ? !threadNodeBrowserConnectSchema.safeParse(request).success
-        : !dispatch ||
-          auth.tokenType !== "agent" ||
-          (!request.target.startsWith("tcp://") &&
-            !auth.capabilities.includes("chat-event:write"))
+        : !dispatch || auth.tokenType !== "agent"
     ) {
       return missing;
     }
@@ -269,7 +277,8 @@ export const connectThreadNode$ = command(
       return missing;
     }
     const { endpointId, relayUrls, directAddrs } = node.transport;
-    const epoch = await threadNodeEpoch(
+    const presence = await set(
+      threadNodePresence$,
       channel(node.runId, endpointId, {
         runnerId: node.runnerId,
         heartbeatGeneration: node.generation,
@@ -278,7 +287,11 @@ export const connectThreadNode$ = command(
       signal,
     );
     signal.throwIfAborted();
-    if (!epoch) {
+    if (!presence) {
+      return missing;
+    }
+    const network = request.target === "svc:network";
+    if (network && !presence.network) {
       return missing;
     }
     const { orgId, userId } = auth;
@@ -315,8 +328,9 @@ export const connectThreadNode$ = command(
       orgId,
       userId,
       endpointId,
-      epoch,
-      scope: [request.target],
+      ...(network
+        ? ({ service: "network", scope: ["tcp"] } as const)
+        : ({ epoch: presence.epoch, scope: [request.target] } as const)),
       maxTtlSeconds: 60,
     });
     return {
@@ -340,19 +354,52 @@ export const connectThreadNode$ = command(
 const hostAuth = {
   requireOrganization: true,
   accept: ["agent"],
-  requiredCapability: "sandbox-node:publish",
+  agentAccess: "sandbox-node:publish",
 } as const;
+const threadHostHandlers: Readonly<typeof deviceHostHandlers> = {
+  register: authRoute(hostAuth, registration("register")),
+  state: authRoute(hostAuth, registration("state")),
+  unregister: authRoute(hostAuth, unregister$),
+  realtimeToken: authRoute(hostAuth, realtimeToken$),
+};
+
+function hostRoute(operation: keyof typeof threadHostHandlers): RouteEntry {
+  const device = deviceNodeContract[operation];
+  const thread = threadNodeContract[operation];
+  const route = {
+    ...thread,
+    body: union([thread.body, device.body]),
+    responses: {
+      ...device.responses,
+      ...thread.responses,
+      // The narrower device stop response includes hostId. Parse it before
+      // the Thread acknowledgement, which would strip that field.
+      200: union([device.responses[200], thread.responses[200]]),
+    },
+  };
+  const body$ = bodyResultOf(route);
+  return {
+    route,
+    handler: command(async ({ get, set }, signal: AbortSignal) => {
+      set(setResHeader$, "Cache-Control", "private, no-store");
+      const body = await get(body$);
+      signal.throwIfAborted();
+      if (!body.ok) {
+        return body.response;
+      }
+      // Strict, disjoint schemas select the required verifier. Never retry
+      // with another credential type if authentication fails.
+      const deviceBody = "hostId" in body.data || "installationId" in body.data;
+      return deviceBody
+        ? set(deviceHostHandlers[operation], signal)
+        : set(threadHostHandlers[operation], signal);
+    }),
+  };
+}
+
 export const threadNodeRoutes: readonly RouteEntry[] = [
-  {
-    route: threadNodeContract.register,
-    handler: authRoute(hostAuth, register$),
-  },
-  {
-    route: threadNodeContract.unregister,
-    handler: authRoute(hostAuth, unregister$),
-  },
-  {
-    route: threadNodeContract.realtimeToken,
-    handler: authRoute(hostAuth, realtimeToken$),
-  },
+  hostRoute("register"),
+  hostRoute("state"),
+  hostRoute("unregister"),
+  hostRoute("realtimeToken"),
 ];

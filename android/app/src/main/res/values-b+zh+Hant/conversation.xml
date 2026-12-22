@@ -13,8 +13,6 @@
     <string name="conversation_turn_continued">已由下一輪接續</string>
     <string name="conversation_replying">正在回覆</string>
     <string name="conversation_turn_done">已完成</string>
-    <string name="conversation_replies_expanded">已展開</string>
-    <string name="conversation_replies_collapsed">已收合</string>
     <string name="conversation_work_ongoing">正在工作</string>
     <string name="conversation_work_elapsed">已工作 %1$s</string>
     <string name="conversation_work_total">共工作 %1$s</string>
@@ -27,13 +25,6 @@
         <item quantity="other">%d 個步驟</item>
     </plurals>
     <string name="conversation_share_reply">分享回覆</string>
-    <string name="conversation_credit_usage">積分用量</string>
-    <string name="conversation_total_credits">總積分</string>
-    <string name="conversation_usage_avatar">數字人</string>
-    <string name="conversation_usage_data_search">資料搜尋</string>
-    <string name="conversation_usage_image_recognition">影像識別</string>
-    <string name="conversation_usage_translation">翻譯</string>
-    <string name="conversation_usage_unspecified">用量</string>
     <string name="conversation_view_run_logs">檢視執行日誌</string>
     <string name="conversation_copy_reply">複製回覆</string>
     <string name="conversation_reply_copied">已複製回覆</string>
@@ -77,4 +68,19 @@
     <plurals name="composer_quote_count">
         <item quantity="other">%1$d 段引用</item>
     </plurals>
+    <string name="response_feedback_good">回覆優秀</string>
+    <string name="response_feedback_bad">回覆不佳</string>
+    <string name="response_feedback_title">哪裡沒做好？</string>
+    <string name="response_feedback_reasons">原因（可選）</string>
+    <string name="response_feedback_formatting">排版不好</string>
+    <string name="response_feedback_inaccurate">結果不準確</string>
+    <string name="response_feedback_incomplete">內容不完整</string>
+    <string name="response_feedback_instructions">沒按要求</string>
+    <string name="response_feedback_other">其他</string>
+    <string name="response_feedback_slow">太慢或卡住</string>
+    <string name="response_feedback_comment">補充回饋（可選）</string>
+    <string name="response_feedback_count">%1$d / %2$d</string>
+    <string name="response_feedback_submit">提交回饋</string>
+    <string name="response_feedback_load_failed">無法載入回饋。</string>
+    <string name="response_feedback_save_failed">無法儲存回饋。</string>
 </resources>

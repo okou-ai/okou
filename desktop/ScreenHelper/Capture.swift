@@ -10,7 +10,7 @@ import VideoToolbox
 // for privacy permissions or opens a listener.
 @main
 enum ScreenHelper {
-  static func main() async throws {
+  @MainActor static func main() async throws {
     let operation = CommandLine.arguments.dropFirst().first
     if operation == "--register-host" || operation == "--check-host" {
       let app = URL(fileURLWithPath: CommandLine.arguments[0])
@@ -26,9 +26,21 @@ enum ScreenHelper {
       guard registered?.resolvingSymlinksInPath().path == app.path else { exit(1) }
       return
     }
+    if operation == "--watch-permissions" {
+      let events = PermissionEvents {
+        FileHandle.standardOutput.write(Data([1]))
+      }
+      guard let events else { exit(1) }
+      // Close the startup race after registration. EOF means the parent exited.
+      FileHandle.standardOutput.write(Data([1]))
+      await Task.detached { _ = readLine() }.value
+      events.stop()
+      return
+    }
     if operation == "--diagnose" {
       let session = CGSessionCopyCurrentDictionary() as? [String: Any]
-      let console = (session?["kCGSSessionUserIDKey"] as? NSNumber)?.uint32Value == getuid()
+      let console =
+        (session?["kCGSSessionUserIDKey"] as? NSNumber)?.uint32Value == getuid()
         && session?["kCGSessionLoginDoneKey"] as? Bool == true
         && session?["kCGSSessionOnConsoleKey"] as? Bool == true
       let state = [
@@ -58,76 +70,206 @@ enum ScreenHelper {
 
   @MainActor
   private static func capture(_ display: SCDisplay, flags: Int) async throws {
-    let fast = flags & 4 != 0
-    let fps = fast ? 120 : 60
-    let bounds = CGDisplayBounds(display.displayID)
-    let pixelWidth = CGFloat(
-      CGDisplayCopyDisplayMode(display.displayID)?.pixelWidth ?? display.width)
-    let limit: CGFloat
-    switch flags >> 3 {
-    case 0: limit = fast ? 2160 : 1080
-    case 1: limit = 1080
-    case 2: limit = 1440
-    case 3: limit = 2160
-    default: return
+    signal(SIGPIPE, SIG_IGN)
+    let session = DesktopSession(flags: flags)
+    try await session.run(initial: display)
+  }
+}
+
+extension DisplaySource {
+  fileprivate static func active() throws -> [DisplaySource] {
+    var ids = [CGDirectDisplayID](repeating: 0, count: 64)
+    var count: UInt32 = 0
+    guard CGGetActiveDisplayList(UInt32(ids.count), &ids, &count) == .success else {
+      throw CocoaError(.fileReadUnknown)
     }
-    let scale = min(
-      pixelWidth / bounds.width, (limit * 16 / 9) / bounds.width, limit / bounds.height)
-    let width = max(2, Int(bounds.width * scale) & ~1)
-    let height = max(2, Int(bounds.height * scale) & ~1)
+    return ids.prefix(Int(count)).compactMap { id in
+      let bounds = CGDisplayBounds(id)
+      guard CGDisplayMirrorsDisplay(id) == kCGNullDirectDisplay, !bounds.isEmpty else {
+        return nil
+      }
+      return DisplaySource(
+        id: id, bounds: bounds,
+        pixelWidth: CGDisplayCopyDisplayMode(id)?.pixelWidth ?? Int(bounds.width),
+        rotation: CGDisplayRotation(id))
+    }
+  }
+}
+
+@MainActor
+private final class DesktopSession {
+  private enum Event {
+    case command(String)
+    case refresh
+    case failed(UInt32)
+    case closed
+  }
+
+  private let flags: Int
+  private var switching: Bool { flags & 32 != 0 }
+  private let cursor = Cursor()
+  private var localCursor = false
+  private var catalog = DisplayCatalog()
+  private var codec: UInt8 = 0
+  private var stream: SCStream?
+  private var config: SCStreamConfiguration?
+  private var capture: Capture?
+  private let events = AsyncStream.makeStream(of: Event.self)
+
+  init(flags: Int) {
+    self.flags = flags
+  }
+
+  func run(initial: SCDisplay) async throws {
+    _ = catalog.update(try DisplaySource.active(), primary: initial.displayID)
+    guard let source = catalog.current else { return }
+    let (width, height) = source.size(flags: flags)
+    let first = try prepare(source)
+    codec = first.codec
+    try FileHandle.standardOutput.write(
+      contentsOf: Data([
+        UInt8(width >> 8), UInt8(width & 255), UInt8(height >> 8), UInt8(height & 255),
+        codec,
+      ]))
+    guard readLine() == "V" else { return }
+    if switching {
+      first.write(4, catalog.packet(flags: flags))
+    } else {
+      try await start(initial, source: source, capture: first)
+    }
+    let continuation = events.continuation
+    let polling = Task { @MainActor in
+      var ticks = 0
+      while !Task.isCancelled {
+        if let shape = cursor.changedShape() { capture?.write(3, shape) }
+        ticks += 1
+        if switching && ticks.isMultiple(of: 15) { continuation.yield(.refresh) }
+        try await Task.sleep(for: .milliseconds(33))
+      }
+    }
+    DispatchQueue.global().async {
+      while let line = readLine() { continuation.yield(.command(line)) }
+      continuation.yield(.closed)
+    }
+    defer {
+      continuation.finish()
+      polling.cancel()
+      capture?.input.release()
+    }
+    for await event in events.stream {
+      switch event {
+      case .closed:
+        await stop()
+        return
+      case .refresh:
+        try await refresh()
+      case .failed(let epoch):
+        guard catalog.epoch == epoch else { continue }
+        if switching { try await refresh() }
+        if catalog.epoch == epoch { throw CocoaError(.fileReadUnknown) }
+      case .command(let line):
+        try await command(line)
+      }
+    }
+  }
+
+  private func prepare(_ source: DisplaySource) throws -> Capture {
+    let (width, height) = source.size(flags: flags)
+    let input = Input(bounds: source.bounds, width: width, height: height)
+    let epoch = catalog.epoch
+    let continuation = events.continuation
+    guard
+      let next = Capture(
+        width: width, height: height, flags: codec == 0 ? flags : (flags & 64) | Int(codec),
+        fps: flags & 4 != 0 ? 120 : 60, input: input,
+        failed: { continuation.yield(.failed(epoch)) })
+    else { throw CocoaError(.fileReadUnknown) }
+    capture = next
+    return next
+  }
+
+  private func start(_ display: SCDisplay, source: DisplaySource, capture: Capture) async throws {
+    let (width, height) = source.size(flags: flags)
     let config = SCStreamConfiguration()
     config.width = width
     config.height = height
     config.pixelFormat = kCVPixelFormatType_32BGRA
-    config.minimumFrameInterval = CMTime(value: 1, timescale: Int32(fps))
-    config.queueDepth = 3
-    config.showsCursor = true
-    let filter = SCContentFilter(display: display, excludingWindows: [])
-    let input = Input(bounds: bounds, width: width, height: height)
-    signal(SIGPIPE, SIG_IGN)
-    guard let capture = Capture(width: width, height: height, flags: flags, fps: fps, input: input)
-    else { return }
-    try FileHandle.standardOutput.write(
-      contentsOf: Data([
-        UInt8(width >> 8), UInt8(width & 255), UInt8(height >> 8), UInt8(height & 255),
-        capture.codec,
-      ]))
-    guard readLine() == "V" else { return }
     config.minimumFrameInterval = CMTime(value: 1, timescale: 60)
-    let cursor = Cursor()
-    let polling = Task { @MainActor in
-      while !Task.isCancelled {
-        if let shape = cursor.changedShape() { capture.write(3, shape) }
-        try await Task.sleep(for: .milliseconds(33))
-      }
-    }
-    defer { polling.cancel() }
+    config.queueDepth = 3
+    config.showsCursor = !localCursor
+    let filter = SCContentFilter(display: display, excludingWindows: [])
     let stream = SCStream(filter: filter, configuration: config, delegate: capture)
     try stream.addStreamOutput(capture, type: .screen, sampleHandlerQueue: .init(label: "screen"))
+    self.stream = stream
+    self.config = config
+    cursor.enable(localCursor)
     try await stream.startCapture()
-    await Task.detached {
-      while let line = readLine() {
-        if line == "C 1" || line == "C 0" {
-          let show = line == "C 0"
-          guard config.showsCursor != show else { continue }
-          config.showsCursor = show
-          do {
-            try await stream.updateConfiguration(config)
-            await cursor.enable(!show)
-          } catch {
-            config.showsCursor = !show
-          }
-        } else if line == "G" {
-          capture.grantFrame()
-        } else if line.hasPrefix("B "), let target = Int(line.dropFirst(2)) {
-          capture.setBitRate(target)
-        } else {
-          input.apply(line)
-        }
+  }
+
+  private func stop() async {
+    cursor.enable(false)
+    capture?.input.release()
+    if let stream { try? await stream.stopCapture() }
+    capture?.finish()
+    stream = nil
+    config = nil
+    capture = nil
+  }
+
+  private func refresh(requested: UInt32? = nil) async throws {
+    let epoch = catalog.epoch
+    guard
+      catalog.update(try DisplaySource.active(), primary: CGMainDisplayID(), requested: requested)
+    else { return }
+    if catalog.epoch != epoch { await stop() }
+    let packet = catalog.packet(flags: flags)
+    if let capture {
+      capture.write(4, packet)
+    } else {
+      try Capture.send(4, packet)
+    }
+  }
+
+  private func command(_ line: String) async throws {
+    if switching, line.hasPrefix("S "), let id = UInt32(line.dropFirst(2)) {
+      try await refresh(requested: id)
+    } else if switching, line == "R \(catalog.epoch)", stream == nil, let source = catalog.current {
+      let content = try await SCShareableContent.excludingDesktopWindows(
+        false, onScreenWindowsOnly: true)
+      try await refresh()
+      guard line == "R \(catalog.epoch)" else { return }
+      guard let display = content.displays.first(where: { $0.displayID == source.id }) else {
+        throw CocoaError(.fileReadUnknown)
       }
-      input.release()
-    }.value
-    try await stream.stopCapture()
+      let next = try capture ?? prepare(source)
+      try await start(display, source: source, capture: next)
+    } else if line == "C 1" || line == "C 0" {
+      localCursor = line == "C 1"
+      guard let stream, let config, config.showsCursor == localCursor else { return }
+      config.showsCursor = !localCursor
+      do {
+        try await stream.updateConfiguration(config)
+        cursor.enable(localCursor)
+      } catch {
+        config.showsCursor = localCursor
+      }
+    } else if let capture, stream != nil {
+      if line == "G" {
+        capture.grantFrame()
+      } else if line.hasPrefix("B "), let target = Int(line.dropFirst(2)) {
+        capture.setBitRate(target)
+      } else if let source = catalog.current {
+        if switching
+          && (CGDisplayIsActive(source.id) == 0
+            || CGDisplayBounds(source.id) != source.bounds
+            || CGDisplayRotation(source.id) != source.rotation)
+        {
+          try await refresh()
+          return
+        }
+        capture.input.apply(line)
+      }
+    }
   }
 }
 
@@ -184,14 +326,18 @@ private final class Capture: NSObject, SCStreamDelegate, SCStreamOutput {
     lock.unlock()
   }
 
-  private let input: Input
+  let input: Input
+  private let failed: () -> Void
+  private var closed = false
 
-  init?(width: Int, height: Int, flags: Int, fps: Int, input: Input) {
+  init?(width: Int, height: Int, flags: Int, fps: Int, input: Input, failed: @escaping () -> Void) {
+    self.failed = failed
     self.input = input
-    if flags & 2 != 0, let session = Self.prepare(width, height, fps, hevc: true) {
+    let interval = fps * (flags & 64 != 0 ? 30 : 2)
+    if flags & 2 != 0, let session = Self.prepare(width, height, fps, interval, hevc: true) {
       encoder = session
       codec = 2
-    } else if flags & 1 != 0, let session = Self.prepare(width, height, fps, hevc: false) {
+    } else if flags & 1 != 0, let session = Self.prepare(width, height, fps, interval, hevc: false) {
       encoder = session
       codec = 1
     } else {
@@ -200,9 +346,9 @@ private final class Capture: NSObject, SCStreamDelegate, SCStreamOutput {
     super.init()
   }
 
-  private static func prepare(_ width: Int, _ height: Int, _ fps: Int, hevc: Bool)
-    -> VTCompressionSession?
-  {
+  private static func prepare(
+    _ width: Int, _ height: Int, _ fps: Int, _ interval: Int, hevc: Bool
+  ) -> VTCompressionSession? {
     let spec = [kVTVideoEncoderSpecification_EnableHardwareAcceleratedVideoEncoder: true]
     var session: VTCompressionSession?
     guard
@@ -219,7 +365,7 @@ private final class Capture: NSObject, SCStreamDelegate, SCStreamOutput {
       kVTCompressionPropertyKey_ProfileLevel: hevc
         ? kVTProfileLevel_HEVC_Main_AutoLevel : kVTProfileLevel_H264_ConstrainedBaseline_AutoLevel,
       kVTCompressionPropertyKey_ExpectedFrameRate: fps,
-      kVTCompressionPropertyKey_MaxKeyFrameInterval: fps * 2,
+      kVTCompressionPropertyKey_MaxKeyFrameInterval: interval,
       kVTCompressionPropertyKey_AverageBitRate: 6_000_000,
     ]
     guard VTSessionSetProperties(session, propertyDictionary: properties as CFDictionary) == noErr,
@@ -232,9 +378,18 @@ private final class Capture: NSObject, SCStreamDelegate, SCStreamOutput {
   }
 
   func stream(_ stream: SCStream, didStopWithError error: Error) {
-    // Shutdown the input loop as well if the display or permission goes away.
     input.release()
-    exit(1)
+    failed()
+  }
+
+  // Drain the last access unit before the next catalog packet. A late
+  // ScreenCaptureKit callback must never enter the replacement decoder.
+  func finish() {
+    lock.lock()
+    closed = true
+    latest = nil
+    lock.unlock()
+    queue.sync { VTCompressionSessionInvalidate(encoder) }
   }
 
   func stream(
@@ -261,7 +416,7 @@ private final class Capture: NSObject, SCStreamDelegate, SCStreamOutput {
   }
 
   private func scheduleIfReady() {
-    guard ready, !busy, latest != nil else { return }
+    guard !closed, ready, !busy, latest != nil else { return }
     busy = true
     queue.async { self.drain() }
   }
@@ -314,16 +469,20 @@ private final class Capture: NSObject, SCStreamDelegate, SCStreamOutput {
   func write(_ format: UInt8, _ data: Data) {
     outputLock.lock()
     defer { outputLock.unlock() }
-    var size = UInt32(data.count).bigEndian
-    var header = Data([format])
-    withUnsafeBytes(of: &size) { header.append(contentsOf: $0) }
     do {
-      try FileHandle.standardOutput.write(contentsOf: header)
-      try FileHandle.standardOutput.write(contentsOf: data)
+      try Self.send(format, data)
     } catch {
       input.release()
       exit(1)
     }
+  }
+
+  static func send(_ format: UInt8, _ data: Data) throws {
+    var size = UInt32(data.count).bigEndian
+    var header = Data([format])
+    withUnsafeBytes(of: &size) { header.append(contentsOf: $0) }
+    try FileHandle.standardOutput.write(contentsOf: header)
+    try FileHandle.standardOutput.write(contentsOf: data)
   }
 
   // Convert length-prefixed VideoToolbox NAL units to Annex B, with the

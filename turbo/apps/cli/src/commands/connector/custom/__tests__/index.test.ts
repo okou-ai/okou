@@ -77,7 +77,7 @@ describe("okou connector custom readers", () => {
   it("reports saved-account membership and Chat allowance inside a Run", async () => {
     const connector = customConnector({});
     const mcp = customMcpConnector();
-    vi.stubEnv("OKOU_TOKEN", capturedRunToken(["connector:read"]));
+    vi.stubEnv("OKOU_TOKEN", capturedRunToken());
     server.use(
       stubConnectedConnectors([], [connector, mcp]),
       stubCustomConnectors([connector, mcp]),

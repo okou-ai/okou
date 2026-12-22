@@ -1,6 +1,23 @@
 import ChatDomain
 import Foundation
 
+/// One independently acknowledged write in a Stop action. Keep its identity for a manual retry.
+public struct ChatStopEvent: Sendable {
+  public enum Target: Hashable, Sendable {
+    case queued(String)
+    case run(String)
+  }
+
+  public let target: Target
+  public let id = UUID().uuidString.lowercased()
+
+  public init(_ target: Target) { self.target = target }
+
+  public static func targets(in history: ChatHistory) -> [Target] {
+    history.queuedEventIDs.map(Target.queued) + history.activeRunIDs.map(Target.run)
+  }
+}
+
 /// Workspace-scoped mutations. Read synchronization belongs to ChatSync.
 public actor ChatCommands {
   public nonisolated let artifacts: ChatArtifacts
@@ -97,7 +114,8 @@ public actor ChatCommands {
     clientEventID: String = UUID().uuidString,
     chatThreadSortEventID: String = UUID().uuidString,
     computerAccess: ChatComputerAccess? = nil,
-    sourceRunID: String? = nil
+    sourceRunID: String? = nil,
+    reconciling: Bool = false
   )
     async throws -> SendReceipt
   {
@@ -105,7 +123,7 @@ public actor ChatCommands {
       threadID: thread.id, text: text, attachments: attachments, document: document,
       clientEventID: clientEventID, chatThreadSortEventID: chatThreadSortEventID,
       computerAccess: computerAccess,
-      sourceRunID: sourceRunID)
+      sourceRunID: sourceRunID, reconciling: reconciling)
   }
 
   /// Like Web, a message carries no model settings: the chat's saved model, effort and Fast
@@ -118,7 +136,8 @@ public actor ChatCommands {
     clientEventID: String = UUID().uuidString,
     chatThreadSortEventID: String = UUID().uuidString,
     computerAccess: ChatComputerAccess? = nil,
-    sourceRunID: String? = nil
+    sourceRunID: String? = nil,
+    reconciling: Bool = false
   )
     async throws -> SendReceipt
   {
@@ -135,6 +154,26 @@ public actor ChatCommands {
     }
     defer { sendingThreads.remove(threadID) }
 
+    if reconciling {
+      let history = try await sync.eventHistory(threadID: threadID)
+      try Task.checkCancellation()
+      if history.messages.contains(where: { $0.id == clientEventID }) {
+        return SendReceipt(threadID: threadID, clientEventID: clientEventID)
+      }
+    }
+
+    var message =
+      document
+      ?? ChatDraftDocument(
+        parts: prompt.isEmpty ? [] : [.object(["type": .string("text"), "text": .string(prompt)])])
+    let existingFiles = Set(
+      message.parts.compactMap { $0["type"]?.string == "file" ? $0["fileId"]?.string : nil })
+    message.parts += attachments.filter { !existingFiles.contains($0.id) }.map {
+      .object([
+        "type": .string("file"), "fileId": .string($0.id),
+        "filenameSnapshot": .string($0.filename), "contentType": .string($0.contentType)
+      ])
+    }
     let body = SendBody(
       threadId: threadID,
       prompt: prompt.isEmpty
@@ -143,16 +182,7 @@ public actor ChatCommands {
           : (document?.hasTextContent == true ? "(see references)" : "(see attached files)"))
         : prompt,
       clientEventId: clientEventID, chatThreadSortEventId: chatThreadSortEventID,
-      userMessage: document
-        ?? ChatDraftDocument(
-          parts: (prompt.isEmpty
-            ? [] : [.object(["type": .string("text"), "text": .string(prompt)])])
-            + attachments.map {
-              .object([
-                "type": .string("file"), "fileId": .string($0.id),
-                "filenameSnapshot": .string($0.filename), "contentType": .string($0.contentType)
-              ])
-            }),
+      userMessage: message,
       hasTextContent: !prompt.isEmpty || document?.hasTextContent == true,
       sourceRunId: sourceRunID,
       computerAccess: computerAccess)
@@ -172,52 +202,86 @@ public actor ChatCommands {
 
   public func stop(thread: ChatThread) async throws {
     let current = try await sync.eventHistory(threadID: thread.id)
-    // Stop is explicit. Changing saved settings does not revoke an admitted run.
-    let revoked = current.queuedEventIDs.map {
-      (eventID: $0, clientEventID: UUID().uuidString.lowercased())
-    }
-    try await revoke(threadID: thread.id, events: revoked)
-    let events = Dictionary(
-      uniqueKeysWithValues: current.activeRunIDs.map { ($0, UUID().uuidString.lowercased()) })
-    try await interrupt(threadID: thread.id, events: events)
+    let events = ChatStopEvent.targets(in: current).map(ChatStopEvent.init)
+    let failures = try await stop(threadID: thread.id, events: events)
+    if let failure = failures.first { throw failure.error }
   }
 
-  public func revoke(
-    threadID: String, events: [(eventID: String, clientEventID: String)]
-  ) async throws {
-    for (revokedEventID, clientEventID) in events {
-      let body = RevokeBody(
-        threadId: threadID, revokesEventId: revokedEventID, clientEventId: clientEventID)
-      let _: ChatSendResponse = try await client.request(
-        "/api/chat/events", method: "POST", body: JSONEncoder().encode(body))
-    }
+  public struct StopFailure: Sendable {
+    public let event: ChatStopEvent
+    public let error: Error
   }
 
-  public func interrupt(threadID: String, events: [String: String]) async throws {
-    try await withThrowingTaskGroup(of: Void.self) { group in
-      for (runID, eventID) in events {
-        group.addTask { [client] in
-          let body = InterruptBody(
-            threadId: threadID, interruptsRunId: runID, clientEventId: eventID)
-          let _: ChatSendResponse = try await client.request(
-            "/api/chat/events", method: "POST", body: JSONEncoder().encode(body))
+  /// Recall in queue order before interrupting live work so the next input cannot start early.
+  /// A failure belongs to its target. Only cancellation or a blocked session stops the batch.
+  public func stop(threadID: String, events: [ChatStopEvent]) async throws -> [StopFailure] {
+    var failures: [StopFailure] = []
+    try await withThrowingTaskGroup(of: StopFailure?.self) { group in
+      var sessionFailure: Error?
+      for event in events {
+        if let sessionFailure {
+          failures.append(StopFailure(event: event, error: sessionFailure))
+          continue
+        }
+        switch event.target {
+        case .queued:
+          if let failure = try await submitStop(event, threadID: threadID) {
+            failures.append(failure)
+            if (failure.error as? APIClientError)?.statusCode == 401 {
+              sessionFailure = failure.error
+            }
+          }
+        case .run:
+          group.addTask {
+            try await self.submitStop(event, threadID: threadID)
+          }
         }
       }
-      try await group.waitForAll()
+      for try await failure in group {
+        if let failure { failures.append(failure) }
+      }
+    }
+    return failures
+  }
+
+  private func submitStop(_ event: ChatStopEvent, threadID: String) async throws -> StopFailure? {
+    try Task.checkCancellation()
+    do {
+      let body: Data
+      switch event.target {
+      case .queued(let id):
+        body = try JSONEncoder().encode(
+          RevokeBody(threadId: threadID, revokesEventId: id, clientEventId: event.id))
+      case .run(let id):
+        body = try JSONEncoder().encode(
+          InterruptBody(threadId: threadID, interruptsRunId: id, clientEventId: event.id))
+      }
+      let _: ChatSendResponse = try await client.request(
+        "/api/chat/events", method: "POST", body: body)
+      return nil
+    } catch {
+      try Task.checkCancellation()
+      if (error as? APIClientError)?.statusCode == 426 { throw error }
+      return StopFailure(event: event, error: error)
     }
   }
 
   @discardableResult
-  public func markRead(threadID: String) async throws -> Date? {
+  public func markRead(threadID: String, through boundary: ChatHistory.ReadBoundary? = nil)
+    async throws -> Date?
+  {
     await acquireReadState()
     defer { releaseReadState() }
     try Task.checkCancellation()
     await sync.changeReadState(.invalidated)
     do {
+      let query = boundary.map { [URLQueryItem(name: "throughEventId", value: $0.eventID)] } ?? []
       let state: ThreadReadState = try await client.request(
-        "/api/chat-threads/\(threadID)/mark-read", method: "POST")
-      await sync.changeReadState(.read(threadID: threadID, through: state.lastReadAt))
-      return state.lastReadAt
+        "/api/chat-threads/\(threadID)/mark-read", method: "POST", query: query)
+      // Never let a wider receipt clear an unseen delivery in the shared cache or sidebar.
+      let watermark = state.lastReadAt.map { min($0, boundary?.watermark ?? $0) }
+      await sync.changeReadState(.read(threadID: threadID, through: watermark))
+      return watermark
     } catch {
       await sync.changeReadState(.invalidated)
       throw error

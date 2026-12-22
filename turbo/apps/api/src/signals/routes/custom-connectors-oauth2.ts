@@ -1,4 +1,4 @@
-import { publishCustomConnectorChanged } from "../services/connector-client-invalidation.service";
+import { publishCustomConnectorChanged$ } from "../services/connector-client-invalidation.service";
 import {
   nativeConnectorCallbackResponse,
   nativeConnectorReturn,
@@ -278,7 +278,7 @@ const persistCustomConnectorOAuth2Connection$ = command(
       signal,
     );
     if (result.kind === "stored") {
-      await publishCustomConnectorChanged(args, args.connectorId);
+      await set(publishCustomConnectorChanged$, args, args.connectorId);
     }
     await set(publishBestEffortConnectorRuntimeWakeups$, {
       scope: { orgId: args.orgId, userId: args.userId },
@@ -740,6 +740,7 @@ const completeOAuth2Callback$ = command(
     }
     if (persistence.getStartedTaskEventId) {
       waitUntil(
+        "refresh_get_started_task",
         set(refreshGetStartedTask$, persistence.getStartedTaskEventId, signal),
       );
     }
@@ -792,7 +793,7 @@ export const customConnectorOAuth2Routes: readonly RouteEntry[] = [
         requireOrganization: true,
         reverify: "connectorAuthorization",
         missingOrganizationStatus: 401,
-        requiredCapability: "connector:write",
+        agentAccess: true,
       },
       startOAuth2Inner$,
     ),

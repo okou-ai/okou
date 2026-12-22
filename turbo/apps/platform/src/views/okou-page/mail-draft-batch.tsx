@@ -52,6 +52,7 @@ import { MailFilters, MailResultText } from "./mail-list-controls.tsx";
 import { MailDraftStatusBadge } from "./mail-draft-card.tsx";
 import {
   getMailDraftProviderUrl,
+  GmailReadApproval,
   MailBounceNotice,
   MailDraftDetails,
   mailSendClass,
@@ -390,7 +391,8 @@ function useBatchEmailState(
   const queued =
     !settled && (draft?.status === "queued" || outcome === "queued");
   const locked = settled || queued;
-  const unknown = !locked && outcome === "unknown";
+  const unknown =
+    !locked && (outcome === "unknown" || draft?.gmailReview === "trashing");
   const idle = !locked && !unknown && inProgressAction === null;
   return {
     draft,
@@ -423,10 +425,13 @@ function MailDraftBatchEmailStatus({
   const { t } = useTranslation();
   const { draft, sent, queued, discarded, unknown, inProgressAction, outcome } =
     state;
+  const gmailReview = draft?.gmailReview;
   let label: string;
   let tone: BatchStatusTone;
-  let busy = false;
-  let queuedBadge = false;
+  let icon = null;
+  const spinner = (
+    <Loader2 aria-hidden="true" className="shrink-0 motion-safe:animate-spin" />
+  );
   if (draft?.bounces?.length) {
     label = t(($) => {
       return $.chat.mail.status.bounced;
@@ -438,9 +443,14 @@ function MailDraftBatchEmailStatus({
     });
     tone = "sent";
   } else if (discarded) {
-    label = t(($) => {
-      return $.chat.mail.batch.discarded;
-    });
+    label =
+      gmailReview === "trashed"
+        ? t(($) => {
+            return $.chat.mail.gmailTrashed;
+          })
+        : t(($) => {
+            return $.chat.mail.batch.discarded;
+          });
     tone = "deleted";
   } else if (unknown) {
     label = t(($) => {
@@ -452,19 +462,19 @@ function MailDraftBatchEmailStatus({
       return $.chat.mail.batch.discarding;
     });
     tone = "deleted";
-    busy = true;
+    icon = spinner;
   } else if (inProgressAction === "send" || draft?.status === "sending") {
     label = t(($) => {
       return $.chat.mail.status.sending;
     });
     tone = "sending";
-    busy = true;
+    icon = spinner;
   } else if (queued) {
     label = t(($) => {
       return $.chat.mail.status.queued;
     });
     tone = "queued";
-    queuedBadge = true;
+    icon = <Clock aria-hidden="true" className="shrink-0" />;
   } else if (outcome === "failed") {
     label = t(($) => {
       return $.chat.mail.batch.failed;
@@ -475,6 +485,11 @@ function MailDraftBatchEmailStatus({
       return $.chat.mail.needReconnect;
     });
     tone = "reconnect";
+  } else if (gmailReview === "approval") {
+    label = t(($) => {
+      return $.chat.mail.gmailRead;
+    });
+    tone = "unknown";
   } else if (row.readFailed) {
     label = t(($) => {
       return $.chat.mail.manager.loadError;
@@ -500,16 +515,7 @@ function MailDraftBatchEmailStatus({
         status={tone}
         title={label}
         className="motion-safe:animate-mail-batch-status-in"
-        icon={
-          busy ? (
-            <Loader2
-              aria-hidden="true"
-              className="shrink-0 motion-safe:animate-spin"
-            />
-          ) : queuedBadge ? (
-            <Clock aria-hidden="true" className="shrink-0" />
-          ) : null
-        }
+        icon={icon}
       >
         {label}
       </MailDraftStatusBadge>
@@ -710,9 +716,13 @@ function MailDraftBatchEmailActions({
           }}
         >
           <Trash size={14} />
-          {t(($) => {
-            return $.chat.mail.batch.discard;
-          })}
+          {draft?.gmailReview
+            ? t(($) => {
+                return $.chat.mail.gmailTrash;
+              })
+            : t(($) => {
+                return $.chat.mail.batch.discard;
+              })}
         </Button>
       ) : null}
       <div className="ml-auto flex flex-wrap items-center justify-end gap-2">
@@ -836,6 +846,9 @@ function MailDraftBatchEmailDetails({
     return <BatchUnavailableDetails draft={state.draft} readFailed />;
   }
   const draft = detail.data;
+  if (draft?.gmailReview === "approval") {
+    return <GmailReadApproval signals={row.signals} />;
+  }
   if (draft?.detailAvailable && draft.accessStatus !== "reconnect") {
     return (
       <MailDraftDetails
@@ -875,9 +888,13 @@ function MailDraftBatchEmail({ row, signals, batchTitle }: BatchEmailProps) {
       />
       {state.unknown ? (
         <p className="pb-2 pl-14 pr-2 pt-0.5 text-xs text-muted-foreground">
-          {t(($) => {
-            return $.chat.mail.batch.unknownDescription;
-          })}
+          {state.draft?.gmailReview === "trashing"
+            ? t(($) => {
+                return $.chat.mail.gmailTrashUnknown;
+              })
+            : t(($) => {
+                return $.chat.mail.batch.unknownDescription;
+              })}
         </p>
       ) : null}
       {/* Base UI measures the panel and keeps its content mounted until the
@@ -1165,7 +1182,9 @@ function BatchConfirmationHeading({
   sending,
   quantity,
   singleDraft,
+  trash,
 }: {
+  readonly trash: boolean;
   readonly sending: boolean;
   readonly quantity: number;
   readonly singleDraft: MailReviewDraft | null | undefined;
@@ -1197,6 +1216,10 @@ function BatchConfirmationHeading({
               return $.chat.mail.batch.separateEmails;
             })
           )
+        ) : trash ? (
+          t(($) => {
+            return $.chat.mail.gmailTrashDescription;
+          })
         ) : (
           t(
             ($) => {
@@ -1225,6 +1248,10 @@ function MailDraftBatchConfirmation({
   const busy = confirming;
   const sending = pending?.action === "send";
   const quantity = pending?.mails.length ?? 0;
+  const trash =
+    pending?.mails.some((row) => {
+      return !!row.draft?.gmailReview;
+    }) ?? false;
   const singleDraft = quantity === 1 ? pending?.mails[0]?.draft : undefined;
   return (
     <Dialog
@@ -1258,6 +1285,7 @@ function MailDraftBatchConfirmation({
           sending={sending}
           quantity={quantity}
           singleDraft={singleDraft}
+          trash={trash}
         />
         {pending && sending && quantity > 1 ? (
           <BatchConfirmationRecipients mails={pending.mails} />
@@ -1295,9 +1323,16 @@ function MailDraftBatchConfirmation({
               ? t(($) => {
                   return $.chat.actions.send;
                 })
-              : t(($) => {
-                  return $.chat.mail.batch.discard;
-                })}
+              : trash &&
+                  pending?.mails.every((row) => {
+                    return !!row.draft?.gmailReview;
+                  })
+                ? t(($) => {
+                    return $.chat.mail.gmailTrash;
+                  })
+                : t(($) => {
+                    return $.chat.mail.batch.discard;
+                  })}
           </Button>
         </DialogFooter>
       </DialogContent>

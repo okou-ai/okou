@@ -2,9 +2,24 @@ import Foundation
 
 /// A mail draft Okou prepared and left for the user to send ("drafts, not sends").
 public struct ChatMailDraft: Decodable, Equatable, Sendable {
+  public enum GmailReview: String, Decodable, Sendable {
+    case ready, approval, trashing, trashed
+  }
+
+  public struct GmailAttachment: Decodable, Equatable, Sendable {
+    public let filename: String?
+    public let mimeType: String?
+  }
+
   public struct Attachment: Decodable, Equatable, Sendable {
     public let filename: String
     public let size: Int
+  }
+
+  public struct InlineImage: Decodable, Equatable, Sendable {
+    public let contentId: String
+    public let partId: String
+    public let alt: String
   }
 
   public enum Status: String, Decodable, Sendable {
@@ -40,6 +55,10 @@ public struct ChatMailDraft: Decodable, Equatable, Sendable {
   public let attachments: [Attachment]
   public let outlookWebLink: URL?
   public let gmailThreadId: String?
+  public let gmailMessageId: String?
+  public let gmailReview: GmailReview?
+  public let gmailAttachmentMetadata: [GmailAttachment]?
+  public let inlineImages: [InlineImage]?
   public let bounces: [Bounce]?
 
   /// The provider must be reconnected before this draft can be sent.
@@ -48,11 +67,18 @@ public struct ChatMailDraft: Decodable, Equatable, Sendable {
   public var hasBounces: Bool { !(bounces?.isEmpty ?? true) }
 
   public func withStatus(_ status: Status) -> ChatMailDraft {
+    withStatus(status, parts: self)
+  }
+
+  public func withStatus(_ status: Status, parts: ChatMailDraft) -> ChatMailDraft {
     ChatMailDraft(
       provider: provider, from: from, fromName: fromName, to: to, cc: cc, bcc: bcc,
       subject: subject, body: body, status: status, detailAvailable: detailAvailable,
-      accessStatus: accessStatus, attachments: attachments, outlookWebLink: outlookWebLink,
-      gmailThreadId: gmailThreadId, bounces: bounces)
+      accessStatus: accessStatus, attachments: parts.attachments, outlookWebLink: outlookWebLink,
+      gmailThreadId: gmailThreadId, gmailMessageId: gmailMessageId,
+      gmailReview: gmailReview, gmailAttachmentMetadata: gmailAttachmentMetadata,
+      inlineImages: parts.inlineImages,
+      bounces: bounces)
   }
 }
 
@@ -67,6 +93,8 @@ public struct ChatMailReviewDraft: Decodable, Equatable, Sendable {
   public let status: ChatMailDraft.Status
   public let detailAvailable: Bool
   public let bounces: [ChatMailDraft.Bounce]?
+  public let gmailReview: ChatMailDraft.GmailReview?
+  public let gmailMessageId: String?
 
   public init(draft: ChatMailDraft) {
     provider = draft.provider
@@ -78,6 +106,8 @@ public struct ChatMailReviewDraft: Decodable, Equatable, Sendable {
     status = draft.status
     detailAvailable = draft.detailAvailable
     bounces = draft.bounces
+    gmailReview = draft.gmailReview
+    gmailMessageId = draft.gmailReview == nil ? nil : draft.gmailMessageId
   }
 
   public var needsReconnect: Bool { accessStatus == "reconnect" }
@@ -88,13 +118,14 @@ public struct ChatMailReviewDraft: Decodable, Equatable, Sendable {
     ChatMailReviewDraft(
       provider: provider, to: to, cc: cc, bcc: bcc, subject: subject,
       accessStatus: accessStatus, status: status, detailAvailable: detailAvailable,
-      bounces: bounces)
+      bounces: bounces, gmailReview: gmailReview, gmailMessageId: gmailMessageId)
   }
 
   private init(
     provider: String, to: [String], cc: [String], bcc: [String], subject: String,
     accessStatus: String?, status: ChatMailDraft.Status, detailAvailable: Bool,
-    bounces: [ChatMailDraft.Bounce]?
+    bounces: [ChatMailDraft.Bounce]?, gmailReview: ChatMailDraft.GmailReview?,
+    gmailMessageId: String?
   ) {
     self.provider = provider
     self.to = to
@@ -105,6 +136,8 @@ public struct ChatMailReviewDraft: Decodable, Equatable, Sendable {
     self.status = status
     self.detailAvailable = detailAvailable
     self.bounces = bounces
+    self.gmailReview = gmailReview
+    self.gmailMessageId = gmailMessageId
   }
 }
 
@@ -181,6 +214,10 @@ public enum ChatShareAudience: String, Codable, Sendable {
   case `private`, organization, `public`
 }
 
+public enum ChatGmailAction: Sendable {
+  case read, send, trash
+}
+
 extension APIClient {
   private struct MailDraftEnvelope: Decodable { let mailDraft: ChatMailDraft }
 
@@ -198,6 +235,56 @@ extension APIClient {
     let envelope: MailDraftEnvelope = try await request(
       "/api/mail/drafts/\(id)/send", method: "POST")
     return envelope.mailDraft
+  }
+
+  public func reviewGmailDraft(
+    _ action: ChatGmailAction, id: String, draft: ChatMailDraft, answer: ChatGmailAnswer?
+  ) async throws -> ChatGmailSendResult {
+    struct Body: Encodable {
+      let messageId: String
+      let answer: ChatGmailAnswer?
+    }
+    struct Updated: Decodable {
+      let mailDraftId: String
+      let mailDraft: ChatMailDraft
+    }
+    guard draft.provider == "gmail", let messageID = draft.gmailMessageId, !messageID.isEmpty
+    else { throw APIClientError.incompatibleData }
+    let body = try JSONEncoder().encode(Body(messageId: messageID, answer: answer))
+    let result: APIResponse
+    switch action {
+    case .read:
+      result = try await data("/api/mail/drafts/\(id)/read-reviewed", method: "POST", body: body)
+    case .send:
+      result = try await data("/api/mail/drafts/\(id)/send-reviewed", method: "POST", body: body)
+    case .trash:
+      result = try await data("/api/mail/drafts/\(id)/trash-reviewed", method: "POST", body: body)
+    }
+    switch result.response.statusCode {
+    case 200:
+      let envelope = try Self.decoder().decode(Updated.self, from: result.data)
+      guard envelope.mailDraftId.lowercased() == id.lowercased(),
+        envelope.mailDraft.provider == "gmail"
+      else {
+        throw APIClientError.incompatibleData
+      }
+      let updated = envelope.mailDraft
+      if action == .read, updated.gmailReview != .ready || !updated.detailAvailable {
+        throw APIClientError.incompatibleData
+      }
+      if action == .trash, updated.status != .deleted || updated.gmailReview != .trashed {
+        throw APIClientError.incompatibleData
+      }
+      return .updated(
+        action == .send && updated.gmailReview == nil
+          ? updated.withStatus(updated.status, parts: draft) : updated)
+    case 202:
+      return .approval(try Self.decoder().decode(ChatGmailApproval.self, from: result.data))
+    case 204:
+      return .declined
+    default:
+      throw APIClientError.invalidResponse
+    }
   }
 
   public func sendMailDrafts(ids: [String]) async throws -> [ChatMailDraftBatchSendItem] {

@@ -1,12 +1,6 @@
 import { Meter } from "@base-ui/react/meter";
-import {
-  Card,
-  Popover,
-  PopoverContent,
-  PopoverTrigger,
-  Skeleton,
-} from "@okouai/ui";
-import { useGet, useSet } from "ccstate-react";
+import { Card } from "@okouai/ui";
+
 import {
   Cpu,
   HardDrive,
@@ -15,13 +9,10 @@ import {
   Network,
 } from "lucide-react";
 
-import { mobileChatViewport$ } from "../../signals/okou-page/pwa-navigation.ts";
 import { useTranslation } from "react-i18next";
 import {
   type ResourceSample,
-  mountResources$,
   usedPercent,
-  nodeResources$,
 } from "../../signals/node-resources.ts";
 import { NetworkRoute } from "./network-route.tsx";
 import { RateChart } from "./rate-chart.tsx";
@@ -77,11 +68,9 @@ function UsageMeter({
 }
 
 export function ResourceDetails({
-  sidebar = false,
   data,
   name,
 }: {
-  readonly sidebar?: boolean;
   readonly data: ResourceSample;
   readonly name: string;
 }) {
@@ -138,7 +127,7 @@ export function ResourceDetails({
         </h4>
         <NetworkRoute network={data.network} />
         <RateChart
-          showScale={!sidebar}
+          showScale={false}
           compact
           color="text-emerald-600 dark:text-emerald-400"
           label={t(($) => {
@@ -150,7 +139,7 @@ export function ResourceDetails({
           formatRate={transferRate}
         />
         <RateChart
-          showScale={!sidebar}
+          showScale={false}
           compact
           color="text-sky-600 dark:text-sky-400"
           label={t(($) => {
@@ -163,69 +152,5 @@ export function ResourceDetails({
         />
       </Card>
     </>
-  );
-}
-
-export function ResourcePreview({
-  id,
-  name,
-}: {
-  readonly id: string;
-  readonly name: string;
-}) {
-  const { t } = useTranslation();
-  const mobile = useGet(mobileChatViewport$);
-  const label = t(($) => {
-    return $.remoteDevices.serviceLabels.resources;
-  });
-  return (
-    <Popover>
-      <PopoverTrigger className="-mx-1 -my-1 inline-flex flex-wrap items-center gap-x-2 gap-y-1 rounded-md p-1 tabular-nums hover:bg-state-hover hover:text-foreground focus-visible:bg-state-hover aria-expanded:bg-state-hover aria-expanded:text-foreground">
-        <span className="sr-only">{name} ·</span>
-        {label}
-      </PopoverTrigger>
-      <PopoverContent
-        aria-label={`${name} · ${label}`}
-        align="start"
-        side={mobile ? "bottom" : "right"}
-        sideOffset={8}
-        className="max-h-[var(--available-height)] w-72 max-w-[var(--available-width)] overflow-y-auto p-4"
-      >
-        <NodeResources id={id} name={name} />
-      </PopoverContent>
-    </Popover>
-  );
-}
-
-function NodeResources({
-  id,
-  name,
-}: {
-  readonly id: string;
-  readonly name: string;
-}) {
-  const { t } = useTranslation();
-  const mount = useSet(mountResources$);
-  const current = useGet(nodeResources$);
-  const data = current?.id === id ? current.sample : undefined;
-  return (
-    <section
-      ref={mount}
-      data-connection-id={id}
-      className="@container grid grid-cols-1 gap-3 text-xs tabular-nums"
-    >
-      <h3 className="break-words text-sm font-medium">{name}</h3>
-      {data === undefined ? (
-        <Skeleton className="h-24" />
-      ) : data === null ? (
-        <p role="status">
-          {t(($) => {
-            return $.remoteDevices.usage.unavailable;
-          })}
-        </p>
-      ) : (
-        <ResourceDetails data={data} name={name} />
-      )}
-    </section>
   );
 }

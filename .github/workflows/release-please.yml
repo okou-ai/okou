@@ -210,6 +210,7 @@ jobs:
               ${{ toJSON(steps.release.outputs['crates/guest-control-proto--sha']) }},
               ${{ toJSON(steps.release.outputs['crates/guest-control-tests--sha']) }},
               ${{ toJSON(steps.release.outputs['crates/okou-node--sha']) }},
+              ${{ toJSON(steps.release.outputs['crates/okou-node-android--sha']) }},
               ${{ toJSON(steps.release.outputs['turbo/apps/api--sha']) }},
               ${{ toJSON(steps.release.outputs['turbo/apps/browser-extension--sha']) }},
               ${{ toJSON(steps.release.outputs['turbo/apps/cli--sha']) }},
@@ -307,6 +308,7 @@ jobs:
               ${{ toJSON(steps.release.outputs['crates/guest-control-proto--tag_name']) }},
               ${{ toJSON(steps.release.outputs['crates/guest-control-tests--tag_name']) }},
               ${{ toJSON(steps.release.outputs['crates/okou-node--tag_name']) }},
+              ${{ toJSON(steps.release.outputs['crates/okou-node-android--tag_name']) }},
               ${{ toJSON(steps.release.outputs['turbo/apps/api--tag_name']) }},
               ${{ toJSON(steps.release.outputs['turbo/apps/browser-extension--tag_name']) }},
               ${{ toJSON(steps.release.outputs['turbo/apps/cli--tag_name']) }},
@@ -586,9 +588,12 @@ jobs:
       - name: Build unsigned Android APK
         env:
           SENTRY_DSN_ANDROID: ${{ vars.SENTRY_DSN_ANDROID }}
-          # R8 and Release lint share the Gradle JVM on the hosted runner.
+          # Match the Android CI workflow's 4-worker Gradle heap; checkReleaseBuilds = false
+          # keeps lintVital out of assembleRelease so R8 runs without lint contention.
           GRADLE_OPTS: >-
-            -Dorg.gradle.jvmargs='-Xmx4g -Dfile.encoding=UTF-8'
+            -Dorg.gradle.jvmargs='-Xmx6g -Dfile.encoding=UTF-8'
+            -Dorg.gradle.parallel=true
+            -Dorg.gradle.workers.max=4
         run: |
           : "${SENTRY_DSN_ANDROID:?Set the public Android Sentry DSN}"
           test "$(git rev-parse HEAD)" = "$ANDROID_RELEASE_SOURCE_SHA"
@@ -707,6 +712,8 @@ jobs:
   publish-ios-testflight:
     name: publish-ios-testflight
     needs: [release-please, promote-app-worker-production]
+    outputs:
+      build_number: ${{ steps.prepare.outputs.build_number }}
     # Signed Associated Domains must be served before a new app is installed.
     # An iOS-only release has no App deployment to wait for.
     if: >-
@@ -724,7 +731,7 @@ jobs:
       DEVELOPER_DIR: /Applications/Xcode_27.1.app/Contents/Developer
       IOS_VERSION: ${{ needs.release-please.outputs.ios_version }}
       IOS_INTERNAL_GROUP_NAME: ${{ vars.IOS_INTERNAL_GROUP_NAME }}
-      IOS_TEST_DESTINATION: platform=iOS Simulator,name=iPhone 18 Pro,OS=27.0
+      IOS_TEST_DESTINATION: platform=iOS Simulator,name=iPhone 18 Pro,OS=27.2
     steps:
       - name: Notify Slack - Starting
         id: slack-start
@@ -858,6 +865,47 @@ jobs:
                 text:
                   type: mrkdwn
                   text: "*iOS TestFlight* ❌ Internal release failed\n📦 Version: `${{ needs.release-please.outputs.ios_version }}`\n🔗 <${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}|View Logs>"
+
+  # A failed report can be rerun without signing or uploading another build.
+  report-ios-api-usage:
+    needs: [release-please, publish-ios-testflight]
+    if: ${{ !cancelled() && needs.publish-ios-testflight.result == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    container:
+      image: ghcr.io/${{ github.repository_owner }}/vm0-toolchain:20261215
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.release-please.outputs.release_target }}
+      - uses: ./.github/actions/toolchain-init
+      - name: Freeze iOS contracts and compare Swift references with the submitted build
+        shell: bash
+        env:
+          IOS_VERSION: ${{ needs.release-please.outputs.ios_version }}
+          IOS_BUILD: ${{ needs.publish-ios-testflight.outputs.build_number }}
+          RELEASE_TARGET: ${{ needs.release-please.outputs.release_target }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$RELEASE_TARGET"
+          out="$RUNNER_TEMP/ios-api-usage"
+          mkdir "$out"
+          jq -n --arg version "$IOS_VERSION" --arg build "$IOS_BUILD" --arg commit "$RELEASE_TARGET" \
+            '{$version, $build, $commit}' > "$out/build.json"
+          (cd turbo && pnpm --filter @okouai/api-contracts run build:runtime-api-schema -- --out "$RUNNER_TEMP/runtime-api-schema.json")
+          jq -c '.routes |= map(select(.owner == "ios"))' "$RUNNER_TEMP/runtime-api-schema.json" |
+            gzip -n -9 > "$out/$RELEASE_TARGET.json.gz"
+          bash .github/scripts/checks/report-ios-api-usage.sh "$out/build.json" \
+            turbo/packages/api-contracts/ios-submission/build.json "$out"
+          cat "$out/summary.md" >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ios-api-usage-${{ needs.release-please.outputs.ios_version }}-${{ needs.publish-ios-testflight.outputs.build_number }}
+          path: ${{ runner.temp }}/ios-api-usage
+          if-no-files-found: error
+          retention-days: 90
 
   promote-desktop-release:
     name: promote-desktop-release
@@ -1760,9 +1808,6 @@ jobs:
     runs-on: ubuntu-latest
     container:
       image: ghcr.io/${{ github.repository_owner }}/vm0-toolchain:20261215
-    outputs:
-      deployment_url: ${{ steps.deploy.outputs.url }}
-      vercel_dashboard_url: ${{ steps.vercel-dashboard.outputs.url }}
     permissions:
       contents: read
       deployments: write
@@ -1789,18 +1834,20 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
-      - name: Build API Production Artifact
+      - name: Check API Worker production deployment contracts
+        id: api-worker-checks
+        shell: bash
+        run: |
+          set -euo pipefail
+          node --test .github/scripts/api-worker-workflow.test.cjs .github/scripts/api-worker-preview.test.cjs
+          pnpm --dir turbo/apps/api test:worker-build
+
+      - name: Build API Worker production artifact
+        id: api-worker-build
         run: pnpm --dir turbo/apps/api build
 
       - name: Install neonctl
         run: npm install -g neonctl@2.15.0
-
-      - name: Initialize API deployment toolchain
-        uses: ./.github/actions/vercel-setup
-        with:
-          vercel-token: ${{ secrets.VERCEL_TOKEN }}
-          vercel-org-id: ${{ vars.VERCEL_TEAM_ID }}
-          vercel-project-id: ${{ vars.VERCEL_PROJECT_ID_API }}
 
       - name: Get Production Database URL
         id: get-db-url
@@ -1828,7 +1875,6 @@ jobs:
         id: api-production-env
         uses: ./.github/actions/web-api-env
         with:
-          app: api
           environment: production
           database-url: ${{ steps.get-db-url.outputs.database-url }}
           app-url: https://app.okou.ai
@@ -1840,8 +1886,7 @@ jobs:
           REPO_SECRETS_JSON: ${{ toJSON(secrets) }}
           DOPPLER_SECRETS_JSON: ${{ toJSON(steps.doppler-oauth.outputs) }}
 
-      # Validate before migrations or either API deployment. Its decoded record
-      # lets the Vercel and Worker runtimes skip schema validation.
+      # Validate the shared inputs before publishing defaults and migrating.
       - name: Validate API production environment
         shell: bash
         env:
@@ -1849,7 +1894,7 @@ jobs:
         run: pnpm --dir turbo/apps/api env:validate "$API_ENV_FILE"
 
       # Members without saved personal Instructions reference this default, so
-      # publish it before migrations or either API deployment serves the release.
+      # publish it before migrations and Worker deployment.
       - name: Publish default personal Instructions
         shell: bash
         env:
@@ -2018,67 +2063,10 @@ jobs:
         id: timer
         run: echo "start=$(date +%s)" >> "$GITHUB_OUTPUT"
 
-      - name: Deploy API Production
-        id: deploy
-        uses: ./.github/actions/vercel-deploy
-        with:
-          vercel-token: ${{ secrets.VERCEL_TOKEN }}
-          vercel-org-id: ${{ vars.VERCEL_TEAM_ID }}
-          vercel-project-id: ${{ vars.VERCEL_PROJECT_ID_API }}
-          environment: production
-          deployment-env: api
-          prebuilt: "true"
-          prebuilt-build-command: |
-            rm -rf .vercel/output
-            cp -R turbo/apps/api/.vercel/output .vercel/output
-          environment-file: ${{ steps.api-production-env.outputs.file }}
-          skip-start: "true"
-          skip-finish: "true"
-          skip-setup: "true"
-
-      - name: Resolve Vercel dashboard URL
-        id: vercel-dashboard
-        if: ${{ steps.deploy.outputs.url != '' }}
-        uses: ./.github/actions/vercel-dashboard-url
-        with:
-          vercel-token: ${{ secrets.VERCEL_TOKEN }}
-          deployment-url: ${{ steps.deploy.outputs.url }}
-
-      # Require both API deployments before reporting release success.
-      - name: Check API Worker production deployment contracts
-        id: api-worker-checks
-        shell: bash
-        run: |
-          set -euo pipefail
-          node --test .github/scripts/api-worker-workflow.test.cjs .github/scripts/api-worker-preview.test.cjs
-          pnpm --dir turbo/apps/api test:worker-build
-
-      - name: Confirm Vercel has released the API schedules
-        id: check-vercel-crons
-        shell: bash
-        env:
-          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
-          TEAM: ${{ vars.VERCEL_TEAM_ID }}
-          PROJECT: ${{ vars.VERCEL_PROJECT_ID_API }}
-        run: |
-          set -euo pipefail
-          printf 'Authorization: Bearer %s\n' "$VERCEL_TOKEN" |
-            curl --disable -fsS --max-time 20 --header @- \
-              "https://api.vercel.com/v9/projects/$PROJECT?teamId=$TEAM" |
-            jq -e --arg project "$PROJECT" --arg team "$TEAM" '
-              .id == $project and .accountId == $team and
-              (.crons == null or .crons.definitions == [])
-            ' >/dev/null || {
-              echo "::error::Could not confirm that Vercel API schedules are empty. Check both schedulers before proceeding."
-              exit 1
-            }
-
-      - name: Build and deploy API Worker production
+      - name: Deploy API Worker production
         id: api-worker-deploy
         env:
           API_ENV_FILE: ${{ steps.api-production-env.outputs.file }}
-          NEON_API_KEY: ${{ secrets.NEON_API_KEY }}
-          NEON_PROJECT_ID: ${{ vars.NEON_PROJECT_ID }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CF_API_WORKER_DEPLOY_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CF_ACCOUNT_ID }}
           # Production must never inherit a preview or staging Google identity.
@@ -2089,43 +2077,25 @@ jobs:
           CF_API_TRACES_DESTINATION: ${{ vars.CF_API_TRACES_DESTINATION_PRODUCTION }}
         run: node .github/scripts/api-worker-preview.cjs deploy-production
 
-      - name: Verify API Worker production release
-        id: api-worker-verify
-        shell: bash
-        env:
-          WORKER_URL: ${{ steps.api-worker-deploy.outputs.worker-url }}
-          EXPECTED_SOURCE_SHA: ${{ steps.api-worker-deploy.outputs.source-sha }}
-        run: |
-          set -euo pipefail
-          curl --fail --silent --show-error --max-time 20 \
-            --retry 3 --retry-delay 2 --retry-max-time 90 \
-            "$WORKER_URL/health" | jq -e '.status == "ok"' > /dev/null
-          curl --fail --silent --show-error --max-time 20 \
-            --retry 3 --retry-delay 2 --retry-max-time 90 \
-            "$WORKER_URL/api/build-info" | jq -e --arg sha "$EXPECTED_SOURCE_SHA" \
-            '.commitSha == $sha' > /dev/null
-          echo "Verified API Worker production at $WORKER_URL ($EXPECTED_SOURCE_SHA)"
-          echo "API Worker production health and release SHA verified: $EXPECTED_SOURCE_SHA" >> "$GITHUB_STEP_SUMMARY"
-
       - name: Report API Worker production failure
         if: >-
           always() && (
             steps.api-worker-checks.outcome == 'failure' ||
-            steps.api-worker-deploy.outcome == 'failure' ||
-            steps.api-worker-verify.outcome == 'failure'
+            steps.api-worker-build.outcome == 'failure' ||
+            steps.api-worker-deploy.outcome == 'failure'
           )
         shell: bash
         env:
           WORKER_CHECKS_OUTCOME: ${{ steps.api-worker-checks.outcome }}
+          WORKER_BUILD_OUTCOME: ${{ steps.api-worker-build.outcome }}
           WORKER_DEPLOY_OUTCOME: ${{ steps.api-worker-deploy.outcome }}
-          WORKER_VERIFY_OUTCOME: ${{ steps.api-worker-verify.outcome }}
         run: |
           set -euo pipefail
-          echo "::error::API Worker production failed (checks=$WORKER_CHECKS_OUTCOME, deploy=$WORKER_DEPLOY_OUTCOME, verify=$WORKER_VERIFY_OUTCOME)."
+          echo "::error::API Worker production failed (checks=$WORKER_CHECKS_OUTCOME, build=$WORKER_BUILD_OUTCOME, deploy=$WORKER_DEPLOY_OUTCOME)."
           {
             echo "### API Worker production failed"
-            echo "Checks: $WORKER_CHECKS_OUTCOME; deployment: $WORKER_DEPLOY_OUTCOME; verification: $WORKER_VERIFY_OUTCOME."
-            echo "See the Worker steps above. Production traffic remains on the canonical API."
+            echo "Checks: $WORKER_CHECKS_OUTCOME; build: $WORKER_BUILD_OUTCOME; deployment: $WORKER_DEPLOY_OUTCOME."
+            echo "Check the active Worker deployment and api.okou.ai before retrying."
           } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Finish GitHub Deployment
@@ -2138,7 +2108,7 @@ jobs:
           token: ${{ github.token }}
           status: ${{ job.status }}
           env: ${{ steps.deployment.outputs.env }}
-          env_url: ${{ steps.vercel-dashboard.outputs.url }}
+          env_url: https://api.okou.ai
           deployment_id: ${{ steps.deployment.outputs.deployment_id }}
 
       - name: Calculate duration

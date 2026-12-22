@@ -28,7 +28,7 @@ import {
 } from "@okouai/api-contracts/contracts/mcp-elicitation-schemas";
 import {
   buildElicitationActionUrl,
-  mcpElicitationPayloadSchema,
+  toolCallbackMessage,
   validateElicitationContent,
   type McpElicitationResult,
 } from "@okouai/api-contracts/validators/mcp-elicitation";
@@ -67,7 +67,7 @@ const formState = object({
   catalogHash: connectorCatalogReleaseSchema.shape.catalogDigest,
   arguments: record(string(), json()),
   prompt: discriminatedUnion("kind", [
-    object({ kind: literal("okou"), payload: mcpElicitationPayloadSchema }),
+    object({ kind: literal("okou") }),
     object({
       kind: literal("provider"),
       payload: toolConfirmationPayloadSchema,
@@ -113,45 +113,34 @@ async function encryptToolForm(
   return await encryptPersistentSecretValue(value, owner, signal);
 }
 
-export function permissionPrompt(
-  slug: string,
-  name: string,
-  server: string,
-  account: string,
-  input: PendingToolCall["arguments"],
-) {
-  return {
-    kind: "okou" as const,
-    payload: mcpElicitationPayloadSchema.parse({
-      v: 1,
-      source: "Okou",
-      title: "Allow connector tool?",
-      message:
-        "Allow " +
-        slug +
-        " to use " +
-        name +
-        " across your accounts and chats? This applies to all routes with this name. This request uses server " +
-        server +
-        " with " +
-        account +
-        ".\n" +
-        JSON.stringify(input).slice(0, 1200),
-      requestedSchema: {
-        type: "object",
-        properties: {
-          duration: {
-            type: "string",
-            title: "Allow for",
-            enum: ["1h", "24h", "7d", "always"],
-            enumNames: ["1 hour", "24 hours", "7 days", "Always"],
-            default: "1h",
-          },
+function grantTarget({ slug, toolName, prompt }: PendingToolCall) {
+  return prompt.kind === "okou" ? { slug, toolName } : undefined;
+}
+
+function confirmationPayload(state: PendingToolCall) {
+  if (state.prompt.kind === "provider") {
+    return state.prompt.payload;
+  }
+  return toolConfirmationPayloadSchema.parse({
+    v: 1,
+    grant: grantTarget(state),
+    source: "Okou",
+    title: "Allow connector tool?",
+    message: `Allow ${state.slug} to use ${state.toolName} across all your accounts and chats in this workspace? This covers all routes with this name and lets the current request continue.`,
+    requestedSchema: {
+      type: "object",
+      properties: {
+        duration: {
+          type: "string",
+          title: "Allow for",
+          enum: userPermissionGrantExpiresInSchema.options,
+          enumNames: ["1 hour", "24 hours", "7 days", "Always"],
+          default: "1h",
         },
-        required: ["duration"],
       },
-    }),
-  };
+      required: ["duration"],
+    },
+  });
 }
 
 export const saveToolForm$ = command(
@@ -174,8 +163,7 @@ export const saveToolForm$ = command(
       payload: {
         v: 1,
         confirmation: "member",
-        message: "Review this connector request in Okou.",
-        requestedSchema: { type: "object", properties: {} },
+        grant: grantTarget(pending),
       },
     });
     const encryptedInvocation = await encryptToolForm(
@@ -256,14 +244,7 @@ function toolCallback(
   answer: McpElicitationResult,
 ) {
   const declined = refused(answer);
-  const message = declined
-    ? "Declined the " +
-      state.slug +
-      " tool " +
-      state.toolName +
-      ". Do not retry."
-    : "Do not start a new call. Resume the saved operation once with " +
-      `okou mcp call --elicitation-id ${requestId} -- builtin:${state.slug} ${state.toolName}`;
+  const message = toolCallbackMessage(state, requestId, declined);
   return { message, refused: declined };
 }
 
@@ -274,11 +255,12 @@ export const readToolForm$ = command(
     if (!form) {
       return unavailable;
     }
+    const payload = confirmationPayload(form.state);
     if (form.kind === "tool-answered") {
       return {
         status: 200 as const,
         body: {
-          payload: form.state.prompt.payload,
+          payload,
           callback: toolCallback(form.state, requestId, form.answer),
         },
       };
@@ -287,7 +269,7 @@ export const readToolForm$ = command(
       status: 200 as const,
       body: {
         source: form.state.prompt.kind,
-        payload: form.state.prompt.payload,
+        payload,
         token: form.token,
       },
     };
@@ -303,6 +285,13 @@ export const answerToolForm$ = command(
       return unavailable;
     }
     const { state } = pending;
+    const expectedGrant = grantTarget(state);
+    if (
+      body.grant?.slug !== expectedGrant?.slug ||
+      body.grant?.toolName !== expectedGrant?.toolName
+    ) {
+      return conflict("Confirmation does not match the requested tool");
+    }
     let answer: McpElicitationResult;
     if (body.answer.action === "accept") {
       // Only this member-session write may authorize a new connector grant.
@@ -315,7 +304,7 @@ export const answerToolForm$ = command(
         }
       }
       const result = validateElicitationContent(
-        state.prompt.payload.requestedSchema,
+        confirmationPayload(state).requestedSchema,
         body.answer.content,
       );
       if (!result.valid) {

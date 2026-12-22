@@ -8,11 +8,8 @@ import { createSuggestionsPrompt } from "./suggestions";
 import { createWechatThreadPrompt } from "./wechat";
 import type { ImageModel } from "@okouai/core/image-model-catalog";
 import { computed, type Computed } from "ccstate";
-import { performance } from "node:perf_hooks";
+
 import type { AgentRunContextSignals } from "../agent-run-context.signals";
-import type { ApiDispatchTimingCollector } from "../api-dispatch-timing.service";
-import type { RunConnectorCatalogCapture } from "../connector-catalog-entries.service";
-import { createConnectorsContext } from "../connectors-context.service";
 import {
   launchFrameworkForProviderType,
   type LaunchFramework,
@@ -32,7 +29,6 @@ import { createTelegramThreadPrompt } from "./telegram";
 import type { PickedThreadInputEvent } from "./types";
 import { createUserPrompt } from "./user";
 import { createWebThreadPrompt } from "./web";
-import { now } from "../../../lib/time";
 
 export interface PreparedRunPrompt {
   readonly runContext: string;
@@ -152,39 +148,6 @@ function createIntegrationPrompts(
   };
 }
 
-function recordConnectorCatalogQuery(
-  timing: ApiDispatchTimingCollector,
-  query: RunConnectorCatalogCapture["query"] | null,
-  finishedAt: number,
-): void {
-  const action = "api_dispatch_prepare_prompt_connector_catalog_query";
-  if (query === null) {
-    timing.recordDuration(action, "nested", 0, finishedAt, {
-      prompt_connector_catalog_query: "none",
-    });
-    return;
-  }
-  const mode =
-    query.cacheOutcome === "hit"
-      ? "cache_hit"
-      : query.snapshotHitSlugCount > 0
-        ? query.snapshotHitSlugCount === query.cacheMissSlugCount
-          ? "snapshot_hit"
-          : "snapshot_partial_read"
-        : query.cacheOutcome === "partial"
-          ? "folded_partial_read"
-          : "folded_read";
-  timing.recordDuration(action, "nested", query.durationMs, query.finishedAt, {
-    prompt_connector_catalog_query: mode,
-    prompt_connector_catalog_requested_slugs: query.requestedSlugCount,
-    prompt_connector_catalog_returned_entries: query.returnedEntryCount,
-    prompt_connector_catalog_cache_hit_slugs: query.cacheHitSlugCount,
-    prompt_connector_catalog_cache_miss_slugs: query.cacheMissSlugCount,
-    prompt_connector_catalog_snapshot_hit_slugs: query.snapshotHitSlugCount,
-    prompt_connector_catalog_materialize_ms: query.materializeMs,
-  });
-}
-
 function createSharedPromptSources(
   bootstrap: AgentRunContextSignals,
   pickedEvent$: Computed<Promise<PickedThreadInputEvent | null>>,
@@ -204,49 +167,6 @@ function createSharedPromptSources(
     }
     return event.contextType;
   });
-  const authorizedConnectors$ = computed(async (get) => {
-    // The background hint owns MCP discovery on this path. The prompt and
-    // packages can finish without waiting for the runtime account selection.
-    if (await get(bootstrap.onDemandConnectorSkills$)) {
-      return [];
-    }
-    const timing = get(threadContext.dispatchTiming$);
-    const startedAt = performance.now();
-    const [authorized, selection] = await Promise.all([
-      get(bootstrap.authorizedConnectors$),
-      get(threadContext.connectorSelection$),
-    ]);
-    if ("status" in selection) {
-      throw new Error("Connector prompt requires an available Chat");
-    }
-    const joinedAt = performance.now();
-    const { connectors, catalogQuery } = authorized;
-    const scope = selection.connectorScope;
-    const scoped = connectors.filter((connector) => {
-      return connector.kind === "builtin"
-        ? scope.allowedConnectorSlugs.includes(connector.connectorSlug)
-        : scope.allowedCustomConnectorIds.includes(connector.customConnectorId);
-    });
-    const finishedAt = now();
-    timing.recordDuration(
-      "api_dispatch_prepare_prompt_connectors",
-      "nested",
-      performance.now() - startedAt,
-      finishedAt,
-      {
-        // Signed offsets show when prefetch completed before this consumer.
-        prompt_connector_authorized_ready_offset_ms:
-          authorized.readyAt - startedAt,
-        prompt_connector_authorized_projection_ms: authorized.projectionMs,
-        prompt_connector_account_selection_ready_offset_ms:
-          selection.readyAt - startedAt,
-        prompt_connector_joined_offset_ms: joinedAt - startedAt,
-      },
-    );
-    recordConnectorCatalogQuery(timing, catalogQuery, finishedAt);
-    return scoped;
-  });
-  const connectors$ = createConnectorsContext(authorizedConnectors$);
   const templates$ = computed(async (get) => {
     const type = await get(contextType$);
     if (type === "automation" || type === "proactive") {
@@ -263,7 +183,6 @@ function createSharedPromptSources(
     disabledPaidTools$,
     framework$,
     contextType$,
-    connectors$,
     templates$,
   };
 }
@@ -285,7 +204,6 @@ export function createPromptAndPackageSignals(
   const {
     contextType$,
     templates$,
-    connectors$,
     featureSwitches$,
     disabledPaidTools$,
     framework$,
@@ -310,7 +228,10 @@ export function createPromptAndPackageSignals(
     threadContext,
   );
   const userPrompt$ = createUserPrompt(memberMetadata$);
-  const deviceUsePrompt$ = createComputerUsePrompt(pickedEvent$);
+  const deviceUsePrompt$ = createComputerUsePrompt(
+    pickedEvent$,
+    featureSwitches$,
+  );
   const rotatedPrompt$ = createRotatedPrompt(threadContext.incompleteContext$);
   const runtimePrompt$ = createRuntimePrompt(
     memberMetadata$,
@@ -320,8 +241,6 @@ export function createPromptAndPackageSignals(
   );
   const prompt$ = computed(async (get): Promise<PreparedRunPrompt> => {
     const contextType = await get(contextType$);
-    const timing = get(threadContext.dispatchTiming$);
-    const joinStartedAt = performance.now();
     const [
       integration,
       continuation,
@@ -329,7 +248,6 @@ export function createPromptAndPackageSignals(
       agent,
       user,
       deviceUse,
-      connectors,
       runtime,
       suggestions,
     ] = await Promise.all([
@@ -341,20 +259,13 @@ export function createPromptAndPackageSignals(
       get(agentPrompt$),
       get(userPrompt$),
       get(deviceUsePrompt$),
-      get(connectors$),
       get(runtimePrompt$),
       get(suggestionsPrompt$),
     ]);
-    timing.recordDuration(
-      "api_dispatch_prepare_prompt_dependency_join",
-      "nested",
-      performance.now() - joinStartedAt,
-      now(),
-    );
+
     if (!integration) {
       throw unavailablePromptContext(contextType);
     }
-    const renderStartedAt = performance.now();
     const combined = mergeRunPrompt([
       agent,
       integration,
@@ -362,7 +273,6 @@ export function createPromptAndPackageSignals(
       ...(templates ? [templates] : []),
       user,
       deviceUse,
-      connectors,
       runtime.prompt,
       suggestions,
     ]);
@@ -371,12 +281,7 @@ export function createPromptAndPackageSignals(
       contextType,
       workspaceMcpOnly(await get(featureSwitches$)),
     );
-    timing.recordDuration(
-      "api_dispatch_prepare_prompt_render",
-      "nested",
-      performance.now() - renderStartedAt,
-      now(),
-    );
+
     return {
       runContext: prompts.runContext,
       appendedSystemPrompt: prompts.systemPrompt,
@@ -391,7 +296,6 @@ export function createPromptAndPackageSignals(
   });
   return {
     prompt$,
-    packageSources$: shared.connectors$,
     suggestionsPrompt$,
   };
 }

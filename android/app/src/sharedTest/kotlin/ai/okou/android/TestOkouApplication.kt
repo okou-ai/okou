@@ -1,8 +1,6 @@
 package ai.okou.android
 
 import ai.okou.android.api.WorkspaceTokenProvider
-import ai.okou.android.api.generated.AndroidUpdates
-import ai.okou.android.api.generated.AndroidUpdatesRelease
 import ai.okou.android.api.generated.Organization
 import ai.okou.android.api.generated.OrganizationRole
 import ai.okou.android.api.generated.SendRequest
@@ -46,7 +44,9 @@ import ai.okou.android.settings.EnabledFeatureSwitches
 import ai.okou.android.settings.ModelUsageRange
 import ai.okou.android.settings.UserModelCatalog
 import ai.okou.android.updates.AppUpdates
+import ai.okou.android.updates.UpdateInfo
 import ai.okou.android.updates.UpdateRecord
+import ai.okou.android.updates.UpdateRelease
 import ai.okou.android.updates.UpdateService
 import ai.okou.android.updates.UpdateStore
 import ai.okou.android.widget.StatusChatsWidgetPublisher
@@ -66,7 +66,7 @@ import okio.Path.Companion.toOkioPath
 
 internal const val TEST_APP_VERSION = "1.2.3"
 
-private val FILE_PROVIDER_SUFFIXES = listOf("updates", "chat-attachments", "artifact-shares")
+internal val FILE_PROVIDER_SUFFIXES = listOf("chat-attachments", "artifact-shares")
 
 internal fun testImageContext(): android.content.Context =
     androidx.test.core.app.ApplicationProvider.getApplicationContext()
@@ -142,8 +142,6 @@ open class TestOkouApplication : OkouApplication() {
         SingletonImageLoader.reset()
         super.onTerminate()
     }
-
-    override val animatedImageDecodingEnabled: Boolean = false
 
     override fun configureImageLoader(
         builder: coil3.ImageLoader.Builder,
@@ -223,15 +221,15 @@ open class TestOkouApplication : OkouApplication() {
     private val testUpdates by lazy {
         val service =
             object : UpdateService {
-                override suspend fun initialize(retainedRelease: AndroidUpdatesRelease?) {
+                override suspend fun initialize(retainedRelease: UpdateRelease?) {
                     updateService?.initialize(retainedRelease)
                 }
 
                 override suspend fun check() =
                     updateService?.check()
-                        ?: AndroidUpdates(
+                        ?: UpdateInfo(
                             null,
-                            AndroidUpdatesRelease(
+                            UpdateRelease(
                                 installedVersion.name,
                                 24,
                                 1,
@@ -241,11 +239,11 @@ open class TestOkouApplication : OkouApplication() {
                             ),
                         )
 
-                override suspend fun recover(release: AndroidUpdatesRelease) =
+                override suspend fun recover(release: UpdateRelease) =
                     updateService?.recover(release)
 
                 override suspend fun download(
-                    release: AndroidUpdatesRelease,
+                    release: UpdateRelease,
                     progress: (Long) -> Unit,
                 ): File = checkNotNull(updateService).download(release, progress)
 
@@ -274,6 +272,9 @@ open class TestOkouApplication : OkouApplication() {
             save()
         }
     var workspaceRole = OrganizationRole.MEMBER
+    var workspaceComputerLimit = 5L
+    var remoteDeviceDirectoryService: ai.okou.android.remotedevices.RemoteDeviceDirectoryService? =
+        null
     var connectorService: ConnectorService? = null
     var searchService: ai.okou.android.chat.WorkspaceSearchService = EmptyWorkspaceSearchService
     var realtimeService: RealtimeService = TestRealtimeService()
@@ -337,6 +338,7 @@ open class TestOkouApplication : OkouApplication() {
             override val bankingActions = fixture?.bankingActions
             override val memberConfirmations = fixture?.memberConfirmations
             override val remoteDevices = fixture?.remoteDevices
+            override val remoteDeviceDirectory = remoteDeviceDirectoryService
             override val proactivePreferences = proactivePreferencesService
 
             override suspend fun usagePackCredits() =
@@ -415,7 +417,8 @@ open class TestOkouApplication : OkouApplication() {
                 checkNotNull(instructionsService).updatePersonalInstructions(content, ifVersion)
 
             override suspend fun organization() =
-                testOrganization(identity.workspaceId).copy(role = workspaceRole)
+                testOrganization(identity.workspaceId)
+                    .copy(role = workspaceRole, computerLimit = workspaceComputerLimit)
 
             override suspend fun preferences() = stored()
 
@@ -576,6 +579,8 @@ fun testOrganization(workspace: String = "org-a") =
     Organization(
         workspace,
         "Workspace ${workspace.last().uppercaseChar()}",
+        tier = "pro",
+        computerLimit = 5L,
         role = OrganizationRole.MEMBER,
     )
 

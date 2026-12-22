@@ -115,7 +115,7 @@ export function createSelectionReader(
       });
       signal.throwIfAborted();
       set(check$, job);
-      const snapshot = await set(queue.evaluate$, job, {
+      const snapshot = await set(queue.selection$, job, {
         contextId: world.executionContextId,
         expression: captureSelection,
         returnByValue: false,

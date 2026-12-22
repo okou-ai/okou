@@ -202,6 +202,63 @@ final class NodeProcessManagerTests: XCTestCase {
     XCTAssertEqual(received.values, [#"{"type":"ready"}"#, "second"])
   }
 
+  func testChromeRequiresPermissionsAndAnAcknowledgedBundledHost() async throws {
+    let recorder = NodeLaunchRecorder()
+    let manager = makeManager(recorder)
+    _ = await manager.start()
+    let node = try XCTUnwrap(recorder.processes.first)
+    let id = String(repeating: "a", count: 32)
+    await manager.configureChrome(id)
+    XCTAssertFalse(node.messageTypes.contains("chrome"))
+    await manager.updatePermissions(.object([
+      "screenRecording": .bool(true), "accessibility": .bool(true),
+    ]))
+    await manager.setHostId(UUID().uuidString)
+    await manager.configureChrome(id)
+    XCTAssertEqual(node.messages.last?["extension"].string, id)
+    let pending = await manager.supportedCapabilities()
+    XCTAssertFalse(pending.contains("node.chrome.v2"))
+    let profile = UUID().uuidString
+    node.output(
+      #"{"type":"chromeProfiles","extension":"\#(id)","profiles":[{"profileId":"\#(profile)","name":"Work","active":1,"version":"0.1.0","compatible":true}]}"#
+    )
+    await waitUntil { await manager.chromeProfiles.count == 1 }
+    let ready = await manager.supportedCapabilities()
+    XCTAssertTrue(ready.contains("node.chrome.v2"))
+    await manager.manageChrome(profile: profile, name: nil)
+    XCTAssertEqual(node.messages.last?["profile"].string, profile)
+    await manager.updatePermissions(.object([
+      "screenRecording": .bool(false), "accessibility": .bool(true),
+    ]))
+    let after = await manager.supportedCapabilities()
+    XCTAssertFalse(after.contains("node.chrome.v2"))
+    let profiles = await manager.chromeProfiles
+    XCTAssertTrue(profiles.isEmpty)
+    await manager.stop()
+  }
+
+  func testChromeManifestAllowsOnlyTheSelectedExtension() throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let helper = URL(fileURLWithPath: "/bin/sh")
+    XCTAssertNil(ChromeRegistration(extensionID: "../bad", development: true, helper: helper, support: root))
+    let production = String(repeating: "a", count: 32)
+    let preview = String(repeating: "b", count: 32)
+    for (id, development) in [(production, false), (preview, true)] {
+      let registration = try XCTUnwrap(ChromeRegistration(
+        extensionID: id, development: development, helper: helper, support: root))
+      try registration.install()
+    }
+    let directory = root.appendingPathComponent("Google/Chrome/NativeMessagingHosts")
+    for (host, id) in [("ai.okou.chrome", production), ("ai.okou.chrome.dev", preview)] {
+      let data = try Data(contentsOf: directory.appendingPathComponent("\(host).json"))
+      let value = try JSONDecoder().decode(JSONValue.self, from: data)
+      XCTAssertEqual(value["name"].string, host)
+      XCTAssertEqual(value["path"].string, helper.path)
+      XCTAssertEqual(value["allowed_origins"], .array([.string("chrome-extension://\(id)/")]))
+    }
+  }
+
   func testNativeScreenTracksHostAndSystemPermissions() async throws {
     let recorder = NodeLaunchRecorder()
     let manager = makeManager(recorder)

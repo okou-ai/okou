@@ -19,6 +19,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from debug_symbols import verify_symbols
+from package_chrome_extension import stage_chrome_extension, verify_chrome_extension
 
 ROOT = Path(__file__).resolve().parents[1]
 REPO_ROOT = ROOT.parent
@@ -230,6 +231,7 @@ def build_screen(app, arch):
     run(
         "xcrun", "swiftc", "-swift-version", "5", "-O", "-parse-as-library",
         "-target", f"{arch}-apple-macos14.0",
+        ROOT / "Okou/Core/PermissionEvents.swift",
         *sorted((ROOT / "ScreenHelper").glob("*.swift")),
         "-o", app / "Contents/Helpers/okou-screen",
     )
@@ -294,6 +296,7 @@ def build(version, development, output):
     stage_ripgrep(app)
     stage_okou_node(app)
     build_screen(app, "arm64")
+    stage_chrome_extension(app, development)
     symbols = app.parent / "dSYMs"
     if symbols.exists():
         shutil.rmtree(symbols)
@@ -393,6 +396,7 @@ def verify(app, version, development):
     assert info["LSMinimumSystemVersion"] == "14.0"
     assert info["CFBundleShortVersionString"] == version
     assert info["CFBundleVersion"] == version
+    verify_chrome_extension(app, development, info["OkouChromeExtensionID"])
     assert not (app / "Contents/Frameworks/Electron Framework.framework").exists()
     assert (app / "Contents/Resources/Clerk_ClerkKit.bundle").is_dir()
     assert (app / "Contents/Resources/Clerk_ClerkKitUI.bundle").is_dir()

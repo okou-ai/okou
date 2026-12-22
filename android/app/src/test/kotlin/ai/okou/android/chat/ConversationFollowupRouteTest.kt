@@ -3,9 +3,12 @@ package ai.okou.android.chat
 import ai.okou.android.CHAT_IN_PROJECT
 import ai.okou.android.CHAT_PERSONAL
 import ai.okou.android.ChatListApiFixture
+import ai.okou.android.ComposeRuleFixture
 import ai.okou.android.HISTORY_RUN
 import ai.okou.android.OkouTheme
+import ai.okou.android.RecordingChatComposerService
 import ai.okou.android.TestOkouApplication
+import ai.okou.android.advance
 import ai.okou.android.api.generated.ConversationShareCreated
 import ai.okou.android.api.generated.ConversationShareVisibility
 import ai.okou.android.api.generated.CreateConversationShareRequest
@@ -13,8 +16,13 @@ import ai.okou.android.api.generated.UpdateConversationShareVisibilityRequest
 import ai.okou.android.historyEventWire
 import ai.okou.android.jsonBody
 import ai.okou.android.jsonResponse
+import ai.okou.android.node
 import ai.okou.android.releaseLatches
 import ai.okou.android.releaseLatchesResult
+import ai.okou.android.tag
+import ai.okou.android.text
+import ai.okou.android.waitExists
+import ai.okou.android.waitIdle
 import android.os.Looper
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Column
@@ -28,6 +36,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -39,8 +48,6 @@ import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
-import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performFirstLinkClick
 import androidx.compose.ui.test.performScrollToIndex
@@ -52,6 +59,7 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
+import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import java.util.concurrent.CopyOnWriteArrayList
@@ -75,8 +83,8 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
-internal abstract class ConversationRouteTestFixture {
-    @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
+internal abstract class ConversationRouteTestFixture : ComposeRuleFixture {
+    @get:Rule override val compose = createAndroidComposeRule<ComponentActivity>()
     @get:Rule val temporary = TemporaryFolder()
     protected val owners = ViewModelStore()
     protected val fixture = ChatListApiFixture()
@@ -150,15 +158,11 @@ internal abstract class ConversationRouteTestFixture {
     }
 
     protected fun awaitOpen(model: ChatListModel, threadId: String = CHAT_PERSONAL) {
-        compose.waitUntil(10_000) {
-            compose.runOnIdle { model.uiState.value.listPhase == ChatReadPhase.Ready }
-        }
+        waitIdle { model.uiState.value.listPhase == ChatReadPhase.Ready }
         compose.runOnIdle {
             model.history.open(model.uiState.value.threads.single { it.id == threadId })
         }
-        compose.waitUntil(10_000) {
-            compose.runOnIdle { model.history.uiState.value.phase == HistoryPhase.Ready }
-        }
+        waitIdle { model.history.uiState.value.phase == HistoryPhase.Ready }
     }
 
     protected open fun beforeClose() = Unit
@@ -202,6 +206,162 @@ internal abstract class ConversationRouteTestFixture {
 internal class ConversationFollowupRouteTest : ConversationRouteTestFixture() {
 
     @Test
+    fun optionsLinkKeepsTheSelectedActionsAndOnlyTheNextPlainTurnRequestsASuggestion() {
+        val first = completedTurn(1, "Choose a draft.", optionsFixtureLink())
+        fixture.setHistoryEvents(CHAT_PERSONAL, first)
+        val requests = CopyOnWriteArrayList<String>()
+        fixture.followup = { request ->
+            val key = request.jsonBody().getValue("userEventId").jsonPrimitive.content
+            requests += key
+            jsonResponse(
+                """{"userEventId":"$key","followup":{"prompt":"Review the draft","kind":"talk"},"status":"available"}""",
+            )
+        }
+        val composer = RecordingChatComposerService()
+        var inserted: String? = null
+        val model = openRoute { chats, list ->
+            val cards = viewModel {
+                ConversationActionCards.forTesting { scope ->
+                    ConversationActionCardStores(
+                        optionsActions =
+                            OptionsActionModel(
+                                composer,
+                                chats.history.uiState,
+                                {},
+                                { throw it },
+                                scope,
+                            ),
+                    )
+                }
+            }
+            OkouTheme {
+                CompositionLocalProvider(LocalConversationActionCards provides cards) {
+                    ConversationRoute(
+                        chats.history,
+                        CHAT_PERSONAL,
+                        list,
+                        onFollowup = { inserted = it },
+                    )
+                    ConversationCardOverlayHost(cards)
+                }
+            }
+        }
+        waitExists(hasTestTag("options-action-prefill"), 5_000)
+        tag("conversation_finish_mark").assertIsDisplayed()
+        tag("conversation_followup").assertDoesNotExist()
+        tag("options-action-selector").performClick()
+        text("Warm intro").performClick()
+        tag("options-action-prefill").performClick()
+        compose.runOnIdle { assertEquals("Tweak Warm intro to sound more casual", inserted) }
+        tag("options-action-confirm").performClick()
+        waitExists(hasTestTag("options-action-confirmed"), 5_000)
+        tag("options-action-confirmed").assert(hasText("Warm intro"))
+        tag("conversation_followup").assertDoesNotExist()
+        assertTrue(requests.isEmpty())
+
+        val next =
+            completedTurn(4, "Continue.", "Draft saved.", "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb")
+        fixture.setHistoryEvents(CHAT_PERSONAL, first + next)
+        compose.runOnIdle { model.history.refresh() }
+        waitExists(hasText("Review the draft") and hasClickAction(), 5_000)
+        tag("conversation_followup").assertIsDisplayed()
+        assertEquals(listOf(eventId(4)), requests)
+    }
+
+    @Test
+    fun aLinkHiddenByALocalizedTimeDoesNotSuppressTheSuggestion() {
+        val reply =
+            """Scheduled for <time datetime="2026-02-02T18:30:00Z">[Choose](${optionsFixtureLink()})</time>."""
+        fixture.setHistoryEvents(CHAT_PERSONAL, completedTurn(1, "When?", reply))
+        fixture.followup = {
+            jsonResponse(
+                """{"userEventId":"${eventId(1)}","followup":{"prompt":"Add a reminder","kind":"talk"},"status":"available"}""",
+            )
+        }
+
+        val _ = openConversation {}
+        node(hasText("Scheduled for", substring = true) and hasText("2026", substring = true))
+            .assertIsDisplayed()
+        tag("conversation_finish_mark").assertIsDisplayed()
+        waitExists(hasTestTag("conversation_followup"), 5_000)
+        tag("conversation_followup").assert(hasText("Add a reminder"))
+    }
+
+    @Test
+    fun inlineOptionsHideACachedSuggestionWithAndWithoutAnAttachedVisit() {
+        fixture.setHistoryEvents(CHAT_PERSONAL, completedTurn(1, "Choose.", PlanOptionsFence))
+        val requests = AtomicInteger()
+        fixture.followup = {
+            requests.incrementAndGet()
+            jsonResponse(
+                """{"userEventId":"${eventId(1)}","followup":{"prompt":"Use Brief","kind":"talk"},"status":"available"}""",
+            )
+        }
+        val enabled = mutableStateOf(false)
+        val showing = mutableStateOf(true)
+        val visit = mutableStateOf<ConversationReadSession?>(null)
+        val model =
+            openConversation(readVisit = visit, showing = showing, chatFormsEnabled = enabled) {}
+        compose.runOnIdle {
+            visit.value =
+                checkNotNull(
+                    model.history.beginVisit(CHAT_PERSONAL, model.history.uiState.value.generation),
+                )
+        }
+        val chip = hasText("Use Brief") and hasClickAction()
+        waitExists(chip, 5_000)
+        compose.runOnIdle { enabled.value = true }
+        tag("conversation_finish_row").assertIsDisplayed()
+        node(chip).assertDoesNotExist()
+        compose.runOnIdle {
+            model.history.endVisit(checkNotNull(visit.value))
+            visit.value = null
+            showing.value = false
+        }
+        tag("conversation").assertDoesNotExist()
+        compose.runOnIdle { showing.value = true }
+        tag("conversation_finish_row").assertIsDisplayed()
+        node(chip).assertDoesNotExist()
+        compose.runOnIdle { enabled.value = false }
+        node(chip).assertIsDisplayed()
+        assertEquals(1, requests.get())
+    }
+
+    @Test
+    fun inlineOptionsRetireAnInFlightSuggestionForTheSameInput() {
+        fixture.setHistoryEvents(CHAT_PERSONAL, completedTurn(1, "Choose.", PlanOptionsFence))
+        val enabled = mutableStateOf(true)
+        val requests = AtomicInteger()
+        val delayed = CountDownLatch(1)
+        fixture.followup = {
+            val attempt = requests.incrementAndGet()
+            if (attempt == 1) {
+                check(delayed.await(5, TimeUnit.SECONDS)) { "The card did not replace the code" }
+            }
+            jsonResponse(
+                """{"userEventId":"${eventId(1)}","followup":{"prompt":"Suggestion $attempt","kind":"talk"},"status":"available"}""",
+            )
+        }
+        releaseLatches(delayed) {
+            val _ = openConversation(chatFormsEnabled = enabled) {}
+            tag("conversation_finish_row").assertIsDisplayed()
+            assertEquals(0, requests.get())
+            compose.runOnIdle { enabled.value = false }
+            compose.waitUntil("follow-up request started for ordinary code", 5_000) {
+                compose.runOnIdle { requests.get() == 1 }
+            }
+            compose.runOnIdle { enabled.value = true }
+            tag("conversation_followup").assertDoesNotExist()
+        }
+
+        // Returning to ordinary code must not reuse the request retired by the card.
+        compose.runOnIdle { enabled.value = false }
+        waitExists(hasTestTag("conversation_followup"), 5_000)
+        tag("conversation_followup").assert(hasText("Suggestion 2"))
+        assertEquals(2, requests.get())
+    }
+
+    @Test
     @Config(qualifiers = "en-rUS-w412dp-h500dp")
     fun completionAfterAFrameKeepsTheCurrentLongReplyInPlaceWhileReading() {
         val body =
@@ -210,10 +370,10 @@ internal class ConversationFollowupRouteTest : ConversationRouteTestFixture() {
         val events = completedTurn(1, "Prepare the release.", body)
         fixture.setHistoryEvents(CHAT_PERSONAL, events.dropLast(1))
         val model = openConversation()
-        compose.waitUntilExactlyOneExists(hasText("Ready"), 10_000)
-        val conversation = compose.onNodeWithTag("conversation")
+        waitExists(hasText("Ready"))
+        val conversation = tag("conversation")
         conversation.performScrollToIndex(2)
-        val reading = compose.onNodeWithText("Reading line 24").assertIsDisplayed()
+        val reading = text("Reading line 24").assertIsDisplayed()
         conversation.performTouchInput {
             down(center)
             moveBy(Offset(x = 0f, y = 22.dp.toPx()))
@@ -223,11 +383,8 @@ internal class ConversationFollowupRouteTest : ConversationRouteTestFixture() {
                 val bounds = reading.getUnclippedBoundsInRoot()
                 fixture.setHistoryEvents(CHAT_PERSONAL, events)
                 compose.runOnIdle { model.history.refresh() }
-                compose.waitUntil(5_000) {
-                    compose.runOnIdle {
-                        model.history.uiState.value.transcript?.execution ==
-                            HistoryExecution.Completed
-                    }
+                waitIdle(5_000) {
+                    model.history.uiState.value.transcript?.execution == HistoryExecution.Completed
                 }
                 assertEquals(bounds, reading.getUnclippedBoundsInRoot())
                 bounds
@@ -236,7 +393,7 @@ internal class ConversationFollowupRouteTest : ConversationRouteTestFixture() {
             }
         assertEquals(duringDrag, reading.getUnclippedBoundsInRoot())
         conversation.performScrollToIndex(0)
-        compose.onNodeWithTag("conversation_finish_mark").assertIsDisplayed()
+        tag("conversation_finish_mark").assertIsDisplayed()
     }
 
     @Test
@@ -257,22 +414,22 @@ internal class ConversationFollowupRouteTest : ConversationRouteTestFixture() {
                 """{"userEventId":"$inputId","followup":{"prompt":"$prompt","kind":"talk"},"status":"available"}""",
             )
         }
-        val conversation = compose.onNodeWithTag("conversation")
+        val conversation = tag("conversation")
         releaseLatches(response) {
             val _ = openConversation {}
-            val finishGroup = compose.onNodeWithTag("conversation_finish_row").assertIsDisplayed()
+            val finishGroup = tag("conversation_finish_row").assertIsDisplayed()
             val viewport = conversation.getUnclippedBoundsInRoot()
             assertEquals(20f, (viewport.bottom - finishGroup.getBoundsInRoot().bottom).value, 1f)
-            compose.onNodeWithTag("conversation_followup").assertDoesNotExist()
+            tag("conversation_followup").assertDoesNotExist()
         }
 
         val action = hasText(prompt) and hasClickAction()
-        compose.waitUntilExactlyOneExists(action, 5_000)
-        val suggestion = compose.onNode(action).assertIsDisplayed()
+        waitExists(action, 5_000)
+        val suggestion = node(action).assertIsDisplayed()
         val viewport = conversation.getUnclippedBoundsInRoot()
         assertEquals(20f, (viewport.bottom - suggestion.getBoundsInRoot().bottom).value, 1f)
         val bounds = suggestion.getUnclippedBoundsInRoot()
-        val finishRow = compose.onNodeWithTag("conversation_finish_row").getUnclippedBoundsInRoot()
+        val finishRow = tag("conversation_finish_row").getUnclippedBoundsInRoot()
         assertTrue(
             "Expected follow-up $bounds below the finish row $finishRow",
             bounds.top >= finishRow.bottom,
@@ -309,17 +466,17 @@ internal class ConversationFollowupRouteTest : ConversationRouteTestFixture() {
         }
         attachVisit()
         val action = hasText(prompt) and hasClickAction()
-        compose.waitUntilExactlyOneExists(action, 5_000)
+        waitExists(action, 5_000)
         compose.runOnIdle {
             model.history.endVisit(checkNotNull(visit.value))
             visit.value = null
             showing.value = false
         }
-        compose.onNodeWithTag("conversation").assertDoesNotExist()
+        tag("conversation").assertDoesNotExist()
 
         compose.runOnIdle { showing.value = true }
-        val finish = compose.onNodeWithTag("conversation_finish_row")
-        compose.onNode(action).assertIsDisplayed()
+        val finish = tag("conversation_finish_row")
+        node(action).assertIsDisplayed()
         val firstLayout = finish.getUnclippedBoundsInRoot()
         attachVisit()
 
@@ -359,27 +516,27 @@ internal class ConversationFollowupRouteTest : ConversationRouteTestFixture() {
             )
         }
         var inserted: String? = null
-        val reply = compose.onNodeWithText("The announcement is drafted.")
-        val conversation = compose.onNodeWithTag("conversation")
+        val reply = text("The announcement is drafted.")
+        val conversation = tag("conversation")
         val beforeSuggestion =
             releaseLatchesResult(secondResponse) {
                 val model = openConversation { inserted = it }
                 val first = hasText("Draft the announcement") and hasClickAction()
-                compose.waitUntilExactlyOneExists(first, 5_000)
+                waitExists(first, 5_000)
                 conversation.performScrollToIndex(0)
-                compose.onNode(first).assertIsDisplayed().performClick()
+                node(first).assertIsDisplayed().performClick()
                 compose.runOnIdle { assertEquals("Draft the announcement", inserted) }
 
                 compose.runOnIdle {
                     fixture.setHistoryEvents(CHAT_PERSONAL, firstTurn + secondTurn)
                     model.history.refresh()
                 }
-                compose.waitUntilExactlyOneExists(hasText("The announcement is drafted."), 5_000)
+                waitExists(hasText("The announcement is drafted."), 5_000)
                 compose.waitUntil("the new key is requested", 5_000) { requested.size == 2 }
-                compose.onNodeWithTag("conversation_finish_mark").assertExists()
-                compose.onNodeWithTag("conversation_followup").assertDoesNotExist()
+                tag("conversation_finish_mark").assertExists()
+                tag("conversation_followup").assertDoesNotExist()
                 // The previous key's suggestion never stands in while the current key is pending.
-                compose.onNodeWithText("Draft the announcement").assertDoesNotExist()
+                text("Draft the announcement").assertDoesNotExist()
                 conversation.performScrollToIndex(0)
                 val atEnd = reply.getUnclippedBoundsInRoot()
                 val density = compose.activity.resources.displayMetrics.density
@@ -391,11 +548,11 @@ internal class ConversationFollowupRouteTest : ConversationRouteTestFixture() {
                 }
             }
         val second = hasText("Schedule the launch") and hasClickAction()
-        compose.waitUntilExactlyOneExists(second, 5_000)
-        compose.onNodeWithTag("conversation_finish_mark").assertExists()
+        waitExists(second, 5_000)
+        tag("conversation_finish_mark").assertExists()
         assertEquals(beforeSuggestion, reply.getUnclippedBoundsInRoot())
         conversation.performScrollToIndex(0)
-        compose.onNode(second).assertIsDisplayed()
+        node(second).assertIsDisplayed()
         assertEquals(listOf(eventId(1), eventId(4)), requested.toList())
     }
 
@@ -550,12 +707,12 @@ internal class ConversationFollowupRouteTest : ConversationRouteTestFixture() {
             }
         }
 
-        compose.onNodeWithTag("gmail-attachment-card").assertDoesNotExist()
-        compose.onNodeWithText("In table").performFirstLinkClick()
-        compose.onNodeWithText("Other thread").performFirstLinkClick()
-        compose.onNodeWithText("Open chat", substring = true).performFirstLinkClick()
-        compose.onNodeWithText("Open event", substring = true).performFirstLinkClick()
-        compose.onNodeWithText("Open run", substring = true).performFirstLinkClick()
+        tag("gmail-attachment-card").assertDoesNotExist()
+        text("In table").performFirstLinkClick()
+        text("Other thread").performFirstLinkClick()
+        text("Open chat", substring = true).performFirstLinkClick()
+        text("Open event", substring = true).performFirstLinkClick()
+        text("Open run", substring = true).performFirstLinkClick()
 
         compose.runOnIdle {
             assertEquals(5, opened.size)
@@ -607,18 +764,18 @@ internal class ConversationFollowupRouteTest : ConversationRouteTestFixture() {
                 }
             }
         }
-        compose.onNodeWithTag("gmail-attachment-card").assertIsDisplayed()
-        compose.onNodeWithTag("gmail-attachment-choose-file").assertIsNotEnabled().performClick()
+        tag("gmail-attachment-card").assertIsDisplayed()
+        tag("gmail-attachment-choose-file").assertIsNotEnabled().performClick()
         compose.runOnIdle { assertEquals(0, clicks) }
 
         compose.runOnUiThread { onPick.value = { clicks++ } }
         compose.waitForIdle()
-        compose.onNodeWithTag("gmail-attachment-choose-file").assertIsEnabled().performClick()
+        tag("gmail-attachment-choose-file").assertIsEnabled().performClick()
         compose.runOnIdle { assertEquals(1, clicks) }
 
         compose.runOnUiThread { onPick.value = null }
         compose.waitForIdle()
-        compose.onNodeWithTag("gmail-attachment-choose-file").assertIsNotEnabled().performClick()
+        tag("gmail-attachment-choose-file").assertIsNotEnabled().performClick()
         compose.runOnIdle { assertEquals(1, clicks) }
     }
 
@@ -641,8 +798,8 @@ internal class ConversationFollowupRouteTest : ConversationRouteTestFixture() {
             }
         }
 
-        compose.waitUntilExactlyOneExists(hasTestTag("gmail-attachment-card"), 5_000)
-        compose.onNodeWithTag("gmail-attachment-choose-file").assertIsEnabled().performClick()
+        waitExists(hasTestTag("gmail-attachment-card"), 5_000)
+        tag("gmail-attachment-choose-file").assertIsEnabled().performClick()
         compose.runOnIdle { assertEquals(1, clicks) }
 
         compose.runOnUiThread {
@@ -658,13 +815,13 @@ internal class ConversationFollowupRouteTest : ConversationRouteTestFixture() {
                 )
         }
         compose.waitForIdle()
-        compose.onNodeWithTag("gmail-attachment-choose-file").assertIsNotEnabled()
+        tag("gmail-attachment-choose-file").assertIsNotEnabled()
         compose.runOnIdle { assertEquals(1, clicks) }
 
         compose.runOnUiThread { shareVisit.value = null }
-        compose.mainClock.advanceTimeBy(500)
+        advance(500)
         compose.waitForIdle()
-        compose.onNodeWithTag("gmail-attachment-choose-file").assertIsEnabled().performClick()
+        tag("gmail-attachment-choose-file").assertIsEnabled().performClick()
         compose.runOnIdle { assertEquals(2, clicks) }
     }
 
@@ -682,10 +839,9 @@ internal class ConversationFollowupRouteTest : ConversationRouteTestFixture() {
             }
         }
 
-        val cardBounds = compose.onNodeWithTag("gmail-attachment-card").getUnclippedBoundsInRoot()
+        val cardBounds = tag("gmail-attachment-card").getUnclippedBoundsInRoot()
         val buttonBounds =
-            compose
-                .onNode(
+            node(
                     hasTestTag("gmail-attachment-choose-file") and
                         hasClickAction() and
                         hasAnyAncestor(hasTestTag("gmail-attachment-card")),
@@ -740,6 +896,7 @@ internal class ConversationFollowupRouteTest : ConversationRouteTestFixture() {
     private fun openConversation(
         readVisit: State<ConversationReadSession?>? = null,
         showing: State<Boolean>? = null,
+        chatFormsEnabled: State<Boolean>? = null,
         onFollowup: ((String) -> Unit)? = null,
     ): ChatListModel = openRoute { model, list ->
         OkouTheme {
@@ -749,6 +906,7 @@ internal class ConversationFollowupRouteTest : ConversationRouteTestFixture() {
                     CHAT_PERSONAL,
                     list,
                     readVisit = readVisit,
+                    chatFormsEnabled = chatFormsEnabled?.value == true,
                     onFollowup = onFollowup,
                 )
             }

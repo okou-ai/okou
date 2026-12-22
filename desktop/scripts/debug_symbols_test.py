@@ -18,6 +18,7 @@ from unittest.mock import patch
 from urllib.parse import parse_qs, urlencode, urlsplit
 
 import build
+from package_chrome_extension import stage_chrome_extension
 
 SCRIPT = Path(__file__).with_name("debug_symbols.py")
 BUILD = Path(__file__).with_name("build.py")
@@ -66,6 +67,7 @@ def make_app(directory, value):
             }
         )
     )
+    stage_chrome_extension(app, development=False)
     for index, (relative, bundle) in enumerate(
         (
             ("MacOS/Okou", "Okou.app.dSYM"),

@@ -204,23 +204,18 @@ final class ForYouStore {
 
   func sendDirection(_ card: ForYouCard, from editor: ForYouDirection) async {
     guard direction === editor, current?.id == card.id, editor.composer.attachments.isReady,
-      editor.composer.canSend, editor.models.canSend, let workspace
+      editor.composer.canSend, editor.models.canSend
     else { return }
     // Ending native editing commits marked text and lowers the keyboard before capturing the note.
     editor.composer.editor.dismissKeyboard()
     await perform {
+      try Task.checkCancellation()
       let draft = try card.directionDraft(note: editor.composer.value)
       let attempt = try beginSelection(
         card, optionID: "custom", direction: draft, models: editor.models)
-      let target = editor.models.threadID
-      let workflows = try await workspace.composerWorkflows.prepareUse(
-        in: editor.composer.text,
-        document: editor.composer.value.draftUserMessage)
-      try Task.checkCancellation()
       editor.models.isSending = true
       defer { editor.models.isSending = false }
-      try await send(draft, target: target, attempt: attempt)
-      workspace.composerWorkflows.recordUse(workflows)
+      try await send(draft, target: editor.models.threadID, attempt: attempt)
       record(card)
       // Accepting the annotated message consumes the card on the server.
       remove(card)

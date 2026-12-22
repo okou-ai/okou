@@ -176,8 +176,8 @@ async fn merged_foreground_demand_does_not_inherit_a_drained_background_watermar
     let f = Fixture::new().await;
     let committed = f.commit("home", b"home", "2026-10-09T09:00:00Z").await;
     f.cache.set_fs_stats_for_test(FsStats {
-        total_bytes: 100 * GIB,
-        available_bytes: 55 * GIB,
+        total_bytes: 400 * GIB,
+        available_bytes: 80 * GIB,
         ..FsStats::default()
     });
     let gate = HomeImagePrepareLockTestGate::default();
@@ -215,7 +215,7 @@ async fn merged_foreground_demand_does_not_inherit_a_drained_background_watermar
     ));
     assert!(
         f.image("home", &committed).exists(),
-        "51 GiB demand is already satisfied; the expired 75 GiB target cannot evict"
+        "the expired background target must not evict a Home when foreground demand is satisfied"
     );
 }
 

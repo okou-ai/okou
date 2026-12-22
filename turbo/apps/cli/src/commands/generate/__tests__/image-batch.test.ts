@@ -11,6 +11,7 @@ import { server } from "../../../mocks/server";
 import { deferred } from "../../../test-fixtures/ably-realtime";
 import { createGenerateCommand } from "../index";
 import { imageBatchCommand } from "../image-batch";
+import { capturedRunToken } from "../../../test/fixtures/captured-run-token";
 import { serveGenerationVisibility } from "./artifact-visibility-fixtures";
 
 const generateCommand = createGenerateCommand();
@@ -578,46 +579,6 @@ if (args[0] === "stop") {
     );
     expect(mockConsoleLog.mock.calls.flat().join("\n")).not.toContain(
       "Retrying image batch",
-    );
-  });
-
-  it("rejects explicit visibility before launching a batch when the run token lacks artifact sharing capabilities", async () => {
-    const root = await makeTemporaryDirectory();
-    const manifestPath = join(root, "images.tsv");
-    const stateDirectory = join(root, "state");
-    await writeFile(manifestPath, "hero\tA landscape\n", "utf8");
-    const header = Buffer.from(JSON.stringify({ alg: "HS256" })).toString(
-      "base64url",
-    );
-    const body = Buffer.from(
-      JSON.stringify({
-        userId: "user-batch",
-        runId: "run-batch",
-        orgId: "org-batch",
-        scope: "okou",
-        capabilities: ["file:write"],
-        iat: 1000,
-        exp: 2000,
-      }),
-    ).toString("base64url");
-    vi.stubEnv("OKOU_TOKEN", `vm0_sandbox_${header}.${body}.test-signature`);
-    await expect(
-      generateCommand.parseAsync([
-        "node",
-        "cli",
-        "image-batch",
-        "start",
-        manifestPath,
-        stateDirectory,
-        "--visibility",
-        "only-me",
-      ]),
-    ).rejects.toThrow("process.exit called");
-    await expect(readFile(join(stateDirectory, "pid"))).rejects.toMatchObject({
-      code: "ENOENT",
-    });
-    expect(mockConsoleError.mock.calls.flat().join("\n")).toContain(
-      "requires artifact sharing capabilities",
     );
   });
 
@@ -1252,6 +1213,7 @@ if (args[0] === "stop") {
   it.each([undefined, "org"] as const)(
     "starts a managed Guest worker with %s visibility and waits for its result",
     async (visibility) => {
+      vi.stubEnv("OKOU_TOKEN", capturedRunToken());
       if (visibility) serveGenerationVisibility("image.png", visibility);
       const root = await makeTemporaryDirectory();
       const manifestPath = join(root, "images.tsv");

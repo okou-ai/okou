@@ -1,11 +1,14 @@
 import { workspaceMcpOnly } from "./google-workspace-access";
+import { isGmailConnector } from "./connector-tool-policy";
 import { loadUserFeatureSwitchContext$ } from "./feature-switches.service";
 import { permissionGrantsToFirewallPolicies } from "@okouai/connectors/firewall-metadata/policy";
 import { resolveBuiltinRuntimeConfiguration } from "./builtin-connector-runtime-configuration";
+import type { ConnectorCheckChatAccount } from "@okouai/api-contracts/contracts/connector-check";
+import { builtinAccountStatus } from "./connector-account-setup";
 import { builtinRuntimeValueColumns } from "./builtin-connector-runtime-values";
 import { connectorPermissionGrants } from "@okouai/db/schema/connector-permission-grant";
 import { connectors } from "@okouai/db/runtime/connector";
-import { and, eq, inArray } from "drizzle-orm";
+import { and } from "drizzle-orm";
 import { nowDate } from "../../lib/time";
 
 import {
@@ -29,31 +32,33 @@ import type { FirewallApi } from "@okouai/connectors/firewall-types";
 import { logger } from "../../lib/log";
 import { db$ } from "../external/db";
 import { command } from "ccstate";
-import { resolveBuiltinConnectorCredentialAccess } from "./builtin-connector-credential-access.service";
+import {
+  resolveBuiltinConnectorCredentialAccess,
+  resolveStoredBuiltinConnectorRuntimeMethod,
+} from "./builtin-connector-credential-access.service";
 import {
   connectorAccountTargetKey,
+  connectorAccountTargetCondition,
   connectorAccountResolutionsFromRows,
-  readConnectorAccountResolutions,
+  connectorAccountResolutionReadPlan,
   resolvedConnectorAccountIdsByTarget,
   type ConnectorAccountResolutionRequest,
 } from "./connector-account-resolution.service";
 import {
   getConnectorRuntimeMethod,
   type ConnectorRuntimeLookup,
+  type ConnectorExecutionRuntimeSelection,
 } from "./connector-catalog-runtime.service";
 import {
   connectorCatalog,
   connectorCatalogEntries,
 } from "@okouai/db/runtime/connector-catalog";
 import {
-  connectorCatalogSlugJoin,
   connectorCatalogSlugRuntimeFromRows,
+  connectorRuntimeSlugSelectionReadPlan,
+  connectorRuntimeSlugSelectionFromRows,
 } from "./connector-catalog-slug-source.service";
-import {
-  currentCatalogSchema,
-  catalogIdentityColumns,
-  connectorCatalogRuntimeColumns,
-} from "./connector-catalog-columns";
+import { currentCatalogSchema } from "./connector-catalog-columns";
 import {
   buildCustomConnectorRuntimeContext,
   customConnectorRuntimeExecutionState,
@@ -472,11 +477,13 @@ async function resolveCustomTarget(args: {
 
 function connectorAccountRequests(
   registrations: readonly ConnectorRuntimeTargetRegistration[],
-  catalogConnectorSlugs: ReadonlySet<string>,
+  snapshot: ConnectorRuntimeLookup,
+  unavailableTargets: ReadonlySet<string>,
 ): readonly ConnectorAccountResolutionRequest[] {
   return registrations.flatMap((registration) => {
     return registration.kind === "builtin" &&
-      catalogConnectorSlugs.has(registration.connectorSlug) &&
+      snapshot.connectors.has(registration.connectorSlug) &&
+      !unavailableTargets.has(connectorRuntimeTargetKey(registration)) &&
       registration.sourceId !== undefined
       ? [
           {
@@ -527,7 +534,7 @@ function resolveBuiltinTarget(args: {
           },
         })
       : undefined;
-  const refresh = args.refreshes.get(connectorRuntimeTargetKey(target));
+  const refresh = args.refreshes.get(target.connectorSlug);
   const credentialResolution = builtinMcpCredentialResolution({
     snapshot,
     registration,
@@ -566,19 +573,46 @@ interface ConnectorRuntimeTargetResolutionInput {
   readonly targets: readonly ConnectorRuntimeTargetRegistration[];
 }
 
-const selectChatRuntimeAccounts$ = command(
-  async ({ get }, args: ConnectorRuntimeTargetResolutionInput) => {
-    const db = get(db$);
+type AllowedChatAccount = (
+  slug: string,
+) => ConnectorCheckChatAccount | undefined;
 
+interface DiagnosticRuntimeContext {
+  readonly workspaceMcpOnly: boolean;
+  readonly includeRunAccount: boolean;
+  readonly builtinCatalogSelection?: ConnectorExecutionRuntimeSelection;
+}
+
+const selectChatRuntimeAccounts$ = command(
+  async (
+    { get },
+    args: ConnectorRuntimeTargetResolutionInput,
+    diagnostic: boolean,
+  ) => {
+    const db = get(db$);
+    const targets =
+      diagnostic ||
+      (args.targets.length === 1 && args.targets[0]?.kind === "builtin")
+        ? args.targets
+        : undefined;
     const memberRules = await db
       .select(memberConnectorPermissionColumns())
       .from(connectorPermissionGrants)
-      .where(activeMemberConnectorPermissionCondition(args.scope, nowDate()));
+      .where(
+        and(
+          activeMemberConnectorPermissionCondition(args.scope, nowDate()),
+          targets &&
+            connectorAccountTargetCondition(targets, connectorPermissionGrants),
+        ),
+      );
     const unavailableTargets = new Set<string>();
-    const read = chatConnectorExecutionReadPlan({
-      ...args.scope,
-      kind: "run",
-    }).as("chat_execution_accounts");
+    const read = chatConnectorExecutionReadPlan(
+      {
+        ...args.scope,
+        kind: "run",
+      },
+      targets,
+    ).as("chat_execution_accounts");
     const execution = chatConnectorExecutionFromRows(
       await db.select().from(read),
     );
@@ -606,46 +640,40 @@ const selectChatRuntimeAccounts$ = command(
 );
 
 const loadBuiltinRuntimeCatalog$ = command(
-  async ({ get }, builtinConnectorSlugs: readonly string[]) => {
-    const db = get(db$);
-    const builtinCatalogSelection =
-      builtinConnectorSlugs.length > 0
-        ? connectorCatalogSlugRuntimeFromRows(
-            await db
-              .select({
-                current: catalogIdentityColumns,
-                entry: connectorCatalogRuntimeColumns,
-              })
-              .from(connectorCatalog)
-              .leftJoin(
-                connectorCatalogEntries,
-                connectorCatalogSlugJoin(builtinConnectorSlugs),
-              )
-              .where(currentCatalogSchema),
-            // A registered target without an entry becomes `absent` below.
-            {
-              runtimeConnectorSlugs: builtinConnectorSlugs,
-            },
-          )
-        : undefined;
-    const builtinCatalogConnectorSlugs = new Set(
-      builtinCatalogSelection?.connectors.keys() ?? [],
-    );
+  async (
+    { get },
+    builtinConnectorSlugs: readonly string[],
+    builtinCatalogSelection?: ConnectorExecutionRuntimeSelection,
+  ) => {
+    if (builtinConnectorSlugs.length > 0 && !builtinCatalogSelection) {
+      const db = get(db$);
+      const plan = connectorRuntimeSlugSelectionReadPlan({
+        connectorSlugs: builtinConnectorSlugs,
+      });
+      const rows = await db
+        .select(plan.columns)
+        .from(connectorCatalog)
+        .leftJoin(connectorCatalogEntries, plan.join)
+        .where(currentCatalogSchema);
+      builtinCatalogSelection = connectorRuntimeSlugSelectionFromRows(
+        plan.selection,
+        rows,
+      );
+    }
     const catalogBuiltinConnectorSlugs = builtinConnectorSlugs.filter(
       (connectorSlug) => {
-        return builtinCatalogConnectorSlugs.has(connectorSlug);
+        return builtinCatalogSelection?.connectors.has(connectorSlug);
       },
     );
     if (catalogBuiltinConnectorSlugs.length < builtinConnectorSlugs.length) {
       L.warn("Registered connector runtime targets have no catalog entry", {
         connectorSlugs: builtinConnectorSlugs.filter((connectorSlug) => {
-          return !builtinCatalogConnectorSlugs.has(connectorSlug);
+          return !builtinCatalogSelection?.connectors.has(connectorSlug);
         }),
       });
     }
     return {
       builtinCatalogSelection,
-      builtinCatalogConnectorSlugs,
       catalogBuiltinConnectorSlugs,
     };
   },
@@ -658,33 +686,48 @@ const resolveBuiltinRuntimeRouting$ = command(
       readonly scope: ConnectorRuntimeScope;
       readonly targets: readonly ConnectorRuntimeTargetRegistration[];
       readonly snapshot: ConnectorRuntimeLookup;
-      readonly accounts: ReturnType<typeof connectorAccountResolutionsFromRows>;
+      readonly unavailableTargets: ReadonlySet<string>;
+      readonly includeRunAccount: boolean;
     },
   ) => {
-    const db = get(db$);
-    const ids = [...args.accounts.values()].flatMap((account) => {
-      return account.kind === "resolved" ? [account.account.connectorId] : [];
+    // These are exact IDs from live Chat selection. Resolve identity and
+    // routing from the same version of each selected account.
+    const plan = connectorAccountResolutionReadPlan({
+      ...args.scope,
+      requests: connectorAccountRequests(
+        args.targets,
+        args.snapshot,
+        args.unavailableTargets,
+      ),
     });
-    const rows =
-      ids.length > 0
-        ? await db
-            .select({
-              connectionId: connectors.id,
-              automaticAuthType: connectors.automaticAuthType,
-              ...builtinRuntimeValueColumns(args.scope),
-            })
-            .from(connectors)
-            .where(
-              and(
-                eq(connectors.orgId, args.scope.orgId),
-                eq(connectors.userId, args.scope.userId),
-                inArray(connectors.id, ids),
-              ),
-            )
-        : [];
+    const rows = plan.exactWhere
+      ? await get(db$)
+          .select({
+            ...plan.columns,
+            ...builtinRuntimeValueColumns(args.scope),
+            ...(args.includeRunAccount
+              ? {
+                  inspection: {
+                    displayName: connectors.displayName,
+                    externalId: connectors.externalId,
+                    externalUsername: connectors.externalUsername,
+                    externalEmail: connectors.externalEmail,
+                    reconnectReason: connectors.reconnectReason,
+                  },
+                }
+              : {}),
+          })
+          .from(connectors)
+          .where(plan.exactWhere)
+      : [];
+    const resolutions = connectorAccountResolutionsFromRows({
+      requests: plan.requests,
+      exactRows: rows,
+      defaultRows: [],
+    });
     const accounts = new Map(
       rows.map((row) => {
-        return [row.connectionId, row];
+        return [row.connectorId, row];
       }),
     );
     const invalidTargets = new Set<string>();
@@ -692,9 +735,7 @@ const resolveBuiltinRuntimeRouting$ = command(
       if (registration.kind !== "builtin") {
         return registration;
       }
-      const account = args.accounts.get(
-        connectorRuntimeTargetKey(registration),
-      );
+      const account = resolutions.get(connectorRuntimeTargetKey(registration));
       if (account?.kind !== "resolved") {
         return registration;
       }
@@ -720,30 +761,65 @@ const resolveBuiltinRuntimeRouting$ = command(
       }
       return { ...registration, baseUrlVars: configuration.baseUrlVars ?? {} };
     });
-    return { targets, invalidTargets };
+    // Project just the winning account after the firewall has selected an owner.
+    function allowedChatAccount(
+      connectorSlug: string,
+    ): ConnectorCheckChatAccount | undefined {
+      const target = { kind: "builtin" as const, connectorSlug };
+      const resolution = resolutions.get(connectorAccountTargetKey(target));
+      if (resolution?.kind !== "resolved") {
+        return undefined;
+      }
+      const row = accounts.get(resolution.account.connectorId);
+      if (!row?.inspection) {
+        return undefined;
+      }
+      const { reconnectReason, ...identity } = row.inspection;
+      const method = resolveStoredBuiltinConnectorRuntimeMethod({
+        snapshot: args.snapshot,
+        stored: {
+          connectorSlug,
+          connectorId: row.connectorId,
+          authMethodId: row.authMethod,
+        },
+      });
+      const fields = new Set([
+        ...row.secretNames.map((name) => {
+          return `secret:${name}`;
+        }),
+        ...Object.keys(row.variableValues).map((name) => {
+          return `variable:${name}`;
+        }),
+      ]);
+      return {
+        kind: "available",
+        target,
+        connectionId: row.connectorId,
+        authMethod: row.authMethod,
+        ...identity,
+        ...builtinAccountStatus(
+          { ...row, reconnectReason },
+          method,
+          nowDate(),
+          fields,
+        ),
+      };
+    }
+    return { targets, invalidTargets, resolutions, allowedChatAccount };
   },
 );
 
-const refreshGmailPolicy$ = command(
-  async (
-    { set },
-    scope: { orgId: string; userId: string },
-    slugs: readonly string[],
-  ) => {
-    return (
-      slugs.includes("gmail") &&
-      workspaceMcpOnly(
-        await set(loadUserFeatureSwitchContext$, scope.orgId, scope.userId),
-      )
-    );
-  },
-);
 const resolveConnectorRuntimeTargetStates$ = command(
   async (
-    { get, set },
+    { set },
     args: ConnectorRuntimeTargetResolutionInput,
-  ): Promise<readonly ResolvedConnectorRuntimeTarget[]> => {
-    const selected = await set(selectChatRuntimeAccounts$, args);
+    diagnostic?: DiagnosticRuntimeContext,
+  ) => {
+    const selected = await set(
+      selectChatRuntimeAccounts$,
+      args,
+      diagnostic !== undefined,
+    );
     args = { ...args, targets: selected.targets };
     const { memberRules, unavailableTargets } = selected;
     const builtinConnectorSlugs = args.targets.flatMap((target) => {
@@ -752,61 +828,60 @@ const resolveConnectorRuntimeTargetStates$ = command(
     const customRegistrations = args.targets.flatMap((target) => {
       return target.kind === "custom" ? [target] : [];
     });
-    const {
-      builtinCatalogSelection,
-      builtinCatalogConnectorSlugs,
-      catalogBuiltinConnectorSlugs,
-    } = await set(loadBuiltinRuntimeCatalog$, builtinConnectorSlugs);
-    const [builtinRefreshes, builtinAccountResolutions, customSnapshot] =
-      await Promise.all([
-        builtinCatalogSelection
-          ? set(readActiveNetworkPolicyRefreshes$, {
-              workspaceMcpOnly: await set(
-                refreshGmailPolicy$,
-                args.scope,
-                catalogBuiltinConnectorSlugs,
-              ),
-              connectorSlugs: catalogBuiltinConnectorSlugs,
-              snapshot: builtinCatalogSelection,
-              memberRules,
-            })
-          : [],
-        readConnectorAccountResolutions(get(db$), {
-          orgId: args.scope.orgId,
-          userId: args.scope.userId,
-          requests: connectorAccountRequests(
-            args.targets,
-            builtinCatalogConnectorSlugs,
+    const { builtinCatalogSelection, catalogBuiltinConnectorSlugs } = await set(
+      loadBuiltinRuntimeCatalog$,
+      builtinConnectorSlugs,
+      diagnostic?.builtinCatalogSelection,
+    );
+    const restrictGmail =
+      catalogBuiltinConnectorSlugs.some(isGmailConnector) &&
+      (diagnostic?.workspaceMcpOnly ??
+        workspaceMcpOnly(
+          await set(
+            loadUserFeatureSwitchContext$,
+            args.scope.orgId,
+            args.scope.userId,
           ),
-        }),
-        customRegistrations.length > 0
-          ? set(loadCustomSnapshot$, {
-              scope: args.scope,
-              registrations: customRegistrations,
-              memberRules,
-            })
-          : undefined,
-      ]);
+        ));
+    const builtinRefreshes = builtinCatalogSelection
+      ? await set(readActiveNetworkPolicyRefreshes$, {
+          workspaceMcpOnly: restrictGmail,
+          connectorSlugs: catalogBuiltinConnectorSlugs,
+          snapshot: builtinCatalogSelection,
+          memberRules,
+        })
+      : [];
+    let builtinAccountResolutions: ReturnType<
+      typeof connectorAccountResolutionsFromRows
+    > = new Map();
+    let allowedChatAccount: AllowedChatAccount | undefined;
     if (builtinCatalogSelection) {
       const routing = await set(resolveBuiltinRuntimeRouting$, {
+        includeRunAccount: diagnostic?.includeRunAccount === true,
         ...args,
         snapshot: builtinCatalogSelection,
-        accounts: builtinAccountResolutions,
+        unavailableTargets,
       });
+      if (diagnostic?.includeRunAccount) {
+        allowedChatAccount = routing.allowedChatAccount;
+      }
+      builtinAccountResolutions = routing.resolutions;
       args = { ...args, targets: routing.targets };
       for (const key of routing.invalidTargets) {
         unavailableTargets.add(key);
       }
     }
-    const builtinByTarget = new Map(
+    const customSnapshot =
+      customRegistrations.length > 0
+        ? await set(loadCustomSnapshot$, {
+            scope: args.scope,
+            registrations: customRegistrations,
+            memberRules,
+          })
+        : undefined;
+    const builtinBySlug = new Map(
       builtinRefreshes.map((refresh) => {
-        return [
-          connectorRuntimeTargetKey({
-            kind: "builtin",
-            connectorSlug: refresh.connectorSlug,
-          }),
-          refresh,
-        ] as const;
+        return [refresh.connectorSlug, refresh] as const;
       }),
     );
 
@@ -855,12 +930,12 @@ const resolveConnectorRuntimeTargetStates$ = command(
           scope: args.scope,
           snapshot: builtinCatalogSelection,
           accounts: builtinAccountResolutions,
-          refreshes: builtinByTarget,
+          refreshes: builtinBySlug,
         }),
       );
     }
     logResolvedConnectorRuntimeTargets(args.targets, resolvedTargets);
-    return resolvedTargets;
+    return { resolvedTargets, allowedChatAccount };
   },
 );
 function logResolvedConnectorRuntimeTargets(
@@ -890,7 +965,7 @@ export const resolveConnectorRuntimeTargets$ = command(
     { set },
     args: ConnectorRuntimeTargetResolutionInput,
   ): Promise<readonly ConnectorRuntimeSyncResult[]> => {
-    const resolvedTargets = await set(
+    const { resolvedTargets } = await set(
       resolveConnectorRuntimeTargetStates$,
       args,
     );
@@ -919,16 +994,21 @@ function diagnosticCustomCredentialResolution(
 export const resolveConnectorRuntimeDiagnosticTargets$ = command(
   async (
     { set },
-    args: {
-      readonly scope: ConnectorRuntimeScope;
-      readonly targets: readonly ConnectorRuntimeTargetRegistration[];
-    },
-  ): Promise<readonly ConnectorRuntimeDiagnosticResult[]> => {
-    const resolvedTargets = await set(
+    args: ConnectorRuntimeTargetResolutionInput,
+    diagnostic: DiagnosticRuntimeContext,
+  ): Promise<{
+    readonly runtimes: readonly ConnectorRuntimeDiagnosticResult[];
+    readonly allowedChatAccount?: AllowedChatAccount;
+  }> => {
+    if (args.targets.length === 0) {
+      return { runtimes: [] };
+    }
+    const { resolvedTargets, allowedChatAccount } = await set(
       resolveConnectorRuntimeTargetStates$,
       args,
+      diagnostic,
     );
-    return resolvedTargets.map((resolved): ConnectorRuntimeDiagnosticResult => {
+    const runtimes = resolvedTargets.map((resolved) => {
       if (resolved.kind === "builtin") {
         const { result } = resolved;
         if (result.state !== "available") {
@@ -974,5 +1054,6 @@ export const resolveConnectorRuntimeDiagnosticTargets$ = command(
         networkPolicy: result.networkPolicy,
       };
     });
+    return { runtimes, allowedChatAccount };
   },
 );

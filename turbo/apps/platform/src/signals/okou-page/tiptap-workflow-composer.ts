@@ -289,7 +289,6 @@ export interface WorkflowComposerSignals {
     [HTMLElement | null]
   >;
   readonly setComputerMentionHintMenuRef$: WorkflowComposerSignals["setSlashHintMenuRef$"];
-  readonly setMentionHintMenuRef$: WorkflowComposerSignals["setSlashHintMenuRef$"];
   readonly setArtifactMentionHintMenuRef$: WorkflowComposerSignals["setSlashHintMenuRef$"];
   /** Drops the typed `/token` for a row that does not insert one itself. */
   readonly clearSlashRange$: Command<void, []>;
@@ -2239,7 +2238,7 @@ function createSuggestionMenuBoundary() {
 
 function createSuggestionHintPlugin(
   key: PluginKey<boolean>,
-  kind: "slash" | "mention" | "artifactMention" | "computerMention",
+  kind: "slash" | "artifactMention" | "computerMention",
 ): Plugin<boolean> {
   return new Plugin<boolean>({
     key,
@@ -2284,9 +2283,7 @@ function createSuggestionHintPlugin(
                   return $.chat.composer.mentionArtifactHint;
                 })
               : i18n.t(($) => {
-                  return kind === "computerMention"
-                    ? $.chat.composer.mentionComputersHint
-                    : $.chat.composer.mentionHint;
+                  return $.chat.composer.mentionComputersHint;
                 });
         const attributes = {
           class:
@@ -2320,7 +2317,7 @@ function createSuggestionHintPlugin(
 function createSuggestionHintMenuRef(
   editor: Editor,
   menuRef$: WorkflowComposerSignals["setSlashHintMenuRef$"],
-  kind: "slash" | "mention" | "artifactMention" | "computerMention",
+  kind: "slash" | "artifactMention" | "computerMention",
 ) {
   return onRef(
     command(({ set }, element: HTMLElement, signal: AbortSignal) => {
@@ -2352,11 +2349,6 @@ function createSuggestionMenuRefs(
       editor,
       menuRef$,
       "computerMention",
-    ),
-    setMentionHintMenuRef$: createSuggestionHintMenuRef(
-      editor,
-      menuRef$,
-      "mention",
     ),
     setArtifactMentionHintMenuRef$: createSuggestionHintMenuRef(
       editor,

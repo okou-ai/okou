@@ -19,7 +19,7 @@ Examples:
   okou discord channel list --guild-id <guild-id>
 
 Notes:
-  - Requires discord:read and an existing verified Discord binding.
+  - Requires an existing verified Discord binding.
   - Your binding is resolved from the current organization. --guild-id is optional; when given, you and Okou must both have access to that server.
   - Lists text and announcement channels. Forum and media posts are threads; read one with its thread ID.
   - This command does not list DMs or create or join channels.

@@ -579,7 +579,7 @@ function createCompleteHandler(
 const phoneWriteAuth = {
   requireOrganization: true,
   missingOrganizationStatus: 401,
-  requiredCapability: "phone:write",
+  agentAccess: true,
 } as const;
 
 export const integrationsPhoneUploadCompleteRoutes: readonly RouteEntry[] = [

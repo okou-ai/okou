@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
@@ -14,11 +15,15 @@ import {
   ListObjectsV2Command,
   ListPartsCommand,
   PutObjectCommand,
-  type PutObjectCommandOutput,
   S3Client,
   UploadPartCommand,
 } from "@aws-sdk/client-s3";
+import { FetchHttpHandler } from "@smithy/fetch-http-handler";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
+import type {
+  R2Bucket,
+  ReadableStream as R2ReadableStream,
+} from "@cloudflare/workers-types";
 import {
   CURRENT_LINK_LAYOUT,
   linkLayoutSegment,
@@ -326,29 +331,18 @@ const privateArtifactsPublicS3Client$ = computed((get): S3Client => {
     : get(privateArtifactsS3Client$);
 });
 
-// Dedicated read-only credentials for immutable drafts. Do not share legacy handoff write credentials.
-const prefillReader = createS3ClientGetter(() => {
+// Dedicated read-only credentials for immutable drafts.
+function prefillReaderCredentials(): S3Credentials {
   const accessKeyId = env("R2_PREFILL_ACCESS_KEY_ID");
   const secretAccessKey = env("R2_PREFILL_SECRET_ACCESS_KEY");
   if (!accessKeyId || !secretAccessKey) {
     throw new Error("Prefill reader credentials are missing");
   }
   return { accessKeyId, secretAccessKey };
-});
+}
+const prefillReader = createS3ClientGetter(prefillReaderCredentials);
 const prefillReader$ = computed(() => {
   return prefillReader();
-});
-
-const marketingHandoffS3Client = createS3ClientGetter(() => {
-  const accessKeyId = env("R2_MARKETING_HANDOFF_ACCESS_KEY_ID");
-  const secretAccessKey = env("R2_MARKETING_HANDOFF_SECRET_ACCESS_KEY");
-  if (!accessKeyId || !secretAccessKey) {
-    throw new Error("Marketing handoff storage credentials are not configured");
-  }
-  return { accessKeyId, secretAccessKey };
-});
-const marketingHandoffS3Client$ = computed(() => {
-  return marketingHandoffS3Client();
 });
 
 function s3ClientForBucket(
@@ -357,9 +351,6 @@ function s3ClientForBucket(
 ): Computed<S3Client> {
   if (bucket === env("R2_STATIC_BUCKET_NAME")) {
     return staticS3Client$;
-  }
-  if (bucket === env("R2_MARKETING_HANDOFF_BUCKET_NAME")) {
-    return marketingHandoffS3Client$;
   }
   if (bucket === env("R2_PRIVATE_ARTIFACTS_BUCKET_NAME")) {
     return usePublicEndpoint
@@ -446,69 +437,122 @@ const hostedSitesPublicS3Client$ = computed((get): S3Client => {
     : get(hostedSitesS3Client$);
 });
 
-/** SDK calls, including failures and each LIST page; excludes SDK-internal retries. */
-export interface S3ObjectReadCounts {
-  head: number;
-  list: number;
+// A bucket name alone must never upgrade the caller's storage authority.
+// Match the existing credential scope as well as the configured bucket.
+function boundBucket(client$: Computed<S3Client>, bucket: string) {
+  const storage = currentRequestRuntime()?.storage;
+  if (!storage) {
+    return undefined;
+  }
+  if (client$ === s3Client$ && bucket === env("R2_USER_STORAGES_BUCKET_NAME")) {
+    return storage.USER_STORAGES_BUCKET;
+  }
+  if (
+    client$ === userArtifactsS3Client$ &&
+    bucket === env("R2_USER_ARTIFACTS_BUCKET_NAME")
+  ) {
+    return storage.PUBLIC_ARTIFACTS_BUCKET;
+  }
+  if (
+    client$ === privateArtifactsS3Client$ &&
+    bucket === env("R2_PRIVATE_ARTIFACTS_BUCKET_NAME")
+  ) {
+    return storage.PRIVATE_ARTIFACTS_BUCKET;
+  }
+  if (
+    client$ === hostedSitesS3Client$ &&
+    bucket === env("R2_HOSTED_SITES_BUCKET_NAME")
+  ) {
+    return storage.HOSTED_SITES_BUCKET;
+  }
+  return undefined;
 }
 
 export function listS3Objects(
   bucket: string,
   prefix: string,
-  counts?: S3ObjectReadCounts,
   signal?: AbortSignal,
 ): Computed<Promise<readonly S3Object[]>> {
-  return listS3ObjectsWithClient(
-    s3ClientForBucket(bucket),
-    bucket,
-    prefix,
-    counts,
-    signal,
-  );
+  const client$ = s3ClientForBucket(bucket);
+  return computed(async (get) => {
+    return await listS3ObjectsWithClient(get(client$), bucket, prefix, signal);
+  });
 }
 
-function listS3ObjectsWithClient(
-  client$: Computed<S3Client>,
+export const listS3Objects$ = command(
+  async ({ get }, bucket: string, prefix: string, signal: AbortSignal) => {
+    return await listS3ObjectsWithClient(
+      get(s3ClientForBucket(bucket)),
+      bucket,
+      prefix,
+      signal,
+    );
+  },
+);
+
+export const listHostedDeploymentSizes$ = command(
+  async (
+    { get },
+    bucket: string,
+    deploymentPrefix: string,
+    signal: AbortSignal,
+  ) => {
+    const objects = await listS3ObjectsWithClient(
+      get(hostedSitesS3Client$),
+      bucket,
+      `${deploymentPrefix}/`,
+      signal,
+    );
+    return new Map(
+      objects.map(({ key, size }) => {
+        return [key, size] as const;
+      }),
+    );
+  },
+);
+
+async function listS3ObjectsWithClient(
+  client: S3Client,
   bucket: string,
   prefix: string,
-  counts?: S3ObjectReadCounts,
   signal?: AbortSignal,
-): Computed<Promise<readonly S3Object[]>> {
-  return computed(async (get): Promise<readonly S3Object[]> => {
-    const client = get(client$);
-    const objects: S3Object[] = [];
-    let continuationToken: string | undefined;
+): Promise<readonly S3Object[]> {
+  const objects: S3Object[] = [];
+  let continuationToken: string | undefined;
 
-    do {
-      signal?.throwIfAborted();
-      if (counts) {
-        counts.list += 1;
+  do {
+    signal?.throwIfAborted();
+    const response = await client.send(
+      new ListObjectsV2Command({
+        Bucket: bucket,
+        Prefix: prefix,
+        ContinuationToken: continuationToken,
+      }),
+      signal ? { abortSignal: signal } : undefined,
+    );
+    signal?.throwIfAborted();
+
+    for (const item of response.Contents ?? []) {
+      if (item.Key && item.Size !== undefined && item.LastModified) {
+        objects.push({
+          key: item.Key,
+          size: item.Size,
+          lastModified: item.LastModified,
+        });
       }
-      const response = await client.send(
-        new ListObjectsV2Command({
-          Bucket: bucket,
-          Prefix: prefix,
-          ContinuationToken: continuationToken,
-        }),
-        signal ? { abortSignal: signal } : undefined,
-      );
-      signal?.throwIfAborted();
+    }
 
-      for (const item of response.Contents ?? []) {
-        if (item.Key && item.Size !== undefined && item.LastModified) {
-          objects.push({
-            key: item.Key,
-            size: item.Size,
-            lastModified: item.LastModified,
-          });
-        }
-      }
+    const next = response.NextContinuationToken;
+    if (
+      (response.IsTruncated && !next) ||
+      (next && next === continuationToken)
+    ) {
+      throw new Error("S3 object listing did not advance");
+    }
+    continuationToken = next;
+  } while (continuationToken);
 
-      continuationToken = response.NextContinuationToken;
-    } while (continuationToken);
-
-    return objects;
-  });
+  return objects;
 }
 
 /**
@@ -631,12 +675,17 @@ function deleteS3ObjectsWithClient(
     if (keys.length === 0) {
       return;
     }
-    await deleteS3ObjectBatches(get(client$), bucket, keys, signal);
+    await deleteS3ObjectBatches(
+      boundBucket(client$, bucket) ?? get(client$),
+      bucket,
+      keys,
+      signal,
+    );
   });
 }
 
 async function deleteS3ObjectBatches(
-  client: S3Client,
+  client: S3Client | R2Bucket,
   bucket: string,
   keys: readonly string[],
   signal?: AbortSignal,
@@ -647,15 +696,20 @@ async function deleteS3ObjectBatches(
     offset < keys.length;
     offset += S3_DELETE_OBJECTS_LIMIT
   ) {
+    signal?.throwIfAborted();
+    const batch = keys.slice(offset, offset + S3_DELETE_OBJECTS_LIMIT);
+    if (!("send" in client)) {
+      await client.delete(batch);
+      signal?.throwIfAborted();
+      continue;
+    }
     const response = await client.send(
       new DeleteObjectsCommand({
         Bucket: bucket,
         Delete: {
-          Objects: keys
-            .slice(offset, offset + S3_DELETE_OBJECTS_LIMIT)
-            .map((Key) => {
-              return { Key };
-            }),
+          Objects: batch.map((Key) => {
+            return { Key };
+          }),
         },
       }),
       signal ? { abortSignal: signal } : undefined,
@@ -713,15 +767,37 @@ interface BoundedS3Read {
   readonly maxBytes: number;
 }
 
+async function getObject(
+  client: S3Client | R2Bucket,
+  bucket: string,
+  key: string,
+  signal?: AbortSignal,
+) {
+  signal?.throwIfAborted();
+  if ("send" in client) {
+    return await client.send(
+      new GetObjectCommand({ Bucket: bucket, Key: key }),
+      { abortSignal: signal },
+    );
+  }
+  const object = await client.get(key);
+  if (!object) {
+    signal?.throwIfAborted();
+    throw Object.assign(new Error("Object not found"), { name: "NoSuchKey" });
+  }
+  return {
+    Body: object.body,
+    ContentLength: object.size,
+    ETag: object.httpEtag,
+  };
+}
+
 async function readBoundedS3Object(
-  client: S3Client,
+  client: S3Client | R2Bucket,
   args: BoundedS3Read,
   signal: AbortSignal,
 ): Promise<Buffer> {
-  const response = await client.send(
-    new GetObjectCommand({ Bucket: args.bucket, Key: args.key }),
-    { abortSignal: signal },
-  );
+  const response = await getObject(client, args.bucket, args.key, signal);
   return readS3ObjectBody(
     response,
     args.key,
@@ -737,8 +813,9 @@ export const downloadS3BufferWithMaxBytes$ = command(
     args: BoundedS3Read,
     signal: AbortSignal,
   ): Promise<Buffer> => {
+    const client$ = s3ClientForBucket(args.bucket);
     return await readBoundedS3Object(
-      get(s3ClientForBucket(args.bucket)),
+      boundBucket(client$, args.bucket) ?? get(client$),
       args,
       signal,
     );
@@ -876,12 +953,14 @@ function downloadS3BufferWithClient(
   signal?: AbortSignal,
 ): Computed<Promise<Buffer>> {
   return computed(async (get): Promise<Buffer> => {
-    const client = get(client$);
     const startedAt = performance.now();
     const downloaded = await settle(
-      client.send(new GetObjectCommand({ Bucket: bucket, Key: key }), {
-        abortSignal: signal,
-      }),
+      getObject(
+        boundBucket(client$, bucket) ?? get(client$),
+        bucket,
+        key,
+        signal,
+      ),
     );
     if (!downloaded.ok) {
       options.onFailure?.({
@@ -1004,12 +1083,12 @@ export const readArtifactPreviewBytes$ = command(
     signal: AbortSignal,
   ) => {
     const hostedHtml = operation === "read_hosted_preview_html";
-    const client = get(
-      hostedHtml ? hostedSitesS3Client$ : s3ClientForBucket(source.bucket),
-    );
+    const client$ = hostedHtml
+      ? hostedSitesS3Client$
+      : s3ClientForBucket(source.bucket);
     const result = await settle(
       readBoundedS3Object(
-        client,
+        boundBucket(client$, source.bucket) ?? get(client$),
         { ...source, maxBytes: (hostedHtml ? 4 : 10) * 1024 * 1024 },
         signal,
       ),
@@ -1024,9 +1103,7 @@ export const readArtifactPreviewBytes$ = command(
 
 /**
  * Generate a presigned PUT URL so the browser/CLI can upload a file body
- * directly to R2. The body never passes through the api runtime, which
- * bypasses the Vercel ~4.5 MB body cap. Callers materialize the URL once
- * per upload; the signature is short-lived and not persistable.
+ * directly to R2. Generate one short-lived signature per upload.
  */
 export function generatePresignedPutUrl(
   bucket: string,
@@ -1062,6 +1139,33 @@ export function s3MetadataHeaders(
   );
 }
 
+interface MultipartDestination {
+  readonly bucket: string;
+  readonly key: string;
+  readonly contentType: string;
+  readonly metadata?: Readonly<Record<string, string>>;
+}
+
+async function startMultipartUpload(
+  client: S3Client,
+  { bucket, key, contentType, metadata }: MultipartDestination,
+  signal?: AbortSignal,
+): Promise<string> {
+  const response = await client.send(
+    new CreateMultipartUploadCommand({
+      Bucket: bucket,
+      Key: key,
+      ContentType: contentType,
+      Metadata: metadata,
+    }),
+    { abortSignal: signal },
+  );
+  if (!response.UploadId) {
+    throw new Error("R2 did not return a multipart upload ID");
+  }
+  return response.UploadId;
+}
+
 export function createMultipartS3Upload(
   bucket: string,
   key: string,
@@ -1078,19 +1182,11 @@ export function createMultipartS3Upload(
         signal,
       ),
     );
-    const response = await client.send(
-      new CreateMultipartUploadCommand({
-        Bucket: bucket,
-        Key: key,
-        ContentType: contentType,
-        Metadata: metadata,
-      }),
-      { abortSignal: signal },
+    return await startMultipartUpload(
+      client,
+      { bucket, key, contentType, metadata },
+      signal,
     );
-    if (!response.UploadId) {
-      throw new Error("R2 did not return a multipart upload ID");
-    }
-    return response.UploadId;
   });
 }
 
@@ -1115,32 +1211,45 @@ export function generatePresignedUploadPartUrl(
   });
 }
 
+interface MultipartLocation {
+  readonly bucket: string;
+  readonly key: string;
+  readonly uploadId: string;
+}
+
+interface MultipartPartInput extends MultipartLocation {
+  readonly partNumber: number;
+  readonly body: Uint8Array;
+}
+
+async function sendMultipartPart(
+  client: S3Client,
+  args: MultipartPartInput,
+  signal?: AbortSignal,
+): Promise<MultipartS3Part> {
+  const result = await client.send(
+    new UploadPartCommand({
+      Bucket: args.bucket,
+      Key: args.key,
+      UploadId: args.uploadId,
+      PartNumber: args.partNumber,
+      Body: args.body,
+    }),
+    { abortSignal: signal },
+  );
+  if (!result.ETag) {
+    throw new Error("R2 did not return a multipart part ETag");
+  }
+  return { partNumber: args.partNumber, etag: result.ETag };
+}
+
 export function uploadMultipartS3Part(
-  args: {
-    readonly bucket: string;
-    readonly key: string;
-    readonly uploadId: string;
-    readonly partNumber: number;
-    readonly body: Uint8Array;
-  },
+  args: MultipartPartInput,
   signal?: AbortSignal,
 ): Computed<Promise<MultipartS3Part>> {
   return computed(async (get): Promise<MultipartS3Part> => {
     const client = get(s3ClientForBucket(args.bucket));
-    const result = await client.send(
-      new UploadPartCommand({
-        Bucket: args.bucket,
-        Key: args.key,
-        UploadId: args.uploadId,
-        PartNumber: args.partNumber,
-        Body: args.body,
-      }),
-      { abortSignal: signal },
-    );
-    if (!result.ETag) {
-      throw new Error("R2 did not return a multipart part ETag");
-    }
-    return { partNumber: args.partNumber, etag: result.ETag };
+    return await sendMultipartPart(client, args, signal);
   });
 }
 
@@ -1203,6 +1312,27 @@ export function tryListMultipartS3Parts(
   });
 }
 
+async function finishMultipartUpload(
+  client: S3Client,
+  { bucket, key, uploadId }: MultipartLocation,
+  parts: readonly MultipartS3Part[],
+  signal?: AbortSignal,
+): Promise<void> {
+  await client.send(
+    new CompleteMultipartUploadCommand({
+      Bucket: bucket,
+      Key: key,
+      UploadId: uploadId,
+      MultipartUpload: {
+        Parts: parts.map((part) => {
+          return { ETag: part.etag, PartNumber: part.partNumber };
+        }),
+      },
+    }),
+    { abortSignal: signal },
+  );
+}
+
 export function completeMultipartS3Upload(
   bucket: string,
   key: string,
@@ -1212,20 +1342,28 @@ export function completeMultipartS3Upload(
 ): Computed<Promise<void>> {
   return computed(async (get): Promise<void> => {
     const client = get(s3ClientForBucket(bucket));
-    await client.send(
-      new CompleteMultipartUploadCommand({
-        Bucket: bucket,
-        Key: key,
-        UploadId: uploadId,
-        MultipartUpload: {
-          Parts: parts.map((part) => {
-            return { ETag: part.etag, PartNumber: part.partNumber };
-          }),
-        },
-      }),
-      { abortSignal: signal },
+    await finishMultipartUpload(
+      client,
+      { bucket, key, uploadId },
+      parts,
+      signal,
     );
   });
+}
+
+async function cancelMultipartUpload(
+  client: S3Client,
+  { bucket, key, uploadId }: MultipartLocation,
+  signal?: AbortSignal,
+): Promise<void> {
+  await client.send(
+    new AbortMultipartUploadCommand({
+      Bucket: bucket,
+      Key: key,
+      UploadId: uploadId,
+    }),
+    { abortSignal: signal },
+  );
 }
 
 export function abortMultipartS3Upload(
@@ -1236,14 +1374,7 @@ export function abortMultipartS3Upload(
 ): Computed<Promise<void>> {
   return computed(async (get): Promise<void> => {
     const client = get(s3ClientForBucket(bucket));
-    await client.send(
-      new AbortMultipartUploadCommand({
-        Bucket: bucket,
-        Key: key,
-        UploadId: uploadId,
-      }),
-      { abortSignal: signal },
-    );
+    await cancelMultipartUpload(client, { bucket, key, uploadId }, signal);
   });
 }
 
@@ -1463,7 +1594,6 @@ function needsDefaultAwsProfileLookup() {
 }
 
 // Each environment fixes the storage bucket, credential identity and cache policy.
-// Keep only the current UTC signing window, with no request or client attached.
 const contentBundleSigning = envSingleton(() => {
   const bucket = env("R2_USER_STORAGES_BUCKET_NAME");
   const privateBucket = bucket === env("R2_PRIVATE_ARTIFACTS_BUCKET_NAME");
@@ -1600,17 +1730,39 @@ interface PutS3ObjectArgs {
   readonly ifNoneMatch?: "*";
 }
 
-function createPutS3ObjectCommand(args: PutS3ObjectArgs): PutObjectCommand {
-  return new PutObjectCommand({
-    Bucket: args.bucket,
-    Key: args.key,
-    Body: args.body,
-    ContentType: args.contentType,
-    Metadata: args.metadata,
-    ...(args.ifNoneMatch === undefined
-      ? {}
-      : { IfNoneMatch: args.ifNoneMatch }),
-  });
+// Conditional writes use S3's existing atomic 412 contract.
+function writableBucket(client$: Computed<S3Client>, args: PutS3ObjectArgs) {
+  return args.ifNoneMatch ? undefined : boundBucket(client$, args.bucket);
+}
+
+async function writeObject(
+  client: S3Client | R2Bucket,
+  args: PutS3ObjectArgs,
+  signal?: AbortSignal,
+): Promise<string | undefined> {
+  signal?.throwIfAborted();
+  if (!("send" in client)) {
+    const result = await client.put(args.key, args.body, {
+      httpMetadata: { contentType: args.contentType },
+      customMetadata: args.metadata,
+    });
+    signal?.throwIfAborted();
+    return result.httpEtag;
+  }
+  const result = await client.send(
+    new PutObjectCommand({
+      Bucket: args.bucket,
+      Key: args.key,
+      Body: args.body,
+      ContentType: args.contentType,
+      Metadata: args.metadata,
+      ...(args.ifNoneMatch === undefined
+        ? {}
+        : { IfNoneMatch: args.ifNoneMatch }),
+    }),
+    signal ? { abortSignal: signal } : undefined,
+  );
+  return result.ETag;
 }
 
 /** Write plain request data using the adapter's existing bucket clients. */
@@ -1620,7 +1772,6 @@ export const putS3Object$ = command(
     args: PutS3ObjectArgs,
     signal?: AbortSignal,
   ): Promise<void> => {
-    const client = get(s3ClientForBucket(args.bucket));
     const registryBucket = publicArtifactWriteRegistrationBucket(
       args.bucket,
       args,
@@ -1633,9 +1784,11 @@ export const putS3Object$ = command(
         signal,
       );
     }
-    await client.send(
-      createPutS3ObjectCommand(args),
-      signal ? { abortSignal: signal } : undefined,
+    const client$ = s3ClientForBucket(args.bucket);
+    await writeObject(
+      writableBucket(client$, args) ?? get(client$),
+      args,
+      signal,
     );
   },
 );
@@ -1663,13 +1816,13 @@ function sendPutS3Object(
   client$: Computed<S3Client>,
   args: PutS3ObjectArgs,
   signal?: AbortSignal,
-): Computed<Promise<PutObjectCommandOutput>> {
-  return computed(async (get): Promise<PutObjectCommandOutput> => {
-    const client = get(client$);
+): Computed<Promise<string | undefined>> {
+  return computed(async (get) => {
     await get(publicArtifactWriteRegistration(args.bucket, args, signal));
-    return await client.send(
-      createPutS3ObjectCommand(args),
-      signal ? { abortSignal: signal } : undefined,
+    return await writeObject(
+      writableBucket(client$, args) ?? get(client$),
+      args,
+      signal,
     );
   });
 }
@@ -1694,10 +1847,10 @@ export function putS3ObjectReturningEtag(
         signal,
       ),
     );
-    if (!stored.ETag) {
+    if (!stored) {
       throw new Error(`S3 put returned no revision for ${key}`);
     }
-    return stored.ETag;
+    return stored;
   });
 }
 
@@ -1713,6 +1866,251 @@ export function isS3PreconditionFailedError(error: unknown): boolean {
     candidate.$metadata?.httpStatusCode === 412
   );
 }
+
+// Workers buffer outgoing node:http requests. Keep the GET's Web stream
+// intact through the PUT, using the original bucket-specific credentials.
+function streamingS3Client(credentials: () => S3Credentials) {
+  return computed(() => {
+    return new S3Client({
+      ...s3Settings(),
+      endpoint: internalS3Endpoint(),
+      credentials: credentials(),
+      requestChecksumCalculation: "WHEN_REQUIRED",
+      requestHandler: new FetchHttpHandler({
+        requestInit: () => {
+          return { redirect: "manual" };
+        },
+      }),
+    });
+  });
+}
+
+const prefillStreamReader$ = streamingS3Client(prefillReaderCredentials);
+const privateStreamWriter$ = streamingS3Client(privateArtifactsS3Credentials);
+
+interface AttachmentTransfer {
+  readonly previouslyReserved: boolean;
+  readonly sourceBucket: string;
+  readonly sourceKey: string;
+  readonly destination: {
+    readonly bucket: string;
+    readonly key: string;
+    readonly metadata: Readonly<Record<string, string>>;
+  };
+  readonly contentType: string;
+  readonly size: number;
+  readonly sha256: string;
+}
+
+// A conditional PUT can lose a race before R2 checks its request body.
+// Verify the winner, including objects written before checksum headers.
+async function verifyExistingAttachment(
+  client: S3Client,
+  args: AttachmentTransfer,
+  signal: AbortSignal,
+): Promise<void> {
+  const { bucket, key } = args.destination;
+  const response = await client.send(
+    new GetObjectCommand({ Bucket: bucket, Key: key }),
+    { abortSignal: signal },
+  );
+  if (
+    response.ContentLength !== args.size ||
+    !isAsyncIterableByteStream(response.Body)
+  ) {
+    closeS3Body(response.Body);
+    throw new Error("Existing attachment size mismatch");
+  }
+  const hash = createHash("sha256");
+  let size = 0;
+  for await (const chunk of response.Body) {
+    signal.throwIfAborted();
+    size += chunk.byteLength;
+    if (size > args.size) {
+      throw new Error("Existing attachment exceeds its declared size");
+    }
+    hash.update(chunk);
+  }
+  if (size !== args.size || hash.digest("hex") !== args.sha256) {
+    throw new Error("Existing attachment digest mismatch");
+  }
+}
+
+// Workers derives Content-Length from the body, ignoring the signed header.
+// The SDK's checksum stream can lose the source stream's known length.
+declare const FixedLengthStream: new (size: number) => TransformStream<
+  Uint8Array,
+  Uint8Array
+> & {
+  readonly readable: R2ReadableStream;
+};
+
+/** Preserve the credential check when selecting the native private binding. */
+function privateInputBinding(bucket: string) {
+  if (s3ClientForBucket(bucket) !== privateArtifactsS3Client$) {
+    throw new Error("Invalid private input bucket");
+  }
+  return boundBucket(privateArtifactsS3Client$, bucket);
+}
+
+export interface PrivateInputMultipart {
+  uploadPart(partNumber: number, body: Uint8Array): Promise<MultipartS3Part>;
+  complete(parts: MultipartS3Part[]): Promise<unknown>;
+  abort(): Promise<void>;
+}
+
+/** One provider upload per import. Only the caller owns its part buffers. */
+export const startPrivateInputMultipart$ = command(
+  async (
+    { get },
+    input: MultipartDestination,
+    signal: AbortSignal,
+  ): Promise<PrivateInputMultipart> => {
+    const { bucket, key, contentType, metadata } = input;
+    const binding = privateInputBinding(bucket);
+    if (binding) {
+      // The caller must own the handle before checking for cancellation so it
+      // can abort this upload if the request ended during creation.
+      return await binding.createMultipartUpload(key, {
+        httpMetadata: { contentType },
+        customMetadata: metadata,
+      });
+    }
+    const client = get(privateArtifactsS3Client$);
+    const uploadId = await startMultipartUpload(client, input, signal);
+    const location = { bucket, key, uploadId };
+    return {
+      uploadPart(partNumber, body) {
+        return sendMultipartPart(
+          client,
+          { ...location, partNumber, body },
+          signal,
+        );
+      },
+      complete(parts) {
+        return finishMultipartUpload(client, location, parts, signal);
+      },
+      abort() {
+        // Cancellation of the transfer must not prevent cleanup.
+        return cancelMultipartUpload(
+          client,
+          location,
+          AbortSignal.timeout(15_000),
+        );
+      },
+    };
+  },
+);
+
+export const putPrivateInputStream$ = command(
+  async (
+    { get },
+    args: {
+      readonly bucket: string;
+      readonly key: string;
+      readonly contentType: string;
+      readonly metadata: Readonly<Record<string, string>>;
+      readonly body: ReadableStream<Uint8Array>;
+      readonly size: number;
+    },
+    signal: AbortSignal,
+  ) => {
+    const binding = privateInputBinding(args.bucket);
+    const fixed = new FixedLengthStream(args.size);
+    const body = args.body.pipeThrough(fixed, { signal });
+    if (binding) {
+      await binding.put(args.key, fixed.readable, {
+        customMetadata: args.metadata,
+        httpMetadata: { contentType: args.contentType },
+      });
+      signal.throwIfAborted();
+      return;
+    }
+    await get(privateStreamWriter$).send(
+      new PutObjectCommand({
+        Bucket: args.bucket,
+        Key: args.key,
+        Body: body,
+        ContentLength: args.size,
+        ContentType: args.contentType,
+        Metadata: args.metadata,
+      }),
+      { abortSignal: signal },
+    );
+  },
+);
+
+export const streamPrivateAttachment$ = command(
+  async ({ get }, args: AttachmentTransfer, signal: AbortSignal) => {
+    const { sourceBucket, sourceKey, destination } = args;
+    const reader$ =
+      sourceBucket === env("R2_PREFILL_BUCKET_NAME")
+        ? prefillStreamReader$
+        : undefined;
+    if (
+      !reader$ ||
+      destination.bucket !== env("R2_PRIVATE_ARTIFACTS_BUCKET_NAME")
+    ) {
+      throw new Error("Invalid attachment storage configuration");
+    }
+    const writer = get(privateStreamWriter$);
+    if (args.previouslyReserved) {
+      // A prior attempt can have stored bytes even if it never marked the row ready.
+      const existing = await settle(
+        verifyExistingAttachment(writer, args, signal),
+        signal,
+      );
+      if (existing.ok) {
+        return;
+      }
+      if (!isS3NotFoundError(existing.error)) {
+        throw existing.error;
+      }
+    }
+    const source = await get(reader$).send(
+      new GetObjectCommand({ Bucket: sourceBucket, Key: sourceKey }),
+      { abortSignal: signal },
+    );
+    signal.throwIfAborted();
+    if (!source.Body || source.ContentLength !== args.size) {
+      closeS3Body(source.Body);
+      throw new Error("Source attachment size mismatch");
+    }
+    const body =
+      typeof FixedLengthStream !== "undefined" &&
+      source.Body instanceof ReadableStream
+        ? source.Body.pipeThrough(new FixedLengthStream(args.size))
+        : source.Body;
+    // R2 validates the signed checksum before committing this single PUT.
+    const written = await settle(
+      writer.send(
+        new PutObjectCommand({
+          Bucket: destination.bucket,
+          Key: destination.key,
+          Body: body,
+          ContentLength: args.size,
+          ChecksumSHA256: Buffer.from(args.sha256, "hex").toString("base64"),
+          IfNoneMatch: "*",
+          CacheControl: IMMUTABLE_CACHE_CONTROL,
+          ContentType: args.contentType,
+          Metadata: destination.metadata,
+        }),
+        { abortSignal: signal },
+      ),
+      signal,
+    );
+    if (!written.ok) {
+      // Fetch owns a locked request stream and cancels it on transport failure.
+      if (!("locked" in body && body.locked)) {
+        closeS3Body(body);
+      }
+      if (!isS3PreconditionFailedError(written.error)) {
+        throw written.error;
+      }
+      await verifyExistingAttachment(writer, args, signal);
+    }
+  },
+);
 
 /**
  * Upload an object exactly once. An existing key is an idempotent success, so
@@ -1822,9 +2220,11 @@ export function readHostedSiteSnapshotSource(
   signal: AbortSignal,
 ) {
   return computed(async (get) => {
-    const response = await get(hostedSitesS3Client$).send(
-      new GetObjectCommand({ Bucket: bucket, Key: key }),
-      { abortSignal: signal },
+    const response = await getObject(
+      boundBucket(hostedSitesS3Client$, bucket) ?? get(hostedSitesS3Client$),
+      bucket,
+      key,
+      signal,
     );
     const buffer = await readS3ObjectBody(
       response,
@@ -1905,9 +2305,11 @@ export function readArtifactSharePolicyObject(
   signal: AbortSignal,
 ) {
   return computed(async (get) => {
-    const response = await get(hostedSitesS3Client$).send(
-      new GetObjectCommand({ Bucket: bucket, Key: key }),
-      { abortSignal: signal },
+    const response = await getObject(
+      boundBucket(hostedSitesS3Client$, bucket) ?? get(hostedSitesS3Client$),
+      bucket,
+      key,
+      signal,
     );
     const buffer = await readS3ObjectBody(response, key, {}, signal);
     if (!response.ETag) {
@@ -1924,11 +2326,13 @@ export const readArtifactSharePolicyObject$ = command(
     args: { readonly bucket: string; readonly key: string },
     signal: AbortSignal,
   ) => {
-    const response = await get(hostedSitesS3Client$).send(
-      new GetObjectCommand({ Bucket: args.bucket, Key: args.key }),
-      { abortSignal: signal },
+    const response = await getObject(
+      boundBucket(hostedSitesS3Client$, args.bucket) ??
+        get(hostedSitesS3Client$),
+      args.bucket,
+      args.key,
+      signal,
     );
-    signal.throwIfAborted();
     const buffer = await readS3ObjectBody(response, args.key, {}, signal);
     if (!response.ETag) {
       throw new Error("Artifact sharing policy has no storage revision");
@@ -2059,58 +2463,101 @@ export function isS3NotFoundError(error: unknown): boolean {
 export function s3ObjectHead(
   bucket: string,
   key: string,
-  counts?: S3ObjectReadCounts,
-  signal?: AbortSignal,
-): Computed<Promise<S3ObjectHead>> {
-  return s3ObjectHeadWithClient(
-    s3ClientForBucket(bucket),
-    bucket,
-    key,
-    counts,
-    signal,
-  );
-}
-
-function s3ObjectHeadWithClient(
-  client$: Computed<S3Client>,
-  bucket: string,
-  key: string,
-  counts?: S3ObjectReadCounts,
   signal?: AbortSignal,
 ): Computed<Promise<S3ObjectHead>> {
   return computed(async (get): Promise<S3ObjectHead> => {
-    const client = get(client$);
-    if (counts) {
-      counts.head += 1;
-    }
-    const result = await settle(
-      client.send(new HeadObjectCommand({ Bucket: bucket, Key: key }), {
-        abortSignal: signal,
-      }),
+    const client$ = s3ClientForBucket(bucket);
+    return await objectHead(
+      boundBucket(client$, bucket) ?? get(client$),
+      bucket,
+      key,
+      signal,
     );
-    if (!result.ok) {
-      if (isS3NotFoundError(result.error)) {
-        return { kind: "missing" };
-      }
-      throw result.error;
-    }
+  });
+}
 
+export const s3ObjectHead$ = command(
+  async ({ get }, bucket: string, key: string, signal: AbortSignal) => {
+    const client$ = s3ClientForBucket(bucket);
+    return await objectHead(
+      boundBucket(client$, bucket) ?? get(client$),
+      bucket,
+      key,
+      signal,
+    );
+  },
+);
+
+async function lookupObject(
+  client: S3Client | R2Bucket,
+  bucket: string,
+  key: string,
+  signal?: AbortSignal,
+) {
+  signal?.throwIfAborted();
+  if (!("send" in client)) {
+    const object = await client.head(key);
+    signal?.throwIfAborted();
+    return object ?? undefined;
+  }
+  const result = await settle(
+    client.send(new HeadObjectCommand({ Bucket: bucket, Key: key }), {
+      abortSignal: signal,
+    }),
+  );
+  signal?.throwIfAborted();
+  if (result.ok) {
+    return result.value;
+  }
+  if (isS3NotFoundError(result.error)) {
+    return undefined;
+  }
+  throw result.error;
+}
+
+async function objectHead(
+  client: S3Client | R2Bucket,
+  bucket: string,
+  key: string,
+  signal?: AbortSignal,
+): Promise<S3ObjectHead> {
+  const object = await lookupObject(client, bucket, key, signal);
+  if (!object) {
+    return { kind: "missing" };
+  }
+  if ("httpEtag" in object) {
     return {
       kind: "found",
-      contentLength: result.value.ContentLength,
-      contentType: result.value.ContentType,
-      lastModified: result.value.LastModified,
-      metadata: result.value.Metadata ?? {},
-      etag: result.value.ETag,
+      contentLength: object.size,
+      contentType: object.httpMetadata?.contentType,
+      lastModified: object.uploaded,
+      metadata: object.customMetadata ?? {},
+      etag: object.httpEtag,
     };
-  });
+  }
+  return {
+    kind: "found",
+    contentLength: object.ContentLength,
+    contentType: object.ContentType,
+    lastModified: object.LastModified,
+    metadata: object.Metadata ?? {},
+    etag: object.ETag,
+  };
 }
 
 export function s3ObjectExists(
   bucket: string,
   key: string,
 ): Computed<Promise<boolean>> {
-  return s3ObjectExistsWithClient(s3ClientForBucket(bucket), bucket, key);
+  const client$ = s3ClientForBucket(bucket);
+  return computed(async (get) => {
+    const object = await lookupObject(
+      boundBucket(client$, bucket) ?? get(client$),
+      bucket,
+      key,
+    );
+    return object !== undefined;
+  });
 }
 
 export const checkS3ObjectExists$ = command(
@@ -2120,53 +2567,34 @@ export const checkS3ObjectExists$ = command(
     key: string,
     signal: AbortSignal,
   ): Promise<boolean> => {
-    return await headObjectExists(
-      get(s3ClientForBucket(bucket)),
+    const client$ = s3ClientForBucket(bucket);
+    const object = await lookupObject(
+      boundBucket(client$, bucket) ?? get(client$),
       bucket,
       key,
       signal,
     );
+    return object !== undefined;
   },
 );
 
-function s3ObjectExistsWithClient(
-  client$: Computed<S3Client>,
-  bucket: string,
-  key: string,
-): Computed<Promise<boolean>> {
-  return computed((get): Promise<boolean> => {
-    return headObjectExists(get(client$), bucket, key);
-  });
-}
-
-async function headObjectExists(
-  client: S3Client,
-  bucket: string,
-  key: string,
-  signal?: AbortSignal,
-): Promise<boolean> {
-  signal?.throwIfAborted();
-  const result = await settle(
-    client.send(new HeadObjectCommand({ Bucket: bucket, Key: key }), {
-      abortSignal: signal,
-    }),
-  );
-  signal?.throwIfAborted();
-  if (result.ok) {
-    return true;
-  }
-  if (isS3NotFoundError(result.error)) {
-    return false;
-  }
-  throw result.error;
-}
-
-export function hostedSitesS3ObjectExists(
-  bucket: string,
-  key: string,
-): Computed<Promise<boolean>> {
-  return s3ObjectExistsWithClient(hostedSitesS3Client$, bucket, key);
-}
+export const headHostedSiteFileSize$ = command(
+  async ({ get }, bucket: string, key: string, signal: AbortSignal) => {
+    const head = await objectHead(
+      boundBucket(hostedSitesS3Client$, bucket) ?? get(hostedSitesS3Client$),
+      bucket,
+      key,
+      signal,
+    );
+    if (head.kind === "missing") {
+      return undefined;
+    }
+    if (head.contentLength === undefined) {
+      throw new Error("Hosted file metadata is missing the content length");
+    }
+    return head.contentLength;
+  },
+);
 
 /** One small page, including uploads whose creation receipt was never saved. */
 export function listMultipartS3UploadsPage(

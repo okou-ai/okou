@@ -1,5 +1,33 @@
 # Changelog
 
+## [0.23.2](https://github.com/okou-ai/okou/compare/runner-lifecycle-v0.23.1...runner-lifecycle-v0.23.2) (2026-12-22)
+
+
+### Performance Improvements
+
+* **runner:** reclaim temporary shared memory files before sandbox reuse ([#58451](https://github.com/okou-ai/okou/issues/58451)) ([35b1e38](https://github.com/okou-ai/okou/commit/35b1e386d560f99a016be6c119d9f5eed68921df))
+
+## [0.23.1](https://github.com/okou-ai/okou/compare/runner-lifecycle-v0.23.0...runner-lifecycle-v0.23.1) (2026-12-22)
+
+## [0.23.0](https://github.com/okou-ai/okou/compare/runner-lifecycle-v0.22.7...runner-lifecycle-v0.23.0) (2026-12-22)
+
+
+### Features
+
+* **runner:** stage sessions on home eviction and upload asynchronously ([#58075](https://github.com/okou-ai/okou/issues/58075)) ([85d4f8e](https://github.com/okou-ai/okou/commit/85d4f8e115b47114932850e4ea211bda32da9349))
+
+## [0.22.7](https://github.com/okou-ai/okou/compare/runner-lifecycle-v0.22.6...runner-lifecycle-v0.22.7) (2026-12-22)
+
+
+### Bug Fixes
+
+* **runner:** raise home cache gc watermarks to protect fresh allocations ([#58341](https://github.com/okou-ai/okou/issues/58341)) ([a5f02a5](https://github.com/okou-ai/okou/commit/a5f02a51683c7ebf0a154b9c583a7b3a200a38c5))
+* **runner:** summarize missing storage fingerprints once per home cache scan ([#58293](https://github.com/okou-ai/okou/issues/58293)) ([6606815](https://github.com/okou-ai/okou/commit/66068157302a814eaecce15e6b67800bb0783221))
+
+## [0.22.6](https://github.com/okou-ai/okou/compare/runner-lifecycle-v0.22.5...runner-lifecycle-v0.22.6) (2026-12-21)
+
+## [0.22.5](https://github.com/okou-ai/okou/compare/runner-lifecycle-v0.22.4...runner-lifecycle-v0.22.5) (2026-12-21)
+
 ## [0.22.4](https://github.com/okou-ai/okou/compare/runner-lifecycle-v0.22.3...runner-lifecycle-v0.22.4) (2026-12-20)
 
 ## [0.22.3](https://github.com/okou-ai/okou/compare/runner-lifecycle-v0.22.2...runner-lifecycle-v0.22.3) (2026-12-20)

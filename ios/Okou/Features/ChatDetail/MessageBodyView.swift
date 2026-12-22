@@ -201,13 +201,16 @@ private struct MessageRenderUnitView: View {
     case .mailDraft(let id):
       if let approvals = message.approvals {
         MailDraftCard(
-          store: approvals.mailDraft(id), bounceEnabled: approvals.mailBounceEnabled,
+          store: approvals.mailDraft(id),
           loadsState: message.loadsActions)
       }
     case .mailDraftBatch(let action):
       if let approvals = message.approvals {
         MailDraftBatchEntry(
-          action: action, approvals: approvals, loadsState: message.loadsActions)
+          action: action, approvals: approvals, loadsState: message.loadsActions
+        )
+        .id(action.batchID)
+        .id(ObjectIdentifier(approvals))
       } else {
         MailDraftBatchWebLink(action: action)
       }
@@ -231,12 +234,6 @@ private struct MessageRenderUnitView: View {
         ChatCardSummary(
           title: String(localized: "Loading request…"), icon: "file-text",
           subtitle: nil, status: nil, showsDisclosure: false)
-      } else if let url = form?.memberConfirmationURL, message.approvals != nil {
-        Link(destination: url) {
-          ChatCardSummary(
-            title: String(localized: "Action required"), icon: "file-text",
-            subtitle: String(localized: "Open in browser"), status: nil, showsDisclosure: true)
-        }
       } else if let form, let store = message.approvals?.elicitation(form) {
         ElicitationCard(store: store, loadsState: message.loadsActions)
           .id(ObjectIdentifier(store))

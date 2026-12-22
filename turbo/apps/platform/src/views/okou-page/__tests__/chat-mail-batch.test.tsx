@@ -628,7 +628,6 @@ test("The all-selected CTA confirms a fixed count, skips sent mail, and sends up
       await findBatchStatus(panel, id, "Queued");
     }
     const resultFooter = panel.querySelector("footer");
-    expect(resultFooter).not.toBeNull();
     expect(within(resultFooter!).getByRole("status")).toHaveTextContent(
       "1 sent · 5 queued",
     );
@@ -1516,82 +1515,6 @@ test("Untrusted or malformed batch links remain ordinary links without partially
   expect(mailbox.batchReads).toStrictEqual([]);
 });
 
-test("With MailBatchSend off the batch stays a portable plain link and legacy single email cards still work", async () => {
-  const id = batchMailId(1);
-  const url = batchMailUrl(context, [id], "Batch compatibility");
-  const mailbox = installBatchMailApi(context, [[id, batchGmailDraft(1)]]);
-  installCapabilityChat({
-    events: completedConversation(
-      `${url}\n\n${singleMailUrl(id)}\n\nCompatibility response complete.`,
-    ),
-  });
-  await setupPage({
-    context,
-    path: RUN_PATH,
-    host: "app.okou.ai",
-    ...batchMailPageFixture(false),
-  });
-  const transcript = await readyChat();
-  await findMailButton("Open draft email: Proposal 1");
-  const link = queryAllByRoleFast("link", transcript).find((candidate) => {
-    return candidate.getAttribute("href") === url;
-  });
-  expect(link).toHaveAttribute("href", url);
-  expect(screen.queryByTestId("mail-draft-batch-card-shell")).toBeNull();
-  expect(screen.queryByTestId("mail-draft-batch-panel")).toBeNull();
-
-  click(await findMailButton("Open draft email: Proposal 1"));
-
-  const single = await screen.findByTestId("mail-draft-sidebar");
-  await expect(
-    within(single).findByText("Message contents 1"),
-  ).resolves.toBeInTheDocument();
-  expect(mailbox.sends).toStrictEqual([]);
-});
-
-test.each(["batch", "detail"] as const)(
-  "With batch mail off a customer sees plain batch links and cannot load a direct %s URL",
-  async (view) => {
-    const id = batchMailId(1);
-    const url = batchMailUrl(context, [id], "Private review");
-    const mailbox = installBatchMailApi(context, [[id, batchGmailDraft(1)]]);
-    installCapabilityChat({
-      events: completedConversation(
-        `${url}\n\n[Inline review](${url})\n\nPrivate review response complete.`,
-      ),
-    });
-    const params = new URLSearchParams({
-      mailThread: RUN_THREAD_ID,
-      mailView: view,
-      mailBatch: new URL(url).searchParams.get("batch")!,
-      ...(view === "detail" ? { mailId: id, mailFrom: "batch" } : {}),
-    });
-
-    await setupPage({
-      context,
-      path: `${RUN_PATH}?${params.toString()}`,
-      host: "app.okou.ai",
-      ...batchMailPageFixture(false, "customer-mail-user", "org_customer"),
-    });
-
-    const transcript = await readyChat();
-    await within(transcript).findByText("Private review response complete.");
-    expect(
-      queryAllByRoleFast("link", transcript).filter((link) => {
-        return link.getAttribute("href") === url;
-      }),
-    ).toHaveLength(2);
-    expect(screen.queryByTestId("mail-draft-batch-card-shell")).toBeNull();
-    expect(screen.queryByTestId("mail-draft-batch-panel")).toBeNull();
-    expect(screen.queryByTestId("mail-draft-sidebar")).toBeNull();
-    expect(mailbox.reads).toStrictEqual([]);
-    expect(mailbox.reviews).toStrictEqual([]);
-    expect(mailbox.batchReads).toStrictEqual([]);
-    expect(mailbox.sends).toStrictEqual([]);
-    expect(mailbox.discards).toStrictEqual([]);
-  },
-);
-
 async function openRestoredChat(view: "batch" | "detail") {
   const first = batchMailId(1);
   const second = batchMailId(2);
@@ -1842,8 +1765,12 @@ function gmailApproval(id: string, message: string): GmailApproval {
           approval_choice: {
             type: "string",
             title: "Send this email?",
-            enum: ["ALLOW_ONCE", "DENY_ONCE"],
-            enumNames: ["Allow once", "Deny"],
+            enum: ["ALLOW_ONCE", "ALLOW_AUDIENCE_ALWAYS", "DENY_ONCE"],
+            enumNames: [
+              "Allow once",
+              "Always allow for this recipient",
+              "Deny",
+            ],
           },
         },
         required: ["approval_choice"],
@@ -1851,6 +1778,43 @@ function gmailApproval(id: string, message: string): GmailApproval {
     },
   };
 }
+
+test("reviewed Gmail headers keep the batch on the reviewed endpoint when the browser switch is stale", async () => {
+  const id = batchMailId(1);
+  const mailbox = installBatchMailApi(context, [
+    [id, batchGmailDraft(1, { gmailReview: "ready" })],
+  ]);
+  const choices: string[] = [];
+  context.mocks.api(mailContract.sendReviewedDraft, ({ body, respond }) => {
+    if (body.answer) {
+      choices.push(body.answer.choice);
+      return respond(204);
+    }
+    return respond(202, gmailApproval(id, "Confirm this Gmail revision"));
+  });
+  installCapabilityChat({
+    events: completedConversation(batchMailUrl(context, [id], "Review emails")),
+  });
+  await setupPage({
+    context,
+    path: RUN_PATH,
+    host: "app.okou.ai",
+    ...batchMailPageFixture(),
+    featureSwitches: { [FeatureSwitchKey.GoogleOAuthRemediation]: false },
+  });
+  await readyChat();
+  const panel = await openBatch();
+  click(await findBatchSendButton(panel, "Send 1 email"));
+  click(await findMailButton("Send", await sendConfirmation(1)));
+  const review = await screen.findByRole("dialog", {
+    name: "Review permissions",
+  });
+  await within(review).findByText("Confirm this Gmail revision");
+  click(await findMailButton("Deny", review));
+  await within(panel).findByText("0 completed · 0 failed");
+  expect(choices).toStrictEqual(["DENY_ONCE"]);
+  expect(mailbox.sends).toStrictEqual([]);
+});
 
 test("Gmail pauses the batch on each Google approval and resumes only that draft", async () => {
   const first = batchMailId(1);
@@ -1861,6 +1825,7 @@ test("Gmail pauses the batch on each Google approval and resumes only that draft
   ]);
   const followUpId = crypto.randomUUID();
   const answered = new Set<string>();
+  const choices: string[] = [];
 
   context.mocks.api(
     mailContract.sendReviewedDraft,
@@ -1879,6 +1844,7 @@ test("Gmail pauses the batch on each Google approval and resumes only that draft
         });
       }
       answered.add(body.answer.requestId);
+      choices.push(body.answer.choice);
       if (body.answer.choice === "DENY_ONCE") {
         return respond(204);
       }
@@ -1906,14 +1872,12 @@ test("Gmail pauses the batch on each Google approval and resumes only that draft
       batchMailUrl(context, [first, second], "Review emails"),
     ),
   });
-  const fixture = batchMailPageFixture();
   await setupPage({
     context,
     path: RUN_PATH,
     host: "app.okou.ai",
-    ...fixture,
+    ...batchMailPageFixture(),
     featureSwitches: {
-      ...fixture.featureSwitches,
       [FeatureSwitchKey.GoogleOAuthRemediation]: true,
     },
   });
@@ -1921,31 +1885,50 @@ test("Gmail pauses the batch on each Google approval and resumes only that draft
   const panel = await openBatch();
   click(await findBatchSendButton(panel, "Send 2 emails"));
   click(await findMailButton("Send", await sendConfirmation(2)));
+  const firstReview = await screen.findByRole("dialog", {
+    name: "Review permissions",
+  });
   await expect(
-    within(panel).findByText("Review Proposal 1"),
+    within(firstReview).findByText("Review Proposal 1"),
   ).resolves.toBeInTheDocument();
-  const allow = await findMailButton("Allow once", panel);
+  const scope = within(firstReview).getByLabelText("Permission scope");
+  click(scope);
+  click(await screen.findByText("Always allow for this recipient"));
+  expect(scope).toHaveTextContent("Always allow for this recipient");
+  const allow = await findMailButton("Allow and continue", firstReview);
   click(allow);
   click(allow);
+  const recipientReview = await screen.findByRole("dialog", {
+    name: "Review permissions",
+  });
   await expect(
-    within(panel).findByText("Confirm recipient"),
+    within(recipientReview).findByText("Confirm recipient"),
   ).resolves.toBeInTheDocument();
-  expect(within(panel).getByRole("progressbar")).toHaveAttribute(
-    "aria-valuenow",
-    "0",
-  );
-  click(await findMailButton("Allow once", panel));
+  expect(
+    within(panel).getByRole("progressbar", { hidden: true }),
+  ).toHaveAttribute("aria-valuenow", "0");
+  expect(
+    within(recipientReview).getByLabelText("Permission scope"),
+  ).toHaveTextContent("Just once");
+  click(await findMailButton("Allow and continue", recipientReview));
+  const secondReview = await screen.findByRole("dialog", {
+    name: "Review permissions",
+  });
   await expect(
-    within(panel).findByText("Review Proposal 2"),
+    within(secondReview).findByText("Review Proposal 2"),
   ).resolves.toBeInTheDocument();
-  expect(within(panel).getByRole("progressbar")).toHaveAttribute(
-    "aria-valuenow",
-    "1",
-  );
-  click(await findMailButton("Deny", panel));
+  expect(
+    within(panel).getByRole("progressbar", { hidden: true }),
+  ).toHaveAttribute("aria-valuenow", "1");
+  click(await findMailButton("Deny", secondReview));
   await expect(
     within(panel).findByText("1 completed · 0 failed"),
   ).resolves.toBeInTheDocument();
+  expect(choices).toStrictEqual([
+    "ALLOW_AUDIENCE_ALWAYS",
+    "ALLOW_ONCE",
+    "DENY_ONCE",
+  ]);
   await findBatchStatus(panel, first, "Sent");
   selectMail(panel, 2);
   await expect(
@@ -1977,14 +1960,12 @@ test("Ably completes a Gmail review sent in another page and advances to the nex
       batchMailUrl(context, [first, second], "Review emails"),
     ),
   });
-  const fixture = batchMailPageFixture();
   await setupPage({
     context,
     path: RUN_PATH,
     host: "app.okou.ai",
-    ...fixture,
+    ...batchMailPageFixture(),
     featureSwitches: {
-      ...fixture.featureSwitches,
       [FeatureSwitchKey.GoogleOAuthRemediation]: true,
     },
   });
@@ -1992,7 +1973,7 @@ test("Ably completes a Gmail review sent in another page and advances to the nex
   const panel = await openBatch();
   click(await findBatchSendButton(panel, "Send 2 emails"));
   click(await findMailButton("Send", await sendConfirmation(2)));
-  await within(panel).findByText("Review " + first);
+  await screen.findByText("Review " + first);
 
   const channel = `user-org:${MAIL_BATCH_OWNER_ID}:${MAIL_BATCH_STAFF_ORG_ID}`;
   mailbox.drafts.set(
@@ -2000,12 +1981,14 @@ test("Ably completes a Gmail review sent in another page and advances to the nex
     batchGmailDraft(1, { status: "sent", sentAt: MAIL_BATCH_TIMESTAMP }),
   );
   context.mocks.ably.triggerOnChannel(channel, mailDraftChangedEvent(first));
-  await within(panel).findByText("Review " + second);
-  expect(within(panel).getByRole("progressbar")).toHaveAttribute(
-    "aria-valuenow",
-    "1",
-  );
-  click(await findMailButton("Deny", panel));
+  await screen.findByText("Review " + second);
+  expect(
+    within(panel).getByRole("progressbar", { hidden: true }),
+  ).toHaveAttribute("aria-valuenow", "1");
+  const review = await screen.findByRole("dialog", {
+    name: "Review permissions",
+  });
+  click(await findMailButton("Deny", review));
   await within(panel).findByText("1 completed · 0 failed");
   await findBatchStatus(panel, first, "Sent");
   selectMail(panel, 2);
@@ -2033,13 +2016,11 @@ test("Gmail batch recovery narrows the selection to ready drafts and never sends
     );
   });
   installCapabilityChat({ events: completedConversation(url) });
-  const fixture = batchMailPageFixture();
   const page = {
     path: RUN_PATH,
     host: "app.okou.ai",
-    ...fixture,
+    ...batchMailPageFixture(),
     featureSwitches: {
-      ...fixture.featureSwitches,
       [FeatureSwitchKey.GoogleOAuthRemediation]: true,
     },
   };
@@ -2053,7 +2034,7 @@ test("Gmail batch recovery narrows the selection to ready drafts and never sends
   selectMail(original, 2);
   click(await findBatchSendButton(original, "Send 2 emails"));
   click(await findMailButton("Send", await sendConfirmation(2)));
-  await within(original).findByText("Review selected proposal");
+  await screen.findByText("Review selected proposal");
   cleanup();
   documentOwner.dispose();
   mailbox.drafts.set(

@@ -142,7 +142,7 @@ async fn success_persists_current_home_partitions_and_failed_turn_unions_previou
             HomeImagePromotionOutcome::Promoted
         );
         drop(context);
-        let stored = f.metadata("thread").await.storage_fingerprints;
+        let stored = f.metadata("thread").await.business.storage_fingerprints;
         assert!(stored.storages["/home/user/current"].is_tainted());
         assert!(stored.storages["/home/user/removed"].is_tainted());
         assert!(stored.storages["/home/user/uncertain"].is_tainted());

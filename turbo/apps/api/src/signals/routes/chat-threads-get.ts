@@ -73,7 +73,7 @@ export const chatThreadGetRoutes: readonly RouteEntry[] = [
     handler: authRoute(
       {
         requireOrganization: true,
-        requiredCapability: "chat-thread:read",
+        agentAccess: true,
         oauthScope: "okou:chat:read",
       },
       getInner$,

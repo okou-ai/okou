@@ -1,7 +1,9 @@
 package ai.okou.android.chat
 
 import ai.okou.android.R
+import ai.okou.android.artifacts.LocalFilePreviewItem
 import ai.okou.android.artifacts.LocalFileState
+import ai.okou.android.artifacts.localFilePreviewKind
 import ai.okou.android.connectors.ConnectorBrandIcon
 import ai.okou.android.connectors.ConnectorModel
 import ai.okou.android.connectors.ConnectorResult

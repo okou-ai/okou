@@ -2,6 +2,7 @@ package ai.okou.android.artifacts
 
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.ApiTransport
+import ai.okou.android.api.FALLBACK_BINARY_MIME_TYPE
 import ai.okou.android.api.SignedTransferClient
 import ai.okou.android.api.SignedTransferHttpException
 import ai.okou.android.api.generated.artifacts.ArtifactCatalogArtifactsItemVariant1
@@ -28,9 +29,11 @@ import ai.okou.android.api.generated.artifacts.resolveArtifactReference
 import ai.okou.android.api.imageVersion
 import ai.okou.android.api.isTransientApiFailure
 import ai.okou.android.api.parseApiTimestampMillis
+import ai.okou.android.api.parseHttpsUrl
 import ai.okou.android.api.withoutImageSignature
 import ai.okou.android.chat.ChatAttachmentReference
 import ai.okou.android.chat.TrustedPlatformUrls
+import ai.okou.android.chat.threadShareUrl
 import android.content.Context
 import android.graphics.Bitmap
 import coil3.memory.MemoryCache
@@ -224,7 +227,11 @@ sealed interface ArtifactContent {
     }
 
     // A successful authorization can return the same URL as the previous read.
-    class HostedPresentation(val url: HttpUrl, val remainingRetries: Int) : ArtifactContent {
+    class HostedPresentation(
+        val url: HttpUrl,
+        val remainingRetries: Int,
+        val browserUrl: HttpUrl = url,
+    ) : ArtifactContent {
         val presentation: ai.okou.android.artifacts.HostedPresentation =
             ai.okou.android.artifacts.HostedPresentation(url, remainingRetries)
     }
@@ -330,8 +337,7 @@ class ArtifactService(
     // Only visuals uploaded in this session may render before server authorization confirms access.
     private val sessionUploadedVisuals = linkedMapOf<String, String>()
 
-    private val usesProductionImageTransforms =
-        listOf(apiOrigin, webOrigin).any { it.toHttpUrlOrNull()?.host == "app.okou.ai" }
+    private val usesProductionImageTransforms = TrustedPlatformUrls.isProductionOrigin(webOrigin)
 
     suspend fun relatedChats(
         threadId: String,
@@ -414,7 +420,7 @@ class ArtifactService(
                 val saveType = artifactFileTypeForFilename(file.contentType, file.filename)
                 val access =
                     ArtifactAccess(
-                        artifactHttpsUrl(grant.url),
+                        parseHttpsUrl(grant.url),
                         file.contentType,
                         file.filename,
                         save = ArtifactSave(id, file.filename, saveType),
@@ -441,7 +447,7 @@ class ArtifactService(
                         val resolved = resolveReference(artifact.reference)
                         if (resolved.target.kind == ArtifactReferenceTargetKind.HTML) {
                             val baseUrl =
-                                artifactHttpsUrl(resolved.url)
+                                parseHttpsUrl(resolved.url)
                                     ?: throw ApiFailure.IncompatibleResponse()
                             val url =
                                 if (artifact.encodedFragment != null) {
@@ -494,18 +500,18 @@ class ArtifactService(
                                 ChatAttachmentReference(
                                     artifact.fileId,
                                     artifact.defaultTitle,
-                                    "application/octet-stream",
+                                    FALLBACK_BINARY_MIME_TYPE,
                                 ),
                             )
-                        val previewUrl = artifactHttpsUrl(grant.url)
+                        val previewUrl = parseHttpsUrl(grant.url)
                         val filename =
                             artifact.filenameWithExtension
-                                ?: grant.publicUrl?.let(::artifactHttpsUrl)?.filenameWithExtension()
+                                ?: grant.publicUrl?.let(::parseHttpsUrl)?.filenameWithExtension()
                                 ?: previewUrl?.filenameWithExtension()
                                 ?: artifact.defaultTitle
                         val displayName = artifact.filename ?: filename
                         val contentType =
-                            artifactFileTypeForFilename("application/octet-stream", filename)
+                            artifactFileTypeForFilename(FALLBACK_BINARY_MIME_TYPE, filename)
                         val kind = fileArtifactKind(contentType, filename)
                         val access =
                             ArtifactAccess(
@@ -551,7 +557,7 @@ class ArtifactService(
     ): ArtifactAccess {
         val reference = artifactReference(file.url)
         if (reference == null) {
-            val url = artifactHttpsUrl(file.url)
+            val url = parseHttpsUrl(file.url)
             return ArtifactAccess(
                 url,
                 file.type,
@@ -578,7 +584,7 @@ class ArtifactService(
         }
         val saveType = artifactFileTypeForFilename(resolved.contentType, resolved.filename)
         return ArtifactAccess(
-            artifactHttpsUrl(resolved.url),
+            parseHttpsUrl(resolved.url),
             resolved.contentType,
             resolved.filename,
             save =
@@ -740,7 +746,7 @@ class ArtifactService(
             transport.read(service) {
                 artifactSitePreview(it, url.host.substringBefore('.'), url.host)
             }
-        val previewUrl = artifactHttpsUrl(preview.url) ?: throw ApiFailure.IncompatibleResponse()
+        val previewUrl = parseHttpsUrl(preview.url) ?: throw ApiFailure.IncompatibleResponse()
         return HostedArtifactPreviewDetails(previewUrl, preview.previewImageUrl, preview.expiresAt)
     }
 
@@ -752,7 +758,7 @@ class ArtifactService(
     ): ArtifactThumbnailRead? {
         if (value == null) return null
         val reference = artifactReference(value)?.let { resolveReference(it) }
-        val url = artifactHttpsUrl(reference?.url ?: value) ?: return null
+        val url = parseHttpsUrl(reference?.url ?: value) ?: return null
         val version =
             (reference?.target?.id ?: item?.catalogImageIdentity)?.let { imageVersion(it, url) }
         onOriginalVersion(version)
@@ -823,8 +829,8 @@ class ArtifactService(
         if (candidate == source) return true
         val reference = artifactReference(candidate)
         if (reference != null) return reference == artifactReference(source)
-        val url = original ?: artifactHttpsUrl(source) ?: return false
-        return artifactHttpsUrl(candidate)?.withoutImageSignature() == url.withoutImageSignature()
+        val url = original ?: parseHttpsUrl(source) ?: return false
+        return parseHttpsUrl(candidate)?.withoutImageSignature() == url.withoutImageSignature()
     }
 
     private data class ImageDelivery(
@@ -841,7 +847,7 @@ class ArtifactService(
     ): ImageDelivery? {
         val grant = artifactReference(value)?.let { resolveReference(it) }
         if (grant != null && grant.target.kind != ArtifactReferenceTargetKind.FILE) return null
-        val url = artifactHttpsUrl(grant?.url ?: value) ?: return null
+        val url = parseHttpsUrl(grant?.url ?: value) ?: return null
         if (url.withoutImageSignature() == original.withoutImageSignature()) return null
         val version =
             grant?.let { imageVersion(it.target.id, url) }
@@ -1002,10 +1008,10 @@ class ArtifactService(
     ): ArtifactInfo {
         val resolvedType =
             artifactFileTypeForFilename(
-                    artifact.contentType ?: "application/octet-stream",
+                    artifact.contentType ?: FALLBACK_BINARY_MIME_TYPE,
                     artifact.filename,
                 )
-                .ifEmpty { "application/octet-stream" }
+                .ifEmpty { FALLBACK_BINARY_MIME_TYPE }
         val access =
             ArtifactAccess(
                 artifact.url,
@@ -1085,7 +1091,7 @@ class ArtifactService(
         ) {
             val origin =
                 if (usesProductionImageTransforms) "https://a.okou.io" else "https://cdn.vm7.io"
-            return artifactHttpsUrl("$origin$transform/$this")
+            return parseHttpsUrl("$origin$transform/$this")
         }
         if (host !in artifactResizeHosts || encodedPath.startsWith("/cdn-cgi/image/")) return null
         return newBuilder().encodedPath("$transform$encodedPath").build()
@@ -1123,7 +1129,7 @@ class ArtifactService(
                     grant.url
                 }
             }
-        val url = artifactHttpsUrl(reference) ?: throw ApiFailure.IncompatibleResponse()
+        val url = parseHttpsUrl(reference) ?: throw ApiFailure.IncompatibleResponse()
         transfers.download(url) { source -> destination().use { output -> source.copyTo(output) } }
     }
 
@@ -1176,10 +1182,8 @@ private fun publishedSiteInfo(id: String, site: MessageArtifact.PublishedSite): 
     )
 
 private const val MAX_SESSION_UPLOADED_VISUALS = 256
-private val artifactDeliveryHosts = setOf("a.okou.io", "files.sites.vm7.io")
 private val artifactResizeHosts =
-    artifactDeliveryHosts +
-        setOf("cdn.vm0.io", "cdn.okou.io", "cdn.vm7.io", "static.vm0.io", "static.okou.io")
+    artifactDeliveryHosts + platformFileCdnHosts + setOf("static.vm0.io", "static.okou.io")
 private val artifactDeliveryPath = Regex("/(?:[a-z0-9]{10}|[a-f0-9]{24})\\.[a-z0-9]{1,12}")
 private val thumbnailImageTypes =
     setOf(
@@ -1296,7 +1300,7 @@ fun artifactDocumentFormat(contentType: String, filename: String): ArtifactDocum
         "text/html" -> ArtifactDocumentFormat.Code("html")
         in codeMimeLanguages -> ArtifactDocumentFormat.Code(codeMimeLanguages.getValue(type))
         "text/plain",
-        "application/octet-stream",
+        FALLBACK_BINARY_MIME_TYPE,
         "" ->
             when {
                 extension in markdownExtensions -> ArtifactDocumentFormat.Markdown
@@ -1317,9 +1321,6 @@ fun artifactDocumentFormat(contentType: String, filename: String): ArtifactDocum
 
 fun isMarkdownDocument(contentType: String, filename: String): Boolean =
     artifactDocumentFormat(contentType, filename) == ArtifactDocumentFormat.Markdown
-
-fun artifactHttpsUrl(value: String): HttpUrl? =
-    TrustedPlatformUrls.parseHttpUrl(value)?.url?.takeIf { it.isHttps }
 
 fun parseArtifactTimestamp(value: String): Long = parseApiTimestampMillis(value)
 
@@ -1343,7 +1344,7 @@ private fun HttpUrl.filenameWithExtension(): String? =
 
 fun artifactFileTypeForFilename(contentType: String, filename: String): String {
     val normalizedType = contentType.substringBefore(';').trim().lowercase(Locale.ROOT)
-    if (normalizedType == "application/octet-stream" || normalizedType.isEmpty()) {
+    if (normalizedType == FALLBACK_BINARY_MIME_TYPE || normalizedType.isEmpty()) {
         archiveMimeTypeForFilename(filename)?.let {
             return it
         }
@@ -1354,7 +1355,7 @@ fun artifactFileTypeForFilename(contentType: String, filename: String): String {
     val extension = filename.fileExtension()
     val resolved = artifactFileType(contentType, extension)
     if (
-        (resolved == "application/octet-stream" || resolved.isEmpty()) &&
+        (resolved == FALLBACK_BINARY_MIME_TYPE || resolved.isEmpty()) &&
             extension.isEmpty() &&
             filename.basename().lowercase(Locale.ROOT) in extensionlessDocumentNames
     ) {
@@ -1365,7 +1366,7 @@ fun artifactFileTypeForFilename(contentType: String, filename: String): String {
 
 fun artifactFileType(contentType: String, extension: String): String {
     val type = contentType.substringBefore(';').trim().lowercase(Locale.ROOT)
-    if (type != "application/octet-stream" && type.isNotEmpty()) return type
+    if (type != FALLBACK_BINARY_MIME_TYPE && type.isNotEmpty()) return type
     val ext = extension.lowercase(Locale.ROOT)
     if (ext == "pdf") return "application/pdf"
     if (ext == "sqlite" || ext == "sqlite3" || ext == "db") return "application/vnd.sqlite3"
@@ -1429,16 +1430,17 @@ private fun ArtifactDetail.toInfo(webOrigin: String): ArtifactInfo {
         version: Double?,
         thumbnail: String? = null,
     ): ArtifactInfo {
-        val browser = artifactHttpsUrl(url)
+        val canonical = parseHttpsUrl(url)
+        val browser = canonical?.takeUnless { isEditableHostedSiteUrl(it, webOrigin) }
         return entry(
             id,
             title,
             kind,
             created,
             source,
-            browser?.let { ArtifactResource.Site(it) } ?: ArtifactResource.Unsupported,
+            canonical?.let { ArtifactResource.Site(it) } ?: ArtifactResource.Unsupported,
             browser,
-            browser?.let {
+            canonical?.let {
                 ArtifactLinkSource.Website(it, siteId, version?.toInt(), artifactId = id)
             },
             thumbnail,
@@ -1531,12 +1533,7 @@ private fun ArtifactDetail.toInfo(webOrigin: String): ArtifactInfo {
                 createdAt,
                 sourceChatThreadId,
                 ArtifactResource.Unsupported,
-                webOrigin
-                    .toHttpUrlOrNull()
-                    ?.newBuilder()
-                    ?.addPathSegments("share/threads")
-                    ?.addPathSegment(sharedThreadId)
-                    ?.build(),
+                webOrigin.toHttpUrlOrNull()?.threadShareUrl(sharedThreadId),
             )
     }
 }

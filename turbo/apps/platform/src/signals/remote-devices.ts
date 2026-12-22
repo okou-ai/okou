@@ -27,10 +27,15 @@ import type { ComputerUseHost } from "@okouai/api-contracts/contracts/computer-u
 
 import {
   remoteDeviceDirectory$,
+  remoteDeviceInventory$,
   directoryRevision$ as revision$,
   invalidateRemoteDeviceDirectory$,
 } from "./remote-device-directory.ts";
-export { remoteDeviceDirectory$, invalidateRemoteDeviceDirectory$ };
+export {
+  remoteDeviceDirectory$,
+  remoteDeviceInventory$,
+  invalidateRemoteDeviceDirectory$,
+};
 // Browsers cannot schedule a single timeout beyond this delay. The open
 // composer schedules the remaining time again if the grant is still active.
 const MAX_TIMEOUT_MS = 2_147_483_647;
@@ -47,12 +52,6 @@ export const mountComposerRemoteDeviceExpiry$ = onRef(
     set(remoteDeviceClock$, (tick) => {
       return tick + 1;
     });
-  }),
-);
-
-export const focusDeviceMenuControl$ = onRef(
-  command((_context, element: HTMLElement, _signal: AbortSignal) => {
-    element.focus({ preventScroll: true });
   }),
 );
 
@@ -180,7 +179,6 @@ export const closeDeviceDetails$ = command(({ get, set }) => {
   params.delete("connectionSearch");
   if (params.get("computerUseGuide") === "remote-device") {
     params.delete("computerUseGuide");
-    params.delete("computerUseStep");
   }
   set(updateSearchParams$, params);
 });
@@ -229,9 +227,9 @@ export const mountRemoteDeviceDirectory$ = onRef(
 export const computerAllowance$ = computed(async (get) => {
   const [org, devices] = await Promise.all([
     get(org$),
-    get(remoteDeviceDirectory$),
+    get(remoteDeviceInventory$),
   ]);
-  if (org?.computerLimit === undefined) {
+  if (org === undefined) {
     return null;
   }
   const used = devices.filter((device) => {

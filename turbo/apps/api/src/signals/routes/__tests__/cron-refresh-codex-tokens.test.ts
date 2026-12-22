@@ -783,7 +783,12 @@ describe("GET /api/cron/refresh-codex-tokens", () => {
     usageTokens.length = 0;
     resetCreditTokens.length = 0;
 
-    const [expiryRejected] = await listCodexProviders(app, member);
+    // Use manual reads to exercise the separate 60-second expiry cooldown
+    // without taking the five-minute automatic slot before token rotation.
+    const [expiryRejected] = await listCodexProviders(app, {
+      ...member,
+      refresh: true,
+    });
     expect(expiryRejected).toMatchObject({
       needsReconnect: false,
       subscriptionResetCredits: 2,
@@ -792,11 +797,14 @@ describe("GET /api/cron/refresh-codex-tokens", () => {
     expect(usageTokens).toStrictEqual([`Bearer ${oldAccessToken}`]);
     expect(resetCreditTokens).toStrictEqual([`Bearer ${oldAccessToken}`]);
 
-    // Within 60s on the same credential, automatic list hits /wham/usage 401 (arming 60m usage backoff
+    // Within 60s on the same credential, a manual read hits /wham/usage 401 (arming 60m usage backoff
     // and early refresh), while /wham/rate-limit-reset-credits stays suppressed by its 60-second cooldown.
     mockNow(BASE_TIME + 10 * 60_000 + 5000);
     oldUsageMode = "401";
-    const [usageRejected] = await listCodexProviders(app, member);
+    const [usageRejected] = await listCodexProviders(app, {
+      ...member,
+      refresh: true,
+    });
     expect(usageRejected).toMatchObject({
       needsReconnect: false,
       subscriptionUsage: null,

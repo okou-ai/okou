@@ -1,16 +1,16 @@
 import { AsyncLocalStorage } from "node:async_hooks";
-
-// oxlint-disable-next-line no-restricted-imports -- this file owns the wrapper around @vercel/functions waitUntil
-import { waitUntil as vercelWaitUntil } from "@vercel/functions";
+import { timeout } from "signal-timers";
 
 import { env } from "../../lib/env";
 import { currentRequestRuntime } from "../../lib/request-runtime";
 import { singleton } from "../../lib/singleton";
+import { monotonicNow } from "../../lib/time";
 import {
   acknowledgeDetachedForTest,
   detach,
   isAbortError,
   Mechanism,
+  safeSync,
   settleIncludingAbort,
 } from "../utils";
 
@@ -41,12 +41,66 @@ function trackWaitUntilForTest(work: Promise<unknown>): void {
   );
 }
 
+interface WaitUntilTask {
+  readonly task_id: number;
+  readonly task_name: string;
+  readonly duration_ms: number;
+  readonly task_status: "pending" | "fulfilled" | "rejected";
+}
+
+const SLOW_TASK_MS = 5000;
+
+// Observe the original promise without replacing it or imposing a deadline on it.
+export function observeWaitUntilTask(
+  name: string,
+  taskId: number,
+  work: Promise<unknown>,
+  report: (task: WaitUntilTask) => void,
+): void {
+  const started = monotonicNow();
+  const timer = new AbortController();
+  function emit(status: WaitUntilTask["task_status"]) {
+    safeSync(() => {
+      report({
+        task_id: taskId,
+        task_name: name,
+        duration_ms: Math.max(0, monotonicNow() - started),
+        task_status: status,
+      });
+    });
+  }
+  timeout(
+    () => {
+      emit("pending");
+    },
+    SLOW_TASK_MS,
+    { signal: timer.signal },
+  );
+
+  function finish(status: "fulfilled" | "rejected") {
+    timer.abort();
+    emit(status);
+  }
+  void work.then(
+    () => {
+      finish("fulfilled");
+    },
+    () => {
+      finish("rejected");
+    },
+  );
+}
+
 interface WaitUntilLifecycle {
+  readonly tasks: WaitUntilTask[];
+  readonly onSlow: (task: WaitUntilTask) => void;
+  taskCount: number;
   readonly pending: Promise<unknown>[];
 }
 
 export interface WaitUntilLifecycleResult {
   readonly taskCount: number;
+  readonly tasks: readonly WaitUntilTask[];
   readonly failureCount: number;
 }
 
@@ -55,18 +109,25 @@ const waitUntilLifecycle = singleton(() => {
 });
 
 function registerWaitUntil(work: Promise<unknown>): void {
-  const runtime = currentRequestRuntime();
-  if (runtime) {
-    runtime.waitUntil(work);
-  } else {
-    vercelWaitUntil(work);
-  }
+  currentRequestRuntime()?.waitUntil(work);
   detach(work, Mechanism.WaitUntil);
   trackWaitUntilForTest(work);
 }
 
-export function waitUntil(work: Promise<unknown>): void {
-  waitUntilLifecycle().getStore()?.pending.push(work);
+/** Use a static operation name. Never include request data or identifiers. */
+export function waitUntil(name: string, work: Promise<unknown>): void {
+  const lifecycle = waitUntilLifecycle().getStore();
+  if (lifecycle) {
+    lifecycle.pending.push(work);
+    const taskId = ++lifecycle.taskCount;
+    observeWaitUntilTask(name, taskId, work, (task) => {
+      if (task.task_status === "pending") {
+        lifecycle.onSlow(task);
+      } else {
+        lifecycle.tasks.push(task);
+      }
+    });
+  }
   registerWaitUntil(work);
 }
 
@@ -76,9 +137,15 @@ export function waitUntil(work: Promise<unknown>): void {
  */
 export async function observeWaitUntilLifecycle(
   work: () => void | Promise<void>,
+  onSlow: (task: WaitUntilTask) => void,
   onComplete: (result: WaitUntilLifecycleResult) => void | Promise<void>,
 ): Promise<void> {
-  const lifecycle: WaitUntilLifecycle = { pending: [] };
+  const lifecycle: WaitUntilLifecycle = {
+    pending: [],
+    tasks: [],
+    onSlow,
+    taskCount: 0,
+  };
   const result = await waitUntilLifecycle().run(lifecycle, () => {
     return settleIncludingAbort(work);
   });
@@ -89,18 +156,20 @@ export async function observeWaitUntilLifecycle(
   // Register outside the request scope to exclude the observer's own delivery.
   registerWaitUntil(
     (async () => {
-      let taskCount = 0;
       let failureCount = 0;
       while (lifecycle.pending.length > 0) {
         const pending = lifecycle.pending.splice(0);
-        taskCount += pending.length;
         const settled = await Promise.allSettled(pending);
         failureCount += settled.filter((result) => {
           return result.status === "rejected";
         }).length;
         // A background task can itself register more waitUntil work.
       }
-      await onComplete({ taskCount, failureCount });
+      await onComplete({
+        taskCount: lifecycle.taskCount,
+        tasks: lifecycle.tasks,
+        failureCount,
+      });
     })(),
   );
 

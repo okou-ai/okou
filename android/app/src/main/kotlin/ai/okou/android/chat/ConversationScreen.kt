@@ -179,15 +179,16 @@ internal fun ConversationRoute(
     actionOrgId: String? = null,
     actionUserId: String? = null,
     shareVisit: ConversationShareVisit? = null,
+    isSharing: () -> Boolean = { false },
     onShareReply: ((String) -> Boolean)? = null,
-    onForkReply: ((HistoryMessage) -> Boolean)? = null,
+    onForkReply: ((HistoryMessage, ComposerFeedbackSelection?) -> Boolean)? = null,
     onQuoteSelection: ((ComposerFeedbackSelection) -> Boolean)? = null,
-    onForkSelection: ((HistoryMessage, ComposerFeedbackSelection) -> Boolean)? = null,
     forkReplyId: String? = null,
     shareReplyId: String? = null,
-    usageAuthorized: Boolean = true,
+    remoteAccessVerified: Boolean = true,
     debugRunLinksEnabled: Boolean = false,
     htmlPreviewEnabled: Boolean = false,
+    chatFormsEnabled: Boolean = false,
     overlayDismissEpoch: Int = 0,
     recovery: @Composable (HistoryMessage) -> Unit = { ConversationFailureCard(it) },
 ) {
@@ -218,6 +219,7 @@ internal fun ConversationRoute(
                 LaunchedEffect(actionCards, overlayDismissEpoch) {
                     handledDismissEpoch = overlayDismissEpoch
                     actionCards?.dismissOverlays()
+                    model.responseFeedback?.dismiss()
                 }
             }
             fun nativeMail(link: ConversationLink): MailReviewLink? {
@@ -231,6 +233,12 @@ internal fun ConversationRoute(
                 )
             }
             val sharing = shareVisit?.state?.collectAsStateWithLifecycle()?.value
+            val shareOptionsText =
+                remember(shareVisit, actionCards, chatFormsEnabled) {
+                    shareVisit?.let {
+                        actionCards?.optionsActions.textFor(it.threadId, chatFormsEnabled)
+                    }
+                }
             val output = controls?.output ?: model.output.state.collectAsStateWithLifecycle().value
             val input =
                 if (controls == null) composer?.uiState?.collectAsStateWithLifecycle() else null
@@ -323,12 +331,54 @@ internal fun ConversationRoute(
             val nextModelNotice = nextModelChange?.let {
                 conversationModelNoticeLabel(it, modelOptions, preview = true)
             }
+            val rowActionContext =
+                remember(
+                    threadId,
+                    actionOrgId,
+                    actionUserId,
+                    htmlPreviewEnabled,
+                    chatFormsEnabled,
+                ) {
+                    ConversationActionContext(
+                        threadId = threadId,
+                        orgId = actionOrgId,
+                        userId = actionUserId,
+                        htmlPreviewEnabled = htmlPreviewEnabled,
+                        chatFormsEnabled = chatFormsEnabled,
+                    )
+                }
             val completion = presentation?.completion?.takeIf { activity == null }
-            // Request a follow-up only where it can be inserted, and show it only for the current
-            // key.
-            val followupKey =
-                completion?.followupKey?.takeIf { onFollowup != null && shareVisit == null }
-            LaunchedWhenInteractive(visit, followupKey) { visit?.showFollowup(followupKey) }
+            val candidate = completion?.takeIf {
+                it.followupKey != null && onFollowup != null && shareVisit == null
+            }
+            val interactiveLinks = onLink != null || mailModel != null
+            val artifactCards = artifactActions != null
+            val inlineImages = artifactActions?.images != null
+            val markdownTimeFormat = rememberMarkdownTimeFormat()
+            // A fixed suggestion can contradict a preview the reader can still change.
+            val hasOptions =
+                remember(
+                    candidate,
+                    rowActionContext,
+                    interactiveLinks,
+                    artifactCards,
+                    inlineImages,
+                    markdownTimeFormat,
+                ) {
+                    candidate?.replies?.any {
+                        it.hasOptionsCard(
+                            rowActionContext,
+                            interactiveLinks = interactiveLinks,
+                            artifactCards = artifactCards,
+                            inlineImages = inlineImages,
+                            timeFormat = markdownTimeFormat,
+                        )
+                    } == true
+                }
+            val followupKey = candidate?.followupKey.takeUnless { hasOptions }
+            LaunchedWhenInteractive(visit, followupKey, hasOptions) {
+                if (hasOptions) visit?.clearFollowup() else visit?.showFollowup(followupKey)
+            }
             // A cached transcript can be laid out before the foreground read visit attaches.
             val followupResult =
                 visit?.followup?.collectAsStateWithLifecycle()?.value?.takeIf {
@@ -375,7 +425,6 @@ internal fun ConversationRoute(
                 remember(transcript, searchMessageAnchor) {
                     searchMessageAnchor?.let { transcript?.searchMessage(it.sequence) }
                 }
-            val inlineImages = artifactActions?.images != null
             val requestedSearchTarget =
                 if (searchMessage != null && searchMessageAnchor != null) {
                     key(searchMessageAnchor, searchMessage, inlineImages) {
@@ -592,11 +641,30 @@ internal fun ConversationRoute(
                         positionOnFirstMeasure ||
                         restored != null && (waitingForAnchor || waitingForSearch)
                 val visibleTimeline = if (showTimeline) timeline else emptyList()
+                val ratingModel =
+                    model.responseFeedback?.takeIf {
+                        thread != null && !missing && remoteAccessVerified
+                    }
+                val ratings =
+                    ratingModel?.state?.collectAsStateWithLifecycle()?.value?.takeIf {
+                        it.threadId == threadId
+                    }
+                LaunchedWhenInteractive(
+                    ratingModel,
+                    visit,
+                    enabled =
+                        ratingModel != null &&
+                            visit != null &&
+                            !transcript?.responseRunIds.isNullOrEmpty() &&
+                            shareVisit == null,
+                ) {
+                    visit?.showResponseFeedback()
+                }
                 val usageStore = model.runUsage
                 val terminatedRuns =
                     transcript
                         ?.terminatedRunIds
-                        ?.takeIf { usageStore != null && usageAuthorized && !missing }
+                        ?.takeIf { usageStore != null && remoteAccessVerified && !missing }
                         .orEmpty()
                 val usageAnchors =
                     remember(visibleTimeline, terminatedRuns, shareVisit) {
@@ -610,10 +678,10 @@ internal fun ConversationRoute(
                     threadId,
                     position,
                     lifecycle,
-                    usageAuthorized,
+                    remoteAccessVerified,
                     shareVisit,
                 ) {
-                    if (usageStore == null || !usageAuthorized || shareVisit != null)
+                    if (usageStore == null || !remoteAccessVerified || shareVisit != null)
                         return@LaunchedWhileInteractive
                     lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
                         val viewport = Any()
@@ -636,7 +704,7 @@ internal fun ConversationRoute(
                         ?.state
                         ?.collectAsStateWithLifecycle()
                         ?.value
-                        ?.takeIf { it.threadId == threadId && usageAuthorized && !missing }
+                        ?.takeIf { it.threadId == threadId && remoteAccessVerified && !missing }
                         ?.results
                         .orEmpty()
                 var usageSelection by
@@ -648,6 +716,20 @@ internal fun ConversationRoute(
                 LaunchedEffect(usageSelection, selectedUsage) {
                     if (selectedUsage == null) usageSelection = null
                 }
+                // A second tap can arrive before recomposition or while Share prepares its preview.
+                val canInvokeReplyAction = {
+                    interactive &&
+                        usageSelection == null &&
+                        composer?.replyFork == null &&
+                        ratingModel?.state?.value?.draft == null &&
+                        !isSharing()
+                }
+                val onForkSelection: ((HistoryMessage, ComposerFeedbackSelection) -> Boolean)? =
+                    if (onForkReply != null && shareVisit == null && shareReplyId == null) {
+                        { message, selection ->
+                            canInvokeReplyAction() && onForkReply(message, selection)
+                        }
+                    } else null
                 fun turnActionsFor(row: ConversationTimelineRow): ResolvedTurnActions? =
                     resolveTurnActions(
                         row = row,
@@ -658,6 +740,8 @@ internal fun ConversationRoute(
                         shareSelectionActive = shareVisit != null,
                         canShareReply = onShareReply != null,
                         canForkReply = onForkReply != null,
+                        ratingModel = ratingModel,
+                        ratings = ratings,
                     )
                 val tail = timeline.firstOrNull()
                 val tailHasTurnActions = tail != null && turnActionsFor(tail)?.isVisible == true
@@ -960,7 +1044,7 @@ internal fun ConversationRoute(
                     if (mailLinkRestore != null) mailLinkRestore = null else onLinkFocusRestored()
                 }
                 val links =
-                    if (onLink != null || mailModel != null) {
+                    if (interactiveLinks) {
                         ConversationLinkActions(
                             { link, key ->
                                 val anchor =
@@ -977,10 +1061,6 @@ internal fun ConversationRoute(
                                             link = link,
                                             source = source,
                                             threadId = threadId,
-                                            awaitBatchSwitch =
-                                                review is MailReviewLink.Batch &&
-                                                    mailModel?.switches?.value?.batchEnabled ==
-                                                        null,
                                         ),
                                     )
                                 } else onLink?.invoke(link, source)
@@ -1060,6 +1140,29 @@ internal fun ConversationRoute(
                 val copyActions =
                     remember(threadId) {
                         ConversationCopyActions { currentCopyFeedback?.invoke(it) }
+                    }
+                val replyActionBar: @Composable (ResolvedTurnActions, Dp) -> Unit =
+                    { actions, topGap ->
+                        ConversationReplyActions(
+                            actions = actions,
+                            optionsText = {
+                                actionCards?.optionsActions.textFor(threadId, chatFormsEnabled)
+                            },
+                            artifacts = visibleArtifacts,
+                            onCopyFeedback = copyActions.feedback,
+                            canInvoke = canInvokeReplyAction,
+                            onShare = { id -> onShareReply?.invoke(id) == true },
+                            shareOpened =
+                                shareReplyId != null && shareReplyId == actions.shareReplyId,
+                            onFork = { output -> onForkReply?.invoke(output, null) == true },
+                            forkOpened =
+                                forkReplyId != null && forkReplyId == actions.forkMessage?.id,
+                            onUsage = { usageSelection = it },
+                            usageOpened =
+                                actions.usageRunId != null && actions.usageRunId == usageSelection,
+                            active = interactive,
+                            topGap = topGap,
+                        )
                     }
                 val activeCodeReturn = returningCode.takeIf { destinationResumed && readingReady }
                 val code = codeReading?.let { reading ->
@@ -1145,7 +1248,6 @@ internal fun ConversationRoute(
                             LocalConversationOverlayEpoch provides overlayDismissEpoch,
                             LocalHtmlViewport provides htmlViewport,
                         ) {
-                            val markdownTimeFormat = rememberMarkdownTimeFormat()
                             LazyColumn(
                                 contentWidth
                                     .fillMaxSize()
@@ -1242,19 +1344,7 @@ internal fun ConversationRoute(
                                                             phase = ReplyPhase.Completed,
                                                         )
                                                     }
-                                                    ConversationTurnActionsBar(
-                                                        actions = rowActions,
-                                                        artifacts = visibleArtifacts,
-                                                        onCopyFeedback = copyActions.feedback,
-                                                        onShareReply = onShareReply,
-                                                        shareReplyId = shareReplyId,
-                                                        onForkReply = onForkReply,
-                                                        forkReplyId = forkReplyId,
-                                                        onUsage = { usageSelection = it },
-                                                        usageSelection = usageSelection,
-                                                        active = interactive,
-                                                        topGap = 0.dp,
-                                                    )
+                                                    replyActionBar(rowActions, 0.dp)
                                                     ConversationCompletionRow(
                                                         followup,
                                                         Modifier.padding(
@@ -1309,19 +1399,7 @@ internal fun ConversationRoute(
                                                     )
                                                 }
                                                 if (rowActions != null) {
-                                                    ConversationTurnActionsBar(
-                                                        actions = rowActions,
-                                                        artifacts = visibleArtifacts,
-                                                        onCopyFeedback = copyActions.feedback,
-                                                        onShareReply = onShareReply,
-                                                        shareReplyId = shareReplyId,
-                                                        onForkReply = onForkReply,
-                                                        forkReplyId = forkReplyId,
-                                                        onUsage = { usageSelection = it },
-                                                        usageSelection = usageSelection,
-                                                        active = interactive,
-                                                        topGap = 0.dp,
-                                                    )
+                                                    replyActionBar(rowActions, 0.dp)
                                                 }
                                                 ConversationActivity(
                                                     activityText
@@ -1373,6 +1451,7 @@ internal fun ConversationRoute(
                                                 ) {
                                                     ConversationShareChoice(
                                                         message,
+                                                        optionsText = shareOptionsText,
                                                         selected = message.id in sharing.selected,
                                                         onClick = { shareVisit.toggle(message.id) },
                                                         modifier =
@@ -1437,20 +1516,6 @@ internal fun ConversationRoute(
                                                         Modifier.padding(bottom = 12.dp),
                                                     )
                                                 }
-                                                val rowActionContext =
-                                                    remember(
-                                                        threadId,
-                                                        actionOrgId,
-                                                        actionUserId,
-                                                        htmlPreviewEnabled,
-                                                    ) {
-                                                        ConversationActionContext(
-                                                            threadId = threadId,
-                                                            orgId = actionOrgId,
-                                                            userId = actionUserId,
-                                                            htmlPreviewEnabled = htmlPreviewEnabled,
-                                                        )
-                                                    }
                                                 CompositionLocalProvider(
                                                     LocalConversationCopy provides copyActions,
                                                     LocalMarkdownTimeFormat provides
@@ -1511,10 +1576,7 @@ internal fun ConversationRoute(
                                                                 if (shareVisit == null)
                                                                     onQuoteSelection
                                                                 else null,
-                                                            onForkSelection =
-                                                                if (shareVisit == null)
-                                                                    onForkSelection
-                                                                else null,
+                                                            onForkSelection = onForkSelection,
                                                             failureContent = recovery,
                                                             motion = motion,
                                                         )
@@ -1528,20 +1590,10 @@ internal fun ConversationRoute(
                                                                 phase = ReplyPhase.Completed,
                                                             )
                                                         }
-                                                        ConversationTurnActionsBar(
-                                                            actions = rowActions,
-                                                            artifacts = visibleArtifacts,
-                                                            onCopyFeedback = copyActions.feedback,
-                                                            onShareReply = onShareReply,
-                                                            shareReplyId = shareReplyId,
-                                                            onForkReply = onForkReply,
-                                                            forkReplyId = forkReplyId,
-                                                            onUsage = { usageSelection = it },
-                                                            usageSelection = usageSelection,
-                                                            active = interactive,
-                                                            topGap =
-                                                                if (isUserTurnActions) 0.dp
-                                                                else ReplyActionTopGap,
+                                                        replyActionBar(
+                                                            rowActions,
+                                                            if (isUserTurnActions) 0.dp
+                                                            else ReplyActionTopGap,
                                                         )
                                                     }
                                                 }
@@ -1667,6 +1719,9 @@ internal fun ConversationRoute(
                 if (selectedUsage != null) {
                     ConversationUsagePanel(selectedUsage, onDismiss = { usageSelection = null })
                 }
+                if (interactive && shareVisit == null && ratingModel != null && ratings != null) {
+                    ResponseFeedbackSheet(ratings, ratingModel)
+                }
                 val overlayState = actionCards?.overlayState?.collectAsStateWithLifecycle()?.value
                 val activeMail = overlayState?.activeMailReview?.takeIf { it.threadId == threadId }
                 if (missing && actionCards != null && activeMail != null) {
@@ -1678,59 +1733,40 @@ internal fun ConversationRoute(
                     val review = activeMail.review
                     val link = activeMail.link
                     val source = activeMail.source
-                    val awaitBatchSwitch = overlayState.mailBatchSwitchPending
                     val dismiss: () -> Unit = {
                         actionCards.closeMailReview(activeMail, returnFocus = true)
                         source?.key?.let { mailLinkRestore = it }
                     }
-                    val enabled =
-                        mailModel.switches.collectAsStateWithLifecycle().value.batchEnabled
-                    if (review is MailReviewLink.Batch && enabled == false) {
-                        LaunchedWhenInteractive(activeMail) {
-                            dismiss()
-                            if (awaitBatchSwitch && link != null && source != null) {
-                                onLink?.invoke(link, source)
+                    MailReviewPanel(
+                        model = mailModel,
+                        review = review,
+                        attachmentHost = AppMailAttachmentHost,
+                        onUnavailable = {
+                            if (onLink == null || link == null || source == null) dismiss()
+                            else {
+                                actionCards.closeMailReview(activeMail)
+                                onLink(link, source)
                             }
-                        }
-                    } else {
-                        if (
-                            awaitBatchSwitch && (review !is MailReviewLink.Batch || enabled == true)
-                        ) {
-                            LaunchedWhenInteractive(activeMail) {
-                                actionCards.clearMailBatchSwitchPending(activeMail)
-                            }
-                        }
-                        MailReviewPanel(
-                            model = mailModel,
-                            review = review,
-                            attachmentHost = AppMailAttachmentHost,
-                            onUnavailable = {
-                                if (onLink == null || link == null || source == null) dismiss()
-                                else {
-                                    actionCards.closeMailReview(activeMail)
-                                    onLink(link, source)
-                                }
-                            },
-                            selectionModifier =
-                                mailSelectionQuoteModifier(
-                                    onQuoteSelection
-                                        ?.takeIf { shareVisit == null }
-                                        ?.let { quote ->
-                                            { selection ->
-                                                quote(selection).also { accepted ->
-                                                    if (accepted) {
-                                                        actionCards.closeMailReview(
-                                                            activeMail,
-                                                            returnFocus = false,
-                                                        )
-                                                    }
+                        },
+                        selectionModifier =
+                            mailSelectionQuoteModifier(
+                                onQuoteSelection
+                                    ?.takeIf { shareVisit == null }
+                                    ?.let { quote ->
+                                        { selection ->
+                                            quote(selection).also { accepted ->
+                                                if (accepted) {
+                                                    actionCards.closeMailReview(
+                                                        activeMail,
+                                                        returnFocus = false,
+                                                    )
                                                 }
                                             }
-                                        },
-                                ),
-                            dismiss = dismiss,
-                        )
-                    }
+                                        }
+                                    },
+                            ),
+                        dismiss = dismiss,
+                    )
                 }
             }
         }
@@ -1739,35 +1775,6 @@ internal fun ConversationRoute(
 
 private val TimelineFixedKeys =
     setOf(TimelineEnd, TimelineStart, TimelineInitial, TimelineActivity, ConversationCompletionKey)
-
-@Composable
-private fun ConversationTurnActionsBar(
-    actions: ResolvedTurnActions,
-    artifacts: ChatArtifactActions?,
-    onCopyFeedback: (CopyFeedbackNotice) -> Unit,
-    onShareReply: ((String) -> Boolean)?,
-    shareReplyId: String?,
-    onForkReply: ((HistoryMessage) -> Boolean)?,
-    forkReplyId: String?,
-    onUsage: (String) -> Unit,
-    usageSelection: String?,
-    active: Boolean,
-    topGap: Dp = ReplyActionTopGap,
-) {
-    ConversationReplyActions(
-        actions = actions,
-        artifacts = artifacts,
-        onCopyFeedback = onCopyFeedback,
-        onShare = { id -> onShareReply?.invoke(id) == true },
-        shareOpened = shareReplyId != null && shareReplyId == actions.shareReplyId,
-        onFork = { output -> onForkReply?.invoke(output) == true },
-        forkOpened = forkReplyId != null && forkReplyId == actions.forkMessage?.id,
-        onUsage = onUsage,
-        usageOpened = actions.usageRunId != null && actions.usageRunId == usageSelection,
-        active = active,
-        topGap = topGap,
-    )
-}
 
 internal fun conversationTimeline(
     content: List<ConversationMessage>,

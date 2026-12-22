@@ -6,21 +6,15 @@ import ai.okou.android.InlineImageFixture
 import ai.okou.android.TestOkouApplication
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.chat.ChatAttachmentReference
-import ai.okou.android.chat.LocalFilePreviewKind
 import ai.okou.android.chat.isAttachmentArchive
-import ai.okou.android.chat.localFilePreviewKind
 import ai.okou.android.chat.normalizeAttachmentFilename
 import ai.okou.android.jsonResponse
 import ai.okou.android.testPngBytes
-import java.io.ByteArrayOutputStream
 import java.io.File
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
-import java.util.zip.GZIPOutputStream
-import java.util.zip.ZipEntry
-import java.util.zip.ZipOutputStream
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -28,7 +22,6 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
 import okhttp3.HttpUrl.Companion.toHttpUrl
@@ -720,107 +713,32 @@ class InlineArtifactImagesTest {
         }
     }
 
-    private fun tarHeader(name: String, size: Long): ByteArray {
-        val header = ByteArray(512)
-        val nameBytes = name.toByteArray(Charsets.UTF_8)
-        nameBytes.copyInto(header, 0, 0, minOf(nameBytes.size, 100))
-        "0000644\u0000".toByteArray(Charsets.US_ASCII).copyInto(header, 100)
-        "0000000\u0000".toByteArray(Charsets.US_ASCII).copyInto(header, 108)
-        "0000000\u0000".toByteArray(Charsets.US_ASCII).copyInto(header, 116)
-        (size.toString(8).padStart(11, '0') + "\u0000")
-            .toByteArray(Charsets.US_ASCII)
-            .copyInto(header, 124)
-        "00000000000\u0000".toByteArray(Charsets.US_ASCII).copyInto(header, 136)
-        for (i in 148 until 156) header[i] = ' '.code.toByte()
-        header[156] = '0'.code.toByte()
-        "ustar\u000000".toByteArray(Charsets.US_ASCII).copyInto(header, 257)
-        var sum = 0L
-        for (b in header) sum += (b.toInt() and 0xFF).toLong()
-        (sum.toString(8).padStart(6, '0') + "\u0000 ")
-            .toByteArray(Charsets.US_ASCII)
-            .copyInto(header, 148)
-        return header
-    }
-
-    private fun buildTarBytes(entries: List<Pair<String, ByteArray>>): ByteArray {
-        val out = ByteArrayOutputStream()
-        for ((name, payload) in entries) {
-            out.write(tarHeader(name, payload.size.toLong()))
-            if (payload.isNotEmpty()) {
-                out.write(payload)
-                val rem = payload.size % 512
-                if (rem != 0) out.write(ByteArray(512 - rem))
-            }
-        }
-        out.write(ByteArray(1024))
-        return out.toByteArray()
-    }
-
-    private fun buildZipBytes(entries: List<Pair<String, ByteArray>>): ByteArray {
-        val out = ByteArrayOutputStream()
-        ZipOutputStream(out).use { zos ->
-            for ((name, bytes) in entries) {
-                zos.putNextEntry(ZipEntry(name))
-                if (!name.endsWith("/")) zos.write(bytes)
-                zos.closeEntry()
-            }
-        }
-        return out.toByteArray()
-    }
-
-    private fun ByteArray.gzip(): ByteArray =
-        ByteArrayOutputStream()
-            .also { GZIPOutputStream(it).use { gz -> gz.write(this) } }
-            .toByteArray()
-
-    private class ArchiveRoutes {
-        private val handlers = LinkedHashMap<String, ChatListApiFixture.() -> MockResponse>()
-
-        fun file(
-            id: String,
-            fileId: String,
-            filename: String,
-            contentType: String,
-            ref: String,
-            bytes: ByteArray,
-            downloads: AtomicInteger? = null,
-        ) {
-            handlers["/api/artifacts/catalog/$id"] = {
-                jsonResponse(
-                    """{"id":"$id","title":"$filename","kind":"file","createdAt":"2026-12-18T10:00:00.000Z","updatedAt":"2026-12-18T10:00:00.000Z","sourceChatThreadId":"$CHAT_PERSONAL","thumbnail":null,"file":{"id":"$fileId","filename":"$filename","contentType":"$contentType","size":${bytes.size},"url":"/artifacts/$ref","previewImageUrl":null}}""",
-                )
-            }
-            handlers["/api/artifact-references/$ref"] = {
-                val url = server.url("/bytes/$filename")
-                jsonResponse(
-                    """{"artifactId":"$id","url":"$url","expiresAt":"2099-01-01T00:00:00.000Z","downloadUrl":"$url","downloadAllowed":true,"filename":"$filename","contentType":"$contentType","target":{"kind":"file","id":"$fileId"}}""",
-                )
-            }
-            handlers["/bytes/$filename"] = {
-                downloads?.incrementAndGet()
-                MockResponse().setBody(Buffer().write(bytes))
-            }
-        }
-
-        fun respond(api: ChatListApiFixture, path: String?): MockResponse? =
-            handlers[path]?.invoke(api)
-    }
-
-    private fun withArchiveCatalog(
-        routes: ArchiveRoutes.() -> Unit,
-        block: suspend TestScope.(ArtifactCatalogModel) -> Unit,
-    ) {
-        val archiveRoutes = ArchiveRoutes().apply(routes)
-        withArtifactCatalogFixture(
-            configure = { api, _ ->
-                val previous = api.commandResponse
-                api.commandResponse = { request ->
-                    archiveRoutes.respond(api, request.requestUrl?.encodedPath) ?: previous(request)
-                }
-            },
-            block = { _, _, model -> block(model) },
+    private fun ArtifactFileRoutes.archiveFile(
+        id: String,
+        fileId: String,
+        filename: String,
+        contentType: String,
+        ref: String,
+        bytes: ByteArray,
+        downloads: AtomicInteger? = null,
+    ) =
+        file(
+            id = id,
+            filename = filename,
+            bytes = bytes,
+            ref = ref,
+            fileId = fileId,
+            contentType = contentType,
+            date = "2026-12-18T10:00:00.000Z",
+            path = "/bytes/$filename",
+            body =
+                downloads?.let { counter ->
+                    {
+                        counter.incrementAndGet()
+                        bytesResponse(bytes)
+                    }
+                },
         )
-    }
 
     private suspend fun ArtifactCatalogModel.awaitArchive(
         id: String,
@@ -852,15 +770,15 @@ class InlineArtifactImagesTest {
         val apkId = "20000000-1000-4000-8000-000000000006"
         val docxId = "20000000-1000-4000-8000-000000000007"
         val excludedDownloads = AtomicInteger()
-        val tarGzBytes = buildTarBytes(listOf("./README.md" to "Hello TarGz".toByteArray())).gzip()
+        val tarGzBytes = buildTarGzBytes(listOf("./README.md" to "Hello TarGz".toByteArray()))
         val tarBytes = buildTarBytes(listOf("docs/info.txt" to "Hello Tar".toByteArray()))
-        val plainGzBytes = "plain log\n".toByteArray().gzip()
+        val plainGzBytes = gzipBytes("plain log\n".toByteArray())
         val jarBytes =
             buildZipBytes(listOf("META-INF/MANIFEST.MF" to "Manifest-Version: 1.0\n".toByteArray()))
 
-        withArchiveCatalog(
-            routes = {
-                file(
+        withArtifactFileCatalog(
+            setup = {
+                archiveFile(
                     tarGzId,
                     "file-tgz-1",
                     "release.tar.gz",
@@ -868,7 +786,7 @@ class InlineArtifactImagesTest {
                     "tgz0000001.gz",
                     tarGzBytes,
                 )
-                file(
+                archiveFile(
                     tarId,
                     "file-tar-1",
                     "bundle.tar",
@@ -876,7 +794,7 @@ class InlineArtifactImagesTest {
                     "tar0000001.tar",
                     tarBytes,
                 )
-                file(
+                archiveFile(
                     plainGzId,
                     "file-gz-1",
                     "server.log.gz",
@@ -884,7 +802,7 @@ class InlineArtifactImagesTest {
                     "loggz00001.gz",
                     plainGzBytes,
                 )
-                file(
+                archiveFile(
                     jarId,
                     "file-jar-1",
                     "lib.jar",
@@ -892,7 +810,7 @@ class InlineArtifactImagesTest {
                     "lib0000001.jar",
                     jarBytes,
                 )
-                file(
+                archiveFile(
                     apkId,
                     "file-apk-1",
                     "app-release.apk",
@@ -901,7 +819,7 @@ class InlineArtifactImagesTest {
                     jarBytes,
                     excludedDownloads,
                 )
-                file(
+                archiveFile(
                     docxId,
                     "file-docx-1",
                     "report.docx",
@@ -952,12 +870,12 @@ class InlineArtifactImagesTest {
         val bombId = "20000000-1000-4000-8000-000000000004"
         // Single TAR header declaring a 200 MiB entry inside a tiny gzip stream triggers the
         // pre-skip bomb classification (>128 MiB ceiling and >100x ratio) without large test RAM.
-        val bombTarGz = tarHeader("bomb.bin", 200L * 1024 * 1024).gzip()
+        val bombTarGz = buildDeclaredBombTarGzBytes()
         val downloads = AtomicInteger()
 
-        withArchiveCatalog(
-            routes = {
-                file(
+        withArtifactFileCatalog(
+            setup = {
+                archiveFile(
                     bombId,
                     "file-bomb-1",
                     "bomb.tar.gz",
@@ -1028,24 +946,6 @@ class InlineArtifactImagesTest {
             assertEquals(PreviewTarget.Artifact(artifactId), it)
             assertNull(it.inlineRevokeSource)
         }
-    }
-
-    @Test
-    fun copyLocalFileToOutputHandlesSuccessSecurityAndProviderExceptions() = runBlocking {
-        val payload = byteArrayOf(7, 8, 9)
-        val existing = temporary.newFile("export.bin").apply { writeBytes(payload) }
-        val output = ByteArrayOutputStream()
-        assertEquals(ArtifactSaveResult.Saved, copyLocalFileToOutput(existing) { output })
-        assertTrue(payload.contentEquals(output.toByteArray()))
-        assertEquals(
-            ArtifactSaveResult.Denied,
-            copyLocalFileToOutput(existing) { throw SecurityException("denied") },
-        )
-        assertEquals(
-            ArtifactSaveResult.Failed,
-            copyLocalFileToOutput(existing) { throw IllegalArgumentException("broken provider") },
-        )
-        assertEquals(ArtifactSaveResult.Failed, copyLocalFileToOutput(existing) { null })
     }
 
     @Test

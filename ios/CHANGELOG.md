@@ -1,5 +1,167 @@
 # Changelog
 
+## [0.123.2](https://github.com/okou-ai/okou/compare/ios-v0.123.1...ios-v0.123.2) (2026-12-22)
+
+
+### Bug Fixes
+
+* **chat:** keep mobile mcp approvals native and clarify permissions across clients ([#58395](https://github.com/okou-ai/okou/issues/58395)) ([019611e](https://github.com/okou-ai/okou/commit/019611e86ec3101ca42bf472e12e0c017e4b4c0a))
+
+## [0.123.1](https://github.com/okou-ai/okou/compare/ios-v0.123.0...ios-v0.123.1) (2026-12-22)
+
+
+### Bug Fixes
+
+* **ios:** keep stopping active runs when a queued recall fails ([#58527](https://github.com/okou-ai/okou/issues/58527)) ([9f0f026](https://github.com/okou-ai/okou/commit/9f0f0267d49da8b66ea45db7c04a754ccbed9e3e))
+
+## [0.123.0](https://github.com/okou-ai/okou/compare/ios-v0.122.0...ios-v0.123.0) (2026-12-22)
+
+
+### Features
+
+* **ios:** add sticky modifier keys to remote desktops ([#58498](https://github.com/okou-ai/okou/issues/58498)) ([7f6e4c4](https://github.com/okou-ai/okou/commit/7f6e4c4e46d8562158056c77ca0a23ceadb866c0))
+* **mail:** preview emails and move drafts to trash through gmail mcp ([#58489](https://github.com/okou-ai/okou/issues/58489)) ([c3b5bd4](https://github.com/okou-ai/okou/commit/c3b5bd4687fc9b6036c24d3fc61a9893391d4993))
+
+## [0.122.0](https://github.com/okou-ai/okou/compare/ios-v0.121.0...ios-v0.122.0) (2026-12-22)
+
+
+### Features
+
+* recognize restricted android node hosts across device directories ([#58417](https://github.com/okou-ai/okou/issues/58417)) ([35c7303](https://github.com/okou-ai/okou/commit/35c7303e6c0ef5cbfcd4bad4930e6d0d62d5253d))
+
+
+### Bug Fixes
+
+* **ios:** finish notification chat navigation when the account is ready ([#58490](https://github.com/okou-ai/okou/issues/58490)) ([e59442f](https://github.com/okou-ai/okou/commit/e59442f78e5af80e5aa8bf313d3a411f15279ac9))
+
+
+### Refactoring
+
+* **api:** use worker invocation logs and simplify dispatch telemetry ([#58463](https://github.com/okou-ai/okou/issues/58463)) ([d935c3a](https://github.com/okou-ai/okou/commit/d935c3a837297d91aafbb56e5b1fa38431c8dfd7))
+
+## [0.121.0](https://github.com/okou-ai/okou/compare/ios-v0.120.0...ios-v0.121.0) (2026-12-22)
+
+
+### Features
+
+* **ios:** accept recommended follow-ups from the editor, keep send as send ([#58459](https://github.com/okou-ai/okou/issues/58459)) ([970bc91](https://github.com/okou-ai/okou/commit/970bc91e1770d396ab9c41865fffadce297c3a98))
+* **ios:** receive web links from the system share sheet ([#58435](https://github.com/okou-ai/okou/issues/58435)) ([5380f57](https://github.com/okou-ai/okou/commit/5380f57d3ecca1326ce2bf4c23d17d4a756bf018))
+
+
+### Bug Fixes
+
+* **ios:** buffer simulator output until XCTest finishes ([#58471](https://github.com/okou-ai/okou/issues/58471)) ([eabcc5a](https://github.com/okou-ai/okou/commit/eabcc5ac091825c221f7ec98de90455864f7ae03))
+* **ios:** only mark displayed chat replies as read ([#58465](https://github.com/okou-ai/okou/issues/58465)) ([f01904c](https://github.com/okou-ai/okou/commit/f01904ce8463ec8bc9cb0f9477663bdc35d1bf52))
+* **runner:** preserve sandbox dns and confirmed agent oom failure reasons ([#58423](https://github.com/okou-ai/okou/issues/58423)) ([e3850b6](https://github.com/okou-ai/okou/commit/e3850b68f289813fabbea1a7502673ca9043056f)) [#58416](https://github.com/okou-ai/okou/issues/58416)
+
+
+### Performance Improvements
+
+* **ios:** reuse confirmed draft snapshots and skip realtime echoes ([#58446](https://github.com/okou-ai/okou/issues/58446)) ([ddc2ee9](https://github.com/okou-ai/okou/commit/ddc2ee9be5a816ecffd5cb8ea4fbe5ce8f8b3149))
+
+## [0.120.0](https://github.com/okou-ai/okou/compare/ios-v0.119.0...ios-v0.120.0) (2026-12-22)
+
+
+### Features
+
+* **ios:** add a switch for opening computers from the chat attachment menu ([#58406](https://github.com/okou-ai/okou/issues/58406)) ([ec4cde9](https://github.com/okou-ai/okou/commit/ec4cde9e02b4bdf2a6707a0fdfb9d34642c26278))
+
+
+### Bug Fixes
+
+* **ios:** keep terminal controls aligned during keyboard transitions ([#58400](https://github.com/okou-ai/okou/issues/58400)) ([e3bb6f5](https://github.com/okou-ai/okou/commit/e3bb6f553d7656c9c7ebacd671456d1523508a37))
+
+## [0.119.0](https://github.com/okou-ai/okou/compare/ios-v0.118.0...ios-v0.119.0) (2026-12-22)
+
+
+### Features
+
+* switch displays in live remote desktop sessions ([#58294](https://github.com/okou-ai/okou/issues/58294)) ([af57176](https://github.com/okou-ai/okou/commit/af571769e2510e3222a4be8b5cc419a45743a78c))
+
+## [0.118.0](https://github.com/okou-ai/okou/compare/ios-v0.117.1...ios-v0.118.0) (2026-12-22)
+
+
+### Features
+
+* **desktop:** control selected chrome profiles through okou desktop ([#58272](https://github.com/okou-ai/okou/issues/58272)) ([7f1b4ce](https://github.com/okou-ai/okou/commit/7f1b4ce7da156d72b1eede6aa092b63bb0b9ed7e))
+* **ios:** render remote terminals with native ghostty ([#58304](https://github.com/okou-ai/okou/issues/58304)) ([d43461d](https://github.com/okou-ai/okou/commit/d43461d3b3610a3f03de892f84ffc2b50c3ebc37))
+
+
+### Refactoring
+
+* remove mail batch send and bounce status feature switches ([#58094](https://github.com/okou-ai/okou/issues/58094)) ([11d16d6](https://github.com/okou-ai/okou/commit/11d16d6c1055b23c762a57ff08b96cee2a68a7d7))
+
+## [0.117.1](https://github.com/okou-ai/okou/compare/ios-v0.117.0...ios-v0.117.1) (2026-12-21)
+
+
+### Bug Fixes
+
+* **ios:** stabilize the desktop keyboard and restore picture in picture over the workspace ([#58301](https://github.com/okou-ai/okou/issues/58301)) ([25a0970](https://github.com/okou-ai/okou/commit/25a0970339f99984cbf167c89ffc90c01b1a4579))
+
+
+### Performance Improvements
+
+* **ios:** reuse the restored chat list for the first refresh ([#58316](https://github.com/okou-ai/okou/issues/58316)) ([2bdf8d0](https://github.com/okou-ai/okou/commit/2bdf8d0440a4e597aad46bb8336c83e4e7a5568e))
+
+## [0.117.0](https://github.com/okou-ai/okou/compare/ios-v0.116.0...ios-v0.117.0) (2026-12-21)
+
+
+### Features
+
+* **ios:** use a native tunnel and video renderer for remote desktops ([#58253](https://github.com/okou-ai/okou/issues/58253)) ([5c47296](https://github.com/okou-ai/okou/commit/5c472964233dc84bd440d5855c2e6aa8c60a48e1))
+
+
+### Bug Fixes
+
+* simplify mobile batch email cards and show provider logos ([#58150](https://github.com/okou-ai/okou/issues/58150)) ([b1c414a](https://github.com/okou-ai/okou/commit/b1c414a63ba20b42a93a93482d4b3b09de0e56cf))
+
+
+### Refactoring
+
+* **node:** replace host polling with permission, session and output events ([#58115](https://github.com/okou-ai/okou/issues/58115)) ([b36b68b](https://github.com/okou-ai/okou/commit/b36b68bd48f627edd0a32455d1c4fc34e91e75d0))
+* retire seven feature switches including computers at full rollout ([#58202](https://github.com/okou-ai/okou/issues/58202)) ([f250e28](https://github.com/okou-ai/okou/commit/f250e281ae81e9eaa40d9ba6ce5500fb65ef22b4))
+
+
+### Performance Improvements
+
+* **ios:** batch local cursor reads for chat history warming ([#58153](https://github.com/okou-ai/okou/issues/58153)) ([d56260d](https://github.com/okou-ai/okou/commit/d56260d5354b66819b411ce6893a2f6902d18fce)) [#58148](https://github.com/okou-ai/okou/issues/58148)
+* **ios:** keep the synced sidebar order when there are no pending edits ([#58298](https://github.com/okou-ai/okou/issues/58298)) ([0d86ff3](https://github.com/okou-ai/okou/commit/0d86ff38b1884a14297cd8328c28061e859f1c7e))
+* **ios:** skip the thread list read when refreshing indicators ([#58305](https://github.com/okou-ai/okou/issues/58305)) ([2bfc127](https://github.com/okou-ai/okou/commit/2bfc1270875bb0c3a9b6c27cc8a320415559b184))
+
+## [0.116.0](https://github.com/okou-ai/okou/compare/ios-v0.115.3...ios-v0.116.0) (2026-12-21)
+
+
+### Features
+
+* **ios:** review gmail draft sends and resume google approvals ([#58107](https://github.com/okou-ai/okou/issues/58107)) ([f4d5207](https://github.com/okou-ai/okou/commit/f4d520790106864fcdd3ae0173e2fb63c2a275da))
+
+
+### Bug Fixes
+
+* **runner:** report control heartbeat failures on run completion ([#58129](https://github.com/okou-ai/okou/issues/58129)) ([8bc00e1](https://github.com/okou-ai/okou/commit/8bc00e119d8bd7bf851d60492b507cd08f9e33e3))
+
+
+### Performance Improvements
+
+* **ios:** prepare sidebar chat rows on demand and localize status updates ([#58147](https://github.com/okou-ai/okou/issues/58147)) ([fdd7962](https://github.com/okou-ai/okou/commit/fdd7962b8199c1659862cd8be728234afd15b4b4))
+* **ios:** reuse the ordered chat list within a single sync ([#58149](https://github.com/okou-ai/okou/issues/58149)) ([30ff5e3](https://github.com/okou-ai/okou/commit/30ff5e3f0816a0f67afe1d6a79620db8ce569de5)) [#58142](https://github.com/okou-ai/okou/issues/58142)
+* **ios:** skip unused widget snapshots and format only selected chats ([#58126](https://github.com/okou-ai/okou/issues/58126)) ([f795c65](https://github.com/okou-ai/okou/commit/f795c65bf02046cb37e1bfd0a023effd17fce188)) [#58114](https://github.com/okou-ai/okou/issues/58114)
+
+## [0.115.3](https://github.com/okou-ai/okou/compare/ios-v0.115.2...ios-v0.115.3) (2026-12-21)
+
+
+### CI
+
+* **ios:** run iphone 18 pro simulator tests on ios 27.2 ([#58229](https://github.com/okou-ai/okou/issues/58229)) ([86f7901](https://github.com/okou-ai/okou/commit/86f7901d90a121470e42b34857b213b287473b28))
+
+## [0.115.2](https://github.com/okou-ai/okou/compare/ios-v0.115.1...ios-v0.115.2) (2026-12-21)
+
+
+### Performance Improvements
+
+* **ios:** group chats in one pass and defer collapsed project rows ([#58132](https://github.com/okou-ai/okou/issues/58132)) ([bec5055](https://github.com/okou-ai/okou/commit/bec5055e7995c092a49613ce4d3e2a8b9f77cf09)) [#58119](https://github.com/okou-ai/okou/issues/58119)
+* **ios:** overlap workspace draft reads with sidebar restoration ([#58151](https://github.com/okou-ai/okou/issues/58151)) ([a111967](https://github.com/okou-ai/okou/commit/a111967bb51be53ca0572b2a2a54c2c57351ca56)) [#58143](https://github.com/okou-ai/okou/issues/58143)
+
 ## [0.115.1](https://github.com/okou-ai/okou/compare/ios-v0.115.0...ios-v0.115.1) (2026-12-20)
 
 

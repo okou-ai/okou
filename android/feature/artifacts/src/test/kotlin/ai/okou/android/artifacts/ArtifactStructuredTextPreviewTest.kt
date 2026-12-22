@@ -26,6 +26,7 @@ import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.down
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasAnyAncestor
@@ -38,6 +39,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
@@ -639,6 +641,44 @@ class ArtifactStructuredTextPreviewTest {
     }
 
     @Test
+    fun patchNavigationRevealsDistantHunksAndKeepsOriginalCopy() {
+        val raw =
+            ("--- a/one\n+++ b/one\n@@ -1,81 +1,81 @@ start\n" +
+                    "-before\n+after\n" +
+                    " context\n".repeat(80) +
+                    "--- a/two\n+++ b/two\n@@ -8,4 +8,4 @@ end\n" +
+                    " a\n b\n c\n-\tx\n+\ty\n")
+                .replace("\n", "\r\n")
+        val code = parseStructured(ArtifactDocumentFormat.Code("diff"), raw)
+        showPreview("sample.patch", raw, code)
+        val previous = compose.onNodeWithContentDescription("Previous change")
+        val next = compose.onNodeWithContentDescription("Next change")
+        val chooser = compose.onNodeWithContentDescription("Jump to change")
+        val text = compose.onNodeWithText("@@ -8,4 +8,4 @@ end", substring = true)
+        val top = text.getUnclippedBoundsInRoot().top
+        previous.assertIsNotEnabled()
+        chooser.assert(hasStateDescription("one · 1 / 2")).performClick()
+        compose.onNodeWithText("two · +1 −1").assertIsDisplayed()
+        compose.onNodeWithText("@@ -8,4 +8,4 @@ end").performClick()
+        chooser.assertIsDisplayed().assert(hasStateDescription("two · 2 / 2"))
+        next.assertIsNotEnabled()
+        val atEnd = text.getUnclippedBoundsInRoot()
+        assertTrue(atEnd.top < top)
+        assertTrue(atEnd.bottom <= chooser.getUnclippedBoundsInRoot().top + 1.dp)
+        previous.performClick()
+        chooser.assert(hasStateDescription("one · 1 / 2"))
+        assertTrue(text.getUnclippedBoundsInRoot().top > atEnd.top)
+        next.performClick()
+        chooser.assert(hasStateDescription("two · 2 / 2"))
+        previous.performClick()
+        copyButton(UiR.string.conversation_code_copy)
+            .performScrollTo()
+            .assertIsDisplayed()
+            .performClick()
+        compose.waitUntil(5_000) { clipboard() == raw }
+    }
+
+    @Test
     fun codeCardHighlightsOffThreadExpandsTabsAndCopiesRawSource() {
         val raw = "fun greet(): Int {\r\n\tval msg = \"ok\"\r\n\treturn 42 // answer\r\n}\r\n"
         val structured =
@@ -985,40 +1025,6 @@ class ArtifactStructuredTextPreviewTest {
         )
     }
 
-    @Composable
-    private fun StructuredPreview(
-        id: String,
-        title: String,
-        text: String,
-        structured: ArtifactStructuredText?,
-        modifier: Modifier = Modifier,
-        active: Boolean = true,
-        onFeedback: ((CopyFeedbackNotice) -> Unit)? = null,
-        find: PreviewFindController? = null,
-    ) {
-        val item = ArtifactItem(id, title, ArtifactKind.File, null)
-        val preview =
-            ArtifactPreviewState(
-                item.id,
-                item,
-                content = ArtifactContent.Text(text, structured = structured),
-            )
-        ArtifactPreview(
-            source = ViewerMediaSource.Artifact(preview, model = null),
-            position = rememberScrollState(),
-            wide = false,
-            sourceChat = null,
-            restoreSourceFocus = false,
-            onSourceFocusRestored = {},
-            onSource = {},
-            chrome = ViewerPageChrome(onFeedback = onFeedback),
-            onBrowserLaunchFailure = null,
-            modifier = modifier,
-            active = active,
-            find = find,
-        )
-    }
-
     private fun setThemedContent(
         dark: Boolean = false,
         rtl: Boolean = false,
@@ -1096,4 +1102,38 @@ class ArtifactStructuredTextPreviewTest {
                 "AlphaValue,BetaValue,GammaValue,DeltaValue,EpsilonValue,ZetaValue"
         val WIDE_JSON = """{"longKey":"${"very_long_segment_".repeat(12)}"}"""
     }
+}
+
+@Composable
+internal fun StructuredPreview(
+    id: String,
+    title: String,
+    text: String,
+    structured: ArtifactStructuredText?,
+    modifier: Modifier = Modifier,
+    active: Boolean = true,
+    onFeedback: ((CopyFeedbackNotice) -> Unit)? = null,
+    find: PreviewFindController? = null,
+) {
+    val item = ArtifactItem(id, title, ArtifactKind.File, null)
+    val preview =
+        ArtifactPreviewState(
+            item.id,
+            item,
+            content = ArtifactContent.Text(text, structured = structured),
+        )
+    ArtifactPreview(
+        source = ViewerMediaSource.Artifact(preview, model = null),
+        position = rememberScrollState(),
+        wide = false,
+        sourceChat = null,
+        restoreSourceFocus = false,
+        onSourceFocusRestored = {},
+        onSource = {},
+        chrome = ViewerPageChrome(onFeedback = onFeedback),
+        onBrowserLaunchFailure = null,
+        modifier = modifier,
+        active = active,
+        find = find,
+    )
 }

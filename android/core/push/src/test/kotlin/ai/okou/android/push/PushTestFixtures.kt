@@ -87,6 +87,52 @@ internal fun MockWebServer.requireRequest(): RecordedRequest =
         "Expected another HTTP request within 5 seconds (received $requestCount in total)"
     }
 
+internal fun samplePushPayload(
+    userId: String = "user-a",
+    workspaceId: String = "org-a",
+    threadId: String = "thread-1",
+    runId: String = "run-1",
+    status: AndroidPushRunStatus = AndroidPushRunStatus.Completed,
+    notificationId: String = "$runId:${status.wireValue}",
+    body: String = "Your run completed.",
+): AndroidPushPayload =
+    AndroidPushPayload(
+        version = 1,
+        userId = userId,
+        workspaceId = workspaceId,
+        threadId = threadId,
+        runId = runId,
+        status = status,
+        notificationId = notificationId,
+        title = "Okou",
+        body = body,
+    )
+
+internal fun testPushRegistrar(
+    authentication: Authentication,
+    store: AndroidPushStore,
+    scope: CoroutineScope,
+    service: AndroidPushService = FakeAndroidPushService(),
+    tokenProvider: PushTokenProvider = PushTokenProvider { PushTokenResult.Available("token-1") },
+    apiOrigin: String = "https://api.okou.ai",
+    applicationId: PushApplicationId? = PushApplicationId.AI_OKOU_ANDROID_DEBUG,
+    notificationsEnabled: () -> Boolean = { true },
+    ensureChannel: () -> Unit = {},
+    diagnostics: PushDiagnostics? = null,
+): AndroidPushRegistrar =
+    AndroidPushRegistrar(
+        authentication = authentication,
+        store = store,
+        service = service,
+        tokenProvider = tokenProvider,
+        apiOrigin = apiOrigin,
+        applicationId = applicationId,
+        notificationsEnabled = notificationsEnabled,
+        ensureChannel = ensureChannel,
+        scope = scope,
+        diagnostics = diagnostics,
+    )
+
 internal fun testReconcileRequest() =
     PushNotificationReconcileRequest(
         notifications =
@@ -143,19 +189,16 @@ class TestPushHostApplication : Application(), PushMessagingHost {
         )
     }
     private val defaultRegistrar by lazy {
-        AndroidPushRegistrar(
+        testPushRegistrar(
             authentication = authentication,
             store =
                 AndroidPushStore.create(scope) {
                     noBackupFilesDir.resolve("test-push-${UUID.randomUUID()}.preferences_pb")
                 },
-            service = FakeAndroidPushService(),
+            scope = scope,
             tokenProvider = { PushTokenResult.Unavailable },
-            apiOrigin = "https://api.okou.ai",
             applicationId = null,
             notificationsEnabled = { false },
-            ensureChannel = {},
-            scope = scope,
         )
     }
     var pushRegistrarOverride: AndroidPushRegistrar? = null

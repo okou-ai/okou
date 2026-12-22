@@ -151,6 +151,7 @@ public struct ChatFailure: Equatable, Sendable {
     switch knownReason {
     case .sessionHistoryLimit, .contextWindowExceeded: kind = .newChat
     case .guestRootFilesystemFull, .guestHomeFilesystemFull, .guestMemoryOomKilled,
+      .sandboxDnsReadinessFailed,
       .providerRateLimited, .providerStreamTimeout, .providerRequestTimeout, .providerQueueTimeout,
       .providerServerError, .responseConnectionLost, .codexAccessProgramUnavailable,
       .providerBadRequest:
@@ -166,8 +167,8 @@ public struct ChatFailure: Equatable, Sendable {
     case .safetyPolicyRefusal: kind = .safety
     case .unsupportedModel, .providerModelRestricted: kind = .unavailable
     case .usageLimit: kind = .usage
-    case .unknown, .finalizationFailed, .providerStreamError, .accountVerificationRequired,
-      .googleAccountVerificationRequired, .firewallAuthFailed:
+    case .unknown, .finalizationFailed, .heartbeatFailed, .providerStreamError,
+      .accountVerificationRequired, .googleAccountVerificationRequired, .firewallAuthFailed:
       kind = .unknown
     }
     // This framework describes the next retry's current route, not the failed account.

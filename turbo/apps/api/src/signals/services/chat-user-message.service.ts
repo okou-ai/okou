@@ -147,6 +147,10 @@ export interface UserMessageReferences {
   readonly devices: readonly {
     readonly deviceId: string;
     readonly nameSnapshot: string;
+    readonly chromeProfiles?: readonly {
+      readonly profileId: string;
+      readonly name: string;
+    }[];
   }[];
   readonly workspaceFiles: readonly WorkspaceFileReference[];
   readonly workspaceSkills: readonly WorkspaceSkillReference[];
@@ -162,7 +166,7 @@ export function userMessageReferences(
   const chatThreads = new Map<string, string>();
   const projects = new Map<string, string>();
   const artifacts = new Map<string, string>();
-  const devices = new Map<string, string>();
+  const devices = new Map<string, UserMessageReferences["devices"][number]>();
   const workspaceFiles = new Map<string, WorkspaceFileReference>();
   const workspaceSkills = new Map<string, WorkspaceSkillReference>();
   const collect = (part: UserMessagePart | FeedbackNotePart) => {
@@ -182,11 +186,21 @@ export function userMessageReferences(
     ) {
       chatThreads.set(part.threadId, part.titleSnapshot);
     }
-    if (
-      part.type === "remote_device" &&
-      !devices.has(part.deviceId.toLowerCase())
-    ) {
-      devices.set(part.deviceId.toLowerCase(), part.nameSnapshot);
+    if (part.type === "remote_device") {
+      const deviceId = part.deviceId.toLowerCase();
+      const previous = devices.get(deviceId);
+      const profiles = new Map<string, { profileId: string; name: string }>();
+      for (const profile of [
+        ...(previous?.chromeProfiles ?? []),
+        ...(part.chromeProfiles ?? []),
+      ]) {
+        profiles.set(profile.profileId.toLowerCase(), profile);
+      }
+      devices.set(deviceId, {
+        deviceId,
+        nameSnapshot: previous?.nameSnapshot ?? part.nameSnapshot,
+        ...(profiles.size && { chromeProfiles: [...profiles.values()] }),
+      });
     }
     if (part.type === "workspace_file") {
       const key = `${part.workspaceId}\0${part.path}`;
@@ -229,9 +243,7 @@ export function userMessageReferences(
     chatThreads: [...chatThreads].map(([threadId, titleSnapshot]) => {
       return { threadId, titleSnapshot };
     }),
-    devices: [...devices].map(([deviceId, nameSnapshot]) => {
-      return { deviceId, nameSnapshot };
-    }),
+    devices: [...devices.values()],
     workspaceFiles: [...workspaceFiles.values()],
     workspaceSkills: [...workspaceSkills.values()],
   };

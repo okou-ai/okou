@@ -134,6 +134,15 @@ export function writeNativeTelemetry(
     return;
   }
 
+  writeWorkerTelemetry(dataset, event, level);
+}
+
+/** Scheduled Worker invocations have no HTTP request runtime. */
+export function writeWorkerTelemetry(
+  dataset: string,
+  event: Readonly<Record<string, unknown>>,
+  level: Level = Level.Info,
+): void {
   const record = {
     ...event,
     axiom_dataset: dataset,
@@ -204,14 +213,6 @@ interface UsageUnderbillingRootFields {
   readonly reason: string;
   readonly underbilling_class: UsageUnderbillingClass;
   readonly component: string;
-}
-
-interface UnhandledRequestErrorRootFields {
-  readonly type: "unhandled_request_error";
-  readonly errorSummary: string;
-  readonly method: string;
-  readonly route?: string;
-  readonly errorCode?: string;
 }
 
 interface ProviderUnavailableRootFields {
@@ -297,34 +298,6 @@ function usageUnderbillingRootFields(
     reason,
     underbilling_class: underbillingClass,
     component,
-  };
-}
-
-function unhandledRequestErrorRootFields(
-  fields: Record<string, unknown>,
-): UnhandledRequestErrorRootFields | null {
-  const type = fields.type;
-  const errorSummary = fields.errorSummary;
-  const method = fields.method;
-  const route = fields.route;
-  const errorCode = fields.errorCode;
-
-  if (
-    type !== "unhandled_request_error" ||
-    typeof errorSummary !== "string" ||
-    typeof method !== "string" ||
-    (route !== undefined && typeof route !== "string") ||
-    (errorCode !== undefined && typeof errorCode !== "string")
-  ) {
-    return null;
-  }
-
-  return {
-    type,
-    errorSummary,
-    method,
-    ...(route ? { route } : {}),
-    ...(errorCode ? { errorCode } : {}),
   };
 }
 
@@ -417,13 +390,11 @@ function rootEventFields(
   fields: Record<string, unknown>,
 ):
   | UsageUnderbillingRootFields
-  | UnhandledRequestErrorRootFields
   | ProviderUnavailableRootFields
   | DesktopUpdateManifestRootFields
   | null {
   return (
     usageUnderbillingRootFields(fields) ??
-    unhandledRequestErrorRootFields(fields) ??
     providerUnavailableRootFields(fields) ??
     desktopUpdateManifestRootFields(fields)
   );

@@ -33,10 +33,7 @@ import {
   DropdownMenuSubContent,
 } from "@okouai/ui";
 import { clerk$, currentUserInfo$ } from "../../signals/auth.ts";
-import {
-  accountSettingsDialogEnabled$,
-  openClerkAccountSettings$,
-} from "../../signals/clerk-account-settings.ts";
+import { openClerkAccountSettings$ } from "../../signals/clerk-account-settings.ts";
 import { openClerkAddAccount$ } from "../../signals/clerk-add-account.ts";
 import {
   confirmAccountMenuCodexUsageReset$,
@@ -609,7 +606,6 @@ export function useAccountProfile() {
   const user =
     userInfoLoadable.state === "hasData" ? userInfoLoadable.data : undefined;
   const features = useLastResolved(featureSwitches$);
-  const accountSettingsEnabled = useLastResolved(accountSettingsDialogEnabled$);
   const labEnabled = features?.[FeatureSwitchKey.Lab] ?? false;
   const current = accounts.find((a) => {
     return a.isActive;
@@ -636,7 +632,6 @@ export function useAccountProfile() {
     others,
     subscriptionRowsCacheKey,
     labEnabled,
-    accountSettingsEnabled,
   };
 }
 
@@ -879,11 +874,9 @@ export function AccountDropdown({
           <ExtraAccountActions />
           <AccountHelpMenu showKeyboardShortcuts={showKeyboardShortcuts} />
           <DropdownMenuSeparator />
-          {profile.accountSettingsEnabled && (
-            <AccountSettingsItem
-              onOpenAccountSettings={handleOpenAccountSettings}
-            />
-          )}
+          <AccountSettingsItem
+            onOpenAccountSettings={handleOpenAccountSettings}
+          />
           <AccountManagementGroup
             others={others}
             onSwitchSession={handleSwitchSession}

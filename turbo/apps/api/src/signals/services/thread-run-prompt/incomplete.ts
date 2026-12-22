@@ -11,7 +11,7 @@ import {
   sql,
 } from "drizzle-orm";
 import { QueryBuilder } from "drizzle-orm/pg-core";
-import { performance } from "node:perf_hooks";
+
 import {
   chatEventCompatibilityRole,
   type ChatEventType,
@@ -22,9 +22,9 @@ import {
   chatEventTerminalPredicate,
   chatEvents,
 } from "@okouai/db/schema/chat-event";
-import { now } from "../../../lib/time";
+
 import { db$ } from "../../external/db";
-import type { ApiDispatchTimingCollector } from "../api-dispatch-timing.service";
+
 import {
   canonicalChatEventContent,
   canonicalChatEventUserMessage,
@@ -193,23 +193,14 @@ function recentTerminalEvents(event: IncompletePromptEvent) {
 /** Thread-owned continuation material, shared by early acquisition and Prompt. */
 export function createIncompletePrompt(
   pickedEvent$: Computed<Promise<IncompletePromptEvent | null>>,
-  dispatchTiming$: Computed<ApiDispatchTimingCollector>,
 ): Computed<Promise<IncompleteContext | null>> {
   return computed(async (get) => {
     const event = await get(pickedEvent$);
     if (!event?.contextType || !isWebChatContextType(event.contextType)) {
       return null;
     }
-    const timing = get(dispatchTiming$);
     const { promptHistory } = event.preparation;
     if (promptHistory !== "read") {
-      timing.recordDuration(
-        "api_dispatch_prepare_prompt_history_query",
-        "nested",
-        0,
-        now(),
-        { prompt_history_query: promptHistory },
-      );
       return null;
     }
     const db = get(db$);
@@ -221,7 +212,6 @@ export function createIncompletePrompt(
       .orderBy(desc(terminals.terminalSeq))
       .limit(1)
       .as("incomplete_completed_boundary");
-    const startedAt = performance.now();
     const rows = await db
       .with(terminals)
       .select({
@@ -253,13 +243,7 @@ export function createIncompletePrompt(
         ),
       )
       .orderBy(asc(terminals.terminalSeq), asc(chatEvents.seqId));
-    timing.recordDuration(
-      "api_dispatch_prepare_prompt_history_query",
-      "nested",
-      performance.now() - startedAt,
-      now(),
-      { prompt_history_query: rows.length === 0 ? "empty" : "recovered" },
-    );
+
     const rounds = new Map<string, IncompleteRound>();
     for (const row of rows) {
       if (row.runId === null) {

@@ -6,6 +6,7 @@ struct DesktopView: View {
   static let titlebarExtension: CGFloat = 4
   @Environment(\.displayScale) private var displayScale
   @ObservedObject var model: DesktopModel
+  @State private var showingChromeConsent = false
   @State private var selectedLogId: String?
   @State private var selectedThreadFilter: LogsThreadFilter = .all
   @State private var logSearchQuery = ""
@@ -790,7 +791,9 @@ struct DesktopView: View {
             : isEven ? Color.primary.opacity(0.035) : .clear
       )
       .overlay(alignment: .bottom) {
-        Divider()
+        Rectangle()
+          .fill(Color(nsColor: .separatorColor))
+          .frame(height: dividerThickness)
       }
     }
     .buttonStyle(.plain)
@@ -1162,6 +1165,45 @@ struct DesktopView: View {
       } footer: {
         settingsFootnote("With both permissions, you and people with desktop access can view and control this Mac while it’s online.")
       }
+      if model.chromeAvailable {
+        Section {
+          Button(model.chromeProfiles.isEmpty ? "Install Chrome Extension" : "Connect Another Profile") {
+            showingChromeConsent = true
+          }
+          .alert("Connect this Chrome profile to Okou?", isPresented: $showingChromeConsent) {
+            Button("Continue") { model.openChromeInstallation() }
+            Button("Cancel", role: .cancel) {}
+          } message: {
+            Text(
+              "With Computer Control, Okou can read and interact with signed-in pages. "
+                + "Requested page content, selections, history, bookmarks and files may be sent to your AI agent. "
+                + "Review sensitive requests in the extension side panel. Stop access here at any time."
+            )
+          }
+          settingsFootnote(
+            "In your Chrome profile, open chrome://extensions and turn on Developer mode. "
+              + "Click Load unpacked, then drag the ChromeExtension folder selected in Finder "
+              + "into the dialog and confirm."
+          )
+          .textSelection(.enabled)
+          ForEach(model.chromeProfiles) { profile in
+            ChromeProfileRow(profile: profile, model: model)
+          }
+          if model.chromeProfiles.filter({ $0.active > 0 }).count > 1 {
+            Button("Stop all Chrome tasks") {
+              for profile in model.chromeProfiles { model.manageChrome(profile) }
+            }
+          }
+          if let notice = model.chromeNotice { settingsFootnote(notice) }
+          if !model.online {
+            settingsFootnote("Go online to connect Chrome.")
+          }
+        } header: {
+          Text("Chrome")
+        } footer: {
+          settingsFootnote("Open the extension side panel to review requests, resume a task, or stop it.")
+        }
+      }
       if model.antigravityAvailable {
         Section {
           LabeledContent("Antigravity") {
@@ -1274,6 +1316,36 @@ struct DesktopView: View {
         .foregroundStyle(ready ? Color.green : Color.accentColor)
       Text(label).font(.system(size: 12, weight: .semibold)).foregroundStyle(.secondary)
     }
+  }
+}
+
+private struct ChromeProfileRow: View {
+  let profile: ChromeProfile
+  @ObservedObject var model: DesktopModel
+  @State private var draft: String?
+
+  var body: some View {
+    HStack {
+      VStack(alignment: .leading) {
+        TextField("Profile name", text: Binding(
+          get: { draft ?? profile.name }, set: { draft = String($0.prefix(40)) }
+        ))
+        Text("\(profile.id.prefix(6)) · v\(profile.version) · \(status)")
+          .foregroundStyle(.secondary).font(.caption)
+      }
+      if let draft {
+        Button("Save") {
+          model.manageChrome(profile, name: draft)
+          self.draft = nil
+        }
+      }
+      if profile.active > 0 { Button("Stop") { model.manageChrome(profile) } }
+    }
+  }
+
+  private var status: String {
+    if !profile.compatible { return "Check Chrome and Desktop updates" }
+    return profile.active == 0 ? "Connected" : "\(profile.active) running"
   }
 }
 

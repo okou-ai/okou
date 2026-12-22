@@ -1,5 +1,4 @@
 import type { EventDrivenChatThread } from "@okouai/core/chat-thread-event-replay";
-import { computersEnabled$ } from "../computers.ts";
 import { remoteDeviceDirectory$ } from "../remote-devices.ts";
 import { projects$ } from "../projects/projects.ts";
 import { computed, type Computed } from "ccstate";
@@ -36,7 +35,7 @@ export function createComputerSuggestions(
 ) {
   return computed(async (get): Promise<ComposerChatThreadSuggestion[]> => {
     const range = get(range$);
-    if (!range || !(await get(computersEnabled$))) {
+    if (!range) {
       return [];
     }
     const computers = (await get(remoteDeviceDirectory$))

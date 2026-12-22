@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="image_details_title">इमेज की जानकारी</string>
+    <string name="image_details_basic">बुनियादी जानकारी</string>
+    <string name="image_details_dimensions">मूल रिज़ॉल्यूशन</string>
+    <string name="image_details_count">पिक्सेल की संख्या</string>
+    <string name="image_details_format">फ़ाइल का फ़ॉर्मैट</string>
+    <string name="image_details_size">फ़ाइल का साइज़</string>
+    <string name="image_details_type">इमेज का प्रकार</string>
+    <string name="image_details_static">स्थिर इमेज</string>
+    <string name="image_details_plays">चलने की संख्या</string>
+    <string name="image_details_infinite">अनंत</string>
+    <string name="image_details_color">कलर स्पेस</string>
+    <string name="image_details_capture">फ़ोटो की जानकारी</string>
+    <string name="image_details_time">फ़ोटो लेने का समय</string>
+    <string name="image_details_camera">कैमरा</string>
+    <string name="image_details_lens">लेंस</string>
+    <string name="image_details_aperture">अपर्चर</string>
+    <string name="image_details_shutter">शटर स्पीड</string>
+    <string name="image_details_focal">फ़ोकल लंबाई</string>
+    <string name="image_details_equivalent">35 मिमी के बराबर</string>
+    <string name="image_details_ev">एक्सपोज़र कंपंसेशन</string>
+    <string name="image_details_balance">व्हाइट बैलेंस</string>
+    <string name="image_details_auto">अपने-आप</string>
+    <string name="image_details_manual">मैन्युअल</string>
+    <string name="image_details_flash">फ़्लैश</string>
+    <string name="image_details_fired">इस्तेमाल हुआ</string>
+    <string name="image_details_not_fired">इस्तेमाल नहीं हुआ</string>
+    <string name="image_details_location">जगह</string>
+    <string name="image_details_latitude">अक्षांश</string>
+    <string name="image_details_longitude">देशांतर</string>
+    <string name="image_details_altitude">ऊँचाई</string>
+    <string name="image_details_other">अन्य जानकारी</string>
+    <string name="image_details_software">सॉफ़्टवेयर</string>
+    <string name="image_details_artist">कलाकार</string>
+    <string name="image_details_copyright">कॉपीराइट</string>
+    <string name="image_details_vector">कोई तय रिज़ॉल्यूशन नहीं</string>
+    <string name="image_details_unavailable">मूल इमेज की जानकारी उपलब्ध नहीं है।</string>
+    <string name="image_details_pixels">%1$d × %2$d पिक्सेल</string>
+    <string name="image_details_mp">%1$.1f MP</string>
+    <string name="image_details_bytes">%1$s बाइट</string>
+</resources>

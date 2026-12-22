@@ -8,32 +8,28 @@ import XCTest
 
 @MainActor
 final class WorkspaceFeatureSwitchCacheTests: XCTestCase {
-  func testComputersFollowConfirmedWorkspaceSwitchAndFallBackWhenRemoved() async throws {
-    let directory = CacheTestDirectory(owner: self)
+  func testComposerComputersRequiresItsOwnSwitchAndFollowsWorkspaceRefreshes() async throws {
     let enabled = Mutex(false)
     let fixture = ChatHTTPFixture.api { request in
-      if request.url?.path == "/api/feature-switches/enabled" {
-        let on = enabled.withLock { $0 }
-        return ChatHTTPResponse(body: on ? #"{"enabled":["computers"]}"# : #"{"enabled":[]}"#)
+      guard request.httpMethod == "GET", request.url?.path == "/api/feature-switches/enabled" else {
+        return try ModelHTTPFixtures.response(request)
       }
-      return try ModelHTTPFixtures.response(request)
+      // The API still sends the original Computers marker to older iOS builds.
+      return ChatHTTPResponse(
+        body: enabled.withLock { $0 }
+          ? #"{"enabled":["computers","iosComposerComputers"]}"# : #"{"enabled":["computers"]}"#)
     }
-    let scope = ChatCacheScope(apiBaseURL: fixture.baseURL, userID: "user", workspaceID: "org")
-    let workspace = WorkspaceStore(
-      client: fixture.client, webURL: fixture.baseURL, cache: directory.cache(scope: scope),
-      readRetrySleep: { _ in })
+    let workspace = fixture.workspace()
     defer { await workspace.close().value }
+    let selection = workspace.newModelSelection
     let resources = workspace.settingsResources
-    let visible = resources.remoteDevices.computersEnabled
-    XCTAssertFalse(try resources.store.get(visible))
-    _ = try await resources.featureSnapshot.refresh()
-    XCTAssertFalse(try resources.store.get(visible))
-    enabled.withLock { $0 = true }
-    _ = try await resources.featureSnapshot.refresh()
-    XCTAssertTrue(try resources.store.get(visible))
-    enabled.withLock { $0 = false }
-    _ = try await resources.featureSnapshot.refresh()
-    XCTAssertFalse(try resources.store.get(visible))
+    XCTAssertFalse(selection.presentation.canOpenComputersFromComposer)
+    for allowed in [false, true, false] {
+      enabled.withLock { $0 = allowed }
+      await workspace.modelStore.refresh()
+      _ = try await resources.store.get(resources.featureSwitches).value
+      XCTAssertEqual(selection.presentation.canOpenComputersFromComposer, allowed)
+    }
   }
 
   func testRelaunchUsesScopedSwitchesWhileRefreshingThenReplacesTheWholeSnapshot() async throws {

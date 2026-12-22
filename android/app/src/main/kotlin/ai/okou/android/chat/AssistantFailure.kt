@@ -149,6 +149,7 @@ internal fun classifyRunFailure(
         KnownRunFailureReason.GUEST_ROOT_FILESYSTEM_FULL,
         KnownRunFailureReason.GUEST_HOME_FILESYSTEM_FULL,
         KnownRunFailureReason.GUEST_MEMORY_OOM_KILLED,
+        KnownRunFailureReason.SANDBOX_DNS_READINESS_FAILED,
         KnownRunFailureReason.CODEX_ACCESS_PROGRAM_UNAVAILABLE ->
             FailureClassification(FailureKind.Retryable)
         KnownRunFailureReason.PROVIDER_RATE_LIMITED,
@@ -179,6 +180,7 @@ internal fun classifyRunFailure(
             FailureClassification(FailureKind.Usage, personal, RecoveryLimit.Unknown)
         KnownRunFailureReason.UNKNOWN,
         KnownRunFailureReason.FINALIZATION_FAILED,
+        KnownRunFailureReason.HEARTBEAT_FAILED,
         KnownRunFailureReason.PROVIDER_STREAM_ERROR,
         KnownRunFailureReason.ACCOUNT_VERIFICATION_REQUIRED,
         KnownRunFailureReason.GOOGLE_ACCOUNT_VERIFICATION_REQUIRED,

@@ -1,6 +1,7 @@
 import type { NodeAccessVersion } from "../services/node-access-versions";
 import { checkReverification$ } from "../auth/reverification";
 import { and, eq, isNull, sql } from "drizzle-orm";
+import { androidHostCondition } from "../services/android-node-host";
 import { computerUseHosts } from "@okouai/db/runtime/computer-use-host";
 import { db$, writeDb$ } from "../external/db";
 import { auditDetailsSql, auditEventSql } from "../services/audit-event-sql";
@@ -8,6 +9,9 @@ import type {
   ComputerService,
   RemoteService,
 } from "@okouai/api-contracts/validators/remote-device-approval";
+import { isFeatureEnabled } from "@okouai/core/feature-switch";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
+import { createUserFeatureSwitchContext } from "../services/feature-switches.service";
 import { union } from "zod";
 import { threadNodeRoutes, connectThreadNode$ } from "./thread-node";
 import { command, computed } from "ccstate";
@@ -44,6 +48,7 @@ import type { RouteEntry } from "../route-entry";
 /** Services a browser session may use; exec and TCP stay CLI-only. */
 function isBrowserService(service: NodeTunnelService): boolean {
   return (
+    service === "svc:chrome-profiles" ||
     service === "svc:resources" ||
     service === "svc:meta" ||
     service === "svc:fs"
@@ -65,8 +70,7 @@ const servicesNotAllowed = Object.freeze({
   body: Object.freeze({
     error: Object.freeze({
       code: "FORBIDDEN",
-      message:
-        "Browser sessions can only use the resources, meta and fs services",
+      message: "This operation is unavailable to a browser session",
     }),
   }),
 });
@@ -115,6 +119,8 @@ type NodeAccessDenied =
   | typeof hostUnsupported
   | ReturnType<typeof notFound>;
 
+const features$ = createUserFeatureSwitchContext(organizationAuthContext$);
+
 const resolveNodeAccess$ = command(
   async (
     { get, set },
@@ -122,7 +128,7 @@ const resolveNodeAccess$ = command(
     signal: AbortSignal,
     services: readonly RemoteService[],
     options:
-      | { kind: "dial" | "renew"; service: ComputerService }
+      | { kind: "dial" | "renew"; service: ComputerService; chrome: boolean }
       | { kind: "grant"; terminal: boolean },
   ): Promise<NodeAccess> => {
     const auth = get(organizationAuthContext$);
@@ -133,8 +139,11 @@ const resolveNodeAccess$ = command(
       services,
       established: options.kind === "renew" || options.kind === "grant",
     };
+    // The web profile picker needs the same effective grant as the agent.
+    // A signed-in owner session alone never confers Chrome access.
+    const chrome = "chrome" in options && options.chrome;
     const access =
-      auth.tokenType === "session"
+      auth.tokenType === "session" && !chrome
         ? await set(
             resolveBrowserNodeAccess$,
             {
@@ -144,12 +153,15 @@ const resolveNodeAccess$ = command(
             },
             signal,
           )
-        : auth.tokenType === "agent" && "service" in options
+        : (auth.tokenType === "agent" ||
+              (chrome && auth.tokenType === "session")) &&
+            "service" in options
           ? await set(
               resolveGrantedNodeAccess$,
               {
                 ...params,
                 runId,
+                chrome,
                 service: options.service,
                 targetHostId: connectionId.toLowerCase(),
               },
@@ -197,18 +209,21 @@ const keysInner$ = command(({ set }, _signal: AbortSignal) => {
 });
 
 const serviceForScope = Object.freeze({
+  // Browser operations are projected from Control, never individual grants.
+  "svc:chrome": null,
+  "svc:chrome-profiles": null,
   "svc:exec": "exec",
   "svc:fs": "fs",
   "svc:meta": "fs",
   "svc:resources": "resources",
   tcp: "forward",
-} as const satisfies Record<NodeTunnelService, RemoteService>);
+} as const satisfies Record<NodeTunnelService, RemoteService | null>);
 
 function mapNodeTunnelServices(
   services: readonly NodeTunnelService[],
 ): RemoteService[] {
-  return services.map((service) => {
-    return serviceForScope[service];
+  return services.flatMap((service) => {
+    return serviceForScope[service] ?? [];
   });
 }
 
@@ -292,6 +307,7 @@ const verifiedBridgeNonce$ = computed(async (get) => {
     .where(
       and(
         eq(computerUseHosts.id, bridge.hostId),
+        sql`NOT (${androidHostCondition()})`,
         eq(computerUseHosts.orgId, auth.orgId),
         eq(computerUseHosts.userId, auth.userId),
         isNull(computerUseHosts.revokedAt),
@@ -344,6 +360,43 @@ const deviceRoutes$ = command(
   },
 );
 
+// An extension ticket always represents a single operation. The scope cannot
+// be widened during reauthentication or inherited from an owner session.
+const requestedAccess$ = command(
+  async (
+    { get },
+    services: readonly NodeTunnelService[],
+    service: ComputerService,
+    signal: AbortSignal,
+  ) => {
+    if (!matchesService(services, service)) {
+      return { response: deviceAccessRequired };
+    }
+    if (
+      hasDisallowedBrowserServices(
+        get(organizationAuthContext$).tokenType,
+        services,
+      )
+    ) {
+      return { response: servicesNotAllowed };
+    }
+    const chrome = services.some((target) => {
+      return target === "svc:chrome" || target === "svc:chrome-profiles";
+    });
+    if (chrome) {
+      const flags = await get(features$);
+      signal.throwIfAborted();
+      if (
+        services.length !== 1 ||
+        !isFeatureEnabled(FeatureSwitchKey.OkouChromeExtension, flags)
+      ) {
+        return { response: hostUnsupported };
+      }
+    }
+    return { chrome };
+  },
+);
+
 const connectV3Inner$ = command(async ({ get, set }, signal: AbortSignal) => {
   set(setResHeader$, "Cache-Control", "private, no-store");
   const body = await get(connectV3Body$);
@@ -357,13 +410,17 @@ const connectV3Inner$ = command(async ({ get, set }, signal: AbortSignal) => {
     return deviceAccessRequired;
   }
   const { service, renewEndpoint } = get(queryOf(nodeTunnelContract.connectV3));
-  if (!matchesService(body.data.services, service)) {
-    return deviceAccessRequired;
+  const request = await set(
+    requestedAccess$,
+    body.data.services,
+    service,
+    signal,
+  );
+  signal.throwIfAborted();
+  if (request.response) {
+    return request.response;
   }
-  if (hasDisallowedBrowserServices(auth.tokenType, body.data.services)) {
-    return servicesNotAllowed;
-  }
-
+  const { chrome } = request;
   const bridgeNonce = await get(verifiedBridgeNonce$);
   signal.throwIfAborted();
   if (bridgeNonce === null) {
@@ -375,7 +432,7 @@ const connectV3Inner$ = command(async ({ get, set }, signal: AbortSignal) => {
     body.data.connectionId,
     signal,
     mapNodeTunnelServices(body.data.services),
-    { kind: renewEndpoint ? "renew" : "dial", service },
+    { kind: renewEndpoint ? "renew" : "dial", service, chrome },
   );
   signal.throwIfAborted();
   if (access.status === "denied") {
@@ -416,6 +473,7 @@ const connectV3Inner$ = command(async ({ get, set }, signal: AbortSignal) => {
     userId: auth.userId,
     scope: body.data.services,
     service,
+    chromeRunId: access.runId,
     ownerSession: access.ownerSession === true,
     maxTtlSeconds: access.maxTtlSeconds,
     accessDeadline: access.accessDeadline,
@@ -544,7 +602,7 @@ const nodeTunnelAuth = {
   requireOrganization: true,
   missingOrganizationStatus: 401,
   accept: ["session", "agent"],
-  requiredCapability: "computer-use:shell:write",
+  agentAccess: "computer-use:shell:write",
 } as const;
 
 const sessionTunnelAuth = {
@@ -559,7 +617,7 @@ const connectThread$ = authRoute(
     requireOrganization: true,
     missingOrganizationStatus: 401,
     accept: ["session", "agent"],
-    requiredCapability: "sandbox-node:publish",
+    agentAccess: "sandbox-node:publish",
   },
   command(async ({ get, set }, signal: AbortSignal) => {
     set(setResHeader$, "Cache-Control", "private, no-store");

@@ -1,0 +1,3 @@
+export const PREFILL_PROMPT_MAX_CHARS = 20_000;
+export const PREFILL_MAX_FILE_BYTES = 10 * 1024 * 1024;
+export const PREFILL_MAX_FILES = 10;

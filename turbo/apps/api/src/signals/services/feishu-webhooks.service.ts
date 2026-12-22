@@ -312,6 +312,7 @@ const admitInboundFeishuMessage$ = command(
     }
     const backgroundSignal = new AbortController().signal;
     waitUntil(
+      "process_feishu_ingress",
       tapError(
         set(
           processCanonicalFeishuIngress$,
@@ -405,7 +406,7 @@ async function awaitBoundedPreviewStep<T>(
 ): Promise<
   { readonly timedOut: true } | { readonly timedOut: false; readonly value: T }
 > {
-  waitUntil(settleIncludingAbort(operation));
+  waitUntil("preview_feishu_artifact", settleIncludingAbort(operation));
   const settled = await settleIncludingAbort(
     awaitWithSignal(operation, previewSignal),
   );
@@ -441,6 +442,7 @@ const handleFeishuArtifactPreview$ = command(
     }
     if (prepared.value.prompt) {
       waitUntil(
+        "prompt_feishu_sharing",
         tapError(
           set(
             promptFeishuArtifactSharing$,
@@ -498,6 +500,7 @@ const handleFeishuArtifactCard$ = command(
     }
     if (sharing?.kind === "action") {
       waitUntil(
+        "process_feishu_artifact_action",
         tapError(
           set(processFeishuArtifactAction$, sharing, get(rootSignal$)),
           (error) => {

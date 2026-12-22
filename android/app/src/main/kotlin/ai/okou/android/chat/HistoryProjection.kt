@@ -70,15 +70,6 @@ data class HistoryFeedback(
             } else quote
 }
 
-enum class HistoryExecution {
-    Idle,
-    Queued,
-    Running,
-    Completed,
-    Failed,
-    Cancelled,
-}
-
 data class HistoryBlock(
     val kind: HistoryBlockKind,
     val text: String,
@@ -179,6 +170,7 @@ internal constructor(
     internal val followupKey: String? = null,
     internal val inputReceipts: Map<String, FollowupDelivery> = emptyMap(),
     internal val optionsSelections: Map<String, ChatOptionsSelection> = emptyMap(),
+    internal val responseRunIds: Set<String> = emptySet(),
 ) {
     internal fun searchMessage(sequence: Long): HistoryMessage? = messages.firstOrNull {
         it.sourceSeqId == sequence && it.visibleInConversation() && it.id !in pendingInputIds
@@ -190,60 +182,25 @@ internal fun HistoryTranscript.hasSettledInput(eventId: String) =
 
 internal fun JsonObject.text(key: String): String? = (get(key) as? JsonPrimitive)?.contentOrNull
 
-internal data class HistoryControlFacts(
-    val rows: List<HistoryEvent>,
-    val liveRunIds: List<String>,
-    val terminatedRunIds: Set<String>,
-    val pendingInputIds: Set<String>,
-    val skippableAutomationIds: Set<String>,
-)
-
-/** Control readback uses event identities without re-decoding user documents on Main. */
-internal fun historyControlFacts(checkpoint: HistoryCheckpoint): HistoryControlFacts {
-    val revoked = checkpoint.rows.mapNotNullTo(hashSetOf()) { it.revokesId }
-    val rows = checkpoint.rows.filter { it.id !in revoked }
-    val pending = rows.filter {
-        it.runId == null && (it.type == "input.prompt" || it.type == "input.automation")
-    }
-    // Skip applies to the original automation trigger in the server queue.
-    val skippable = pending.filter { it.type == "input.automation" && it.revokesId == null }
-    val ended =
-        checkpoint.rows
-            .filter { it.terminal || it.type == "control.interrupt" }
-            .mapNotNullTo(hashSetOf()) { it.runId }
-    return HistoryControlFacts(
-        rows,
-        rows
-            .asSequence()
-            .filterNot { it.type == "usage.recorded" || it.type == "control.interrupt" }
-            .mapNotNull { it.runId }
-            .filterNot { it in ended }
-            .distinct()
-            .toList(),
-        ended,
-        pending.mapTo(mutableSetOf()) { it.id },
-        skippable.mapTo(mutableSetOf()) { it.id },
-    )
-}
-
 /** Project confirmed event facts, without reinterpreting unknown JSON as a text-only bubble. */
 fun projectHistory(checkpoint: HistoryCheckpoint): HistoryTranscript {
-    checkpoint.validate()
-    val controls = historyControlFacts(checkpoint)
-    val automationInputs =
-        checkpoint.rows.filter { it.type == "input.automation" }.mapTo(hashSetOf()) { it.id }
-    // Capture the optimistic row's identity and timing before filtering replaced inputs.
-    val promptOrigins = mutableMapOf<String, HistoryEvent>()
+    val timeline = projectHistoryTimeline(checkpoint)
+    val ordered = timeline.events
+    val queued = timeline.queuedAutomationIds
+    // Receipts and timing need original inputs, including those since replaced.
+    val promptOrigins = timeline.promptOrigins
     val inputReceipts = mutableMapOf<String, FollowupDelivery>()
     val optionsSelections = mutableMapOf<String, ChatOptionsSelection>()
+    // A replacement can confirm an earlier request, but only its own text belongs to its bubble.
+    val optionsContexts = mutableMapOf<String, ChatOptionsSelection>()
     for (row in checkpoint.rows) {
-        if (row.type == "input.prompt" || row.type == "input.rejected") {
-            promptOrigins[row.id] = row.revokesId?.let(promptOrigins::get) ?: row
-        }
         if (row.type == "input.prompt") {
             inputReceipts[row.id.lowercase(Locale.ROOT)] = FollowupDelivery.Sent
-            extractOptionsSelection(row, promptOrigins[row.id])?.let { selection ->
+            val first = row.userMessage.messageParts()?.firstOrNull() as? JsonObject
+            first?.optionsSelection(row, promptOrigins[row.id])?.let { selection ->
                 optionsSelections[selection.requestId] = selection
+                if (first.stringField("type") == "additional_info")
+                    optionsContexts[row.id] = selection
             }
         }
         // Even when the original input is outside the page, its replacement
@@ -263,40 +220,13 @@ fun projectHistory(checkpoint: HistoryCheckpoint): HistoryTranscript {
                 else -> continue
             }
     }
-    val rows = controls.rows
-    val terminals = rows.filter { it.terminal }.mapNotNullTo(hashSetOf()) { it.runId }
-    val interrupted =
-        rows.filter { it.type == "control.interrupt" }.mapNotNullTo(hashSetOf()) { it.runId }
-    val pending = controls.pendingInputIds
-    // Manual prompts remain in the transcript; only automation occupies Web's queued groups.
-    val queued = pending.intersect(automationInputs).ifEmpty { emptySet() }
     // A steer starts another display turn but does not start another run.
     val latestRecaps = mutableMapOf<Pair<String, String>, String>()
-    val visible = rows.filter { row ->
-        val workflowId = row.workflowRecap?.workflowId
-        if (workflowId != null) row.runId?.let { latestRecaps[it to workflowId] = row.id }
-        when (row.type) {
-            "control.revoke",
-            "input.budget",
-            "usage.recorded" -> false
-            "run.cancelled" -> row.runId !in interrupted
-            "input.rejected" -> row.revokesId !in automationInputs
-            else -> true
-        }
+    for (row in ordered) {
+        val workflowId = row.workflowRecap?.workflowId ?: continue
+        row.runId?.let { latestRecaps[it to workflowId] = row.id }
     }
-    // Like Web, place an older run's late event with its run; queued inputs come last.
-    val turns = linkedMapOf<String, MutableList<HistoryEvent>>()
-    for (row in visible) turns
-        .getOrPut(
-            if (row.id in queued) "queued:${row.id}"
-            else row.runId?.let { "run:$it" } ?: "event:${row.id}",
-        ) {
-            mutableListOf()
-        }
-        .add(row)
-    val ordered =
-        turns.values.filter { it.none { row -> row.id in queued } }.flatten() +
-            visible.filter { it.id in queued }
+    val responseRunIds = mutableSetOf<String>()
     var previousModelRun: String? = null
     var previousModel: HistoryModelSelection? = null
     var runStartedAt: Long? = null
@@ -346,7 +276,7 @@ fun projectHistory(checkpoint: HistoryCheckpoint): HistoryTranscript {
                         (value as? JsonObject)?.takeIf { it.text("type") == "automation" }
                     }
                     if (!automation || (document != null && document !== JsonNull))
-                        blocks.addAll(userBlocks(document, parts))
+                        blocks.addAll(userBlocks(document, parts, optionsContexts[row.id]))
                     if (row.id in queued)
                         queuedWorkflow =
                             QueuedWorkflow(
@@ -361,6 +291,7 @@ fun projectHistory(checkpoint: HistoryCheckpoint): HistoryTranscript {
                     val recap = row.workflowRecap
                     val content = row.content
                     val runId = row.runId
+                    if (runId != null && !content.isNullOrBlank()) responseRunIds.add(runId)
                     if (recap != null) {
                         val workflowId = recap.workflowId
                         if (
@@ -380,7 +311,10 @@ fun projectHistory(checkpoint: HistoryCheckpoint): HistoryTranscript {
                         )
                     } else if (content != null) {
                         blocks.add(HistoryBlock(HistoryBlockKind.Text, content))
-                    } else blocks.add(HistoryBlock(HistoryBlockKind.Unsupported, row.archiveJson()))
+                    } else
+                        blocks.add(
+                            HistoryBlock(HistoryBlockKind.Unsupported, row.archiveJson()),
+                        )
                     HistoryRole.Assistant
                 }
                 "run.failed" -> HistoryRole.System
@@ -399,10 +333,7 @@ fun projectHistory(checkpoint: HistoryCheckpoint): HistoryTranscript {
                     HistoryRole.System
                 }
                 "run.cancelled",
-                "control.interrupt" -> {
-                    if (row.type == "control.interrupt" && row.runId == null) return@mapNotNull null
-                    HistoryRole.Assistant
-                }
+                "control.interrupt" -> HistoryRole.Assistant
                 "run.completed" -> {
                     row.content?.let { blocks.add(HistoryBlock(HistoryBlockKind.Text, it)) }
                     HistoryRole.Assistant
@@ -439,126 +370,38 @@ fun projectHistory(checkpoint: HistoryCheckpoint): HistoryTranscript {
         }
         message
     }
-    val endedRuns = terminals + interrupted
-    val running = historyIsRunning(rows, endedRuns)
-    // Web selects the last distinct live run, independently of the overall run indicator.
-    val liveRunIds = controls.liveRunIds
-    val execution =
-        when {
-            running -> HistoryExecution.Running
-            pending.isNotEmpty() -> HistoryExecution.Queued
-            else ->
-                // A late event from an older run stays with that turn, including in this summary.
-                when (
-                    messages
-                        .lastOrNull {
-                            it.status == "run.completed" ||
-                                it.status == "run.failed" ||
-                                it.status == "run.cancelled"
-                        }
-                        ?.status
-                ) {
-                    "run.completed" -> HistoryExecution.Completed
-                    "run.failed" -> HistoryExecution.Failed
-                    "run.cancelled" -> HistoryExecution.Cancelled
-                    else -> HistoryExecution.Idle
-                }
-        }
     return HistoryTranscript(
-        messages,
-        execution,
-        rows.count { it.type == "output.message" },
-        liveRunIds.lastOrNull(),
-        checkpoint.rows.flatMapTo(hashSetOf()) { listOfNotNull(it.id, it.revokesId) },
-        liveRunIds,
-        controls.terminatedRunIds,
-        pendingInputIds = pending,
+        messages = messages,
+        execution = timeline.execution,
+        workSteps = timeline.workSteps,
+        activeRunId = timeline.activeRunId,
+        persistedIds = timeline.persistedIds,
+        liveRunIds = timeline.liveRunIds,
+        terminatedRunIds = timeline.terminatedRunIds,
+        pendingInputIds = timeline.pendingInputIds,
         queuedAutomationIds = queued,
-        skippableAutomationIds = controls.skippableAutomationIds,
-        chatResourceReferences(checkpoint.rows),
-        historyReadBoundary(checkpoint.rows),
-        latestCompletedInputId(visible.filter { it.id !in queued }, rows),
-        inputReceipts,
-        optionsSelections,
+        skippableAutomationIds = timeline.skippableAutomationIds,
+        resources = chatResourceReferences(checkpoint.rows),
+        readBoundary = timeline.readBoundary,
+        followupKey = timeline.followupKey,
+        inputReceipts = inputReceipts,
+        optionsSelections = optionsSelections,
+        responseRunIds = responseRunIds,
     )
 }
 
-private fun extractOptionsSelection(
+private fun JsonObject.optionsSelection(
     row: HistoryEvent,
     origin: HistoryEvent?,
 ): ChatOptionsSelection? {
-    val text =
-        row.userMessage
-            .messageParts()
-            ?.mapNotNull { part ->
-                val obj = part as? JsonObject ?: return@mapNotNull null
-                if (obj.stringField("type") == "text") obj.stringField("text") else null
-            }
-            ?.joinToString("\n")
-            ?.takeIf { it.isNotEmpty() } ?: return null
+    val type = stringField("type")
+    if (type != "additional_info" && type != "text") return null
+    val text = stringField("text") ?: return null
     if ("```json\n" !in text || "\"optionId\"" !in text) return null
     val candidates = listOfNotNull(row.id, row.revokesId, origin?.id)
     return candidates.firstNotNullOfOrNull { candidate ->
         parseChatOptionsSelectionMessage(text, candidate)
     }
-}
-
-/** The event fixes the server's sequence prefix. The watermark covers that same prefix locally. */
-internal data class HistoryReadBoundary(val eventId: String, val seqId: Long, val watermark: String)
-
-private fun historyReadBoundary(rows: List<HistoryEvent>): HistoryReadBoundary? {
-    var terminal: HistoryEvent? = null
-    var watermark: String? = null
-    for (row in rows) {
-        if (!row.terminal) continue
-        // The history and indicator endpoints use the same fixed-width UTC timestamps.
-        val at = row.terminalReadAt ?: return null
-        terminal = row
-        if (watermark == null || at > watermark) watermark = at
-    }
-    return if (terminal != null && watermark != null)
-        HistoryReadBoundary(terminal.id, terminal.seqId, watermark)
-    else null
-}
-
-/**
- * The follow-up key shared with Web and the server: the latest visible user input, once its run
- * completed. Queued automation has not started a turn, so it does not replace that input. A newer
- * rejected or run-less input means the latest input has no completed turn.
- */
-private fun latestCompletedInputId(visible: List<HistoryEvent>, rows: List<HistoryEvent>): String? {
-    val input =
-        visible.lastOrNull {
-            it.type == "input.prompt" ||
-                it.type == "input.automation" ||
-                it.type == "input.rejected"
-        } ?: return null
-    val runId = input.runId?.takeIf { input.type != "input.rejected" } ?: return null
-    return input.id.takeIf { rows.any { it.type == "run.completed" && it.runId == runId } }
-}
-
-/** Match Web's run indicator: old activity cannot revive a newer terminal's settled state. */
-private fun historyIsRunning(rows: List<HistoryEvent>, endedRuns: Set<String>): Boolean {
-    val starts = mutableMapOf<String, Int>()
-    var newestLiveStart: Int? = null
-    for ((index, row) in rows.withIndex()) {
-        if (row.type != "input.prompt" && row.type != "input.rejected") continue
-        val run = row.runId ?: continue
-        val start = starts.getOrPut(run) { index }
-        if (run !in endedRuns) newestLiveStart = maxOf(newestLiveStart ?: start, start)
-    }
-    for (row in rows.asReversed()) {
-        // An interrupt's raw runId is its target, not ownership of new activity.
-        if (row.type == "usage.recorded" || row.type == "control.interrupt") continue
-        if (row.terminal) {
-            val start = starts[row.runId] ?: return false
-            return newestLiveStart?.let { it > start } == true
-        }
-        if (row.runId != null && row.runId !in endedRuns) return true
-        if (row.runId == null && (row.type == "output.message" || row.type == "output.error"))
-            return false
-    }
-    return false
 }
 
 internal fun JsonElement?.messageParts(): JsonArray? {
@@ -638,7 +481,11 @@ internal fun List<HistoryBlock>.userSummaryText(): String {
     return segments.joinToString("\n")
 }
 
-private fun userBlocks(value: JsonElement?, parts: JsonArray?): List<HistoryBlock> {
+private fun userBlocks(
+    value: JsonElement?,
+    parts: JsonArray?,
+    optionsContext: ChatOptionsSelection? = null,
+): List<HistoryBlock> {
     if (parts.isNullOrEmpty())
         return listOf(HistoryBlock(HistoryBlockKind.Unsupported, value.toString()))
     val forwardedChatTitle = parts.firstNotNullOfOrNull { element ->
@@ -674,7 +521,9 @@ private fun userBlocks(value: JsonElement?, parts: JsonArray?): List<HistoryBloc
                     "text" -> {
                         val text = objectPart.stringField("text")
                         val answer = text?.let {
-                            readChatQuestionAnswer(parts.getOrNull(index - 1), it)
+                            if (index == 1 && optionsContext != null)
+                                optionsContext.asQuestionAnswer(it)
+                            else readChatQuestionAnswer(parts.getOrNull(index - 1), it)
                         }
                         if (answer != null) {
                             HistoryBlock(
@@ -861,6 +710,7 @@ private fun JsonElement.inlineUserBlock(): HistoryBlock? {
                 ?: HistoryBlock(HistoryBlockKind.Unsupported, fields.toString())
         "artifact" -> fields.artifactReference()
         "chat_thread" -> if ("runId" in fields) null else fields.inlineReference("titleSnapshot")
+        "remote_device",
         "project" -> fields.inlineReference("nameSnapshot")
         "template" -> fields.inlineReference("titleSnapshot")
         "workspace_file",

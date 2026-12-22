@@ -4,10 +4,8 @@
 const CODEX_CLI_VERSION = "0.179.0";
 const CODEX_CLI_USER_AGENT = `codex_cli_rs/${CODEX_CLI_VERSION} (Ubuntu 24.4.0; x86_64) unknown (codex_cli_rs; ${CODEX_CLI_VERSION})`;
 
-const CLAUDE_CODE_CLI_VERSION = "2.1.353";
-const CLAUDE_CODE_OAUTH_BETA = "oauth-2025-04-20";
+const CLAUDE_CODE_CLI_VERSION = "2.1.354";
 const CLAUDE_CODE_PROFILE_USER_AGENT = `claude-code/${CLAUDE_CODE_CLI_VERSION}`;
-const CLAUDE_CODE_USAGE_USER_AGENT = `claude-cli/${CLAUDE_CODE_CLI_VERSION} (external, sdk-cli)`;
 
 const ANTIGRAVITY_CLI_VERSION = "1.6.1";
 const ANTIGRAVITY_CLI_CL = "1048171266";
@@ -21,8 +19,6 @@ export const CODEX_RESET_CREDITS_CONSUME_URL =
 
 export const CLAUDE_CODE_PROFILE_URL =
   "https://api.anthropic.com/api/oauth/profile";
-export const CLAUDE_CODE_USAGE_URL =
-  "https://api.anthropic.com/api/oauth/usage";
 
 export const ANTIGRAVITY_CLOUD_CODE_BASE_URL =
   "https://daily-cloudcode-pa.googleapis.com";
@@ -50,18 +46,6 @@ export function claudeCodeProfileHeaders(
     "cache-control": "no-cache",
     "content-type": "application/json",
     "user-agent": CLAUDE_CODE_PROFILE_USER_AGENT,
-  };
-}
-
-export function claudeCodeUsageHeaders(
-  accessToken: string,
-): Record<string, string> {
-  return {
-    accept: "application/json, text/plain, */*",
-    "anthropic-beta": CLAUDE_CODE_OAUTH_BETA,
-    authorization: `Bearer ${accessToken}`,
-    "content-type": "application/json",
-    "user-agent": CLAUDE_CODE_USAGE_USER_AGENT,
   };
 }
 

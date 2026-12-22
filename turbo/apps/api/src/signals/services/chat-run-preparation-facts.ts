@@ -48,6 +48,4 @@ export interface EnqueuedChatInputFacts {
   readonly projectReferences?: readonly ProjectReferenceRow[];
   /** Route-entry time of the `POST /api/chat/events` request. */
   readonly requestReceivedAt?: number;
-  /** Ephemeral join key for pre-Run enqueue observations. */
-  readonly enqueueObservationId?: string;
 }

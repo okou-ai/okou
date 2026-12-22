@@ -1,4 +1,3 @@
-import { legacyPrompt$ } from "../prompt-page/marketing-handoff.ts";
 import { computed } from "ccstate";
 import {
   connectorSlugSchema,
@@ -25,9 +24,7 @@ const RECOMMENDED_OAUTH_CONNECTOR_SLUGS = [
 const requestedConnectorSlugs$ = computed((get) => {
   const requested = get(searchParams$).has("prefill")
     ? get(onboardingPrefill$)?.manifest?.connector
-    : get(searchParams$).has("handoff")
-      ? get(legacyPrompt$)?.manifest.options.connector
-      : get(searchParams$).get("connector");
+    : get(searchParams$).get("connector");
   return (requested ?? "").split(",").flatMap((value) => {
     const parsed = connectorSlugSchema.safeParse(value.trim());
     return parsed.success ? [parsed.data] : [];

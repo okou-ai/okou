@@ -92,7 +92,7 @@ const switchWorkspace$ = command(async ({ get, set }, signal: AbortSignal) => {
       "The Email binding changed. Continue in a new email conversation.",
     );
   }
-  waitUntil(set(sendEmail$, confirmation, signal));
+  waitUntil("send_session_confirmation", set(sendEmail$, confirmation, signal));
   return {
     status: 200 as const,
     body: { emailAddress: session.source.emailAddress, workspace },
@@ -114,7 +114,7 @@ const logout$ = command(async ({ set }, signal: AbortSignal) => {
       "The Email binding changed. Continue in a new email conversation.",
     );
   }
-  waitUntil(set(sendEmail$, confirmation, signal));
+  waitUntil("send_session_confirmation", set(sendEmail$, confirmation, signal));
   return {
     status: 200 as const,
     body: { emailAddress: session.source.emailAddress },
@@ -124,7 +124,7 @@ const logout$ = command(async ({ set }, signal: AbortSignal) => {
 const auth = {
   requireOrganization: true,
   missingOrganizationStatus: 401,
-  requiredCapability: "email:write",
+  agentAccess: true,
 } as const;
 
 export const integrationsEmailSessionRoutes: readonly RouteEntry[] = [

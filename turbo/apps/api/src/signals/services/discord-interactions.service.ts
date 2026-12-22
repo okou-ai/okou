@@ -450,6 +450,7 @@ export const handleDiscordInteractions$ = command(
       // Discord may still have accepted the callback. Apply no change, and
       // replace any loading state once its 3 s response window has closed.
       waitUntil(
+        "edit_discord_interaction",
         (async () => {
           // Discord's window opened before this request arrived, so a local
           // monotonic deadline from receipt outlasts it regardless of clock skew.
@@ -472,6 +473,7 @@ export const handleDiscordInteractions$ = command(
       );
     } else if (outcome !== "duplicate") {
       waitUntil(
+        "finish_discord_interaction",
         set(finishDiscordInteraction$, interaction, actor, botToken, signal),
       );
     }

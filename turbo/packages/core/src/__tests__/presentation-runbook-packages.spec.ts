@@ -36,6 +36,21 @@ describe("presentation runbook packages", () => {
     }
   });
 
+  it("keeps Chalkboard on HTML and Plain deferred", () => {
+    expect(
+      findPresentationRunbookPackage("template:html-ppt-chalkboard", "pptx"),
+    ).toMatchObject({
+      resourceId: "template:html-ppt-chalkboard-runbook",
+      authoringFormat: "html",
+      outputFormat: "pptx",
+    });
+    for (const slug of ["chalkboard", "plain"]) {
+      expect(
+        findPresentationRunbookResource(`template:pptx-${slug}-runbook`),
+      ).toBeUndefined();
+    }
+  });
+
   it("lists native packages only for styles that publish PPTX", () => {
     const htmlPackages = listPresentationRunbookPackages("html");
     const pptxPackages = listPresentationRunbookPackages("pptx");
@@ -70,18 +85,15 @@ describe("presentation runbook packages", () => {
         source: { path: pkg.slug },
       });
     }
-    const resourceIds = [...htmlPackages, ...pptxPackages].map((pkg) => {
-      return pkg.resourceId;
-    });
-    const ambientId = "template:html-ppt-ambient-runbook";
-    const distinctPackages = resourceIds.filter((id) => {
-      return id !== ambientId;
-    });
-    expect(resourceIds.length - distinctPackages.length).toBe(8);
-    expect(new Set(distinctPackages).size).toBe(distinctPackages.length);
-    expect(findPresentationRunbookResource(ambientId)?.source.path).toBe(
-      "ambient",
-    );
+    for (const packages of [htmlPackages, pptxPackages]) {
+      const distinct = new Set(
+        packages.map((pkg) => {
+          return pkg.resourceId;
+        }),
+      );
+      // The eight Ambient scenes share a single download in each format.
+      expect(distinct.size).toBe(packages.length - 7);
+    }
     expect(
       findPresentationRunbookPackage("template:unknown", "pptx"),
     ).toBeUndefined();
@@ -99,43 +111,51 @@ describe("presentation runbook packages", () => {
     ["ambient-borealis", "aurora"],
     ["ambient-prism", "prism"],
     ["ambient-groove", "vinyl"],
-  ])(
-    "keeps %s selected for both web and converted PowerPoint",
-    (slug, token) => {
-      const id = `template:html-ppt-${slug}`;
-      const item = PRESENTATION_TEMPLATE_PICKER_ITEMS.find((entry) => {
-        return entry.templateId === id;
-      });
-      expect(item).toMatchObject({
-        slug,
-        colorSystemId: `color-system:${token}`,
-        cardPreviewImagesByTheme: {},
-      });
-      for (const format of ["html", "pptx"] as const) {
-        const pkg = findPresentationRunbookPackage(id, format);
-        if (!pkg) {
-          throw new Error(`Missing ${id}`);
-        }
-        expect(pkg).toMatchObject({
-          resourceId: "template:html-ppt-ambient-runbook",
-          authoringFormat: "html",
-          outputFormat: format,
-          slug: "ambient",
-          defaultColorSystem: token,
-        });
-        expect(
-          resolvePresentationRunbookColorToken(pkg, "color-system:carnival"),
-        ).toEqual({ token });
-        expect(
-          buildPresentationRunbookInstructionLines({
-            runbookPackage: pkg,
-            colorSystemToken: token,
-            imageGenerationEnabled: false,
-          }).join("\n"),
-        ).toContain(`color-systems/${token}.css`);
+  ])("keeps %s selected for both web and native PowerPoint", (slug, token) => {
+    const id = `template:html-ppt-${slug}`;
+    const item = PRESENTATION_TEMPLATE_PICKER_ITEMS.find((entry) => {
+      return entry.templateId === id;
+    });
+    expect(item).toMatchObject({
+      slug,
+      colorSystemId: `color-system:${token}`,
+      cardPreviewImagesByTheme: {},
+    });
+    for (const format of ["html", "pptx"] as const) {
+      const pkg = findPresentationRunbookPackage(id, format);
+      if (!pkg) {
+        throw new Error(`Missing ${id}`);
       }
-    },
-  );
+      const native = format === "pptx";
+      const resourceId = native
+        ? "template:pptx-ambient-runbook"
+        : "template:html-ppt-ambient-runbook";
+      expect(pkg).toMatchObject({
+        resourceId,
+        authoringFormat: format,
+        outputFormat: format,
+        slug: native ? "ambient-native" : "ambient",
+        defaultColorSystem: token,
+      });
+      expect(
+        resolvePresentationRunbookColorToken(pkg, item?.colorSystemId),
+      ).toEqual({ token });
+      expect(
+        resolvePresentationRunbookColorToken(pkg, "color-system:carnival"),
+      ).toEqual({ token });
+      const instructions = buildPresentationRunbookInstructionLines({
+        runbookPackage: pkg,
+        colorSystemToken: token,
+        imageGenerationEnabled: false,
+      }).join("\n");
+      expect(instructions).toContain(`okou resource pull ${resourceId} `);
+      expect(instructions).toContain(
+        native
+          ? `--init --color-system ${token}`
+          : `color-systems/${token}.css`,
+      );
+    }
+  });
 
   it.each([
     ["precision-minimal", "solis_ice"],
@@ -291,50 +311,44 @@ describe("presentation runbook packages", () => {
     "cmf-anodized-aluminium",
     "cmf-smoked-titanium",
     "cmf-brushed-steel",
-  ])(
-    "exposes %s as an HTML-only fixed-theme presentation runbook package",
-    (slug) => {
-      const templateId = `template:html-ppt-${slug}`;
-      const resourceId = `${templateId}-runbook`;
-      const htmlPkg = findPresentationRunbookPackage(templateId, "html");
-      const pptxPkg = findPresentationRunbookPackage(templateId, "pptx");
-      expect(htmlPkg).toMatchObject({
+  ])("keeps the fixed theme for both %s packages", (slug) => {
+    const templateId = `template:html-ppt-${slug}`;
+    for (const format of ["html", "pptx"] as const) {
+      const pkg = findPresentationRunbookPackage(templateId, format);
+      if (!pkg) {
+        throw new Error(`Missing ${format} for ${templateId}`);
+      }
+      const native = format === "pptx";
+      const resourceId = native
+        ? `template:pptx-${slug}-runbook`
+        : `${templateId}-runbook`;
+      expect(pkg).toMatchObject({
         templateId,
         resourceId,
-        slug,
-        authoringFormat: "html",
-        outputFormat: "html",
-        supportedFormats: ["html"],
+        slug: native ? `${slug}-native` : slug,
+        authoringFormat: format,
+        outputFormat: format,
         defaultColorSystem: slug,
         fixedColorSystem: true,
       });
-      expect(
-        listPresentationRunbookPackages("pptx").some((pkg) => {
-          return pkg.templateId === templateId;
-        }),
-      ).toBe(false);
-      expect(pptxPkg).toEqual({ ...htmlPkg, outputFormat: "pptx" });
-      expect(resolvePresentationRunbookColorToken(htmlPkg!, undefined)).toEqual(
-        {
-          token: slug,
-        },
-      );
-      expect(
-        resolvePresentationRunbookColorToken(htmlPkg!, "color-system:prism"),
-      ).toEqual({
+      expect(resolvePresentationRunbookColorToken(pkg, undefined)).toEqual({
         token: slug,
       });
+      expect(
+        resolvePresentationRunbookColorToken(pkg, "color-system:prism"),
+      ).toEqual({ token: slug });
       const instructions = buildPresentationRunbookInstructionLines({
-        runbookPackage: htmlPkg!,
+        runbookPackage: pkg,
         colorSystemToken: slug,
         imageGenerationEnabled: false,
       }).join("\n");
+      const directory = native ? `pptx/${slug}-native` : slug;
+      expect(instructions).toContain(`okou resource pull ${resourceId} `);
       expect(instructions).toContain(
-        `okou resource pull ${resourceId} --dir ./generated/resources`,
+        `./generated/resources/${directory}/SKILL.md`,
       );
-      expect(instructions).toContain(`./generated/resources/${slug}/SKILL.md`);
-    },
-  );
+    }
+  });
 
   it("locks fixed-theme mediterranean packages to their built-in riviera palette", () => {
     const htmlPkg = findPresentationRunbookPackage(

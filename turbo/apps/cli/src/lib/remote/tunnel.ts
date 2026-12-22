@@ -18,7 +18,8 @@ import {
 
 declare const __CLI_VERSION__: string;
 
-// Renew one minute before expiry. A failed renewal leaves open streams intact.
+// Ordinary terminals retain admitted streams on a transient renewal failure.
+// Chrome releases its debugger when the Control grant cannot be reconfirmed.
 const RENEW_BEFORE_EXPIRY_MS = 60_000;
 const MIN_RENEW_DELAY_MS = 1_000;
 const CLIENT = { kind: "cli", version: __CLI_VERSION__ } as const;
@@ -37,6 +38,55 @@ export interface CliTunnel {
   close(reason: string): void;
 }
 
+type Grant = {
+  readonly target: NodeTunnelV3ConnectResponse["target"] & {
+    readonly runId?: string;
+  };
+  readonly ticket: string;
+};
+
+async function dialService(dial: IrohV3Dial, grant: Grant, service: string) {
+  const sandbox = grant.target.runId !== undefined;
+  const session = await dial({
+    target: grant.target,
+    ticket: grant.ticket,
+    expectedNodeId: grant.target.nodeId,
+    client: CLIENT,
+    signal: sandbox
+      ? AbortSignal.timeout(15_000)
+      : new AbortController().signal,
+  });
+  const { kind, services } = session.welcome;
+  if (
+    (kind === "sandbox") !== sandbox ||
+    services.length !== 1 ||
+    services[0] !== service
+  ) {
+    session.close("Service negotiation failed");
+    throw new Error("Unexpected tunnel service");
+  }
+  return session;
+}
+
+async function renewSession(
+  session: NodeTunnelSession,
+  original: Grant,
+  next: Grant,
+) {
+  if (
+    next.target.nodeId !== original.target.nodeId ||
+    next.target.runId !== original.target.runId ||
+    next.target.endpointId !== original.target.endpointId
+  ) {
+    throw new Error(
+      original.target.runId
+        ? "Thread node changed. Reopen the pipe."
+        : "Device changed. Reopen the tunnel.",
+    );
+  }
+  await session.reauth(next.ticket);
+}
+
 export async function openThreadTunnel(
   threadId: string,
   target: string,
@@ -49,33 +99,16 @@ export async function openThreadTunnel(
     return connectThreadNode(threadId, target);
   };
   const issued = await issue();
-  const session = await (dialV3 ?? dialGuestIrohV3(source.data))({
-    target: issued.target,
-    ticket: issued.ticket,
-    expectedNodeId: threadId,
-    client: CLIENT,
-    signal: AbortSignal.timeout(15_000),
-  });
-  if (
-    session.welcome.kind !== "sandbox" ||
-    session.welcome.services.length !== 1 ||
-    session.welcome.services[0] !== target
-  ) {
-    session.close("Unexpected Thread service");
-    throw new Error("Unexpected Thread service");
-  }
+  const session = await dialService(
+    dialV3 ?? dialGuestIrohV3(source.data),
+    issued,
+    target,
+  );
 
   // A long-lived pipe requests another ticket only when opening a new stream.
   let pending: Promise<void> | undefined;
   async function renew() {
-    const next = await issue();
-    if (
-      next.target.runId !== issued.target.runId ||
-      next.target.endpointId !== issued.target.endpointId
-    ) {
-      throw new Error("Thread node changed. Reopen the pipe.");
-    }
-    await session.reauth(next.ticket);
+    await renewSession(session, issued, await issue());
   }
   return {
     session,
@@ -123,31 +156,19 @@ export async function openCliTunnel(options: {
   const issued = await issue();
   const dialV3 =
     options.dialV3 ?? (runId ? dialGuestIrohV3(runId) : dialProcessIrohV3());
-  const session = await dialV3({
-    target: issued.target,
-    ticket: issued.ticket,
-    expectedNodeId: issued.target.nodeId,
-    client: CLIENT,
-    signal: new AbortController().signal,
-  });
-  if (
-    session.welcome.services.length !== 1 ||
-    session.welcome.services[0] !== "svc:" + options.service
-  ) {
-    session.close("Service negotiation failed");
-    throw new Error("Unexpected tunnel service");
-  }
+  const session = await dialService(dialV3, issued, "svc:" + options.service);
   options.log?.(
     "service=" +
       options.service +
       " service_version=1 transport=iroh-v3 reason=cli setup_ms=" +
       (Date.now() - started),
   );
-  if (runId && session.welcome.kind !== "sandbox") {
+  if (runId) {
     await recordComputer(runId, options.connectionId);
   }
   return manageTunnel(
     session,
+    options.services.includes("svc:chrome"),
     issued,
     () => {
       return issue(session.welcome.endpointId);
@@ -158,6 +179,7 @@ export async function openCliTunnel(options: {
 
 function manageTunnel(
   opened: NodeTunnelSession,
+  closeOnRenewalFailure: boolean,
   issued: NodeTunnelV3ConnectResponse,
   renew: () => Promise<NodeTunnelV3ConnectResponse>,
   log?: (message: string) => void,
@@ -178,12 +200,13 @@ function manageTunnel(
       .then(async (next) => {
         if (!renewing) return;
         const previousExpiry = opened.welcome.ticketExp;
-        await opened.reauth(next.ticket);
+        await renewSession(opened, issued, next);
         // A temporary grant caps the ticket. Only an extension needs another renewal.
         if (opened.welcome.ticketExp > previousExpiry) scheduleFromExpiry();
       })
       .catch((error: unknown) => {
         if (!renewing) return;
+        if (closeOnRenewalFailure) opened.close("Chrome authorization ended");
         log?.(
           `could not renew the node tunnel ticket: ${error instanceof Error ? error.message : String(error)}`,
         );

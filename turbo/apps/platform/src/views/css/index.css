@@ -265,13 +265,8 @@
   --animate-avatar-dice-spin: avatar-dice-spin 0.6s ease-out;
   --animate-avatar-firework: avatar-firework 0.6s ease-out forwards;
 
-  /* Thanks for a liked response. Okou springs up out of the thumb, holds
-     while the celebration runs, then shrinks back into the button just as the
-     filled thumb returns. It spans the whole 3s window `like$` keeps the
-     celebration open, so the two change together. Consumers reach it through
-     `motion-safe:animate-*`; reduced motion simply shows the avatar. Keyframes
-     stay below. */
-  --animate-response-feedback-thanks: okou-response-feedback-thanks 3s both;
+  --animate-response-like: okou-response-like 305ms ease-in-out;
+  --animate-response-like-heart: okou-response-like-heart 520ms linear both;
 
   /* Capability home cards. A signal runs along the Workflow card's arrows
      while that card is active. Consumers reach it through
@@ -949,33 +944,46 @@ body {
   }
 }
 
-/* 210ms to overshoot, a small rebound by 570ms, then rest until 2.64s; the
-   last 360ms ease back into the button. Each segment carries its own curve. */
-@keyframes okou-response-feedback-thanks {
+@keyframes okou-response-like {
+  0%,
+  100% {
+    transform: none;
+  }
+  20% {
+    transform: translateY(0.55px) rotate(-3deg) scale(0.9);
+    animation-timing-function: cubic-bezier(0.2, 0.78, 0.32, 1);
+  }
+  56% {
+    transform: translateY(-0.6px) rotate(-5deg) scale(1.105);
+  }
+}
+
+@keyframes okou-response-like-heart {
   0% {
     opacity: 0;
-    transform: translateY(6px) scale(0.4);
-    animation-timing-function: cubic-bezier(0.3, 0, 0.2, 1);
+    transform: translate(0.3px, -3px) rotate(-8deg) scale(0.24);
+    animation-timing-function: cubic-bezier(0.21, 0.54, 0.44, 1);
   }
-  7% {
+  16% {
     opacity: 1;
-    transform: translateY(-1px) scale(1.1);
-    animation-timing-function: ease-in-out;
+    transform: translate(0.5px, -9px) rotate(-9deg) scale(0.69);
+    animation-timing-function: cubic-bezier(0.21, 0.54, 0.44, 1);
   }
-  14% {
+  38% {
     opacity: 1;
-    transform: translateY(0) scale(0.97);
-    animation-timing-function: ease-out;
+    transform: translate(1.7px, -14.8px) rotate(9deg) scale(0.81);
   }
-  19%,
-  88% {
-    opacity: 1;
-    transform: translateY(0) scale(1);
-    animation-timing-function: cubic-bezier(0.4, 0, 1, 1);
+  65% {
+    opacity: 0.94;
+    transform: translate(2.2px, -18.7px) rotate(8deg) scale(0.735);
+  }
+  84% {
+    opacity: 0.64;
+    transform: translate(1.6px, -20.9px) rotate(-3deg) scale(0.61);
   }
   100% {
     opacity: 0;
-    transform: translateY(4px) scale(0.5);
+    transform: translate(0.7px, -22.5px) rotate(-7deg) scale(0.46);
   }
 }
 

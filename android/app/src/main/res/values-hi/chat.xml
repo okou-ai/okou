@@ -27,6 +27,7 @@
     <string name="chat_pinned">पिन की गई</string>
     <string name="chat_active">सक्रिय</string>
     <string name="chat_actions">चैट की कार्रवाइयाँ</string>
+    <string name="chat_manage">चैट मैनेज करें</string>
     <string name="chat_mark_read">पढ़ा हुआ चिह्नित करें</string>
     <string name="chat_mark_unread">अपठित चिह्नित करें</string>
     <string name="chat_read_action_pending">पढ़ने की स्थिति अपडेट हो रही है…</string>
@@ -42,6 +43,20 @@
     <string name="chat_row_action_pending">चैट अपडेट हो रही है…</string>
     <string name="chat_row_action_rejected">चैट में बदलाव पूरा नहीं हो सका।</string>
     <string name="chat_rename">चैट का नाम बदलें</string>
+    <string name="chat_status">चैट की स्थिति</string>
+    <string name="chat_status_current">मौजूदा स्थिति</string>
+    <string name="chat_status_clear">स्थिति हटाएँ</string>
+    <string name="chat_status_remove_first">पहला इमोजी हटाएँ</string>
+    <string name="chat_status_failed">चैट की स्थिति में बदलाव की पुष्टि नहीं हो सकी।</string>
+    <string name="chat_status_done">हो गया</string>
+    <string name="chat_status_urgent">अति आवश्यक</string>
+    <string name="chat_status_no">नहीं</string>
+    <string name="chat_status_risk">जोखिम</string>
+    <string name="chat_status_idea">विचार</string>
+    <string name="chat_status_question">सवाल</string>
+    <string name="chat_status_waiting">इंतज़ार में</string>
+    <string name="chat_status_watching">देख रहे हैं</string>
+    <string name="chat_status_shipped">जारी किया गया</string>
     <string name="chat_pin">चैट पिन करें</string>
     <string name="chat_unpin">चैट अनपिन करें</string>
     <string name="chat_move_pin_up">ऊपर ले जाएँ</string>
@@ -73,7 +88,6 @@
     <string name="chat_project_delete_rejected">प्रोजेक्ट हटाया नहीं जा सका।</string>
     <string name="chat_row_action_rejected_named">“%1$s” पूरा नहीं किया जा सका।</string>
     <string name="chat_row_action_offline_named">“%1$s” पूरा नहीं किया जा सका। कनेक्शन जाँचें और फिर कोशिश करें।</string>
-    <string name="chat_rename_required">कोई नाम दर्ज करें।</string>
     <string name="inline_image_loading_short">लोड हो रहा है</string>
     <string name="inline_image_no_thumbnail">थंबनेल उपलब्ध नहीं है</string>
     <string name="inline_image_view_original">मूल इमेज देखें</string>

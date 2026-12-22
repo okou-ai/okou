@@ -12,16 +12,23 @@ import cronSchedules from "../cron-schedules.json";
 import { instrumentPgPool } from "./lib/db-instrumentation";
 import type { ApiDb } from "./lib/db-types";
 import { env } from "./lib/env";
+import { writeWorkerTelemetry } from "./lib/log";
 import {
+  currentRequestRuntime,
   withRequestRuntime,
   type RequestQuerySpan,
   type RequestRuntime,
+  type StorageBindings,
 } from "./lib/request-runtime";
+import { nowDate } from "./lib/time";
 import { createProductionApp } from "./production-bootstrap";
+import { observeWaitUntilTask } from "./signals/context/wait-until";
+import { getDatasetName } from "./signals/external/axiom";
 import { settleIncludingAbort } from "./signals/utils";
 
-interface WorkerBindings {
+interface WorkerBindings extends StorageBindings {
   readonly HYPERDRIVE: Hyperdrive;
+  readonly APNS?: RequestRuntime["apns"];
   readonly GCP_MTLS?: RequestRuntime["gcpMtls"];
 }
 
@@ -53,6 +60,16 @@ function traceWorkerQuery(
   });
 }
 
+// Share the compiled router across the isolate. Resolve the root signal only
+// when dispatching a request, including work that outlives the HTTP response.
+const app = createProductionApp(() => {
+  const runtime = currentRequestRuntime();
+  if (!runtime) {
+    throw new Error("Worker route dispatched outside a request");
+  }
+  return runtime.signal;
+});
+
 function workerFetch(
   request: Request,
   bindings: WorkerBindings,
@@ -66,7 +83,9 @@ function workerFetch(
     let database: ApiDb | undefined;
     const runtime: RequestRuntime = {
       signal: new AbortController().signal,
+      apns: bindings.APNS,
       gcpMtls: bindings.GCP_MTLS,
+      storage: bindings,
       database() {
         if (!database) {
           // Hyperdrive cleans up these client connections when the invocation ends.
@@ -111,7 +130,6 @@ function workerFetch(
       requestSpan.setAttribute("okou.db.connection_error", error.name);
     }
     return withRequestRuntime(runtime, async () => {
-      const app = createProductionApp(runtime.signal);
       return await app.fetch(request, bindings, context);
     });
   });
@@ -148,11 +166,21 @@ function scheduled(
   if (jobs.length === 0) {
     throw new Error(`Unknown cron schedule: ${controller.cron}`);
   }
-  for (const [path] of jobs) {
-    context.waitUntil(dispatchCron(context, path));
+  for (const [index, [path]] of jobs.entries()) {
+    const work = dispatchCron(context, path);
+    observeWaitUntilTask("dispatch_cron", index + 1, work, (task) => {
+      writeWorkerTelemetry(getDatasetName("web-logs"), {
+        _time: nowDate().toISOString(),
+        type:
+          task.task_status === "pending"
+            ? "wait_until_slow"
+            : "wait_until_task",
+        path_template: path,
+        ...task,
+      });
+    });
+    context.waitUntil(work);
   }
 }
 
-// Workers Logs and traces observe this entry natively; Sentry is not
-// initialized here, so shared captureException calls are no-ops.
 export default { fetch: workerFetch, scheduled };

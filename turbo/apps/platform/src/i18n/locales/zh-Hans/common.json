@@ -611,7 +611,9 @@
     "current": {
       "empty": "暂无生效中的权限",
       "error": "无法加载权限",
-      "noActions": "所有操作均需批准或已被禁止"
+      "noActions": "所有操作均需批准或已被禁止",
+      "noResults": "没有匹配的连接器或设备",
+      "search": "搜索"
     },
     "dates": {
       "today": "今天，{{date}}",
@@ -863,24 +865,16 @@
     },
     "concurrency": {
       "activeUntil": "有效期至{{date}}",
-      "addSlots": "增加云电脑",
       "billedMonthly": "按月计费",
       "buyAmount": "购买 {{amount}}",
-      "buyButton": "增加云电脑",
-      "buyTitle": "增加云电脑",
       "cancelDescription": "这会在当前账单周期结束时停止续订，已有云电脑在那之前仍然有效。",
       "cancelEntireOption": "取消整个订阅",
       "cancellationScheduled": "已安排取消",
       "changeButton": "变更",
       "changeQuantityOptionDescription": "增加立即生效，减少从下个账单日开始。",
-      "changeTitle": "管理云电脑",
-      "concurrentRun_one": "{{value}} 台云电脑",
-      "concurrentRun_other": "{{value}} 台云电脑",
       "decreaseAria": "减少云电脑数量",
       "dueNow": "现在应付",
       "dueToday": "今日应付",
-      "emptyDescription": "为工作区增加云电脑，按月计费。",
-      "emptyTitle": "暂无云电脑订阅",
       "includedWithPlan": "套餐已包含",
       "increaseAria": "增加云电脑数量",
       "monthlyTotal": "每月合计",
@@ -899,10 +893,7 @@
       "scheduleChange": "安排变更",
       "scheduledChange": "将于{{date}}变更为{{quantity}}",
       "scheduledReviewDescription": "本账单周期内，你仍可使用现有的全部云电脑。台数将在下次续订时减少。差额不予退还，也不会转为账户余额。",
-      "slot_one": "{{value}} 台云电脑",
-      "slot_other": "{{value}} 台云电脑",
       "slots": "云电脑",
-      "title": "云电脑",
       "updateSlots": "更新云电脑"
     },
     "credits": {
@@ -986,10 +977,8 @@
         "name": "免费版"
       },
       "highlights": {
-        "addOnConcurrency": "增加云电脑",
         "advancedTools": "内置数十种高级工具",
         "browserAndComputer": "浏览器与电脑操作",
-        "cloudComputers": "为你配备 {{slots}} 台云电脑",
         "connectedAutomations": "跨应用与定时自动化",
         "connectedComputers": "每位成员最多可连接 {{limit}} 台电脑",
         "create": "幻灯片、文档、图片、网站和图表 · 下载与导出",
@@ -1001,7 +990,6 @@
         "research": "找人和调研",
         "sharedWorkflows": "团队共享工作流与 Webhook 触发",
         "supportPriority": "优先支持",
-        "teamCloudComputers": "{{slots}} 台云电脑",
         "teamCompliance": "SOC 2 Type II 进行中 · 符合 GDPR 和 CCPA/CPRA 要求",
         "templates": "现成与自定义模板",
         "voiceInput": "语音：每天 {{requests}} 次、{{minutes}} 分钟"
@@ -1704,6 +1692,8 @@
       "add": "添加",
       "configureModel": "配置模型",
       "create": {
+        "imageSize": "图片尺寸",
+        "imageSizeAuto": "自动尺寸",
         "slideCount": "幻灯片数量",
         "slideCountAuto": "自动",
         "slideCountRange": "{{range}} 页"
@@ -1712,10 +1702,9 @@
       "emptyPromptCompact": "想让我帮你做什么？",
       "followupAcceptLabel": "采用",
       "followupTabLabel": "Tab",
-      "followupTouchLabel": "OK",
+      "followupTouchLabel": "使用",
       "mentionArtifactHint": "搜索聊天、项目或产物…",
       "mentionComputersHint": "搜索聊天、项目或电脑…",
-      "mentionHint": "搜索聊天或项目…",
       "message": "消息",
       "modelForThisChat": "本次对话使用的模型",
       "presentationFormat": {
@@ -1732,8 +1721,6 @@
         "actions": "操作",
         "archive": "归档对话",
         "back": "返回",
-        "connect": "连接工具",
-        "connectHint": "Gmail、Slack、Notion 等",
         "effort": "思考强度",
         "effortHint": "回答前思考多深",
         "model": "模型",
@@ -1772,21 +1759,8 @@
     },
     "computerUse": {
       "checkingCompatibility": "正在检查兼容性",
-      "connectMyComputer": "连接我的电脑",
       "downloadMacos": "下载 macOS 版",
-      "macosRequirement": "需要搭载 Apple 芯片、运行 macOS 14 或更高版本的 Mac，不支持 Intel Mac。",
-      "setupSteps": {
-        "chatDescription": "打开聊天输入框中的连接器，在“远程设备”中允许访问你的电脑。",
-        "chatTitle": "在聊天中启用",
-        "done": "完成",
-        "installDescription": "安装并打开 {{desktopProductName}}，使用与网页相同的账号和工作区。",
-        "installTitle": "安装并登录",
-        "permissionsDescription": "允许「辅助功能」和「屏幕录制」，并保持客户端在线。",
-        "permissionsTitle": "开启权限并保持在线",
-        "thisMac": "这台 Mac"
-      },
-      "unsupportedIntelMac": "需要搭载 Apple 芯片的 Mac",
-      "yourComputer": "你的电脑"
+      "unsupportedIntelMac": "需要搭载 Apple 芯片的 Mac"
     },
     "connectorAccountApproval": {
       "accountFallback": "连接器账户",
@@ -1804,63 +1778,75 @@
       "unavailableTitle": "账户不可用"
     },
     "connectors": {
-      "addConnectors": "添加连接器",
-      "back": "返回",
       "directory": {
-        "allCategories": "全部",
         "askAdmin": "请管理员开启",
-        "configure": "配置",
-        "connected": "已连接",
-        "createCustom": "创建自定义",
-        "customBadge": "自定义",
-        "detailAccounts": "账户",
-        "detailCategory": "分类",
-        "detailConnection": "连接状态",
-        "detailMethod": "接入方式",
-        "detailPermissions": "权限",
-        "emptyCustomBody": "用任意 HTTP API 或 MCP 服务器搭一个，Okou 就能像用其他连接器一样使用它。",
-        "emptyCustomTitle": "还没有自定义连接器",
-        "matchCount_other": "{{count}} 个匹配",
-        "nextCategories": "下一组分类",
-        "noResultsBody": "换个产品名称试试，或者用 API、MCP 服务器自己搭一个。",
-        "noResultsTitle": "没有找到匹配「{{query}}」的连接器",
-        "openDetailAria": "打开 {{connector}} 详情",
-        "otherCategory": "其他",
-        "permissionCount_other": "{{count}} 项权限",
-        "previousCategories": "上一组分类",
-        "tabCustom": "自定义",
-        "tabDiscover": "发现"
-      },
-      "find": "查找连接器…",
-      "title": "连接器"
+        "openDetailAria": "打开 {{connector}} 详情"
+      }
     },
     "documentTitle": "聊天",
     "elicitation": {
+      "addAnswer": "还可以补充其他答案",
+      "allowAction": "始终允许「{{action}}」",
+      "allowAndContinue": "允许并继续",
+      "allowFile": "始终允许访问这份文件",
+      "allowFiles": "始终允许访问这些文件",
+      "allowForwardRecipient": "始终允许仅转发给这位收件人",
+      "allowForwardRecipients": "始终允许仅转发给这些收件人",
+      "allowInviteRecipient": "始终允许仅邀请此人",
+      "allowInviteRecipients": "始终允许仅邀请这些人",
+      "allowOwner": "始终允许访问此人拥有的内容",
+      "allowOwners": "始终允许访问这些人拥有的内容",
       "cancelRequest": "取消请求",
+      "clear": "清空本题",
       "dateTimePlaceholder": "YYYY-MM-DDTHH:MM:SSZ",
+      "decisionApproved": "我已允许这项请求。",
+      "decisionDeclined": "我已拒绝这项请求。",
       "decline": "拒绝",
       "declineAnswer": "拒绝回答",
-      "defaultTitle": "需要操作",
       "gmail": {
+        "allowAnyRecipient": "始终允许发给任意收件人",
+        "allowConversation": "始终允许 Okou 读取邮件会话",
+        "allowDraft": "始终允许 Okou 读取邮件草稿",
+        "allowEmail": "始终允许 Okou 读取单封邮件",
+        "allowForward": "始终允许转发给任意收件人",
+        "allowOnce": "仅允许这一次",
+        "allowRecipient": "始终允许发给这位收件人",
+        "allowRecipients": "始终允许发给这些收件人",
+        "allowSearch": "始终允许 Okou 搜索邮件",
+        "createDraft": "创建邮件草稿",
+        "createFilter": "创建过滤器",
+        "createLabel": "创建标签",
         "name": "Gmail",
         "policyReason": "根据组织的要求，Okou 读取这些邮件前需要你允许。",
         "readConversation": "阅读邮件对话",
+        "readDraft": "读取邮件草稿",
         "readEmail": "阅读邮件",
         "reviewRequest": "确认这次 Gmail 请求",
-        "searchEmails": "搜索邮件"
+        "searchEmails": "搜索邮件",
+        "sendEmail": "允许 Okou 通过 Gmail 发送这封邮件吗？",
+        "trashConversation": "将邮件会话移至回收站",
+        "trashEmail": "将邮件移至回收站"
       },
+      "grantAnswered": "请求已处理",
+      "grantScope": "此权限适用于你在当前工作区的所有账号和聊天，涵盖所有同名操作。",
+      "grantScopeSummary": "你的所有账号和聊天",
       "loadFailed": "无法加载此请求。",
+      "loading": "正在加载请求…",
+      "more": "更多操作",
+      "multi": "可多选",
       "nextQuestion": "下一题",
       "no": "否",
-      "notifyApproval": "将已保存的同意决定发送到对话",
-      "notifyRefusal": "将已保存的拒绝决定发送到对话",
+      "notifyApproval": "告知 Okou 我已允许",
+      "notifyRefusal": "告知 Okou 我已拒绝",
+      "notifyRefusalFailed": "拒绝已保存，未能通知聊天。",
       "openConversation": "打开对话",
       "previous": "上一题",
       "selectPlaceholder": "请选择一项",
-      "skip": "跳过",
-      "skipForm": "跳过整份表单",
+      "skip": "跳过本题",
+      "skipForm": "全部跳过",
       "skipped": "已跳过",
       "submit": "提交",
+      "submitAnswers": "提交已填项",
       "submitFailed": "无法提交你的回复，请重试。",
       "submitted": "已提交回复",
       "submitting": "正在提交…",
@@ -1882,6 +1868,7 @@
         "required": "此项为必填",
         "selectAtLeastOne": "请至少选择一项"
       },
+      "writeIn": "或直接输入其他答案",
       "yes": "是"
     },
     "errors": {
@@ -2140,7 +2127,14 @@
       "deletedEmail": "已删除的邮件：{{subject}}",
       "details": "邮件详情",
       "email": "邮件",
+      "gmailAttachments": "请在 Gmail 中查看或下载附件。",
+      "gmailRead": "查看授权请求",
+      "gmailReadRequired": "Google 需要你的授权才能显示这封邮件。",
       "gmailTimeout": "Gmail 响应超时。",
+      "gmailTrash": "移入回收站",
+      "gmailTrashDescription": "Google 会在每封 Gmail 草稿移入回收站前单独请求确认。其他选中的草稿将被删除。",
+      "gmailTrashed": "已移入回收站",
+      "gmailTrashUnknown": "请前往 Gmail 核实这封草稿是否已移入回收站。请勿重试。",
       "loadFailed": "草稿加载失败",
       "loadingDetails": "正在加载邮件详情",
       "manager": {
@@ -2242,6 +2236,11 @@
     "permissions": {
       "actionDescription": "{{action}}{{permissionName}}",
       "allow": "允许",
+      "allowConversation": "始终允许访问此会话",
+      "allowEmail": "始终允许访问这封邮件",
+      "allowFile": "始终允许访问此文件",
+      "allowRecipient": "始终允许发给此收件人",
+      "allowTool": "始终允许使用此工具",
       "alreadyAllowed": "已允许",
       "alreadyDenied": "已拒绝",
       "checking": "正在检查权限状态…",
@@ -2256,7 +2255,9 @@
       "expiresInHours_other": "{{count}} 小时后过期",
       "loadFailed": "无法加载权限状态",
       "memberNotFound": "工作区成员不可用。",
+      "once": "仅本次",
       "otherEndpoints": "其他接口",
+      "scope": "授权范围",
       "unknown": "未知权限",
       "updated": "权限已更新",
       "updateFailed": "无法更新权限"
@@ -2307,8 +2308,9 @@
       "commentLabel": "补充反馈（可选）",
       "commentPlaceholder": "说说你期望的结果（可选）",
       "description": "可以选择原因或补充留言，也可以直接提交",
-      "goodResponse": "回复优秀",
       "label": "回复反馈",
+      "like": "赞",
+      "liked": "已赞",
       "reasons": {
         "formatting": "排版不好",
         "inaccurate": "结果不准确",
@@ -2320,7 +2322,6 @@
       "reasonsLabel": "原因（可选）",
       "submit": "提交反馈",
       "submitFailed": "反馈提交失败，请重试",
-      "thanks": "谢谢你的反馈",
       "title": "哪里没做好？"
     },
     "run": {
@@ -2361,7 +2362,6 @@
       "keepGoing": "继续",
       "keepGoingAt": "继续 · {{timestamp}}",
       "modelChangedTo": "模型已切换为{{model}}",
-      "queueEllipsis": "队列…",
       "relatedArtifactCount_one": "{{formattedCount}} 个成果",
       "relatedArtifactCount_other": "{{formattedCount}} 个成果",
       "relatedArtifacts": "相关成果",
@@ -2372,7 +2372,6 @@
       },
       "ultrafastModelName": "{{model}} · Ultrafast",
       "viewLogs": "查看运行日志",
-      "waitingIn": "正在等待",
       "workedFor": "共工作 {{duration}}",
       "workingFor": "已工作 {{duration}}"
     },
@@ -3056,12 +3055,10 @@
   },
   "connectorChatAccess": {
     "accountAccess": "{{account}} 的访问权限",
-    "manageAccounts": "管理账号",
     "memberPolicyLoadFailed": "无法加载账号访问权限。",
     "memberSettingsDescription": "选择 Okou 可在你的所有聊天中使用的 {{connector}} 账号。",
     "permissions": "权限",
-    "permissionsDescription": "这些规则适用于你所有聊天和账号中的此连接器。",
-    "totalAccounts": "{{value}} 个账号"
+    "permissionsDescription": "这些规则适用于你所有聊天和账号中的此连接器。"
   },
   "connectors": {
     "accounts": {
@@ -3252,7 +3249,6 @@
       "myOkouDescriptionWithCount": "连接 {{value}} 项服务，供你的 Okou 使用。",
       "noConnectorsAlt": "暂无连接器",
       "otherCategory": "其他",
-      "remoteAccess": "远程访问",
       "scope": {
         "aria": "连接器范围",
         "connected": "已连接",
@@ -3264,7 +3260,6 @@
       "search": "查找连接器",
       "shelf": {
         "moreCategories": "更多分类",
-        "popular": "热门",
         "seeMore_one": "查看{{names}}及其他 {{count}} 个",
         "seeMore_other": "查看{{names}}及其他 {{count}} 个",
         "top": "热门连接器"
@@ -5168,9 +5163,6 @@
     "fromChat": "从此聊天创建 Project",
     "hidePath": "隐藏路径",
     "localFolder": "本地文件夹（可选）",
-    "localFolderAccessActive": "已授权访问",
-    "localFolderNeedsAccess": "需要授权",
-    "localFolderUnavailable": "电脑不可用",
     "move": "移至 Project",
     "moveError": "无法移动聊天",
     "moveTitle": "移动聊天",
@@ -5184,7 +5176,6 @@
     "project": "Project",
     "projects": "Projects",
     "remove": "移出 Project",
-    "removeFromNewChat": "移除{{name}}",
     "rename": "重命名",
     "renameProject": "重命名 Project",
     "save": "保存",
@@ -5202,36 +5193,26 @@
     "untitledThread": "未命名对话"
   },
   "queue": {
-    "concurrentRuns_one": "{{count}} 台 Okou 云电脑",
-    "concurrentRuns_other": "{{count}} 台 Okou 云电脑",
-    "description": "你的任务已排队，Okou 云电脑空闲后将自动开始。",
     "perMonth": "/月",
     "pricePerMonth": "{{price}}/月",
     "purchase": {
       "addOn": "附加包",
       "addsToLimit": "在当前上限基础上叠加",
       "appliedAfterCheckout": "支付完成后生效",
-      "buy": "增加 Okou 云电脑 · {{price}}/月",
       "decreaseQuantity": "减少 Okou 云电脑数量",
-      "description": "为工作区增加 Okou 云电脑，按月计费。",
       "increaseQuantity": "增加 Okou 云电脑数量",
       "quantity": "数量",
-      "subscription_one": "{{count}} 台 Okou 云电脑，按月计费",
-      "subscription_other": "{{count}} 台 Okou 云电脑，按月计费",
       "title": "增加 Okou 云电脑"
     },
     "redirecting": "正在跳转…",
     "status": {
-      "availableNow": "当前可用",
-      "inUse_one": "共 {{limit}} 台 Okou 云电脑，{{active}} 台使用中",
-      "inUse_other": "共 {{limit}} 台 Okou 云电脑，{{active}} 台使用中"
+      "availableNow": "当前可用"
     },
     "tiers": {
       "free": "免费",
       "pro": "Pro",
       "team": "Team"
     },
-    "title": "所有 Okou 云电脑都在忙",
     "upgrade": {
       "action": "升级到{{plan}}",
       "features": {
@@ -5243,22 +5224,16 @@
       "proDescription": "Pro 套餐，包含 {{price}} 的成员用量包。",
       "recommended": "推荐",
       "teamDescription": "升级 Team，支持更多任务并行。"
-    },
-    "usageDescription": "每台 Okou 云电脑一次可以处理一个任务。",
-    "usageTitle": "Okou 云电脑使用情况"
+    }
   },
   "remoteAccessGuide": {
     "bannerTitle": "如何使用远程访问"
   },
   "remoteControlSetup": {
-    "back": "返回",
-    "catalogDescription": "连接你的应用和设备。",
     "computerUse": "Computer use",
-    "next": "继续",
     "resourceUnavailable": "此配置已不可用，或你没有访问权限。"
   },
   "remoteDesktop": {
-    "automatic": "自动",
     "browserRelay": "浏览器主中继",
     "clipCopy": "从远端复制",
     "clipDisconnected": "剪贴板连接已断开",
@@ -5276,6 +5251,9 @@
     "denied": "请在远程设备中允许访问后重试。",
     "disconnect": "断开连接",
     "disconnected": "连接已断开。请检查设备授权后重新连接。",
+    "displayNumber": "显示器 {{number}}",
+    "displayRemoved": "显示器已断开，请选择其他显示器。",
+    "displays": "显示器",
     "download": "下行速率",
     "expired": "会话已过期。请检查设备授权后重新连接。",
     "frames": "画面更新",
@@ -5288,13 +5266,14 @@
     "options": "桌面选项",
     "pathRelay": "当前路径中继",
     "popout": "在新标签页打开",
+    "primaryDisplay": "主屏",
     "received": "已接收",
     "release": "停止控制",
     "resolution": "采集分辨率",
     "resolutionFailed": "无法以所选分辨率连接桌面。",
     "resolutionHint": "切换分辨率上限会重新连接桌面。",
     "retry": "重新连接",
-    "retryAutomatic": "使用自动分辨率重新连接",
+    "retry1080p": "以 1080p 重新连接",
     "sent": "已发送",
     "stats": "连接统计",
     "title": "桌面",
@@ -5303,29 +5282,32 @@
     "upload": "上行速率",
     "video": "视频",
     "visibility": "有权访问这台电脑的人都能看到此桌面。",
+    "waitingForDisplay": "正在等待显示器接入…",
     "watching": "只读"
   },
   "remoteDevices": {
     "accessImmediateHelp": "撤权后，所有聊天都无法新建连接。已有连接可能仍会保持。",
     "accessOff": "访问已关闭",
-    "accessScope": "撤权后，所有聊天都无法新建连接。已有连接可能仍会保持。",
     "accessStillActive": "仍有访问权限",
     "accessUntil": "至 {{time}}",
     "addNode": "添加节点",
     "agentAccess": "Agent 访问权限",
     "allowDuration": "允许 {{duration}}",
     "alwaysAllowed": "始终允许",
+    "androidPhone": "Android 手机",
+    "applyProfiles": "应用选择",
     "approval": "远程设备访问",
     "approvalReason": "访问原因",
     "approvalTitle": "允许访问 {{device}} 吗？",
     "approved": "已授权",
     "ask": "每次先问我",
-    "authorizedCount": "{{value}} 台已授权",
     "batchDevices_other": "{{count}} 台设备",
     "batchScope": "授权对所有对话生效，已有授权的到期时间不变。",
     "blockAccess": "禁止访问，不再询问",
     "blocked": "禁止访问",
     "cancel": "取消",
+    "chromeProfiles": "Chrome 个人资料",
+    "chromeUnavailable": "在 Okou Desktop 中连接 Chrome 个人资料后重试。",
     "confirmUpdate": "确认升级",
     "connections": "连接",
     "continuationFailed": "已授权访问设备。任务未能继续。",
@@ -5344,7 +5326,6 @@
     "linux": "Linux",
     "loadFailed": "无法加载远程设备。",
     "mac": "Mac",
-    "manage": "管理设备",
     "minutesLeft": "剩余 {{minutes}} 分钟",
     "moreOptions": "{{name}} 的更多选项",
     "name": "设备名称",
@@ -5355,7 +5336,6 @@
     "offline": "离线",
     "online": "在线",
     "onlyMe": "仅自己",
-    "policy": "{{device}} 的访问权限，{{status}}",
     "quickAccess": "Agent 访问权限",
     "removeReference": "移除引用",
     "rename": "重命名",
@@ -5807,9 +5787,6 @@
       }
     },
     "preferences": {
-      "account": {
-        "manage": "管理"
-      },
       "appearance": {
         "colorTheme": {
           "description": "让明亮而克制的配色贯穿界面的每一层。",
@@ -6733,11 +6710,21 @@
         "frequencyScheduleTitle": "定时运行",
         "hour": "小时",
         "last": "上次",
+        "lastTrigger": "上次触发",
         "minute": "分钟",
         "next": "下次",
         "noRunsYet": "尚未运行过",
         "noUpcomingRun": "没有计划中的运行",
         "onceOn": "仅在{{date}} {{time}}运行一次",
+        "outcome": {
+          "cancelled": "已取消",
+          "completed": "已完成",
+          "failed": "运行失败",
+          "insufficientCredits": "额度不足，未启动",
+          "queued": "排队中",
+          "rejected": "未启动",
+          "running": "运行中"
+        },
         "repeatEvery": "每{{interval}}",
         "repeats": "重复",
         "runAt": "运行时间",

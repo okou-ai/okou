@@ -203,6 +203,16 @@ describe("Control session ownership", () => {
 });
 
 describe("node tunnel session", () => {
+  it("preserves the restricted Android identity without assuming any services", async () => {
+    const session = await start(
+      fakeNode(undefined, { ...WELCOME, kind: "android", services: [] }),
+    );
+    expect(session.welcome).toMatchObject({ kind: "android", services: [] });
+    await expect(session.openStream("svc:fs")).rejects.toMatchObject({
+      code: "policy_denied",
+    });
+  });
+
   it("completes the handshake and exposes the welcome", async () => {
     const link = fakeNode();
     const session = await start(link);
@@ -257,6 +267,19 @@ describe("node tunnel session", () => {
       code: "going_away",
     });
   });
+  it.each([undefined, true])(
+    "negotiates Chrome group titles with Desktop (%s)",
+    async (chromeTabGroupTitle) => {
+      const session = await start(
+        fakeNode(undefined, { ...WELCOME, chromeTabGroupTitle }),
+      );
+      expect(session.welcome.chromeTabGroupTitle).toBe(
+        chromeTabGroupTitle === true,
+      );
+      session.close("done");
+    },
+  );
+
   it("re-authenticates and updates the ticket expiry", async () => {
     const link = fakeNode();
     const session = await start(link);
@@ -311,6 +334,52 @@ describe("node tunnel session", () => {
       expect(head).toContain("X-Okou-Reason: Browse folders\r\n");
       expect(head).toContain("X-Okou-Thread-Id: thread-1\r\n");
       expect(head).toContain("X-Okou-Thread-Title: 检查日志\r\n");
+    },
+  );
+
+  it("opens multiple loopback ports with one Sandbox network grant", async () => {
+    const link = fakeNode(
+      (stream) => {
+        return stream.accept();
+      },
+      {
+        ...WELCOME,
+        kind: "sandbox",
+        services: ["svc:network"],
+      },
+    );
+    const session = await start(link);
+    await session.openStream("tcp://127.0.0.1:3000");
+    await session.reauth("renewed");
+    await session.openStream("tcp://127.0.0.1:8080");
+    await expect(session.openStream("svc:agent")).rejects.toMatchObject({
+      code: "policy_denied",
+    });
+    expect(link.opens).toEqual([
+      { target: "svc:network", operation: "tcp", address: "127.0.0.1:3000" },
+      { target: "svc:network", operation: "tcp", address: "127.0.0.1:8080" },
+    ]);
+  });
+
+  it.each(["svc:agent", "svc:agent:context", "tcp://127.0.0.1:3000"])(
+    "keeps Sandbox %s streams pinned",
+    async (target) => {
+      const link = fakeNode(
+        (stream) => {
+          return stream.accept();
+        },
+        {
+          ...WELCOME,
+          kind: "sandbox",
+          services: [target],
+        },
+      );
+      const session = await start(link);
+      await session.openStream(target);
+      await expect(
+        session.openStream("tcp://127.0.0.1:8080"),
+      ).rejects.toMatchObject({ code: "policy_denied" });
+      expect(link.opens).toEqual([{ target }]);
     },
   );
 

@@ -2,6 +2,8 @@ package ai.okou.android.chat
 
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.isWorkspaceSessionFailure
+import ai.okou.android.api.readWithBoundedRetry
+import ai.okou.android.api.targetUnavailable
 import java.util.Locale
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.currentCoroutineContext
@@ -13,6 +15,13 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
+
+internal fun OptionsActionModel?.textFor(threadId: String, enabled: Boolean): OptionsText? =
+    when {
+        !enabled -> null
+        this == null -> OptionsText(threadId, hasModel = false)
+        else -> textSnapshot(threadId)
+    }
 
 internal data class OptionsReceiptKey(val threadId: String, val requestId: String)
 
@@ -73,14 +82,38 @@ internal constructor(
 
     internal fun onChatChanges(changes: ChatChanges) {
         if (retired || !changes.resync) return
-        for (key in jobs.visibleKeys) {
-            if (!isSettled(key)) refreshStatus(key)
-        }
+        for (key in jobs.visibleKeys) refreshStatus(key)
     }
 
     internal fun currentCard(request: OptionsActionRequest): OptionsCardState {
         val key = request.receiptKey
         return project(request, currentEntry(key), transcriptReceipt(key, history.value))
+    }
+
+    /** Take one passive snapshot for a copy, Find session or local share preview. */
+    internal fun textSnapshot(threadId: String): OptionsText {
+        val state = history.value
+        val transcript =
+            state.takeIf { it.thread?.id.equals(threadId, ignoreCase = true) }?.transcript
+        val selected =
+            transcript?.optionsSelections.orEmpty().mapValuesTo(mutableMapOf()) {
+                it.value.optionId
+            }
+        val unavailable = mutableSetOf<String>()
+        for ((key, entry) in entries.value) {
+            if (!key.threadId.equals(threadId, ignoreCase = true)) continue
+            val receipt = transcriptReceipt(key, state)
+            val followup = entry.followup.reconcile(receipt.delivery)
+            if (entry.readStatus == OptionsReadStatus.Unavailable && !followup.isReceipt) {
+                unavailable.add(key.requestId)
+            }
+            // A rejection or revocation can arrive before history catches up. With no local
+            // choice, the card shows the first option even if history still has a selection.
+            val choice =
+                entry.confirmedSelection(followup, receipt)?.optionId ?: entry.selectedOptionId
+            if (choice == null) selected.remove(key.requestId) else selected[key.requestId] = choice
+        }
+        return OptionsText(threadId, selected, unavailable)
     }
 
     internal fun observe(request: OptionsActionRequest): Flow<OptionsCardState> {
@@ -94,13 +127,16 @@ internal constructor(
     internal fun activate(request: OptionsActionRequest) {
         if (retired) return
         val key = request.receiptKey
-        if (jobs.activate(key) && !isSettled(key)) refreshStatus(key)
+        if (jobs.activate(key)) refreshStatus(key)
     }
 
     internal fun deactivate(request: OptionsActionRequest) {
         if (retired) return
         val key = request.receiptKey
-        if (jobs.deactivate(key)) prune(key)
+        if (jobs.deactivate(key)) {
+            if (currentEntry(key).followup.canSend) jobs.cancel(key)
+            prune(key)
+        }
     }
 
     internal fun selectOption(request: OptionsActionRequest, optionId: String) {
@@ -153,7 +189,17 @@ internal constructor(
                     optionLabel = option.label,
                 )
             try {
-                val delivery = continuation.send(key.threadId, key.requestId, prompt)
+                val delivery =
+                    continuation.sendDocument(
+                        threadId = key.threadId,
+                        actionId = key.requestId,
+                        prompt = prompt,
+                        userMessage =
+                            questionAnswerDocument(
+                                prompt,
+                                "${request.payload.title}\n${option.label}",
+                            ),
+                    )
                 val selection =
                     if (delivery == FollowupDelivery.Sent) {
                         ChatOptionsSelection(key.requestId, option.id, option.label)
@@ -169,7 +215,14 @@ internal constructor(
                 }
                 if (delivery == FollowupDelivery.Sent) onAccepted(key.threadId)
             } catch (error: ApiFailure) {
-                handleFailure(key, error) { entry -> entry.copy(followup = FollowupState.Failed) }
+                currentCoroutineContext().ensureActive()
+                if (retired || isSettled(key)) return@launchExclusive
+                if (error.isWorkspaceSessionFailure()) {
+                    updateEntry(key) { it.copy(followup = FollowupState.Idle) }
+                    onSessionFailure(error)
+                } else {
+                    updateEntry(key) { it.copy(followup = FollowupState.Failed) }
+                }
             }
         }
     }
@@ -181,71 +234,47 @@ internal constructor(
     }
 
     private fun refreshStatus(key: OptionsReceiptKey) {
-        if (retired || isSettled(key) || currentEntry(key).followup == FollowupState.Sending) return
+        fun canRead() =
+            !retired && jobs.isVisible(key) && effectiveFollowup(key, currentEntry(key)).canSend
+
+        if (!canRead()) return
         jobs.launchCoalesced(
             key = key,
-            shouldContinue = {
-                !retired &&
-                    jobs.isVisible(key) &&
-                    !isSettled(key) &&
-                    currentEntry(key).followup != FollowupState.Sending
-            },
+            shouldContinue = ::canRead,
             onFinally = { if (!retired) prune(key) },
         ) {
-            if (isSettled(key)) return@launchCoalesced
             try {
-                val observed = composer.observeInput(key.threadId, key.requestId)
-                if (retired || isSettled(key)) return@launchCoalesced
-                val disposition = observed.disposition
-                updateEntry(key) { entry ->
-                    val followup = effectiveFollowup(key, entry)
-                    if (followup.isReceipt || followup == FollowupState.Sending) {
-                        entry
-                    } else {
-                        entry.copy(
-                            readStatus = OptionsReadStatus.Pending,
-                            followup = disposition?.toFollowupState() ?: entry.followup,
-                        )
+                val observed =
+                    readWithBoundedRetry(::canRead) {
+                        composer.observeInput(key.threadId, key.requestId)
                     }
+                currentCoroutineContext().ensureActive()
+                if (!canRead()) return@launchCoalesced
+                updateEntry(key) { entry ->
+                    entry.copy(
+                        readStatus = OptionsReadStatus.Pending,
+                        followup = observed.disposition?.toFollowupState() ?: entry.followup,
+                    )
                 }
             } catch (error: ApiFailure) {
-                handleFailure(key, error) { entry ->
-                    if (entry.followup == FollowupState.Sending) {
-                        entry
-                    } else {
-                        val nextStatus =
-                            if (error is ApiFailure.Http && error.status == 404) {
-                                OptionsReadStatus.Unavailable
-                            } else {
-                                OptionsReadStatus.LoadFailed
-                            }
-                        entry.copy(readStatus = nextStatus)
+                currentCoroutineContext().ensureActive()
+                if (!canRead()) return@launchCoalesced
+                when {
+                    error.isWorkspaceSessionFailure() -> onSessionFailure(error)
+                    error.targetUnavailable() -> {
+                        jobs.clearPending(key)
+                        updateEntry(key) { Entry(readStatus = OptionsReadStatus.Unavailable) }
+                    }
+                    currentEntry(key).readStatus != OptionsReadStatus.Unavailable -> {
+                        updateEntry(key) { it.copy(readStatus = OptionsReadStatus.LoadFailed) }
                     }
                 }
             }
         }
     }
 
-    private suspend fun handleFailure(
-        key: OptionsReceiptKey,
-        error: ApiFailure,
-        onRecoverable: (Entry) -> Entry,
-    ) {
-        currentCoroutineContext().ensureActive()
-        if (retired || isSettled(key)) return
-        if (error.isWorkspaceSessionFailure()) {
-            updateEntry(key) { entry ->
-                if (entry.followup == FollowupState.Sending)
-                    entry.copy(followup = FollowupState.Idle)
-                else entry
-            }
-            onSessionFailure(error)
-            return
-        }
-        updateEntry(key) { entry ->
-            if (effectiveFollowup(key, entry).isReceipt) entry else onRecoverable(entry)
-        }
-    }
+    private fun Entry.confirmedSelection(followup: FollowupState, receipt: TranscriptReceipt) =
+        if (followup == FollowupState.Sent) receipt.selection ?: localConfirmed else null
 
     private fun project(
         request: OptionsActionRequest,
@@ -254,12 +283,9 @@ internal constructor(
     ): OptionsCardState {
         val followup = entry.followup.reconcile(receipt.delivery)
         val readStatus = if (followup.isReceipt) OptionsReadStatus.Pending else entry.readStatus
-        val confirmedSelection =
-            if (followup == FollowupState.Sent) receipt.selection ?: entry.localConfirmed else null
+        val confirmedSelection = entry.confirmedSelection(followup, receipt)
         val targetOptionId = confirmedSelection?.optionId ?: entry.selectedOptionId
-        val selectedOption =
-            targetOptionId?.let { id -> request.payload.options.firstOrNull { it.id == id } }
-                ?: request.payload.options.first()
+        val selectedOption = request.payload.selectedOption(targetOptionId)
         return OptionsCardState(
             readStatus = readStatus,
             followup = followup,

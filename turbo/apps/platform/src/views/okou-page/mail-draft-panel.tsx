@@ -22,13 +22,13 @@ import type {
   MailInlineImage,
 } from "@okouai/api-contracts/contracts/mail";
 import { Button, buttonVariants, cn } from "@okouai/ui";
-import type { Command } from "ccstate";
 import { useGet, useLastLoadable, useLoadable, useSet } from "ccstate-react";
 import { useLoadableSet } from "ccstate-react/experimental";
 import type { CSSProperties, ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import {
   deleteStandaloneMailDraft$,
+  gmailReviewId,
   isGmailDraftTimeout,
   type MailDraftSignals,
   type MailInlineImagePreview,
@@ -49,10 +49,7 @@ export function mailSendClass(google: boolean) {
   return google ? "min-w-28" : undefined;
 }
 
-type DeleteMailDraftCommand = Command<
-  Promise<void>,
-  [MailDraftSignals, AbortSignal]
->;
+type DeleteMailDraftCommand = typeof deleteStandaloneMailDraft$;
 
 interface MailDraftPanelProps {
   readonly signals: MailDraftSignals;
@@ -1078,21 +1075,44 @@ function renderMailHtmlNode(args: {
   });
 }
 
+function parseDraftHtml(draft: MailDraft) {
+  return draft.bodyHtml && typeof DOMParser !== "undefined"
+    ? new DOMParser().parseFromString(draft.bodyHtml, "text/html").body
+    : null;
+}
+
+// The HTML alternative can differ from the plain part. Use the same parsed
+// nodes and filtering as the preview. textContent alone joins words across breaks.
+function visibleMailText(element: Element): string {
+  return Array.from(element.childNodes, (node) => {
+    if (!isElementNode(node)) {
+      return node.nodeType === 3 ? node.textContent : "";
+    }
+    if (blockedMailHtmlElement(node.tagName.toLowerCase())) {
+      return "";
+    }
+    const text = visibleMailText(node);
+    return node.matches(
+      "br, p, div, li, blockquote, pre, h1, h2, h3, h4, h5, h6, hr, tr, td, th",
+    )
+      ? ` ${text} `
+      : text;
+  }).join("");
+}
+
 function MailDraftRichMessage({
+  htmlBody,
   inlineImages,
   inlineImagesLoading,
   draft,
   signals,
 }: {
+  readonly htmlBody: HTMLElement;
   readonly inlineImages: readonly MailInlineImagePreview[] | null;
   readonly inlineImagesLoading: boolean;
   readonly draft: MailDraft;
   readonly signals: MailDraftSignals;
 }) {
-  if (!draft.bodyHtml || typeof DOMParser === "undefined") {
-    return null;
-  }
-  const document = new DOMParser().parseFromString(draft.bodyHtml, "text/html");
   // While previews load, the draft's own list stands in so cid: images render
   // their placeholders; the walk keys its own input by content id.
   const inlineImagePreviews =
@@ -1120,7 +1140,7 @@ function MailDraftRichMessage({
       }
       className="break-words text-sm leading-6 text-foreground [&_a]:text-brand-text [&_a]:underline [&_blockquote]:my-2 [&_blockquote]:border-l-2 [&_blockquote]:border-border [&_blockquote]:pl-3 [&_code]:rounded [&_code]:bg-muted [&_code]:px-1 [&_h1]:text-xl [&_h1]:font-semibold [&_h2]:text-lg [&_h2]:font-semibold [&_h3]:font-semibold [&_hr]:my-3 [&_li]:ml-5 [&_ol]:list-decimal [&_p]:my-2 [&_pre]:my-2 [&_pre]:overflow-x-auto [&_pre]:whitespace-pre-wrap [&_pre]:rounded [&_pre]:bg-muted [&_pre]:p-2 [&_table]:my-2 [&_table]:block [&_table]:max-w-full [&_table]:overflow-x-auto [&_td]:border [&_td]:border-border [&_td]:px-2 [&_td]:py-1 [&_th]:border [&_th]:border-border [&_th]:px-2 [&_th]:py-1 [&_ul]:list-disc"
     >
-      {Array.from(document.body.childNodes).map((node, index) => {
+      {Array.from(htmlBody.childNodes).map((node, index) => {
         return renderMailHtmlNode({
           node,
           key: `mail-html-${index}`,
@@ -1133,20 +1153,23 @@ function MailDraftRichMessage({
 }
 
 function MailDraftMessage({
+  htmlBody,
   inlineImages,
   inlineImagesLoading,
   draft,
   signals,
 }: {
+  readonly htmlBody: HTMLElement | null;
   readonly inlineImages: readonly MailInlineImagePreview[] | null;
   readonly inlineImagesLoading: boolean;
   readonly draft: MailDraft;
   readonly signals: MailDraftSignals;
 }) {
   const { t } = useTranslation();
-  if (draft.bodyHtml && typeof DOMParser !== "undefined") {
+  if (htmlBody) {
     return (
       <MailDraftRichMessage
+        htmlBody={htmlBody}
         inlineImages={inlineImages}
         inlineImagesLoading={inlineImagesLoading}
         draft={draft}
@@ -1181,11 +1204,13 @@ export function MailDraftDetails({
   close,
   compactHeader,
   draft,
+  htmlBody = parseDraftHtml(draft),
   signals,
 }: {
   readonly close: (() => void) | undefined;
   readonly compactHeader?: ReactNode;
   readonly draft: MailDraft;
+  readonly htmlBody?: HTMLElement | null;
   readonly signals: MailDraftSignals;
 }) {
   const { t } = useTranslation();
@@ -1197,7 +1222,8 @@ export function MailDraftDetails({
       : null;
   const attachmentPreviewsLoading =
     attachmentPreviewsLoadable.state === "loading";
-  const attachments = draft.version === 3 ? draft.attachments : [];
+  const attachments =
+    draft.version === 3 && !draft.gmailReview ? draft.attachments : [];
   // While previews load, the draft's own list stands in with loading tiles.
   const previewedAttachments =
     attachmentPreviews?.attachments ??
@@ -1218,12 +1244,33 @@ export function MailDraftDetails({
       >
         <div className={compactHeader ? "py-2" : "py-5"}>
           <MailDraftMessage
+            htmlBody={htmlBody}
             inlineImages={attachmentPreviews?.inlineImages ?? null}
             inlineImagesLoading={attachmentPreviewsLoading}
             draft={draft}
             signals={signals}
           />
         </div>
+        {draft.provider === "gmail" && draft.gmailReview === "ready" && (
+          <div className="space-y-1 break-words border-t border-border/60 pt-3 text-sm text-muted-foreground">
+            {draft.gmailAttachmentMetadata?.map((part) => {
+              return (
+                <p key={part.id ?? part.partId ?? part.filename}>
+                  {part.filename ??
+                    part.mimeType ??
+                    t(($) => {
+                      return $.chat.attachments.title;
+                    })}
+                </p>
+              );
+            })}
+            <p>
+              {t(($) => {
+                return $.chat.mail.gmailAttachments;
+              })}
+            </p>
+          </div>
+        )}
         {attachments.length > 0 ? (
           <div className="grid gap-2.5 border-t border-border/60 pt-4">
             <div className="text-xs font-medium text-muted-foreground">
@@ -1263,10 +1310,12 @@ export function getMailDraftProviderUrl(draft: MailDraft): string | undefined {
 
 function MailDraftActions({
   draft,
+  htmlBody,
   signals,
   deleteDraft$,
 }: {
   readonly draft: MailDraft;
+  readonly htmlBody: HTMLElement | null;
   readonly signals: MailDraftSignals;
   readonly deleteDraft$: DeleteMailDraftCommand | undefined;
 }) {
@@ -1289,13 +1338,24 @@ function MailDraftActions({
   const openInProvider = getMailDraftProviderUrl(draft);
 
   const onDelete = () => {
-    detach(deleteDraft(signals, pageSignal), Reason.DomCallback);
+    detach(
+      deleteDraft(signals, gmailReviewId(draft), pageSignal),
+      Reason.DomCallback,
+    );
   };
   const onSend = () => {
-    detach(send(pageSignal), Reason.DomCallback);
+    detach(send(gmailReviewId(draft), pageSignal), Reason.DomCallback);
   };
   if (approval) {
-    return <GmailSendReview compact review$={signals.approval$} />;
+    return (
+      <GmailSendReview
+        visibleDraft={{
+          draft,
+          bodyText: htmlBody ? visibleMailText(htmlBody) : draft.body,
+        }}
+        review$={signals.approval$}
+      />
+    );
   }
   return (
     <footer className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-t border-border/60 px-4 py-3">
@@ -1313,9 +1373,13 @@ function MailDraftActions({
           ) : (
             <Trash size={15} />
           )}
-          {t(($) => {
-            return $.chat.actions.delete;
-          })}
+          {draft.gmailReview
+            ? t(($) => {
+                return $.chat.mail.gmailTrash;
+              })
+            : t(($) => {
+                return $.chat.actions.delete;
+              })}
         </Button>
       ) : (
         <span />
@@ -1374,6 +1438,47 @@ function MailDraftActions({
   );
 }
 
+export function GmailReadApproval({
+  signals,
+}: {
+  readonly signals: MailDraftSignals;
+}) {
+  const { t } = useTranslation();
+  const signal = useGet(pageSignal$);
+  const approval = useGet(signals.approval$);
+  const [read, request] = useLoadableSet(signals.readGmail$);
+  if (approval) {
+    return <GmailSendReview review$={signals.approval$} />;
+  }
+  if (read.state === "hasError") {
+    return (
+      <p role="alert">
+        {t(($) => {
+          return $.chat.mail.manager.loadError;
+        })}
+      </p>
+    );
+  }
+  return (
+    <Button
+      type="button"
+      variant="outline"
+      size="sm"
+      disabled={read.state === "loading"}
+      onClick={() => {
+        detach(request(signal), Reason.DomCallback);
+      }}
+    >
+      {read.state === "loading" && (
+        <Loader2 size={15} className="animate-spin" />
+      )}
+      {t(($) => {
+        return $.chat.mail.gmailRead;
+      })}
+    </Button>
+  );
+}
+
 function MailDraftDetail({
   draft,
   signals,
@@ -1389,6 +1494,7 @@ function MailDraftDetail({
 }) {
   const { t } = useTranslation();
   const Container = close ? "aside" : "section";
+  const htmlBody = parseDraftHtml(draft);
   return (
     <Container
       aria-label={t(($) => {
@@ -1404,6 +1510,7 @@ function MailDraftDetail({
       <MailDraftDetails
         close={showCloseButton ? close : undefined}
         draft={draft}
+        htmlBody={htmlBody}
         signals={signals}
       />
       {draft.status === "sending" ? (
@@ -1421,6 +1528,7 @@ function MailDraftDetail({
       ) : null}
       <MailDraftActions
         draft={draft}
+        htmlBody={htmlBody}
         signals={signals}
         deleteDraft$={deleteDraft$}
       />
@@ -1480,14 +1588,44 @@ export function MailDraftPanel({
       />
     );
   }
+  if (
+    draftLoadable.data.gmailReview === "approval" ||
+    draftLoadable.data.gmailReview === "trashing"
+  ) {
+    const needsApproval = draftLoadable.data.gmailReview === "approval";
+    return (
+      <UnavailableMailDraftSidebar
+        close={onClose}
+        showCloseButton={showCloseButton}
+        message={
+          needsApproval
+            ? t(($) => {
+                return $.chat.mail.gmailReadRequired;
+              })
+            : t(($) => {
+                return $.chat.mail.gmailTrashUnknown;
+              })
+        }
+        action={
+          needsApproval ? <GmailReadApproval signals={signals} /> : undefined
+        }
+      />
+    );
+  }
   if (draftLoadable.data.status === "deleted") {
     return (
       <UnavailableMailDraftSidebar
         close={onClose}
         showCloseButton={showCloseButton}
-        message={t(($) => {
-          return $.chat.mail.deleted;
-        })}
+        message={
+          draftLoadable.data.gmailReview === "trashed"
+            ? t(($) => {
+                return $.chat.mail.gmailTrashed;
+              })
+            : t(($) => {
+                return $.chat.mail.deleted;
+              })
+        }
       />
     );
   }

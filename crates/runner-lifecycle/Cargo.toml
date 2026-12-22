@@ -1,6 +1,6 @@
 [package]
 name = "runner-lifecycle"
-version = "0.22.4"
+version = "0.23.2"
 edition.workspace = true
 description = "Runner active-run, idle sandbox, status, and home image lifecycle"
 
@@ -11,6 +11,7 @@ test-support = ["dep:sandbox-mock", "dep:tempfile", "runner-host/test-support"]
 api-contracts.workspace = true
 guest-contracts.workspace = true
 runner-host.workspace = true
+runner-provider.workspace = true
 runner-storage.workspace = true
 runner-types.workspace = true
 sandbox.workspace = true
@@ -24,7 +25,7 @@ libc = { workspace = true, features = ["std"] }
 nix = { workspace = true, features = ["fs", "inotify", "process", "signal", "user"] }
 rustix = { workspace = true, features = ["fs", "std"] }
 serde = { workspace = true, features = ["derive", "std"] }
-serde_json = { workspace = true, features = ["std"] }
+serde_json = { workspace = true, features = ["raw_value", "std"] }
 sha2 = { workspace = true, features = ["alloc", "oid"] }
 thiserror = { workspace = true, features = ["std"] }
 tokio = { workspace = true, features = ["fs", "io-util", "macros", "net", "rt-multi-thread", "signal", "sync", "time"] }
@@ -33,6 +34,10 @@ tracing = { workspace = true, features = ["attributes", "std"] }
 uuid = { workspace = true, features = ["serde", "std", "v4"] }
 
 [dev-dependencies]
+base64 = { workspace = true, features = ["alloc"] }
+httpmock = { workspace = true, features = ["cookies"] }
+raw-http-test-support = { workspace = true, features = ["test-support"] }
+runner-provider = { workspace = true, features = ["test-support"] }
 nix = { workspace = true, features = ["socket"] }
 runner-storage = { workspace = true, features = ["test-support"] }
 async-trait.workspace = true

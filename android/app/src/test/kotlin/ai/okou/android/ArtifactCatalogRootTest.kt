@@ -24,7 +24,6 @@ import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.state.SavedStatePolicy
 import android.app.Activity
 import android.content.Intent
-import android.graphics.Bitmap
 import android.graphics.Color
 import android.net.Uri
 import android.os.Bundle
@@ -36,6 +35,7 @@ import android.view.ViewGroup
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebView
+import androidx.browser.customtabs.CustomTabsIntent
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.input.key.Key
@@ -60,7 +60,6 @@ import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.doubleClick
-import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.hasClickAction
@@ -72,14 +71,12 @@ import androidx.compose.ui.test.isPopup
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToKey
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
-import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -101,6 +98,7 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
+import java.util.Base64
 import java.util.Calendar
 import java.util.Date
 import java.util.Locale
@@ -329,6 +327,31 @@ internal abstract class ArtifactCatalogRootTestFixture : MainActivityComposeFixt
         awaitFileAction("Save file")
         text("Save file").assertIsEnabled()
     }
+
+    internal fun registerPlayers(autoReady: Boolean = true) =
+        FakeMediaPlayerRegistry(autoReady = autoReady).also {
+            app.mediaPlayerFactory = it.factory()
+        }
+
+    internal fun serverUrl(path: String) = app.fixture.server.url(path).toString()
+
+    internal fun referenceJson(
+        url: String,
+        filename: String,
+        targetId: String,
+        contentType: String = "video/mp4",
+        previewImageUrl: String? = null,
+    ): MockResponse {
+        val preview = previewImageUrl?.let { ""","previewImageUrl":"$it"""" }.orEmpty()
+        return jsonResponse(
+            """{"url":"$url","expiresAt":"2099-01-01T00:00:00.000Z","downloadUrl":"$url","filename":"$filename","contentType":"$contentType"$preview,"downloadAllowed":true,"target":{"kind":"file","id":"$targetId"}}""",
+        )
+    }
+
+    internal fun posterResponse(): MockResponse =
+        MockResponse()
+            .setHeader("Content-Type", "image/png")
+            .setBody(Buffer().write(samplePngBytes()))
 }
 
 private const val REFRESH_FAILURE = "Couldn’t refresh. Showing the last loaded artifacts."
@@ -385,13 +408,6 @@ private val DpRect.cx
 
 private val DpRect.cy
     get() = (top.value + bottom.value) / 2f
-
-private fun SemanticsNodeInteraction.bounds() = getUnclippedBoundsInRoot()
-
-private fun SemanticsNodeInteraction.focus() =
-    performSemanticsAction(SemanticsActions.RequestFocus) { assertTrue(it()) }
-
-private fun SemanticsNodeInteraction.press(key: Key) = performKeyInput { pressKey(key) }
 
 private fun SemanticsNodeInteraction.scrollBy(dy: Float) =
     performSemanticsAction(SemanticsActions.ScrollBy) { assertTrue(it(0f, dy)) }
@@ -666,18 +682,11 @@ private fun ArtifactCatalogRootTestFixture.installAndOpen(
     return api
 }
 
-private fun pngBytes(width: Int, height: Int, color: Int? = null): ByteArray {
-    val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
-    return ByteArrayOutputStream().use {
-        try {
-            if (color != null) bitmap.eraseColor(color)
-            assertTrue(bitmap.compress(Bitmap.CompressFormat.PNG, 100, it))
-            it.toByteArray()
-        } finally {
-            bitmap.recycle()
-        }
-    }
-}
+internal fun samplePngBytes(): ByteArray =
+    Base64.getDecoder()
+        .decode(
+            "iVBORw0KGgoAAAANSUhEUgAAAEAAAAAwCAIAAAAuKetIAAAAZElEQVR4nO3PUQkAIBTAwBfMsBaxmyH8OITBAtxm7fN1wwUNaEEDWtCAFjSgBQ1oQQNa0IAWNKAFDWhBA1rQgBY0oAUNaEEDWtCAFjSgBQ1oQQNa0IAWNKAFDWhBA1rQgBY8dgGMXi0e63sIfgAAAABJRU5ErkJggg==",
+        )
 
 class ArtifactWorkflowResourcesApplication : ChatListApplication() {
     override fun onCreate() {
@@ -1864,11 +1873,7 @@ internal class ArtifactCatalogAccessRootTest : ArtifactCatalogRootTestFixture() 
             ready.chats.cache.saveArtifactCatalog(CHAT_PERSONAL, confirmed, appendedTo = null)
         }
     }
-}
 
-@RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35], qualifiers = "en-rUS-w400dp-h800dp", application = ChatListApplication::class)
-internal class ArtifactWorkflowResourcesRootTest : ArtifactCatalogRootTestFixture() {
     @Test
     @Config(
         qualifiers = "en-rUS-w400dp-h560dp",
@@ -2753,9 +2758,6 @@ internal class ArtifactCatalogRootTest : ArtifactCatalogRootTestFixture() {
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "en-rUS-w400dp-h800dp", application = ChatListApplication::class)
 internal class ArtifactPreviewRootTest : ArtifactCatalogRootTestFixture() {
-    private fun registerPlayers() =
-        FakeMediaPlayerRegistry().also { app.mediaPlayerFactory = it.factory() }
-
     private val FakeMediaPlayerRegistry.active
         get() = compose.runOnIdle { current }
 
@@ -2860,6 +2862,10 @@ internal class ArtifactPreviewRootTest : ArtifactCatalogRootTestFixture() {
         val frame = surfaceBounds()
         val status = text("Couldn’t load image").bounds()
         assertTrue(status.top >= frame.top && status.bottom <= frame.bottom)
+        text("Image details").performClick()
+        awaitText("Original image details are unavailable.")
+        text("14 B").assertExists()
+        text("Original resolution").assertDoesNotExist()
     }
 
     @Test
@@ -2974,7 +2980,7 @@ internal class ArtifactPreviewRootTest : ArtifactCatalogRootTestFixture() {
     @Test
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun decodedOriginalKeepsZoomAndUsesTheFullViewportUntilFit() {
-        val bytes = pngBytes(512, 256, Color.rgb(20, 70, 220))
+        val bytes = testPngBytes(512, 256, Color.rgb(20, 70, 220))
         val releaseOriginal = CountDownLatch(1)
         releaseLatches(releaseOriginal) {
             val fixture =
@@ -3560,7 +3566,11 @@ internal class ArtifactPresentationRootTest : ArtifactCatalogRootTestFixture() {
     fun presentationKeepsLoadingAcrossTheGrantAndStopsRetryingAfterTheFirstDocumentIsVisible() {
         val releaseGrant = CountDownLatch(1)
         val fixture =
-            installAndOpen(openHub = true, awaitItem = { it.slides.title }) {
+            installAndOpen(
+                openHub = true,
+                filter = "Presentations",
+                awaitItem = { it.slides.title },
+            ) {
                 beforeSitePreview = { releaseGrant.waitOrFail() }
             }
         val placeholder = tag("artifact_preview_loading")
@@ -3617,7 +3627,12 @@ internal class ArtifactPresentationRootTest : ArtifactCatalogRootTestFixture() {
     fun presentationRefreshKeepsItsFrameAndSourceWhileCheckingAccess() {
         val releaseGrant = CountDownLatch(1)
         withInputMode(releaseGrant) {
-            val fixture = installAndOpen(openHub = true, clickItem = { it.slides.title })
+            val fixture =
+                installAndOpen(
+                    openHub = true,
+                    filter = "Presentations",
+                    clickItem = { it.slides.title },
+                )
             val actionsControl = toolbarMore()
             waitExists(actionsControl)
             waitUntilMainIdle {
@@ -3714,7 +3729,7 @@ internal class ArtifactPresentationRootTest : ArtifactCatalogRootTestFixture() {
         val recheckStarted = CountDownLatch(1)
         val release = CountDownLatch(1)
         withInputMode(release) {
-            val fixture = ArtifactApiFixture(app.fixture, websiteCover = pngBytes(240, 320))
+            val fixture = ArtifactApiFixture(app.fixture, websiteCover = testPngBytes(240, 320))
             openLinkedWebsite(fixture)
             val bounds = awaitFourByThreeCover()
             val browser = text("Open in browser")
@@ -3742,9 +3757,8 @@ internal class ArtifactPresentationRootTest : ArtifactCatalogRootTestFixture() {
         openLinkedWebsite(fixture)
         tag("artifact_website_cover").assertDoesNotExist()
         assertTrue(fixture.requestedSiteCovers.isEmpty())
-        val application = shadowOf(compose.activity.application)
-        compose.runOnIdle { application.checkActivities(true) }
-        try {
+        compose.waitForIdle()
+        withCheckedActivities(compose.activity.application) {
             val browser = text("Open in browser")
             browser.performClick()
             node(
@@ -3754,8 +3768,6 @@ internal class ArtifactPresentationRootTest : ArtifactCatalogRootTestFixture() {
                 .assertIsDisplayed()
             tag("artifact_preview_title").assertIsDisplayed()
             browser.assertIsEnabled()
-        } finally {
-            compose.runOnIdle { application.checkActivities(false) }
         }
     }
 
@@ -3770,12 +3782,13 @@ internal class ArtifactPresentationRootTest : ArtifactCatalogRootTestFixture() {
     private fun assertExternalBrowserLaunched(expectedUrl: String? = null) {
         val launch = checkNotNull(shadowOf(compose.activity).nextStartedActivity)
         assertEquals(Intent.ACTION_VIEW, launch.action)
+        assertTrue(launch.hasExtra(CustomTabsIntent.EXTRA_SESSION))
         if (expectedUrl != null) assertEquals(expectedUrl, launch.dataString)
     }
 
     @Test
     fun chatResourceSourceReturnsToTheSameWebsiteReadingPosition() {
-        val fixture = ArtifactApiFixture(app.fixture, websiteCover = pngBytes(240, 680))
+        val fixture = ArtifactApiFixture(app.fixture, websiteCover = testPngBytes(240, 680))
         installAndOpen(fixture, openResources = true, clickItem = { it.site.title })
         val website = hasTestTag("artifact_website_cover")
         waitExists(website)
@@ -3853,7 +3866,7 @@ internal class ArtifactPresentationRootTest : ArtifactCatalogRootTestFixture() {
     fun websiteCoverUsesItsOriginalRatioAndOpensTheCanonicalAddressExternally() {
         val longTitle =
             "A deliberately long website title that keeps its full accessible name in the preview"
-        val fixture = openSite(cover = pngBytes(240, 320), title = longTitle)
+        val fixture = openSite(cover = testPngBytes(240, 320), title = longTitle)
         val _ = awaitFourByThreeCover()
         val title = tag("artifact_preview_title").assertTextContains(fixture.site.title)
         val layout = title.textLayoutResult()
@@ -3861,7 +3874,7 @@ internal class ArtifactPresentationRootTest : ArtifactCatalogRootTestFixture() {
         assertEquals(TextOverflow.Ellipsis, layout.layoutInput.overflow)
         assertEquals(64.dp, tag("artifact_image_toolbar").bounds().height)
         assertNull(websiteView())
-        assertTrue(fixture.requestedSiteGrants.isEmpty())
+        assertEquals(1, fixture.requestedSiteGrants.size)
         val open = text("Open in browser").assertHeightIsAtLeast(48.dp)
         open.performClick()
         assertExternalBrowserLaunched("https://fixture.okou.app/")
@@ -3894,12 +3907,12 @@ internal class ArtifactPresentationRootTest : ArtifactCatalogRootTestFixture() {
         assertNull(websiteView())
         text("Open in browser").assertIsEnabled().performClick()
         assertExternalBrowserLaunched("https://fixture.okou.app/")
-        assertTrue(fixture.requestedSiteGrants.isEmpty())
+        assertEquals(1, fixture.requestedSiteGrants.size)
     }
 
     @Test
     fun failedWebsiteRefreshKeepsTheCoverAndReadingPosition() {
-        val fixture = openSite(cover = pngBytes(240, 680))
+        val fixture = openSite(cover = testPngBytes(240, 680))
         val website = hasTestTag("artifact_website_cover")
         waitExists(website)
         val displayedCover = node(website)

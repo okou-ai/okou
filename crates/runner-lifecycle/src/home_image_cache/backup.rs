@@ -1,0 +1,373 @@
+//! GC only extracts the selected Session. A successful eviction passes its
+//! private copy to the pressure IO owner, independent of any future Home.
+
+use std::collections::VecDeque;
+use std::fs::File;
+use std::sync::{Arc, Mutex, Weak};
+use std::time::Duration;
+
+use guest_contracts::session_source::SessionSource;
+use nix::fcntl::Flock;
+use runner_host::lock::{TryLock, try_acquire_or_busy};
+use runner_provider::{SessionBackupWriter, SessionPutResult, SessionUpload};
+use runner_storage::session_archive::{
+    MAX_EXTRACTED_SESSION_BYTES, ScratchDir, SessionArchiveError, pack_extracted_session_archive,
+};
+use runner_types::ids::RunId;
+use tokio::sync::{OwnedSemaphorePermit, Semaphore};
+use tokio::time::Instant;
+use uuid::Uuid;
+
+use super::archive::{HomeArchiveError, extract_pinned_session};
+use super::fs::{PinnedImage, remove_home_cache_path_if_exists};
+use super::gc::GcCandidate;
+use super::metadata::{HomeCacheMetadata, MetadataReader};
+use super::{GIB, HomeImageCache};
+
+const BACKOFF: Duration = Duration::from_secs(60);
+const BACKUP_BUDGET: Duration = Duration::from_secs(45);
+// One charge per 128 MiB or part thereof. Even a tiny Session owns one
+// slot. The budget fits the largest allowed database plus its WAL.
+const SLOT_BYTES: u64 = 128 * 1024 * 1024;
+const STAGING_SLOTS: usize = 64;
+
+pub(super) struct BackupPolicy {
+    writer: SessionBackupWriter,
+    failed: Mutex<VecDeque<(RunId, Instant)>>,
+    // Only extraction takes this guard. Publishers keep the host flock
+    // alive until the last private directory has been dropped.
+    staging: tokio::sync::Mutex<Weak<Flock<File>>>,
+    slots: Arc<Semaphore>,
+    publisher: tokio::sync::Mutex<()>,
+}
+
+impl HomeImageCache {
+    /// Attach the API Runner's collector to its shared Home cache.
+    #[must_use]
+    pub fn with_session_backup(mut self, writer: SessionBackupWriter) -> Self {
+        self.session_backup = Some(Arc::new(BackupPolicy {
+            writer,
+            failed: Mutex::default(),
+            staging: tokio::sync::Mutex::default(),
+            slots: Arc::new(Semaphore::new(STAGING_SLOTS)),
+            publisher: tokio::sync::Mutex::default(),
+        }));
+        self
+    }
+}
+
+impl BackupPolicy {
+    pub(super) fn available_staging_bytes(&self) -> u64 {
+        self.slots.available_permits() as u64 * SLOT_BYTES
+    }
+
+    pub(super) fn recent_failure(&self, producer: RunId) -> bool {
+        self.failed
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .iter()
+            .rev()
+            .any(|(id, at)| *id == producer && at.elapsed() < BACKOFF)
+    }
+
+    fn failed(&self, producer: RunId) {
+        let mut failed = self
+            .failed
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if failed.len() == 128 {
+            failed.pop_front();
+        }
+        failed.push_back((producer, Instant::now()));
+    }
+}
+
+pub(super) struct BackupJob {
+    key: String,
+    metadata: HomeCacheMetadata,
+    thread_id: Uuid,
+    pub(super) producer: RunId,
+}
+
+pub(super) struct StagedSession {
+    dir: ScratchDir,
+    source: SessionSource,
+    bytes: u64,
+    _capacity: OwnedSemaphorePermit,
+    _owner: Arc<Flock<File>>,
+}
+
+#[derive(Debug, PartialEq)]
+pub(super) enum StageError {
+    Failed,
+    Busy,
+    Skipped,
+}
+
+#[derive(Debug, PartialEq)]
+enum BackupResult {
+    Committed,
+    Conflict,
+    Failed,
+    Expired,
+}
+
+#[derive(Default)]
+struct Transfer {
+    bytes: u64,
+    grants: u8,
+    puts: u8,
+}
+
+impl BackupJob {
+    /// Decode the optional hint from the same observation as the physical GC check.
+    pub(super) fn select(
+        cache: &HomeImageCache,
+        candidate: &GcCandidate,
+        bytes: &[u8],
+    ) -> Option<Self> {
+        let key = &candidate.cache_key;
+        let metadata = MetadataReader::Recheck
+            .parse(bytes, &cache.home_image_cache_metadata(key))
+            .ok()?;
+        metadata.business.session_source.as_ref()?;
+        if metadata.cache_scope != cache.inner.cache_scope
+            || !cache.metadata_matches_cache_key(key, &metadata)
+        {
+            return None;
+        }
+        let thread_id = Uuid::parse_str(metadata.reuse_key.strip_prefix("thread:")?).ok()?;
+        let producer = metadata.image_generation.parse().ok()?;
+        Some(Self {
+            key: key.clone(),
+            metadata,
+            thread_id,
+            producer,
+        })
+    }
+
+    /// GC has already checked the image against these bytes under the entry lock.
+    pub(super) fn matches_commit(&self, cache: &HomeImageCache, key: &str, bytes: &[u8]) -> bool {
+        self.key == key
+            && MetadataReader::Recheck
+                .parse(bytes, &cache.home_image_cache_metadata(key))
+                .is_ok_and(|m| m == self.metadata)
+    }
+
+    pub(super) async fn stage(&self, cache: &HomeImageCache) -> Result<StagedSession, StageError> {
+        let policy = cache.session_backup.as_ref().ok_or(StageError::Skipped)?;
+        if !cache.background_gc.is_active() || policy.recent_failure(self.producer) {
+            return Err(StageError::Skipped);
+        }
+        let result = self.extract(cache, policy).await;
+        #[cfg(test)]
+        if let Some(gate) = &cache.backup_staged_test_gate {
+            gate.enter_and_wait().await;
+        }
+        if let Err(reason) = &result {
+            if *reason == StageError::Failed {
+                policy.failed(self.producer);
+            }
+            tracing::warn!(?reason, "home cache session staging skipped");
+        }
+        result
+    }
+
+    async fn extract(
+        &self,
+        cache: &HomeImageCache,
+        policy: &BackupPolicy,
+    ) -> Result<StagedSession, StageError> {
+        let source = self
+            .metadata
+            .business
+            .session_source
+            .clone()
+            .ok_or(StageError::Skipped)?;
+        let mut staging = policy.staging.try_lock().map_err(|_| StageError::Busy)?;
+        let available = policy.available_staging_bytes();
+        if available == 0 {
+            return Err(StageError::Busy);
+        }
+        let root = cache.home_image_cache_dir().join(".session-backup");
+        let owner = if let Some(owner) = staging.upgrade() {
+            owner
+        } else {
+            let lock = try_acquire_or_busy(cache.inner.lock_dir.join("home-session-backup.lock"))
+                .await
+                .map_err(|_| StageError::Failed)?;
+            let TryLock::Acquired(lock) = lock else {
+                return Err(StageError::Busy);
+            };
+            // No live snapshot in any process can still use this namespace.
+            remove_home_cache_path_if_exists(&root)
+                .await
+                .map_err(|_| StageError::Failed)?;
+            let owner = Arc::new(lock);
+            *staging = Arc::downgrade(&owner);
+            owner
+        };
+        let scratch = self
+            .metadata
+            .current_image
+            .len
+            .min(MAX_EXTRACTED_SESSION_BYTES)
+            * 4
+            + GIB;
+        if !cache
+            .fs_stats()
+            .await
+            .is_ok_and(|s| s.available_bytes >= scratch)
+        {
+            return Err(StageError::Failed);
+        }
+        let image = cache
+            .entry_paths(&self.key)
+            .image(&self.metadata.image_generation)
+            .ok_or(StageError::Skipped)?;
+        let pin = PinnedImage::open_for_backup(&image, self.metadata.current_image.len)
+            .map_err(|_| StageError::Failed)?;
+        if pin.identity() != self.metadata.current_image {
+            return Err(StageError::Skipped);
+        }
+        #[cfg(test)]
+        if let Some(gate) = &cache.backup_pinned_test_gate {
+            gate.enter_and_wait().await;
+        }
+        let slots = policy.slots.clone();
+        // The single staging guard prevents another extraction spending the
+        // same free slots. Network work can only return capacity meanwhile.
+        tokio::task::spawn_blocking(move || {
+            runner_host::host_file::ensure_dir(
+                &root,
+                runner_host::host_file::DirMode::Private,
+                "session backup scratch",
+            )
+            .map_err(|_| StageError::Failed)?;
+            let (dir, bytes) = extract_pinned_session(pin, &image, &source, &root, available)
+                .map_err(|error| match error {
+                    HomeArchiveError::Archive(SessionArchiveError::StagingFull) => StageError::Busy,
+                    _ => StageError::Failed,
+                })?;
+            let capacity = slots
+                .try_acquire_many_owned(bytes.div_ceil(SLOT_BYTES) as u32)
+                .map_err(|_| StageError::Busy)?;
+            Ok(StagedSession {
+                dir,
+                source,
+                bytes,
+                _capacity: capacity,
+                _owner: owner,
+            })
+        })
+        .await
+        .map_err(|_| StageError::Failed)?
+    }
+
+    // No Home lookup after eviction. The API checks the exact producer on
+    // every grant and the object store checks the signed write condition.
+    pub(super) fn publish(self, cache: &HomeImageCache, staged: StagedSession) {
+        let Some(policy) = cache.session_backup.clone() else {
+            return;
+        };
+        let started = Instant::now();
+        let staged_bytes = staged.bytes;
+        let occupied_slots = STAGING_SLOTS - policy.slots.available_permits();
+        cache.inner.pressure_reclamation.io.spawn(async move {
+            let mut transfer = Transfer::default();
+            let result = self
+                .deliver(&policy, staged, &mut transfer, started + BACKUP_BUDGET)
+                .await;
+            if result != BackupResult::Committed {
+                tracing::error!(?result, "evicted home session backup was not confirmed");
+            }
+            tracing::info!(
+                ?result,
+                staged_bytes,
+                occupied_slots,
+                archive_bytes = transfer.bytes,
+                grant_requests = transfer.grants,
+                put_requests = transfer.puts,
+                elapsed_ms = started.elapsed().as_millis() as u64,
+                "home cache session backup completed"
+            );
+        });
+    }
+
+    async fn deliver(
+        &self,
+        policy: &BackupPolicy,
+        staged: StagedSession,
+        transfer: &mut Transfer,
+        deadline: Instant,
+    ) -> BackupResult {
+        let Ok(_publisher) = tokio::time::timeout_at(deadline, policy.publisher.lock()).await
+        else {
+            return BackupResult::Expired;
+        };
+        // A ready mutex can win the first poll even on an expired deadline.
+        if Instant::now() >= deadline {
+            return BackupResult::Expired;
+        }
+        // Always join accepted blocking work, including on a soft deadline.
+        let packed = tokio::task::spawn_blocking(move || {
+            let path = staged.dir.path();
+            let mut file = File::create_new(path.join("archive")).ok()?;
+            let export =
+                pack_extracted_session_archive(path, &staged.source, path, &mut file).ok()?;
+            Some((staged, export))
+        })
+        .await;
+        let Ok(Some((staged, export))) = packed else {
+            return BackupResult::Failed;
+        };
+        transfer.bytes = export.compressed_bytes;
+        if Instant::now() >= deadline {
+            return BackupResult::Expired;
+        }
+        tokio::time::timeout_at(
+            deadline,
+            self.upload(&policy.writer, &staged, &export.compressed_sha256, transfer),
+        )
+        .await
+        .unwrap_or(BackupResult::Expired)
+    }
+
+    async fn upload(
+        &self,
+        writer: &SessionBackupWriter,
+        staged: &StagedSession,
+        digest: &str,
+        transfer: &mut Transfer,
+    ) -> BackupResult {
+        for _ in 0..2 {
+            transfer.grants += 1;
+            let Some(grant) = writer
+                .authorize(
+                    self.thread_id,
+                    &self.metadata.profile_name,
+                    self.producer,
+                    transfer.bytes,
+                    digest,
+                )
+                .await
+            else {
+                return BackupResult::Failed;
+            };
+            let SessionUpload::Conditional(put) = grant else {
+                return BackupResult::Committed;
+            };
+            let Ok(file) = tokio::fs::File::open(staged.dir.path().join("archive")).await else {
+                return BackupResult::Failed;
+            };
+            transfer.puts += 1;
+            match put.put(file).await {
+                SessionPutResult::Committed => return BackupResult::Committed,
+                SessionPutResult::Conflict => return BackupResult::Conflict,
+                SessionPutResult::Uncertain => continue,
+                SessionPutResult::Failed => return BackupResult::Failed,
+            }
+        }
+        BackupResult::Failed
+    }
+}

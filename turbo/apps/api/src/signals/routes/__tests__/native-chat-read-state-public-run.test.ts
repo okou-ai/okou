@@ -216,7 +216,7 @@ test(
   "ios-notifications-001 dismisses archived reminders and restores their badge without changing read cursors",
   { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
   async () => {
-    const apns = await createApnsFixture(context);
+    const apns = createApnsFixture(context);
     const { member } = await readState();
     const owned = await member();
     const unread = await owned.completed("Check production logs");
@@ -491,7 +491,7 @@ test(
   "chat-callbacks.bdd-076 gives each iOS device a badge from its own acknowledged notification set",
   { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
   async () => {
-    const apns = await createApnsFixture(context);
+    const apns = createApnsFixture(context);
     const { member } = await readState();
     const owner = await member();
     const phone = await registerIosPush(context, owner.actor);
@@ -517,8 +517,8 @@ test(
     ) {
       const request = apns.requests
         .slice(from)
-        .filter(({ headers }) => {
-          return headers[":path"] === `/3/device/${token}`;
+        .filter(({ path }) => {
+          return path === `/3/device/${token}`;
         })
         .at(-1);
       expect(request?.payload).toMatchObject({

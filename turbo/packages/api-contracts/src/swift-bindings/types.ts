@@ -1,6 +1,9 @@
 import { boolean, object, type ZodType } from "zod";
 import { authContract } from "../contracts/auth";
-import { computerUseSessionHostsContract } from "../contracts/computer-use";
+import {
+  computerUseSessionHostsContract,
+  deviceNodeContract,
+} from "../contracts/computer-use";
 import {
   desktopUpdatesContract,
   desktopUpgradeRequiredSchema,
@@ -26,7 +29,7 @@ export interface SwiftTypeBinding {
  */
 export const swiftTypeBindings = [
   {
-    schema: computerUseSessionHostsContract.register.responses[200].pick({
+    schema: deviceNodeContract.register.responses[200].pick({
       connectionGeneration: true,
       hostId: true,
       v3Channel: true,
@@ -34,17 +37,17 @@ export const swiftTypeBindings = [
       irohRelayToken: true,
     }),
     swiftTypeName: "ComputerUseHostRegistration",
-    doc: ["`POST /api/computer-use/hosts/register` success body."],
+    doc: ["`POST /api/node-tunnel/v3/register` success body."],
   },
   {
-    schema: computerUseSessionHostsContract.state.responses[200].pick({
+    schema: deviceNodeContract.state.responses[200].pick({
       ok: true,
       hostId: true,
       irohRelays: true,
       irohRelayToken: true,
     }),
     swiftTypeName: "ComputerUseHostState",
-    doc: ["`POST /api/computer-use/hosts/:hostId/state` success body."],
+    doc: ["`POST /api/node-tunnel/v3/state` success body."],
   },
   {
     schema: computerUseSessionHostsContract.workspaces.responses[200],

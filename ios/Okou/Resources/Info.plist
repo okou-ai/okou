@@ -14,7 +14,7 @@
     <key>CFBundleVersion</key><string>$(CURRENT_PROJECT_VERSION)</string>
     <key>UIAppFonts</key>
     <array><string>Geist.ttf</string><string>GeistMono.ttf</string></array>
-    <key>UIBackgroundModes</key><array><string>remote-notification</string></array>
+    <key>UIBackgroundModes</key><array><string>audio</string><string>remote-notification</string></array>
     <key>APNsEnvironment</key><string>$(APS_ENVIRONMENT)</string>
     <key>NotificationAppGroup</key><string>group.ai.okou.ios</string>
     <key>ClerkKeychainAccessGroup</key><string>$(OKOU_CLERK_KEYCHAIN_ACCESS_GROUP)</string>
@@ -36,6 +36,7 @@
     </dict></array>
     <key>NSMicrophoneUsageDescription</key><string>Okou uses the microphone when you dictate a message.</string>
     <key>NSPhotoLibraryUsageDescription</key><string>Okou shows your recent photos and videos so you can attach them to a message.</string>
+    <key>NSLocalNetworkUsageDescription</key><string>Okou connects directly to your computer on the local network when you open its remote desktop or terminal.</string>
     <key>NSCameraUsageDescription</key><string>Okou uses the camera when you take a photo or scan a document to attach to a message.</string>
     <key>ITSAppUsesNonExemptEncryption</key><false/>
     <key>LSRequiresIPhoneOS</key><true/>

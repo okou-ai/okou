@@ -1,5 +1,98 @@
 # Changelog
 
+## [1.42.0](https://github.com/okou-ai/okou/compare/desktop-v1.41.1...desktop-v1.42.0) (2026-12-22)
+
+
+### Features
+
+* **desktop:** name new chrome tab groups after the task ([#58544](https://github.com/okou-ai/okou/issues/58544)) ([8bf6592](https://github.com/okou-ai/okou/commit/8bf6592b68ddb792d1b0c1b59321a9708e02c79a))
+
+### Release Dependencies
+
+* Release of `crates/okou-node`
+
+## [1.41.1](https://github.com/okou-ai/okou/compare/desktop-v1.41.0...desktop-v1.41.1) (2026-12-22)
+
+
+### Bug Fixes
+
+* **desktop:** keep log row separators horizontal ([#58518](https://github.com/okou-ai/okou/issues/58518)) ([16d1252](https://github.com/okou-ai/okou/commit/16d12520eaef31df5a4c68fe58c643e865758f7d))
+* **desktop:** transfer oversized chrome snapshots in chunks ([#58521](https://github.com/okou-ai/okou/issues/58521)) ([784752b](https://github.com/okou-ai/okou/commit/784752b30b0321d153ae579fc1d2e04acc7dc2d0))
+
+## [1.41.0](https://github.com/okou-ai/okou/compare/desktop-v1.40.0...desktop-v1.41.0) (2026-12-22)
+
+
+### Features
+
+* recognize restricted android node hosts across device directories ([#58417](https://github.com/okou-ai/okou/issues/58417)) ([35c7303](https://github.com/okou-ai/okou/commit/35c7303e6c0ef5cbfcd4bad4930e6d0d62d5253d))
+
+## [1.40.0](https://github.com/okou-ai/okou/compare/desktop-v1.39.1...desktop-v1.40.0) (2026-12-22)
+
+
+### Features
+
+* **desktop:** add scoped chrome actions and file transfers ([#58434](https://github.com/okou-ai/okou/issues/58434)) ([83126ff](https://github.com/okou-ai/okou/commit/83126ff52616ae1a35e4669333304a2c9176ce91))
+
+
+### Refactoring
+
+* **node:** switch hosts and thread pipes to the shared v3 protocol ([#58455](https://github.com/okou-ai/okou/issues/58455)) ([09d1e28](https://github.com/okou-ai/okou/commit/09d1e28a7c60460659813a0cbd210a29de40ec13))
+
+### Release Dependencies
+
+* Release of `crates/okou-node`
+
+## [1.39.1](https://github.com/okou-ai/okou/compare/desktop-v1.39.0...desktop-v1.39.1) (2026-12-22)
+
+
+### Bug Fixes
+
+* **desktop:** bundle the unpacked Chrome extension for developer mode ([#58415](https://github.com/okou-ai/okou/issues/58415)) ([56be0e4](https://github.com/okou-ai/okou/commit/56be0e42f5fadfed9d7c68819b7e41ef1f637875))
+
+### Release Dependencies
+
+* Release of `crates/okou-node`
+
+## [1.39.0](https://github.com/okou-ai/okou/compare/desktop-v1.38.0...desktop-v1.39.0) (2026-12-22)
+
+
+### Features
+
+* switch displays in live remote desktop sessions ([#58294](https://github.com/okou-ai/okou/issues/58294)) ([af57176](https://github.com/okou-ai/okou/commit/af571769e2510e3222a4be8b5cc419a45743a78c))
+
+### Release Dependencies
+
+* Release of `crates/okou-node`
+
+## [1.38.0](https://github.com/okou-ai/okou/compare/desktop-v1.37.4...desktop-v1.38.0) (2026-12-22)
+
+
+### Features
+
+* **desktop:** control selected chrome profiles through okou desktop ([#58272](https://github.com/okou-ai/okou/issues/58272)) ([7f1b4ce](https://github.com/okou-ai/okou/commit/7f1b4ce7da156d72b1eede6aa092b63bb0b9ed7e))
+
+### Release Dependencies
+
+* Release of `crates/okou-node`
+
+## [1.37.4](https://github.com/okou-ai/okou/compare/desktop-v1.37.3...desktop-v1.37.4) (2026-12-21)
+
+
+### Refactoring
+
+* **api:** make cloudflare workers the sole deployment and rollback target ([#58232](https://github.com/okou-ai/okou/issues/58232)) ([370a604](https://github.com/okou-ai/okou/commit/370a6040023eb2b0876713f95815048a40359b6d))
+* **node:** replace host polling with permission, session and output events ([#58115](https://github.com/okou-ai/okou/issues/58115)) ([b36b68b](https://github.com/okou-ai/okou/commit/b36b68bd48f627edd0a32455d1c4fc34e91e75d0))
+
+### Release Dependencies
+
+* Release of `crates/okou-node`
+
+## [1.37.3](https://github.com/okou-ai/okou/compare/desktop-v1.37.2...desktop-v1.37.3) (2026-12-21)
+
+### Release Dependencies
+
+* Release of `crates/okou-node`
+
 ## [1.37.2](https://github.com/okou-ai/okou/compare/desktop-v1.37.1...desktop-v1.37.2) (2026-12-21)
 
 

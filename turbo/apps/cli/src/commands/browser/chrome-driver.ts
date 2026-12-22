@@ -1,0 +1,253 @@
+import { WebSocket } from "ws";
+import {
+  array,
+  boolean,
+  type infer as Infer,
+  number,
+  object,
+  record,
+  strictObject,
+  string,
+  unknown as unknownValue,
+  uuid,
+} from "zod";
+
+const command = object({
+  id: number().int(),
+  sessionId: string().optional(),
+  method: string(),
+  params: record(string(), unknownValue()).default({}),
+});
+const response = object({
+  result: unknownValue().optional(),
+  error: string().optional(),
+  closed: boolean().optional(),
+});
+
+const blockSize = 384 * 1024;
+const snapshotChunk = strictObject({
+  snapshotId: uuid(),
+  offset: number().int().nonnegative(),
+  total: number()
+    .int()
+    .positive()
+    .max(16 * 1024 * 1024),
+  chunk: string().max(512 * 1024),
+  done: boolean(),
+});
+const snapshot = strictObject({ nodes: array(unknownValue()) });
+type Exchange = (request: unknown) => Promise<unknown>;
+
+// Protocol 2 extensions that predate chunking ignore the opt-in. The first
+// exchange still returns a normal CDP result for every small snapshot.
+async function exchangeCommand(
+  exchange: Exchange,
+  method: string,
+  params: Record<string, unknown>,
+): Promise<Infer<typeof response>> {
+  if (method !== "Accessibility.getFullAXTree")
+    return response.parse(await exchange({ method, params }));
+
+  const invalid = { error: "SNAPSHOT_INVALID" };
+  let raw = await exchange({
+    method,
+    params: { okouSnapshotChunks: true },
+  });
+  let transfer: { id: string; bytes: Buffer } | undefined;
+  let offset = 0;
+  for (;;) {
+    const reply = response.parse(raw);
+    if (reply.error || reply.closed) return reply;
+    if (!transfer && reply.result !== undefined) return reply;
+    const part = snapshotChunk.safeParse(raw);
+    if (!part.success) return invalid;
+    const { snapshotId, total, chunk, done } = part.data;
+    if (part.data.offset !== offset) return invalid;
+    transfer ??= { id: snapshotId, bytes: Buffer.alloc(total) };
+    if (transfer.id !== snapshotId || transfer.bytes.length !== total)
+      return invalid;
+    const block = Buffer.from(chunk, "base64");
+    if (
+      block.length !== Math.min(blockSize, total - offset) ||
+      block.toString("base64") !== chunk
+    )
+      return invalid;
+    block.copy(transfer.bytes, offset);
+    offset += block.length;
+    if (done !== (offset === total)) return invalid;
+    if (done) {
+      try {
+        const text = new TextDecoder("utf-8", { fatal: true }).decode(
+          transfer.bytes,
+        );
+        return { result: snapshot.parse(JSON.parse(text)) };
+      } catch {
+        return invalid;
+      }
+    }
+    raw = await exchange({
+      method: "Okou.readSnapshotChunk",
+      params: { snapshotId, offset },
+    });
+  }
+}
+
+// Never expose arbitrary debugger errors, which can contain private page data.
+function driverError(reason?: string) {
+  switch (reason) {
+    case "SNAPSHOT_TOO_LARGE":
+      return "SNAPSHOT_TOO_LARGE. The page snapshot exceeds 16 MiB.";
+    case "SNAPSHOT_EXPIRED":
+      return "SNAPSHOT_EXPIRED. Check the page and take a fresh snapshot.";
+    case "SNAPSHOT_INVALID":
+      return "SNAPSHOT_INVALID. Discarded an incomplete or invalid snapshot.";
+    case "Response exceeds the Chrome message limit":
+      return "The response exceeds the Chrome message limit. Check the extension version.";
+    default:
+      return "Action unavailable. Check the current page and do not replay uncertain input.";
+  }
+}
+
+const localSession = "okou-page";
+const targetId = "okou-target";
+
+// One driver sees one virtual target. Chrome never listens on a debugging
+// port. The extension independently validates every operation on its tab.
+export function connectChromeDriver(
+  ws: WebSocket,
+  origin: string,
+  exchange: Exchange,
+) {
+  let attached = false;
+  let location = origin;
+  const page = () => {
+    return {
+      targetId,
+      type: "page",
+      url: location,
+      title: "",
+      attached,
+      canAccessOpener: false,
+    };
+  };
+  function emit(method: string, params: unknown, sessionId?: string) {
+    ws.send(JSON.stringify({ method, params, sessionId }));
+  }
+  async function dispatch(raw: string) {
+    const { id, method, params, sessionId } = command.parse(JSON.parse(raw));
+    const reply = (result: unknown) => {
+      return ws.send(JSON.stringify({ id, sessionId, result }));
+    };
+    const reject = (reason?: string) => {
+      return ws.send(
+        JSON.stringify({
+          id,
+          sessionId,
+          error: {
+            code: -32000,
+            message: driverError(reason),
+          },
+        }),
+      );
+    };
+    if (method === "Browser.getVersion")
+      return reply({
+        protocolVersion: "1.3",
+        product: "Chrome",
+        userAgent: "Okou Chrome Extension",
+        revision: "",
+        jsVersion: "",
+      });
+    if (method === "Target.getTargets") return reply({ targetInfos: [page()] });
+    if (method === "Target.getTargetInfo") return reply({ targetInfo: page() });
+    if (method === "Target.getBrowserContexts")
+      return reply({ browserContextIds: [] });
+    if (method === "Target.setDiscoverTargets") {
+      if (params.discover) emit("Target.targetCreated", { targetInfo: page() });
+      return reply({});
+    }
+    if (method === "Target.attachToTarget" && params.targetId === targetId) {
+      if (!attached) {
+        attached = true;
+        emit("Target.attachedToTarget", {
+          targetInfo: page(),
+          sessionId: localSession,
+          waitingForDebugger: false,
+        });
+      }
+      return reply({ sessionId: localSession });
+    }
+    if (method === "Target.detachFromTarget" || method === "Browser.close") {
+      reply({});
+      ws.close();
+      return;
+    }
+    if (!attached || sessionId !== localSession) return reject();
+    if (
+      [
+        "Target.setAutoAttach",
+        "Runtime.runIfWaitingForDebugger",
+        "Network.enable",
+      ].includes(method)
+    )
+      return reply({});
+    if (["WebMCP.enable", "Okou.readSnapshotChunk"].includes(method))
+      return reject();
+    const result = await exchangeCommand(exchange, method, params);
+    if (result.error || result.closed) {
+      reject(result.error);
+      if (result.closed) ws.close();
+      return;
+    }
+    if (method === "Page.navigate") {
+      const { committed, ...navigation } = object({
+        committed: object({
+          id: string(),
+          url: string(),
+          loaderId: string(),
+        }).passthrough(),
+      })
+        .passthrough()
+        .parse(result.result);
+      location = committed.url;
+      reply(navigation);
+      emit("Target.targetInfoChanged", { targetInfo: page() });
+      emit(
+        "Page.frameNavigated",
+        { frame: committed, type: "Navigation" },
+        sessionId,
+      );
+      emit(
+        "Page.domContentEventFired",
+        { timestamp: performance.now() / 1000 },
+        sessionId,
+      );
+      emit(
+        "Page.loadEventFired",
+        { timestamp: performance.now() / 1000 },
+        sessionId,
+      );
+      emit("Page.frameStoppedLoading", { frameId: committed.id }, sessionId);
+      return;
+    }
+    reply(result.result);
+  }
+  let queue = Promise.resolve();
+  let queued = 0;
+  ws.on("message", (data) => {
+    if (++queued > 64) {
+      ws.terminate();
+      return;
+    }
+    queue = queue
+      .then(async () => {
+        if (ws.readyState === WebSocket.OPEN) await dispatch(data.toString());
+      })
+      .catch(() => {
+        ws.terminate();
+      })
+      .finally(() => {
+        queued--;
+      });
+  });
+}

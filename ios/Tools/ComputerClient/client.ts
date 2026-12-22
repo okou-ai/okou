@@ -1,23 +1,17 @@
 import { connectNodeTunnelV3 } from "@okouai/core/node-tunnel/v3/client";
 import { createIrohWasmDialer } from "@okouai/tunnel-wasm";
-import { runDesktopClient } from "../../../turbo/apps/platform/src/signals/remote-desktop-client";
-import { desktopControls } from "./desktop";
 import { runTerminal } from "./terminal";
 
 type Config = {
-  mode: "desktop" | "terminal";
   version: string;
-  watching: boolean;
   resume?: string;
   authorization: string;
   tunnel: string;
 };
 
-export type Command = {
+type Command = {
   action: string;
   value?: string;
-  x?: number;
-  y?: number;
 };
 
 declare global {
@@ -103,55 +97,18 @@ async function openStream(config: Config) {
   if (!grant || typeof grant !== "object") {
     throw new Error("Missing stream authorization");
   }
-  const target = config.mode === "terminal" ? "svc:terminal" : "svc:screen";
-  const grantId = credential(grant, "id");
-  const stream = await session.openStream(target, {
+  credential(grant, "id");
+  return session.openStream("svc:terminal", {
     signal,
     authorization: { ticket: credential(grant, "ticket") },
   });
-  return {
-    session,
-    stream,
-    grantId,
-    close,
-    // The viewer owns a single stream. A side stream cannot silently obtain
-    // a new ticket or extend the authorization of this document.
-    async ensureFresh() {
-      signal.throwIfAborted();
-      if (closed || welcome.ticketExp * 1000 <= Date.now()) {
-        throw new Error("Control session expired");
-      }
-    },
-  };
 }
 
 async function run(config: Config) {
-  const opened = await openStream(config);
+  const stream = await openStream(config);
   signal.throwIfAborted();
-  if (config.mode === "desktop") {
-    await runDesktopClient(
-      { ...opened, watching: config.watching, resolution: 1080 },
-      viewport,
-      { lifetime: signal, stop },
-      (phase, client) => {
-        if (!client) {
-          failure(phase);
-          return;
-        }
-        const controlling = phase === "controlling";
-        window.computerInput = desktopControls(
-          viewport,
-          client,
-          controlling,
-          signal,
-        );
-        show(phase);
-      },
-    );
-    return;
-  }
   await runTerminal({
-    stream: opened.stream,
+    stream,
     viewport,
     signal,
     resume: config.resume,

@@ -21,6 +21,7 @@ import ai.okou.android.state.rememberArtifactMediaOpened
 import ai.okou.android.state.rememberArtifactMediaPosition
 import ai.okou.android.state.rememberArtifactMediaSpeed
 import ai.okou.android.state.rememberArtifactPageHolder
+import ai.okou.android.web.LocalAuthenticatedWebOpener
 import android.text.format.Formatter
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
@@ -125,6 +126,8 @@ fun ArtifactReadingPreviewFrame(
     htmlViewport: ConversationHtmlViewport? = null,
     headerExtra: (@Composable ColumnScope.() -> Unit)? = null,
     afterHeader: (@Composable ColumnScope.() -> Unit)? = null,
+    structured: ArtifactStructuredText? = null,
+    active: Boolean = true,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
@@ -144,46 +147,53 @@ fun ArtifactReadingPreviewFrame(
                 ),
             contentAlignment = Alignment.TopCenter,
         ) {
-            Column(
-                Modifier.widthIn(max = 768.dp)
-                    .fillMaxWidth()
-                    .then(if (scrollEnabled) Modifier.verticalScroll(scrollState) else Modifier)
-                    .padding(
-                        start = horizontalInset,
-                        end = horizontalInset,
-                        top = 16.dp,
-                        bottom = 24.dp,
-                    ),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                if (header != null) {
-                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Icon(painterResource(header.icon), null, Modifier.size(20.dp))
+            DiffReadingArea(
+                (structured as? ArtifactStructuredText.Code)?.diff,
+                active,
+                scrollState,
+            ) { reading ->
+                Column(
+                    reading
+                        .widthIn(max = 768.dp)
+                        .fillMaxWidth()
+                        .then(if (scrollEnabled) Modifier.verticalScroll(scrollState) else Modifier)
+                        .padding(
+                            start = horizontalInset,
+                            end = horizontalInset,
+                            top = 16.dp,
+                            bottom = 24.dp,
+                        ),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    if (header != null) {
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Icon(painterResource(header.icon), null, Modifier.size(20.dp))
+                                Text(
+                                    header.title,
+                                    Modifier.semantics { heading() }
+                                        .testTag("artifact_preview_title")
+                                        .then(header.titleModifier),
+                                    style = MaterialTheme.typography.titleLarge,
+                                    color = colors.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
                             Text(
-                                header.title,
-                                Modifier.semantics { heading() }
-                                    .testTag("artifact_preview_title")
-                                    .then(header.titleModifier),
-                                style = MaterialTheme.typography.titleLarge,
-                                color = colors.onSurface,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
+                                header.metadata,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = colors.onSurfaceVariant,
                             )
+                            headerExtra?.invoke(this)
                         }
-                        Text(
-                            header.metadata,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = colors.onSurfaceVariant,
-                        )
-                        headerExtra?.invoke(this)
                     }
+                    afterHeader?.invoke(this)
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) { content() }
                 }
-                afterHeader?.invoke(this)
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) { content() }
             }
             if (feedback != null || shareSnackbar != null) {
                 ViewerActionFeedbackOverlay(
@@ -228,6 +238,7 @@ fun ArtifactPreview(
     val preview = source.preview
     val dates = rememberLocalActivityDates()
     val context = LocalContext.current
+    val authenticatedWebOpener = LocalAuthenticatedWebOpener.current
     val sourceFocus = remember { FocusRequester() }
     val inputMode = LocalInputModeManager.current
     val titleFocus = remember { FocusRequester() }
@@ -283,12 +294,12 @@ fun ArtifactPreview(
             val kind = stringResource(item.kind.label())
             val baseMetadata =
                 item.createdAt?.let {
-                    stringResource(UiR.string.artifact_metadata, kind, dates.timestamp(it))
+                    stringResource(UiR.string.okou_metadata, kind, dates.timestamp(it))
                 } ?: kind
             val metadata =
                 if (preview.access?.previewOnly == true) {
                     stringResource(
-                        UiR.string.artifact_metadata,
+                        UiR.string.okou_metadata,
                         baseMetadata,
                         stringResource(MediaR.string.artifact_preview_only),
                     )
@@ -322,6 +333,8 @@ fun ArtifactPreview(
                 .focusGroup(),
         scrollState = position,
         scrollEnabled = scrollEnabled,
+        structured = (preview?.content as? ArtifactContent.Text)?.structured,
+        active = active,
         htmlViewport = htmlViewport,
         headerExtra =
             sourceChat?.let { chat ->
@@ -336,7 +349,15 @@ fun ArtifactPreview(
                 {
                     OutlinedButton(
                         onClick = {
-                            if (active) browserFocus.launch(context, url, onBrowserLaunchFailure)
+                            if (active) {
+                                browserFocus.launch(
+                                    context,
+                                    url,
+                                    onBrowserLaunchFailure,
+                                    authenticatedWebOpener,
+                                    preview?.item?.title.orEmpty(),
+                                )
+                            }
                         },
                         modifier =
                             Modifier.focusRequester(browserFocusRequester)
@@ -354,7 +375,7 @@ fun ArtifactPreview(
                                 null,
                                 Modifier.size(ButtonDefaults.IconSize),
                             )
-                            Text(stringResource(MediaR.string.artifact_open_website))
+                            Text(stringResource(UiR.string.okou_action_open_in_browser))
                         }
                     }
                 }
@@ -393,7 +414,7 @@ private fun ArtifactSourceAction(
 ) {
     val name = source.title?.takeIf { it.isNotBlank() } ?: stringResource(UiR.string.composer_new)
     val label = stringResource(MediaR.string.artifact_view_source)
-    val description = stringResource(UiR.string.artifact_metadata, label, name)
+    val description = stringResource(UiR.string.okou_metadata, label, name)
     val accessibility =
         if (active) Modifier.semantics { contentDescription = description }
         else Modifier.clearAndSetSemantics { hideFromAccessibility() }

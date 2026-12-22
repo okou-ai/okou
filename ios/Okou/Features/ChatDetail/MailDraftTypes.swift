@@ -9,8 +9,10 @@ struct MailDraftAttempt: Equatable {
   var requiresReadback = false
   var error: String?
   var sentCount = 0
-  // A definite non-send rejection still requires a fresh read before explicit retry.
-  var sendWasRejected = false
+  var isReviewingGmail = false
+  var gmailReview: GmailSendReview?
+  // A rejection or paused approval still requires a fresh read before explicit retry.
+  var canRetryAfterRead = false
 }
 
 /// Atomic review state updated by full reads, streamed batch headers, and local mutations.
@@ -45,7 +47,10 @@ struct MailDraftReviewSnapshot: Equatable {
       self = .confirmed(nil)
       return (.deleted, false)
     }
-    let resetSource = draft != nil && draft?.status != nextSummary.status
+    let resetSource =
+      draft != nil
+      && (draft?.status != nextSummary.status
+        || (nextSummary.gmailReview != nil && summary != nextSummary))
     if resetSource { draft = nil }
     summary = nextSummary
     loadFailed = false
@@ -93,6 +98,31 @@ struct MailDraftPresentation: Equatable {
   var attempt = MailDraftAttempt()
 }
 
+/// Sheet selection follows verified rows unless the user has made an explicit choice.
+struct MailDraftBatchSelection {
+  private(set) var ids = Set<String>()
+  private var touched = Set<String>()
+
+  init() {}
+
+  init(remaining: Set<String>, members: [String]) {
+    ids = remaining
+    // Cached ready rows can disappear and return when the sheet refreshes its headers.
+    // Only the remaining IDs may be automatically selected when they become ready.
+    touched = Set(members).subtracting(remaining)
+  }
+
+  mutating func sync(ready: [String]) {
+    ids.formIntersection(ready)
+    ids.formUnion(ready.filter { !touched.contains($0) })
+  }
+
+  mutating func set(_ targets: Set<String>, selected: Bool) {
+    touched.formUnion(targets)
+    if selected { ids.formUnion(targets) } else { ids.subtract(targets) }
+  }
+}
+
 /// Aggregated summary of one server-side batch send operation, matching Web's `MailResult`.
 struct MailDraftBatchResult: Equatable {
   var succeeded = 0
@@ -101,6 +131,7 @@ struct MailDraftBatchResult: Equatable {
   var awaitingConfirmation = 0
   var skipped = 0
   var notStarted = 0
+  var deselected = Set<String>()
 
   var isClean: Bool {
     failed == 0 && awaitingConfirmation == 0 && notStarted == 0
@@ -177,12 +208,13 @@ struct MailDraftMutationFailure {
   let sendWasRejected: Bool
   let shouldReconcileRead: Bool
 
-  init(error: Error, sending: Bool) {
+  init(error: Error, sending: Bool, reviewedGmail: Bool = false) {
     let apiError = error as? APIClientError
     let status = apiError?.statusCode
     let code = apiError?.serverCode
     let rateLimited =
-      sending && code == MailDraftCardStore.rateLimitedCode && (status == 400 || status == 429)
+      sending && code == MailDraftCardStore.rateLimitedCode
+      && (status == 400 || status == 429 || (reviewedGmail && status == 409))
     isRateLimited = rateLimited
     if rateLimited {
       message = ChatRequestFailure.message(for: error)
@@ -267,5 +299,35 @@ final class MailDraftReadLimit: Sendable {
       return state.waiters.remove(at: index)
     }
     waiter?.continuation.resume(throwing: CancellationError())
+  }
+}
+
+extension ChatMailDraft.GmailReview {
+  var reviewNotice: String? {
+    switch self {
+    case .ready: nil
+    case .approval:
+      String(localized: "Google needs your approval to show this email.", table: "MailBatch")
+    case .trashing:
+      String(
+        localized: "Check Gmail to see whether this draft moved to Trash. Do not retry.",
+        table: "MailBatch")
+    case .trashed: String(localized: "Moved to Trash", table: "MailBatch")
+    }
+  }
+}
+
+extension ChatMailDraft {
+  var gmailURL: URL? {
+    var link = URLComponents(string: "https://mail.google.com/mail/")
+    link?.queryItems = [URLQueryItem(name: "authuser", value: from)]
+    if gmailReview == .trashed || gmailReview == .trashing {
+      link?.fragment = "trash"
+    } else if status == .sent, let gmailThreadId {
+      link?.fragment = "all/" + gmailThreadId
+    } else {
+      link?.fragment = "drafts"
+    }
+    return link?.url
   }
 }

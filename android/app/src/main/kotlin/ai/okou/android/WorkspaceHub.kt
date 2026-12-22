@@ -464,6 +464,7 @@ internal fun WorkspaceHubPane(
                 }
             val runningFrame = rememberRunningWaveFrame(computersPosition, cloudRunningKeys)
             ComputersCatalogBody(
+                model = computers,
                 state = computersState,
                 scope = computersDirectory.scope,
                 query = searchState.keyword,
@@ -489,7 +490,7 @@ internal fun WorkspaceHubPane(
                             )
                             ?.containsId(id) == true
                 },
-                waitingForWorkspace = computers == null,
+                workspaceReady = workspaceReady,
                 startupRecovery = toolStartupRecovery.takeIf { computerSelectedId == null || wide },
                 onClearQuery = clearQuery,
                 onScope = onSelectComputersScope,

@@ -1,5 +1,45 @@
 # Changelog
 
+## [0.37.2](https://github.com/okou-ai/okou/compare/runner-supervisor-v0.37.1...runner-supervisor-v0.37.2) (2026-12-22)
+
+
+### Performance Improvements
+
+* **runner:** reclaim temporary shared memory files before sandbox reuse ([#58451](https://github.com/okou-ai/okou/issues/58451)) ([35b1e38](https://github.com/okou-ai/okou/commit/35b1e386d560f99a016be6c119d9f5eed68921df))
+
+## [0.37.1](https://github.com/okou-ai/okou/compare/runner-supervisor-v0.37.0...runner-supervisor-v0.37.1) (2026-12-22)
+
+
+### Bug Fixes
+
+* **runner:** preserve sandbox dns and confirmed agent oom failure reasons ([#58423](https://github.com/okou-ai/okou/issues/58423)) ([e3850b6](https://github.com/okou-ai/okou/commit/e3850b68f289813fabbea1a7502673ca9043056f)) [#58416](https://github.com/okou-ai/okou/issues/58416)
+
+## [0.37.0](https://github.com/okou-ai/okou/compare/runner-supervisor-v0.36.4...runner-supervisor-v0.37.0) (2026-12-22)
+
+
+### Features
+
+* **runner:** stage sessions on home eviction and upload asynchronously ([#58075](https://github.com/okou-ai/okou/issues/58075)) ([85d4f8e](https://github.com/okou-ai/okou/commit/85d4f8e115b47114932850e4ea211bda32da9349))
+
+## [0.36.4](https://github.com/okou-ai/okou/compare/runner-supervisor-v0.36.3...runner-supervisor-v0.36.4) (2026-12-22)
+
+
+### Bug Fixes
+
+* **runner:** report expected balloon retention once at info ([#58337](https://github.com/okou-ai/okou/issues/58337)) ([ab5fbf5](https://github.com/okou-ai/okou/commit/ab5fbf52dee336a1e8926b84a155935b14072fc0))
+* **runner:** summarize missing storage fingerprints once per home cache scan ([#58293](https://github.com/okou-ai/okou/issues/58293)) ([6606815](https://github.com/okou-ai/okou/commit/66068157302a814eaecce15e6b67800bb0783221))
+
+## [0.36.3](https://github.com/okou-ai/okou/compare/runner-supervisor-v0.36.2...runner-supervisor-v0.36.3) (2026-12-21)
+
+## [0.36.2](https://github.com/okou-ai/okou/compare/runner-supervisor-v0.36.1...runner-supervisor-v0.36.2) (2026-12-21)
+
+
+### Bug Fixes
+
+* **runner:** report control heartbeat failures on run completion ([#58129](https://github.com/okou-ai/okou/issues/58129)) ([8bc00e1](https://github.com/okou-ai/okou/commit/8bc00e119d8bd7bf851d60492b507cd08f9e33e3))
+
+## [0.36.1](https://github.com/okou-ai/okou/compare/runner-supervisor-v0.36.0...runner-supervisor-v0.36.1) (2026-12-21)
+
 ## [0.36.0](https://github.com/okou-ai/okou/compare/runner-supervisor-v0.35.12...runner-supervisor-v0.36.0) (2026-12-20)
 
 

@@ -1,5 +1,5 @@
 import { command } from "ccstate";
-import { publishThreadListChanged } from "../external/realtime";
+import { publishThreadListChanged$ } from "../external/realtime";
 import { publishChatThreadMessageCreated$ } from "./chat-event-publication.service";
 
 /** Publish committed queue-first input to realtime clients and search. */
@@ -15,7 +15,7 @@ export const finalizeClaimedRunUserMessage$ = command(
   ): Promise<void> => {
     await set(publishChatThreadMessageCreated$, params, signal);
     signal.throwIfAborted();
-    await publishThreadListChanged(params);
+    await set(publishThreadListChanged$, params);
     signal.throwIfAborted();
   },
 );

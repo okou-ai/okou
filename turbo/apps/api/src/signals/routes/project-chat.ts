@@ -3,7 +3,6 @@ import { projectChatContract } from "@okouai/api-contracts/contracts/project-cha
 import { organizationAuthContext$ } from "../auth/auth-context";
 import { authRoute } from "../auth/auth-route";
 import { bodyResultOf, pathParamsOf } from "../context/request";
-import { personalProjectAccess$ } from "./projects";
 import { sendValidatedChatEvent$ } from "./chat-events";
 import {
   chatThreadDraft,
@@ -14,9 +13,6 @@ import type { RouteEntry } from "../route-entry";
 
 const missing = notFound("Project or conversation not found");
 const send$ = command(async ({ get, set }, signal: AbortSignal) => {
-  if (!get(personalProjectAccess$)) {
-    return missing;
-  }
   const body = await get(bodyResultOf(projectChatContract.send));
   signal.throwIfAborted();
   if (!body.ok) {
@@ -25,9 +21,6 @@ const send$ = command(async ({ get, set }, signal: AbortSignal) => {
   return await set(sendValidatedChatEvent$, { data: body.data }, signal);
 });
 const draft$ = computed(async (get) => {
-  if (!get(personalProjectAccess$)) {
-    return missing;
-  }
   const id = get(pathParamsOf(projectChatContract.draft)).id;
   const draft = await get(
     chatThreadDraft({
@@ -42,9 +35,6 @@ const draft$ = computed(async (get) => {
   return { status: 200 as const, body: draft };
 });
 const saveDraft$ = command(async ({ get, set }, signal: AbortSignal) => {
-  if (!get(personalProjectAccess$)) {
-    return missing;
-  }
   const id = get(pathParamsOf(projectChatContract.saveDraft)).id;
   const body = await get(bodyResultOf(projectChatContract.saveDraft));
   signal.throwIfAborted();
@@ -72,7 +62,7 @@ export const projectChatRoutes: readonly RouteEntry[] = [
     handler: authRoute(
       {
         requireOrganization: true,
-        requiredCapability: "chat-event:write",
+        agentAccess: true,
         oauthScope: "okou:chat:send",
       },
       send$,
@@ -81,14 +71,14 @@ export const projectChatRoutes: readonly RouteEntry[] = [
   {
     route: projectChatContract.draft,
     handler: authRoute(
-      { requireOrganization: true, requiredCapability: "chat-thread:read" },
+      { requireOrganization: true, agentAccess: true },
       draft$,
     ),
   },
   {
     route: projectChatContract.saveDraft,
     handler: authRoute(
-      { requireOrganization: true, requiredCapability: "chat-thread:write" },
+      { requireOrganization: true, agentAccess: true },
       saveDraft$,
     ),
   },

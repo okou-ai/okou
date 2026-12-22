@@ -1,8 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { string } from "zod";
 
 import {
-  workflowSummarySchema,
   workflowOwnerProfileSchema,
   githubPullRequestEventConfigSchema,
   googleCalendarEventCancelledEventConfigSchema,
@@ -388,39 +386,8 @@ describe("workflow update contract", () => {
   });
 });
 
-describe("workflow display-profile rollout compatibility", () => {
-  const workflow = {
-    id: "11111111-1111-4111-8111-111111111111",
-    name: "workflow",
-    displayName: null,
-    description: null,
-    visibility: "private",
-    ownerUserId: "user-owner",
-    createdAt: "2026-09-14T00:00:00.000Z",
-    canManage: true,
-    canPublish: true,
-    official: null,
-    importSource: null,
-  };
-
-  it("allows an old app's optional nullable fields to be omitted by a new API", () => {
-    const oldSummary = workflowSummarySchema.extend({
-      ownerUserDisplayName: string().nullable().optional(),
-      ownerUserImageUrl: string().nullable().optional(),
-    });
-    expect(oldSummary.parse(workflow).ownerUserId).toBe("user-owner");
-  });
-
-  it("allows a new app to read an older API's enriched response", () => {
-    expect(
-      workflowSummarySchema.parse({
-        ...workflow,
-        ownerUserDisplayName: "Older API",
-        ownerUserImageUrl: null,
-      }),
-    ).toEqual(workflow);
-    expect(
-      workflowOwnerProfileSchema.parse({ displayName: null, imageUrl: null }),
-    ).toEqual({ displayName: null, imageUrl: null });
-  });
+it("allows a workflow owner profile with unavailable display fields", () => {
+  expect(
+    workflowOwnerProfileSchema.parse({ displayName: null, imageUrl: null }),
+  ).toEqual({ displayName: null, imageUrl: null });
 });

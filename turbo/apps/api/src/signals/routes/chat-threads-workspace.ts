@@ -13,8 +13,8 @@ import { authRoute } from "../auth/auth-route";
 import { bodyResultOf, pathParamsOf } from "../context/request";
 import { db$ } from "../external/db";
 import {
-  publishChatThreadDetailChangedSafely,
-  publishThreadListChanged,
+  publishChatThreadDetailChangedSafely$,
+  publishThreadListChanged$,
 } from "../external/realtime";
 import { nowDate } from "../../lib/time";
 import { chatThreadOrganizationPredicate } from "../services/chat-thread-organization.service";
@@ -116,9 +116,12 @@ const updateWorkspaceInner$ = command(
       return notFound("Chat thread not found");
     }
 
-    await publishThreadListChanged({ userId: auth.userId, orgId: auth.orgId });
+    await set(publishThreadListChanged$, {
+      userId: auth.userId,
+      orgId: auth.orgId,
+    });
     signal.throwIfAborted();
-    await publishChatThreadDetailChangedSafely(auth, params.id);
+    await set(publishChatThreadDetailChangedSafely$, auth, params.id);
     signal.throwIfAborted();
 
     return {
@@ -214,14 +217,14 @@ const listRecentWorkspacesInner$ = command(
 const readAuth = {
   requireOrganization: true,
   missingOrganizationStatus: 401,
-  requiredCapability: "chat-thread:read",
+  agentAccess: true,
   oauthScope: "okou:chat:read",
 } as const;
 
 const writeAuth = {
   requireOrganization: true,
   missingOrganizationStatus: 401,
-  requiredCapability: "chat-thread:write",
+  agentAccess: true,
   oauthScope: "okou:chat:send",
 } as const;
 

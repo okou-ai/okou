@@ -5132,6 +5132,69 @@
       "when": 1797770264350,
       "tag": "1811_active_run_iroh_transport",
       "breakpoints": true
+    },
+    {
+      "idx": 1812,
+      "version": "7",
+      "when": 1797842562103,
+      "tag": "1812_drop_sandbox_lease_tables",
+      "breakpoints": true
+    },
+    {
+      "idx": 1813,
+      "version": "7",
+      "when": 1797852127399,
+      "tag": "1813_retire_built_in_skills",
+      "breakpoints": true
+    },
+    {
+      "idx": 1814,
+      "version": "7",
+      "when": 1797907500612,
+      "tag": "1814_collect_run_estimate_complexity",
+      "breakpoints": true
+    },
+    {
+      "idx": 1815,
+      "version": "7",
+      "when": 1797912576684,
+      "tag": "1815_thread_draft_indicator",
+      "breakpoints": true
+    },
+    {
+      "idx": 1816,
+      "version": "7",
+      "when": 1797917450754,
+      "tag": "1816_track_pending_recurring_schedule_input",
+      "breakpoints": true
+    },
+    {
+      "idx": 1817,
+      "version": "7",
+      "when": 1797920081212,
+      "tag": "1817_thread_run_followup",
+      "breakpoints": true
+    },
+    {
+      "idx": 1818,
+      "version": "7",
+      "when": 1797922566160,
+      "tag": "1818_pause_stranded_recurring_schedules",
+      "breakpoints": true
+    },
+    {
+      "idx": 1819,
+      "version": "7",
+      "when": 1797924017412,
+      "tag": "1819_smooth_ghost_rider",
+      "breakpoints": true
+    },
+    {
+      "idx": 1820,
+      "version": "7",
+      "when": 1797925833336,
+      "tag": "1820_workflow_cron_occurrence",
+      "breakpoints": true
     }
   ]
 }

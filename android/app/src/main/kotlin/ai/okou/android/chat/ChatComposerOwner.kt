@@ -33,6 +33,7 @@ import ai.okou.android.auth.WorkspaceIdentity
 import ai.okou.android.settings.DefaultModelOptions
 import ai.okou.android.settings.SubscriptionResetOutcome
 import android.net.Uri
+import android.util.LruCache
 import androidx.annotation.StringRes
 import java.io.File
 import java.io.IOException
@@ -133,6 +134,10 @@ internal class ChatComposerOwner(
     private val connections = mutableSetOf<Connection>()
     private val operations = mutableMapOf<String, Operation>()
     private val reads = mutableMapOf<AttachmentRead, DraftInput>()
+    // The wire document contains only clip IDs. Keep recent local timing through history sync.
+    private val sentVoiceDurations = LruCache<String, Int>(MaxVoiceClips)
+
+    fun sentVoiceSeconds(fileId: String): Int? = sentVoiceDurations.get(fileId)
 
     private var restoring: Job? = null
     private var contextJob: Job? = null
@@ -499,8 +504,13 @@ internal class ChatComposerOwner(
         }
     }
 
-    suspend fun prefillNew(connection: Connection, prefix: String): ComposerPrefillResult {
-        val target = ComposerTarget()
+    suspend fun prefillNew(
+        connection: Connection,
+        prefix: String,
+        computer: ComposerMentionTarget.Computer? = null,
+        projectId: String? = null,
+    ): ComposerPrefillResult {
+        val target = ComposerTarget(projectId = projectId)
         open(connection, target)?.join() ?: return ComposerPrefillResult.Unavailable
         val key = ServerDraftTarget().key
         draftSynchronizer.awaitIdle(key)
@@ -523,41 +533,34 @@ internal class ChatComposerOwner(
                 state.synchronization[key] != ComposerSync.Saved
         )
             return ComposerPrefillResult.Unavailable
-        beginNew(connection, null)
+        if (computer == null || state.entry(target).createdThreadId != null) {
+            beginNew(connection, projectId)
+        }
         val current = mutable.value
         val draft = current.draft(target)
+        val gap = draft?.takeIf { it.hasFeedback }?.normalizedTextGaps()?.first()
+        val text = gap?.text ?: current.entry(target).text
+        val mentions = gap?.mentions ?: current.mentions(target)
+        val existing = text.trimStart()
         val command = prefix.trimEnd()
-        if (draft != null && draft.hasFeedback) {
-            val firstGap = draft.normalizedTextGaps().first()
-            val existing = firstGap.text.trimStart()
-            val alreadyPrefilled =
+        val alreadyPrefilled =
+            if (computer != null) {
+                mentions.any {
+                    (it.target as? ComposerMentionTarget.Computer)?.deviceId == computer.deviceId
+                }
+            } else {
                 existing.startsWith(command) &&
                     (existing.length == command.length || existing[command.length].isWhitespace())
-            if (!alreadyPrefilled) {
-                editBlock(
-                    connection,
-                    target,
-                    firstGap.id,
-                    prefix + firstGap.text,
-                    firstGap.mentions.map { it.shiftedBy(prefix.length) },
-                )
             }
-            return ComposerPrefillResult.Ready
+        if (!alreadyPrefilled) {
+            val updated = buildList {
+                if (computer != null)
+                    add(ComposerInlineMention(0, computer.displayToken().length, computer))
+                mentions.mapTo(this) { it.shiftedBy(prefix.length) }
+            }
+            if (gap != null) editBlock(connection, target, gap.id, prefix + text, updated)
+            else edit(connection, target, prefix + text, updated)
         }
-        val text = current.entry(target).text
-        val existing = text.trimStart()
-        val alreadyPrefilled =
-            existing.startsWith(command) &&
-                (existing.length == command.length || existing[command.length].isWhitespace())
-        if (!alreadyPrefilled)
-            edit(
-                connection,
-                target,
-                prefix + text,
-                current.mentions(target).map {
-                    it.shiftedBy(prefix.length)
-                },
-            )
         return ComposerPrefillResult.Ready
     }
 
@@ -1681,6 +1684,12 @@ internal class ChatComposerOwner(
         val draft = journal.drafts[draftKey] ?: EditableComposerDraft()
         val uploaded = draft.attachments.filter { it.reference != null }
         val hasVoice = uploaded.any { it.voice }
+        if (hasVoice) {
+            for (clip in uploaded) {
+                val seconds = clip.voiceDurationSeconds ?: continue
+                sentVoiceDurations.put(checkNotNull(clip.reference).id, seconds)
+            }
+        }
         val attachments = uploaded.filterNot { it.voice }.map { checkNotNull(it.reference) }
         val hasPlainText = !entry.text.isBlankWebDraft()
         val hasText =

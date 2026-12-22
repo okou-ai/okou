@@ -2,7 +2,7 @@ package ai.okou.android.chat
 
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.definitivelyRejectedWrite
-import ai.okou.android.api.isAccessDeniedFailure
+import ai.okou.android.api.isAuthorizationLostFailure
 import ai.okou.android.api.isWorkspaceSessionFailure
 import ai.okou.android.api.readWithBoundedRetry
 import ai.okou.android.auth.WorkspaceFeatureSwitches
@@ -25,6 +25,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 
+private const val GoogleRemediation = "_googleOAuthRemediation"
 private const val RecentBatchMissLimit = 64
 
 /**
@@ -180,12 +181,6 @@ class MailDraftModel(
         val unavailable: Boolean = false,
     )
 
-    internal enum class BatchSendSwitchCheck {
-        Enabled,
-        Disabled,
-        Failed,
-    }
-
     data class BatchActionResult(
         val id: Long,
         val action: Write,
@@ -218,9 +213,8 @@ class MailDraftModel(
         val selectedIds: Set<String> = emptySet(),
         val openedBatch: Boolean = false,
         val confirmation: MailBatchConfirmation? = null,
-        val checkingBatchSwitch: Boolean = false,
-        val switchCheckFailed: Boolean = false,
-        val dismissBatchSendDisabled: Boolean = false,
+        val checkingGmailReview: Boolean = false,
+        val gmailReviewCheckFailed: Boolean = false,
     )
 
     data class DraftReviewState(
@@ -236,12 +230,6 @@ class MailDraftModel(
     private class BatchReviewStream(val job: Job) {
         var refreshPending = false
     }
-
-    data class Switches(
-        val batchEnabled: Boolean? = null,
-        val bounceEnabled: Boolean = false,
-        val failed: Boolean = false,
-    )
 
     data class Reconnect(
         val draftId: String,
@@ -271,8 +259,6 @@ class MailDraftModel(
     val batchReviews = mutableBatchReviews.asStateFlow()
     private val mutableDraftReviews = MutableStateFlow<Map<String, DraftReviewState>>(emptyMap())
     val draftReviews = mutableDraftReviews.asStateFlow()
-    private val mutableSwitches = MutableStateFlow(Switches())
-    val switches = mutableSwitches.asStateFlow()
     private val batchMisses = MutableStateFlow<Set<String>>(emptySet())
     internal val inlineImageCacheScope by lazy { UUID.randomUUID().toString() }
     private val marks = MutableStateFlow<Map<MailDraftProvider, MailProviderMark?>>(emptyMap())
@@ -292,11 +278,17 @@ class MailDraftModel(
     private val batchReviewNeedsRefresh = mutableSetOf<String>()
     private val reviewingBatches = mutableSetOf<String>()
     private val batchReviewGenerations = mutableMapOf<String, Long>()
+    private val reviewedSend = GmailReviewedSend(service::get, ::submitReviewed)
+    internal val gmailReviews = reviewedSend.reviews
+    private val pendingReads = mutableSetOf<String>()
+    private val openReviews = mutableSetOf<String>()
+    private val batchReservations = mutableSetOf<String>()
+    private var checkpoint: GmailBatchSelection? = null
+
+    internal fun chooseGmail(review: GmailReview, choice: GmailChoice) =
+        reviewedSend.choose(review, choice)
+
     private val unconfirmedWrites = mutableMapOf<String, PendingWrite>()
-    private var mountedSwitchObservers = 0
-    private var resumedSwitchObservers = 0
-    private var switchRead: Job? = null
-    private var pendingSwitchRead = false
     private var nextBatchResultId = 0L
 
     init {
@@ -323,34 +315,25 @@ class MailDraftModel(
         }
         scope.launch {
             featureSwitches.snapshot
-                .map { it["mailBatchSend"] to it["mailBounceStatus"] }
+                .map { it[GoogleRemediation] }
                 .distinctUntilChanged()
-                .collect { (batch, bounce) ->
-                    if (batch == null && bounce == null) return@collect
-                    mutableSwitches.update { current ->
-                        Switches(
-                            batchEnabled = batch ?: current.batchEnabled,
-                            bounceEnabled =
-                                when {
-                                    bounce == false -> false
-                                    resumedSwitchObservers > 0 && bounce != null -> bounce
-                                    else -> current.bounceEnabled
-                                },
-                            failed = if (batch != null && bounce != null) false else current.failed,
-                        )
+                .collect {
+                    if (it == false) {
+                        reviewedSend.stop()
+                        checkpoint = null
                     }
                 }
         }
     }
 
     fun onChatChanges(changes: ChatChanges) {
+        reviewedSend.changed(changes)
         if (
             !changes.resync &&
                 changes.mailDraftIds.isEmpty() &&
                 changes.mailConnectorSlugs.isEmpty()
         )
             return
-        if (changes.resync) refreshSwitches()
         visibleBatches.keys.toList().forEach { id ->
             val members = batchEntries.value[id]?.batch?.drafts.orEmpty()
             if (
@@ -447,94 +430,27 @@ class MailDraftModel(
             }
         }
 
-    fun mountSwitches() {
-        mountedSwitchObservers++
-    }
-
-    fun unmountSwitches() {
-        // A pause keeps mounted content. A new visit must confirm bounce visibility again.
-        if (--mountedSwitchObservers == 0) {
-            mutableSwitches.update { it.copy(bounceEnabled = false) }
-        }
-    }
-
-    fun observeSwitches(reviewing: Boolean = false) {
-        if (++resumedSwitchObservers == 1) {
-            refreshSwitches()
-        } else if (reviewing) {
-            retrySwitches()
-        }
-    }
-
-    fun stopObservingSwitches() {
-        if (--resumedSwitchObservers <= 0) {
-            resumedSwitchObservers = 0
-            pendingSwitchRead = false
-            switchRead?.cancel()
-            switchRead = null
-        }
-    }
-
-    fun retrySwitches() {
-        if (mutableSwitches.value.failed) refreshSwitches()
-    }
-
     fun isBatchUnavailable(id: String): Boolean =
         id in batchMisses.value || batchEntries.value[id]?.unavailable == true
 
     fun reviewLink(url: String, webOrigin: String, apiOrigin: String): MailReviewLink? =
         mailReviewLink(url, webOrigin, apiOrigin)?.takeUnless {
-            it is MailReviewLink.Batch &&
-                (mutableSwitches.value.batchEnabled == false || isBatchUnavailable(it.id))
+            it is MailReviewLink.Batch && isBatchUnavailable(it.id)
         }
-
-    private fun refreshSwitches() {
-        if (resumedSwitchObservers <= 0) return
-        if (switchRead?.isActive == true) {
-            pendingSwitchRead = true
-            return
-        }
-        val job =
-            scope.launch(start = CoroutineStart.LAZY) {
-                mutableSwitches.update { it.copy(failed = false) }
-                try {
-                    val enabled =
-                        readWithBoundedRetry({ resumedSwitchObservers > 0 }) {
-                            featureSwitches.read()
-                        }
-                    currentCoroutineContext().ensureActive()
-                    mutableSwitches.update {
-                        Switches(
-                            batchEnabled = "mailBatchSend" in enabled,
-                            bounceEnabled = "mailBounceStatus" in enabled,
-                        )
-                    }
-                } catch (error: ApiFailure) {
-                    currentCoroutineContext().ensureActive()
-                    val clearSwitches =
-                        error.isWorkspaceSessionFailure() || error.isAccessDeniedFailure()
-                    if (clearSwitches) pendingSwitchRead = false
-                    mutableSwitches.update {
-                        if (clearSwitches) Switches(failed = true) else it.copy(failed = true)
-                    }
-                    report(error)
-                } finally {
-                    if (switchRead === currentCoroutineContext()[Job]) {
-                        switchRead = null
-                        if (pendingSwitchRead) {
-                            pendingSwitchRead = false
-                            refreshSwitches()
-                        }
-                    }
-                }
-            }
-        switchRead = job
-        job.start()
-    }
 
     fun activateBatch(id: String, reviewing: Boolean = false) {
         if (reviewing) {
-            reviewingBatches += id
+            if (
+                reviewingBatches.add(id) &&
+                    featureSwitches.snapshot.value[GoogleRemediation] == true
+            ) {
+                checkpoint
+                    ?.takeIf { it.batchId == id && it.valid }
+                    ?.let { saved ->
+                        updateBatchReview(id) { it.copy(selectedIds = saved.ids) }
+                        checkpoint = null
+                    }
+            }
             if (batchEntries.value[id]?.batch != null) {
                 updateBatchReview(id) { if (it.openedBatch) it else it.copy(openedBatch = true) }
             }
@@ -577,7 +493,7 @@ class MailDraftModel(
         }
         clearBatchReviewStreaming(id)
         if (
-            mutableBatchReviews.value[id]?.checkingBatchSwitch != true &&
+            mutableBatchReviews.value[id]?.checkingGmailReview != true &&
                 mutableBatchActions.value[id]?.busy != true
         ) {
             batchEntries.update { it - id }
@@ -599,7 +515,7 @@ class MailDraftModel(
     fun setBatchFilter(batchId: String, filter: MailBatchFilter) {
         updateBatchReview(batchId) {
             if (it.filter == filter) it
-            else it.copy(filter = filter, requestedPage = 0, switchCheckFailed = false)
+            else it.copy(filter = filter, requestedPage = 0, gmailReviewCheckFailed = false)
         }
     }
 
@@ -614,7 +530,7 @@ class MailDraftModel(
         clearBatchActionResult(batchId)
         updateBatchReview(batchId) {
             val next = if (checked) it.selectedIds + draftId else it.selectedIds - draftId
-            it.copy(selectedIds = next, switchCheckFailed = false)
+            it.copy(selectedIds = next, gmailReviewCheckFailed = false)
         }
     }
 
@@ -627,7 +543,7 @@ class MailDraftModel(
         updateBatchReview(batchId) {
             val next =
                 if (selectAll) it.selectedIds + targetIds else it.selectedIds - targetIds.toSet()
-            it.copy(selectedIds = next, switchCheckFailed = false)
+            it.copy(selectedIds = next, gmailReviewCheckFailed = false)
         }
     }
 
@@ -641,67 +557,56 @@ class MailDraftModel(
         updateBatchReview(batchId) {
             it.copy(
                 confirmation = MailBatchConfirmation(action, drafts),
-                switchCheckFailed = false,
-                dismissBatchSendDisabled = false,
+                gmailReviewCheckFailed = false,
             )
         }
     }
 
     internal fun dismissBatchConfirmation(batchId: String) {
         updateExistingBatchReview(batchId) {
-            if (it.checkingBatchSwitch) it else it.copy(confirmation = null)
+            if (it.checkingGmailReview) it else it.copy(confirmation = null)
         }
     }
 
     internal fun confirmAndSendBatch(batchId: String) {
         val current = mutableBatchReviews.value[batchId] ?: return
         val confirmation = current.confirmation ?: return
-        if (confirmation.action != Write.Send || current.checkingBatchSwitch) return
+        if (confirmation.action != Write.Send || current.checkingGmailReview) return
         val confirmationIds = confirmation.drafts.map { it.first }
         val reviewedSnapshot = confirmation.drafts.toMap()
+        if (reviewedSnapshot.values.none { it.provider == MailDraftProvider.GMAIL }) {
+            updateExistingBatchReview(batchId) { it.copy(confirmation = null) }
+            sendBatch(batchId, confirmationIds, reviewedSnapshot)
+            return
+        }
         val generation = batchReviewGeneration(batchId)
         updateBatchReview(batchId) {
-            it.copy(
-                checkingBatchSwitch = true,
-                switchCheckFailed = false,
-                dismissBatchSendDisabled = false,
-            )
+            it.copy(checkingGmailReview = true, gmailReviewCheckFailed = false)
         }
         scope.launch {
             try {
-                when (confirmBatchSendEnabled()) {
-                    BatchSendSwitchCheck.Enabled -> {
-                        if (batchReviewGeneration(batchId) != generation) return@launch
-                        updateExistingBatchReview(batchId) {
-                            it.copy(confirmation = null, checkingBatchSwitch = false)
-                        }
-                        sendBatch(batchId, confirmationIds, reviewedSnapshot)
-                    }
-                    BatchSendSwitchCheck.Disabled -> {
-                        if (batchReviewGeneration(batchId) != generation) return@launch
-                        updateExistingBatchReview(batchId) {
-                            it.copy(
-                                confirmation = null,
-                                checkingBatchSwitch = false,
-                                dismissBatchSendDisabled = true,
-                            )
-                        }
-                    }
-                    BatchSendSwitchCheck.Failed -> {
-                        if (batchReviewGeneration(batchId) != generation) return@launch
-                        updateExistingBatchReview(batchId) {
-                            it.copy(
-                                confirmation = null,
-                                checkingBatchSwitch = false,
-                                switchCheckFailed = true,
-                            )
-                        }
-                    }
+                val reviewedGmail = GoogleRemediation in featureSwitches.read()
+                currentCoroutineContext().ensureActive()
+                if (batchReviewGeneration(batchId) != generation) return@launch
+                updateExistingBatchReview(batchId) {
+                    it.copy(confirmation = null, checkingGmailReview = false)
+                }
+                sendBatch(batchId, confirmationIds, reviewedSnapshot, reviewedGmail)
+            } catch (error: ApiFailure) {
+                currentCoroutineContext().ensureActive()
+                report(error)
+                if (batchReviewGeneration(batchId) != generation) return@launch
+                updateExistingBatchReview(batchId) {
+                    it.copy(
+                        confirmation = null,
+                        checkingGmailReview = false,
+                        gmailReviewCheckFailed = true,
+                    )
                 }
             } finally {
                 if (batchReviewGeneration(batchId) == generation) {
                     updateExistingBatchReview(batchId) {
-                        if (it.checkingBatchSwitch) it.copy(checkingBatchSwitch = false) else it
+                        if (it.checkingGmailReview) it.copy(checkingGmailReview = false) else it
                     }
                 }
                 releaseUnpinnedAfterBatchSendCheck(batchId, confirmationIds)
@@ -719,12 +624,14 @@ class MailDraftModel(
     }
 
     fun closeBatchReview(batchId: String) {
+        // Completing a pending choice can immediately resume the batch on the main thread.
+        batchReviewGenerations[batchId] = batchReviewGeneration(batchId) + 1L
+        reviewedSend.close(batchId = batchId)
         reviewingBatches.remove(batchId)
         batchReviewStarted.remove(batchId)
         batchReviewNeedsRefresh.remove(batchId)
         batchReviewStreams.remove(batchId)?.job?.cancel()
         clearBatchReviewStreaming(batchId)
-        batchReviewGenerations[batchId] = batchReviewGeneration(batchId) + 1L
         val previous = mutableBatchReviews.value[batchId]
         previous?.selectedDraftId?.let(::closeDraftReview)
         mutableBatchReviews.update { it - batchId }
@@ -753,10 +660,14 @@ class MailDraftModel(
     }
 
     fun closeDraftReview(id: String) {
+        openReviews.remove(id)
+        reviewedSend.close(id)
         mutableDraftReviews.update { if (id in it) it - id else it }
     }
 
     fun closeAllDraftReviews() {
+        openReviews.clear()
+        reviewedSend.close()
         if (mutableDraftReviews.value.isNotEmpty()) mutableDraftReviews.value = emptyMap()
     }
 
@@ -844,14 +755,14 @@ class MailDraftModel(
 
     private fun isPinnedByBatchSendCheck(draftId: String): Boolean =
         mutableBatchReviews.value.values.any { review ->
-            review.checkingBatchSwitch &&
+            review.checkingGmailReview &&
                 review.confirmation?.drafts?.any { it.first == draftId } == true
         }
 
     private fun releaseUnpinnedAfterBatchSendCheck(batchId: String, draftIds: List<String>) {
         if (
             batchId !in visibleBatches.keys &&
-                mutableBatchReviews.value[batchId]?.checkingBatchSwitch != true &&
+                mutableBatchReviews.value[batchId]?.checkingGmailReview != true &&
                 mutableBatchActions.value[batchId]?.busy != true
         ) {
             batchEntries.update { it - batchId }
@@ -930,34 +841,6 @@ class MailDraftModel(
             if (current.busy || current.result == null) actions else actions - batchId
         }
     }
-
-    internal suspend fun confirmBatchSendEnabled(): BatchSendSwitchCheck =
-        try {
-            val enabled = featureSwitches.read()
-            currentCoroutineContext().ensureActive()
-            val batchEnabled = "mailBatchSend" in enabled
-            val bounceEnabled = "mailBounceStatus" in enabled
-            mutableSwitches.update { current ->
-                Switches(
-                    batchEnabled = batchEnabled,
-                    bounceEnabled =
-                        when {
-                            !bounceEnabled -> false
-                            resumedSwitchObservers > 0 -> true
-                            else -> current.bounceEnabled
-                        },
-                )
-            }
-            if (batchEnabled) BatchSendSwitchCheck.Enabled else BatchSendSwitchCheck.Disabled
-        } catch (error: ApiFailure) {
-            currentCoroutineContext().ensureActive()
-            if (error.isWorkspaceSessionFailure() || error.isAccessDeniedFailure()) {
-                pendingSwitchRead = false
-                mutableSwitches.update { Switches(failed = true) }
-            }
-            report(error)
-            BatchSendSwitchCheck.Failed
-        }
 
     private fun refreshBatch(id: String) {
         if (isBatchUnavailable(id) || id !in visibleBatches.keys || id in pausedBatches) return
@@ -1708,6 +1591,29 @@ class MailDraftModel(
         report(error)
     }
 
+    internal fun requestRead(id: String, draft: MailDraft) {
+        if (
+            draft.gmailReview != GmailReviewState.APPROVAL ||
+                mutable.value[id]?.draft != draft ||
+                id in unconfirmedWrites ||
+                id in openReviews ||
+                !pendingReads.add(id)
+        )
+            return
+        cancelRead(id)
+        scope.launch {
+            try {
+                val result = reviewedSend.review(id, draft, null, GmailAction.Read)
+                if (result != null && mutable.value[id]?.draft == draft) acceptRead(id, result)
+            } catch (error: ApiFailure) {
+                currentCoroutineContext().ensureActive()
+                readFailure(id, error)
+            } finally {
+                pendingReads.remove(id)
+            }
+        }
+    }
+
     internal fun send(id: String, reviewed: MailDraft) = mutate(id, reviewed, sending = true)
 
     internal fun delete(id: String, reviewed: MailDraft) {
@@ -1719,10 +1625,17 @@ class MailDraftModel(
         batchId: String,
         ids: List<String>,
         reviewed: Map<String, MailReviewDraft> = emptyMap(),
+        reviewedGmail: Boolean = featureSwitches.snapshot.value[GoogleRemediation] == true,
     ) {
         if (ids.isEmpty() || mutableBatchActions.value[batchId]?.busy == true) return
         val members =
             batchEntries.value[batchId]?.batch?.drafts?.associateBy { it.mailDraftId }.orEmpty()
+        val sequential =
+            reviewedGmail &&
+                ids.any {
+                    (reviewed[it] ?: batchRowReview(batchId, it)?.summary)?.provider ==
+                        MailDraftProvider.GMAIL
+                }
         val activeIds = mutableListOf<String>()
         val clearedIds = linkedSetOf<String>()
         var skipped = 0
@@ -1732,7 +1645,11 @@ class MailDraftModel(
             val expected = reviewed[id]
             val changed = expected != null && current?.summary != expected
             if (
-                current != null && !changed && current.canSend && effective == MailDraftStatus.DRAFT
+                id !in batchReservations &&
+                    current != null &&
+                    !changed &&
+                    current.canSend &&
+                    effective == MailDraftStatus.DRAFT
             ) {
                 activeIds += id
             } else {
@@ -1766,11 +1683,19 @@ class MailDraftModel(
             batchReviewNeedsRefresh += batchId
             clearBatchReviewStreaming(batchId)
         }
+        val generation = batchReviewGeneration(batchId)
+        val confirmed = activeIds.associateWith {
+            reviewed[it] ?: batchRowReview(batchId, it)?.summary
+        }
+        if (sequential) batchReservations += activeIds
         for (id in activeIds) {
             mutable.value[id]?.let { put(id, it.copy(writing = Write.Send, error = null)) }
-            updateBatchMemberReview(batchId, id) { it.copy(writing = Write.Send, error = null) }
+            if (sequential)
+                updateAllBatchMemberReviews(id) { it.copy(writing = Write.Send, error = null) }
+            else
+                updateBatchMemberReview(batchId, id) { it.copy(writing = Write.Send, error = null) }
             cancelRead(id)
-            unconfirmedWrites[id] = PendingWrite.Send
+            if (!sequential) unconfirmedWrites[id] = PendingWrite.Send
         }
         mutableBatchActions.update {
             it +
@@ -1789,10 +1714,48 @@ class MailDraftModel(
             val refreshIds = linkedSetOf<String>()
             val suppressPendingRefresh = linkedSetOf<String>()
             try {
-                val response = service.sendBatch(activeIds)
-                val byId = response.results.associateBy { it.mailDraftId.lowercase() }
-                for (id in activeIds) {
-                    val item = byId[id.lowercase()]
+                val byId =
+                    if (sequential) null
+                    else
+                        service.sendBatch(activeIds).results.associateBy {
+                            it.mailDraftId.lowercase()
+                        }
+                for ((index, id) in activeIds.withIndex()) {
+                    val item =
+                        if (byId != null) byId[id.lowercase()]
+                        else {
+                            if (
+                                batchReviewGeneration(batchId) != generation ||
+                                    authFailed ||
+                                    rateLimited ||
+                                    featureSwitches.snapshot.value[GoogleRemediation] != true
+                            ) {
+                                notStarted += activeIds.size - index
+                                break
+                            }
+                            updateBatchProgress(batchId, index, activeIds.size)
+                            checkpoint = GmailBatchSelection(batchId, activeIds.drop(index).toSet())
+                            try {
+                                sendMember(batchId, id, confirmed[id], generation)
+                            } catch (error: ApiFailure) {
+                                currentCoroutineContext().ensureActive()
+                                authFailed = error.isAuthorizationLostFailure()
+                                report(error)
+                                when {
+                                    error.isMailRateLimited() ->
+                                        MailDraftBatchSendResult(
+                                            id,
+                                            MailDraftBatchSendOutcome.RATE_LIMITED,
+                                        )
+                                    id !in unconfirmedWrites || error.rejectsReviewedSend() ->
+                                        MailDraftBatchSendResult(
+                                            id,
+                                            MailDraftBatchSendOutcome.FAILED,
+                                        )
+                                    else -> null
+                                }
+                            }
+                        }
                     when (item?.outcome) {
                         MailDraftBatchSendOutcome.SENT -> {
                             unconfirmedWrites.remove(id)
@@ -1898,8 +1861,7 @@ class MailDraftModel(
                         rateLimited = true
                     }
                     error.isDefinitivelyRejectedMailWrite() -> {
-                        authFailed =
-                            error.isWorkspaceSessionFailure() || error.isAccessDeniedFailure()
+                        authFailed = error.isAuthorizationLostFailure()
                         for (id in activeIds) {
                             unconfirmedWrites.remove(id)
                             setMemberError(batchId, id, Error.WriteRejected)
@@ -1919,6 +1881,14 @@ class MailDraftModel(
                     }
                 }
             } finally {
+                if (sequential) {
+                    batchReservations.removeAll(activeIds.toSet())
+                    if (
+                        batchReviewGeneration(batchId) == generation &&
+                            checkpoint?.batchId == batchId
+                    )
+                        checkpoint = null
+                }
                 for (id in activeIds) {
                     finishWrite(
                         id,
@@ -1961,6 +1931,84 @@ class MailDraftModel(
                 }
             }
         }
+    }
+
+    private suspend fun submitReviewed(
+        id: String,
+        messageId: String,
+        answer: GmailAnswer?,
+        action: GmailAction,
+    ): GmailSendResult {
+        when (action) {
+            GmailAction.Send -> unconfirmedWrites[id] = PendingWrite.Send
+            GmailAction.Trash -> unconfirmedWrites[id] = PendingWrite.Delete
+            GmailAction.Read -> return service.reviewGmail(id, messageId, answer, action)
+        }
+        val result = service.reviewGmail(id, messageId, answer, action)
+        // Prompts and declines complete without a write.
+        if (result !is GmailSendResult.Updated) unconfirmedWrites.remove(id)
+        return result
+    }
+
+    private suspend fun sendDirect(id: String): MailDraft {
+        unconfirmedWrites[id] = PendingWrite.Send
+        return service.send(id)
+    }
+
+    private suspend fun sendMember(
+        batchId: String,
+        id: String,
+        expected: MailReviewDraft?,
+        generation: Long,
+    ): MailDraftBatchSendResult {
+        val cached = mutable.value[id]?.draft
+        val fresh =
+            cached?.takeIf { it.gmailReview == GmailReviewState.READY }
+                ?: permits.withPermit { service.get(id) }
+        currentCoroutineContext().ensureActive()
+        val member =
+            batchEntries.value[batchId]?.batch?.drafts?.firstOrNull { it.mailDraftId == id }
+        if (
+            batchReviewGeneration(batchId) != generation ||
+                featureSwitches.snapshot.value[GoogleRemediation] != true
+        )
+            return MailDraftBatchSendResult(id, MailDraftBatchSendOutcome.NOT_STARTED)
+        if (
+            fresh.toReviewDraft() != expected ||
+                cached != null && cached != fresh ||
+                member?.status != MailDraftStatus.DRAFT ||
+                !Entry(fresh).canSend ||
+                fresh.provider == MailDraftProvider.GMAIL && fresh.gmailMessageId.isNullOrBlank()
+        ) {
+            acceptRead(id, fresh)
+            if (fresh.status == MailDraftStatus.DRAFT)
+                setMemberError(batchId, id, Error.ReviewChanged)
+            return MailDraftBatchSendResult(id, MailDraftBatchSendOutcome.SKIPPED)
+        }
+        val result =
+            if (fresh.provider == MailDraftProvider.GMAIL)
+                reviewedSend.review(id, fresh, batchId, GmailAction.Send)
+            else sendDirect(id)
+        val outcome =
+            when (result?.status) {
+                null ->
+                    if (batchReviewGeneration(batchId) != generation)
+                        MailDraftBatchSendOutcome.NOT_STARTED
+                    else MailDraftBatchSendOutcome.SKIPPED
+                MailDraftStatus.SENT -> MailDraftBatchSendOutcome.SENT
+                MailDraftStatus.QUEUED -> MailDraftBatchSendOutcome.QUEUED
+                MailDraftStatus.DELETED -> MailDraftBatchSendOutcome.DELETED
+                MailDraftStatus.DRAFT -> {
+                    if (!result.needsReconnect && result != fresh) {
+                        unconfirmedWrites.remove(id)
+                        acceptRead(id, result)
+                        setMemberError(batchId, id, Error.ReviewChanged)
+                        MailDraftBatchSendOutcome.SKIPPED
+                    } else MailDraftBatchSendOutcome.SENDING
+                }
+                MailDraftStatus.SENDING -> MailDraftBatchSendOutcome.SENDING
+            }
+        return MailDraftBatchSendResult(id, outcome, result)
     }
 
     internal fun discardBatch(
@@ -2031,6 +2079,7 @@ class MailDraftModel(
                         total = activeIds.size,
                     ))
         }
+        val generation = batchReviewGeneration(batchId)
         scope.launch {
             var discarded = 0
             var failed = 0
@@ -2063,11 +2112,38 @@ class MailDraftModel(
                         updateBatchProgress(batchId, index, activeIds.size)
                         continue
                     }
-                    unconfirmedWrites[id] = PendingWrite.Delete
                     var stopLoop = false
                     var allowPendingRefresh = true
                     try {
-                        service.delete(id)
+                        if (summary.gmailReview != null) {
+                            val fresh =
+                                mutable.value[id]?.draft ?: permits.withPermit { service.get(id) }
+                            currentCoroutineContext().ensureActive()
+                            if (batchReviewGeneration(batchId) != generation) {
+                                notStarted++
+                                stopLoop = true
+                            } else if (
+                                fresh.toReviewDraft() != (reviewed[id] ?: summary) ||
+                                    fresh.gmailReview != GmailReviewState.READY ||
+                                    !Entry(fresh).canDelete
+                            ) {
+                                acceptRead(id, fresh)
+                                setMemberError(batchId, id, Error.ReviewChanged)
+                                skipped++
+                            } else {
+                                val result =
+                                    reviewedSend.review(id, fresh, batchId, GmailAction.Trash)
+                                if (result != null) acceptRead(id, result)
+                                if (result?.gmailReview == GmailReviewState.TRASHED) discarded++
+                                else skipped++
+                                stopLoop = batchReviewGeneration(batchId) != generation
+                            }
+                            clearedIds += id
+                            allowPendingRefresh = false
+                        } else {
+                            unconfirmedWrites[id] = PendingWrite.Delete
+                            service.delete(id)
+                        }
                         if (summary.provider == MailDraftProvider.OUTLOOK) {
                             unconfirmedWrites[id] = PendingWrite.OutlookDeleteAcknowledged
                             try {
@@ -2103,15 +2179,14 @@ class MailDraftModel(
                                         allowPendingRefresh = false
                                         stopLoop = true
                                     }
-                                    error.isWorkspaceSessionFailure() ||
-                                        error.isAccessDeniedFailure() -> {
+                                    error.isAuthorizationLostFailure() -> {
                                         authStopped = true
                                         allowPendingRefresh = false
                                         stopLoop = true
                                     }
                                 }
                             }
-                        } else {
+                        } else if (summary.gmailReview == null) {
                             unconfirmedWrites.remove(id)
                             val loadedDraft = mutable.value[id]?.draft
                             if (loadedDraft != null) {
@@ -2140,7 +2215,7 @@ class MailDraftModel(
                                 rateLimited = true
                                 stopLoop = true
                             }
-                            error.isWorkspaceSessionFailure() || error.isAccessDeniedFailure() -> {
+                            error.isAuthorizationLostFailure() -> {
                                 unconfirmedWrites.remove(id)
                                 setMemberError(batchId, id, Error.WriteRejected)
                                 allowPendingRefresh = false
@@ -2149,7 +2224,9 @@ class MailDraftModel(
                                 report(error)
                                 stopLoop = true
                             }
-                            error.isDefinitivelyRejectedMailWrite() -> {
+                            (if (summary.gmailReview != null)
+                                id !in unconfirmedWrites || error.rejectsReviewedSend()
+                            else error.isDefinitivelyRejectedMailWrite()) -> {
                                 unconfirmedWrites.remove(id)
                                 setMemberError(batchId, id, Error.WriteRejected)
                                 allowPendingRefresh = false
@@ -2231,7 +2308,7 @@ class MailDraftModel(
         }
         if (
             batchId !in visibleBatches.keys &&
-                mutableBatchReviews.value[batchId]?.checkingBatchSwitch != true
+                mutableBatchReviews.value[batchId]?.checkingGmailReview != true
         ) {
             batchEntries.update { it - batchId }
             if (batchId !in reviewingBatches) {
@@ -2271,16 +2348,27 @@ class MailDraftModel(
     private fun mutate(id: String, reviewed: MailDraft, sending: Boolean) {
         val current = mutable.value[id] ?: return
         val allowed = if (sending) current.canSend else current.canDelete
-        if (current.draft != reviewed || !allowed || id in mutableRetrying.value) return
+        if (
+            current.draft != reviewed ||
+                !allowed ||
+                id in mutableRetrying.value ||
+                id in batchReservations
+        )
+            return
+        if (sending || reviewed.gmailReview != null) openReviews += id
         val writing = if (sending) Write.Send else Write.Delete
         put(id, current.copy(writing = writing, error = null))
         updateAllBatchMemberReviews(id) { it.copy(writing = writing, error = null) }
         cancelRead(id)
         scope.launch {
+            var gmailReview = false
             try {
                 val fresh =
                     try {
-                        permits.withPermit { service.get(id) }
+                        // Google can grant one read. The reviewed endpoints verify this exact
+                        // revision.
+                        if (reviewed.gmailReview == GmailReviewState.READY) reviewed
+                        else permits.withPermit { service.get(id) }
                     } catch (error: ApiFailure) {
                         currentCoroutineContext().ensureActive()
                         readFailure(id, error)
@@ -2298,9 +2386,41 @@ class MailDraftModel(
                     }
                     return@launch
                 }
-                if (sending) {
-                    unconfirmedWrites[id] = PendingWrite.Send
-                    val result = service.send(id)
+                if (sending || fresh.gmailReview != null) {
+                    gmailReview =
+                        fresh.gmailReview != null ||
+                            fresh.provider == MailDraftProvider.GMAIL &&
+                                (featureSwitches.snapshot.value[GoogleRemediation]
+                                    ?: (GoogleRemediation in featureSwitches.read()))
+                    if (gmailReview && id !in openReviews) return@launch
+                    if (gmailReview && fresh.gmailMessageId.isNullOrBlank()) {
+                        put(id, Entry(fresh, Error.ReviewChanged, writing = writing))
+                        return@launch
+                    }
+                    val result =
+                        if (gmailReview)
+                            reviewedSend.review(
+                                id,
+                                fresh,
+                                null,
+                                if (sending) GmailAction.Send else GmailAction.Trash,
+                            )
+                        else sendDirect(id)
+                    if (result == null) {
+                        unconfirmedWrites.remove(id)
+                        return@launch
+                    }
+                    if (
+                        gmailReview &&
+                            result.status == MailDraftStatus.DRAFT &&
+                            result != fresh &&
+                            !result.needsReconnect
+                    ) {
+                        unconfirmedWrites.remove(id)
+                        acceptRead(id, result)
+                        put(id, Entry(result, Error.ReviewChanged, writing = writing))
+                        return@launch
+                    }
                     if (result.needsReconnect && result.status == MailDraftStatus.DRAFT) {
                         unconfirmedWrites.remove(id)
                     }
@@ -2327,6 +2447,11 @@ class MailDraftModel(
                     }
                 }
             } catch (error: ApiFailure) {
+                if (gmailReview && id !in unconfirmedWrites) {
+                    currentCoroutineContext().ensureActive()
+                    readFailure(id, error)
+                    return@launch
+                }
                 val latest = mutable.value[id] ?: current
                 val temporaryFailure =
                     when {
@@ -2335,7 +2460,11 @@ class MailDraftModel(
                             Error.SendTemporarilyRejected
                         else -> null
                     }
-                if (temporaryFailure != null || error.isDefinitivelyRejectedMailWrite()) {
+                if (
+                    temporaryFailure != null ||
+                        (if (gmailReview) error.rejectsReviewedSend()
+                        else error.isDefinitivelyRejectedMailWrite())
+                ) {
                     unconfirmedWrites.remove(id)
                 }
                 val message =
@@ -2343,7 +2472,7 @@ class MailDraftModel(
                         ?: temporaryFailure
                         ?: Error.WriteRejected
                 val sessionFailure = error.isWorkspaceSessionFailure()
-                val clearCached = sessionFailure || error.isAccessDeniedFailure()
+                val clearCached = error.isAuthorizationLostFailure()
                 val forbidden = !sessionFailure && clearCached
                 if (clearCached) drafts.clearPending(id)
                 put(
@@ -2365,6 +2494,7 @@ class MailDraftModel(
                 // A confirmed temporary provider failure doesn't need its own readback.
                 if (temporaryFailure == null && !clearCached) drafts.requestPending(id)
             } finally {
+                openReviews.remove(id)
                 finishWrite(id)
             }
         }
@@ -2390,6 +2520,9 @@ private fun ApiFailure.isMailRateLimited(): Boolean =
 
 private fun ApiFailure.isMailSendTemporarilyRejected(): Boolean =
     this is ApiFailure.Http && status == 400 && code == "MAIL_SEND_TEMPORARILY_REJECTED"
+
+private fun ApiFailure.rejectsReviewedSend(): Boolean =
+    this is ApiFailure.Http && status in setOf(400, 401, 403, 404) || isWorkspaceSessionFailure()
 
 private fun ApiFailure.isDefinitivelyRejectedMailWrite(): Boolean =
     definitivelyRejectedWrite() || this is ApiFailure.Http && status == 409

@@ -82,6 +82,8 @@ class ChatComposerModel(
 
     internal fun isVoiceAuthorized(): Boolean = connection.current()
 
+    internal fun sentVoiceSeconds(fileId: String): Int? = owner.sentVoiceSeconds(fileId)
+
     internal fun reportVoiceFailure(error: Exception): Boolean {
         if (!connection.current() || !error.isWorkspaceSessionFailure()) return false
         connection.onFailure(error)
@@ -205,6 +207,16 @@ class ChatComposerModel(
 
     internal suspend fun prefillNew(prefix: String): ComposerPrefillResult =
         owner.prefillNew(connection, prefix)
+
+    internal suspend fun prefillComputer(
+        id: String,
+        name: String,
+        projectId: String?,
+    ): ComposerPrefillResult {
+        val computer = ComposerMentionTarget.Computer(id, name)
+        if (!computer.isValidMention()) return ComposerPrefillResult.Unavailable
+        return owner.prefillNew(connection, computer.displayToken() + " ", computer, projectId)
+    }
 
     internal suspend fun suggestionAttempt(cardId: String): ComposerEntry {
         val target = ComposerTarget(suggestionId = cardId)

@@ -101,14 +101,8 @@ export function createThreadContext(
     pickedEvent$,
     bootstrap,
     sourceSettings.featureSwitches$,
-    dispatchTiming$,
   );
-  const model = createThreadModelContext(
-    bootstrap,
-    chatThreadId,
-    pickedEvent$,
-    dispatchTiming$,
-  );
+  const model = createThreadModelContext(bootstrap, chatThreadId, pickedEvent$);
   const discord = createDiscordThreadContext(
     pickedEvent$,
     orgId,
@@ -127,7 +121,6 @@ export function createThreadContext(
   const connectedAccounts = createConnectedAccountsSignals(
     bootstrap,
     pickedEvent$,
-    dispatchTiming$,
   );
   const emailMailboxConnections$ = createEmailMailboxConnections(
     pickedEvent$,
@@ -145,7 +138,6 @@ export function createThreadContext(
     pickedEvent$,
     integrations,
     inputSources,
-    dispatchTiming$,
   );
   return {
     proactiveInput$: model.proactiveInput$,
@@ -184,7 +176,6 @@ function createThreadModelContext(
   bootstrap: AgentRunContextSignals,
   chatThreadId: string,
   pickedEvent$: Computed<Promise<PickedThreadInputEvent | null>>,
-  dispatchTiming$: ThreadContext["dispatchTiming$"],
 ) {
   const proactiveInput$ = createProactiveInput(bootstrap, pickedEvent$);
   const effectiveSelection$ = computed(async (get) => {
@@ -208,7 +199,6 @@ function createThreadModelContext(
     chatThreadId,
     effectiveSelection$,
     isProactiveRun$,
-    dispatchTiming$,
   );
   return {
     proactiveInput$,
@@ -231,13 +221,9 @@ function createThreadInputResources(
     | "emailMailboxConnections$"
     | "executionPackageSources$"
   > & { readonly discordResources$: Computed<Promise<void>> },
-  dispatchTiming$: ThreadContext["dispatchTiming$"],
 ) {
   const projectContext$ = createThreadProjectContext(pickedEvent$);
-  const incompleteContext$ = createIncompletePrompt(
-    pickedEvent$,
-    dispatchTiming$,
-  );
+  const incompleteContext$ = createIncompletePrompt(pickedEvent$);
   const emailResources$ = computed(async (get) => {
     await Promise.allSettled([
       get(integrations.emailContext$),
@@ -298,7 +284,6 @@ function createThreadIntegrationContexts(
   pickedEvent$: Computed<Promise<PickedThreadInputEvent | null>>,
   bootstrap: AgentRunContextSignals,
   featureSwitches$: AgentRunContextSignals["featureSwitches$"],
-  dispatchTiming$: ThreadContext["dispatchTiming$"],
 ) {
   const orgId = bootstrap.orgId;
   const slackContext$ = createSlackThreadContext(pickedEvent$, orgId);
@@ -319,7 +304,6 @@ function createThreadIntegrationContexts(
   const automationSnapshot$ = createThreadAutomationSnapshot(
     pickedEvent$,
     bootstrap,
-    dispatchTiming$,
   );
   const automationPayload$ = createThreadAutomationPayload(automationSnapshot$);
   const automationTarget$ = computed(async (get) => {
@@ -329,7 +313,6 @@ function createThreadIntegrationContexts(
     bootstrap,
     pickedEvent$,
     automationTarget$,
-    dispatchTiming$,
   );
   return {
     slackContext$,
@@ -350,7 +333,6 @@ function createThreadExecutionPackageSources(
   bootstrap: AgentRunContextSignals,
   pickedEvent$: Computed<Promise<PickedThreadInputEvent | null>>,
   automationTarget$: Computed<Promise<ThreadAutomationTarget | null>>,
-  dispatchTiming$: ThreadContext["dispatchTiming$"],
 ) {
   return computed(async (get) => {
     const event = await get(pickedEvent$);
@@ -361,15 +343,8 @@ function createThreadExecutionPackageSources(
       const target = await get(automationTarget$);
       return target?.packageSources ?? null;
     }
-    const { result, durationMs, finishedAt } = await get(
-      bootstrap.executionPackageSources$,
-    );
-    get(dispatchTiming$).recordDuration(
-      "api_dispatch_prepare_execution_package_sources",
-      "nested",
-      durationMs,
-      finishedAt,
-    );
+    const { result } = await get(bootstrap.executionPackageSources$);
+
     if (!result.ok) {
       throw result.error;
     }

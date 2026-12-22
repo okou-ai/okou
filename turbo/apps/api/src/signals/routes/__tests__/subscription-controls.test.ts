@@ -11,7 +11,7 @@ import { describe, expect, it } from "vitest";
 
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
-import { mockNow, now } from "../../../lib/time";
+import { now } from "../../../lib/time";
 import { server } from "../../../mocks/server";
 import { meModelProviderAccountRoutes } from "../me-model-provider-accounts";
 import { meThirdPartySubscriptionsListRoutes } from "../me-model-providers-list";
@@ -19,6 +19,7 @@ import { meModelProvidersUpsertRoutes } from "../me-model-providers-upsert";
 import type { ApiTestUser } from "./helpers/api-bdd";
 import {
   createAuthDeviceApiActions,
+  mockClaudeCodeTokenEndpoint,
   mockCodexDeviceAuthProvider,
 } from "./helpers/api-bdd-auth-device";
 import { createRouteMocks } from "./helpers/route-test";
@@ -117,30 +118,6 @@ function chatgptUsageWithResetCredits(available: number): void {
   );
 }
 
-function anthropic(usage: () => Response): void {
-  server.use(
-    http.get("https://api.anthropic.com/api/oauth/profile", () => {
-      return HttpResponse.json({});
-    }),
-    http.get("https://api.anthropic.com/api/oauth/usage", () => {
-      return usage();
-    }),
-  );
-}
-
-function claudeUsage(fiveHourUsed: number, weeklyUsed: number): Response {
-  return HttpResponse.json({
-    five_hour: {
-      utilization: fiveHourUsed,
-      resets_at: new Date(now() + 3_600_000).toISOString(),
-    },
-    seven_day: {
-      utilization: weeklyUsed,
-      resets_at: new Date(now() + 3 * 86_400_000).toISOString(),
-    },
-  });
-}
-
 /** Connect one Codex subscription through ChatGPT device authorization. */
 async function connectCodex(actor: ApiTestUser, accountId: string) {
   mockCodexDeviceAuthProvider({
@@ -166,6 +143,7 @@ async function connectCodex(actor: ApiTestUser, accountId: string) {
 }
 
 async function connectClaude(actor: ApiTestUser) {
+  mockClaudeCodeTokenEndpoint();
   signIn(actor);
   return await accept(
     providers.upsert({
@@ -227,10 +205,7 @@ async function observeAsOther(other: ApiTestUser, ownedId: string) {
 }
 
 describe("personal subscription controls", () => {
-  it("subscription-controls-009 shows Claude Code usage windows but refuses a manual reset", async () => {
-    anthropic(() => {
-      return claudeUsage(12, 24);
-    });
+  it("subscription-controls-009 returns the connected Claude Code account and refuses a manual reset", async () => {
     const member = user();
     const connected = await connectClaude(member);
 
@@ -239,10 +214,11 @@ describe("personal subscription controls", () => {
       subscription.get({ headers, params: { id: connected.body.provider.id } }),
       [200],
     );
-    expect(detail.body.subscriptionResetSupported).toBeFalsy();
-    expect(detail.body.subscriptionUsage).toMatchObject({
-      fiveHour: { remainingPercent: 88 },
-      weekly: { remainingPercent: 76 },
+    expect(detail.body).toMatchObject({
+      id: connected.body.provider.id,
+      planType: "pro",
+      subscriptionUsage: null,
+      subscriptionResetSupported: false,
     });
     await accept(
       accounts.resetSubscriptionUsage({
@@ -252,148 +228,6 @@ describe("personal subscription controls", () => {
       }),
       [404],
     );
-  });
-
-  it("refreshes a Claude window at its known reset even when its percentage is unknown", async () => {
-    const start = Date.UTC(2030, 0, 1);
-    mockNow(start);
-    const resetAt = new Date(start + 60_000).toISOString();
-    let reads = 0;
-    anthropic(() => {
-      reads += 1;
-      return reads === 1
-        ? HttpResponse.json({
-            five_hour: { utilization: null, resets_at: resetAt },
-            seven_day: {
-              utilization: 24,
-              resets_at: new Date(start + 86_400_000).toISOString(),
-            },
-          })
-        : claudeUsage(0, 25);
-    });
-    const member = user();
-    const connected = await connectClaude(member);
-    const detail = await accept(
-      subscription.get({ headers, params: { id: connected.body.provider.id } }),
-      [200],
-    );
-    mockNow(start + 59_999);
-    const [cached] = await listSubscriptions(member);
-    for (const entry of [detail.body, cached]) {
-      expect(entry?.subscriptionUsage).toMatchObject({
-        fiveHour: { usedPercent: null, remainingPercent: null, resetAt },
-        weekly: { remainingPercent: 76 },
-      });
-    }
-    expect(reads).toBe(1);
-
-    mockNow(start + 60_000);
-    const [refreshed] = await listSubscriptions(member);
-    expect(refreshed?.subscriptionUsage).toMatchObject({
-      fiveHour: { remainingPercent: 100 },
-      weekly: { remainingPercent: 75 },
-    });
-    expect(reads).toBe(2);
-  });
-
-  it.each(["outage", "partial response"] as const)(
-    "keeps the future Claude reset when the weekly reset elapses (%s)",
-    async (scenario) => {
-      const start = Date.UTC(2030, 0, 1);
-      mockNow(start);
-      const weekly = new Date(start + 60_000).toISOString();
-      const short = new Date(start + 120_000).toISOString();
-      let reads = 0;
-      anthropic(() => {
-        reads += 1;
-        if (reads > 1 && scenario === "outage") {
-          return new HttpResponse(null, { status: 503 });
-        }
-        return HttpResponse.json({
-          five_hour: { resets_at: short },
-          seven_day: { resets_at: weekly, utilization: 100 },
-        });
-      });
-      const member = user();
-      await connectClaude(member);
-      const [initial] = await listSubscriptions(member);
-      expect(initial?.subscriptionNextResetAt).toBe(weekly);
-      mockNow(start + 60_000);
-      const [partial] = await listSubscriptions(member);
-      expect(partial).toMatchObject({
-        subscriptionResetPeriod: "5-hour window",
-        subscriptionNextResetAt: short,
-        subscriptionUsage: null,
-        subscriptionUsageCachedAt: null,
-      });
-      mockNow(start + 120_000);
-      const [expired] = await listSubscriptions(member);
-      expect(expired?.subscriptionNextResetAt).toBeNull();
-      expect(reads).toBe(3);
-    },
-  );
-
-  it("keeps the live Claude weekly reading when the tighter model just reset", async () => {
-    const start = Date.UTC(2030, 0, 1);
-    mockNow(start);
-    const resetAt = new Date(start + 60_000).toISOString();
-    let reads = 0;
-    anthropic(() => {
-      reads += 1;
-      return HttpResponse.json({
-        seven_day_opus: {
-          utilization: 100,
-          resets_at: new Date(start).toISOString(),
-        },
-        seven_day_sonnet: { utilization: 20, resets_at: resetAt },
-      });
-    });
-    const member = user();
-    await connectClaude(member);
-    for (const [account] of [
-      await listSubscriptions(member),
-      await listSubscriptions(member),
-    ]) {
-      expect(account).toMatchObject({
-        subscriptionNextResetAt: resetAt,
-        subscriptionUsage: { weekly: { remainingPercent: 80, resetAt } },
-      });
-    }
-    expect(reads).toBe(1);
-  });
-
-  it("does not treat a Claude reset time alone as a quota reading or proof of recovery", async () => {
-    const start = Date.UTC(2030, 0, 1);
-    mockNow(start);
-    const resetAt = new Date(start + 86_400_000).toISOString();
-    let reads = 0;
-    anthropic(() => {
-      reads += 1;
-      return HttpResponse.json({
-        five_hour: reads === 3 ? { utilization: 10 } : null,
-        seven_day: {
-          utilization: reads === 2 ? 100 : null,
-          resets_at: resetAt,
-        },
-      });
-    });
-    const member = user();
-    await connectClaude(member);
-    const [unknown] = await listSubscriptions(member);
-    expect(unknown).toMatchObject({
-      subscriptionNextResetAt: resetAt,
-      subscriptionUsageCachedAt: null,
-    });
-    const exhausted = { remainingPercent: 0, resetAt };
-    const [measured] = await listSubscriptions(member);
-    expect(measured?.subscriptionUsage?.weekly).toMatchObject(exhausted);
-    mockNow(start + 1000);
-    const [partial] = await listSubscriptions(member, true);
-    expect(partial?.subscriptionUsage).toMatchObject({
-      fiveHour: { remainingPercent: 90 },
-      weekly: exhausted,
-    });
-    expect(reads).toBe(3);
   });
 
   it("subscription-controls-006 (1/2) hides a member's subscriptions from a colleague in the same organization", async () => {
@@ -414,14 +248,8 @@ describe("personal subscription controls", () => {
     expect(seen.ownedActivation).toStrictEqual(seen.randomActivation);
   });
 
-  it("subscription-controls-010 keeps Codex usage when Claude Code usage becomes unavailable", async () => {
+  it("subscription-controls-010 keeps Codex usage and Claude account identity on forced refresh", async () => {
     chatgptUsage(75, 40);
-    let claudeAvailable = true;
-    anthropic(() => {
-      return claudeAvailable
-        ? claudeUsage(12, 24)
-        : HttpResponse.json({ error: "unavailable" }, { status: 503 });
-    });
     const member = user();
     await connectCodex(member, `acct_${randomUUID()}`);
     await connectCodex(member, `acct_${randomUUID()}`);
@@ -442,12 +270,7 @@ describe("personal subscription controls", () => {
     const claude = first.find((entry) => {
       return entry.type === "claude-code-oauth-token";
     });
-    expect(claude?.subscriptionUsage).toMatchObject({
-      fiveHour: { usedPercent: 12 },
-      weekly: { usedPercent: 24 },
-    });
-
-    claudeAvailable = false;
+    expect(claude).toMatchObject({ planType: "pro", subscriptionUsage: null });
     const second = await listSubscriptions(member, true);
     expect(
       second.map((entry) => {

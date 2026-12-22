@@ -60,11 +60,7 @@ const error = vi.spyOn(console, "error").mockImplementation(() => {});
 let selected: unknown[] = [];
 beforeEach(() => {
   vi.stubEnv("OKOU_API_BACKEND_URL", "http://localhost:3000");
-  vi.stubEnv("OKOU_TOKEN", capturedRunToken(["connector:read"]));
-  vi.stubEnv(
-    "OKOU_TOKEN",
-    `vm0_sandbox_e30.${Buffer.from(JSON.stringify({ scope: "okou", capabilities: ["connector-account:switch"] })).toString("base64url")}.signature`,
-  );
+  vi.stubEnv("OKOU_TOKEN", capturedRunToken());
   transport.requests = [];
   transport.exit = 0;
   transport.response = `${JSON.stringify({ type: "result", data: { connectionId } })}\n`;
@@ -188,7 +184,7 @@ describe("connector account switch", () => {
           {
             error: {
               code: "FORBIDDEN",
-              message: "Missing required capability: connector-account:switch",
+              message: "This endpoint is not available for sandbox tokens",
             },
           },
           { status: 403 },
@@ -199,7 +195,7 @@ describe("connector account switch", () => {
     expect(selected).toHaveLength(0);
     expect(transport.requests).toHaveLength(0);
     expect(error.mock.calls.flat().join(" ")).toContain(
-      "Missing required capability",
+      "not available for sandbox tokens",
     );
     expect(process.exitCode).toBe(1);
   });

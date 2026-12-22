@@ -13,6 +13,91 @@ control the main display through ScreenCaptureKit. Go offline or revoke either
 system permission to stop native access.
 The bundled `okou-screen` helper uses VideoToolbox HEVC or H.264 and CGEvent input.
 
+## Okou Chrome Extension
+
+1. Install Desktop in Applications, sign in, grant Screen Recording and
+   Accessibility, and go online. Enable `okouChromeExtension` for your account.
+2. In Desktop, open **Settings → Chrome → Install Chrome Extension**. Finder
+   selects the bundled `ChromeExtension` folder. Leave it in place.
+3. In the Chrome profile you want to connect, open `chrome://extensions`,
+   turn on **Developer mode** and click **Load unpacked**. Drag the selected
+   folder from Finder into the folder chooser and confirm the selection.
+4. Check for **Connected** in Desktop. To add another regular Chrome profile,
+   choose **Connect Another Profile** and repeat the Chrome steps in that profile.
+
+After Desktop updates, click **Reload** on the extension in `chrome://extensions`
+to pick up changes. If you move Desktop, load the folder from the new location.
+Okou and Okou Dev bundle separate extension IDs and connect to separate Native
+Messaging hosts (`ai.okou.chrome` and `ai.okou.chrome.dev`). Keep their public
+keys stable across builds so Chrome retains profile settings.
+
+Chrome shows the debugger banner during use. Use the short profile codes to
+distinguish identical names. Desktop can rename a profile or stop its work.
+Use the extension popup to mark an existing tab. Opening a controlled background
+tab releases that tab.
+
+Computer Control covers signed-in pages. Requested page content may reach
+the agent. Use temporary profiles and synthetic data for tests. The extension
+only runs with a connected bundled helper. It needs no remote debugging port.
+Hidden tabs use a DOM click. Check the resulting state and stop if the site
+requires a trusted gesture or the outcome is ambiguous.
+
+Run the worker tests with `node --test desktop/scripts/chrome_extension_test.mjs`
+on Node 24+. Verify the signed helper path after moving or updating Desktop.
+
+### Browser actions
+
+Chrome, Desktop and the bundled Node use protocol 2 together. Reload the
+unpacked extension after updating the app. When Chrome requests site access,
+only enable the sites you want Okou to use. The public Chrome Web Store
+publication flow is separate from this developer installation.
+
+Use an authorized agent run and select the exact computer and profile. Start
+with the current manifest, operation fields, permission state and limits.
+
+```sh
+okou browser profiles --connection-id "$device" --json
+profile_args=(--connection-id "$device" --profile-id "$profile")
+okou browser action capabilities.get "${profile_args[@]}"
+okou browser action history.search "${profile_args[@]}" --args '{"query":"Design","limit":5}'
+okou browser action tabs.create "${profile_args[@]}" --args '{"ref":"<history result ref>"}'
+okou browser action tabs.search "${profile_args[@]}" --args '{"query":"Design","icons":true}'
+okou browser action tabs.readMany "${profile_args[@]}" --args '{"tabs":["<first>","<second>"]}'
+okou browser action changes.preview "${profile_args[@]}" --args '{"op":"tabs.group","args":{"tabs":["<first>","<second>"],"title":"Design"}}'
+okou browser action changes.apply "${profile_args[@]}" --args '{"preview":"<preview>"}'
+okou browser action changes.list "${profile_args[@]}"
+```
+
+- Open the extension side panel to inspect the selected profile and task.
+  Approve or decline history, bookmarks, recent and frequent sites, management
+  changes, file transfers and dialog responses there. Approval is for one
+  request. A preview expires after one use. Inspect the actual destination
+  and group members after a change. Never replay a write after a disconnect.
+- Reference IDs are local to this run and profile. They expire after ten
+  minutes or on disconnect. Relist tabs after navigation.
+- Use `browser use --tab` to claim a tab for interaction. For `element.*`,
+  select by role and text or a simple tag, class or ID selector. Use
+  `page.frames` to select a subframe. Synthetic events require checking the
+  resulting state. Pass the task back to the user if the page requires a
+  trusted gesture. The user resumes a paused task from the side panel.
+  A new tab binding is required after takeover.
+- Use `--out` with screenshots, `content.export` (text or PDF),
+  `assets.bundle` (JSON with base64 items) and `downloads.deliver`. Output
+  files are created exclusively and limited to 32 MiB. Element screenshots
+  require the element to fit inside the main viewport. PDF support depends
+  on the target browser.
+- `downloads.save` and `media.save` start a Chrome download from a listed
+  resource. Use its download ID for status, waiting, cancellation and
+  delivery. Delivering a saved Mac file requires choosing it in Chrome.
+  Direct asset delivery reads a same-origin linked resource. Opening a
+  download requires a user click and optional Chrome permission. To attach a
+  file, select a field with `uploads.choose` and use `uploads.attach --file`.
+  An attachment may cause the website to upload immediately.
+- Clipboard text is local to the task. Developer logs contain event metadata.
+  Temporary network rules can block images, media or fonts on the bound tab
+  only. Passing an empty block list clears them. Release restores the
+  viewport and clears rules. `task.finish` leaves the tabs open.
+
 ## Development
 
 Use Xcode 26 or later. `Okou.xcodeproj` builds the application and packages the
@@ -86,8 +171,8 @@ time. `observedDurationMs` retains its original meaning: time since the first
 failure was captured, excluding that operation. The initial info event preserves
 correlation evidence when a process exits without delivering a terminal summary.
 Request diagnostics include client request/session IDs, HTTP status, response byte
-count, duration, and bounded response headers (`cf-ray`, `x-vercel-id`,
-`x-vercel-cache`, `x-request-id`, `server`, `content-type`, and `retry-after`).
+count, duration, and bounded response headers (`cf-ray`, `x-request-id`,
+`server`, `content-type`, and `retry-after`).
 A forced 401 refresh retains both wire attempts with distinct request IDs.
 HTTP metadata is recorded before JSON decoding, so HTML edge errors remain
 attributable. Non-2xx responses with non-JSON bodies retain their HTTP status,

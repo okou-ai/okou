@@ -1,5 +1,6 @@
 import { command } from "ccstate";
 import { animationFrame, delay } from "signal-timers";
+import { IN_VITEST } from "../../env.ts";
 import { detach, onRef, Reason, resetSignal } from "../utils.ts";
 
 const REDUCED_MOTION = "(prefers-reduced-motion: reduce)";
@@ -32,14 +33,16 @@ function pause(video: HTMLVideoElement) {
   delete video.dataset.active;
 }
 
-// The scroll viewport extends under the composer. Its root represents
-// the visible part of the tray for both the plain and filtered shelves.
+// The template page scrolls within its own bounds. In the tray the viewport
+// extends under the composer, so the root defines the visible area.
 function syncPreviews(group: HTMLElement) {
   const clips = group.querySelectorAll<HTMLVideoElement>(CLIPS);
   if (!clips.length) {
     return;
   }
-  const viewport = group.closest('[data-slot="scroll-area-root"]');
+  const viewport = group.closest(
+    '[data-template-scroller], [data-slot="scroll-area-root"]',
+  );
   if (
     !viewport ||
     document.hidden ||
@@ -90,7 +93,7 @@ export const bindWebsitePreviews$ = onRef(
       );
     };
     group
-      .closest('[data-slot="scroll-area-viewport"]')
+      .closest('[data-template-scroller], [data-slot="scroll-area-viewport"]')
       ?.addEventListener("scroll", refresh, {
         passive: true,
         signal,
@@ -141,7 +144,7 @@ export const startAmbientClip$ = command(
       input === "hover" ? resetHover$ : resetFocus$,
       pageSignal,
     );
-    await delay(200, { signal });
+    await delay(IN_VITEST ? 0 : 200, { signal });
     signal.throwIfAborted();
     if (video.isConnected && video.dataset.previewUrl) {
       await playPreview(video, video.dataset.previewUrl);

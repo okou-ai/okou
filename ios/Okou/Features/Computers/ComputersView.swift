@@ -6,36 +6,18 @@ func computerText(_ key: String.LocalizationValue) -> String {
   String(localized: key, table: "Computers")
 }
 
-struct ComputerDestination: View {
+struct ComputersView: View {
   let resources: RemoteDeviceResources
-  let webURL: URL
-  @ResolvedValue private var enabled: Bool?
-
-  init(resources: RemoteDeviceResources, webURL: URL) {
-    self.resources = resources
-    self.webURL = webURL
-    _enabled = ResolvedValue(resources.computersEnabled)
-  }
-
-  var body: some View {
-    if enabled == true {
-      ComputersView(resources: resources)
-    } else {
-      RemoteDevicesView(resources: resources, webURL: webURL)
-    }
-  }
-}
-
-private struct ComputersView: View {
-  let resources: RemoteDeviceResources
+  let close: (() -> Void)?
   @LoadableValue private var directory: Loadable<ChatComputerDirectory>
   @Environment(\.scenePhase) private var scenePhase
   @State private var detail: UUID?
   @State private var guide = false
   @State private var session: ComputerSelection?
 
-  init(resources: RemoteDeviceResources) {
+  init(resources: RemoteDeviceResources, close: (() -> Void)? = nil) {
     self.resources = resources
+    self.close = close
     _directory = LoadableValue(task: resources.computers, keepLast: true)
   }
 
@@ -81,6 +63,10 @@ private struct ComputersView: View {
         }
         .accessibilityLabel(computerText("Connect a computer"))
         .accessibilityIdentifier("computers-add")
+      }
+      if let close {
+        ToolbarSpacer(.fixed, placement: .topBarTrailing)
+        OkouCloseToolbarItem(action: close)
       }
     }
     .navigationDestination(isPresented: $guide) {
@@ -143,7 +129,7 @@ private struct ComputersView: View {
               .contentShape(Rectangle())
           }
           .buttonStyle(.plain)
-          ComputerActions(computer: computer, selection: $session)
+          ComputerActions(computer: computer, viewer: resources.viewer, selection: $session)
           ComputerAccessSummary(computer: computer) { detail = computer.id }
         }
         .padding(OkouSpace.md)
@@ -200,7 +186,11 @@ struct ComputerImage: View {
   }
 
   var body: some View {
-    Image(image).resizable().scaledToFit().accessibilityHidden(true)
+    if computer.isAndroid {
+      OkouIcon("smartphone", size: OkouIconSize.mediaOverlay)
+    } else {
+      Image(image).resizable().scaledToFit().accessibilityHidden(true)
+    }
   }
 }
 
@@ -237,6 +227,7 @@ struct ComputerStatus: View {
 
 extension ChatComputer {
   var platform: String? {
+    if isAndroid { return "Android" }
     if isMac { return "macOS" }
     guard let version = host?.osVersion, !version.isEmpty else { return nil }
     return version.localizedCaseInsensitiveContains("linux") ? "Linux" : version
@@ -247,11 +238,17 @@ struct ComputerSelection: Identifiable {
   let computer: ChatComputer
   let mode: ChatComputer.Mode
   var id: UUID { computer.id }
+
+  @MainActor func matches(_ stream: ComputerStream) -> Bool {
+    id == stream.selection.id && mode == stream.mode && computer.session(mode) == stream.session
+  }
 }
 
 struct ComputerActions: View {
   let computer: ChatComputer
+  let viewer: ComputerViewer
   @Binding var selection: ComputerSelection?
+  @State private var replacing: ComputerSelection?
   @Environment(\.dynamicTypeSize) private var typeSize
 
   var body: some View {
@@ -264,13 +261,29 @@ struct ComputerActions: View {
         if computer.canOpenDesktop { action(.desktop) }
         if computer.canOpenTerminal { action(.terminal) }
       }
+      .alert(
+        computerText("End Picture in Picture?"),
+        isPresented: Binding(get: { replacing != nil }, set: { if !$0 { replacing = nil } }),
+        presenting: replacing
+      ) { next in
+        Button("Cancel", role: .cancel) {}
+        Button(computerText("End viewing"), role: .destructive) {
+          viewer.close()
+          selection = next
+        }
+      }
     }
   }
 
   private func action(_ mode: ChatComputer.Mode) -> some View {
     let desktop = mode == .desktop
     return Button {
-      selection = ComputerSelection(computer: computer, mode: mode)
+      let next = ComputerSelection(computer: computer, mode: mode)
+      if let current = viewer.floating, !next.matches(current) {
+        replacing = next
+      } else {
+        selection = next
+      }
     } label: {
       HStack(spacing: OkouSpace.six) {
         OkouIcon(desktop ? "monitor" : "terminal", size: OkouIconSize.inline)

@@ -50,7 +50,7 @@ struct ComputerDetails: View {
             .font(.okou(.title3).weight(.semibold))
             .multilineTextAlignment(.center)
           ComputerStatus(computer: computer)
-          ComputerActions(computer: computer, selection: $session)
+          ComputerActions(computer: computer, viewer: resources.viewer, selection: $session)
         }
         .frame(maxWidth: .infinity)
         .padding(.vertical, OkouSpace.sm)
@@ -61,7 +61,7 @@ struct ComputerDetails: View {
           Button(computerText("Check connection")) { resources.refresh() }
         }
       }
-      if !computer.device.control.isEmpty {
+      if !computer.device.control.isEmpty || computer.device.hasNetworkAccess(at: .now) {
         accessSection(computer)
       }
       Section {
@@ -143,8 +143,16 @@ struct ComputerDetails: View {
             .foregroundStyle(OkouColor.mutedForeground)
         }
       }
-      .disabled(write?.saving == true)
+      .disabled(write?.saving == true || computer.device.control.isEmpty)
       .accessibilityIdentifier("computer-agent-access")
+      TimelineView(.periodic(from: .now, by: 1)) { time in
+        if computer.device.hasNetworkAccess(at: time.date) {
+          Button(computerText("Stop network access")) {
+            Task { await resources.apply(.stopNetwork(computer.id)) }
+          }
+          .disabled(write?.saving == true)
+        }
+      }
     } header: {
       Text(computerText("Agent access")).okouSectionHeader()
     } footer: {
@@ -167,6 +175,7 @@ struct ComputerDetails: View {
   }
 
   private func help(_ computer: ChatComputer) -> String? {
+    if computer.isAndroid { return nil }
     if computer.needsUpdate { return computerText("Update Okou on this computer to connect.") }
     if !computer.reachable {
       return computerText(
@@ -192,11 +201,14 @@ struct ComputerAccessSummary: View {
   var body: some View {
     TimelineView(.periodic(from: .now, by: 1)) { time in
       let access = computer.access(at: time.date)
-      if access.active {
+      if access.active || computer.device.hasNetworkAccess(at: time.date) {
         Button(action: open) {
           HStack(spacing: OkouSpace.six) {
             OkouIcon("shield-check", size: OkouIconSize.inline)
-            Text(computerText("Agent access") + " · " + access.title)
+            Text(
+              access.active
+                ? computerText("Agent access") + " · " + access.title
+                : computerText("Network access"))
           }
           .frame(maxWidth: .infinity, alignment: .leading)
           .font(.okou(.footnote))
@@ -299,13 +311,9 @@ private struct ComputerAccessSheet: View {
   }
 
   private var scope: String {
-    computer.device.unifiedAccess == true
-      ? computerText(
-        "Across your chats, the agent can run commands, access files and the network, control this computer and view resource usage."
-      )
-      : computerText(
-        "Across your chats, the agent can use this computer’s available controls, including commands, files, desktop and resource usage. Network access won’t change."
-      )
+    computerText(
+      "Across your chats, the agent can use this computer’s available controls, including commands, files, desktop and resource usage. Network access won’t change."
+    )
   }
 
   private func title(_ policy: ChatRemoteDevices.Policy) -> String {
@@ -321,13 +329,17 @@ private struct ComputerAccessSheet: View {
   }
 
   private func save(_ policy: ChatRemoteDevices.Policy?) {
-    let unified = computer.device.unifiedAccess == true
     Task {
-      if await resources.apply(.computerAccess(policy, computer.id, unified: unified)),
+      if await resources.apply(.control(policy, computer.id)),
         !Task.isCancelled
       {
         dismiss()
       }
     }
   }
+}
+
+func isValidDeviceName(_ name: String) -> Bool {
+  let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+  return !trimmed.isEmpty && trimmed.utf16.count <= 120
 }

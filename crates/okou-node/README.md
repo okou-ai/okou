@@ -20,6 +20,38 @@ It receives no chat titles, thread IDs or request reasons. Files, commands,
 credentials and process output on this machine may be visible to anyone with
 shell access. Choose a dedicated account and review local secrets before sharing.
 
+## Embedded Android host
+
+The Rust library exposes [`node::embedded::Host`](src/node/embedded.rs) for a
+single app-owned session. There is no Android CLI, browser loopback listener
+or built-in file or network handler on this path.
+
+1. Create an `IrohIdentity::ephemeral()` and send its `registration(installation_id)`
+   proof through the app's authenticated registration API. The proof needs no
+   listener or direct addresses.
+2. Call `Host::start` with the same identity, registered node ID, presence channel,
+   ticket keys, endpoint configuration and handlers. Set `relay_only` and supply
+   the authorized relays when direct traffic is unavailable. Publish the bound
+   host's `registration(installation_id)` immediately. A stable address might
+   never trigger an `AddressChanged` event.
+3. Drive `next_event` while the host is running. Reply to `RealtimeToken` and
+   `Access` with the JSON responses from `realtime-token` and `v3-access` for
+   this registration. Drop the sender on a transient error. If the API rejects
+   host authority or the registration generation, immediately call `shutdown`.
+   Pass refreshed relay credentials to `configure_relays`. Republish the host's
+   registration when it returns `Ok(true)` or on `AddressChanged`. The configured
+   relay URLs alone do not establish connectivity.
+4. Keep polling after `Offline` so a temporary disconnect can recover. When
+   `next_event` returns `None`, the subscription has ended. Await `shutdown`
+   before starting another session. Use a new identity each time.
+
+Only versioned, non-shared Run sessions can reach the handlers. The signed
+operation and the matching local handler are both required. `Handlers::default()`
+denies all streams. A file handler must enforce the user's local selection.
+A TCP handler must authorize the exact numeric address and port and connect
+on the approved network. Cancellation drops the handler future, so keep
+resources and work within that future.
+
 ## Native remote desktop on Linux
 
 When the node starts in an X11 or Wayland session, you and authorized
@@ -33,7 +65,7 @@ On Ubuntu, install the following packages.
 
 ```sh
 sudo apt install python3-gi python3-gst-1.0 gstreamer1.0-plugins-base \
-  gstreamer1.0-plugins-good gstreamer1.0-plugins-ugly libxtst6 libxss1 libxfixes3 gir1.2-gdkpixbuf-2.0
+  gstreamer1.0-plugins-good gstreamer1.0-plugins-ugly libxtst6 libxss1 libxfixes3 libxrandr2 gir1.2-gdkpixbuf-2.0
 ```
 
 A new connection requests display wake through X11 (including DPMS where
@@ -46,16 +78,22 @@ On systems without the portal, it requests an idle inhibitor from logind.
 X11 also uses libXss to pause screen blanking for the connection. These
 requests end with the helper and leave the configured timeouts unchanged.
 
-X11 uses ximagesrc and XTest. For optional clipboard sharing, install
+X11 uses ximagesrc and XTest. RandR 1.5 enables display selection and hotplug.
+The separately installed GDM helper continues to serve the login desktop
+as one X root until sign-in. For optional clipboard sharing, install
 `gir1.2-gtk-3.0`. Sharing requires an active, unlocked X11 user session
 on seat0 with a matching display and a logind lock state. It is disabled
 on the login screen and on Wayland.
 
 On GNOME Wayland, install
 `gstreamer1.0-pipewire`, `xdg-desktop-portal` and `xdg-desktop-portal-gnome`.
-Approve the system prompt on the host and select one monitor with keyboard
-and pointer access. A compositor without a RemoteDesktop portal cannot
-provide this session. Headless hosts still need a graphical session.
+Approve the system prompt on the host and select the monitors to share with
+keyboard and pointer access. Switch between granted monitors in the viewer.
+Reconnect to authorize an additional monitor. If the source changes size
+or its aspect ratio no longer matches the grant, the session ends to
+prevent misplaced clicks. Reconnect to obtain the new coordinates.
+A compositor without a RemoteDesktop portal cannot provide this session.
+Headless hosts still need a graphical session.
 Linux requires H.264 support in the viewer and either `x264enc` or
 `openh264enc` on the host. The helper prefers `x264enc` from plugins-ugly.
 For OpenH264, use a distribution build of `gstreamer1.0-plugins-bad` with
@@ -112,7 +150,7 @@ service. Removing the user service alone leaves system-level access in
 place. Disable lingering only if no other services need it.
 
 Run the Linux screen and clipboard tests on Ubuntu with the capture
-dependencies, `python3-dbus`, `dbus-daemon`, `xvfb`, `xauth`, `xclip`, `ffmpeg`
+dependencies, `python3-dbus`, `dbus-daemon`, `xvfb`, `xauth`, `x11-xserver-utils`, `xclip`, `ffmpeg`
 and `gir1.2-gtk-3.0` installed.
 
 ```sh
@@ -215,8 +253,11 @@ as the same user. Select the application identified by the running host
 in **System Settings → Privacy & Security**. If the recording pane has
 two sections, enable the app in the upper **Screen & System Audio Recording**
 section. **System Audio Recording Only** cannot capture the screen.
-Return to the terminal to
-recheck. Allow up to 15 seconds for capability changes to propagate.
+Return to the terminal to recheck. The signed helper listens for permission,
+console and wake changes. Each notification and each `okou-node doctor --fix`
+recheck triggers a fresh probe. If the observer fails, Node disables remote
+desktop and leaves the other services running. Restart Node when idle to
+restore observation.
 
 A locked session limits GUI automation. Locking alone does not revoke
 screen capture. Unlock locally before resuming automation. The diagnostic

@@ -155,9 +155,14 @@ test("connectors-auth-methods-017 Live mode submits the chosen Stripe device opt
       });
     },
   );
+  let pending = true;
   context.mocks.api(
     builtinConnectorOauthDeviceAuthSessionContract.poll,
     ({ respond }) => {
+      if (pending) {
+        pending = false;
+        return respond(200, { status: "pending", interval: 5 });
+      }
       return respond(500, {
         error: {
           code: "UNAVAILABLE",

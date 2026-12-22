@@ -10,24 +10,73 @@ import { mockChatLifecycle } from "./chat-test-helpers.ts";
 
 const context = testContext();
 
-async function visitEmoji(desktop: boolean, save?: Promise<void>) {
+async function visitEmoji(desktop: boolean, threadTitle = "😀 Emoji planning") {
   const media = context.mocks.browser.matchMedia((q) => {
     return desktop && q.includes("min-width");
   });
-  mockChatLifecycle(context, {
-    threadId: RUN_THREAD_ID,
-    threadTitle: save ? "Emoji planning" : "😀 Emoji planning",
-  });
-  if (save) {
-    context.mocks.api(chatThreadRenameContract.rename, async ({ respond }) => {
-      await save;
-      return respond(204);
-    });
-  }
+  mockChatLifecycle(context, { threadId: RUN_THREAD_ID, threadTitle });
   await setupPage({ context, path: RUN_PATH });
   const trigger = await findFastControl("button", "Change icon");
   return { media, trigger };
 }
+
+const england =
+  "\u{1f3f4}\u{e0067}\u{e0062}\u{e0065}\u{e006e}\u{e0067}\u{e007f}";
+const scotland =
+  "\u{1f3f4}\u{e0067}\u{e0062}\u{e0073}\u{e0063}\u{e0074}\u{e007f}";
+const wales = "\u{1f3f4}\u{e0067}\u{e0062}\u{e0077}\u{e006c}\u{e0073}\u{e007f}";
+
+test.each([
+  ["England", england],
+  ["Scotland", scotland],
+  ["Wales", wales],
+  ["black", "🏴"],
+  ["UK", "🇬🇧"],
+] as const)(
+  "Replacing the %s flag keeps the surrounding text and later emoji",
+  async (_name, flag) => {
+    const renamed = context.mocks.deferred<string>();
+    context.mocks.api(chatThreadRenameContract.rename, ({ body, respond }) => {
+      renamed.resolve(body.title);
+      return respond(204);
+    });
+    const { trigger } = await visitEmoji(true, `Team ${flag} Plan 🚀`);
+    expect(trigger.textContent).toBe(flag);
+    await userEvent.keyboard("{Control>}{Shift>}1{/Shift}{/Control}");
+    await expect(renamed.promise).resolves.toBe("✅ Team Plan 🚀");
+  },
+);
+
+test.each([
+  {
+    name: "saves only the remaining text",
+    title: `${scotland} Plan`,
+    submitted: "Plan",
+    icon: "",
+  },
+  {
+    name: "keeps a flag-only title intact",
+    title: wales,
+    submitted: undefined,
+    icon: wales,
+  },
+])("Removing a subdivision flag $name", async ({ title, submitted, icon }) => {
+  let savedTitle: string | undefined;
+  context.mocks.api(chatThreadRenameContract.rename, ({ body, respond }) => {
+    savedTitle = body.title;
+    return respond(204);
+  });
+  const { trigger } = await visitEmoji(true, title);
+  click(trigger);
+  const remove = await findFastControl("button", "Remove");
+  click(remove);
+  await waitFor(() => {
+    expect(remove).not.toBeInTheDocument();
+  });
+  expect(savedTitle).toBe(submitted);
+  expect(trigger.textContent).toBe(icon);
+});
+
 test("chat-emoji-003 moving to desktop keeps the chat emoji and a single page title", async () => {
   const { media, trigger } = await visitEmoji(false);
   expect(trigger).toHaveTextContent("😀");
@@ -108,7 +157,11 @@ test("chat-emoji-010 moving between emoji categories retains search until the ne
 
 test("chat-emoji-004 the selected icon appears before the held rename closes the picker", async () => {
   const gate = context.mocks.deferred<void>();
-  const { trigger } = await visitEmoji(false, gate.promise);
+  context.mocks.api(chatThreadRenameContract.rename, async ({ respond }) => {
+    await gate.promise;
+    return respond(204);
+  });
+  const { trigger } = await visitEmoji(false, "Emoji planning");
   click(trigger);
   const search = await screen.findByPlaceholderText("Search emoji");
   click(await findFastControl("button", "grinning face"));

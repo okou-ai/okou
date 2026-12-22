@@ -28,6 +28,8 @@ enum class ConnectComputerRequestServicesItem {
     @SerialName("svc:meta") SVC_META,
     @SerialName("svc:fs") SVC_FS,
     @SerialName("svc:exec") SVC_EXEC,
+    @SerialName("svc:chrome") SVC_CHROME,
+    @SerialName("svc:chrome-profiles") SVC_CHROME_PROFILES,
     @SerialName("tcp") TCP,
 }
 
@@ -91,11 +93,19 @@ enum class RemoteDeviceDirectoryDevicesItemConnectionsItemKind {
 }
 
 @Serializable
+enum class RemoteDeviceDirectoryDevicesItemConnectionsItemHostKind {
+    @SerialName("desktop") DESKTOP,
+    @SerialName("standalone") STANDALONE,
+    @SerialName("android") ANDROID,
+}
+
+@Serializable
 data class RemoteDeviceDirectoryDevicesItemConnectionsItem(
     val `supportsTerminal`: Boolean? = null,
     val `supportsRemoteDesktop`: Boolean? = null,
     val `id`: String,
     val `kind`: RemoteDeviceDirectoryDevicesItemConnectionsItemKind,
+    val `hostKind`: RemoteDeviceDirectoryDevicesItemConnectionsItemHostKind? = null,
     val `displayName`: String,
     val `lastSeenAt`: String?,
     val `sshDependencyIds`: List<String>,

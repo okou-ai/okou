@@ -221,6 +221,151 @@ function failure(status: number) {
 
 describe("Run identity and Chat allowance", () => {
   it.each(["text", "JSON"])(
+    "reports the matching Run account and Chat access in one request in %s",
+    async (format) => {
+      const { selected, selectedAccount, inventories, inspections } =
+        await admitted(cli, { reason: "credential_expired" });
+      const includes: (string | null)[] = [];
+      cli.use(
+        http.post(endpoint, ({ request }) => {
+          includes.push(
+            new URL(request.url).searchParams.get("includeRunAccount"),
+          );
+          return HttpResponse.json({
+            ...environment,
+            allowedChatAccount: selectedAccount,
+          });
+        }),
+      );
+      if (format === "text") {
+        const out = await text(...byName);
+        expect(out).toContain(selected);
+        expect(out).toContain("credential_expired");
+        expect(out).toContain("has an allowed account");
+      } else {
+        const out = await json(...byName);
+        expect(out).toMatchObject({
+          allowedInChat: true,
+          account: {
+            state: "available",
+            connectionId: selected,
+            metadata: selectedAccount,
+          },
+        });
+        expect(out).toHaveProperty("diagnostic", environment);
+      }
+      expect(includes).toEqual(["true"]);
+      expect(inventories).toEqual([]);
+      expect(inspections).toEqual([]);
+    },
+  );
+
+  it("inspects the admitted account after a Chat switch and uses the live allowance", async () => {
+    const { selected, other, selectedAccount, inventories, inspections } =
+      await admitted(cli);
+    diagnose(cli, {
+      ...route,
+      allowedChatAccount: {
+        ...selectedAccount,
+        connectionId: other,
+        displayName: "Switched",
+      },
+    });
+    expect(await json(...byUrl)).toMatchObject({
+      allowedInChat: true,
+      account: {
+        state: "available",
+        connectionId: selected,
+        metadata: selectedAccount,
+      },
+    });
+    expect(inventories).toEqual([]);
+    expect(inspections).toEqual([
+      { selections: [{ target, connectionId: selected }] },
+    ]);
+  });
+
+  it("diagnoses a case-insensitive builtin slug without catalog or account reads", async () => {
+    const { selectedAccount, inventories, inspections } = await admitted(cli);
+    const calls = diagnose(cli, {
+      ...route,
+      allowedChatAccount: selectedAccount,
+    });
+    expect(await json(...byUrl, "--connector", "builtin:SLACK")).toMatchObject({
+      allowedInChat: true,
+      diagnostic: route,
+    });
+    expect(calls).toEqual([{ mode: "url", method: "GET", url, target }]);
+    expect(inventories).toEqual([]);
+    expect(inspections).toEqual([]);
+  });
+
+  it("resolves a label colliding with a static catalog route by name", async () => {
+    cli.use(
+      http.get(origin + "/api/connector-catalog", () => {
+        return HttpResponse.json({
+          connectors: [{ slug: "slack", label: "status" }],
+        });
+      }),
+    );
+    const calls = diagnose(cli, { outcome: "no-match", scope: "catalog" });
+    await rejected(...byUrl, "--connector", "builtin:status");
+    expect(calls).toEqual([{ mode: "url", method: "GET", url, target }]);
+  });
+
+  it("retries a slug-shaped label only for its actual catalog target", async () => {
+    catalog(cli, "slack");
+    cli.use(
+      http.get(origin + "/api/connector-catalog", () => {
+        return HttpResponse.json({
+          connectors: [{ slug: "slack", label: "messaging" }],
+        });
+      }),
+    );
+    const calls = diagnose(cli, { outcome: "no-match", scope: "catalog" });
+    await rejected(...byUrl, "--connector", "builtin:messaging");
+    expect(calls).toEqual([
+      {
+        mode: "url",
+        method: "GET",
+        url,
+        target: { kind: "builtin", connectorSlug: "messaging" },
+      },
+      { mode: "url", method: "GET", url, target },
+    ]);
+  });
+
+  it("reuses a miss when the detail read confirms the same slug", async () => {
+    catalog(cli, "slack");
+    const calls = diagnose(cli, { outcome: "no-match", scope: "run" });
+    expect(await rejected(...byUrl, "--connector", "slack")).toContain(
+      "no connector configured for the current run",
+    );
+    expect(calls).toEqual([{ mode: "url", method: "GET", url, target }]);
+  });
+
+  it("propagates a failed detail read when the diagnostic cannot confirm visibility", async () => {
+    const calls = diagnose(cli, {
+      ...route,
+      connector: { ...connector, visibility: "unavailable" },
+    });
+    cli.use(
+      http.get(origin + "/api/connector-catalog/slack", () => {
+        return HttpResponse.json(
+          {
+            error: { code: "FORBIDDEN", message: "Access denied" },
+          },
+          { status: 403 },
+        );
+      }),
+    );
+    expect(await rejected(...byUrl, "--connector", "slack")).toContain(
+      "403: Access denied",
+    );
+    expect(calls).toEqual([{ mode: "url", method: "GET", url, target }]);
+  });
+
+  it.each(["text", "JSON"])(
     "separates the selected ID from another allowed account in %s",
     async (format) => {
       const { selected, other, inspections } = await admitted(cli);
@@ -416,7 +561,6 @@ describe("diagnosis and recovery", () => {
   it("sends only the sanitized route with explicit method, target and environment", async () => {
     const owner = { kind: "builtin", connectorSlug: "server-only" };
     await admitted(cli, { slug: owner.connectorSlug });
-    catalog(cli, owner.connectorSlug);
     const requests = diagnose(cli, {
       ...route,
       method: "POST",

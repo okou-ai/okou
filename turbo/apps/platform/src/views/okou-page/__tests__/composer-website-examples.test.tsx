@@ -67,9 +67,6 @@ test("the purpose filters use the catalog's covers, full previews and template I
   expect(
     within(gallery).getByRole("tablist", { name: "Website purpose" }),
   ).toBeInTheDocument();
-  expect(
-    screen.queryByRole("tablist", { name: "Explore Okou capabilities" }),
-  ).not.toBeInTheDocument();
   expect(within(gallery).queryByText(court.title)).not.toBeInTheDocument();
   expect(
     Array.from(gallery.querySelectorAll("img"), (image) => {
@@ -188,9 +185,6 @@ test("Create reopens on Website among its type tabs after Research", async () =>
   const research = await screen.findByRole("region", { name: "Research" });
   expect(screen.queryByRole("tablist", { name: "Create" })).toBeNull();
   expect(
-    screen.queryByRole("tablist", { name: "Explore Okou capabilities" }),
-  ).toBeNull();
-  expect(
     within(research).queryByText("Traffic, ads, products, topics"),
   ).not.toBeInTheDocument();
   await clickComposerAddMenuItem("Create");
@@ -232,14 +226,30 @@ test("Website from the Create card shows only its examples under its own title a
   ).resolves.toBeInTheDocument();
 });
 
-test.each([
-  { categories: true, motion: true },
-  { categories: true, motion: false },
-  { categories: false, motion: true },
-  { categories: false, motion: false },
-])(
-  "website covers follow visibility and reduced motion with categories=$categories and motion=$motion",
-  async ({ categories, motion }) => {
+test.each([false, true])(
+  "plain website templates show static covers with page=%s",
+  async (page) => {
+    mockTemplateChat();
+    await setupPage({
+      context,
+      path: "/",
+      featureSwitches: {
+        [FeatureSwitchKey.PresentationTemplatePage]: page,
+        [FeatureSwitchKey.ComposerWebsiteCategories]: false,
+      },
+    });
+    const panel = await openCreateTab("Website");
+    const card = await within(panel).findByLabelText(
+      page ? "Cobalt" : "Use template Cobalt",
+    );
+    expect(card.querySelector("img")).toBeInTheDocument();
+    expect(card.querySelector("video")).toBeNull();
+  },
+);
+
+test.each([false, true])(
+  "website example previews follow visibility and reduced motion with page=%s",
+  async (page) => {
     mockTemplateChat();
     const reduced = (query: string) => {
       return (
@@ -270,27 +280,25 @@ test.each([
       context,
       path: "/",
       featureSwitches: {
-        [FeatureSwitchKey.ComposerWebsiteCategories]: categories,
-        [FeatureSwitchKey.WebsiteMotionPreviews]: motion,
+        [FeatureSwitchKey.PresentationTemplatePage]: page,
+        [FeatureSwitchKey.ComposerWebsiteCategories]: true,
       },
     });
-    const panel = await openCreateTab("Website");
-    const posterName = categories
-      ? "Court and lesson booking"
-      : "Use template Blueprint Grid";
-    const poster = await within(panel).findByLabelText(posterName);
+    const panel = await openWebsite();
+    const poster = await within(panel).findByLabelText(
+      "Court and lesson booking",
+    );
     expect(poster.querySelector("img")).toBeInTheDocument();
     expect(poster.querySelector("video")).toBeNull();
 
-    const name = categories ? "Conference registration" : "Use template Cobalt";
-    const card = await within(panel).findByLabelText(name);
+    const card = await within(panel).findByLabelText("Conference registration");
     const video = card.querySelector("video")!;
     const scroller = card.closest<HTMLElement>(
-      '[data-slot="scroll-area-viewport"]',
+      page ? "[data-template-scroller]" : '[data-slot="scroll-area-viewport"]',
     )!;
-    const viewport = card.closest<HTMLElement>(
-      '[data-slot="scroll-area-root"]',
-    )!;
+    const viewport = page
+      ? scroller
+      : card.closest<HTMLElement>('[data-slot="scroll-area-root"]')!;
     vi.spyOn(viewport, "getBoundingClientRect").mockReturnValue(
       new DOMRect(0, 100, 900, 250),
     );
@@ -302,11 +310,7 @@ test.each([
     media.setMatches((query) => {
       return query === SIDEBAR_DESKTOP_MEDIA_QUERY;
     });
-    expect(video.hasAttribute("src")).toBe(motion);
-    expect(video.paused).toBe(!motion);
-    if (!motion) {
-      return;
-    }
+    expect(video.paused).toBeFalsy();
     expect(video.src).toContain("/website/motion/events-cobalt-");
     expect(video.muted).toBeTruthy();
     expect(video.loop).toBeTruthy();

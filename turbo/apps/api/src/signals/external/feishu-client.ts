@@ -574,21 +574,19 @@ export const loadFeishuInstallationContext$ = command(
   },
 );
 
-export const downloadFeishuMessageResource$ = command(
-  async (
-    { get, set },
-    args: {
-      readonly installationId: string;
-      readonly messageId: string;
-      readonly fileKey: string;
-      readonly resourceType: "file" | "image";
-    },
-    signal: AbortSignal,
-  ): Promise<Response> => {
+interface FeishuResource {
+  readonly installationId: string;
+  readonly messageId: string;
+  readonly fileKey: string;
+  readonly resourceType: "file" | "image";
+}
+
+export const feishuResourceCredentials$ = command(
+  async ({ get, set }, installationId: string, signal: AbortSignal) => {
     const [installation] = await get(db$)
       .select()
       .from(feishuOrgInstallations)
-      .where(eq(feishuOrgInstallations.id, args.installationId))
+      .where(eq(feishuOrgInstallations.id, installationId))
       .limit(1);
     signal.throwIfAborted();
     if (!installation) {
@@ -619,39 +617,56 @@ export const downloadFeishuMessageResource$ = command(
         availabilityChecked = true;
       }
     }
-    const { token, apiOrigin, providerName } = await set(
+    return await set(
       resolveFeishuInstallationCredentials$,
       installation,
       signal,
       { availabilityChecked },
     );
-    signal.throwIfAborted();
-    const url = new URL(
-      `${apiOrigin}/open-apis/im/v1/messages/${encodeURIComponent(args.messageId)}/resources/${encodeURIComponent(args.fileKey)}`,
-    );
-    url.searchParams.set("type", args.resourceType);
-    const result = await settle(
-      accept(
-        fetch(url, {
-          headers: { authorization: `Bearer ${token}` },
-          signal,
-        }),
-        [200],
-      ),
+  },
+);
+
+export async function fetchFeishuResource(
+  { token, apiOrigin, providerName }: FeishuRequestContext,
+  args: FeishuResource,
+  signal: AbortSignal,
+) {
+  const url = new URL(
+    `${apiOrigin}/open-apis/im/v1/messages/${encodeURIComponent(args.messageId)}/resources/${encodeURIComponent(args.fileKey)}`,
+  );
+  url.searchParams.set("type", args.resourceType);
+  const result = await settle(
+    accept(
+      fetch(url, {
+        headers: { authorization: `Bearer ${token}` },
+        signal,
+      }),
+      [200],
+    ),
+    signal,
+  );
+  signal.throwIfAborted();
+  if (!result.ok) {
+    if (result.error instanceof HttpStatusError) {
+      throw new FeishuApiError(
+        `${providerName} file download returned HTTP ${result.error.status}`,
+        result.error.status >= 500 ? 502 : 400,
+        result.error.status,
+      );
+    }
+    throw result.error;
+  }
+  return result.value;
+}
+
+export const downloadFeishuMessageResource$ = command(
+  async ({ set }, args: FeishuResource, signal: AbortSignal) => {
+    const access = await set(
+      feishuResourceCredentials$,
+      args.installationId,
       signal,
     );
-    signal.throwIfAborted();
-    if (!result.ok) {
-      if (result.error instanceof HttpStatusError) {
-        throw new FeishuApiError(
-          `${providerName} file download returned HTTP ${result.error.status}`,
-          result.error.status >= 500 ? 502 : 400,
-          result.error.status,
-        );
-      }
-      throw result.error;
-    }
-    return result.value;
+    return await fetchFeishuResource(access, args, signal);
   },
 );
 

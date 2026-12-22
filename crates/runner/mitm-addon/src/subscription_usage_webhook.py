@@ -1,7 +1,7 @@
 """Bounded MITM JSON passthrough for subscription-usage reads.
 
-Observes exact provider quota/plan endpoints authorized by
-``model-provider:codex-oauth-token`` or ``model-provider:antigravity`` with
+Observes exact provider quota/plan endpoints authorized by the
+Codex, Claude Code usage or Antigravity firewall with
 unambiguous account-bound credentials injected by this proxy, and posts a
 bounded best-effort webhook to ``POST /api/webhooks/subscription-usage`` using
 the host-only ``firewallToken``.
@@ -34,6 +34,7 @@ from logging_utils import log_proxy_entry
 
 MAX_DECODED_BYTES = 64 * 1024
 MAX_COMPACT_JSON_BYTES = 16 * 1024
+CLAUDE_CODE_USAGE_FIREWALL_NAME = "model-provider:claude-code-oauth-usage"
 
 _WEBHOOK_PATH = "/api/webhooks/subscription-usage"
 _FORWARD_TIMEOUT_SECONDS = 5.0
@@ -43,6 +44,8 @@ _HTTPS_PORT = 443
 _HTTP_STATUS_OK = 200
 _HTTP_STATUS_UNAUTHORIZED = 401
 _HTTP_STATUS_FORBIDDEN = 403
+_HTTP_STATUS_TOO_MANY_REQUESTS = 429
+_MAX_RETRY_AFTER_LENGTH = 128
 _IDENTIFIER_RE = re.compile(r"[a-zA-Z0-9_.:/-]{1,192}")
 
 _forward_tasks: set[asyncio.Task[None]] = set()
@@ -64,6 +67,21 @@ class _TargetSpec:
 
 
 _TARGETS_BY_FIREWALL: dict[str, tuple[_TargetSpec, ...]] = {
+    CLAUDE_CODE_USAGE_FIREWALL_NAME: (
+        _TargetSpec(
+            firewall_name=CLAUDE_CODE_USAGE_FIREWALL_NAME,
+            provider_type="claude-code-oauth-token",
+            required_secrets=frozenset({"CLAUDE_CODE_OAUTH_TOKEN"}),
+            require_metadata_map_entries=True,
+            method="GET",
+            host="api.anthropic.com",
+            path="/api/oauth/usage",
+            endpoint="claude_code_usage",
+            body_statuses=frozenset({_HTTP_STATUS_OK}),
+            optional_body_statuses=frozenset(),
+            status_only_statuses=frozenset(),
+        ),
+    ),
     "model-provider:codex-oauth-token": (
         _TargetSpec(
             firewall_name="model-provider:codex-oauth-token",
@@ -236,6 +254,11 @@ def _match_target(flow: http.HTTPFlow, firewall_name: str) -> _TargetSpec | None
     return None
 
 
+def is_usage_request(flow: http.HTTPFlow, firewall_name: str) -> bool:
+    """Identify quota requests independently of account binding and response status."""
+    return _match_target(flow, firewall_name) is not None
+
+
 def _is_blocked_or_errored(flow: http.HTTPFlow) -> bool:
     return (
         bool(flow.metadata.get(metadata_keys.FIREWALL_ERROR))
@@ -324,10 +347,14 @@ def _compact_json_object(raw_bytes: bytes) -> str | None:
     return compact
 
 
-async def _forward_observation(token: str, body: bytes, *, log_path: str = "") -> None:
+async def _forward_observation(
+    token: str, body: bytes, *, log_path: str, retry_after: str | None
+) -> None:
     try:
         url = f"{platform_api.get_api_url()}{_WEBHOOK_PATH}"
         request = platform_api.make_api_request(url, body, token)
+        if retry_after is not None:
+            request.add_unredirected_header("X-Upstream-Retry-After", retry_after)
         async with asyncio.timeout(_FORWARD_TIMEOUT_SECONDS):
             response = await platform_http_transport.send(
                 request, body, platform_http_transport.RequestProgress()
@@ -349,14 +376,16 @@ async def _forward_observation(token: str, body: bytes, *, log_path: str = "") -
             )
 
 
-def _schedule_forward(token: str, body: bytes, *, log_path: str) -> None:
+def _schedule_forward(token: str, body: bytes, *, log_path: str, retry_after: str | None) -> None:
     if len(_forward_tasks) >= _MAX_IN_FLIGHT_FORWARDS:
         return
     try:
         loop = asyncio.get_running_loop()
     except RuntimeError:
         return
-    task = loop.create_task(_forward_observation(token, body, log_path=log_path))
+    task = loop.create_task(
+        _forward_observation(token, body, log_path=log_path, retry_after=retry_after)
+    )
     _forward_tasks.add(task)
     task.add_done_callback(_forward_tasks.discard)
 
@@ -384,7 +413,21 @@ def finalize_response(flow: http.HTTPFlow) -> None:
 
         status_code = flow.response.status_code
         response_body: str | None = None
-        if status_code in state.target.body_statuses:
+        retry_after: str | None = None
+        if status_code == _HTTP_STATUS_TOO_MANY_REQUESTS:
+            # Send only the provider's retry hint. The API owns parsing and
+            # backoff limits. Older API versions ignore this header.
+            values = flow.response.headers.get_all("retry-after")
+            if len(values) != 1:
+                return
+            retry_after = values[0].strip()
+            if not (
+                0 < len(retry_after) <= _MAX_RETRY_AFTER_LENGTH
+                and retry_after.isascii()
+                and retry_after.isprintable()
+            ):
+                return
+        elif status_code in state.target.body_statuses:
             decoded_bytes = state.capture.finish_bytes(flow.response)
             if decoded_bytes is not None:
                 response_body = _compact_json_object(decoded_bytes)
@@ -406,6 +449,7 @@ def finalize_response(flow: http.HTTPFlow) -> None:
             state.firewall_token,
             encoded,
             log_path=flow_metadata.proxy_log_path(flow.metadata),
+            retry_after=retry_after,
         )
     finally:
         state.capture.clear()

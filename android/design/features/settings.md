@@ -1,28 +1,29 @@
 # Settings and appearance
 
-Model selection, model accounts, usage analytics, and credits live in
-[Models and usage](models-and-usage.md). Notifications live in
-[Notifications](notifications.md), and debug-only diagnostics live in
-[Developer options](developer-options.md).
+Model selection, model accounts, and subscription token usage live in
+[Models](models.md). Read-only credit balance and credit usage live in
+[Credits](credits.md). Notifications live in [Notifications](notifications.md),
+and debug-only diagnostics live in [Developer options](developer-options.md).
 
 ## Settings layout
 
 Open from Settings in the Home toolbar (or More when Update is visible). Back
 restores the prior scroll position and focus; leaving Settings preserves the
 active chat, draft, or list. Web account management uses
-[External links](../shared/layout-and-navigation.md#external-links).
+[Authenticated first-party in-app WebView](../shared/layout-and-navigation.md#authenticated-first-party-in-app-webview)
+(falling back to Custom Tabs).
 
 | Group          | Contents                                                                                                                   |
 | -------------- | -------------------------------------------------------------------------------------------------------------------------- |
-| Workspace      | Workspace switcher row; [Credit balance](models-and-usage.md#credit-balance); [Credit usage](models-and-usage.md#credit-usage). Switching workspaces returns to the new list. |
-| Models         | [Default model](models-and-usage.md#model-panel), [Model accounts](models-and-usage.md#model-accounts-and-quota), and [Model usage](models-and-usage.md#model-usage) (when enabled for the workspace). |
-| Tools          | Built-in tools (including image generation model). Omit this group when Built-in tools is unavailable.                     |
-| My Okou        | Personal Instructions and Proactive services.                                                                              |
-| Appearance     | Display mode and palette (`24dp` circular `Primary` swatches in the active display mode, `8dp` gaps, single column when narrow). |
-| Region         | Language and time zone.                                                                                                    |
-| Account        | Account and security (signed-in email, Web security entry, native sign-out confirmation) and Email updates.                |
+| Workspace      | Workspace switcher row; [Credit balance](credits.md#credit-balance) (`paid`); [Credit usage](credits.md#credit-usage) (`history`). Switching workspaces returns to the new list. |
+| Models         | [Default model](models.md#model-panel) (`memory`), [Model accounts](models.md#model-accounts-and-quota) (`account_circle`), and [Model usage](models.md#model-usage) (`monitoring`, when enabled for the workspace). |
+| Tools          | Built-in tools (`home_repair_service`, including image generation model). Omit this group when Built-in tools is unavailable. |
+| My Okou        | Personal Instructions and Proactive services (`auto_awesome`).                                                             |
+| Appearance     | Display mode (`brightness_6`) and palette (`palette`; `24dp` circular `Primary` swatches in the active display mode, `8dp` gaps, single column when narrow). |
+| Region         | Language (`translate`) and time zone (`schedule`).                                                                         |
+| Account        | Account and security (`verified_user`; signed-in email, Web security entry, native sign-out confirmation with `logout`) and Email updates. |
 | On this device | [Notifications](notifications.md), [App updates](app-updates.md), and [Developer options](developer-options.md) (when debug access is enabled). |
-| About          | Open source licenses (always available, including during cold start or after workspace read failure).                      |
+| About          | Open source licenses (`description`; always available, including during cold start or after workspace read failure).       |
 
 - **Geometry:** `720dp` max width, `24dp` side insets, small `TopAppBar`
   (`titleLarge`). Group cards use `SurfaceContainerLow`, `1dp` `OutlineVariant`,
@@ -116,11 +117,16 @@ restore the confirmed zone with Settings feedback.
 ## Built-in tools and image model
 
 State workspace scope and credit usage under the title, then group in order:
-**Common tools** (`Web search`), **Data tools** (using the
+**Common tools** (`Web search`, `search`), **Data tools** (using the
 [ten-minute catalog memory cache](../shared/state-and-feedback.md#catalog-memory-cache),
 one switch per category with released tools, localized name/description with
 English fallback, showing first-read feedback only inside Data tools when
-expired and clearing on access denial), and **Image generation**.
+expired and clearing on access denial; category icons: Web extraction
+`description`, Company and contacts `contacts`, Website traffic `monitoring`,
+Keywords and rankings `format_list_numbered`, Ad creatives `campaign`, Creators
+and partners `handshake`, Social media `share`, Product research
+`shopping_bag`, Financial data `bar_chart`, Places and weather `location_on`,
+Other data tools `build`), and **Image generation** (`add_photo_alternate`).
 
 In Image generation, place the `Image generation` switch above the
 `Image generation model` row (disabling the row when off while retaining the

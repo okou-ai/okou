@@ -341,15 +341,14 @@ fun ModelPickerContent(
                 )
             }
             fastMultiplier?.let { multiplier ->
-                val usage = multiplier.toBigDecimal()
+                val locale = LocalLocale.current.platformLocale
                 val value =
-                    NumberFormat.getNumberInstance(
-                            LocalLocale.current.platformLocale,
-                        )
-                        .apply {
-                            maximumFractionDigits = usage.scale().coerceAtLeast(0)
-                        }
-                        .format(usage)
+                    remember(locale, multiplier) {
+                        val usage = multiplier.toBigDecimal()
+                        NumberFormat.getNumberInstance(locale)
+                            .apply { maximumFractionDigits = usage.scale().coerceAtLeast(0) }
+                            .format(usage)
+                    }
                 SettingsSwitchRow(
                     stringResource(R.string.settings_model_fast),
                     leading = {},

@@ -2,7 +2,7 @@ import { workflowRecapSchema } from "@okouai/api-contracts/validators/workflow-r
 import type { ContentBundleFile } from "@okouai/core/content-bundle";
 import { OPENROUTER_TEXT_MODEL } from "../external/openrouter-models";
 import {
-  generateOpenRouterTextWithUsage,
+  generateOpenRouterText,
   OPENROUTER_AUXILIARY_MAX_TOKENS,
 } from "../external/openrouter-text";
 import { safeJsonParse } from "../utils";
@@ -48,8 +48,8 @@ export async function generateWorkflowRecap(
     apiKey,
     {
       feature: "workflow_recap",
-      generate: async (key, record) => {
-        const response = await generateOpenRouterTextWithUsage(
+      generate: async (key) => {
+        const text = await generateOpenRouterText(
           { key, model: OPENROUTER_TEXT_MODEL },
           [
             { role: "system", content: prompt },
@@ -59,11 +59,7 @@ export async function generateWorkflowRecap(
           { temperature: 0.2, timeoutMs: 8000 },
           signal,
         );
-        record({
-          truncated: response.truncated === true,
-          tokens: response.tokens,
-        });
-        const json = response.text
+        const json = text
           .trim()
           .replace(/^`{3}(?:json)?\s*/i, "")
           .replace(/`{3}$/, "");

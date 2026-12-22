@@ -27,6 +27,7 @@
     <string name="chat_pinned">Angeheftet</string>
     <string name="chat_active">Aktiv</string>
     <string name="chat_actions">Chataktionen</string>
+    <string name="chat_manage">Chat verwalten</string>
     <string name="chat_mark_read">Als gelesen markieren</string>
     <string name="chat_mark_unread">Als ungelesen markieren</string>
     <string name="chat_read_action_pending">Lesestatus wird aktualisiert…</string>
@@ -42,6 +43,20 @@
     <string name="chat_row_action_pending">Chat wird aktualisiert…</string>
     <string name="chat_row_action_rejected">Die Chatänderung konnte nicht abgeschlossen werden.</string>
     <string name="chat_rename">Chat umbenennen</string>
+    <string name="chat_status">Chatstatus</string>
+    <string name="chat_status_current">Aktueller Status</string>
+    <string name="chat_status_clear">Status entfernen</string>
+    <string name="chat_status_remove_first">Erstes Emoji entfernen</string>
+    <string name="chat_status_failed">Die Änderung des Chatstatus konnte nicht bestätigt werden.</string>
+    <string name="chat_status_done">Erledigt</string>
+    <string name="chat_status_urgent">Dringend</string>
+    <string name="chat_status_no">Nein</string>
+    <string name="chat_status_risk">Risiko</string>
+    <string name="chat_status_idea">Idee</string>
+    <string name="chat_status_question">Frage</string>
+    <string name="chat_status_waiting">Warten</string>
+    <string name="chat_status_watching">Beobachten</string>
+    <string name="chat_status_shipped">Ausgeliefert</string>
     <string name="chat_pin">Chat anheften</string>
     <string name="chat_unpin">Chat nicht mehr anheften</string>
     <string name="chat_move_pin_up">Nach oben verschieben</string>
@@ -73,7 +88,6 @@
     <string name="chat_project_delete_rejected">Das Projekt konnte nicht gelöscht werden.</string>
     <string name="chat_row_action_rejected_named">„%1$s“ konnte nicht abgeschlossen werden.</string>
     <string name="chat_row_action_offline_named">„%1$s“ konnte nicht abgeschlossen werden. Prüfe deine Verbindung und versuche es erneut.</string>
-    <string name="chat_rename_required">Gib einen Namen ein.</string>
     <string name="inline_image_loading_short">Wird geladen</string>
     <string name="inline_image_no_thumbnail">Miniaturansicht nicht verfügbar</string>
     <string name="inline_image_view_original">Original ansehen</string>

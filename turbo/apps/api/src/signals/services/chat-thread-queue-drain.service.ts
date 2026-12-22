@@ -8,7 +8,7 @@ import { and, eq, isNotNull, notExists, or } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { logger } from "../../lib/log";
 import { db$ } from "../external/db";
-import { publishActiveInputToRunnerGroup } from "../external/realtime";
+import { publishActiveInputToRunnerGroup$ } from "../external/realtime";
 import { settle, tapError } from "../utils";
 import type { AgentRunContextSignals } from "./agent-run-context.signals";
 import type { EnqueuedChatInputFacts } from "./chat-run-preparation-facts";
@@ -16,7 +16,7 @@ import {
   chatInputEnqueueCommits$,
   type ChatInputEnqueueCommit,
 } from "./chat-input-enqueue-observation";
-import type { ChatQueuePickResult } from "./chat-queue-wait-reason";
+import type { ChatQueueWaitReason } from "./chat-queue-wait-reason";
 import {
   pickChatThread$,
   pickOrgQueuedChatThreads$,
@@ -34,7 +34,11 @@ const L = logger("ChatThreadQueue");
  * startup and after its Ably subscription reconnects.
  */
 export const notifyRunningChatRunOfPendingInput$ = command(
-  async ({ get }, chatThreadId: string, signal: AbortSignal): Promise<void> => {
+  async (
+    { get, set },
+    chatThreadId: string,
+    signal: AbortSignal,
+  ): Promise<void> => {
     const database = get(db$);
     const [run] = await database
       .select({
@@ -89,7 +93,7 @@ export const notifyRunningChatRunOfPendingInput$ = command(
     }
     if (run.runnerGroup) {
       await tapError(
-        publishActiveInputToRunnerGroup(run.runnerGroup, run.id),
+        set(publishActiveInputToRunnerGroup$, run.runnerGroup, run.id),
         (error) => {
           L.warn("Failed to notify runner about active input", {
             chatThreadId,
@@ -102,14 +106,6 @@ export const notifyRunningChatRunOfPendingInput$ = command(
     signal.throwIfAborted();
   },
 );
-
-/**
- * User-facing observation of one enqueued input for integrations, taken after
- * that enqueue's pick has finished.
- */
-export interface ChatQueuePick extends ChatQueuePickResult {
-  readonly orgId: string;
-}
 
 /**
  * The integration wait reason for one enqueued input, read after that
@@ -127,12 +123,11 @@ export const enqueuedChatQueueWaitReason$ = command(
   async (
     { get },
     input: {
-      readonly orgId: string;
       readonly chatThreadId: string;
       readonly eventId: string;
     },
     signal: AbortSignal,
-  ): Promise<ChatQueuePick> => {
+  ): Promise<ChatQueueWaitReason> => {
     const database = get(db$);
     const [revoker] = await database
       .select({ id: chatEvents.id })
@@ -146,7 +141,7 @@ export const enqueuedChatQueueWaitReason$ = command(
       .limit(1);
     signal.throwIfAborted();
     if (revoker) {
-      return { orgId: input.orgId, reason: "handled" };
+      return "handled";
     }
     const [active] = await database
       .select({ runId: activeAgentRuns.runId })
@@ -154,7 +149,7 @@ export const enqueuedChatQueueWaitReason$ = command(
       .where(eq(activeAgentRuns.chatThreadId, input.chatThreadId))
       .limit(1);
     signal.throwIfAborted();
-    return { orgId: input.orgId, reason: active ? "running" : "org-full" };
+    return active ? "running" : "org-full";
   },
 );
 

@@ -69,6 +69,23 @@ function saveDraft(
   });
 }
 
+async function draftTransitions(member: Member, threadId: string) {
+  const result = await accept(
+    threadsClient(member)(chatThreadsContract).events({
+      headers: sessionHeaders,
+      query: {},
+    }),
+    [200],
+  );
+  return result.body.events
+    .filter((event) => {
+      return event.chatThreadId === threadId && event.kind === "sort_touched";
+    })
+    .map((event) => {
+      return event.hasDraft;
+    });
+}
+
 async function draftThreadIds(member: Member): Promise<string[]> {
   const listed = await accept(
     threadsClient(member)(chatThreadsContract).drafts({
@@ -142,6 +159,10 @@ describe("thread drafts", () => {
       draftAttachments: null,
     });
     await expect(draftThreadIds(owner)).resolves.not.toContain(threadId);
+    await expect(draftTransitions(owner, threadId)).resolves.toStrictEqual([
+      true,
+      false,
+    ]);
   });
 
   it("chat-thread-draft-store-004 keeps drafts separate per thread and per member", async () => {
@@ -161,6 +182,21 @@ describe("thread drafts", () => {
       [204],
     );
 
+    // A legacy peer can save a private draft without changing the owner's list.
+    await accept(
+      threadsClient(peer)(chatThreadByIdContract).patch({
+        headers: sessionHeaders,
+        params: { id: clearedThreadId },
+        body: { draftUserMessage: textDocument("Peer note") },
+      }),
+      [204],
+    );
+    await expect(
+      draftTransitions(owner, clearedThreadId),
+    ).resolves.toStrictEqual([]);
+    await expect(
+      draftTransitions(peer, clearedThreadId),
+    ).resolves.toStrictEqual([]);
     await expect(readDraft(owner, clearedThreadId)).resolves.toMatchObject({
       status: 200,
       body: { draftUserMessage: null, draftAttachments: null },
@@ -335,11 +371,15 @@ test("concurrent thread edits retain inline references, attachment metadata and 
     draftUserMessage: textDocument("hello"),
   });
   await Promise.all([accept(left, [200]), accept(right, [200])]);
+  const view = (await accept(readDraft(member, id), [200])).body;
   expect(context.mocks.ably.publish).toHaveBeenCalledWith(
     "draftChanged:" + id,
-    null,
+    {
+      epoch: view.sync?.epoch,
+      revision: view.sync?.revision,
+      signature: view.sync?.signature,
+    },
   );
-  const view = (await accept(readDraft(member, id), [200])).body;
   expect(view.draftUserMessage?.parts).toStrictEqual(
     expect.arrayContaining([reference, file, { type: "text", text: "hello" }]),
   );
@@ -355,6 +395,10 @@ test("concurrent thread edits retain inline references, attachment metadata and 
   );
   await expect(draftThreadIds(member)).resolves.not.toContain(id);
   expect((await accept(readDraft(member, id), [200])).body.sync?.epoch).toBe(0);
+  await expect(draftTransitions(member, id)).resolves.toStrictEqual([
+    true,
+    false,
+  ]);
 });
 
 test("a send clears the last autosave and a repeated receipt preserves the next thread draft", async () => {
@@ -380,4 +424,9 @@ test("a send clears the last autosave and a repeated receipt preserves the next 
   const draft = (await accept(readDraft(member, id), [200])).body;
   expect(draft.draftUserMessage).toStrictEqual(next);
   expect(draft.sync?.epoch).toBe(1);
+  await expect(draftTransitions(member, id)).resolves.toStrictEqual([
+    true,
+    false,
+    true,
+  ]);
 });

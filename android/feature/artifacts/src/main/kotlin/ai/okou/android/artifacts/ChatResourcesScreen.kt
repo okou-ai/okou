@@ -24,6 +24,7 @@ import ai.okou.android.restoreDirectoryFocus
 import ai.okou.android.state.ArtifactCatalogOpening
 import ai.okou.android.state.ArtifactPageState
 import ai.okou.android.state.DirectoryOpeningRow
+import ai.okou.android.state.rememberArtifactPageState
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.*
@@ -84,7 +85,6 @@ data class ChatResourceHistory(
 @Composable
 fun ChatResourcesScreen(
     model: ArtifactCatalogModel,
-    page: ArtifactPageState,
     threadId: String,
     wide: Boolean,
     onClose: () -> Unit,
@@ -93,13 +93,14 @@ fun ChatResourcesScreen(
     availableRelatedChats: Map<String, String?>,
     onResourceFocusTaken: () -> Unit,
     onOpenLink: (ConversationLink, String) -> Unit,
-    handleRootBack: Boolean,
-    chatReturn: ArtifactChatReturnChannel?,
-    retainedPreviewVisit: ArtifactPreviewVisit?,
-    previewContent:
-        @Composable
-        (id: String, openingMode: ArtifactPreviewMode, back: () -> Unit) -> Unit,
+    actions: ArtifactPreviewActions,
+    handleRootBack: Boolean = true,
+    retainedPreviewVisit: ArtifactPreviewVisit? = null,
 ) {
+    val page = rememberArtifactPageState { id ->
+        model.observePreview(id).value?.info?.item?.kind
+    }
+    val saveLauncher = rememberArtifactSaveLauncher(model, page)
     val query = remember(threadId) { ArtifactQuery(chatThreadId = threadId) }
     val state by
         remember(model, query) { model.observeCatalog(query) }.collectAsStateWithLifecycle()
@@ -130,7 +131,7 @@ fun ChatResourcesScreen(
             page.openingRow = null
             page.catalogOpening = null
             page.restoreSourceArtifactId = null
-            chatReturn?.onArtifactSelected(null)
+            actions.chatReturn?.onArtifactSelected(null)
             model.showArtifactVisit(null)
         }
     }
@@ -174,7 +175,7 @@ fun ChatResourcesScreen(
             page.openingRow = null
             page.catalogOpening = null
             page.restoreSourceArtifactId = null
-            chatReturn?.onArtifactSelected(null)
+            actions.chatReturn?.onArtifactSelected(null)
             model.showArtifactVisit(null)
             model.select(null)
         }
@@ -227,7 +228,20 @@ fun ChatResourcesScreen(
                     wide,
                     ::back,
                 )
-            is ResourcesPage.Preview -> previewContent(entry.id, entry.openingMode, ::back)
+            is ResourcesPage.Preview ->
+                ArtifactSelectionPreview(
+                    model = model,
+                    page = page,
+                    selectedId = entry.id,
+                    wide = wide,
+                    saveLauncher = saveLauncher,
+                    onBack = ::back,
+                    backLabel = R.string.chat_resources_back,
+                    actions = actions,
+                    scopeTitle = stringResource(R.string.chat_resources),
+                    openingMode = entry.openingMode,
+                    retainedPreviewVisit = retainedPreviewVisit,
+                )
             ResourcesPage.List ->
                 ChatResourcesList(
                     model,
@@ -597,7 +611,7 @@ private fun ChatResourcesList(
                     ChatResourceRow(
                         item.title,
                         stringResource(
-                            UiR.string.artifact_metadata,
+                            UiR.string.okou_metadata,
                             stringResource(item.kind.label()),
                             dates.timestamp(checkNotNull(item.createdAt)),
                         ),

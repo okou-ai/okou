@@ -1,4 +1,5 @@
 import { boolean, object } from "zod";
+import { mapConcurrent } from "../../lib/map-concurrent";
 import { discordIngressFailureSql } from "./discord-chat-ingress.service";
 import { parseRawRows } from "../../lib/db-raw-rows";
 import { discordGatewayEnvelopeSchema } from "@okouai/api-contracts/contracts/discord-gateway";
@@ -39,7 +40,7 @@ import { discordMessageUrl } from "../../lib/discord-message";
 import { safeSqlStateCode } from "../../lib/pg-errors";
 import { nowDate } from "../../lib/time";
 import { writeDb$ } from "../external/db";
-import { publishThreadListChanged } from "../external/realtime";
+import { publishThreadListChanged$ } from "../external/realtime";
 import { publishCommittedChatThreadEvents$ } from "./chat-event-publication.service";
 import {
   discordClient,
@@ -63,9 +64,9 @@ import {
   completeCanonicalInputFile$,
   type CanonicalInputImportPlan,
   type CanonicalInputImportReady,
-  InputFileImportError,
   type CanonicalInputAsset,
 } from "./canonical-asset.service";
+import { InputFileImportError } from "./input-file-upload.service";
 import { createChatEventSourcePart } from "./chat-event-annotation.service";
 import {
   type DiscordChatEventContext,
@@ -88,7 +89,7 @@ import {
   type PreparedDiscordIngress,
 } from "./discord-route-admission.service";
 import { authorizeDiscordSnapshot } from "./discord-provider-access";
-import { scheduleDiscordAdmissionTyping } from "./discord-run-typing.service";
+import { scheduleDiscordAdmissionTyping$ } from "./discord-run-typing.service";
 import { requireNonNullFields } from "./channel-chat-delivery.service";
 import {
   sendDiscordChatReply$,
@@ -119,27 +120,12 @@ interface InputAttachmentDownload {
   readonly attachment: DiscordAttachmentDownload;
 }
 
-const downloadInputAttachment$ = command(
+const refreshInputAttachment$ = command(
   async (
     { set },
     args: InputAttachmentDownload,
     signal: AbortSignal,
   ): Promise<Response> => {
-    const first = await settle(
-      fetchDiscordAttachment(args.attachment, signal),
-      signal,
-    );
-    if (first.ok) {
-      return new Response(new Uint8Array(first.value.bytes).buffer, {
-        headers: { "content-type": first.value.contentType },
-      });
-    }
-    if (
-      !(first.error instanceof DiscordFileFetchError) ||
-      (first.error.statusCode !== 403 && first.error.statusCode !== 404)
-    ) {
-      throw first.error;
-    }
     // A CDN capability can expire after lookup. Recheck binding, membership
     // and both parties' access before refreshing it once.
     const access = await set(
@@ -214,7 +200,7 @@ const downloadInputAttachment$ = command(
         "Discord attachment identity changed during refresh",
       );
     }
-    const file = await fetchDiscordAttachment(
+    return await fetchDiscordAttachment(
       {
         channelId: args.attachment.channelId,
         attachmentId: attachment.id,
@@ -225,9 +211,6 @@ const downloadInputAttachment$ = command(
       },
       signal,
     );
-    return new Response(new Uint8Array(file.bytes).buffer, {
-      headers: { "content-type": file.contentType },
-    });
   },
 );
 
@@ -236,9 +219,13 @@ const importDiscordInputFile$ = command(
     { set },
     plan: CanonicalInputImportPlan,
     attachment: InputAttachmentDownload,
+    mode: "initial" | "refresh",
     signal: AbortSignal,
   ): Promise<CanonicalInputImportReady> => {
-    const response = await set(downloadInputAttachment$, attachment, signal);
+    const response =
+      mode === "initial"
+        ? await fetchDiscordAttachment(attachment.attachment, signal)
+        : await set(refreshInputAttachment$, attachment, signal);
     signal.throwIfAborted();
     return await set(storeCanonicalInputFile$, plan, response, signal);
   },
@@ -579,7 +566,15 @@ const readIngressConversationContext$ = command(
   },
 );
 
-const materializeIngressAttachment$ = command(
+type PreparedAttachment =
+  | { readonly kind: "complete"; readonly asset: CanonicalInputAsset }
+  | {
+      readonly kind: "import";
+      readonly plan: CanonicalInputImportPlan;
+      readonly download: InputAttachmentDownload;
+    };
+
+const prepareIngressAttachment$ = command(
   async (
     { set },
     args: {
@@ -589,9 +584,8 @@ const materializeIngressAttachment$ = command(
       readonly chatThreadId: string;
     },
     signal: AbortSignal,
-  ): Promise<DiscordInputAsset> => {
+  ): Promise<PreparedAttachment> => {
     const { accessArgs, message, attachment, chatThreadId } = args;
-    let retryAfterMs = 0;
     const prepared = await set(
       prepareCanonicalInputFile$,
       {
@@ -620,61 +614,117 @@ const materializeIngressAttachment$ = command(
       signal,
     );
     signal.throwIfAborted();
-    let asset: CanonicalInputAsset;
     if (prepared.kind === "complete") {
-      asset = prepared.asset;
-    } else {
-      const { importController, importSignal } =
-        canonicalInputImportSignals(signal);
-      const imported = await settleIncludingAbort(
-        set(
-          importDiscordInputFile$,
-          prepared.plan,
-          {
-            ...accessArgs,
-            discordUserId: message.author.id,
-            messageId: message.id,
-            attachment: {
-              channelId: message.channel_id,
-              attachmentId: attachment.id,
-              filename: attachment.filename,
-              size: attachment.size,
-              contentType: attachment.content_type,
-              url: attachment.url,
-            },
-          },
-          importSignal,
-        ),
-      );
-      signal.throwIfAborted();
+      return prepared;
+    }
+    return {
+      ...prepared,
+      download: {
+        ...accessArgs,
+        discordUserId: message.author.id,
+        messageId: message.id,
+        attachment: {
+          channelId: message.channel_id,
+          attachmentId: attachment.id,
+          filename: attachment.filename,
+          size: attachment.size,
+          contentType: attachment.content_type,
+          url: attachment.url,
+        },
+      },
+    };
+  },
+);
+
+const transferAttachment$ = command(
+  async (
+    { set },
+    input: Extract<PreparedAttachment, { kind: "import" }>,
+    mode: "initial" | "refresh",
+    signal: AbortSignal,
+  ) => {
+    const { importController, importSignal } =
+      canonicalInputImportSignals(signal);
+    const imported = await settleIncludingAbort(
+      set(
+        importDiscordInputFile$,
+        input.plan,
+        input.download,
+        mode,
+        importSignal,
+      ),
+    );
+    signal.throwIfAborted();
+    const outcome = canonicalInputImportOutcome(imported, importSignal);
+    const error =
+      imported.ok || importSignal.aborted ? undefined : imported.error;
+    if (!imported.ok) {
+      importController.abort();
+    }
+    return {
+      outcome,
+      expired:
+        error instanceof DiscordFileFetchError &&
+        (error.statusCode === 403 || error.statusCode === 404),
+      retryAfterMs:
+        error instanceof DiscordAttachmentImportError ? error.retryAfterMs : 0,
+    };
+  },
+);
+
+const storeIngressAttachments$ = command(
+  async (
+    { set },
+    inputs: ReadonlyMap<string, PreparedAttachment>,
+    signal: AbortSignal,
+  ) => {
+    // Initial transfers only do CDN and storage I/O. Refreshing an expired
+    // capability may query the database, so keep it in the serial phase.
+    const results = await mapConcurrent([...inputs], 4, async ([id, input]) => {
+      if (input.kind === "complete") {
+        return { id, asset: input.asset };
+      }
+      const attempt = await set(transferAttachment$, input, "initial", signal);
+      return { id, input, attempt };
+    });
+    signal.throwIfAborted();
+    const stored = new Map<string, CanonicalInputAsset>();
+    let failure: DiscordIngressFailure | undefined;
+    for (const result of results) {
+      let asset: CanonicalInputAsset;
+      let retryAfterMs = 0;
+      if (result.input) {
+        const attempt = result.attempt.expired
+          ? await set(transferAttachment$, result.input, "refresh", signal)
+          : result.attempt;
+        retryAfterMs = attempt.retryAfterMs;
+        asset = await set(
+          completeCanonicalInputFile$,
+          result.input.plan,
+          attempt.outcome,
+          signal,
+        );
+      } else {
+        asset = result.asset;
+      }
+      stored.set(result.id, asset);
       if (
-        !imported.ok &&
-        !importSignal.aborted &&
-        imported.error instanceof DiscordAttachmentImportError
+        asset.status === "failed" &&
+        asset.error?.retryable &&
+        (!failure || retryAfterMs > failure.retryAfterMs)
       ) {
-        retryAfterMs = imported.error.retryAfterMs;
+        failure = new DiscordIngressFailure(
+          `attachment:${asset.error.code}`,
+          true,
+          retryAfterMs,
+          "Discord attachment import is temporarily unavailable",
+        );
       }
-      const outcome = canonicalInputImportOutcome(imported, importSignal);
-      if (!imported.ok) {
-        importController.abort();
-      }
-      asset = await set(
-        completeCanonicalInputFile$,
-        prepared.plan,
-        outcome,
-        signal,
-      );
-      signal.throwIfAborted();
     }
-    if (asset.status === "failed" && asset.error?.retryable) {
-      throw new DiscordIngressFailure(
-        `attachment:${asset.error.code}`,
-        true,
-        retryAfterMs,
-        "Discord attachment import is temporarily unavailable",
-      );
+    if (failure) {
+      throw failure;
     }
-    return { ...asset, discordAttachmentId: attachment.id };
+    return stored;
   },
 );
 
@@ -724,7 +774,11 @@ const materializeIngressAttachments$ = command(
       ) {
         throw new Error("Discord attachment message identity changed");
       }
+      const inputs = new Map<string, PreparedAttachment>();
       for (const originalAttachment of message.attachments) {
+        if (inputs.has(originalAttachment.id)) {
+          continue;
+        }
         const attachment = currentMessage.attachments.find((candidate) => {
           return candidate.id === originalAttachment.id;
         });
@@ -736,12 +790,20 @@ const materializeIngressAttachments$ = command(
             "Discord attachment is no longer available",
           );
         }
-        const asset = await set(
-          materializeIngressAttachment$,
+        const prepared = await set(
+          prepareIngressAttachment$,
           { accessArgs, message, attachment, chatThreadId },
           signal,
         );
-        assets.push(asset);
+        inputs.set(attachment.id, prepared);
+      }
+      const stored = await set(storeIngressAttachments$, inputs, signal);
+      for (const attachment of message.attachments) {
+        const asset = stored.get(attachment.id);
+        if (!asset) {
+          throw new Error("Missing Discord attachment");
+        }
+        assets.push({ ...asset, discordAttachmentId: attachment.id });
       }
     }
     return assets;
@@ -829,7 +891,7 @@ const persistClaimedIngress$ = command(
     };
     const destinationChannelId = route.destinationChannelId ?? route.sessionKey;
     // Write access is established before history or attachment work begins.
-    scheduleDiscordAdmissionTyping({
+    set(scheduleDiscordAdmissionTyping$, {
       botToken: source.botToken,
       channelId: route.destinationChannelId ?? message.channel_id,
       ingressId: ingress.id,
@@ -1196,7 +1258,7 @@ const finishRecordedIngressFailure$ = command(
         signal,
       );
       signal.throwIfAborted();
-      await publishThreadListChanged(recorded.notification);
+      await set(publishThreadListChanged$, recorded.notification);
       signal.throwIfAborted();
     }
     if (recorded?.reply?.kind === "chat") {

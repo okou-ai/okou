@@ -130,6 +130,11 @@ final class MailDraftBatchStore {
     let isDiscardable: Bool
     let reviewFailed: Bool
     let reviewUnavailable: Bool
+
+    var sendTarget: MailSendTarget? {
+      guard isReady, let summary else { return nil }
+      return MailSendTarget(id: id, summary: summary, draft: draft)
+    }
   }
 
   let action: ChatMailDraftBatchAction
@@ -145,7 +150,6 @@ final class MailDraftBatchStore {
   private let reviewLoading = CCState.State(false)
   private let result = CCState.State<MailDraftBatchResult?>(nil)
   private let client: APIClient
-  private let enabled: Computed<Bool>
   private let didFail: @MainActor (Error) -> Void
   private let didBeginOperation: @MainActor (MailDraftBatchStore) -> Void
   private let didEndOperation: @MainActor () -> Void
@@ -155,6 +159,9 @@ final class MailDraftBatchStore {
   private var reviewStreamID: UUID?
   private var operation: Task<Void, Never>?
   private var operationID: UUID?
+  private enum ReviewState { case idle, running, dismissed }
+  private var reviewState = ReviewState.idle
+  private var checkpoint: (ids: Set<String>, expires: ContinuousClock.Instant)?
   private var active = false
   private var closed = false
 
@@ -165,7 +172,7 @@ final class MailDraftBatchStore {
 
   init(
     action: ChatMailDraftBatchAction, title: String, cards: [MailDraftCardStore],
-    client: APIClient, graph: CCState.Store, enabled: Computed<Bool>,
+    client: APIClient, graph: CCState.Store,
     didFail: @escaping @MainActor (Error) -> Void,
     didBeginOperation: @escaping @MainActor (MailDraftBatchStore) -> Void,
     didEndOperation: @escaping @MainActor () -> Void,
@@ -176,7 +183,6 @@ final class MailDraftBatchStore {
     self.cards = cards
     self.client = client
     stateStore = graph
-    self.enabled = enabled
     self.didFail = didFail
     self.didBeginOperation = didBeginOperation
     self.didEndOperation = didEndOperation
@@ -219,7 +225,7 @@ final class MailDraftBatchStore {
   }
 
   private func streamReview(refreshAll: Bool) async {
-    guard active, !closed, snapshot(enabled), !Task.isCancelled else { return }
+    guard active, !closed, !Task.isCancelled else { return }
     reviewTask?.cancel()
     reviewTask = nil
     if refreshAll {
@@ -246,7 +252,7 @@ final class MailDraftBatchStore {
           delivered.withLock { _ = $0.insert(id) }
           await MainActor.run { [weak self] in
             guard let self, self.active, !self.closed, self.reviewStreamID == streamID,
-              self.snapshot(self.enabled), !Task.isCancelled
+              !Task.isCancelled
             else { return }
             self.cardByID[id]?.applyStreamedReview(item)
           }
@@ -271,27 +277,27 @@ final class MailDraftBatchStore {
   }
 
   func loadDetails(id: String) async {
-    guard active, !closed, snapshot(enabled), !Task.isCancelled,
+    guard active, !closed, !Task.isCancelled,
       let card = cardByID[id.lowercased()]
     else { return }
     await card.load()
   }
 
   func refresh(id: String) async {
-    guard active, !closed, snapshot(enabled), !Task.isCancelled,
+    guard active, !closed, !Task.isCancelled,
       let card = cardByID[id.lowercased()]
     else { return }
     await card.refresh()
   }
 
-  func discard(id: String) async {
-    guard active, !closed, operation == nil, snapshot(enabled), !Task.isCancelled,
+  func discard(id: String, reviewed: MailSendTarget? = nil) async {
+    guard active, !closed, operation == nil, !Task.isCancelled,
       let card = cardByID[id.lowercased()]
     else { return }
     setResult(nil)
-    await card.discard { [weak self] in
+    await card.discard(reviewed: reviewed, batchID: action.batchID) { [weak self] in
       guard let self else { return false }
-      return active && !closed && snapshot(enabled)
+      return active && !closed
     }
     guard active, !closed, !Task.isCancelled else { return }
     didChangeBatch()
@@ -308,16 +314,26 @@ final class MailDraftBatchStore {
     return [400, 401, 403, 409, 426].contains(status)
   }
 
-  /// The caller has shown native confirmation for this exact selected/all-ready snapshot.
-  /// Submits one server-side `POST /api/mail/drafts/send` request (immediate first Gmail + queue).
   func send(ids: [String]) async {
-    guard active, !closed, operation == nil, snapshot(enabled), !Task.isCancelled else { return }
     let requested = Set(ids.map { $0.lowercased() })
-    let ready = Set(snapshot(items).filter(\.isReady).map(\.id))
-    let selected = cards.filter { requested.contains($0.id) && ready.contains($0.id) }
+    await send(
+      confirmed: snapshot(items).filter { requested.contains($0.id) }.compactMap(\.sendTarget))
+  }
+
+  func send(confirmed: [MailSendTarget]) async {
+    guard active, !closed, operation == nil, !Task.isCancelled else { return }
+    let ready = Set(readyIDs)
+    let selected = confirmed.filter { ready.contains($0.id) }
     guard !selected.isEmpty else { return }
+    if cards.first?.reviewsGmail == true,
+      confirmed.contains(where: { $0.summary.provider == "gmail" })
+    {
+      await startReviewedBatch(selected)
+      return
+    }
+    let selectedCards = selected.compactMap { cardByID[$0.id] }
     var counters = MailDraftBatchResult()
-    let activeCards = selected.filter { card in
+    let activeCards = selectedCards.filter { card in
       if card.beginBatchSend() { return true }
       counters.skipped += 1
       return false
@@ -399,6 +415,13 @@ final class MailDraftBatchStore {
   }
 
   func deactivate() {
+    if reviewState != .idle {
+      dismissReview()
+      reviewState = .idle
+      setWorking(false)
+      // closeAll already releases the registry's retained interactions.
+      if !closed { didEndOperation() }
+    }
     active = false
     reviewStreamID = nil
     reviewTask?.cancel()
@@ -410,6 +433,7 @@ final class MailDraftBatchStore {
 
   func close() {
     closed = true
+    checkpoint = nil
     deactivate()
   }
 
@@ -440,5 +464,95 @@ final class MailDraftBatchStore {
   isolated deinit {
     reviewTask?.cancel()
     operation?.cancel()
+  }
+}
+
+extension MailDraftBatchStore {
+  func restoredSelection() -> MailDraftBatchSelection? {
+    defer { checkpoint = nil }
+    guard cards.first?.reviewsGmail == true, let checkpoint, checkpoint.expires > .now else {
+      return nil
+    }
+    return MailDraftBatchSelection(remaining: checkpoint.ids, members: cards.map(\.id))
+  }
+
+  func dismissReview() {
+    if reviewState == .running { reviewState = .dismissed }
+    for card in cards { card.dismissGmailReview(batchID: action.batchID) }
+  }
+
+  private func startReviewedBatch(_ targets: [MailSendTarget]) async {
+    let token = UUID()
+    reviewState = .running
+    operationID = token
+    setWorking(true)
+    setResult(nil)
+    didBeginOperation(self)
+    let task = Task { @MainActor [weak self] in
+      guard let self else { return }
+      await performReviewedBatch(targets, token: token)
+      guard operationID == token else { return }
+      if reviewState == .running { checkpoint = nil }
+      reviewState = .idle
+      operationID = nil
+      operation = nil
+      setWorking(false)
+      didEndOperation()
+    }
+    operation = task
+    await task.value
+  }
+
+  private func admits(_ token: UUID) -> Bool {
+    active && !closed && operationID == token && reviewState == .running
+      && cards.first?.reviewsGmail == true
+  }
+
+  private func performReviewedBatch(_ targets: [MailSendTarget], token: UUID) async {
+    var counters = MailDraftBatchResult()
+    var stop = false
+    for (index, target) in targets.enumerated() {
+      guard !Task.isCancelled, admits(token), !stop else {
+        counters.notStarted += targets.count - index
+        break
+      }
+      guard let card = cardByID[target.id], snapshot(card.review).isReady else {
+        counters.skipped += 1
+        continue
+      }
+      checkpoint = (Set(targets[index...].map(\.id)), .now.advanced(by: .seconds(600)))
+      let sent = card.sentCount
+      var rateLimited = false
+      await card.send(
+        reviewed: target, batchID: action.batchID,
+        onFailure: { error in
+          let failure = MailDraftMutationFailure(
+            error: error, sending: true, reviewedGmail: target.summary.provider == "gmail")
+          rateLimited = failure.isRateLimited
+          let status = (error as? APIClientError)?.statusCode
+          stop = rateLimited || [401, 403, 426].contains(status ?? 0)
+        },
+        admission: { [weak self] in self?.admits(token) == true })
+      guard !Task.isCancelled, operationID == token else { return }
+      let review = snapshot(card.review)
+      if card.sentCount > sent {
+        counters.succeeded += 1
+      } else if rateLimited {
+        counters.notStarted += 1
+      } else if card.requiresReadback {
+        counters.awaitingConfirmation += 1
+      } else if review.effectiveSummary?.status == .queued {
+        counters.queued += 1
+      } else if card.error != nil {
+        counters.failed += 1
+      } else {
+        counters.skipped += 1
+      }
+      if !review.isReady || card.error == nil { counters.deselected.insert(card.id) }
+      setResult(counters)
+    }
+    guard !Task.isCancelled, operationID == token else { return }
+    setResult(counters)
+    if !stop { didChangeBatch() }
   }
 }

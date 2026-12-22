@@ -1,4 +1,5 @@
 import CCState
+import ChatData
 import ChatDomain
 import Foundation
 
@@ -9,13 +10,27 @@ import Foundation
 /// through Observation.
 @MainActor
 final class ConversationProjection {
+  private struct Stop {
+    enum Status { case pending, rejected, unconfirmed }
+    let event: ChatStopEvent
+    var status: Status = .pending
+  }
+
   private struct Input {
     var history: ChatHistory?
-    var interruptEvents: [String: String] = [:]
-    var revokeEvents: [String: String] = [:]
+    var stops: [ChatStopEvent.Target: Stop] = [:]
 
     var presentedHistory: ChatHistory? {
-      history?.stopping(runs: Set(interruptEvents.keys), queued: Set(revokeEvents.keys))
+      guard let history, !stops.isEmpty else { return history }
+      var runs = Set<String>()
+      var queued = Set<String>()
+      for (target, stop) in stops where stop.status != .rejected {
+        switch target {
+        case .run(let id): runs.insert(id)
+        case .queued(let id): queued.insert(id)
+        }
+      }
+      return history.stopping(runs: runs, queued: queued)
     }
     var pending: [ConversationStore.PendingMessage] = []
     var expanded: Set<String> = []
@@ -25,6 +40,8 @@ final class ConversationProjection {
   /// What the transcript renders from this conversation, derived in one graph read.
   struct Value: Equatable {
     let history: ChatHistory?
+    let stopIssue: String?
+    let canRetryStop: Bool
     let pending: [ConversationStore.PendingMessage]
     let items: [ConversationItem]
     let streamed: [ConversationStore.StreamedOutput]
@@ -88,7 +105,11 @@ final class ConversationProjection {
     value = Computed { get in
       let current = try get(input)
       return Value(
-        history: current.presentedHistory, pending: current.pending, items: try get(items),
+        history: current.presentedHistory,
+        stopIssue: current.stops.values.contains { $0.status != .pending }
+          ? String(localized: "Stopping has not been confirmed.") : nil,
+        canRetryStop: current.stops.values.contains { $0.status == .rejected },
+        pending: current.pending, items: try get(items),
         streamed: try get(streamed))
     }
     replaceStream = Command { context, value in try context.set(streamedInput, value) }
@@ -122,24 +143,44 @@ final class ConversationProjection {
     guard history != snapshot.history else { return }
     update {
       $0.history = history
-      let persisted = Set((history?.persistedEventIDs ?? []).map { $0.lowercased() })
-      let queued = Set(history?.queuedEventIDs ?? [])
-      $0.interruptEvents = $0.interruptEvents.filter { !persisted.contains($0.value) }
-      $0.revokeEvents = $0.revokeEvents.filter {
-        !persisted.contains($0.value) && queued.contains($0.key)
+      if let history, !$0.stops.isEmpty {
+        let targets = Set(ChatStopEvent.targets(in: history))
+        let persisted = Set(history.persistedEventIDs.map { $0.lowercased() })
+        $0.stops = $0.stops.filter {
+          targets.contains($0.key) && !persisted.contains($0.value.event.id)
+        }
       }
       $0.expanded.formIntersection((history?.workSections ?? []).map(\.id))
     }
   }
 
-  func interruptRuns(_ events: [String: String]) {
-    stopWork(runs: events, queued: [:])
+  /// A new Stop covers current work. The banner retries only rejected writes, even if new
+  /// work has arrived. An ambiguous response stays pending until history settles its target.
+  func beginStop(retrying: Bool) -> [ChatStopEvent] {
+    let current = snapshot
+    guard let history = current.history else { return [] }
+    let events = ChatStopEvent.targets(in: history).compactMap { target -> ChatStopEvent? in
+      if let stop = current.stops[target] {
+        return stop.status == .rejected ? stop.event : nil
+      }
+      return retrying ? nil : ChatStopEvent(target)
+    }
+    guard !events.isEmpty else { return [] }
+    update { input in
+      for event in events { input.stops[event.target] = Stop(event: event) }
+    }
+    return events
   }
 
-  func stopWork(runs: [String: String], queued: [String: String]) {
-    update {
-      $0.interruptEvents.merge(runs) { _, newest in newest }
-      $0.revokeEvents.merge(queued) { _, newest in newest }
+  func recordStopFailures(_ failures: [ChatCommands.StopFailure]) {
+    update { input in
+      for failure in failures {
+        let event = failure.event
+        // Realtime history may already have settled this event while the request was in flight.
+        guard input.stops[event.target]?.event.id == event.id else { continue }
+        input.stops[event.target]?.status =
+          ChatRequestFailure.isRejected(failure.error) ? .rejected : .unconfirmed
+      }
     }
   }
 

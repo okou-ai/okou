@@ -21,7 +21,7 @@ use super::fs::{
     remove_home_cache_path_if_exists,
 };
 use super::gc_metadata::read_gc_metadata_file;
-use super::gc_pressure::{GcContinuation, GcTarget, HomeCacheReclaimStatus};
+use super::gc_pressure::{GcContinuation, GcTarget, HomeCacheReclaimStatus, MAX_BACKUP_ATTEMPTS};
 use super::io_context::with_path;
 
 /// The image allocation is a ranking hint. Only selected entries are measured in full.
@@ -35,15 +35,74 @@ pub(super) struct GcCandidate {
     pub(super) last_completed_at: String,
 }
 
+#[derive(Clone)]
 struct GcCacheEntry {
     cache_key: String,
     paths: CacheEntryPaths,
 }
 
-#[derive(Default)]
-struct GcInventory {
+fn cleanup_reason(name: &str, committed_generation: Option<&str>) -> Option<&'static str> {
+    if is_home_tmp_path_name(name) {
+        return Some("temporary_path");
+    }
+    // Without a known generation, retain all image files.
+    (super::entry::image_generation(name)? != committed_generation?).then_some("orphan_generation")
+}
+
+impl GcCacheEntry {
+    /// Keep the directory check, bounded read and image stat on one worker,
+    /// including when a deletion guard is already held.
+    async fn observe(self) -> Option<(GcCandidate, Vec<u8>)> {
+        tokio::task::spawn_blocking(move || {
+            if !std::fs::symlink_metadata(self.paths.entry_dir())
+                .ok()?
+                .is_dir()
+            {
+                return None;
+            }
+            let (metadata, bytes) = read_gc_metadata_file(&self.paths.metadata()).ok()?;
+            let image = self.paths.image(&metadata.image_generation)?;
+            let file_metadata = std::fs::symlink_metadata(image).ok()?;
+            metadata.validate_current_image(&file_metadata).ok()?;
+            let candidate = GcCandidate::from_observation(
+                self.cache_key,
+                file_metadata,
+                metadata.last_completed_at,
+                metadata.image_generation,
+            );
+            Some((candidate, bytes))
+        })
+        .await
+        .ok()?
+    }
+
+    async fn is_clean(&self, generation: &str) -> std::io::Result<bool> {
+        let mut files = fs::read_dir(self.paths.entry_dir()).await?;
+        while let Some(file) = files.next_entry().await? {
+            if let Some(name) = file.file_name().to_str()
+                && cleanup_reason(name, Some(generation)).is_some()
+            {
+                return Ok(false);
+            }
+        }
+        Ok(true)
+    }
+}
+
+pub(super) struct GcInventory {
     pre_cleanup_freed_bytes: u64,
-    candidates: Vec<GcCandidate>,
+    pub(super) candidates: Vec<GcCandidate>,
+    pub(super) revocations_at_start: usize,
+}
+
+impl GcInventory {
+    fn begin(cache: &HomeImageCache) -> Self {
+        Self {
+            pre_cleanup_freed_bytes: 0,
+            candidates: Vec::new(),
+            revocations_at_start: cache.checkout_revocations(),
+        }
+    }
 }
 
 #[derive(Default)]
@@ -64,6 +123,12 @@ pub(super) struct GcInventoryTestGate {
     armed: std::sync::Arc<std::sync::atomic::AtomicBool>,
     entered: std::sync::Arc<tokio::sync::Notify>,
     release: std::sync::Arc<tokio::sync::Semaphore>,
+}
+
+// Release the host lock before handing the local turn to a waiting allocator.
+struct RoutineTurn<'a> {
+    lock: Flock<File>,
+    _local: tokio::sync::MutexGuard<'a, ()>,
 }
 
 fn routine_gc_is_due(
@@ -97,7 +162,7 @@ impl GcCandidate {
         }
     }
 
-    pub(super) fn same_current_image(&self, other: &Self) -> bool {
+    fn same_current_image(&self, other: &Self) -> bool {
         self.file_dev == other.file_dev
             && self.file_ino == other.file_ino
             && self.image_generation == other.image_generation
@@ -121,6 +186,12 @@ fn removal_observation(
 }
 
 impl HomeImageCache {
+    pub(super) fn checkout_revocations(&self) -> usize {
+        self.inner
+            .checkout_revocations
+            .load(std::sync::atomic::Ordering::Relaxed)
+    }
+
     pub(super) fn observe_removal(
         &self,
         key: &str,
@@ -140,53 +211,26 @@ impl HomeImageCache {
     }
 
     pub async fn gc(&self, dry_run: bool) -> LifecycleResult<u64> {
-        self.accept_collection(dry_run, 0).await.map_err(|error| {
-            crate::error::LifecycleError::Internal(format!("home collection task failed: {error}"))
-        })?
-    }
-
-    fn accept_collection(
-        &self,
-        dry_run: bool,
-        additional_peak_bytes: u64,
-    ) -> tokio::task::JoinHandle<LifecycleResult<u64>> {
         let cache = self.clone();
-        self.inner.checkout_io.spawn(async move {
-            let result = cache
-                .collect_home_cache(dry_run, additional_peak_bytes)
-                .await;
-            if let Err(error) = &result {
-                tracing::warn!(%error, dry_run, "accepted home cache collection failed");
-            }
-            result
-        })
-    }
-
-    async fn collect_home_cache(
-        &self,
-        dry_run: bool,
-        additional_peak_bytes: u64,
-    ) -> LifecycleResult<u64> {
-        let _routine =
-            match runner_host::lock::try_acquire_or_busy(self.routine_gc_lock_path()).await? {
-                runner_host::lock::TryLock::Acquired(lock) => lock,
-                runner_host::lock::TryLock::Busy => return Ok(0),
-            };
-        self.gc_locked(dry_run, additional_peak_bytes).await
+        self.inner
+            .checkout_io
+            .spawn(async move {
+                let result = cache.collect_home_cache(dry_run).await;
+                if let Err(error) = &result {
+                    tracing::warn!(%error, dry_run, "accepted home cache collection failed");
+                }
+                result
+            })
+            .await
+            .map_err(|error| {
+                LifecycleError::Internal(format!("home collection task failed: {error}"))
+            })?
     }
 
     pub async fn try_routine_gc(&self, minimum_interval: Duration) -> LifecycleResult<Option<u64>> {
-        if !self.background_gc.is_active() {
+        let Some(mut turn) = self.routine_turn(minimum_interval).await? else {
             return Ok(None);
-        }
-        let mut routine_lock =
-            match runner_host::lock::try_acquire_or_busy(self.routine_gc_lock_path()).await? {
-                runner_host::lock::TryLock::Acquired(lock) => lock,
-                runner_host::lock::TryLock::Busy => return Ok(None),
-            };
-        if !routine_gc_is_due(&routine_lock, minimum_interval)? {
-            return Ok(None);
-        }
+        };
 
         #[cfg(any(test, feature = "test-support"))]
         if let Some((entered, release)) = &self.routine_gc_test_gate {
@@ -208,85 +252,167 @@ impl HomeImageCache {
         let entry_count = inventory.candidates.len();
         let mut freed_bytes = inventory.pre_cleanup_freed_bytes;
 
-        // No entry lock survives inventory. Revalidate every candidate under
-        // its entry owner before evicting an observation publication can replace.
         let stats = self.fs_stats().await?;
         let pressure = self.pressure_thresholds(stats);
-        let required = (pressure.reserve_feasible
+        // The low watermark only starts new work. A probe accepted during
+        // discovery already has a target, even if cleanup freed some space.
+        let space_target = (pressure.reserve_feasible
             && stats.available_bytes < pressure.low_free_bytes)
-            .then_some(pressure.high_free_bytes);
-        let budget_gc = entry_count > MAX_HELD_HOME_STATES || required.is_some();
-        if budget_gc {
-            let mut continuation = GcContinuation::new(inventory.candidates, 0);
-            let reason = if required.is_some() {
-                "filesystem_pressure"
-            } else {
-                "entry_count"
-            };
-            loop {
-                #[cfg(any(test, feature = "test-support"))]
-                if let Some(gate) = &self.pressure_turn_test_gate {
-                    gate.enter_and_wait().await;
-                }
-                // Inventory remains a hint. Every mutation revalidates current
-                // generation/inode/last-use after try-only entry acquisition.
-                let outcome = self
-                    .reclaim_gc_turn(
-                        &mut continuation,
-                        || {
-                            if self.background_gc.is_active() {
-                                required.map_or(GcTarget::CountOnly, GcTarget::FreeBytes)
-                            } else {
-                                GcTarget::Inactive
-                            }
-                        },
-                        false,
-                        reason,
-                    )
-                    .await?;
-                if outcome.status == HomeCacheReclaimStatus::BackgroundStopped {
-                    return Ok(None);
-                }
-                freed_bytes = freed_bytes.saturating_add(outcome.removed_allocated_bytes);
-                info!(reason, status = ?outcome.status,
-                    available_before = outcome.available_before, available_after = outcome.available_after,
-                    victim_attempts = outcome.victim_attempts, "home cache routine reclaim turn completed");
-                if outcome.status != HomeCacheReclaimStatus::BudgetExhausted {
-                    break;
-                }
-                drop(routine_lock);
-                #[cfg(any(test, feature = "test-support"))]
-                if let Some(gate) = &self.pressure_turn_test_gate {
-                    gate.enter_and_wait().await;
-                }
-                tokio::task::yield_now().await;
-                if !self.background_gc.is_active() {
-                    return Ok(None);
-                }
-                routine_lock =
-                    match runner_host::lock::try_acquire_or_busy(self.routine_gc_lock_path())
-                        .await?
-                    {
-                        runner_host::lock::TryLock::Acquired(lock) => lock,
-                        runner_host::lock::TryLock::Busy => return Ok(None),
-                    };
-                if !routine_gc_is_due(&routine_lock, minimum_interval)? {
-                    return Ok(None);
-                }
+            .then_some(pressure.high_free_bytes)
+            .or_else(|| self.inner.pressure_reclamation.queued_probe_target());
+        let over_limit = entry_count > MAX_HELD_HOME_STATES;
+        if let Some(required) = space_target {
+            // Offer the completed scan before a queued probe can start discovery.
+            // Release both collector guards before waiting for the shared sweep.
+            let sweep = self.start_routine_pressure(required, inventory, minimum_interval);
+            drop(turn);
+            let outcome = sweep.await?;
+            if matches!(
+                outcome.status,
+                HomeCacheReclaimStatus::BackgroundStopped | HomeCacheReclaimStatus::Contended
+            ) {
+                return Ok(None);
             }
+            freed_bytes = freed_bytes.saturating_add(outcome.removed_allocated_bytes);
+            let Some(resumed) = self.routine_turn(minimum_interval).await? else {
+                return Ok(None);
+            };
+            turn = resumed;
+        } else if over_limit && !self.inner.pressure_reclamation.recovering_space() {
+            let Some((resumed, removed)) = self
+                .reclaim_surplus(turn, inventory, minimum_interval)
+                .await?
+            else {
+                return Ok(None);
+            };
+            turn = resumed;
+            freed_bytes = freed_bytes.saturating_add(removed);
         }
         if !self.background_gc.is_active() {
             return Ok(None);
         }
-        routine_lock.write_all(b"\0")?;
+        turn.lock.write_all(b"\0")?;
         info!(
             entry_count,
             inventory_us = inventory_duration.as_micros() as u64,
-            budget_gc,
+            budget_gc = space_target.is_some() || over_limit,
             freed_bytes,
             "home image cache routine GC completed"
         );
         Ok(Some(freed_bytes))
+    }
+
+    async fn reclaim_surplus<'a>(
+        &'a self,
+        mut turn: RoutineTurn<'a>,
+        inventory: GcInventory,
+        minimum_interval: Duration,
+    ) -> LifecycleResult<Option<(RoutineTurn<'a>, u64)>> {
+        let mut continuation = GcContinuation::count_only(self, inventory);
+        let mut attempts = 0;
+        let mut removed = 0_u64;
+        loop {
+            #[cfg(any(test, feature = "test-support"))]
+            if let Some(gate) = &self.pressure_turn_test_gate {
+                gate.enter_and_wait().await;
+            }
+            let (outcome, backup) = self
+                .reclaim_gc_turn(
+                    &mut continuation,
+                    || {
+                        if self.background_gc.is_active() {
+                            GcTarget::CountOnly
+                        } else {
+                            GcTarget::Inactive
+                        }
+                    },
+                    false,
+                    "entry_count",
+                )
+                .await?;
+            if outcome.status == HomeCacheReclaimStatus::BackgroundStopped {
+                return Ok(None);
+            }
+            removed = removed.saturating_add(outcome.removed_allocated_bytes);
+            info!(reason = "entry_count", status = ?outcome.status,
+                    available_before = outcome.available_before, available_after = outcome.available_after,
+                    victim_attempts = outcome.victim_attempts, "home cache routine reclaim turn completed");
+            if outcome.status != HomeCacheReclaimStatus::BudgetExhausted {
+                break;
+            }
+            if attempts == MAX_BACKUP_ATTEMPTS
+                && let Some(next) = backup.as_ref()
+            {
+                if removed == 0 {
+                    *self
+                        .inner
+                        .count_gc_resume_generation
+                        .lock()
+                        .unwrap_or_else(std::sync::PoisonError::into_inner) =
+                        Some(next.candidate.image_generation.clone());
+                }
+                break;
+            }
+            drop(turn);
+            if let Some(selected) = backup {
+                attempts += 1;
+                continuation.stage(self, selected).await;
+            }
+            #[cfg(any(test, feature = "test-support"))]
+            if let Some(gate) = &self.pressure_turn_test_gate {
+                gate.enter_and_wait().await;
+            }
+            tokio::task::yield_now().await;
+            let Some(resumed) = self.routine_turn(minimum_interval).await? else {
+                return Ok(None);
+            };
+            turn = resumed;
+            if self.inner.pressure_reclamation.recovering_space() {
+                break;
+            }
+            // Another collector can satisfy the quota during any yield.
+            let Some(live) = self
+                .gc_candidates(|| self.background_gc.is_active())
+                .await?
+            else {
+                return Ok(None);
+            };
+            continuation.refresh_count(live);
+        }
+        Ok(Some((turn, removed)))
+    }
+
+    async fn routine_turn(
+        &self,
+        minimum_interval: Duration,
+    ) -> LifecycleResult<Option<RoutineTurn<'_>>> {
+        if !self.background_gc.is_active() {
+            return Ok(None);
+        }
+        let Ok(turn) = self.inner.pressure_reclamation.turn.try_lock() else {
+            return Ok(None);
+        };
+        Ok(self
+            .try_gc_lock(Some(minimum_interval))
+            .await?
+            .map(|lock| RoutineTurn { lock, _local: turn }))
+    }
+
+    pub(super) async fn try_gc_lock(
+        &self,
+        minimum_interval: Option<Duration>,
+    ) -> LifecycleResult<Option<Flock<File>>> {
+        let runner_host::lock::TryLock::Acquired(lock) =
+            runner_host::lock::try_acquire_or_busy(self.routine_gc_lock_path()).await?
+        else {
+            return Ok(None);
+        };
+        if let Some(interval) = minimum_interval
+            && !routine_gc_is_due(&lock, interval)?
+        {
+            return Ok(None);
+        }
+        Ok(Some(lock))
     }
 
     #[cfg(test)]
@@ -305,11 +431,10 @@ impl HomeImageCache {
         self
     }
 
-    pub(super) async fn gc_locked(
-        &self,
-        dry_run: bool,
-        additional_peak_bytes: u64,
-    ) -> LifecycleResult<u64> {
+    async fn collect_home_cache(&self, dry_run: bool) -> LifecycleResult<u64> {
+        let Some(mut routine) = self.try_gc_lock(None).await? else {
+            return Ok(0);
+        };
         let inventory = self.gc_inventory(dry_run, || true).await?;
         let stats = self.fs_stats().await?;
         let pressure = self.pressure_thresholds(stats);
@@ -324,24 +449,18 @@ impl HomeImageCache {
             .available_bytes
             .saturating_add(prospective)
             .min(stats.total_bytes);
-        let required = if additional_peak_bytes > 0 {
-            Some(pressure.reserve_bytes.saturating_add(additional_peak_bytes))
-        } else if pressure.reserve_feasible && decision_available < pressure.low_free_bytes {
-            Some(pressure.high_free_bytes)
-        } else {
-            None
-        };
-        let reason = if additional_peak_bytes > 0 {
-            "foreground_demand"
-        } else if required.is_some() {
+        let required = (pressure.reserve_feasible && decision_available < pressure.low_free_bytes)
+            .then_some(pressure.high_free_bytes);
+        let reason = if required.is_some() {
             "filesystem_pressure"
         } else {
             "entry_count"
         };
-        let mut continuation = GcContinuation::new(inventory.candidates, prospective);
         let mut removed = inventory.pre_cleanup_freed_bytes;
+        let mut continuation = GcContinuation::new(inventory, prospective);
+        let mut attempts = 0;
         loop {
-            let outcome = self
+            let (outcome, backup) = self
                 .reclaim_gc_turn(
                     &mut continuation,
                     || required.map_or(GcTarget::CountOnly, GcTarget::FreeBytes),
@@ -358,8 +477,23 @@ impl HomeImageCache {
             if outcome.status != HomeCacheReclaimStatus::BudgetExhausted {
                 return Ok(removed);
             }
-            // Manual/publication collectors retain the singleton. Never cancel
-            // accepted physical deletion.
+            if let Some(selected) = backup {
+                if attempts == MAX_BACKUP_ATTEMPTS {
+                    return Ok(removed);
+                }
+                attempts += 1;
+                drop(routine);
+                continuation.stage(self, selected).await;
+                let Some(guard) = self.try_gc_lock(None).await? else {
+                    return Ok(removed);
+                };
+                routine = guard;
+                if required.is_none()
+                    && let Some(live) = self.gc_candidates(|| true).await?
+                {
+                    continuation.refresh_count(live);
+                }
+            }
             tokio::task::yield_now().await;
         }
     }
@@ -384,13 +518,13 @@ impl HomeImageCache {
         dry_run: bool,
         active: impl Fn() -> bool,
     ) -> LifecycleResult<GcInventory> {
+        let mut inventory = GcInventory::begin(self);
         if !active() {
-            return Ok(GcInventory::default());
+            return Ok(inventory);
         }
         let Some(mut entries) = self.gc_cache_entry_reader().await? else {
-            return Ok(GcInventory::default());
+            return Ok(inventory);
         };
-        let mut inventory = GcInventory::default();
         #[cfg(test)]
         let mut entries_seen = 0;
         while let Some(entry) =
@@ -399,19 +533,29 @@ impl HomeImageCache {
             if !active() {
                 break;
             }
-            let entry_inventory = match self.try_lock_gc_cache_entry(&entry).await? {
-                Some(lock) => {
-                    if !active() {
-                        break;
-                    }
-                    let result = self.gc_locked_cache_entry(&entry, dry_run).await;
-                    drop(lock);
-                    result?
+            // Only a confirmed clean directory can skip the lock. On a
+            // potential mutation or read error, rescan under the entry guard.
+            let candidate = entry.clone().observe().await.map(|(current, _)| current);
+            let clean = match &candidate {
+                Some(current) => entry
+                    .is_clean(&current.image_generation)
+                    .await
+                    .unwrap_or(false),
+                None => false,
+            };
+            let entry_inventory = if !clean
+                && active()
+                && let Some(_lock) = self.try_lock_gc_cache_entry(&entry).await?
+            {
+                if !active() {
+                    break;
                 }
-                None => GcEntryInventory {
-                    candidate: self.gc_candidate_for_entry(&entry).await,
+                self.gc_locked_cache_entry(&entry, dry_run).await?
+            } else {
+                GcEntryInventory {
+                    candidate,
                     ..GcEntryInventory::default()
-                },
+                }
             };
             inventory.pre_cleanup_freed_bytes = inventory
                 .pre_cleanup_freed_bytes
@@ -436,8 +580,12 @@ impl HomeImageCache {
         entry: &GcCacheEntry,
         dry_run: bool,
     ) -> LifecycleResult<GcEntryInventory> {
-        let metadata = match read_gc_metadata_file(&entry.paths.metadata()).await {
-            Ok(metadata) => metadata,
+        let path = entry.paths.metadata();
+        let read = tokio::task::spawn_blocking(move || read_gc_metadata_file(&path))
+            .await
+            .map_err(|error| LifecycleError::Internal(format!("read Home GC metadata: {error}")))?;
+        let metadata = match read {
+            Ok((metadata, _)) => metadata,
             Err(LifecycleError::Internal(error)) => {
                 return self
                     .gc_whole_cache_entry(entry, dry_run, GcWholeEntryReason::Unusable(error), None)
@@ -584,7 +732,7 @@ impl HomeImageCache {
         }
 
         let pre_cleanup_freed_bytes = self.gc_temporary_paths(entry, false, None).await?;
-        let candidate = self.gc_candidate_for_entry(entry).await;
+        let candidate = entry.clone().observe().await.map(|(current, _)| current);
         Ok(GcEntryInventory {
             pre_cleanup_freed_bytes,
             candidate,
@@ -679,14 +827,9 @@ impl HomeImageCache {
             let Some(file_name) = file_name.to_str() else {
                 continue;
             };
-            // The caller read this commit once under the entry lock. Without
-            // a known generation, clean staging paths and retain image files.
-            let orphan = committed_generation.is_some_and(|committed| {
-                super::entry::image_generation(file_name).is_some_and(|g| g != committed)
-            });
-            if !is_home_tmp_path_name(file_name) && !orphan {
+            let Some(reason) = cleanup_reason(file_name, committed_generation) else {
                 continue;
-            }
+            };
             let path = file.path();
             let allocated = super::fs::measured_entry_bytes(&path).await?;
             if dry_run {
@@ -705,11 +848,7 @@ impl HomeImageCache {
                                 super::entry::image_generation(file_name),
                                 allocated,
                                 HomeObservationOutcome::Deleted,
-                                if orphan {
-                                    "orphan_generation"
-                                } else {
-                                    "temporary_path"
-                                },
+                                reason,
                             ),
                             HomeObservationLocalDetails {
                                 detail: None,
@@ -730,11 +869,7 @@ impl HomeImageCache {
                             super::entry::image_generation(file_name),
                             allocated,
                             HomeObservationOutcome::Failed,
-                            if orphan {
-                                "orphan_generation"
-                            } else {
-                                "temporary_path"
-                            },
+                            reason,
                         );
                         continue;
                     }
@@ -748,14 +883,14 @@ impl HomeImageCache {
     pub(super) async fn gc_candidates(
         &self,
         active: impl Fn() -> bool,
-    ) -> LifecycleResult<Option<Vec<GcCandidate>>> {
+    ) -> LifecycleResult<Option<GcInventory>> {
         if !active() {
             return Ok(None);
         }
+        let mut inventory = GcInventory::begin(self);
         let Some(mut entries) = self.gc_cache_entry_reader().await? else {
-            return Ok(Some(Vec::new()));
+            return Ok(Some(inventory));
         };
-        let mut candidates = Vec::new();
         #[cfg(test)]
         let mut entries_seen = 0;
         while let Some(entry) =
@@ -768,8 +903,8 @@ impl HomeImageCache {
                 }
                 return Ok(None);
             }
-            if let Some(candidate) = self.gc_candidate_for_entry(&entry).await {
-                candidates.push(candidate);
+            if let Some((candidate, _)) = entry.observe().await {
+                inventory.candidates.push(candidate);
             }
             #[cfg(test)]
             {
@@ -777,32 +912,15 @@ impl HomeImageCache {
                 self.pause_gc_inventory_for_test(entries_seen).await;
             }
         }
-        Ok(Some(candidates))
+        Ok(Some(inventory))
     }
 
-    async fn gc_candidate_for_entry(&self, entry: &GcCacheEntry) -> Option<GcCandidate> {
-        if !cache_entry_dir_is_dir(entry.paths.entry_dir()).await.ok()? {
-            return None;
-        }
-        let metadata = read_gc_metadata_file(&entry.paths.metadata()).await.ok()?;
-        let image = entry.paths.image(&metadata.image_generation)?;
-        let file_metadata = fs::symlink_metadata(&image).await.ok()?;
-        if metadata.validate_current_image(&file_metadata).is_err() {
-            return None;
-        }
-        Some(GcCandidate::from_observation(
-            entry.cache_key.clone(),
-            file_metadata,
-            metadata.last_completed_at,
-            metadata.image_generation,
-        ))
-    }
-
-    pub(super) async fn gc_candidate(&self, cache_key: String) -> Option<GcCandidate> {
+    pub(super) async fn gc_candidate_metadata(&self, candidate: &GcCandidate) -> Option<Vec<u8>> {
         let entry = GcCacheEntry {
-            paths: self.entry_paths(&cache_key),
-            cache_key,
+            paths: self.entry_paths(&candidate.cache_key),
+            cache_key: candidate.cache_key.clone(),
         };
-        self.gc_candidate_for_entry(&entry).await
+        let (current, bytes) = entry.observe().await?;
+        current.same_current_image(candidate).then_some(bytes)
     }
 }

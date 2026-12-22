@@ -4,7 +4,7 @@ version = 4
 
 [[package]]
 name = "ably-subscriber"
-version = "2.3.0"
+version = "2.4.0"
 dependencies = [
  "base64 0.23.1",
  "cli-test-support",
@@ -16,6 +16,8 @@ dependencies = [
  "reqwest",
  "rmp-serde",
  "rmpv",
+ "rustls",
+ "rustls-platform-verifier",
  "serde",
  "serde_json",
  "sha2",
@@ -149,7 +151,7 @@ dependencies = [
 
 [[package]]
 name = "api-contracts"
-version = "0.90.0"
+version = "0.90.2"
 dependencies = [
  "serde",
  "serde_json",
@@ -919,9 +921,9 @@ dependencies = [
 
 [[package]]
 name = "cipher"
-version = "0.5.2"
+version = "0.5.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e8cf2a2c93cd704877c0858356ed03480ff301ee950b43f1cbe4573b088bfa6c"
+checksum = "45b4c992923b8e9b6bbf40cbc26a6e531c07c128d8baf2ec9ff67fddbfaf88b5"
 dependencies = [
  "block-buffer 0.12.3",
  "crypto-common 0.2.2",
@@ -970,7 +972,7 @@ checksum = "e0921b3876b3a1df8a1c9f912e7f94342458022c2e84288015893d83c4d62a79"
 
 [[package]]
 name = "claude-mock"
-version = "0.23.40"
+version = "0.23.45"
 dependencies = [
  "api-contracts",
  "cli-test-support",
@@ -984,7 +986,7 @@ dependencies = [
 
 [[package]]
 name = "cli-test-support"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "aho-corasick",
  "base64 0.23.1",
@@ -1039,7 +1041,7 @@ dependencies = [
 
 [[package]]
 name = "codex-mock"
-version = "0.13.41"
+version = "0.13.46"
 dependencies = [
  "chrono",
  "clap",
@@ -1906,7 +1908,7 @@ dependencies = [
 
 [[package]]
 name = "guest-agent"
-version = "0.141.3"
+version = "0.143.0"
 dependencies = [
  "api-contracts",
  "base64 0.23.1",
@@ -1925,6 +1927,7 @@ dependencies = [
  "http-body-util",
  "httpmock",
  "hyper",
+ "hyper-rustls",
  "hyper-util",
  "libc",
  "nix",
@@ -1948,6 +1951,7 @@ dependencies = [
  "tokio",
  "tokio-rustls",
  "tokio-util",
+ "tower",
  "ureq",
  "uuid",
  "zstd",
@@ -1955,7 +1959,7 @@ dependencies = [
 
 [[package]]
 name = "guest-agent-tests"
-version = "0.13.5"
+version = "0.13.11"
 dependencies = [
  "api-contracts",
  "base64 0.23.1",
@@ -1982,7 +1986,7 @@ dependencies = [
 
 [[package]]
 name = "guest-contracts"
-version = "0.50.0"
+version = "0.51.2"
 dependencies = [
  "api-contracts",
  "base64 0.23.1",
@@ -2005,7 +2009,7 @@ dependencies = [
 
 [[package]]
 name = "guest-control-client"
-version = "0.25.8"
+version = "0.25.14"
 dependencies = [
  "guest-contracts",
  "guest-control-proto",
@@ -2023,7 +2027,7 @@ dependencies = [
 
 [[package]]
 name = "guest-control-proto"
-version = "0.23.61"
+version = "0.23.66"
 dependencies = [
  "guest-contracts",
  "proptest",
@@ -2031,7 +2035,7 @@ dependencies = [
 
 [[package]]
 name = "guest-control-server"
-version = "0.25.64"
+version = "0.25.69"
 dependencies = [
  "bytes",
  "chrono",
@@ -2053,7 +2057,7 @@ dependencies = [
 
 [[package]]
 name = "guest-control-tests"
-version = "0.12.329"
+version = "0.12.335"
 dependencies = [
  "cli-test-support",
  "guest-contracts",
@@ -2071,7 +2075,7 @@ dependencies = [
 
 [[package]]
 name = "guest-home-mount"
-version = "0.2.178"
+version = "0.2.183"
 dependencies = [
  "guest-contracts",
  "libc",
@@ -2083,7 +2087,7 @@ dependencies = [
 
 [[package]]
 name = "guest-init"
-version = "0.20.226"
+version = "0.20.231"
 dependencies = [
  "guest-contracts",
  "guest-control-server",
@@ -2096,7 +2100,7 @@ dependencies = [
 
 [[package]]
 name = "guest-state-restore"
-version = "0.4.129"
+version = "0.4.134"
 dependencies = [
  "guest-contracts",
  "guest-storage-apply",
@@ -2108,7 +2112,7 @@ dependencies = [
 
 [[package]]
 name = "guest-storage-apply"
-version = "0.33.70"
+version = "0.33.75"
 dependencies = [
  "cli-test-support",
  "flate2",
@@ -2131,7 +2135,7 @@ dependencies = [
 
 [[package]]
 name = "guest-task-exec"
-version = "0.2.181"
+version = "0.2.186"
 dependencies = [
  "guest-contracts",
  "libc",
@@ -2142,7 +2146,7 @@ dependencies = [
 
 [[package]]
 name = "guest-telemetry"
-version = "0.3.312"
+version = "0.3.317"
 dependencies = [
  "chrono",
  "cli-test-support",
@@ -2154,7 +2158,7 @@ dependencies = [
 
 [[package]]
 name = "guest-tool-exec"
-version = "0.3.184"
+version = "0.3.189"
 dependencies = [
  "cli-test-support",
  "guest-contracts",
@@ -2168,7 +2172,7 @@ dependencies = [
 
 [[package]]
 name = "guest-write-file"
-version = "0.1.407"
+version = "0.1.412"
 dependencies = [
  "cli-test-support",
  "guest-contracts",
@@ -2384,6 +2388,7 @@ dependencies = [
  "hyper-util",
  "rustls",
  "rustls-native-certs",
+ "rustls-platform-verifier",
  "tokio",
  "tokio-rustls",
  "tower-service",
@@ -3282,7 +3287,7 @@ dependencies = [
 
 [[package]]
 name = "nbd-cow"
-version = "0.5.40"
+version = "0.5.41"
 dependencies = [
  "bitvec",
  "cli-test-support",
@@ -3321,7 +3326,7 @@ dependencies = [
  "mac-addr",
  "ndk-context",
  "netlink-packet-core",
- "netlink-packet-route",
+ "netlink-packet-route 0.33.0",
  "netlink-sys",
  "objc2-core-foundation",
  "objc2-system-configuration",
@@ -3350,6 +3355,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "netlink-packet-route"
+version = "0.34.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d3c407d8e95c0128ee5729728482a369f3ba9a0d9ba8335c20949a8d8989cf6b"
+dependencies = [
+ "bitflags",
+ "libc",
+ "log",
+ "netlink-packet-core",
+ "zerocopy",
+]
+
+[[package]]
 name = "netlink-proto"
 version = "0.13.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3362,6 +3380,20 @@ dependencies = [
  "netlink-packet-core",
  "netlink-sys",
  "thiserror 2.0.21",
+]
+
+[[package]]
+name = "netlink-proto"
+version = "0.14.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "deb648c817503ada468a15b8fb7a37d2061079dc0905f2c6552392850279dd85"
+dependencies = [
+ "bytes",
+ "futures-channel",
+ "futures-util",
+ "log",
+ "netlink-packet-core",
+ "netlink-sys",
 ]
 
 [[package]]
@@ -3396,8 +3428,8 @@ dependencies = [
  "n0-watcher",
  "netdev",
  "netlink-packet-core",
- "netlink-packet-route",
- "netlink-proto",
+ "netlink-packet-route 0.33.0",
+ "netlink-proto 0.13.0",
  "netlink-sys",
  "noq-udp",
  "objc2-core-foundation",
@@ -3685,7 +3717,7 @@ dependencies = [
 
 [[package]]
 name = "okou-node"
-version = "1.34.1"
+version = "1.39.0"
 dependencies = [
  "ably-subscriber",
  "aws-lc-rs",
@@ -3706,12 +3738,13 @@ dependencies = [
  "jsonwebtoken",
  "libc",
  "netlink-packet-core",
- "netlink-packet-route",
- "netlink-proto",
+ "netlink-packet-route 0.34.0",
+ "netlink-proto 0.14.1",
  "nix",
  "noq-proto",
  "nucleo-matcher",
  "plist",
+ "raw-http-test-support",
  "rcgen",
  "reqwest",
  "rustix",
@@ -3735,6 +3768,20 @@ dependencies = [
  "vt100",
  "yamux",
  "zeroize",
+]
+
+[[package]]
+name = "okou-node-android"
+version = "0.1.3"
+dependencies = [
+ "iroh",
+ "jni 0.22.5",
+ "okou-node",
+ "rustls-platform-verifier",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tokio-util",
 ]
 
 [[package]]
@@ -4030,7 +4077,7 @@ dependencies = [
 
 [[package]]
 name = "process-control-ipc"
-version = "0.5.180"
+version = "0.5.185"
 dependencies = [
  "guest-contracts",
  "libc",
@@ -4377,7 +4424,7 @@ dependencies = [
 
 [[package]]
 name = "runner"
-version = "0.278.0"
+version = "0.282.3"
 dependencies = [
  "api-contracts",
  "async-trait",
@@ -4452,7 +4499,7 @@ dependencies = [
 
 [[package]]
 name = "runner-browser"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "async-trait",
  "base64 0.23.1",
@@ -4469,7 +4516,7 @@ dependencies = [
 
 [[package]]
 name = "runner-executor"
-version = "0.38.0"
+version = "0.38.7"
 dependencies = [
  "api-contracts",
  "async-trait",
@@ -4516,7 +4563,7 @@ dependencies = [
 
 [[package]]
 name = "runner-host"
-version = "0.12.108"
+version = "0.13.2"
 dependencies = [
  "chrono",
  "cli-test-support",
@@ -4541,17 +4588,21 @@ dependencies = [
 
 [[package]]
 name = "runner-lifecycle"
-version = "0.22.4"
+version = "0.23.2"
 dependencies = [
  "api-contracts",
  "async-trait",
+ "base64 0.23.1",
  "chrono",
  "futures-util",
  "guest-contracts",
  "hex",
+ "httpmock",
  "libc",
  "nix",
+ "raw-http-test-support",
  "runner-host",
+ "runner-provider",
  "runner-storage",
  "runner-types",
  "rustix",
@@ -4573,7 +4624,7 @@ dependencies = [
 
 [[package]]
 name = "runner-network"
-version = "0.15.8"
+version = "0.15.13"
 dependencies = [
  "api-contracts",
  "async-trait",
@@ -4605,17 +4656,19 @@ dependencies = [
 
 [[package]]
 name = "runner-provider"
-version = "0.30.0"
+version = "0.31.2"
 dependencies = [
  "ably-subscriber",
  "api-contracts",
  "async-trait",
+ "base64 0.23.1",
  "bytes",
  "chrono",
  "flate2",
  "futures-util",
  "guest-contracts",
  "guest-control-proto",
+ "hex",
  "http-body",
  "httpmock",
  "hyper",
@@ -4650,7 +4703,7 @@ dependencies = [
 
 [[package]]
 name = "runner-remote"
-version = "0.37.31"
+version = "0.37.37"
 dependencies = [
  "ably-subscriber",
  "api-contracts",
@@ -4714,7 +4767,7 @@ dependencies = [
 
 [[package]]
 name = "runner-storage"
-version = "0.17.0"
+version = "0.18.2"
 dependencies = [
  "api-contracts",
  "async-trait",
@@ -4762,7 +4815,7 @@ dependencies = [
 
 [[package]]
 name = "runner-supervisor"
-version = "0.36.0"
+version = "0.37.2"
 dependencies = [
  "api-contracts",
  "async-trait",
@@ -4813,7 +4866,7 @@ dependencies = [
 
 [[package]]
 name = "runner-types"
-version = "0.27.0"
+version = "0.27.5"
 dependencies = [
  "api-contracts",
  "guest-contracts",
@@ -4871,15 +4924,15 @@ dependencies = [
 
 [[package]]
 name = "rustix"
-version = "1.1.6"
+version = "1.1.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e5e76742e5294153d4dde1207dbec5bdd81eef6fabdc0d2118babadabfd858aa"
+checksum = "78fc28619c8989d5a51b5e9d2aa50debdfbb0ede0659b117f31a1bf800072f51"
 dependencies = [
  "bitflags",
  "errno",
  "libc",
  "linux-raw-sys",
- "windows-sys 0.61.2",
+ "windows-sys 0.101.0",
 ]
 
 [[package]]
@@ -5022,7 +5075,7 @@ dependencies = [
 
 [[package]]
 name = "sandbox"
-version = "0.31.10"
+version = "0.31.15"
 dependencies = [
  "async-trait",
  "guest-contracts",
@@ -5039,7 +5092,7 @@ dependencies = [
 
 [[package]]
 name = "sandbox-firecracker"
-version = "0.57.12"
+version = "0.57.18"
 dependencies = [
  "api-contracts",
  "async-trait",
@@ -5077,7 +5130,7 @@ dependencies = [
 
 [[package]]
 name = "sandbox-mock"
-version = "0.18.37"
+version = "0.18.42"
 dependencies = [
  "async-trait",
  "guest-contracts",

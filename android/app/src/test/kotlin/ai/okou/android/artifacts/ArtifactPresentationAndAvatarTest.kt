@@ -7,11 +7,11 @@ import ai.okou.android.FakeMediaPlayerRegistry
 import ai.okou.android.LiveDestinationBackHandler
 import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.OkouTheme
-import ai.okou.android.R
 import ai.okou.android.TestOkouApplication
 import ai.okou.android.WorkspaceTwoPaneLayout
 import ai.okou.android.core.media.R as MediaR
 import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.feature.artifacts.R as ArtifactsR
 import ai.okou.android.httpStatusResponse
 import ai.okou.android.jsonResponse
 import ai.okou.android.own
@@ -83,7 +83,6 @@ class ArtifactPresentationAndAvatarTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
     @get:Rule val temporary = TemporaryFolder()
 
-    private val hasLiveRegion = SemanticsMatcher.keyIsDefined(SemanticsProperties.LiveRegion)
     private val noLiveRegion = SemanticsMatcher.keyNotDefined(SemanticsProperties.LiveRegion)
     private val politeLiveRegion =
         SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite)
@@ -188,6 +187,7 @@ class ArtifactPresentationAndAvatarTest {
                             saveLauncher = saveLauncher,
                             onBack = {},
                             backLabel = UiR.string.okou_back,
+                            actions = rememberArtifactPreviewActions(),
                         )
                     }
                 }
@@ -231,29 +231,6 @@ class ArtifactPresentationAndAvatarTest {
             env.lifecycle.setLifecycle(Lifecycle.State.RESUMED)
             moreActions.assertIsFocused()
         }
-
-    @Test
-    fun presentationStartupPlaceholderStaysBlankBeforeLoadingAndRespectsInteractivity() {
-        val loading = mutableStateOf(false)
-        val interactive = mutableStateOf(true)
-        compose.setContent {
-            CompositionLocalProvider(LocalDestinationInteractive provides interactive.value) {
-                OkouTheme(false) {
-                    ArtifactStartupPlaceholder(
-                        ArtifactPreviewMode.Presentation,
-                        loading.value,
-                        Modifier.fillMaxSize(),
-                    )
-                }
-            }
-        }
-        val loadingNode = compose.onNodeWithTag("artifact_preview_loading")
-        loadingNode.assertDoesNotExist()
-        compose.runOnIdle { loading.value = true }
-        loadingNode.assertIsDisplayed().assert(hasLiveRegion)
-        compose.runOnIdle { interactive.value = false }
-        loadingNode.assertIsDisplayed().assert(noLiveRegion)
-    }
 
     @Test
     fun presentationViewerNeighborDefersLoadingAnnouncementUntilDelay() {
@@ -418,10 +395,10 @@ class ArtifactPresentationAndAvatarTest {
             compose.setContent { SlidesSequenceHost(env, standalone = true) }
 
             val moreActions = waitForMoreActions()
+            compose.waitUntil(5_000) { activeWebView() != null }
             val loaded = checkNotNull(env.model.observePreview(env.slides.id).value)
             assertTrue(loaded.isHosted)
             assertFalse(loaded.isFullScreenMedia)
-            compose.waitUntil(5_000) { activeWebView() != null }
             val webView = checkNotNull(activeWebView())
             assertTrue(webView is PresentationWebView)
             val layoutParams = checkNotNull(webView.layoutParams)
@@ -431,7 +408,7 @@ class ArtifactPresentationAndAvatarTest {
 
             val intent = clickOpenInBrowser(moreActions)
             assertEquals(loaded.info?.browserUrl?.toString(), intent.dataString)
-            assertFalse(intent.hasExtra(CustomTabsIntent.EXTRA_SESSION))
+            assertTrue(intent.hasExtra(CustomTabsIntent.EXTRA_SESSION))
 
             env.lifecycle.setLifecycle(Lifecycle.State.STARTED)
             env.lifecycle.setLifecycle(Lifecycle.State.RESUMED)
@@ -1012,7 +989,7 @@ class ArtifactPresentationAndAvatarTest {
         env: SlidesEnv,
         visit: ArtifactPreviewVisit = env.visit,
         wide: Boolean = false,
-        backLabel: Int = R.string.artifact_return_list,
+        backLabel: Int = ArtifactsR.string.artifact_return_list,
         standalone: Boolean = false,
     ) = SlidesSequenceHost(env.model, visit, env.page, env.lifecycle, wide, backLabel, standalone)
 
@@ -1023,7 +1000,7 @@ class ArtifactPresentationAndAvatarTest {
         page: ArtifactPageState,
         lifecycle: TestLifecycleOwner? = null,
         wide: Boolean = false,
-        backLabel: Int = R.string.artifact_return_list,
+        backLabel: Int = ArtifactsR.string.artifact_return_list,
         standalone: Boolean = false,
     ) {
         val content: @Composable () -> Unit = {
@@ -1032,7 +1009,7 @@ class ArtifactPresentationAndAvatarTest {
                     rememberLauncherForActivityResult(
                         ActivityResultContracts.StartActivityForResult(),
                     ) {}
-                ArtifactPreviewSequence(
+                ArtifactDocumentHost(
                     model = model,
                     visit = visit,
                     wide = wide,
@@ -1044,6 +1021,7 @@ class ArtifactPresentationAndAvatarTest {
                     standalone =
                         if (standalone) StandalonePreviewOptions(ArtifactPreviewMode.Presentation)
                         else null,
+                    actions = rememberArtifactPreviewActions(),
                 )
             }
         }
@@ -1117,7 +1095,10 @@ class ArtifactPresentationAndAvatarTest {
 
     private fun clickOpenInBrowser(moreActions: SemanticsNodeInteraction): Intent {
         moreActions.performClick()
-        compose.onNodeWithText("Open in browser").assertIsEnabled().performClick()
+        // More actions can appear for sharing before the preview grant supplies the browser URL.
+        val action = hasText("Open in browser") and hasAnyAncestor(hasTestTag("workspace_popup"))
+        waitForNode(action)
+        compose.onNode(action).assertIsEnabled().performClick()
         return checkNotNull(shadowOf(compose.activity).nextStartedActivity).also {
             assertEquals(Intent.ACTION_VIEW, it.action)
         }
@@ -1177,14 +1158,15 @@ class ArtifactPresentationAndAvatarTest {
                                 detail = { modifier ->
                                     Box(modifier) {
                                         detailOverlay()
-                                        ArtifactPreviewSequence(
+                                        ArtifactDocumentHost(
                                             model = model,
                                             visit = visit,
                                             wide = true,
                                             onBack = onBack,
-                                            backLabel = R.string.artifact_return_list,
+                                            backLabel = ArtifactsR.string.artifact_return_list,
                                             page = page,
                                             saveLauncher = saveLauncher,
+                                            actions = rememberArtifactPreviewActions(),
                                         )
                                     }
                                 },

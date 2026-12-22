@@ -103,7 +103,6 @@ const okouClaimsSchema = object({
     heartbeatGeneration: number().int().positive(),
   }).optional(),
   capabilities: array(string()),
-  cloudBrowserEnabled: literal(true).optional(),
 });
 
 const context = testContext();
@@ -504,7 +503,6 @@ async function setupTokenRunMember() {
   async function launchChatRun(args: {
     readonly prompt: string;
     readonly threadId?: string;
-    readonly cloudBrowserEnabled?: boolean;
   }) {
     const beforeCount = runner.acceptedCount();
     const clientEventId = randomUUID();
@@ -518,9 +516,6 @@ async function setupTokenRunMember() {
           clientEventId,
           model: CLAUDE_MODEL,
           ...(args.threadId === undefined ? {} : { threadId: args.threadId }),
-          ...(args.cloudBrowserEnabled === undefined
-            ? {}
-            : { cloudBrowserEnabled: args.cloudBrowserEnabled }),
           userMessage: {
             version: 1,
             parts: [{ type: "text", text: args.prompt }],
@@ -626,20 +621,23 @@ describe("auth tokens issued through real Run dispatch", () => {
   );
 
   it(
-    "tokens-029 always grants browser capabilities on run tokens",
+    "tokens-029 admits browser requests with a verified Run token and no browser grants",
     { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const setup = await setupTokenRunMember();
 
       const run = await setup.launchChatRun({
         prompt: "Run with browser access always enabled",
-        cloudBrowserEnabled: false,
       });
       const token = run.execution.platformEnvironment.OKOU_TOKEN;
       const claims = readOkouClaims(token);
-      expect(claims.cloudBrowserEnabled).toBeTruthy();
-      expect(claims.capabilities).toContain("browser:read");
-      expect(claims.capabilities).toContain("browser:write");
+      expect([...claims.capabilities].sort()).toStrictEqual([
+        "computer-use:shell:write",
+        "computer-use:update",
+        "computer-use:write",
+        "data-search:read",
+        "sandbox-node:publish",
+      ]);
 
       signOutClerk();
       const admittedBrowser = await accept(
@@ -754,9 +752,7 @@ describe("auth tokens issued through real Run dispatch", () => {
       expect(claims.orgId).toBe(setup.actor.orgId);
       expect(claims.runId).toBe(launched.runId);
       expect(claims.nodeAssignment).toStrictEqual(launched.assignment);
-      expect(claims.capabilities).toContain("notify:write");
       expect(claims.capabilities).toContain("data-search:read");
-      expect(claims.capabilities).toContain("whatsapp:file:write");
 
       signOutClerk();
       const verifiedIdentity = await accept(

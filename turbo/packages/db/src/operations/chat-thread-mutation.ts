@@ -11,9 +11,11 @@ type Thread = typeof chatThreads.$inferInsert;
 type Values<T> = { readonly [K in keyof T]: T[K] | SQL };
 export type ChatThreadInsertValues = Values<Thread>;
 type Update = Pick<PgUpdateConfig, "from"> & { readonly where: SQL };
+type ImmutableVisibility = { readonly hidden?: never };
 type RuntimeUpdate = Update & {
   readonly kind: "runtime";
-  readonly set: Values<Pick<Thread, "lastReadAt" | "lastTerminalAt">>;
+  readonly set: Values<Pick<Thread, "lastReadAt" | "lastTerminalAt">> &
+    ImmutableVisibility;
 };
 interface Deletion {
   readonly kind: "delete";
@@ -33,14 +35,15 @@ export interface ThreadListEvent {
   readonly createdAt?: Date | SQL;
   readonly pinOrder?: string | null;
   readonly muted?: boolean;
-  readonly hidden?: boolean;
+  readonly hasDraft?: boolean;
   readonly visibleOnly?: boolean;
   readonly onUnarchive?: boolean;
 }
 
 export type ThreadUpdateValues = Values<
-  Partial<Omit<Thread, "id" | "userId" | "orgId">>
->;
+  Partial<Omit<Thread, "id" | "userId" | "orgId" | "hidden">>
+> &
+  ImmutableVisibility;
 type Publication = {
   readonly name: string;
   readonly eventName?: string;
@@ -134,7 +137,8 @@ function eventRow(event: ThreadListEvent, index: number) {
     ${created || event.kind === "renamed" ? sql`t.title` : null}::text,
     ${event.pinOrder === undefined ? null : sql`t.pin_order`}::text,
     ${event.muted === undefined ? null : sql`t.muted`}::boolean,
-    ${event.hidden === undefined ? null : sql`t.hidden`}::boolean,
+    ${event.hasDraft === undefined ? null : sql`t.has_draft`}::boolean,
+    ${created ? sql`t.hidden` : null}::boolean,
     ${created || model ? sql`t.selected_model` : null}::text,
     ${created ? sql`t.model_settings` : null}::jsonb,
     ${event.modelSettingsPatch === undefined ? null : JSON.stringify(event.modelSettingsPatch)}::jsonb,
@@ -170,6 +174,7 @@ function returnedColumns(input: Publication) {
       t.title,
       t.pinOrder,
       t.muted,
+      t.hasDraft,
       t.hidden,
       t.archived,
       t.selectedModel,
@@ -202,9 +207,7 @@ function publication(input: Publication) {
     input.events.some((event) => {
       return event.visibleOnly;
     }) &&
-    (input.kind !== "update" ||
-      input.set.lastMessageAt === undefined ||
-      input.set.hidden !== undefined)
+    (input.kind !== "update" || input.set.lastMessageAt === undefined)
   ) {
     throw new Error("Only activity touches may skip hidden threads");
   }
@@ -232,7 +235,7 @@ function publication(input: Publication) {
       name: "thread_pending",
       statement: sql`SELECT ${userId} AS user_id,t.org_id,t.id AS chat_thread_id,e.*
       FROM ${source} CROSS JOIN LATERAL (VALUES ${sql.join(input.events.map(eventRow), sql`, `)})
-        AS e(ordinal,id,kind,project_id,title,pin_order,muted,hidden,selected_model,
+        AS e(ordinal,id,kind,project_id,title,pin_order,muted,has_draft,hidden,selected_model,
           model_settings,model_settings_patch,service_tier,workspace,created_at,emit)
       WHERE e.emit`,
     },
@@ -249,11 +252,11 @@ function publication(input: Publication) {
       // An uncorrelated VALUES list can be evaluated once per batch.
       name: eventName,
       statement: sql`INSERT INTO ${chatThreadEvents}
-      (id,user_id,org_id,seq_id,chat_thread_id,kind,project_id,title,pin_order,muted,hidden,
+      (id,user_id,org_id,seq_id,chat_thread_id,kind,project_id,title,pin_order,muted,has_draft,hidden,
        selected_model,model_settings,model_settings_patch,service_tier,workspace,created_at)
       SELECT COALESCE(p.id,gen_random_uuid()),p.user_id,p.org_id,
         r.last_seq_id - (row_number() OVER (PARTITION BY p.user_id,p.org_id ORDER BY p.chat_thread_id DESC,p.ordinal DESC) - 1),
-        p.chat_thread_id,p.kind,p.project_id,p.title,p.pin_order,p.muted,p.hidden,
+        p.chat_thread_id,p.kind,p.project_id,p.title,p.pin_order,p.muted,p.has_draft,p.hidden,
         p.selected_model,p.model_settings,p.model_settings_patch,p.service_tier,p.workspace,p.created_at
       FROM thread_pending p JOIN thread_reserved r USING(user_id,org_id)
       ORDER BY p.user_id,p.org_id,p.chat_thread_id,p.ordinal RETURNING id,chat_thread_id`,
@@ -288,6 +291,9 @@ export function chatThreadMutation(
       ${input.threadId}::uuid, ${input.userId}, ${input.orgId},
       ${input.eventId ?? null}, ${input.automationUpdatedAt}
     ) AS result`;
+  }
+  if (input.kind !== "insert" && "hidden" in input.set) {
+    throw new Error("Chat thread visibility can only be set at creation");
   }
   if (input.kind === "runtime") {
     const { lastReadAt, lastTerminalAt } = input.set;

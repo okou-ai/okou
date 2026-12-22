@@ -1,3 +1,8 @@
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
+import {
+  buildChatOptionsActionUrl,
+  type ChatOptionsSpec,
+} from "@okouai/api-contracts/validators/chat-options";
 import userEvent from "@testing-library/user-event";
 import {
   findComposer,
@@ -169,7 +174,7 @@ test.each([false, true])(
     expect(screen.getByText(PRESENTATION_PROMPT)).toBeVisible();
     expect(screen.queryByRole("group", { name: "Keep going" })).toBeNull();
     const accept = await findFastControl("button", "Use this suggestion");
-    expect(accept).toHaveTextContent(touch ? "OK" : "Tab");
+    expect(accept).toHaveTextContent(touch ? "Use" : "Tab");
     await user.click(accept);
     expect(editor).toHaveFocus();
     expect(editor.textContent).toBe(PRESENTATION_PROMPT);
@@ -207,6 +212,94 @@ test.each([false, true])(
     expect(editor).not.toHaveFocus();
   },
 );
+
+function optionsSpec(): ChatOptionsSpec {
+  return {
+    title: "Choose a report",
+    options: [
+      { id: "brief", label: "Brief", preview: "Executive summary" },
+      { id: "full", label: "Full report", preview: "Detailed findings" },
+    ],
+    actions: [{ type: "confirm", label: "Use report" }],
+  };
+}
+const optionsFence = [
+  "```okou-options",
+  JSON.stringify(optionsSpec()),
+  "```",
+].join("\n");
+
+test.each(["fence", "link"])(
+  "An options %s keeps a competing suggestion out of the composer and Tab",
+  async (format) => {
+    const reply =
+      format === "fence"
+        ? optionsFence
+        : buildChatOptionsActionUrl({
+            origin: "https://app.okou.ai",
+            threadId: ATTACHMENT_THREAD_ID,
+            requestId: crypto.randomUUID(),
+            payload: { v: 1, ...optionsSpec() },
+          });
+    const sent = context.mocks.deferred<string>();
+    mockAttachmentChat(context, {
+      chatEvents: answered(reply),
+      onSendRequest: (body) => {
+        sent.resolve(body.prompt);
+      },
+    });
+    mockThreadFollowups(context, {
+      [launchRequest]: { kind: "talk", prompt: "I choose Brief" },
+    });
+    await setupPage({
+      context,
+      host: "app.okou.ai",
+      path: "/chats/" + ATTACHMENT_THREAD_ID,
+      featureSwitches: { [FeatureSwitchKey.ChatForms]: format === "fence" },
+    });
+    const card = await screen.findByTestId("options-action-card");
+    const confirm = await findEnabledButton("Use report", card);
+    click(within(card).getByRole("combobox"));
+    click(await screen.findByText("Full report"));
+    await screen.findByText("Detailed findings");
+    const editor = await findComposer();
+    expect(screen.queryByLabelText("Use this suggestion")).toBeNull();
+    expect(screen.queryByText("I choose Brief")).toBeNull();
+    const user = userEvent.setup({ delay: null });
+    await user.click(editor);
+    await user.keyboard("{Tab}");
+    expect(editor).toHaveTextContent(/^$/u);
+    click(confirm);
+    await expect(sent.promise).resolves.toContain('"optionId":"full"');
+    const receipt = await within(card).findByTestId(
+      "options-action-card-confirmed",
+    );
+    expect(receipt).toHaveTextContent("Full report");
+  },
+);
+
+test("An earlier options card and a quoted example leave the next reply's suggestion available", async () => {
+  mockAttachmentChat(context, {
+    chatEvents: [
+      ...answered(optionsFence),
+      ...answered(
+        optionsFence.replace(/^/gmu, "> "),
+        checklistRun,
+        checklistRequest,
+      ),
+    ],
+  });
+  mockThreadFollowups(context, {
+    [checklistRequest]: { kind: "talk", prompt: HANDOFF_PROMPT },
+  });
+  await setupPage({
+    context,
+    path: "/chats/" + ATTACHMENT_THREAD_ID,
+    featureSwitches: { [FeatureSwitchKey.ChatForms]: true },
+  });
+  await screen.findByTestId("options-action-card");
+  await expect(screen.findByText(HANDOFF_PROMPT)).resolves.toBeVisible();
+});
 
 test("Tab accepts a follow-up that Enter can immediately send", async () => {
   const sent = context.mocks.deferred<string>();

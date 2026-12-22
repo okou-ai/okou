@@ -143,6 +143,9 @@ describe("selected Kotlin wire generation", () => {
     expect(files.get("ApiHeaders.kt")).toContain(
       'CHAT_UPLOADED_FILE_PATH = "/api/web/file-url"',
     );
+    expect(files.get("ApiHeaders.kt")).toContain(
+      'DESKTOP_DMG_PATH = "/api/desktop/updates/stable/darwin/arm64/dmg"',
+    );
     expect(files.get("ApiModels.kt")).toContain(
       'SerialName("ANDROID_UPDATE_REQUIRED")',
     );
@@ -160,6 +163,28 @@ describe("selected Kotlin wire generation", () => {
     );
     expect(api).toContain("@Body body: DeleteProjectRequest");
     expect(api).toContain('@DELETE("/api/chat-threads/{id}")');
+  });
+
+  it("keeps mixed success bodies status-discriminated and checks the 202 type", () => {
+    const files = renderKotlinFiles();
+    expect(files.get("CanonicalApi.kt")).toContain(
+      '@POST("/api/mail/drafts/{mailDraftId}/send-reviewed")',
+    );
+    expect(files.get("CanonicalApi.kt")).toContain("): Response<JsonObject>");
+    expect(files.get("ApiModels.kt")).toContain("data class GmailApproval(");
+    expect(() => {
+      return renderKotlinFiles({
+        routes: [
+          {
+            name: "invalidApproval",
+            request: "ReviewedSendRequest",
+            response: "MailDraftResponse",
+            acceptedResponse: "MailDraftResponse",
+            route: mailContract.sendReviewedDraft,
+          },
+        ],
+      });
+    }).toThrow(/expected a canonical 202 response DTO/u);
   });
 
   it("emits streaming Call<ResponseBody> bindings for binary and NDJSON GET routes and rejects mismatches", () => {

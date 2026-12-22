@@ -84,14 +84,22 @@ sealed interface ArtifactStructuredText {
             }
     }
 
-    data class FormattedJson(val formatted: String) : ArtifactStructuredText
+    data class FormattedJson(val formatted: String, val truncated: Boolean = false) :
+        ArtifactStructuredText {
+        internal val structure = if (truncated) null else documentStructure("json", formatted)
+    }
 
     data class Code(
         val language: String,
         val label: String,
         val displayText: String,
         val copyText: String,
-    ) : ArtifactStructuredText
+        val truncated: Boolean = false,
+    ) : ArtifactStructuredText {
+        internal val diff =
+            if (language == "diff" && !truncated) indexUnifiedDiff(copyText, displayText) else null
+        internal val structure = if (truncated) null else documentStructure(language, copyText)
+    }
 }
 
 fun prepareArtifactDocumentText(
@@ -147,7 +155,7 @@ fun prepareArtifactDocumentText(
             if (formatted != null) {
                 PreparedArtifactText(
                     text = rawText,
-                    structured = ArtifactStructuredText.FormattedJson(formatted),
+                    structured = ArtifactStructuredText.FormattedJson(formatted, byteTruncated),
                     truncation = byteTruncation,
                 )
             } else {
@@ -162,7 +170,7 @@ fun prepareArtifactDocumentText(
         }
         is ArtifactDocumentFormat.Code -> {
             val displayText = if (byteTruncated) trimIncompleteTrailingLine(rawText) else rawText
-            val code = prepareCodeForPreview(displayText, format.language)
+            val code = prepareCodeForPreview(displayText, format.language, byteTruncated)
             PreparedArtifactText(
                 text = displayText,
                 structured = code,
@@ -210,9 +218,11 @@ fun parseArtifactStructuredText(
                 byteTruncated = byteTruncated,
             )
         ArtifactDocumentFormat.Json ->
-            formatJsonForPreview(text, truncatedPrefix = byteTruncated)
-                ?.let(ArtifactStructuredText::FormattedJson)
-        is ArtifactDocumentFormat.Code -> prepareCodeForPreview(text, format.language)
+            formatJsonForPreview(text, truncatedPrefix = byteTruncated)?.let {
+                ArtifactStructuredText.FormattedJson(it, byteTruncated)
+            }
+        is ArtifactDocumentFormat.Code ->
+            prepareCodeForPreview(text, format.language, byteTruncated)
         ArtifactDocumentFormat.PlainText,
         ArtifactDocumentFormat.Markdown -> null
     }
@@ -223,7 +233,11 @@ fun parseArtifactStructuredText(
  * source for clipboard copy. Returns `null` for blank or over-budget input so callers fall back
  * cleanly to raw selectable text.
  */
-fun prepareCodeForPreview(text: String, language: String): ArtifactStructuredText.Code? {
+fun prepareCodeForPreview(
+    text: String,
+    language: String,
+    byteTruncated: Boolean = false,
+): ArtifactStructuredText.Code? {
     if (text.isBlank()) return null
     val effectiveLength =
         when {
@@ -275,6 +289,7 @@ fun prepareCodeForPreview(text: String, language: String): ArtifactStructuredTex
         label = codeLanguageName(language),
         displayText = displayText,
         copyText = text,
+        truncated = byteTruncated,
     )
 }
 
@@ -741,7 +756,7 @@ private fun skipJsonWhitespace(text: String, start: Int): Int {
     return index
 }
 
-private fun scanJsonString(text: String, start: Int, allowTruncatedEof: Boolean): Int {
+internal fun scanJsonString(text: String, start: Int, allowTruncatedEof: Boolean): Int {
     if (start >= text.length || text[start] != '"') return JSON_SCAN_INVALID
     var index = start + 1
     while (index < text.length) {

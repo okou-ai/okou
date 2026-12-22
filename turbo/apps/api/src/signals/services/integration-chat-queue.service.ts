@@ -31,10 +31,10 @@ import type { AnyPgColumn, PgTable } from "drizzle-orm/pg-core";
 import { parseRawRows } from "../../lib/db-raw-rows";
 import { nowDate } from "../../lib/time";
 import { waitUntil } from "../context/wait-until";
-import { publishThreadListChanged } from "../external/realtime";
+import { publishThreadListChanged$ } from "../external/realtime";
 import { settle } from "../utils";
 import { publishCommittedChatThreadEvents$ } from "./chat-event-publication.service";
-import { chatQueueWaitNotice$ } from "./chat-queue-wait-notice";
+import { chatQueueWaitNotice } from "./chat-queue-wait-notice";
 import {
   enqueuedChatQueueWaitReason$,
   notifyRunningChatRunOfPendingInput$,
@@ -421,7 +421,7 @@ export const publishCommittedChannelChatThread$ = command(
       signal,
     );
     const owner = { userId: args.userId, orgId: args.orgId };
-    await publishThreadListChanged(owner);
+    await set(publishThreadListChanged$, owner);
     signal.throwIfAborted();
     await set(
       publishCommittedChatThreadEvents$,
@@ -461,22 +461,15 @@ export function createEnqueuedChannelChatScheduler<TWaitPayload>(
       await set(publishCommittedChannelChatThread$, args, signal);
       const noticed = await settle(
         (async () => {
-          const pick = await set(
+          const reason = await set(
             enqueuedChatQueueWaitReason$,
             {
-              orgId: args.orgId,
               chatThreadId: args.chatThreadId,
               eventId: args.eventId,
             },
             signal,
           );
-          const notice = await set(
-            chatQueueWaitNotice$,
-            pick.reason,
-            pick.orgId,
-            args.userId,
-            signal,
-          );
+          const notice = chatQueueWaitNotice(reason);
           await set(onWaitNotice$, args.waitPayload, notice, signal);
         })(),
       );
@@ -502,8 +495,9 @@ export function createEnqueuedChannelChatScheduler<TWaitPayload>(
       args: ChannelChatThreadCommit & { readonly waitPayload: TWaitPayload },
       signal: AbortSignal,
     ): void => {
-      waitUntil(set(runFollowUp$, args, signal));
+      waitUntil("run_integration_follow_up", set(runFollowUp$, args, signal));
       waitUntil(
+        "notify_pending_input",
         set(notifyRunningChatRunOfPendingInput$, args.chatThreadId, signal),
       );
     },

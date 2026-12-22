@@ -16,10 +16,23 @@ import type { PublicConnectorCatalogPermissionDetail } from "@okouai/api-contrac
 import { db$ } from "../external/db";
 import { toolPolicyCondition, type ToolOwner } from "./connector-tool-route";
 
+export function isGmailConnector(slug: string) {
+  return slug === "gmail" || slug === "google-gmail-mcp";
+}
+
 // Gmail update_draft replaces the entire attachment set even for a body-only
 // edit. The generic runner cannot prove that all original bytes are present.
 export function needsGmailAttachmentCheck(slug: string, name: string) {
   return slug === "gmail" && name === "update_draft";
+}
+
+// Gmail MCP requires a new member decision on each move to Trash.
+// This changes only a listed tool's default, never a member's override.
+export function isGmailTrashTool(slug: string, name: string) {
+  return (
+    slug === "google-gmail-mcp" &&
+    (name === "trash_message" || name === "trash_thread")
+  );
 }
 
 // Defaults are per server. Only explicit member grants are shared across routes.
@@ -32,7 +45,10 @@ export function allowedMcpTools(
   return Object.entries({ ...defaults, ...overrides })
     .filter(([name, action]) => {
       return (
-        action === "allow" &&
+        (action === "allow" ||
+          (remediation &&
+            isGmailTrashTool(slug, name) &&
+            overrides?.[name] === undefined)) &&
         toolNameSchema.safeParse(name).success &&
         productAllowsTool(slug, name) &&
         !(remediation && needsGmailAttachmentCheck(slug, name))
@@ -65,6 +81,7 @@ export function withToolPermissions(
   policy: ToolPolicy,
   grantsByName: readonly { name: string }[],
   hasHttp: boolean,
+  remediation: boolean,
 ): PublicConnectorCatalogPermissionDetail {
   const presets = eligiblePresets(detail.connectorSlug, policy);
   const permissions = presets.map(([name, tool]) => {
@@ -82,8 +99,13 @@ export function withToolPermissions(
     }
   }
   const allow = presets
-    .filter(([, tool]) => {
-      return tool.defaultPolicy === "allow";
+    .filter(([name, tool]) => {
+      return (
+        tool.defaultPolicy === "allow" ||
+        (remediation &&
+          tool.servers &&
+          isGmailTrashTool(detail.connectorSlug, name))
+      );
     })
     .map(([name]) => {
       return name;
@@ -175,7 +197,7 @@ export function permitsToolArguments(
   slug: string,
   input: Record<string, unknown>,
 ): boolean {
-  if (slug !== "gmail" && slug !== "google-gmail-mcp") {
+  if (!isGmailConnector(slug)) {
     return true;
   }
   const todo: unknown[] = [input];

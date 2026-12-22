@@ -155,7 +155,7 @@ function encryptedSecretValuesSql(
 
 function clearedUsageReadStateSql() {
   const cache = modelProviderAccounts.subscriptionUsageCache;
-  return sql`CASE WHEN ${cache} IS NULL THEN NULL ELSE nullif(${cache} - ARRAY['pendingRead', 'usageRetryAfterMs']::text[], '{}'::jsonb) END`;
+  return sql`CASE WHEN ${cache} IS NULL THEN NULL ELSE nullif(${cache} - ARRAY['pendingRead', 'usageRetryAfterMs', 'usageAuthRejected', 'resetCreditExpiryTrustedUntilMs', 'resetCreditExpiryRetryAfterMs']::text[], '{}'::jsonb) END`;
 }
 
 /**
@@ -174,7 +174,7 @@ export const persistPersonalSubscriptionRefresh$ = command(
       readonly clearReconnectState?: boolean;
       readonly tokenExpiresAt: Date;
       readonly secretWrites: readonly PersonalSubscriptionSecretWrite[];
-      // Strips in-flight pendingRead and usageRetryAfterMs atomically on
+      // Strips the in-flight read, its backoff state and the read deadlines on
       // rotation; omitted by Antigravity whose renewal runs inside a read.
       readonly clearUsageReadState?: boolean;
       readonly featureSwitchContext: FeatureSwitchContext;

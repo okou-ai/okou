@@ -349,6 +349,7 @@ describe("POST /api/connectors/diagnostics/check", () => {
     const [
       alias,
       unknownAlias,
+      invalidName,
       githubAlias,
       githubMismatch,
       githubNotOwned,
@@ -363,6 +364,7 @@ describe("POST /api/connectors/diagnostics/check", () => {
         mode: "environment",
         environmentName: "NOT_A_KNOWN_ALIAS",
       }),
+      checkBody(member, { mode: "environment", environmentName: "GH_TOKEN\0" }),
       checkBody(member, { ...get(userUrl), environmentName: "GH_TOKEN" }),
       checkBody(member, { ...get(userUrl), connectorSlug: "slack" }),
       checkBody(member, {
@@ -394,6 +396,7 @@ describe("POST /api/connectors/diagnostics/check", () => {
       permission: null,
     });
     expect(unknownAlias).toStrictEqual({ outcome: "unknown-environment" });
+    expect(invalidName).toStrictEqual({ outcome: "unknown-environment" });
     expect(githubAlias).toMatchObject({
       outcome: "resolved",
       connector: { target: github },
@@ -657,6 +660,20 @@ describe("POST /api/connectors/diagnostics/check", () => {
         connectorCheckContract,
       );
       const runHeaders = { authorization: `Bearer ${okouToken}` };
+
+      const github = await accept(
+        client.check({
+          headers: runHeaders,
+          body: {
+            mode: "url",
+            method: "GET",
+            connectorSlug: "github",
+            url: "https://api.github.com/user",
+          },
+        }),
+        [200],
+      );
+      expect(github.body).toStrictEqual({ outcome: "no-match", scope: "run" });
 
       const live = await accept(
         client.check({

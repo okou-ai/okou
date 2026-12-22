@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="computer_new_chat">Nuevo chat</string>
+    <string name="computer_chat_failed">No se pudo abrir un nuevo chat. Inténtalo de nuevo.</string>
+    <string name="computer_usage">Uso del sistema</string>
+    <string name="computer_cpu">CPU</string>
+    <string name="computer_memory">Memoria usada</string>
+    <string name="computer_disk">Espacio usado en el disco de inicio</string>
+    <string name="computer_download">Descarga</string>
+    <string name="computer_upload">Subida</string>
+    <string name="computer_rate">%1$s/s</string>
+    <string name="computer_resolution">Resolución</string>
+    <string name="computer_resolution_hint">Al cambiar el límite de captura se vuelve a conectar el escritorio. La pantalla del ordenador no cambia.</string>
+    <string name="computer_auto">Automática</string>
+    <string name="computer_retry_hd">Reconectar a 1080p</string>
+    <string name="computer_stats">Estadísticas de conexión</string>
+    <string name="computer_fps">Fotogramas por segundo</string>
+    <string name="computer_path">Conexión</string>
+    <string name="computer_direct">Directa</string>
+    <string name="computer_relay">Por retransmisión</string>
+    <string name="computer_rtt">Tiempo de ida y vuelta</string>
+    <string name="computer_ms">%1$d ms</string>
+    <string name="computer_clipboard">Portapapeles</string>
+    <string name="computer_clip_hint">Envía un elemento copiado. Texto de hasta 1 MiB, PNG de hasta 16 MiB o un archivo de hasta 64 MiB. Pégalo en el ordenador cuando quieras.</string>
+    <string name="computer_clip_send">Enviar al ordenador</string>
+    <string name="computer_clip_receive">Copiar al teléfono</string>
+    <string name="computer_clip_text">Texto</string>
+    <string name="computer_clip_waiting">Esperando al portapapeles. Desbloquea el ordenador para continuar.</string>
+    <string name="computer_clip_empty">Copia algo nuevo en el ordenador para recibirlo aquí.</string>
+    <string name="computer_clip_sent">Copiado al ordenador.</string>
+    <string name="computer_clip_failed">No se pudo transferir el elemento. Comprueba el portapapeles e inténtalo de nuevo.</string>
+</resources>

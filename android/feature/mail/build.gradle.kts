@@ -12,16 +12,15 @@ android {
 }
 
 dependencies {
-    api(project(":core:auth"))
     api(project(":core:media"))
     api(project(":core:network"))
     api(project(":core:realtime"))
     api(project(":core:ui"))
     implementation(project(":core:api-mail"))
+    implementation(project(":core:auth"))
     implementation(libs.core.ktx)
     implementation(libs.coroutines.android)
     implementation(libs.jsoup)
-    implementation(libs.serialization.json)
     debugImplementation(libs.compose.ui.test.manifest)
     testImplementation(testFixtures(project(":core:network")))
     testImplementation(testFixtures(project(":core:ui")))

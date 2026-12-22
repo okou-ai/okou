@@ -49,25 +49,9 @@ export function resolveTestOAuthProviderUrl(
   return `${base}${path}`;
 }
 
-function normalizedUrl(url: string | undefined): string | undefined {
-  if (!url) {
-    return undefined;
-  }
+function apiPreviewAliasFromWebUrl(url: string): string {
   const absoluteUrl = URL.canParse(url) ? url : `https://${url}`;
-  return absoluteUrl.replace(/\/$/, "");
-}
-
-function isPreviewPlaceholder(url: string | undefined): boolean {
-  return url?.includes("{pr}") ?? false;
-}
-
-function apiPreviewAliasFromWebUrl(
-  url: string | undefined,
-): string | undefined {
-  const normalized = normalizedUrl(url);
-  if (!normalized) {
-    return undefined;
-  }
+  const normalized = absoluteUrl.replace(/\/$/, "");
   const parsed = new URL(normalized);
   if (!parsed.hostname.endsWith(".vm6.ai")) {
     return normalized;
@@ -80,36 +64,16 @@ function apiPreviewAliasFromWebUrl(
 }
 
 function runtimeBaseUrl(): string {
-  const configuredApiUrl = process.env.OKOU_API_BACKEND_URL;
-  if (configuredApiUrl && !isPreviewPlaceholder(configuredApiUrl)) {
-    return (
-      apiPreviewAliasFromWebUrl(configuredApiUrl) ?? "http://localhost:3000"
-    );
+  const urls = [process.env.OKOU_API_BACKEND_URL, process.env.APP_URL];
+  for (const url of urls) {
+    if (url && !url.includes("{pr}")) {
+      return apiPreviewAliasFromWebUrl(url);
+    }
   }
-
-  const vercelUrl = normalizedUrl(process.env.VERCEL_URL);
-  if (vercelUrl && isPreviewPlaceholder(configuredApiUrl)) {
-    return apiPreviewAliasFromWebUrl(vercelUrl) ?? vercelUrl;
-  }
-
-  const configuredFallbackUrls = [process.env.APP_URL];
-  const concreteConfiguredFallbackUrl = configuredFallbackUrls.find((url) => {
-    return url && !isPreviewPlaceholder(url);
-  });
-  if (concreteConfiguredFallbackUrl) {
-    return (
-      apiPreviewAliasFromWebUrl(concreteConfiguredFallbackUrl) ??
-      "http://localhost:3000"
-    );
-  }
-
-  if (vercelUrl) {
-    return apiPreviewAliasFromWebUrl(vercelUrl) ?? vercelUrl;
-  }
-
   if (
-    isPreviewPlaceholder(configuredApiUrl) ||
-    configuredFallbackUrls.some(isPreviewPlaceholder)
+    urls.some((url) => {
+      return url?.includes("{pr}");
+    })
   ) {
     throw new Error(
       "A concrete test-oauth app URL is required when configured URL contains {pr}",

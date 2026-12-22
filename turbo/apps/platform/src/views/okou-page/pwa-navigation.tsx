@@ -1,4 +1,3 @@
-import { computersEnabled$ } from "../../signals/computers.ts";
 import { useGet, useLastResolved } from "ccstate-react";
 import { useTranslation } from "react-i18next";
 import {
@@ -100,7 +99,6 @@ export function PwaBottomNavigation() {
   const { t } = useTranslation();
   const route = useGet(activeRoute$);
 
-  const computers = useLastResolved(computersEnabled$);
   const tabs = [
     {
       pathname: ROUTES.home,
@@ -123,20 +121,16 @@ export function PwaBottomNavigation() {
       active: route === "connectors",
       unread: false,
     },
-    ...(computers
-      ? [
-          {
-            pathname: ROUTES.computers,
-            label: t(($) => {
-              return $.computers.title;
-            }),
-            Icon: Monitor,
-            filledPath: "M2 3h20v15h-9v2h4v2H7v-2h4v-2H2Z",
-            active: route === "computers",
-            unread: false,
-          },
-        ]
-      : []),
+    {
+      pathname: ROUTES.computers,
+      label: t(($) => {
+        return $.computers.title;
+      }),
+      Icon: Monitor,
+      filledPath: "M2 3h20v15h-9v2h4v2H7v-2h4v-2H2Z",
+      active: route === "computers",
+      unread: false,
+    },
     {
       pathname: ROUTES.artifacts,
       label: t(($) => {

@@ -538,7 +538,6 @@ async function setupNativeRunMember(
       envelope: DispatchEnvelope,
     ) => Response | Promise<Response>;
     readonly includeCodex?: boolean;
-    readonly featureSwitches?: Readonly<Record<string, boolean>>;
   } = {},
 ) {
   const tracker = createRunTracker();
@@ -557,9 +556,6 @@ async function setupNativeRunMember(
     provisionOrg(actor),
     addPersonalClaudeProvider(actor),
     ...(options.includeCodex ? [addPersonalCodexProvider(actor)] : []),
-    ...(options.featureSwitches
-      ? [setFeatureSwitches(actor, options.featureSwitches)]
-      : []),
   ]);
 
   async function launchChatRun(
@@ -810,6 +806,7 @@ describe("RUN-01: agent runner context, queue promotion, and skills", () => {
         "okou remote --help",
         "okou data tools",
         "okou connector search",
+        "okou connector custom share",
         "okou workflow guide",
         "okou wallet guide",
         "okou generate <type> --help",
@@ -836,17 +833,6 @@ describe("RUN-01: agent runner context, queue promotion, and skills", () => {
           `missing or out-of-order snippet: ${snippet}`,
         ).toBeGreaterThan(cursor);
         cursor = nextIndex;
-      }
-
-      for (const forbiddenHint of [
-        "okou slack download-file",
-        "okou feishu download-file",
-        "okou teams download-file",
-        "okou telegram download-file",
-        "okou phone download-file",
-        "okou github download-file",
-      ]) {
-        expect(prompt).not.toContain(forbiddenHint);
       }
 
       expect(execution.userTimezone).toBe("America/Los_Angeles");
@@ -1083,31 +1069,23 @@ describe("RUN-01: agent runner context, queue promotion, and skills", () => {
   );
 
   it(
-    "run-lifecycle-runner-context.bdd-009 advertises banking tools only while the feature is enabled",
+    "run-lifecycle-runner-context.bdd-009 advertises banking tools when enabled",
     { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const setup = await setupNativeRunMember();
-
-      const firstRun = await setup.launchChatRun(setup.actor, {
-        prompt: "Review my recent bank account activity",
-        model: CLAUDE_MODEL,
-      });
-      expect(firstRun.execution.appendSystemPrompt ?? "").not.toContain(
-        "okou banking access-request",
-      );
 
       await setFeatureSwitches(setup.actor, {
         [FeatureSwitchKey.Banking]: true,
       });
 
-      const secondRun = await setup.launchChatRun(setup.actor, {
+      const launched = await setup.launchChatRun(setup.actor, {
         prompt: "Check my bank balances and cash flow",
         model: CLAUDE_MODEL,
       });
-      const secondPrompt = secondRun.execution.appendSystemPrompt ?? "";
-      expect(secondPrompt).toContain("okou banking --help");
-      expect(secondPrompt).toContain("Require account grant");
-      expect(secondPrompt).toContain("Never request pasted data");
+      const prompt = launched.execution.appendSystemPrompt ?? "";
+      expect(prompt).toContain("okou banking --help");
+      expect(prompt).toContain("Require account grant");
+      expect(prompt).toContain("Never request pasted data");
     },
   );
 
@@ -1131,7 +1109,6 @@ describe("RUN-01: agent runner context, queue promotion, and skills", () => {
 
       expect(prompt).not.toContain("okou data tools --family web-search");
       expect(prompt).not.toContain("# Built-in image model");
-      expect(prompt).not.toContain("--provider built-in");
 
       expect(prompt).toContain("Public: okou data tools");
       expect(prompt).toContain("okou generate <type>");
@@ -1223,7 +1200,6 @@ describe("RUN-01: agent runner context, queue promotion, and skills", () => {
           model: CLAUDE_MODEL,
         },
       );
-      expect(execution.featureFlags?.sessionOutputRpc).toBeTruthy();
       expect(execution.featureFlags?.sessionRestore).toBeUndefined();
       const publisher = execution.sessionOutputPublisher;
       if (!publisher) {
@@ -1248,15 +1224,13 @@ describe("RUN-01: agent runner context, queue promotion, and skills", () => {
       expect(payload.exp).toBe(Number(payload.iat) + 3 * 60 * 60);
 
       await setFeatureSwitches(setup.actor, {
-        [FeatureSwitchKey.SessionOutputRpc]: false,
         [FeatureSwitchKey.SessionRestore]: true,
       });
       const nextRun = await setup.launchChatRun(setup.actor, {
         prompt: "Describe the current release",
         model: CLAUDE_MODEL,
       });
-      expect(nextRun.execution.sessionOutputPublisher).toBeUndefined();
-      expect(nextRun.execution.featureFlags?.sessionOutputRpc).toBeUndefined();
+      expect(nextRun.execution.sessionOutputPublisher).toBeDefined();
       expect(nextRun.execution.featureFlags?.sessionRestore).toBeTruthy();
     },
   );
@@ -1316,13 +1290,27 @@ describe("RUN-01: agent runner context, queue promotion, and skills", () => {
       const capabilities = readOkouTokenCapabilities(
         launched.execution.platformEnvironment.OKOU_TOKEN,
       );
-      expect(capabilities).toContain("connector:read");
       expect(capabilities).toContain("computer-use:write");
+      expect(prompt).not.toContain("--new-tab");
+
+      await setFeatureSwitches(setup.actor, {
+        [FeatureSwitchKey.OkouChromeExtension]: true,
+      });
+      const chrome = await setup.launchChatRun(setup.actor, {
+        prompt: "Compare flights in Chrome on my Mac",
+        model: CLAUDE_MODEL,
+      });
+      expect(chrome.execution.appendSystemPrompt).toContain(
+        '--title "<short task name>"',
+      );
+      expect(chrome.execution.appendSystemPrompt).toContain(
+        "--tab <id> without --title",
+      );
     },
   );
 
   it(
-    "run-lifecycle-runner-context.bdd-012 new HTML over a PPTX default: startup and active-input guidance with presentation-convert capability",
+    "run-lifecycle-runner-context.bdd-012 new HTML over a PPTX default: startup and active-input guidance",
     { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const setup = await setupNativeRunMember({
@@ -1405,15 +1393,11 @@ describe("RUN-01: agent runner context, queue promotion, and skills", () => {
         "okou resource pull template:pptx-schoolhouse-runbook",
       );
       expect(systemPrompt).toContain("okou generate presentation --help");
-      const capabilities = readOkouTokenCapabilities(
-        launched.execution.platformEnvironment.OKOU_TOKEN,
-      );
-      expect(capabilities).toContain("presentation-convert:write");
     },
   );
 
   it(
-    "run-lifecycle-runner-context.bdd-013 new PPTX without conversion capability: startup and active-input guidance",
+    "run-lifecycle-runner-context.bdd-013 new PPTX: startup and active-input guidance",
     { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const setup = await setupNativeRunMember({
@@ -1496,10 +1480,6 @@ describe("RUN-01: agent runner context, queue promotion, and skills", () => {
         "okou resource pull template:html-ppt-schoolhouse-runbook",
       );
       expect(systemPrompt).toContain("okou generate presentation --help");
-      const capabilities = readOkouTokenCapabilities(
-        launched.execution.platformEnvironment.OKOU_TOKEN,
-      );
-      expect(capabilities).toContain("presentation-convert:write");
     },
   );
 

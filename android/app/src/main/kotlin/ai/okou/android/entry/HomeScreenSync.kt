@@ -6,6 +6,7 @@ import ai.okou.android.chat.ChatComposerModel
 import ai.okou.android.chat.ChatListModel
 import ai.okou.android.chat.ConfirmedChat
 import ai.okou.android.chat.ConfirmedProject
+import ai.okou.android.chat.confirmedDraftIds
 import ai.okou.android.chat.draftThreadIdsFromFlags
 import ai.okou.android.chat.projectUnreadChatIds
 import ai.okou.android.chat.threadDraftFlags
@@ -192,7 +193,10 @@ class HomeScreenSync(
                     }
                     .distinctUntilChanged()
             val confirmedDraftIdsFlow =
-                chats.uiState.map { it.draftThreadIds }.distinctUntilChanged()
+                chats.uiState
+                    .map { it.threads }
+                    .distinctUntilChanged()
+                    .map { it.confirmedDraftIds() }
             val draftIdsFlow =
                 combine(confirmedDraftIdsFlow, localThreadDraftFlagsFlow) { confirmed, flags ->
                         draftThreadIdsFromFlags(confirmed, flags)

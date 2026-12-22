@@ -72,21 +72,17 @@ Evaluate all reachable combinations:
 
 #### API Request Drain
 
-Production traffic cutover sends new API requests to the replacement deployment.
-The outgoing deployment receives no new requests after cutover, while requests
-admitted before it can continue running the outgoing code. The API's Vercel
-function uses `maxDuration: 300` in
-[`vite.config.ts`](../turbo/apps/api/vite.config.ts), giving each invocation a
-five-minute execution limit, including time spent in preflight or KMS work.
+Record the outgoing and replacement Worker versions, the verified cutover time,
+and evidence that the relevant work has drained in the owning issue or PR.
+Verify that the replacement serves 100% of traffic and that `api.okou.ai`
+reports the expected commit. Requests admitted on the outgoing version can
+still be running. [Worker HTTP duration](https://developers.cloudflare.com/workers/platform/limits/#duration)
+depends on the client connection. A fixed wait alone cannot establish completion.
 
-Record the outgoing and replacement artifact identities, the verified time
-traffic finished moving off the outgoing deployment, and the outgoing artifact's
-enforced request limit in the owning issue or PR. With the 300-second limit,
-the outgoing-request drain deadline is **verified cutover time + five minutes**.
-After that deadline, outgoing API invocations have ended; individual completion
-logs for every request are unnecessary when both cutover and the enforced limit
-are verified. Check the outgoing artifact's limit rather than assuming it matches
-the replacement. Work outside the API invocation follows its owning lifetime.
+For a breaking change, verify completion of affected requests and any
+`waitUntil` work using the outgoing version's logs or an enforced upper bound
+on that work. Keep compatibility in place if completion is uncertain. Scheduled
+jobs and queued work follow their own lifetimes.
 
 When a protocol change requires preparation before activation, deploy the
 preparation, complete this drain, then activate the change. Waiting after a
@@ -412,11 +408,15 @@ readers. iOS and Desktop registrations of a shared route are separate consumers,
 so a proof for one never proves compatibility for the other.
 
 The required job runs `lint-ios-api-consumption` for API changes and pure
-iOS PRs, including their merge groups. It checks Swift `APIClient.request`
-and `data` calls against the iOS inventory by HTTP method and path.
-Write the API path and HTTP method explicitly at the call site; interpolate
-only path parameters and enumerate endpoint or method choices in branches.
-Computed paths, unknown methods, and unregistered calls fail with their source
+iOS PRs, including their merge groups. It checks Swift `APIClient.request`,
+`data` and `streamNDJSON` calls against the iOS inventory by HTTP method and path.
+Write the API path and HTTP method explicitly at the call site. Use Swift
+interpolation for each complete path parameter and only for those parameters.
+Literal paths such as `/api/chat-threads/snapshot` need their own registration
+even when `/api/chat-threads/:id` is registered. Where a parameter can shadow
+a literal, use a direct ID or slug reference such as `\(threadID)` or
+`\(item.slug)`. Enumerate endpoint or method choices in branches.
+Computed paths, unknown methods, ambiguous and unregistered calls fail with their source
 location. First-party API requests belong in this shared transport; direct
 storage downloads and browser navigation remain separate operations.
 
@@ -453,9 +453,36 @@ CI compares candidate APIs directly with its frozen iOS contracts even after
 the production schema advances. A success-body transform must cover the pinned
 version and status. The App Store minimum must still admit this build.
 
-Match the submitted version and build to the commit recorded by the TestFlight
-publisher. Use that commit's `runtime-api-schema.json` release artifact to
-save the iOS routes alongside the manifest.
+The frozen snapshot for iOS 0.105.0 (325) contains 198 routes. Its
+[usage audit](../turbo/packages/api-contracts/src/runtime-api-schema/ios-build-325-usage.json)
+identifies 46 method and path pairs that this build does not call.
+The submission check compares the remaining 152 routes only when the version,
+build number, and commit all match. The production check still covers the
+full inventory, including routes used by older or newer clients. Retire the
+audit and its selection logic when replacing this pin. A new submission
+starts with its full snapshot.
+
+After TestFlight verifies internal availability, `report-ios-api-usage` checks
+out the exact release commit and freezes its iOS contracts. The release summary
+compares Swift references with the submission pinned at that commit. Download
+`ios-api-usage-<version>-<build>` from that workflow run within 90 days.
+Match the version, build and commit to the publisher's verification step before
+copying `build.json` and `<commit>.json.gz` into `ios-submission/`.
+
+The artifact also contains `usage.json` with source locations per method and
+path and `summary.md` with new, restored and missing references. When the pin
+changes, PR CI repeats the comparison against the base branch's pin. Each scan
+uses that build's Git tree and snapshot. Missing inputs, unresolved calls,
+empty scans or discrepancies with the reviewed 325 audit fail the report.
+Re-run a failed release report separately from the TestFlight publisher.
+
+Static references do not establish runtime reachability. Check dynamic
+selectors and transport changes during review. A missing reference alone
+never authorizes an exclusion. The compatibility gate does not consume these
+reports. Any narrower protection requires a reviewed, build-specific change.
+
+For older builds, use the verified release commit's `runtime-api-schema.json`
+artifact to save the iOS routes alongside the manifest.
 
 ```sh
 jq -c '.routes |= map(select(.owner == "ios"))' runtime-api-schema.json |

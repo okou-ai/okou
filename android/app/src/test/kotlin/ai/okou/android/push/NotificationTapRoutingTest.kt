@@ -812,6 +812,9 @@ class NotificationTapRoutingTest {
             waitForText("Open reply A", substring = true)
             val renameLabel = app.getString(R.string.chat_rename)
             compose.onNodeWithContentDescription("Chat actions").performClick()
+            val manageLabel = app.getString(R.string.chat_manage)
+            waitForText(manageLabel)
+            compose.onNodeWithText(manageLabel).performClick()
             waitForText(renameLabel)
             compose.onNodeWithText(renameLabel).assertIsDisplayed()
 

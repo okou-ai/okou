@@ -31,7 +31,6 @@ import {
 import { createBddApi } from "./helpers/api-bdd";
 import {
   createAuthDeviceApiActions,
-  mockClaudeCodeTokenEndpoint,
   mockCodexDeviceAuthProvider,
 } from "./helpers/api-bdd-auth-device";
 
@@ -121,8 +120,6 @@ describe("DB-backed subscription usage cache", () => {
     let codexUsageCalls = 0;
     let codexUsedPercent = 20;
     let codexCreditBalance = "500.0000";
-    let claudeUsageCalls = 0;
-    let claudeUsedPercent = 15;
 
     server.use(
       http.get("https://chatgpt.com/backend-api/wham/usage", () => {
@@ -158,34 +155,7 @@ describe("DB-backed subscription usage cache", () => {
         },
       ),
     );
-    mockClaudeCodeTokenEndpoint({
-      accountEmail: actor.email,
-      organizationName: `Workspace ${randomUUID()}`,
-    });
-    server.use(
-      http.get("https://api.anthropic.com/api/oauth/usage", () => {
-        claudeUsageCalls += 1;
-        return HttpResponse.json({
-          five_hour: {
-            utilization: claudeUsedPercent,
-            resets_at: "2030-01-01T17:00:00.000Z",
-          },
-        });
-      }),
-    );
-
     const codexId = await connectCodexAccount(actor, codexAccountId);
-    const claudeConnected = await accept(
-      app()(personalModelProvidersMainContract).upsert({
-        headers,
-        body: {
-          type: "claude-code-oauth-token",
-          secret: `sk-ant-oat-${randomUUID()}`,
-        },
-      }),
-      [201],
-    );
-    const claudeId = claudeConnected.body.provider.id;
     const baselineCodexCalls = codexUsageCalls;
 
     // 1. First read misses cache, hits upstream, and returns cachedAt.
@@ -194,7 +164,6 @@ describe("DB-backed subscription usage cache", () => {
       [200],
     );
     expect(codexUsageCalls).toBe(baselineCodexCalls + 1);
-    expect(claudeUsageCalls).toBe(1);
     expect(first.body.subscriptions).toStrictEqual(
       expect.arrayContaining([
         expect.objectContaining({
@@ -209,34 +178,19 @@ describe("DB-backed subscription usage cache", () => {
           ).toISOString(),
           subscriptionUsageCachedAt: new Date(start).toISOString(),
         }),
-        expect.objectContaining({
-          id: claudeId,
-          subscriptionUsage: expect.objectContaining({
-            fiveHour: expect.objectContaining({ usedPercent: 15 }),
-          }),
-          subscriptionUsageCachedAt: new Date(start).toISOString(),
-        }),
       ]),
     );
-
-    expect(
-      first.body.subscriptions.find((account) => {
-        return account.id === claudeId;
-      }),
-    ).not.toHaveProperty("subscriptionCredits");
 
     // 2. Within 5 minutes (even after reset-credit expiry passes), cache hits
     //    without calling upstream and drops the expired reset-credit date.
     codexUsedPercent = 80;
     codexCreditBalance = "100.0000";
-    claudeUsedPercent = 90;
     mockNow(start + CACHE_TTL_MS - 1);
     const cached = await accept(
       app()(thirdPartySubscriptionsMainContract).list({ headers }),
       [200],
     );
     expect(codexUsageCalls).toBe(baselineCodexCalls + 1);
-    expect(claudeUsageCalls).toBe(1);
     expect(cached.body.subscriptions).toStrictEqual(
       expect.arrayContaining([
         expect.objectContaining({
@@ -246,13 +200,6 @@ describe("DB-backed subscription usage cache", () => {
           }),
           subscriptionCredits: { balance: 500, unlimited: false },
           subscriptionResetCreditsNextExpiresAt: null,
-          subscriptionUsageCachedAt: new Date(start).toISOString(),
-        }),
-        expect.objectContaining({
-          id: claudeId,
-          subscriptionUsage: expect.objectContaining({
-            fiveHour: expect.objectContaining({ usedPercent: 15 }),
-          }),
           subscriptionUsageCachedAt: new Date(start).toISOString(),
         }),
       ]),
@@ -268,7 +215,6 @@ describe("DB-backed subscription usage cache", () => {
       [200],
     );
     expect(codexUsageCalls).toBe(baselineCodexCalls + 2);
-    expect(claudeUsageCalls).toBe(2);
     expect(forced.body.subscriptions).toStrictEqual(
       expect.arrayContaining([
         expect.objectContaining({
@@ -279,26 +225,17 @@ describe("DB-backed subscription usage cache", () => {
           subscriptionCredits: { balance: 100, unlimited: false },
           subscriptionUsageCachedAt: new Date(forceTime).toISOString(),
         }),
-        expect.objectContaining({
-          id: claudeId,
-          subscriptionUsage: expect.objectContaining({
-            fiveHour: expect.objectContaining({ usedPercent: 90 }),
-          }),
-          subscriptionUsageCachedAt: new Date(forceTime).toISOString(),
-        }),
       ]),
     );
 
     // 4. Subsequent normal read hits the refreshed snapshot.
     codexUsedPercent = 95;
-    claudeUsedPercent = 99;
     mockNow(forceTime + 10_000);
     const afterForce = await accept(
       app()(thirdPartySubscriptionsMainContract).list({ headers }),
       [200],
     );
     expect(codexUsageCalls).toBe(baselineCodexCalls + 2);
-    expect(claudeUsageCalls).toBe(2);
     expect(afterForce.body.subscriptions).toStrictEqual(
       expect.arrayContaining([
         expect.objectContaining({
@@ -319,7 +256,6 @@ describe("DB-backed subscription usage cache", () => {
       [200],
     );
     expect(codexUsageCalls).toBe(baselineCodexCalls + 3);
-    expect(claudeUsageCalls).toBe(3);
     expect(expired.body.subscriptions).toStrictEqual(
       expect.arrayContaining([
         expect.objectContaining({
@@ -329,18 +265,11 @@ describe("DB-backed subscription usage cache", () => {
           }),
           subscriptionUsageCachedAt: new Date(expiredTime).toISOString(),
         }),
-        expect.objectContaining({
-          id: claudeId,
-          subscriptionUsage: expect.objectContaining({
-            fiveHour: expect.objectContaining({ usedPercent: 99 }),
-          }),
-          subscriptionUsageCachedAt: new Date(expiredTime).toISOString(),
-        }),
       ]),
     );
   });
 
-  it("does not cache upstream failures and invalidates cache on reset-credit consumption and credential update", async () => {
+  it("does not cache upstream failures and invalidates cache on reset-credit consumption", async () => {
     const start = Date.UTC(2030, 0, 2, 12, 0, 0);
     mockNow(start);
     const actor = createBddApi(context).user({
@@ -407,10 +336,15 @@ describe("DB-backed subscription usage cache", () => {
       subscriptionUsageCachedAt: null,
     });
 
-    // 2. Next read retries immediately once upstream recovers.
+    // 2. A failed attempt gates automatic reads but not an explicit refresh.
     codexAvailable = true;
+    await firstProvider();
+    expect(codexUsageCalls).toBe(callsAfterConnect + 1);
     const recovered = await accept(
-      app()(thirdPartySubscriptionsMainContract).list({ headers }),
+      app()(thirdPartySubscriptionsMainContract).list({
+        headers,
+        query: { refresh: "true" },
+      }),
       [200],
     );
     expect(codexUsageCalls).toBe(callsAfterConnect + 2);
@@ -448,69 +382,7 @@ describe("DB-backed subscription usage cache", () => {
       subscriptionUsageCachedAt: new Date(start + 1000).toISOString(),
     });
 
-    // 4. Reconnecting / updating credentials clears the cached usage snapshot.
-    mockClaudeCodeTokenEndpoint({
-      accountEmail: actor.email,
-      organizationName: `Workspace ${randomUUID()}`,
-    });
-    let claudeUsed = 33;
-    let claudeCalls = 0;
-    server.use(
-      http.get("https://api.anthropic.com/api/oauth/usage", () => {
-        claudeCalls += 1;
-        return HttpResponse.json({
-          five_hour: {
-            utilization: claudeUsed,
-            resets_at: "2030-01-02T17:00:00.000Z",
-          },
-        });
-      }),
-    );
-    const claudeFirst = await accept(
-      app()(personalModelProvidersMainContract).upsert({
-        headers,
-        body: {
-          type: "claude-code-oauth-token",
-          secret: `sk-ant-oat-${randomUUID()}`,
-        },
-      }),
-      [201],
-    );
-    await accept(
-      app()(thirdPartySubscriptionsMainContract).list({ headers }),
-      [200],
-    );
-    expect(claudeCalls).toBe(1);
-
-    claudeUsed = 5;
-    mockNow(start + 2000);
-    await accept(
-      app()(personalModelProvidersMainContract).upsert({
-        headers,
-        body: {
-          type: "claude-code-oauth-token",
-          secret: `sk-ant-oat-${randomUUID()}`,
-        },
-      }),
-      [200],
-    );
-    const afterReconnect = await accept(
-      app()(thirdPartySubscriptionsMainContract).list({ headers }),
-      [200],
-    );
-    expect(claudeCalls).toBe(2);
-    expect(
-      afterReconnect.body.subscriptions.find((s) => {
-        return s.id === claudeFirst.body.provider.id;
-      }),
-    ).toMatchObject({
-      subscriptionUsage: expect.objectContaining({
-        fiveHour: expect.objectContaining({ usedPercent: 5 }),
-      }),
-      subscriptionUsageCachedAt: new Date(start + 2000).toISOString(),
-    });
-
-    // 5. After TTL expiry and a 503 outage, the stored Codex reset pair remains untorn.
+    // 4. After TTL expiry and a 503 outage, the stored Codex reset pair remains untorn.
     codexAvailable = false;
     mockNow(start + 2000 + CACHE_TTL_MS);
     const codexOutageAfterReset = await accept(
@@ -966,7 +838,7 @@ describe("DB-backed subscription usage cache", () => {
     expect(requests).toStrictEqual([first, second, first]);
   });
 
-  it("refreshes a window that reset while waiting for the same account's credit details", async () => {
+  it("can force refresh a window that reset while waiting for the same account's credit details", async () => {
     const start = Date.UTC(2030, 0, 1);
     mockNow(start);
     await connectCodexAccount(createBddApi(context).user(), randomUUID());
@@ -1011,8 +883,12 @@ describe("DB-backed subscription usage cache", () => {
       subscriptionUsage: { fiveHour: { remainingPercent: 90 }, weekly },
       subscriptionUsageCachedAt: new Date(start + 1000).toISOString(),
     };
+    await expect(firstProvider()).resolves.toMatchObject({
+      subscriptionUsage: { fiveHour: null, weekly },
+    });
+    expect(reads).toBe(1);
+    await expect(firstSubscription(true)).resolves.toMatchObject(current);
     await expect(firstProvider()).resolves.toMatchObject(current);
-    await expect(firstSubscription()).resolves.toMatchObject(current);
     expect(reads).toBe(2);
   });
 
@@ -1147,6 +1023,10 @@ describe("DB-backed subscription usage cache", () => {
     expect(calls).toBe(1);
     mockNow(start + 4000);
     await expect(firstProvider()).resolves.toMatchObject({
+      subscriptionUsage: null,
+    });
+    expect(calls).toBe(1);
+    await expect(firstSubscription(true)).resolves.toMatchObject({
       subscriptionUsageCachedAt: resetAt,
       subscriptionUsage: {
         fiveHour: {
@@ -1202,6 +1082,9 @@ describe("DB-backed subscription usage cache", () => {
     expect(upstream.aborted).toBeTruthy();
 
     mockNow(start + 31_000);
+    await firstProvider();
+    expect(calls).toBe(1);
+    mockNow(start + CACHE_TTL_MS);
     await expect(firstProvider()).resolves.toMatchObject({
       subscriptionUsage: { fiveHour: { remainingPercent: 75 } },
       subscriptionUsageCachedAt: new Date(now()).toISOString(),
@@ -1351,7 +1234,7 @@ describe("DB-backed subscription usage cache", () => {
     },
   );
 
-  it("refreshes at the earliest reset and preserves a still-exhausted weekly limit during an outage", async () => {
+  it("expires a reset window and preserves a still-exhausted weekly limit during an outage", async () => {
     const start = Date.UTC(2030, 0, 1);
     mockNow(start);
     const actor = createBddApi(context).user();
@@ -1388,17 +1271,24 @@ describe("DB-backed subscription usage cache", () => {
     ).toBe(0);
     mockNow(start + 60_000);
     await expect(firstProvider()).resolves.toMatchObject({
+      subscriptionUsage: { fiveHour: null, weekly: { remainingPercent: 0 } },
+    });
+    expect(calls).toBe(1);
+    mockNow(start + CACHE_TTL_MS);
+    await expect(firstProvider()).resolves.toMatchObject({
       planType: "pro",
       subscriptionUsage: { fiveHour: null, weekly: { remainingPercent: 0 } },
       subscriptionUsageCachedAt: new Date(start).toISOString(),
     });
+    expect(calls).toBe(2);
+    mockNow(start + 2 * CACHE_TTL_MS);
     expect(
       (await firstProvider())?.subscriptionUsage?.fiveHour?.remainingPercent,
     ).toBe(100);
     expect(calls).toBe(3);
     // A missing weekly metric cannot erase the known limit. Its reset is
     // independent of the new five-hour reading's lifetime.
-    mockNow(start + 60_000 + CACHE_TTL_MS);
+    mockNow(start + 3 * CACHE_TTL_MS);
     const partial = {
       subscriptionUsage: {
         fiveHour: { remainingPercent: 100 },
@@ -1530,96 +1420,18 @@ describe("DB-backed subscription usage cache", () => {
       subscriptionUsage: { fiveHour: { remainingPercent: 0 } },
     });
     mockNow(start + 60_000);
-    await expect(firstSubscription()).resolves.toMatchObject({
+    await expect(firstSubscription(true)).resolves.toMatchObject({
       subscriptionNextResetAt: null,
       subscriptionResetPeriod: null,
       subscriptionUsage: null,
       subscriptionUsageCachedAt: null,
     });
-    await expect(firstSubscription()).resolves.toMatchObject({
+    await expect(firstSubscription(true)).resolves.toMatchObject({
       subscriptionNextResetAt: new Date(start + 120_000).toISOString(),
       subscriptionUsage: { fiveHour: { remainingPercent: 90 } },
     });
     expect(calls).toBe(3);
   });
-
-  it.each(["reconnect", "disconnect"] as const)(
-    "discards a Claude read when the same account changes during %s",
-    async (action) => {
-      const actor = createBddApi(context).user();
-      createRouteMocks(context).clerk.session(
-        actor.userId,
-        actor.orgId,
-        actor.orgRole,
-      );
-      mockClaudeCodeTokenEndpoint({ accountEmail: actor.email });
-      const connect = async () => {
-        const result = await accept(
-          app()(personalModelProvidersMainContract).upsert({
-            headers,
-            body: {
-              type: "claude-code-oauth-token",
-              secret: `sk-ant-oat-${randomUUID()}`,
-            },
-          }),
-          [200, 201],
-        );
-        return result.body.provider.id;
-      };
-      const id = await connect();
-      const entered = createDeferredPromise<void>(context.signal);
-      const release = createDeferredPromise<void>(context.signal);
-      let calls = 0;
-      server.use(
-        http.get("https://api.anthropic.com/api/oauth/usage", async () => {
-          calls += 1;
-          const utilization = calls === 1 ? 100 : 0;
-          if (calls === 1) {
-            entered.resolve();
-            await release.promise;
-          }
-          return HttpResponse.json({ five_hour: { utilization } });
-        }),
-      );
-      const pending = accept(
-        app()(personalSubscriptionsContract).get({ headers, params: { id } }),
-        [200, 404],
-      );
-      await entered.promise;
-      if (action === "disconnect") {
-        await accept(
-          app()(personalModelProviderAccountsByIdContract).delete({
-            headers,
-            params: { id },
-          }),
-          [204],
-        );
-      } else {
-        await expect(connect()).resolves.toBe(id);
-      }
-      release.resolve();
-      const detail = await pending;
-      const list = await accept(
-        app()(thirdPartySubscriptionsMainContract).list({ headers }),
-        [200],
-      );
-      if (action === "disconnect") {
-        expect(detail.status).toBe(404);
-        expect(list.body.subscriptions).toHaveLength(0);
-        expect(calls).toBe(1);
-      } else {
-        expect(detail).toMatchObject({
-          status: 200,
-          body: { id, subscriptionUsageCachedAt: null },
-        });
-        expect(list.body.subscriptions[0]).toMatchObject({
-          id,
-          subscriptionUsage: { fiveHour: { usedPercent: 0 } },
-        });
-        expect(calls).toBe(2);
-      }
-    },
-  );
 
   it("persists a tier and zero credits independently of usage, and rejects a result after its deadline", async () => {
     const start = Date.UTC(2030, 0, 4);
@@ -1842,6 +1654,7 @@ describe("DB-backed subscription usage cache", () => {
         subscriptionNextResetAt: weeklyResetIso,
       };
       await expect(firstProvider()).resolves.toMatchObject(expected);
+      mockNow(start + 1000 + CACHE_TTL_MS);
       await expect(firstSubscription()).resolves.toMatchObject(expected);
       expect(reads).toBe(3);
     },
@@ -1928,7 +1741,7 @@ describe("DB-backed subscription usage cache", () => {
 
     // A partial credit refresh reporting only reset credits does not resurrect
     // the expired balance from the earlier snapshot.
-    mockNow(start + CACHE_TTL_MS + 1000);
+    mockNow(start + 2 * CACHE_TTL_MS);
     const resetCreditsOnly = await firstProvider();
     expect(resetCreditsOnly).toMatchObject({
       planType: "pro",
@@ -2151,6 +1964,7 @@ describe("DB-backed subscription usage cache", () => {
     const after503Calls = usageCalls;
     mode = "quota";
     usedPercent = 22;
+    mockNow(start + 5 * HOUR_MS + CACHE_TTL_MS);
     await expect(firstProvider()).resolves.toMatchObject({
       id: providerId,
       subscriptionUsage: { fiveHour: { usedPercent: 22 } },
@@ -2414,314 +2228,6 @@ describe("DB-backed subscription usage cache", () => {
     expect(seenUsageTokens.at(-1)).toBe(`Bearer ${newAccessToken}`);
   });
 
-  it("parses, caches, expires, and omits Claude model-scoped weekly windows from limits[]", async () => {
-    const start = Date.UTC(2030, 0, 1, 12, 0, 0);
-    mockNow(start);
-    const fiveHourReset = new Date(start + 5 * HOUR_MS).toISOString();
-    const weeklyReset = new Date(start + 7 * DAY_MS).toISOString();
-    const fableReset = new Date(start + 2 * 60 * 1000).toISOString();
-    const expiredReset = new Date(start - 1000).toISOString();
-
-    const actor = createBddApi(context).user({
-      orgId: `org_claude_model_windows_${randomUUID()}`,
-    });
-    createRouteMocks(context).clerk.session(
-      actor.userId,
-      actor.orgId,
-      actor.orgRole,
-    );
-    mockClaudeCodeTokenEndpoint({
-      accountEmail: actor.email,
-      organizationName: `Workspace ${randomUUID()}`,
-    });
-
-    let includeModelWindows = true;
-    let claudeUsageCalls = 0;
-    server.use(
-      http.get("https://api.anthropic.com/api/oauth/usage", () => {
-        claudeUsageCalls += 1;
-        return HttpResponse.json({
-          five_hour: { utilization: 8, resets_at: fiveHourReset },
-          seven_day: { utilization: 36, resets_at: weeklyReset },
-          limits: includeModelWindows
-            ? [
-                {
-                  kind: "session",
-                  group: "session",
-                  percent: 8,
-                  resets_at: fiveHourReset,
-                  is_active: true,
-                },
-                {
-                  kind: "weekly_all",
-                  group: "weekly",
-                  percent: 36,
-                  resets_at: weeklyReset,
-                  is_active: true,
-                },
-                {
-                  kind: "extra_usage",
-                  scope: "organization",
-                  percent: "n/a",
-                  resets_at: 1_900_000_000,
-                },
-                {
-                  kind: "weekly_scoped",
-                  group: "weekly",
-                  percent: null,
-                  is_active: false,
-                  resets_at: fableReset,
-                  scope: { model: { id: null, display_name: "Fable" } },
-                },
-                {
-                  kind: "weekly_scoped",
-                  group: "weekly",
-                  percent: 65,
-                  is_active: false,
-                  resets_at: fableReset,
-                  scope: { model: { id: null, display_name: "Fable" } },
-                },
-                {
-                  kind: "weekly_scoped",
-                  group: "weekly",
-                  percent: 90,
-                  is_active: false,
-                  resets_at: fableReset,
-                  scope: { model: { id: null, display_name: "Fable" } },
-                },
-                {
-                  kind: "weekly_scoped",
-                  group: "weekly",
-                  percent: 50,
-                  is_active: true,
-                  resets_at: expiredReset,
-                  scope: {
-                    model: { id: "expired-model", display_name: "Old" },
-                  },
-                },
-              ]
-            : [],
-        });
-      }),
-    );
-
-    await accept(
-      app()(personalModelProvidersMainContract).upsert({
-        headers,
-        body: {
-          type: "claude-code-oauth-token",
-          secret: `sk-ant-oat-${randomUUID()}`,
-        },
-      }),
-      [201],
-    );
-
-    // 1. Live read skips unrecognized heterogeneous limits[] entries, parses
-    //    Fable even when `is_active: false` and `scope.model.id: null`, prefers
-    //    measured over reset-only duplicates, and drops expired weekly_scoped rows.
-    const first = await firstSubscription();
-    expect(claudeUsageCalls).toBe(1);
-    expect(first?.subscriptionUsage).toStrictEqual({
-      fiveHour: {
-        usedPercent: 8,
-        remainingPercent: 92,
-        resetAt: fiveHourReset,
-        windowSeconds: 18_000,
-      },
-      weekly: {
-        usedPercent: 36,
-        remainingPercent: 64,
-        resetAt: weeklyReset,
-        windowSeconds: 604_800,
-      },
-      modelWindows: [
-        {
-          key: "fable",
-          label: "Fable",
-          usedPercent: 65,
-          remainingPercent: 35,
-          resetAt: fableReset,
-          windowSeconds: 604_800,
-        },
-      ],
-    });
-
-    // 2. Within TTL and before Fable resets, cache serves modelWindows without refetching.
-    mockNow(start + 60 * 1000);
-    const cached = await firstSubscription();
-    expect(claudeUsageCalls).toBe(1);
-    expect(cached?.subscriptionUsage?.modelWindows).toStrictEqual(
-      first?.subscriptionUsage?.modelWindows,
-    );
-
-    // 3. Once Fable's reset passes (even within 5-minute TTL), cache refreshes and
-    //    omits `modelWindows` when upstream returns none.
-    includeModelWindows = false;
-    mockNow(Date.parse(fableReset) + 1);
-    const refreshed = await firstSubscription();
-    expect(claudeUsageCalls).toBe(2);
-    expect(refreshed?.subscriptionUsage).toStrictEqual({
-      fiveHour: {
-        usedPercent: 8,
-        remainingPercent: 92,
-        resetAt: fiveHourReset,
-        windowSeconds: 18_000,
-      },
-      weekly: {
-        usedPercent: 36,
-        remainingPercent: 64,
-        resetAt: weeklyReset,
-        windowSeconds: 604_800,
-      },
-    });
-    expect(refreshed?.subscriptionUsage).not.toHaveProperty("modelWindows");
-  });
-
-  it("falls back to limits[] session/weekly_all and carries exhausted modelWindows until reset", async () => {
-    const start = Date.UTC(2030, 0, 1, 12, 0, 0);
-    mockNow(start);
-    const fiveHourReset = new Date(start + 5 * HOUR_MS).toISOString();
-    const weeklyReset = new Date(start + 7 * DAY_MS).toISOString();
-    const fableReset = new Date(start + 2 * HOUR_MS).toISOString();
-    const expiredReset = new Date(start - 1000).toISOString();
-
-    const actor = createBddApi(context).user({
-      orgId: `org_claude_model_carry_${randomUUID()}`,
-    });
-    createRouteMocks(context).clerk.session(
-      actor.userId,
-      actor.orgId,
-      actor.orgRole,
-    );
-    mockClaudeCodeTokenEndpoint({
-      accountEmail: actor.email,
-      organizationName: `Workspace ${randomUUID()}`,
-    });
-
-    let reads = 0;
-    server.use(
-      http.get("https://api.anthropic.com/api/oauth/usage", () => {
-        reads += 1;
-        if (reads === 1) {
-          return HttpResponse.json({
-            limits: [
-              {
-                kind: "session",
-                scope: "account",
-                percent: 12,
-                resets_at: fiveHourReset,
-                is_active: true,
-              },
-              {
-                kind: "weekly_all",
-                scope: "organization",
-                percent: 40,
-                resets_at: weeklyReset,
-                is_active: true,
-              },
-              {
-                kind: "weekly_scoped",
-                percent: 50,
-                is_active: true,
-                resets_at: expiredReset,
-                scope: {
-                  model: {
-                    id: "claude-fable",
-                    display_name: "Fable Expired",
-                  },
-                },
-              },
-              {
-                kind: "weekly_scoped",
-                percent: null,
-                is_active: false,
-                resets_at: fableReset,
-                scope: {
-                  model: {
-                    id: "claude-fable",
-                    display_name: "Fable Legacy",
-                  },
-                },
-              },
-              {
-                kind: "weekly_scoped",
-                percent: 100,
-                is_active: false,
-                resets_at: fableReset,
-                scope: { model: { id: "claude-fable", display_name: "Fable" } },
-              },
-            ],
-          });
-        }
-        return HttpResponse.json({
-          five_hour: { utilization: 15, resets_at: fiveHourReset },
-          seven_day: { utilization: 42, resets_at: weeklyReset },
-          limits: [],
-        });
-      }),
-    );
-
-    await accept(
-      app()(personalModelProvidersMainContract).upsert({
-        headers,
-        body: {
-          type: "claude-code-oauth-token",
-          secret: `sk-ant-oat-${randomUUID()}`,
-        },
-      }),
-      [201],
-    );
-
-    const first = await firstSubscription();
-    expect(first?.subscriptionUsage).toStrictEqual({
-      fiveHour: {
-        usedPercent: 12,
-        remainingPercent: 88,
-        resetAt: fiveHourReset,
-        windowSeconds: 18_000,
-      },
-      weekly: {
-        usedPercent: 40,
-        remainingPercent: 60,
-        resetAt: weeklyReset,
-        windowSeconds: 604_800,
-      },
-      modelWindows: [
-        {
-          key: "claude-fable",
-          label: "Fable",
-          usedPercent: 100,
-          remainingPercent: 0,
-          resetAt: fableReset,
-          windowSeconds: 604_800,
-        },
-      ],
-    });
-
-    // Forced refresh before reset with partial empty limits[] preserves exhausted Fable.
-    mockNow(start + 1000);
-    const carried = await firstSubscription(true);
-    expect(carried?.subscriptionUsage).toMatchObject({
-      fiveHour: { remainingPercent: 85 },
-      weekly: { remainingPercent: 58 },
-      modelWindows: [
-        {
-          key: "claude-fable",
-          label: "Fable",
-          usedPercent: 100,
-          remainingPercent: 0,
-          resetAt: fableReset,
-        },
-      ],
-    });
-
-    // Once reset time passes, carried exhausted Fable expires cleanly.
-    mockNow(Date.parse(fableReset) + 1);
-    const expired = await firstSubscription();
-    expect(reads).toBe(3);
-    expect(expired?.subscriptionUsage).not.toHaveProperty("modelWindows");
-  });
-
   it("sends shipped CLI headers on Codex usage and reset-credit requests and backs off on 429 without clearing tokenExpiresAt", async () => {
     mockEnv("CRON_SECRET", "usage-cache-cron-secret");
     const start = Date.UTC(2030, 0, 8, 12, 0, 0);
@@ -2880,43 +2386,43 @@ describe("DB-backed subscription usage cache", () => {
     }
     expect(consumeHeaders[0]?.get("content-type")).toBe("application/json");
 
-    // 2. Missing Retry-After falls back to the 60s floor.
+    // 2. The shared five-minute interval outlasts a missing Retry-After.
     const tMissing = start + 180_000 + CACHE_TTL_MS;
     mockNow(tMissing);
     usageResponse = { kind: "429" };
     await firstProvider();
     const afterMissing = usageHeaders.length;
-    mockNow(tMissing + 59_000);
+    mockNow(tMissing + CACHE_TTL_MS - 1);
     await firstProvider();
     expect(usageHeaders).toHaveLength(afterMissing);
 
-    // 3. Short Retry-After: 5 clamps up to the 60s floor.
-    const tShort = tMissing + 60_000;
+    // 3. A short Retry-After cannot shorten the interval either.
+    const tShort = tMissing + CACHE_TTL_MS;
     mockNow(tShort);
     usageResponse = { kind: "429", retryAfter: "5" };
     await firstProvider();
     const afterShort = usageHeaders.length;
     expect(afterShort).toBe(afterMissing + 1);
-    mockNow(tShort + 59_000);
+    mockNow(tShort + CACHE_TTL_MS - 1);
     await firstProvider();
     expect(usageHeaders).toHaveLength(afterShort);
 
-    // 4. HTTP-date Retry-After 300s ahead is honored.
-    const tDate = tShort + 60_000;
+    // 4. An HTTP-date beyond the five-minute interval is honored.
+    const tDate = tShort + CACHE_TTL_MS;
     mockNow(tDate);
     usageResponse = {
       kind: "429",
-      retryAfter: new Date(tDate + 300_000).toUTCString(),
+      retryAfter: new Date(tDate + 600_000).toUTCString(),
     };
     await firstProvider();
     const afterDate = usageHeaders.length;
     expect(afterDate).toBe(afterShort + 1);
-    mockNow(tDate + 299_000);
+    mockNow(tDate + 599_000);
     await firstProvider();
     expect(usageHeaders).toHaveLength(afterDate);
 
     // 5. Huge Retry-After: 7200 clamps down to the 60-minute cap, and forceRefresh bypasses it.
-    const tCap = tDate + 300_000;
+    const tCap = tDate + 600_000;
     mockNow(tCap);
     usageResponse = { kind: "429", retryAfter: "7200" };
     await firstProvider();
@@ -2958,535 +2464,5 @@ describe("DB-backed subscription usage cache", () => {
       subscriptionUsage: { fiveHour: { usedPercent: 52 } },
     });
     expect(usageHeaders).toHaveLength(afterCapRetry + 2);
-  });
-
-  it("sends shipped CLI headers on Claude Code requests and backs off on 429, 401, and 403 while preserving partial profile metadata", async () => {
-    const start = Date.UTC(2030, 0, 9, 12, 0, 0);
-    mockNow(start);
-    const actor = createBddApi(context).user({
-      orgId: `org_claude_backoff_${randomUUID()}`,
-    });
-    createRouteMocks(context).clerk.session(
-      actor.userId,
-      actor.orgId,
-      actor.orgRole,
-    );
-    const token = `sk-ant-oat-${randomUUID()}`;
-    const profileHeaders: Headers[] = [];
-    const usageHeaders: Headers[] = [];
-
-    let profileMode: "pro" | "ultra" | "empty" | "403" | "429" | "network" =
-      "ultra";
-    let usageMode:
-      | { readonly kind: "ok"; readonly utilization: number }
-      | { readonly kind: "429"; readonly retryAfter?: string }
-      | { readonly kind: "401" }
-      | { readonly kind: "403" }
-      | { readonly kind: "500" }
-      | { readonly kind: "network" } = {
-      kind: "429",
-      retryAfter: "180",
-    };
-
-    server.use(
-      http.get("https://api.anthropic.com/api/oauth/profile", ({ request }) => {
-        profileHeaders.push(request.headers);
-        if (profileMode === "network") {
-          return HttpResponse.error();
-        }
-        if (profileMode === "403") {
-          return HttpResponse.json({ error: "forbidden" }, { status: 403 });
-        }
-        if (profileMode === "429") {
-          return HttpResponse.json(
-            { error: "rate_limited" },
-            { status: 429, headers: { "retry-after": "9000" } },
-          );
-        }
-        if (profileMode === "empty") {
-          return HttpResponse.json({});
-        }
-        return HttpResponse.json({
-          account: {
-            uuid: "acc_claude_backoff",
-            email: actor.email,
-            has_claude_max: profileMode === "ultra",
-            has_claude_pro: profileMode === "pro",
-          },
-          organization: {
-            uuid: "org_claude_backoff",
-            name: "Claude Backoff Org",
-            organization_type:
-              profileMode === "ultra" ? "claude_max" : "claude_pro",
-            rate_limit_tier:
-              profileMode === "ultra"
-                ? "default_claude_max_20x"
-                : "default_claude_pro",
-          },
-        });
-      }),
-      http.get("https://api.anthropic.com/api/oauth/usage", ({ request }) => {
-        usageHeaders.push(request.headers);
-        if (usageMode.kind === "network") {
-          return HttpResponse.error();
-        }
-        if (usageMode.kind === "429") {
-          return HttpResponse.json(
-            { error: "rate_limited" },
-            {
-              status: 429,
-              headers:
-                usageMode.retryAfter !== undefined
-                  ? { "retry-after": usageMode.retryAfter }
-                  : undefined,
-            },
-          );
-        }
-        if (usageMode.kind === "401") {
-          return HttpResponse.json({ error: "unauthorized" }, { status: 401 });
-        }
-        if (usageMode.kind === "403") {
-          return HttpResponse.json({ error: "forbidden" }, { status: 403 });
-        }
-        if (usageMode.kind === "500") {
-          return HttpResponse.json({ error: "internal" }, { status: 500 });
-        }
-        return HttpResponse.json({
-          five_hour: {
-            utilization: usageMode.utilization,
-            resets_at: new Date(now() + 5 * HOUR_MS).toISOString(),
-          },
-          seven_day: {
-            utilization: 20,
-            resets_at: new Date(now() + 7 * DAY_MS).toISOString(),
-          },
-        });
-      }),
-    );
-
-    await accept(
-      app()(personalModelProvidersMainContract).upsert({
-        headers,
-        body: {
-          type: "claude-code-oauth-token",
-          secret: token,
-        },
-      }),
-      [201],
-    );
-
-    // 1. Partial profile 200 + usage 429 (Retry-After: 180) saves planType AND backs off 180s.
-    await expect(firstProvider()).resolves.toMatchObject({
-      planType: "ultra",
-      subscriptionUsage: null,
-    });
-    expect(profileHeaders).toHaveLength(2);
-    expect(usageHeaders).toHaveLength(1);
-    for (const captured of profileHeaders) {
-      expect(captured.get("authorization")).toBe(`Bearer ${token}`);
-      expect(captured.get("accept")).toBe("application/json, text/plain, */*");
-      expect(captured.get("cache-control")).toBe("no-cache");
-      expect(captured.get("content-type")).toBe("application/json");
-      expect(captured.get("user-agent")).toBe("claude-code/2.1.353");
-      expect(captured.get("anthropic-beta")).toBeNull();
-    }
-    expect(usageHeaders[0]?.get("authorization")).toBe(`Bearer ${token}`);
-    expect(usageHeaders[0]?.get("accept")).toBe(
-      "application/json, text/plain, */*",
-    );
-    expect(usageHeaders[0]?.get("content-type")).toBe("application/json");
-    expect(usageHeaders[0]?.get("user-agent")).toBe(
-      "claude-cli/2.1.353 (external, sdk-cli)",
-    );
-    expect(usageHeaders[0]?.get("anthropic-beta")).toBe("oauth-2025-04-20");
-    expect(usageHeaders[0]?.get("cache-control")).toBeNull();
-
-    mockNow(start + 179_000);
-    await firstProvider();
-    expect(usageHeaders).toHaveLength(1);
-
-    // A manual forceRefresh that gets profile 200 + usage 500 preserves the active 429 cooldown.
-    usageMode = { kind: "500" };
-    await firstSubscription(true);
-    expect(usageHeaders).toHaveLength(2);
-    mockNow(start + 179_500);
-    await firstProvider();
-    expect(usageHeaders).toHaveLength(2);
-
-    // 2. Empty profile 200 (no planType) + usage 429 (missing Retry-After) applies 60s floor.
-    const tEmpty = start + 180_000;
-    mockNow(tEmpty);
-    profileMode = "empty";
-    usageMode = { kind: "429" };
-    await firstProvider();
-    expect(usageHeaders).toHaveLength(3);
-    mockNow(tEmpty + 59_000);
-    await firstProvider();
-    expect(usageHeaders).toHaveLength(3);
-
-    // 3. Partial profile 200 + usage 401 applies 60-minute auth cooldown.
-    const t401 = tEmpty + 60_000;
-    mockNow(t401);
-    profileMode = "pro";
-    usageMode = { kind: "401" };
-    await expect(firstProvider()).resolves.toMatchObject({
-      planType: "pro",
-      subscriptionUsage: null,
-    });
-    expect(usageHeaders).toHaveLength(4);
-    mockNow(t401 + HOUR_MS - 1000);
-    await firstProvider();
-    expect(usageHeaders).toHaveLength(4);
-
-    // 4. Both profile 403 and usage 403 apply 60-minute auth cooldown; forceRefresh recovers on 200.
-    const t403 = t401 + HOUR_MS;
-    mockNow(t403);
-    profileMode = "403";
-    usageMode = { kind: "403" };
-    await firstProvider();
-    expect(usageHeaders).toHaveLength(5);
-    mockNow(t403 + HOUR_MS - 1000);
-    await firstProvider();
-    expect(usageHeaders).toHaveLength(5);
-
-    profileMode = "pro";
-    usageMode = { kind: "ok", utilization: 33 };
-    await expect(firstSubscription(true)).resolves.toMatchObject({
-      planType: "pro",
-      subscriptionUsage: { fiveHour: { usedPercent: 33 } },
-    });
-    expect(usageHeaders).toHaveLength(6);
-
-    // 5. Both profile 429 and usage 429 clamp Retry-After: 9000 to the 60-minute cap.
-    const tBoth429 = t403 + HOUR_MS - 1000 + CACHE_TTL_MS;
-    mockNow(tBoth429);
-    profileMode = "429";
-    usageMode = { kind: "429", retryAfter: "9000" };
-    await firstProvider();
-    expect(usageHeaders).toHaveLength(7);
-    mockNow(tBoth429 + HOUR_MS - 1000);
-    await firstProvider();
-    expect(usageHeaders).toHaveLength(7);
-    mockNow(tBoth429 + HOUR_MS);
-    profileMode = "pro";
-    usageMode = { kind: "ok", utilization: 19 };
-    await expect(firstProvider()).resolves.toMatchObject({
-      subscriptionUsage: { fiveHour: { usedPercent: 19 } },
-    });
-    expect(usageHeaders).toHaveLength(8);
-
-    // 6. Both profile 429 (9000s -> 60m) and usage 429 (180s) prioritize usage Retry-After.
-    const tUsagePrecedence = tBoth429 + HOUR_MS + CACHE_TTL_MS;
-    mockNow(tUsagePrecedence);
-    profileMode = "429";
-    usageMode = { kind: "429", retryAfter: "180" };
-    await expect(firstProvider()).resolves.toMatchObject({
-      planType: "pro",
-      subscriptionUsage: null,
-    });
-    expect(usageHeaders).toHaveLength(9);
-    mockNow(tUsagePrecedence + 179_000);
-    await firstProvider();
-    expect(usageHeaders).toHaveLength(9);
-
-    // 7. Profile 429 + usage transport failure falls back to profile 429 cooldown.
-    const tProfile429UsageNet = tUsagePrecedence + 180_000;
-    mockNow(tProfile429UsageNet);
-    profileMode = "429";
-    usageMode = { kind: "network" };
-    await expect(firstProvider()).resolves.toMatchObject({
-      planType: "pro",
-      subscriptionUsage: null,
-    });
-    expect(usageHeaders).toHaveLength(10);
-    mockNow(tProfile429UsageNet + HOUR_MS - 1000);
-    await firstProvider();
-    expect(usageHeaders).toHaveLength(10);
-
-    // 8. Simultaneous profile + usage transport failures apply no cooldown and recover immediately.
-    const tBothNet = tProfile429UsageNet + HOUR_MS;
-    mockNow(tBothNet);
-    profileMode = "network";
-    usageMode = { kind: "network" };
-    await expect(firstProvider()).resolves.toMatchObject({
-      planType: "pro",
-      subscriptionUsage: null,
-    });
-    expect(usageHeaders).toHaveLength(11);
-
-    profileMode = "pro";
-    usageMode = { kind: "ok", utilization: 27 };
-    await expect(firstProvider()).resolves.toMatchObject({
-      planType: "pro",
-      subscriptionUsage: { fiveHour: { usedPercent: 27 } },
-    });
-    expect(usageHeaders).toHaveLength(12);
-  });
-
-  it("seeds Claude Code 429 backoff on device sign-in while preserving profile metadata", async () => {
-    const start = Date.UTC(2030, 0, 10, 12, 0, 0);
-    mockNow(start);
-    const actor = createBddApi(context).user({
-      orgId: `org_claude_connect_429_${randomUUID()}`,
-    });
-    createRouteMocks(context).clerk.session(
-      actor.userId,
-      actor.orgId,
-      actor.orgRole,
-    );
-    mockClaudeCodeTokenEndpoint({
-      accountEmail: actor.email,
-      organizationName: "Claude Connect 429 Org",
-    });
-
-    let usageCalls = 0;
-    let usageRateLimited = true;
-    server.use(
-      http.get("https://api.anthropic.com/api/oauth/usage", () => {
-        usageCalls += 1;
-        if (usageRateLimited) {
-          return HttpResponse.json(
-            { error: "rate_limited" },
-            { status: 429, headers: { "retry-after": "180" } },
-          );
-        }
-        return HttpResponse.json({
-          five_hour: {
-            utilization: 24,
-            resets_at: new Date(now() + 5 * HOUR_MS).toISOString(),
-          },
-        });
-      }),
-    );
-
-    const device = createAuthDeviceApiActions(context);
-    const started = await device.requestClaudeCodeStart(
-      actor,
-      "personal",
-      [200],
-    );
-    if (started.status !== 200) {
-      throw new Error("Expected Claude Code device auth to start");
-    }
-    const state = new URL(started.body.browserUrl).searchParams.get("state");
-    if (!state) {
-      throw new Error("Expected Claude Code OAuth state");
-    }
-    const completed = await device.requestClaudeCodeComplete(
-      actor,
-      started.body.sessionToken,
-      `auth_code_connect_429#${state}`,
-      [200],
-    );
-    expect(completed.body).toMatchObject({
-      status: "complete",
-      provider: {
-        type: "claude-code-oauth-token",
-        workspaceName: "Claude Connect 429 Org",
-        planType: "pro",
-      },
-    });
-    expect(usageCalls).toBe(1);
-
-    mockNow(start + 179_000);
-    await firstProvider();
-    expect(usageCalls).toBe(1);
-
-    usageRateLimited = false;
-    mockNow(start + 180_000);
-    await expect(firstProvider()).resolves.toMatchObject({
-      planType: "pro",
-      subscriptionUsage: { fiveHour: { usedPercent: 24 } },
-    });
-    expect(usageCalls).toBe(2);
-  });
-
-  it("avoids duplicate Claude Code profile calls when both profile and usage return 429 on device sign-in", async () => {
-    const start = Date.UTC(2030, 0, 10, 13, 0, 0);
-    mockNow(start);
-    const actor = createBddApi(context).user({
-      orgId: `org_claude_connect_both_429_${randomUUID()}`,
-    });
-    createRouteMocks(context).clerk.session(
-      actor.userId,
-      actor.orgId,
-      actor.orgRole,
-    );
-    mockClaudeCodeTokenEndpoint({
-      accountEmail: actor.email,
-      organizationName: "Claude Connect Both 429 Org",
-    });
-
-    let profileCalls = 0;
-    let usageCalls = 0;
-    let rateLimited = true;
-    server.use(
-      http.get("https://api.anthropic.com/api/oauth/profile", () => {
-        profileCalls += 1;
-        if (rateLimited) {
-          return HttpResponse.json(
-            { error: "rate_limited" },
-            { status: 429, headers: { "retry-after": "180" } },
-          );
-        }
-        return HttpResponse.json({
-          account: {
-            uuid: "00000000-0000-4000-8000-000000000429",
-            email: actor.email,
-            has_claude_pro: true,
-          },
-          organization: {
-            uuid: "00000000-0000-4000-8000-000000000430",
-            name: "Claude Connect Both 429 Org",
-            organization_type: "claude_pro",
-          },
-        });
-      }),
-      http.get("https://api.anthropic.com/api/oauth/usage", () => {
-        usageCalls += 1;
-        if (rateLimited) {
-          return HttpResponse.json(
-            { error: "rate_limited" },
-            { status: 429, headers: { "retry-after": "180" } },
-          );
-        }
-        return HttpResponse.json({
-          five_hour: {
-            utilization: 31,
-            resets_at: new Date(now() + 5 * HOUR_MS).toISOString(),
-          },
-        });
-      }),
-    );
-
-    const device = createAuthDeviceApiActions(context);
-    const started = await device.requestClaudeCodeStart(
-      actor,
-      "personal",
-      [200],
-    );
-    if (started.status !== 200) {
-      throw new Error("Expected Claude Code device auth to start");
-    }
-    const state = new URL(started.body.browserUrl).searchParams.get("state");
-    if (!state) {
-      throw new Error("Expected Claude Code OAuth state");
-    }
-    const completed = await device.requestClaudeCodeComplete(
-      actor,
-      started.body.sessionToken,
-      `auth_code_connect_both_429#${state}`,
-      [200],
-    );
-    expect(completed.body).toMatchObject({
-      status: "complete",
-      provider: {
-        type: "claude-code-oauth-token",
-        accountEmail: null,
-        planType: null,
-      },
-    });
-    expect(profileCalls).toBe(1);
-    expect(usageCalls).toBe(1);
-
-    mockNow(start + 179_000);
-    await firstProvider();
-    expect(profileCalls).toBe(1);
-    expect(usageCalls).toBe(1);
-
-    rateLimited = false;
-    mockNow(start + 180_000);
-    await expect(firstProvider()).resolves.toMatchObject({
-      accountEmail: actor.email,
-      planType: "pro",
-      subscriptionUsage: { fiveHour: { usedPercent: 31 } },
-    });
-    expect(profileCalls).toBe(2);
-    expect(usageCalls).toBe(2);
-  });
-
-  it("seeds Claude Code 429 backoff on direct token upsert when profile returns 429", async () => {
-    const start = Date.UTC(2030, 0, 10, 14, 0, 0);
-    mockNow(start);
-    const actor = createBddApi(context).user({
-      orgId: `org_claude_upsert_429_${randomUUID()}`,
-    });
-    createRouteMocks(context).clerk.session(
-      actor.userId,
-      actor.orgId,
-      actor.orgRole,
-    );
-
-    let profileCalls = 0;
-    let usageCalls = 0;
-    let rateLimited = true;
-    server.use(
-      http.get("https://api.anthropic.com/api/oauth/profile", () => {
-        profileCalls += 1;
-        if (rateLimited) {
-          return HttpResponse.json(
-            { error: "rate_limited" },
-            { status: 429, headers: { "retry-after": "180" } },
-          );
-        }
-        return HttpResponse.json({
-          account: {
-            uuid: "00000000-0000-4000-8000-000000000431",
-            email: actor.email,
-            has_claude_pro: true,
-          },
-          organization: {
-            uuid: "00000000-0000-4000-8000-000000000432",
-            name: "Claude Upsert 429 Org",
-            organization_type: "claude_pro",
-          },
-        });
-      }),
-      http.get("https://api.anthropic.com/api/oauth/usage", () => {
-        usageCalls += 1;
-        return HttpResponse.json({
-          five_hour: {
-            utilization: 44,
-            resets_at: new Date(now() + 5 * HOUR_MS).toISOString(),
-          },
-        });
-      }),
-    );
-
-    const upserted = await accept(
-      app()(personalModelProvidersMainContract).upsert({
-        headers,
-        body: {
-          type: "claude-code-oauth-token",
-          secret: `sk-ant-oat01-${randomUUID()}`,
-        },
-      }),
-      [201],
-    );
-    expect(upserted.body).toMatchObject({
-      created: true,
-      provider: {
-        type: "claude-code-oauth-token",
-        accountEmail: null,
-        planType: null,
-      },
-    });
-    expect(profileCalls).toBe(1);
-    expect(usageCalls).toBe(0);
-
-    mockNow(start + 179_000);
-    await firstProvider();
-    expect(profileCalls).toBe(1);
-    expect(usageCalls).toBe(0);
-
-    rateLimited = false;
-    mockNow(start + 180_000);
-    await expect(firstProvider()).resolves.toMatchObject({
-      accountEmail: actor.email,
-      planType: "pro",
-      subscriptionUsage: { fiveHour: { usedPercent: 44 } },
-    });
-    expect(profileCalls).toBe(2);
-    expect(usageCalls).toBe(1);
   });
 });

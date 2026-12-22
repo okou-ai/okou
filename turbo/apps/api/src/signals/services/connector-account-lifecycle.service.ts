@@ -1,4 +1,4 @@
-import { publishCustomConnectorChanged } from "./connector-client-invalidation.service";
+import { publishCustomConnectorChanged$ } from "./connector-client-invalidation.service";
 import { customConnectorVisibleTo } from "./custom-connector-access";
 import { connectorAccountAuditSql } from "./audit-event-sql";
 import { Buffer } from "node:buffer";
@@ -18,6 +18,11 @@ import {
   isIntegrationManagedCustomConnectorProviderAdapter,
 } from "@okouai/api-contracts/contracts/custom-connectors";
 import { connectorAuthMethodHasRequiredScopes } from "@okouai/connectors/connector-auth-method";
+import { isGmailConnector } from "@okouai/connectors/connector-catalog/artifacts/tool-policy";
+import {
+  gmailFilterScopeEnabled,
+  oauthRequestMethod,
+} from "./connector-oauth-request.service";
 import { connectors } from "@okouai/db/runtime/connector";
 import { googleFormsAutomationCursors } from "@okouai/db/schema/google-forms-event";
 import { workflowAutomations } from "@okouai/db/runtime/workflow-automation";
@@ -277,7 +282,7 @@ function builtinConnection(
   row: ConnectorAccountRow,
   snapshot: ConnectorRuntimeAuthLookup | null,
   now: Date,
-  includeScopeMismatch = false,
+  scopeCheck?: { readonly gmailFilters: boolean },
 ): ConnectorAccountConnection | null {
   const parsedSlug = connectorSlugSchema.safeParse(row.connectorSlug);
   if (!parsedSlug.success) {
@@ -308,10 +313,10 @@ function builtinConnection(
     externalUsername: row.externalUsername,
     externalEmail: row.externalEmail,
     oauthScopes: parseOauthScopes(row.oauthGrantedScopes),
-    ...(includeScopeMismatch && runtimeMethod
+    ...(scopeCheck && runtimeMethod
       ? {
           scopeMismatch: !connectorAuthMethodHasRequiredScopes(
-            runtimeMethod.method,
+            oauthRequestMethod(runtimeMethod, scopeCheck.gmailFilters),
             parseOauthScopes(row.oauthScopes),
           ),
         }
@@ -393,13 +398,13 @@ function projectConnection(
   row: ConnectorAccountRow,
   snapshot: ConnectorRuntimeAuthLookup | null,
   now: Date,
-  includeBuiltinScopeMismatch = false,
+  scopeCheck?: { readonly gmailFilters: boolean },
 ): ConnectorAccountConnection | null {
   if (!connectorAuthMethodIdSchema.safeParse(row.authMethod).success) {
     return null;
   }
   if (row.connectorSlug !== null) {
-    return builtinConnection(row, snapshot, now, includeBuiltinScopeMismatch);
+    return builtinConnection(row, snapshot, now, scopeCheck);
   }
   const markers = new Set(row.fieldKeys);
   const setup = customAccountSetup(row, markers);
@@ -609,6 +614,7 @@ function connectorAccountCustomTargetIsVisible(
 export function connectorAccountsForTarget(
   scope$: Computed<ConnectorAccountListScope>,
 ): Computed<Promise<ConnectorAccountListResult>> {
+  const filters$ = gmailFilterScopeEnabled(scope$);
   const cursor$ = computed((get) => {
     const args = get(scope$);
     return args.cursor ? decodeCursor(args.cursor) : undefined;
@@ -657,14 +663,17 @@ export function connectorAccountsForTarget(
       return { kind: "missing" };
     }
     const rows = await get(rows$);
+    const scopeCheck =
+      args.includeScopeMismatch && args.target.kind === "builtin"
+        ? {
+            gmailFilters:
+              isGmailConnector(args.target.connectorSlug) &&
+              (await get(filters$)),
+          }
+        : undefined;
     const now = nowDate();
     function project(row: ConnectorAccountRow) {
-      return projectConnection(
-        row,
-        snapshot,
-        now,
-        args.includeScopeMismatch === true,
-      );
+      return projectConnection(row, snapshot, now, scopeCheck);
     }
     const page = rows.map(project);
     const defaultIndex = rows.findIndex((row) => {
@@ -843,7 +852,11 @@ export const renameConnectorAccount$ = command(
           connectorAccountAuditSql("account.renamed").as("audit_event_id"),
       });
     if (updated && args.target.kind === "custom") {
-      await publishCustomConnectorChanged(args, args.target.customConnectorId);
+      await set(
+        publishCustomConnectorChanged$,
+        args,
+        args.target.customConnectorId,
+      );
     }
     return updated?.updatedAt ?? null;
   },
@@ -1129,7 +1142,11 @@ const publishConnectorDefault$ = command(
       throw new Error("Connector default update returned no timestamp");
     }
     if (args.target.kind === "custom") {
-      await publishCustomConnectorChanged(args, args.target.customConnectorId);
+      await set(
+        publishCustomConnectorChanged$,
+        args,
+        args.target.customConnectorId,
+      );
     }
     return updated.updatedAt;
   },

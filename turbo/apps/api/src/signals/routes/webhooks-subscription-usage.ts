@@ -2,7 +2,7 @@ import { webhookSubscriptionUsageContract } from "@okouai/api-contracts/contract
 import { command } from "ccstate";
 
 import { verifyFirewallToken } from "../auth/tokens";
-import { authorization$ } from "../context/hono";
+import { authorization$, request$ } from "../context/hono";
 import { bodyResultOf } from "../context/request";
 import type { RouteEntry } from "../route-entry";
 import { publishSubscriptionUsageWebhook$ } from "../services/runner-subscription-usage.service";
@@ -53,7 +53,11 @@ const publishSubscriptionUsageRoute$ = command(
 
     const result = await set(
       publishSubscriptionUsageWebhook$,
-      { auth, body: bodyResult.data },
+      {
+        auth,
+        body: bodyResult.data,
+        retryAfter: get(request$).header("x-upstream-retry-after"),
+      },
       signal,
     );
     return { status: 200 as const, body: result };

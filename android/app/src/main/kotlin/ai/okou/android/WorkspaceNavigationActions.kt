@@ -10,6 +10,7 @@ import ai.okou.android.artifacts.ArtifactPreviewVisit
 import ai.okou.android.artifacts.ArtifactQuery
 import ai.okou.android.artifacts.previewMode
 import ai.okou.android.chat.ChatRowAction
+import ai.okou.android.chat.ComposerFeedbackSelection
 import ai.okou.android.chat.ComposerPrefillResult
 import ai.okou.android.chat.ComposerTarget
 import ai.okou.android.chat.ConfirmedChat
@@ -18,6 +19,7 @@ import ai.okou.android.chat.ConversationFindVisit
 import ai.okou.android.chat.ConversationLink
 import ai.okou.android.chat.ConversationLinkPosition
 import ai.okou.android.chat.ConversationLinkSource
+import ai.okou.android.chat.HistoryMessage
 import ai.okou.android.chat.ProjectMoveFocus
 import ai.okou.android.chat.ProvisionalChat
 import ai.okou.android.chat.SearchComputerHit
@@ -58,7 +60,6 @@ import ai.okou.android.state.WorkflowsMode
 import ai.okou.android.state.WorkflowsRoute
 import ai.okou.android.state.WorkspaceTarget
 import ai.okou.android.state.inlineArtifactPageKey
-import ai.okou.android.web.AuthenticatedWebOpener
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.runtime.Stable
 import androidx.compose.ui.input.InputMode
@@ -878,20 +879,15 @@ internal class WorkspaceNavigationActions(private val state: WorkspaceState) {
     }
 
     fun openConversationWebLink(url: String, threadId: String?) {
-        if (!openWebLink(platform.context, url) && threadId != null) {
+        val opened = openWebLink(platform.context, url, platform.authenticatedWebOpener)
+        if (!opened && threadId != null) {
             reportBrowserUnavailable(threadId)
         }
     }
 
-    fun openConversationBrowser(
-        threadId: String,
-        opener: AuthenticatedWebOpener?,
-        title: String,
-    ) {
+    fun openConversationBrowser(threadId: String, title: String) {
         val url = conversationBrowserSessionUrl(threadId)
-        if (opener != null && opener.canOpen(url)) {
-            opener.open(url, title)
-        } else if (!openWebLink(platform.context, url)) {
+        if (!openWebLink(platform.context, url, platform.authenticatedWebOpener, title)) {
             reportBrowserUnavailable(threadId)
         }
     }
@@ -1046,6 +1042,19 @@ internal class WorkspaceNavigationActions(private val state: WorkspaceState) {
             fromSearch = false,
             leftWorkflowChat = leftWorkflowChat,
         )
+    }
+
+    suspend fun startComputerChat(deviceId: String, name: String): Boolean {
+        val composer = models.composer ?: return false
+        val projectId = (state.target as? WorkspaceTarget.NewChat)?.projectId
+        if (!state.workspaceReady || state.computersDirectory.deviceId != deviceId) return false
+        if (composer.prefillComputer(deviceId, name, projectId) != ComposerPrefillResult.Ready)
+            return false
+        if (models.composer !== composer || state.computersDirectory.deviceId != deviceId)
+            return false
+        closeSearchNow()
+        startNewChat(projectId, resetDestination = false)
+        return true
     }
 
     fun startNewChat(projectId: String?, resetDestination: Boolean = true) {
@@ -1473,6 +1482,18 @@ internal class WorkspaceNavigationActions(private val state: WorkspaceState) {
         }
     }
 
+    fun openFork(
+        threadId: String,
+        reply: HistoryMessage,
+        selection: ComposerFeedbackSelection?,
+    ): Boolean {
+        val thread = state.liveActiveThread() ?: return false
+        if (thread.id != threadId || !state.workspaceReady) return false
+        if (models.composer?.startFork(thread, reply, selection) != true) return false
+        platform.cancelNotificationRouting()
+        return true
+    }
+
     fun openShare(threadId: String, restoreFocus: Boolean) {
         platform.cancelNotificationRouting()
         chrome.restoreShareFocus = restoreFocus
@@ -1816,6 +1837,8 @@ internal class WorkspaceNavigationActions(private val state: WorkspaceState) {
         openWebLink(
             platform.context,
             BuildConfig.WEB_ORIGIN.toHttpUrl().newBuilder().addPathSegment("computers").build(),
+            platform.authenticatedWebOpener,
+            platform.strings.cloudComputersTitle,
         )
 }
 

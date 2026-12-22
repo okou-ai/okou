@@ -1,14 +1,13 @@
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
+import { featureSwitches$ } from "../../signals/external/feature-switch.ts";
 import { AmbientPreview } from "./ambient-preview.tsx";
-import { computersEnabled$ } from "../../signals/computers.ts";
 import { useGoogleDrivePickerMenuItem } from "./google-drive-picker-menu.tsx";
-import { ChatConnectorAccountDialogs } from "./chat-connector-account-dialogs.tsx";
-import { authenticatedSessionKey$ } from "../../signals/auth.ts";
-import { ComposerRemoteDevicesMenu } from "./composer-remote-devices.tsx";
+
 import { useBuiltinTemplateCatalog } from "./use-builtin-template-catalog.ts";
 import type { BuiltinTemplateCatalog } from "../../signals/external/builtin-template-catalog.ts";
 
 import { formatChatEffort } from "./components/chat-effort-controls.tsx";
-import { ConnectorPermissionsDialog } from "./components/settings/connector-permissions-dialog.tsx";
+
 import { DocumentTemplatePreviewPage } from "./document-template-preview-page.tsx";
 
 import type {
@@ -28,19 +27,13 @@ import {
   ComposerAddMenu,
   type ComposerAddMenuGroup,
 } from "./composer-add-menu.tsx";
-import {
-  useComposerConnectorActions,
-  type ComposerConnectorActions,
-} from "./composer-connector-actions.ts";
+
 import { ComposerTaskControls } from "./composer-create.tsx";
 import { ComposerTools } from "./composer-tools.tsx";
 import { useComposerCapabilities } from "./composer-capabilities.ts";
 import { Collapsible } from "@base-ui/react/collapsible";
 import { ComposerProjectRow } from "../projects/composer-project-picker.tsx";
-import {
-  ComposerProjectControl,
-  useComposerProjectMenuItem,
-} from "../projects/composer-project.tsx";
+
 import { useCustomTemplateRecommendations } from "./use-custom-template-recommendations.ts";
 import { TemplateSuggestionCard } from "./composer-template-suggestion.tsx";
 // TODO(#8609): split large components to comply with max-lines-per-function (128)
@@ -49,8 +42,7 @@ import type {
   GenerationTemplateRequest,
   UserMessageDocument,
 } from "@okouai/api-contracts/contracts/chat-threads";
-import type { PublicConnectorCatalogDiscoveryResponse } from "@okouai/api-contracts/contracts/connector-catalog";
-import type { CustomConnectorResponse } from "@okouai/api-contracts/contracts/custom-connectors";
+
 import type { UserTemplateKind } from "@okouai/api-contracts/contracts/user-templates";
 import type { BuiltinPresentationTemplateItem as PresentationTemplateItem } from "@okouai/api-contracts/contracts/builtin-templates";
 import { r2ImageTransformUrl } from "@okouai/core/r2-image-transform";
@@ -75,12 +67,7 @@ import {
   PopoverTrigger,
 } from "@okouai/ui/components/ui/popover";
 import { toast } from "@okouai/ui/components/ui/sonner";
-import {
-  Tooltip,
-  TooltipContent,
-  TooltipProvider,
-  TooltipTrigger,
-} from "@okouai/ui/components/ui/tooltip";
+import { TooltipHint, TooltipProvider } from "@okouai/ui/components/ui/tooltip";
 import { cn } from "@okouai/ui/lib/utils";
 import {
   useGet,
@@ -102,7 +89,6 @@ import {
   Loader2,
   Mic,
   Paperclip,
-  Plug,
   Plus,
   Square,
   Trash2,
@@ -121,8 +107,7 @@ import {
   COMPOSER_VOICE_INPUT_SHORTCUT,
 } from "../../lib/composer-voice-input-shortcut.ts";
 import { ensurePushSubscription$ } from "../../lib/push-notifications.ts";
-import type { PlatformConnectorCatalogStatusItem } from "../../signals/connector-domain.ts";
-import { withConnectorCompletion } from "../../signals/external/connectors.ts";
+
 import {
   updateUserModelPreference$,
   userModels$,
@@ -144,13 +129,6 @@ import {
   IMAGE_TEMPLATE_IMPORT_ACCEPT,
   importPresentationTemplateDeck$,
 } from "../../signals/okou-page/presentation-template-import.ts";
-import {
-  defaultBuiltinConnectorAccountOptions,
-  defaultCustomConnectorAccountOptions,
-  type DefaultConnectorAccountMutationOptions,
-  type CustomConnectorAccountMutationOptions,
-} from "../../signals/okou-page/settings/connector-account-dialogs.ts";
-import { connectCustomConnectorAuthorizationAndContinue$ } from "../../signals/okou-page/settings/connector-connect-continuation.ts";
 
 import type { ComposerTemplateAttachment } from "../../signals/okou-page/tiptap-workflow-composer.ts";
 import { shouldUseUserMessage } from "../../signals/okou-page/user-message-document-codec.ts";
@@ -176,10 +154,6 @@ import {
   selectedModelDisplayName,
   type ModelProviderSelection,
 } from "./components/model-provider-picker.tsx";
-import { ConnectModal } from "./components/settings/add-connection-dialog.tsx";
-import { CustomConnectorConnectDialog } from "./components/settings/custom-connector-connect-dialog.tsx";
-
-import type { ConnectorConnectHandlers } from "./components/settings/launch-connector-connect.ts";
 
 import type { ComposerPasteEvent } from "./composer-input-types.ts";
 import { ComposerNoticeTray } from "./composer-notice-tray.tsx";
@@ -210,7 +184,7 @@ import {
   toDocumentGenerationTemplate,
   toPresentationGenerationTemplate,
 } from "./composer-template-catalog.ts";
-import { ConnectorDirectoryDialog } from "./connector-directory-dialog.tsx";
+
 import { CustomTemplatePreviewSlot } from "./custom-template-preview-slot.tsx";
 import { ImageAnnotationEditor } from "./image-annotation-editor.tsx";
 import { useComposerPaidToolNotice } from "./paid-tool-notice.tsx";
@@ -372,13 +346,7 @@ function ComposerStripRow({
   );
 }
 
-function PendingItemsStrip({
-  signals,
-  picker,
-}: {
-  signals: ComposerSignals;
-  picker: boolean;
-}) {
+function PendingItemsStrip({ signals }: { signals: ComposerSignals }) {
   const { t } = useTranslation();
   const pendingEvents =
     useLastResolved(signals.queue.pendingEvents$) ??
@@ -425,16 +393,7 @@ function PendingItemsStrip({
       })}
     </div>
   );
-  if (!picker) {
-    return (
-      <div className="relative z-0 mx-5 -mb-6 overflow-hidden rounded-xl bg-gray-50 pb-7 dark:bg-gray-100">
-        <div className="px-5 pt-3 pb-2">
-          <p className="text-sm text-muted-foreground">{label}</p>
-        </div>
-        {list}
-      </div>
-    );
-  }
+
   return (
     <Collapsible.Root className="relative mx-3 -mb-6 min-w-0 rounded-2xl bg-gray-50 pb-6 dark:bg-gray-100">
       <Collapsible.Panel className="border-b border-divider pb-1">
@@ -460,7 +419,7 @@ function PendingItemsStrip({
 }
 
 // ---------------------------------------------------------------------------
-// Connector sub-components
+// Presentation template previews
 // ---------------------------------------------------------------------------
 
 function presentationTemplateSlideCount(
@@ -2270,78 +2229,6 @@ function ComposerTemplatePreviewSlot({
   return <MountedComposerTemplatePreviewSlot signals={signals} />;
 }
 
-/**
- * The composer's connector entry. The trigger is a static mark so the composer
- * waits until the popover is open to load the Chat's connector access.
- */
-function ConnectorsPopoverButton({
-  signals,
-  onOpenAddDialog,
-}: {
-  signals: ComposerSignals;
-  onOpenAddDialog: () => void;
-}) {
-  const { t } = useTranslation();
-  const session = useGet(authenticatedSessionKey$);
-  const popoverOpen = useGet(signals.connector.popoverOpen$);
-  const setPopoverOpen = useSet(signals.connector.setPopoverOpen$);
-  return (
-    <Popover open={popoverOpen} onOpenChange={setPopoverOpen}>
-      <TooltipProvider delay={300}>
-        <Tooltip>
-          <PopoverTrigger
-            render={
-              <TooltipTrigger
-                render={
-                  <Button
-                    type="button"
-                    variant="quiet"
-                    size="icon-sm"
-                    iconSize="md"
-                    className="shrink-0"
-                    aria-label={t(($) => {
-                      return $.chat.connectors.title;
-                    })}
-                  >
-                    <Plug size={18} />
-                  </Button>
-                }
-              />
-            }
-          />
-          <TooltipContent side="top" className="text-xs">
-            {t(($) => {
-              return $.chat.connectors.title;
-            })}
-          </TooltipContent>
-        </Tooltip>
-      </TooltipProvider>
-      <PopoverContent
-        side="top"
-        align="start"
-        aria-label={t(($) => {
-          return $.chat.connectors.title;
-        })}
-        collisionAvoidance={{ fallbackAxisSide: "none" }}
-        positionerClassName="max-sm:inset-x-2! max-sm:top-auto! max-sm:bottom-[max(.5rem,var(--okou-safe-b,0px),var(--okou-keyboard-scroll-reserve,0px))]! max-sm:transform-none!"
-        className="flex h-96 max-h-[var(--available-height)] w-80 max-w-[var(--available-width)] flex-col overflow-hidden p-0 max-sm:max-h-[calc(100dvh-.5rem-max(.5rem,var(--okou-safe-b,0px),var(--okou-keyboard-scroll-reserve,0px)))] max-sm:w-full max-sm:max-w-none"
-      >
-        {popoverOpen && (
-          <ComposerRemoteDevicesMenu
-            key={session}
-            signals={signals}
-            onOpenAddDialog={onOpenAddDialog}
-          />
-        )}
-      </PopoverContent>
-    </Popover>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// Voice input mic button
-// ---------------------------------------------------------------------------
-
 function micButtonAriaLabel(starting: boolean): string {
   if (starting) {
     return i18n.t(($) => {
@@ -2384,44 +2271,39 @@ function MicButton({ signals }: { signals: ComposerSignals }) {
   };
 
   return (
-    <TooltipProvider delay={300}>
-      <Tooltip>
-        <TooltipTrigger
-          render={
-            <Button
-              type="button"
-              variant="quiet"
-              size="icon-sm"
-              iconSize="md"
-              className={cn("relative shrink-0", {
-                // Background draft checks should not dim the mic on thread
-                // switches. A start dims it until the recording tray takes
-                // over, which happens once the microphone begins opening.
-                "disabled:opacity-100": draftLoading && !starting,
-              })}
-              data-composer-voice-toggle
-              onClick={handleClick}
-              disabled={starting || draftLoading}
-              aria-label={micButtonAriaLabel(starting)}
-              aria-busy={starting}
-              aria-keyshortcuts={COMPOSER_VOICE_INPUT_ARIA_KEY_SHORTCUTS}
-            >
-              <Mic size={18} />
-            </Button>
-          }
-        />
-        <TooltipContent
-          role="tooltip"
-          side="top"
-          className="flex flex-col items-center gap-1 py-1.5"
+    <TooltipHint
+      delay={300}
+      role="tooltip"
+      side="top"
+      className="flex flex-col items-center gap-1 py-1.5"
+      render={
+        <Button
+          type="button"
+          variant="quiet"
+          size="icon-sm"
+          iconSize="md"
+          className={cn("relative shrink-0", {
+            // Background draft checks should not dim the mic on thread
+            // switches. A start dims it until the recording tray takes
+            // over, which happens once the microphone begins opening.
+            "disabled:opacity-100": draftLoading && !starting,
+          })}
+          data-composer-voice-toggle
+          onClick={handleClick}
+          disabled={starting || draftLoading}
+          aria-label={micButtonAriaLabel(starting)}
+          aria-busy={starting}
+          aria-keyshortcuts={COMPOSER_VOICE_INPUT_ARIA_KEY_SHORTCUTS}
         >
-          <span>{micButtonTooltip(starting)}</span>
-          <kbd className="whitespace-nowrap font-sans text-xs opacity-70">
-            {getShortcutLabel(COMPOSER_VOICE_INPUT_SHORTCUT)}
-          </kbd>
-        </TooltipContent>
-      </Tooltip>
-    </TooltipProvider>
+          <Mic size={18} />
+        </Button>
+      }
+    >
+      <span>{micButtonTooltip(starting)}</span>
+      <kbd className="whitespace-nowrap font-sans text-xs opacity-70">
+        {getShortcutLabel(COMPOSER_VOICE_INPUT_SHORTCUT)}
+      </kbd>
+    </TooltipHint>
   );
 }
 
@@ -2482,68 +2364,61 @@ function VoiceDraftActionButtons({
   return (
     <TooltipProvider delay={300}>
       <div className="flex shrink-0 items-center gap-1.5">
-        <Tooltip>
-          <TooltipTrigger
-            render={
-              // A compact composer cannot hold both labelled actions beside the
-              // clock, so Attach audio keeps its glyph and the label returns
-              // once the composer is wide.
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                className="w-8 shrink-0 gap-1.5 bg-background px-0 composer-wide:w-auto composer-wide:px-3"
-                aria-label={voiceLabel}
-                disabled={voiceDisabled}
-                onClick={onVoice}
-              >
-                <AudioLines size={14} aria-hidden="true" />
-                <span className="hidden composer-wide:inline">
-                  {voiceLabel}
-                </span>
-              </Button>
-            }
-          />
-          <TooltipContent role="tooltip" side="top">
-            {t(($) => {
-              return $.chat.voice.insertVoiceRecording;
-            })}
-          </TooltipContent>
-        </Tooltip>
-        <Tooltip>
-          <TooltipTrigger
-            render={
-              <Button
-                type="button"
-                variant="default"
-                size="sm"
-                className="shrink-0"
-                data-composer-voice-toggle
-                aria-keyshortcuts={COMPOSER_VOICE_INPUT_ARIA_KEY_SHORTCUTS}
-                disabled={textDisabled}
-                onClick={onText}
-              >
-                {t(($) => {
-                  return $.chat.voice.textOption;
-                })}
-              </Button>
-            }
-          />
-          <TooltipContent
-            role="tooltip"
-            side="top"
-            className="flex flex-col items-center gap-1 py-1.5"
-          >
-            <span>
+        <TooltipHint
+          role="tooltip"
+          side="top"
+          render={
+            // A compact composer cannot hold both labelled actions beside the
+            // clock, so Attach audio keeps its glyph and the label returns
+            // once the composer is wide.
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="w-8 shrink-0 gap-1.5 bg-background px-0 composer-wide:w-auto composer-wide:px-3"
+              aria-label={voiceLabel}
+              disabled={voiceDisabled}
+              onClick={onVoice}
+            >
+              <AudioLines size={14} aria-hidden="true" />
+              <span className="hidden composer-wide:inline">{voiceLabel}</span>
+            </Button>
+          }
+        >
+          {t(($) => {
+            return $.chat.voice.insertVoiceRecording;
+          })}
+        </TooltipHint>
+        <TooltipHint
+          role="tooltip"
+          side="top"
+          className="flex flex-col items-center gap-1 py-1.5"
+          render={
+            <Button
+              type="button"
+              variant="default"
+              size="sm"
+              className="shrink-0"
+              data-composer-voice-toggle
+              aria-keyshortcuts={COMPOSER_VOICE_INPUT_ARIA_KEY_SHORTCUTS}
+              disabled={textDisabled}
+              onClick={onText}
+            >
               {t(($) => {
-                return $.chat.voice.transcribeToText;
+                return $.chat.voice.textOption;
               })}
-            </span>
-            <kbd className="whitespace-nowrap font-sans text-xs opacity-70">
-              {getShortcutLabel(COMPOSER_VOICE_INPUT_SHORTCUT)}
-            </kbd>
-          </TooltipContent>
-        </Tooltip>
+            </Button>
+          }
+        >
+          <span>
+            {t(($) => {
+              return $.chat.voice.transcribeToText;
+            })}
+          </span>
+          <kbd className="whitespace-nowrap font-sans text-xs opacity-70">
+            {getShortcutLabel(COMPOSER_VOICE_INPUT_SHORTCUT)}
+          </kbd>
+        </TooltipHint>
       </div>
     </TooltipProvider>
   );
@@ -2691,28 +2566,26 @@ function VoiceDraftLiveTray({
         )}
         inert={handling}
       >
-        <TooltipProvider delay={300}>
-          <Tooltip>
-            <TooltipTrigger
-              render={
-                <Button
-                  type="button"
-                  variant="quiet"
-                  size="icon-sm"
-                  className="text-muted-foreground"
-                  aria-label={discardLabel}
-                  disabled={!recording}
-                  onClick={onDiscard}
-                >
-                  <X size={16} />
-                </Button>
-              }
-            />
-            <TooltipContent role="tooltip" side="top">
-              {discardLabel}
-            </TooltipContent>
-          </Tooltip>
-        </TooltipProvider>
+        <TooltipHint
+          delay={300}
+          role="tooltip"
+          side="top"
+          render={
+            <Button
+              type="button"
+              variant="quiet"
+              size="icon-sm"
+              className="text-muted-foreground"
+              aria-label={discardLabel}
+              disabled={!recording}
+              onClick={onDiscard}
+            >
+              <X size={16} />
+            </Button>
+          }
+        >
+          {discardLabel}
+        </TooltipHint>
       </div>
       <span
         className={cn(
@@ -2865,8 +2738,7 @@ function useComposerAddMenuGroups(
   const fileInput = useGet(signals.draft.composerFileInput$);
   const openSkillImportDialog = useSet(openSkillImportDialog$);
   const drivePicker = useGoogleDrivePickerMenuItem(signals);
-  const project = useComposerProjectMenuItem(signals);
-  const picker = useLastResolved(computersEnabled$) === true;
+
   const capabilities = useComposerCapabilities(signals);
   const capabilityItem = (capability: (typeof capabilities)[number]) => {
     return {
@@ -2891,7 +2763,6 @@ function useComposerAddMenuGroups(
         },
       },
       drivePicker,
-      ...(!picker && project ? [project] : []),
     ],
     [
       capabilityItem(capabilities[0]),
@@ -3277,23 +3148,18 @@ function ComposerSendButton({
     </Button>
   );
   return (
-    <TooltipProvider delay={200}>
-      <Tooltip>
-        <TooltipTrigger
-          render={<span className="inline-flex">{button}</span>}
-        />
-        <TooltipContent
-          role="tooltip"
-          side="top"
-          className="flex flex-col items-center gap-1 py-1.5"
-        >
-          <span>{sendLabel}</span>
-          <kbd className="whitespace-nowrap font-sans text-xs opacity-70">
-            {getShortcutLabel(sendMode === "enter" ? "enter" : "mod+enter")}
-          </kbd>
-        </TooltipContent>
-      </Tooltip>
-    </TooltipProvider>
+    <TooltipHint
+      delay={200}
+      role="tooltip"
+      side="top"
+      className="flex flex-col items-center gap-1 py-1.5"
+      render={<span className="inline-flex">{button}</span>}
+    >
+      <span>{sendLabel}</span>
+      <kbd className="whitespace-nowrap font-sans text-xs opacity-70">
+        {getShortcutLabel(sendMode === "enter" ? "enter" : "mod+enter")}
+      </kbd>
+    </TooltipHint>
   );
 }
 
@@ -3333,28 +3199,26 @@ function ModelConfigurationWarning({
   blocker: ComposerSubmitBlocker;
 }) {
   return (
-    <TooltipProvider delay={200}>
-      <Tooltip>
-        <TooltipTrigger
-          render={
-            <button
-              type="button"
-              onClick={blocker.onAction}
-              aria-label={`${blocker.actionLabel}: ${blocker.message}`}
-              className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-md px-2 text-xs font-medium text-amber-600 transition-colors hover:bg-amber-500/10 hover:text-amber-700 dark:text-amber-400 dark:hover:text-amber-300"
-            >
-              <AlertTriangle size={15} />
-              <span className="hidden composer-wide:inline">
-                {blocker.actionLabel}
-              </span>
-            </button>
-          }
-        />
-        <TooltipContent side="top" className="max-w-xs text-xs leading-relaxed">
-          {blocker.message}
-        </TooltipContent>
-      </Tooltip>
-    </TooltipProvider>
+    <TooltipHint
+      delay={200}
+      side="top"
+      className="max-w-xs text-xs leading-relaxed"
+      render={
+        <button
+          type="button"
+          onClick={blocker.onAction}
+          aria-label={`${blocker.actionLabel}: ${blocker.message}`}
+          className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-md px-2 text-xs font-medium text-amber-600 transition-colors hover:bg-amber-500/10 hover:text-amber-700 dark:text-amber-400 dark:hover:text-amber-300"
+        >
+          <AlertTriangle size={15} />
+          <span className="hidden composer-wide:inline">
+            {blocker.actionLabel}
+          </span>
+        </button>
+      }
+    >
+      {blocker.message}
+    </TooltipHint>
   );
 }
 
@@ -3816,53 +3680,6 @@ function ComposerAttachments({ signals }: { signals: ComposerSignals }) {
   );
 }
 
-function ComposerConnectorConnectDialogs({
-  selectedConnector,
-  selectedConnectorAccountOptions,
-  selectedCustomConnector,
-  selectedCustomConnectorAccountOptions,
-  connectHostKey,
-  onBuiltinClose,
-}: {
-  readonly selectedConnector: PlatformConnectorCatalogStatusItem | undefined;
-  readonly selectedConnectorAccountOptions: DefaultConnectorAccountMutationOptions | null;
-  readonly selectedCustomConnector: CustomConnectorResponse | undefined;
-  readonly selectedCustomConnectorAccountOptions: CustomConnectorAccountMutationOptions | null;
-  /** The composer's registration as the origin of its connections. */
-  readonly connectHostKey: string;
-  readonly onBuiltinClose: () => void;
-}) {
-  return (
-    <>
-      {selectedConnector && selectedConnectorAccountOptions ? (
-        <ConnectModal
-          item={selectedConnector}
-          accountOptions={selectedConnectorAccountOptions}
-          onClose={onBuiltinClose}
-          origin={{ kind: "composer", hostKey: connectHostKey }}
-        />
-      ) : null}
-      {selectedCustomConnector && selectedCustomConnectorAccountOptions ? (
-        <CustomConnectorConnectDialog
-          connector={selectedCustomConnector}
-          accountOptions={selectedCustomConnectorAccountOptions}
-          origin={{ kind: "composer", hostKey: connectHostKey }}
-        />
-      ) : null}
-    </>
-  );
-}
-
-function composerDirectoryBrowseData(
-  browse: PublicConnectorCatalogDiscoveryResponse | null | undefined,
-  items: readonly PlatformConnectorCatalogStatusItem[],
-) {
-  return {
-    categoryCounts: browse?.categoryConnectorCounts,
-    chipCatalog: browse?.connectors.map(withConnectorCompletion) ?? items,
-  };
-}
-
 function ComposerComputerDialog({ signals }: { signals: ComposerSignals }) {
   const open = useGet(signals.computer.computerUseDownloadDialogOpen$);
   const setOpen = useSet(signals.computer.setComputerUseDownloadDialogOpen$);
@@ -3875,252 +3692,57 @@ function ComposerComputerDialog({ signals }: { signals: ComposerSignals }) {
   ) : null;
 }
 
-function ComposerConnectorsSlot({ signals }: { signals: ComposerSignals }) {
-  const actions = useComposerConnectorActions();
-  const dialogsOpen = useGet(signals.connector.dialogsOpen$);
-  const permissions = useGet(signals.connector.chatAccess.permissions$);
-  const permissionSignals = useGet(
-    signals.connector.chatAccess.permissionSignals$,
-  );
-  const openAddConnectorsDialog = useSet(
-    signals.connector.openAddConnectorsDialog$,
-  );
-  return (
-    <>
-      <ConnectorsPopoverButton
-        signals={signals}
-        onOpenAddDialog={openAddConnectorsDialog}
-      />
-      <ChatConnectorAccountDialogs signals={signals} />
-      {permissions && permissionSignals && (
-        <ConnectorPermissionsDialog
-          entry={permissions}
-          signals={permissionSignals}
-        />
-      )}
-      {dialogsOpen && (
-        <ComposerConnectorDialogsSlot signals={signals} actions={actions} />
-      )}
-    </>
-  );
-}
-
-/**
- * The add, directory and connect dialogs. Mounted only while one is open,
- * because they need the connector catalog.
- */
-function ComposerConnectorDialogsSlot({
-  signals,
-  actions,
-}: {
-  signals: ComposerSignals;
-  actions: ComposerConnectorActions;
-}) {
-  const addDialogCatalog = useLastResolved(signals.connector.addDialogCatalog$);
-  const addDialogBrowseCatalog = useLastResolved(
-    signals.connector.addDialogBrowseCatalog$,
-  );
-  const addDialogCatalogItems =
-    useLastResolved(signals.connector.addDialogCatalogItems$) ?? [];
-  const addDialogCustomConnectors =
-    useLastResolved(signals.connector.addDialogCustomConnectors$) ?? [];
-  const customConnectorState = useLoadable(
-    signals.connector.addDialogCustomConnectors$,
-  ).state;
-  const directoryBrowse = composerDirectoryBrowseData(
-    addDialogBrowseCatalog,
-    addDialogCatalogItems,
-  );
-  const connectorUi = useGet(signals.connector.connectorUiState$);
-  const updateConnectorUi = useSet(signals.connector.updateConnectorUiState$);
-  const openConnectorPermissions = useSet(
-    signals.connector.openConnectorPermissions$,
-  );
-
-  const pageSignal = useGet(pageSignal$);
-  const selectedCustomConnectorId = connectorUi.selectedCustomConnectorId;
-  const selectedCustomConnector = addDialogCustomConnectors.find(
-    (connector) => {
-      return connector.id === selectedCustomConnectorId;
-    },
-  );
-
-  const selectedConnector = connectorUi.selectedConnector ?? undefined;
-  const selectedConnectorAccountOptions =
-    defaultBuiltinConnectorAccountOptions(selectedConnector);
-  const selectedCustomConnectorAccountOptions =
-    defaultCustomConnectorAccountOptions(selectedCustomConnector);
-  const [customAuthorization, connectCustomAuthorization] = useLoadableSet(
-    connectCustomConnectorAuthorizationAndContinue$,
-  );
-  const customAuthorizing = customAuthorization.state === "loading";
-  const connectCustom = (connector: CustomConnectorResponse) => {
-    const accountOptions = defaultCustomConnectorAccountOptions(connector);
-    if (!accountOptions) {
-      return;
-    }
-    if (connector.authMode === "oauth" || connector.authMode === "automatic") {
-      detach(
-        connectCustomAuthorization(
-          {
-            connector,
-            account: accountOptions.account,
-            origin: {
-              kind: "composer",
-              hostKey: signals.connectorCompletion.connectHostKey,
-            },
-          },
-          pageSignal,
-        ),
-        Reason.DomCallback,
-      );
-      return;
-    }
-    updateConnectorUi({
-      showAddDialog: false,
-      selectedCustomConnectorId: connector.id,
-    });
-  };
-
-  const connectorConnectHandlers = (
-    connector: PlatformConnectorCatalogStatusItem,
-  ): ConnectorConnectHandlers => {
-    const connectorSlug = connector.slug;
-    const accountOptions = defaultBuiltinConnectorAccountOptions(connector);
-    const origin = {
-      kind: "composer",
-      hostKey: signals.connectorCompletion.connectHostKey,
-    } as const;
-    return {
-      openModal: () => {
-        updateConnectorUi({
-          showAddDialog: false,
-          selectedConnectorSlug: connectorSlug,
-          selectedConnector: connector,
-        });
-      },
-      connectBrowserAuth: async (authMethod) => {
-        if (!accountOptions) {
-          return;
-        }
-        await actions.connectBrowserAuth(
-          {
-            connectorSlug,
-            method: authMethod,
-            options: {
-              connectorLabel: connector.label,
-              connectorIcon: connector.icon,
-              ...accountOptions,
-            },
-            origin,
-          },
-          pageSignal,
-        );
-      },
-      connectNoAuth: async (authMethod) => {
-        if (!accountOptions) {
-          return;
-        }
-        await actions.connectNoAuth(
-          {
-            connectorSlug,
-            authMethod,
-            origin,
-            options: {
-              connectorLabel: connector.label,
-              ...accountOptions,
-            },
-          },
-          pageSignal,
-        );
-      },
-    };
-  };
-
-  return (
-    <>
-      <ComposerConnectorConnectDialogs
-        selectedConnector={selectedConnector}
-        selectedConnectorAccountOptions={selectedConnectorAccountOptions}
-        selectedCustomConnector={selectedCustomConnector}
-        selectedCustomConnectorAccountOptions={
-          selectedCustomConnectorAccountOptions
-        }
-        connectHostKey={signals.connectorCompletion.connectHostKey}
-        onBuiltinClose={() => {
-          updateConnectorUi({
-            selectedConnectorSlug: null,
-            selectedConnector: null,
-          });
-        }}
-      />
-      {connectorUi.showAddDialog && (
-        <ConnectorDirectoryDialog
-          state={connectorUi}
-          onUpdateState={updateConnectorUi}
-          categoryCounts={directoryBrowse.categoryCounts}
-          loading={addDialogCatalog === undefined || addDialogCatalog === null}
-          chipCatalog={directoryBrowse.chipCatalog}
-          connectors={addDialogCatalogItems}
-          customConnectors={addDialogCustomConnectors}
-          customConnectorState={customConnectorState}
-          connecting={actions.connecting || customAuthorizing}
-          isConnectorConnecting={actions.isConnectorConnecting}
-          connectHandlers={connectorConnectHandlers}
-          onConnectCustom={connectCustom}
-          onConfigurePermissions={(connectorSlug) => {
-            const connector = addDialogCatalogItems.find((item) => {
-              return item.slug === connectorSlug;
-            });
-            if (!connector) {
-              return;
-            }
-            openConnectorPermissions({
-              slug: connector.slug,
-              label: connector.label,
-            });
-          }}
-          onClose={() => {
-            return updateConnectorUi({
-              showAddDialog: false,
-            });
-          }}
-        />
-      )}
-    </>
-  );
-}
-
 function ComposerIdleControls({
   signals,
   actions,
+  imageOptions,
 }: {
   signals: ComposerSignals;
   actions: ComposerActions;
+  imageOptions: boolean;
 }) {
-  const computers = useLastResolved(computersEnabled$);
-  const picker = computers === true;
   const active = useGet(signals.activeProject$);
   const imageMode = useGet(signals.create.mode$) === "image";
+  const task = (
+    <ComposerTaskControls signals={signals} imageOptions={imageOptions}>
+      <ComposerTools signals={signals} />
+    </ComposerTaskControls>
+  );
   return (
     <>
-      {/* A narrow composer lays these out as the footer's own items, at the
-          footer's 4px gap, so the task row can order itself above them. */}
       <div className="contents text-muted-foreground composer-wide:flex composer-wide:min-w-0 composer-wide:items-center composer-wide:gap-1.5">
-        <ComposerAddMenuSlot signals={signals} />
+        {/* Keep the image controls and Add together on phones. On wide
+            composers the task follows the other icons and project as usual. */}
+        <div
+          className={
+            imageOptions
+              ? "flex min-w-0 flex-1 items-center gap-1 @max-[22rem]/composer:gap-0 composer-wide:contents"
+              : "contents"
+          }
+        >
+          <ComposerAddMenuSlot signals={signals} />
+          {imageOptions && task}
+        </div>
         <ComposerTemplatePreviewSlot signals={signals} />
-        {computers === false && <ComposerConnectorsSlot signals={signals} />}
+
         <ComposerComputerDialog signals={signals} />
-        {picker ? (
+        <div
+          className={
+            imageOptions
+              ? "order-first flex min-w-0 basis-full items-center gap-1 empty:hidden composer-wide:contents"
+              : "contents"
+          }
+        >
           <ComposerProjectRow project={active} signals={signals} />
-        ) : (
-          <ComposerProjectControl signals={signals} />
-        )}
-        <ComposerTaskControls projectPicker={picker} signals={signals}>
-          <ComposerTools signals={signals} />
-        </ComposerTaskControls>
+        </div>
+        {!imageOptions && task}
       </div>
-      <div className="ml-auto flex shrink-0 items-center gap-1 composer-wide:gap-2">
+      <div
+        className={cn(
+          "ml-auto flex shrink-0 items-center gap-1 composer-wide:gap-2",
+          imageOptions && "@max-[22rem]/composer:gap-0",
+        )}
+      >
         <ComposerModelPickerSlot signals={signals} iconOnly={imageMode} />
         <MicButton signals={signals} />
         <ComposerSendControl signals={signals} actions={actions} />
@@ -4131,11 +3753,15 @@ function ComposerIdleControls({
 
 function ComposerFooter({
   signals,
-  children,
+  actions,
 }: {
   signals: ComposerSignals;
-  children: ReactNode;
+  actions: ComposerActions;
 }) {
+  const imageMode = useGet(signals.create.mode$) === "image";
+  const switches = useLastResolved(featureSwitches$);
+  const imageOptions =
+    imageMode && !!switches?.[FeatureSwitchKey.ComposerImageCategories];
   const { t } = useTranslation();
   const voiceDraftLoadable = useLastLoadable(signals.voice.state$);
   const voiceDraft =
@@ -4161,13 +3787,16 @@ function ComposerFooter({
   return (
     <div
       className={cn(
-        // One row that wraps. A control that does not fit takes the next line
-        // instead of pressing on the one beside it, so the footer has no width
-        // at which it has to be told to squeeze its gaps and padding shut.
+        // The Image controls share a line with Add and shrink to icons before
+        // the other actions would wrap. Projects keep a separate line.
         "flex shrink-0 flex-wrap items-center gap-1 composer-wide:gap-2",
         // The tray sits 12px from the card on three sides: the card's 24px
         // radius minus the tray's 12px keeps both corners concentric.
-        activeVoiceDraftStatus ? "p-3" : "px-4 pb-4 pt-1",
+        activeVoiceDraftStatus
+          ? "p-3"
+          : imageOptions
+            ? "gap-0 px-2 pb-4 pt-1 composer-wide:gap-2 composer-wide:px-4"
+            : "px-4 pb-4 pt-1",
       )}
     >
       <VoiceDraftFooter
@@ -4187,7 +3816,11 @@ function ComposerFooter({
             : voiceDraft?.message
         }
       >
-        {children}
+        <ComposerIdleControls
+          signals={signals}
+          actions={actions}
+          imageOptions={imageOptions}
+        />
       </VoiceDraftFooter>
     </div>
   );
@@ -4307,9 +3940,11 @@ function ComposerCard({
           {/* Voice trays share 8px/12px outer spacing so their surfaces stay
               aligned through handoff; the live tray's discard button sits in
               its own 4px start padding. */}
-          <ComposerFooter key={signals.voice.key} signals={signals}>
-            <ComposerIdleControls signals={signals} actions={actions} />
-          </ComposerFooter>
+          <ComposerFooter
+            key={signals.voice.key}
+            signals={signals}
+            actions={actions}
+          />
         </div>
       </CardContent>
     </Card>
@@ -4322,7 +3957,6 @@ export function ChatComposer({
   layout = "default",
   discovery,
 }: ChatComposerProps) {
-  const picker = useLastResolved(computersEnabled$) === true;
   const setLifecycleRef = useSet(signals.setLifecycleRef$);
   const paidNotice = useComposerPaidToolNotice(signals);
   const modelNotice =
@@ -4341,11 +3975,9 @@ export function ChatComposer({
       >
         {paidNotice}
         {modelNotice}
-        {picker && discovery}
-        {showPendingItems && (
-          <PendingItemsStrip signals={signals} picker={picker} />
-        )}
-        {!picker && discovery}
+        {discovery}
+        {showPendingItems && <PendingItemsStrip signals={signals} />}
+
         <ComposerCard signals={signals} layout={layout} />
         <ImageAnnotationEditor signals={signals.imageAnnotation} />
       </div>

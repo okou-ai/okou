@@ -178,24 +178,6 @@ final class NotificationService {
     ensureNotificationStateRefresh()
   }
 
-  /// Called by foreground view tasks; receipt uploads never hold an NSE alert.
-  func flushPrefetchReports() async {
-    guard let workspace else { return }
-    do {
-      for receipt in try await workspace.sync.pendingPrefetchReports() {
-        guard !Task.isCancelled, self.workspace?.scopeID == workspace.scopeID else { return }
-        guard await workspace.client.reportNotificationPrefetch(receipt.report) else { return }
-        try Task.checkCancellation()
-        guard self.workspace?.scopeID == workspace.scopeID else { return }
-        try await workspace.sync.acknowledgePrefetchReport(receipt.id)
-      }
-    } catch {
-      log.info(
-        "event=notifications.prefetch.receipts.flush.failed error_domain=\((error as NSError).domain, privacy: .public) error_code=\((error as NSError).code) error=\(error.localizedDescription, privacy: .private)"
-      )
-    }
-  }
-
   func enable() async {
     do {
       guard let workspace else { return }
@@ -606,20 +588,11 @@ final class NotificationService {
       destination.workspaceId == workspace.workspaceID, !Task.isCancelled
     else { return false }
     let generation = generation
-    let started = ContinuousClock.now
     do {
-      let receipt = try await workspace.sync.prefetchNotification(
-        threadID: destination.threadId, runID: destination.runId)
+      try await workspace.sync.prefetchNotification(threadID: destination.threadId)
       try Task.checkCancellation()
       guard self.generation == generation else { return false }
       didSynchronize?(destination.threadId)
-      let elapsed = started.duration(to: .now).components
-      await workspace.client.reportNotificationPrefetch(
-        NotificationPrefetchReport(
-          notificationId: destination.notificationId, threadId: destination.threadId,
-          runId: destination.runId, source: "app", outcome: "saved",
-          durationMs: Int(elapsed.seconds * 1000 + elapsed.attoseconds / 1_000_000_000_000_000),
-          lastSeqId: receipt.lastSeqID, containsRun: receipt.containsRun))
       return true
     } catch {
       log.error(

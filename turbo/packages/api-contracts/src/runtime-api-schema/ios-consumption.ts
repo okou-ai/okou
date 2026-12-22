@@ -1,35 +1,64 @@
 import { readdir, readFile } from "node:fs/promises";
 import { join, relative } from "node:path";
-import { iosClientContracts } from "./ios-routes";
+import { iosRouteBindings } from "./ios-routes";
+import {
+  buildRuntimeApiSchemaDocument,
+  type RuntimeApiRouteSnapshot,
+} from "./schema";
 
 interface Token {
   readonly kind: "word" | "string" | "symbol";
   readonly value: string;
   readonly offset: number;
+  readonly interpolations?: readonly string[];
 }
 
-interface IosConsumptionFinding {
+interface Location {
   readonly file: string;
   readonly line: number;
+}
+
+interface IosConsumptionFinding extends Location {
   readonly problem: string;
+}
+
+interface RouteUsage {
+  readonly method: string;
+  readonly path: string;
+  readonly locations: Location[];
 }
 
 const parameter = "\0";
 
 /** Every first-party Swift call must name an inventoried method/path explicitly. */
-export async function checkIosConsumption(
+export async function scanIosConsumption(
   root: string,
-): Promise<readonly IosConsumptionFinding[]> {
+  inventory: readonly RuntimeApiRouteSnapshot[] = buildRuntimeApiSchemaDocument(
+    undefined,
+    iosRouteBindings,
+  ).routes,
+) {
+  const routes: RouteUsage[] = inventory.map(({ method, path }) => {
+    return { method, path, locations: [] };
+  });
+  const findings: IosConsumptionFinding[] = [];
   const files = await swiftFiles(join(root, "ios"));
   if (files.length === 0)
-    return [{ file: "ios", line: 1, problem: "No iOS Swift sources found." }];
-  const findings: IosConsumptionFinding[] = [];
+    findings.push({
+      file: "ios",
+      line: 1,
+      problem: "No iOS Swift sources found.",
+    });
   for (const file of files) {
     findings.push(
-      ...checkSource(relative(root, file), await readFile(file, "utf8")),
+      ...checkSource(
+        relative(root, file),
+        await readFile(file, "utf8"),
+        routes,
+      ),
     );
   }
-  return findings;
+  return { findings, routes };
 }
 
 async function swiftFiles(directory: string): Promise<string[]> {
@@ -57,16 +86,22 @@ type Call =
       readonly problem: string;
     };
 
-function checkSource(file: string, source: string): IosConsumptionFinding[] {
+function checkSource(
+  file: string,
+  source: string,
+  routes: RouteUsage[],
+): IosConsumptionFinding[] {
   const tokens = tokenize(source);
   const findings: IosConsumptionFinding[] = [];
   const consumed = new Set<Token>();
-  const report = (token: Token, problem: string) => {
-    findings.push({
+  const location = (token: Token) => {
+    return {
       file,
       line: source.slice(0, token.offset).split("\n").length,
-      problem,
-    });
+    };
+  };
+  const report = (token: Token, problem: string) => {
+    findings.push({ ...location(token), problem });
   };
   for (let index = 0; index < tokens.length; index++) {
     const call = readCall(file, tokens, index);
@@ -78,21 +113,33 @@ function checkSource(file: string, source: string): IosConsumptionFinding[] {
     }
     if (call.path.value.includes("\uFFFD")) {
       report(call.path, "Use unescaped API path text.");
+      continue;
+    }
+    const segments = call.path.value.split("/");
+    const matches = routes.filter((route) => {
+      return route.method === call.method && matchesPath(route.path, segments);
+    });
+    const label =
+      call.method + " " + call.path.value.replaceAll(parameter, "{parameter}");
+    if (matches.length === 0) {
+      report(call.path, label + " is not in runtime-api-schema/ios-routes.ts.");
+    } else if (matches.length > 1) {
+      report(call.path, label + " matches multiple iOS API routes.");
     } else if (
-      !iosClientContracts.some(({ route }) => {
-        return (
-          route.method === call.method &&
-          matchesPath(route.path, call.path.value)
-        );
-      })
+      canSelectLiteral(
+        routes,
+        call.method,
+        segments,
+        call.path.interpolations ?? [],
+      )
     ) {
       report(
         call.path,
-        call.method +
-          " " +
-          call.path.value.replaceAll(parameter, "{parameter}") +
-          " is not in runtime-api-schema/ios-routes.ts.",
+        label +
+          " may select a literal endpoint. Use an ID or slug reference or enumerate endpoint choices.",
       );
+    } else {
+      matches[0]!.locations.push(location(call.path));
     }
   }
   for (const [index, token] of tokens.entries()) {
@@ -188,19 +235,48 @@ function isUnboundPath(
   );
 }
 
-function matchesPath(declared: unknown, consumed: string): boolean {
-  if (typeof declared !== "string") return false;
+function matchesPath(declared: string, actual: readonly string[]): boolean {
   const expected = declared.split("/");
-  const actual = consumed.split("/");
   return (
     expected.length === actual.length &&
     expected.every((segment, index) => {
-      const value = actual[index]!;
-      return segment.startsWith(":")
-        ? value.length > 0 && !value.includes("?") && !value.includes("#")
-        : segment === value;
+      return (segment.startsWith(":") ? parameter : segment) === actual[index];
     })
   );
+}
+
+// Where a parameter competes with a literal, require a direct ID or slug
+// reference. An arbitrary selector could hide e.g. "snapshot" behind ":id".
+function canSelectLiteral(
+  routes: readonly RouteUsage[],
+  method: string,
+  segments: readonly string[],
+  interpolations: readonly string[],
+): boolean {
+  if (!interpolations.length) return false;
+  return routes.some((route) => {
+    if (route.method !== method) return false;
+    const parts = route.path.split("/");
+    if (parts.length !== segments.length) return false;
+    let index = 0;
+    let selector = false;
+    for (const [i, segment] of segments.entries()) {
+      if (segment !== parameter) {
+        if (segment !== parts[i]) return false;
+        continue;
+      }
+      const expression = interpolations[index++]!;
+      if (
+        !parts[i]!.startsWith(":") &&
+        !/^(?:[a-zA-Z_]\w*\.)*(?:id|slug|[a-zA-Z_]\w*(?:ID|Id|Slug))$/u.test(
+          expression,
+        )
+      ) {
+        selector = true;
+      }
+    }
+    return selector;
+  });
 }
 
 function argumentsAt(tokens: readonly Token[], open: number): Token[][] {
@@ -237,7 +313,12 @@ function tokenize(source: string): Token[] {
       const quote = /^(#*)("{3}|")/u.exec(source.slice(offset));
       if (quote) {
         const literal = quoted(source, offset, quote[1]!, quote[2]!);
-        tokens.push({ kind: "string", value: literal.value, offset });
+        tokens.push({
+          kind: "string",
+          value: literal.value,
+          interpolations: literal.interpolations,
+          offset,
+        });
         offset = literal.end;
       } else {
         const word = /^[A-Za-z_][A-Za-z_0-9]*/u.exec(source.slice(offset))?.[0];
@@ -273,17 +354,19 @@ function quoted(
   start: number,
   hashes: string,
   delimiter: string,
-): { value: string; end: number } {
+): { value: string; end: number; interpolations: string[] } {
   const escape = "\\" + hashes;
   const close = delimiter + hashes;
   let offset = start + hashes.length + delimiter.length;
   let value = "";
+  const interpolations: string[] = [];
   while (offset < source.length) {
     if (source.startsWith(close, offset))
-      return { value, end: offset + close.length };
+      return { value, end: offset + close.length, interpolations };
     if (source.startsWith(escape + "(", offset)) {
       let depth = 1;
       offset += escape.length + 1;
+      const startExpression = offset;
       while (offset < source.length && depth > 0) {
         const nested = /^(#*)("{3}|")/u.exec(source.slice(offset));
         if (nested) offset = quoted(source, offset, nested[1]!, nested[2]!).end;
@@ -295,6 +378,7 @@ function quoted(
           offset++;
         }
       }
+      interpolations.push(source.slice(startExpression, offset - 1).trim());
       value += parameter;
     } else if (source.startsWith(escape, offset)) {
       // Paths must not hide separators or endpoint names in escape sequences.
@@ -305,5 +389,5 @@ function quoted(
       offset++;
     }
   }
-  return { value, end: offset };
+  return { value, end: offset, interpolations };
 }

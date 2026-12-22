@@ -97,12 +97,13 @@ final class WorkspaceSynchronization {
     realtime?.stop()
     realtime = nil
     defer {
+      list.discardStartupList(for: generation)
       if Task.isCancelled, startupGeneration == generation {
         realtime?.stop()
         realtime = nil
       }
     }
-    async let cachedList: Void = list.restoreCached()
+    async let cachedList: Void = list.restoreCached(forStartup: generation)
     async let cachedProjects: Void = projects.restore()
     async let cachedDraft = workspace.readWorkspaceDraft()
     await cachedList
@@ -213,6 +214,8 @@ final class WorkspaceSynchronization {
     }
     if invalidation == .realtimeGap {
       projectBootstrap?.requireRecoveryRead()
+      workspace?.newComposer.recoverDraftSubscription()
+      for conversation in conversations.values { conversation.composer.recoverDraftSubscription() }
     } else if invalidation == .realtimeResume {
       projectBootstrap?.resumeContinuously()
     }
@@ -231,7 +234,7 @@ final class WorkspaceSynchronization {
       add(.models)
       add(.projects)
       add(.integrations)
-    case .draft(let id): workspace?.refreshDraft(id)
+    case .draft(let id, let version): workspace?.refreshDraft(id, version: version)
     case .threadList:
       add(.chats)
       add(.models)

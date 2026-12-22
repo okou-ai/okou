@@ -95,6 +95,7 @@ export function mockBrowserCdp(
   const detached: string[] = [];
   const retiredSessions = new Set<string>();
   const sessionTargets = new Map<string, string>();
+  const loaders = new Map<string, number>();
   const sessionPeers = new Map<string, BrowserWebSocketPeer>();
   const discoveryPeers = new Set<BrowserWebSocketPeer>();
   const capturing = new Set<string>();
@@ -529,6 +530,13 @@ export function mockBrowserCdp(
     return { result: {} };
   }
 
+  function isCaptureClock(request: BrowserRequest) {
+    return (
+      request.params?.contextId !== undefined &&
+      request.params.awaitPromise === true
+    );
+  }
+
   function runtimeResult(request: BrowserRequest): unknown {
     if (request.method === "Runtime.addBinding") {
       bindings.add(request.sessionId!);
@@ -569,7 +577,7 @@ export function mockBrowserCdp(
           expression.includes("doc.activeElement") &&
           expression.includes("offsetX:")
             ? { type: "object", value: focusedEditing }
-            : expression.includes("const fence =")
+            : isCaptureClock(request)
               ? { type: "object", value: { fence: 1000, now: 1001 } }
               : expression.includes("devicePixelRatio")
                 ? { type: "object", value: { ...viewport, dpr: 1 } }
@@ -581,12 +589,14 @@ export function mockBrowserCdp(
 
   function navigate(sessionId: string | undefined, url: string) {
     const target = targetForSession(sessionId);
+    const loader = (loaders.get(target.targetId) ?? 0) + 1;
+    loaders.set(target.targetId, loader);
     target.url = url;
     delete target.pendingUrl;
     target.title = url === "about:blank" ? url : new URL(url).hostname;
     event(
       "Page.frameNavigated",
-      { frame: { id: "example-frame", loaderId: "navigated-loader", url } },
+      { frame: { id: "example-frame", loaderId: `loader-${loader}`, url } },
       sessionId,
     );
     event("Target.targetInfoChanged", {
@@ -653,12 +663,13 @@ export function mockBrowserCdp(
         return {};
       }
       case "Page.getFrameTree": {
+        const target = targetForSession(request.sessionId);
         return {
           frameTree: {
             frame: {
               id: "example-frame",
-              loaderId: "example-loader",
-              url: targetForSession(request.sessionId).url,
+              loaderId: `loader-${loaders.get(target.targetId) ?? 0}`,
+              url: target.url,
             },
           },
         };
@@ -785,6 +796,9 @@ export function mockBrowserCdp(
   function heldReplyKey(request: BrowserRequest) {
     let receiptKey = request.method;
     if (request.method === "Runtime.evaluate") {
+      if (isCaptureClock(request) && heldReplies.has("capture-clock")) {
+        return "capture-clock";
+      }
       const { expression } = object({ expression: string() }).parse(
         request.params,
       );

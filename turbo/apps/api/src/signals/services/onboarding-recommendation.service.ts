@@ -32,13 +32,18 @@ import { optionalEnv } from "../../lib/env";
 import { logger } from "../../lib/log";
 import { nowDate } from "../../lib/time";
 import { db$, writeDb$ } from "../external/db";
-import { publishOnboardingRecommendationChangedSafely } from "../external/realtime";
+import { publishOnboardingRecommendationChangedSafely$ } from "../external/realtime";
 import { OPENROUTER_TEXT_MODEL } from "../external/openrouter-models";
 import {
   generateOpenRouterText,
   type OpenRouterTextMessage,
 } from "../external/openrouter-text";
-import { safeJsonParse, settle } from "../utils";
+import {
+  awaitWithSignal,
+  safeJsonParse,
+  settle,
+  settleIncludingAbort,
+} from "../utils";
 import {
   claimBackgroundJob$,
   enqueueBackgroundJob$,
@@ -75,7 +80,10 @@ import {
 const L = logger("onboarding-recommendation.service");
 const JOB_KIND = "onboarding-recommendation";
 const JOB_HANDLER_VERSION = 1;
-const JOB_ATTEMPT_TIMEOUT_MS = 45_000;
+// Cloudflare gives waitUntil 30s. Reserve 5s for settlement and leave 5s of headroom.
+const JOB_ATTEMPT_TIMEOUT_MS = 20_000;
+export const ONBOARDING_RECOMMENDATION_WORK_TIMEOUT_MS =
+  JOB_ATTEMPT_TIMEOUT_MS + 5000;
 const TERMINAL_RETENTION_MS = 7 * 24 * 60 * 60 * 1000;
 const GENERATION_MODEL = OPENROUTER_TEXT_MODEL;
 const ACCESS_TOKEN_REFRESH_BUFFER_MS = 60_000;
@@ -712,6 +720,7 @@ const runAndCompleteJobAttempt$ = command(
     job: ClaimedBackgroundJob,
     signal: AbortSignal,
   ): Promise<void> => {
+    signal.throwIfAborted();
     const recommendation = await set(runJob$, job, signal);
     signal.throwIfAborted();
     const completion = await settle(
@@ -734,40 +743,6 @@ const runAndCompleteJobAttempt$ = command(
         "Onboarding recommendation lease expired after generation",
       );
     }
-  },
-);
-
-const settleJobAttempt$ = command(
-  async (
-    { set },
-    job: ClaimedBackgroundJob,
-    signal: AbortSignal,
-  ): Promise<void> => {
-    const attempt = await settle(
-      set(runAndCompleteJobAttempt$, job, signal),
-      signal,
-    );
-    signal.throwIfAborted();
-    if (attempt.ok) {
-      await publishOnboardingRecommendationChangedSafely(job);
-      signal.throwIfAborted();
-      return;
-    }
-    const errorMessage =
-      attempt.error instanceof Error
-        ? attempt.error.message
-        : "Onboarding recommendation attempt failed";
-    const persistenceSignal = AbortSignal.timeout(5000);
-    await set(
-      transitionBackgroundJob$,
-      job,
-      { kind: "fail", error: errorMessage },
-      persistenceSignal,
-    );
-    signal.throwIfAborted();
-    persistenceSignal.throwIfAborted();
-    await publishOnboardingRecommendationChangedSafely(job);
-    signal.throwIfAborted();
   },
 );
 
@@ -872,6 +847,11 @@ export const executeOnboardingRecommendationWork$ = command(
     signal: AbortSignal,
   ): Promise<void> => {
     signal.throwIfAborted();
+    // Count claim time against the attempt, but retain the lease for failure writes.
+    const attemptSignal = AbortSignal.any([
+      signal,
+      AbortSignal.timeout(JOB_ATTEMPT_TIMEOUT_MS),
+    ]);
     const job = await set(
       claimBackgroundJob$,
       {
@@ -885,11 +865,24 @@ export const executeOnboardingRecommendationWork$ = command(
     if (!job) {
       return;
     }
-    await set(
-      settleJobAttempt$,
-      job,
-      AbortSignal.any([signal, AbortSignal.timeout(JOB_ATTEMPT_TIMEOUT_MS)]),
+    const attempt = await settleIncludingAbort(
+      awaitWithSignal(
+        set(runAndCompleteJobAttempt$, job, attemptSignal),
+        attemptSignal,
+      ),
     );
+    signal.throwIfAborted();
+    if (!attempt.ok) {
+      const error = attemptSignal.aborted
+        ? "Onboarding recommendation timed out"
+        : attempt.error instanceof Error
+          ? attempt.error.message
+          : "Onboarding recommendation attempt failed";
+      await set(transitionBackgroundJob$, job, { kind: "fail", error }, signal);
+      signal.throwIfAborted();
+    }
+    await set(publishOnboardingRecommendationChangedSafely$, job);
+    signal.throwIfAborted();
   },
 );
 

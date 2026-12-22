@@ -1631,8 +1631,10 @@ async fn activate_fresh_sandbox(
                 run_id = %context.run_id,
                 sandbox_id = %sandbox_id,
                 source_ip,
-                query_observed = observation.query_observed,
-                result_observed = observation.result_observed,
+                query_count = observation.query_count,
+                result_count = observation.result_count,
+                query_observed = observation.query_count > 0,
+                result_observed = observation.result_count > 0,
                 scan_status = observation.status.as_str(),
                 dns_drain_status = network_log_observation.drain_status("dns"),
                 kmsg_drain_status = network_log_observation.drain_status("kmsg"),
@@ -2015,10 +2017,14 @@ async fn execute_prepared_sandbox_attempt_with_process_cancel_timeouts(
         prepared_guest_runtime,
     } = run;
     let cleanup_cancel = inputs.controls.cancel.clone();
-    let guest_rpc = config
-        .guest_rpc
-        .as_ref()
-        .and_then(|runtime| runtime.install(sandbox.as_ref(), context, &cleanup_cancel));
+    let guest_rpc = config.guest_rpc.as_ref().and_then(|runtime| {
+        runtime.install(
+            sandbox.as_ref(),
+            context,
+            &cleanup_cancel,
+            &inputs.controls.hard_cancel,
+        )
+    });
     let _activity_reader_guard = config.active_runs.as_ref().and_then(|active_runs| {
         let run_id_str = context.run_id.to_string();
         let reader = sandbox.activity_reader(&run_id_str)?;

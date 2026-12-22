@@ -35,16 +35,12 @@ import {
 } from "drizzle-orm";
 import { badRequestMessage, conflict, notFound } from "../../lib/error";
 import { isUniqueViolation, safeSqlStateCode } from "../../lib/pg-errors";
-import { now, nowDate } from "../../lib/time";
+import { nowDate } from "../../lib/time";
 import { alias, QueryBuilder, type AnyPgColumn } from "drizzle-orm/pg-core";
 import { db$, writeDb$ } from "../external/db";
-import { publishPersonalModelProvidersChangedSafely } from "../external/realtime";
+import { publishPersonalModelProvidersChangedSafely$ } from "../external/realtime";
 import { settle } from "../utils";
-import {
-  claudeCodeUsageRetryAfterMs,
-  fetchClaudeCodeProfileMetadata,
-} from "./claude-code-usage.service";
-import { invalidateCodexResetCreditExpiry } from "./codex-reset-credit-expiry.service";
+import { fetchClaudeCodeProfileMetadata } from "./claude-code-profile.service";
 import {
   decryptStoredSecretValue,
   encryptStoredSecretValue,
@@ -150,9 +146,12 @@ export function accountResponse(account: AccountRow): ModelProviderResponse {
     workspaceName: account.hideAccountIdentity ? null : account.workspaceName,
     planType: account.planType,
     subscriptionResetSupported: type === CODEX_TYPE,
-    subscriptionResetPeriod: account.subscriptionResetPeriod,
+    subscriptionResetPeriod:
+      type === CLAUDE_CODE_TYPE ? null : account.subscriptionResetPeriod,
     subscriptionNextResetAt:
-      account.subscriptionNextResetAt?.toISOString() ?? null,
+      type === CLAUDE_CODE_TYPE
+        ? null
+        : (account.subscriptionNextResetAt?.toISOString() ?? null),
     needsReconnect: account.needsReconnect,
     lastRefreshErrorCode: account.lastRefreshErrorCode,
     createdAt: account.createdAt.toISOString(),
@@ -395,33 +394,6 @@ function planAccountMutation(args: {
   };
 }
 
-function affectedCodexExpiryBindings(
-  args: Parameters<typeof selectMutationTarget>[0],
-): (string | null)[] {
-  if (args.type !== CODEX_TYPE) {
-    return [];
-  }
-  const selected = selectMutationTarget(args);
-  if (selected && "status" in selected) {
-    return [];
-  }
-  // Fence replaced/deleted rows even when reconnect changes upstream identity.
-  // Unrelated concrete accounts retain their values and Retry-After deadlines.
-  return [
-    null,
-    ...args.accounts
-      .filter((account) => {
-        return (
-          account.id === selected?.id ||
-          identityMatches(account, args.type, args.metadata)
-        );
-      })
-      .map((account) => {
-        return account.id;
-      }),
-  ];
-}
-
 type UpsertPersonalAccountArgs = {
   readonly authSession?: DeviceAuthSessionPublication;
   readonly orgId: string;
@@ -458,25 +430,7 @@ async function resolveConnectionIdentityMetadata(
     signal,
   );
   signal.throwIfAborted();
-  if (profile.ok) {
-    return profile.value;
-  }
-  const usageRetryAfterMs = claudeCodeUsageRetryAfterMs(profile.error, now());
-  return usageRetryAfterMs !== undefined
-    ? { subscriptionUsageCache: { usageRetryAfterMs } }
-    : undefined;
-}
-
-function invalidateAccountExpiry(
-  args: { readonly orgId: string; readonly userId: string },
-  bindings: ReadonlySet<string | null>,
-) {
-  for (const binding of bindings) {
-    invalidateCodexResetCreditExpiry(
-      { orgId: args.orgId, userId: args.userId },
-      { binding },
-    );
-  }
+  return profile.ok ? profile.value : undefined;
 }
 
 interface PreparedPersonalAccountPublication {
@@ -527,10 +481,6 @@ function preparedPersonalAccountPublication(
       encryptedSecrets: args.encryptedSecrets,
       ...(args.authSession ? { authSession: args.authSession } : {}),
     } satisfies PreparedPersonalAccountPublication,
-    expiryBindings: affectedCodexExpiryBindings({
-      ...args,
-      accounts: hydrated,
-    }),
   };
 }
 
@@ -1025,17 +975,12 @@ export const upsertPersonalModelProviderAccount$ = command(
       provider,
       accounts,
     );
-    const expiryBindings = new Set<string | null>(
-      "status" in prepared.publication.plan ? [] : prepared.expiryBindings,
-    );
     const result = await withAccountConflict(
       set(commitPersonalAccountPublication$, prepared.publication),
-    ).finally(() => {
-      invalidateAccountExpiry(args, expiryBindings);
-    });
+    );
     signal.throwIfAborted();
     if (!("status" in result)) {
-      await publishPersonalModelProvidersChangedSafely(args);
+      await set(publishPersonalModelProvidersChangedSafely$, args);
       signal.throwIfAborted();
     }
     return result;
@@ -1199,7 +1144,7 @@ export const activatePersonalModelProviderAccount$ = command(
       return conflict(ACCOUNT_CONFLICT_MESSAGE);
     }
     const result = accountResponse(account);
-    await publishPersonalModelProvidersChangedSafely(args);
+    await set(publishPersonalModelProvidersChangedSafely$, args);
     signal.throwIfAborted();
     return result;
   },

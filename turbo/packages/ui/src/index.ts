@@ -159,7 +159,9 @@ export { Tabs, TabsList, TabsTrigger, TabsContent } from "./components/ui/tabs";
 export { Textarea } from "./components/ui/textarea";
 export { ShortcutTooltipGroup } from "./components/ui/shortcut-tooltip-group";
 export {
+  SharedTooltipProvider,
   Tooltip,
+  TooltipHint,
   TooltipTrigger,
   TooltipContent,
   TooltipProvider,

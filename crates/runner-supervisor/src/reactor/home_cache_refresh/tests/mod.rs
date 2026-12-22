@@ -77,6 +77,52 @@ async fn publish(cache: &HomeImageCache, paths: &RunnerPaths, reuse_key: &str) -
     runner_host::paths::scoped_home_image_cache_key("group", "vm0/default", reuse_key, 1024 * 1024)
 }
 
+#[tokio::test]
+async fn startup_reconciliation_does_not_repeat_the_inventory_warning() {
+    let (dir, home, mut refresh, cache) = fixture();
+    let paths = RunnerPaths::new(dir.path().join("runner"));
+    let busy = publish(&cache, &paths, "busy").await;
+    let available = publish(&cache, &paths, "available").await;
+    let metadata = cache.entry_paths(&available).metadata();
+    let mut raw: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(&metadata).unwrap()).unwrap();
+    raw.as_object_mut().unwrap().remove("business");
+    std::fs::write(metadata, serde_json::to_vec(&raw).unwrap()).unwrap();
+    let _lock = runner_host::lock::acquire(home_image_cache_lock_path(&home.locks_dir(), &busy))
+        .await
+        .unwrap();
+
+    let ((), events) = tracing_test_support::capture_future_events(async {
+        let initial = crate::heartbeat::refresh_initial_home_cache_snapshot(
+            &refresh.context.snapshot,
+            Some(&cache),
+            &refresh.context.profiles,
+        )
+        .await;
+        assert!(initial.locked_commit_keys.contains(&busy));
+        refresh
+            .bootstrap(HomeCacheChange {
+                observed_at: Instant::now(),
+                dirty_cache_keys: initial.locked_commit_keys,
+                requires_full_reconcile: true,
+            })
+            .await;
+    })
+    .await;
+    assert_eq!(cache.held_state_root_scan_count(), 2);
+    assert_eq!(
+        refresh.context.snapshot.loaded_home_cache_snapshot().states[0].reuse_key,
+        "available"
+    );
+    let missing: Vec<_> = events
+        .iter()
+        .filter(|event| event.fields.get("reason").is_some_and(|r| r == "missing"))
+        .collect();
+    assert_eq!(missing.len(), 1);
+    assert_eq!(missing[0].fields["count"], "1");
+    refresh.drain().await.unwrap();
+}
+
 async fn retry_round(refresh: &mut HomeCacheRefresh) -> Option<HomeCacheChange> {
     if refresh.task.is_some() {
         return step(refresh).await;

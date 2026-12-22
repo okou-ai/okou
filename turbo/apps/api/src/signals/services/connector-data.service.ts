@@ -86,7 +86,7 @@ import {
   connectorRuntimeSlugSelectionFromRows,
   connectorRuntimeSlugSelectionReadPlan,
 } from "./connector-catalog-slug-source.service";
-import { publishBuiltinConnectorInvalidationAfterCommit } from "./connector-client-invalidation.service";
+import { publishBuiltinConnectorInvalidationAfterCommit$ } from "./connector-client-invalidation.service";
 import {
   resolveConnectorConnectionMutation$,
   type ConnectorConnectionMutationArgs,
@@ -106,6 +106,11 @@ import {
   encryptStoredSecretValue,
 } from "./crypto.utils";
 import { userFeatureSwitchContext } from "./feature-switches.service";
+import { isGmailConnector } from "@okouai/connectors/connector-catalog/artifacts/tool-policy";
+import {
+  gmailFilterScopeEnabled,
+  oauthRequestMethod,
+} from "./connector-oauth-request.service";
 import {
   prepareGoogleCalendarWatchStopForConnector$,
   stopPreparedGoogleCalendarWatches,
@@ -401,59 +406,70 @@ function throwCapturedAbort(error: unknown): void {
   }
 }
 
-async function finalizeConnectorStateChangeAfterCommit(
-  args: {
-    readonly orgId: string;
-    readonly userId: string;
-    readonly connectorSlug: ConnectorSlug;
-    readonly pendingTokenRevoke: PendingBuiltinConnectorTokenRevoke | null;
-    readonly postCommitAbort: unknown;
-  },
+/**
+ * Provider revocation is best-effort; local cleanup still owns visible state.
+ * Returns the abort it observed, or null, so clients can be notified first.
+ */
+async function revokePendingConnectorToken(
+  pending: PendingBuiltinConnectorTokenRevoke,
   signal: AbortSignal,
-): Promise<void> {
-  let postCommitAbort = args.postCommitAbort;
-  if (args.pendingTokenRevoke) {
-    const pending = args.pendingTokenRevoke;
-    // Provider revocation is best-effort; local cleanup still owns visible state.
-    const revoked = await settleIncludingAbort(
-      bestEffort(
-        revokeConnectorAuthMethodAccessTokenWithMethod(
-          {
-            connectorSlug: pending.runtimeMethod.connectorSlug,
-            authMethodId: pending.runtimeMethod.authMethodId,
-            method: pending.runtimeMethod.method,
-            readEnv: optionalEnv,
-            loadInputs: () => {
-              return decryptConnectorRevokeInputs({
-                encryptedInputs: pending.encryptedInputs,
-                featureSwitchContext: pending.featureSwitchContext,
-              });
-            },
+): Promise<unknown> {
+  const revoked = await settleIncludingAbort(
+    bestEffort(
+      revokeConnectorAuthMethodAccessTokenWithMethod(
+        {
+          connectorSlug: pending.runtimeMethod.connectorSlug,
+          authMethodId: pending.runtimeMethod.authMethodId,
+          method: pending.runtimeMethod.method,
+          readEnv: optionalEnv,
+          loadInputs: () => {
+            return decryptConnectorRevokeInputs({
+              encryptedInputs: pending.encryptedInputs,
+              featureSwitchContext: pending.featureSwitchContext,
+            });
           },
-          signal,
-        ),
+        },
+        signal,
       ),
-    );
-    if (!revoked.ok) {
-      postCommitAbort ??= revoked.error;
-    }
-    if (signal.aborted) {
-      postCommitAbort ??= signal.reason;
-    }
-  }
-
-  await publishBuiltinConnectorInvalidationAfterCommit(
-    {
-      orgId: args.orgId,
-      userId: args.userId,
-      connectorSlug: args.connectorSlug,
-      ...(postCommitAbort === null
-        ? {}
-        : { previouslyCapturedAbort: { reason: postCommitAbort } }),
-    },
-    signal,
+    ),
   );
+  if (!revoked.ok) {
+    return revoked.error;
+  }
+  return signal.aborted ? signal.reason : null;
 }
+
+const finalizeConnectorStateChangeAfterCommit$ = command(
+  async (
+    { set },
+    args: {
+      readonly orgId: string;
+      readonly userId: string;
+      readonly connectorSlug: ConnectorSlug;
+      readonly pendingTokenRevoke: PendingBuiltinConnectorTokenRevoke | null;
+      readonly postCommitAbort: unknown;
+    },
+    signal: AbortSignal,
+  ): Promise<void> => {
+    const revokeAbort = args.pendingTokenRevoke
+      ? await revokePendingConnectorToken(args.pendingTokenRevoke, signal)
+      : null;
+    const postCommitAbort = args.postCommitAbort ?? revokeAbort;
+
+    await set(
+      publishBuiltinConnectorInvalidationAfterCommit$,
+      {
+        orgId: args.orgId,
+        userId: args.userId,
+        connectorSlug: args.connectorSlug,
+        ...(postCommitAbort === null
+          ? {}
+          : { previouslyCapturedAbort: { reason: postCommitAbort } }),
+      },
+      signal,
+    );
+  },
+);
 function prepareManualGrantConnect(
   runtimeMethod: ConnectorRuntimeMethod,
   values: Readonly<Record<string, string>>,
@@ -917,7 +933,8 @@ export const deleteBuiltinConnectorAccountAndPublish$ = command(
         return stopPreparedGoogleFormsWatches(formsCleanup, signal);
       }, signal);
     }
-    await finalizeConnectorStateChangeAfterCommit(
+    await set(
+      finalizeConnectorStateChangeAfterCommit$,
       {
         orgId: args.orgId,
         userId: args.userId,
@@ -1180,7 +1197,8 @@ const completeLocalBuiltinConnection$ = command(
     if (committed.status !== "connected") {
       return committed;
     }
-    await finalizeConnectorStateChangeAfterCommit(
+    await set(
+      finalizeConnectorStateChangeAfterCommit$,
       {
         orgId: args.orgId,
         userId: args.userId,
@@ -1834,7 +1852,8 @@ export const finalizeBuiltinConnectorTokenConnection$ = command(
         signal,
       );
     postCommitAbort ??= automationCleanupAbort;
-    await finalizeConnectorStateChangeAfterCommit(
+    await set(
+      finalizeConnectorStateChangeAfterCommit$,
       {
         orgId: prepared.orgId,
         userId: prepared.userId,
@@ -2096,6 +2115,7 @@ interface BuiltinConnectorScopeDiffScope {
 export function builtinConnectorScopeDiff(
   scope$: Computed<BuiltinConnectorScopeDiffScope>,
 ): Computed<Promise<ScopeDiffResponse | null>> {
+  const filters$ = gmailFilterScopeEnabled(scope$);
   return computed(async (get): Promise<ScopeDiffResponse | null> => {
     const args = get(scope$);
     const db = get(db$);
@@ -2112,7 +2132,10 @@ export function builtinConnectorScopeDiff(
     return connector === null
       ? null
       : connectorAuthMethodScopeDiff(
-          connector.runtimeMethod.method,
+          oauthRequestMethod(
+            connector.runtimeMethod,
+            isGmailConnector(args.connectorSlug) && (await get(filters$)),
+          ),
           connector.oauthRequestedScopes,
         );
   });
@@ -2126,11 +2149,14 @@ export const builtinConnectorSearch$ = command(
       readonly keyword: string | undefined;
       readonly limit: number | undefined;
       readonly custom: readonly SearchableConnector[];
-      readonly skillSlugs: ReadonlySet<string> | null;
+      readonly skillSlugs: ReadonlySet<string>;
     },
   ): Promise<BuiltinConnectorSearchResponse> => {
     const featureStates = getAllFeatureStates(args.features);
-    const catalog = await set(loadAcceptedSearchConnectorCatalogSnapshot$);
+    const catalog = await set(
+      loadAcceptedSearchConnectorCatalogSnapshot$,
+      args.keyword,
+    );
     return connectorCatalogSearchFromSnapshot({
       keyword: args.keyword,
       custom: args.custom,

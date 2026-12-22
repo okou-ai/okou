@@ -1679,7 +1679,11 @@ describe("internal Discord run callbacks", () => {
       await postDiscordMessage(context, dm);
       const execution = await runsApi.nextReceivedExecution(actor.runnerGroup);
 
-      expect(provider.typingChannels).toStrictEqual([provider.dmChannelId]);
+      await flushWaitUntilForTest();
+      const typingBeforeHeartbeat = [...provider.typingChannels];
+      expect(new Set(typingBeforeHeartbeat)).toStrictEqual(
+        new Set([provider.dmChannelId]),
+      );
       const channelCountBeforeHeartbeat = provider.channels.size;
 
       mockNow(start + 9000);
@@ -1692,7 +1696,7 @@ describe("internal Discord run callbacks", () => {
       await flushWaitUntilForTest();
 
       expect(provider.typingChannels).toStrictEqual([
-        provider.dmChannelId,
+        ...typingBeforeHeartbeat,
         provider.dmChannelId,
       ]);
       expect(provider.sentMessages).toHaveLength(0);
@@ -1795,6 +1799,12 @@ describe("internal Discord run callbacks", () => {
       expect(updateResponse.body.messages).toHaveLength(1);
       expect(updateResponse.body.messages[0]?.channelId).toBe(mention.id);
 
+      await flushWaitUntilForTest();
+      const typingBeforeHeartbeat = [...provider.typingChannels];
+      expect(new Set(typingBeforeHeartbeat)).toStrictEqual(
+        new Set([provider.guildChannelId]),
+      );
+
       mockNow(start + 9000);
       await webhooks.requestIntegrationHeartbeat(
         "discord",
@@ -1805,7 +1815,7 @@ describe("internal Discord run callbacks", () => {
       await flushWaitUntilForTest();
 
       expect(provider.typingChannels).toStrictEqual([
-        provider.guildChannelId,
+        ...typingBeforeHeartbeat,
         mention.id,
       ]);
 
@@ -2021,7 +2031,11 @@ describe("internal Discord run callbacks", () => {
         content: "Track typing through heartbeat and completion",
       });
 
-      expect(provider.typingChannels).toStrictEqual([thread.id]);
+      await flushWaitUntilForTest();
+      const typingBeforeHeartbeat = [...provider.typingChannels];
+      expect(new Set(typingBeforeHeartbeat)).toStrictEqual(
+        new Set([thread.id]),
+      );
 
       mockNow(start + 9000);
       const heartbeat = await webhooks.requestIntegrationHeartbeat(
@@ -2036,7 +2050,10 @@ describe("internal Discord run callbacks", () => {
         ok: true,
         active: true,
       });
-      expect(provider.typingChannels).toStrictEqual([thread.id, thread.id]);
+      expect(provider.typingChannels).toStrictEqual([
+        ...typingBeforeHeartbeat,
+        thread.id,
+      ]);
 
       await submitAssistantCompletion({
         runId: execution.runId,
@@ -2055,7 +2072,10 @@ describe("internal Discord run callbacks", () => {
       await flushWaitUntilForTest();
 
       expect(lateHeartbeat.body).toStrictEqual({ ok: true, active: false });
-      expect(provider.typingChannels).toStrictEqual([thread.id, thread.id]);
+      expect(provider.typingChannels).toStrictEqual([
+        ...typingBeforeHeartbeat,
+        thread.id,
+      ]);
     },
   );
 });

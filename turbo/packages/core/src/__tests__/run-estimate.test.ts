@@ -5,6 +5,7 @@ import {
   predictRunEstimate,
   runEstimateMinuteRange,
   type RunEstimateSample,
+  summarizeRunEstimateComplexity,
 } from "../run-estimate";
 
 const end = Date.UTC(2026, 11, 14);
@@ -28,6 +29,65 @@ function runs(
     return { ...values, completedAt };
   });
 }
+
+describe("run estimate complexity", () => {
+  const launch = {
+    ...sample,
+    completedAt: new Date(end - 86_400_000),
+    paramsVersion: "v1",
+    researchComplexity: "high" as const,
+    productionComplexity: null,
+    estimatedSeconds: 540,
+    estimatedCredits: 100,
+  };
+
+  it("scores both edges of the displayed band and strictly counts severe overruns", () => {
+    const { day, groups } = summarizeRunEstimateComplexity(
+      [
+        { ...launch, actualSeconds: 480, actualCredits: 80 },
+        { ...launch, actualSeconds: 600, actualCredits: 200 },
+        { ...launch, actualSeconds: 660, actualCredits: 201 },
+        { ...launch, actualSeconds: 661, actualCredits: 100 },
+      ],
+      end,
+    );
+    expect(day).toBe("2026-12-13");
+    const stats = {
+      samples: 4,
+      hits: 2,
+      overruns: 2,
+      overrunsOverMinute: 1,
+      creditsOverDouble: 1,
+      secondsError: 241,
+      absoluteSecondsError: 361,
+      creditsError: 181,
+      absoluteCreditsError: 221,
+    };
+    expect(groups).toMatchObject([
+      { ...stats, dimension: "research", level: "high" },
+      { ...stats, dimension: "production", level: null },
+    ]);
+  });
+
+  it("separates versions and skips image-only runs and adjacent days", () => {
+    const { groups } = summarizeRunEstimateComplexity(
+      [
+        launch,
+        { ...launch, paramsVersion: "v2" },
+        { ...launch, kind: "image" },
+        { ...launch, completedAt: new Date(end) },
+        { ...launch, completedAt: new Date(end - 86_400_001) },
+      ],
+      end,
+    );
+    expect(groups).toMatchObject([
+      { paramsVersion: "v1", dimension: "research", samples: 1 },
+      { paramsVersion: "v1", dimension: "production", samples: 1 },
+      { paramsVersion: "v2", dimension: "research", samples: 1 },
+      { paramsVersion: "v2", dimension: "production", samples: 1 },
+    ]);
+  });
+});
 
 describe("run estimate calibration", () => {
   it("prefers six training days and yesterday even when a wider window qualifies", () => {

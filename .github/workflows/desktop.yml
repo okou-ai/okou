@@ -199,6 +199,9 @@ jobs:
           path: desktop/.swiftpm-cache
           key: ${{ steps.cache-keys.outputs.tests }}
 
+      - name: Test the bundled Chrome extension
+        run: node --test desktop/scripts/chrome_extension_test.mjs
+
       - name: Test native Desktop runtime
         run: swift test --package-path desktop --cache-path "$PWD/desktop/.swiftpm-cache" -j 4 --parallel --num-workers 2
 

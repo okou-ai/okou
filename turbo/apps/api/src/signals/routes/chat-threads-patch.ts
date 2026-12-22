@@ -13,7 +13,6 @@ import { organizationAuthContext$ } from "../auth/auth-context";
 import { authRoute } from "../auth/auth-route";
 import { bodyResultOf, pathParamsOf } from "../context/request";
 import { updateChatThreadDraft$ } from "../services/chat-thread.service";
-import { canWriteProjectReferences } from "../services/project-reference.service";
 import { badRequestMessage, chatThreadNotFound } from "../../lib/error";
 import type { RouteEntry } from "../route-entry";
 
@@ -35,9 +34,6 @@ function patchDraft(
     signal.throwIfAborted();
     if (!bodyResult.ok) {
       return bodyResult.response;
-    }
-    if (!canWriteProjectReferences(auth, bodyResult.data.draftUserMessage)) {
-      return badRequestMessage("Projects unavailable");
     }
     signal.throwIfAborted();
     const realtime = await get(realtimeDrafts$);

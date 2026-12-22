@@ -26,9 +26,6 @@ interface OptionsCommandArgs {
 async function readRawSpecOption(
   options: OptionsCommandArgs,
 ): Promise<unknown> {
-  if (options.spec === undefined && options.specFile === undefined) {
-    throw new Error("Provide either --spec or --spec-file");
-  }
   const rawText =
     options.spec !== undefined
       ? options.spec
@@ -47,7 +44,7 @@ export function createOptionsCommand(): Command {
   return new Command()
     .name("options")
     .description(
-      "Generate an inline options preview card URL for the current chat without sending it",
+      "Check inline options support in this chat or generate a legacy options URL",
     )
     .addOption(
       new Option("--spec <json>", "Options preview card JSON spec").conflicts(
@@ -64,6 +61,10 @@ export function createOptionsCommand(): Command {
     .addHelpText(
       "after",
       `
+For an inline card, write a top-level Markdown fence tagged okou-options directly
+in the assistant reply and end the turn. Run okou chat options without a spec
+only to check availability. Omit requestId, threadId and version fields.
+
 Provide a JSON object with title, optional note, options (1-6 items with unique
 id, label, optional description, and Markdown preview supporting inline {{...}}
 highlights), and actions (1-2 items with unique type "prefill" | "confirm",
@@ -72,10 +73,12 @@ its text into the chat composer with {{option}} replaced by the selected option
 label, without auto-sending). Never request credentials or use options cards to
 authorize protected actions.
 
-  okou chat options --spec '{"title":"Report structure","note":"Highlighted parts adapt to your source data.","options":[{"id":"executive","label":"Executive brief","description":"Lead with conclusions and key metrics.","preview":"**{{Title}}**\\n\\n- Key takeaway: {{Main finding}}\\n- Next step: {{Recommended action}}"},{"id":"deep-dive","label":"Deep dive","description":"Walk through methodology and full breakdown.","preview":"**{{Title}}**\\n\\n1. Context\\n2. {{Detailed analysis}}\\n3. Recommendations"}],"actions":[{"type":"prefill","label":"Adjust this plan","text":"For {{option}}, please adjust: "},{"type":"confirm","label":"Generate report"}]}' --json
+\`\`\`okou-options
+{"title":"Report structure","options":[{"id":"brief","label":"Brief","preview":"**{{Title}}**\\n\\nLead with findings."},{"id":"detail","label":"Full report","preview":"Include the methods."}],"actions":[{"type":"prefill","label":"Adjust","text":"For {{option}}, change "},{"type":"confirm","label":"Use this plan"}]}
+\`\`\`
 
-Return actionUrl on its own line. When the user confirms an option, the response
-arrives as a chat message with requestId, optionId, and optionLabel.`,
+Confirmation includes requestId, optionId and optionLabel. Only legacy callers
+using --spec or --spec-file receive an actionUrl to return on its own line.`,
     )
     .action(
       withErrorHandler(async (options: OptionsCommandArgs) => {
@@ -86,6 +89,20 @@ arrives as a chat message with requestId, optionId, and optionLabel.`,
           );
         }
         await requireChatForms("okou chat options");
+        if (options.spec === undefined && options.specFile === undefined) {
+          const nextStep =
+            "Reply with a top-level okou-options fenced JSON block and end the turn.";
+          console.log(
+            options.json
+              ? JSON.stringify({
+                  status: "ok",
+                  format: "okou-options",
+                  nextStep,
+                })
+              : nextStep,
+          );
+          return;
+        }
         const parsed = chatOptionsSpecSchema.safeParse(
           await readRawSpecOption(options),
         );

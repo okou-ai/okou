@@ -2,9 +2,6 @@ import {
   requestRemoteBatch$,
   approveRemoteBatch$,
 } from "../services/remote-batch-approval";
-import { isFeatureEnabled } from "@okouai/core/feature-switch";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
-import { createUserFeatureSwitchContext } from "../services/feature-switches.service";
 
 import {
   checkReverification$,
@@ -33,7 +30,7 @@ import {
   auditDetailsSql,
   remoteConnectionAuditSql,
 } from "../services/audit-event-sql";
-import { command, computed } from "ccstate";
+import { command } from "ccstate";
 import {
   remoteDevicesContract,
   REMOTE_UPDATE_CAPABILITY,
@@ -60,11 +57,11 @@ import { request$, setResHeader$ } from "../context/hono";
 import { bodyResultOf, pathParamsOf, queryOf } from "../context/request";
 import { db$, writeDb$ } from "../external/db";
 import {
-  requestComputerUpdate,
-  publishChatThreadDetailChangedSafely,
-  publishComputerUseAccessChangedSafely,
-  publishRemoteDevicesChangedSafely,
-  publishMemberSignal,
+  requestComputerUpdate$,
+  publishChatThreadDetailChangedSafely$,
+  publishComputerUseAccessChangedSafely$,
+  publishRemoteDevicesChangedSafely$,
+  publishMemberSignal$,
 } from "../external/realtime";
 import type { RouteEntry } from "../route-entry";
 import {
@@ -99,13 +96,13 @@ const ownerAuth = {
 const runAuth = {
   ...ownerAuth,
   accept: ["agent"],
-  requiredCapability: "connector:read",
+  agentAccess: true,
 } as const;
 
 const updateAuth = {
   ...ownerAuth,
   accept: ["session", "agent"],
-  requiredCapability: "computer-use:update",
+  agentAccess: "computer-use:update",
 } as const;
 
 function directoryItem({ services, ...device }: RemoteDeviceDirectoryItem) {
@@ -197,7 +194,7 @@ const listForRun$ = command(async ({ get, set }, signal: AbortSignal) => {
         {
           active,
           inspect: get(queryOf(remoteDevicesContract.listForRun)).inspect,
-          includeSoftware: capabilities.includes(updateAuth.requiredCapability),
+          includeSoftware: capabilities.includes(updateAuth.agentAccess),
         },
         signal,
       )
@@ -251,14 +248,14 @@ const renameDevice$ = command(async ({ get, set }, signal: AbortSignal) => {
   if (!row) {
     return missing;
   }
-  await publishRemoteDevicesChangedSafely(owner);
+  await set(publishRemoteDevicesChangedSafely$, owner);
   signal.throwIfAborted();
   return { status: 200 as const, body: remoteDeviceView(row) };
 });
 
 const notifyDesktopHostsAccessChanged$ = command(
   async (
-    { get },
+    { get, set },
     input: {
       readonly owner: RemoteDeviceOwner;
       readonly deviceId: string;
@@ -290,7 +287,7 @@ const notifyDesktopHostsAccessChanged$ = command(
         supportedCapabilities: host.supportedCapabilities,
         connectionGeneration: host.connectionGeneration,
       };
-      publishComputerUseAccessChangedSafely(target);
+      set(publishComputerUseAccessChangedSafely$, target);
     }
   },
 );
@@ -360,31 +357,18 @@ const applyServiceChange$ = command(
       },
       signal,
     );
-    await publishRemoteDevicesChangedSafely(owner);
+    await set(publishRemoteDevicesChangedSafely$, owner);
     signal.throwIfAborted();
     if (change.action === "approve") {
-      await publishChatThreadDetailChangedSafely(owner, change.threadId);
+      await set(publishChatThreadDetailChangedSafely$, owner, change.threadId);
     }
     signal.throwIfAborted();
     return { status: 200 as const, body: changed };
   },
 );
 
-const batchFeatures$ = createUserFeatureSwitchContext(organizationAuthContext$);
-const batchEnabled$ = computed(async (get) => {
-  return isFeatureEnabled(
-    FeatureSwitchKey.RemoteBatchApproval,
-    await get(batchFeatures$),
-  );
-});
-
 const requestBatch$ = command(async ({ get, set }, signal: AbortSignal) => {
   const owner = get(organizationAuthContext$);
-  const enabled = await get(batchEnabled$);
-  signal.throwIfAborted();
-  if (!enabled) {
-    return missing;
-  }
   const body = await get(bodyResultOf(remoteDevicesContract.requestBatch));
   signal.throwIfAborted();
   if (!body.ok) {
@@ -411,11 +395,6 @@ const requestBatch$ = command(async ({ get, set }, signal: AbortSignal) => {
 
 const approveBatch$ = command(async ({ get, set }, signal: AbortSignal) => {
   const owner = get(organizationAuthContext$);
-  const enabled = await get(batchEnabled$);
-  signal.throwIfAborted();
-  if (!enabled) {
-    return missing;
-  }
   const body = await get(bodyResultOf(remoteDevicesContract.approveBatch));
   signal.throwIfAborted();
   if (!body.ok) {
@@ -448,9 +427,9 @@ const approveBatch$ = command(async ({ get, set }, signal: AbortSignal) => {
     signal.throwIfAborted();
   }
   signal.throwIfAborted();
-  await publishRemoteDevicesChangedSafely(owner);
+  await set(publishRemoteDevicesChangedSafely$, owner);
   signal.throwIfAborted();
-  await publishChatThreadDetailChangedSafely(owner, body.data.threadId);
+  await set(publishChatThreadDetailChangedSafely$, owner, body.data.threadId);
   signal.throwIfAborted();
   return { status: 204 as const, body: undefined };
 });
@@ -543,16 +522,16 @@ const deleteDevice$ = command(async ({ get, set }, signal: AbortSignal) => {
   if (!deleted) {
     return missing;
   }
-  publishComputerUseAccessChangedSafely({
+  set(publishComputerUseAccessChangedSafely$, {
     orgId: owner.orgId,
     userId: owner.userId,
     hostId: deleted.id,
     supportedCapabilities: deleted.supportedCapabilities,
     connectionGeneration: deleted.generation,
   });
-  await publishMemberSignal(owner, "computerUseHostsChanged");
+  await set(publishMemberSignal$, owner, "computerUseHostsChanged");
   signal.throwIfAborted();
-  await publishRemoteDevicesChangedSafely(owner);
+  await set(publishRemoteDevicesChangedSafely$, owner);
   signal.throwIfAborted();
   return { status: 204 as const, body: undefined };
 });
@@ -625,7 +604,7 @@ const updateComputer$ = command(async ({ get, set }, signal: AbortSignal) => {
     return conflict("The computer is offline");
   }
   const result = await settle(
-    requestComputerUpdate({ ...host, hostId: host.id }),
+    set(requestComputerUpdate$, { ...host, hostId: host.id }),
     signal,
   );
   signal.throwIfAborted();
@@ -640,7 +619,7 @@ const updateComputer$ = command(async ({ get, set }, signal: AbortSignal) => {
 const manageAuth = {
   ...ownerAuth,
   accept: ["session", "agent"],
-  requiredCapability: "computer-use:write",
+  agentAccess: "computer-use:write",
 } as const;
 function managedConnection(
   owner: RemoteDeviceOwner & { tokenType: string; runId?: string },

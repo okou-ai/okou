@@ -1,5 +1,82 @@
 # Changelog
 
+## [1.39.0](https://github.com/okou-ai/okou/compare/okou-node-v1.38.0...okou-node-v1.39.0) (2026-12-22)
+
+
+### Features
+
+* **desktop:** name new chrome tab groups after the task ([#58544](https://github.com/okou-ai/okou/issues/58544)) ([8bf6592](https://github.com/okou-ai/okou/commit/8bf6592b68ddb792d1b0c1b59321a9708e02c79a))
+
+## [1.38.0](https://github.com/okou-ai/okou/compare/okou-node-v1.37.1...okou-node-v1.38.0) (2026-12-22)
+
+
+### Features
+
+* **desktop:** add scoped chrome actions and file transfers ([#58434](https://github.com/okou-ai/okou/issues/58434)) ([83126ff](https://github.com/okou-ai/okou/commit/83126ff52616ae1a35e4669333304a2c9176ce91))
+
+
+### Refactoring
+
+* **node:** switch hosts and thread pipes to the shared v3 protocol ([#58455](https://github.com/okou-ai/okou/issues/58455)) ([09d1e28](https://github.com/okou-ai/okou/commit/09d1e28a7c60460659813a0cbd210a29de40ec13))
+
+## [1.37.1](https://github.com/okou-ai/okou/compare/okou-node-v1.37.0...okou-node-v1.37.1) (2026-12-22)
+
+
+### Refactoring
+
+* **node:** share the host runtime and prepare v3 network grants ([#58373](https://github.com/okou-ai/okou/issues/58373)) ([60c4cb4](https://github.com/okou-ai/okou/commit/60c4cb40e7b4109ffee3f9e0b03e8ae20a9cce7a))
+
+## [1.37.0](https://github.com/okou-ai/okou/compare/okou-node-v1.36.0...okou-node-v1.37.0) (2026-12-22)
+
+
+### Features
+
+* **android:** share one iroh library between the viewer and embedded node ([#58331](https://github.com/okou-ai/okou/issues/58331)) ([4665a14](https://github.com/okou-ai/okou/commit/4665a1418f6df7444f8c0584050b9d2ffcb05f8e))
+* switch displays in live remote desktop sessions ([#58294](https://github.com/okou-ai/okou/issues/58294)) ([af57176](https://github.com/okou-ai/okou/commit/af571769e2510e3222a4be8b5cc419a45743a78c))
+
+## [1.36.0](https://github.com/okou-ai/okou/compare/okou-node-v1.35.0...okou-node-v1.36.0) (2026-12-22)
+
+
+### Features
+
+* **desktop:** control selected chrome profiles through okou desktop ([#58272](https://github.com/okou-ai/okou/issues/58272)) ([7f1b4ce](https://github.com/okou-ai/okou/commit/7f1b4ce7da156d72b1eede6aa092b63bb0b9ed7e))
+
+
+### Bug Fixes
+
+* **okou-node:** release both instance locks on drop ([#58307](https://github.com/okou-ai/okou/issues/58307)) ([2660759](https://github.com/okou-ai/okou/commit/26607590df93b63f8f3099725c07f0cc21a56494))
+
+## [1.35.0](https://github.com/okou-ai/okou/compare/okou-node-v1.34.2...okou-node-v1.35.0) (2026-12-21)
+
+
+### Features
+
+* **okou-node:** add a restricted in-process host for android ([#58252](https://github.com/okou-ai/okou/issues/58252)) ([0d709cd](https://github.com/okou-ai/okou/commit/0d709cdf08f71f54b598c9e14cecdce1f36bd2b9))
+
+
+### Bug Fixes
+
+* isolate thread host failures and defer background diagnostics ([#58287](https://github.com/okou-ai/okou/issues/58287)) ([6cd696c](https://github.com/okou-ai/okou/commit/6cd696c5f7da752b169db462c53169dfc2ee35c6))
+* **node:** restore the shell for viewers joining full-screen terminals ([#58296](https://github.com/okou-ai/okou/issues/58296)) ([95ec366](https://github.com/okou-ai/okou/commit/95ec36663cf80cdc0f2b8cf7292cfc284e12af88))
+
+
+### Refactoring
+
+* **node:** replace host polling with permission, session and output events ([#58115](https://github.com/okou-ai/okou/issues/58115)) ([b36b68b](https://github.com/okou-ai/okou/commit/b36b68bd48f627edd0a32455d1c4fc34e91e75d0))
+
+## [1.34.2](https://github.com/okou-ai/okou/compare/okou-node-v1.34.1...okou-node-v1.34.2) (2026-12-21)
+
+
+### Bug Fixes
+
+* keep Thread Node Ably token exchanges out of connector auth ([#58157](https://github.com/okou-ai/okou/issues/58157)) ([2f3fbfb](https://github.com/okou-ai/okou/commit/2f3fbfb21909f6880d07b68897a772c2b9a3e147))
+* **okou-node:** bound direct addresses and host names during registration ([#58139](https://github.com/okou-ai/okou/issues/58139)) ([58fe3d8](https://github.com/okou-ai/okou/commit/58fe3d85fbb17a4a0a58221dba484517ce1cd1d0))
+
+
+### Refactoring
+
+* retire sandbox leases in favor of thread nodes (release 3) ([#58031](https://github.com/okou-ai/okou/issues/58031)) ([61248bf](https://github.com/okou-ai/okou/commit/61248bfc57630dee400d2b10203dc68bf62e9ce0))
+
 ## [1.34.1](https://github.com/okou-ai/okou/compare/okou-node-v1.34.0...okou-node-v1.34.1) (2026-12-21)
 
 

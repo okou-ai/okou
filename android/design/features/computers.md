@@ -1,5 +1,8 @@
 # Computers
 
+Full-window interactive remote desktop and terminal sessions live in
+[Remote sessions](remote-sessions.md).
+
 ## Catalog
 
 Host the Computers directory inside the `Computers` category of
@@ -16,10 +19,9 @@ conversation approval card changes.
   [secondary-filter menu](../shared/components.md#search-bars-and-filters),
   tinting the filter button when narrowed to `My devices` or `Shared with me`.
 - **Default `All` (blank query):** Show [Okou Cloud Computers](#okou-cloud-computers)
-  above `My devices` (with workspace computer quota `used / limit` in the
-  section heading when a workspace limit applies) and `Shared with me`. Hide
-  Okou Cloud Computers when a search query is active or when scope is narrowed
-  to `My devices` or `Shared with me`.
+  above `My devices` (with linked owned computers `used / limit` in the section
+  heading when a workspace limit applies) and `Shared with me`. Hide Okou Cloud
+  Computers when a search query is active or when scope is narrowed.
 - **Owned host live presence:** While the directory or detail is visible and
   resumed, resolve live online/offline status for each owned computer’s desktop
   connections. Never probe owner host presence for computers shared with the
@@ -39,46 +41,94 @@ conversation approval card changes.
   `All`), and `No matching computers` with `Clear search` when a search returns
   no matches.
 
+## Connect a computer
+
+When the member can access the workspace directory and the query is blank in
+`All` or `My devices`, offer a trailing `Connect`
+[`TextButton`](../shared/components.md#tool-directories-and-actions) with `add`
+beside the `My devices` heading (keeping this heading when only shared computers
+exist in `All`). In the empty directory, offer `Connect a computer` below the
+empty message instead. Keep either action visible but disabled until the
+workspace is ready. Keep search and `Shared with me` focused on their results.
+
+Open `Connect a computer` in the
+[shared adaptive panel](../shared/components.md#menus-panels-and-confirmation-dialogs).
+Confirm the current list before showing installation steps. If the member has
+reached the workspace computer limit, explain that they need to remove a
+computer first (counting each owned computer with a connection once, separately
+from cloud concurrency). Closing returns to the directory and restores keyboard
+focus to the entry action.
+
+- Use `Mac` and `Linux` primary tabs, starting on Mac and preserving tab
+  selection during refresh and resize. Ask members to use the same account and
+  workspace as on the phone; copy links or commands only on request.
+- **Mac:** Provide the Okou Desktop download for Apple silicon and macOS 14 or
+  later, plus System Settings → Privacy & Security instructions for enabling
+  Screen Recording and Accessibility (repeating this guidance in the detail of
+  an owned, offline Mac running Okou Desktop; offline status alone cannot
+  identify a missing permission).
+- **Linux:** Provide separate commands to install Okou Node, sign in via the
+  printed link, and start the user service. Explain foreground usage without a
+  systemd user service and that headless servers offer Terminal only.
+- **Check connection:** Compare the current member’s connections against the
+  baseline confirmed at panel entry (preserving the baseline across tabs,
+  retries, foreground returns, and live updates). Keep the primary action in
+  place while checking (`Check connection`, or `Try again` if the initial list
+  read failed before instructions appeared). Show
+  `No new computer found. Check your workspace and try again.` or
+  `Couldn’t check the connection. Try again.` in `bodyMedium` `OnSurfaceVariant`
+  above the actions, preserving instructions on failure.
+- Show all newly linked computers above the steps, even if a registration
+  filled the last slot, using the directory’s status and rows (reconnecting an
+  existing computer or receiving a share does not count). Selecting a result
+  closes setup and opens its detail without granting access. Leaving the
+  catalog or losing access to the directory closes setup.
+
 ## Okou Cloud Computers
 
-Display Okou Cloud Computers as a segmented overview section at the top of the
-unfiltered `Computers` tab when the search query is empty:
+Display Okou Cloud Computers (`cloud` icon) as a segmented overview section at
+the top of the unfiltered `Computers` tab when the search query is empty:
 
 - **Header:** `Okou Cloud Computers` with supporting explanation
   `Each running chat uses one cloud computer from your workspace.` Workspace
   admins on finite-limit plans see a trailing `Manage limit` `TextButton` with
-  an `open_in_new` icon (hidden while failed or when workspace concurrency is
-  unlimited) that opens the workspace Computers web page via
-  [External links](../shared/layout-and-navigation.md#external-links) (showing
-  `Couldn’t open a browser.` on launch failure).
+  `open_in_new` (hidden while failed or when workspace concurrency is
+  unlimited) opening the workspace Computers web page via
+  [Authenticated first-party in-app WebView](../shared/layout-and-navigation.md#authenticated-first-party-in-app-webview)
+  (falling back to Custom Tabs and showing `Couldn’t open a browser.` on launch
+  failure).
 - **Concurrency summary:** Top-aligned tabular-digit KPIs (`headlineSmall`
   `Medium` `OnSurface` numerals, or `titleMedium` `Medium` when stacked, paired
   with `8dp` legend dots matching the 3-segment bar for `Working for you`,
-  `Other members`, and `Available now` when a finite limit applies), followed on
-  finite-limit plans by an `8dp` rounded 3-segment activity bar using `Primary`
-  (working for you), `Secondary` (other members), and `SurfaceVariant`
-  (available capacity), plus workspace isolation copy (`Each cloud computer runs
-  in an isolated environment.`). On unlimited workspaces (`limit = 0`,
-  `available < 0`), omit `Available now`, the activity bar, and the busy
-  callout. When a finite limit is full (`Available now` is `0`), display a
-  `SurfaceContainerHigh` callout with `schedule` icon: `All cloud computers are
-  busy. New messages wait until a slot opens.`
+  `Other members`, and `Available now` on finite-limit plans), followed on
+  finite-limit plans by an `8dp` rounded 3-segment activity bar (`Primary`,
+  `Secondary`, `SurfaceVariant`), plus workspace isolation copy (`Each cloud
+  computer runs in an isolated environment.`). On unlimited workspaces, omit
+  `Available now`, the activity bar, and the busy callout. When all finite
+  slots are busy (`Available now` is `0`), display a `SurfaceContainerHigh`
+  callout with `schedule`: `All cloud computers are busy. New messages wait
+  until a slot opens.`
 - **My active chats:** List the current member’s locally synchronized running
-  chats as a top-level section directly below the Cloud Computers card (staying
-  visible even while cloud concurrency is loading or failed) with the count
-  beside the heading. Each clickable segmented row reuses the `16dp` breathing
-  hollow `Primary` running ring from [Inbox](inbox.md#chat-and-project-rows),
-  chat title, and trailing `chevron_right`; tapping opens the conversation (with
-  Back restoring `Computers` and returning focus to that row). When no chats are
-  running and `Working for you` is `0`, show `No active chats right now.`. When
-  `Working for you` differs from the visible active chat count, show `Some
-  active runs may belong to background tasks or archived chats.`
+  chats below the Cloud Computers card (staying visible even while cloud
+  concurrency is loading or failed) with the count beside the heading. Each
+  clickable segmented row reuses the `16dp` breathing hollow `Primary` running
+  ring from [Inbox](inbox.md#chat-and-project-rows), chat title, and trailing
+  `chevron_right`; tapping opens the conversation (Back restores `Computers`
+  and row focus). When no chats are running and `Working for you` is `0`, show
+  `No active chats right now.`. When `Working for you` differs from the visible
+  count, show `Some active runs may belong to background tasks or archived
+  chats.`
 - **Independent degradation:** Load cloud concurrency independently from the
   remote devices directory, refreshing on tab entry, foreground return, resync,
   workspace run-queue changes, and chat-activity updates. If the concurrency
   read fails without a cached snapshot, show `Couldn’t load cloud computer
-  status` inside the Cloud Computers card while keeping linked computers fully
-  usable (no manual retry button).
+  status` inside the Cloud Computers card while keeping linked computers usable
+  (no manual retry button).
+
+A linked Android host uses the `smartphone` glyph in the directory and detail
+header. It counts toward the owner's device limit. Show presence, last seen,
+rename and delete. Keep desktop sessions, New chat, computer updates, sharing
+and general computer access controls off the phone entry.
 
 ## Computer detail
 
@@ -91,76 +141,35 @@ strictly hide Rename, Delete, Sharing, Software updates, and owner host probes.
 | Region             | Specification                                                                                                                                                                                                    |
 | ------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Identity header    | `48 × 48dp` (`12dp` corners, `24dp` `computer` or `group` glyph) beside `headlineSmall` computer name and `bodyMedium` status line (`7dp` dot + `Online` / `Offline` / last seen, or `Shared with you`).         |
+| Quick actions      | Wrapping row below identity header for [Remote sessions](remote-sessions.md#entry-and-session-chrome), `System usage`, and `New chat`.                                                                           |
 | Software & updates | Shown for owned computers reporting software version (`Desktop` or `Node` + `vX.Y.Z`). When a newer release exists, show `Update available` (`vCurrent → vLatest`) with `Update` action (or `Updating…` in flight). |
 | Agent access       | Shown when service-level access is supported. Transparent `ListItem` labeled `Agent access` opening a `244dp` [anchored action menu](../shared/components.md#menus-panels-and-confirmation-dialogs).              |
 | Sharing            | Shown for owned computers supporting team sharing. `ListItem` showing `Only me`, `Whole organization`, or `N members`, opening the [shared adaptive panel](../shared/components.md#menus-panels-and-confirmation-dialogs). |
 | Connections        | Read-only segmented list of linked connections with connection name and last-seen time.                                                                                                                          |
 | Management actions | Owned computers only: `Rename` opening the shared adaptive panel and destructive `Delete computer` opening the [shared confirmation dialog](../shared/components.md#menus-panels-and-confirmation-dialogs).     |
 
-### Personal remote sessions
+### New chat and system usage
 
-Under the identity header, place a filled `Remote desktop` button
-(`desktop_windows`) and an outlined `Remote terminal` button (`terminal`).
-Use a filled button when only one mode is available. Wrap actions when needed.
-Show these actions only while the workspace’s existing `computers` switch is
-enabled. Retire the viewer if the switch is turned off. Show only modes
-advertised by a connection on a computer supporting interactive service
-sessions. Enable each owned mode only for a matching online connection.
-For a shared computer, confirm reachability and membership on open. Personal
-access leaves Agent access unchanged.
+Group `New chat` and `System usage` with the
+[remote session buttons](remote-sessions.md#entry-and-session-chrome) below the
+identity header as wrapping `OutlinedButton` controls with standard `>= 48dp`
+touch targets:
 
-Open one full-window viewer over the current detail, including on tablets.
-Verify the current workspace when required and authorize only the selected
-operation. Show `Connecting…` until the host responds. Use the shared small
-app bar with Back, mode title, computer name and status, and a More menu for
-the other available mode. Switching releases the previous connection. Keep
-the screen private in system previews.
-
-- **Remote desktop.** Keep `Connecting…` visible while the host waits for
-  screen sharing permission (up to 90 seconds). Back cancels the attempt.
-  Fit the display without changing its aspect ratio.
-  Pinch to zoom, pan the enlarged image and use `Fit to screen` to reset.
-  In portrait, offer a separate touchpad for relative movement, tap for
-  left-click, long press for right-click and two-finger scrolling. Keep
-  tracking a drag when it reverses direction and retain fractional movement
-  during slow scrolling. Two-finger gestures on the display or touchpad never
-  click, even if both fingers lift before zooming or scrolling starts. A
-  single tap on the display targets that pixel. Expose the display to accessibility
-  services as `Remote desktop`. In short windows prioritize the display.
-  Keep the zoomed display in bounds as the window or keyboard changes size.
-  Offer keyboard input and fullscreen. Send committed text before subsequent
-  keys such as Enter, without forwarding IME composition. Start in control. `View only` stops
-  remote input while preserving local zoom. `Take control` enables input.
-- **Remote terminal.** Create when no shell exists on first entry, attach
-  the only shell or present the shared adaptive `Terminal sessions` panel
-  for multiple choices. On refresh, keep the relative order of surviving
-  shells, update their titles and append new shells. Use the same name or
-  numbered fallback in the picker and the end confirmation. Prefer the last
-  shell confirmed by the host on reconnect. Expose
-  switch, `New terminal` and `End terminal` here. Use the shared confirmation
-  dialog before ending a specific terminal and explain that running commands
-  stop for everyone. Back only closes the viewer. Show `View only` until the
-  host confirms control. Offer `Take control`, native IME, hardware keys and
-  a scrollable shortcut strip. Only the controller sends input or size changes.
-  Shortcuts honor the shell's cursor key mode and consume Ctrl just like
-  physical keys.
-  If the previous shell exits during a switch or creation, wait for the
-  host's reply before offering another choice or enabling input.
-  Send accepted keystrokes in order before a shell switch. Discard queued
-  input if control is revoked. Keep the host grid aligned with the latest
-  local size even when the keyboard opens and closes before the host replies.
-- **Recovery.** Disconnect the active session on pause, even if the app
-  resumes before the next frame. Clear live output on interruption. Offer
-  explicit `Reconnect` on interruption, with fresh access checks. Never replay
-  input. Explain denial, offline or unsupported hosts at the viewer. A
-  missing or no longer shared connection shows the same access message as
-  a denied session, without disclosing whether the computer exists. Retire
-  the viewer on loss of workspace access, device removal or leaving detail.
-  System Back dismisses the keyboard, panel or fullscreen mode before closing
-  the viewer and restoring detail. The app bar Back button also dismisses a
-  visible keyboard first, keeping the session connected. An interruption ends
-  fullscreen mode. With the keyboard hidden, a single Back from the recovery
-  screen returns to computer detail.
+- **New chat:** Opens the current workspace’s new chat with a removable
+  [computer mention](composer.md#at-sign-mention-suggestions). Offer it for
+  owned and shared devices with a linked connection, even when offline, while
+  preserving any existing draft and destination and leaving sending and access
+  decisions to the member.
+- **System usage:** Opens the
+  [shared adaptive panel](../shared/components.md#menus-panels-and-confirmation-dialogs)
+  for computers advertising resource monitoring (requiring an online connection
+  for owned computers and verifying shared access on open). Show CPU usage,
+  used/total memory, used/total home disk, and download/upload rates (`—` for
+  missing data, tabular digits, stable wrapping label/value rows). Show
+  progress until the first sample; on live-stream connection failure, explain
+  the condition in `bodyMedium` `OnSurfaceVariant` and offer explicit
+  `Try again` (per [interactive session reconnect rules](../shared/state-and-feedback.md#automatic-retries)).
+  Read only while visible and resumed; stop on dismissal or access loss.
 
 ### Agent access policy
 
@@ -168,11 +177,11 @@ the screen private in system previews.
   `Allow always`, `Allowed · <duration> remaining` (updating live while
   resumed), `Access active` (partial subset allowed), or `Blocked`.
 - Menu choices follow workspace-permitted durations: `Ask each time` (or `Stop
-  access and ask each time` when access is currently active), permitted allow
-  durations (`Allow for 1 hour`, `Allow for 24 hours`, `Allow for 7 days`,
+  access and ask each time` when access is active), permitted allow durations
+  (`Allow for 1 hour`, `Allow for 24 hours`, `Allow for 7 days`,
   `Allow for 14 days`, `Allow for 30 days`, `Allow always`), a divider before
-  destructive `Block access`, and—whenever TCP network forwarding is currently
-  allowed—a divider before `Stop network access`.
+  destructive `Block access`, and—whenever TCP network forwarding is allowed—a
+  divider before `Stop network access`.
 - Granting access triggers workspace reverification when required; revoking
   access (`Ask`, `Block`, `Stop network access`) does not. Check-mark permanent
   states only (`Ask`, `Allow always`, `Blocked`), leaving timed choices
@@ -204,47 +213,36 @@ the screen private in system previews.
   multi-select leading-control `Checkbox` list of other workspace members loaded
   on open with a `250ms`-delayed static skeleton, or showing `Couldn’t load
   members` on read failure). Enable `Save` only when the audience changed and is
-  valid (at least one member selected for `Specific members`). Trigger
-  reverification only when expanding the audience (`Only me` → members/org,
-  members → org, or adding new members), never when narrowing. Keep the sheet
-  open on save failure and display the error (`Couldn’t save sharing changes.
-  Your changes are kept.` or `Still closing previous access. Try again
-  shortly.`) inline in the `Error` status row `8dp` above the actions; restore
-  focus to the `Sharing` row on dismiss or save.
+  valid (`>= 1` member for `Specific members`). Trigger reverification only
+  when expanding the audience, never when narrowing. Keep the sheet open on
+  save failure and display the error (`Couldn’t save sharing changes. Your
+  changes are kept.` or `Still closing previous access. Try again shortly.`)
+  inline in the `Error` status row `8dp` above the actions; restore focus to
+  `Sharing` on dismiss or save.
 - **Rename panel:** Single-line outlined text field (`1..120` trimmed
-  characters) using shared rename form validation (`Enter a name.` / `Name is
-  too long.`), enabling `Save` only when trimmed text differs from the confirmed
-  name. Keep the sheet open on save failure with inline supporting text
-  (`Couldn’t save. Your changes are kept.`), keep the sheet open with edits
-  intact if the user typed a newer name while a save succeeded, and restore
-  focus to `Rename` when dismissed or saved.
+  characters; `Enter a name.` / `Name is too long.`), enabling `Save` only when
+  trimmed text differs from the confirmed name. Keep edits on save failure
+  (`Couldn’t save. Your changes are kept.`) or concurrent typing; restore focus
+  to `Rename` when closed.
 - **Delete confirmation:** Destructive shared confirmation dialog explaining
   that linked agent access will be revoked (`Delete computer?`, `Delete` in
   `Error`). On confirmed deletion, remove the computer from the directory and
   return to the catalog (phone) or placeholder (wide). On failure or pending
   revocation (`Still closing previous access. Try again shortly.`), keep the
-  confirmation dialog open and show the error inline in `actionStatus`; restore
+  dialog open and show the error inline in the dialog status slot; restore
   focus to `Delete computer` on cancel.
 
 ## Verification
 
-- Check per-connection mode availability, owner vs. shared access, verification,
-  Back, mode switching, revocation and reconnect without stale frames or input.
-- Exercise desktop pointer positions at zoom, keyboard, touchpad and view-only
-  controls, and terminal creation, attach, takeover, switching and confirmed
-  termination. Check both viewers with the IME, landscape, split screen and
-  large fonts.
-
-- Verify `Computers` catalog entry, blank `All` 2×2 card (and `< 19em` / title
-  overflow fallback to 4 segmented rows), `All` search `Top match` and
-  `Computers` group, and `All` / `My devices` / `Shared with me` scope filter.
-- Verify Okou Cloud Computers KPIs, 3-segment bar, busy callout when
-  `Available now` is `0`, clickable `My active chats` rows with breathing
-  running pulse, admin-only `Manage limit` web handoff, and independent partial
-  failure without blocking remote devices.
-- Verify owner host presence probing, isolated `503` fallback to last-seen
-  timestamp, remote update states (online confirm, offline notice, manual
-  instructions), `Agent access` dynamic durations / reverification / `Stop
-  network access`, `Sharing` expansion-only reverification, `Rename` (`1..120`
-  chars), `Delete`, strict `Shared with me` read-only gating, and `200%` font
-  scale / light & dark / RTL / reduced-motion behavior.
+- Verify `Computers` catalog entry, `All` / `My devices` / `Shared with me`
+  scope filter, Okou Cloud Computers KPIs/bar/busy callout/`My active chats`,
+  and independent partial failure without blocking linked devices.
+- Verify `Connect a computer` (before and after workspace preparation,
+  Mac/Linux tabs, quota limit, baseline comparison, concurrent registrations,
+  `OnSurfaceVariant` check failure, loss of directory access) and `System usage`
+  (`OnSurfaceVariant` failure + `Try again` + pause cleanup) and `New chat`.
+- Verify owner host presence probing and isolated per-host degradation,
+  remote/manual updates, `Agent access` dynamic durations/reverification,
+  `Sharing` expansion-only reverification, `Rename`, `Delete`, strict
+  `Shared with me` read-only gating, and `320dp` / `200%` / light & dark / RTL
+  layouts.

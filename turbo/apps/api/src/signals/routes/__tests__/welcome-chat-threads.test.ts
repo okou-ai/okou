@@ -21,11 +21,13 @@ import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
 import { mockEnv } from "../../../lib/env";
 import { now } from "../../../lib/time";
+import { flushWaitUntilForTest } from "../../context/wait-until";
 import { chatEventsRoutes } from "../chat-events";
 import { chatThreadRoutes } from "../chat-threads";
 import { chatThreadModelSelectionRoutes } from "../chat-threads-model-selection";
 import { userPreferencesRoutes } from "../user-preferences";
 import { welcomeChatThreadRoutes } from "../welcome-chat-threads";
+import { captureAblyPublications } from "./helpers/ably-publications";
 import { createBddApi, type ApiTestUser } from "./helpers/api-bdd";
 import { createAuthDeviceSupportApi } from "./helpers/api-bdd-auth-device-support";
 import { createRunsApi } from "./helpers/api-bdd-runs";
@@ -228,15 +230,21 @@ describe("POST /api/welcome-chat-threads", () => {
     await runs.ensurePersonalSubscriptionModel(member, {
       model: "claude-fable-5-1",
     });
-    context.mocks.ably.publish.mockRejectedValue(
-      new Error("Realtime publish unavailable"),
-    );
+    const rejected = captureAblyPublications(context, { reject: true });
     const threadId = await createWelcome(member);
-    return { member, threadId };
+    return { member, threadId, rejected };
   }
 
-  it("welcome-chat-threads-004 (1/4) creates a runless personal welcome with the default model", async () => {
-    const { member, threadId } = await lapsedProWelcome();
+  it("welcome-chat-threads-004 (1/4) persists a runless welcome with the default model when Ably rejects delivery", async () => {
+    const { member, threadId, rejected } = await lapsedProWelcome();
+    await flushWaitUntilForTest();
+    const channel = `user-org:${member.userId}:${member.orgId}`;
+    expect(rejected).toContainEqual({ channel, name: "threadListChanged" });
+    expect(rejected).toContainEqual({
+      channel,
+      name: `chatThreadMessageCreated:${threadId}`,
+      data: { syncThroughSeqId: 1 },
+    });
 
     const [metadata, rows, feed] = await Promise.all([
       accept(

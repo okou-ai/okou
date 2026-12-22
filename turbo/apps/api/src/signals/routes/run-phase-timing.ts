@@ -8,7 +8,6 @@ import { organizationAuthContext$ } from "../auth/auth-context";
 import { authRoute } from "../auth/auth-route";
 import { apiStartTime$, setResHeader$ } from "../context/hono";
 import { bodyResultOf } from "../context/request";
-import { waitUntil } from "../context/wait-until";
 import type { RouteEntry } from "../route-entry";
 import { createUserFeatureSwitchContext } from "../services/feature-switches.service";
 import { settleIncludingAbort } from "../utils";
@@ -39,12 +38,10 @@ const mark$ = command(async ({ get, set }, signal: AbortSignal) => {
   }
   const mark = body.data;
   const telemetrySignal = AbortSignal.any([signal, AbortSignal.timeout(5000)]);
-  // Acceptance owns one bounded attempt, not delivery.
-  waitUntil(
-    settleIncludingAbort(
-      recordRunPhaseMark(auth, mark, receivedAt, telemetrySignal),
-    ),
+  await settleIncludingAbort(
+    recordRunPhaseMark(auth, mark, receivedAt, telemetrySignal),
   );
+  signal.throwIfAborted();
   return {
     status: 202 as const,
     body: { schemaVersion: 2 as const, status: "accepted" as const },

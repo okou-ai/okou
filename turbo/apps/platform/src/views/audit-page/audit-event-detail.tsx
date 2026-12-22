@@ -18,10 +18,10 @@ import { AuditActor } from "./audit-shared.tsx";
 
 // The facts and the folded technical rows share one label column, so their
 // values start on the same line.
-const DETAIL_GRID_CLASS =
+export const DETAIL_GRID_CLASS =
   "grid grid-cols-[6rem_minmax(0,1fr)] gap-x-4 gap-y-2 sm:grid-cols-[7.5rem_minmax(0,1fr)]";
 
-function DetailRow({
+export function DetailRow({
   label,
   children,
 }: {

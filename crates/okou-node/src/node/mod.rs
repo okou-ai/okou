@@ -1,14 +1,18 @@
 //! Resident node services over iroh QUIC.
 //! Contract: `docs/node-tunnel-protocol.md`.
 
+pub mod chrome;
 pub mod context;
 pub mod control;
+pub mod embedded;
 pub mod exec;
 pub mod exec_codec;
 pub mod exec_job;
 mod exec_preview;
 pub mod frame;
+#[cfg(not(target_os = "android"))]
 pub mod fs_search;
+pub(crate) mod host_runtime;
 pub mod http;
 pub mod iroh;
 

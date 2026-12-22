@@ -1,6 +1,7 @@
 import {
   connectorAccountTargetKey,
   type ConnectorAccountSelection,
+  type ConnectorAccountTarget,
 } from "@okouai/api-contracts/contracts/connector-accounts";
 import { connectorSlugSchema } from "@okouai/api-contracts/contracts/connector-identity";
 import { activeAgentRuns } from "@okouai/db/schema/active-agent-run";
@@ -9,7 +10,10 @@ import { connectors } from "@okouai/db/runtime/connector";
 import { chatThreadConnectorSelections } from "@okouai/db/schema/chat-thread-connector-selection";
 import { and, asc, eq, or, sql } from "drizzle-orm";
 import { QueryBuilder } from "drizzle-orm/pg-core";
-import { connectorAccountTargetFromRow } from "./connector-account-resolution.service";
+import {
+  connectorAccountTargetCondition,
+  connectorAccountTargetFromRow,
+} from "./connector-account-resolution.service";
 import { memberConnectorAccountAllowedSql } from "./member-connector-account-access";
 
 export type ChatConnectorExecutionOwner = {
@@ -23,7 +27,7 @@ export type ChatConnectorExecutionOwner = {
 /** Account metadata, live eligibility, and selection for an owned Chat or Run. */
 export function chatConnectorExecutionReadPlan(
   owner: ChatConnectorExecutionOwner,
-  connectorSlug?: string,
+  targets?: string | readonly ConnectorAccountTarget[],
 ) {
   return new QueryBuilder()
     .select({
@@ -59,9 +63,11 @@ export function chatConnectorExecutionReadPlan(
       and(
         eq(connectors.orgId, owner.orgId),
         eq(connectors.userId, owner.userId),
-        connectorSlug === undefined
+        targets === undefined
           ? undefined
-          : eq(connectors.connectorSlug, connectorSlug),
+          : typeof targets === "string"
+            ? eq(connectors.connectorSlug, targets)
+            : connectorAccountTargetCondition(targets),
       ),
     )
     .leftJoin(

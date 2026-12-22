@@ -87,9 +87,7 @@ export interface MessageListSignals {
 }
 
 export interface ChatPanelSignals {
-  readonly mail: Omit<ThreadMailSignals, "prepareLocation$"> & {
-    readonly prepareLocation$: Command<Promise<void>, [AbortSignal]>;
-  };
+  readonly mail: ThreadMailSignals;
   readonly mailDraftBatch: MailDraftBatchCardSignalsRegistry;
   readonly threadId: string;
   // -- Data signals ----------------------------------------------------------

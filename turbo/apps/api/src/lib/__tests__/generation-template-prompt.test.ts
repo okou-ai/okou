@@ -41,6 +41,28 @@ test("an industry website template follows its own package skill", () => {
   expect(prompt).not.toContain("checks/verify.sh");
 });
 
+test("a social design supplies one reference without fixing the output size", () => {
+  const result = buildGenerationTemplatePrompt({
+    type: "illustration",
+    selection: { illustrationStyleId: "social-image:solar-veil" },
+  });
+  expect(result).toMatchObject({
+    status: "resolved",
+    prompt: expect.stringContaining(
+      "--image-url https://static.vm0.io/vm0/artifact-templates/illustration/social-v1/solar-veil/feed.webp",
+    ),
+  });
+  expect(result).toMatchObject({
+    prompt: expect.not.stringContaining("1080x1350"),
+  });
+  expect(
+    buildGenerationTemplatePrompt({
+      type: "illustration",
+      selection: { illustrationStyleId: "social-image:unknown" },
+    }),
+  ).toMatchObject({ status: "invalid" });
+});
+
 test("social placements bind the known composition and requested pixel size", () => {
   const template = {
     type: "illustration",

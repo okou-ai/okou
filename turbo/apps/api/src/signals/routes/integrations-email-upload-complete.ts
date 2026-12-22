@@ -73,7 +73,10 @@ const complete$ = command(async ({ get, set }, signal: AbortSignal) => {
     return result;
   }
   if (result.outbound) {
-    waitUntil(set(sendEmail$, result.outbound, signal));
+    waitUntil(
+      "send_upload_confirmation",
+      set(sendEmail$, result.outbound, signal),
+    );
   }
   return {
     status: 200 as const,
@@ -98,7 +101,7 @@ export const integrationsEmailUploadCompleteRoutes: readonly RouteEntry[] = [
       {
         requireOrganization: true,
         missingOrganizationStatus: 401,
-        requiredCapability: "email:write",
+        agentAccess: true,
       },
       complete$,
     ),

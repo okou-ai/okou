@@ -33,6 +33,7 @@ import ai.okou.android.settingsRowRipple
 import ai.okou.android.showFeedbackFailure
 import ai.okou.android.state.SettingsDestination
 import ai.okou.android.updateFocusOutline
+import ai.okou.android.web.LocalAuthenticatedWebOpener
 import android.icu.util.Calendar
 import android.icu.util.TimeZone as IcuTimeZone
 import androidx.activity.compose.LocalActivity
@@ -328,6 +329,15 @@ fun WorkspaceSettingsFeedback(
                         it::dismissCatalogFailure,
                     )
                 }
+            SettingsDestination.FeatureSwitches -> {
+                val switchesState by model.featureSwitches.state.collectAsStateWithLifecycle()
+                settingsRefreshError(
+                    snackbar,
+                    switchesState.catalog.refreshFailure,
+                    R.string.settings_feature_switches_refresh_failed,
+                    model.featureSwitches::dismissRefreshFailure,
+                )
+            }
             else -> null
         }
     PaneFeedback(
@@ -370,8 +380,6 @@ private val SettingsNotice.message: Int
                 R.string.settings_account_reset_nothing
             SettingsNotice.ModelAccountResetNoCredit -> R.string.settings_account_reset_no_credit
             SettingsNotice.FeatureSwitchSaveFailed -> R.string.settings_feature_switches_save_failed
-            SettingsNotice.FeatureSwitchRefreshFailed ->
-                R.string.settings_feature_switches_refresh_failed
             SettingsNotice.EmailSubscriptionFailed -> R.string.settings_email_save_failed
             SettingsNotice.ImageModelSaveFailed -> R.string.settings_tool_image_save_failed
             SettingsNotice.ToolSaveFailed -> R.string.settings_preferences_save_failed
@@ -506,21 +514,27 @@ fun settingsWebClick(
     webOrigin: String,
     section: String,
     snackbar: SnackbarHostState,
+    title: String = "",
 ): () -> Unit {
     val url =
         remember(webOrigin, section) {
             webOrigin.toHttpUrl().newBuilder().addQueryParameter("settings", section).build()
         }
-    return settingsWebClick(url, snackbar)
+    return settingsWebClick(url, snackbar, title)
 }
 
 @Composable
-fun settingsWebClick(url: HttpUrl, snackbar: SnackbarHostState): () -> Unit {
+fun settingsWebClick(
+    url: HttpUrl,
+    snackbar: SnackbarHostState,
+    title: String = "",
+): () -> Unit {
     val context = LocalContext.current
+    val authenticatedWebOpener = LocalAuthenticatedWebOpener.current
     val scope = rememberCoroutineScope()
     val browserUnavailable = stringResource(UiR.string.browser_unavailable)
     return {
-        if (!openWebLink(context, url)) {
+        if (!openWebLink(context, url, authenticatedWebOpener, title)) {
             scope.launch { snackbar.showFeedbackFailure(browserUnavailable) }
         }
     }
@@ -629,9 +643,9 @@ fun ModelAccounts(
             accountVisibleName(confirmResetAccount)
                 ?: provider?.let { stringResource(it.title) }
                 ?: stringResource(R.string.settings_model_accounts)
+        val locale = LocalLocale.current.platformLocale
         val remaining =
-            NumberFormat.getIntegerInstance(LocalLocale.current.platformLocale)
-                .format(confirmResetCredits)
+            remember(locale) { NumberFormat.getIntegerInstance(locale) }.format(confirmResetCredits)
         val resetBusy =
             !actionsEnabled ||
                 confirmResetAccount.id in state.resetting ||
@@ -685,15 +699,10 @@ fun ModelAccounts(
         }
         else -> {
             val groups = accounts.groupBy { it.provider }
-            val providers =
-                if (
-                    ModelAccountProvider.GoogleAi in groups ||
-                        state.canAdd(ModelAccountProvider.GoogleAi)
-                )
-                    defaultModelAccountProviders + ModelAccountProvider.GoogleAi
-                else defaultModelAccountProviders
-            for (provider in providers) {
+            for (provider in ModelAccountProvider.entries) {
                 val group = groups[provider].orEmpty()
+                val linkingEnabled = state.isLinkingEnabled(provider)
+                if (group.isEmpty() && !linkingEnabled) continue
                 val providerName = stringResource(provider.title)
                 SettingsSection(
                     providerName,
@@ -737,9 +746,13 @@ fun ModelAccounts(
                                 }
                             }
                         }
-                        if (state.canAdd(provider)) {
+                        if (linkingEnabled) {
                             if (group.isNotEmpty()) HorizontalDivider()
-                            AddModelAccount(providerName, group.isEmpty(), accountActionsEnabled) {
+                            ConnectModelAccountRow(
+                                provider = providerName,
+                                atLimit = group.size >= MODEL_ACCOUNT_LIMIT_PER_PROVIDER,
+                                enabled = accountActionsEnabled,
+                            ) {
                                 connectAccount(provider, null)
                             }
                         }
@@ -984,7 +997,7 @@ private fun ModelAccountResetSection(
     val colors = MaterialTheme.colorScheme
     val typography = MaterialTheme.typography
     val locale = LocalLocale.current.platformLocale
-    val countText = NumberFormat.getIntegerInstance(locale).format(credits)
+    val countText = remember(locale) { NumberFormat.getIntegerInstance(locale) }.format(credits)
     val expiration: @Composable (Modifier) -> Unit = { modifier ->
         if (expiresAt != null) {
             val expiringSoon = expiresAt.isResetCreditExpiringSoon(nowMillis)
@@ -1066,8 +1079,11 @@ private fun QuotaView(quota: ModelAccountQuota, modifier: Modifier, nowMillis: L
             Text(label, Modifier.weight(1f), style = typography.bodyMedium)
             if (remaining != null) {
                 val percent =
-                    NumberFormat.getPercentInstance(locale)
-                        .apply { maximumFractionDigits = 1 }
+                    remember(locale) {
+                            NumberFormat.getPercentInstance(locale).apply {
+                                maximumFractionDigits = 1
+                            }
+                        }
                         .format(remaining / 100)
                 Text(
                     percent,
@@ -1166,7 +1182,10 @@ private data class RelativeDateTimeParts(
 )
 
 @Composable
-internal fun formatBalance(value: Number): String =
-    NumberFormat.getNumberInstance(LocalLocale.current.platformLocale)
-        .apply { maximumFractionDigits = 2 }
+internal fun formatBalance(value: Number): String {
+    val locale = LocalLocale.current.platformLocale
+    return remember(locale) {
+            NumberFormat.getNumberInstance(locale).apply { maximumFractionDigits = 2 }
+        }
         .format(value)
+}

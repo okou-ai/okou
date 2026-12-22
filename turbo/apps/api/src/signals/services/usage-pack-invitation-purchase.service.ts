@@ -3106,6 +3106,7 @@ export const reconcileUsagePackInvitationPurchases$ = command(
         }
         if (result.value.getStartedTaskEventId) {
           waitUntil(
+            "refresh_get_started_task",
             set(
               refreshGetStartedTask$,
               result.value.getStartedTaskEventId,

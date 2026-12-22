@@ -4,6 +4,8 @@ import ai.okou.android.*
 import ai.okou.android.chat.ReplyPhase.*
 import androidx.annotation.StringRes
 import androidx.compose.ui.text.TextRange
+import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -158,6 +160,59 @@ class ConversationTurnsTest {
     }
 
     @Test
+    fun lateSteerTakesOnlyTheFinalReplyOnSuccessfulRefresh() = runTest {
+        val start = prompt(1)
+        val pending = prompt(2, run = null, time = "10:00:10")
+        val earlier = row(3, time = "10:00:15")
+        val answer = row(4, time = "10:00:20")
+        val delivered = prompt(5, promptPayload("Prompt 2"), revoke = pending.id, time = "10:00:25")
+        val completed = done(6, time = "10:00:30")
+        val cached =
+            HistoryCheckpoint(
+                CHAT_PERSONAL,
+                listOf(start, pending, earlier, answer),
+                HistoryCursor(answer.id, answer.seqId),
+            )
+        val service =
+            object : TestChatService() {
+                override suspend fun historyRows(threadId: String, cursor: HistoryCursor) =
+                    HistoryPage(
+                        listOf(delivered, completed),
+                        HistoryCursor(completed.id, completed.seqId),
+                        hasMore = false,
+                    )
+            }
+        val refreshed = ConversationHistorySync(service).synchronize(CHAT_PERSONAL, cached)
+        val history = projectHistory(refreshed)
+        val turns =
+            conversationContent(history, RunOutputState(), CHAT_PERSONAL, emptyList(), emptySet())
+
+        assertEquals(listOf(start.id, earlier.id, delivered.id, answer.id), turns.ids())
+        assertEquals(pending.id, turns.messages[2].key)
+        val reply = turns.messages.last()
+        assertEquals(20_000L, reply.summary?.elapsedMillis(0))
+        assertEquals(delivered.id, reply.turnActions?.reply?.promptId)
+        assertEquals(answer.seqId, reply.turnActions?.reply?.forkMessage?.sourceSeqId)
+        assertCompletionAnchor(turns, answer.id)
+        assertEquals(delivered.id, turns.completion?.followupKey)
+        assertEquals(completed.seqId, history.readBoundary?.seqId)
+    }
+
+    @Test
+    fun optionsInFoldedOutputsOnlyAffectTheirOwnDisplayTurn() {
+        val context = ConversationActionContext(CHAT_PERSONAL, chatFormsEnabled = true)
+        val card = row(2, payload = """{"content":${JsonPrimitive(PlanOptionsFence)}}""")
+        val withCard = checkNotNull(content(prompt(1), card, row(3), done(4)).completion)
+        assertTrue(withCard.replies.any { it.hasOptionsCard(context) })
+
+        // The new input starts a separate turn even though it steers the very same run.
+        val steer = prompt(3)
+        val plain = checkNotNull(content(prompt(1), card, steer, row(4), done(5)).completion)
+        assertEquals(steer.id, plain.followupKey)
+        assertFalse(plain.replies.any { it.hasOptionsCard(context) })
+    }
+
+    @Test
     fun theFollowupKeyIsTheLatestUserInputOnceItsRunCompleted() {
         val input = prompt(1, time = "10:00:00")
         val reply = row(2, time = "10:00:25")
@@ -266,28 +321,6 @@ class ConversationTurnsTest {
     }
 
     @Test
-    fun aSuggestionAppendsToTheDraftAndARepeatedTapSelectsAnExactLine() {
-        val first = insertConversationFollowup("Make a checklist with timings", "Make a checklist")
-        assertEquals("Make a checklist with timings\nMake a checklist", first.text)
-        assertEquals(TextRange(first.text.length), first.selection)
-        val second = insertConversationFollowup(first.text, "Make a checklist")
-        assertEquals(first.text, second.text)
-        assertEquals(TextRange(first.text.indexOf('\n') + 1, first.text.length), second.selection)
-    }
-
-    @Test
-    fun aRepeatedMultilineSuggestionSelectsTheWholeDraftRange() {
-        val prompt = "Make a checklist.\nInclude the deadlines."
-        val existing = "Existing notes"
-        val first = insertConversationFollowup(existing, prompt)
-        assertEquals("$existing\n$prompt", first.text)
-        val draft = "${first.text}\nKeep this too."
-        val repeated = insertConversationFollowup(draft, prompt)
-        assertEquals(draft, repeated.text)
-        assertEquals(TextRange(existing.length + 1, first.text.length), repeated.selection)
-    }
-
-    @Test
     fun branchUsesLastSavedOutputInEachSteeredTurnAndNeverTheStatus() {
         val timeline = content(prompt(1), row(2), row(3), prompt(4), row(5), row(6, "run.failed"))
         val forks = timeline.messages.mapNotNull { it.turnActions?.reply?.forkMessage }
@@ -297,6 +330,32 @@ class ConversationTurnsTest {
         assertFalse(reply.copy(sourceSeqId = null).canFork())
         assertFalse(reply.copy(runId = null).canFork())
         assertFalse(reply.copy(status = "run.completed").canFork())
+    }
+
+    @Test
+    fun feedbackFollowsTheLatestReplyOnceTheRunHasSavedText() {
+        val prompt = prompt(1)
+        val saved = row(2)
+        val steer = prompt(3)
+        val live = liveOutput(assistantMsg("live", "Typing", streaming = true))
+        assertTrue(
+            transcript(prompt, row(2, payload = """{"content":" "}"""), done(3))
+                .responseRunIds
+                .isEmpty(),
+        )
+        assertTrue(transcript(prompt, errorRow(2)).responseRunIds.isEmpty())
+        assertEquals(setOf(HISTORY_RUN), transcript(prompt, saved).responseRunIds)
+        fun target(content: ConversationContent) =
+            content.messages
+                .single { it.turnActions?.latestResponse == true }
+                .turnActions
+                ?.reply
+                ?.message
+                ?.id
+
+        assertEquals("event-2", target(content(prompt, saved, steer, done(4))))
+        assertEquals("live", target(content(prompt, saved, steer, output = live)))
+        assertEquals("event-4", target(content(prompt, saved, steer, row(4), errorRow(5))))
     }
 
     @Test
@@ -463,4 +522,28 @@ class ConversationTurnsTest {
         output: RunOutputState = RunOutputState(),
         previews: List<ComposerMessagePreview> = emptyList(),
     ) = conversationContent(transcript(*rows), output, CHAT_PERSONAL, previews, emptySet())
+}
+
+class ConversationFollowupInsertionTest {
+    @Test
+    fun aSuggestionAppendsToTheDraftAndARepeatedTapSelectsAnExactLine() {
+        val first = insertConversationFollowup("Make a checklist with timings", "Make a checklist")
+        assertEquals("Make a checklist with timings\nMake a checklist", first.text)
+        assertEquals(TextRange(first.text.length), first.selection)
+        val second = insertConversationFollowup(first.text, "Make a checklist")
+        assertEquals(first.text, second.text)
+        assertEquals(TextRange(first.text.indexOf('\n') + 1, first.text.length), second.selection)
+    }
+
+    @Test
+    fun aRepeatedMultilineSuggestionSelectsTheWholeDraftRange() {
+        val prompt = "Make a checklist.\nInclude the deadlines."
+        val existing = "Existing notes"
+        val first = insertConversationFollowup(existing, prompt)
+        assertEquals("$existing\n$prompt", first.text)
+        val draft = "${first.text}\nKeep this too."
+        val repeated = insertConversationFollowup(draft, prompt)
+        assertEquals(draft, repeated.text)
+        assertEquals(TextRange(existing.length + 1, first.text.length), repeated.selection)
+    }
 }

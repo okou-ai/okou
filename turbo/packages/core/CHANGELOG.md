@@ -17,6 +17,183 @@ Older releases are archived by month:
 - [2025-11](changelog/2025-11/CHANGELOG.md)
 - [2025-08](changelog/2025-08/CHANGELOG.md)
 
+## [8.1020.0](https://github.com/okou-ai/okou/compare/core-v8.1019.2...core-v8.1020.0) (2026-12-22)
+
+
+### Features
+
+* **desktop:** name new chrome tab groups after the task ([#58544](https://github.com/okou-ai/okou/issues/58544)) ([8bf6592](https://github.com/okou-ai/okou/commit/8bf6592b68ddb792d1b0c1b59321a9708e02c79a))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.97.2
+
+## [8.1019.2](https://github.com/okou-ai/okou/compare/core-v8.1019.1...core-v8.1019.2) (2026-12-22)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.97.1
+
+## [8.1019.1](https://github.com/okou-ai/okou/compare/core-v8.1019.0...core-v8.1019.1) (2026-12-22)
+
+
+### Bug Fixes
+
+* **api:** route proactive runs through their dedicated OpenRouter preset ([#58530](https://github.com/okou-ai/okou/issues/58530)) ([aa78c10](https://github.com/okou-ai/okou/commit/aa78c10ab1a1c422ea9ba75f895541d91709753f))
+
+
+### Refactoring
+
+* **auth:** keep only conditional permissions in run tokens ([#58481](https://github.com/okou-ai/okou/issues/58481)) ([f7c1a21](https://github.com/okou-ai/okou/commit/f7c1a2191a937a2ae5641cdcfac0f18a4212c72f))
+
+
+### Performance Improvements
+
+* **chat:** replay thread snapshots from events and freeze visibility at creation ([#58480](https://github.com/okou-ai/okou/issues/58480)) ([29212fc](https://github.com/okou-ai/okou/commit/29212fc39209928d531f88d82e6e8b43e44655e9))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.97.0
+
+## [8.1019.0](https://github.com/okou-ai/okou/compare/core-v8.1018.1...core-v8.1019.0) (2026-12-22)
+
+
+### Features
+
+* recognize restricted android node hosts across device directories ([#58417](https://github.com/okou-ai/okou/issues/58417)) ([35c7303](https://github.com/okou-ai/okou/commit/35c7303e6c0ef5cbfcd4bad4930e6d0d62d5253d))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.96.0
+
+## [8.1018.1](https://github.com/okou-ai/okou/compare/core-v8.1018.0...core-v8.1018.1) (2026-12-22)
+
+
+### Refactoring
+
+* **node:** switch hosts and thread pipes to the shared v3 protocol ([#58455](https://github.com/okou-ai/okou/issues/58455)) ([09d1e28](https://github.com/okou-ai/okou/commit/09d1e28a7c60460659813a0cbd210a29de40ec13))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.95.0
+
+## [8.1018.0](https://github.com/okou-ai/okou/compare/core-v8.1017.1...core-v8.1018.0) (2026-12-22)
+
+
+### Features
+
+* **api:** collect complexity labels for auto run estimates ([#58283](https://github.com/okou-ai/okou/issues/58283)) ([fbbd2d8](https://github.com/okou-ai/okou/commit/fbbd2d8e0a742719286a2679641da3429dcc4a77))
+* **ios:** add a switch for opening computers from the chat attachment menu ([#58406](https://github.com/okou-ai/okou/issues/58406)) ([ec4cde9](https://github.com/okou-ai/okou/commit/ec4cde9e02b4bdf2a6707a0fdfb9d34642c26278))
+* **presentation:** enable native pptx for ambient and cmf styles ([#58295](https://github.com/okou-ai/okou/issues/58295)) ([6c6ba63](https://github.com/okou-ai/okou/commit/6c6ba63e94ac43705482102aa6763ad0e44e5aaa))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.94.0
+
+## [8.1017.1](https://github.com/okou-ai/okou/compare/core-v8.1017.0...core-v8.1017.1) (2026-12-22)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.93.0
+
+## [8.1017.0](https://github.com/okou-ai/okou/compare/core-v8.1016.1...core-v8.1017.0) (2026-12-22)
+
+
+### Features
+
+* **desktop:** control selected chrome profiles through okou desktop ([#58272](https://github.com/okou-ai/okou/issues/58272)) ([7f1b4ce](https://github.com/okou-ai/okou/commit/7f1b4ce7da156d72b1eede6aa092b63bb0b9ed7e))
+
+
+### Refactoring
+
+* remove mail batch send and bounce status feature switches ([#58094](https://github.com/okou-ai/okou/issues/58094)) ([11d16d6](https://github.com/okou-ai/okou/commit/11d16d6c1055b23c762a57ff08b96cee2a68a7d7))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.92.0
+
+## [8.1016.1](https://github.com/okou-ai/okou/compare/core-v8.1016.0...core-v8.1016.1) (2026-12-21)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.91.1
+
+## [8.1016.0](https://github.com/okou-ai/okou/compare/core-v8.1015.2...core-v8.1016.0) (2026-12-21)
+
+
+### Features
+
+* **app:** enable markdown footnotes for everyone and remove the switch ([#58267](https://github.com/okou-ai/okou/issues/58267)) ([fcd7296](https://github.com/okou-ai/okou/commit/fcd7296a04f79cf85ef30efec389b8a439e9accd))
+* **presentation:** register ambient and cmf native pptx archives for release ([#58279](https://github.com/okou-ai/okou/issues/58279)) ([835a997](https://github.com/okou-ai/okou/commit/835a9973d7a9253924f174b38a5ca78fff5c7644))
+
+
+### Bug Fixes
+
+* **api:** keep native codex questions in chat as text ([#58268](https://github.com/okou-ai/okou/issues/58268)) ([4821f7a](https://github.com/okou-ai/okou/commit/4821f7af76e42af236d5cbfcf732957ffb71fbc4))
+
+
+### Refactoring
+
+* **app:** unify website categories and video previews under one switch ([#58266](https://github.com/okou-ai/okou/issues/58266)) ([f288c73](https://github.com/okou-ai/okou/commit/f288c7370b46d12f63941c7f5245169fd06c5027))
+* retire seven feature switches including computers at full rollout ([#58202](https://github.com/okou-ai/okou/issues/58202)) ([f250e28](https://github.com/okou-ai/okou/commit/f250e281ae81e9eaa40d9ba6ce5500fb65ef22b4))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.91.0
+
+## [8.1015.2](https://github.com/okou-ai/okou/compare/core-v8.1015.1...core-v8.1015.2) (2026-12-21)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.90.0
+
+## [8.1015.1](https://github.com/okou-ai/okou/compare/core-v8.1015.0...core-v8.1015.1) (2026-12-21)
+
+
+### Refactoring
+
+* retire sandbox leases in favor of thread nodes (release 3) ([#58031](https://github.com/okou-ai/okou/issues/58031)) ([61248bf](https://github.com/okou-ai/okou/commit/61248bfc57630dee400d2b10203dc68bf62e9ce0))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.89.0
+
 ## [8.1015.0](https://github.com/okou-ai/okou/compare/core-v8.1014.0...core-v8.1015.0) (2026-12-21)
 
 

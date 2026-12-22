@@ -269,7 +269,7 @@ export const transcribeClips$ = command(
       content,
       AbortSignal.timeout(240_000),
     );
-    waitUntil(completion);
+    waitUntil("transcribe_voice", completion);
     return await completion;
   },
 );

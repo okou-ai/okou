@@ -3,6 +3,8 @@ package ai.okou.android
 import ai.okou.android.auth.OpeningWorkspace
 import ai.okou.android.auth.ReadyWorkspace
 import ai.okou.android.auth.SessionModel
+import ai.okou.android.chat.ComposerJournalStore
+import ai.okou.android.feature.artifacts.R as ArtifactsR
 import ai.okou.android.feature.settings.R as SettingsR
 import ai.okou.android.feature.updates.R as UpdatesR
 import android.app.Instrumentation
@@ -36,7 +38,9 @@ import androidx.test.uiautomator.UiObject2
 import androidx.test.uiautomator.Until
 import java.io.File
 import java.nio.file.Files
+import java.util.concurrent.atomic.AtomicReference
 import kotlin.math.roundToInt
+import kotlin.reflect.KMutableProperty0
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -400,59 +404,39 @@ class NativeShellTest {
 
     private fun awaitActivity(description: String, check: (MainActivity) -> Boolean) =
         await(description) {
-            var matches = false
-            instrumentation.runOnMainSync {
-                val activity =
-                    ActivityLifecycleMonitorRegistry.getInstance()
-                        .getActivitiesInStage(Stage.RESUMED)
-                        .filterIsInstance<MainActivity>()
-                        .singleOrNull()
-                matches = activity?.let(check) == true
+            instrumentation.onMain {
+                ActivityLifecycleMonitorRegistry.getInstance()
+                    .getActivitiesInStage(Stage.RESUMED)
+                    .filterIsInstance<MainActivity>()
+                    .singleOrNull()
+                    ?.let(check) == true
             }
-            matches
         }
 
-    private fun activitiesInStage(stage: Stage): List<android.app.Activity> {
-        var result: List<android.app.Activity> = emptyList()
-        instrumentation.runOnMainSync {
-            result =
-                ActivityLifecycleMonitorRegistry.getInstance().getActivitiesInStage(stage).toList()
+    private fun activitiesInStage(stage: Stage): List<android.app.Activity> =
+        instrumentation.onMain {
+            ActivityLifecycleMonitorRegistry.getInstance().getActivitiesInStage(stage).toList()
         }
-        return result
+
+    private fun resumedChildWithWindowFocus(): ComponentActivity? = instrumentation.onMain {
+        ActivityLifecycleMonitorRegistry.getInstance()
+            .getActivitiesInStage(Stage.RESUMED)
+            .filterIsInstance<ComponentActivity>()
+            .firstOrNull { it !is MainActivity && it.hasWindowFocus() }
     }
 
-    private fun resumedChildWithWindowFocus(): ComponentActivity? {
-        var result: ComponentActivity? = null
-        instrumentation.runOnMainSync {
-            result =
-                ActivityLifecycleMonitorRegistry.getInstance()
-                    .getActivitiesInStage(Stage.RESUMED)
-                    .filterIsInstance<ComponentActivity>()
-                    .firstOrNull { it !is MainActivity && it.hasWindowFocus() }
+    private fun isResumedWithWindowFocus(activity: android.app.Activity): Boolean =
+        instrumentation.onMain {
+            ActivityLifecycleMonitorRegistry.getInstance()
+                .getActivitiesInStage(Stage.RESUMED)
+                .contains(activity) && activity.hasWindowFocus()
         }
-        return result
-    }
 
-    private fun isResumedWithWindowFocus(activity: android.app.Activity): Boolean {
-        var focused = false
-        instrumentation.runOnMainSync {
-            focused =
-                ActivityLifecycleMonitorRegistry.getInstance()
-                    .getActivitiesInStage(Stage.RESUMED)
-                    .contains(activity) && activity.hasWindowFocus()
+    private fun activeActivities(): List<android.app.Activity> = instrumentation.onMain {
+        val monitor = ActivityLifecycleMonitorRegistry.getInstance()
+        listOf(Stage.CREATED, Stage.STARTED, Stage.RESUMED, Stage.PAUSED, Stage.STOPPED).flatMap {
+            monitor.getActivitiesInStage(it)
         }
-        return focused
-    }
-
-    private fun activeActivities(): List<android.app.Activity> {
-        var result: List<android.app.Activity> = emptyList()
-        instrumentation.runOnMainSync {
-            val monitor = ActivityLifecycleMonitorRegistry.getInstance()
-            result =
-                listOf(Stage.CREATED, Stage.STARTED, Stage.RESUMED, Stage.PAUSED, Stage.STOPPED)
-                    .flatMap { monitor.getActivitiesInStage(it) }
-        }
-        return result
     }
 
     private fun activeMainActivities(): List<MainActivity> =
@@ -507,6 +491,24 @@ internal class NativeCaseScope(
         cleanups += action
     }
 
+    fun <T> replace(property: KMutableProperty0<T>, value: T) {
+        val previous = property.get()
+        onCleanup { property.set(previous) }
+        property.set(value)
+    }
+
+    fun <T : AutoCloseable> autoClose(resource: T): T {
+        onCleanup { resource.close() }
+        return resource
+    }
+
+    fun createJournal(prefix: String): ComposerJournalStore {
+        val directory = tempCacheDir(prefix)
+        val journal = ComposerJournalStore(app, directory)
+        onCleanup { runBlocking { journal.close() } }
+        return journal
+    }
+
     fun onFailure(action: (Throwable) -> Unit) {
         failureDiagnostic = action
     }
@@ -544,7 +546,24 @@ internal class NativeCaseScope(
             listOf(it.chats.viewModelScope.coroutineContext[Job])
         },
         releaseBeforeClose: () -> Unit = {},
-    ): ActivityScenario<MainActivity> {
+    ): ActivityScenario<MainActivity> = startTrackedMain(readyJobs, releaseBeforeClose).first
+
+    fun withTrackedMain(
+        readyJobs: (ReadyWorkspace) -> List<Job?> = {
+            listOf(it.chats.viewModelScope.coroutineContext[Job])
+        },
+        releaseBeforeClose: () -> Unit = {},
+        block: (ActivityScenario<MainActivity>) -> Unit,
+    ) {
+        val (scenario, closeAndDrain) = startTrackedMain(readyJobs, releaseBeforeClose)
+        block(scenario)
+        closeAndDrain()
+    }
+
+    private fun startTrackedMain(
+        readyJobs: (ReadyWorkspace) -> List<Job?>,
+        releaseBeforeClose: () -> Unit,
+    ): Pair<ActivityScenario<MainActivity>, () -> Unit> {
         val tracked = LinkedHashSet<Job>()
         fun captureJobs(scenario: ActivityScenario<MainActivity>) {
             scenario.onActivity { activity ->
@@ -569,24 +588,123 @@ internal class NativeCaseScope(
                 }
             }
         }
-        // Registered in reverse of execution order (LIFO):
-        // releaseBeforeClose() -> captureJobs() -> scenario.close() -> join tracked jobs.
         var scenario: ActivityScenario<MainActivity>? = null
-        onCleanup { runBlocking { withTimeout(NATIVE_WAIT_MS) { tracked.forEach { it.join() } } } }
-        onCleanup { scenario?.close() }
-        onCleanup {
+        var closed = false
+        fun closeAndDrain() {
+            if (closed) return
+            closed = true
+            val stepFailures = mutableListOf<Throwable>()
+            fun runStep(step: () -> Unit) {
+                try {
+                    step()
+                } catch (error: Throwable) {
+                    stepFailures += error
+                }
+            }
+            // LIFO teardown: releaseBeforeClose() -> captureJobs() -> scenario.close() -> join.
+            runStep(releaseBeforeClose)
             scenario?.let { launched ->
                 try {
                     captureJobs(launched)
                 } catch (_: Throwable) {}
+                runStep { launched.close() }
             }
+            runStep {
+                runBlocking { withTimeout(NATIVE_WAIT_MS) { tracked.forEach { it.join() } } }
+            }
+            MultipleFailureException.assertEmpty(stepFailures)
         }
-        onCleanup { releaseBeforeClose() }
+        onCleanup(::closeAndDrain)
         val launched = ActivityScenario.launch(MainActivity::class.java)
         scenario = launched
         device.awaitChatList(app)
         captureJobs(launched)
-        return launched
+        return launched to ::closeAndDrain
+    }
+
+    fun editText(enabled: Boolean = false): BySelector =
+        app.pkgSelector().clazz("android.widget.EditText").apply { if (enabled) enabled(true) }
+
+    fun editor(
+        enabled: Boolean = false,
+        requireFocus: Boolean = false,
+        expectedText: String? = null,
+    ): UiObject2 =
+        checkNotNull(
+            device.waitObject(
+                editText(enabled).apply {
+                    if (requireFocus) focused(true)
+                    if (expectedText != null) text(expectedText)
+                },
+            ),
+        ) {
+            "Editor did not match enabled=$enabled focus=$requireFocus text=$expectedText"
+        }
+
+    fun openArtifactFile(title: String) {
+        desc(R.string.chat_search_workspace).click()
+        text(R.string.chat_search_artifacts).click()
+        desc(ArtifactsR.string.artifact_type_filter).click()
+        text(ArtifactsR.string.artifact_filter_files).click()
+        text(title).click()
+    }
+
+    fun withDisplayOverrides(
+        size: String? = null,
+        density: Int? = null,
+        fontScale: String? = null,
+        block: () -> Unit,
+    ) {
+        val originalSize = size?.let {
+            val current = device.executeShellCommand("wm size")
+            check(current.contains("Physical size:"))
+            Regex("Override size: (\\d+x\\d+)").find(current)?.groupValues?.get(1)
+        }
+        val originalDensity = density?.let {
+            val current = device.executeShellCommand("wm density")
+            check(current.contains("Physical density:"))
+            Regex("Override density: (\\d+)").find(current)?.groupValues?.get(1)
+        }
+        val originalFontScale = fontScale?.let {
+            device.executeShellCommand("settings get system font_scale").trim()
+        }
+        var primaryError: Throwable? = null
+        try {
+            if (size != null) device.executeShellCommand("wm size $size")
+            if (density != null) device.executeShellCommand("wm density $density")
+            if (fontScale != null) {
+                device.executeShellCommand("settings put system font_scale $fontScale")
+            }
+            block()
+        } catch (error: Throwable) {
+            primaryError = error
+            throw error
+        } finally {
+            val restoreFailures = mutableListOf<Throwable>()
+            fun restore(command: String) {
+                try {
+                    device.executeShellCommand(command)
+                } catch (error: Throwable) {
+                    restoreFailures += error
+                }
+            }
+            if (originalFontScale != null) {
+                restore(
+                    if (originalFontScale.toFloatOrNull() == null) {
+                        "settings delete system font_scale"
+                    } else {
+                        "settings put system font_scale $originalFontScale"
+                    },
+                )
+            }
+            if (size != null) restore("wm size ${originalSize ?: "reset"}")
+            if (density != null) restore("wm density ${originalDensity ?: "reset"}")
+            if (primaryError != null) {
+                restoreFailures.forEach(primaryError::addSuppressed)
+            } else {
+                MultipleFailureException.assertEmpty(restoreFailures)
+            }
+        }
     }
 
     fun text(value: String): UiObject2 =
@@ -689,6 +807,12 @@ internal fun UiDevice.waitGone(
     selector: BySelector,
     timeoutMs: Long = NATIVE_WAIT_MS,
 ): Boolean = wait(Until.gone(selector), timeoutMs) == true
+
+internal fun <T> Instrumentation.onMain(block: () -> T): T {
+    val result = AtomicReference<T>()
+    runOnMainSync { result.set(block()) }
+    return result.get()
+}
 
 internal fun ActivityScenario<MainActivity>.isImeVisible(): Boolean {
     var visible = false

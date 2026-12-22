@@ -15,8 +15,6 @@ run_id=${GITHUB_RUN_ID:?GITHUB_RUN_ID is required}
 owner=${repository%%/*}
 name=${repository#*/}
 retry_command="gh run rerun ${run_id} --repo ${repository}"
-count_query="query { repository(owner: \"${owner}\", name: \"${name}\") { pullRequests(states: OPEN) { totalCount } } }"
-count_command="gh api graphql -f query='${count_query}' --jq '.data.repository.pullRequests.totalCount'"
 
 query="query(\$owner: String!, \$name: String!, \$number: Int!, \$endCursor: String) {
   repository(owner: \$owner, name: \$name) {
@@ -83,10 +81,6 @@ fi
 open_pr_count=$(jq -r '.[0].data.repository.pullRequests.totalCount' <<<"$response")
 author=$(jq -r '.[0].data.repository.pullRequest.author.login' <<<"$response")
 author_pr_count=$(jq --arg author "$author" '[.[].data.repository.pullRequests.nodes[] | select(.author.login == $author)] | length' <<<"$response")
-author_pr_position=$(jq --arg author "$author" --argjson number "$pr_number" '
-  [.[].data.repository.pullRequests.nodes[] | select(.author.login == $author)] |
-  sort_by(.number) | map(.number) | index($number) + 1
-' <<<"$response")
 in_merge_queue=$(jq -r '.[0].data.repository.pullRequest.mergeQueueEntry != null' <<<"$response")
 if [[ "$in_merge_queue" == true ]]; then
   echo "Open PRs: ${open_pr_count}; author ${author}: ${author_pr_count} open PRs; PR #${pr_number} in merge queue: true. Admission limits do not apply to queued PRs."
@@ -131,24 +125,35 @@ if ! bypass_numbers=$(jq -cn --arg list "${CI_PR_ADMISSION_BYPASS_LIST:-}" '
   exit 1
 fi
 
-# Share the set expression with the recovery command. Unknown authors have no
-# known shared identity, so keep their PRs individually rather than cap a group.
-candidate_count_filter=$(cat <<'JQ'
+# Use one ranking rule for admission and the recovery command. Keep unknown
+# authors separate. jq's unique sorts the combined PR numbers in ascending order.
+positions_filter=$(cat <<'JQ'
+  def position: index($number) | if . == null then null else . + 1 end;
+  .[0].data.repository.pullRequest.author.login as $author |
   [.[].data.repository.pullRequests.nodes[]] as $prs |
+  [$prs[] | select(.author.login == $author) | .number] as $author_numbers |
   [$prs | group_by(.author.login)[] |
     if .[0].author == null then .[]
     else sort_by(.number)[:$author_limit][] end
   ] + [$prs[] | select(.mergeQueueEntry != null or
-    (.number as $number | $bypass_numbers | index($number) != null))] |
-  unique_by(.number) | length
+    (.number as $pr | $bypass_numbers | index($pr) != null))] |
+  map(.number) | unique |
+  {
+    open_prs: ($prs | length),
+    candidates: length,
+    repository_position: position,
+    author_position: ($author_numbers | sort | position)
+  }
 JQ
 )
-candidate_pr_count=$(jq --argjson author_limit "$author_limit" --argjson bypass_numbers "$bypass_numbers" \
-  "$candidate_count_filter" <<<"$response")
-candidate_count_command="set -o pipefail; gh api graphql --paginate --slurp -f query='${query}' -f owner='${owner}' -f name='${name}' -F number=${pr_number} | jq -e --argjson number ${pr_number} --argjson author_limit ${author_limit} --argjson bypass_numbers '${bypass_numbers}' 'if (${response_validation_filter}) then (${candidate_count_filter}) else error(\"Invalid or incomplete PR CI admission state\") end'"
-candidate_policy="CI candidates are each known author's ${author_limit} lowest-numbered open PRs plus queued and bypass-listed PRs, counted once. PRs with unknown authors count individually. This is not a count of running jobs or live Neon branches."
-author_position_command="gh api --paginate --slurp 'repos/${repository}/pulls?state=open&per_page=100' | jq 'add | map(select(.user.login == \"${author}\")) | sort_by(.number) | map(.number) | index(${pr_number}) | if . == null then error(\"PR is not open\") else . + 1 end'"
-echo "Open PRs: ${open_pr_count}; CI candidate PRs: ${candidate_pr_count}; limit: ${limit}; author ${author}: ${author_pr_count} open PRs; PR #${pr_number} author position (lowest PR number first): ${author_pr_position}; author limit: ${author_limit}; PR #${pr_number} in merge queue: ${in_merge_queue}"
+positions=$(jq -e --argjson number "$pr_number" --argjson author_limit "$author_limit" \
+  --argjson bypass_numbers "$bypass_numbers" "$positions_filter" <<<"$response")
+candidate_pr_count=$(jq '.candidates' <<<"$positions")
+repository_position=$(jq -r '.repository_position // "unranked"' <<<"$positions")
+author_pr_position=$(jq '.author_position' <<<"$positions")
+candidate_policy="CI candidates are each known author's ${author_limit} lowest-numbered open PRs plus queued and bypass-listed PRs, counted once. PRs with unknown authors count individually. Repository slots go to the ${limit} lowest-numbered candidates. This is not a count of running jobs or live Neon branches."
+echo "Open PRs: ${open_pr_count}; CI candidate PRs: ${candidate_pr_count}; PR #${pr_number} repository position: ${repository_position}; limit: ${limit}"
+echo "Author ${author}: ${author_pr_count} open PRs; PR #${pr_number} author position (lowest PR number first): ${author_pr_position}; author limit: ${author_limit}"
 echo "$candidate_policy"
 
 if jq -e --argjson number "$pr_number" 'index($number) != null' <<<"$bypass_numbers" >/dev/null; then
@@ -161,40 +166,37 @@ if jq -e --argjson number "$pr_number" 'index($number) != null' <<<"$bypass_numb
   exit 0
 fi
 
-reasons=()
-if ((candidate_pr_count > limit)); then
-  reasons+=("CI_CAPACITY_LIMIT: ${repository} has ${candidate_pr_count} CI candidate PRs (${open_pr_count} open PRs; limit: ${limit}).")
-fi
+# Ordinary PRs outside their author's slots have no repository position.
 if ((author_pr_position > author_limit)); then
-  reasons+=("CI_AUTHOR_PR_LIMIT: PR #${pr_number} is at position ${author_pr_position} by PR number among ${author_pr_count} open PRs by ${author} in ${repository} (limit: ${author_limit}).")
+  reason="CI_AUTHOR_PR_LIMIT: PR #${pr_number} is at position ${author_pr_position} by PR number among ${author_pr_count} open PRs by ${author} in ${repository} (limit: ${author_limit})."
+elif ((repository_position > limit)); then
+  reason="CI_CAPACITY_LIMIT: PR #${pr_number} is at position ${repository_position} by PR number among ${candidate_pr_count} CI candidate PRs in ${repository} (limit: ${limit})."
+else
+  echo "PR CI admission limits passed."
+  exit 0
 fi
 
-if ((${#reasons[@]} > 0)); then
-  printf '::error title=PR CI admission limit::%s\n' "${reasons[@]}"
-  echo "PR #${pr_number} is not in the merge queue. CI stopped before preview deployment to limit the eligible PR candidate pool."
-  echo "This is a temporary admission limit, not a code or test failure. The PR cannot enter the merge queue until its required CI passes."
-  echo "PR owners and agents: check the repository candidate count and this PR's author position later. Retry once the repository has at most ${limit} CI candidate PRs and this PR is among the author's ${author_limit} lowest-numbered open PRs. Do not repeatedly retry while either limit is exceeded."
-  printf "Check repository CI candidate PRs:\n%s\nCheck raw repository open PRs:\n%s\nCheck this PR's author position (lowest PR number first):\n%s\nRe-run the entire workflow after both limits recover:\n%s\n" \
-    "$candidate_count_command" "$count_command" "$author_position_command" "$retry_command"
+positions_command="set -o pipefail; gh api graphql --paginate --slurp -f query='${query}' -f owner='${owner}' -f name='${name}' -F number=${pr_number} | jq -e --argjson number ${pr_number} --argjson author_limit ${author_limit} --argjson bypass_numbers '${bypass_numbers}' 'if (${response_validation_filter}) then (${positions_filter}) else error(\"Invalid or incomplete PR CI admission state\") end'"
+retry_guidance="Retry when this PR is among the author's ${author_limit} lowest-numbered open PRs and its repository position is at most ${limit}. A null repository position means the PR is outside the author's slots. Recheck both positions before retrying."
+printf '::error title=PR CI admission limit::%s\n' "$reason"
+echo "PR #${pr_number} is not in the merge queue. CI stopped before preview deployment."
+echo "This is a temporary admission limit, not a code or test failure. The PR cannot enter the merge queue until its required CI passes."
+echo "$retry_guidance"
+printf "Check current PR positions and counts:\n%s\nRe-run the entire workflow after both limits recover:\n%s\n" \
+  "$positions_command" "$retry_command"
 
-  if [[ -n "${GITHUB_STEP_SUMMARY:-}" ]]; then
-    {
-      printf '### PR CI paused by admission limits\n\n'
-      printf 'Repository %s: **%s CI candidate PRs** (limit: **%s**); **%s open PRs**. Author **%s**: **%s open PRs** in this repository; PR **#%s** is at PR-number position **%s** (lowest PR number first; limit: **%s**) and is **not in the merge queue**.\n\n' \
-        "$repository" "$candidate_pr_count" "$limit" "$open_pr_count" "$author" "$author_pr_count" "$pr_number" "$author_pr_position" "$author_limit"
-      printf '%s\n\n' "$candidate_policy"
-      printf '%s\n\n' "${reasons[@]}"
-      printf '%s\n\n' \
-        'CI stopped before preview deployment to limit the eligible PR candidate pool.' \
-        'This is a temporary admission limit, not a code or test failure. Required CI must pass before this PR can enter the merge queue.' \
-        "PR owners and agents: once the repository has at most ${limit} CI candidate PRs and this PR is among the author's ${author_limit} lowest-numbered open PRs, re-run the entire workflow. Closing or merging lower-numbered PRs frees author slots. Do not repeatedly retry while either limit is exceeded."
-      printf "Check repository CI candidate PRs:\n\n\`\`\`sh\n%s\n\`\`\`\n\n" "$candidate_count_command"
-      printf "Check raw repository open PRs (including draft and bot PRs):\n\n\`\`\`sh\n%s\n\`\`\`\n\n" "$count_command"
-      printf "Check this PR's PR-number position among the author's open PRs (including draft and bot PRs):\n\n\`\`\`sh\n%s\n\`\`\`\n\n" "$author_position_command"
-      printf "Re-run this entire workflow after both limits recover:\n\n\`\`\`sh\n%s\n\`\`\`\n" "$retry_command"
-    } >>"$GITHUB_STEP_SUMMARY"
-  fi
-  exit 1
+if [[ -n "${GITHUB_STEP_SUMMARY:-}" ]]; then
+  {
+    printf '### PR CI paused by admission limits\n\n'
+    printf 'Repository %s: **%s CI candidate PRs** (limit: **%s**), **%s open PRs**. PR **#%s** has repository position **%s** and is **not in the merge queue**.\n\n' \
+      "$repository" "$candidate_pr_count" "$limit" "$open_pr_count" "$pr_number" "$repository_position"
+    printf 'Author **%s**: **%s open PRs**, PR-number position **%s** (limit: **%s**).\n\n' \
+      "$author" "$author_pr_count" "$author_pr_position" "$author_limit"
+    printf '%s\n\n' "$candidate_policy" "$reason" \
+      'CI stopped before preview deployment. This is a temporary admission limit, not a code or test failure. Required CI must pass before this PR can enter the merge queue.' \
+      "$retry_guidance"
+    printf "Check current PR positions and counts:\n\n\`\`\`sh\n%s\n\`\`\`\n\n" "$positions_command"
+    printf "Re-run the entire workflow after both limits recover:\n\n\`\`\`sh\n%s\n\`\`\`\n" "$retry_command"
+  } >>"$GITHUB_STEP_SUMMARY"
 fi
-
-echo "PR CI admission limits passed."
+exit 1

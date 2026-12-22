@@ -1,8 +1,6 @@
-import type { SQL } from "drizzle-orm";
 import { computed, type Computed } from "ccstate";
 import {
   type ConnectorMember,
-  customSkillPublicationColumns,
   memberConnectorRuleColumns,
   memberConnectorSelectionQueries,
 } from "./member-connector-selection";
@@ -27,13 +25,8 @@ const permissionGrantRow = connectorSlugRow.and(
 export function memberConnectorContextColumns(
   member: ConnectorMember,
   at: Date,
-  onDemandConnectorSkills: SQL.Aliased,
 ) {
-  const { custom, permissions } = memberConnectorSelectionQueries(
-    member,
-    at,
-    onDemandConnectorSkills,
-  );
+  const { custom, permissions } = memberConnectorSelectionQueries(member, at);
   return {
     custom: contextJsonRows(custom).mapWith(zodDriverValueDecoder(zUnknown())),
     permissions: contextJsonRows(permissions).mapWith(
@@ -57,19 +50,15 @@ export function createExecutionConnectorContext(
     const custom = array(
       object({
         connector: contextProjectionSchema(connectorDefinitionColumns),
-        skillPublication: contextProjectionSchema(
-          customSkillPublicationColumns,
-        ).nullable(),
         oauthConfig: contextProjectionSchema(oauthColumns).nullable(),
       }),
     ).parse(row.custom);
     return executionConnectorSelectionFromRows(
       row.accounts,
-      custom.map(({ connector, oauthConfig, skillPublication }) => {
+      custom.map(({ connector, oauthConfig }) => {
         return {
           connector: { ...connector, orgId },
           oauthConfig,
-          skillPublication,
         };
       }),
     );

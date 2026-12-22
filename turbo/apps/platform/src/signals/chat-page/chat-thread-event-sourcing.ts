@@ -45,6 +45,7 @@ export interface ThreadMeta {
   readonly pinnedAt: string | null;
   readonly archived: boolean;
   readonly muted: boolean;
+  readonly hasDraft?: boolean;
   readonly selectedModel: string | null;
   readonly modelSettings: ModelSettings;
   readonly serviceTier: "priority" | "ultrafast" | null;
@@ -314,6 +315,7 @@ const canonicalThreadMetaMap$ = computed((get) => {
       pinnedAt: thread.pinnedAt,
       archived: thread.archived,
       muted: thread.muted,
+      hasDraft: thread.hasDraft ?? false,
       selectedModel: thread.selectedModel,
       modelSettings: thread.modelSettings,
       serviceTier: thread.serviceTier,

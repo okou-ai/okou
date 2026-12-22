@@ -1,12 +1,7 @@
 import { publishCommittedChatThreadEvents$ } from "./chat-event-publication.service";
 import { command } from "ccstate";
-import { isFeatureEnabled } from "@okouai/core/feature-switch";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
-import { loadUserFeatureSwitchContext$ } from "./feature-switches.service";
-import { codexQuestionFormUrl } from "./codex-question-form";
 import { logger } from "../../lib/log";
 import { safeSqlStateCode } from "../../lib/pg-errors";
-import { recordSandboxOperation } from "../external/sandbox-op-log";
 import { and, eq, isNotNull, isNull } from "drizzle-orm";
 import { activeAgentRuns } from "@okouai/db/schema/active-agent-run";
 import { publicAssistantBalanceError } from "./run-balance-presentation";
@@ -86,16 +81,6 @@ function codexAgentMessageText(event: AgentEvent): string | null {
   return item.text;
 }
 
-function asyncQuestions(event: AgentEvent): unknown[] | undefined {
-  const item = event.type === "item.completed" ? recordOf(event.item) : null;
-  return item?.type === "agent_message" &&
-    item.delivery === "async" &&
-    Array.isArray(item.questions) &&
-    item.questions.length > 0
-    ? item.questions
-    : undefined;
-}
-
 function assistantMessageText(event: AgentEvent): string | null {
   return anthropicMessageText(event) ?? codexAgentMessageText(event);
 }
@@ -120,8 +105,6 @@ function eventOutputId(event: AgentEvent): string {
 
 function assistantEventItems(args: {
   readonly events: readonly AgentEvent[];
-  readonly runId: string;
-  readonly formThreadId?: string;
   readonly modelProvider: string | null;
 }): InsertAssistantEventsInput["items"] {
   const items: InsertAssistantEventsInput["items"][number][] = [];
@@ -135,22 +118,11 @@ function assistantEventItems(args: {
         event,
         args.modelProvider,
       );
-      const runEventId = eventOutputId(event);
-      const questions = asyncQuestions(event);
-      const formUrl =
-        args.formThreadId && questions && balanceError === undefined
-          ? codexQuestionFormUrl(
-              args.formThreadId,
-              args.runId,
-              runEventId,
-              questions,
-            )
-          : undefined;
       items.push({
         runEventSequenceNumber: event.sequenceNumber,
-        runEventId,
+        runEventId: eventOutputId(event),
         ...(balanceError === undefined
-          ? { eventType: "output.message", content: formUrl ?? messageText }
+          ? { eventType: "output.message", content: messageText }
           : { eventType: "output.error", error: balanceError }),
       });
     }
@@ -173,18 +145,10 @@ interface AdmittedRunOutputArgs {
 /** The metric is best effort after the event commit; failures only log. */
 async function observeFirstAssistantMetricWrite<T>(
   args: AdmittedRunOutputArgs,
-  startedAt: number,
   write: Promise<T>,
   signal: AbortSignal,
 ): Promise<T | undefined> {
   const result = await settleIncludingAbort(write);
-  recordSandboxOperation({
-    sandboxType: "runner",
-    actionType: "run_output_first_assistant_metric",
-    durationMs: performance.now() - startedAt,
-    success: result.ok,
-    runId: args.payload.runId,
-  });
   if (result.ok) {
     return result.value;
   }
@@ -209,11 +173,9 @@ const materializeAdmittedRunOutputEvents$ = command(
     if (args.insertion?.shouldAttemptFirstAssistantEventClaim ?? false) {
       const acknowledgedAt = nowDate();
       args.diagnostics.enter("first_assistant_metric");
-      const acknowledgementStartedAt = performance.now();
       const [firstAssistantClaim] =
         (await observeFirstAssistantMetricWrite(
           args,
-          acknowledgementStartedAt,
           // The active row alone claims the first acknowledgement.
           db
             .update(activeAgentRuns)
@@ -267,31 +229,9 @@ const materializePreparedRunOutputEvents$ = command(
       ownership.triggerSource !== null && ownership.thread
         ? { ...ownership.thread, orgId: ownership.orgId }
         : null;
-    let formThreadId: string | undefined;
-    if (
-      thread &&
-      (ownership.triggerSource === "web" ||
-        ownership.triggerSource === "agent") &&
-      payload.events.some((event) => {
-        return asyncQuestions(event) !== undefined;
-      })
-    ) {
-      const features = await set(
-        loadUserFeatureSwitchContext$,
-        ownership.orgId,
-        ownership.userId,
-        signal,
-      );
-      signal.throwIfAborted();
-      if (isFeatureEnabled(FeatureSwitchKey.ChatForms, features)) {
-        formThreadId = thread.chatThreadId;
-      }
-    }
     const items = assistantEventItems({
       events: payload.events,
       modelProvider: preparedOwnership.modelProvider,
-      runId: payload.runId,
-      formThreadId,
     });
     diagnostics.enter("chat_event_append");
     const insertion = thread

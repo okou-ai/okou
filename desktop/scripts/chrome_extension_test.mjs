@@ -1,0 +1,676 @@
+// Exercise the installed worker entry point with a deterministic Chrome host.
+// Run with Node 24+ using node --test desktop/scripts/chrome_extension_test.mjs.
+import assert from "node:assert/strict";
+import { createHash, createPublicKey, randomUUID } from "node:crypto";
+import { readFile } from "node:fs/promises";
+import test from "node:test";
+import { controller, webOrigin } from "../ChromeExtension/driver.js";
+
+function event() {
+  const listeners = new Set();
+  return {
+    addListener(listener) {
+      listeners.add(listener);
+    },
+    emit(...args) {
+      for (const listener of listeners) listener(...args);
+    },
+  };
+}
+
+test("the installed package declares the exact browser task permissions", async () => {
+  const manifest = JSON.parse(
+    await readFile(
+      new URL("../ChromeExtension/manifest.json", import.meta.url),
+    ),
+  );
+  assert.equal(manifest.manifest_version, 3);
+  assert.deepEqual(manifest.permissions.slice().sort(), [
+    "alarms",
+    "bookmarks",
+    "debugger",
+    "declarativeNetRequestWithHostAccess",
+    "downloads",
+    "favicon",
+    "history",
+    "nativeMessaging",
+    "notifications",
+    "offscreen",
+    "scripting",
+    "sessions",
+    "sidePanel",
+    "storage",
+    "tabGroups",
+    "tabs",
+    "topSites",
+    "webNavigation",
+  ]);
+  assert.deepEqual(manifest.host_permissions, ["<all_urls>"]);
+  assert.deepEqual(manifest.optional_permissions, ["downloads.open"]);
+  assert.equal(manifest.content_scripts, undefined);
+  assert.equal(manifest.externally_connectable, undefined);
+  assert.equal(
+    webOrigin("https://example.org/a?private=1#fragment"),
+    "https://example.org",
+  );
+  for (const url of [
+    "file:///tmp/test",
+    "chrome://settings",
+    "https://user@example.org",
+    "data:,test",
+  ]) {
+    assert.equal(webOrigin(url), null);
+  }
+});
+
+test("only snapshot elements on the selected tab can reach the debugger", async (t) => {
+  const calls = [];
+  globalThis.chrome = {
+    debugger: {
+      async sendCommand(target, method, params) {
+        assert.deepEqual(target, { tabId: 8 });
+        calls.push({ method, params });
+        if (method === "Accessibility.getFullAXTree") {
+          return {
+            nodes: [
+              {
+                nodeId: "10",
+                backendDOMNodeId: 12,
+                role: { value: "textbox" },
+                name: { value: "City" },
+                value: { value: "sensitive input" },
+                properties: [
+                  { name: "url", value: "https://example.org/hidden" },
+                ],
+              },
+            ],
+          };
+        }
+        if (method === "DOM.resolveNode")
+          return { object: { objectId: "selected", description: "private" } };
+        throw new Error("Unexpected debugger request");
+      },
+    },
+  };
+  t.after(() => {
+    delete globalThis.chrome;
+  });
+  const driver = controller(8, () => true);
+  for (const [method, params] of [
+    ["Storage.getCookies", {}],
+    ["Network.getAllCookies", {}],
+    ["Target.getTargets", {}],
+    ["Page.navigate", { url: "chrome://settings" }],
+    ["Page.captureScreenshot", {}],
+    ["Runtime.evaluate", { expression: "window.location" }],
+    ["Input.insertText", { text: "unbound" }],
+    ["DOM.resolveNode", { backendNodeId: 12 }],
+  ])
+    await assert.rejects(driver.execute(method, params));
+  assert.deepEqual(calls, []);
+  const ax = await driver.execute("Accessibility.getFullAXTree");
+  assert.equal(ax.nodes[0].name.value, "City");
+  assert.equal(ax.nodes[0].value, undefined);
+  assert.equal(ax.nodes[0].properties, undefined);
+  await assert.rejects(
+    driver.execute("DOM.resolveNode", { backendNodeId: 13 }),
+  );
+  const element = await driver.execute("DOM.resolveNode", {
+    backendNodeId: 12,
+    executionContextId: 42,
+  });
+  assert.equal(element.object.description, undefined);
+  assert.deepEqual(calls[1].params, { backendNodeId: 12 });
+  await assert.rejects(
+    driver.execute("Runtime.callFunctionOn", {
+      objectId: "selected",
+      functionDeclaration: "function(){return this.value}",
+    }),
+  );
+  driver.invalidate();
+  await assert.rejects(
+    driver.execute("DOM.resolveNode", { backendNodeId: 12 }),
+  );
+  await assert.rejects(
+    driver.execute("Runtime.callFunctionOn", {
+      objectId: "selected",
+      functionDeclaration: "function() { return this.isConnected; }",
+    }),
+  );
+  assert.equal(calls.length, 2);
+});
+
+async function chromeId(variant) {
+  const pem = await readFile(new URL(`chrome-${variant}.pub`, import.meta.url));
+  const publicKey = createPublicKey(pem).export({
+    type: "spki",
+    format: "der",
+  });
+  return createHash("sha256")
+    .update(publicKey)
+    .digest("hex")
+    .slice(0, 32)
+    .replace(/./g, (digit) => "abcdefghijklmnop"[parseInt(digit, 16)]);
+}
+
+async function verifyTabGroups(send) {
+  const tabs = new Map();
+  const groups = new Map();
+  chrome.windows.getAll = async () => [{ id: 2 }];
+  chrome.tabs.create = async (options) => {
+    const tab = { id: 10 + tabs.size, ...options };
+    tabs.set(tab.id, tab);
+    return tab;
+  };
+  chrome.tabs.get = async (id) => tabs.get(id);
+  chrome.tabs.group = async ({ tabIds, groupId = groups.size + 1 }) => {
+    for (const id of tabIds) tabs.get(id).groupId = groupId;
+    return groupId;
+  };
+  chrome.tabGroups.update = async (id, options) => groups.set(id, options);
+  chrome.debugger.attach = async ({ tabId }) => assert.ok(tabs.has(tabId));
+  chrome.debugger.sendCommand = async ({ tabId }) => assert.ok(tabs.has(tabId));
+
+  async function open(group, title) {
+    const binding = randomUUID();
+    const result = await send("bind", binding, { group, title });
+    assert.equal(result.background, true);
+    await send("release", binding);
+    return [...tabs.values()].at(-1).groupId;
+  }
+
+  const chat = randomUUID();
+  const id = await open(chat, "  机票\u202e比价  ");
+  assert.equal(groups.get(id).title, "Okou · 机票比价");
+  assert.equal(await open(chat, "Hotels"), id);
+  assert.equal(groups.get(id).title, "Okou · 机票比价");
+  groups.get(id).title = "My trip";
+  assert.equal(await open(chat, "Train tickets"), id);
+  assert.equal(groups.get(id).title, "My trip");
+  const other = await open(randomUUID(), "机票比价");
+  assert.notEqual(other, id);
+  assert.equal(groups.get(other).title, "Okou · 机票比价");
+  assert.equal(groups.get(await open(randomUUID())).title, "Okou");
+  assert.equal(groups.get(await open(randomUUID(), "   ")).title, "Okou");
+}
+
+async function verifySnapshotTransfer(send, tree) {
+  const snapshot = (params) =>
+    send("cdp", "a", { method: "Accessibility.getFullAXTree", params });
+  const read = (snapshotId, offset) =>
+    send("cdp", "a", {
+      method: "Okou.readSnapshotChunk",
+      params: { snapshotId, offset },
+    });
+  const optIn = { okouSnapshotChunks: true };
+  const size = (value) => Buffer.byteLength(JSON.stringify(value));
+  const node = { name: { value: "网球".repeat(200) } };
+  const tail = { name: { value: "" } };
+  const expected = { nodes: [tail] };
+  // Fill the entire native message, including its request UUID, to the byte.
+  const space =
+    1000000 - size({ id: randomUUID(), body: { result: expected } });
+  const rowSize = size(node) + 1;
+  tail.name.value = "x".repeat(space % rowSize);
+  expected.nodes.push(...Array(Math.floor(space / rowSize)).fill(node));
+  tree.nodes = expected.nodes.map((item) => ({
+    ...item,
+    value: { value: "private" },
+  }));
+  assert.deepEqual(JSON.parse(JSON.stringify(await snapshot(optIn))), {
+    result: expected,
+  });
+  tail.name.value += "x";
+  assert.equal(
+    (await snapshot({})).error,
+    "Response exceeds the Chrome message limit",
+  );
+
+  const first = await snapshot(optIn);
+  assert.equal(first.offset, 0);
+  assert.equal(first.total, size(expected));
+  assert.equal(first.done, false);
+  assert.equal((await read(first.snapshotId, 1)).error, "SNAPSHOT_INVALID");
+  const blocks = [];
+  let part = first;
+  let received = 0;
+  for (;;) {
+    assert.equal(part.snapshotId, first.snapshotId);
+    assert.equal(part.offset, received);
+    assert.ok(size({ id: randomUUID(), body: part }) <= 1000000);
+    const block = Buffer.from(part.chunk, "base64");
+    blocks.push(block);
+    received += block.length;
+    if (part.done) break;
+    assert.equal(block.length, 384 * 1024);
+    part = await read(first.snapshotId, received);
+  }
+  assert.deepEqual(JSON.parse(Buffer.concat(blocks).toString()), expected);
+  assert.equal(
+    (await read(first.snapshotId, received)).error,
+    "SNAPSHOT_EXPIRED",
+  );
+
+  const stale = await snapshot(optIn);
+  chrome.tabs.onUpdated.emit(1, { status: "loading" });
+  assert.equal(
+    (await read(stale.snapshotId, 384 * 1024)).error,
+    "SNAPSHOT_EXPIRED",
+  );
+  tree.nodes = Array(14000).fill(node);
+  assert.equal((await snapshot(optIn)).error, "SNAPSHOT_TOO_LARGE");
+}
+
+for (const [variant, host] of [
+  ["production", "ai.okou.chrome"],
+  ["development", "ai.okou.chrome.dev"],
+]) {
+  const title = `the ${variant} worker connects to ${host} and releases tabs on takeover`;
+  test(title, { timeout: 5000 }, async (t) => {
+    const tabs = [
+      {
+        id: 1,
+        url: "https://example.org/edit?draft=1",
+        active: true,
+        windowId: 2,
+      },
+      { id: 2, url: "https://example.org/", incognito: true },
+      { id: 3, url: "chrome://extensions" },
+    ];
+    const detached = [];
+    const pending = new Map();
+    const ready = Promise.withResolvers();
+    const port = {
+      onDisconnect: event(),
+      onMessage: event(),
+      postMessage(m) {
+        if (m.profileId) ready.resolve(m);
+        if (m.id) pending.get(m.id)(m.body);
+      },
+    };
+    const send = (kind, binding, body = {}) => {
+      const id = randomUUID();
+      const p = Promise.withResolvers();
+      pending.set(id, p.resolve);
+      port.onMessage.emit({ id, kind, binding, ...body });
+      return p.promise;
+    };
+    const tree = { nodes: [] };
+    const largeImage = Buffer.alloc(1100000, 23);
+    const rules = [];
+    let siteAccess = true;
+    let navigationError = false;
+    let historyCalls = 0;
+    let uploadCalls = 0;
+    globalThis.chrome = {
+      runtime: {
+        id: await chromeId(variant),
+        onStartup: event(),
+        onInstalled: event(),
+        onMessage: event(),
+        getManifest: () => ({ version: "2", permissions: ["tabs"] }),
+        getURL: (file) => "chrome-extension://test/" + file,
+        connectNative(name) {
+          assert.equal(name, host);
+          return port;
+        },
+      },
+      extension: { inIncognitoContext: false },
+      action: { setBadgeText() {} },
+      permissions: {
+        getAll: async () => ({ permissions: ["tabs"] }),
+        contains: async () => siteAccess,
+      },
+      declarativeNetRequest: {
+        getSessionRules: async () => [],
+        updateSessionRules: async (options) => rules.push(options),
+      },
+      webNavigation: {
+        getFrame: async () => ({
+          url: tabs[0].url,
+          documentId: "document",
+          errorOccurred: navigationError,
+        }),
+      },
+      scripting: {
+        async executeScript({ target, world, func, args }) {
+          assert.deepEqual(target, { tabId: 1, documentIds: ["document"] });
+          assert.equal(world, "ISOLATED");
+          let result;
+          if (func.name === "documentAction")
+            result = { text: "A design document" };
+          if (func.name === "fileFields")
+            result = [{ label: "Attachment", index: 0 }];
+          if (func.name === "attachFile") {
+            assert.equal(atob(args[2]), "notes");
+            uploadCalls++;
+            result = { attached: true };
+          }
+          return [{ documentId: "document", result }];
+        },
+      },
+      history: {
+        async search(options) {
+          historyCalls++;
+          assert.equal(options.text, "Design");
+          return [
+            { title: "Design", url: "https://example.org/?private" },
+            { url: "chrome://settings" },
+          ];
+        },
+      },
+      storage: { local: { get: async () => ({}), set: async () => {} } },
+      tabs: {
+        query: async ({ active }) =>
+          active ? tabs.filter((tab) => tab.active) : tabs,
+        get: async (id) => tabs.find((tab) => tab.id === id),
+        update: async (id, args) =>
+          Object.assign(
+            tabs.find((tab) => tab.id === id),
+            args,
+          ),
+        onUpdated: event(),
+        onActivated: event(),
+        onRemoved: event(),
+      },
+      tabGroups: { onRemoved: event() },
+      windows: { onFocusChanged: event() },
+      alarms: { onAlarm: event(), create() {} },
+      debugger: {
+        onDetach: event(),
+        onEvent: event(),
+        async sendCommand({ tabId }, method) {
+          assert.equal(tabId, 1);
+          if (method === "Accessibility.getFullAXTree") return tree;
+          if (method === "Page.captureScreenshot")
+            return { data: largeImage.toString("base64") };
+          assert.ok(["Page.enable", "Log.enable"].includes(method));
+        },
+        async attach({ tabId }) {
+          assert.equal(tabId, 1);
+        },
+        async detach({ tabId }) {
+          detached.push(tabId);
+        },
+      },
+    };
+    t.after(() => {
+      delete globalThis.chrome;
+    });
+    await import(`../ChromeExtension/worker.js?${variant}`);
+    assert.equal((await ready.promise).protocol, 2);
+    const fromPage = (page, message) =>
+      new Promise((resolve) => {
+        chrome.runtime.onMessage.emit(
+          message,
+          { id: chrome.runtime.id, url: chrome.runtime.getURL(page) },
+          resolve,
+        );
+      });
+    assert.equal((await fromPage("popup.html", "pick")).picked, true);
+    tabs[0].active = false;
+    const result = await send("tabs");
+    assert.equal(result.tabs.length, 1);
+    const tab = result.tabs[0].id;
+    assert.equal(result.tabs[0].origin, "https://example.org");
+    assert.equal(result.tabs[0].picked, true);
+    assert.equal((await send("bind", "a", { tab })).background, true);
+    assert.equal((await send("tabs")).tabs[0].picked, false);
+    assert.ok((await send("bind", "b", { tab })).error);
+    assert.deepEqual(detached, []);
+    await t.test(
+      "oversized snapshots keep their tab and document binding",
+      () => verifySnapshotTransfer(send, tree),
+    );
+    chrome.tabs.onActivated.emit({ tabId: 1 });
+    assert.equal(
+      (await send("cdp", "a", { method: "Runtime.enable" })).closed,
+      true,
+    );
+    assert.deepEqual(detached, [1]);
+    chrome.tabs.onUpdated.emit(1, { status: "loading" });
+    assert.ok((await send("bind", "b", { tab })).error);
+    const fresh = (await send("tabs")).tabs[0].id;
+    assert.notEqual(fresh, tab);
+    assert.equal(
+      (await send("bind", "c", { tab: fresh })).origin,
+      "https://example.org",
+    );
+    chrome.debugger.onDetach.emit({ tabId: 1 }, "canceled_by_user");
+    assert.equal(
+      (await send("cdp", "c", { method: "Runtime.enable" })).closed,
+      true,
+    );
+    assert.deepEqual(detached, [1]);
+    const run = randomUUID();
+    const action = (op, args = {}, binding = randomUUID(), owner = run) =>
+      send("action", binding, { op, args, run: owner });
+    const panel = (message) => fromPage("panel.html", message);
+    const decide = (id, approve) => panel({ kind: "decision", id, approve });
+    const capabilities = (await action("capabilities.get")).result;
+    assert.equal(capabilities.protocol, 2);
+    for (const [category, names] of Object.entries({
+      bookmarks: [
+        "create",
+        "get",
+        "getChildren",
+        "getSubTree",
+        "getTree",
+        "move",
+        "remove",
+        "search",
+        "update",
+      ],
+      tabGroups: ["get", "move", "query", "update"],
+      tabs: ["get", "group", "move", "query", "remove", "ungroup", "update"],
+      windows: [
+        "create",
+        "get",
+        "getAll",
+        "getCurrent",
+        "getLastFocused",
+        "update",
+      ],
+    })) {
+      for (const name of names)
+        assert.equal(
+          typeof capabilities.operations[category + "." + name],
+          "string",
+        );
+    }
+    assert.equal(capabilities.operations["tabs.readMany"], "tabs limit?");
+    assert.equal(capabilities.operations["Runtime.evaluate"], undefined);
+    assert.ok((await action("toString")).error);
+    assert.ok((await action("tabs.search", { incognito: true })).error);
+    assert.ok((await action("page.read", { tab: "invented" })).error);
+
+    const search = { query: "Design" };
+    assert.equal(
+      (await action("history.search", search, "query")).next,
+      "approve",
+    );
+    assert.equal((await panel("status")).pending.length, 1);
+    chrome.runtime.onMessage.emit(
+      { kind: "decision", id: "query", approve: true },
+      { id: chrome.runtime.id, url: "https://example.org/" },
+      () => assert.fail("Unauthorized UI message"),
+    );
+    assert.equal((await send("continue", "query")).next, "approve");
+    assert.equal(historyCalls, 0);
+    await decide("query", false);
+    assert.match((await send("continue", "query")).error, /declined/);
+    assert.equal(historyCalls, 0);
+    await action("history.search", search, "query2");
+    await decide("query2", true);
+    const history = await send("continue", "query2");
+    assert.equal(historyCalls, 1);
+    assert.equal(history.result.items.length, 1);
+    assert.equal(history.result.items[0].origin, "https://example.org");
+    assert.ok(!JSON.stringify(history).includes("private"));
+    const { ref } = history.result.items[0];
+    assert.match(
+      (await action("tabs.create", { ref }, "other", randomUUID())).error,
+      /expired/,
+    );
+    assert.ok((await send("continue", "query2")).error);
+    assert.equal(historyCalls, 1);
+    await action("clipboard.write", { text: "task draft" });
+    assert.deepEqual(
+      (await action("clipboard.read", {}, "second", randomUUID())).result,
+      { text: "" },
+    );
+    assert.equal((await action("clipboard.read")).result.text, "task draft");
+    const batch = await action("tabs.readMany", { tabs: [fresh, "stale"] });
+    assert.equal(batch.result.items[0].result.text, "A design document");
+    assert.ok(batch.result.items[1].error);
+    navigationError = true;
+    assert.ok((await action("tabs.read", { tab: fresh })).error);
+    navigationError = false;
+    siteAccess = false;
+    assert.match(
+      (await action("tabs.read", { tab: fresh })).error,
+      /Allow this website/,
+    );
+    siteAccess = true;
+    const preview = await action("changes.preview", {
+      op: "tabs.update",
+      args: { tabs: [fresh], pinned: true },
+    });
+    assert.equal(
+      (
+        await action(
+          "changes.apply",
+          { preview: preview.result.preview },
+          "apply",
+        )
+      ).next,
+      "approve",
+    );
+    await decide("apply", true);
+    const edited = await send("continue", "apply");
+    assert.equal(edited.result.items.length, 1);
+    assert.equal(tabs[0].pinned, true);
+    assert.equal(
+      (await action("changes.list")).result.items[0].op,
+      "tabs.update",
+    );
+    assert.ok(
+      (await action("changes.apply", { preview: preview.result.preview }))
+        .error,
+    );
+    await action("tabs.remove", { tabs: [fresh] }, "close");
+    chrome.tabs.onUpdated.emit(1, { status: "loading" });
+    await decide("close", true);
+    assert.match((await send("continue", "close")).error, /expired/);
+    const live = (await send("tabs")).tabs[0].id;
+    await send("bind", "held", { tab: live, run });
+    assert.ok(
+      (
+        await action(
+          "network.policy",
+          { tab: live, block: ["image"] },
+          "intruder",
+          randomUUID(),
+        )
+      ).error,
+    );
+    assert.equal(rules.length, 0);
+    assert.ok(
+      (await action("network.policy", { tab: live, block: ["main_frame"] }))
+        .error,
+    );
+    assert.deepEqual(
+      (await action("network.policy", { tab: live, block: ["image"] })).result,
+      { blocked: ["image"] },
+    );
+    assert.deepEqual(rules[0].addRules[0].condition, {
+      tabIds: [1],
+      resourceTypes: ["image"],
+    });
+    const screenshot = await action("page.screenshot", { tab: live }, "png");
+    let part = screenshot;
+    const bytes = [];
+    while (true) {
+      bytes.push(Buffer.from(part.chunk, "base64"));
+      if (!part.next) break;
+      assert.equal(part.next, "read");
+      part = await send("continue", "png", {
+        offset: part.offset + bytes.at(-1).length,
+      });
+    }
+    assert.equal(part.result.size, largeImage.length);
+    assert.deepEqual(Buffer.concat(bytes), largeImage);
+    await action("page.screenshot", { tab: live }, "bad-offset");
+    assert.ok((await send("continue", "bad-offset", { offset: 1 })).error);
+    const fields = await action("uploads.choose", { tab: live });
+    const upload = {
+      field: fields.result.items[0].field,
+      file: { name: "notes.txt", size: 5 },
+    };
+    assert.equal(
+      (await action("uploads.attach", upload, "upload")).next,
+      "approve",
+    );
+    await decide("upload", false);
+    assert.match((await send("continue", "upload")).error, /declined/);
+    assert.equal(uploadCalls, 0);
+    await action("uploads.attach", upload, "upload2");
+    await decide("upload2", true);
+    assert.deepEqual(await send("continue", "upload2"), {
+      next: "write",
+      offset: 0,
+    });
+    assert.deepEqual(
+      await send("continue", "upload2", { chunk: btoa("no"), offset: 0 }),
+      { next: "write", offset: 2 },
+    );
+    assert.equal(uploadCalls, 0);
+    assert.equal(
+      (await send("continue", "upload2", { chunk: btoa("tes"), offset: 2 }))
+        .result.attached,
+      true,
+    );
+    assert.equal(uploadCalls, 1);
+    await action("uploads.attach", upload, "lost");
+    await decide("lost", true);
+    await send("continue", "lost");
+    await send("release", "lost");
+    assert.ok(
+      (await send("continue", "lost", { chunk: btoa("notes"), offset: 0 }))
+        .error,
+    );
+    assert.equal(uploadCalls, 1);
+    await action("uploads.attach", upload, "takeover");
+    await decide("takeover", true);
+    await send("continue", "takeover");
+    chrome.tabs.onActivated.emit({ tabId: 1 });
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.equal(
+      (await send("bind", "new-owner", { tab: live, run })).background,
+      true,
+    );
+    assert.ok(
+      (await send("continue", "takeover", { chunk: btoa("notes"), offset: 0 }))
+        .error,
+    );
+    assert.equal(uploadCalls, 1);
+    await action("task.handoff");
+    assert.deepEqual(rules.at(-1), { removeRuleIds: [2] });
+    assert.ok((await action("tabs.read", { tab: live })).error);
+    assert.ok((await action("task.resume")).error);
+    await panel({ kind: "resume", run });
+    assert.equal(
+      (await action("tabs.read", { tab: live })).result.text,
+      "A design document",
+    );
+    await action("history.search", search, "cancel");
+    await panel("stop");
+    assert.ok((await send("continue", "cancel")).error);
+    assert.deepEqual((await action("clipboard.read")).result, { text: "" });
+    assert.equal(historyCalls, 1);
+    await t.test(
+      "new background groups use task names and preserve existing titles",
+      () => verifyTabGroups(send),
+    );
+  });
+}

@@ -6,7 +6,7 @@ import { runnersHeartbeatContract } from "@okouai/api-contracts/contracts/runner
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
 import { env } from "../../../lib/env";
-import { nowDate } from "../../../lib/time";
+import { mockNow, nowDate } from "../../../lib/time";
 import { runnersRoutes } from "../runners";
 import { createBddApi } from "./helpers/api-bdd";
 import { createRunsApi } from "./helpers/api-bdd-runs";
@@ -76,6 +76,7 @@ describe("RUN-01..04 and CHAIN-RUN: run admission, runner, and visible reads", (
       nonce: "nonce",
       mac: "mac",
     };
+    mockNow(issued.timestamp);
     context.mocks.ably.createTokenRequest.mockResolvedValue(issued);
     const client = runnersClient()(runnerRealtimeTokenContract);
 
@@ -104,6 +105,7 @@ describe("RUN-01..04 and CHAIN-RUN: run admission, runner, and visible reads", (
     expect(context.mocks.ably.createTokenRequest).toHaveBeenCalledTimes(1);
     expect(context.mocks.ably.createTokenRequest).toHaveBeenCalledWith({
       capability: { "runner-group:vm0/test": ["subscribe"] },
+      timestamp: issued.timestamp,
       ttl: 3_600_000,
     });
   });

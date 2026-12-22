@@ -162,11 +162,13 @@ describe("AUTH-02: CLI device authorization", () => {
 describe("AUTH-02: platform realtime token", () => {
   it("auth-device.bdd-005 issues a fresh signed request when the client renews its token", async () => {
     const user = newUser();
+    const issuedAt = now();
+    mockNow(issuedAt);
     const signed = (nonce: string) => {
       return {
         keyName: "app.key",
         ttl: 3_600_000,
-        timestamp: 1_900_000_000_000,
+        timestamp: issuedAt,
         capability: JSON.stringify({ [`user:${user.userId}`]: ["subscribe"] }),
         clientId: user.userId,
         nonce,
@@ -181,6 +183,9 @@ describe("AUTH-02: platform realtime token", () => {
     const renewed = await api.requestPlatformRealtimeToken(user, [200]);
     expect(first.body).toStrictEqual(signed("nonce-first"));
     expect(renewed.body).toStrictEqual(signed("nonce-renewed"));
+    expect(context.mocks.ably.createTokenRequest).toHaveBeenLastCalledWith(
+      expect.objectContaining({ timestamp: issuedAt, clientId: user.userId }),
+    );
   });
 
   it("pf-382 issues signed local Ably JWTs for org and user scopes and rejects unauthenticated or malformed keys", async () => {
@@ -773,8 +778,6 @@ describe("MODEL-PROVIDER: device auth boundaries", () => {
         type: "claude-code-oauth-token",
         workspaceName: "Claude User's Organization",
         planType: "pro",
-        subscriptionResetPeriod: "weekly",
-        subscriptionNextResetAt: "2030-01-07T00:00:00.000Z",
       },
     });
     expect(anthropic.token).toHaveLength(1);
@@ -799,23 +802,9 @@ describe("MODEL-PROVIDER: device auth boundaries", () => {
       {
         anthropicBeta: null,
         cacheControl: "no-cache",
-        userAgent: "claude-code/2.1.353",
+        userAgent: "claude-code/2.1.354",
       },
     ]);
-    expect(
-      anthropic.usage.map((headers) => {
-        return {
-          anthropicBeta: headers.get("anthropic-beta"),
-          userAgent: headers.get("user-agent"),
-        };
-      }),
-    ).toStrictEqual([
-      {
-        anthropicBeta: "oauth-2025-04-20",
-        userAgent: "claude-cli/2.1.353 (external, sdk-cli)",
-      },
-    ]);
-
     const listed = await support.listPersonalModelProviders(user, [200]);
     if (listed.status !== 200) {
       throw new Error("Expected the provider list");
@@ -842,7 +831,7 @@ describe("MODEL-PROVIDER: device auth boundaries", () => {
     );
   });
 
-  it("auth-device.bdd-020 shows Claude Code usage after a full callback URL is pasted", async () => {
+  it("auth-device.bdd-020 connects Claude Code after a full callback URL is pasted", async () => {
     const user = newUser({ orgRole: "org:member" });
     mockClaudeCodeTokenEndpoint();
 
@@ -875,19 +864,10 @@ describe("MODEL-PROVIDER: device auth boundaries", () => {
     const provider = listed.body.modelProviders.find((candidate) => {
       return candidate.type === "claude-code-oauth-token";
     });
-    expect(provider?.subscriptionUsage).toStrictEqual({
-      fiveHour: {
-        usedPercent: 12,
-        remainingPercent: 88,
-        resetAt: "2030-01-01T05:00:00.000Z",
-        windowSeconds: 18_000,
-      },
-      weekly: {
-        usedPercent: 24,
-        remainingPercent: 76,
-        resetAt: "2030-01-07T00:00:00.000Z",
-        windowSeconds: 604_800,
-      },
+    expect(provider).toMatchObject({
+      planType: "pro",
+      workspaceName: "Claude User's Organization",
+      subscriptionUsage: null,
     });
     await support.deletePersonalModelProvider(
       user,

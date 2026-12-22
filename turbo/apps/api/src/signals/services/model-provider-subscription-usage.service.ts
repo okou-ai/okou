@@ -12,19 +12,18 @@ import { and, eq, isNull, or, sql } from "drizzle-orm";
 import { delay } from "signal-timers";
 
 import {
+  readInProgress,
   storedSubscription,
   subscriptionCacheUpdate,
   subscriptionResponse,
   subscriptionUsageDue,
 } from "./subscription-usage-cache";
 import {
-  usageAuthRetryAfterMs,
+  activeUsageBackoff,
+  usageAuthBackoff,
   usageRateLimitRetryAfterMs,
 } from "./subscription-usage-backoff";
-import {
-  invalidateCodexResetCreditExpiry,
-  prepareCodexResetCreditExpiryRead,
-} from "./codex-reset-credit-expiry.service";
+import type { CodexResetCreditExpiryRead } from "./codex-reset-credit-expiry.service";
 import { logger } from "../../lib/log";
 import {
   now,
@@ -33,7 +32,7 @@ import {
   timestampWithoutTimeZone,
 } from "../../lib/time";
 import { db$, writeDb$ } from "../external/db";
-import { publishPersonalModelProvidersChangedSafely } from "../external/realtime";
+import { publishPersonalModelProvidersChangedSafely$ } from "../external/realtime";
 import { notFound } from "../../lib/error";
 import { joinAll, settle, settleIncludingAbort } from "../utils";
 import { resolveCurrentPersonalSubscriptionBundleForApi$ } from "./agent-webhook-firewall-auth.service";
@@ -45,10 +44,6 @@ import {
   AntigravityCloudCodeForbiddenError,
   fetchAntigravitySubscriptionMetadata,
 } from "./antigravity-usage.service";
-import {
-  claudeCodeUsageRetryAfterMs,
-  fetchClaudeCodeSubscriptionMetadata,
-} from "./claude-code-usage.service";
 import {
   consumeCodexRateLimitResetCredit,
   fetchCodexUsageMetadata,
@@ -72,8 +67,6 @@ import {
 
 const L = logger("model-provider-subscription-usage.service");
 
-const CLAUDE_CODE_OAUTH_TOKEN_SECRET_NAME = "CLAUDE_CODE_OAUTH_TOKEN";
-
 const READ_TIMEOUT_MS = 30_000;
 const OBSERVATION_DELAYS_MS = Object.freeze([75, 225, 600]);
 
@@ -88,7 +81,7 @@ interface SubscriptionMetadata {
   readonly subscriptionCredits?: ModelProviderResponse["subscriptionCredits"];
   readonly subscriptionResetCredits?: number | null;
   readonly subscriptionResetCreditsNextExpiresAt?: Date | null;
-  readonly usageError?: unknown;
+  readonly resetCreditExpiry?: CodexResetCreditExpiryRead;
 }
 
 function snapshotFields(
@@ -105,6 +98,8 @@ function snapshotFields(
     subscriptionResetCredits: metadata.subscriptionResetCredits ?? null,
     subscriptionResetCreditsNextExpiresAt:
       metadata.subscriptionResetCreditsNextExpiresAt?.toISOString() ?? null,
+    resetCreditExpiryTrustedUntilMs: metadata.resetCreditExpiry?.trustedUntilMs,
+    resetCreditExpiryRetryAfterMs: metadata.resetCreditExpiry?.retryAfterMs,
   };
 }
 
@@ -219,10 +214,6 @@ const readProviderUsage$ = command(
     }
 
     if (account.type === "codex-oauth-token") {
-      const readResetCreditExpiry = prepareCodexResetCreditExpiryRead(
-        { orgId: account.orgId, userId: account.userId },
-        account,
-      );
       const bundle = await set(
         resolveCurrentPersonalSubscriptionBundleForApi$,
         credentialRequest(args, "CHATGPT_ACCESS_TOKEN"),
@@ -242,40 +233,12 @@ const readProviderUsage$ = command(
           accessToken,
           accountId,
           idToken,
-          readResetCreditExpiry,
+          usageCache: account.subscriptionUsageCache,
         },
         signal,
       );
     }
 
-    if (account.type === "claude-code-oauth-token") {
-      const bundle = await set(
-        resolveCurrentPersonalSubscriptionBundleForApi$,
-        credentialRequest(args, CLAUDE_CODE_OAUTH_TOKEN_SECRET_NAME),
-        signal,
-      );
-      const accessToken =
-        bundle.status === "available"
-          ? bundle.values.get(CLAUDE_CODE_OAUTH_TOKEN_SECRET_NAME)
-          : undefined;
-      if (!accessToken) {
-        return null;
-      }
-      const metadata = await fetchClaudeCodeSubscriptionMetadata(
-        { accessToken },
-        signal,
-      );
-      if (!metadata) {
-        return null;
-      }
-      if (metadata.usageResolved || metadata.planType) {
-        return metadata;
-      }
-      if (metadata.usageError !== undefined) {
-        throw metadata.usageError;
-      }
-      return null;
-    }
     return null;
   },
 );
@@ -307,12 +270,6 @@ const readSubscriptionAccounts$ = command(
     });
   },
 );
-
-function readInProgress(account: AccountRow, nowMs: number) {
-  return (
-    (account.subscriptionUsageCache?.pendingRead?.expiresAtMs ?? 0) > nowMs
-  );
-}
 
 function subscriptionReadStatus(
   account: AccountRow,
@@ -354,6 +311,9 @@ const startSubscriptionReads$ = command(
     signal: AbortSignal,
   ) => {
     const { request, candidates, pendingRead } = args;
+    const claim = request.forceRefresh
+      ? { pendingRead }
+      : { pendingRead, lastUsageRequestAtMs: pendingRead.startedAtMs };
     const cache = modelProviderAccounts.subscriptionUsageCache;
     const cachedAt = modelProviderAccounts.subscriptionUsageCachedAt;
     const run = get(runSubscriptionQuery$);
@@ -363,7 +323,7 @@ const startSubscriptionReads$ = command(
       set(writeDb$)
         .update(modelProviderAccounts)
         .set({
-          subscriptionUsageCache: sql`coalesce(${cache}, '{}'::jsonb) || ${sql.param({ pendingRead }, cache)}::jsonb`,
+          subscriptionUsageCache: sql`coalesce(${cache}, '{}'::jsonb) || ${sql.param(claim, cache)}::jsonb`,
         })
         .where(
           and(
@@ -430,7 +390,7 @@ const refreshSubscription$ = command(
     signal.throwIfAborted();
     const metadata = result.ok ? result.value : null;
     const ineligible = metadata?.ineligible === true;
-    const providerError = !result.ok ? result.error : metadata?.usageError;
+    const providerError = result.ok ? undefined : result.error;
     if (
       providerError !== undefined &&
       !(providerError instanceof AntigravityAccountUnavailable)
@@ -438,40 +398,51 @@ const refreshSubscription$ = command(
       logRefreshProviderError(account, providerError);
     }
     const nowMs = now();
+    const backoff = ineligible
+      ? usageAuthBackoff(nowMs)
+      : usageBackoffForError(account.type, providerError, nowMs);
     const codexAuthRejected =
-      !result.ok &&
-      account.type === "codex-oauth-token" &&
-      isCodexUsageRequestError(result.error) &&
-      result.error.status === 401;
-    const usageRetryAfterMs =
-      providerError !== undefined
-        ? resolveUsageRetryAfterMs(account.type, providerError, nowMs)
-        : ineligible
-          ? usageAuthRetryAfterMs(nowMs)
-          : undefined;
-    const update = {
-      ...subscriptionCacheUpdate({
+      account.type === "codex-oauth-token" && backoff?.usageAuthRejected;
+    const observed =
+      metadata && !ineligible
+        ? {
+            snapshot: snapshotFields(metadata),
+            usage: metadata.subscriptionUsage,
+            startedAtMs: pendingRead.startedAtMs,
+          }
+        : undefined;
+    const clearBackoff = request.forceRefresh && observed !== undefined;
+    const { subscriptionUsageCache: snapshot, ...columns } =
+      subscriptionCacheUpdate({
         account,
         readId: pendingRead.id,
         nowMs,
-        observed:
-          metadata && !ineligible
-            ? {
-                snapshot: snapshotFields(metadata),
-                usage: metadata.subscriptionUsage,
-                startedAtMs: pendingRead.startedAtMs,
-                ...(metadata.usageError !== undefined
-                  ? { preserveUsageRetryAfter: true }
-                  : {}),
-              }
-            : undefined,
-        usageRetryAfterMs,
-      }),
+        observed,
+        backoff: {
+          ...activeUsageBackoff(
+            clearBackoff ? null : account.subscriptionUsageCache,
+            nowMs,
+          ),
+          ...backoff,
+        },
+      });
+    const cache = modelProviderAccounts.subscriptionUsageCache;
+    const update = {
+      ...columns,
+      // The host can extend the deadline during provider I/O. Merge against
+      // the live row unless a successful manual refresh clears the cooldown.
+      subscriptionUsageCache: clearBackoff
+        ? snapshot
+        : sql`${sql.param(snapshot, cache)}::jsonb || jsonb_strip_nulls(jsonb_build_object(
+              'usageRetryAfterMs', greatest(
+                (${cache}->>'usageRetryAfterMs')::bigint,
+                ${backoff?.usageRetryAfterMs ?? null}::bigint
+              )
+            ))`,
       // Clear tokenExpiresAt on Codex 401 so the hourly grouped refresh cron
       // reconciles this account's shared refresh_token group on its next run.
       ...(codexAuthRejected ? { tokenExpiresAt: null } : {}),
     };
-    const cache = modelProviderAccounts.subscriptionUsageCache;
     // Reset, rebinding, Codex cron rotation, and terminal refresh failures
     // revoke the attempt. Same-grant Antigravity token renewal leaves it intact.
     const publish = set(writeDb$)
@@ -499,34 +470,39 @@ const refreshSubscription$ = command(
   },
 );
 
-function resolveUsageRetryAfterMs(
+// Account connection and settings refresh use the same provider responses.
+export function usageBackoffForError(
   providerType: AccountRow["type"],
   error: unknown,
   nowMs: number,
-): number | undefined {
+):
+  | Pick<
+      ModelProviderSubscriptionUsageCache,
+      "usageRetryAfterMs" | "usageAuthRejected"
+    >
+  | undefined {
   if (providerType === "codex-oauth-token" && isCodexUsageRequestError(error)) {
     if (error.status === 401) {
-      return usageAuthRetryAfterMs(nowMs);
+      return usageAuthBackoff(nowMs);
     }
     if (error.status === 429) {
-      return usageRateLimitRetryAfterMs(error.retryAfter, nowMs);
+      return {
+        usageRetryAfterMs: usageRateLimitRetryAfterMs(error.retryAfter, nowMs),
+      };
     }
-    return undefined;
   }
   if (providerType === "antigravity") {
     if (error instanceof AntigravityCloudCodeForbiddenError) {
-      return usageAuthRetryAfterMs(nowMs);
+      return usageAuthBackoff(nowMs);
     }
     if (error instanceof HttpStatusError && error.status === 429) {
-      return usageRateLimitRetryAfterMs(
-        error.response.headers.get("retry-after"),
-        nowMs,
-      );
+      return {
+        usageRetryAfterMs: usageRateLimitRetryAfterMs(
+          error.response.headers.get("retry-after"),
+          nowMs,
+        ),
+      };
     }
-    return undefined;
-  }
-  if (providerType === "claude-code-oauth-token") {
-    return claudeCodeUsageRetryAfterMs(error, nowMs);
   }
   return undefined;
 }
@@ -755,10 +731,6 @@ export const consumePersonalCodexRateLimitResetCredit$ = command(
     // A read can start during consumption. Even if the response is lost,
     // the provider may have reset the quota. Revoke that read and its expiry.
     const invalidateUsage = async () => {
-      invalidateCodexResetCreditExpiry(
-        { orgId: args.orgId, userId: args.userId },
-        { binding: args.modelProviderAccountId ?? null },
-      );
       await set(writeDb$)
         .update(modelProviderAccounts)
         .set({
@@ -801,7 +773,7 @@ export const consumePersonalCodexRateLimitResetCredit$ = command(
     if (!result.ok) {
       throw result.error;
     }
-    await publishPersonalModelProvidersChangedSafely(args);
+    await set(publishPersonalModelProvidersChangedSafely$, args);
     signal.throwIfAborted();
     return result.value;
   },

@@ -176,10 +176,12 @@ describe("agent completion failure reasons", () => {
     expect(knownRunFailureReasonSchema.options).toStrictEqual([
       "unknown",
       "finalization_failed",
+      "heartbeat_failed",
       "session_history_limit",
       "guest_root_filesystem_full",
       "guest_home_filesystem_full",
       "guest_memory_oom_killed",
+      "sandbox_dns_readiness_failed",
       "execution_timeout",
       "insufficient_credits",
       "provider_insufficient_credits",

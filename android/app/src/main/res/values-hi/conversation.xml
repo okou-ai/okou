@@ -13,8 +13,6 @@
     <string name="conversation_turn_continued">अगली बारी में जारी</string>
     <string name="conversation_replying">जवाब दिया जा रहा है…</string>
     <string name="conversation_turn_done">पूरा हुआ</string>
-    <string name="conversation_replies_expanded">विस्तृत</string>
-    <string name="conversation_replies_collapsed">संक्षिप्त</string>
     <string name="conversation_work_ongoing">काम जारी है</string>
     <string name="conversation_work_elapsed">%1$s से काम जारी है</string>
     <string name="conversation_work_total">कुल %1$s काम किया</string>
@@ -28,13 +26,6 @@
         <item quantity="other">%d चरण</item>
     </plurals>
     <string name="conversation_share_reply">जवाब शेयर करें</string>
-    <string name="conversation_credit_usage">क्रेडिट उपयोग</string>
-    <string name="conversation_total_credits">कुल क्रेडिट</string>
-    <string name="conversation_usage_avatar">अवतार</string>
-    <string name="conversation_usage_data_search">डेटा खोज</string>
-    <string name="conversation_usage_image_recognition">छवि पहचान</string>
-    <string name="conversation_usage_translation">अनुवाद</string>
-    <string name="conversation_usage_unspecified">उपयोग</string>
     <string name="conversation_view_run_logs">रन लॉग देखें</string>
     <string name="conversation_copy_reply">जवाब कॉपी करें</string>
     <string name="conversation_reply_copied">जवाब कॉपी हो गया</string>
@@ -83,4 +74,19 @@
         <item quantity="one">%1$d उद्धरण</item>
         <item quantity="other">%1$d उद्धरण</item>
     </plurals>
+    <string name="response_feedback_good">अच्छा उत्तर</string>
+    <string name="response_feedback_bad">खराब उत्तर</string>
+    <string name="response_feedback_title">क्या बेहतर हो सकता था?</string>
+    <string name="response_feedback_reasons">कारण (वैकल्पिक)</string>
+    <string name="response_feedback_formatting">खराब फ़ॉर्मैटिंग</string>
+    <string name="response_feedback_inaccurate">गलत नतीजा</string>
+    <string name="response_feedback_incomplete">अधूरी सामग्री</string>
+    <string name="response_feedback_instructions">निर्देशों का पालन नहीं किया</string>
+    <string name="response_feedback_other">अन्य</string>
+    <string name="response_feedback_slow">बहुत धीमा या अटक गया</string>
+    <string name="response_feedback_comment">अतिरिक्त फ़ीडबैक (वैकल्पिक)</string>
+    <string name="response_feedback_count">%1$d / %2$d</string>
+    <string name="response_feedback_submit">फ़ीडबैक भेजें</string>
+    <string name="response_feedback_load_failed">फ़ीडबैक लोड नहीं हो सका।</string>
+    <string name="response_feedback_save_failed">फ़ीडबैक सेव नहीं हो सका।</string>
 </resources>

@@ -100,6 +100,15 @@ class MarkdownEmbedSlots(
     val copyTable: (suspend (MarkdownSource, path: String) -> String?)? = null,
 )
 
+fun optionsPreviewBlocks(source: String, interactiveLinks: Boolean): List<MarkdownBlock> =
+    markdownBlocks(
+        source = source,
+        interactiveLinks = interactiveLinks,
+        showCode = true,
+        disableRawHtml = true,
+        templateVariables = true,
+    )
+
 @Composable
 fun OptionsPreviewMarkdown(
     source: String,
@@ -110,16 +119,7 @@ fun OptionsPreviewMarkdown(
     val interactiveLinks = links != null
     val blocks =
         remember(source, interactiveLinks) {
-            markdownBlocks(
-                source = source,
-                artifactCards = false,
-                interactiveLinks = interactiveLinks,
-                inlineImages = false,
-                showCode = true,
-                htmlPreview = false,
-                disableRawHtml = true,
-                templateVariables = true,
-            )
+            optionsPreviewBlocks(source, interactiveLinks)
         }
     MarkdownBlocks(
         blocks = blocks,
@@ -336,8 +336,8 @@ fun MarkdownBlocks(
                                         Icon(
                                             painter =
                                                 painterResource(
-                                                    if (taskChecked) R.drawable.ic_check_box
-                                                    else R.drawable.ic_check_box_outline_blank,
+                                                    if (taskChecked) R.drawable.okou_ic_check_box
+                                                    else R.drawable.okou_ic_check_box_outline_blank,
                                                 ),
                                             contentDescription =
                                                 stringResource(

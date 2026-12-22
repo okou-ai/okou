@@ -2,7 +2,7 @@ import {
   automationWorkflowJoinCondition,
   dispatchableWorkflowCondition,
 } from "./workflow-visibility";
-import { dueLoopCreditCondition } from "./workflow-loop-credit";
+import { dueLoopCreditCondition } from "./workflow-schedule-credit";
 import { workflowAutomationSnapshot } from "./workflow-automation-snapshot";
 import { orgMembersCache } from "@okouai/db/schema/org-members-cache";
 import { orgMembersMetadata } from "@okouai/db/runtime/org-members-metadata";
@@ -27,6 +27,7 @@ import { runWorkflowAutomationNow$ } from "./workflow-automation-run.service";
 
 import { workflowAutomationCanFire$ } from "./workflow-automation-access.service";
 import { buildWorkflowScheduleAutomationBrief } from "./workflow-automation-brief.service";
+import { reconcileRecurringSchedules$ } from "./workflow-schedule-recovery.service";
 import { skipInactiveOwnerSchedule$ } from "./workflow-schedule-expiry.service";
 import { platformScheduleOwnerIsActive$ } from "./platform-schedule-activity.service";
 import {
@@ -332,7 +333,10 @@ const launchClaimedDueRow$ = command(
     if (!result) {
       return;
     }
-    if (result.scheduleOccurrence === "superseded") {
+    if (
+      result.kind === "skipped" ||
+      result.scheduleOccurrence === "superseded"
+    ) {
       counters.skipped++;
       return;
     }
@@ -433,6 +437,9 @@ export const executeDueWorkflowAutomations$ = command(
       );
     }
 
+    // Repair proven completions after processing due work. Recovery publishes
+    // only a future occurrence and cannot launch a Run in this batch.
+    await set(reconcileRecurringSchedules$, null, signal);
     log.debug("execute-workflow-automations tick complete", {
       dueCount: rows.length,
       ...counters,

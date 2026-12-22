@@ -1774,7 +1774,6 @@ class SessionModel(
                 workspaceModel {
                     RemoteDeviceDirectoryModel(
                         service = service,
-                        featureSwitches = featureSwitches,
                         authorized = { current(ticket, snapshot) },
                         realtimeInvalidations =
                             chats.chatChanges.mapNotNull { changes ->

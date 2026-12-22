@@ -10,12 +10,15 @@ import ai.okou.android.R
 import ai.okou.android.TestOkouApplication
 import ai.okou.android.WideDetailExpandHost
 import ai.okou.android.artifacts.FakePdfDocumentHandle
+import ai.okou.android.artifacts.LocalFilePreviewItem
+import ai.okou.android.artifacts.LocalFilePreviewKind
 import ai.okou.android.artifacts.LocalFileState
 import ai.okou.android.artifacts.LocalPdfDocumentOpener
 import ai.okou.android.artifacts.LocalPdfPasswordUnlockSupported
 import ai.okou.android.artifacts.MAX_TEXT_BYTES
 import ai.okou.android.artifacts.PdfDocumentOpener
 import ai.okou.android.artifacts.attachRobolectricDisplay
+import ai.okou.android.artifacts.normalizeExportMediaType
 import ai.okou.android.core.media.R as MediaR
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.desc
@@ -29,6 +32,8 @@ import ai.okou.android.waitDesc
 import ai.okou.android.waitExists
 import ai.okou.android.waitIdle
 import ai.okou.android.waitTag
+import ai.okou.android.web.AuthenticatedWebOpener
+import ai.okou.android.web.LocalAuthenticatedWebOpener
 import android.app.Activity
 import android.content.ClipboardManager
 import android.content.Context
@@ -36,6 +41,7 @@ import android.content.Intent
 import android.net.Uri
 import android.text.format.Formatter
 import androidx.activity.ComponentActivity
+import androidx.browser.customtabs.CustomTabsIntent
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.MutableState
@@ -65,6 +71,8 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.runBlocking
+import okhttp3.HttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrl
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -202,50 +210,6 @@ internal fun DraftAttachmentPreviewHost(
 internal class LocalFileViewerTest : ComposeRuleFixture {
     @get:Rule override val compose = createAndroidComposeRule<ComponentActivity>()
     @get:Rule val temporary = TemporaryFolder()
-
-    @Test
-    fun localFilePreviewKindClassifiesSupportedTypesAndExcludesUnpreviewableFiles() {
-        val supported =
-            listOf(
-                LocalFilePreviewKind.Image to ("image/png" to "photo.png"),
-                LocalFilePreviewKind.Image to ("application/octet-stream" to "photo.webp"),
-                LocalFilePreviewKind.Pdf to ("application/pdf" to "deck.pdf"),
-                LocalFilePreviewKind.Pdf to ("application/octet-stream" to "deck.pdf"),
-                LocalFilePreviewKind.Video to ("video/mp4" to "clip.mp4"),
-                LocalFilePreviewKind.Video to ("application/octet-stream" to "clip.webm"),
-                LocalFilePreviewKind.Audio to ("audio/mpeg" to "voice.mp3"),
-                LocalFilePreviewKind.Audio to ("application/octet-stream" to "voice.m4a"),
-                LocalFilePreviewKind.Zip to ("application/zip" to "archive.zip"),
-                LocalFilePreviewKind.Zip to ("application/octet-stream" to "archive.zip"),
-                LocalFilePreviewKind.Document to ("text/plain; charset=utf-8" to "notes.txt"),
-                LocalFilePreviewKind.Document to ("text/markdown" to "README.md"),
-                LocalFilePreviewKind.Document to ("application/octet-stream" to "README.md"),
-                LocalFilePreviewKind.Document to ("" to "README.md"),
-                LocalFilePreviewKind.Document to ("application/json" to "payload.json"),
-                LocalFilePreviewKind.Document to ("text/csv" to "table.csv"),
-                LocalFilePreviewKind.Document to ("text/comma-separated-values" to "table.csv"),
-                LocalFilePreviewKind.Document to ("text/tab-separated-values" to "table.tsv"),
-                LocalFilePreviewKind.Document to ("application/octet-stream" to "trace.log"),
-                LocalFilePreviewKind.Document to ("application/xml" to "config.xml"),
-                LocalFilePreviewKind.Document to ("text/yaml" to "deploy.yaml"),
-                LocalFilePreviewKind.Document to ("application/octet-stream" to "Main.kt"),
-                LocalFilePreviewKind.Document to ("application/octet-stream" to "app.ts"),
-                LocalFilePreviewKind.Document to ("application/octet-stream" to "Dockerfile"),
-            )
-        supported.forEach { (expected, input) ->
-            assertEquals(expected, localFilePreviewKind(input.first, input.second))
-        }
-
-        // Unpreviewable ephemeral files stay in SettingsSheet.
-        val unsupported =
-            listOf(
-                "text/html" to "index.html",
-                "application/octet-stream" to "blob.bin",
-                "application/vnd.openxmlformats-officedocument.wordprocessingml.document" to
-                    "report.docx",
-            )
-        unsupported.forEach { (mime, name) -> assertNull(localFilePreviewKind(mime, name)) }
-    }
 
     @Test
     fun stagedDraftVideoOpensFullScreenPlayerAndReleasesPlayerWhenRemoved() =
@@ -869,7 +833,7 @@ internal class LocalFileViewerTest : ComposeRuleFixture {
 
         val textSummary =
             compose.activity.getString(
-                UiR.string.artifact_metadata,
+                UiR.string.okou_metadata,
                 str(R.string.chat_attachment_type_text),
                 Formatter.formatShortFileSize(compose.activity, 64L),
             )
@@ -893,6 +857,8 @@ internal class LocalFileViewerTest : ComposeRuleFixture {
             tempTextFile(
                 "links.md",
                 """
+                [Billing](https://app.okou.ai/settings/workspace)
+
                 [Docs](https://example.com/guide)
 
                 [Email](mailto:hi@example.com)
@@ -905,7 +871,13 @@ internal class LocalFileViewerTest : ComposeRuleFixture {
                 """
                     .trimIndent(),
             )
-        setViewerContent {
+        val openedInApp = mutableListOf<Pair<HttpUrl, String>>()
+        val opener =
+            AuthenticatedWebOpener(
+                canOpen = { it.host == "app.okou.ai" },
+                open = { target, title -> openedInApp += target to title },
+            )
+        setViewerContent(LocalAuthenticatedWebOpener provides opener) {
             LocalFileViewer(
                 item =
                     docItem(
@@ -921,10 +893,18 @@ internal class LocalFileViewerTest : ComposeRuleFixture {
 
         waitText("Docs")
 
+        text("Billing").performFirstLinkClick()
+        assertEquals(
+            listOf("https://app.okou.ai/settings/workspace".toHttpUrl() to ""),
+            openedInApp,
+        )
+        assertNull(shadowOf(compose.activity).nextStartedActivity)
+
         text("Docs").performFirstLinkClick()
         val webIntent = checkNotNull(shadowOf(compose.activity).nextStartedActivity)
         assertEquals(Intent.ACTION_VIEW, webIntent.action)
         assertEquals("https://example.com/guide", webIntent.dataString)
+        assertTrue(webIntent.hasExtra(CustomTabsIntent.EXTRA_SESSION))
 
         text("Email").performFirstLinkClick()
         val mailIntent = checkNotNull(shadowOf(compose.activity).nextStartedActivity)

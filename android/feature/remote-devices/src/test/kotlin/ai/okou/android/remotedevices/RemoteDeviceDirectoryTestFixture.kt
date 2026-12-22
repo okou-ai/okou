@@ -1,6 +1,5 @@
 package ai.okou.android.remotedevices
 
-import ai.okou.android.auth.WorkspaceFeatureSwitches
 import ai.okou.android.chat.RemoteDeviceAccessTarget
 import ai.okou.android.chat.RemoteDevicePolicyAction
 import ai.okou.android.chat.RemoteDevicePolicyService
@@ -126,7 +125,6 @@ internal open class RemoteDeviceDirectoryFixture {
         val model =
             RemoteDeviceDirectoryModel(
                 service = service,
-                featureSwitches = WorkspaceFeatureSwitches(readEnabled = { setOf("computers") }),
                 authorized = { authorized },
                 snapshotClock = clock,
                 realtimeInvalidations = invalidations,

@@ -14,46 +14,26 @@ interface OkouTokenInput {
   readonly runId: string;
   readonly orgId: string;
   readonly featureOverrides: FeatureSwitchContext["overrides"];
-  readonly options: NonNullable<Parameters<typeof generateOkouToken>[4]> & {
-    readonly nodeAccess: boolean;
-  };
+  readonly options: Parameters<typeof generateOkouToken>[4];
 }
 
 /** Capture token facts from the owning picked-event graph before signing. */
 export function createOkouTokenInputSignals(
   bootstrap: AgentRunContextSignals,
   pickedEvent$: Computed<Promise<PickedThreadInputEvent | null>>,
-  threadContext: ThreadContext,
+  runIds$: ThreadContext["runIds$"],
 ) {
   return computed(async (get): Promise<OkouTokenInput> => {
-    const [event, features, snapshot] = await Promise.all([
+    const [event, features] = await Promise.all([
       get(pickedEvent$),
       get(bootstrap.featureSwitches$),
-      get(threadContext.connectorSnapshot$),
     ]);
     if (!event) {
       throw new Error("The Okou run token requires a picked event");
     }
-    if ("status" in snapshot) {
-      throw new Error("The Okou run token requires a connector snapshot");
-    }
-    const customConnectorSourceIds = Object.fromEntries(
-      snapshot.customConnectorContext.targets.flatMap((target) => {
-        return target.kind === "custom" && target.sourceId
-          ? [[target.customConnectorId, target.sourceId] as const]
-          : [];
-      }),
-    );
-    const builtinConnectorSourceIds = Object.fromEntries(
-      (snapshot.storedConnectorSnapshot?.bindingSets ?? []).flatMap(
-        ({ isMcp, connectorSlug, account }) => {
-          return isMcp ? [[connectorSlug, account.connectorId] as const] : [];
-        },
-      ),
-    );
     return {
       userId: bootstrap.userId,
-      runId: get(threadContext.runIds$).runId,
+      runId: get(runIds$).runId,
       orgId: bootstrap.orgId,
       featureOverrides: features.overrides,
       options: {
@@ -65,16 +45,7 @@ export function createOkouTokenInputSignals(
             ? event.sourceNodeAccess === true
             : event.contextType !== null &&
               sandboxNodeSources.includes(event.contextType),
-        personalExecution: true,
-        ...(event.contextType === "proactive"
-          ? { dataSearchEnabled: false }
-          : {}),
-        ...(Object.keys(customConnectorSourceIds).length === 0
-          ? {}
-          : { customConnectorSourceIds }),
-        ...(Object.keys(builtinConnectorSourceIds).length === 0
-          ? {}
-          : { builtinConnectorSourceIds }),
+        dataSearchEnabled: event.contextType !== "proactive",
       },
     };
   });

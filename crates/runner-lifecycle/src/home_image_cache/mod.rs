@@ -15,7 +15,6 @@ use runner_host::paths::{HomePaths, RunnerPaths};
 use runner_storage::SandboxOpReporter;
 use std::collections::HashMap;
 use std::path::PathBuf;
-#[cfg(any(test, feature = "test-support"))]
 use std::sync::atomic::AtomicUsize;
 use std::sync::{Arc, Mutex};
 use tokio::sync::{OwnedSemaphorePermit, Semaphore, watch};
@@ -23,6 +22,7 @@ use tokio_util::task::TaskTracker;
 
 pub mod archive;
 mod background;
+mod backup;
 mod entry;
 mod fs;
 mod gc;
@@ -86,6 +86,11 @@ const TEST_FS_AVAILABLE_BYTES: u64 = 1_000 * GIB;
 
 #[derive(Clone)]
 pub struct HomeImageCache {
+    session_backup: Option<Arc<backup::BackupPolicy>>,
+    #[cfg(test)]
+    backup_pinned_test_gate: Option<HomeImagePrepareLockTestGate>,
+    #[cfg(test)]
+    backup_staged_test_gate: Option<HomeImagePrepareLockTestGate>,
     telemetry: Option<SandboxOpReporter>,
     is_first_run: Option<bool>,
     inner: Arc<HomeImageCacheInner>,
@@ -186,6 +191,8 @@ struct HomeImageCacheInner {
     cache_dir: PathBuf,
     lock_dir: PathBuf,
     cache_scope: String,
+    checkout_revocations: AtomicUsize,
+    count_gc_resume_generation: Mutex<Option<String>>,
     entry_lock_owners: Mutex<HashMap<String, HomeCacheLockRegistration>>,
     publication_admission: Semaphore,
     checkout_io: TaskTracker,
@@ -265,6 +272,11 @@ impl HomeImageCache {
         scope: &str,
     ) -> Self {
         Self {
+            session_backup: None,
+            #[cfg(test)]
+            backup_pinned_test_gate: None,
+            #[cfg(test)]
+            backup_staged_test_gate: None,
             telemetry: None,
             is_first_run: None,
             inner: Arc::new(HomeImageCacheInner {
@@ -272,6 +284,8 @@ impl HomeImageCache {
                 cache_dir,
                 lock_dir,
                 cache_scope: scope.to_owned(),
+                checkout_revocations: AtomicUsize::new(0),
+                count_gc_resume_generation: Mutex::default(),
                 entry_lock_owners: Mutex::new(HashMap::new()),
                 publication_admission: Semaphore::new(HOME_PUBLICATION_IO_SLOTS),
                 checkout_io: TaskTracker::new(),

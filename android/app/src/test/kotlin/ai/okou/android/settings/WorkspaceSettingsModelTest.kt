@@ -457,6 +457,7 @@ internal class WorkspaceSettingsModelTest : WorkspaceSettingsModelTestFixture() 
         withSettingsApi { api, fixture ->
             val releaseOldBilling = gate()
             val nextPackStarted = gate()
+            val nextBillingStarted = gate()
             val releaseNextRefresh = gate()
             var packReads = 0
             var billingReads = 0
@@ -473,7 +474,10 @@ internal class WorkspaceSettingsModelTest : WorkspaceSettingsModelTestFixture() 
                     override suspend fun recoveryBilling(): WorkspaceBillingSummary {
                         when (++billingReads) {
                             2 -> releaseOldBilling.await()
-                            3 -> releaseNextRefresh.await()
+                            3 -> {
+                                nextBillingStarted.complete(Unit)
+                                releaseNextRefresh.await()
+                            }
                         }
                         return api.service.recoveryBilling()
                     }
@@ -499,16 +503,37 @@ internal class WorkspaceSettingsModelTest : WorkspaceSettingsModelTestFixture() 
             balance.dismissRefreshFailure(first)
 
             // The personal read can start immediately. The workspace read is still queued
-            // behind the other half of the dismissed refresh.
+            // behind the other half of the dismissed refresh; its non-terminal failure is
+            // suppressed while the queued billing refresh takes over.
             invalidations.emit(billing)
             nextPackStarted.await()
             releaseOldBilling.complete(Unit)
-            val late = balance.state.first { it.workspaceCredits.unavailable }
-            assertNull(late.refreshFailure)
+            nextBillingStarted.await()
+            assertNull(balance.state.value.refreshFailure)
+            assertFalse(balance.state.value.workspaceCredits.unavailable)
 
             releaseNextRefresh.complete(Unit)
             val next = balance.state.first { it.refreshFailure != null }
             assertNotSame(first, next.refreshFailure)
+        }
+
+    @Test
+    fun featureSwitchesWarmRefreshFailureStaysScopedWithoutGlobalNotice() =
+        withSettingsApi { api, fixture ->
+            val model = settings(api)
+            model.visible(Dest.FeatureSwitches)
+            model.featureSwitches.show()
+            model.featureSwitches.state.first { it.catalog.value != null }
+
+            fixture.labReadStatus = 400
+            model.featureSwitches.setForeground(false)
+            model.featureSwitches.setForeground(true)
+            val failed = model.featureSwitches.state.first { it.catalog.refreshFailure != null }
+            assertNotNull(failed.catalog.value)
+            assertTrue(model.uiState.value.actionFailures.isEmpty())
+
+            model.featureSwitches.dismissRefreshFailure(checkNotNull(failed.catalog.refreshFailure))
+            assertNull(model.featureSwitches.state.value.catalog.refreshFailure)
         }
 
     @Test

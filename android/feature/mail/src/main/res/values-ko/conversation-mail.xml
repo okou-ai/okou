@@ -1,6 +1,17 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="mail_review_draft">이메일 초안</string>
+    <string name="mail_review_allow_any_recipient">모든 수신자에게 항상 전송 허용</string>
+    <string name="mail_review_allow_once">이번만 허용</string>
+    <string name="mail_review_always_allow">항상 허용</string>
+    <string name="mail_review_allow_recipient">이 수신자에게만 항상 전송 허용</string>
+    <string name="mail_review_allow_recipients">이 수신자들에게만 항상 전송 허용</string>
+    <string name="mail_review_deny_send">허용 안 함</string>
+    <string name="mail_review_send_email">Okou가 Gmail로 이 이메일을 보내도록 허용할까요?</string>
+    <string name="mail_review_read_draft">이메일 초안 읽기</string>
+    <string name="mail_review_allow_draft">Okou가 이메일 초안을 읽도록 항상 허용</string>
+    <string name="mail_review_allow_owner">이 사용자가 소유한 항목에 대한 액세스 항상 허용</string>
+    <string name="mail_review_allow_owners">이 사용자들이 소유한 항목에 대한 액세스 항상 허용</string>
     <string name="mail_review_batch">이메일 묶음</string>
     <string name="mail_review_no_subject">(제목 없음)</string>
     <string name="mail_review_loading">이메일 초안을 불러오는 중…</string>
@@ -26,6 +37,13 @@
     <plurals name="mail_review_bounce_more">
         <item quantity="other">외 %d개 주소 반송됨</item>
     </plurals>
+    <string name="mail_review_gmail_attachments">Gmail에서 첨부파일을 확인하거나 다운로드하세요.</string>
+    <string name="mail_review_gmail_read">액세스 검토</string>
+    <string name="mail_review_gmail_read_required">이 이메일을 표시하려면 Google의 승인 요청을 확인하세요.</string>
+    <string name="mail_review_gmail_trash">휴지통으로 이동</string>
+    <string name="mail_review_gmail_trash_description">Google에서 Gmail 임시보관 메일을 휴지통으로 이동하기 전에 각각 확인을 요청합니다. 선택한 다른 임시보관 메일은 삭제됩니다.</string>
+    <string name="mail_review_gmail_trash_unknown">Gmail에서 임시보관 메일이 휴지통으로 이동했는지 확인하세요. 다시 시도하지 마세요.</string>
+    <string name="mail_review_gmail_trashed">휴지통으로 이동됨</string>
     <string name="mail_review_deleted">삭제됨</string>
     <string name="mail_review_unavailable">이메일 초안을 사용할 수 없음</string>
     <string name="mail_review_read_failed">이 초안을 불러오지 못했습니다.</string>
@@ -54,6 +72,9 @@
     <string name="mail_review_inline_image">이메일 이미지</string>
     <plurals name="mail_review_email_count">
         <item quantity="other">이메일 %d개</item>
+    </plurals>
+    <plurals name="mail_review_drafts_action">
+        <item quantity="other">임시보관 메일 %d개 검토</item>
     </plurals>
     <string name="mail_review_sent_email">보낸 이메일</string>
     <string name="mail_review_sent_detail_unavailable">이메일 세부정보를 확인할 수 없습니다.</string>

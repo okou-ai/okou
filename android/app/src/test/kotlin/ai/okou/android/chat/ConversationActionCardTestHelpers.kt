@@ -1,10 +1,15 @@
 package ai.okou.android.chat
 
 import ai.okou.android.OkouTheme
+import ai.okou.android.RecordingChatComposerService
+import ai.okou.android.TestChatComposerService
+import ai.okou.android.api.ApiFailure
 import ai.okou.android.drainScopeJobs
 import ai.okou.android.remotedevices.RemoteDeviceDuration
+import ai.okou.android.remotedevices.RemoteDeviceHostLiveState
 import ai.okou.android.textLayoutResult
 import androidx.activity.ComponentActivity
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
@@ -15,7 +20,9 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.SemanticsNodeInteraction
+import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
@@ -25,7 +32,9 @@ import androidx.compose.ui.test.junit4.ComposeContentTestRule
 import androidx.compose.ui.test.junit4.ComposeTestRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ViewModelStore
@@ -37,7 +46,11 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.resetMain
@@ -45,6 +58,7 @@ import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 
 internal fun SemanticsNodeInteraction.assertTextColor(expected: Color) {
     val layout = textLayoutResult().layoutInput
@@ -156,6 +170,9 @@ internal fun runActionCardModelTest(
 
 internal fun testRemoteDeviceService(
     directory: suspend () -> RemoteDeviceDirectorySnapshot = { error("Unexpected directory") },
+    presence: suspend (String) -> RemoteDeviceHostLiveState = {
+        error("Unexpected host $it")
+    },
     approveConnection: suspend (String, String) -> ApprovedRemoteDevice = { _, _ ->
         error("Unexpected connection approval")
     },
@@ -174,6 +191,8 @@ internal fun testRemoteDeviceService(
     object : RemoteDeviceActionService {
         override suspend fun remoteDeviceDirectory() = directory()
 
+        override suspend fun hostPresence(hostId: String) = presence(hostId)
+
         override suspend fun approveRemoteConnection(threadId: String, deviceId: String) =
             approveConnection(threadId, deviceId)
 
@@ -185,3 +204,125 @@ internal fun testRemoteDeviceService(
             batch: RemoteDeviceRequest?,
         ) = approveService(deviceId, target, threadId, duration, batch)
     }
+
+@OptIn(ExperimentalCoroutinesApi::class)
+internal class ActionCardModelEnv<M>(
+    val scope: TestScope,
+    val api: RecordingChatComposerService,
+    val model: M,
+    val history: MutableStateFlow<ConversationUiState>,
+    val accepted: List<String>,
+    val sessionFailures: List<ApiFailure>,
+) {
+    fun runCurrent() = scope.runCurrent()
+}
+
+@OptIn(ExperimentalCoroutinesApi::class)
+internal fun <M> runComposerActionCardModel(
+    key: String,
+    onSessionFailure: ((ApiFailure) -> Unit)? = { throw it },
+    buildStores:
+        (
+            RecordingChatComposerService,
+            MutableStateFlow<ConversationUiState>,
+            (String) -> Unit,
+            (ApiFailure) -> Unit,
+            CoroutineScope,
+        ) -> ConversationActionCardStores,
+    selectModel: (ConversationActionCards) -> M?,
+    block: suspend ActionCardModelEnv<M>.() -> Unit,
+) {
+    val api = RecordingChatComposerService()
+    val history = MutableStateFlow(ConversationUiState())
+    val accepted = mutableListOf<String>()
+    val sessionFailures = mutableListOf<ApiFailure>()
+    val failureHandler: (ApiFailure) -> Unit = { error ->
+        sessionFailures += error
+        onSessionFailure?.invoke(error)
+    }
+    runActionCardModelTest(
+        key = key,
+        build = { scope -> buildStores(api, history, { accepted += it }, failureHandler, scope) },
+    ) { cards ->
+        block(
+            ActionCardModelEnv(
+                this,
+                api,
+                checkNotNull(selectModel(cards)),
+                history,
+                accepted,
+                sessionFailures,
+            ),
+        )
+    }
+}
+
+internal fun ComposeTestRule.emitUnitChange(
+    changes: MutableSharedFlow<Unit>,
+    update: () -> Unit,
+) {
+    runOnIdle {
+        update()
+        check(changes.tryEmit(Unit))
+    }
+}
+
+internal fun SemanticsNodeInteraction.focusAndClick() {
+    performSemanticsAction(SemanticsActions.RequestFocus) { assertTrue(it()) }
+    assertIsFocused().performClick()
+}
+
+internal fun ComposeContentTestRule.setRemoteDeviceCardContent(
+    service: RemoteDeviceActionService,
+    composer: ChatComposerService = TestChatComposerService(),
+    changes: Flow<Unit> = emptyFlow(),
+    history: StateFlow<ConversationUiState>? = null,
+    dark: Boolean = false,
+    density: Density? = null,
+    width: Dp? = null,
+    scrollable: Boolean = false,
+    includeOverlayHost: Boolean = false,
+    onCards: (ConversationActionCards) -> Unit = {},
+    content: @Composable () -> Unit,
+) {
+    setContent {
+        val cards = viewModel {
+            ConversationActionCards.forTesting(
+                changes.map { ChatChanges(remoteDevices = true) },
+            ) { scope ->
+                ConversationActionCardStores(
+                    remoteDeviceActions =
+                        RemoteDeviceActionModel(
+                            service,
+                            ChatActionContinuation(composer, history),
+                            scope,
+                            {},
+                            {},
+                        ),
+                )
+            }
+        }
+        onCards(cards)
+        val providers =
+            listOfNotNull(
+                LocalConversationActionCards provides cards,
+                density?.let { LocalDensity provides it },
+            )
+        CompositionLocalProvider(*providers.toTypedArray()) {
+            OkouTheme(dark = dark) {
+                if (width != null) {
+                    val modifier =
+                        if (scrollable) {
+                            Modifier.width(width).verticalScroll(rememberScrollState())
+                        } else {
+                            Modifier.width(width)
+                        }
+                    Box(modifier) { content() }
+                } else {
+                    content()
+                }
+                if (includeOverlayHost) ConversationCardOverlayHost(cards)
+            }
+        }
+    }
+}

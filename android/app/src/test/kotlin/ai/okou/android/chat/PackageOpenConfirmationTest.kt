@@ -15,6 +15,8 @@ import ai.okou.android.artifacts.ArtifactPreviewVisit
 import ai.okou.android.artifacts.ArtifactProblem
 import ai.okou.android.artifacts.ChatArtifactSequence
 import ai.okou.android.artifacts.FakePdfDocumentHandle
+import ai.okou.android.artifacts.LocalFilePreviewItem
+import ai.okou.android.artifacts.LocalFilePreviewKind
 import ai.okou.android.artifacts.LocalFileState
 import ai.okou.android.artifacts.LocalPdfDocumentOpener
 import ai.okou.android.artifacts.LocalPdfPasswordUnlockSupported
@@ -23,6 +25,7 @@ import ai.okou.android.artifacts.PdfViewerPage
 import ai.okou.android.artifacts.ViewerMediaSource
 import ai.okou.android.artifacts.attachRobolectricDisplay
 import ai.okou.android.artifacts.attachmentPreviewId
+import ai.okou.android.artifacts.rememberArtifactPreviewActions
 import ai.okou.android.auth.WorkspaceFeatureSwitches
 import ai.okou.android.core.media.R as MediaR
 import ai.okou.android.core.ui.R as UiR
@@ -981,7 +984,13 @@ internal class PackageOpenConfirmationTest {
                     .toTypedArray()
             CompositionLocalProvider(*providers) {
                 OkouTheme {
-                    ChatArtifactSequence(model = model, visit = visit, wide = false, onBack = {})
+                    ChatArtifactSequence(
+                        model = model,
+                        visit = visit,
+                        wide = false,
+                        onBack = {},
+                        actions = rememberArtifactPreviewActions(),
+                    )
                 }
             }
         }

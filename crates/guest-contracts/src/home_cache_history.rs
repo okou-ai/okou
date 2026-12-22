@@ -1,5 +1,6 @@
 //! Terminal preparation for a whole Home image.
 use crate::reuse_preparation::{FilesystemCapacity, ReusePreparationReport};
+use crate::session_source::SessionSource;
 use serde::{Deserialize, Serialize};
 /// Bound the cleanup helper response.
 pub const HOME_CACHE_HISTORY_HELPER_MAX_BYTES: usize = 64 * 1024;
@@ -19,6 +20,9 @@ pub struct TerminalHomeCachePreparationRequest {
 pub struct TerminalHomeCachePreparationReport {
     /// Existing cleanup contract (not idle-capacity admission).
     pub cleanup: ReusePreparationReport,
+    /// The publishing Run's validated native identity, without Session contents.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub session_source: Option<SessionSource>,
 }
 
 /// Evidence emitted by fixed terminal helpers on opposite sides of the drive switch.

@@ -18,7 +18,7 @@ import { authRoute } from "../auth/auth-route";
 import { bodyResultOf } from "../context/request";
 import { setResHeader$ } from "../context/hono";
 import { db$, writeDb$ } from "../external/db";
-import { publishMemberSignal } from "../external/realtime";
+import { publishMemberSignal$ } from "../external/realtime";
 import type { RouteEntry } from "../route-entry";
 import { publishContentBundle$ } from "../services/content-bundle.service";
 
@@ -184,7 +184,7 @@ const updateInstructions$ = command(
     if (!updated) {
       return conflict(STALE_VERSION);
     }
-    await publishMemberSignal(auth, "personalInstructionsChanged");
+    await set(publishMemberSignal$, auth, "personalInstructionsChanged");
     signal.throwIfAborted();
     return { status: 200 as const, body: response(updated) };
   },
@@ -197,7 +197,7 @@ export const instructionsRoutes: readonly RouteEntry[] = [
       {
         requireOrganization: true,
         missingOrganizationStatus: 401,
-        requiredCapability: "instructions:read",
+        agentAccess: true,
         accept: ["session", "pat", "agent"],
       },
       readInstructions$,
@@ -209,7 +209,7 @@ export const instructionsRoutes: readonly RouteEntry[] = [
       {
         requireOrganization: true,
         missingOrganizationStatus: 401,
-        requiredCapability: "instructions:write",
+        agentAccess: true,
         accept: ["session", "pat", "agent"],
       },
       updateInstructions$,

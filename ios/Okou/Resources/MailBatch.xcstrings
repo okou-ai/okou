@@ -1,0 +1,448 @@
+{
+  "sourceLanguage": "en",
+  "strings": {
+    "This draft changed. Review it again.": {
+      "localizations": {
+        "de": {
+          "stringUnit": { "state": "translated", "value": "Dieser Entwurf wurde geändert. Prüfe ihn erneut." }
+        },
+        "es": {
+          "stringUnit": { "state": "translated", "value": "El borrador cambió. Revísalo de nuevo." }
+        },
+        "fr": {
+          "stringUnit": { "state": "translated", "value": "Ce brouillon a changé. Vérifiez-le à nouveau." }
+        },
+        "hi": {
+          "stringUnit": { "state": "translated", "value": "इस ड्राफ़्ट में बदलाव हुआ है। इसकी फिर से समीक्षा करें।" }
+        },
+        "id": {
+          "stringUnit": { "state": "translated", "value": "Draf ini berubah. Tinjau kembali." }
+        },
+        "it": {
+          "stringUnit": { "state": "translated", "value": "La bozza è cambiata. Controllala di nuovo." }
+        },
+        "ja": {
+          "stringUnit": { "state": "translated", "value": "下書きが変更されました。もう一度確認してください。" }
+        },
+        "ko": {
+          "stringUnit": { "state": "translated", "value": "초안이 변경되었습니다. 다시 검토하세요." }
+        },
+        "pt-BR": {
+          "stringUnit": { "state": "translated", "value": "Este rascunho mudou. Revise-o novamente." }
+        },
+        "zh-Hans": {
+          "stringUnit": { "state": "translated", "value": "草稿已更改，请重新核对。" }
+        },
+        "zh-Hant": {
+          "stringUnit": { "state": "translated", "value": "草稿已變更，請重新確認。" }
+        }
+      }
+    },
+    "Open Gmail to check or download attachments.": {
+      "localizations": {
+        "de": {
+          "stringUnit": { "state": "translated", "value": "Öffne Gmail, um Anhänge zu prüfen oder herunterzuladen." }
+        },
+        "es": {
+          "stringUnit": { "state": "translated", "value": "Abre Gmail para ver o descargar los archivos adjuntos." }
+        },
+        "fr": {
+          "stringUnit": { "state": "translated", "value": "Ouvrez Gmail pour consulter ou télécharger les pièces jointes." }
+        },
+        "hi": {
+          "stringUnit": { "state": "translated", "value": "अटैचमेंट देखने या डाउनलोड करने के लिए Gmail खोलें।" }
+        },
+        "id": {
+          "stringUnit": { "state": "translated", "value": "Buka Gmail untuk memeriksa atau mengunduh lampiran." }
+        },
+        "it": {
+          "stringUnit": { "state": "translated", "value": "Apri Gmail per vedere o scaricare gli allegati." }
+        },
+        "ja": {
+          "stringUnit": { "state": "translated", "value": "添付ファイルの確認やダウンロードは Gmail で行ってください。" }
+        },
+        "ko": {
+          "stringUnit": { "state": "translated", "value": "Gmail에서 첨부파일을 확인하거나 다운로드하세요." }
+        },
+        "pt-BR": {
+          "stringUnit": { "state": "translated", "value": "Abra o Gmail para conferir ou baixar os anexos." }
+        },
+        "zh-Hans": {
+          "stringUnit": { "state": "translated", "value": "请在 Gmail 中查看或下载附件。" }
+        },
+        "zh-Hant": {
+          "stringUnit": { "state": "translated", "value": "請在 Gmail 中查看或下載附件。" }
+        }
+      }
+    },
+    "Review access": {
+      "localizations": {
+        "de": {
+          "stringUnit": { "state": "translated", "value": "Zugriff prüfen" }
+        },
+        "es": {
+          "stringUnit": { "state": "translated", "value": "Revisar acceso" }
+        },
+        "fr": {
+          "stringUnit": { "state": "translated", "value": "Vérifier l’accès" }
+        },
+        "hi": {
+          "stringUnit": { "state": "translated", "value": "ऐक्सेस की समीक्षा करें" }
+        },
+        "id": {
+          "stringUnit": { "state": "translated", "value": "Tinjau akses" }
+        },
+        "it": {
+          "stringUnit": { "state": "translated", "value": "Verifica accesso" }
+        },
+        "ja": {
+          "stringUnit": { "state": "translated", "value": "アクセスを確認" }
+        },
+        "ko": {
+          "stringUnit": { "state": "translated", "value": "액세스 검토" }
+        },
+        "pt-BR": {
+          "stringUnit": { "state": "translated", "value": "Revisar acesso" }
+        },
+        "zh-Hans": {
+          "stringUnit": { "state": "translated", "value": "查看授权请求" }
+        },
+        "zh-Hant": {
+          "stringUnit": { "state": "translated", "value": "查看授權要求" }
+        }
+      }
+    },
+    "Google needs your approval to show this email.": {
+      "localizations": {
+        "de": {
+          "stringUnit": { "state": "translated", "value": "Google benötigt deine Zustimmung, um diese E-Mail anzuzeigen." }
+        },
+        "es": {
+          "stringUnit": { "state": "translated", "value": "Google necesita tu aprobación para mostrar este correo." }
+        },
+        "fr": {
+          "stringUnit": { "state": "translated", "value": "Google a besoin de votre accord pour afficher cet e-mail." }
+        },
+        "hi": {
+          "stringUnit": { "state": "translated", "value": "यह ईमेल दिखाने के लिए Google को आपकी अनुमति चाहिए।" }
+        },
+        "id": {
+          "stringUnit": { "state": "translated", "value": "Google memerlukan persetujuan Anda untuk menampilkan email ini." }
+        },
+        "it": {
+          "stringUnit": { "state": "translated", "value": "Google richiede la tua approvazione per mostrare questa email." }
+        },
+        "ja": {
+          "stringUnit": { "state": "translated", "value": "このメールを表示するには Google への承認が必要です。" }
+        },
+        "ko": {
+          "stringUnit": { "state": "translated", "value": "이 이메일을 표시하려면 Google의 승인 요청을 확인하세요." }
+        },
+        "pt-BR": {
+          "stringUnit": { "state": "translated", "value": "O Google precisa da sua aprovação para mostrar este e-mail." }
+        },
+        "zh-Hans": {
+          "stringUnit": { "state": "translated", "value": "Google 需要你的授权才能显示这封邮件。" }
+        },
+        "zh-Hant": {
+          "stringUnit": { "state": "translated", "value": "Google 需要你的授權才能顯示這封郵件。" }
+        }
+      }
+    },
+    "Move to Trash": {
+      "localizations": {
+        "de": {
+          "stringUnit": { "state": "translated", "value": "In den Papierkorb" }
+        },
+        "es": {
+          "stringUnit": { "state": "translated", "value": "Mover a la papelera" }
+        },
+        "fr": {
+          "stringUnit": { "state": "translated", "value": "Mettre à la corbeille" }
+        },
+        "hi": {
+          "stringUnit": { "state": "translated", "value": "ट्रैश में भेजें" }
+        },
+        "id": {
+          "stringUnit": { "state": "translated", "value": "Pindahkan ke Sampah" }
+        },
+        "it": {
+          "stringUnit": { "state": "translated", "value": "Sposta nel cestino" }
+        },
+        "ja": {
+          "stringUnit": { "state": "translated", "value": "ゴミ箱に移動" }
+        },
+        "ko": {
+          "stringUnit": { "state": "translated", "value": "휴지통으로 이동" }
+        },
+        "pt-BR": {
+          "stringUnit": { "state": "translated", "value": "Mover para a lixeira" }
+        },
+        "zh-Hans": {
+          "stringUnit": { "state": "translated", "value": "移入回收站" }
+        },
+        "zh-Hant": {
+          "stringUnit": { "state": "translated", "value": "移至垃圾桶" }
+        }
+      }
+    },
+    "Check Gmail to see whether this draft moved to Trash. Do not retry.": {
+      "localizations": {
+        "de": {
+          "stringUnit": { "state": "translated", "value": "Prüfe in Gmail, ob der Entwurf im Papierkorb ist. Nicht erneut versuchen." }
+        },
+        "es": {
+          "stringUnit": { "state": "translated", "value": "Comprueba si el borrador está en la papelera de Gmail. No vuelvas a intentarlo." }
+        },
+        "fr": {
+          "stringUnit": { "state": "translated", "value": "Vérifiez dans Gmail si le brouillon est dans la corbeille. Ne réessayez pas." }
+        },
+        "hi": {
+          "stringUnit": { "state": "translated", "value": "Gmail में जाँचें कि ड्राफ़्ट ट्रैश में गया है या नहीं। दोबारा कोशिश न करें।" }
+        },
+        "id": {
+          "stringUnit": { "state": "translated", "value": "Periksa di Gmail apakah draf sudah dipindahkan ke Sampah. Jangan coba lagi." }
+        },
+        "it": {
+          "stringUnit": { "state": "translated", "value": "Controlla in Gmail se la bozza è nel cestino. Non riprovare." }
+        },
+        "ja": {
+          "stringUnit": { "state": "translated", "value": "下書きがゴミ箱に移動したか Gmail で確認してください。再試行しないでください。" }
+        },
+        "ko": {
+          "stringUnit": { "state": "translated", "value": "Gmail에서 임시보관 메일이 휴지통으로 이동했는지 확인하세요. 다시 시도하지 마세요." }
+        },
+        "pt-BR": {
+          "stringUnit": { "state": "translated", "value": "Confira no Gmail se o rascunho está na lixeira. Não tente novamente." }
+        },
+        "zh-Hans": {
+          "stringUnit": { "state": "translated", "value": "请前往 Gmail 核实这封草稿是否已移入回收站。请勿重试。" }
+        },
+        "zh-Hant": {
+          "stringUnit": { "state": "translated", "value": "請前往 Gmail 確認這封草稿是否已移至垃圾桶。請勿重試。" }
+        }
+      }
+    },
+    "Moved to Trash": {
+      "localizations": {
+        "de": {
+          "stringUnit": { "state": "translated", "value": "In den Papierkorb verschoben" }
+        },
+        "es": {
+          "stringUnit": { "state": "translated", "value": "Movido a la papelera" }
+        },
+        "fr": {
+          "stringUnit": { "state": "translated", "value": "Mis à la corbeille" }
+        },
+        "hi": {
+          "stringUnit": { "state": "translated", "value": "ट्रैश में भेजा गया" }
+        },
+        "id": {
+          "stringUnit": { "state": "translated", "value": "Dipindahkan ke Sampah" }
+        },
+        "it": {
+          "stringUnit": { "state": "translated", "value": "Spostata nel cestino" }
+        },
+        "ja": {
+          "stringUnit": { "state": "translated", "value": "ゴミ箱に移動しました" }
+        },
+        "ko": {
+          "stringUnit": { "state": "translated", "value": "휴지통으로 이동됨" }
+        },
+        "pt-BR": {
+          "stringUnit": { "state": "translated", "value": "Movido para a lixeira" }
+        },
+        "zh-Hans": {
+          "stringUnit": { "state": "translated", "value": "已移入回收站" }
+        },
+        "zh-Hant": {
+          "stringUnit": { "state": "translated", "value": "已移至垃圾桶" }
+        }
+      }
+    },
+    "%lld bounced": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": { "state": "translated", "value": "已退信 %lld 封" }
+        },
+        "zh-Hant": {
+          "stringUnit": { "state": "translated", "value": "已退信 %lld 封" }
+        }
+      }
+    },
+    "%lld check status": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": { "state": "translated", "value": "%lld 封待确认" }
+        },
+        "zh-Hant": {
+          "stringUnit": { "state": "translated", "value": "%lld 封待確認" }
+        }
+      }
+    },
+    "%lld emails": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": { "state": "translated", "value": "%lld 封邮件" }
+        },
+        "zh-Hant": {
+          "stringUnit": { "state": "translated", "value": "%lld 封郵件" }
+        }
+      }
+    },
+    "%lld failed": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": { "state": "translated", "value": "发送失败 %lld 封" }
+        },
+        "zh-Hant": {
+          "stringUnit": { "state": "translated", "value": "傳送失敗 %lld 封" }
+        }
+      }
+    },
+    "%lld not sent": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": { "state": "translated", "value": "未发 %lld 封" }
+        },
+        "zh-Hant": {
+          "stringUnit": { "state": "translated", "value": "未寄 %lld 封" }
+        }
+      }
+    },
+    "%lld queued": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": { "state": "translated", "value": "%lld 封排队中" }
+        },
+        "zh-Hant": {
+          "stringUnit": { "state": "translated", "value": "%lld 封排隊中" }
+        }
+      }
+    },
+    "%lld sent": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": { "state": "translated", "value": "已发 %lld 封" }
+        },
+        "zh-Hant": {
+          "stringUnit": { "state": "translated", "value": "已寄 %lld 封" }
+        }
+      }
+    },
+    "%lld skipped": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": { "state": "translated", "value": "已跳过 %lld 封" }
+        },
+        "zh-Hant": {
+          "stringUnit": { "state": "translated", "value": "已略過 %lld 封" }
+        }
+      }
+    },
+    "Review %lld drafts": {
+      "localizations": {
+        "de": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": { "state": "translated", "value": "%lld Entwurf prüfen" }
+              },
+              "other": {
+                "stringUnit": { "state": "translated", "value": "%lld Entwürfe prüfen" }
+              }
+            }
+          }
+        },
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": { "state": "translated", "value": "Review %lld draft" }
+              },
+              "other": {
+                "stringUnit": { "state": "translated", "value": "Review %lld drafts" }
+              }
+            }
+          }
+        },
+        "es": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": { "state": "translated", "value": "Revisar %lld borrador" }
+              },
+              "other": {
+                "stringUnit": { "state": "translated", "value": "Revisar %lld borradores" }
+              }
+            }
+          }
+        },
+        "fr": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": { "state": "translated", "value": "Vérifier %lld brouillon" }
+              },
+              "other": {
+                "stringUnit": { "state": "translated", "value": "Vérifier %lld brouillons" }
+              }
+            }
+          }
+        },
+        "hi": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": { "state": "translated", "value": "%lld ड्राफ़्ट की समीक्षा करें" }
+              },
+              "other": {
+                "stringUnit": { "state": "translated", "value": "%lld ड्राफ़्ट की समीक्षा करें" }
+              }
+            }
+          }
+        },
+        "id": {
+          "stringUnit": { "state": "translated", "value": "Tinjau %lld draf" }
+        },
+        "it": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": { "state": "translated", "value": "Rivedi %lld bozza" }
+              },
+              "other": {
+                "stringUnit": { "state": "translated", "value": "Rivedi %lld bozze" }
+              }
+            }
+          }
+        },
+        "ja": {
+          "stringUnit": { "state": "translated", "value": "下書き %lld 件を確認" }
+        },
+        "ko": {
+          "stringUnit": { "state": "translated", "value": "임시보관 메일 %lld개 검토" }
+        },
+        "pt-BR": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": { "state": "translated", "value": "Revisar %lld rascunho" }
+              },
+              "other": {
+                "stringUnit": { "state": "translated", "value": "Revisar %lld rascunhos" }
+              }
+            }
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": { "state": "translated", "value": "审阅 %lld 封草稿" }
+        },
+        "zh-Hant": {
+          "stringUnit": { "state": "translated", "value": "檢閱 %lld 封草稿" }
+        }
+      }
+    }
+  },
+  "version": "1.0"
+}

@@ -611,7 +611,9 @@
     "current": {
       "empty": "目前沒有生效的權限",
       "error": "無法載入權限",
-      "noActions": "所有操作都需要核准或已被禁止"
+      "noActions": "所有操作都需要核准或已被禁止",
+      "noResults": "沒有符合的連接器或裝置",
+      "search": "搜尋"
     },
     "dates": {
       "today": "今天，{{date}}",
@@ -863,24 +865,16 @@
     },
     "concurrency": {
       "activeUntil": "有效期至{{date}}",
-      "addSlots": "增加雲端電腦",
       "billedMonthly": "按月計費",
       "buyAmount": "購買 {{amount}}",
-      "buyButton": "增加雲端電腦",
-      "buyTitle": "增加雲端電腦",
       "cancelDescription": "這會在當前帳單週期結束時停止續訂，已有雲端電腦在那之前仍然有效。",
       "cancelEntireOption": "取消整個訂閱",
       "cancellationScheduled": "已安排取消",
       "changeButton": "變更",
       "changeQuantityOptionDescription": "增加立即生效，減少從下個帳單日開始。",
-      "changeTitle": "管理雲端電腦",
-      "concurrentRun_one": "{{value}} 台雲端電腦",
-      "concurrentRun_other": "{{value}} 台雲端電腦",
       "decreaseAria": "減少雲端電腦數量",
       "dueNow": "現在應付",
       "dueToday": "今日應付",
-      "emptyDescription": "為工作區增加雲端電腦，按月計費。",
-      "emptyTitle": "暫無雲端電腦訂閱",
       "includedWithPlan": "套餐已包含",
       "increaseAria": "增加雲端電腦數量",
       "monthlyTotal": "每月合計",
@@ -899,10 +893,7 @@
       "scheduleChange": "安排變更",
       "scheduledChange": "將於{{date}}變更為{{quantity}}",
       "scheduledReviewDescription": "本帳單週期內，你仍可使用現有的所有雲端電腦。台數將於下次續訂時減少。差額不予退還，也不會轉為帳戶餘額。",
-      "slot_one": "{{value}} 台雲端電腦",
-      "slot_other": "{{value}} 台雲端電腦",
       "slots": "雲端電腦",
-      "title": "雲端電腦",
       "updateSlots": "更新雲端電腦"
     },
     "credits": {
@@ -986,10 +977,8 @@
         "name": "免費版"
       },
       "highlights": {
-        "addOnConcurrency": "增加雲端電腦",
         "advancedTools": "內建數十種進階工具",
         "browserAndComputer": "瀏覽器與電腦操作",
-        "cloudComputers": "為你配備 {{slots}} 台雲端電腦",
         "connectedAutomations": "跨應用程式與排程自動化",
         "connectedComputers": "每位成員最多可連接 {{limit}} 台電腦",
         "create": "投影片、文件、圖片、網站和圖表 · 下載與匯出",
@@ -1001,7 +990,6 @@
         "research": "找人和研究",
         "sharedWorkflows": "團隊共用工作流程與 Webhook 觸發",
         "supportPriority": "優先支援",
-        "teamCloudComputers": "{{slots}} 台雲端電腦",
         "teamCompliance": "SOC 2 Type II 進行中 · 符合 GDPR 和 CCPA/CPRA 要求",
         "templates": "現成與自訂範本",
         "voiceInput": "語音：每天 {{requests}} 次、{{minutes}} 分鐘"
@@ -1704,6 +1692,8 @@
       "add": "新增",
       "configureModel": "配置模型",
       "create": {
+        "imageSize": "圖片尺寸",
+        "imageSizeAuto": "自動尺寸",
         "slideCount": "投影片數量",
         "slideCountAuto": "自動",
         "slideCountRange": "{{range}} 頁"
@@ -1712,10 +1702,9 @@
       "emptyPromptCompact": "想讓我幫你做什麼？",
       "followupAcceptLabel": "採用",
       "followupTabLabel": "Tab",
-      "followupTouchLabel": "OK",
+      "followupTouchLabel": "使用",
       "mentionArtifactHint": "搜尋聊天、專案或產物…",
       "mentionComputersHint": "搜尋聊天、專案或電腦…",
-      "mentionHint": "搜尋聊天或專案…",
       "message": "訊息",
       "modelForThisChat": "本次對話使用的模型",
       "presentationFormat": {
@@ -1732,8 +1721,6 @@
         "actions": "操作",
         "archive": "封存對話",
         "back": "返回",
-        "connect": "連接工具",
-        "connectHint": "Gmail、Slack、Notion 等",
         "effort": "思考強度",
         "effortHint": "回答前思考多深",
         "model": "模型",
@@ -1772,21 +1759,8 @@
     },
     "computerUse": {
       "checkingCompatibility": "正在檢查相容性",
-      "connectMyComputer": "連線我的電腦",
       "downloadMacos": "下載 macOS 版",
-      "macosRequirement": "需要搭載 Apple 晶片、執行 macOS 14 或更高版本的 Mac，不支援 Intel Mac。",
-      "setupSteps": {
-        "chatDescription": "開啟聊天輸入框中的連接器，在「遠端裝置」中允許存取你的電腦。",
-        "chatTitle": "在聊天中啟用",
-        "done": "完成",
-        "installDescription": "安裝並開啟 {{desktopProductName}}，使用與網頁相同的帳號和工作區。",
-        "installTitle": "安裝並登入",
-        "permissionsDescription": "允許「輔助使用」和「螢幕錄製」，並保持客戶端上線。",
-        "permissionsTitle": "開啟權限並保持上線",
-        "thisMac": "這台 Mac"
-      },
-      "unsupportedIntelMac": "需要搭載 Apple 晶片的 Mac",
-      "yourComputer": "你的電腦"
+      "unsupportedIntelMac": "需要搭載 Apple 晶片的 Mac"
     },
     "connectorAccountApproval": {
       "accountFallback": "連接器帳戶",
@@ -1804,63 +1778,75 @@
       "unavailableTitle": "帳戶不可用"
     },
     "connectors": {
-      "addConnectors": "新增連接器",
-      "back": "返回",
       "directory": {
-        "allCategories": "全部",
         "askAdmin": "請管理員開啟",
-        "configure": "配置",
-        "connected": "已連線",
-        "createCustom": "建立自定義",
-        "customBadge": "自定義",
-        "detailAccounts": "帳戶",
-        "detailCategory": "分類",
-        "detailConnection": "連線狀態",
-        "detailMethod": "接入方式",
-        "detailPermissions": "權限",
-        "emptyCustomBody": "用任意 HTTP API 或 MCP 伺服器搭一個，Okou 就能像用其他連接器一樣使用它。",
-        "emptyCustomTitle": "還沒有自定義連接器",
-        "matchCount_other": "{{count}} 個匹配",
-        "nextCategories": "下一組分類",
-        "noResultsBody": "換個產品名稱試試，或者用 API、MCP 伺服器自己搭一個。",
-        "noResultsTitle": "沒有找到匹配「{{query}}」的連接器",
-        "openDetailAria": "開啟 {{connector}} 詳情",
-        "otherCategory": "其他",
-        "permissionCount_other": "{{count}} 項權限",
-        "previousCategories": "上一組分類",
-        "tabCustom": "自定義",
-        "tabDiscover": "發現"
-      },
-      "find": "查詢連接器…",
-      "title": "連接器"
+        "openDetailAria": "開啟 {{connector}} 詳情"
+      }
     },
     "documentTitle": "聊天",
     "elicitation": {
+      "addAnswer": "也可以補充其他答案",
+      "allowAction": "一律允許「{{action}}」",
+      "allowAndContinue": "允許並繼續",
+      "allowFile": "一律允許存取這份檔案",
+      "allowFiles": "一律允許存取這些檔案",
+      "allowForwardRecipient": "一律允許僅轉寄給這位收件者",
+      "allowForwardRecipients": "一律允許僅轉寄給這些收件者",
+      "allowInviteRecipient": "一律允許僅邀請此人",
+      "allowInviteRecipients": "一律允許僅邀請這些人",
+      "allowOwner": "一律允許存取此人擁有的內容",
+      "allowOwners": "一律允許存取這些人擁有的內容",
       "cancelRequest": "取消請求",
+      "clear": "清空本題",
       "dateTimePlaceholder": "YYYY-MM-DDTHH:MM:SSZ",
+      "decisionApproved": "我已允許這項要求。",
+      "decisionDeclined": "我已拒絕這項要求。",
       "decline": "拒絕",
       "declineAnswer": "拒絕回答",
-      "defaultTitle": "需要操作",
       "gmail": {
+        "allowAnyRecipient": "一律允許寄給任何收件人",
+        "allowConversation": "一律允許 Okou 讀取郵件串",
+        "allowDraft": "一律允許 Okou 讀取郵件草稿",
+        "allowEmail": "一律允許 Okou 讀取單封郵件",
+        "allowForward": "一律允許轉寄給任何收件者",
+        "allowOnce": "僅允許這一次",
+        "allowRecipient": "一律允許寄給這位收件人",
+        "allowRecipients": "一律允許寄給這些收件人",
+        "allowSearch": "一律允許 Okou 搜尋郵件",
+        "createDraft": "建立郵件草稿",
+        "createFilter": "建立篩選器",
+        "createLabel": "建立標籤",
         "name": "Gmail",
         "policyReason": "根據組織的要求，Okou 讀取這些郵件前需要你允許。",
         "readConversation": "閱讀郵件對話",
+        "readDraft": "讀取郵件草稿",
         "readEmail": "閱讀郵件",
         "reviewRequest": "確認這次 Gmail 請求",
-        "searchEmails": "搜尋郵件"
+        "searchEmails": "搜尋郵件",
+        "sendEmail": "允許 Okou 透過 Gmail 寄出這封郵件嗎？",
+        "trashConversation": "將郵件串移至垃圾桶",
+        "trashEmail": "將郵件移至垃圾桶"
       },
+      "grantAnswered": "已處理要求",
+      "grantScope": "此權限適用於你在這個工作區的所有帳號和對話，涵蓋所有同名操作。",
+      "grantScopeSummary": "你的所有帳號和聊天",
       "loadFailed": "無法載入此請求。",
+      "loading": "正在載入要求…",
+      "more": "更多選項",
+      "multi": "可複選",
       "nextQuestion": "下一題",
       "no": "否",
-      "notifyApproval": "將已儲存的同意決定傳送至對話",
-      "notifyRefusal": "將已儲存的拒絕決定傳送至對話",
+      "notifyApproval": "告知 Okou 我已允許",
+      "notifyRefusal": "告知 Okou 我已拒絕",
+      "notifyRefusalFailed": "拒絕已儲存，未能通知聊天。",
       "openConversation": "開啟對話",
       "previous": "上一題",
       "selectPlaceholder": "請選擇一項",
-      "skip": "略過",
-      "skipForm": "略過整份表單",
+      "skip": "略過本題",
+      "skipForm": "全部略過",
       "skipped": "已略過",
       "submit": "提交",
+      "submitAnswers": "送出已填項目",
       "submitFailed": "無法提交你的回覆，請重試。",
       "submitted": "已提交回覆",
       "submitting": "正在提交…",
@@ -1882,6 +1868,7 @@
         "required": "此欄位為必填",
         "selectAtLeastOne": "請至少選擇一項"
       },
+      "writeIn": "或直接輸入其他答案",
       "yes": "是"
     },
     "errors": {
@@ -2140,7 +2127,14 @@
       "deletedEmail": "已刪除的郵件：{{subject}}",
       "details": "郵件詳情",
       "email": "郵件",
+      "gmailAttachments": "請在 Gmail 中查看或下載附件。",
+      "gmailRead": "查看授權要求",
+      "gmailReadRequired": "Google 需要你的授權才能顯示這封郵件。",
       "gmailTimeout": "Gmail 回應逾時。",
+      "gmailTrash": "移至垃圾桶",
+      "gmailTrashDescription": "每封 Gmail 草稿移至垃圾桶前，Google 都會要求確認。其他選取的草稿將被刪除。",
+      "gmailTrashed": "已移至垃圾桶",
+      "gmailTrashUnknown": "請前往 Gmail 確認這封草稿是否已移至垃圾桶。請勿重試。",
       "loadFailed": "無法載入草稿",
       "loadingDetails": "正在載入郵件詳情",
       "manager": {
@@ -2242,6 +2236,11 @@
     "permissions": {
       "actionDescription": "{{action}}{{permissionName}}",
       "allow": "允許",
+      "allowConversation": "一律允許存取此對話",
+      "allowEmail": "一律允許存取這封郵件",
+      "allowFile": "一律允許存取此檔案",
+      "allowRecipient": "一律允許寄給此收件人",
+      "allowTool": "一律允許使用此工具",
       "alreadyAllowed": "已允許",
       "alreadyDenied": "已拒絕",
       "checking": "正在檢查權限狀態…",
@@ -2256,7 +2255,9 @@
       "expiresInHours_other": "{{count}} 小時後過期",
       "loadFailed": "無法載入權限狀態",
       "memberNotFound": "工作區成員無法使用。",
+      "once": "僅這次",
       "otherEndpoints": "其他介面",
+      "scope": "授權範圍",
       "unknown": "未知權限",
       "updated": "權限已更新",
       "updateFailed": "無法更新權限"
@@ -2307,8 +2308,9 @@
       "commentLabel": "補充回饋（可選）",
       "commentPlaceholder": "說說你期望的結果（可選）",
       "description": "可以選擇原因或補充留言，也可以直接提交",
-      "goodResponse": "回覆優秀",
       "label": "回覆意見回饋",
+      "like": "讚",
+      "liked": "已讚",
       "reasons": {
         "formatting": "排版不好",
         "inaccurate": "結果不準確",
@@ -2320,7 +2322,6 @@
       "reasonsLabel": "原因（可選）",
       "submit": "提交回饋",
       "submitFailed": "回饋提交失敗，請重試",
-      "thanks": "謝謝你的回饋",
       "title": "哪裡沒做好？"
     },
     "run": {
@@ -2361,7 +2362,6 @@
       "keepGoing": "繼續",
       "keepGoingAt": "繼續 · {{timestamp}}",
       "modelChangedTo": "模型已切換為{{model}}",
-      "queueEllipsis": "佇列…",
       "relatedArtifactCount_one": "{{formattedCount}} 個成果",
       "relatedArtifactCount_other": "{{formattedCount}} 個成果",
       "relatedArtifacts": "相關成果",
@@ -2372,7 +2372,6 @@
       },
       "ultrafastModelName": "{{model}} · Ultrafast",
       "viewLogs": "檢視執行日誌",
-      "waitingIn": "正在等待",
       "workedFor": "共工作 {{duration}}",
       "workingFor": "已工作 {{duration}}"
     },
@@ -3056,12 +3055,10 @@
   },
   "connectorChatAccess": {
     "accountAccess": "{{account}} 的存取權限",
-    "manageAccounts": "管理帳號",
     "memberPolicyLoadFailed": "無法載入帳號存取權限。",
     "memberSettingsDescription": "選擇 Okou 可在你的所有聊天中使用的 {{connector}} 帳號。",
     "permissions": "權限",
-    "permissionsDescription": "這些規則適用於你所有聊天和帳號中的此連接器。",
-    "totalAccounts": "{{value}} 個帳號"
+    "permissionsDescription": "這些規則適用於你所有聊天和帳號中的此連接器。"
   },
   "connectors": {
     "accounts": {
@@ -3252,7 +3249,6 @@
       "myOkouDescriptionWithCount": "連結 {{value}} 項服務，供你的 Okou 使用。",
       "noConnectorsAlt": "暫無連接器",
       "otherCategory": "其他",
-      "remoteAccess": "遠端訪問",
       "scope": {
         "aria": "連接器範圍",
         "connected": "已連線",
@@ -3264,7 +3260,6 @@
       "search": "查詢連接器",
       "shelf": {
         "moreCategories": "更多分類",
-        "popular": "熱門",
         "seeMore_one": "檢視{{names}}及其他 {{count}} 個",
         "seeMore_other": "檢視{{names}}及其他 {{count}} 個",
         "top": "熱門連接器"
@@ -5168,9 +5163,6 @@
     "fromChat": "从此聊天创建 Project",
     "hidePath": "隱藏路徑",
     "localFolder": "本機資料夾（選填）",
-    "localFolderAccessActive": "已授權存取",
-    "localFolderNeedsAccess": "需要授權",
-    "localFolderUnavailable": "電腦無法使用",
     "move": "移至 Project",
     "moveError": "无法移动聊天",
     "moveTitle": "移动聊天",
@@ -5184,7 +5176,6 @@
     "project": "Project",
     "projects": "Projects",
     "remove": "移出 Project",
-    "removeFromNewChat": "移除{{name}}",
     "rename": "重命名",
     "renameProject": "重命名 Project",
     "save": "保存",
@@ -5202,36 +5193,26 @@
     "untitledThread": "未命名對話"
   },
   "queue": {
-    "concurrentRuns_one": "{{count}} 台 Okou 雲電腦",
-    "concurrentRuns_other": "{{count}} 台 Okou 雲電腦",
-    "description": "你的任務已排入佇列，Okou 雲電腦空閒後將自動開始。",
     "perMonth": "/月",
     "pricePerMonth": "{{price}}/月",
     "purchase": {
       "addOn": "附加包",
       "addsToLimit": "在當前上限基礎上疊加",
       "appliedAfterCheckout": "支付完成後生效",
-      "buy": "增加 Okou 雲電腦 · {{price}}/月",
       "decreaseQuantity": "減少 Okou 雲電腦數量",
-      "description": "為工作區增加 Okou 雲電腦，按月計費。",
       "increaseQuantity": "增加 Okou 雲電腦數量",
       "quantity": "數量",
-      "subscription_one": "{{count}} 台 Okou 雲電腦，按月計費",
-      "subscription_other": "{{count}} 台 Okou 雲電腦，按月計費",
       "title": "增加 Okou 雲電腦"
     },
     "redirecting": "正在跳轉…",
     "status": {
-      "availableNow": "當前可用",
-      "inUse_one": "共 {{limit}} 台 Okou 雲電腦，{{active}} 台使用中",
-      "inUse_other": "共 {{limit}} 台 Okou 雲電腦，{{active}} 台使用中"
+      "availableNow": "當前可用"
     },
     "tiers": {
       "free": "免費",
       "pro": "Pro",
       "team": "Team"
     },
-    "title": "所有 Okou 雲電腦都在忙",
     "upgrade": {
       "action": "升級到{{plan}}",
       "features": {
@@ -5243,22 +5224,16 @@
       "proDescription": "Pro 方案，包含 {{price}} 的成員用量包。",
       "recommended": "推薦",
       "teamDescription": "升級 Team，支援更多任務並行。"
-    },
-    "usageDescription": "每台 Okou 雲電腦一次可以處理一項任務。",
-    "usageTitle": "Okou 雲電腦使用情況"
+    }
   },
   "remoteAccessGuide": {
     "bannerTitle": "如何使用遠端存取"
   },
   "remoteControlSetup": {
-    "back": "返回",
-    "catalogDescription": "連接你的應用程式和裝置。",
     "computerUse": "Computer use",
-    "next": "繼續",
     "resourceUnavailable": "此設定無法使用，或你已失去存取權限。"
   },
   "remoteDesktop": {
-    "automatic": "自動",
     "browserRelay": "瀏覽器主中繼",
     "clipCopy": "從遠端複製",
     "clipDisconnected": "剪貼簿連線已中斷",
@@ -5276,6 +5251,9 @@
     "denied": "請在遠端裝置中允許存取後重試。",
     "disconnect": "中斷連線",
     "disconnected": "已中斷連線。請檢查裝置授權後重新連線。",
+    "displayNumber": "顯示器 {{number}}",
+    "displayRemoved": "顯示器已中斷連線，請選擇其他顯示器。",
+    "displays": "顯示器",
     "download": "下載速率",
     "expired": "工作階段已過期。請檢查裝置授權後重新連線。",
     "frames": "畫面更新",
@@ -5288,13 +5266,14 @@
     "options": "桌面選項",
     "pathRelay": "目前路徑中繼",
     "popout": "在新分頁開啟",
+    "primaryDisplay": "主螢幕",
     "received": "已接收",
     "release": "停止控制",
     "resolution": "擷取解析度",
     "resolutionFailed": "無法以所選解析度連線至桌面。",
     "resolutionHint": "切換解析度上限會重新連線至桌面。",
     "retry": "重新連線",
-    "retryAutomatic": "使用自動解析度重新連線",
+    "retry1080p": "以 1080p 重新連線",
     "sent": "已傳送",
     "stats": "連線統計",
     "title": "桌面",
@@ -5303,29 +5282,32 @@
     "upload": "上傳速率",
     "video": "影片",
     "visibility": "任何有權存取這台電腦的人都能看到此桌面的內容。",
+    "waitingForDisplay": "正在等待顯示器連線…",
     "watching": "唯讀"
   },
   "remoteDevices": {
     "accessImmediateHelp": "撤銷後，所有聊天都無法建立新連線。現有連線可能會持續。",
     "accessOff": "存取已關閉",
-    "accessScope": "撤銷後，所有聊天都無法建立新連線。現有連線可能會持續。",
     "accessStillActive": "仍有存取權限",
     "accessUntil": "至 {{time}}",
     "addNode": "新增節點",
     "agentAccess": "Agent 存取權限",
     "allowDuration": "允許 {{duration}}",
     "alwaysAllowed": "一律允許",
+    "androidPhone": "Android 手機",
+    "applyProfiles": "套用選擇",
     "approval": "遠端裝置存取",
     "approvalReason": "存取原因",
     "approvalTitle": "允許存取 {{device}} 嗎？",
     "approved": "已授權",
     "ask": "每次先詢問我",
-    "authorizedCount": "{{value}} 台已授權",
     "batchDevices_other": "{{count}} 部裝置",
     "batchScope": "授權適用於所有對話，現有授權的到期時間不變。",
     "blockAccess": "禁止存取，不再詢問",
     "blocked": "禁止存取",
     "cancel": "取消",
+    "chromeProfiles": "Chrome 設定檔",
+    "chromeUnavailable": "在 Okou Desktop 中連接 Chrome 設定檔後再試一次。",
     "confirmUpdate": "確認升級",
     "connections": "連線",
     "continuationFailed": "已授權存取裝置。任務未能繼續。",
@@ -5344,7 +5326,6 @@
     "linux": "Linux",
     "loadFailed": "無法載入遠端裝置。",
     "mac": "Mac",
-    "manage": "管理裝置",
     "minutesLeft": "剩餘 {{minutes}} 分鐘",
     "moreOptions": "{{name}} 的更多選項",
     "name": "裝置名稱",
@@ -5355,7 +5336,6 @@
     "offline": "離線",
     "online": "在線",
     "onlyMe": "僅自己",
-    "policy": "{{device}} 的存取權限，{{status}}",
     "quickAccess": "Agent 存取權",
     "removeReference": "移除引用",
     "rename": "重新命名",
@@ -5807,9 +5787,6 @@
       }
     },
     "preferences": {
-      "account": {
-        "manage": "管理"
-      },
       "appearance": {
         "colorTheme": {
           "description": "讓明亮而剋制的配色貫穿介面的每一層。",
@@ -6733,11 +6710,21 @@
         "frequencyScheduleTitle": "定時執行",
         "hour": "小時",
         "last": "上次",
+        "lastTrigger": "上次觸發",
         "minute": "分鐘",
         "next": "下次",
         "noRunsYet": "尚未執行過",
         "noUpcomingRun": "沒有計劃中的執行",
         "onceOn": "僅在{{date}} {{time}}執行一次",
+        "outcome": {
+          "cancelled": "已取消",
+          "completed": "已完成",
+          "failed": "執行失敗",
+          "insufficientCredits": "額度不足，未啟動",
+          "queued": "排隊中",
+          "rejected": "未啟動",
+          "running": "執行中"
+        },
         "repeatEvery": "每{{interval}}",
         "repeats": "重複",
         "runAt": "執行時間",

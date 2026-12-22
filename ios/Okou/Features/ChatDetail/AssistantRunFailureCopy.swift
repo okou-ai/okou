@@ -23,6 +23,7 @@ extension AssistantFailureCopy {
   private static let runCopy = KnownRunFailureReason.Values<CopyKeys>(
     unknown: genericCopy,
     finalizationFailed: genericCopy,
+    heartbeatFailed: genericCopy,
     sessionHistoryLimit: (
       "This chat has reached its limit",
       "Start a new chat and include any important details you want to carry over."
@@ -38,6 +39,10 @@ extension AssistantFailureCopy {
     guestMemoryOomKilled: (
       "This run couldn't finish",
       "Oops, something went wrong."
+    ),
+    sandboxDnsReadinessFailed: (
+      "This run couldn't finish",
+      "Try again in a little while. You can keep this chat open."
     ),
     executionTimeout: (
       "Time limit reached",

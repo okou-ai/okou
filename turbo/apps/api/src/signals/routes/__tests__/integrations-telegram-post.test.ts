@@ -956,15 +956,6 @@ describe("POST /api/telegram/webhook/:telegramBotId runs", () => {
         );
       },
     },
-    {
-      name: "missing message ID",
-      respond: (chatId: number) => {
-        return HttpResponse.json({
-          ok: true,
-          result: { chat: { id: chatId } },
-        });
-      },
-    },
   ])(
     "stops a multipart Telegram reply after a $name and does not replay on duplicate completion",
     // The Bot API sender waits 1.1 seconds before attempting the second chunk.
@@ -996,7 +987,7 @@ describe("POST /api/telegram/webhook/:telegramBotId runs", () => {
                 result: { message_id: 701, chat: { id: actor.senderId } },
               });
             }
-            return respond(actor.senderId);
+            return respond();
           },
         ),
       );

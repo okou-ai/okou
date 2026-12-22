@@ -88,7 +88,12 @@ fun ConnectorVisualMark(visual: ConnectorVisual, size: Dp, modifier: Modifier = 
 
 @OptIn(ExperimentalCoilApi::class)
 @Composable
-fun ConnectorMark(icon: ConnectorBrandIcon?, size: Dp, modifier: Modifier = Modifier) {
+fun ConnectorMark(
+    icon: ConnectorBrandIcon?,
+    size: Dp,
+    modifier: Modifier = Modifier,
+    placeholder: (@Composable () -> Unit)? = null,
+) {
     Box(modifier.size(size)) {
         if (icon != null)
             key(icon.url) {
@@ -117,6 +122,7 @@ fun ConnectorMark(icon: ConnectorBrandIcon?, size: Dp, modifier: Modifier = Modi
                     val painter = rememberAsyncImagePainter(request)
                     val loadState by painter.state.collectAsStateWithLifecycle()
                     val result = (loadState as? AsyncImagePainter.State.Success)?.result
+                    if (result == null) placeholder?.invoke()
                     val cached = result?.dataSource == DataSource.MEMORY_CACHE
                     val invert = icon.invertInDarkMode && LocalOkouDarkMode.current
                     val opacity =

@@ -1,7 +1,6 @@
-import { computersEnabled$ } from "../../signals/computers.ts";
 import { ProjectCreateButton } from "../projects/project-row.tsx";
 import type { ComponentProps, ReactNode } from "react";
-import { useGet, useLastResolved, useSet } from "ccstate-react";
+import { useGet, useSet } from "ccstate-react";
 import { useTranslation } from "react-i18next";
 import {
   Monitor,
@@ -125,7 +124,6 @@ const FOOTER_NAV: readonly FooterNavItem[] = [
 
 function useManageNavItems() {
   const { t } = useTranslation();
-  const computers = useLastResolved(computersEnabled$);
 
   const manageLabel = (id: ManageNavId): string => {
     switch (id) {
@@ -151,9 +149,7 @@ function useManageNavItems() {
       }
     }
   };
-  return MANAGE_NAV.filter((item) => {
-    return item.id !== "computers" || computers === true;
-  }).map((item) => {
+  return MANAGE_NAV.map((item) => {
     return { ...item, label: manageLabel(item.id) };
   });
 }

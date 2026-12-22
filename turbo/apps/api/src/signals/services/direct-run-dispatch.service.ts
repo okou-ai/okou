@@ -17,12 +17,10 @@ import { monotonicNow, now, nowDate } from "../../lib/time";
 import { bindNodeAssignment } from "../auth/tokens";
 import { apiStartTime$ } from "../context/hono";
 import { waitUntil } from "../context/wait-until";
-import type { RunnerDispatchWarmOrigin } from "../external/runner-dispatch-transport";
 import {
   gzipRunnerDispatchBody,
   postRunnerDispatch,
   runnerDispatchEncoding,
-  warmRunnerDispatchOrigin,
   type RunnerDispatchPreparationTiming,
 } from "../external/runner-ingress";
 import { failUnacceptedRun$ } from "./agent-run-terminal-transition.service";
@@ -93,7 +91,7 @@ const prepareDirectRunCandidates$ = command(
       return set(readDirectRunCandidateSnapshot$, input, createdAt, signal);
     });
     signal.throwIfAborted();
-    return warmDirectRunCandidateSnapshot(
+    return rankDirectRunCandidateSnapshot(
       snapshot,
       input.predecessorRunId,
       createdAt,
@@ -101,7 +99,7 @@ const prepareDirectRunCandidates$ = command(
   },
 );
 
-function warmDirectRunCandidateSnapshot(
+function rankDirectRunCandidateSnapshot(
   snapshot: {
     readonly value: ReturnType<typeof observeDirectRunCandidates>;
     readonly startedAt: number;
@@ -120,17 +118,16 @@ function warmDirectRunCandidateSnapshot(
     ...snapshot,
     hasCandidate: first !== undefined,
     initialCandidate: first,
-    warmCandidate: first ? warmRunnerDispatchOrigin(first.hostname) : undefined,
   };
 }
 
-export function warmCapturedDirectRunCandidates(
+export function rankCapturedDirectRunCandidates(
   rows: DirectRunCandidateRows,
   predecessorRunId: string | null,
 ) {
   const startedAt = monotonicNow();
   const value = observeDirectRunCandidates(rows);
-  return warmDirectRunCandidateSnapshot(
+  return rankDirectRunCandidateSnapshot(
     { value, startedAt, readyAt: monotonicNow() },
     predecessorRunId,
     null,
@@ -298,7 +295,7 @@ function startPreCommitOffer(
         settled = encoded;
         return encoded;
       })();
-      waitUntil(wire);
+      waitUntil("encode_dispatch_body", wire);
       return {
         target,
         isFirstRun: args.optimisticIsFirstRun,
@@ -319,7 +316,7 @@ function startPreCommitOffer(
     });
     return outcome.ok ? outcome.value : null;
   })();
-  waitUntil(prepared);
+  waitUntil("prepare_direct_dispatch", prepared);
   return { prepared };
 }
 
@@ -434,7 +431,6 @@ export const prepareDirectRunDispatch$ = command(
         input,
         ...completion,
         candidateSnapshot: placement.value,
-        warmCandidate: placement.warmCandidate,
         preEncodedFirstOffer,
         preEncodeAttempted: preEncode !== undefined,
         preparationTiming: {
@@ -733,7 +729,6 @@ const offerToProcess$ = command(
       readonly token: string;
       readonly window: DeliveryWindow;
       readonly preparationTiming: RunnerDispatchPreparationTiming | undefined;
-      readonly warmCandidate: RunnerDispatchWarmOrigin | undefined;
       readonly resolveFirstPostHandoff: (() => void) | undefined;
     },
     signal: AbortSignal,
@@ -776,7 +771,6 @@ const offerToProcess$ = command(
           firstRankedTarget: args.preparationTiming !== undefined,
           homeWaitUntil: busyRetry?.retryAtExpiry ? busyRetry.until : undefined,
           preparationTiming,
-          warmCandidate: args.warmCandidate,
           resolveFirstPostHandoff: args.resolveFirstPostHandoff,
         },
         signal,
@@ -816,7 +810,6 @@ interface PreparedRunDelivery {
   readonly input: AdmittedRunLaunch;
   readonly executionContext: ExecutionContext;
   readonly candidateSnapshot: ReturnType<typeof observeDirectRunCandidates>;
-  readonly warmCandidate: RunnerDispatchWarmOrigin | undefined;
   readonly preEncodedFirstOffer: PreEncodedFirstOffer | undefined;
   readonly preEncodeAttempted: boolean;
   readonly preparationTiming: Omit<
@@ -841,6 +834,7 @@ function firstOwnerSnapshotScheduler({ contextSnapshot }: PreparedRunDelivery) {
     }
     pendingRecordedAt = undefined;
     waitUntil(
+      "record_run_context_snapshot",
       (async () => {
         // Let the transport advance before building the diagnostic payload.
         await setImmediate();
@@ -904,7 +898,6 @@ function timedOfferEncoding(args: {
 
 async function resolveFoldedFirstOffer(
   args: {
-    readonly target: DirectRunCandidate;
     readonly preference: PlacementPreference | undefined;
     readonly delivery: PreparedRunDelivery;
     readonly body: SerializedDispatch;
@@ -914,31 +907,16 @@ async function resolveFoldedFirstOffer(
   },
   signal: AbortSignal,
 ) {
-  const {
-    target,
-    preference,
-    delivery,
-    body,
-    window,
-    firstAttempt,
-    usePreEncoded,
-  } = args;
+  const { preference, delivery, body, window, firstAttempt, usePreEncoded } =
+    args;
   const preEncoded = usePreEncoded ? delivery.preEncodedFirstOffer : undefined;
   const settledWire = preEncoded?.getSettledWire();
   if (settledWire !== undefined) {
     return {
       preparedFirstOffer: attachBusyRetry(settledWire, preference),
       offerEncodeWaitMs: 0,
-      warmCandidate: undefined,
     };
   }
-  const needsAsyncEncode =
-    preEncoded !== undefined ||
-    runnerDispatchEncoding(body.bodyBytes) === "gzip";
-  const warmCandidate =
-    firstAttempt && needsAsyncEncode
-      ? warmRunnerDispatchOrigin(target.hostname)
-      : undefined;
   const encodeWaitStartedAt = monotonicNow();
   if (preEncoded !== undefined) {
     const preparedFirstOffer = attachBusyRetry(
@@ -949,7 +927,6 @@ async function resolveFoldedFirstOffer(
     return {
       preparedFirstOffer,
       offerEncodeWaitMs: monotonicNow() - encodeWaitStartedAt,
-      warmCandidate,
     };
   }
   const encoding = startFirstOfferEncoding(
@@ -962,7 +939,6 @@ async function resolveFoldedFirstOffer(
     return {
       preparedFirstOffer: undefined,
       offerEncodeWaitMs: 0,
-      warmCandidate,
     };
   }
   const preparedFirstOffer = await encoding;
@@ -970,7 +946,6 @@ async function resolveFoldedFirstOffer(
   return {
     preparedFirstOffer,
     offerEncodeWaitMs: monotonicNow() - encodeWaitStartedAt,
-    warmCandidate,
   };
 }
 
@@ -1003,7 +978,6 @@ const prepareTargetOwnershipAndOffer$ = command(
     if (ownershipFolded) {
       const encoded = await resolveFoldedFirstOffer(
         {
-          target,
           preference,
           delivery,
           body,
@@ -1022,9 +996,6 @@ const prepareTargetOwnershipAndOffer$ = command(
         ...encoded,
       };
     }
-    const warmCandidate = firstAttempt
-      ? warmRunnerDispatchOrigin(target.hostname)
-      : undefined;
     const [encodedOffer, selected] = await joinAll([
       timedOfferEncoding({
         usePreEncoded,
@@ -1062,7 +1033,6 @@ const prepareTargetOwnershipAndOffer$ = command(
         encodedOffer === undefined
           ? 0
           : Math.max(0, encodedOffer.readyAt - selected.readyAt),
-      warmCandidate,
     };
   },
 );
@@ -1205,7 +1175,6 @@ export const dispatchPreparedRun$ = command(
                   offerEncodeWaitMs: ready.offerEncodeWaitMs,
                 }
               : undefined,
-            warmCandidate: ready.warmCandidate ?? args.warmCandidate,
             resolveFirstPostHandoff: snapshot?.schedule,
           },
           signal,

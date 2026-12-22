@@ -2,7 +2,6 @@ package ai.okou.android.chat
 
 import ai.okou.android.LaunchedWhenInteractive
 import ai.okou.android.R
-import ai.okou.android.WorkspaceMenu
 import ai.okou.android.WorkspaceMenuItem
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.currentWindowSizeDp
@@ -68,7 +67,7 @@ internal fun ConversationToolbarActions(
     thread: ConfirmedChat?,
     onRowAction: (String, ChatRowAction) -> Unit,
     onMove: (String) -> Unit,
-    onRename: (String, Boolean) -> Unit,
+    onRename: (WorkspaceRenameTarget.Chat, Boolean) -> Unit,
     renameFocus: WorkspaceRenameTarget.Chat?,
     onRenameFocusFinished: (WorkspaceRenameTarget) -> Unit,
     openResources: ((restoreFocus: Boolean) -> Unit)? = null,
@@ -181,37 +180,31 @@ internal fun ConversationToolbarActions(
                                 }
                             },
                     )
-            WorkspaceMenu(
+            ChatActionMenu(
                 expanded = menu,
-                items =
-                    if (!menu) emptyList()
-                    else
-                        readingActions +
-                            actions.map { action ->
-                                WorkspaceMenuItem(
-                                    stringResource(action.label()),
-                                    action.icon(),
-                                    enabled = !busy,
-                                    destructive = action == ChatRowAction.Delete,
-                                    key = action.menuItemKey(),
-                                ) {
-                                    menu = false
-                                    when (action) {
-                                        ChatRowAction.Rename -> {
-                                            onRename(checkNotNull(thread).id, restoreFocus)
-                                            restoreFocus = false
-                                        }
-                                        ChatRowAction.Delete -> delete = true
-                                        ChatRowAction.MoveProject -> onMove(checkNotNull(thread).id)
-                                        else -> onRowAction(checkNotNull(thread).id, action)
-                                    }
-                                }
-                            },
+                actions = actions,
+                title = thread?.title,
                 close = { menu = false },
-                separatorBefore =
-                    readingActions.size.takeIf {
-                        menu && readingActions.isNotEmpty() && actions.isNotEmpty()
-                    },
+                conversationTools = readingActions,
+                enabled = !busy,
+                rename = { editStatus ->
+                    onRename(
+                        WorkspaceRenameTarget.Chat(
+                            checkNotNull(thread).id,
+                            fromConversation = true,
+                            editStatus = editStatus,
+                        ),
+                        restoreFocus,
+                    )
+                    restoreFocus = false
+                },
+                performAction = { action ->
+                    when (action) {
+                        ChatRowAction.Delete -> delete = true
+                        ChatRowAction.MoveProject -> onMove(checkNotNull(thread).id)
+                        else -> onRowAction(checkNotNull(thread).id, action)
+                    }
+                },
             )
         }
         if (delete && thread != null)

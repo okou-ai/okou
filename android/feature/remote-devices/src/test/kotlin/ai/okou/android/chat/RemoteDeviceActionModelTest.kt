@@ -5,6 +5,9 @@ import ai.okou.android.chat.RemoteDeviceActionModel.ApprovalState
 import ai.okou.android.chat.RemoteDeviceActionModel.DirectoryStatus
 import ai.okou.android.chat.RemoteDeviceActionModel.Status
 import ai.okou.android.remotedevices.RemoteDeviceDuration
+import ai.okou.android.remotedevices.RemoteDeviceHostLiveState
+import ai.okou.android.requireRequest
+import ai.okou.android.withMockApiTransport
 import java.io.IOException
 import java.util.Locale
 import kotlin.time.Clock
@@ -28,6 +31,11 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.*
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import okhttp3.mockwebserver.MockResponse
+import okhttp3.mockwebserver.MockWebServer
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -37,29 +45,6 @@ internal typealias RemoteWireAction = RemoteDevicePolicyAction
 
 @OptIn(ExperimentalCoroutinesApi::class)
 internal class RemoteDeviceActionModelTest : RemoteDeviceActionFixture() {
-    @Test
-    fun batchSwitchDoesNotDisableSingleApprovals() = runFixture { fixture ->
-        fixture.batchesEnabled = false
-        fixture.servicePolicies =
-            listOf(servicePolicy(RemoteWireService.EXEC, RemoteWireAction.ASK))
-        val single = serviceRequest(RemoteDeviceService.CONTROL)
-        val item =
-            RemoteBatchItem(
-                single.deviceId,
-                RemoteDeviceService.CONTROL,
-                single.reason,
-                listOf(RemoteDeviceService.EXEC),
-            )
-        val batch = single.copy(actionId = "other", batch = RemoteBatch("[]", listOf(item)))
-        fixture.activate(single)
-        fixture.activate(batch)
-        assertTrue(fixture.state(single).canAllow)
-        assertEquals(Status.Unavailable, fixture.status(batch))
-        fixture.batchesEnabled = true
-        fixture.emitDirectoryChange()
-        assertTrue(fixture.state(batch).canAllow)
-    }
-
     @Test
     fun offscreenEntriesKeepInFlightApprovalsAndOnlyRecentSettledCards() = runFixture { fixture ->
         val model = fixture.model
@@ -355,6 +340,288 @@ internal class RemoteDeviceActionModelTest : RemoteDeviceActionFixture() {
         assertTrue(label, fixture.grants.isEmpty())
         assertTrue(label, fixture.sends.isEmpty())
     }
+
+    @Test
+    fun declinedReverificationStopsApprovalBeforeWriting() {
+        var reverifyCalls = 0
+        withApprovalService(
+            token = "test-session",
+            reverify = {
+                reverifyCalls++
+                throw IllegalArgumentException("cancelled")
+            },
+        ) { server, service ->
+            val connectionResult = runCatching {
+                service.approveRemoteConnection(request.threadId, request.deviceId)
+            }
+            assertEquals("cancelled", connectionResult.exceptionOrNull()?.message)
+            val serviceResult = runCatching {
+                service.approveRemoteDeviceService(
+                    request.deviceId,
+                    RemoteDeviceAccessTarget.EXEC,
+                    request.threadId,
+                )
+            }
+            assertEquals("cancelled", serviceResult.exceptionOrNull()?.message)
+            assertEquals(2, reverifyCalls)
+            assertEquals(0, server.requestCount)
+        }
+    }
+
+    @Test
+    fun remoteDeviceDirectoryDecodesDevicesWithAndWithoutServices() {
+        val deviceId = request.deviceId
+        val legacyDeviceId = "22222222-2222-4222-8222-222222222222"
+        val hostId = "33333333-3333-4333-8333-333333333333"
+        val expiry = "2026-12-13T12:00:00.000Z"
+        withApprovalService(
+            MockResponse()
+                .setResponseCode(200)
+                .setBody(
+                    """
+                    {
+                      "devices": [
+                        {
+                          "id": "$deviceId",
+                          "displayName": "Build Mac",
+                          "accessAllowed": true,
+                          "accessExpiresAt": null,
+                          "connections": [
+                            {
+                              "id": "$hostId",
+                              "kind": "desktop",
+                              "displayName": "Build Mac",
+                              "lastSeenAt": "$expiry",
+                              "supportsRemoteDesktop": true,
+                              "sshDependencyIds": []
+                            }
+                          ],
+                          "ownerAccess": true,
+                          "supportsResources": true,
+                          "unifiedAccess": true,
+                          "services": [
+                            {"service": "exec", "action": "allow", "expiresAt": "$expiry"},
+                            {"service": "fs", "action": "ask", "expiresAt": null},
+                            {"service": "forward", "action": "deny", "expiresAt": null},
+                            {"service": "desktop", "action": "ask", "expiresAt": null}
+                          ],
+                          "resourcePolicy": {"action": "ask", "expiresAt": null}
+                        },
+                        {
+                          "id": "$legacyDeviceId",
+                          "displayName": "Office Mac",
+                          "sharedWithMe": true,
+                          "accessAllowed": false,
+                          "accessExpiresAt": null,
+                          "connections": [
+                            {
+                              "id": "$legacyDeviceId",
+                              "kind": "desktop",
+                              "displayName": "Office Mac",
+                              "lastSeenAt": null,
+                              "sshDependencyIds": []
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                    """
+                        .trimIndent(),
+                ),
+        ) { server, api ->
+            val directory = api.remoteDeviceDirectory()
+            assertEquals(2, directory.devices.size)
+            val desktop = directory.devices[0]
+            assertEquals(deviceId, desktop.id)
+            assertEquals(
+                listOf(
+                    RemoteDeviceServicePolicy(
+                        RemoteDevicePolicyService.EXEC,
+                        RemoteDevicePolicyAction.ALLOW,
+                        expiry,
+                    ),
+                    RemoteDeviceServicePolicy(
+                        RemoteDevicePolicyService.FS,
+                        RemoteDevicePolicyAction.ASK,
+                        null,
+                    ),
+                    RemoteDeviceServicePolicy(
+                        RemoteDevicePolicyService.FORWARD,
+                        RemoteDevicePolicyAction.DENY,
+                        null,
+                    ),
+                    RemoteDeviceServicePolicy(
+                        RemoteDevicePolicyService.DESKTOP,
+                        RemoteDevicePolicyAction.ASK,
+                        null,
+                    ),
+                ),
+                desktop.services,
+            )
+            assertEquals(true, desktop.unifiedAccess)
+            assertEquals(
+                RemoteDeviceResourcePolicy(RemoteDevicePolicyAction.ASK, null),
+                desktop.resourcePolicy,
+            )
+            val legacyDevice = directory.devices[1]
+            assertEquals(legacyDeviceId, legacyDevice.id)
+            assertNull(legacyDevice.unifiedAccess)
+            assertNull(legacyDevice.services)
+            assertNull(legacyDevice.resourcePolicy)
+            server.assertAuthorizedRequest("GET", "/api/remote-devices/directory")
+            assertEquals(emptyList<String>(), legacyDevice.ownedDesktopHostIds)
+            assertEquals(listOf(hostId), desktop.ownedDesktopHostIds)
+            server.enqueue(
+                MockResponse()
+                    .setBody(
+                        """{"id":"$hostId","displayName":"Build Mac","appVersion":"1.4.0","osVersion":"15.2","status":"offline","lastSeenAt":"$expiry"}""",
+                    ),
+            )
+            assertEquals(
+                RemoteDeviceHostLiveState.Offline,
+                api.hostPresence(desktop.ownedDesktopHostIds.single()),
+            )
+            server.assertAuthorizedRequest("GET", "/api/computer-use/hosts/$hostId")
+        }
+    }
+
+    @Test
+    fun approveRemoteConnectionPostsCanonicalConnectionApprovalRoute() {
+        val deviceId = request.deviceId
+        val threadId = request.threadId
+        val expiry = "2026-12-13T12:00:00.000Z"
+        withApprovalService(
+            MockResponse()
+                .setResponseCode(200)
+                .setBody(
+                    """{"id":"$deviceId","displayName":"Build Mac","accessAllowed":true,"accessExpiresAt":"$expiry"}""",
+                ),
+        ) { server, api ->
+            val device = api.approveRemoteConnection(threadId, deviceId)
+            assertEquals(ApprovedRemoteDevice(deviceId, "Build Mac", true, expiry), device)
+            val recorded =
+                server.assertAuthorizedRequest(
+                    "POST",
+                    "/api/chat-threads/$threadId/remote-connection-approval",
+                )
+            val body = Json.parseToJsonElement(recorded.body.readUtf8()).jsonObject
+            assertEquals(setOf("deviceId"), body.keys)
+            assertEquals(deviceId, body.getValue("deviceId").jsonPrimitive.content)
+        }
+    }
+
+    @Test
+    fun approveRemoteDeviceServicePutsCanonicalApprovePayloadForEveryService() {
+        val deviceId = request.deviceId
+        val threadId = request.threadId
+        val cases =
+            listOf(
+                RemoteDeviceAccessTarget.CONTROL to "control",
+                RemoteDeviceAccessTarget.EXEC to "exec",
+                RemoteDeviceAccessTarget.FS to "fs",
+                RemoteDeviceAccessTarget.FORWARD to "forward",
+                RemoteDeviceAccessTarget.DESKTOP to "desktop",
+                RemoteDeviceAccessTarget.RESOURCES to "resources",
+                RemoteDeviceAccessTarget.MAC to "mac",
+            )
+        withApprovalService(
+            *Array(cases.size) { MockResponse().setResponseCode(204) },
+        ) { server, api ->
+            for ((target, wireValue) in cases) {
+                api.approveRemoteDeviceService(deviceId, target, threadId)
+                val recorded =
+                    server.assertAuthorizedRequest(
+                        "PUT",
+                        "/api/remote-devices/$deviceId/service-access",
+                    )
+                val body = Json.parseToJsonElement(recorded.body.readUtf8()).jsonObject
+                assertEquals(setOf("service", "action", "threadId"), body.keys)
+                assertEquals(wireValue, body.getValue("service").jsonPrimitive.content)
+                assertEquals("approve", body.getValue("action").jsonPrimitive.content)
+                assertEquals(threadId, body.getValue("threadId").jsonPrimitive.content)
+            }
+        }
+    }
+
+    @Test
+    fun approveRemoteDeviceServiceMapsEveryRemoteDeviceDurationForServiceAndBatch() {
+        val deviceId = request.deviceId
+        val threadId = request.threadId
+        val batch =
+            batchRequest(
+                serviceRequest(RemoteDeviceService.CONTROL)
+                    .copy(reason = "Build", callbackPrompt = "Resume"),
+                actionId = "33333333-3333-4333-8333-333333333333",
+            )
+        val durations = RemoteDeviceDuration.entries
+        withApprovalService(
+            *Array(durations.size * 2) { MockResponse().setResponseCode(204) },
+        ) { server, api ->
+            for (duration in durations) {
+                api.approveRemoteDeviceService(
+                    deviceId = deviceId,
+                    target = RemoteDeviceAccessTarget.EXEC,
+                    threadId = threadId,
+                    duration = duration,
+                )
+                val singleRecorded =
+                    server.assertAuthorizedRequest(
+                        "PUT",
+                        "/api/remote-devices/$deviceId/service-access",
+                    )
+                val singleBody = Json.parseToJsonElement(singleRecorded.body.readUtf8()).jsonObject
+                if (duration == RemoteDeviceDuration.HOUR_1) {
+                    assertNull(singleBody["expiresIn"])
+                } else {
+                    assertEquals(
+                        duration.wireValue,
+                        singleBody.getValue("expiresIn").jsonPrimitive.content,
+                    )
+                }
+
+                api.approveRemoteDeviceService(
+                    deviceId = deviceId,
+                    target = RemoteDeviceAccessTarget.CONTROL,
+                    threadId = threadId,
+                    duration = duration,
+                    batch = batch,
+                )
+                val batchRecorded =
+                    server.assertAuthorizedRequest(
+                        "POST",
+                        "/api/remote-devices/batch-approval",
+                    )
+                val batchBody = Json.parseToJsonElement(batchRecorded.body.readUtf8()).jsonObject
+                assertEquals(
+                    duration.wireValue,
+                    batchBody.getValue("expiresIn").jsonPrimitive.content,
+                )
+            }
+        }
+    }
+
+    private fun withApprovalService(
+        vararg responses: MockResponse,
+        token: String = "test-token",
+        reverify: suspend () -> Unit = {},
+        block: suspend (MockWebServer, CanonicalRemoteDeviceActionService) -> Unit,
+    ) = runTest {
+        withMockApiTransport(tokens = { token }, version = "0.1.0") { server, transport ->
+            responses.forEach(server::enqueue)
+            block(server, CanonicalRemoteDeviceActionService(transport, reverify))
+        }
+    }
+
+    private fun MockWebServer.assertAuthorizedRequest(
+        method: String,
+        path: String,
+        token: String = "test-token",
+    ) =
+        requireRequest().also { recorded ->
+            assertEquals(method, recorded.method)
+            assertEquals(path, recorded.path)
+            assertEquals("Bearer $token", recorded.getHeader("Authorization"))
+        }
 }
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -612,7 +879,7 @@ internal class RemoteDeviceReceiptTest : RemoteDeviceActionFixture() {
     }
 
     @Test
-    fun batchCapabilitySurvivesUnrelatedSingleCardAndFailedRefreshes() = runFixture { fixture ->
+    fun batchAvailabilitySurvivesUnrelatedSingleCardAndFailedRefreshes() = runFixture { fixture ->
         fixture.servicePolicies =
             listOf(servicePolicy(RemoteWireService.EXEC, RemoteWireAction.ASK))
         val single = serviceRequest(RemoteDeviceService.CONTROL)
@@ -621,14 +888,10 @@ internal class RemoteDeviceReceiptTest : RemoteDeviceActionFixture() {
         fixture.activate(single, batch)
         assertTrue(fixture.state(batch).canAllow)
 
-        // Deactivating the batch card while the single card refreshes must not clobber
-        // batchesEnabled.
         fixture.model.deactivate(batch)
         fixture.emitDirectoryChange()
         fixture.activate(batch)
         assertTrue(fixture.state(batch).canAllow)
-
-        // A failing refresh must also retain the last confirmed batch capability.
         var failRead = true
         val original = fixture.readDirectory
         fixture.readDirectory = {
@@ -645,83 +908,6 @@ internal class RemoteDeviceReceiptTest : RemoteDeviceActionFixture() {
         fixture.emitDirectoryChange()
         assertTrue(fixture.state(batch).canAllow)
     }
-
-    @Test
-    fun batchSwitchCheckUsesBoundedRetryOnTransientFailure() = runFixture { fixture ->
-        fixture.servicePolicies =
-            listOf(servicePolicy(RemoteWireService.EXEC, RemoteWireAction.ASK))
-        val batch = batchRequest(serviceRequest(RemoteDeviceService.CONTROL))
-        var attempts = 0
-        fixture.readBatchesEnabled = {
-            attempts++
-            if (attempts < 3) throw httpError(503, retryAfterSeconds = 0)
-            true
-        }
-
-        fixture.model.activate(batch)
-        fixture.advance(10.seconds)
-
-        assertEquals(3, attempts)
-        assertEquals(DirectoryStatus.Ready, fixture.directoryStatus)
-        assertTrue(fixture.state(batch).canAllow)
-    }
-
-    @Test
-    fun batchCardAfterSingleCardLoadWaitsForBatchSwitchBeforeProjectingAvailability() =
-        runFixture { fixture ->
-            fixture.servicePolicies =
-                listOf(servicePolicy(RemoteWireService.EXEC, RemoteWireAction.ASK))
-            val single = serviceRequest(RemoteDeviceService.CONTROL)
-            val batch = batchRequest(single)
-            val switchGate = CompletableDeferred<Boolean>()
-            fixture.readBatchesEnabled = { switchGate.await() }
-
-            fixture.activate(single)
-            assertEquals(DirectoryStatus.Ready, fixture.directoryStatus)
-            assertTrue(fixture.state(single).canAllow)
-
-            // Even before activate(batch) completes, an unresolved batch switch does not flash
-            // Unavailable.
-            val beforeSwitch = fixture.state(batch)
-            assertEquals(Status.Ready, beforeSwitch.status)
-            assertFalse(beforeSwitch.hasLoadedDirectory)
-
-            fixture.model.activate(batch)
-            fixture.run()
-            assertEquals(Status.Ready, fixture.status(batch))
-            assertFalse(fixture.state(batch).hasLoadedDirectory)
-
-            switchGate.complete(true)
-            fixture.run()
-            assertTrue(fixture.state(batch).hasLoadedDirectory)
-            assertTrue(fixture.state(batch).canAllow)
-        }
-
-    @Test
-    fun batchCardWithAlreadyActiveGrantWaitsForBatchSwitchBeforeProjectingAllowed() =
-        runFixture { fixture ->
-            fixture.servicePolicies =
-                listOf(servicePolicy(RemoteWireService.EXEC, RemoteWireAction.ALLOW))
-            val single = serviceRequest(RemoteDeviceService.CONTROL)
-            val batch = batchRequest(single)
-            val switchGate = CompletableDeferred<Boolean>()
-            fixture.readBatchesEnabled = { switchGate.await() }
-
-            fixture.activate(single)
-            assertEquals(Status.Allowed, fixture.status(single))
-
-            val beforeSwitch = fixture.state(batch)
-            assertEquals(Status.Ready, beforeSwitch.status)
-            assertFalse(beforeSwitch.canContinue)
-
-            fixture.model.activate(batch)
-            fixture.run()
-            assertEquals(Status.Ready, fixture.status(batch))
-
-            switchGate.complete(false)
-            fixture.run()
-            assertEquals(Status.Unavailable, fixture.status(batch))
-        }
 
     @Test
     fun selectedDurationPersistsAcrossOffscreenDeactivateAndResetsOnClearOrGrant() =
@@ -753,7 +939,7 @@ internal class RemoteDeviceReceiptTest : RemoteDeviceActionFixture() {
         }
 
     @Test
-    fun permanentlyUnavailableBatchDoesNotBlockNextBatchCapabilityCheck() = runFixture { fixture ->
+    fun permanentlyUnavailableBatchDoesNotBlockNextBatch() = runFixture { fixture ->
         fixture.servicePolicies =
             listOf(servicePolicy(RemoteWireService.EXEC, RemoteWireAction.ASK))
         val single = serviceRequest(RemoteDeviceService.CONTROL)
@@ -801,95 +987,36 @@ internal class RemoteDeviceReceiptTest : RemoteDeviceActionFixture() {
     }
 
     @Test
-    fun batchSwitchFailureDoesNotBreakSiblingSingleCardAndResolvesIndependentlyOfDirectoryEpoch() =
-        runFixture { fixture ->
-            fixture.servicePolicies =
-                listOf(servicePolicy(RemoteWireService.EXEC, RemoteWireAction.ASK))
-            val single = serviceRequest(RemoteDeviceService.EXEC, callbackPrompt = null)
-            val batch = batchRequest(serviceRequest(RemoteDeviceService.CONTROL))
+    fun forbidden403EvictsCachedDirectoryAndStopsPendingRefreshes() = runFixture { fixture ->
+        fixture.servicePolicies =
+            listOf(servicePolicy(RemoteWireService.EXEC, RemoteWireAction.ASK))
+        val single = serviceRequest(RemoteDeviceService.CONTROL)
+        val batch = batchRequest(single)
+        fixture.activate(single, batch)
+        assertTrue(fixture.state(single).canAllow)
+        assertTrue(fixture.state(batch).canAllow)
 
-            // A failing batch switch check must leave sibling single cards ready and usable.
-            fixture.readBatchesEnabled = { throw httpError(503, retryAfterSeconds = 0) }
-            fixture.model.activate(single)
-            fixture.model.activate(batch)
-            fixture.advance(10.seconds)
-
-            assertEquals(DirectoryStatus.Ready, fixture.directoryStatus)
-            assertTrue(fixture.state(single).canAllow)
-            assertFalse(fixture.state(single).directoryFailed)
-            assertTrue(fixture.state(batch).directoryFailed)
-            assertFalse(fixture.state(batch).hasLoadedDirectory)
-            assertFalse(fixture.state(batch).canAllow)
-
-            // Recovering the batch switch while a sibling single-card approval advances
-            // directoryEpoch still publishes batch capability cleanly.
-            val approvalGate = CompletableDeferred<Unit>()
-            val switchStarted = CompletableDeferred<Unit>()
-            val switchGate = CompletableDeferred<Boolean>()
-            fixture.beforeServiceGrant = { approvalGate.await() }
-            fixture.readBatchesEnabled = {
-                switchStarted.complete(Unit)
-                switchGate.await()
-            }
-
-            fixture.model.allow(single, RemoteDeviceDuration.HOUR_1)
-            fixture.run()
-            fixture.emitDirectoryChange()
-            switchStarted.await()
-
-            approvalGate.complete(Unit)
-            fixture.run()
-
-            switchGate.complete(true)
-            fixture.run()
-
-            assertEquals(DirectoryStatus.Ready, fixture.directoryStatus)
-            assertTrue(fixture.state(batch).hasLoadedDirectory)
-            assertEquals(Status.Allowed, fixture.status(batch))
-            assertTrue(fixture.state(batch).canContinue)
+        val directoryGate = CompletableDeferred<Unit>()
+        var directoryCalls = 0
+        fixture.readDirectory = {
+            directoryCalls++
+            directoryGate.await()
+            throw httpError(403)
         }
+        fixture.emitDirectoryChange()
+        fixture.run()
+        // Overlapping invalidation during in-flight 403 must be dropped once 403 settles.
+        fixture.emitDirectoryChange()
+        directoryGate.complete(Unit)
+        fixture.run()
 
-    @Test
-    fun forbidden403EvictsCachedDirectoryAndBatchSwitchAndStopsPendingRefreshes() =
-        runFixture { fixture ->
-            fixture.servicePolicies =
-                listOf(servicePolicy(RemoteWireService.EXEC, RemoteWireAction.ASK))
-            val single = serviceRequest(RemoteDeviceService.CONTROL)
-            val batch = batchRequest(single)
-            fixture.activate(single, batch)
-            assertTrue(fixture.state(single).canAllow)
-            assertTrue(fixture.state(batch).canAllow)
-
-            val directoryGate = CompletableDeferred<Unit>()
-            val switchGate = CompletableDeferred<Unit>()
-            var directoryCalls = 0
-            var switchCalls = 0
-            fixture.readDirectory = {
-                directoryCalls++
-                directoryGate.await()
-                throw httpError(403)
-            }
-            fixture.readBatchesEnabled = {
-                switchCalls++
-                switchGate.await()
-                throw httpError(403)
-            }
-            fixture.emitDirectoryChange()
-            fixture.run()
-            // Overlapping invalidation during in-flight 403 must be dropped once 403 settles.
-            fixture.emitDirectoryChange()
-            directoryGate.complete(Unit)
-            switchGate.complete(Unit)
-            fixture.run()
-
-            assertEquals(1, directoryCalls)
-            assertEquals(1, switchCalls)
-            assertEquals(DirectoryStatus.Failed, fixture.directoryStatus)
-            assertFalse(fixture.state(single).hasLoadedDirectory)
-            assertFalse(fixture.state(single).canAllow)
-            assertFalse(fixture.state(batch).hasLoadedDirectory)
-            assertFalse(fixture.state(batch).canAllow)
-        }
+        assertEquals(1, directoryCalls)
+        assertEquals(DirectoryStatus.Failed, fixture.directoryStatus)
+        assertFalse(fixture.state(single).hasLoadedDirectory)
+        assertFalse(fixture.state(single).canAllow)
+        assertFalse(fixture.state(batch).hasLoadedDirectory)
+        assertFalse(fixture.state(batch).canAllow)
+    }
 
     @Test
     fun emptyDurationIntersectionResolvesToUnavailableUnlessAlreadyActive() =
@@ -970,17 +1097,6 @@ internal class RemoteDeviceReceiptTest : RemoteDeviceActionFixture() {
             assertEquals(Status.Allowed, fixture.status(single))
             assertTrue(fixture.state(single).canContinue)
         }
-
-    private fun batchRequest(single: RemoteDeviceRequest): RemoteDeviceRequest {
-        val item =
-            RemoteBatchItem(
-                single.deviceId,
-                RemoteDeviceService.CONTROL,
-                single.reason,
-                listOf(RemoteDeviceService.EXEC),
-            )
-        return single.copy(actionId = "batch-action", batch = RemoteBatch("[]", listOf(item)))
-    }
 }
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -1033,9 +1149,10 @@ internal abstract class RemoteDeviceActionFixture {
                 unifiedAccess = unifiedAccess,
             )
         }
-        var batchesEnabled = true
-        var readBatchesEnabled: suspend () -> Boolean = { batchesEnabled }
         var directoryReads = 0
+        var readPresence: suspend (String) -> RemoteDeviceHostLiveState = {
+            error("Unexpected host $it")
+        }
         var directoryChangedCallbacks = 0
         val model = newOwner()
 
@@ -1049,7 +1166,6 @@ internal abstract class RemoteDeviceActionFixture {
                     ownerScope,
                     { refreshedChats += it },
                     { onSessionFailure(it) },
-                    batchEnabled = { readBatchesEnabled() },
                     clock = clock,
                     onDirectoryChanged = { directoryChangedCallbacks++ },
                 )
@@ -1172,6 +1288,8 @@ internal abstract class RemoteDeviceActionFixture {
             return readDirectory()
         }
 
+        override suspend fun hostPresence(hostId: String) = readPresence(hostId)
+
         override suspend fun approveRemoteConnection(
             threadId: String,
             deviceId: String,
@@ -1249,6 +1367,20 @@ internal abstract class RemoteDeviceActionFixture {
         callbackPrompt: String? = request.callbackPrompt,
         actionId: String = request.actionId,
     ) = request.copy(actionId = actionId, callbackPrompt = callbackPrompt, service = service)
+
+    protected fun batchRequest(
+        single: RemoteDeviceRequest,
+        actionId: String = "batch-action",
+    ): RemoteDeviceRequest {
+        val item =
+            RemoteBatchItem(
+                single.deviceId,
+                RemoteDeviceService.CONTROL,
+                single.reason,
+                listOf(RemoteDeviceService.EXEC),
+            )
+        return single.copy(actionId = actionId, batch = RemoteBatch("[]", listOf(item)))
+    }
 
     protected fun servicePolicy(
         service: RemoteWireService,

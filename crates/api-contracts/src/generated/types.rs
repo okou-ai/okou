@@ -704,6 +704,9 @@ pub mod webhooks {
                 /// Required run output failed to persist.
                 #[serde(rename = "finalization_failed")]
                 FinalizationFailed,
+                /// The Guest stopped the run after its control heartbeat failed.
+                #[serde(rename = "heartbeat_failed")]
+                HeartbeatFailed,
                 /// Session history exceeded its size limit.
                 #[serde(rename = "session_history_limit")]
                 SessionHistoryLimit,
@@ -716,6 +719,9 @@ pub mod webhooks {
                 /// The sandbox OOM killer terminated the agent runtime.
                 #[serde(rename = "guest_memory_oom_killed")]
                 GuestMemoryOomKilled,
+                /// The sandbox failed its DNS readiness check before the agent started.
+                #[serde(rename = "sandbox_dns_readiness_failed")]
+                SandboxDnsReadinessFailed,
                 /// The run reached its execution time limit.
                 #[serde(rename = "execution_timeout")]
                 ExecutionTimeout,

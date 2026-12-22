@@ -14,9 +14,9 @@ import kotlinx.serialization.json.JsonPrimitive
 
 internal const val QuestionAnswerContextPrefix = "Okou question answer v1:\n"
 
-private val workspaceElicitationSource =
+internal val workspaceElicitationSource =
     Regex(
-        "^(?:gmail|google-(?:workspace|drive|calendar|contacts|docs|sheets|forms|meet|slides|tasks|chat|people))$",
+        "^(?:gmail|google-(?:gmail-mcp|workspace|drive|calendar|contacts|docs|sheets|forms|meet|slides|tasks|chat|people))$",
     )
 
 data class HistoryQuestionAnswerItem(
@@ -34,6 +34,8 @@ internal data class ChatQuestionAnswerLabels(
     val yes: String = "Yes",
     val no: String = "No",
     val skipped: String = "Skipped",
+    val approved: String = "I approved this request.",
+    val declined: String = "I declined this request.",
 )
 
 internal val McpElicitationPayload.isChatQuestion: Boolean
@@ -84,18 +86,35 @@ internal fun buildChatQuestionAnswerDocument(
             put("action", JsonPrimitive(response.action))
             if (content != null) put("content", content)
         }
-    return SendRequestVariant1UserMessage(
+    return questionAnswerDocument(
+        context = QuestionAnswerContextPrefix + JsonObject(envelope),
+        text = formatQuestionAnswerText(items),
+    )
+}
+
+internal fun questionAnswerDocument(context: String, text: String): SendRequestVariant1UserMessage =
+    SendRequestVariant1UserMessage(
         CanonicalInteger1,
         listOf(
             SendRequestVariant1UserMessagePartsItemVariant7(
                 SendRequestVariant1UserMessagePartsItemVariant7Type.ADDITIONAL_INFO,
-                QuestionAnswerContextPrefix + JsonObject(envelope),
+                context,
             ),
             SendRequestVariant1UserMessagePartsItemVariant1(
                 SendRequestVariant1UserMessagePartsItemVariant1Type.TEXT,
-                formatQuestionAnswerText(items),
+                text,
             ),
         ),
+    )
+
+internal fun ChatOptionsSelection.asQuestionAnswer(text: String): HistoryQuestionAnswer? {
+    val suffix = "\n$optionLabel"
+    if (!text.endsWith(suffix)) return null
+    val title = text.dropLast(suffix.length)
+    if (title.isBlank()) return null
+    return HistoryQuestionAnswer(
+        elicitationId = requestId,
+        items = listOf(HistoryQuestionAnswerItem(optionId, title, listOf(optionLabel))),
     )
 }
 

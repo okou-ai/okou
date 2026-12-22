@@ -1,8 +1,8 @@
-//! Terminal-only Session transfer across a fenced Home drive switch.
+//! Guest-local Session observation for Home publication and drive replacement.
 //!
 //! Only the small observation lives in shared memory. Treat it as untrusted
 //! Guest input. The privileged helpers own the copy on the private root drive.
-//! No path, digest or Session content crosses the VM boundary.
+//! Recovery keeps the Session bytes and digest inside the VM.
 
 use crate::nofollow_fs::Dir;
 use crate::reuse_preparation::{home_capacity, home_path, verify_process_containment};
@@ -19,7 +19,7 @@ use std::os::unix::fs::{DirBuilderExt, MetadataExt, chown};
 use std::path::Path;
 
 const MEMORY: &str = "dev/shm";
-const OBSERVATION: &str = ".okou-current-session";
+pub(crate) const OBSERVATION: &str = ".okou-current-session";
 const RECOVERY: &str = "run/okou-home-recovery";
 const MAX_FACTS_BYTES: usize = 4096;
 
@@ -44,15 +44,23 @@ fn save_source(memory: &Path, run_id: &str, source: &SessionSource) -> io::Resul
     Ok(())
 }
 
+/// The last observation can outlive its Run when a Sandbox is reused.
+pub(crate) fn current_source(run_id: &str) -> Option<SessionSource> {
+    let root = crate::disk_cleanup::filesystem_root(DiskCleanupFilesystem::Rootfs);
+    load_source(&root.join(MEMORY), run_id).ok()
+}
+
 fn load_source(memory: &Path, run_id: &str) -> io::Result<SessionSource> {
     let file = Dir::open_absolute(memory)?.open_child_file(OBSERVATION.as_ref())?;
     let meta = file.metadata()?;
     if !meta.is_file() || meta.len() > MAX_FACTS_BYTES as u64 || meta.nlink() != 1 {
         return Err(unavailable());
     }
-    let (observed, source): (String, SessionSource) =
-        serde_json::from_reader(file.take(MAX_FACTS_BYTES as u64))?;
-    if observed != run_id {
+    let mut bytes = Vec::new();
+    file.take(MAX_FACTS_BYTES as u64 + 1)
+        .read_to_end(&mut bytes)?;
+    let (producer, source): (String, SessionSource) = serde_json::from_slice(&bytes)?;
+    if bytes.len() > MAX_FACTS_BYTES || producer != run_id || !source.is_valid() {
         return Err(unavailable());
     }
     Ok(source)

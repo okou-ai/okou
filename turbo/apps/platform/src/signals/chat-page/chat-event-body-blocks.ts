@@ -26,21 +26,22 @@ export function planChatEventBody(
   body: {
     readonly content: string;
     readonly streaming: boolean;
-    readonly mailDraftBatchEnabled: boolean;
+    readonly chatFormsEnabled: boolean;
   },
   eventId: string,
   chatActionContext: ChatActionContext,
 ) {
   return eventBodyPlan(body.content, {
     requireUrlTerminator: body.streaming,
+    optionsFences: body.chatFormsEnabled,
     chatActionContext: { ...chatActionContext, eventId },
-    mailDraftBatchEnabled: body.mailDraftBatchEnabled,
   });
 }
 
 export function chatEventTreePlan(
   event: ChatEvent,
   chatActionContext: ChatActionContext,
+  chatFormsEnabled = false,
 ) {
   const content = chatEventTreeContent(event);
   if (content === null) {
@@ -49,7 +50,7 @@ export function chatEventTreePlan(
   const body = {
     content,
     streaming: isTransientOutputMessage(event),
-    mailDraftBatchEnabled: false,
+    chatFormsEnabled,
   };
   return { content, ...planChatEventBody(body, event.id, chatActionContext) };
 }

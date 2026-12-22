@@ -26,7 +26,7 @@ import {
 import { upsertFileArtifact$ } from "./artifact-catalog.service";
 
 export type PrivateArtifactPurpose =
-  "artifact" | "hosted-preview" | "browser-screenshot" | "marketing-handoff";
+  "artifact" | "hosted-preview" | "browser-screenshot" | "prefill";
 
 export function fileOriginForPrivateArtifact(
   purpose: PrivateArtifactPurpose | undefined,
@@ -35,7 +35,7 @@ export function fileOriginForPrivateArtifact(
   if (
     purpose === "hosted-preview" ||
     purpose === "browser-screenshot" ||
-    purpose === "marketing-handoff"
+    purpose === "prefill"
   ) {
     return "system";
   }
@@ -212,59 +212,63 @@ export function templateArtifactBucket(key: string): string {
   return env("R2_USER_ARTIFACTS_BUCKET_NAME");
 }
 
-/** Persist this location with the owning record before starting the upload. */
-export const allocatePrivateArtifactLocation$ = command(
+interface PrivateArtifactIdentity {
+  readonly id: string;
+  readonly filename: string;
+}
+
+function privateArtifactTarget({ id, filename }: PrivateArtifactIdentity) {
+  return {
+    id,
+    key: `private-artifacts/${id}/${sanitizeArtifactFilename(filename)}`,
+    bucket: privateArtifactsBucket(),
+    layout: CURRENT_LINK_LAYOUT,
+    metadata: { "artifact-id": id },
+  };
+}
+
+export const allocatePrivateArtifactUrl$ = command(
   async (
     { set },
-    args: {
-      readonly id: string;
-      readonly filename: string;
-    },
+    { id, filename }: PrivateArtifactIdentity,
     signal: AbortSignal,
   ) => {
-    const { id, filename } = args;
-    const bucket = privateArtifactsBucket();
-    const artifactReference = await set(
+    const reference = await set(
       allocateArtifactReference$,
       { kind: "file", id },
       signal,
     );
-    return {
-      id,
-      key: `private-artifacts/${id}/${sanitizeArtifactFilename(filename)}`,
-      bucket,
-      url: privateArtifactReferenceUrl(artifactReference, filename),
-      layout: CURRENT_LINK_LAYOUT,
-      metadata: { "artifact-id": id },
-    };
+    return privateArtifactReferenceUrl(reference, filename);
   },
 );
 
-export const allocatePrivateArtifact$ = command(
+/** Persist this location with the owning record before starting the upload. */
+export const allocatePrivateArtifactLocation$ = command(
+  async ({ set }, args: PrivateArtifactIdentity, signal: AbortSignal) => {
+    const target = privateArtifactTarget(args);
+    const url = await set(allocatePrivateArtifactUrl$, args, signal);
+    return { ...target, url };
+  },
+);
+
+interface PrivateArtifactDetails {
+  readonly userId: string;
+  readonly orgId: string;
+  readonly filename: string;
+  readonly contentType: string;
+  readonly checksumSha256?: string;
+  readonly purpose?: PrivateArtifactPurpose;
+  readonly runId?: string;
+}
+
+const registerPrivateArtifact$ = command(
   async (
     { set },
-    args: {
-      readonly userId: string;
-      readonly orgId: string;
-      readonly filename: string;
-      readonly contentType: string;
-      readonly checksumSha256?: string;
-      readonly id?: string;
-      readonly purpose?: PrivateArtifactPurpose;
-      readonly runId?: string;
-    },
+    args: PrivateArtifactDetails,
+    target: ReturnType<typeof privateArtifactTarget>,
     signal: AbortSignal,
   ) => {
-    const id = args.id ?? randomUUID();
-    const location = await set(
-      allocatePrivateArtifactLocation$,
-      {
-        id,
-        filename: args.filename,
-      },
-      signal,
-    );
-    const { key } = location;
+    const { id, key } = target;
     const origin = fileOriginForPrivateArtifact(args.purpose, args.runId);
     const db = set(writeDb$);
     const created = await db
@@ -302,6 +306,37 @@ export const allocatePrivateArtifact$ = command(
         throw new Error("Private artifact identity belongs to another object");
       }
     }
+  },
+);
+
+/** A verified cover can reserve its key before writing the URL and bytes together. */
+export const reservePrivateArtifact$ = command(
+  async (
+    { set },
+    args: PrivateArtifactDetails & PrivateArtifactIdentity,
+    signal: AbortSignal,
+  ) => {
+    const target = privateArtifactTarget(args);
+    await set(registerPrivateArtifact$, args, target, signal);
+    return target;
+  },
+);
+
+export const allocatePrivateArtifact$ = command(
+  async (
+    { set },
+    args: PrivateArtifactDetails & { readonly id?: string },
+    signal: AbortSignal,
+  ) => {
+    const location = await set(
+      allocatePrivateArtifactLocation$,
+      {
+        id: args.id ?? randomUUID(),
+        filename: args.filename,
+      },
+      signal,
+    );
+    await set(registerPrivateArtifact$, args, location, signal);
     return location;
   },
 );

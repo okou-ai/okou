@@ -95,6 +95,8 @@ data class RemoteDeviceItem(
     val software: RemoteDeviceSoftwareInfo? = null,
     val resourcePolicy: RemoteDeviceResourcePolicy? = null,
     val supportsTunnelV3: Boolean = false,
+    val supportsResources: Boolean = false,
+    val isAndroidHost: Boolean = false,
 ) {
     val canManage: Boolean
         get() = !sharedWithMe
@@ -279,7 +281,7 @@ fun isSharingAudienceExpanded(
 }
 
 fun parseRemoteDeviceInstant(value: String?): Instant? = value?.let {
-    runCatching { Instant.parse(it) }.getOrNull()
+    Instant.parseOrNull(it)
 }
 
 fun latestRemoteDeviceTimestamp(values: Iterable<String?>): String? =

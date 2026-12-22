@@ -4,16 +4,8 @@
     <string name="artifact_scope_message_attachments">Lampiran pesan</string>
     <string name="artifact_scope_unsent_images">Gambar belum terkirim</string>
     <string name="artifact_search">Cari artefak</string>
-    <string name="artifact_return_list">Kembali ke daftar artefak</string>
     <string name="artifact_return_preview">Kembali ke pratinjau artefak</string>
-    <string name="artifact_select_prompt">Pilih artefak untuk melihat pratinjau</string>
-    <string name="artifact_preview_loading_more">Memuat lebih banyak hasil…</string>
     <string name="chat_resources_wechat">WeChat</string>
     <string name="chat_resources_feishu">Feishu</string>
     <string name="chat_resources_messages">Pesan</string>
-    <string name="artifact_zip_entry_encrypted">File ini terenkripsi dan tidak dapat dipratinjau</string>
-    <string name="artifact_zip_entry_too_large">File ini terlalu besar untuk dipratinjau</string>
-    <string name="artifact_zip_entry_unsafe">File ini tidak dapat dipratinjau dengan aman</string>
-    <string name="artifact_zip_entry_load_failed">File ini tidak dapat dibuka</string>
-    <string name="artifact_zip_back">Kembali ke arsip</string>
 </resources>

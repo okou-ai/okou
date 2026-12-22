@@ -3,9 +3,9 @@ package ai.okou.android.updates
 import ai.okou.android.MainActivity
 import ai.okou.android.TestAuthentication
 import ai.okou.android.TestOkouApplication
-import ai.okou.android.api.generated.AndroidUpdates
 import ai.okou.android.auth.Authentication
 import ai.okou.android.auth.AuthenticationState
+import android.content.pm.PackageInstaller
 import android.os.Build
 import androidx.compose.ui.test.assertHasNoClickAction
 import androidx.compose.ui.test.assertIsDisplayed
@@ -14,6 +14,8 @@ import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import java.io.File
+import java.io.IOException
+import java.io.OutputStream
 import kotlinx.coroutines.CompletableDeferred
 import org.junit.After
 import org.junit.Assert.*
@@ -21,7 +23,21 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.Implementation
+import org.robolectric.annotation.Implements
+import org.robolectric.shadows.ShadowPackageInstaller
+
+@Implements(PackageInstaller.Session::class)
+class FullStorageSession : ShadowPackageInstaller.ShadowSession() {
+    @Implementation
+    public override fun openWrite(
+        name: String,
+        offsetBytes: Long,
+        lengthBytes: Long,
+    ): OutputStream = throw IOException("No space for installation")
+}
 
 class UpdateRecoveryApplication : TestOkouApplication() {
     internal val selected = updateRelease("99.0.0")
@@ -29,7 +45,7 @@ class UpdateRecoveryApplication : TestOkouApplication() {
     internal val fixture =
         ControlledUpdates().apply {
             heldRecovery = CompletableDeferred()
-            response = AndroidUpdates(null, latest)
+            response = UpdateInfo(null, latest)
         }
     internal val cachedFile by lazy {
         File(cacheDir, "updates/recovered.apk").apply {
@@ -45,7 +61,7 @@ class UpdateRecoveryApplication : TestOkouApplication() {
             MemoryUpdateStore(
                 UpdateRecord(
                     installedVersion.name,
-                    AndroidUpdates(null, latest),
+                    UpdateInfo(null, latest),
                     blocked = true,
                     minimum = selected.version,
                     checkedAt = System.currentTimeMillis(),
@@ -89,6 +105,23 @@ class UpdateRecoveryRootTest {
         compose.onNodeWithText("Allow update installation").assertDoesNotExist()
         assertTrue(app.fixture.downloadedReleases.isEmpty())
         assertTrue(app.updates.state.value.required)
+    }
+
+    @Test
+    @Config(shadows = [FullStorageSession::class])
+    fun failedStagingReleasesTheSessionAndKeepsTheRecoveredApkForRetry() {
+        val installer = app.packageManager.packageInstaller
+        shadowOf(app.packageManager).setCanRequestPackageInstalls(true)
+        app.fixture.heldRecovery!!.complete(Unit)
+        compose.waitUntil(10_000) { app.updates.state.value.canInstall }
+        val install = compose.onNodeWithText("Continue installation")
+        install.performClick()
+        compose.waitUntil(10_000) { app.updates.state.value.problem == UpdateProblem.Install }
+        compose.onNodeWithText("Android couldn’t install the update.").assertIsDisplayed()
+        install.assertIsDisplayed().assertIsEnabled()
+        assertTrue(installer.mySessions.isEmpty())
+        assertTrue(app.cachedFile.isFile)
+        assertTrue(app.fixture.downloadedReleases.isEmpty())
     }
 
     @Test

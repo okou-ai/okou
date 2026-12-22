@@ -21,7 +21,6 @@ import androidx.compose.ui.test.assertHasNoClickAction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertTextContains
-import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
@@ -33,7 +32,6 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextReplacement
 import java.util.concurrent.CountDownLatch
-import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CompletableDeferred
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -84,7 +82,6 @@ class NetworkForYouStartupApplication : EmptyForYouStartupApplication() {
 class ConversationCardStartupApplication : HeldConversationStartupApplication() {
     internal val cardApi = ChatListApiFixture()
     internal val connectorApi = ConnectorApiFixture(includeGrantExamples = true)
-    internal val batchReads = AtomicInteger()
 
     override val cachedHistoryReply =
         """
@@ -108,10 +105,10 @@ class ConversationCardStartupApplication : HeldConversationStartupApplication() 
                     jsonResponse(
                         """{"mailDraftId":"$StartupMailId","mailDraft":{"from":"sender@example.com","to":["recipient@example.com"],"cc":[],"bcc":[],"subject":"Restored draft","body":"Review this email before sending.","status":"draft","detailAvailable":true,"attachments":[],"provider":"gmail"}}""",
                     )
-                "/api/mail/batches/$StartupBatchId" -> {
-                    batchReads.incrementAndGet()
-                    null
-                }
+                "/api/mail/batches/$StartupBatchId" ->
+                    jsonResponse(
+                        """{"title":"Restored batch","drafts":[{"mailDraftId":"$StartupMailId","provider":"gmail","status":"draft"}]}""",
+                    )
                 else -> null
             }
         }
@@ -191,10 +188,10 @@ internal class ForYouStartupRootTest : PendingWorkspaceStartupFixture() {
         val headingNode = text(heading).assertIsDisplayed()
         val artwork = tag("content-read-failure-illustration").assertIsDisplayed()
         val topBar = text(str(R.string.for_you)).assertIsDisplayed()
-        val rootBounds = compose.onRoot().getUnclippedBoundsInRoot()
-        val artBounds = artwork.getUnclippedBoundsInRoot()
-        val headingBounds = headingNode.getUnclippedBoundsInRoot()
-        val topBarBounds = topBar.getUnclippedBoundsInRoot()
+        val rootBounds = compose.onRoot().bounds()
+        val artBounds = artwork.bounds()
+        val headingBounds = headingNode.bounds()
+        val topBarBounds = topBar.bounds()
         assertTrue(artBounds.top >= topBarBounds.bottom)
         assertTrue(headingBounds.bottom <= rootBounds.bottom)
         assertTrue(
@@ -348,6 +345,7 @@ internal class ForYouStartupRootTest : PendingWorkspaceStartupFixture() {
         authorizeCards()
 
         waitExists(hasText("Restored draft"), 5_000)
+        waitExists(hasText("Restored batch"), 5_000)
         waitExists(hasText("Restored browser"), 5_000)
         browser.assertHasClickAction()
         browserTrailing.assertExists()
@@ -355,8 +353,6 @@ internal class ForYouStartupRootTest : PendingWorkspaceStartupFixture() {
         tag("conversation_unavailable_action_card").assertDoesNotExist()
         text(browserFailure).assertDoesNotExist()
         text(StartupMailUrl).assertDoesNotExist()
-        waitExists(hasText(StartupBatchUrl), 5_000)
-        assertEquals(0, cardApp.batchReads.get())
     }
 
     @Test
@@ -471,7 +467,7 @@ internal class ForYouStartupRootTest : PendingWorkspaceStartupFixture() {
         waitTag(chatTag)
         entry.assertIsDisplayed().assertIsEnabled()
         val chat = tag(chatTag).assertIsDisplayed()
-        assertTrue(entry.getUnclippedBoundsInRoot().top < chat.getUnclippedBoundsInRoot().top)
+        assertTrue(entry.bounds().top < chat.bounds().top)
     }
 
     private fun sessionOpening() = sessionState().opening
@@ -506,7 +502,7 @@ internal class ForYouStartupRootTest : PendingWorkspaceStartupFixture() {
     private fun openConnectorAuthorization() {
         val connect = hasText(str(ConnectorsR.string.connector_connect)) and hasClickAction()
         waitExists(connect, 5_000)
-        node(connect).performClick()
+        node(connect).performScrollTo().performClick()
         waitTag("connector-sheet", 5_000)
     }
 }

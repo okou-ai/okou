@@ -330,11 +330,10 @@ pub(super) struct CliRuntimeConfig<'a> {
     codex_home_dir: Cow<'a, str>,
     api_url: Cow<'a, str>,
     api_start_time: Cow<'a, str>,
-    anthropic_model: Cow<'a, str>,
     openai_model: Cow<'a, str>,
     codex_runtime_config: Option<CodexRuntimeConfig>,
     codex_oauth_mode: bool,
-    session_output: session_output::Transport,
+    skip_session_output: bool,
     claude_todo_list: bool,
     codex_fast_mode: bool,
     codex_ultrafast_mode: bool,
@@ -418,11 +417,10 @@ impl<'a> CliRuntimeConfig<'a> {
             codex_home_dir: Cow::Borrowed(&config.codex_home_dir),
             api_url: Cow::Borrowed(&config.api_url),
             api_start_time: Cow::Borrowed(&config.api_start_time),
-            anthropic_model: Cow::Borrowed(user_env_value(&config.user_env, "ANTHROPIC_MODEL")),
             openai_model: Cow::Borrowed(user_env_value(&config.user_env, "OPENAI_MODEL")),
             codex_runtime_config,
             codex_oauth_mode: !user_env_value(&config.user_env, "CHATGPT_ACCOUNT_ID").is_empty(),
-            session_output: session_output::Transport::from_flags(&config.feature_flags),
+            skip_session_output: config.feature_flags.get("skipSessionOutput") == Some(&true),
             claude_todo_list: matches!(config.framework, env::Framework::ClaudeCode)
                 && config
                     .feature_flags
@@ -980,19 +978,18 @@ pub async fn execute_cli_with_controls_for_config_started_at(
         }
     }
     use api_contracts::generated::routes::runs::current::inner_voice;
-    let sources = [
-        ("forYouInnerVoice", inner_voice::SUGGESTIONS),
-        ("onDemandConnectorSkills", inner_voice::CONNECTORS),
-    ]
-    .into_iter()
-    .filter(|(flag, _)| config.feature_flags.get(*flag) == Some(&true))
-    .map(|(_, route)| http.clone().passive_whisper(route));
+    let suggestions = (config.feature_flags.get("skipSuggestionHints") != Some(&true))
+        .then_some(inner_voice::SUGGESTIONS);
+    let sources = suggestions
+        .into_iter()
+        .chain([inner_voice::CONNECTORS])
+        .map(|route| http.clone().passive_whisper(route));
     let voice = passive_voice::PassiveVoice::start(sources);
     let mut node = live_context::start_node(&runtime, controls.workload_containment).await;
     runtime.passive_voice = voice.as_ref();
     let result = execute_cli_inner(heartbeat_monitor, http, controls, &runtime).await;
     drop(voice);
-    if let Some(child) = node.as_mut() {
+    if let Some((child, _diagnostic)) = node.as_mut() {
         // Close the control pipe even when the CLI failed or was cancelled.
         drop(child.stdin.take());
         if tokio::time::timeout(Duration::from_secs(2), child.wait())
@@ -1203,8 +1200,7 @@ async fn execute_cli_inner(
     let claude_session_output = matches!(runtime.framework, env::Framework::ClaudeCode)
         .then(|| {
             session_output::start(
-                runtime.session_output,
-                http.clone(),
+                runtime.skip_session_output || !http.has_api(),
                 runtime.run_id.as_ref(),
                 user_env_value(runtime.user_env, "OKOU_CHAT_THREAD_ID"),
                 session_output::FirstSessionOutputTiming {
@@ -1219,8 +1215,7 @@ async fn execute_cli_inner(
     let pi_session_output = pi_execution
         .then(|| {
             session_output::start(
-                runtime.session_output,
-                http.clone(),
+                runtime.skip_session_output || !http.has_api(),
                 runtime.run_id.as_ref(),
                 runtime.pi_session_id.as_ref(),
                 session_output::FirstSessionOutputTiming {

@@ -1,6 +1,7 @@
 package ai.okou.android
 
 import ai.okou.android.artifacts.ArtifactDetailPane
+import ai.okou.android.artifacts.rememberArtifactPreviewActions
 import ai.okou.android.artifacts.rememberHubArtifactQuoteHandler
 import ai.okou.android.chat.ConversationLink
 import ai.okou.android.connectors.ConnectorDetailHost
@@ -233,6 +234,7 @@ internal fun WorkspaceHubDetailHost(
                 startupRecovery = startupRecovery.takeIf { models.chats == null },
                 onBack = actions::closeHubComputerDetail,
                 onDeleted = actions::handleDeletedHubComputer,
+                onNewChat = actions::startComputerChat,
             )
         }
         HubDetailKind.Artifact -> {
@@ -265,12 +267,15 @@ internal fun WorkspaceHubDetailHost(
                     openingMode = retainedOpeningMode,
                     wide = frame.listWidth != null,
                     saveLauncher = frame.artifactSaveLauncher,
-                    threads = models.threadsState.value,
+                    actions =
+                        rememberArtifactPreviewActions(
+                            threads = models.threadsState.value,
+                            onSource = actions::openArtifactSourceFromHub,
+                            chatReturn = chrome.hubChatReturn,
+                            quoteHandler = hubQuoteHandler,
+                        ),
                     onBack = actions::closeHubArtifactDetail,
-                    onSource = actions::openArtifactSourceFromHub,
                     startupRecovery = startupRecovery.takeIf { models.chats == null },
-                    chatReturn = chrome.hubChatReturn,
-                    quoteHandler = hubQuoteHandler,
                 )
             }
             if (retainedArtifactId != null) {

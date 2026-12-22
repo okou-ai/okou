@@ -1,5 +1,30 @@
 # Changelog
 
+## [0.51.2](https://github.com/okou-ai/okou/compare/guest-contracts-v0.51.1...guest-contracts-v0.51.2) (2026-12-22)
+
+
+### Performance Improvements
+
+* **runner:** reclaim temporary shared memory files before sandbox reuse ([#58451](https://github.com/okou-ai/okou/issues/58451)) ([35b1e38](https://github.com/okou-ai/okou/commit/35b1e386d560f99a016be6c119d9f5eed68921df))
+
+## [0.51.1](https://github.com/okou-ai/okou/compare/guest-contracts-v0.51.0...guest-contracts-v0.51.1) (2026-12-22)
+
+## [0.51.0](https://github.com/okou-ai/okou/compare/guest-contracts-v0.50.2...guest-contracts-v0.51.0) (2026-12-22)
+
+
+### Features
+
+* **runner:** stage sessions on home eviction and upload asynchronously ([#58075](https://github.com/okou-ai/okou/issues/58075)) ([85d4f8e](https://github.com/okou-ai/okou/commit/85d4f8e115b47114932850e4ea211bda32da9349))
+
+## [0.50.2](https://github.com/okou-ai/okou/compare/guest-contracts-v0.50.1...guest-contracts-v0.50.2) (2026-12-21)
+
+## [0.50.1](https://github.com/okou-ai/okou/compare/guest-contracts-v0.50.0...guest-contracts-v0.50.1) (2026-12-21)
+
+
+### Bug Fixes
+
+* **runner:** report control heartbeat failures on run completion ([#58129](https://github.com/okou-ai/okou/issues/58129)) ([8bc00e1](https://github.com/okou-ai/okou/commit/8bc00e119d8bd7bf851d60492b507cd08f9e33e3))
+
 ## [0.50.0](https://github.com/okou-ai/okou/compare/guest-contracts-v0.49.0...guest-contracts-v0.50.0) (2026-12-20)
 
 

@@ -58,7 +58,7 @@ fun zipArchiveSummaryText(index: ZipArchiveIndex): String {
             index.entries.size,
         )
     val sizeLabel = Formatter.formatShortFileSize(context, index.totalUncompressedBytes)
-    val base = stringResource(UiR.string.artifact_metadata, countLabel, sizeLabel)
+    val base = stringResource(UiR.string.okou_metadata, countLabel, sizeLabel)
     return if (index.encryptedCount > 0) {
         val encryptedLabel =
             pluralStringResource(
@@ -66,16 +66,16 @@ fun zipArchiveSummaryText(index: ZipArchiveIndex): String {
                 index.encryptedCount,
                 index.encryptedCount,
             )
-        stringResource(UiR.string.artifact_metadata, base, encryptedLabel)
+        stringResource(UiR.string.okou_metadata, base, encryptedLabel)
     } else {
         base
     }
 }
 
 @DrawableRes
-fun ZipArchiveEntry.iconRes(): Int =
+internal fun ZipArchiveEntry.iconRes(): Int =
     if (isEncrypted) {
-        R.drawable.ic_lock
+        R.drawable.okou_ic_lock
     } else {
         when (kind) {
             ZipEntryKind.Image -> UiR.drawable.okou_ic_image
@@ -90,7 +90,7 @@ fun ZipArchiveEntry.iconRes(): Int =
     }
 
 @StringRes
-fun ZipArchiveEntry.typeLabelRes(): Int =
+private fun ZipArchiveEntry.typeLabelRes(): Int =
     if (isEncrypted) {
         R.string.artifact_zip_encrypted_label
     } else {
@@ -107,10 +107,10 @@ fun ZipArchiveEntry.typeLabelRes(): Int =
     }
 
 @Composable
-fun zipEntrySubtitle(entry: ZipArchiveEntry): String {
+internal fun zipEntrySubtitle(entry: ZipArchiveEntry): String {
     val sizeLabel = Formatter.formatShortFileSize(LocalContext.current, entry.uncompressedSize)
     return stringResource(
-        UiR.string.artifact_metadata,
+        UiR.string.okou_metadata,
         stringResource(entry.typeLabelRes()),
         sizeLabel,
     )

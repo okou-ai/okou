@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
-import { generateKeyPairSync } from "node:crypto";
+import { Buffer } from "node:buffer";
+import { createHash, generateKeyPairSync } from "node:crypto";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
@@ -10,7 +11,9 @@ import { test } from "node:test";
 import { build } from "esbuild";
 import { SignJWT } from "jose";
 import { convertV4MiniflareOptions, Miniflare } from "miniflare";
-import { bundleWorker } from "./worker-modules.mjs";
+import { getResponse, http, HttpResponse } from "msw";
+import { workerBuildOptions } from "./worker-build-options.mjs";
+import { bundleApnsTransport, bundleWorker } from "./worker-modules.mjs";
 import { workerRequireBanner } from "./worker-bundle-banner.mjs";
 import { lowerSchemas, workerSchemas } from "./worker-schemas.mjs";
 
@@ -179,6 +182,13 @@ test("Worker authenticates Google Pub/Sub pushes with the configured audience", 
   const email = "push@example.test";
   const gmail = "https://original.test/api/webhooks/gmail";
   const forms = "https://original.test/api/webhooks/google-forms";
+  const certUrl = "https://www.googleapis.com/oauth2/v1/certs";
+  const certificates = http.get(certUrl, ({ request }) => {
+    assert.equal(request.url, certUrl);
+    return HttpResponse.json({
+      test: publicKey.export({ type: "spki", format: "pem" }),
+    });
+  });
   const runtime = new Miniflare(
     convertV4MiniflareOptions({
       name: "worker-pubsub",
@@ -199,21 +209,24 @@ test("Worker authenticates Google Pub/Sub pushes with the configured audience", 
           };
         }),
       bindings: {
-        API_VALIDATED_ENV: JSON.stringify({
+        API_ENV_JSON_PARTS: "1",
+        API_ENV_JSON_0: JSON.stringify({
+          API_VALIDATED_ENV: JSON.stringify({ DB_POOL_MAX: 10 }),
           ENV: "production",
           GIT_COMMIT_SHA: "worker-test",
+          GMAIL_PUBSUB_PUSH_AUDIENCE: gmail,
+          GMAIL_PUBSUB_PUSH_SERVICE_ACCOUNT_EMAIL: email,
+          GOOGLE_FORMS_PUBSUB_PUSH_AUDIENCE: forms,
+          GOOGLE_FORMS_PUBSUB_PUSH_SERVICE_ACCOUNT_EMAIL: email,
         }),
-        GMAIL_PUBSUB_PUSH_AUDIENCE: gmail,
-        GMAIL_PUBSUB_PUSH_SERVICE_ACCOUNT_EMAIL: email,
-        GOOGLE_FORMS_PUBSUB_PUSH_AUDIENCE: forms,
-        GOOGLE_FORMS_PUBSUB_PUSH_SERVICE_ACCOUNT_EMAIL: email,
       },
-      outboundService(request) {
-        assert.equal(request.method, "GET");
-        assert.equal(request.url, "https://www.googleapis.com/oauth2/v1/certs");
-        return globalThis.Response.json({
-          test: publicKey.export({ type: "spki", format: "pem" }),
-        });
+      async outboundService(request) {
+        const response = await getResponse([certificates], request);
+        assert.ok(
+          response,
+          "Unexpected outbound request during Google authentication",
+        );
+        return response;
       },
     }),
   );
@@ -253,6 +266,253 @@ test("Worker authenticates Google Pub/Sub pushes with the configured audience", 
   const rejected = await push("gmail", forms);
   assert.equal(rejected.status, 401);
   assert.deepEqual(await rejected.json(), { error: "Unauthorized" });
+});
+
+test("Worker decrypts a WeChat attachment from the provider stream", async (t) => {
+  const { createCipheriv } = await import("node:crypto");
+  const key = Buffer.alloc(16, 7);
+  const text = "Verify the full WeChat attachment, including its last block.";
+  const cipher = createCipheriv("aes-128-ecb", key, null);
+  const encrypted = Buffer.concat([cipher.update(text), cipher.final()]);
+  const { outputFiles } = await build({
+    ...workerBuildOptions(apiRoot),
+    write: false,
+    stdin: {
+      resolveDir: apiRoot,
+      contents: `
+        import { downloadWechatInputMedia } from "./src/signals/external/wechat-input-media";
+        export default {
+          async fetch({ signal }) {
+            return await downloadWechatInputMedia({
+              type: 4,
+              file_item: {
+                media: { encrypt_query_param: "fixture", aes_key: "${key.toString("base64")}", encrypt_type: 1 },
+                file_name: "notes.txt", len: "${Buffer.byteLength(text)}",
+              },
+            }, signal);
+          },
+        };
+      `,
+    },
+  });
+  const runtime = new Miniflare(
+    convertV4MiniflareOptions({
+      name: "wechat-inbound",
+      compatibilityDate: "2026-09-02",
+      compatibilityFlags: ["nodejs_compat", "global_fetch_strictly_public"],
+      cf: false,
+      telemetry: { enabled: false },
+      modules: true,
+      script: outputFiles[0].text,
+      bindings: {
+        API_VALIDATED_ENV: JSON.stringify({
+          ENV: "preview",
+          GIT_COMMIT_SHA: "worker-test",
+        }),
+      },
+      outboundService(request) {
+        assert.equal(
+          new globalThis.URL(request.url).hostname,
+          "novac2c.cdn.weixin.qq.com",
+        );
+        return new globalThis.Response(encrypted);
+      },
+    }),
+  );
+  t.after(() => {
+    return runtime.dispose();
+  });
+  const response = await runtime.dispatchFetch("https://api.test/wechat-input");
+  assert.equal(response.status, 200);
+  assert.equal(await response.text(), text);
+});
+
+test("Worker sends the signed content length on streamed prefill PUTs", async (t) => {
+  const bytes = Buffer.from("prefill attachment");
+  const digest = createHash("sha256").update(bytes).digest();
+  const { outputFiles } = await build({
+    ...workerBuildOptions(apiRoot),
+    write: false,
+    stdin: {
+      resolveDir: apiRoot,
+      contents: `
+        import { createStore } from "ccstate";
+        import { streamPrivateAttachment$ } from "./src/signals/external/s3";
+        export default {
+          async fetch({ signal }) {
+            await createStore().set(streamPrivateAttachment$, {
+              previouslyReserved: false,
+              sourceBucket: "prefills", sourceKey: "files/0",
+              destination: { bucket: "private", key: "file", metadata: {} },
+              contentType: "text/plain",
+              size: ${bytes.length},
+              sha256: "${digest.toString("hex")}",
+            }, signal);
+            return new Response("ok");
+          },
+        };
+      `,
+    },
+  });
+  const puts = [];
+  const runtime = new Miniflare(
+    convertV4MiniflareOptions({
+      name: "prefill-transfer",
+      compatibilityDate: "2026-09-02",
+      compatibilityFlags: ["nodejs_compat"],
+      cf: false,
+      telemetry: { enabled: false },
+      modules: true,
+      script: outputFiles[0].text,
+      bindings: {
+        API_VALIDATED_ENV: JSON.stringify({
+          ENV: "preview",
+          GIT_COMMIT_SHA: "worker-test",
+          S3_ENDPOINT: "https://storage.test",
+          S3_FORCE_PATH_STYLE: "true",
+          R2_PREFILL_BUCKET_NAME: "prefills",
+          R2_PREFILL_ACCESS_KEY_ID: "reader",
+          R2_PREFILL_SECRET_ACCESS_KEY: "reader-secret",
+          R2_PRIVATE_ARTIFACTS_BUCKET_NAME: "private",
+          R2_PRIVATE_ARTIFACTS_ACCESS_KEY_ID: "writer",
+          R2_PRIVATE_ARTIFACTS_SECRET_ACCESS_KEY: "writer-secret",
+        }),
+      },
+      async outboundService(request) {
+        if (request.method === "GET") {
+          // A checksum makes the SDK wrap the GET body in a validation stream.
+          return new globalThis.Response(bytes, {
+            headers: {
+              "content-length": String(bytes.length),
+              "x-amz-checksum-sha256": digest.toString("base64"),
+            },
+          });
+        }
+        assert.equal(request.method, "PUT");
+        puts.push({
+          headers: request.headers,
+          body: Buffer.from(await request.arrayBuffer()),
+        });
+        return new globalThis.Response(null);
+      },
+    }),
+  );
+  t.after(() => {
+    return runtime.dispose();
+  });
+  const response = await runtime.dispatchFetch("https://api.test/import");
+  assert.equal(response.status, 200, await response.text());
+  assert.equal(puts.length, 1);
+  const [{ headers, body }] = puts;
+  assert.match(
+    headers.get("authorization"),
+    /SignedHeaders=[^,]*;content-length;/,
+  );
+  assert.equal(headers.get("content-length"), String(bytes.length));
+  assert.equal(headers.get("x-amz-checksum-sha256"), digest.toString("base64"));
+  assert.equal(headers.get("if-none-match"), "*");
+  assert.deepEqual(body, bytes);
+});
+
+test("Worker keeps same-key objects isolated in all four R2 buckets", async (t) => {
+  const { outputFiles } = await build({
+    ...workerBuildOptions(apiRoot),
+    write: false,
+    stdin: {
+      resolveDir: apiRoot,
+      contents: `
+        import { createStore } from "ccstate";
+        import { withRequestRuntime } from "./src/lib/request-runtime";
+        import {
+          putS3Object, downloadS3Buffer, deleteS3Objects, s3ObjectHead, s3ObjectHead$,
+          putHostedSitesS3Object, downloadHostedSitesS3Buffer, headHostedSiteFileSize$,
+          checkS3ObjectExists$, s3ObjectExists,
+        } from "./src/signals/external/s3";
+        export default {
+          fetch({ signal }, storage) {
+            return withRequestRuntime({ signal, storage }, async () => {
+              const store = createStore();
+              await store.get(putS3Object("private", "file", "secret", "text/plain", {
+                metadata: { visibility: "internal" },
+              }));
+              await store.get(putS3Object("public", "file", "shared", "text/plain"));
+              await store.get(putS3Object("user", "file", "user data", "text/plain"));
+              await store.get(putHostedSitesS3Object("sites", "file", "site data", "text/html"));
+              const head = await store.set(s3ObjectHead$, "private", "file", signal);
+              await store.get(deleteS3Objects("public", ["file"], signal));
+              return Response.json({
+                head,
+                contents: (await store.get(downloadS3Buffer("private", "file"))).toString(),
+                user: (await store.get(downloadS3Buffer("user", "file"))).toString(),
+                siteSize: await store.set(headHostedSiteFileSize$, "sites", "file", signal),
+                site: (await store.get(downloadHostedSitesS3Buffer("sites", "file"))).toString(),
+                privateExists: await store.set(checkS3ObjectExists$, "private", "file", signal),
+                publicExists: await store.get(s3ObjectExists("public", "file")),
+                removed: await store.get(s3ObjectHead("public", "file")),
+              });
+            });
+          },
+        };
+      `,
+    },
+  });
+  const runtime = new Miniflare(
+    convertV4MiniflareOptions({
+      name: "worker-storage",
+      compatibilityDate: "2026-09-02",
+      compatibilityFlags: ["nodejs_compat"],
+      cf: false,
+      telemetry: { enabled: false },
+      modules: true,
+      script: outputFiles[0].text,
+      r2Buckets: [
+        "PRIVATE_ARTIFACTS_BUCKET",
+        "PUBLIC_ARTIFACTS_BUCKET",
+        "USER_STORAGES_BUCKET",
+        "HOSTED_SITES_BUCKET",
+      ],
+      bindings: {
+        API_VALIDATED_ENV: JSON.stringify({
+          ENV: "preview",
+          GIT_COMMIT_SHA: "worker-test",
+          R2_USER_STORAGES_BUCKET_NAME: "user",
+          R2_HOSTED_SITES_BUCKET_NAME: "sites",
+          R2_PRIVATE_ARTIFACTS_BUCKET_NAME: "private",
+          R2_USER_ARTIFACTS_BUCKET_NAME: "public",
+        }),
+      },
+      outboundService() {
+        throw new Error("Bound R2 operations must stay inside the Worker");
+      },
+    }),
+  );
+  t.after(() => {
+    return runtime.dispose();
+  });
+  const response = await runtime.dispatchFetch("https://api.test/storage");
+  assert.equal(response.status, 200);
+  const {
+    head,
+    contents,
+    removed,
+    user,
+    site,
+    siteSize,
+    privateExists,
+    publicExists,
+  } = await response.json();
+  assert.equal(privateExists, true);
+  assert.equal(publicExists, false);
+  assert.equal(user, "user data");
+  assert.equal(site, "site data");
+  assert.equal(siteSize, 9);
+  assert.equal(contents, "secret");
+  assert.equal(head.contentType, "text/plain");
+  assert.equal(head.metadata.visibility, "internal");
+  assert.match(head.etag, /^".+"$/);
+  assert.equal(removed.kind, "missing");
+  const privateBucket = await runtime.getR2Bucket("PRIVATE_ARTIFACTS_BUCKET");
+  assert.equal(await (await privateBucket.get("file")).text(), "secret");
 });
 
 test("Worker pg shim preserves real JS client initialization without connecting", () => {
@@ -502,4 +762,35 @@ test("Worker loads connector authorization fields on first validation and reuses
   assert.equal(auth.safeParse({ ...method, label: "" }).success, false);
   assert.equal(auth.safeParse({ ...method, extra: true }).success, false);
   assert.equal(calls.length, loaded);
+});
+
+test("the deployed APNs transport rejects HTTP callers without contacting Apple", async (t) => {
+  const transport = runtimeRequire("../wrangler.apns.json");
+  const service = await bundleApnsTransport(apiRoot);
+  assert.equal(service.outputFiles[0].path, resolve(apiRoot, transport.main));
+  const requests = [];
+  const runtime = new Miniflare(
+    convertV4MiniflareOptions({
+      cf: false,
+      telemetry: { enabled: false },
+      name: transport.name,
+      compatibilityDate: transport.compatibility_date,
+      compatibilityFlags: transport.compatibility_flags,
+      modules: true,
+      script: service.outputFiles[0].text,
+      outboundService(request) {
+        requests.push(request.url);
+        assert.fail("An HTTP caller must not trigger an APNs request");
+      },
+    }),
+  );
+  t.after(() => {
+    return runtime.dispose();
+  });
+  const response = await runtime.dispatchFetch("https://transport.test/send", {
+    method: "POST",
+  });
+  assert.equal(response.status, 404);
+  assert.equal(await response.text(), "");
+  assert.deepEqual(requests, []);
 });

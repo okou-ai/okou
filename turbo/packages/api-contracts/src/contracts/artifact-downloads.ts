@@ -9,7 +9,10 @@ import {
 
 import { authHeadersSchema, initContract } from "./base";
 import { apiErrorSchema } from "./errors";
-import { hostedSiteFilesResponseSchema } from "./host";
+import {
+  hostedSiteDownloadQuerySchema,
+  hostedSiteFilesResponseSchema,
+} from "./host";
 
 const c = initContract();
 const pathParams = object({
@@ -66,6 +69,7 @@ export const artifactDownloadsContract = c.router({
     path: "/api/artifact-references/:reference/download",
     headers: authHeadersSchema,
     pathParams,
+    query: hostedSiteDownloadQuerySchema,
     responses: {
       200: artifactDownloadResponseSchema,
       ...errors,
@@ -78,8 +82,10 @@ export const artifactDownloadsContract = c.router({
     path: "/api/artifact-references/:reference/files",
     headers: authHeadersSchema,
     pathParams,
+    query: hostedSiteDownloadQuerySchema,
     responses: {
       200: hostedSiteFilesResponseSchema,
+      409: apiErrorSchema,
       ...errors,
     },
     summary:

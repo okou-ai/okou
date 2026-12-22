@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.18.2](https://github.com/okou-ai/okou/compare/runner-storage-v0.18.1...runner-storage-v0.18.2) (2026-12-22)
+
+## [0.18.1](https://github.com/okou-ai/okou/compare/runner-storage-v0.18.0...runner-storage-v0.18.1) (2026-12-22)
+
+## [0.18.0](https://github.com/okou-ai/okou/compare/runner-storage-v0.17.2...runner-storage-v0.18.0) (2026-12-22)
+
+
+### Features
+
+* **runner:** stage sessions on home eviction and upload asynchronously ([#58075](https://github.com/okou-ai/okou/issues/58075)) ([85d4f8e](https://github.com/okou-ai/okou/commit/85d4f8e115b47114932850e4ea211bda32da9349))
+
+## [0.17.2](https://github.com/okou-ai/okou/compare/runner-storage-v0.17.1...runner-storage-v0.17.2) (2026-12-21)
+
+## [0.17.1](https://github.com/okou-ai/okou/compare/runner-storage-v0.17.0...runner-storage-v0.17.1) (2026-12-21)
+
 ## [0.17.0](https://github.com/okou-ai/okou/compare/runner-storage-v0.16.0...runner-storage-v0.17.0) (2026-12-20)
 
 

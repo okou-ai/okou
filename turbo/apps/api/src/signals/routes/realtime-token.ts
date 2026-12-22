@@ -4,9 +4,9 @@ import { platformRealtimeTokenContract } from "@okouai/api-contracts/contracts/r
 import { requiredAuthContext$, setAuthContext$ } from "../auth/auth-context";
 import { setResHeader$ } from "../context/hono";
 import {
-  createOAuthChatRealtimeToken,
+  createOAuthChatRealtimeToken$,
   createPlatformRealtimeJwt,
-  createPlatformRealtimeToken,
+  createPlatformRealtimeToken$,
 } from "../external/realtime";
 import type { RouteEntry } from "../route-entry";
 
@@ -58,13 +58,19 @@ const createInner$ = command(async ({ set }, signal: AbortSignal) => {
 
   const token =
     auth.tokenType === "oauth"
-      ? await createOAuthChatRealtimeToken(
+      ? await set(
+          createOAuthChatRealtimeToken$,
           auth.userId,
           auth.orgId,
           auth.expiresAt * 1000,
           signal,
         )
-      : await createPlatformRealtimeToken(auth.userId, auth.orgId, signal);
+      : await set(
+          createPlatformRealtimeToken$,
+          auth.userId,
+          auth.orgId,
+          signal,
+        );
   signal.throwIfAborted();
   if (token === null) {
     return unauthenticated;

@@ -202,9 +202,6 @@ function claudeProfile(profile: Record<string, unknown>) {
     http.get("https://api.anthropic.com/api/oauth/profile", () => {
       return HttpResponse.json(profile);
     }),
-    http.get("https://api.anthropic.com/api/oauth/usage", () => {
-      return HttpResponse.json({});
-    }),
   );
 }
 
@@ -287,9 +284,6 @@ test("me-model-providers-upsert-006 reuses a legacy Claude account after recover
           organization_type: "claude_pro",
         },
       });
-    }),
-    http.get("https://api.anthropic.com/api/oauth/usage", () => {
-      return HttpResponse.json({});
     }),
   );
   const client = member();
@@ -581,6 +575,9 @@ test("me-model-providers-upsert-019 keeps the Codex provider through an upstream
 
   const imported = await importCodex(credentials().raw);
   const during = await imported.list();
+  await imported.list();
+  expect(seen.usageTokens).toHaveLength(2);
+  mockNow(now() + 5 * 60_000);
   const recovered = await imported.list();
 
   const id = imported.created.body.provider.id;

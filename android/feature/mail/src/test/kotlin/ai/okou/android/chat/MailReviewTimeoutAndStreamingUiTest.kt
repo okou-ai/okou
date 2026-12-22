@@ -1,18 +1,21 @@
 package ai.okou.android.chat
 
 import ai.okou.android.api.ApiFailure
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertHasClickAction
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.dp
 import java.io.IOException
 import kotlinx.coroutines.flow.flow
@@ -31,7 +34,6 @@ class MailReviewTimeoutAndStreamingUiTest : MailReviewPanelFixture() {
     @Test
     fun singleDraftTimeoutShowsDedicatedCardAndPanelStateAndSharesInFlightRetry() =
         withMailFixture(
-            batchEnabled = false,
             readFailure = gmailTimeout(),
             standalone = true,
         ) { fixture ->
@@ -47,8 +49,14 @@ class MailReviewTimeoutAndStreamingUiTest : MailReviewPanelFixture() {
             node(cardRetry and hasAnyAncestor(mailCard)).assertDoesNotExist()
             onIdle { assertEquals(listOf(firstMailId), fixture.reads) }
 
-            // Opening the review panel does not silently auto-retry the Gmail timeout.
-            openDraft()
+            // The header meets the retry row squarely. Opening it does not retry the read.
+            fun tapLowerCorner() {
+                node(mailCard).performTouchInput {
+                    val inset = 2.dp.toPx()
+                    click(Offset(width - inset, height - inset))
+                }
+            }
+            tapLowerCorner()
             assertPanelVisible()
             panelText("Couldn’t load draft").assertIsDisplayed()
             panelText("Gmail took too long to respond.").assertIsDisplayed()
@@ -85,13 +93,15 @@ class MailReviewTimeoutAndStreamingUiTest : MailReviewPanelFixture() {
             node(cardRetry).performClick()
             waitNode(hasText("Release review") and !inPanel)
             node(cardRetry).assertDoesNotExist()
+            // Without a retry row this corner is outside the rounded card again.
+            tapLowerCorner()
+            assertPanelClosed()
         }
 
     @Test
     @Config(qualifiers = "en-rUS-w320dp-h640dp", fontScale = 2.0f)
     fun timeoutCardAndPanelWrapCleanlyAtNarrow200Percent() =
         withMailFixture(
-            batchEnabled = false,
             readFailure = gmailTimeout(),
             standalone = true,
         ) {
@@ -112,7 +122,6 @@ class MailReviewTimeoutAndStreamingUiTest : MailReviewPanelFixture() {
     @Test
     fun batchReviewStreamsRowsProgressivelyAndLoadsFullDetailLazilyOnRowTap() =
         withMailFixture(
-            batchEnabled = true,
             configure = { fixture ->
                 val releaseSecond = fixture.gate()
                 fixture.reviewStreamHandler = {
@@ -160,7 +169,6 @@ class MailReviewTimeoutAndStreamingUiTest : MailReviewPanelFixture() {
     @Test
     fun batchReviewIsolatesPerItemFailureAndRecoversWhenOpenedForLazyRetry() =
         withMailFixture(
-            batchEnabled = true,
             configure = {
                 it.reviewStreamHandler = {
                     flow {
@@ -203,7 +211,6 @@ class MailReviewTimeoutAndStreamingUiTest : MailReviewPanelFixture() {
     @Test
     fun unconfirmedBatchRowKeepsOutcomeUnknownAcrossFailedReviewRefresh() =
         withMailFixture(
-            batchEnabled = true,
             configure = {
                 it.onSendBatch = {
                     throw ApiFailure.Network(IOException("Lost batch send response"))
@@ -242,7 +249,7 @@ class MailReviewTimeoutAndStreamingUiTest : MailReviewPanelFixture() {
 
     @Test
     fun cachedDraftRefreshGmailTimeoutHidesWriteFooterUntilTryAgainRecovers() =
-        withMailFixture(batchEnabled = false, standalone = true) { fixture ->
+        withMailFixture(standalone = true) { fixture ->
             waitNode(hasText("Release review") and !inPanel)
             openDraft()
             waitNode(hasText(REVIEW_BODY) and inPanel)

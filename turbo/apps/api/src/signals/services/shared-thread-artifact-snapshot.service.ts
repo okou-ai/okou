@@ -31,10 +31,6 @@ import {
 import { settle } from "../utils";
 import { mapConcurrent } from "../../lib/map-concurrent";
 import {
-  recordSharedThreadPhase,
-  measureSharedThreadPhase,
-} from "./shared-thread-telemetry";
-import {
   artifactTextReferences,
   replaceArtifactTextReferences,
 } from "../../lib/artifact-text-references";
@@ -225,7 +221,6 @@ const allocateSnapshotReference$ = command(
     },
     signal: AbortSignal,
   ) => {
-    const startedAt = performance.now();
     for (let attempt = 0; attempt < 10; attempt += 1) {
       const token = artifactHash(
         args.threadId,
@@ -271,12 +266,6 @@ const allocateSnapshotReference$ = command(
           },
           signal,
         );
-        recordSharedThreadPhase({
-          shareId: args.threadId,
-          phase: "alias",
-          durationMs: Math.round(performance.now() - startedAt),
-          attempts: attempt + 1,
-        });
         return {
           token,
           reference,
@@ -801,61 +790,48 @@ export const prepareSharedThreadArtifacts$ = command(
 export const copySharedThreadArtifacts$ = command(
   async ({ get, set }, plan: SharedThreadArtifactPlan, signal: AbortSignal) => {
     const result = await settle(
-      measureSharedThreadPhase(
-        {
-          shareId: plan.policy.threadId,
-          phase: "copy",
-          copyCount: plan.copies.filter((copy) => {
-            return copy.body === undefined;
-          }).length,
-          uploadCount: plan.copies.filter((copy) => {
-            return copy.body !== undefined;
-          }).length,
-          resourceCount: Object.keys(plan.policy.resources).length,
-        },
-        mapConcurrent(
-          plan.copies,
-          plan.copies.some((copy) => {
-            return copy.crossBucketSource !== undefined;
-          })
-            ? 1
-            : 10,
-          async (copy) => {
-            signal.throwIfAborted();
-            if (copy.crossBucketSource !== undefined) {
-              const body = await set(
-                downloadS3BufferWithMaxBytes$,
-                {
-                  bucket: copy.crossBucketSource.bucket,
-                  key: copy.sourceKey,
-                  maxBytes: copy.crossBucketSource.maxBytes,
-                },
+      mapConcurrent(
+        plan.copies,
+        plan.copies.some((copy) => {
+          return copy.crossBucketSource !== undefined;
+        })
+          ? 1
+          : 10,
+        async (copy) => {
+          signal.throwIfAborted();
+          if (copy.crossBucketSource !== undefined) {
+            const body = await set(
+              downloadS3BufferWithMaxBytes$,
+              {
+                bucket: copy.crossBucketSource.bucket,
+                key: copy.sourceKey,
+                maxBytes: copy.crossBucketSource.maxBytes,
+              },
+              signal,
+            );
+            await get(
+              putS3Object(
+                copy.bucket,
+                copy.targetKey,
+                body,
+                copy.contentType ?? "application/octet-stream",
                 signal,
-              );
-              await get(
-                putS3Object(
+              ),
+            );
+            return;
+          }
+          await (copy.body !== undefined
+            ? get(
+                putHostedSitesS3Object(
                   copy.bucket,
                   copy.targetKey,
-                  body,
+                  copy.body,
                   copy.contentType ?? "application/octet-stream",
                   signal,
                 ),
-              );
-              return;
-            }
-            await (copy.body !== undefined
-              ? get(
-                  putHostedSitesS3Object(
-                    copy.bucket,
-                    copy.targetKey,
-                    copy.body,
-                    copy.contentType ?? "application/octet-stream",
-                    signal,
-                  ),
-                )
-              : get(copyArtifactShareObject(copy, signal)));
-          },
-        ),
+              )
+            : get(copyArtifactShareObject(copy, signal)));
+        },
       ),
       signal,
     );

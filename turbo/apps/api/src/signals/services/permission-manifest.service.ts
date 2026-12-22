@@ -6,8 +6,7 @@ import type {
   PermissionManifest,
   ResolvedModelProviderEnvironment,
 } from "./agent-run-contracts";
-import type { ApiDispatchTimingCollector } from "./api-dispatch-timing.service";
-import { now } from "../../lib/time";
+
 import {
   allAllowPolicyForPermissions,
   collectPermissionNames,
@@ -19,7 +18,10 @@ import {
   type CustomConnectorFirewallConfig,
 } from "./connector-runtime-preparation.service";
 import { connectorSlugSchema } from "@okouai/api-contracts/contracts/connector-identity";
-import { getModelProviderFirewall } from "../../lib/model-provider-firewalls";
+import {
+  CLAUDE_CODE_USAGE_FIREWALL,
+  getModelProviderFirewall,
+} from "../../lib/model-provider-firewalls";
 import {
   canonicalizeFirewallBaseUrlVarsForExecution,
   type ExecutionFirewallEntry,
@@ -30,7 +32,6 @@ import {
   type FirewallPolicy,
   type NetworkPolicies,
 } from "@okouai/connectors/firewall-types";
-import { safeSync } from "../utils";
 
 const DEFAULT_FIREWALL_SECRET_PLACEHOLDER =
   "c0ffee5afe10ca1c0ffee5afe10ca1c0ffee5afe";
@@ -140,25 +141,36 @@ export function modelProviderPermissionManifest(
     return undefined;
   }
 
-  const permissionNames = collectPermissionNames(firewall.apis);
-  const denySet = new Set(firewall.defaultPolicies?.deny ?? []);
-  const askSet = new Set(firewall.defaultPolicies?.ask ?? []);
+  const firewalls = [firewall];
+  if (
+    providerType === "claude-code-oauth-token" &&
+    modelProvider.credentialOwner === "member" &&
+    modelProvider.subscriptionAccountId
+  ) {
+    firewalls.push(CLAUDE_CODE_USAGE_FIREWALL);
+  }
+  const networkPolicies: NetworkPolicies = {};
+  for (const entry of firewalls) {
+    const permissionNames = collectPermissionNames(entry.apis);
+    const denySet = new Set(entry.defaultPolicies?.deny ?? []);
+    const askSet = new Set(entry.defaultPolicies?.ask ?? []);
+    networkPolicies[entry.name] = {
+      allow: permissionNames.filter((name) => {
+        return !denySet.has(name) && !askSet.has(name);
+      }),
+      deny: [...denySet],
+      ask: [...askSet],
+      unknownPolicy: entry.defaultPolicies?.unknownPolicy ?? "allow",
+    };
+  }
   return {
-    firewalls: [builtinFirewallEntry(firewall, vars)],
-    environmentSecretPlaceholders: firewallSecretPlaceholdersFromFirewalls([
-      firewall,
-    ]),
+    firewalls: firewalls.map((entry) => {
+      return builtinFirewallEntry(entry, vars);
+    }),
+    environmentSecretPlaceholders:
+      firewallSecretPlaceholdersFromFirewalls(firewalls),
     billableFirewalls: [],
-    networkPolicies: {
-      [firewall.name]: {
-        allow: permissionNames.filter((name) => {
-          return !denySet.has(name) && !askSet.has(name);
-        }),
-        deny: [...denySet],
-        ask: [...askSet],
-        unknownPolicy: firewall.defaultPolicies?.unknownPolicy ?? "allow",
-      },
-    },
+    networkPolicies,
   };
 }
 
@@ -253,90 +265,35 @@ interface BuildPermissionManifestArgs {
   readonly customConnectorSourceIdByFirewallName?: Readonly<
     Record<string, string>
   >;
-  readonly timing: ApiDispatchTimingCollector;
 }
 
 export function buildConnectorPermissionManifest(
   args: BuildPermissionManifestArgs,
 ): PermissionManifest | undefined {
   const customConnectorFirewalls = args.customConnectorFirewalls ?? [];
-  const builtinTiming = args.storedConnectorSnapshot?.timing ?? {
-    metadataLookupMs: 0,
-    baseUrlValidationMs: 0,
-  };
-  const startedAt = performance.now();
-  const builtinResult = safeSync(() => {
-    return prepareBuiltinConnectorManifest(
-      args.storedConnectorSnapshot?.bindingSets ?? [],
-    );
-  });
-  const assemblyMs = performance.now() - startedAt;
-  const totalMs =
-    assemblyMs +
-    builtinTiming.metadataLookupMs +
-    builtinTiming.baseUrlValidationMs;
-  const finishedAt = now();
-  args.timing.recordDuration(
-    "api_dispatch_prepare_context_select_builtin_targets",
-    "nested",
-    totalMs,
-    finishedAt,
+  const connectorManifest = prepareBuiltinConnectorManifest(
+    args.storedConnectorSnapshot?.bindingSets ?? [],
   );
-  if ("error" in builtinResult) {
-    throw builtinResult.error;
-  }
-  const connectorManifest = builtinResult.ok;
-  args.timing.recordDuration(
-    "api_dispatch_prepare_context_builtin_metadata_lookup",
-    "nested",
-    builtinTiming.metadataLookupMs,
-    finishedAt,
-  );
-  args.timing.recordDuration(
-    "api_dispatch_prepare_context_builtin_base_url_validation",
-    "nested",
-    builtinTiming.baseUrlValidationMs,
-    finishedAt,
-  );
-  args.timing.recordDuration(
-    "api_dispatch_prepare_context_builtin_target_assembly",
-    "nested",
-    assemblyMs,
-    finishedAt,
-  );
-
-  const customConnectorManifest = args.timing.measureSync(
-    "api_dispatch_prepare_context_apply_custom_permission_policies",
-    "nested",
-    () => {
-      return applyConnectorPolicies(
-        customConnectorFirewalls,
-        mergeRecords(
-          args.permissionPolicies,
-          args.customConnectorPermissionPolicies,
-        ),
-        (firewall) => {
-          return customConnectorInlineFirewallEntry(
-            firewall,
-            args.customConnectorIdByFirewallName ?? {},
-            args.customConnectorSourceIdByFirewallName ?? {},
-          );
-        },
-        (_firewall, permissionNames) => {
-          return allAllowPolicyForPermissions(permissionNames);
-        },
+  const customConnectorManifest = applyConnectorPolicies(
+    customConnectorFirewalls,
+    mergeRecords(
+      args.permissionPolicies,
+      args.customConnectorPermissionPolicies,
+    ),
+    (firewall) => {
+      return customConnectorInlineFirewallEntry(
+        firewall,
+        args.customConnectorIdByFirewallName ?? {},
+        args.customConnectorSourceIdByFirewallName ?? {},
       );
     },
-  );
-  return args.timing.measureSync(
-    "api_dispatch_prepare_context_merge_permission_manifest",
-    "nested",
-    () => {
-      return mergePermissionManifests({
-        connectorManifest,
-        customConnectorManifest,
-        customConnectorFirewalls,
-      });
+    (_firewall, permissionNames) => {
+      return allAllowPolicyForPermissions(permissionNames);
     },
   );
+  return mergePermissionManifests({
+    connectorManifest,
+    customConnectorManifest,
+    customConnectorFirewalls,
+  });
 }

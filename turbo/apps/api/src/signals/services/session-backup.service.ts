@@ -32,7 +32,7 @@ export const accessSessionBackup$ = command(
     }
     const bucket = env("R2_USER_STORAGES_BUCKET_NAME");
     const key = sessionBackupKey(target);
-    const head = await get(s3ObjectHead(bucket, key, undefined, signal));
+    const head = await get(s3ObjectHead(bucket, key, signal));
     signal.throwIfAborted();
 
     if (input.action === "upload") {
@@ -41,11 +41,15 @@ export const accessSessionBackup$ = command(
       if (expectedEtag === undefined) {
         return unavailable;
       }
-      if (
-        head.kind === "found" &&
-        head.metadata["source-run-id"] === target.sourceRunId
-      ) {
-        return exists;
+      if (head.kind === "found") {
+        if (head.metadata["source-run-id"] === target.sourceRunId) {
+          return exists;
+        }
+        // A successor may have published while HEAD was in flight. Recheck
+        // the producer before granting permission to replace that ETag.
+        if (!(await set(resolveSessionBackupTarget$, input, signal))) {
+          return unavailable;
+        }
       }
       const checksumSha256 = Buffer.from(input.sha256, "hex").toString(
         "base64",

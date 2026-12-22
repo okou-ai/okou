@@ -148,7 +148,7 @@ const slackConnectAuth = {
 
 const slackConnectWriteAuth = {
   ...slackConnectAuth,
-  requiredCapability: "slack:write",
+  agentAccess: true,
 } as const;
 
 export const slackConnectRoutes: readonly RouteEntry[] = [

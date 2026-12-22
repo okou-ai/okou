@@ -2,15 +2,15 @@ package ai.okou.android.chat
 
 import ai.okou.android.TestOkouApplication
 import ai.okou.android.artifacts.ArtifactDocumentFormat
+import ai.okou.android.artifacts.LocalFilePreviewKind
 import ai.okou.android.artifacts.artifactDocumentFormat
-import android.content.pm.ProviderInfo
+import ai.okou.android.artifacts.localFilePreviewKind
 import android.database.Cursor
 import android.database.MatrixCursor
 import android.graphics.Bitmap
 import android.net.Uri
 import android.provider.OpenableColumns
 import androidx.lifecycle.ViewModelStore
-import androidx.test.core.app.ApplicationProvider
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.InputStream
@@ -31,15 +31,11 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
-import org.robolectric.shadows.ShadowContentResolver
 
 @OptIn(ExperimentalCoroutinesApi::class)
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "en-rUS", application = TestOkouApplication::class)
 internal class ChatAttachmentMetadataTest : ChatComposerModelTestFixture() {
-    private val app: TestOkouApplication
-        get() = ApplicationProvider.getApplicationContext()
-
     @Test
     fun concreteGetTypeTakesPrecedenceOverStreamTypesClipHintAndExtension() {
         val metadata =
@@ -363,9 +359,7 @@ internal class ChatAttachmentMetadataTest : ChatComposerModelTestFixture() {
             )
 
             try {
-                val composer = model(false, identity)
-                composer.open(ComposerTarget())
-                advanceUntilIdle()
+                val composer = openIdle(model, ComposerTarget())
 
                 composer.addAttachments("new:", "new:", listOf(first, second))
                 blockedUploads.first { it == 2 }
@@ -453,9 +447,7 @@ internal class ChatAttachmentMetadataTest : ChatComposerModelTestFixture() {
 
     @Test
     fun connectedWorkspaceWithoutAttachmentServiceRejectsStaging() = check { _, store, model ->
-        val composer = model(false, identity)
-        composer.open(ComposerTarget())
-        advanceUntilIdle()
+        val composer = openIdle(model, ComposerTarget())
 
         assertFalse(composer.canStageAttachments)
         val uri = Uri.parse("content://com.external.disabled/file.pdf")
@@ -540,7 +532,6 @@ internal class ChatAttachmentMetadataTest : ChatComposerModelTestFixture() {
                 override fun getStreamTypes(uri: Uri, mimeTypeFilter: String): Array<String>? =
                     streamTypes
             }
-        provider.attachInfo(app, ProviderInfo().apply { this.authority = authority })
-        ShadowContentResolver.registerProviderInternal(authority, provider)
+        registerStubProvider(authority, provider)
     }
 }

@@ -25,18 +25,16 @@ import {
 } from "../external/openrouter-models";
 import {
   OPENROUTER_AUXILIARY_MAX_TOKENS,
-  generateOpenRouterTextWithUsage,
+  generateOpenRouterTextResult,
+  OpenRouterTextError,
   type OpenRouterTextMessage,
 } from "../external/openrouter-text";
-import { publishThreadListChanged } from "../external/realtime";
+import { publishThreadListChanged$ } from "../external/realtime";
 import { db$, writeDb$ } from "../external/db";
 import { nowDate } from "../../lib/time";
 import { loadChatTitleMedia$ } from "./chat-title-media.service";
 import { safeJsonParse, settle, tapError } from "../utils";
-import {
-  generateAuxiliary,
-  type RecordAuxiliaryGenerationDetail,
-} from "./auxiliary-generation.service";
+import { generateAuxiliary } from "./auxiliary-generation.service";
 import { loadVoiceClipAudio$, resolveVoiceClips$ } from "./voice-clips.service";
 import { chatEventTextCondition } from "./chat-event-type.service";
 import { visibleChatEventPredicate } from "./chat-event-visibility.service";
@@ -130,11 +128,10 @@ async function generateFastPathText(
     readonly stripMarkdown?: boolean;
     readonly acceptTruncatedText?: boolean;
     readonly responseJsonSchema?: Readonly<Record<string, unknown>>;
-    readonly record?: RecordAuxiliaryGenerationDetail;
   },
   signal?: AbortSignal,
 ): Promise<string> {
-  const generation = await generateOpenRouterTextWithUsage(
+  const generation = await generateOpenRouterTextResult(
     { key, model },
     messages,
     OPENROUTER_AUXILIARY_MAX_TOKENS,
@@ -149,13 +146,16 @@ async function generateFastPathText(
     },
     signal,
   );
-  options?.record?.({
-    truncated: generation.truncated === true,
-    tokens: generation.tokens,
-  });
-  return options?.stripMarkdown === false
-    ? generation.text
-    : stripMarkdown(generation.text);
+  const text =
+    options?.stripMarkdown === false
+      ? generation.text
+      : stripMarkdown(generation.text);
+  // A truncated summary can consist entirely of Markdown. Treat it like
+  // other truncated output so the notification uses its default copy.
+  if (generation.truncated && !text) {
+    throw new OpenRouterTextError("output_truncated");
+  }
+  return text;
 }
 
 function chatTitleInput(message: ChatEventUserMessage) {
@@ -203,7 +203,6 @@ function chatTitleInput(message: ChatEventUserMessage) {
 function generateChatTitle(
   key: string,
   input: Extract<OpenRouterTextMessage, { role: "user" }>,
-  record: RecordAuxiliaryGenerationDetail,
   signal: AbortSignal,
 ): Promise<string> {
   // A title is persisted immutably onto the thread, so a mid-word fragment is
@@ -219,7 +218,7 @@ function generateChatTitle(
       },
       input,
     ],
-    { record },
+    undefined,
     signal,
   );
 }
@@ -240,7 +239,7 @@ export async function generateSharedThreadTitle(
     apiKey,
     {
       feature: "shared_thread_title",
-      generate: (key, record) => {
+      generate: (key) => {
         // Public snapshots keep this title forever; a partial one is worse
         // than the fixed fallback, so truncation stays rejected.
         return generateFastPathText(
@@ -257,7 +256,7 @@ export async function generateSharedThreadTitle(
               content: conversation,
             },
           ],
-          { record },
+          undefined,
           signal,
         );
       },
@@ -305,7 +304,7 @@ const persistChatThreadTitle$ = command(
       return;
     }
 
-    await publishThreadListChanged({ userId, orgId });
+    await set(publishThreadListChanged$, { userId, orgId });
     signal.throwIfAborted();
   },
 );
@@ -341,7 +340,7 @@ export const generateAndPersistChatThreadTitle$ = command(
           await get(openRouterKey$),
           {
             feature: "chat_title",
-            generate: async (key, record) => {
+            generate: async (key) => {
               let media: Extract<
                 OpenRouterTextMessage,
                 { role: "user" }
@@ -379,7 +378,6 @@ export const generateAndPersistChatThreadTitle$ = command(
               return generateChatTitle(
                 key,
                 { role: "user", content, media },
-                record,
                 signal,
               );
             },
@@ -428,7 +426,7 @@ export async function generateChatNotificationSummary(
         usable: (value) => {
           return Boolean(value);
         },
-        generate: (key, record) => {
+        generate: (key) => {
           // A shortened notification sentence still tells the user their task
           // finished; the alternative is a notification with no summary at all.
           return generateFastPathText(
@@ -445,7 +443,7 @@ export async function generateChatNotificationSummary(
                 content: `User request:\n${args.prompt.slice(0, TITLE_CONTEXT_CHAR_CAP)}\n\nAssistant reply:\n${args.resultText.slice(0, TITLE_CONTEXT_CHAR_CAP)}`,
               },
             ],
-            { acceptTruncatedText: true, record },
+            { acceptTruncatedText: true },
             signal,
           );
         },
@@ -830,7 +828,6 @@ export const loadChatThreadRecommendedFollowupContext$ = command(
 async function generateRecommendedFollowup(
   key: string,
   context: ChatThreadFollowupContext,
-  record: RecordAuxiliaryGenerationDetail,
   signal?: AbortSignal,
 ): Promise<RecommendedFollowupOutcome> {
   const promptInput = formatFollowupInput(context);
@@ -854,7 +851,6 @@ async function generateRecommendedFollowup(
     {
       stripMarkdown: false,
       responseJsonSchema: FOLLOWUP_JSON_SCHEMA,
-      record,
     },
     signal,
   );
@@ -878,8 +874,8 @@ export async function generateChatThreadFollowupFromContext(
       apiKey,
       {
         feature: "recommended_followups",
-        generate: (key, record) => {
-          return generateRecommendedFollowup(key, args.context, record, signal);
+        generate: (key) => {
+          return generateRecommendedFollowup(key, args.context, signal);
         },
         usable: (value) => {
           return value !== null && value.kind !== "unavailable";

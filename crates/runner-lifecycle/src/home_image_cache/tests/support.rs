@@ -174,6 +174,32 @@ impl Fixture {
             .image(&metadata.image_generation)
             .unwrap()
     }
+
+    /// Seed large inventories with real sparse images and matching commits
+    /// without running publication or GC for every fixture.
+    pub fn seed_inventory_image(
+        &self,
+        metadata: &mut HomeCacheMetadata,
+        bytes: &mut Vec<u8>,
+    ) -> RunId {
+        use std::fmt::Write as _;
+
+        let key = self
+            .cache
+            .scoped_cache_key(&metadata.profile_name, &metadata.reuse_key, SIZE);
+        let paths = self.cache.entry_paths(&key);
+        std::fs::create_dir_all(paths.entry_dir()).unwrap();
+        let generation = RunId::new_v4();
+        metadata.image_generation.clear();
+        write!(metadata.image_generation, "{generation}").unwrap();
+        let image = paths.image(&metadata.image_generation).unwrap();
+        let image_metadata = create_image(&image, b"home", SIZE).metadata().unwrap();
+        metadata.current_image = metadata::HomeImageFileIdentity::from_metadata(&image_metadata);
+        bytes.clear();
+        serde_json::to_writer(&mut *bytes, metadata).unwrap();
+        std::fs::write(paths.metadata(), bytes).unwrap();
+        generation
+    }
 }
 
 pub(super) fn write_image(path: &Path, marker: &[u8], size: u64) {

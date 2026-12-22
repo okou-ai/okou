@@ -13,8 +13,6 @@
     <string name="conversation_turn_continued">Dilanjutkan di giliran berikutnya</string>
     <string name="conversation_replying">Sedang membalas…</string>
     <string name="conversation_turn_done">Selesai</string>
-    <string name="conversation_replies_expanded">Diperluas</string>
-    <string name="conversation_replies_collapsed">Diciutkan</string>
     <string name="conversation_work_ongoing">Sedang bekerja</string>
     <string name="conversation_work_elapsed">Sudah bekerja %1$s</string>
     <string name="conversation_work_total">Total bekerja %1$s</string>
@@ -27,13 +25,6 @@
         <item quantity="other">%d langkah</item>
     </plurals>
     <string name="conversation_share_reply">Bagikan balasan</string>
-    <string name="conversation_credit_usage">Penggunaan kredit</string>
-    <string name="conversation_total_credits">Total kredit</string>
-    <string name="conversation_usage_avatar">Avatar</string>
-    <string name="conversation_usage_data_search">Pencarian data</string>
-    <string name="conversation_usage_image_recognition">Pengenalan Gambar</string>
-    <string name="conversation_usage_translation">Terjemahan</string>
-    <string name="conversation_usage_unspecified">Penggunaan</string>
     <string name="conversation_view_run_logs">Lihat log eksekusi</string>
     <string name="conversation_copy_reply">Salin balasan</string>
     <string name="conversation_reply_copied">Balasan disalin</string>
@@ -77,4 +68,19 @@
     <plurals name="composer_quote_count">
         <item quantity="other">%1$d kutipan</item>
     </plurals>
+    <string name="response_feedback_good">Tanggapan bagus</string>
+    <string name="response_feedback_bad">Tanggapan kurang baik</string>
+    <string name="response_feedback_title">Apa yang bisa diperbaiki?</string>
+    <string name="response_feedback_reasons">Alasan (opsional)</string>
+    <string name="response_feedback_formatting">Format kurang rapi</string>
+    <string name="response_feedback_inaccurate">Hasil tidak akurat</string>
+    <string name="response_feedback_incomplete">Konten tidak lengkap</string>
+    <string name="response_feedback_instructions">Tidak mengikuti instruksi</string>
+    <string name="response_feedback_other">Lainnya</string>
+    <string name="response_feedback_slow">Terlalu lambat atau macet</string>
+    <string name="response_feedback_comment">Masukan tambahan (opsional)</string>
+    <string name="response_feedback_count">%1$d / %2$d</string>
+    <string name="response_feedback_submit">Kirim masukan</string>
+    <string name="response_feedback_load_failed">Masukan tidak dapat dimuat.</string>
+    <string name="response_feedback_save_failed">Masukan tidak dapat disimpan.</string>
 </resources>

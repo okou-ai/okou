@@ -11,6 +11,8 @@ function stubOrg(overrides: { readonly name?: string } = {}) {
       slug: "doctor-org",
       name: overrides.name ?? "Doctor Workspace",
       tier: "pro",
+      role: "member",
+      computerLimit: 5,
     });
   });
 }

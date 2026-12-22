@@ -101,7 +101,6 @@ import {
   type ComposerSubmission,
   type ComposerSubmissionAction,
 } from "../okou-page/composer-signals.ts";
-import { createComposerConnectorSignals } from "../okou-page/connectors.ts";
 import { isServiceTierAvailableForSelection } from "../okou-page/model-default-selection.ts";
 import { createPersonalModelProviderAuthSignals } from "../okou-page/personal-model-provider-auth.ts";
 import { reloadMountedComposerWorkflows$ } from "../okou-page/tiptap-workflow-composer.ts";
@@ -1013,8 +1012,6 @@ interface EventBodyIdentity {
   readonly streaming: boolean;
   readonly chatFormsEnabled: boolean;
   readonly gmailAttachmentEnabled: boolean;
-  readonly mailDraftBatchEnabled: boolean;
-  readonly footnotesEnabled: boolean;
   readonly htmlPreview: "streaming" | "chat" | false;
 }
 
@@ -1040,8 +1037,6 @@ function sameEventBody(entry: EventTree | undefined, body: EventBodyIdentity) {
     entry.streaming === body.streaming &&
     entry.chatFormsEnabled === body.chatFormsEnabled &&
     entry.gmailAttachmentEnabled === body.gmailAttachmentEnabled &&
-    entry.mailDraftBatchEnabled === body.mailDraftBatchEnabled &&
-    entry.footnotesEnabled === body.footnotesEnabled &&
     entry.htmlPreview === body.htmlPreview
   );
 }
@@ -1074,7 +1069,6 @@ function createEventTreeParser(registries: EventTreeRegistries) {
         workflowRecap: plan.body.workflowRecap,
         math: true,
         mermaid: true,
-        footnotes: plan.body.footnotesEnabled,
         htmlPreview: plan.body.htmlPreview,
         cards,
         tableExportThreadId: chatActionContext.threadId,
@@ -1125,13 +1119,10 @@ function createEventTreeParser(registries: EventTreeRegistries) {
       );
       set(embedMarkdownMailDrafts$, tree, mailDraftCardSignals, {
         registry: mailDraftBatch,
-        enabled: plan.body.mailDraftBatchEnabled,
-        sourceLinks: plan.body.mailDraftBatchEnabled
-          ? markdownMailDraftBatchLinks(
-              plan.treeSource,
-              plan.body.streaming && !/\s$/u.test(plan.body.content),
-            )
-          : [],
+        sourceLinks: markdownMailDraftBatchLinks(
+          plan.treeSource,
+          plan.body.streaming && !/\s$/u.test(plan.body.content),
+        ),
       });
       embedImageLoadSignals(tree, (url) => {
         return set(imageLoads.register$, url);
@@ -1146,10 +1137,8 @@ function needsTreeFeatures(event: ChatEvent): boolean {
   if (
     !content ||
     !(
-      hasChatFormLink(event, content) ||
+      hasChatFormContent(event, content) ||
       content.includes("#gmail-attachment") ||
-      content.includes("/mail/drafts/batch") ||
-      content.includes("[^") ||
       (event.eventType === "output.message" && content.includes("html-preview"))
     )
   ) {
@@ -1175,9 +1164,10 @@ function pendingEventTree(
   return { ...body, tree: plainTree ?? undefined };
 }
 
-function hasChatFormLink(event: ChatEvent, content: string) {
+function hasChatFormContent(event: ChatEvent, content: string) {
   return (
-    event.eventType === "output.message" && content.includes("/elicitation/")
+    event.eventType === "output.message" &&
+    (content.includes("/elicitation/") || content.includes("okou-options"))
   );
 }
 
@@ -1217,19 +1207,13 @@ function planEventTreeUpdates(
       streaming,
       chatFormsEnabled:
         features?.[FeatureSwitchKey.ChatForms] === true &&
-        hasChatFormLink(event, content),
+        hasChatFormContent(event, content),
       gmailAttachmentEnabled: allowsGmailAttachment(event, features, content),
-      mailDraftBatchEnabled:
-        features?.[FeatureSwitchKey.MailBatchSend] === true &&
-        content.includes("/mail/drafts/batch"),
       htmlPreview:
         features?.[FeatureSwitchKey.MarkdownHtmlPreview] === true &&
         event.eventType === "output.message" &&
         content.includes("html-preview") &&
         (streaming ? "streaming" : "chat"),
-      footnotesEnabled:
-        features?.[FeatureSwitchKey.MarkdownFootnotes] === true &&
-        content.includes("[^"),
     };
     if (sameEventBody(current.get(eventId), body)) {
       continue;
@@ -1362,6 +1346,7 @@ function createEventTreeSignals(registries: EventTreeRegistries) {
       set(registries.connectorAccountActionCardSignals.subscribe$, signal);
       set(registries.remoteDeviceApprovalSignals.subscribe$, signal);
       set(registries.bankingCardSignals.subscribe$, signal);
+      set(registries.elicitationActionCardSignals.subscribe$, signal);
       set(registries.browserUserActionCardSignals.subscribe$, signal);
       set(registries.browserAuthorizationCardSignals.subscribe$, signal);
       set(registries.walletCardSignals.subscribe$, signal);
@@ -1494,20 +1479,15 @@ function createPagedEventResources({
   chatActionContext,
   chatEvents,
   onBrowserPageInput$,
-  driveAccountRevision$,
   prefillComposer$,
 }: {
   readonly chatActionContext: ChatActionContext;
   readonly chatEvents: ChatEventSignals;
-  readonly driveAccountRevision$: Computed<string>;
   readonly onBrowserPageInput$: Command<void, []>;
   readonly prefillComposer$: Command<void, [string]>;
 }) {
   const { threadId } = chatActionContext;
-  const artifactDetails = createMessageArtifactDetails(
-    threadId,
-    driveAccountRevision$,
-  );
+  const artifactDetails = createMessageArtifactDetails(threadId);
   const mailDraftCardSignals = createMailDraftCardSignalsRegistry(threadId);
   const mailDraftBatch = createMailDraftBatchCardSignalsRegistry(
     threadId,
@@ -1543,7 +1523,10 @@ function createPagedEventResources({
   const browserUserActionCardSignals =
     createBrowserUserActionCardSignalsRegistry();
   const elicitationActionCardSignals =
-    createElicitationActionCardSignalsRegistry(receipts$);
+    createElicitationActionCardSignalsRegistry(
+      receipts$,
+      chatEvents.chatEvents$,
+    );
   const optionsSelections$ = createOptionsSelectionReceipts(
     chatEvents.chatEvents$,
   );
@@ -1732,7 +1715,6 @@ function createMarkThreadReadIfNeeded({
 
 function createEventChangeEffects({
   threadId,
-  driveAccountRevision$,
   artifactDetails,
   mailDraftCardSignals,
   mailDraftBatch,
@@ -1743,7 +1725,6 @@ function createEventChangeEffects({
 }: {
   readonly threadId: string;
   readonly artifactDetails: ReturnType<typeof createMessageArtifactDetails>;
-  readonly driveAccountRevision$: Computed<string>;
   readonly mailDraftCardSignals: MailDraftCardSignalsRegistry;
   readonly mailDraftBatch: MailDraftBatchCardSignalsRegistry;
   readonly chatEvents: ChatEventSignals;
@@ -1757,10 +1738,7 @@ function createEventChangeEffects({
     [boolean, AbortSignal]
   >;
 }) {
-  const catalogs = createThreadArtifactCatalogs(
-    threadId,
-    driveAccountRevision$,
-  );
+  const catalogs = createThreadArtifactCatalogs(threadId);
   const sidebar = createThreadSidebarSignals(
     threadId,
     mailDraftCardSignals,
@@ -1914,7 +1892,6 @@ interface ChatThreadMessagePipelineOptions {
   onBrowserPageInput$: Command<void, []>;
   chatActionContext: ChatActionContext;
   chatEvents: ChatEventSignals;
-  driveAccountRevision$: Computed<string>;
   activity: ThreadActivitySummarySignals;
   prefillComposer$: Command<void, [string]>;
 }
@@ -1947,7 +1924,6 @@ function createRefreshArtifactPreviewsCommand(
 function createChatThreadMessagePipeline({
   chatActionContext,
   chatEvents,
-  driveAccountRevision$,
   activity,
   onBrowserPageInput$,
   prefillComposer$,
@@ -1956,7 +1932,6 @@ function createChatThreadMessagePipeline({
   // Position is created before scroll writers are wired to the render window.
   const position = createThreadScrollPositionSignals(threadId);
   const resources = createPagedEventResources({
-    driveAccountRevision$,
     chatActionContext,
     chatEvents,
     onBrowserPageInput$,
@@ -2017,7 +1992,6 @@ function createChatThreadMessagePipeline({
   const effects = createEventChangeEffects({
     artifactDetails: resources.artifactDetails,
     threadId,
-    driveAccountRevision$,
     mailDraftCardSignals: resources.publicSignals.mailDraftCardSignals,
     mailDraftBatch: resources.publicSignals.mailDraftBatch,
     chatEvents,
@@ -2883,7 +2857,6 @@ interface CreateChatThreadComposerSignalsOptions {
   readonly messageActions: ReturnType<typeof createThreadMessageActions>;
   /** Writes in a dialog over another page rather than under the thread. */
   readonly inPlace: boolean;
-  readonly connector: ComposerSignals["connector"];
   readonly followup: ThreadFollowupSignals;
 }
 
@@ -2910,7 +2883,6 @@ function createChatThreadComposerSignals(
     },
   );
   return createComposerSignals({
-    connector: options.connector,
     draft: {
       signals: options.draft,
       load$: options.loadDraft$,
@@ -2956,7 +2928,6 @@ function createThreadComposerSignalsWithContext(
   draft: DraftSignals,
   persistence?: ThreadDraftPersistence,
 ): ComposerSignals {
-  const connector = createComposerConnectorSignals();
   const modelSelection = createModelSelection(threadId, context.threadMeta$);
   const modelSelectionForSend$ = createModelSelectionForSend(modelSelection);
   const { queueDraftSync$, cancelDraftSync$, flushDraftClear$, loadDraft$ } =
@@ -2991,7 +2962,6 @@ function createThreadComposerSignalsWithContext(
     queueDraftSync$,
     modelSelection,
     messageActions,
-    connector,
     // A dialog composer opens with its own prepared draft, so it does not
     // request the thread's follow-up.
     followup:
@@ -3095,18 +3065,14 @@ function createChatPanelMailSignals(
     mailDraftCardSignals,
     latestRunFinishCreatedAt$,
   );
-  const prepareLocation$ = command(
-    async ({ set }, signal: AbortSignal): Promise<void> => {
-      signal.throwIfAborted();
-      await set(mail.prepareLocation$, signal);
-      signal.throwIfAborted();
-      detach(
-        set(sidebar.prepareMailBatchLocation$, signal),
-        Reason.Daemon,
-        "Restore mail batch panel",
-      );
-    },
-  );
+  const prepareLocation$ = command(({ set }, signal: AbortSignal) => {
+    set(mail.prepareLocation$, signal);
+    detach(
+      set(sidebar.prepareMailBatchLocation$, signal),
+      Reason.Daemon,
+      "Restore mail batch panel",
+    );
+  });
   return { ...mail, prepareLocation$ };
 }
 
@@ -3134,10 +3100,6 @@ export function createChatPanelSignals(
     draft,
     persistence,
   );
-  const driveAccountRevision$ = composer.connector.chatAccess.targetRevision({
-    kind: "builtin",
-    connectorSlug: "google-drive",
-  });
   // The native input graph invokes this only after admitting page input.
   const onPageInput$ = command(({ get, set }) => {
     detach(
@@ -3152,7 +3114,6 @@ export function createChatPanelSignals(
       gmailFileInput$: composer.draft.composerFileInput$,
     },
     chatEvents,
-    driveAccountRevision$,
     activity,
     onBrowserPageInput$: onPageInput$,
     prefillComposer$: composer.editor.replacePromptText$,

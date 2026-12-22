@@ -29,14 +29,11 @@ final class WorkspaceResources {
   private let projectBootstrap: WorkspaceReadBootstrap?
   let projectList: Computed<Task<[ChatProject], Error>>
   let reloadProjects: Command<Void, Void>
-  let sidebarDraftThreadIDs: Computed<Task<Set<String>, Error>>
-  let reloadSidebarDrafts: Command<Void, Void>
   private let userModels: WorkspaceRead<UserModelsResponse>
   let featureSnapshot: WorkspaceFeatureSwitches
   let remoteDevices: RemoteDeviceResources
   private let features: WorkspaceRead<SidebarFeatureSwitches>
   private let projects: WorkspaceRead<[ChatProject]>
-  private let sidebarDrafts: WorkspaceRead<Set<String>>
   private let feedSummary: WorkspaceRead<Bool>
   private let feedItems: WorkspaceRead<[ForYouCard]>
   var forYouSummary: Computed<Task<Bool, Error>> { feedSummary.value }
@@ -67,7 +64,7 @@ final class WorkspaceResources {
       sync: sync, service: service, store: store, lifecycleTasks: lifecycleTasks)
     self.featureSnapshot = featureSnapshot
     remoteDevices = RemoteDeviceResources(
-      client: client, graph: store, features: featureSnapshot,
+      client: client, graph: store,
       lifetime: lifetime, lifecycleTasks: lifecycleTasks, sleep: sleep)
     let features = WorkspaceRead(
       "model feature switches", sleep: sleep, lifetime: lifetime, lifecycleTasks: lifecycleTasks,
@@ -98,12 +95,6 @@ final class WorkspaceResources {
     self.projects = projects
     projectList = projects.value
     reloadProjects = projects.reload
-    let sidebarDrafts = WorkspaceRead(
-      "sidebar drafts", sleep: sleep, lifetime: lifetime, lifecycleTasks: lifecycleTasks,
-      read: ChatDraftRepository(client: client).threadIDs)
-    self.sidebarDrafts = sidebarDrafts
-    sidebarDraftThreadIDs = sidebarDrafts.value
-    reloadSidebarDrafts = sidebarDrafts.reload
     let userModelsValue = userModels.value
     invalidateReads = Self.makeInvalidation(
       lifetime: lifetime, modelBootstrap: modelBootstrap, userModels: userModels,
@@ -165,10 +156,6 @@ final class WorkspaceResources {
     try store.set(invalidateReads, changes)
   }
 
-  func retrySidebarDrafts() throws {
-    try sidebarDrafts.retryFailed(in: store)
-  }
-
   func retryProjects() throws {
     try projects.retryFailed(in: store)
   }
@@ -187,7 +174,6 @@ final class WorkspaceResources {
     remoteDevices.close()
     featureSnapshot.close()
     projects.close()
-    sidebarDrafts.close()
     do { try store.set(lifetime, false) } catch {
       Logger(subsystem: "ai.okou.ios", category: "WorkspaceResources")
         .error(
@@ -201,7 +187,7 @@ final class WorkspaceResources {
 final class RemoteDeviceResources {
   enum Mutation: Sendable {
     case control(ChatRemoteDevices.Policy?, UUID)
-    case computerAccess(ChatRemoteDevices.Policy?, UUID, unified: Bool)
+    case stopNetwork(UUID)
     case rename(UUID, String)
     case delete(UUID)
   }
@@ -211,7 +197,7 @@ final class RemoteDeviceResources {
     var error: String?
   }
 
-  let computersEnabled: Computed<Bool>
+  let viewer = ComputerViewer()
   let computers: Computed<Task<ChatComputerDirectory, Error>>
   let directory: Computed<Task<[ChatRemoteDevice], Error>>
   let writeState: Computed<WriteState>
@@ -223,12 +209,15 @@ final class RemoteDeviceResources {
   private var closed = false
 
   init(
-    client: APIClient, graph: CCState.Store, features: WorkspaceFeatureSwitches? = nil,
+    client: APIClient, graph: CCState.Store,
     lifetime: CCState.State<Bool>, lifecycleTasks: LifecycleTasks,
     sleep: @escaping @Sendable (Duration) async throws -> Void
   ) {
     self.graph = graph
     self.lifecycleTasks = lifecycleTasks
+    #if DEBUG || STAGING
+      let client = ComputerPicturePreview.workspaceClient ?? client
+    #endif
     let service = ChatRemoteDevices(client: client)
     self.service = service
     let read = WorkspaceRead(
@@ -237,13 +226,7 @@ final class RemoteDeviceResources {
     self.read = read
     let directory = read.value
     self.directory = directory
-    let enabled = Computed<Bool> { get in
-      guard let features else { return false }
-      return try get(features.confirmedValue).switches?.isEnabled("computers") == true
-    }
-    computersEnabled = enabled
     computers = Computed { get, options in
-      guard try get(enabled) else { throw CancellationError() }
       let devices = try get(directory)
       let signal = options.signal
       let task = Task {
@@ -279,10 +262,10 @@ final class RemoteDeviceResources {
   }
 
   func authorize(_ session: ChatComputer.Session, request: Authorization) async throws -> Data {
-    guard !closed, try graph.get(computersEnabled) else { throw CancellationError() }
+    guard !closed else { throw CancellationError() }
     let snapshot = try await graph.get(computers).value
     try Task.checkCancellation()
-    guard !closed, try graph.get(computersEnabled),
+    guard !closed,
       snapshot.computers.contains(where: { $0.session(session.mode) == session })
     else { throw CancellationError() }
     switch request {
@@ -298,8 +281,7 @@ final class RemoteDeviceResources {
     let task = Task { @MainActor [service] in
       switch mutation {
       case .control(let policy, let id): try await service.setControl(policy, deviceID: id)
-      case .computerAccess(let policy, let id, let unified):
-        try await service.setControl(policy, deviceID: id, unified: unified)
+      case .stopNetwork(let id): try await service.stopNetworkAccess(deviceID: id)
       case .rename(let id, let name): try await service.rename(deviceID: id, displayName: name)
       case .delete(let id): try await service.delete(deviceID: id)
       }
@@ -308,6 +290,9 @@ final class RemoteDeviceResources {
     do {
       try await task.value
       guard !closed else { return false }
+      if case .delete(let id) = mutation, viewer.current?.selection.id == id {
+        viewer.close()
+      }
       try graph.set(read.reload)
       try graph.set(write, WriteState())
       return true
@@ -344,6 +329,7 @@ final class RemoteDeviceResources {
 
   func close() {
     closed = true
+    viewer.close()
     read.close()
   }
 }

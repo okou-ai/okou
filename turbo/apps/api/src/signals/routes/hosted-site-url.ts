@@ -89,7 +89,7 @@ const resolve$ = command(async ({ get, set }, signal: AbortSignal) => {
   return { status: 200 as const, body: { pointer } };
 });
 const auth = {
-  requiredCapability: "host:write",
+  agentAccess: true,
   requireOrganization: true,
   missingOrganizationStatus: 401,
 } as const;

@@ -51,7 +51,7 @@ export const chatThreadPinOrderRoutes: readonly RouteEntry[] = [
       {
         requireOrganization: true,
         missingOrganizationStatus: 401,
-        requiredCapability: "chat-thread:write",
+        agentAccess: true,
       },
       reorderInner$,
     ),

@@ -2246,8 +2246,10 @@ function createAttachmentGraph(
         "Target.attachToTarget",
         { targetId: owner.targetId, flatten: true },
         undefined,
-        (value) => {
-          detachLateAttachment(client, value);
+        {
+          late: (value) => {
+            detachLateAttachment(client, value);
+          },
         },
         signal,
       );
@@ -2270,8 +2272,10 @@ function createAttachmentGraph(
           "Target.attachToTarget",
           { targetId: owner.targetId, flatten: true },
           undefined,
-          (value) => {
-            detachLateAttachment(frames, value);
+          {
+            late: (value) => {
+              detachLateAttachment(frames, value);
+            },
           },
           signal,
         );
@@ -4209,8 +4213,10 @@ function createCrashedPageReload(
         "Target.attachToTarget",
         { targetId, flatten: true },
         undefined,
-        (value) => {
-          detachLateAttachment(client, value);
+        {
+          late: (value) => {
+            detachLateAttachment(client, value);
+          },
         },
         signal,
       );

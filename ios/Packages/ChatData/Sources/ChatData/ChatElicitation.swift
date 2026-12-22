@@ -65,7 +65,14 @@ public struct ChatElicitation: Equatable, Sendable {
   public let source: String?
   public let message: String
   public let fields: [Field]
-  public let memberConfirmationURL: URL?
+  public struct Grant: Encodable, Equatable, Sendable {
+    public let slug: String
+    public let toolName: String
+  }
+
+  public let requiresMemberConfirmation: Bool
+  public let grant: Grant?
+  public let toolContext: String?
   private let payloadBytes: Data
 
   // Bind a shared draft to the exact payload. Comparing parsed fields alone would
@@ -110,11 +117,33 @@ public struct ChatElicitation: Equatable, Sendable {
     requestID = id.lowercased()
     self.threadID = claimed.lowercased()
     payloadBytes = data
-    memberConfirmationURL = payload.requiresMemberConfirmation ? url : nil
+    requiresMemberConfirmation = payload.requiresMemberConfirmation
+    grant = payload.grant
+    toolContext = nil
     title = payload.title
     source = payload.source
     message = payload.message
     fields = payload.fields
+  }
+
+  // Only authenticated responses may supply a member prompt, context or fields.
+  init(reference: ChatElicitation, response: Data, payload: [String: Value]) throws {
+    let form = try FormPayload(data: response, memberPayload: payload)
+    guard reference.requiresMemberConfirmation, form.grant == reference.grant else {
+      throw APIClientError.incompatibleData
+    }
+    requestID = reference.requestID
+    threadID = reference.threadID
+    requiresMemberConfirmation = true
+    grant = form.grant
+    toolContext = form.toolContext
+    title = form.title
+    source = form.source
+    message = form.message
+    fields = form.fields
+    let encoder = JSONEncoder()
+    encoder.outputFormatting = .sortedKeys
+    payloadBytes = try encoder.encode(payload)
   }
 
   private static func validID(_ id: String) -> Bool {
@@ -152,6 +181,66 @@ extension String {
   }
 }
 
+public enum ChatGmailSendResult: Sendable {
+  case updated(ChatMailDraft)
+  case approval(ChatGmailApproval)
+  case declined
+}
+
+public struct ChatGmailAnswer: Encodable, Sendable {
+  public let requestId: String
+  public let choice: String
+}
+
+/// Gmail uses the same Google Workspace single-choice schema on each continuation.
+public struct ChatGmailApproval: Equatable, Decodable, Sendable {
+  public let requestID: String
+  public let message: String
+  public let title: String?
+  public let description: String?
+  public let allow: ChatElicitation.Option
+  public let deny: ChatElicitation.Option
+  public let persistent: [ChatElicitation.Option]
+
+  public init(from decoder: Decoder) throws {
+    struct Envelope: Decodable {
+      let requestId: String
+      let payload: ChatElicitation.Value
+    }
+    let envelope = try Envelope(from: decoder)
+    let form = try FormPayload(data: JSONEncoder().encode(envelope.payload))
+    guard UUID(uuidString: envelope.requestId) != nil, form.source == "gmail",
+      let approval = Self(requestID: envelope.requestId, message: form.message, fields: form.fields)
+    else { throw APIClientError.incompatibleData }
+    self = approval
+  }
+
+  init?(requestID: String, message: String, fields: [ChatElicitation.Field]) {
+    guard fields.count == 1, let field = fields.first, field.id == "approval_choice",
+      case .single(let options) = field.kind,
+      let allow = options.first(where: { $0.matches("ALLOW_ONCE") }),
+      let deny = options.first(where: { $0.matches("DENY_ONCE") })
+    else { return nil }
+    let scopes = [
+      "ALLOW_RESOURCE_ALWAYS", "ALLOW_TOOL_ALWAYS", "ALLOW_AUDIENCE_ALWAYS", "ALLOW_OWNER_ALWAYS"
+    ]
+    let persistent = options.filter { option in scopes.contains(where: option.matches) }
+    guard options.count == persistent.count + 2 else { return nil }
+    self.requestID = requestID
+    self.message = message
+    title = field.title == field.id ? nil : field.title
+    description = field.description
+    self.allow = allow
+    self.deny = deny
+    self.persistent = persistent
+  }
+
+  public func answer(_ choice: ChatElicitation.Option) -> ChatGmailAnswer? {
+    guard choice == allow || choice == deny || persistent.contains(choice) else { return nil }
+    return ChatGmailAnswer(requestId: requestID, choice: choice.value)
+  }
+}
+
 private enum FormError: Error {
   case invalid
 }
@@ -165,16 +254,34 @@ private struct FormPayload {
   let message: String
   let fields: [Field]
   let requiresMemberConfirmation: Bool
+  let grant: ChatElicitation.Grant?
+  let toolContext: String?
 
-  init(data: Data) throws {
-    let names = try Self.propertyNames(in: data)
-    let payload = try JSONDecoder().decode(Object.self, from: data)
-    try payload.checkKeys(["v", "title", "source", "message", "requestedSchema", "confirmation"])
-    if let confirmation = payload["confirmation"], confirmation != .string("member") {
-      throw FormError.invalid
+  init(data: Data, memberPayload: Object? = nil) throws {
+    let names = try Self.propertyNames(in: data, depth: memberPayload == nil ? 3 : 4)
+    var payload = try memberPayload ?? JSONDecoder().decode(Object.self, from: data)
+    guard payload["v"] == .number(1) else { throw FormError.invalid }
+    let reference = memberPayload == nil && payload["confirmation"] != nil
+    requiresMemberConfirmation = reference || memberPayload != nil
+    grant =
+      requiresMemberConfirmation ? try Self.parseGrant(payload.removeValue(forKey: "grant")) : nil
+    if memberPayload != nil, let context = payload.removeValue(forKey: "toolContext") {
+      guard let text = context.string?.formTrimmed else { throw FormError.invalid }
+      toolContext = text.isEmpty ? nil : text
+    } else {
+      toolContext = nil
     }
-    requiresMemberConfirmation = payload["confirmation"] != nil
-    guard payload["v"] == .number(1), let prompt = payload["message"]?.string?.formTrimmed,
+    if reference {
+      try payload.checkKeys(["v", "confirmation"])
+      guard payload["confirmation"] == .string("member") else { throw FormError.invalid }
+      title = grant.map { "\($0.slug) · \($0.toolName)" }
+      source = nil
+      message = ""
+      fields = []
+      return
+    }
+    try payload.checkKeys(["v", "title", "source", "message", "requestedSchema"])
+    guard let prompt = payload["message"]?.string?.formTrimmed,
       (1...2000).contains(prompt.utf16.count),
       case .object(let schema) = payload["requestedSchema"]
     else { throw FormError.invalid }
@@ -205,9 +312,19 @@ private struct FormPayload {
     }
   }
 
+  private static func parseGrant(_ value: ChatElicitation.Value?) throws -> ChatElicitation.Grant? {
+    guard let value else { return nil }
+    guard case .object(let target) = value, target.count == 2,
+      let slug = target["slug"]?.string, let tool = target["toolName"]?.string,
+      slug.range(of: #"^[a-z0-9][a-z0-9-]{0,63}\z"#, options: .regularExpression) != nil,
+      tool.range(of: #"^[A-Za-z0-9_.-]{1,128}\z"#, options: .regularExpression) != nil
+    else { throw FormError.invalid }
+    return ChatElicitation.Grant(slug: slug, toolName: tool)
+  }
+
   // JSONDecoder loses property order, takes the first duplicate key and accepts trailing
-  // commas. Reject ambiguous input before decoding. Only properties has keys at depth three.
-  private static func propertyNames(in data: Data) throws -> [String] {
+  // commas. Reject ambiguous input before decoding. The tool-form envelope adds one level.
+  private static func propertyNames(in data: Data, depth: Int) throws -> [String] {
     var names: [String] = []
     var keys: [Set<String>] = []
     var start: Int?
@@ -238,7 +355,7 @@ private struct FormPayload {
         guard let key, !keys.isEmpty else { throw FormError.invalid }
         let name = try JSONDecoder().decode(String.self, from: data[key])
         guard keys[keys.count - 1].insert(name).inserted else { throw FormError.invalid }
-        if keys.count == 3 { names.append(name) }
+        if keys.count == depth { names.append(name) }
       default: break
       }
       afterComma = byte == UInt8(ascii: ",")

@@ -3,6 +3,10 @@ import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { http, HttpResponse } from "msw";
 import { vi } from "vitest";
+import {
+  catalogStatusItem,
+  stubConnectorCatalogDetail,
+} from "../../__tests__/helpers/connector-catalog";
 import type { testContext } from "../../../test/cli-context";
 import { capturedRunToken } from "../../../test/fixtures/captured-run-token";
 
@@ -68,13 +72,12 @@ export function diagnose(
 
 export function catalog(cli: Cli, ...slugs: string[]) {
   cli.use(
-    http.get(origin + "/api/connector-catalog", () => {
-      return HttpResponse.json({
-        connectors: slugs.map((slug) => {
-          return { slug, label: slug.toUpperCase() };
-        }),
-      });
-    }),
+    stubConnectorCatalogDetail(
+      slugs.map((connectorSlug) => {
+        return catalogStatusItem({ connectorSlug });
+      }),
+      origin,
+    ),
   );
 }
 function identity(reason: string | null = null) {
@@ -149,8 +152,9 @@ export async function admitted(
   const other = randomUUID();
   const owner = { kind: "builtin", connectorSlug: slug };
   const inspections: unknown[] = [];
+  const inventories: string[] = [];
   const selections = { target: owner, connectionId: selected };
-  vi.stubEnv("OKOU_TOKEN", capturedRunToken(["connector:read"]));
+  vi.stubEnv("OKOU_TOKEN", capturedRunToken());
   if (state !== "legacy") {
     const file = join(await cli.directory(), "selection.json");
     await writeFile(
@@ -165,7 +169,8 @@ export async function admitted(
     vi.stubEnv("OKOU_CONNECTOR_ACCOUNT_CONTEXT_FILE", file);
   }
   cli.use(
-    http.get(api + "/api/run/connector-accounts", () => {
+    http.get(api + "/api/run/connector-accounts", ({ request }) => {
+      inventories.push(request.url);
       return HttpResponse.json({
         chatThreadId: thread,
         accounts: [
@@ -190,5 +195,11 @@ export async function admitted(
       return HttpResponse.json({ results: [record] });
     }),
   );
-  return { selected, other, inspections };
+  return {
+    selected,
+    other,
+    inspections,
+    inventories,
+    selectedAccount: { kind: "available", ...selections, ...identity(reason) },
+  };
 }

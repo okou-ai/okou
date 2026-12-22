@@ -129,6 +129,12 @@ export function signNodeTicket(
     | {
         readonly service: "control" | "network";
         readonly scope: readonly NodeTunnelService[];
+        readonly chromeRunId?: string | null;
+      }
+    | {
+        readonly service: "network";
+        readonly runId: string;
+        readonly scope: readonly ["tcp"];
       }
     | {
         readonly service?: never;
@@ -175,7 +181,13 @@ export function signNodeTicket(
     ...(params.ownerSession ? { owner: true } : {}),
     bridge: params.bridge,
     eid: params.endpointId,
-    ...("runId" in params ? { runId: params.runId, epoch: params.epoch } : {}),
+    ...(params.service === "control" &&
+    params.scope.includes("svc:chrome") &&
+    params.chromeRunId
+      ? { chrome_run: params.chromeRunId }
+      : {}),
+    ...("runId" in params ? { runId: params.runId } : {}),
+    ...("epoch" in params ? { epoch: params.epoch } : {}),
     iat,
     exp,
     access_exp: params.accessDeadline,

@@ -3,6 +3,7 @@ package ai.okou.android.remotedevices
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.ApiTransport
 import ai.okou.android.api.WorkspaceTokenProvider
+import ai.okou.android.api.generated.remotedevices.ComputerConnectionTarget
 import ai.okou.android.api.generated.remotedevices.RemoteDevicesApi
 import ai.okou.android.jsonResponse
 import ai.okou.android.requireRequest
@@ -13,6 +14,7 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonObject
 import okhttp3.mockwebserver.MockWebServer
 import org.junit.Assert.assertArrayEquals
@@ -43,6 +45,28 @@ internal class ComputerWireTest : RemoteDeviceDirectoryFixture() {
             "1.0.0",
             allowLoopbackCleartext = true,
         )
+
+    @Test
+    fun nodeOfferContainsOnlyTransportHintsAndOmitsAnAbsentToken() {
+        val target =
+            ComputerConnectionTarget(
+                nodeId = "host",
+                endpointId = "peer",
+                relayUrls = listOf("https://relay.example/"),
+                relayRegions = mapOf("region" to "example"),
+                directAddrs = listOf("127.0.0.1:1234", "[::1]:5678"),
+            )
+        val expected =
+            json(
+                """{"endpointId":"peer","directAddrs":["127.0.0.1:1234","[::1]:5678"],"relayUrls":["https://relay.example/"]}""",
+            )
+        assertEquals(expected, json(target.nodeOffer().decodeToString()))
+        val token = "token\"quoted"
+        assertEquals(
+            expected + ("relayToken" to JsonPrimitive(token)),
+            json(target.copy(relayToken = token).nodeOffer().decodeToString()),
+        )
+    }
 
     @Test
     fun requiresMatchingOnlineCapabilityAndAllowsSharedWithoutOwnerProbe() {
@@ -86,7 +110,6 @@ internal class ComputerWireTest : RemoteDeviceDirectoryFixture() {
         h.service.listDevicesHandler = { listOf(device) }
         h.model.setOpen(true)
         h.model.select(device.id)
-        h.model.refreshSessionSwitches()
         runCurrent()
 
         MockWebServer().use { server ->
@@ -181,7 +204,7 @@ internal class ComputerWireTest : RemoteDeviceDirectoryFixture() {
     fun acceptsOnlyExpectedPeerAndControlServiceAndReadsOpenedBeforePayload() = runTest {
         val message =
             json(
-                """{"type":"welcome","version":3,"nodeId":"host","endpointId":"peer","kind":"desktop","sessionId":"id","services":["svc:control"],"streamGrants":true,"screenFeatures":["pixelScroll"]}""",
+                """{"type":"welcome","version":3,"nodeId":"host","endpointId":"peer","kind":"desktop","sessionId":"id","services":["svc:control"],"streamGrants":true,"screenFeatures":["pixelScroll","displaySwitch"]}""",
             )
         val wire = WireFixture()
         wire.writeFrame(message)
@@ -189,7 +212,7 @@ internal class ComputerWireTest : RemoteDeviceDirectoryFixture() {
         wire.write("OKS2".encodeToByteArray())
         val stream = WireFixture(wire.sent)
         val welcome = stream.hello("host", "peer", "ticket", "1.2.3")
-        assertEquals(ComputerWelcome("id", true), welcome)
+        assertEquals(ComputerWelcome("id", true, displaySwitch = true), welcome)
         stream.openOperation(ComputerMode.Desktop, "once")
         assertEquals("OKS2", stream.read(4).decodeToString())
         val sent = WireFixture(stream.sent)

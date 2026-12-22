@@ -11,8 +11,8 @@ import { setupApp, setupRawAppRequest } from "../../../__tests__/test-helpers";
 import { flushWaitUntilForTest } from "../../context/wait-until";
 import { instructionsRoutes } from "../instructions";
 import { webhooksClerkRoutes } from "../webhooks-clerk";
+import { captureAblyPublications } from "./helpers/ably-publications";
 import { seedOrgMembership$ } from "./helpers/org-membership";
-import { channelsPublishedTo } from "./helpers/realtime-publications";
 import { createRouteMocks } from "./helpers/route-test";
 import { now } from "../../../lib/time";
 
@@ -81,17 +81,17 @@ describe("Personal Instructions", () => {
   it("instructions-001 notifies the owner after publishing new personal Instructions", async () => {
     const alice = member();
     await join(alice);
+    const publications = captureAblyPublications(context);
 
     await save(alice, "Reply in short bullet points.");
     await flushWaitUntilForTest();
 
-    expect(
-      channelsPublishedTo(context.mocks, "personalInstructionsChanged"),
-    ).toStrictEqual([`user-org:${alice.userId}:${alice.orgId}:member`]);
-    expect(context.mocks.ably.publish).toHaveBeenCalledWith(
-      "personalInstructionsChanged",
-      null,
-    );
+    expect(publications).toStrictEqual([
+      {
+        channel: `user-org:${alice.userId}:${alice.orgId}:member`,
+        name: "personalInstructionsChanged",
+      },
+    ]);
     await expect(read(alice)).resolves.toMatchObject({
       userId: alice.userId,
       orgId: alice.orgId,

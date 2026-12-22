@@ -247,11 +247,24 @@ export async function downloadWebFile(
   outPath: string,
 ): Promise<DownloadWebFileResult> {
   const reference = parseArtifactReference(fileId, await getPlatformOrigin());
-  const artifact = reference
-    ? await readArtifactDownload(`${reference.hash}${reference.extension}`)
+  const artifactReference = reference
+    ? `${reference.hash}${reference.extension}`
     : undefined;
-  if (artifact?.kind === "html") {
-    await downloadHostedSiteFiles(artifact.site, outPath);
+  const artifact = artifactReference
+    ? await readArtifactDownload(artifactReference)
+    : undefined;
+  if (artifact?.kind === "html" && artifactReference) {
+    await downloadHostedSiteFiles(
+      artifact.site,
+      outPath,
+      undefined,
+      async (expected) => {
+        const renewed = await readArtifactDownload(artifactReference, expected);
+        if (renewed.kind !== "html")
+          throw new Error("Hosted artifact changed during download");
+        return renewed.site;
+      },
+    );
     return {
       path: outPath,
       mimetype: "text/html",
@@ -663,7 +676,7 @@ async function isUtf8File(localPath: string): Promise<boolean> {
 
 /**
  * Upload a local file and receive metadata including its stable file URL.
- * Authenticates via OKOU_TOKEN (`file:write` capability) or a CLI
+ * Authenticates via OKOU_TOKEN or a CLI
  * PAT / Clerk session.
  *
  * Three-step flow:
@@ -671,9 +684,6 @@ async function isUtf8File(localPath: string): Promise<boolean> {
  *   2. PUT the file bytes directly to R2
  *   3. POST /api/uploads/complete — server verifies the object and
  *      records any run-scoped upload association
- *
- * Step 2 never touches the Next.js runtime, which lifts the cap from
- * Vercel's ~4.5 MB body limit up to R2's 5115 MiB single-PUT limit.
  */
 export async function uploadWebFile(
   localPath: string,
@@ -810,7 +820,7 @@ export async function uploadWebFile(
 
 /**
  * Generate a billed image from a prompt and receive the public CDN URL.
- * Authenticates via OKOU_TOKEN (`file:write` capability) or a CLI PAT /
+ * Authenticates via OKOU_TOKEN or a CLI PAT /
  * Clerk session.
  */
 export async function generateWebImage(

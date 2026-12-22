@@ -9,23 +9,8 @@ import SwiftUI
 /// Upload state lives in the owning composer's graph, so its send rules and views read one source.
 @MainActor
 final class AttachmentDraftStore {
-  struct Item: Identifiable, Equatable {
-    let id: UUID
-    init(id: UUID = UUID(), file: ImportedAttachmentFile, state: UploadState = .waiting) {
-      self.id = id
-      self.file = file
-      self.state = state
-    }
-    let file: ImportedAttachmentFile
-    var state: UploadState = .waiting
-  }
-  enum UploadState: Equatable {
-    case waiting
-    case uploading(Double)
-    case ready(ChatAttachment)
-    case checking(ChatAttachment)
-    case failed(String)
-  }
+  typealias Item = ComposerAttachment
+  typealias UploadState = ComposerAttachment.UploadState
 
   struct SavedItem: Codable, Equatable {
     let file: ImportedAttachmentFile
@@ -132,7 +117,7 @@ final class AttachmentDraftStore {
     }
     uploads[item.id] = Task { [weak self] in
       guard let self else { return }
-      defer { uploads[item.id] = nil }
+      defer { finishAttachmentTask(item.id) }
       do {
         try await commands.validateAttachment(file.id)
         try Task.checkCancellation()
@@ -265,6 +250,11 @@ final class AttachmentDraftStore {
     startUploads()
   }
 
+  private func finishAttachmentTask(_ id: UUID) {
+    guard uploads.removeValue(forKey: id) != nil else { return }
+    startUploads()
+  }
+
   private func startUploads() {
     guard !closed else { return }
     for item in items where uploads.count < 3 {
@@ -274,10 +264,7 @@ final class AttachmentDraftStore {
       update(item.id, .uploading(0))
       uploads[item.id] = Task { [weak self] in
         guard let self else { return }
-        defer {
-          uploads[item.id] = nil
-          startUploads()
-        }
+        defer { finishAttachmentTask(item.id) }
         do {
           let uploaded = try await commands.uploadAttachment(
             file: item.file.url, filename: item.file.filename, contentType: item.file.contentType

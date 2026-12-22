@@ -30,7 +30,7 @@ interface SandboxOperationAttrs extends OperationTimingAttrs {
 }
 
 interface UnlinkedOperationAttrs extends OperationTimingAttrs {
-  readonly operationDomain: "billing" | "api";
+  readonly operationDomain: "api";
 }
 
 const telemetryAxiomClient = singleton((): Axiom => {
@@ -53,17 +53,6 @@ export function recordSandboxOperations(
   attrsList: readonly SandboxOperationAttrs[],
 ): void {
   recordOperationTimings(attrsList);
-}
-
-/** Billing work shares the operation-timing dataset but has no sandbox or run. */
-export function recordBillingOperationTimings(
-  attrsList: readonly OperationTimingAttrs[],
-): void {
-  recordOperationTimings(
-    attrsList.map((attrs) => {
-      return { ...attrs, operationDomain: "billing" as const };
-    }),
-  );
 }
 
 /** Aggregate API operation observations without a Run or user identifier. */
@@ -124,6 +113,7 @@ function recordOperationTimings(
   }
 
   waitUntil(
+    "record_sandbox_operation",
     tapError(Promise.resolve(ingestResult.ok), (error) => {
       L.warn("Failed to ingest sandbox operation log", { error });
     }),

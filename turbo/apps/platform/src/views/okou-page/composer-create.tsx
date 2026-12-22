@@ -174,25 +174,24 @@ const TASK_LINE = {
  * DOM order, and so focus order, is the same at every width.
  */
 export function ComposerTaskControls({
-  projectPicker,
+  imageOptions,
   signals,
   children,
 }: {
   readonly signals: ComposerSignals;
-  readonly projectPicker: boolean;
+
+  readonly imageOptions: boolean;
   readonly children?: ReactNode;
 }) {
   const selectedTask = useGet(signals.taskChips.task$);
   const homeTask = useGet(signals.taskChips.home.task$);
-  const localProject = useGet(signals.localProject$);
+
   const activeProject = useGet(signals.activeProject$);
   const task = homeTask ?? selectedTask;
   if (task === null) {
     return null;
   }
-  const rowHasChip = projectPicker
-    ? Boolean(signals.project || activeProject)
-    : Boolean(signals.project?.projectId) || Boolean(localProject?.path);
+  const rowHasChip = Boolean(signals.project || activeProject);
   const parameters =
     task === "presentation"
       ? 2
@@ -210,7 +209,13 @@ export function ComposerTaskControls({
         ? "fitted"
         : "above";
   return (
-    <div className={TASK_LINE[line]}>
+    <div
+      className={
+        imageOptions
+          ? "flex min-w-0 flex-1 items-center gap-0.5 composer-wide:order-last composer-wide:flex-initial composer-wide:gap-1.5"
+          : TASK_LINE[line]
+      }
+    >
       <div
         className="hidden h-5 w-px shrink-0 bg-divider/60 composer-wide:block"
         aria-hidden
@@ -220,7 +225,7 @@ export function ComposerTaskControls({
         <ComposerPresentationOptions signals={signals} />
       )}
       {task === "image" && (
-        <ComposerImageModelOptions upgrade={signals.imageModelUpgrade} />
+        <ComposerImageModelOptions signals={signals} showSize={imageOptions} />
       )}
       {task === "visualization" && (
         <ComposerVisualizationPreferences signals={signals} />

@@ -123,6 +123,41 @@ async function openAutomations() {
   return screen.findByTestId("automation-sidebar");
 }
 
+test("the chat automation panel distinguishes a skipped cron trigger from its last run", async () => {
+  const triggeredAt = "2026-09-12T14:05:00Z";
+  const schedule: ChatThreadWorkflowAutomation = {
+    ...releaseSchedule(),
+    schedule: { type: "cron", cronExpression: "5 * * * *", timezone: "UTC" },
+    scheduleSummary: "Every hour at minute 5",
+    lastOccurrence: { triggeredAt, status: "insufficient_credits" },
+  };
+  createChatRunFixtures(context).installRunChat();
+  context.mocks.api(
+    workflowAutomationsContract.listForChatThread,
+    ({ params, respond }) => {
+      return respond(200, params.threadId === RUN_THREAD_ID ? [schedule] : []);
+    },
+  );
+  const panel = within(await openAutomations());
+  const trigger = await panel.findByText("Last trigger");
+  const format = new Intl.DateTimeFormat("en-US", {
+    dateStyle: "medium",
+    timeStyle: "short",
+  });
+  expect(trigger.nextElementSibling).toHaveTextContent(
+    format.format(new Date(triggeredAt)),
+  );
+  expect(trigger.nextElementSibling).toHaveTextContent(
+    "Skipped due to insufficient credits",
+  );
+  expect(panel.getByText("Last run").nextElementSibling).toHaveTextContent(
+    format.format(new Date(last)),
+  );
+  expect(panel.getByText("Next run").nextElementSibling).toHaveTextContent(
+    format.format(new Date(next)),
+  );
+});
+
 test("chat-capability-automations-004 a thread change brings its release webhook into the open panel", async () => {
   const schedule = releaseSchedule(),
     records: ChatThreadWorkflowAutomation[] = [schedule];
@@ -433,6 +468,7 @@ test("chat-capability-workflows-003 completed, legacy and pending triggers rende
   click(text);
   expect(window.location.pathname).toBe(RUN_PATH);
   await expect(screen.findByText(old)).resolves.toBeInTheDocument();
+  click(await findButton("1 event waiting"));
   const pending = await screen.findByRole("listitem", {
     name: "Pending automation event",
   });

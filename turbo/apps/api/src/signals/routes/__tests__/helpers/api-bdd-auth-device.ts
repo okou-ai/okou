@@ -319,7 +319,6 @@ export function mockCodexDeviceAuthProvider(
 interface ClaudeCodeTokenEndpointRecorder {
   readonly token: unknown[];
   readonly profile: Headers[];
-  readonly usage: Headers[];
 }
 
 export function mockClaudeCodeTokenEndpoint(
@@ -335,7 +334,6 @@ export function mockClaudeCodeTokenEndpoint(
   const recorded: ClaudeCodeTokenEndpointRecorder = {
     token: [],
     profile: [],
-    usage: [],
   };
 
   server.use(
@@ -365,21 +363,6 @@ export function mockClaudeCodeTokenEndpoint(
           rate_limit_tier: "default_claude_ai",
         },
         application: { name: "Claude Code", slug: "claude-code" },
-      });
-    }),
-    http.get("https://api.anthropic.com/api/oauth/usage", ({ request }) => {
-      recorded.usage.push(request.headers);
-      return HttpResponse.json({
-        rate_limits: {
-          five_hour: {
-            utilization: 12,
-            resets_at: "2030-01-01T05:00:00.000Z",
-          },
-          seven_day: {
-            utilization: 24,
-            resets_at: "2030-01-07T00:00:00.000Z",
-          },
-        },
       });
     }),
   );

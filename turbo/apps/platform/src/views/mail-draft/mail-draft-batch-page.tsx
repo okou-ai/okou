@@ -1,9 +1,6 @@
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { buttonVariants } from "@okouai/ui";
-import { useLoadable } from "ccstate-react";
 
 import type { MailDraftBatchSignals } from "../../signals/chat-page/mail-draft-batch.ts";
-import { featureSwitches$ } from "../../signals/external/feature-switch.ts";
 import { ProductBrandMark } from "../components/product-brand-mark.tsx";
 import { AttachmentLightbox } from "../okou-page/attachment-chips.tsx";
 import { MailDraftBatchPanel } from "../okou-page/mail-draft-batch.tsx";
@@ -15,12 +12,7 @@ export function MailDraftBatchPage({
 }: {
   readonly signals: MailDraftBatchSignals | null;
 }) {
-  const features = useLoadable(featureSwitches$);
-  if (
-    !signals ||
-    features.state !== "hasData" ||
-    !features.data[FeatureSwitchKey.MailBatchSend]
-  ) {
+  if (!signals) {
     return <MailDraftPage signals={null} />;
   }
   return (

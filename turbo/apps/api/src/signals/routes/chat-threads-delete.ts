@@ -8,8 +8,8 @@ import { authRoute } from "../auth/auth-route";
 import { pathParamsOf, queryOf } from "../context/request";
 import { waitUntil } from "../context/wait-until";
 import {
-  publishChatIndicatorsChangedSafely,
-  publishThreadListChanged,
+  publishChatIndicatorsChangedSafely$,
+  publishThreadListChanged$,
 } from "../external/realtime";
 import { notFound, badRequestMessage } from "../../lib/error";
 import { logger } from "../../lib/log";
@@ -17,7 +17,7 @@ import { deleteChatThread$ } from "../services/chat-thread.service";
 import { reconcileBrowsers$ } from "../services/browser-reconcile.service";
 import { cleanupBrowserScreenshots$ } from "../services/browser-screenshot-cleanup.service";
 import { dispatchCancelSideEffects$ } from "../services/run-cancel.service";
-import { publishBrowserInvalidationsForRuns } from "../services/remote-runtime-wakeup.service";
+import { publishBrowserInvalidationsForRuns$ } from "../services/remote-runtime-wakeup.service";
 import { tapError } from "../utils";
 import type { RouteEntry } from "../route-entry";
 
@@ -57,6 +57,7 @@ const deleteAndCleanUp$ = command(
     }
 
     waitUntil(
+      "sync_push_badge",
       set(synchronizeUserPushBadge$, args.userId, new AbortController().signal),
     );
 
@@ -65,6 +66,7 @@ const deleteAndCleanUp$ = command(
     for (const cancelled of result.cancelledRuns) {
       const backgroundSignal = new AbortController().signal;
       waitUntil(
+        "dispatch_cancel_side_effects",
         tapError(
           set(dispatchCancelSideEffects$, cancelled, backgroundSignal),
           (error) => {
@@ -78,7 +80,8 @@ const deleteAndCleanUp$ = command(
     }
 
     // The deleted thread no longer identifies the cancelled Runs in live discovery.
-    await publishBrowserInvalidationsForRuns(
+    await set(
+      publishBrowserInvalidationsForRuns$,
       result.cancelledRuns.filter((run) => {
         return (
           run.runnerCancellationChanged &&
@@ -92,9 +95,12 @@ const deleteAndCleanUp$ = command(
     signal.throwIfAborted();
     await set(cleanupBrowserScreenshots$, args.threadId, signal);
 
-    await publishThreadListChanged({ userId: args.userId, orgId: args.orgId });
+    await set(publishThreadListChanged$, {
+      userId: args.userId,
+      orgId: args.orgId,
+    });
     signal.throwIfAborted();
-    await publishChatIndicatorsChangedSafely({
+    await set(publishChatIndicatorsChangedSafely$, {
       userId: args.userId,
       orgId: args.orgId,
     });
@@ -123,7 +129,7 @@ const deleteInner$ = command(async ({ get, set }, signal: AbortSignal) => {
   // Register its entire deletion/cleanup owner before awaiting that statement,
   // so committed Run cancellation receipts retain a finite completion owner.
   const completion = set(deleteAndCleanUp$, args, new AbortController().signal);
-  waitUntil(completion);
+  waitUntil("delete_thread_and_clean_up", completion);
   const result = await completion;
   signal.throwIfAborted();
   return result;

@@ -7,9 +7,13 @@ import type {
   ChatThreadDraftUserMessage,
 } from "@okouai/db/jsonb-contracts/chat-thread";
 import { chatThreadDrafts } from "@okouai/db/schema/chat-thread-draft";
-import { and, eq, inArray, sql } from "drizzle-orm";
+import { and, eq, type SQL, sql } from "drizzle-orm";
 
 import { command } from "ccstate";
+import { boolean, object } from "zod";
+import { parseRawRows } from "../../lib/db-raw-rows";
+import { chatThreadMutation } from "@okouai/db/operations/chat-thread-mutation";
+import { publishThreadListChanged$ } from "../external/realtime";
 import { writeDb$ } from "../external/db";
 import { repairUserMessageText } from "./chat-user-message.service";
 
@@ -28,8 +32,38 @@ interface ChatThreadDraftWrite {
   readonly draftAttachments: ChatThreadDraftAttachments | null;
 }
 
+// Only an accepted write can publish. A failed revision check returns no
+// row, and ordinary typing never writes the hot thread or reserves a seqId.
+function draftWriteStatement(
+  draft: ChatThreadDraftWrite,
+  write: SQL,
+  hasDraft: boolean,
+) {
+  const mutation = chatThreadMutation({
+    kind: "update",
+    name: "draft_indicator",
+    set: { hasDraft },
+    where: sql`${and(
+      eq(chatThreads.id, draft.chatThreadId),
+      eq(chatThreads.userId, draft.userId),
+      chatThreadOrganizationPredicate(draft.orgId),
+      eq(chatThreads.hasDraft, !hasDraft),
+      sql`EXISTS (SELECT 1 FROM saved_draft)`,
+    )}`,
+    events: [
+      { kind: "sort_touched", hasDraft, createdAt: sql`t.last_message_at` },
+    ],
+  });
+  return sql`
+    WITH ${write}, ${mutation.sql}
+    SELECT EXISTS (SELECT 1 FROM thread_published) AS published FROM saved_draft
+  `;
+}
+
+const draftReceipt = object({ published: boolean() });
+
 export const persistChatThreadDraft$ = command(
-  async (
+  (
     { set },
     draft: ChatThreadDraftWrite,
     signal: AbortSignal,
@@ -43,36 +77,42 @@ export const persistChatThreadDraft$ = command(
         : eq(chatThreads.userId, draft.userId),
       chatThreadOrganizationPredicate(draft.orgId),
     );
-    if (draft.draftUserMessage === null) {
-      // Clearing an already empty draft succeeds as long as the parent exists.
-      const parent = db
-        .$with("draft_parent")
-        .as(
-          db
-            .select({ id: chatThreads.id })
-            .from(chatThreads)
-            .where(scopedThread),
-        );
-      const cleared = db.$with("cleared_draft").as(
-        db
-          .delete(chatThreadDrafts)
-          .where(
-            and(
-              eq(chatThreadDrafts.userId, draft.userId),
-              inArray(
-                chatThreadDrafts.chatThreadId,
-                db.select({ id: parent.id }).from(parent),
-              ),
-            ),
-          )
-          .returning({ id: chatThreadDrafts.chatThreadId }),
+    const commit = async (write: SQL, hasDraft: boolean) => {
+      const [saved] = parseRawRows(
+        draftReceipt,
+        await db.execute(draftWriteStatement(draft, write, hasDraft)),
       );
-      const rows = await db
-        .with(parent, cleared)
-        .select({ id: parent.id })
-        .from(parent);
       signal.throwIfAborted();
-      return rows.length > 0;
+      if (saved?.published) {
+        await set(publishThreadListChanged$, {
+          userId: draft.userId,
+          orgId: draft.orgId,
+        });
+      }
+      return saved !== undefined;
+    };
+    if (draft.draftUserMessage === null) {
+      // A legacy clear succeeds even for an already empty thread.
+      const parent = db
+        .select({ id: chatThreads.id })
+        .from(chatThreads)
+        .where(scopedThread);
+      const cleared = db
+        .delete(chatThreadDrafts)
+        .where(
+          and(
+            eq(chatThreadDrafts.chatThreadId, draft.chatThreadId),
+            eq(chatThreadDrafts.userId, draft.userId),
+            sql`EXISTS (SELECT 1 FROM draft_parent)`,
+          ),
+        )
+        .returning({ id: chatThreadDrafts.chatThreadId });
+      return commit(
+        sql`draft_parent AS (${parent.getSQL()}),
+        cleared(id) AS (${cleared.getSQL()}),
+        saved_draft AS (SELECT id FROM draft_parent LEFT JOIN cleared USING (id))`,
+        false,
+      );
     }
     const document = repairUserMessageText(draft.draftUserMessage);
     const draftUserMessage: ChatThreadDraftUserMessage = draft.suggestionPreset
@@ -84,7 +124,7 @@ export const persistChatThreadDraft$ = command(
           ],
         }
       : document;
-    const saved = await db
+    const saved = db
       .insert(chatThreadDrafts)
       .select(
         db
@@ -138,9 +178,12 @@ export const persistChatThreadDraft$ = command(
           draftAttachments: draft.draftAttachments,
           updatedAt: sql`now()`,
         },
-      });
-    signal.throwIfAborted();
-    return Boolean(saved.rowCount);
+      })
+      .returning({ id: chatThreadDrafts.chatThreadId });
+    return commit(
+      sql`saved_draft AS (${saved.getSQL()})`,
+      draftUserMessage.parts.length > 0,
+    );
   },
 );
 

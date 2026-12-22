@@ -1,6 +1,7 @@
 //! Reporting and control ownership for directly supplied API work.
 mod execution_inputs;
 mod response_decode;
+mod session_upload;
 use super::api_ably_supervisor::{AblySupervisor, AblySupervisorConfig};
 use super::api_cancellation_reconciliation::CancellationReconciliation;
 use super::builtin_firewall_catalog::{
@@ -37,6 +38,7 @@ use runner_types::types::{
     ExecutionContext, HeartbeatState,
 };
 use serde::Deserialize;
+pub use session_upload::{SessionBackupWriter, SessionPutResult, SessionUpload};
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -688,13 +690,9 @@ impl SessionBackupReader {
             metadata,
         } = response.json().await.ok()?;
         let source = RunId::from(metadata.source_run_id);
-        // If-Match also permits a wildcard or a list. Only one strong R2
-        // ETag pins the version selected by the authorization request.
-        let tag = headers.if_match.strip_prefix('"')?.strip_suffix('"')?;
         if source == context.run_id
             || required_source.is_some_and(|expected| expected != source)
-            || tag.is_empty()
-            || tag.contains('"')
+            || !strong_session_etag(&headers.if_match)
         {
             return None;
         }
@@ -706,6 +704,14 @@ impl SessionBackupReader {
         })
         .ok()
     }
+}
+
+// Reject wildcard and list forms. A single strong R2 ETag pins the object.
+fn strong_session_etag(value: &str) -> bool {
+    value
+        .strip_prefix('"')
+        .and_then(|v| v.strip_suffix('"'))
+        .is_some_and(|tag| !tag.is_empty() && !tag.contains('"'))
 }
 
 /// Low-level HTTP client for the runner API endpoints.

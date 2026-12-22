@@ -21,6 +21,7 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
 import okhttp3.mockwebserver.MockResponse
@@ -52,52 +53,12 @@ class OkouApplicationTest {
 
     @Test
     fun isolatedProcessSkipsStartupInitializationAndCacheCleanup() = runTest {
-        val cache = temporary.newFolder("isolated-cache")
-        val noBackup = temporary.newFolder("isolated-no-backup")
-        val legacyCacheDirs = createLegacyCacheDirs(cache)
-        val legacyAnchor = createLegacyReadingAnchor(noBackup)
-        val app =
-            RecordingOkouApplication(
-                isolated = true,
-                testCacheDir = cache,
-                testNoBackupDir = noBackup,
-                dispatcher = StandardTestDispatcher(testScheduler),
-            )
-        app.attach(ApplicationProvider.getApplicationContext())
-
-        app.onCreate()
-        advanceUntilIdle()
-
-        assertEquals(0, app.crashReportingStarts.get())
-        assertEquals(0, app.authInitializations.get())
-        assertEquals(0, app.pushRegistrationStarts.get())
-        assertTrue(legacyCacheDirs.all(File::exists))
-        assertTrue(legacyAnchor.exists())
+        verifyStartup("isolated", isolated = true)
     }
 
     @Test
     fun mainProcessRunsStartupInitializationAndCacheCleanup() = runTest {
-        val cache = temporary.newFolder("main-cache")
-        val noBackup = temporary.newFolder("main-no-backup")
-        val legacyCacheDirs = createLegacyCacheDirs(cache)
-        val legacyAnchor = createLegacyReadingAnchor(noBackup)
-        val app =
-            RecordingOkouApplication(
-                isolated = false,
-                testCacheDir = cache,
-                testNoBackupDir = noBackup,
-                dispatcher = StandardTestDispatcher(testScheduler),
-            )
-        app.attach(ApplicationProvider.getApplicationContext())
-
-        app.onCreate()
-        advanceUntilIdle()
-
-        assertEquals(1, app.crashReportingStarts.get())
-        assertEquals(1, app.authInitializations.get())
-        assertEquals(1, app.pushRegistrationStarts.get())
-        assertTrue(legacyCacheDirs.none(File::exists))
-        assertFalse(legacyAnchor.exists())
+        verifyStartup("main", isolated = false)
     }
 
     @Test
@@ -112,16 +73,7 @@ class OkouApplicationTest {
 
     @Test
     fun deleteZipExtractDirsRemovesDirectoriesOnApplicationScope() = runTest {
-        val cache = temporary.newFolder("zip-cleanup-cache")
-        val noBackup = temporary.newFolder("zip-cleanup-no-backup")
-        val app =
-            RecordingOkouApplication(
-                isolated = true,
-                testCacheDir = cache,
-                testNoBackupDir = noBackup,
-                dispatcher = StandardTestDispatcher(testScheduler),
-            )
-        app.attach(ApplicationProvider.getApplicationContext())
+        val app = createRecordingApp("zip-cleanup", isolated = true)
         val dirA =
             app.createZipExtractDir(1L).apply {
                 assertTrue(mkdirs())
@@ -227,6 +179,40 @@ class OkouApplicationTest {
         }
     }
 
+    private fun TestScope.createRecordingApp(
+        prefix: String,
+        isolated: Boolean,
+        cache: File = temporary.newFolder("$prefix-cache"),
+        noBackup: File = temporary.newFolder("$prefix-no-backup"),
+    ): RecordingOkouApplication =
+        RecordingOkouApplication(
+                isolated = isolated,
+                testCacheDir = cache,
+                testNoBackupDir = noBackup,
+                dispatcher = StandardTestDispatcher(testScheduler),
+            )
+            .apply { attach(ApplicationProvider.getApplicationContext()) }
+
+    private fun TestScope.verifyStartup(prefix: String, isolated: Boolean) {
+        val cache = temporary.newFolder("$prefix-cache")
+        val noBackup = temporary.newFolder("$prefix-no-backup")
+        val legacyCacheDirs = createLegacyCacheDirs(cache)
+        val legacyAnchor = createLegacyReadingAnchor(noBackup)
+        val app = createRecordingApp(prefix, isolated, cache, noBackup)
+
+        app.onCreate()
+        advanceUntilIdle()
+
+        val expectedStarts = if (isolated) 0 else 1
+        assertEquals(expectedStarts, app.crashReportingStarts.get())
+        assertEquals(expectedStarts, app.authInitializations.get())
+        assertEquals(expectedStarts, app.pushRegistrationStarts.get())
+        assertTrue(
+            if (isolated) legacyCacheDirs.all(File::exists) else legacyCacheDirs.none(File::exists),
+        )
+        assertEquals(isolated, legacyAnchor.exists())
+    }
+
     private fun seedCorruptPreferences(name: String) {
         // A protobuf map entry whose declared size exceeds the available bytes.
         app.noBackupFilesDir.resolve("$name.preferences_pb").writeBytes(byteArrayOf(10, 5, 10))
@@ -234,7 +220,7 @@ class OkouApplicationTest {
 
     private fun verifyManifestFileProviders(label: String) {
         val app = this.app
-        for (suffix in listOf("updates", "chat-attachments", "artifact-shares")) {
+        for (suffix in FILE_PROVIDER_SUFFIXES) {
             val directory = File(app.cacheDir, suffix).apply { mkdirs() }
             val file = File(directory, "$label.txt").apply { writeText("$suffix:$label") }
             try {

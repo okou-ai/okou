@@ -13,7 +13,8 @@ command. [Artifact tools](../artifacts/) own build, fetch, verification and smok
 | API deployment extension selection             | `resolve-browser-extension.mjs`              |
 | Desktop version decision                       | `resolve-desktop-version-change.sh`          |
 | Production rollback decision                   | `resolve-production-rollback-target.sh`      |
-| Paired API Worker rollback                     | `rollback-api-worker-production.sh`          |
+| Serving API release identity                   | `resolve-serving-api.sh`                     |
+| API Worker rollback                            | `rollback-api-worker-production.sh`          |
 | Rollback dashboard body                        | `update-rollback-dashboard-body.sh`          |
 | Presentation archive build, verify and publish | `publish-presentation-template-archives.mjs` |
 

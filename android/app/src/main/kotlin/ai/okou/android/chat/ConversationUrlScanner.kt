@@ -19,6 +19,7 @@ internal data class ConversationActionContext(
     val orgId: String? = null,
     val userId: String? = null,
     val htmlPreviewEnabled: Boolean = false,
+    val chatFormsEnabled: Boolean = false,
 )
 
 internal sealed interface ConversationActionBlock {
@@ -386,7 +387,7 @@ internal fun classifyConversationActionUrl(
 
     if (isRemoteDeviceApprovalUrl(url)) {
         if ("remoteDeviceApproval" in searchUrl.queryParameterNames) return invalid
-        val threadId = remoteDeviceApprovalPath.matchEntire(path)?.groupValues?.get(1)
+        val threadId = chatThreadPath.matchEntire(path)?.groupValues?.get(1)
         val deviceId = searchUrl.queryParameter("remoteConnectionApproval") ?: return invalid
         val actionId = searchUrl.queryParameter("actionId") ?: return invalid
         val reason = searchUrl.queryParameter("reason")?.trim().orEmpty()

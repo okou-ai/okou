@@ -1,6 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="conversation_action_allow_hour">Allow for 1 hour</string>
     <string name="chat_remote_access">Remote device access</string>
     <string name="chat_remote_approval_failed">Couldn’t allow access.</string>
     <string name="chat_remote_allowed">Access allowed</string>
@@ -28,6 +27,28 @@
     <string name="computers_title">Computers</string>
     <string name="computers_filter">Filter computers</string>
     <string name="computers_scope_mine">My devices</string>
+    <string name="computers_setup_mac" translatable="false">Mac</string>
+    <string name="computers_setup_linux" translatable="false">Linux</string>
+    <string name="computers_connect">Connect</string>
+    <string name="computers_setup_title">Connect a computer</string>
+    <string name="computers_setup_limit">You’ve reached the computer limit for this workspace. Remove a computer before connecting another.</string>
+    <string name="computers_setup_install_mac">On an Apple silicon Mac with macOS 14 or later, download Okou Desktop from Computers at %1$s.</string>
+    <string name="computers_setup_copy_link">Copy Mac download link</string>
+    <string name="computers_setup_sign_in_mac">Open Okou Desktop and sign in with the same account and workspace as on your phone. Keep your Mac awake and online.</string>
+    <string name="computers_setup_permissions">Mac permissions</string>
+    <string name="computers_setup_permissions_body">On your Mac, go to System Settings → Privacy &amp; Security. Allow Screen Recording and Accessibility for Okou. Reopen Okou if prompted.</string>
+    <string name="computers_setup_install_linux">Install Okou Node in a terminal on the Linux computer.</string>
+    <string name="computers_setup_login_linux">Run the login command and open the link it prints. Use the same account and workspace as on your phone.</string>
+    <string name="computers_setup_service">Install and start the systemd user service.</string>
+    <string name="computers_setup_foreground">Without a systemd user service, run this instead and keep the terminal open.</string>
+    <string name="computers_setup_headless">Computers without a graphical desktop offer Remote terminal only.</string>
+    <string name="computers_setup_copy_command">Copy command %1$s</string>
+    <string name="computers_setup_copied">Copied</string>
+    <string name="computers_setup_copy_failed">Couldn’t copy. Try again.</string>
+    <string name="computers_setup_check">Check connection</string>
+    <string name="computers_setup_no_result">No new computer found. Check your workspace and try again.</string>
+    <string name="computers_setup_check_failed">Couldn’t check the connection. Try again.</string>
+    <string name="computers_setup_found">Newly linked computers</string>
     <string name="computers_scope_shared">Shared with me</string>
     <string name="computers_loading">Loading computers</string>
     <string name="computers_refresh_failed">Couldn’t refresh. Showing the last loaded computers.</string>
@@ -70,20 +91,14 @@
     <string name="computers_update_manual_desktop">Update Okou Desktop directly from the app on this computer.</string>
     <string name="computers_update_manual_node">Update Okou Node directly on this computer.</string>
     <string name="computers_agent_access">Agent access</string>
-    <string name="computers_policy_ask">Ask each time</string>
     <string name="computers_policy_stop_and_ask">Stop access and ask each time</string>
-    <string name="computers_policy_allow_always">Allow always</string>
-    <string name="computers_policy_allow_24h">Allow for 24 hours</string>
-    <string name="computers_policy_allow_7d">Allow for 7 days</string>
     <string name="computers_policy_allow_14d">Allow for 14 days</string>
     <string name="computers_policy_allow_30d">Allow for 30 days</string>
-    <string name="computers_policy_allowed_remaining">Allowed · %1$s remaining</string>
     <string name="computers_policy_active">Access active</string>
     <string name="computers_policy_blocked">Blocked</string>
     <string name="computers_policy_block">Block access</string>
     <string name="computers_policy_stop_network">Stop network access</string>
     <string name="computers_sharing">Sharing</string>
-    <string name="computers_sharing_only_me">Only me</string>
     <string name="computers_sharing_organization">Whole organization</string>
     <string name="computers_sharing_specific_members">Specific members</string>
     <string name="computers_sharing_choose_members">Choose members</string>
@@ -94,13 +109,10 @@
     <string name="computers_connections_empty">No connections</string>
     <string name="computers_rename">Rename</string>
     <string name="computers_rename_label">Computer name</string>
-    <string name="computers_rename_required">Enter a name.</string>
     <string name="computers_rename_too_long">Name is too long.</string>
     <string name="computers_delete">Delete computer</string>
     <string name="computers_delete_title">Delete computer?</string>
     <string name="computers_delete_body">Deleting “%1$s” revokes agent access from this workspace.</string>
-    <string name="computers_delete_confirm">Delete</string>
-    <string name="computers_deleting">Deleting…</string>
     <string name="computers_feedback_access_limit">Choose a shorter access duration.</string>
     <string name="computers_feedback_revocation_pending">Still closing previous access. Try again shortly.</string>
     <string name="computers_feedback_policy_failed">Couldn’t save the access policy change.</string>
@@ -129,6 +141,11 @@
     <string name="computer_viewer_end_body">Running commands will stop for everyone who uses this terminal.</string>
     <string name="computer_viewer_shell">Terminal %1$d</string>
     <string name="computer_viewer_missing">This terminal is unavailable.</string>
+    <string name="computer_viewer_displays">Displays</string>
+    <string name="computer_viewer_display">Display %1$d\n%2$d × %3$d</string>
+    <string name="computer_viewer_display_primary">Display %1$d · Primary\n%2$d × %3$d</string>
+    <string name="computer_viewer_display_removed">Display disconnected. Choose another display.</string>
+    <string name="computer_viewer_display_waiting">Waiting for a display…</string>
     <string name="computer_viewer_fullscreen">Fullscreen</string>
     <string name="computer_viewer_exit_fullscreen">Exit fullscreen</string>
     <string name="computer_viewer_fit">Fit to screen</string>

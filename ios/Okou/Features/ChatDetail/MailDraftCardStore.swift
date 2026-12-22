@@ -37,10 +37,10 @@ final class MailDraftCardStore {
   private let readLimit: MailDraftReadLimit
   private let didFail: @MainActor (Error) -> Void
   private let didBeginMutation: @MainActor (MailDraftCardStore) -> Void
-  private let batchReadAdmission: @MainActor () -> Bool
-  // Caller-lifetime bookkeeping: legacy cards remain usable independently of the batch flag.
-  private var hasStandaloneDemand = false
   private var batchOperationActive = false
+  private let gmailReviewEnabled: Computed<Bool>?
+  private var reviewedSend: GmailReviewedSend?
+  var reviewsGmail: Bool { gmailReviewEnabled.map { snapshot(of: $0) } == true }
   private var current: Task<ChatMailDraft?, Error>?
   private var pending: UUID?
   private var operation: Task<Void, Never>?
@@ -64,7 +64,7 @@ final class MailDraftCardStore {
     id: String, client: APIClient, readLimit: MailDraftReadLimit, graph: CCState.Store,
     didFail: @escaping @MainActor (Error) -> Void,
     didBeginMutation: @escaping @MainActor (MailDraftCardStore) -> Void,
-    batchReadAdmission: @escaping @MainActor () -> Bool = { true }
+    gmailReviewEnabled: Computed<Bool>? = nil
   ) {
     self.id = id
     stateStore = graph
@@ -72,7 +72,7 @@ final class MailDraftCardStore {
     self.readLimit = readLimit
     self.didFail = didFail
     self.didBeginMutation = didBeginMutation
-    self.batchReadAdmission = batchReadAdmission
+    self.gmailReviewEnabled = gmailReviewEnabled
     let available = available
     let demand = demand
     let revision = revision
@@ -130,7 +130,7 @@ final class MailDraftCardStore {
 
   private func makeValue() -> Computed<Task<ChatMailDraft?, Error>> {
     Computed { [weak self] get, options in
-      guard let self, !closed, permitsRead, try get(available), try get(demand) else {
+      guard let self, !closed, try get(available), try get(demand) else {
         throw CancellationError()
       }
       _ = try get(revision)
@@ -175,13 +175,9 @@ final class MailDraftCardStore {
     }
   }
 
-  func retainStandaloneDemand() { hasStandaloneDemand = true }
-
-  private var permitsRead: Bool { hasStandaloneDemand || batchReadAdmission() }
-
   /// A cancelled row waiter detaches; only invalidation or owner retirement cancels HTTP.
   func read(refresh: Bool = false) async throws -> ChatMailDraft? {
-    guard isActive, !closed, permitsRead, !Task.isCancelled else { throw CancellationError() }
+    guard isActive, !closed, !Task.isCancelled else { throw CancellationError() }
     let generation = generation
     // A pending confirmed-result presentation is not an HTTP read to coalesce with.
     let replacingConfirmation = try stateStore.get(source) != .remote
@@ -201,7 +197,7 @@ final class MailDraftCardStore {
 
   /// An authoritative invalidation/preflight cannot join a GET begun before that event.
   func readFresh() async throws -> ChatMailDraft? {
-    guard isActive, !closed, permitsRead, !Task.isCancelled else { throw CancellationError() }
+    guard isActive, !closed, !Task.isCancelled else { throw CancellationError() }
     // The initial mutation read is still replaceable. Freeze only once a write may be submitted.
     let canReplaceRead = !isWorking || !requiresReadback
     if canReplaceRead {
@@ -212,6 +208,10 @@ final class MailDraftCardStore {
   }
 
   func invalidate() async {
+    if let reviewedSend, requiresReadback {
+      reviewedSend.invalidate()
+      return
+    }
     guard !isWorking || !requiresReadback else {
       refreshAfterMutation = true
       return
@@ -254,19 +254,19 @@ final class MailDraftCardStore {
   private func reconcileAttempt(
     withStatus status: ChatMailDraft.Status?, clearError: Bool = true
   ) {
-    let rejected = snapshot(of: attempt).sendWasRejected
-    // Observing an in-progress send supersedes even an earlier definite rejection.
-    if rejected, status == .sending {
-      update { $0.sendWasRejected = false }
+    let canRetry = snapshot(of: attempt).canRetryAfterRead
+    // Observing an in-progress send supersedes an earlier confirmed non-send.
+    if canRetry, status == .sending {
+      update { $0.canRetryAfterRead = false }
       return
     }
-    // A surviving draft releases only a known rejection, never an ambiguous send.
+    // A surviving draft releases only a known non-send, never an ambiguous send.
     guard
-      !requiresReadback || rejected || status == .sent || status == .queued || status == .deleted
+      !requiresReadback || canRetry || status == .sent || status == .queued || status == .deleted
     else { return }
     update {
       $0.requiresReadback = false
-      $0.sendWasRejected = false
+      $0.canRetryAfterRead = false
       if clearError { $0.error = nil }
     }
   }
@@ -313,7 +313,7 @@ final class MailDraftCardStore {
     update {
       $0.isWorking = true
       $0.error = nil
-      $0.sendWasRejected = false
+      $0.canRetryAfterRead = false
       $0.requiresReadback = true
     }
     return true
@@ -328,7 +328,7 @@ final class MailDraftCardStore {
     update {
       $0.isWorking = false
       $0.requiresReadback = transition.requiresReadback
-      $0.sendWasRejected = false
+      $0.canRetryAfterRead = false
       $0.error = transition.error
       if transition.incrementSent { $0.sentCount += 1 }
     }
@@ -339,7 +339,7 @@ final class MailDraftCardStore {
     update {
       $0.isWorking = false
       $0.requiresReadback = false
-      $0.sendWasRejected = false
+      $0.canRetryAfterRead = false
       $0.error = message
     }
   }
@@ -349,7 +349,7 @@ final class MailDraftCardStore {
     update {
       $0.isWorking = false
       $0.requiresReadback = true
-      $0.sendWasRejected = false
+      $0.canRetryAfterRead = false
       if let message { $0.error = message }
     }
   }
@@ -371,108 +371,6 @@ final class MailDraftCardStore {
         $0.isCurrent = true
       }
     }
-  }
-
-  func send(
-    onFailure: (@MainActor (Error) -> Void)? = nil,
-    admission: @escaping @MainActor () -> Bool = { true }
-  ) async {
-    await mutate(sending: true, admission: admission, onFailure: onFailure)
-  }
-  func discard(admission: @escaping @MainActor () -> Bool = { true }) async {
-    await mutate(sending: false, admission: admission)
-  }
-
-  private func mutate(
-    sending: Bool, admission: @escaping @MainActor () -> Bool,
-    onFailure: (@MainActor (Error) -> Void)? = nil
-  ) async {
-    guard isActive, !closed, operation == nil, !requiresReadback, !Task.isCancelled, admission()
-    else { return }
-    update {
-      $0.isWorking = true
-      $0.error = nil
-      $0.sendWasRejected = false
-    }
-    let generation = generation
-    let task = Task { @MainActor [weak self] in
-      guard let self else { return }
-      defer {
-        if self.generation == generation {
-          update { $0.isWorking = false }
-          operation = nil
-        }
-      }
-      do {
-        let draft = try await read()
-        try checkOwner(generation)
-        guard let draft, draft.status == .draft, draft.detailAvailable else {
-          throw ChatError.invalidContract("This draft is no longer available.")
-        }
-        if sending
-          && (draft.needsReconnect || (draft.to.isEmpty && draft.cc.isEmpty && draft.bcc.isEmpty))
-        {
-          throw ChatError.invalidContract("Reconnect your mail account and check the recipients.")
-        }
-        // A batch may have been dismissed or disabled while this per-ID read was suspended.
-        guard admission() else { throw CancellationError() }
-        didBeginMutation(self)
-        // Freeze the reviewed baseline while the explicit write owns the transition.
-        // A late read cannot replace either this baseline or the confirmed response.
-        current?.cancel()
-        pending = nil
-        try stateStore.set(confirm, draft)
-        update { $0.requiresReadback = true }
-        if sending {
-          let result = try await client.sendMailDraft(id: id)
-          try checkOwner(generation)
-          current?.cancel()
-          pending = nil
-          try stateStore.set(confirm, result)
-          update {
-            $0.requiresReadback =
-              result.status != .sent && result.status != .queued && result.status != .deleted
-            if result.status == .sent { $0.sentCount += 1 }
-          }
-        } else {
-          try await client.discardMailDraft(id: id)
-          try checkOwner(generation)
-          try await readbackAfterMutation()
-          try checkOwner(generation)
-          update { $0.requiresReadback = false }
-        }
-      } catch is CancellationError {
-      } catch {
-        guard !closed, isActive, self.generation == generation, !Task.isCancelled else { return }
-        // A batch must revoke sibling sends before this failure is presented or read back.
-        onFailure?(error)
-        let failure = MailDraftMutationFailure(error: error, sending: sending)
-        update {
-          $0.error = failure.message
-          if failure.isRateLimited {
-            // Confirmed not accepted by the provider; keep the draft ready for explicit retry
-            // without triggering a GET readback storm while rate-limited.
-            $0.requiresReadback = false
-            $0.sendWasRejected = false
-          } else {
-            $0.sendWasRejected = failure.sendWasRejected
-          }
-        }
-        didFail(error)
-        // Known provider rejection reconciles with a read, never another write.
-        if failure.shouldReconcileRead {
-          do {
-            try await readbackAfterMutation()
-            try checkOwner(generation)
-            let reconciled = try await read()
-            reconcileAttempt(withStatus: reconciled?.status, clearError: false)
-          } catch {}
-        }
-      }
-      await drainInvalidations(generation: generation)
-    }
-    operation = task
-    await task.value
   }
 
   private func drainInvalidations(generation: UUID) async {
@@ -511,6 +409,11 @@ final class MailDraftCardStore {
   }
 
   func deactivate() {
+    if reviewedSend?.awaitingApproval == true {
+      update { $0.requiresReadback = false }
+    }
+    reviewedSend?.dismiss()
+    reviewedSend = nil
     refreshAfterMutation = false
     batchOperationActive = false
     generation = UUID()
@@ -519,7 +422,11 @@ final class MailDraftCardStore {
     pending = nil
     operation?.cancel()
     operation = nil
-    update { $0.isWorking = false }
+    update {
+      $0.isWorking = false
+      $0.isReviewingGmail = false
+      $0.gmailReview = nil
+    }
     do { try stateStore.set(setAvailability, false) } catch { didFail(error) }
   }
 
@@ -559,5 +466,242 @@ final class MailDraftCardStore {
   isolated deinit {
     current?.cancel()
     operation?.cancel()
+  }
+}
+
+extension MailDraftCardStore {
+  func send(
+    reviewed: MailSendTarget? = nil, batchID: String? = nil,
+    onFailure: (@MainActor (Error) -> Void)? = nil,
+    admission: @escaping @MainActor () -> Bool = { true }
+  ) async {
+    let current = snapshot(of: review)
+    let target =
+      reviewed
+      ?? current.effectiveSummary.map {
+        MailSendTarget(id: id, summary: $0, draft: current.draft)
+      }
+    await mutate(
+      action: .send, admission: admission, onFailure: onFailure, target: target, batchID: batchID)
+  }
+  func discard(
+    reviewed: MailSendTarget? = nil, batchID: String? = nil,
+    admission: @escaping @MainActor () -> Bool = { true }
+  ) async {
+    let current = snapshot(of: review)
+    let target =
+      reviewed
+      ?? current.effectiveSummary.map {
+        MailSendTarget(id: id, summary: $0, draft: current.draft)
+      }
+    await mutate(action: .trash, admission: admission, target: target, batchID: batchID)
+  }
+
+  func requestRead(_ draft: ChatMailDraft, batchID: String? = nil) async {
+    guard draft.provider == "gmail", draft.gmailReview == .approval else { return }
+    let target = MailSendTarget(id: id, summary: ChatMailReviewDraft(draft: draft), draft: draft)
+    await mutate(action: .read, admission: { true }, target: target, batchID: batchID)
+  }
+
+  private func mutate(
+    action: ChatGmailAction, admission: @escaping @MainActor () -> Bool,
+    onFailure: (@MainActor (Error) -> Void)? = nil,
+    target: MailSendTarget? = nil, batchID: String? = nil
+  ) async {
+    guard isActive, !closed, operation == nil, !batchOperationActive, !requiresReadback,
+      !Task.isCancelled, admission()
+    else { return }
+    update {
+      $0.isWorking = true
+      $0.error = nil
+      $0.canRetryAfterRead = false
+    }
+    let generation = generation
+    let sending = action == .send
+    let useReview =
+      (target?.summary.provider ?? "gmail") == "gmail"
+      && (reviewsGmail || (!sending && target?.summary.gmailReview != nil))
+    let gmail = useReview ? GmailReviewedSend(batchID: batchID, action: action) : nil
+    reviewedSend = gmail
+    let task = Task { @MainActor [weak self] in
+      guard let self else { return }
+      defer {
+        if self.generation == generation {
+          reviewedSend = nil
+          update {
+            $0.isWorking = false
+            $0.isReviewingGmail = false
+            $0.gmailReview = nil
+          }
+          operation = nil
+        }
+      }
+      do {
+        let refresh =
+          (gmail != nil || (sending && batchID != nil)) && target?.draft?.gmailReview == nil
+        let draft = try await (refresh ? readFresh() : read())
+        guard !Task.isCancelled, isActive, !closed, self.generation == generation else { return }
+        guard
+          let draft = try validated(
+            draft, for: target, action: action,
+            reviewed: gmail != nil || (sending && batchID != nil))
+        else { return }
+        guard gmail?.dismissed != true else { return }
+        // A batch may have been dismissed while this per-ID read was suspended.
+        guard admission() else { throw CancellationError() }
+        if action != .read { didBeginMutation(self) }
+        // Freeze the reviewed baseline while the explicit write owns the transition.
+        // A late read cannot replace either this baseline or the confirmed response.
+        current?.cancel()
+        pending = nil
+        try stateStore.set(confirm, draft)
+        update {
+          $0.isReviewingGmail = gmail != nil
+          $0.requiresReadback = action != .read
+        }
+        if sending || gmail != nil {
+          try await submit(draft, gmail: gmail, generation: generation, admission: admission)
+        } else {
+          try await client.discardMailDraft(id: id)
+          try checkOwner(generation)
+          try await readbackAfterMutation()
+          try checkOwner(generation)
+          update { $0.requiresReadback = false }
+        }
+      } catch is CancellationError {
+      } catch {
+        guard !closed, isActive, self.generation == generation, !Task.isCancelled else { return }
+        // A batch must revoke sibling sends before this failure is presented or read back.
+        onFailure?(error)
+        let failure = MailDraftMutationFailure(
+          error: error, sending: sending, reviewedGmail: gmail != nil)
+        let checkingApproval = gmail?.awaitingApproval == true
+        update {
+          $0.error = checkingApproval ? ChatRequestFailure.message(for: error) : failure.message
+          if failure.isRateLimited || action == .read {
+            // Confirmed not accepted by the provider; keep the draft ready for explicit retry
+            // without triggering a GET readback storm while rate-limited.
+            $0.requiresReadback = false
+            $0.canRetryAfterRead = false
+          } else {
+            $0.canRetryAfterRead =
+              checkingApproval || failure.sendWasRejected
+              || (action == .trash && (error as? APIClientError)?.statusCode == 400)
+          }
+        }
+        didFail(error)
+        // Reconcile uncertain sends with a read. Avoid repeating a failed preflight GET.
+        let reconcile =
+          gmail == nil ? failure.shouldReconcileRead : requiresReadback && !failure.isRateLimited
+        if reconcile {
+          do {
+            try await readbackAfterMutation()
+            try checkOwner(generation)
+            let reconciled = try await read()
+            try checkOwner(generation)
+            reconcileAttempt(withStatus: reconciled?.status, clearError: false)
+          } catch {}
+        }
+      }
+      await drainInvalidations(generation: generation)
+    }
+    operation = task
+    await task.value
+  }
+
+  func choose(_ choice: ChatElicitation.Option, for prompt: GmailSendReview) {
+    guard let reviewedSend, snapshot(of: attempt).gmailReview == prompt,
+      prompt.submitting == nil, let answer = prompt.approval.answer(choice)
+    else { return }
+    guard reviewsGmail || (reviewedSend.action != .send && prompt.draft.gmailReview != nil) else {
+      reviewedSend.dismiss()
+      return
+    }
+    if reviewedSend.choose(answer) {
+      update { $0.gmailReview?.submitting = choice }
+    }
+  }
+
+  func dismissGmailReview(batchID: String? = nil) {
+    guard let reviewedSend, reviewedSend.batchID == batchID else { return }
+    reviewedSend.dismiss()
+  }
+
+  private func validated(
+    _ draft: ChatMailDraft?, for target: MailSendTarget?, action: ChatGmailAction, reviewed: Bool
+  ) throws -> ChatMailDraft? {
+    if action == .read {
+      guard let draft, reviewed, draft.gmailReview == .approval, target?.matches(draft) == true
+      else { return nil }
+      return draft
+    }
+    guard let draft, draft.status == .draft, draft.detailAvailable else {
+      throw ChatError.invalidContract("This draft is no longer available.")
+    }
+    if action == .trash {
+      guard draft.provider == "gmail" && (reviewed || draft.gmailReview != nil) else {
+        return draft
+      }
+      guard reviewedSend != nil, target?.id == id, target?.matches(draft) == true else {
+        update {
+          $0.error = String(localized: "This draft changed. Review it again.", table: "MailBatch")
+        }
+        return nil
+      }
+      return draft
+    }
+    if draft.needsReconnect || (draft.to.isEmpty && draft.cc.isEmpty && draft.bcc.isEmpty) {
+      throw ChatError.invalidContract("Reconnect your mail account and check the recipients.")
+    }
+    guard reviewed else { return draft }
+    guard reviewsGmail, target?.matches(draft) == true, target?.id == id,
+      draft.provider != "gmail" || (reviewedSend != nil && draft.gmailMessageId?.isEmpty == false)
+    else {
+      update { $0.error = String(localized: "This draft changed. Review it before sending.") }
+      return nil
+    }
+    return draft
+  }
+
+  private func submit(
+    _ draft: ChatMailDraft, gmail: GmailReviewedSend?, generation: UUID,
+    admission: @MainActor () -> Bool
+  ) async throws {
+    let result: ChatMailDraft
+    if let gmail {
+      let response = try await gmail.perform(
+        id: id, draft: draft, client: client,
+        admitted: {
+          (self.reviewsGmail || (gmail.action != .send && draft.gmailReview != nil)) && admission()
+        },
+        present: { review in self.update { $0.gmailReview = review } })
+      try checkOwner(generation)
+      switch response {
+      case .declined:
+        update { $0.requiresReadback = false }
+        return
+      case .changed(let latest):
+        try stateStore.set(confirm, latest)
+        update {
+          $0.requiresReadback = latest?.status == .sending
+          $0.error = String(localized: "This draft changed. Review it again.", table: "MailBatch")
+        }
+        return
+      case .updated(let updated):
+        result = updated
+      }
+    } else {
+      result = try await client.sendMailDraft(id: id)
+      try checkOwner(generation)
+    }
+    current?.cancel()
+    pending = nil
+    try stateStore.set(confirm, result)
+    update {
+      $0.requiresReadback =
+        gmail?.action != .read && result.status != .sent && result.status != .queued
+        && result.status != .deleted
+      if gmail?.action != .read && result.status == .sent { $0.sentCount += 1 }
+    }
   }
 }

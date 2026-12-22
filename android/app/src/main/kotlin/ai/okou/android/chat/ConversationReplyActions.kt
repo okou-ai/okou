@@ -104,6 +104,7 @@ internal data class ResolvedTurnActions(
     val copyReply: List<HistoryMessage> = emptyList(),
     val shareReplyId: String? = null,
     val forkMessage: HistoryMessage? = null,
+    val feedback: ReplyFeedback? = null,
     val usageRunId: String? = null,
     val usageResult: RunUsageResult? = null,
 ) {
@@ -125,6 +126,7 @@ internal data class ResolvedTurnActions(
                 activeCopyReply != null ||
                 shareReplyId != null ||
                 forkMessage != null ||
+                feedback != null ||
                 credits != null ||
                 waitingForUsage
 }
@@ -138,6 +140,8 @@ internal fun resolveTurnActions(
     shareSelectionActive: Boolean,
     canShareReply: Boolean,
     canForkReply: Boolean,
+    ratingModel: ResponseFeedbackModel? = null,
+    ratings: ResponseFeedbackState? = null,
 ): ResolvedTurnActions? {
     if (shareSelectionActive) return null
     val turnActions = row.turnActions ?: return null
@@ -158,11 +162,24 @@ internal fun resolveTurnActions(
     val forkMessage = if (canForkReply) reply?.forkMessage else null
     val usageRunId = usageAnchors[row.key]
     val usageResult = usageRunId?.let { usageResults[it] }
+    val run = turnActions.runId
+    val feedback =
+        if (
+            turnActions.latestResponse &&
+                run != null &&
+                transcript != null &&
+                run in transcript.responseRunIds &&
+                ratingModel != null &&
+                ratings != null
+        ) {
+            ReplyFeedback(run, ratings, ratingModel)
+        } else null
     return ResolvedTurnActions(
         debugRunId = debugRunId,
         copyReply = reply?.results.orEmpty(),
         shareReplyId = shareReplyId,
         forkMessage = forkMessage,
+        feedback = feedback,
         usageRunId = usageRunId,
         usageResult = usageResult,
     )
@@ -171,8 +188,10 @@ internal fun resolveTurnActions(
 @Composable
 internal fun ConversationReplyActions(
     actions: ResolvedTurnActions,
+    optionsText: () -> OptionsText? = { null },
     artifacts: ChatArtifactActions? = null,
     onCopyFeedback: (CopyFeedbackNotice) -> Unit = {},
+    canInvoke: () -> Boolean = { true },
     onShare: (String) -> Boolean = { false },
     shareOpened: Boolean = false,
     onFork: (HistoryMessage) -> Boolean = { false },
@@ -254,6 +273,7 @@ internal fun ConversationReplyActions(
                 ReplyIconButton(
                     UiR.drawable.okou_ic_monitoring,
                     R.string.conversation_view_run_logs,
+                    canInvoke,
                 ) {
                     if (!openWebLink(context, runDebugUrl(currentDebugRunId))) {
                         currentBrowserUnavailable?.invoke()
@@ -270,9 +290,19 @@ internal fun ConversationReplyActions(
                 ReplyIconButton(
                     UiR.drawable.okou_ic_content_copy,
                     R.string.conversation_copy_reply,
+                    canInvoke,
                 ) {
                     copyJob.launch(scope) {
-                        val text = copy.copyText(imageLabel, artifacts, timeFormat)
+                        val text = copy.copyText(imageLabel, artifacts, timeFormat, optionsText())
+                        if (text.isEmpty()) {
+                            currentOnCopyFeedback(
+                                CopyFeedbackNotice(
+                                    R.string.conversation_reply_copy_failed,
+                                    isError = true,
+                                ),
+                            )
+                            return@launch
+                        }
                         clipboard
                             .copyPlainTextWithFeedback(
                                 text,
@@ -287,6 +317,7 @@ internal fun ConversationReplyActions(
                 ReplyIconButton(
                     UiR.drawable.okou_ic_share,
                     R.string.conversation_share_reply,
+                    canInvoke,
                     Modifier.focusRequester(shareFocus).onFocusChanged {
                         if (it.isFocused) focused = ReplyPanel.Share
                         else if (focused == ReplyPanel.Share) focused = null
@@ -301,6 +332,7 @@ internal fun ConversationReplyActions(
                 ReplyIconButton(
                     R.drawable.ic_fork_right,
                     R.string.conversation_fork_here,
+                    canInvoke,
                     Modifier.focusRequester(forkFocus).onFocusChanged {
                         if (it.isFocused) focused = ReplyPanel.Fork
                         else if (focused == ReplyPanel.Fork) focused = null
@@ -311,13 +343,15 @@ internal fun ConversationReplyActions(
                     if (onFork(forkTarget) && restore) returnFocus = ReplyPanel.Fork
                 }
             }
+            actions.feedback?.let { ReplyFeedbackButtons(it, active, canInvoke) }
             val usageTextStyle =
                 MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum")
             if (credits != null) {
-                val label = stringResource(R.string.conversation_credit_usage)
+                val label = stringResource(UiR.string.okou_credit_usage)
                 val total = formatRunCredits(credits)
                 TextButton(
                     onClick = {
+                        if (!canInvoke()) return@TextButton
                         if (
                             focused == ReplyPanel.Usage && inputMode.inputMode == InputMode.Keyboard
                         ) {
@@ -381,11 +415,12 @@ internal fun ConversationReplyActions(
 private fun ReplyIconButton(
     @DrawableRes icon: Int,
     @StringRes label: Int,
+    canInvoke: () -> Boolean,
     modifier: Modifier = Modifier,
     onClick: () -> Unit,
 ) {
     IconButton(
-        onClick = onClick,
+        onClick = { if (canInvoke()) onClick() },
         modifier = modifier.size(IconButtonDefaults.extraSmallContainerSize()),
         colors =
             IconButtonDefaults.iconButtonColors(
@@ -404,21 +439,32 @@ internal suspend fun List<HistoryMessage>.copyText(
     imageLabel: String,
     artifacts: ChatArtifactActions?,
     timeFormat: MarkdownTimeFormat?,
+    optionsText: OptionsText? = null,
 ): String =
     withCurrentCopyImages(artifacts) { authorized ->
-        flatMap { it.blocks }
-            .filter {
-                it.kind == HistoryBlockKind.Text || it.kind == HistoryBlockKind.WorkflowRecap
+        flatMap { message ->
+                message.blocks.mapIndexedNotNull { index, block ->
+                    when (block.kind) {
+                        HistoryBlockKind.WorkflowRecap -> block.text
+                        HistoryBlockKind.Text ->
+                            conversationMarkdownForCopy(
+                                    block.text,
+                                    imageLabel,
+                                    authorized,
+                                    timeFormat?.takeIf { block.text.mayContainMarkdownTime() },
+                                    messageKey = optionsText?.let { "${message.id}/$index" },
+                                    optionsText =
+                                        optionsText.takeIf {
+                                            message.role == HistoryRole.Assistant
+                                        },
+                                    streaming = message.streaming,
+                                )
+                                .takeIf { it.isNotEmpty() }
+                        else -> null
+                    }
+                }
             }
-            .joinToString("\n\n") { block ->
-                if (block.kind == HistoryBlockKind.WorkflowRecap) return@joinToString block.text
-                conversationMarkdownForCopy(
-                    block.text,
-                    imageLabel,
-                    authorized,
-                    timeFormat?.takeIf { block.text.mayContainMarkdownTime() },
-                )
-            }
+            .joinToString("\n\n")
     }
 
 internal suspend fun <T> withCurrentCopyImages(

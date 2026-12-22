@@ -100,7 +100,7 @@ class MailAttachmentPreviewTest : MailAppPanelFixture() {
 
     private fun attachmentSummary(typeResId: Int, bytes: Long) =
         compose.activity.getString(
-            UiR.string.artifact_metadata,
+            UiR.string.okou_metadata,
             str(typeResId),
             Formatter.formatShortFileSize(compose.activity, bytes),
         )
@@ -132,14 +132,15 @@ class MailAttachmentPreviewTest : MailAppPanelFixture() {
         block: (Fixture) -> Unit,
     ) =
         withMailFixture(
-            batchEnabled = false,
             draft = draft,
             mount = extraProviders.isEmpty(),
             configure = configure,
             onFinally = onFinally,
         ) { fixture ->
             if (extraProviders.isNotEmpty()) content(fixture, extraProviders = extraProviders)
-            tag("mail-review-card").performClick()
+            val card = hasTestTag("mail-review-card") and hasText(draft.subject)
+            waitExists(card)
+            compose.onNode(card).performClick()
             block(fixture)
         }
 

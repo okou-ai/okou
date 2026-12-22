@@ -7,6 +7,7 @@ import ai.okou.android.artifacts.ArtifactPreviewEdge
 import ai.okou.android.artifacts.ArtifactPreviewMode
 import ai.okou.android.artifacts.ArtifactQuery
 import ai.okou.android.artifacts.previewMode
+import ai.okou.android.artifacts.rememberArtifactPreviewActions
 import ai.okou.android.artifacts.rememberArtifactSaveLauncher
 import ai.okou.android.chat.ChatListUiState
 import ai.okou.android.chat.WorkspaceSearchHeader
@@ -91,6 +92,7 @@ internal fun WorkspaceHubStandalone(
     initialConnectorSlug: String? = null,
     initialConnectorTarget: ConnectorTarget? = initialConnectorSlug?.let(ConnectorTarget::Builtin),
     initialComputerId: String? = null,
+    onNewComputerChat: (suspend (String, String) -> Boolean)? = null,
     currentUserId: String? = null,
     computerLimit: Int? = null,
     isWorkspaceAdmin: Boolean = false,
@@ -313,26 +315,12 @@ internal fun WorkspaceHubStandalone(
         searchState.type == WorkspaceSearchType.All && searchState.keyword.isNotEmpty()
     val computersOpen =
         computersCatalogOpen || computersAllSearchOpen || computersDirectory.deviceId != null
-    DisposableEffect(computers, computersOpen) {
-        if (computersOpen) {
-            computers?.setOpen(
-                open = true,
-                catalogOpen = computersDirectoryVisible,
-            )
-        }
-        onDispose { computers?.setOpen(false) }
-    }
-    LaunchedEffect(computers, computersOpen, computersDirectoryVisible) {
-        if (computersOpen) {
-            computers?.setOpen(
-                open = true,
-                catalogOpen = computersDirectoryVisible,
-            )
-        }
-    }
-    LaunchedEffect(computers, computersOpen, computersDirectory.deviceId) {
-        if (computersOpen) computers?.select(computersDirectory.deviceId)
-    }
+    WorkspaceComputersLifecycle(
+        computers,
+        computersOpen,
+        computersDirectoryVisible,
+        computersDirectory.deviceId,
+    )
 
     var pendingDiscard by remember { mutableStateOf<(() -> Unit)?>(null) }
     var pendingConnectorEditorExit by remember { mutableStateOf<(() -> Unit)?>(null) }
@@ -944,6 +932,7 @@ internal fun WorkspaceHubStandalone(
                             actionsEnabled = actionsEnabled,
                             startupRecovery = startupRecovery,
                             onBack = ::closeComputerDetail,
+                            onNewChat = onNewComputerChat,
                             onDeleted = { deletedId ->
                                 if (computersDirectory.deviceId == deletedId) {
                                     closeComputerDetail()
@@ -968,10 +957,9 @@ internal fun WorkspaceHubStandalone(
                                             ?: ArtifactPreviewMode.Standard,
                                 wide = wide,
                                 saveLauncher = artifactSaveLauncher,
-                                threads = emptyList(),
                                 onBack = ::closeArtifactDetail,
-                                onSource = onSource,
                                 startupRecovery = startupRecovery,
+                                actions = rememberArtifactPreviewActions(onSource = onSource),
                             )
                         }
                         if (selectedId != null) {

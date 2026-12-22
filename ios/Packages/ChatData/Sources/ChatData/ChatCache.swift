@@ -31,47 +31,6 @@ public actor ChatCache {
       .appendingPathComponent(filename)
   }
 
-  /// NSE completion is durable before the alert is released; foreground owns upload.
-  public func savePrefetchReport(_ report: NotificationPrefetchReport) throws {
-    let encoded = try JSONEncoder().encode(report)
-    try withDatabase { database in
-      try database.transaction {
-        let insert = try database.prepare(
-          "INSERT INTO notification_prefetch_reports (report) VALUES (?)")
-        try insert.bind(encoded, at: 1)
-        try insert.run()
-        try database.execute(
-          "DELETE FROM notification_prefetch_reports WHERE id NOT IN (SELECT id FROM notification_prefetch_reports ORDER BY id DESC LIMIT 100)"
-        )
-      }
-    }
-  }
-
-  public func prefetchReports() throws -> [(id: Int, report: NotificationPrefetchReport)] {
-    try withDatabase { database in
-      let query = try database.prepare(
-        "SELECT id, report FROM notification_prefetch_reports ORDER BY id")
-      var reports: [(id: Int, report: NotificationPrefetchReport)] = []
-      while try query.step() {
-        reports.append(
-          (
-            try query.integer(at: 0),
-            try JSONDecoder().decode(
-              NotificationPrefetchReport.self, from: query.blob(at: 1))
-          ))
-      }
-      return reports
-    }
-  }
-
-  public func acknowledgePrefetchReport(_ id: Int) throws {
-    try withDatabase { database in
-      let delete = try database.prepare("DELETE FROM notification_prefetch_reports WHERE id = ?")
-      try delete.bind(id, at: 1)
-      try delete.run()
-    }
-  }
-
   /// Retire this connection even when a completed task still retains its owner.
   /// Later work must create a new scoped cache instead of reopening a retired one.
   public func close() {
@@ -170,10 +129,8 @@ public actor ChatCache {
     try updateIndicatorState { $0.beginRead() }
   }
 
-  func saveIndicators(
-    _ indicators: Indicators, threads: [ChatThread], request: ChatIndicatorsRead
-  ) throws -> Bool {
-    try updateIndicatorState { $0.save(indicators, threads: threads, request: request) }
+  func saveIndicators(_ indicators: Indicators, request: ChatIndicatorsRead) throws -> Bool {
+    try updateIndicatorState { $0.save(indicators, request: request) }
   }
 
   func changeReadState(_ change: ChatReadStateChange, threads: [ChatThread]) throws {
@@ -340,40 +297,23 @@ extension ChatCache {
       try database.transaction { try database.forgetThreadAbsences(ids, confirmed: true) }
     }
   }
-
-  /// Warming needs only the durable cursor, not a replay of every cached message.
 }
 
 extension ChatCache {
   public func loadHistoryCursor(threadID: String, schemaVersion: Int) throws -> ChatCacheCursor? {
-    try withDatabase { database in
-      let query = try database.prepare(
-        "SELECT cursor_event_id, cursor_seq_id FROM histories WHERE thread_id = ? AND schema_version = ?"
-      )
-      try query.bind(threadID, at: 1)
-      try query.bind(schemaVersion, at: 2)
-      guard try query.step() else { return nil }
-      let cursor = ChatCacheCursor(
-        eventID: query.optionalText(at: 0), seqID: try query.integer(at: 1))
-      guard ChatCacheValidation.validHistoryCursor(cursor) else { throw ChatCacheError.corrupt }
-      return cursor
-    }
+    try withDatabase { try $0.historyCursor(threadID: threadID, schemaVersion: schemaVersion) }
   }
 
-  /// Inspect a terminal marker without loading an entire conversation into the NSE.
-  public func containsRun(threadID: String, runID: String) throws -> Bool {
+  func loadHistoryCursorBatch(threadIDs: ArraySlice<String>, schemaVersion: Int) throws
+    -> [String: ChatCacheCursor]
+  {
+    try Task.checkCancellation()
+    // Keep the validated prefix if a later corrupt cursor triggers a database reset and retry.
+    var cursors = [String: ChatCacheCursor](minimumCapacity: threadIDs.count)
     try withDatabase { database in
-      let query = try database.prepare(
-        """
-        SELECT 1 FROM history_rows WHERE thread_id = ?
-          AND json_extract(CAST(data AS TEXT), '$.runId') = ?
-          AND json_extract(CAST(data AS TEXT), '$.eventType') IN ('run.completed', 'run.failed', 'run.cancelled')
-        LIMIT 1
-        """)
-      try query.bind(threadID, at: 1)
-      try query.bind(runID, at: 2)
-      return try query.step()
+      try database.readHistoryCursors(threadIDs, schemaVersion: schemaVersion, into: &cursors)
     }
+    return cursors
   }
 
   public func loadHistory(threadID: String) throws -> CachedChatHistory? {
@@ -611,9 +551,6 @@ extension SQLiteDatabase {
     try execute("PRAGMA journal_mode = WAL")
     try execute("PRAGMA foreign_keys = ON")
     try execute("CREATE TABLE IF NOT EXISTS cache_migrations (id INTEGER PRIMARY KEY)")
-    try execute(
-      "CREATE TABLE IF NOT EXISTS notification_prefetch_reports (id INTEGER PRIMARY KEY AUTOINCREMENT, report BLOB NOT NULL)"
-    )
     // Additive so both the previous App and its NSE can still open this cache.
     try execute(
       "CREATE TABLE IF NOT EXISTS chat_indicators (id INTEGER PRIMARY KEY CHECK (id = 1), state BLOB NOT NULL)"

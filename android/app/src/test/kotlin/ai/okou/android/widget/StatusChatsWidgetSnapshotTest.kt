@@ -56,6 +56,67 @@ class StatusChatsWidgetSnapshotTest {
             body = "Done",
         )
 
+    private fun widgetRow(
+        threadId: String,
+        title: String,
+        state: WidgetChatState = WidgetChatState.Idle,
+        hasDraft: Boolean = false,
+        sortAtMillis: Long = 1_000L,
+        untitled: Boolean = false,
+    ): WidgetChatRow =
+        WidgetChatRow(
+            threadId = threadId,
+            title = title,
+            state = state,
+            hasDraft = hasDraft,
+            sortAtMillis = sortAtMillis,
+            untitled = untitled,
+        )
+
+    private fun widgetSnapshot(
+        unreadCount: Int = 0,
+        workingCount: Int = 0,
+        updatedAtMillis: Long = 1_000L,
+        chats: List<WidgetChatRow> = emptyList(),
+    ): StatusChatsWidgetSnapshot =
+        StatusChatsWidgetSnapshot(
+            userId = "user-a",
+            workspaceId = "org-a",
+            unreadCount = unreadCount,
+            workingCount = workingCount,
+            updatedAtMillis = updatedAtMillis,
+            chats = chats,
+        )
+
+    @Test
+    fun widgetSizeSelectorsMatchStatusChatsAndQuickCaptureBreakpoints() {
+        for ((widthDp, heightDp, expected) in
+            listOf(
+                Triple(0, 0, StatusChatsWidgetSize.SizeList),
+                Triple(110, 110, StatusChatsWidgetSize.Size2x2),
+                Triple(150, 220, StatusChatsWidgetSize.Size2x2),
+                Triple(220, 110, StatusChatsWidgetSize.SizeList),
+                Triple(220, 180, StatusChatsWidgetSize.SizeList),
+                Triple(360, 240, StatusChatsWidgetSize.SizeList),
+            )) {
+            assertEquals(expected, selectStatusChatsWidgetSize(widthDp, heightDp))
+        }
+        for ((widthDp, heightDp, expected) in
+            listOf(
+                Triple(0, 0, QuickCaptureWidgetSize.Size4x1),
+                Triple(110, 40, QuickCaptureWidgetSize.Size2x1),
+                Triple(110, 109, QuickCaptureWidgetSize.Size2x1),
+                Triple(250, 40, QuickCaptureWidgetSize.Size4x1),
+                Triple(250, 109, QuickCaptureWidgetSize.Size4x1),
+                Triple(320, 40, QuickCaptureWidgetSize.Size5x1),
+                Triple(110, 110, QuickCaptureWidgetSize.Size2x2),
+                Triple(220, 110, QuickCaptureWidgetSize.Size4x2),
+                Triple(250, 110, QuickCaptureWidgetSize.Size4x2),
+            )) {
+            assertEquals(expected, selectQuickCaptureWidgetSize(widthDp, heightDp))
+        }
+    }
+
     @Test
     fun projectSnapshotOrdersPriorityChatsComputesFullCountsFlagsDraftsAndCapsAtTwelve() {
         val projects =
@@ -178,19 +239,14 @@ class StatusChatsWidgetSnapshotTest {
         val refreshed = mutableListOf<StatusChatsWidgetSnapshot?>()
         val publisher = publisher(store, onChanged = { refreshed += it })
         val storedOrgA =
-            StatusChatsWidgetSnapshot(
-                userId = "user-a",
-                workspaceId = "org-a",
+            widgetSnapshot(
                 unreadCount = 1,
-                workingCount = 0,
-                updatedAtMillis = 1_000L,
                 chats =
                     listOf(
-                        WidgetChatRow(
-                            threadId = "t-old",
-                            title = "Private org A chat",
+                        widgetRow(
+                            "t-old",
+                            "Private org A chat",
                             state = WidgetChatState.Unread,
-                            hasDraft = false,
                             sortAtMillis = 900L,
                         ),
                     ),
@@ -226,35 +282,20 @@ class StatusChatsWidgetSnapshotTest {
         var clock = 10_000L
         val publisher = publisher(store, onChanged = { lastSnapshot = it }, clock = { clock })
         val initial =
-            StatusChatsWidgetSnapshot(
-                userId = "user-a",
-                workspaceId = "org-a",
-                unreadCount = 0,
+            widgetSnapshot(
                 workingCount = 1,
                 updatedAtMillis = 5_000L,
                 chats =
                     listOf(
-                        WidgetChatRow(
-                            threadId = "t-running",
-                            title = "Build report",
+                        widgetRow(
+                            "t-running",
+                            "Build report",
                             state = WidgetChatState.Working,
                             hasDraft = true,
                             sortAtMillis = 4_000L,
                         ),
-                        WidgetChatRow(
-                            threadId = "t-pinned-old",
-                            title = "Pinned spec",
-                            state = WidgetChatState.Idle,
-                            hasDraft = false,
-                            sortAtMillis = 1_000L,
-                        ),
-                        WidgetChatRow(
-                            threadId = "t-recent-new",
-                            title = "Recent note",
-                            state = WidgetChatState.Idle,
-                            hasDraft = false,
-                            sortAtMillis = 3_000L,
-                        ),
+                        widgetRow("t-pinned-old", "Pinned spec", sortAtMillis = 1_000L),
+                        widgetRow("t-recent-new", "Recent note", sortAtMillis = 3_000L),
                     ),
             )
         store.write(initial)
@@ -311,16 +352,7 @@ class StatusChatsWidgetSnapshotTest {
         assertFalse(publisher.onRunPushReceived(payload()))
         assertEquals(0, refreshes)
 
-        store.write(
-            StatusChatsWidgetSnapshot(
-                userId = "user-a",
-                workspaceId = "org-a",
-                unreadCount = 0,
-                workingCount = 0,
-                updatedAtMillis = 1_000L,
-                chats = emptyList(),
-            ),
-        )
+        store.write(widgetSnapshot())
         assertFalse(publisher.onRunPushReceived(payload(userId = "user-b", workspaceId = "org-a")))
         assertFalse(publisher.onRunPushReceived(payload(userId = "user-a", workspaceId = "org-b")))
         assertEquals(0, refreshes)
@@ -489,26 +521,23 @@ class StatusChatsWidgetSnapshotTest {
     fun dataStorePersistsRoundTripRecoversCorruptFileAndClears() = runTest {
         val file = temp.newFolder().resolve("status-chats-widget.preferences_pb")
         val expected =
-            StatusChatsWidgetSnapshot(
-                userId = "user-a",
-                workspaceId = "org-a",
+            widgetSnapshot(
                 unreadCount = 2,
                 workingCount = 1,
                 updatedAtMillis = 123_456L,
                 chats =
                     listOf(
-                        WidgetChatRow(
-                            threadId = "t1",
-                            title = "Alpha",
+                        widgetRow(
+                            "t1",
+                            "Alpha",
                             state = WidgetChatState.Unread,
                             hasDraft = true,
                             sortAtMillis = 120_000L,
                         ),
-                        WidgetChatRow(
-                            threadId = "t2",
-                            title = "New chat",
+                        widgetRow(
+                            "t2",
+                            "New chat",
                             state = WidgetChatState.Working,
-                            hasDraft = false,
                             sortAtMillis = 121_000L,
                             untitled = true,
                         ),

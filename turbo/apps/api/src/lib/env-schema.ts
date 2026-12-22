@@ -44,7 +44,7 @@ function coreEnvSchema() {
     FAL_KEY: string().min(1).optional(),
     // Validated together at Google workload identity operation boundaries.
     GCP_LLM_PROJECT_ID: string().optional(),
-    GCP_LLM_WORKLOAD_IDENTITY_PROVIDER: string().optional(),
+    GCP_MTLS_WORKLOAD_IDENTITY_PROVIDER: string().optional(),
     GCP_FCM_SERVICE_ACCOUNT_EMAIL: string().optional(),
     GCP_MTLS_CERTIFICATE_CHAIN: string().optional(),
     OKOU_DATA_ROUTER_URL: url().optional(),
@@ -64,6 +64,9 @@ function coreEnvSchema() {
     SENTRY_DSN: url().optional(),
     POSTHOG_KEY: string().min(1).optional(),
     POSTHOG_HOST: httpsOrigin.default("https://j.okou.io"),
+    DESKTOP_UPDATE_MANIFEST_URL: url().default(
+      "https://static.okou.io/desktop-updates/okou/manifest.json",
+    ),
     OKOU_RELAY_ENV: zEnum(["preview", "staging", "production"]).optional(),
     OKOU_RELAY_TOKEN_PRIVATE_KEY: string().min(1).optional(),
     GIT_COMMIT_SHA: string(),
@@ -123,9 +126,6 @@ function serviceEnvSchema() {
     R2_PREFILL_BUCKET_NAME: string().min(1).optional(),
     R2_PREFILL_ACCESS_KEY_ID: string().min(1).optional(),
     R2_PREFILL_SECRET_ACCESS_KEY: string().min(1).optional(),
-    R2_MARKETING_HANDOFF_BUCKET_NAME: string().min(1).optional(),
-    R2_MARKETING_HANDOFF_ACCESS_KEY_ID: string().min(1).optional(),
-    R2_MARKETING_HANDOFF_SECRET_ACCESS_KEY: string().min(1).optional(),
     R2_PRIVATE_ARTIFACTS_BUCKET_NAME: string().min(1).optional(),
     R2_PRIVATE_ARTIFACTS_ACCESS_KEY_ID: string().min(1).optional(),
     R2_PRIVATE_ARTIFACTS_SECRET_ACCESS_KEY: string().min(1).optional(),

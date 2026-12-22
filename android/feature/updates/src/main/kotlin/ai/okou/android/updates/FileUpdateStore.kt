@@ -1,5 +1,6 @@
 package ai.okou.android.updates
 
+import ai.okou.android.api.OkouJson
 import android.util.AtomicFile
 import java.io.File
 import java.io.FileNotFoundException
@@ -8,14 +9,12 @@ import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.SerializationException
-import kotlinx.serialization.json.Json
 
 class FileUpdateStore(
     private val directory: File,
     private val dispatcher: CoroutineDispatcher = Dispatchers.IO,
     private val legacyDirectory: File? = null,
 ) : UpdateStore {
-    private val json = Json { ignoreUnknownKeys = true }
     private val stateFile = directory.resolve("state.json")
     private val backupFile = directory.resolve("state.json.bak")
 
@@ -62,7 +61,7 @@ class FileUpdateStore(
                     length += count
                 }
                 if (length > 131_072) throw IOException("Update state exceeds its limit")
-                json.decodeFromString<UpdateRecord>(bytes.decodeToString(0, length))
+                OkouJson.decodeFromString<UpdateRecord>(bytes.decodeToString(0, length))
             }
         } catch (_: FileNotFoundException) {
             null
@@ -78,7 +77,7 @@ class FileUpdateStore(
         val pending = directory.resolve("state.json.new")
         try {
             pending.outputStream().use { output ->
-                output.write(json.encodeToString(record).toByteArray())
+                output.write(OkouJson.encodeToString(record).toByteArray())
                 output.fd.sync()
             }
             if (!pending.renameTo(stateFile)) throw IOException("Cannot commit update state")

@@ -1,27 +1,14 @@
-import { AsyncLocalStorage } from "node:async_hooks";
 import { randomUUID } from "node:crypto";
-import { channel } from "node:diagnostics_channel";
 import { promisify } from "node:util";
 import { gzip } from "node:zlib";
 import { runnerDispatchResponseSchema } from "@okouai/api-contracts/contracts/runner-dispatch";
 import { getBuildVersion, normalizeBuildCommitSha } from "../../lib/build-info";
 import { env } from "../../lib/env";
-import { currentRequestRuntime } from "../../lib/request-runtime";
-import { singleton } from "../../lib/singleton";
 import { monotonicNow } from "../../lib/time";
 import { safeSync, settleIncludingAbort } from "../utils";
 import type { DirectRunTarget } from "../services/direct-run-ownership.service";
 import type { DirectRunCandidate } from "../services/runner-reuse-preference";
 import { recordSandboxOperation } from "./sandbox-op-log";
-import {
-  currentRunnerDispatchTransport,
-  runnerDispatchHeaderTimings,
-  runnerDispatchPath,
-  runnerDispatchWarmSocketOutcomes,
-  type RunnerDispatchTiming,
-  type RunnerDispatchTransport,
-  type RunnerDispatchWarmOrigin,
-} from "./runner-dispatch-transport";
 
 type RunnerDispatchEncoding = "identity" | "gzip";
 
@@ -33,10 +20,6 @@ const gzipMinBodyBytes = 16 * 1024;
 // Fit typical compressed dispatches in one output chunk to avoid worker resubmissions.
 const gzipOutputChunkBytes = 128 * 1024;
 const gzipAsync = promisify(gzip);
-const dispatchProcessId = singleton(() => {
-  return randomUUID();
-});
-
 export function runnerDispatchEncoding(
   bodyBytes: number,
 ): RunnerDispatchEncoding {
@@ -56,73 +39,6 @@ export async function gzipRunnerDispatchBody(body: string, bodyBytes: number) {
     elapsedMs: monotonicNow() - startedAt,
   };
 }
-
-interface DispatchTransportObservation extends RunnerDispatchTiming {
-  readonly origin: string;
-  readonly path: string;
-  readonly warmCandidate: RunnerDispatchWarmOrigin | undefined;
-}
-
-function diagnosticRecord(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === "object";
-}
-
-const dispatchTransport = singleton(() => {
-  const scope = new AsyncLocalStorage<DispatchTransportObservation>();
-  const requests = new WeakMap<object, DispatchTransportObservation>();
-  const sockets = new WeakMap<object, "first_use" | "reused">();
-
-  channel("undici:request:create").subscribe((event) => {
-    const active = scope.getStore();
-    if (!active || !diagnosticRecord(event)) {
-      return;
-    }
-    const { request } = event;
-    if (
-      diagnosticRecord(request) &&
-      request.method === "POST" &&
-      request.origin === active.origin &&
-      request.path === active.path
-    ) {
-      requests.set(request, active);
-    }
-  });
-  channel("undici:client:connected").subscribe((event) => {
-    if (diagnosticRecord(event) && diagnosticRecord(event.socket)) {
-      sockets.set(event.socket, "first_use");
-    }
-  });
-  channel("undici:client:sendHeaders").subscribe((event) => {
-    if (!diagnosticRecord(event) || !diagnosticRecord(event.socket)) {
-      return;
-    }
-    const connection = sockets.get(event.socket);
-    if (connection !== "reused") {
-      sockets.set(event.socket, "reused");
-    }
-    const active = diagnosticRecord(event.request)
-      ? requests.get(event.request)
-      : undefined;
-    if (active && ++active.sendCount === 1) {
-      active.connection = connection;
-      active.sentHeadersAt = monotonicNow();
-      if (connection === "first_use") {
-        active.warmOriginOutcome = runnerDispatchWarmSocketOutcomes
-          .peek()
-          ?.get(event.socket);
-        const candidate = active.warmCandidate;
-        if (active.warmOriginOutcome === "miss_no_entry" && candidate) {
-          active.warmCandidateState =
-            candidate.origin === active.origin
-              ? candidate.state
-              : "origin_mismatch";
-        }
-      }
-    }
-  });
-
-  return scope;
-});
 
 function definitelyNotConnected(error: unknown): boolean {
   if (!(error instanceof Error)) {
@@ -158,19 +74,6 @@ function dispatchRequestOptions(
       ...(encoding === "gzip" ? { "content-encoding": "gzip" } : {}),
     },
   };
-}
-
-export function warmRunnerDispatchOrigin(
-  hostname: string,
-): RunnerDispatchWarmOrigin | undefined {
-  const warmOrigin = currentRunnerDispatchTransport()?.warmOrigin;
-  if (!warmOrigin) {
-    return;
-  }
-  const warmed = safeSync(() => {
-    return warmOrigin(`https://${hostname}`);
-  });
-  return "ok" in warmed ? warmed.ok : undefined;
 }
 
 export type RunnerDispatchOfferEncodeSource =
@@ -223,32 +126,7 @@ interface RunnerDispatchPost {
   readonly timeoutMs: number;
   readonly firstRankedTarget: boolean;
   readonly preparationTiming: RunnerDispatchPreparationTiming | undefined;
-  readonly warmCandidate: RunnerDispatchWarmOrigin | undefined;
   readonly resolveFirstPostHandoff: (() => void) | undefined;
-}
-
-function observeDispatchPool(
-  transport: RunnerDispatchTransport | undefined,
-  origin: string,
-) {
-  const snapshot = safeSync(() => {
-    return transport?.poolStats?.(origin);
-  });
-  return "ok" in snapshot ? snapshot.ok : undefined;
-}
-
-function dispatchPoolDimensions(
-  transport: RunnerDispatchTransport | undefined,
-  origin: string,
-) {
-  const stats = transport?.poolStats?.(origin);
-  return (
-    stats && {
-      api_dispatch_pool: "retained_http1",
-      api_dispatch_pool_connected: stats.connected,
-      api_dispatch_pool_pending: stats.pending,
-    }
-  );
 }
 
 function dispatchPreferenceDimensions({
@@ -270,19 +148,6 @@ function dispatchPreferenceDimensions({
   };
 }
 
-function dispatchSocketDimensions(timing: RunnerDispatchTiming) {
-  if (timing.sendCount !== 1) {
-    return { api_socket_use: "unknown" };
-  }
-  return {
-    api_socket_use: timing.connection ?? "unknown",
-    ...(timing.warmOriginOutcome !== undefined && {
-      api_warm_origin_outcome: timing.warmOriginOutcome,
-      api_warm_candidate_state: timing.warmCandidateState,
-    }),
-  };
-}
-
 /** A failed response is never made into evidence against an earlier attempt. */
 export async function postRunnerDispatch(
   args: RunnerDispatchPost,
@@ -297,34 +162,18 @@ export async function postRunnerDispatch(
   let httpStatus: number | undefined;
   let observation: DispatchObservation | undefined;
   const startedAt = monotonicNow();
-  const origin = `https://${target.hostname}`;
-  const path = runnerDispatchPath(target.runnerId, runId);
-  const transport: DispatchTransportObservation = {
-    origin,
-    path,
-    warmCandidate: args.warmCandidate,
-    sendCount: 0,
-  };
-  const requestTransport = currentRunnerDispatchTransport();
+  const url = `https://${target.hostname}/runners/${target.runnerId}/control/runs/${runId}/dispatch`;
   return await (async () => {
     const deadline = AbortSignal.any([
       signal,
       AbortSignal.timeout(Math.max(1, Math.ceil(timeoutMs))),
     ]);
-    const url = origin + path;
-    const dispatch = () => {
-      const request = requestTransport?.request ?? fetch;
-      transport.poolAtStart = observeDispatchPool(requestTransport, origin);
-      return request(url, {
+    const fetched = await settleIncludingAbort(() => {
+      const response = fetch(url, {
         ...dispatchRequestOptions(serviceToken, encoding, attemptId),
         body,
         signal: deadline,
       });
-    };
-    const fetched = await settleIncludingAbort(() => {
-      const response = currentRequestRuntime()
-        ? dispatch()
-        : dispatchTransport().run(transport, dispatch);
       args.resolveFirstPostHandoff?.();
       return response;
     });
@@ -350,7 +199,6 @@ export async function postRunnerDispatch(
     const attemptElapsedMs = monotonicNow() - startedAt;
     // Telemetry is optional even after the Runner has taken custody.
     safeSync(() => {
-      const poolAtStart = transport.poolAtStart;
       recordSandboxOperation({
         sandboxType: "runner",
         actionType: "api_dispatch_runner_post",
@@ -372,16 +220,6 @@ export async function postRunnerDispatch(
           first_ranked_target: args.firstRankedTarget,
           ...dispatchPreferenceDimensions(args),
           ...dispatchPreparationDimensions(args.preparationTiming, startedAt),
-          ...dispatchSocketDimensions(transport),
-          ...runnerDispatchHeaderTimings(transport, startedAt),
-          ...dispatchPoolDimensions(requestTransport, origin),
-          ...(poolAtStart && {
-            api_dispatch_process_id: dispatchProcessId(),
-            runner_hostname: target.hostname,
-            api_dispatch_pool_connected_at_start: poolAtStart.connected,
-            api_dispatch_pool_free_at_start: poolAtStart.free,
-            api_dispatch_pool_pending_at_start: poolAtStart.pending,
-          }),
           response_headers_ms: responseHeadersMs,
           http_status: httpStatus,
           dispatch_outcome:

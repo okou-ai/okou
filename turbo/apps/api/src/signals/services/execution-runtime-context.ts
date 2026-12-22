@@ -9,7 +9,6 @@ import {
   type ImageModel,
 } from "@okouai/core/image-model-catalog";
 import { command } from "ccstate";
-import { monotonicNow } from "../../lib/time";
 import { joinAllInOrder } from "../utils";
 import { billableFirewallsForPermissions } from "./built-in-route-pricing";
 import {
@@ -85,12 +84,7 @@ function executionPlatform({ run, facts }: ExecutionInput) {
       ...(facts.nodeAccess &&
       run.triggerSource &&
       sandboxNodeSources.includes(run.triggerSource)
-        ? {
-            OKOU_SANDBOX_NODE: "1",
-            // Runner 0.277.0 needs this selector to start a Thread endpoint.
-            // Remove after selector-dependent owners and rollback targets retire.
-            OKOU_THREAD_NODE: "1",
-          }
+        ? { OKOU_SANDBOX_NODE: "1" }
         : {}),
       ...(facts.runContext ? { OKOU_RUN_CONTEXT: facts.runContext } : {}),
       ...runPlatformEnvironment(run),
@@ -228,7 +222,6 @@ export const prepareExecutionRuntimeContext$ = command(
           return {
             context: preparedExecutionContextSchema.parse(prepared),
             storageCacheWrites: memory.cacheWrites,
-            readyAt: monotonicNow(),
           };
         })(),
         resources.networkPolicyInputs,
@@ -242,7 +235,6 @@ export const prepareExecutionRuntimeContext$ = command(
         networkPolicy.inputs && facts.workspaceMcpOnly
           ? { ...networkPolicy.inputs, workspaceMcpOnly: true }
           : networkPolicy.inputs,
-      networkPolicyTiming: networkPolicy.timing,
     };
   },
 );

@@ -75,43 +75,6 @@
         }
       }
     },
-    "Action required": {
-      "localizations": {
-        "de": {
-          "stringUnit": { "state": "translated", "value": "Eingabe erforderlich" }
-        },
-        "es": {
-          "stringUnit": { "state": "translated", "value": "Acción requerida" }
-        },
-        "fr": {
-          "stringUnit": { "state": "translated", "value": "Action requise" }
-        },
-        "hi": {
-          "stringUnit": { "state": "translated", "value": "कार्रवाई आवश्यक है" }
-        },
-        "id": {
-          "stringUnit": { "state": "translated", "value": "Tindakan diperlukan" }
-        },
-        "it": {
-          "stringUnit": { "state": "translated", "value": "Azione richiesta" }
-        },
-        "ja": {
-          "stringUnit": { "state": "translated", "value": "入力が必要です" }
-        },
-        "ko": {
-          "stringUnit": { "state": "translated", "value": "조치 필요" }
-        },
-        "pt-BR": {
-          "stringUnit": { "state": "translated", "value": "Ação necessária" }
-        },
-        "zh-Hans": {
-          "stringUnit": { "state": "translated", "value": "需要操作" }
-        },
-        "zh-Hant": {
-          "stringUnit": { "state": "translated", "value": "需要操作" }
-        }
-      }
-    },
     "Couldn’t load draft": {
       "extractionState": "manual",
       "localizations": {
@@ -450,6 +413,86 @@
         },
         "zh-Hant": {
           "stringUnit": { "state": "translated", "value": "來源" }
+        }
+      }
+    },
+    "Batch email": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": { "state": "translated", "value": "批量邮件" }
+        },
+        "zh-Hant": {
+          "stringUnit": { "state": "translated", "value": "批次郵件" }
+        }
+      }
+    },
+    "Bounced": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": { "state": "translated", "value": "已退信" }
+        },
+        "zh-Hant": {
+          "stringUnit": { "state": "translated", "value": "已退信" }
+        }
+      }
+    },
+    "Check draft status": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": { "state": "translated", "value": "查看草稿状态" }
+        },
+        "zh-Hant": {
+          "stringUnit": { "state": "translated", "value": "查看草稿狀態" }
+        }
+      }
+    },
+    "Email batch unavailable": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": { "state": "translated", "value": "这批邮件暂不可用" }
+        },
+        "zh-Hant": {
+          "stringUnit": { "state": "translated", "value": "這批郵件暫時無法使用" }
+        }
+      }
+    },
+    "Loading emails…": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": { "state": "translated", "value": "正在加载邮件…" }
+        },
+        "zh-Hant": {
+          "stringUnit": { "state": "translated", "value": "正在載入郵件…" }
+        }
+      }
+    },
+    "Queued": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": { "state": "translated", "value": "排队中" }
+        },
+        "zh-Hant": {
+          "stringUnit": { "state": "translated", "value": "排隊中" }
+        }
+      }
+    },
+    "Tap to try again": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": { "state": "translated", "value": "轻点重试" }
+        },
+        "zh-Hant": {
+          "stringUnit": { "state": "translated", "value": "點一下重試" }
+        }
+      }
+    },
+    "View details to try again": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": { "state": "translated", "value": "打开详情重试" }
+        },
+        "zh-Hant": {
+          "stringUnit": { "state": "translated", "value": "開啟詳細資料以重試" }
         }
       }
     },
@@ -1449,6 +1492,43 @@
         },
         "zh-Hant": {
           "stringUnit": { "state": "translated", "value": "已過期" }
+        }
+      }
+    },
+    "Use": {
+      "localizations": {
+        "de": {
+          "stringUnit": { "state": "translated", "value": "Verwenden" }
+        },
+        "es": {
+          "stringUnit": { "state": "translated", "value": "Usar" }
+        },
+        "fr": {
+          "stringUnit": { "state": "translated", "value": "Utiliser" }
+        },
+        "hi": {
+          "stringUnit": { "state": "translated", "value": "उपयोग करें" }
+        },
+        "id": {
+          "stringUnit": { "state": "translated", "value": "Gunakan" }
+        },
+        "it": {
+          "stringUnit": { "state": "translated", "value": "Usa" }
+        },
+        "ja": {
+          "stringUnit": { "state": "translated", "value": "使う" }
+        },
+        "ko": {
+          "stringUnit": { "state": "translated", "value": "사용" }
+        },
+        "pt-BR": {
+          "stringUnit": { "state": "translated", "value": "Usar" }
+        },
+        "zh-Hans": {
+          "stringUnit": { "state": "translated", "value": "使用" }
+        },
+        "zh-Hant": {
+          "stringUnit": { "state": "translated", "value": "使用" }
         }
       }
     },

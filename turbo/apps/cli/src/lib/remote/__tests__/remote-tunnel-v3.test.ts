@@ -169,51 +169,62 @@ describe("CLI Tunnel v3 native QUIC", () => {
     expect(grants).toBe(2);
   });
 
-  it("keeps the current ticket and stops renewing when reauthorization is denied", async () => {
-    const session = makeFakeSession(
-      ["svc:control"],
-      "standalone",
-      Math.floor(Date.now() / 1000) + 61,
-    );
-    const log = vi.fn();
-    let grants = 0;
-    server.use(
-      http.post(CONNECT_V3_URL, () => {
-        grants += 1;
-        return HttpResponse.json({
-          service: "control",
-          ticket: `ticket-${grants}`,
-          ticketExp: Math.floor(Date.now() / 1000) + 61,
-          target: {
-            nodeId: NODE_ID,
-            endpointId: ENDPOINT_ID,
-            relayUrls: ["https://wnam.relay.okou.site"],
-            relayToken: "okr1.cli-payload.sig",
-            directAddrs: [],
-          },
-        });
-      }),
-    );
-    vi.mocked(session.reauth).mockRejectedValue(new Error("access denied"));
-    tunnel = await openCliTunnel({
-      service: "control",
-      connectionId: CONNECTION_ID,
-      services: ["svc:exec"],
-      dialV3: vi.fn<IrohV3Dial>().mockResolvedValue(session),
-      log,
-    });
+  it.each(["svc:exec", "svc:chrome"] as const)(
+    "stops renewal for %s on denial and releases Chrome immediately",
+    async (service) => {
+      const session = makeFakeSession(
+        ["svc:control"],
+        service === "svc:chrome" ? "desktop" : "standalone",
+        Math.floor(Date.now() / 1000) + 61,
+      );
+      const log = vi.fn();
+      let grants = 0;
+      server.use(
+        http.post(CONNECT_V3_URL, () => {
+          grants += 1;
+          return HttpResponse.json({
+            service: "control",
+            ticket: `ticket-${grants}`,
+            ticketExp: Math.floor(Date.now() / 1000) + 61,
+            target: {
+              nodeId: NODE_ID,
+              endpointId: ENDPOINT_ID,
+              relayUrls: ["https://wnam.relay.okou.site"],
+              relayToken: "okr1.cli-payload.sig",
+              directAddrs: [],
+            },
+          });
+        }),
+      );
+      vi.mocked(session.reauth).mockRejectedValue(new Error("access denied"));
+      tunnel = await openCliTunnel({
+        service: "control",
+        connectionId: CONNECTION_ID,
+        services: [service],
+        dialV3: vi.fn<IrohV3Dial>().mockResolvedValue(session),
+        log,
+      });
 
-    await vi.waitFor(
-      () => {
-        expect(log).toHaveBeenCalledWith(
-          expect.stringContaining("access denied"),
+      await vi.waitFor(
+        () => {
+          expect(log).toHaveBeenCalledWith(
+            expect.stringContaining("access denied"),
+          );
+        },
+        { timeout: 3000 },
+      );
+      expect(session.reauth).toHaveBeenCalledWith("ticket-2");
+      expect(grants).toBe(2);
+      if (service === "svc:chrome") {
+        await expect(session.closed).resolves.toBe(
+          "Chrome authorization ended",
         );
-      },
-      { timeout: 3000 },
-    );
-    expect(session.reauth).toHaveBeenCalledWith("ticket-2");
-    expect(grants).toBe(2);
-  });
+      } else {
+        session.close("Command finished");
+        await expect(session.closed).resolves.toBe("Command finished");
+      }
+    },
+  );
 
   it("retires the expired daemon after a 503 without interrupting its work or unlinking the replacement", async ({
     onTestFinished,
@@ -372,22 +383,71 @@ describe("CLI Tunnel v3 native QUIC", () => {
     expect(dialV3).toHaveBeenCalledTimes(1);
   });
 
-  it("pins the Thread instance and renews concurrent opens on demand", async () => {
+  it.each(["runId", "endpointId"] as const)(
+    "renews concurrent Thread opens once and rejects a changed %s",
+    async (changed) => {
+      vi.stubEnv("OKOU_TOKEN", makeSandboxToken(SOURCE_RUN_ID));
+      const service = "svc:network";
+      const calls: unknown[] = [];
+      server.use(
+        http.post(CONNECT_V3_URL, async ({ request }) => {
+          calls.push([
+            new URL(request.url).searchParams.get("service"),
+            await request.json(),
+          ]);
+          return HttpResponse.json({
+            ticket: "ticket-" + calls.length,
+            ticketExp: Math.floor(Date.now() / 1000) + 60,
+            target: {
+              nodeId: NODE_ID,
+              runId:
+                calls.length > 2 && changed === "runId"
+                  ? randomUUID()
+                  : TARGET_RUN_ID,
+              endpointId:
+                calls.length > 2 && changed === "endpointId"
+                  ? "b".repeat(64)
+                  : ENDPOINT_ID,
+              relayUrls: [],
+              directAddrs: ["127.0.0.1:41234"],
+            },
+          });
+        }),
+      );
+      const session = makeFakeSession([service], "sandbox", 0);
+      const dial = vi.fn<IrohV3Dial>().mockResolvedValue(session);
+      tunnel = await openThreadTunnel(NODE_ID, service, dial);
+      expect(calls).toEqual([
+        ["sandbox", { threadId: NODE_ID, target: service }],
+      ]);
+      expect(dial).toHaveBeenCalledWith(
+        expect.objectContaining({
+          ticket: "ticket-1",
+          expectedNodeId: NODE_ID,
+        }),
+      );
+      await Promise.all([tunnel.beforeOpen?.(), tunnel.beforeOpen?.()]);
+      expect(session.reauth).toHaveBeenCalledWith("ticket-2");
+      await expect(tunnel.beforeOpen?.()).rejects.toThrow(
+        "Thread node changed",
+      );
+      expect(session.reauth).toHaveBeenCalledTimes(1);
+      expect(calls).toEqual(
+        Array(3).fill(["sandbox", { threadId: NODE_ID, target: service }]),
+      );
+    },
+  );
+
+  it("rejects a device Welcome even when the Thread network scope matches", async () => {
     vi.stubEnv("OKOU_TOKEN", makeSandboxToken(SOURCE_RUN_ID));
-    const service = "tcp://127.0.0.1:8080";
-    const calls: unknown[] = [];
     server.use(
-      http.post(CONNECT_V3_URL, async ({ request }) => {
-        calls.push([
-          new URL(request.url).searchParams.get("service"),
-          await request.json(),
-        ]);
+      http.post(CONNECT_V3_URL, () => {
         return HttpResponse.json({
-          ticket: "ticket-" + calls.length,
+          ticket: "thread",
           ticketExp: Math.floor(Date.now() / 1000) + 60,
           target: {
             nodeId: NODE_ID,
-            runId: calls.length > 2 ? randomUUID() : TARGET_RUN_ID,
+            runId: TARGET_RUN_ID,
             endpointId: ENDPOINT_ID,
             relayUrls: [],
             directAddrs: ["127.0.0.1:41234"],
@@ -395,18 +455,12 @@ describe("CLI Tunnel v3 native QUIC", () => {
         });
       }),
     );
-    const session = makeFakeSession([service], "sandbox", 0);
-    const dial = vi.fn<IrohV3Dial>().mockResolvedValue(session);
-    tunnel = await openThreadTunnel(NODE_ID, service, dial);
-    expect(calls).toEqual([
-      ["sandbox", { threadId: NODE_ID, target: service }],
-    ]);
-    expect(dial).toHaveBeenCalledWith(
-      expect.objectContaining({ ticket: "ticket-1", expectedNodeId: NODE_ID }),
-    );
-    await Promise.all([tunnel.beforeOpen?.(), tunnel.beforeOpen?.()]);
-    expect(session.reauth).toHaveBeenCalledWith("ticket-2");
-    await expect(tunnel.beforeOpen?.()).rejects.toThrow("Thread node changed");
-    expect(session.reauth).toHaveBeenCalledTimes(1);
+    const device = makeFakeSession(["svc:network"], "standalone");
+    await expect(
+      openThreadTunnel(NODE_ID, "svc:network", async () => {
+        return device;
+      }),
+    ).rejects.toThrow("Unexpected tunnel service");
+    await expect(device.closed).resolves.toBe("Service negotiation failed");
   });
 });

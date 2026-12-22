@@ -1,4 +1,3 @@
-import ChatData
 import SwiftUI
 import UIKit
 
@@ -45,101 +44,225 @@ struct ComputerTrackpad: View {
   private func finish(_ value: DragGesture.Value) { previous = .zero }
 }
 
-struct ComputerKeys: View {
-  let input: ComputerInput
-  let mode: ChatComputer.Mode
-  let close: () -> Void
-  @State private var control = false
+/// Keyboard events and the accessory belong to the same focus period.
+@MainActor @Observable
+final class ComputerKeyInput {
+  let desktop: ComputerDesktopInput
+  let isMac: Bool
+  private(set) var arrows = false
+  private var active: (() -> Bool)?
 
-  var body: some View {
-    HStack(spacing: OkouSpace.xs) {
-      ScrollView(.horizontal, showsIndicators: false) {
-        HStack(spacing: OkouSpace.xs) {
-          key("Esc", "Escape", "\u{1B}")
-          key("Tab", "Tab", "\t")
-          if mode == .terminal {
-            Button {
-              control.toggle()
-            } label: {
-              Text(verbatim: "Ctrl").padding(.horizontal, OkouSpace.sm)
-                .frame(minHeight: OkouControl.minimumTarget)
-                .background(
-                  control ? OkouColor.primary : OkouColor.nestedFill,
-                  in: RoundedRectangle(cornerRadius: OkouRadius.small))
-            }
-          }
-          key("←", "ArrowLeft", "\u{1B}[D")
-          key("↑", "ArrowUp", "\u{1B}[A")
-          key("↓", "ArrowDown", "\u{1B}[B")
-          key("→", "ArrowRight", "\u{1B}[C")
-        }
-      }
-      Button(action: close) {
-        OkouIcon("chevron-down", size: OkouIconSize.standard)
-          .frame(width: OkouControl.minimumTarget, height: OkouControl.minimumTarget)
-      }
-      .accessibilityLabel(computerText("Hide keyboard"))
-    }
-    .font(.okou(.subheadline).weight(.medium))
-    .padding(.horizontal, OkouSpace.sm)
-    .background {
-      ComputerKeyboard(send: sendInput)
-    }
+  init(desktop: ComputerDesktopInput, isMac: Bool, active: @escaping () -> Bool) {
+    self.desktop = desktop
+    self.isMac = isMac
+    self.active = active
   }
 
-  private func sendInput(_ text: String) {
-    if mode == .desktop {
-      if text == "\u{7F}" { input.send("key", "Backspace") } else { input.send("text", text) }
-    } else if control, text.utf8.count == 1, let ascii = text.uppercased().utf8.first,
-      (64...95).contains(ascii)
-    {
-      input.send("text", String(UnicodeScalar(ascii - 64)))
-      control = false
-    } else {
-      input.send("text", text == "\n" ? "\r" : text)
-    }
+  func toggleArrows() {
+    guard isMac, active?() == true else { return }
+    arrows.toggle()
   }
 
-  private func key(_ label: String, _ desktop: String, _ terminal: String) -> some View {
-    Button {
-      if mode == .desktop { input.send("key", desktop) } else { input.send("text", terminal) }
-    } label: {
-      Text(verbatim: label)
-        .frame(minWidth: OkouControl.minimumTarget, minHeight: OkouControl.minimumTarget)
-        .background(OkouColor.nestedFill, in: RoundedRectangle(cornerRadius: OkouRadius.small))
+  func close() {
+    guard active != nil else { return }
+    active = nil
+    desktop.releaseModifiers()
+  }
+
+  func tap(_ key: DesktopModifier) {
+    guard isMac, active?() == true else { return }
+    desktop.tap(key)
+  }
+
+  func lock(_ key: DesktopModifier) {
+    guard isMac, active?() == true else { return }
+    desktop.lock(key)
+  }
+
+  func release() {
+    guard active?() == true else { return }
+    desktop.releaseModifiers()
+  }
+
+  func shortcut(_ key: String) {
+    guard active?() == true else { return }
+    desktop.key(key)
+  }
+
+  func type(_ text: String, direct: Bool = false) {
+    guard active?() == true else { return }
+    guard direct, isMac, !desktop.modifiers.isEmpty, text.utf8.count == 1,
+      let byte = text.utf8.first
+    else {
+      desktop.text(text)
+      return
+    }
+    switch byte {
+    case 8, 127: desktop.key("Backspace")
+    case 9: desktop.key("Tab")
+    case 10, 13: desktop.key("Enter")
+    case 32...126: desktop.key(text.lowercased())
+    default: desktop.text(text)
     }
   }
 }
 
-/// Do not retain a local transcript of the user's keys.
-private struct ComputerKeyboard: UIViewRepresentable {
-  let send: (String) -> Void
+/// Only an in-progress IME composition needs local storage.
+struct ComputerKeyboard: UIViewRepresentable {
+  let stream: ComputerStream
+  let desktop: ComputerDesktopInput
+  let close: () -> Void
 
   func makeUIView(context: Context) -> Receiver {
-    let receiver = Receiver()
-    receiver.send = send
-    return receiver
+    let isMac = stream.selection.computer.isMac
+    let keys = ComputerKeyInput(desktop: desktop, isMac: isMac) { [weak stream, desktop] in
+      guard let stream else { return false }
+      return stream.acceptsInput && stream.hasVideo && stream.desktop === desktop
+    }
+    return Receiver(keys: keys, close: close)
   }
 
-  func updateUIView(_ view: Receiver, context: Context) { view.send = send }
+  func updateUIView(_ view: Receiver, context: Context) { view.close = close }
+
   static func dismantleUIView(_ view: Receiver, coordinator: Void) {
-    view.resignFirstResponder()
-    view.send = nil
+    view.close = nil
+    view.keys.close()
+    _ = view.resignFirstResponder()
   }
 
-  final class Receiver: UIView, UIKeyInput {
-    var send: ((String) -> Void)?
-    override var canBecomeFirstResponder: Bool { true }
-    var hasText: Bool { true }
-    var autocapitalizationType: UITextAutocapitalizationType = .none
-    var autocorrectionType: UITextAutocorrectionType = .no
-    var smartQuotesType: UITextSmartQuotesType = .no
-    var smartDashesType: UITextSmartDashesType = .no
-    func insertText(_ text: String) { send?(text) }
-    func deleteBackward() { send?("\u{7F}") }
+  final class Receiver: UITextField, UITextFieldDelegate, UITextPasteDelegate {
+    let keys: ComputerKeyInput
+    var close: (() -> Void)?
+    private var composing = false
+    private let bar = UIInputView(
+      frame: CGRect(x: 0, y: 0, width: 0, height: OkouControl.largeHeight),
+      inputViewStyle: .keyboard)
+
+    init(keys: ComputerKeyInput, close: @escaping () -> Void) {
+      self.keys = keys
+      self.close = close
+      super.init(frame: .zero)
+      delegate = self
+      pasteDelegate = self
+      autocapitalizationType = .none
+      autocorrectionType = .no
+      spellCheckingType = .no
+      smartQuotesType = .no
+      smartDashesType = .no
+      smartInsertDeleteType = .no
+      inlinePredictionType = .no
+      textColor = .clear
+      tintColor = .clear
+      isAccessibilityElement = false
+      addTarget(self, action: #selector(commitText), for: .editingChanged)
+      inputAccessoryView = bar
+      bar.autoresizingMask = .flexibleWidth
+      bar.overrideUserInterfaceStyle = .dark
+      bar.backgroundColor = UIColor(OkouColor.background)
+      let content = UIHostingConfiguration {
+        ComputerKeys(
+          keys: keys, close: { [weak self] in _ = self?.resignFirstResponder() },
+          showPanel: { [weak self] show in self?.showPanel(show) })
+      }
+      .margins(.horizontal, 0)
+      .margins(.vertical, OkouSpace.xs)
+      .makeContentView()
+      content.frame = bar.bounds
+      content.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+      bar.addSubview(content)
+    }
+
+    // Match the keyboard height when explicitly switching to navigation.
+    private func showPanel(_ show: Bool) {
+      guard isFirstResponder, let window, show != (inputView != nil) else { return }
+      if show {
+        let edge = bar.convert(bar.bounds, to: window as any UICoordinateSpace).maxY
+        let height = max(OkouControl.minimumTarget * 5, window.bounds.maxY - edge)
+        let content = UIHostingConfiguration { [keys] in ComputerKeyPanel(keys: keys) }
+          .margins(.all, 0)
+          .makeContentView()
+        content.frame = CGRect(x: 0, y: 0, width: bar.bounds.width, height: height)
+        content.autoresizingMask = .flexibleWidth
+        content.overrideUserInterfaceStyle = .dark
+        content.backgroundColor = UIColor(OkouColor.background)
+        inputView = content
+      } else {
+        inputView = nil
+      }
+      reloadInputViews()
+    }
+
+    required init?(coder: NSCoder) { nil }
+    override var undoManager: UndoManager? { nil }
+
+    // Some software keyboards edit the field without calling insertText(_:).
+    // Both paths must classify the input after UIKit finishes composing.
+    override func insertText(_ text: String) {
+      guard markedTextRange != nil else {
+        forward(text)
+        return
+      }
+      composing = true
+      super.insertText(text)
+      commitText()
+    }
+
+    private func forward(_ text: String) {
+      let direct = !composing && UITextInputContext.current()?.isDictationInputExpected != true
+      composing = false
+      keys.type(text, direct: direct)
+    }
+
+    override func deleteBackward() {
+      if markedTextRange != nil {
+        super.deleteBackward()
+      } else {
+        keys.shortcut("Backspace")
+      }
+    }
+
+    func textFieldShouldReturn(_ textField: UITextField) -> Bool {
+      if markedTextRange == nil { keys.shortcut("Enter") }
+      return false
+    }
+
+    override func unmarkText() {
+      if markedTextRange != nil { composing = true }
+      super.unmarkText()
+      commitText()
+    }
+
+    @objc private func commitText() {
+      guard markedTextRange == nil else {
+        composing = true
+        return
+      }
+      guard let text, !text.isEmpty else {
+        composing = false
+        return
+      }
+      forward(text)
+      self.text = ""
+    }
+
+    func textPasteConfigurationSupporting(
+      _ textPasteConfigurationSupporting: any UITextPasteConfigurationSupporting,
+      performPasteOf attributedString: NSAttributedString, to textRange: UITextRange
+    ) -> UITextRange {
+      keys.type(attributedString.string)
+      return textRange
+    }
+
     override func didMoveToWindow() {
       super.didMoveToWindow()
       if window != nil { becomeFirstResponder() }
+    }
+
+    override func resignFirstResponder() -> Bool {
+      guard super.resignFirstResponder() else { return false }
+      keys.close()
+      close?()
+      return true
     }
   }
 }

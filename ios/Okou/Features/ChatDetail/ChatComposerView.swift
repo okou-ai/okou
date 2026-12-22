@@ -82,6 +82,10 @@ private struct ChatComposerContent: View {
   private var models: ChatModelSelectionStore.Presentation? {
     resolvedModels ?? modelSelection?.presentation
   }
+  private var composerComputers: RemoteDeviceResources? {
+    guard models?.canOpenComputersFromComposer == true else { return nil }
+    return connectorSelection?.remoteDevices
+  }
   /// The connector choices' graph value for this render, with the same fallback.
   private var connectors: ComposerConnectorStore.Status {
     resolvedConnectors
@@ -99,6 +103,7 @@ private struct ChatComposerContent: View {
   @State private var sharedFiles: [URL] = []
   @State private var showsFiles = false
   @State private var showsConnectors = false
+  @State private var showsComputers = false
   @State private var showsModels = false
   @State private var selectedPhotos: [PhotosPickerItem] = []
   @State private var showsCamera = false
@@ -108,10 +113,6 @@ private struct ChatComposerContent: View {
   @State private var showsScanner = false
   @State private var sendFeedback = 0
   @State private var stopFeedback = 0
-  @State private var acceptFeedback = 0
-  /// Brief post-accept guard so a quick double tap on the shared bottom-right slot
-  /// cannot immediately send the newly inserted follow-up draft.
-  @State private var sendLockedUntil: ContinuousClock.Instant?
   @State private var mountedVoice: ComposerVoiceInputStore?
   @Environment(\.scenePhase) private var scenePhase
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -158,8 +159,8 @@ private struct ChatComposerContent: View {
       || current.draft.document.hasFeedback || showsModels
   }
   private var presentsTool: Bool {
-    showsAddSheet || pendingAdd != nil || showsModels || showsConnectors || showsPhotos
-      || showsFiles || showsCamera || showsScanner
+    showsAddSheet || pendingAdd != nil || showsModels || showsConnectors || showsComputers
+      || showsPhotos || showsFiles || showsCamera || showsScanner
   }
   private var showsStop: Bool { canStop && !hasContent }
   private var voiceActive: Bool {
@@ -177,20 +178,14 @@ private struct ChatComposerContent: View {
     else { return nil }
     return followup
   }
-  private var showsAcceptFollowup: Bool {
-    !showsProgress && !showsStop && visibleFollowup != nil
-  }
 
   var body: some View {
-    VStack(alignment: .leading, spacing: OkouSpace.sm) {
+    ChatComposerLayout(isExpanded: showsEditingLayout, isInset: !writesDirection) {
       composerNotices
+    } input: {
       composerInput
     }
     .animation(reduceMotion ? nil : .easeInOut(duration: 0.22), value: voiceActive)
-    .padding(.horizontal, writesDirection ? 0 : OkouControl.pageInset)
-    .padding(.top, OkouSpace.sm)
-    .padding(.bottom, showsEditingLayout ? OkouSpace.sm : OkouSpace.six)
-    .fixedSize(horizontal: false, vertical: true)
     .background {
       // A picker or active voice input can hide the keyboard. Only the uncovered direction editor
       // owns dismissal, and only after an interactive hide has actually finished.
@@ -207,15 +202,18 @@ private struct ChatComposerContent: View {
     }
     .sensoryFeedback(.impact(weight: .light), trigger: sendFeedback)
     .sensoryFeedback(.impact(weight: .medium), trigger: stopFeedback)
-    .sensoryFeedback(.selection, trigger: acceptFeedback)
     .sensoryFeedback(.error, trigger: error) { _, new in new != nil }
     .onChange(of: connectorSelection.map(ObjectIdentifier.init), initial: true) { _, _ in
       showsConnectors = false
     }
+    .onChange(of: composerComputers.map(ObjectIdentifier.init)) { _, _ in
+      if pendingAdd == .computers { pendingAdd = nil }
+      showsComputers = false
+    }
     .sheet(isPresented: $showsAddSheet, onDismiss: openPendingAdd) {
       ComposerAddSheet(
         attachments: attachments, connectorSelection: connectorSelection,
-        clearDraft: clearDraftAction
+        canOpenComputers: composerComputers != nil, clearDraft: clearDraftAction
       ) { action in
         pendingAdd = action
         showsAddSheet = false
@@ -232,6 +230,18 @@ private struct ChatComposerContent: View {
           .okouSheetBackground()
       }
     }
+    .sheet(isPresented: $showsComputers) {
+      if let resources = composerComputers {
+        NavigationStack {
+          ComputersView(resources: resources, close: { showsComputers = false })
+        }
+        .presentationDragIndicator(.visible)
+        .okouSheetBackground()
+        .onChange(of: resources.viewer.floating?.id) { _, id in
+          if id != nil { showsComputers = false }
+        }
+      }
+    }
     // Model settings decide whether the draft can be sent, so a mounted composer loads them
     // while the reader types; the open composer's model control shows what they resolve to.
     .task(id: modelSelection.map { ObjectIdentifier($0) }) {
@@ -245,7 +255,6 @@ private struct ChatComposerContent: View {
     .onChange(of: ObjectIdentifier(draftState), initial: true) { _, _ in
       mountedVoice?.suspend()
       mountedVoice = draftState.voice
-      sendLockedUntil = nil
     }
     .task(id: scenePhase) {
       guard scenePhase == .active else { return }
@@ -265,12 +274,12 @@ private struct ChatComposerContent: View {
       pendingAdd = nil
       showsAddSheet = false
       showsConnectors = false
+      showsComputers = false
       showsModels = false
       showsCamera = false
       showsScanner = false
       showsPhotos = false
       showsFiles = false
-      sendLockedUntil = nil
     }
     .onDisappear {
       draftState.editor.workflows.dismiss()
@@ -356,16 +365,12 @@ private struct ChatComposerContent: View {
         voiceInput(voice)
       }
       ChatComposerPrimaryAction(
-        showsAcceptFollowup: showsAcceptFollowup,
         showsProgress: showsProgress,
         showsStop: showsStop,
         hasContent: hasContent,
         canPerformPrimaryAction: canPerformPrimaryAction,
         actionSize: actionSize,
         reduceMotion: reduceMotion,
-        accept: {
-          if let followup = visibleFollowup { acceptFollowup(followup) }
-        },
         performPrimary: performPrimaryAction
       )
       .frame(width: actionSize, height: actionSize)
@@ -379,12 +384,6 @@ private struct ChatComposerContent: View {
     .disabled(isBusy || needsUpgrade || voiceActive || !current.canEditVoice)
   }
 
-  private func acceptFollowup(_ prompt: String) {
-    guard showsAcceptFollowup, draftState.editor.acceptFollowup(prompt) else { return }
-    acceptFeedback += 1
-    sendLockedUntil = ContinuousClock.now + .milliseconds(300)
-  }
-
   private func stopRun() async {
     if let stop = configuration.stopRun {
       await stop()
@@ -396,7 +395,6 @@ private struct ChatComposerContent: View {
   private func performPrimaryAction() {
     guard canPerformPrimaryAction else { return }
     let stopsRun = showsStop
-    if !stopsRun, let sendLockedUntil, ContinuousClock.now < sendLockedUntil { return }
     if stopsRun {
       Task {
         stopFeedback += 1
@@ -429,63 +427,7 @@ private struct ChatComposerContent: View {
     case .scan: showsScanner = true
     case .files: showsFiles = true
     case .connectors: showsConnectors = true
-    }
-  }
-}
-
-private struct ChatComposerPrimaryAction: View {
-  let showsAcceptFollowup: Bool
-  let showsProgress: Bool
-  let showsStop: Bool
-  let hasContent: Bool
-  let canPerformPrimaryAction: Bool
-  let actionSize: CGFloat
-  let reduceMotion: Bool
-  let accept: () -> Void
-  let performPrimary: () -> Void
-
-  var body: some View {
-    if showsAcceptFollowup {
-      Button(action: accept) {
-        OkouToolbarIcon("arrow-right-to-line")
-      }
-      .buttonStyle(.bordered)
-      .buttonBorderShape(.circle)
-      .tint(OkouColor.foreground)
-      .accessibilityLabel("Accept suggestion")
-      .accessibilityIdentifier("accept-followup")
-      .frame(width: actionSize, height: actionSize)
-      .contentShape(Circle())
-    } else {
-      Button(action: performPrimary) {
-        Group {
-          if showsProgress {
-            ProgressView()
-              .controlSize(.small)
-              .tint(showsStop ? OkouColor.interruptForeground : OkouColor.primaryForeground)
-          } else if showsStop {
-            OkouIcon("square", size: OkouIconSize.inline)
-          } else {
-            OkouToolbarIcon("arrow-up")
-          }
-        }
-        .font(.okou(size: 16, weight: .semibold))
-        .foregroundStyle(
-          showsStop
-            ? OkouColor.interruptForeground
-            : hasContent ? OkouColor.primaryForeground : OkouColor.mutedForeground)
-      }
-      // A solid fill: the composer under it is already glass.
-      .buttonStyle(.borderedProminent)
-      .buttonBorderShape(.circle)
-      // An empty draft always disables send, so it takes the system's disabled fill.
-      .tint(showsStop ? OkouColor.interrupt : OkouColor.primary)
-      .disabled(!canPerformPrimaryAction)
-      .accessibilityLabel(showsStop ? "Stop" : "Send message")
-      .accessibilityIdentifier(showsStop ? "stop-message" : "send-message")
-      .frame(width: actionSize, height: actionSize)
-      .contentShape(Circle())
-      .animation(reduceMotion ? nil : .easeOut(duration: 0.18), value: hasContent)
+    case .computers: showsComputers = composerComputers != nil
     }
   }
 }

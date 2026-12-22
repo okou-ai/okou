@@ -39,7 +39,6 @@ describe("test-oauth provider URLs", () => {
   beforeEach(() => {
     vi.stubEnv("OKOU_API_BACKEND_URL", undefined);
     vi.stubEnv("APP_URL", undefined);
-    vi.stubEnv("VERCEL_URL", undefined);
   });
 
   afterEach(() => {
@@ -49,9 +48,8 @@ describe("test-oauth provider URLs", () => {
   });
 
   it("uses the API preview alias when the configured URL is a web preview alias", () => {
-    vi.stubEnv("APP_URL", "https://{pr}.vm6.ai");
+    vi.stubEnv("APP_URL", "https://app.okou.ai");
     vi.stubEnv("OKOU_API_BACKEND_URL", "https://pr-12962-www.vm6.ai");
-    vi.stubEnv("VERCEL_URL", "pr-12962-api.vm6.ai");
 
     const authorizationUrl = new URL(
       buildTestOAuthAuthorizationUrl(
@@ -68,38 +66,6 @@ describe("test-oauth provider URLs", () => {
     );
     expect(authorizationUrl.searchParams.get("client_id")).toBe("test-client");
     expect(authorizationUrl.searchParams.get("state")).toBe("state-123");
-  });
-
-  it("uses the API preview alias when only placeholder config and web Vercel URL are available", () => {
-    vi.stubEnv("APP_URL", "https://{pr}.vm6.ai");
-    vi.stubEnv("VERCEL_URL", "pr-12962-www.vm6.ai");
-
-    const authorizationUrl = new URL(
-      buildTestOAuthAuthorizationUrl(
-        authCodeGrant(),
-        "test-client",
-        "https://app.okou.ai/callback",
-        "state-123",
-      ),
-    );
-
-    expect(authorizationUrl.origin).toBe("https://pr-12962-api.vm6.ai");
-  });
-
-  it("uses the current deployment URL when the API URL is a PR placeholder", () => {
-    vi.stubEnv("OKOU_API_BACKEND_URL", "https://{pr}.vm6.ai");
-    vi.stubEnv("VERCEL_URL", "pr-12962-api.vm6.ai");
-
-    const authorizationUrl = new URL(
-      buildTestOAuthAuthorizationUrl(
-        authCodeGrant(),
-        "test-client",
-        "https://app.okou.ai/callback",
-        "state-123",
-      ),
-    );
-
-    expect(authorizationUrl.origin).toBe("https://pr-12962-api.vm6.ai");
   });
 
   it("sends both Vercel and internal preview bypass headers on refresh", async () => {
@@ -138,9 +104,9 @@ describe("test-oauth provider URLs", () => {
     );
   });
 
-  it("keeps a concrete configured app URL ahead of VERCEL_URL", () => {
+  it("uses the configured app URL when the API URL is a placeholder", () => {
+    vi.stubEnv("OKOU_API_BACKEND_URL", "https://{pr}.vm6.ai");
     vi.stubEnv("APP_URL", "https://app.okou.ai");
-    vi.stubEnv("VERCEL_URL", "pr-12962-www.vm6.ai");
 
     const authorizationUrl = new URL(
       buildTestOAuthAuthorizationUrl(
@@ -167,7 +133,7 @@ describe("test-oauth provider URLs", () => {
     expect(authorizationUrl.origin).toBe("http://localhost:3000");
   });
 
-  it("fails fast when a PR placeholder has no concrete Vercel URL", () => {
+  it("rejects a PR placeholder without a concrete URL", () => {
     vi.stubEnv("APP_URL", "https://{pr}.vm6.ai");
 
     expect(() => {

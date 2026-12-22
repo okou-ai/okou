@@ -32,24 +32,17 @@ import {
 import {
   accessibleTemplatePreviewAssets,
   deleteOwnedUserTemplate$,
-  publishTemplateCatalogChangedSafely,
+  publishTemplateCatalogChangedSafely$,
   resolveCatalogPreviewAssets$,
   templatePreviewAssetsForRow,
-  templateReadAuth,
+  templateAuth,
   visibleUserTemplatesWhere,
-  templateWriteAuth,
   updateOwnedUserTemplateMetadata$,
 } from "../services/template-package.service";
 import { loadUserDisplayNames$ } from "../services/user-profile-directory.service";
 import type { RouteEntry } from "../route-entry";
 
 /** Publishing is done by the reverse run, not by the browser session. */
-const templatePublishAuth = {
-  requireOrganization: true,
-  missingOrganizationStatus: 401,
-  requiredCapability: "user-template:write",
-} as const;
-
 function templateNotFound(templateId: string) {
   return notFound(`User template not found: ${templateId}`);
 }
@@ -166,7 +159,11 @@ const userTemplateSummaryResponse$ = command(
     signal.throwIfAborted();
     const ownerDisplayName = await set(ownerDisplayNameFor$, args.row, signal);
     signal.throwIfAborted();
-    await publishTemplateCatalogChangedSafely(args.organizationVisible, auth);
+    await set(
+      publishTemplateCatalogChangedSafely$,
+      args.organizationVisible,
+      auth,
+    );
     signal.throwIfAborted();
     return {
       status: 200 as const,
@@ -443,7 +440,8 @@ const deleteInner$ = command(async ({ get, set }, signal: AbortSignal) => {
   if (!deleted) {
     return templateNotFound(params.templateId);
   }
-  await publishTemplateCatalogChangedSafely(
+  await set(
+    publishTemplateCatalogChangedSafely$,
     deleted.visibility === "organization",
     auth,
   );
@@ -454,30 +452,30 @@ const deleteInner$ = command(async ({ get, set }, signal: AbortSignal) => {
 export const userTemplatesRoutes: readonly RouteEntry[] = [
   {
     route: userTemplatesContract.publish,
-    handler: authRoute(templatePublishAuth, publishInner$),
+    handler: authRoute(templateAuth, publishInner$),
   },
   {
     route: userTemplatesContract.list,
-    handler: authRoute(templateReadAuth, listInner$),
+    handler: authRoute(templateAuth, listInner$),
   },
   {
     route: userTemplatesContract.get,
-    handler: authRoute(templateReadAuth, getInner$),
+    handler: authRoute(templateAuth, getInner$),
   },
   {
     route: userTemplatesContract.resolvePreviewUrls,
-    handler: authRoute(templateReadAuth, resolvePreviewUrlsInner$),
+    handler: authRoute(templateAuth, resolvePreviewUrlsInner$),
   },
   {
     route: userTemplatesContract.replacePackage,
-    handler: authRoute(templatePublishAuth, replacePackageInner$),
+    handler: authRoute(templateAuth, replacePackageInner$),
   },
   {
     route: userTemplatesContract.update,
-    handler: authRoute(templateWriteAuth, updateInner$),
+    handler: authRoute(templateAuth, updateInner$),
   },
   {
     route: userTemplatesContract.delete,
-    handler: authRoute(templateWriteAuth, deleteInner$),
+    handler: authRoute(templateAuth, deleteInner$),
   },
 ];

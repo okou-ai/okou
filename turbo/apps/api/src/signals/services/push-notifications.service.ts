@@ -1,9 +1,13 @@
 import { command } from "ccstate";
-import { recordIosNotificationFact } from "./ios-notification-telemetry";
 import { androidPushRegistrations } from "@okouai/db/schema/android-push-registration";
 import { iosPushRegistrations } from "@okouai/db/schema/ios-push-registration";
-import { hasApnsConfiguration, sendApnsNotification } from "../external/apns";
-import { hasFcmConfiguration, sendFcmNotification } from "../external/fcm";
+import {
+  ApnsRequestError,
+  hasApnsConfiguration,
+  sendApnsNotification$,
+} from "../external/apns";
+import { hasFcmConfiguration, sendFcmNotification$ } from "../external/fcm";
+import type { DeliveryTokens } from "../external/provider-response-cache";
 import {
   isActiveNativePushSession$,
   isClerkSessionCheckUnavailable,
@@ -18,7 +22,7 @@ import { pgIntegerDecoder } from "../../lib/db-structured-result";
 import { env, optionalEnv } from "../../lib/env";
 import { logger } from "../../lib/log";
 import { db$, writeDb$ } from "../external/db";
-import { isUserInForeground } from "../external/realtime";
+import { isUserInForeground$ } from "../external/realtime";
 import { settle } from "../utils";
 import { unreadIosNotificationThreadCondition } from "./ios-notification-query";
 
@@ -197,7 +201,8 @@ const sendWebPushTargets$ = command(
     signal: AbortSignal,
   ): Promise<void> => {
     // Web presence is scoped to the notification's org and only gates Web Push.
-    const foreground = await isUserInForeground(
+    const foreground = await set(
+      isUserInForeground$,
       args.userId,
       args.orgId,
       signal,
@@ -353,6 +358,7 @@ export const sendUserPushNotifications$ = command(
     signal.throwIfAborted();
     const androidDelivery =
       targets.android.length > 0 ? androidRunNotification(args) : null;
+    const tokens: DeliveryTokens = new Map();
     const deliveries = await Promise.allSettled([
       // Native clients own foreground presentation; Web presence must not suppress their alerts.
       ...targets.ios.map((subscription, index) => {
@@ -360,6 +366,7 @@ export const sendUserPushNotifications$ = command(
           deliverNativePushRegistration$,
           {
             platform: "iOS",
+            tokens,
             args: nativeRunNotification(args, unreadCounts[index]),
             subscription,
           },
@@ -370,7 +377,12 @@ export const sendUserPushNotifications$ = command(
         ? targets.android.map((subscription) => {
             return set(
               deliverNativePushRegistration$,
-              { platform: "Android", args: androidDelivery, subscription },
+              {
+                platform: "Android",
+                tokens,
+                args: androidDelivery,
+                subscription,
+              },
               signal,
             );
           })
@@ -433,6 +445,7 @@ export const synchronizeUserPushBadge$ = command(
       subscriptions.map(iosBadgeCutoff),
       signal,
     );
+    const tokens: DeliveryTokens = new Map();
     await Promise.all(
       subscriptions.map((subscription) => {
         const unreadCount =
@@ -444,7 +457,7 @@ export const synchronizeUserPushBadge$ = command(
         };
         return set(
           deliverNativePushRegistration$,
-          { platform: "iOS", args: badge, subscription },
+          { platform: "iOS", tokens, args: badge, subscription },
           signal,
         );
       }),
@@ -455,11 +468,13 @@ export const synchronizeUserPushBadge$ = command(
 type NativePushTarget =
   | {
       readonly platform: "iOS";
+      readonly tokens: DeliveryTokens;
       readonly args: NativePushDelivery;
       readonly subscription: typeof iosPushRegistrations.$inferSelect;
     }
   | {
       readonly platform: "Android";
+      readonly tokens: DeliveryTokens;
       readonly args: AndroidPushDelivery;
       readonly subscription: typeof androidPushRegistrations.$inferSelect;
     };
@@ -521,45 +536,53 @@ const isCurrentNativePushRegistration$ = command(
   },
 );
 
-async function dispatchNativePushProvider(
-  target: NativePushTarget,
-  signal: AbortSignal,
-): Promise<NativePushProviderDelivery> {
-  if (target.platform === "iOS") {
-    const { status, reason } = await sendApnsNotification(
+const dispatchNativePushProvider$ = command(
+  async (
+    { set },
+    target: NativePushTarget,
+    signal: AbortSignal,
+  ): Promise<NativePushProviderDelivery> => {
+    if (target.platform === "iOS") {
+      const { status, reason } = await set(
+        sendApnsNotification$,
+        {
+          environment: target.subscription.environment,
+          deviceToken: target.subscription.deviceToken,
+          notificationId: target.args.notificationId,
+          payload: target.args.payload,
+          tokens: target.tokens,
+        },
+        signal,
+      );
+      if (
+        (status === 410 &&
+          (reason === "Unregistered" || reason === "ExpiredToken")) ||
+        (status === 400 &&
+          (reason === "BadDeviceToken" || reason === "DeviceTokenNotForTopic"))
+      ) {
+        return { kind: "invalid_token", fields: { status, reason } };
+      }
+      return status === 200
+        ? { kind: "accepted" }
+        : { kind: "rejected", fields: { status, reason } };
+    }
+    const res = await set(
+      sendFcmNotification$,
       {
-        environment: target.subscription.environment,
-        deviceToken: target.subscription.deviceToken,
-        notificationId: target.args.notificationId,
+        fcmToken: target.subscription.fcmToken,
         payload: target.args.payload,
+        tokens: target.tokens,
       },
       signal,
     );
-    if (
-      status === 410 ||
-      (status === 400 &&
-        (reason === "BadDeviceToken" || reason === "DeviceTokenNotForTopic"))
-    ) {
-      return { kind: "invalid_token", fields: { status, reason } };
-    }
-    return status === 200
+    return res.kind === "accepted"
       ? { kind: "accepted" }
-      : { kind: "rejected", fields: { status, reason } };
-  }
-  const res = await sendFcmNotification(
-    {
-      fcmToken: target.subscription.fcmToken,
-      payload: target.args.payload,
-    },
-    signal,
-  );
-  return res.kind === "accepted"
-    ? { kind: "accepted" }
-    : {
-        kind: res.kind,
-        fields: { status: res.status, errorCode: res.errorCode },
-      };
-}
+      : {
+          kind: res.kind,
+          fields: { status: res.status, errorCode: res.errorCode },
+        };
+  },
+);
 
 const deliverNativePushRegistration$ = command(
   async ({ set }, target: NativePushTarget, signal: AbortSignal) => {
@@ -603,14 +626,25 @@ const deliverNativePushRegistration$ = command(
     }
     const started = performance.now();
     const result = await settle(
-      dispatchNativePushProvider(target, signal),
+      set(dispatchNativePushProvider$, target, signal),
       signal,
     );
     const durationMs = performance.now() - started;
     if (!result.ok) {
       log.warn(`${provider} provider request failed`, {
         runId: args.runId,
-        error: result.error,
+        ...(isIos
+          ? {
+              phase:
+                result.error instanceof ApnsRequestError
+                  ? result.error.phase
+                  : "send",
+              errorType:
+                result.error instanceof ApnsRequestError
+                  ? result.error.errorType
+                  : "Error",
+            }
+          : { error: result.error }),
         durationMs,
       });
       return;
@@ -643,15 +677,6 @@ const deliverNativePushRegistration$ = command(
         durationMs,
       });
     } else {
-      if (isIos) {
-        recordIosNotificationFact({
-          event: "apns_accepted",
-          source: "api",
-          notificationId: args.notificationId,
-          runId: args.runId,
-          durationMs,
-        });
-      }
       log.debug(`${provider} accepted notification`, {
         notificationId: args.notificationId,
         runId: args.runId,

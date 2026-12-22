@@ -15,7 +15,6 @@ import type {
   StoredMailDraftBatch,
 } from "@okouai/api-contracts/contracts/mail";
 import type { MailReviewDraft } from "@okouai/api-contracts/validators/mail";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { mailDraftBatchRefUrl } from "@okouai/core/mail-draft-batch";
 
 import { accept } from "../../lib/accept.ts";
@@ -23,7 +22,6 @@ import { apiClient$ } from "../api-client.ts";
 import { authenticatedSessionKey$ } from "../auth.ts";
 import { rootVersion$ } from "../root-signal.ts";
 import { detach, onRef, Reason, resetSignal } from "../utils.ts";
-import { featureSwitches$ } from "../external/feature-switch.ts";
 import { setAblyPayloadLoop$ } from "../realtime.ts";
 
 import {
@@ -264,9 +262,9 @@ function createMailDraftBatchRow(
   let snapshot: MailReviewDraft | null = null;
   let readSeq = 0;
   return computed(async (get): Promise<MailDraftBatchRow | null> => {
-    if (!(await get(featureSwitches$))[FeatureSwitchKey.MailBatchSend]) {
-      return null;
-    }
+    // A confirmed send updates draft versions and replaces the review reader
+    // in the same turn. Read both together to avoid fetching each draft body.
+    await Promise.resolve();
     const outcome = get(signals.outcome$);
     const version = get(signals.reloadVersion$);
     const review = get(reviewReader$);
@@ -356,10 +354,6 @@ function createBatchSummarySignals(batchId: string) {
     async (get): Promise<StoredMailDraftBatch | null> => {
       get(batchReloadVersion$);
       const seq = ++storedBatchSeq;
-      const features = await get(featureSwitches$);
-      if (!features[FeatureSwitchKey.MailBatchSend]) {
-        return null;
-      }
       const response = await accept(
         get(apiClient$)(mailContract).getBatch({
           params: { batchId },
@@ -835,15 +829,6 @@ export function createMailDraftBatchSignals(
     }),
     expand$,
     ...bulk,
-    confirm$: command(async ({ get, set }, signal: AbortSignal) => {
-      const features = await get(featureSwitches$);
-      signal.throwIfAborted();
-      if (!features[FeatureSwitchKey.MailBatchSend]) {
-        set(bulk.cancel$);
-        return;
-      }
-      await set(bulk.confirm$, signal);
-    }),
     prepareRow$,
     result$: computed((get) => {
       return get(result$);

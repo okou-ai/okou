@@ -10,9 +10,11 @@ import ai.okou.android.artifacts.ArtifactPage
 import ai.okou.android.artifacts.ArtifactPreviewMode
 import ai.okou.android.artifacts.ArtifactQuery
 import ai.okou.android.artifacts.ArtifactRowPlaceholder
-import ai.okou.android.artifacts.ChatArtifactResources
+import ai.okou.android.artifacts.ChatResourcesScreen
 import ai.okou.android.artifacts.ConfirmedArtifactCatalog
 import ai.okou.android.artifacts.ImageViewerToolbar
+import ai.okou.android.artifacts.rememberArtifactPreviewActions
+import ai.okou.android.artifacts.resourceHistory
 import ai.okou.android.chat.ChatListUiState
 import ai.okou.android.chat.ChatModelSubtitle
 import ai.okou.android.chat.ComposerWorkflowCatalog
@@ -33,6 +35,7 @@ import ai.okou.android.connectors.ConnectorDirectorySkeleton
 import ai.okou.android.connectors.ConnectorUiState
 import ai.okou.android.core.media.R as MediaR
 import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.feature.artifacts.R as ArtifactsR
 import ai.okou.android.settings.EffectiveFeatureSwitches
 import ai.okou.android.settings.FeatureSwitchContent
 import ai.okou.android.settings.FeatureSwitchRolloutStage
@@ -50,7 +53,6 @@ import ai.okou.android.workflows.ComposerWorkflow
 import ai.okou.android.workflows.ComposerWorkflowService
 import ai.okou.android.workflows.WorkflowDirectorySkeleton
 import android.os.Looper
-import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputConnection
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.background
@@ -87,10 +89,8 @@ import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.InterceptPlatformTextInput
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalInputModeManager
-import androidx.compose.ui.platform.PlatformTextInputInterceptor
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteraction
@@ -102,7 +102,6 @@ import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.click
-import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasTestTag
@@ -111,16 +110,10 @@ import androidx.compose.ui.test.junit4.AndroidComposeTestRule
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onFirst
-import androidx.compose.ui.test.onNodeWithContentDescription
-import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performScrollTo
-import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
-import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.ViewModelProvider
@@ -128,11 +121,9 @@ import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import java.util.concurrent.atomic.AtomicReference
-import kotlin.math.abs
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancel
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -150,44 +141,41 @@ import org.robolectric.annotation.GraphicsMode
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "en-rUS-w400dp-h800dp", application = TestOkouApplication::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-class WorkspaceChromeAndSkeletonTest {
-    @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
+internal class WorkspaceChromeAndSkeletonTest : ComposeRuleFixture {
+    @get:Rule override val compose = createAndroidComposeRule<ComponentActivity>()
     @get:Rule val temporary = TemporaryFolder()
 
     @Test
     fun detailTopBarAppliesStandardAndWideInsetsHeadingActionGapAndDivider() {
         var wideInset by mutableStateOf(false)
         var showDivider by mutableStateOf(true)
-        compose.setContent {
-            OkouTheme(false) {
-                WorkspaceDetailTopBar(
-                    title = "Release notes",
-                    subtitle = { ChatModelSubtitle(model = null, project = "Project Alpha") },
-                    modifier = Modifier.testTag("detail_top_bar"),
-                    onBack = {},
-                    horizontalInset = if (wideInset) 28.dp else 12.dp,
-                    showDivider = showDivider,
-                    actions = {
-                        IconButton(onClick = {}, modifier = Modifier.testTag("action_one")) {
-                            Icon(painterResource(UiR.drawable.okou_ic_search), "Action one")
-                        }
-                        IconButton(onClick = {}, modifier = Modifier.testTag("action_two")) {
-                            Icon(painterResource(MediaR.drawable.okou_ic_more_vert), "Action two")
-                        }
-                    },
-                )
-            }
+        compose.setOkouContent {
+            WorkspaceDetailTopBar(
+                title = "Release notes",
+                subtitle = { ChatModelSubtitle(model = null, project = "Project Alpha") },
+                modifier = Modifier.testTag("detail_top_bar"),
+                onBack = {},
+                horizontalInset = if (wideInset) 28.dp else 12.dp,
+                showDivider = showDivider,
+                actions = {
+                    IconButton(onClick = {}, modifier = Modifier.testTag("action_one")) {
+                        Icon(painterResource(UiR.drawable.okou_ic_search), "Action one")
+                    }
+                    IconButton(onClick = {}, modifier = Modifier.testTag("action_two")) {
+                        Icon(painterResource(MediaR.drawable.okou_ic_more_vert), "Action two")
+                    }
+                },
+            )
         }
 
-        val bar = compose.onNodeWithTag("detail_top_bar")
-        val back = compose.onNodeWithContentDescription("Back")
-        val title = compose.onNodeWithText("Release notes")
-        val subtitle = compose.onNodeWithText("Project Alpha")
-        val actionOne = compose.onNodeWithTag("action_one")
-        val actionTwo = compose.onNodeWithTag("action_two")
+        val bar = tag("detail_top_bar")
+        val back = desc("Back")
+        val title = text("Release notes")
+        val actionOne = tag("action_one")
+        val actionTwo = tag("action_two")
 
         title.assertIsDisplayed().assert(SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading))
-        subtitle.assertIsDisplayed()
+        text("Project Alpha").assertIsDisplayed()
         assertEquals(22.sp, title.textLayoutResult().layoutInput.style.fontSize)
 
         val backTouch = back.fetchSemanticsNode().touchBoundsInRoot
@@ -221,30 +209,24 @@ class WorkspaceChromeAndSkeletonTest {
 
     @Test
     fun detailTopBarBackIconUsesOnSurfaceInDarkThemeWithoutOuterSurface() {
-        compose.setContent {
-            OkouTheme(dark = true) {
-                WorkspaceDetailTopBar(
-                    title = "Cloud Browser",
-                    onBack = {},
-                    backIcon = UiR.drawable.okou_ic_close,
-                    backLabel = "Close",
-                )
-            }
+        compose.setOkouContent(dark = true) {
+            WorkspaceDetailTopBar(
+                title = "Cloud Browser",
+                onBack = {},
+                backIcon = UiR.drawable.okou_ic_close,
+                backLabel = "Close",
+            )
         }
 
         val colors = resolvePalette(OkouColorPalette.DEFAULT, dark = true)
-        val pixels = compose.onNodeWithContentDescription("Close").captureToImage().toPixelMap()
+        val pixels = desc("Close").captureToImage().toPixelMap()
         var hasOnSurfaceIconPixel = false
         var hasPureBlackPixel = false
         for (y in 0 until pixels.height) {
             for (x in 0 until pixels.width) {
                 val pixel = pixels[x, y]
                 if (pixel == Color.Black) hasPureBlackPixel = true
-                if (
-                    abs(pixel.red - colors.onSurface.red) <= 0.05f &&
-                        abs(pixel.green - colors.onSurface.green) <= 0.05f &&
-                        abs(pixel.blue - colors.onSurface.blue) <= 0.05f
-                ) {
+                if (isColorClose(pixel, colors.onSurface, tolerance = 0.05f)) {
                     hasOnSurfaceIconPixel = true
                 }
             }
@@ -256,23 +238,21 @@ class WorkspaceChromeAndSkeletonTest {
     @Test
     @Config(qualifiers = "en-rUS-w1100dp-h800dp")
     fun settingsPageWithSharedDetailTopBarDrawsSingleDividerInWideMode() {
-        compose.setContent {
-            OkouTheme(false) {
-                Column(Modifier.fillMaxSize()) {
-                    WorkspaceDetailTopBar(
-                        title = "Settings",
-                        modifier = Modifier.testTag("settings_top_bar"),
-                        onBack = {},
-                    )
-                    SettingsPage(rememberScrollState()) {
-                        Text("Account", Modifier.testTag("settings_body"))
-                    }
+        compose.setOkouContent {
+            Column(Modifier.fillMaxSize()) {
+                WorkspaceDetailTopBar(
+                    title = "Settings",
+                    modifier = Modifier.testTag("settings_top_bar"),
+                    onBack = {},
+                )
+                SettingsPage(rememberScrollState()) {
+                    Text("Account", Modifier.testTag("settings_body"))
                 }
             }
         }
 
         val colors = resolvePalette(OkouColorPalette.DEFAULT, dark = false)
-        val barBounds = compose.onNodeWithTag("settings_top_bar").getUnclippedBoundsInRoot()
+        val barBounds = tag("settings_top_bar").bounds()
         val pixels = compose.onRoot().captureToImage().toPixelMap()
         val sampleX = pixels.width / 2
         val barBottomY = with(compose.density) { barBounds.bottom.roundToPx() }
@@ -287,23 +267,21 @@ class WorkspaceChromeAndSkeletonTest {
     @Config(qualifiers = "en-rUS-w1100dp-h800dp")
     fun twoPaneLayoutAllocatesExact320DpAnd344DpSplitWithOutlineVariantDivider() {
         var listWidth by mutableStateOf(320)
-        compose.setContent {
-            OkouTheme(false) {
-                WorkspaceTwoPaneLayout(
-                    listWidth = listWidth,
-                    showList = true,
-                    showDetail = true,
-                    list = { Box(it.testTag("split_list")) },
-                    detail = { Box(it.testTag("split_detail")) },
-                )
-            }
+        compose.setOkouContent {
+            WorkspaceTwoPaneLayout(
+                listWidth = listWidth,
+                showList = true,
+                showDetail = true,
+                list = { Box(it.testTag("split_list")) },
+                detail = { Box(it.testTag("split_detail")) },
+            )
         }
 
         val colors = resolvePalette(OkouColorPalette.DEFAULT, dark = false)
 
         fun assertSplit(expectedWidth: Int) {
-            val listBounds = compose.onNodeWithTag("split_list").getUnclippedBoundsInRoot()
-            val detailBounds = compose.onNodeWithTag("split_detail").getUnclippedBoundsInRoot()
+            val listBounds = tag("split_list").bounds()
+            val detailBounds = tag("split_detail").bounds()
             assertEquals((expectedWidth - 1).dp, listBounds.right - listBounds.left)
             assertEquals(expectedWidth.dp, detailBounds.left)
             val pixels = compose.onRoot().captureToImage().toPixelMap()
@@ -322,70 +300,66 @@ class WorkspaceChromeAndSkeletonTest {
     @Test
     @Config(qualifiers = "en-rUS-w900dp-h800dp")
     fun toolDetailsShareThe720DpContentCapAndArtifactCatalogFillsParent() {
-        compose.setContent {
-            OkouTheme(false) {
-                Column(Modifier.fillMaxSize()) {
-                    Box(Modifier.weight(1f).fillMaxWidth()) {
-                        ConnectorDetails(
-                            model = null,
-                            state = ConnectorUiState(),
-                            preview = null,
-                            wide = false,
-                            announcements = remember { PaneReadAnnouncements() },
-                            startupRecovery = {
-                                Box(Modifier.fillMaxWidth().height(40.dp).testTag("connector_cap"))
-                            },
-                        )
-                    }
-                    Box(Modifier.weight(1f).fillMaxWidth()) {
-                        ArtifactCatalogBody(
-                            model = null,
-                            state = ArtifactCatalogState(),
-                            refreshSnackbar = remember { SnackbarHostState() },
-                            hasPendingInput = false,
-                            fallbackFocus = remember { FocusRequester() },
-                            filterFocus = remember { FocusRequester() },
-                            query = ArtifactQuery(),
-                            onFilter = {},
-                            position = rememberLazyListState(),
-                            selectedId = null,
-                            returnFocus = remember { DirectoryReturnFocus() },
-                            onSelect = { _, _ -> },
-                            onClearQuery = {},
-                            startupRecovery = {
-                                Box(Modifier.fillMaxWidth().height(40.dp).testTag("artifact_cap"))
-                            },
-                        )
-                    }
-                    Box(Modifier.weight(1f).fillMaxWidth()) {
-                        WorkspaceFormPaneLayout(
-                            feedback = {},
-                            minimumBodyHeight = 48.dp,
-                            body = { Box(Modifier.fillMaxWidth().testTag("workflow_cap")) },
-                            controls = {
-                                Box(
-                                    Modifier.fillMaxWidth()
-                                        .height(48.dp)
-                                        .testTag("workflow_actions"),
-                                )
-                            },
-                        )
-                    }
+        compose.setOkouContent {
+            Column(Modifier.fillMaxSize()) {
+                Box(Modifier.weight(1f).fillMaxWidth()) {
+                    ConnectorDetails(
+                        model = null,
+                        state = ConnectorUiState(),
+                        preview = null,
+                        wide = false,
+                        announcements = remember { PaneReadAnnouncements() },
+                        startupRecovery = {
+                            Box(Modifier.fillMaxWidth().height(40.dp).testTag("connector_cap"))
+                        },
+                    )
+                }
+                Box(Modifier.weight(1f).fillMaxWidth()) {
+                    ArtifactCatalogBody(
+                        model = null,
+                        state = ArtifactCatalogState(),
+                        refreshSnackbar = remember { SnackbarHostState() },
+                        hasPendingInput = false,
+                        fallbackFocus = remember { FocusRequester() },
+                        filterFocus = remember { FocusRequester() },
+                        query = ArtifactQuery(),
+                        onFilter = {},
+                        position = rememberLazyListState(),
+                        selectedId = null,
+                        returnFocus = remember { DirectoryReturnFocus() },
+                        onSelect = { _, _ -> },
+                        onClearQuery = {},
+                        startupRecovery = {
+                            Box(Modifier.fillMaxWidth().height(40.dp).testTag("artifact_cap"))
+                        },
+                    )
+                }
+                Box(Modifier.weight(1f).fillMaxWidth()) {
+                    WorkspaceFormPaneLayout(
+                        feedback = {},
+                        minimumBodyHeight = 48.dp,
+                        body = { Box(Modifier.fillMaxWidth().testTag("workflow_cap")) },
+                        controls = {
+                            Box(
+                                Modifier.fillMaxWidth().height(48.dp).testTag("workflow_actions"),
+                            )
+                        },
+                    )
                 }
             }
         }
 
         val columnLeft = (900.dp - 720.dp) / 2
-        val connectorBounds = compose.onNodeWithTag("connector_cap").getUnclippedBoundsInRoot()
+        val connectorBounds = tag("connector_cap").bounds()
         assertEquals(720.dp - 40.dp, connectorBounds.right - connectorBounds.left)
         assertEquals(columnLeft + 20.dp, connectorBounds.left)
 
-        val artifactBounds = compose.onNodeWithTag("artifact_cap").getUnclippedBoundsInRoot()
+        val artifactBounds = tag("artifact_cap").bounds()
         assertEquals(900.dp - 32.dp, artifactBounds.right - artifactBounds.left)
         assertEquals(16.dp, artifactBounds.left)
 
-        val workflowBounds = compose.onNodeWithTag("workflow_cap").getUnclippedBoundsInRoot()
-        val actionBounds = compose.onNodeWithTag("workflow_actions").getUnclippedBoundsInRoot()
+        val workflowBounds = tag("workflow_cap").bounds()
+        val actionBounds = tag("workflow_actions").bounds()
         assertEquals(720.dp, workflowBounds.right - workflowBounds.left)
         assertEquals(columnLeft, workflowBounds.left)
         assertEquals(workflowBounds.left, actionBounds.left)
@@ -394,21 +368,18 @@ class WorkspaceChromeAndSkeletonTest {
 
     @Test
     fun connectorDirectorySkeletonUsesZeroTopOffsetUnderCatalogHeader() {
-        compose.setContent {
-            OkouTheme(false) {
-                Column(Modifier.fillMaxWidth()) {
-                    Box(Modifier.fillMaxWidth().testTag("skeleton_with_header")) {
-                        ConnectorDirectorySkeleton(recommended = true, hasCatalogHeader = true)
-                    }
-                    Box(Modifier.fillMaxWidth().testTag("skeleton_plain")) {
-                        ConnectorDirectorySkeleton(recommended = false, hasCatalogHeader = false)
-                    }
+        compose.setOkouContent {
+            Column(Modifier.fillMaxWidth()) {
+                Box(Modifier.fillMaxWidth().testTag("skeleton_with_header")) {
+                    ConnectorDirectorySkeleton(recommended = true, hasCatalogHeader = true)
+                }
+                Box(Modifier.fillMaxWidth().testTag("skeleton_plain")) {
+                    ConnectorDirectorySkeleton(recommended = false, hasCatalogHeader = false)
                 }
             }
         }
 
-        val withHeaderContainer =
-            compose.onNodeWithTag("skeleton_with_header").getUnclippedBoundsInRoot()
+        val withHeaderContainer = tag("skeleton_with_header").bounds()
         val withHeaderFirstRow =
             compose
                 .onAllNodes(
@@ -416,11 +387,11 @@ class WorkspaceChromeAndSkeletonTest {
                         hasAnyAncestor(hasTestTag("skeleton_with_header")),
                 )
                 .onFirst()
-                .getUnclippedBoundsInRoot()
+                .bounds()
         assertEquals(0f, (withHeaderFirstRow.top - withHeaderContainer.top).value, 0.5f)
-        compose.onNodeWithText("Recommended").assertDoesNotExist()
+        text("Recommended").assertDoesNotExist()
 
-        val plainContainer = compose.onNodeWithTag("skeleton_plain").getUnclippedBoundsInRoot()
+        val plainContainer = tag("skeleton_plain").bounds()
         val plainFirstRow =
             compose
                 .onAllNodes(
@@ -428,7 +399,7 @@ class WorkspaceChromeAndSkeletonTest {
                         hasAnyAncestor(hasTestTag("skeleton_plain")),
                 )
                 .onFirst()
-                .getUnclippedBoundsInRoot()
+                .bounds()
         assertEquals(8f, (plainFirstRow.top - plainContainer.top).value, 0.5f)
     }
 
@@ -436,26 +407,19 @@ class WorkspaceChromeAndSkeletonTest {
     fun workspaceSearchInputDisabledBlocksEditingAndCustomClearLabel() {
         val state = TextFieldState("Calendar")
         var cleared = false
-        compose.setContent {
-            OkouTheme(false) {
-                WorkspaceSearchInput(
-                    state = state,
-                    label = "Search connectors",
-                    clearLabel = "Clear filter",
-                    enabled = false,
-                    onClear = { cleared = true },
-                    modifier = Modifier.testTag("disabled_search"),
-                )
-            }
+        compose.setOkouContent {
+            WorkspaceSearchInput(
+                state = state,
+                label = "Search connectors",
+                clearLabel = "Clear filter",
+                enabled = false,
+                onClear = { cleared = true },
+                modifier = Modifier.testTag("disabled_search"),
+            )
         }
 
-        compose.onNodeWithTag("disabled_search").assertIsDisplayed().assertIsNotEnabled()
-        val clear =
-            compose
-                .onNodeWithContentDescription("Clear filter")
-                .assertIsDisplayed()
-                .assertIsNotEnabled()
-        clear.performClick()
+        tag("disabled_search").assertIsDisplayed().assertIsNotEnabled()
+        desc("Clear filter").assertIsDisplayed().assertIsNotEnabled().performClick()
         compose.runOnIdle {
             assertFalse(cleared)
             assertEquals("Calendar", state.text.toString())
@@ -470,7 +434,7 @@ class WorkspaceChromeAndSkeletonTest {
         val currentRows = AtomicReference(listOf(unrelated, alpha))
         val job = SupervisorJob()
         val scope = CoroutineScope(job + Dispatchers.Main.immediate)
-        val ime = ChromeTestImeController()
+        val ime = TestImeController()
         try {
             val catalog =
                 ComposerWorkflowCatalog(
@@ -492,17 +456,15 @@ class WorkspaceChromeAndSkeletonTest {
                     report = { throw it },
                 )
             var remountGeneration by mutableIntStateOf(0)
-            compose.setContent {
-                OkouTheme(false) {
-                    InterceptPlatformTextInput(ime.interceptor) {
-                        val pickerState = rememberComposerSuggestionPickerState()
-                        key(remountGeneration) {
-                            ComposerWorkflowPickerContent(
-                                catalog = catalog,
-                                pickerState = pickerState,
-                                select = {},
-                            )
-                        }
+            compose.setOkouContent {
+                InterceptPlatformTextInput(ime.interceptor) {
+                    val pickerState = rememberComposerSuggestionPickerState()
+                    key(remountGeneration) {
+                        ComposerWorkflowPickerContent(
+                            catalog = catalog,
+                            pickerState = pickerState,
+                            select = {},
+                        )
                     }
                 }
             }
@@ -517,19 +479,14 @@ class WorkspaceChromeAndSkeletonTest {
             awaitCatalogIdle {
                 compose.onAllNodes(hasText("/aaa-triage")).fetchSemanticsNodes().size == 1
             }
-            compose
-                .onNodeWithTag("composer-workflow-search")
-                .performTouchInput { click() }
-                .assertIsFocused()
+            tag("composer-workflow-search").performTouchInput { click() }.assertIsFocused()
             compose.waitUntil(5_000) { ime.connection != null }
 
-            compose.runOnIdle { assertTrue(checkNotNull(ime.connection).commitText("deploy", 1)) }
-            compose.waitUntilExactlyOneExists(hasText("/deploy-alpha"), 5_000)
-            compose.onNodeWithText("/aaa-triage").assertDoesNotExist()
+            ime.runConnection { commitText("deploy", 1) }
+            waitExists(hasText("/deploy-alpha"), 5_000)
+            text("/aaa-triage").assertDoesNotExist()
 
-            compose.runOnIdle {
-                assertTrue(checkNotNull(ime.connection).setComposingText("xyz", 1))
-            }
+            ime.runConnection { setComposingText("xyz", 1) }
             compose.waitForIdle()
             awaitCatalogIdle()
             compose.runOnIdle {
@@ -537,19 +494,16 @@ class WorkspaceChromeAndSkeletonTest {
                 catalog.refresh()
             }
             awaitCatalogIdle { catalog.state.value.snapshot?.workflows == listOf(unrelated, beta) }
-            compose.onNodeWithText("/deploy-alpha").assertIsDisplayed()
-            compose.onNodeWithText("/deploy-beta").assertDoesNotExist()
+            text("/deploy-alpha").assertIsDisplayed()
+            text("/deploy-beta").assertDoesNotExist()
 
             compose.runOnIdle { remountGeneration++ }
             awaitCatalogIdle {
                 compose.onAllNodes(hasText("/deploy-beta")).fetchSemanticsNodes().size == 1
             }
-            compose.onNodeWithText("/aaa-triage").assertDoesNotExist()
+            text("/aaa-triage").assertDoesNotExist()
 
-            compose
-                .onNodeWithTag("composer-workflow-search")
-                .performTouchInput { click() }
-                .assertIsFocused()
+            tag("composer-workflow-search").performTouchInput { click() }.assertIsFocused()
             compose.waitUntil(5_000) { ime.connection != null }
             val remountedConnection = checkNotNull(ime.connection)
             val gamma = ComposerWorkflow("gamma", "deploy-gamma", "Gamma workflow", null)
@@ -562,10 +516,10 @@ class WorkspaceChromeAndSkeletonTest {
             awaitCatalogIdle {
                 catalog.state.value.snapshot?.workflows == listOf(unrelated, gamma)
             }
-            compose.onNodeWithText("/deploy-beta").assertIsDisplayed()
-            compose.onNodeWithText("/deploy-gamma").assertDoesNotExist()
+            text("/deploy-beta").assertIsDisplayed()
+            text("/deploy-gamma").assertDoesNotExist()
             compose.runOnIdle { assertTrue(remountedConnection.commitText("deploy-", 1)) }
-            compose.waitUntilExactlyOneExists(hasText("/deploy-gamma"), 5_000)
+            waitExists(hasText("/deploy-gamma"), 5_000)
         } finally {
             scope.cancel()
         }
@@ -600,7 +554,7 @@ class WorkspaceChromeAndSkeletonTest {
                 restoreActionsFocus = false,
                 initialFocusOnEntry = false,
             )
-        val ime = ChromeTestImeController()
+        val ime = TestImeController()
         var showFind by mutableStateOf(false)
         lateinit var focusManager: FocusManager
         val restoration = StateRestorationTester(compose)
@@ -625,57 +579,53 @@ class WorkspaceChromeAndSkeletonTest {
             }
         }
 
-        val workspaceField = compose.onNodeWithTag("chat_search_query")
+        fun editViaIme(committed: String? = null, composing: String? = null) {
+            compose.waitUntil(5_000) { ime.connection != null }
+            if (committed != null) {
+                ime.runConnection { commitText(committed, 1) }
+                compose.waitForIdle()
+            }
+            if (composing != null) {
+                ime.runConnection { setComposingText(composing, 1) }
+                compose.waitForIdle()
+            }
+        }
+
+        val workspaceField = tag("chat_search_query")
         workspaceField.performTouchInput { click() }.assertIsFocused()
-        compose.waitUntil(5_000) { ime.connection != null }
-        compose.runOnIdle { assertTrue(checkNotNull(ime.connection).commitText("Release", 1)) }
-        compose.waitForIdle()
-        compose.runOnIdle { assertTrue(checkNotNull(ime.connection).setComposingText("bu", 1)) }
-        compose.waitForIdle()
-        compose.onNodeWithText("Chats").performClick()
+        editViaIme(committed = "Release", composing = "bu")
+        text("Chats").performClick()
         compose.runOnIdle {
             assertEquals("Release", search.keyword)
             assertEquals("Release", search.input.text.toString())
             assertEquals("Release", search.savedQuery().text)
         }
 
-        compose.onNodeWithTag("search_type_Connectors").performScrollTo().performClick()
-        compose.onNodeWithContentDescription("Clear search").performClick()
+        tag("search_type_Connectors").performScrollTo().performClick()
+        desc("Clear search").performClick()
         workspaceField.assertIsFocused()
-        compose.waitUntil(5_000) { ime.connection != null }
-        compose.runOnIdle { assertTrue(checkNotNull(ime.connection).commitText("Calendar", 1)) }
-        compose.waitForIdle()
-        compose.runOnIdle { assertTrue(checkNotNull(ime.connection).setComposingText(" ri", 1)) }
-        compose.waitForIdle()
+        editViaIme(committed = "Calendar", composing = " ri")
         compose.runOnIdle { focusManager.clearFocus() }
         workspaceField.assertTextEquals("Calendar")
 
-        compose.onNodeWithTag("search_type_Artifacts").performScrollTo().performClick()
-        compose.onNodeWithContentDescription("Clear search").performClick()
+        tag("search_type_Artifacts").performScrollTo().performClick()
+        desc("Clear search").performClick()
         workspaceField.assertIsFocused()
-        compose.waitUntil(5_000) { ime.connection != null }
-        compose.runOnIdle { assertTrue(checkNotNull(ime.connection).commitText("Launch", 1)) }
-        compose.waitForIdle()
-        compose.runOnIdle { assertTrue(checkNotNull(ime.connection).setComposingText("bu", 1)) }
-        compose.waitForIdle()
+        editViaIme(committed = "Launch", composing = "bu")
         restoration.emulateSavedInstanceStateRestore()
         workspaceField.assertTextEquals("Launch")
 
         workspaceField.performTouchInput { click() }.assertIsFocused()
-        compose.waitUntil(5_000) { ime.connection != null }
-        compose.runOnIdle { assertTrue(checkNotNull(ime.connection).setComposingText("bu", 1)) }
-        compose.waitForIdle()
+        editViaIme(composing = "bu")
         compose.runOnIdle { focusManager.clearFocus() }
         workspaceField.assertTextEquals("Launch")
 
         compose.runOnIdle { showFind = true }
-        compose.waitUntilExactlyOneExists(hasText("Hello") and hasClickAction(), 5_000)
-        val findField = compose.onNodeWithTag("conversation_find_query")
-        findField.performTouchInput { click() }.assertIsFocused()
-        compose.waitUntil(5_000) { ime.connection != null }
-        compose.runOnIdle { assertTrue(checkNotNull(ime.connection).setComposingText("Native", 1)) }
-        compose.waitForIdle()
-        compose.onNode(hasText("Hello") and hasClickAction()).performClick()
+        val helloRow = hasText("Hello") and hasClickAction()
+        waitExists(helloRow, 5_000)
+        tag("conversation_find_query").performTouchInput { click() }.assertIsFocused()
+        editViaIme(composing = "Native")
+        node(helloRow).performClick()
         compose.runOnIdle {
             assertEquals(findPrompt.id, findVisit.target?.id)
             assertEquals("", findVisit.keyword)
@@ -683,7 +633,7 @@ class WorkspaceChromeAndSkeletonTest {
             assertEquals("", findVisit.savedQuery().text)
         }
         compose.runOnIdle { findVisit.returnToResults(InputMode.Touch) }
-        compose.waitUntilExactlyOneExists(hasText("Hello") and hasClickAction(), 5_000)
+        waitExists(helloRow, 5_000)
         compose.runOnIdle {
             assertEquals("", findVisit.keyword)
             assertEquals("", findVisit.input.text.toString())
@@ -709,30 +659,28 @@ class WorkspaceChromeAndSkeletonTest {
                     ),
             )
         var isSelected by mutableStateOf(false)
-        compose.setContent {
-            OkouTheme(false) {
-                Box(Modifier.fillMaxSize()) {
-                    ArtifactCatalogBody(
-                        model = null,
-                        state = catalogState,
-                        refreshSnackbar = remember { SnackbarHostState() },
-                        hasPendingInput = false,
-                        fallbackFocus = remember { FocusRequester() },
-                        filterFocus = remember { FocusRequester() },
-                        query = ArtifactQuery(),
-                        onFilter = {},
-                        position = rememberLazyListState(),
-                        selectedId = selectedItem.id.takeIf { isSelected },
-                        returnFocus = remember { DirectoryReturnFocus() },
-                        onSelect = { _, _ -> },
-                        onClearQuery = {},
-                    )
-                }
+        compose.setOkouContent {
+            Box(Modifier.fillMaxSize()) {
+                ArtifactCatalogBody(
+                    model = null,
+                    state = catalogState,
+                    refreshSnackbar = remember { SnackbarHostState() },
+                    hasPendingInput = false,
+                    fallbackFocus = remember { FocusRequester() },
+                    filterFocus = remember { FocusRequester() },
+                    query = ArtifactQuery(),
+                    onFilter = {},
+                    position = rememberLazyListState(),
+                    selectedId = selectedItem.id.takeIf { isSelected },
+                    returnFocus = remember { DirectoryReturnFocus() },
+                    onSelect = { _, _ -> },
+                    onClearQuery = {},
+                )
             }
         }
 
         val colors = resolvePalette(OkouColorPalette.DEFAULT, dark = false)
-        val row = compose.onNodeWithTag("artifact_row").assertIsDisplayed()
+        val row = tag("artifact_row").assertIsDisplayed()
         val iconRegionEnd = with(compose.density) { 64.dp.roundToPx() }
         fun iconHasColor(targetArgb: Int): Boolean {
             val rowPixels = row.captureToImage().toPixelMap()
@@ -774,17 +722,13 @@ class WorkspaceChromeAndSkeletonTest {
                 )
             },
         ) {
-            compose.waitUntilExactlyOneExists(
-                hasText("Origin chat") and hasClickAction(),
-                8_000,
-            )
-            val backTouch =
-                compose.onNodeWithContentDescription("Back").fetchSemanticsNode().touchBoundsInRoot
+            val originChat = hasText("Origin chat") and hasClickAction()
+            waitExists(originChat, 8_000)
+            val backTouch = desc("Back").fetchSemanticsNode().touchBoundsInRoot
             assertEquals(28.dp, with(compose.density) { backTouch.left.toDp() })
 
             val colors = resolvePalette(OkouColorPalette.DEFAULT, dark = false)
-            val row = compose.onNode(hasText("Origin chat") and hasClickAction())
-            val rowPixels = row.captureToImage().toPixelMap()
+            val rowPixels = node(originChat).captureToImage().toPixelMap()
             val leadingBounds =
                 colorBoundingBox(
                     rowPixels,
@@ -792,8 +736,7 @@ class WorkspaceChromeAndSkeletonTest {
                     0 until rowPixels.height,
                     colors.surfaceVariant.toArgb(),
                 )
-            val placeholder = compose.onNodeWithTag("artifact_row_skeleton")
-            val placeholderPixels = placeholder.captureToImage().toPixelMap()
+            val placeholderPixels = tag("artifact_row_skeleton").captureToImage().toPixelMap()
             val placeholderLeading =
                 colorBoundingBox(
                     placeholderPixels,
@@ -818,61 +761,55 @@ class WorkspaceChromeAndSkeletonTest {
 
     @Test
     fun workflowDirectorySkeletonStartsAtZeroTopOffset() {
-        compose.setContent {
-            OkouTheme(false) {
-                Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
-                    Box(Modifier.testTag("workflow_skeleton_host")) { WorkflowDirectorySkeleton() }
-                }
+        compose.setOkouContent {
+            Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+                Box(Modifier.testTag("workflow_skeleton_host")) { WorkflowDirectorySkeleton() }
             }
         }
 
         val colors = resolvePalette(OkouColorPalette.DEFAULT, dark = false)
-        val workflowPixels =
-            compose.onNodeWithTag("workflow_skeleton_host").captureToImage().toPixelMap()
-        val cardCenterX = workflowPixels.width / 2
+        val workflowPixels = tag("workflow_skeleton_host").captureToImage().toPixelMap()
         assertEquals(
             colors.surfaceContainerLow.toArgb(),
-            workflowPixels[cardCenterX, 1].toArgb(),
+            workflowPixels[workflowPixels.width / 2, 1].toArgb(),
         )
     }
 
     @Test
     fun compactPanelBackAndConversationOverflowDrawKeyboardFocusOutline() {
-        compose.setContent {
+        compose.setOkouContent {
             CompositionLocalProvider(
                 LocalInputModeManager provides WorkspaceKeyboardInputModeManager,
             ) {
-                OkouTheme(false) {
-                    Column(Modifier.background(MaterialTheme.colorScheme.background)) {
-                        Box(Modifier.testTag("compact_bar_host")) {
-                            CompactPanelTopAppBar("Settings", back = {})
-                        }
-                        Box(Modifier.testTag("conversation_overflow_host")) {
-                            ConversationToolbarActions(
-                                listState = remember { mutableStateOf(ChatListUiState()) },
-                                thread = null,
-                                onRowAction = { _, _ -> },
-                                onMove = {},
-                                onRename = { _, _ -> },
-                                renameFocus = null,
-                                onRenameFocusFinished = {},
-                                onFind = {},
-                            )
-                        }
-                        Box(Modifier.testTag("image_viewer_toolbar_host")) {
-                            ImageViewerToolbar(
-                                backLabel = R.string.artifact_return_list,
-                                onBack = {},
-                                wide = false,
-                                expanded = false,
-                                onExpand = null,
-                                saveEnabled = false,
-                                onSave = null,
-                                onShare = null,
-                                onSource = null,
-                                links = null,
-                            )
-                        }
+                Column(Modifier.background(MaterialTheme.colorScheme.background)) {
+                    Box(Modifier.testTag("compact_bar_host")) {
+                        CompactPanelTopAppBar("Settings", back = {})
+                    }
+                    Box(Modifier.testTag("conversation_overflow_host")) {
+                        ConversationToolbarActions(
+                            listState = remember { mutableStateOf(ChatListUiState()) },
+                            thread = null,
+                            onRowAction = { _, _ -> },
+                            onMove = {},
+                            onRename = { _, _ -> },
+                            renameFocus = null,
+                            onRenameFocusFinished = {},
+                            onFind = {},
+                        )
+                    }
+                    Box(Modifier.testTag("image_viewer_toolbar_host")) {
+                        ImageViewerToolbar(
+                            backLabel = ArtifactsR.string.artifact_return_list,
+                            onBack = {},
+                            wide = false,
+                            expanded = false,
+                            onExpand = null,
+                            saveEnabled = false,
+                            onSave = null,
+                            onShare = null,
+                            onSource = null,
+                            links = null,
+                        )
                     }
                 }
             }
@@ -882,26 +819,20 @@ class WorkspaceChromeAndSkeletonTest {
             resolvePalette(OkouColorPalette.DEFAULT, dark = false).onSurface.toArgb()
         assertDrawsKeyboardFocusOutline(
             hostTag = "compact_bar_host",
-            target = compose.onNodeWithContentDescription("Back"),
+            target = desc("Back"),
             targetArgb = onSurfaceArgb,
             message = "CompactPanelTopAppBar back button should draw a keyboard focus outline",
         )
         assertDrawsKeyboardFocusOutline(
             hostTag = "conversation_overflow_host",
-            target =
-                compose.onNodeWithContentDescription(
-                    compose.activity.getString(R.string.chat_actions),
-                ),
+            target = desc(compose.activity.getString(R.string.chat_actions)),
             targetArgb = onSurfaceArgb,
             message =
                 "ConversationToolbarActions overflow button should draw a keyboard focus outline",
         )
         assertDrawsKeyboardFocusOutline(
             hostTag = "image_viewer_toolbar_host",
-            target =
-                compose.onNodeWithContentDescription(
-                    compose.activity.getString(R.string.artifact_return_list),
-                ),
+            target = desc(compose.activity.getString(ArtifactsR.string.artifact_return_list)),
             targetArgb = onSurfaceArgb,
             message = "ImageViewerButton should draw a keyboard focus outline",
         )
@@ -909,43 +840,30 @@ class WorkspaceChromeAndSkeletonTest {
 
     @Test
     fun featureSwitchControlsDrawKeyboardFocusOutline() {
-        val catalog =
-            LabFeatureSwitchCatalog(
-                listOf(
-                    LabFeatureSwitch(
-                        key = "futureFeature",
-                        enabled = false,
-                        maintainer = "owner@example.test",
-                        description = "A test feature",
-                        rolloutStage = FeatureSwitchRolloutStage.BETA,
-                    ),
-                ),
-            )
+        val catalog = sampleFeatureCatalog()
         ChatListApiFixture().use { api ->
             val scope = CoroutineScope(Dispatchers.Main)
             try {
                 val model = FeatureSwitchSettings(scope, api.service, { true }, {}, {}, {})
-                compose.setContent {
+                compose.setOkouContent {
                     CompositionLocalProvider(
                         LocalInputModeManager provides WorkspaceKeyboardInputModeManager,
                     ) {
-                        OkouTheme(false) {
-                            Column(Modifier.background(MaterialTheme.colorScheme.background)) {
-                                Box(Modifier.testTag("feature_toolbar_host")) {
-                                    FeatureSwitchToolbar(
-                                        model,
-                                        workspace = "Personal",
-                                        enabled = true,
-                                    )
-                                }
-                                Column(Modifier.testTag("feature_content_host")) {
-                                    FeatureSwitchContent(
-                                        state = FeatureSwitchState(SettingsRead(catalog)),
-                                        actionsEnabled = true,
-                                        viewportHeight = 400.dp,
-                                        toggle = { _, _ -> },
-                                    )
-                                }
+                        Column(Modifier.background(MaterialTheme.colorScheme.background)) {
+                            Box(Modifier.testTag("feature_toolbar_host")) {
+                                FeatureSwitchToolbar(
+                                    model,
+                                    workspace = "Personal",
+                                    enabled = true,
+                                )
+                            }
+                            Column(Modifier.testTag("feature_content_host")) {
+                                FeatureSwitchContent(
+                                    state = FeatureSwitchState(SettingsRead(catalog)),
+                                    actionsEnabled = true,
+                                    viewportHeight = 400.dp,
+                                    toggle = { _, _ -> },
+                                )
                             }
                         }
                     }
@@ -955,17 +873,14 @@ class WorkspaceChromeAndSkeletonTest {
                     resolvePalette(OkouColorPalette.DEFAULT, dark = false).onSurface.toArgb()
                 assertDrawsKeyboardFocusOutline(
                     hostTag = "feature_toolbar_host",
-                    target =
-                        compose.onNodeWithContentDescription(
-                            compose.activity.getString(UiR.string.chat_more_actions),
-                        ),
+                    target = desc(compose.activity.getString(UiR.string.chat_more_actions)),
                     targetArgb = onSurfaceArgb,
                     message =
                         "FeatureSwitchToolbar overflow button should draw a keyboard focus outline",
                 )
                 assertDrawsKeyboardFocusOutline(
                     hostTag = "feature_content_host",
-                    target = compose.onNodeWithText("Maintainer: All maintainers"),
+                    target = text("Maintainer: All maintainers"),
                     targetArgb = onSurfaceArgb,
                     message =
                         "FeatureSwitchContent FilterChip should draw a keyboard focus outline",
@@ -978,18 +893,7 @@ class WorkspaceChromeAndSkeletonTest {
 
     @Test
     fun featureSwitchToolbarRestoresKeyboardFocusAfterMenuAndResetDialogDismiss() {
-        val catalog =
-            LabFeatureSwitchCatalog(
-                listOf(
-                    LabFeatureSwitch(
-                        key = "futureFeature",
-                        enabled = false,
-                        maintainer = "owner@example.test",
-                        description = "A test feature",
-                        rolloutStage = FeatureSwitchRolloutStage.BETA,
-                    ),
-                ),
-            )
+        val catalog = sampleFeatureCatalog()
         val service =
             object : FeatureSwitchService {
                 override suspend fun labFeatureSwitches() = catalog
@@ -1005,14 +909,12 @@ class WorkspaceChromeAndSkeletonTest {
             val nextModel = FeatureSwitchSettings(scope, service, { true }, {}, {}, {})
             var activeModel by mutableStateOf(model)
             lateinit var focusManager: FocusManager
-            compose.setContent {
+            compose.setOkouContent {
                 focusManager = LocalFocusManager.current
                 CompositionLocalProvider(
                     LocalInputModeManager provides WorkspaceKeyboardInputModeManager,
                 ) {
-                    OkouTheme(false) {
-                        FeatureSwitchToolbar(activeModel, workspace = "Personal", enabled = true)
-                    }
+                    FeatureSwitchToolbar(activeModel, workspace = "Personal", enabled = true)
                 }
             }
             compose.runOnIdle { model.show() }
@@ -1021,32 +923,27 @@ class WorkspaceChromeAndSkeletonTest {
                 model.state.value.catalog.value != null
             }
 
-            val more =
-                compose.onNodeWithContentDescription(
-                    compose.activity.getString(UiR.string.chat_more_actions),
-                )
-            more.performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused()
+            val more = desc(compose.activity.getString(UiR.string.chat_more_actions))
+            more.focus(assertSuccess = false).assertIsFocused()
             more.performClick()
-            compose.onNodeWithText("Reset all").assertIsDisplayed().performKeyInput {
-                pressKey(Key.Escape)
-            }
+            text("Reset all").assertIsDisplayed().press(Key.Escape)
             compose.waitForIdle()
             more.assertIsFocused()
 
             more.performClick()
-            compose.onNodeWithText("Reset all").assertIsDisplayed().performClick()
-            compose.onNodeWithText("Reset all feature switches?").assertIsDisplayed()
+            text("Reset all").assertIsDisplayed().performClick()
+            text("Reset all feature switches?").assertIsDisplayed()
             compose.runOnIdle { focusManager.clearFocus(force = true) }
             more.assertIsNotFocused()
-            compose.onNodeWithText("Cancel").performClick()
+            text("Cancel").performClick()
             compose.waitForIdle()
             more.assertIsFocused()
 
             more.performClick()
-            compose.onNodeWithText("Reset all").assertIsDisplayed()
+            text("Reset all").assertIsDisplayed()
             compose.runOnIdle { activeModel = nextModel }
             compose.waitForIdle()
-            compose.onNodeWithText("Reset all").assertDoesNotExist()
+            text("Reset all").assertDoesNotExist()
         } finally {
             scope.cancel()
         }
@@ -1054,32 +951,30 @@ class WorkspaceChromeAndSkeletonTest {
 
     @Test
     fun fullScreenMediaStartupFallbackUsesSurfaceAndNonMediaStaysTransparent() {
-        compose.setContent {
-            OkouTheme(false) {
-                Column(Modifier.background(MaterialTheme.colorScheme.surfaceContainerLow)) {
-                    StartupFallbackArtifactDetailHost(
-                        "image_startup_host",
-                        "img-1",
-                        ArtifactPreviewMode.Image,
-                    )
-                    StartupFallbackArtifactDetailHost(
-                        "video_startup_host",
-                        "vid-1",
-                        ArtifactPreviewMode.Video,
-                    )
-                    StartupFallbackArtifactDetailHost(
-                        "doc_startup_host",
-                        "doc-1",
-                        ArtifactPreviewMode.Standard,
-                    )
-                }
+        compose.setOkouContent {
+            Column(Modifier.background(MaterialTheme.colorScheme.surfaceContainerLow)) {
+                StartupFallbackArtifactDetailHost(
+                    "image_startup_host",
+                    "img-1",
+                    ArtifactPreviewMode.Image,
+                )
+                StartupFallbackArtifactDetailHost(
+                    "video_startup_host",
+                    "vid-1",
+                    ArtifactPreviewMode.Video,
+                )
+                StartupFallbackArtifactDetailHost(
+                    "doc_startup_host",
+                    "doc-1",
+                    ArtifactPreviewMode.Standard,
+                )
             }
         }
 
         val colors = resolvePalette(OkouColorPalette.DEFAULT, dark = false)
         assertNotEquals(colors.surface.toArgb(), colors.surfaceContainerLow.toArgb())
 
-        val imagePixels = compose.onNodeWithTag("image_startup_host").captureToImage().toPixelMap()
+        val imagePixels = tag("image_startup_host").captureToImage().toPixelMap()
         assertEquals(
             colors.surface.toArgb(),
             imagePixels[imagePixels.width - 4, 4].toArgb(),
@@ -1089,13 +984,13 @@ class WorkspaceChromeAndSkeletonTest {
             imagePixels[imagePixels.width / 2, imagePixels.height - 4].toArgb(),
         )
 
-        val videoPixels = compose.onNodeWithTag("video_startup_host").captureToImage().toPixelMap()
+        val videoPixels = tag("video_startup_host").captureToImage().toPixelMap()
         assertEquals(
             colors.surface.toArgb(),
             videoPixels[videoPixels.width / 2, videoPixels.height - 4].toArgb(),
         )
 
-        val docPixels = compose.onNodeWithTag("doc_startup_host").captureToImage().toPixelMap()
+        val docPixels = tag("doc_startup_host").captureToImage().toPixelMap()
         assertEquals(
             colors.surfaceContainerLow.toArgb(),
             docPixels[docPixels.width / 2, docPixels.height - 4].toArgb(),
@@ -1117,13 +1012,30 @@ class WorkspaceChromeAndSkeletonTest {
                 openingMode = openingMode,
                 wide = false,
                 saveLauncher = null,
-                threads = emptyList(),
                 onBack = {},
-                onSource = {},
                 startupRecovery = {},
+                actions = rememberArtifactPreviewActions(onSource = {}),
             )
         }
     }
+
+    private fun sampleFeatureCatalog() =
+        LabFeatureSwitchCatalog(
+            listOf(
+                LabFeatureSwitch(
+                    key = "futureFeature",
+                    enabled = false,
+                    maintainer = "owner@example.test",
+                    description = "A test feature",
+                    rolloutStage = FeatureSwitchRolloutStage.BETA,
+                ),
+            ),
+        )
+
+    private fun TestImeController.runConnection(action: InputConnection.() -> Boolean) =
+        compose.runOnIdle {
+            assertTrue(checkNotNull(connection).action())
+        }
 
     private fun assertDrawsKeyboardFocusOutline(
         hostTag: String,
@@ -1131,10 +1043,9 @@ class WorkspaceChromeAndSkeletonTest {
         targetArgb: Int,
         message: String,
     ) {
-        val host = compose.onNodeWithTag(hostTag)
+        val host = tag(hostTag)
         val unfocused = host.captureToImage().toPixelMap()
-        target.performSemanticsAction(SemanticsActions.RequestFocus)
-        target.assertIsFocused()
+        target.focus(assertSuccess = false).assertIsFocused()
         val focused = host.captureToImage().toPixelMap()
         assertTrue(message, hasAddedColorPixels(unfocused, focused, targetArgb))
     }
@@ -1224,56 +1135,38 @@ internal fun AndroidComposeTestRule<*, ComponentActivity>.withForwardedChatArtif
                         },
                     )[ArtifactCatalogModel::class]
             }
-            setContent {
-                OkouTheme(false) {
-                    val resources: @Composable () -> Unit = {
-                        ChatArtifactResources(
-                            model = model,
-                            threadId = CHAT_PERSONAL,
-                            wide = wide,
-                            onClose = {},
-                            history =
-                                ConversationUiState(
+            setOkouContent {
+                val resources: @Composable () -> Unit = {
+                    ChatResourcesScreen(
+                        model = model,
+                        threadId = CHAT_PERSONAL,
+                        wide = wide,
+                        onClose = {},
+                        history =
+                            ConversationUiState(
                                     transcript = transcript,
                                     phase = HistoryPhase.Ready,
-                                ),
-                            resourceFocusKey = null,
-                            availableRelatedChats = mapOf(CHAT_IN_PROJECT to "Origin chat"),
-                            threads = emptyList(),
-                            onSource = {},
-                            onResourceFocusTaken = {},
-                            onOpenLink = { _, _ -> },
-                            onOpenWorkflow = null,
-                        )
-                    }
-                    if (extraContent == null) {
-                        resources()
-                    } else {
-                        Column(Modifier.fillMaxSize()) {
-                            Box(Modifier.weight(1f).fillMaxWidth()) { resources() }
-                            extraContent()
-                        }
+                                )
+                                .resourceHistory(onOpenWorkflow = null),
+                        resourceFocusKey = null,
+                        availableRelatedChats = mapOf(CHAT_IN_PROJECT to "Origin chat"),
+                        actions = rememberArtifactPreviewActions(onSource = {}),
+                        onResourceFocusTaken = {},
+                        onOpenLink = { _, _ -> },
+                    )
+                }
+                if (extraContent == null) {
+                    resources()
+                } else {
+                    Column(Modifier.fillMaxSize()) {
+                        Box(Modifier.weight(1f).fillMaxWidth()) { resources() }
+                        extraContent()
                     }
                 }
             }
             verify(artifacts)
         } finally {
             runOnUiThread { store.clear() }
-        }
-    }
-}
-
-private class ChromeTestImeController {
-    @Volatile
-    var connection: InputConnection? = null
-        private set
-
-    val interceptor = PlatformTextInputInterceptor { request, _ ->
-        connection = request.createInputConnection(EditorInfo())
-        try {
-            awaitCancellation()
-        } finally {
-            connection = null
         }
     }
 }

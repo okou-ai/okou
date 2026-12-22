@@ -14,6 +14,250 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [0.1343.2](https://github.com/okou-ai/okou/compare/app-v0.1343.1...app-v0.1343.2) (2026-12-22)
+
+
+### Bug Fixes
+
+* **api:** return 400 for invalid morning brief updates ([#58538](https://github.com/okou-ai/okou/issues/58538)) ([c4df7f9](https://github.com/okou-ai/okou/commit/c4df7f9f84f80661bd7a798829d6fef0a7da48dd))
+* **chat:** keep mobile mcp approvals native and clarify permissions across clients ([#58395](https://github.com/okou-ai/okou/issues/58395)) ([019611e](https://github.com/okou-ai/okou/commit/019611e86ec3101ca42bf472e12e0c017e4b4c0a))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.97.2
+    * @okouai/core bumped to 8.1020.0
+    * @okouai/ui bumped to 1.33.16
+
+## [0.1343.1](https://github.com/okou-ai/okou/compare/app-v0.1343.0...app-v0.1343.1) (2026-12-22)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.97.1
+    * @okouai/connectors bumped to 3.37.3
+    * @okouai/core bumped to 8.1019.2
+    * @okouai/ui bumped to 1.33.15
+
+## [0.1343.0](https://github.com/okou-ai/okou/compare/app-v0.1342.0...app-v0.1343.0) (2026-12-22)
+
+
+### Features
+
+* **mail:** preview emails and move drafts to trash through gmail mcp ([#58489](https://github.com/okou-ai/okou/issues/58489)) ([c3b5bd4](https://github.com/okou-ai/okou/commit/c3b5bd4687fc9b6036c24d3fc61a9893391d4993))
+
+
+### Bug Fixes
+
+* **app:** discard queued keys when a remote desktop paste is interrupted ([#58523](https://github.com/okou-ai/okou/issues/58523)) ([e8f7a31](https://github.com/okou-ai/okou/commit/e8f7a31a8590861f22f3c65acaa103c58b8600b4))
+
+
+### Performance Improvements
+
+* **chat:** replay thread snapshots from events and freeze visibility at creation ([#58480](https://github.com/okou-ai/okou/issues/58480)) ([29212fc](https://github.com/okou-ai/okou/commit/29212fc39209928d531f88d82e6e8b43e44655e9))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.97.0
+    * @okouai/core bumped to 8.1019.1
+    * @okouai/ui bumped to 1.33.14
+
+## [0.1342.0](https://github.com/okou-ai/okou/compare/app-v0.1341.0...app-v0.1342.0) (2026-12-22)
+
+
+### Features
+
+* recognize restricted android node hosts across device directories ([#58417](https://github.com/okou-ai/okou/issues/58417)) ([35c7303](https://github.com/okou-ai/okou/commit/35c7303e6c0ef5cbfcd4bad4930e6d0d62d5253d))
+
+
+### Bug Fixes
+
+* **app:** align connector and tool permission reviews ([#58443](https://github.com/okou-ai/okou/issues/58443)) ([3d209c5](https://github.com/okou-ai/okou/commit/3d209c5da89d2a52fa0b34e6babc2a79f5b1126c))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.96.0
+    * @okouai/connectors bumped to 3.37.2
+    * @okouai/core bumped to 8.1019.0
+    * @okouai/ui bumped to 1.33.13
+
+## [0.1341.0](https://github.com/okou-ai/okou/compare/app-v0.1340.1...app-v0.1341.0) (2026-12-22)
+
+
+### Features
+
+* **ios:** accept recommended follow-ups from the editor, keep send as send ([#58459](https://github.com/okou-ai/okou/issues/58459)) ([970bc91](https://github.com/okou-ai/okou/commit/970bc91e1770d396ab9c41865fffadce297c3a98))
+
+
+### Bug Fixes
+
+* **runner:** preserve sandbox dns and confirmed agent oom failure reasons ([#58423](https://github.com/okou-ai/okou/issues/58423)) ([e3850b6](https://github.com/okou-ai/okou/commit/e3850b68f289813fabbea1a7502673ca9043056f)) [#58416](https://github.com/okou-ai/okou/issues/58416)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.95.0
+    * @okouai/core bumped to 8.1018.1
+    * @okouai/ui bumped to 1.33.12
+
+## [0.1340.1](https://github.com/okou-ai/okou/compare/app-v0.1340.0...app-v0.1340.1) (2026-12-22)
+
+
+### Bug Fixes
+
+* **app:** clarify gmail send permissions and avoid duplicate draft previews ([#58426](https://github.com/okou-ai/okou/issues/58426)) ([62ca97c](https://github.com/okou-ai/okou/commit/62ca97cc91c2c42fe63cd82594495cb727376c1b))
+* **platform:** use fibonacci backoff for chat attachment uploads ([#58425](https://github.com/okou-ai/okou/issues/58425)) ([fb73213](https://github.com/okou-ai/okou/commit/fb73213a8d57a50db8567a3fb38e2d16ce93a2cf)) [#58387](https://github.com/okou-ai/okou/issues/58387)
+
+
+### Performance Improvements
+
+* **app:** share one tooltip root across standard chat controls ([#58277](https://github.com/okou-ai/okou/issues/58277)) ([8618ade](https://github.com/okou-ai/okou/commit/8618ade598880a0d528b5a05e72f6b3799e165fe))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.94.0
+    * @okouai/core bumped to 8.1018.0
+    * @okouai/ui bumped to 1.33.11
+
+## [0.1340.0](https://github.com/okou-ai/okou/compare/app-v0.1339.0...app-v0.1340.0) (2026-12-22)
+
+
+### Features
+
+* **platform:** sweep a grey okou mark while the app boots ([#58399](https://github.com/okou-ai/okou/issues/58399)) ([0fc7340](https://github.com/okou-ai/okou/commit/0fc7340e649fc9d400bbe89285540827c7bd557c))
+* switch displays in live remote desktop sessions ([#58294](https://github.com/okou-ai/okou/issues/58294)) ([af57176](https://github.com/okou-ai/okou/commit/af571769e2510e3222a4be8b5cc419a45743a78c))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.93.0
+    * @okouai/core bumped to 8.1017.1
+    * @okouai/ui bumped to 1.33.10
+
+## [0.1339.0](https://github.com/okou-ai/okou/compare/app-v0.1338.1...app-v0.1339.0) (2026-12-22)
+
+
+### Features
+
+* **desktop:** control selected chrome profiles through okou desktop ([#58272](https://github.com/okou-ai/okou/issues/58272)) ([7f1b4ce](https://github.com/okou-ai/okou/commit/7f1b4ce7da156d72b1eede6aa092b63bb0b9ed7e))
+
+
+### Bug Fixes
+
+* **platform:** recover the browser capture clock after navigation ([#58340](https://github.com/okou-ai/okou/issues/58340)) ([35d7067](https://github.com/okou-ai/okou/commit/35d7067b3aaa8d711cc16e789a6dd9b1681d9d31))
+
+
+### Refactoring
+
+* remove mail batch send and bounce status feature switches ([#58094](https://github.com/okou-ai/okou/issues/58094)) ([11d16d6](https://github.com/okou-ai/okou/commit/11d16d6c1055b23c762a57ff08b96cee2a68a7d7))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.92.0
+    * @okouai/core bumped to 8.1017.0
+    * @okouai/ui bumped to 1.33.9
+
+## [0.1338.1](https://github.com/okou-ai/okou/compare/app-v0.1338.0...app-v0.1338.1) (2026-12-21)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.91.1
+    * @okouai/connectors bumped to 3.37.1
+    * @okouai/core bumped to 8.1016.1
+    * @okouai/ui bumped to 1.33.8
+
+## [0.1338.0](https://github.com/okou-ai/okou/compare/app-v0.1337.2...app-v0.1338.0) (2026-12-21)
+
+
+### Features
+
+* **app:** enable markdown footnotes for everyone and remove the switch ([#58267](https://github.com/okou-ai/okou/issues/58267)) ([fcd7296](https://github.com/okou-ai/okou/commit/fcd7296a04f79cf85ef30efec389b8a439e9accd))
+* support per-question skipping and write-in answers in web chat ([#58218](https://github.com/okou-ai/okou/issues/58218)) ([1f65c6e](https://github.com/okou-ai/okou/commit/1f65c6e46c4d54ef1cbc2a33e51f0a864aea61bc))
+
+
+### Bug Fixes
+
+* **app:** centralize device polling delays and skip real waits in tests ([#58225](https://github.com/okou-ai/okou/issues/58225)) ([26160c3](https://github.com/okou-ai/okou/commit/26160c3a490a9f965127735d5aa2717dfe5cd818))
+* isolate thread host failures and defer background diagnostics ([#58287](https://github.com/okou-ai/okou/issues/58287)) ([6cd696c](https://github.com/okou-ai/okou/commit/6cd696c5f7da752b169db462c53169dfc2ee35c6))
+* **web:** match complete subdivision flags in chat titles ([#58249](https://github.com/okou-ai/okou/issues/58249)) ([934170f](https://github.com/okou-ai/okou/commit/934170f4d8a0dfca26941a30298f861233b3217b))
+
+
+### Refactoring
+
+* **app:** unify website categories and video previews under one switch ([#58266](https://github.com/okou-ai/okou/issues/58266)) ([f288c73](https://github.com/okou-ai/okou/commit/f288c7370b46d12f63941c7f5245169fd06c5027))
+* **node:** replace host polling with permission, session and output events ([#58115](https://github.com/okou-ai/okou/issues/58115)) ([b36b68b](https://github.com/okou-ai/okou/commit/b36b68bd48f627edd0a32455d1c4fc34e91e75d0))
+* retire seven feature switches including computers at full rollout ([#58202](https://github.com/okou-ai/okou/issues/58202)) ([f250e28](https://github.com/okou-ai/okou/commit/f250e281ae81e9eaa40d9ba6ce5500fb65ef22b4))
+
+
+### Performance Improvements
+
+* skip redundant realtime draft reads after saves ([#58186](https://github.com/okou-ai/okou/issues/58186)) ([8714c70](https://github.com/okou-ai/okou/commit/8714c70e84e9b0419325d9e8fef68adccda6aec0))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.91.0
+    * @okouai/core bumped to 8.1016.0
+    * @okouai/ui bumped to 1.33.7
+
+## [0.1337.2](https://github.com/okou-ai/okou/compare/app-v0.1337.1...app-v0.1337.2) (2026-12-21)
+
+
+### Bug Fixes
+
+* **app:** restore website video previews on the template page ([#58185](https://github.com/okou-ai/okou/issues/58185)) ([d69425d](https://github.com/okou-ai/okou/commit/d69425da90c3b405c6b12b7b3ecb9dd2abc7f3f1))
+* **runner:** report control heartbeat failures on run completion ([#58129](https://github.com/okou-ai/okou/issues/58129)) ([8bc00e1](https://github.com/okou-ai/okou/commit/8bc00e119d8bd7bf851d60492b507cd08f9e33e3))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.90.0
+    * @okouai/core bumped to 8.1015.2
+    * @okouai/ui bumped to 1.33.6
+
+## [0.1337.1](https://github.com/okou-ai/okou/compare/app-v0.1337.0...app-v0.1337.1) (2026-12-21)
+
+
+### Refactoring
+
+* retire sandbox leases in favor of thread nodes (release 3) ([#58031](https://github.com/okou-ai/okou/issues/58031)) ([61248bf](https://github.com/okou-ai/okou/commit/61248bfc57630dee400d2b10203dc68bf62e9ce0))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.89.0
+    * @okouai/core bumped to 8.1015.1
+    * @okouai/ui bumped to 1.33.5
+
 ## [0.1337.0](https://github.com/okou-ai/okou/compare/app-v0.1336.0...app-v0.1337.0) (2026-12-21)
 
 

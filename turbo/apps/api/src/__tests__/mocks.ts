@@ -142,7 +142,6 @@ export interface ApiTestMocks {
     readonly clients: AxiomSdkClientMock[];
     readonly flush: AsyncMock;
     readonly ingest: BooleanMock;
-    readonly sdkIngest: UnknownMock;
   };
   readonly axiomLogging: {
     readonly useRealTransport: Mock<() => boolean>;
@@ -343,18 +342,12 @@ export interface ApiTestMocks {
       readonly retrieve: AsyncMock;
     };
   };
-  readonly apns: {
-    readonly connect: Mock<typeof import("node:http2").connect>;
-  };
   readonly webpush: {
     readonly sendNotification: AsyncMock;
   };
   readonly telegram: {
     readonly getFile: AsyncMock;
     readonly getUserProfilePhotos: AsyncMock;
-  };
-  readonly otel: {
-    readonly registerOTel: Mock<typeof import("@vercel/otel").registerOTel>;
   };
   readonly sentry: {
     readonly captureException: SyncMock;
@@ -387,7 +380,6 @@ const apiTestMocks: ApiTestMocks = vi.hoisted((): ApiTestMocks => {
     clients: [],
     flush: vi.fn<(...args: unknown[]) => Promise<unknown>>(),
     ingest: vi.fn<(...args: unknown[]) => boolean>(),
-    sdkIngest: vi.fn<(...args: unknown[]) => unknown>(),
   };
 
   const consoleWarn = vi.fn<(...args: unknown[]) => void>();
@@ -661,14 +653,10 @@ const apiTestMocks: ApiTestMocks = vi.hoisted((): ApiTestMocks => {
     },
     slack,
     stripe,
-    apns: { connect: vi.fn<typeof import("node:http2").connect>() },
     webpush: {
       sendNotification: vi.fn<(...args: unknown[]) => Promise<unknown>>(),
     },
     telegram,
-    otel: {
-      registerOTel: vi.fn<typeof import("@vercel/otel").registerOTel>(),
-    },
     sentry: {
       captureException: vi.fn<(...args: unknown[]) => void>(),
       httpIntegration: vi.fn<typeof import("@sentry/node").httpIntegration>(
@@ -1292,19 +1280,6 @@ vi.mock("@clerk/backend/webhooks", () => {
   };
 });
 
-vi.mock("node:http2", async (importActual) => {
-  const actual = await importActual<typeof import("node:http2")>();
-  return {
-    ...actual,
-    default: {
-      ...actual,
-      connect: (...args: Parameters<typeof actual.connect>) => {
-        return apiTestMocks.apns.connect(...args);
-      },
-    },
-  };
-});
-
 vi.mock("web-push", async (importActual) => {
   const actual = await importActual<typeof import("web-push")>();
   return {
@@ -1411,10 +1386,6 @@ vi.mock("ably", async (importOriginal) => {
 
 vi.mock("@sentry/node", () => {
   return apiTestMocks.sentry;
-});
-
-vi.mock("@vercel/otel", () => {
-  return apiTestMocks.otel;
 });
 
 vi.mock("stripe", async (importOriginal) => {
@@ -1631,9 +1602,7 @@ async function createAxiomSdkMock() {
         flush: vi.fn<AxiomSdkClient["flush"]>(async (...args) => {
           await apiTestMocks.axiom.flush(...args);
         }),
-        ingest: vi.fn<AxiomSdkClient["ingest"]>((...args) => {
-          apiTestMocks.axiom.sdkIngest(...args);
-        }),
+        ingest: vi.fn<AxiomSdkClient["ingest"]>(),
       };
       apiTestMocks.axiom.clients.push(client);
       return client;
@@ -1700,68 +1669,6 @@ export async function withRealAxiomLoggingForTest(
     });
 }
 
-// A telemetry write that fails is not a diagnostic: production decides whether
-// the request survives it, and `external/axiom.ts` plus
-// `external/sandbox-op-log.ts` own the guards that make that decision. Both
-// reach Axiom through this file's `@axiomhq/js` stub, so the only faithful
-// place to break a write is that SDK boundary; replacing the wrappers instead
-// lets the error escape where production never sees it. Routing through the
-// real wrappers is part of the failure mode, not a separate step, so this
-// helper enables them. Tests name the datasets to break and assert the HTTP
-// response and the effect afterwards; no event payload is handed back.
-type AxiomSdkTelemetryFailure =
-  // `datasets` lists exact Axiom dataset names, including the
-  // `AXIOM_DATASET_SUFFIX`. Omit it to fail every ingest.
-  | {
-      readonly mode: "ingest";
-      readonly datasets?: readonly string[];
-      readonly eventTypes?: readonly string[];
-      readonly operationTypes?: readonly string[];
-      readonly error?: Error;
-    }
-  // The SDK flushes a client, not a dataset, so this mode takes no filter.
-  | { readonly mode: "flush" };
-
-export function mockAxiomSdkTelemetryFailure(
-  failure: AxiomSdkTelemetryFailure,
-): void {
-  useAxiomTelemetrySdkStub();
-  if (failure.mode === "flush") {
-    apiTestMocks.axiom.flush.mockRejectedValue(
-      new Error("Axiom SDK flush failed"),
-    );
-    return;
-  }
-  const { datasets, eventTypes, operationTypes, error } = failure;
-  apiTestMocks.axiom.sdkIngest.mockImplementation(
-    (dataset: unknown, events: unknown) => {
-      const matchesDataset =
-        datasets === undefined ||
-        (typeof dataset === "string" && datasets.includes(dataset));
-      const matchesEvent =
-        (eventTypes === undefined && operationTypes === undefined) ||
-        array(
-          object({ type: string().optional(), op_type: string().optional() }),
-        )
-          .parse(events)
-          .some((entry) => {
-            return (
-              (eventTypes === undefined ||
-                (entry.type !== undefined &&
-                  eventTypes.includes(entry.type))) &&
-              (operationTypes === undefined ||
-                (entry.op_type !== undefined &&
-                  operationTypes.includes(entry.op_type)))
-            );
-          });
-      if (matchesDataset && matchesEvent) {
-        throw error ?? new Error("Axiom SDK ingest failed");
-      }
-      return undefined;
-    },
-  );
-}
-
 export function useAxiomTelemetrySdkStub(): void {
   apiTestMocks.axiom.useRealTelemetry.mockReturnValue("sdk-stub");
 }
@@ -1821,7 +1728,6 @@ export function resetApiTestMocks(): void {
   apiTestMocks.axiom.flush.mockReset();
   apiTestMocks.axiom.ingest.mockReset();
   apiTestMocks.axiom.ingest.mockReturnValue(true);
-  apiTestMocks.axiom.sdkIngest.mockReset();
   apiTestMocks.axiomLogging.useRealTransport.mockReset();
   apiTestMocks.axiomLogging.useRealTransport.mockReturnValue(false);
   apiTestMocks.axiomLogging.debug.mockReset();
@@ -1975,7 +1881,6 @@ export function resetApiTestMocks(): void {
   apiTestMocks.stripe.products.retrieve.mockImplementation((id) => {
     return Promise.resolve(apiTestStripeProduct(id));
   });
-  apiTestMocks.apns.connect.mockReset();
   apiTestMocks.webpush.sendNotification.mockReset();
   apiTestMocks.webpush.sendNotification.mockResolvedValue(undefined);
   // Re-install the Stripe client override so getStripeClient() returns
@@ -1985,7 +1890,6 @@ export function resetApiTestMocks(): void {
   mockStripeClient(apiTestMocks.stripe as unknown as StripeSDK);
   apiTestMocks.telegram.getFile.mockReset();
   apiTestMocks.telegram.getUserProfilePhotos.mockReset();
-  apiTestMocks.otel.registerOTel.mockReset();
   apiTestMocks.sentry.captureException.mockReset();
   apiTestMocks.sentry.httpIntegration.mockReset();
   apiTestMocks.sentry.init.mockReset();

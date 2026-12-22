@@ -267,7 +267,7 @@ fun pdfSearchChunks(pageCount: Int, chunkSize: Int = PDF_SEARCH_CHUNK_SIZE): Lis
     }
 }
 
-fun collectPdfSearchChunkMatches(
+internal fun collectPdfSearchChunkMatches(
     pageRange: IntRange,
     results: SparseArray<List<PageMatchBounds>>,
 ): List<PdfSearchMatch> {
@@ -284,7 +284,7 @@ fun collectPdfSearchChunkMatches(
     }
 }
 
-fun buildScopedPdfHighlights(
+internal fun buildScopedPdfHighlights(
     matches: List<PdfSearchMatch>,
     activeIndex: Int,
     firstVisiblePage: Int,
@@ -310,7 +310,7 @@ fun buildScopedPdfHighlights(
     }
 }
 
-fun pdfMatchCenterPoint(match: PdfSearchMatch): PdfPoint? {
+internal fun pdfMatchCenterPoint(match: PdfSearchMatch): PdfPoint? {
     val rect = match.bounds.firstOrNull() ?: return null
     return PdfPoint(match.pageNum, rect.centerX(), rect.centerY())
 }
@@ -552,6 +552,7 @@ fun BringTextRangeIntoView(
     textLayout: TextLayoutResult?,
     activeRange: IntRange?,
     navigationKey: Any?,
+    viewportHeightPx: Int? = null,
 ) {
     val density = LocalDensity.current
     var lastBroughtKey by remember { mutableStateOf<Any?>(null) }
@@ -583,12 +584,18 @@ fun BringTextRangeIntoView(
         val verticalPad = with(density) { 48.dp.toPx() }
         val maxW = layout.size.width.toFloat().coerceAtLeast(targetBox.right)
         val maxH = layout.size.height.toFloat().coerceAtLeast(targetBox.bottom)
+        // A hunk starts at its header. Reserve the reading area below it for the edits.
+        val top =
+            if (viewportHeightPx != null) layout.getLineTop(layout.getLineForOffset(range.first))
+            else (targetBox.top - verticalPad).coerceAtLeast(0f)
+        val bottom =
+            if (viewportHeightPx != null) top + viewportHeightPx else targetBox.bottom + verticalPad
         val padded =
             Rect(
                 left = (targetBox.left - horizontalPad).coerceAtLeast(0f),
-                top = (targetBox.top - verticalPad).coerceAtLeast(0f),
+                top = top,
                 right = (targetBox.right + horizontalPad).coerceAtMost(maxW),
-                bottom = (targetBox.bottom + verticalPad).coerceAtMost(maxH),
+                bottom = bottom.coerceAtMost(maxH),
             )
         bringIntoView.bringIntoView(padded)
         lastBroughtKey = navigationKey
@@ -864,14 +871,14 @@ fun PreviewFindBar(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         FindNavigationButton(
-                            icon = R.drawable.ic_keyboard_arrow_up,
+                            icon = R.drawable.okou_ic_keyboard_arrow_up,
                             label = R.string.artifact_find_previous,
                             enabled = navEnabled,
                             tag = "artifact_find_prev",
                             onClick = { controller.navigateMatch(forward = false) },
                         )
                         FindNavigationButton(
-                            icon = R.drawable.ic_keyboard_arrow_down,
+                            icon = R.drawable.okou_ic_keyboard_arrow_down,
                             label = R.string.artifact_find_next,
                             enabled = navEnabled,
                             tag = "artifact_find_next",

@@ -611,7 +611,9 @@
     "current": {
       "empty": "Tidak ada izin aktif",
       "error": "Gagal memuat izin",
-      "noActions": "Tidak ada tindakan yang diizinkan tanpa persetujuan"
+      "noActions": "Tidak ada tindakan yang diizinkan tanpa persetujuan",
+      "noResults": "Tidak ada konektor atau perangkat yang cocok",
+      "search": "Cari"
     },
     "dates": {
       "today": "Hari ini, {{date}}",
@@ -863,24 +865,16 @@
     },
     "concurrency": {
       "activeUntil": "Aktif hingga {{date}}",
-      "addSlots": "Tambah komputer cloud",
       "billedMonthly": "Ditagih bulanan",
       "buyAmount": "Beli {{amount}}",
-      "buyButton": "Tambah komputer cloud",
-      "buyTitle": "Tambah komputer cloud",
       "cancelDescription": "Ini menghentikan perpanjangan di akhir periode tagihan saat ini. Komputer cloud yang ada tetap aktif sampai saat itu.",
       "cancelEntireOption": "Batalkan seluruh langganan",
       "cancellationScheduled": "Pembatalan dijadwalkan",
       "changeButton": "Ubah",
       "changeQuantityOptionDescription": "Penambahan berlaku segera. Pengurangan dimulai pada tanggal penagihan berikutnya.",
-      "changeTitle": "Kelola komputer cloud",
-      "concurrentRun_one": "{{value}} komputer cloud",
-      "concurrentRun_other": "{{value}} komputer cloud",
       "decreaseAria": "Kurangi jumlah komputer cloud",
       "dueNow": "Jatuh tempo sekarang",
       "dueToday": "Jatuh tempo hari ini",
-      "emptyDescription": "Tambahkan komputer cloud ke ruang kerja ini dengan tagihan bulanan.",
-      "emptyTitle": "Tidak ada langganan komputer cloud",
       "includedWithPlan": "termasuk dalam paket Anda",
       "increaseAria": "Tambah jumlah komputer cloud",
       "monthlyTotal": "Total bulanan",
@@ -899,10 +893,7 @@
       "scheduleChange": "Jadwalkan perubahan",
       "scheduledChange": "Berubah menjadi {{quantity}} pada {{date}}",
       "scheduledReviewDescription": "Komputer cloud saat ini tetap aktif hingga periode penagihan ini berakhir. Jumlah yang lebih rendah berlaku saat perpanjangan, tanpa pengembalian dana atau kredit akun.",
-      "slot_one": "{{value}} komputer cloud",
-      "slot_other": "{{value}} komputer cloud",
       "slots": "Komputer cloud",
-      "title": "Komputer cloud",
       "updateSlots": "Perbarui komputer cloud"
     },
     "credits": {
@@ -986,10 +977,8 @@
         "name": "Gratis"
       },
       "highlights": {
-        "addOnConcurrency": "Tambah komputer cloud",
         "advancedTools": "Puluhan alat canggih bawaan",
         "browserAndComputer": "Penggunaan browser dan komputer",
-        "cloudComputers": "{{slots}} komputer cloud untuk Anda",
         "connectedAutomations": "Otomatisasi aplikasi dan terjadwal",
         "connectedComputers": "Hingga {{limit}} komputer terhubung per anggota",
         "create": "Slide, dokumen, gambar, situs & grafik · Unduh & ekspor",
@@ -1001,7 +990,6 @@
         "research": "Pencarian orang dan riset",
         "sharedWorkflows": "Workflow tim & pemicu webhook",
         "supportPriority": "Dukungan prioritas",
-        "teamCloudComputers": "{{slots}} komputer cloud",
         "teamCompliance": "SOC 2 Type II sedang berlangsung · Mematuhi GDPR dan CCPA/CPRA",
         "templates": "Template siap pakai dan milik sendiri",
         "voiceInput": "Suara: {{requests}} permintaan, {{minutes}} menit/hari"
@@ -1704,6 +1692,8 @@
       "add": "Tambah",
       "configureModel": "Konfigurasikan model",
       "create": {
+        "imageSize": "Ukuran gambar",
+        "imageSizeAuto": "Ukuran otomatis",
         "slideCount": "Jumlah slide",
         "slideCountAuto": "Otomatis",
         "slideCountRange": "{{range}} slide"
@@ -1712,10 +1702,9 @@
       "emptyPromptCompact": "Ada yang bisa saya bantu?",
       "followupAcceptLabel": "Terima",
       "followupTabLabel": "Tab",
-      "followupTouchLabel": "OK",
+      "followupTouchLabel": "Gunakan",
       "mentionArtifactHint": "Cari chat, proyek, dan artefak…",
       "mentionComputersHint": "Cari chat, proyek, dan komputer…",
-      "mentionHint": "Cari chat dan proyek…",
       "message": "Pesan",
       "modelForThisChat": "Model untuk chat ini",
       "presentationFormat": {
@@ -1732,8 +1721,6 @@
         "actions": "Tindakan",
         "archive": "Arsipkan obrolan",
         "back": "Kembali",
-        "connect": "Hubungkan alat",
-        "connectHint": "Gmail, Slack, Notion, dan lainnya",
         "effort": "Upaya",
         "effortHint": "Seberapa dalam berpikir sebelum menjawab",
         "model": "Model",
@@ -1772,21 +1759,8 @@
     },
     "computerUse": {
       "checkingCompatibility": "Memeriksa kompatibilitas",
-      "connectMyComputer": "Hubungkan komputer saya",
       "downloadMacos": "Unduh untuk macOS",
-      "macosRequirement": "Memerlukan Mac Apple silicon dengan macOS 14 atau lebih baru. Mac Intel tidak didukung.",
-      "setupSteps": {
-        "chatDescription": "Buka Konektor di kotak pesan chat, lalu izinkan akses ke komputer Anda di Perangkat jarak jauh.",
-        "chatTitle": "Aktifkan di chat",
-        "done": "Selesai",
-        "installDescription": "Instal dan buka {{desktopProductName}}. Gunakan akun dan ruang kerja yang sama dengan web.",
-        "installTitle": "Instal dan masuk",
-        "permissionsDescription": "Izinkan Accessibility dan Screen Recording, lalu biarkan aplikasi desktop tetap online.",
-        "permissionsTitle": "Izinkan akses dan tetap online",
-        "thisMac": "Mac ini"
-      },
-      "unsupportedIntelMac": "Memerlukan Mac Apple silicon",
-      "yourComputer": "Komputer Anda"
+      "unsupportedIntelMac": "Memerlukan Mac Apple silicon"
     },
     "connectorAccountApproval": {
       "accountFallback": "Akun konektor",
@@ -1804,63 +1778,75 @@
       "unavailableTitle": "Akun tidak tersedia"
     },
     "connectors": {
-      "addConnectors": "Tambahkan konektor",
-      "back": "Kembali",
       "directory": {
-        "allCategories": "Semua",
         "askAdmin": "Minta admin untuk mengaktifkan",
-        "configure": "Konfigurasi",
-        "connected": "Terhubung",
-        "createCustom": "Buat kustom",
-        "customBadge": "Kustom",
-        "detailAccounts": "Akun",
-        "detailCategory": "Kategori",
-        "detailConnection": "Koneksi",
-        "detailMethod": "Metode",
-        "detailPermissions": "Izin",
-        "emptyCustomBody": "Buat satu dari API HTTP atau server MCP mana pun, dan Okou dapat menggunakannya seperti konektor lain.",
-        "emptyCustomTitle": "Belum ada konektor kustom",
-        "matchCount_other": "{{count}} hasil",
-        "nextCategories": "Kategori berikutnya",
-        "noResultsBody": "Coba nama produk, atau buat sendiri dari API atau server MCP.",
-        "noResultsTitle": "Tidak ada konektor yang cocok dengan “{{query}}”",
-        "openDetailAria": "Buka detail {{connector}}",
-        "otherCategory": "Lainnya",
-        "permissionCount_other": "{{count}} izin",
-        "previousCategories": "Kategori sebelumnya",
-        "tabCustom": "Kustom",
-        "tabDiscover": "Temukan"
-      },
-      "find": "Cari konektor...",
-      "title": "Konektor"
+        "openDetailAria": "Buka detail {{connector}}"
+      }
     },
     "documentTitle": "Chat",
     "elicitation": {
+      "addAnswer": "Tambahkan jawaban lain",
+      "allowAction": "Selalu izinkan “{{action}}”",
+      "allowAndContinue": "Izinkan dan lanjutkan",
+      "allowFile": "Selalu izinkan akses ke file ini",
+      "allowFiles": "Selalu izinkan akses ke file-file ini",
+      "allowForwardRecipient": "Selalu izinkan penerusan hanya kepada penerima ini",
+      "allowForwardRecipients": "Selalu izinkan penerusan hanya kepada para penerima ini",
+      "allowInviteRecipient": "Selalu izinkan undangan hanya untuk orang ini",
+      "allowInviteRecipients": "Selalu izinkan undangan hanya untuk orang-orang ini",
+      "allowOwner": "Selalu izinkan akses ke konten milik orang ini",
+      "allowOwners": "Selalu izinkan akses ke konten milik orang-orang ini",
       "cancelRequest": "Batalkan permintaan",
+      "clear": "Hapus jawaban",
       "dateTimePlaceholder": "YYYY-MM-DDTHH:MM:SSZ",
+      "decisionApproved": "Saya menyetujui permintaan ini.",
+      "decisionDeclined": "Saya menolak permintaan ini.",
       "decline": "Tolak",
       "declineAnswer": "Tolak menjawab",
-      "defaultTitle": "Tindakan diperlukan",
       "gmail": {
+        "allowAnyRecipient": "Selalu izinkan untuk semua penerima",
+        "allowConversation": "Selalu izinkan Okou membaca rangkaian email",
+        "allowDraft": "Selalu izinkan Okou membaca draf email",
+        "allowEmail": "Selalu izinkan Okou membaca email satu per satu",
+        "allowForward": "Selalu izinkan penerusan ke penerima mana pun",
+        "allowOnce": "Izinkan sekali",
+        "allowRecipient": "Selalu izinkan hanya untuk penerima ini",
+        "allowRecipients": "Selalu izinkan hanya untuk para penerima ini",
+        "allowSearch": "Selalu izinkan Okou mencari email",
+        "createDraft": "Buat draf email",
+        "createFilter": "Buat filter",
+        "createLabel": "Buat label",
         "name": "Gmail",
         "policyReason": "Organisasi Anda memerlukan persetujuan sebelum Okou dapat membaca email ini.",
         "readConversation": "Baca percakapan email",
+        "readDraft": "Baca draf email",
         "readEmail": "Baca email",
         "reviewRequest": "Tinjau permintaan Gmail ini",
-        "searchEmails": "Telusuri email Anda"
+        "searchEmails": "Telusuri email Anda",
+        "sendEmail": "Izinkan Okou mengirim email ini melalui Gmail?",
+        "trashConversation": "Pindahkan rangkaian email ke sampah",
+        "trashEmail": "Pindahkan email ke sampah"
       },
+      "grantAnswered": "Permintaan dijawab",
+      "grantScope": "Izin ini berlaku untuk semua tindakan dengan nama ini di semua akun dan chat Anda di ruang kerja ini.",
+      "grantScopeSummary": "Semua akun dan obrolan Anda",
       "loadFailed": "Tidak dapat memuat permintaan ini.",
-      "nextQuestion": "Pertanyaan berikutnya",
+      "loading": "Memuat permintaan…",
+      "more": "Opsi lainnya",
+      "multi": "Bisa pilih lebih dari satu",
+      "nextQuestion": "Lanjut",
       "no": "Tidak",
-      "notifyApproval": "Kirim persetujuan tersimpan ke obrolan",
-      "notifyRefusal": "Kirim penolakan tersimpan ke obrolan",
+      "notifyApproval": "Beri tahu Okou saya menyetujui",
+      "notifyRefusal": "Beri tahu Okou saya menolak",
+      "notifyRefusalFailed": "Penolakan tersimpan, tetapi gagal dikirim ke chat.",
       "openConversation": "Buka percakapan",
-      "previous": "Pertanyaan sebelumnya",
+      "previous": "Kembali",
       "selectPlaceholder": "Pilih opsi",
-      "skip": "Lewati",
-      "skipForm": "Lewati formulir ini",
+      "skip": "Lewati pertanyaan",
+      "skipForm": "Lewati semua",
       "skipped": "Dilewati",
       "submit": "Kirim",
+      "submitAnswers": "Kirim jawaban",
       "submitFailed": "Tidak dapat mengirim respons Anda. Silakan coba lagi.",
       "submitted": "Respons terkirim",
       "submitting": "Mengirim…",
@@ -1882,6 +1868,7 @@
         "required": "Kolom ini wajib diisi",
         "selectAtLeastOne": "Pilih setidaknya satu opsi"
       },
+      "writeIn": "Atau ketik jawaban sendiri",
       "yes": "Ya"
     },
     "errors": {
@@ -2140,7 +2127,14 @@
       "deletedEmail": "Email dihapus: {{subject}}",
       "details": "Detail email",
       "email": "Email",
+      "gmailAttachments": "Buka Gmail untuk memeriksa atau mengunduh lampiran.",
+      "gmailRead": "Tinjau akses",
+      "gmailReadRequired": "Google memerlukan persetujuan Anda untuk menampilkan email ini.",
       "gmailTimeout": "Gmail terlalu lama merespons.",
+      "gmailTrash": "Pindahkan ke Sampah",
+      "gmailTrashDescription": "Google akan meminta konfirmasi sebelum memindahkan setiap draf Gmail ke Sampah. Draf lain yang dipilih akan dihapus.",
+      "gmailTrashed": "Dipindahkan ke Sampah",
+      "gmailTrashUnknown": "Periksa di Gmail apakah draf sudah dipindahkan ke Sampah. Jangan coba lagi.",
       "loadFailed": "Draf gagal dimuat",
       "loadingDetails": "Memuat detail email",
       "manager": {
@@ -2242,6 +2236,11 @@
     "permissions": {
       "actionDescription": "{{action}} {{permissionName}}",
       "allow": "Izinkan",
+      "allowConversation": "Selalu izinkan untuk percakapan ini",
+      "allowEmail": "Selalu izinkan untuk email ini",
+      "allowFile": "Selalu izinkan untuk file ini",
+      "allowRecipient": "Selalu izinkan untuk penerima ini",
+      "allowTool": "Selalu izinkan alat ini",
       "alreadyAllowed": "Sudah diizinkan",
       "alreadyDenied": "Sudah ditolak",
       "checking": "Memeriksa status izin...",
@@ -2256,7 +2255,9 @@
       "expiresInHours_other": "Kedaluwarsa dalam {{count}} jam",
       "loadFailed": "Tidak dapat memuat status izin",
       "memberNotFound": "Anggota ruang kerja tidak tersedia.",
+      "once": "Sekali",
       "otherEndpoints": "endpoint lainnya",
+      "scope": "Cakupan izin",
       "unknown": "Izin tidak dikenal",
       "updated": "Izin diperbarui",
       "updateFailed": "Tidak dapat memperbarui izin"
@@ -2307,8 +2308,9 @@
       "commentLabel": "Masukan tambahan (opsional)",
       "commentPlaceholder": "Ceritakan hasil yang Anda harapkan (opsional)",
       "description": "Pilih alasan atau tambahkan catatan. Anda juga bisa langsung mengirim tanpa mengisi apa pun.",
-      "goodResponse": "Tanggapan bagus",
       "label": "Masukan tanggapan",
+      "like": "Suka",
+      "liked": "Disukai",
       "reasons": {
         "formatting": "Format kurang rapi",
         "inaccurate": "Hasil tidak akurat",
@@ -2320,7 +2322,6 @@
       "reasonsLabel": "Alasan (opsional)",
       "submit": "Kirim masukan",
       "submitFailed": "Masukan tidak dapat dikirim. Silakan coba lagi.",
-      "thanks": "Terima kasih atas masukan Anda",
       "title": "Apa yang bisa diperbaiki?"
     },
     "run": {
@@ -2361,7 +2362,6 @@
       "keepGoing": "Lanjutkan",
       "keepGoingAt": "Lanjutkan · {{timestamp}}",
       "modelChangedTo": "Model diganti menjadi {{model}}",
-      "queueEllipsis": "antrean...",
       "relatedArtifactCount_one": "{{formattedCount}} artefak",
       "relatedArtifactCount_other": "{{formattedCount}} artefak",
       "relatedArtifacts": "Artefak terkait",
@@ -2372,7 +2372,6 @@
       },
       "ultrafastModelName": "{{model}} · Ultrafast",
       "viewLogs": "Lihat log eksekusi",
-      "waitingIn": "Menunggu di",
       "workedFor": "Dikerjakan selama {{duration}}",
       "workingFor": "Bekerja selama {{duration}}"
     },
@@ -3056,12 +3055,10 @@
   },
   "connectorChatAccess": {
     "accountAccess": "Akses {{account}}",
-    "manageAccounts": "Kelola akun",
     "memberPolicyLoadFailed": "Akses akun tidak dapat dimuat.",
     "memberSettingsDescription": "Pilih akun {{connector}} yang dapat digunakan Okou di semua chat Anda.",
     "permissions": "Izin",
-    "permissionsDescription": "Aturan ini berlaku untuk konektor ini di semua chat dan akun Anda.",
-    "totalAccounts": "{{value}} akun"
+    "permissionsDescription": "Aturan ini berlaku untuk konektor ini di semua chat dan akun Anda."
   },
   "connectors": {
     "accounts": {
@@ -3252,7 +3249,6 @@
       "myOkouDescriptionWithCount": "Hubungkan {{value}} layanan untuk digunakan Okou Anda.",
       "noConnectorsAlt": "Tidak ada konektor",
       "otherCategory": "Lainnya",
-      "remoteAccess": "Akses jarak jauh",
       "scope": {
         "aria": "Cakupan konektor",
         "connected": "Terhubung",
@@ -3264,7 +3260,6 @@
       "search": "Cari konektor",
       "shelf": {
         "moreCategories": "Kategori lainnya",
-        "popular": "Populer",
         "seeMore_one": "Lihat {{names}} dan {{count}} lainnya",
         "seeMore_other": "Lihat {{names}} dan {{count}} lainnya",
         "top": "Konektor teratas"
@@ -5168,9 +5163,6 @@
     "fromChat": "Create a Project from this chat",
     "hidePath": "Sembunyikan jalur",
     "localFolder": "Folder lokal (opsional)",
-    "localFolderAccessActive": "Akses aktif",
-    "localFolderNeedsAccess": "Perlu akses",
-    "localFolderUnavailable": "Komputer tidak tersedia",
     "move": "Move to Project",
     "moveError": "Could not move chat",
     "moveTitle": "Move chat",
@@ -5184,7 +5176,6 @@
     "project": "Project",
     "projects": "Projects",
     "remove": "Remove from Project",
-    "removeFromNewChat": "Hapus {{name}}",
     "rename": "Rename",
     "renameProject": "Rename Project",
     "save": "Save",
@@ -5202,36 +5193,26 @@
     "untitledThread": "Untitled thread"
   },
   "queue": {
-    "concurrentRuns_one": "{{count}} komputer cloud",
-    "concurrentRuns_other": "{{count}} komputer cloud",
-    "description": "Tugas Anda masuk antrean dan akan dimulai otomatis saat komputer cloud tersedia.",
     "perMonth": "/bulan",
     "pricePerMonth": "{{price}}/bulan",
     "purchase": {
       "addOn": "Add-on",
       "addsToLimit": "Menambah batas Anda saat ini",
       "appliedAfterCheckout": "Diterapkan setelah checkout selesai",
-      "buy": "Tambah · {{price}}/bulan",
       "decreaseQuantity": "Kurangi jumlah komputer cloud",
-      "description": "Tambahkan komputer cloud ke ruang kerja ini dengan tagihan bulanan.",
       "increaseQuantity": "Tambah jumlah komputer cloud",
       "quantity": "Jumlah",
-      "subscription_one": "{{count}} komputer cloud, ditagih bulanan",
-      "subscription_other": "{{count}} komputer cloud, ditagih bulanan",
       "title": "Tambah komputer cloud"
     },
     "redirecting": "Mengalihkan...",
     "status": {
-      "availableNow": "Tersedia sekarang",
-      "inUse_one": "{{active}} dari {{limit}} komputer cloud digunakan",
-      "inUse_other": "{{active}} dari {{limit}} komputer cloud digunakan"
+      "availableNow": "Tersedia sekarang"
     },
     "tiers": {
       "free": "Gratis",
       "pro": "Pro",
       "team": "Tim"
     },
-    "title": "Semua komputer cloud sedang digunakan",
     "upgrade": {
       "action": "Upgrade ke {{plan}}",
       "features": {
@@ -5243,22 +5224,16 @@
       "proDescription": "Paket Pro dengan paket penggunaan anggota seharga {{price}}.",
       "recommended": "Direkomendasikan",
       "teamDescription": "Jalankan lebih banyak tugas secara paralel dengan Team."
-    },
-    "usageDescription": "Setiap komputer cloud menangani satu tugas dalam satu waktu.",
-    "usageTitle": "Penggunaan komputer cloud"
+    }
   },
   "remoteAccessGuide": {
     "bannerTitle": "Cara menggunakan akses jarak jauh"
   },
   "remoteControlSetup": {
-    "back": "Kembali",
-    "catalogDescription": "Hubungkan aplikasi dan perangkat Anda.",
     "computerUse": "Computer use",
-    "next": "Lanjutkan",
     "resourceUnavailable": "Konfigurasi ini tidak tersedia atau Anda tidak lagi memiliki akses."
   },
   "remoteDesktop": {
-    "automatic": "Otomatis",
     "browserRelay": "Relai utama browser",
     "clipCopy": "Salin dari perangkat jarak jauh",
     "clipDisconnected": "Koneksi papan klip terputus",
@@ -5276,6 +5251,9 @@
     "denied": "Izinkan akses di Perangkat jarak jauh, lalu coba lagi.",
     "disconnect": "Putuskan",
     "disconnected": "Koneksi terputus. Periksa akses sebelum menghubungkan kembali.",
+    "displayNumber": "Layar {{number}}",
+    "displayRemoved": "Layar terputus. Pilih layar lain.",
+    "displays": "Layar",
     "download": "Unduh",
     "expired": "Sesi berakhir. Periksa akses dan hubungkan kembali.",
     "frames": "Pembaruan layar",
@@ -5288,13 +5266,14 @@
     "options": "Opsi desktop",
     "pathRelay": "Relai jalur aktif",
     "popout": "Buka di tab baru",
+    "primaryDisplay": "Utama",
     "received": "Diterima",
     "release": "Lepas kontrol",
     "resolution": "Resolusi tangkapan",
     "resolutionFailed": "Tidak dapat terhubung dengan resolusi yang dipilih.",
     "resolutionHint": "Mengubah batas ini akan menyambungkan ulang desktop.",
     "retry": "Hubungkan lagi",
-    "retryAutomatic": "Hubungkan ulang dengan resolusi otomatis",
+    "retry1080p": "Hubungkan ulang pada 1080p",
     "sent": "Dikirim",
     "stats": "Statistik koneksi",
     "title": "Desktop",
@@ -5303,29 +5282,32 @@
     "upload": "Unggah",
     "video": "Video",
     "visibility": "Siapa pun yang memiliki akses ke komputer ini dapat melihat desktop ini.",
+    "waitingForDisplay": "Menunggu layar terhubung…",
     "watching": "Hanya lihat"
   },
   "remoteDevices": {
     "accessImmediateHelp": "Pencabutan memblokir akses baru di semua obrolan. Koneksi yang aktif mungkin tetap terbuka.",
     "accessOff": "Akses nonaktif",
-    "accessScope": "Pencabutan memblokir akses baru di semua obrolan. Koneksi yang aktif mungkin tetap terbuka.",
     "accessStillActive": "Akses masih aktif",
     "accessUntil": "hingga {{time}}",
     "addNode": "Tambahkan node",
     "agentAccess": "Izin agen",
     "allowDuration": "Izinkan {{duration}}",
     "alwaysAllowed": "Selalu diizinkan",
+    "androidPhone": "Ponsel Android",
+    "applyProfiles": "Terapkan pilihan",
     "approval": "Akses perangkat jarak jauh",
     "approvalReason": "Alasan akses",
     "approvalTitle": "Izinkan akses ke {{device}}?",
     "approved": "Akses perangkat diberikan",
     "ask": "Selalu tanyakan",
-    "authorizedCount": "{{value}} diizinkan",
     "batchDevices_other": "Perangkat: {{count}}",
     "batchScope": "Berlaku untuk semua obrolan. Masa berlaku izin yang ada tidak berubah.",
     "blockAccess": "Blokir akses",
     "blocked": "Diblokir",
     "cancel": "Batal",
+    "chromeProfiles": "Profil Chrome",
+    "chromeUnavailable": "Hubungkan profil Chrome di Okou Desktop dan coba lagi.",
     "confirmUpdate": "Perbarui sekarang",
     "connections": "Koneksi",
     "continuationFailed": "Akses perangkat telah diberikan. Tugas tidak dapat dilanjutkan.",
@@ -5344,7 +5326,6 @@
     "linux": "Linux",
     "loadFailed": "Perangkat jarak jauh tidak dapat dimuat.",
     "mac": "Mac",
-    "manage": "Kelola perangkat",
     "minutesLeft": "Sisa {{minutes}} mnt",
     "moreOptions": "Opsi lainnya untuk {{name}}",
     "name": "Nama perangkat",
@@ -5355,7 +5336,6 @@
     "offline": "Offline",
     "online": "Online",
     "onlyMe": "Hanya saya",
-    "policy": "Akses untuk {{device}}, {{status}}",
     "quickAccess": "Akses agen",
     "removeReference": "Hapus referensi",
     "rename": "Ganti nama",
@@ -5807,9 +5787,6 @@
       }
     },
     "preferences": {
-      "account": {
-        "manage": "Kelola"
-      },
       "appearance": {
         "colorTheme": {
           "description": "Terapkan palet yang cerah dan lembut ke setiap lapisan antarmuka.",
@@ -6733,11 +6710,21 @@
         "frequencyScheduleTitle": "Waktu terjadwal",
         "hour": "Jam",
         "last": "Terakhir",
+        "lastTrigger": "Pemicu terakhir",
         "minute": "Menit",
         "next": "Berikutnya",
         "noRunsYet": "Belum ada eksekusi",
         "noUpcomingRun": "Belum ada eksekusi mendatang",
         "onceOn": "Sekali pada {{date}} pukul {{time}}",
+        "outcome": {
+          "cancelled": "Dibatalkan",
+          "completed": "Selesai",
+          "failed": "Gagal dijalankan",
+          "insufficientCredits": "Dilewati karena kredit tidak cukup",
+          "queued": "Dalam antrean",
+          "rejected": "Tidak dimulai",
+          "running": "Sedang berjalan"
+        },
         "repeatEvery": "Setiap {{interval}}",
         "repeats": "Berulang",
         "runAt": "Jalankan pada",

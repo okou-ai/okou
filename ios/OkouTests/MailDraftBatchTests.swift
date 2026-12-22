@@ -69,31 +69,13 @@ final class MailDraftBatchParsingTests: XCTestCase {
 final class MailDraftBatchTests: XCTestCase {
   private typealias Fixture = MailDraftBatchHTTPFixture
 
-  func testRegistryRechecksConfirmedFeatureAdmissionForLoadAndSend() async throws {
+  func testReviewMakesDraftsReadyForConfirmation() async throws {
     let fixture = Fixture()
     let scope = try setup(fixture)
     await scope.batch.send(ids: Fixture.ids)
     XCTAssertTrue(fixture.state.withLock { $0.requests.isEmpty }, "Unreviewed IDs cannot be sent")
-    try setEnabled(false, in: scope, revision: 2)
-    XCTAssertFalse(try scope.graph.get(scope.registry.mailBatchEnabled))
     await scope.batch.load()
-    await scope.batch.refresh()
-    await scope.batch.refresh(id: Fixture.ids[0])
-    await scope.batch.send(ids: Fixture.ids)
-    await scope.batch.discard(id: Fixture.ids[0])
-    XCTAssertTrue(fixture.state.withLock { $0.requests.isEmpty })
-    try setEnabled(true, in: scope, revision: 3)
-    await scope.batch.load()
-    XCTAssertTrue(try scope.graph.get(scope.registry.mailBatchEnabled))
     XCTAssertTrue(try scope.graph.get(scope.batch.items).allSatisfy(\.isReady))
-    try setEnabled(false, in: scope, revision: 4)
-    let reviewedRequests = fixture.state.withLock { $0.requests }
-    await scope.batch.refresh()
-    await scope.batch.refresh(id: Fixture.ids[0])
-    await scope.batch.send(ids: Fixture.ids)
-    await scope.batch.discard(id: Fixture.ids[0])
-    await scope.registry.refreshMailDrafts()
-    XCTAssertEqual(fixture.state.withLock { $0.requests }, reviewedRequests)
     XCTAssertTrue(fixture.state.withLock { $0.requests.allSatisfy { $0.httpMethod == "GET" } })
   }
 
@@ -277,17 +259,17 @@ final class MailDraftBatchTests: XCTestCase {
   }
 
   private func setup(
-    _ fixture: Fixture, didFail: @escaping @MainActor (Error) -> Void = { _ in }
+    _ fixture: Fixture, reviewedGmail: Bool = false,
+    didFail: @escaping @MainActor (Error) -> Void = { _ in }
   ) throws -> Scope {
     let graph = makeTestWorkspaceGraph()
     let sync = ChatSync(client: fixture.http.client)
     let commands = ChatCommands(client: fixture.http.client, sync: sync)
-    let switches = CCState.State(
-      WorkspaceFeatureSwitches.Confirmed(switches: try features(true), revision: 1))
-    let featureSwitches = Computed { try $0(switches) }
+    let switches = SidebarFeatureSwitches(enabled: reviewedGmail ? ["_googleOAuthRemediation"] : [])
     let registry = ApprovalCardRegistry(
       thread: thread(), commands: commands, sync: sync, graph: graph,
-      featureSwitches: featureSwitches, didFail: didFail, didContinue: {})
+      featureSwitches: Computed { _ in .init(switches: switches, revision: 1) },
+      didFail: didFail, didContinue: {})
     addTeardownBlock { @MainActor in
       registry.close()
       fixture.http.session.invalidateAndCancel()
@@ -296,7 +278,7 @@ final class MailDraftBatchTests: XCTestCase {
     let action = try XCTUnwrap(
       ChatMailDraftBatchAction(value: Fixture.link(), webURL: fixture.http.baseURL))
     return try Scope(
-      graph: graph, switches: switches, registry: registry,
+      graph: graph, registry: registry,
       batch: registry.mailDraftBatch(action, batch: Fixture.batch()))
   }
 }
@@ -315,24 +297,304 @@ extension MailDraftBatchTests {
 
   private struct Scope {
     let graph: CCState.Store
-    let switches: CCState.State<WorkspaceFeatureSwitches.Confirmed>
     let registry: ApprovalCardRegistry
     let batch: MailDraftBatchStore
-  }
-
-  private func features(_ enabled: Bool) throws -> SidebarFeatureSwitches {
-    SidebarFeatureSwitches(enabled: enabled ? ["mailBatchSend"] : [])
-  }
-
-  private func setEnabled(_ enabled: Bool, in scope: Scope, revision: Int) throws {
-    try scope.graph.set(
-      scope.switches,
-      WorkspaceFeatureSwitches.Confirmed(switches: try features(enabled), revision: revision))
   }
 
   private func thread() -> ChatThread {
     ChatThread(
       id: Fixture.threadID, title: "Batch mail review",
       createdAt: .now, updatedAt: .now, sortAt: .now, pinnedAt: nil, pinOrder: nil)
+  }
+}
+
+extension MailDraftBatchTests {
+  private func reviewedScope(_ fixture: Fixture) throws -> Scope {
+    try setup(fixture, reviewedGmail: true)
+  }
+
+  private func prompt(
+    _ card: MailDraftCardStore, requestID: String
+  ) async throws -> GmailSendReview {
+    try await waitForBusinessResult(watching: card.review, in: card.stateStore) {
+      (try? card.stateStore.get(card.review).attempt.gmailReview?.approval.requestID) == requestID
+    }
+    return try XCTUnwrap(card.stateStore.get(card.review).attempt.gmailReview)
+  }
+
+  func testReviewedReadThenTrashNeverUsesDirectDeleteOrIncrementsSendCount() async throws {
+    let fixture = Fixture()
+    let id = Fixture.ids[0]
+    fixture.state.withLock {
+      $0.drafts[id]?.gmailReview = "approval"
+      $0.drafts[id]?.approvals = [Fixture.extraIDs[0]]
+    }
+    let scope = try reviewedScope(fixture)
+    let card = scope.registry.mailDraft(id)
+    await card.load()
+    let initial = try XCTUnwrap(scope.graph.get(card.review).draft)
+    let preview = Task { await card.requestRead(initial) }
+    cleanUp(preview, in: scope, gates: [])
+    let read = try await prompt(card, requestID: Fixture.extraIDs[0])
+    card.choose(read.approval.allow, for: read)
+    await preview.value
+    XCTAssertTrue(try scope.graph.get(card.review).isDiscardable)
+    fixture.state.withLock { $0.drafts[id]?.approvals = [Fixture.extraIDs[1]] }
+    let discard = Task { await card.discard() }
+    cleanUp(discard, in: scope, gates: [])
+    let trash = try await prompt(card, requestID: Fixture.extraIDs[1])
+    card.choose(trash.approval.allow, for: trash)
+    await discard.value
+    XCTAssertEqual(try scope.graph.get(card.review).draft?.gmailReview, .trashed)
+    XCTAssertEqual(card.sentCount, 0)
+    XCTAssertEqual(fixture.postedIDs, [id, id, id, id])
+  }
+
+  func testReviewedSendBindsEachAnswerToTheOriginalMessageAndConsumesItOnce() async throws {
+    let fixture = Fixture()
+    let id = Fixture.ids[0]
+    fixture.state.withLock { $0.drafts[id]?.approvals = Fixture.extraIDs }
+    let scope = try reviewedScope(fixture)
+    let card = scope.registry.mailDraft(id)
+    await card.load()
+    let send = Task { await card.send() }
+    cleanUp(send, in: scope, gates: [])
+    let first = try await prompt(card, requestID: Fixture.extraIDs[0])
+    XCTAssertEqual(first.approval.message, "Send email?")
+    XCTAssertEqual(first.approval.persistent.first?.label, "Always allow for this resource")
+    card.choose(try XCTUnwrap(first.approval.persistent.first), for: first)
+    card.choose(first.approval.deny, for: first)
+    let next = try await prompt(card, requestID: Fixture.extraIDs[1])
+    card.choose(first.approval.allow, for: first)
+    card.choose(next.approval.allow, for: next)
+    await send.value
+    XCTAssertEqual(try scope.graph.get(card.review).draft?.status, .sent)
+    XCTAssertFalse(card.requiresReadback)
+    XCTAssertEqual(
+      fixture.state.withLock { $0.reviewed },
+      [
+        .init(messageId: "message-" + id, answer: nil),
+        .init(
+          messageId: "message-" + id,
+          answer: .init(requestId: Fixture.extraIDs[0], choice: "ALLOW_RESOURCE_ALWAYS")),
+        .init(
+          messageId: "message-" + id,
+          answer: .init(requestId: Fixture.extraIDs[1], choice: "ALLOW_ONCE"))
+      ])
+  }
+
+  func testReviewedBatchDeclineSkipsOneAndOutlookStillUsesDirectSend() async throws {
+    let fixture = Fixture()
+    let id = Fixture.ids[0]
+    fixture.state.withLock { $0.drafts[id]?.approvals = [Fixture.extraIDs[0]] }
+    let scope = try reviewedScope(fixture)
+    await scope.batch.load()
+    let send = Task { await scope.batch.send(ids: Fixture.ids) }
+    cleanUp(send, in: scope, gates: [])
+    let first = try XCTUnwrap(scope.batch.cards.first)
+    let challenge = try await prompt(first, requestID: Fixture.extraIDs[0])
+    XCTAssertEqual(challenge.batchID, Fixture.batchID)
+    XCTAssertEqual(fixture.postedIDs, [id])
+    first.choose(challenge.approval.deny, for: challenge)
+    await send.value
+    XCTAssertTrue(fixture.batchSendPayloads.isEmpty)
+    XCTAssertEqual(fixture.postedIDs, [id] + Fixture.ids)
+    XCTAssertEqual(fixture.state.withLock { $0.reviewed.count }, 4)
+    XCTAssertEqual(scope.batch.readyIDs, [id])
+    XCTAssertEqual(scope.batch.lastResult?.skipped, 1)
+    XCTAssertEqual(scope.batch.lastResult?.succeeded, 3)
+  }
+
+  func testRealtimeCompletionRetiresTheApprovalWithoutPostingAnotherAnswer() async throws {
+    let fixture = Fixture()
+    let id = Fixture.ids[0]
+    fixture.state.withLock { $0.drafts[id]?.approvals = [Fixture.extraIDs[0]] }
+    let scope = try reviewedScope(fixture)
+    let card = scope.registry.mailDraft(id)
+    await card.load()
+    let send = Task { await card.send() }
+    cleanUp(send, in: scope, gates: [])
+    let challenge = try await prompt(card, requestID: Fixture.extraIDs[0])
+    fixture.state.withLock { $0.drafts[id]?.status = "sent" }
+    await scope.registry.refreshMailDrafts(ids: [id])
+    await send.value
+    card.choose(challenge.approval.allow, for: challenge)
+    XCTAssertNil(try scope.graph.get(card.review).attempt.gmailReview)
+    XCTAssertEqual(try scope.graph.get(card.review).draft?.status, .sent)
+    XCTAssertEqual(fixture.postedIDs, [id])
+  }
+
+  func testDismissalStopsRemainingSendsAndRestoresOnlySelection() async throws {
+    let fixture = Fixture()
+    let id = Fixture.ids[1]
+    fixture.state.withLock { $0.drafts[id]?.approvals = [Fixture.extraIDs[0]] }
+    let scope = try reviewedScope(fixture)
+    await scope.batch.load()
+    let send = Task { await scope.batch.send(ids: Fixture.ids) }
+    cleanUp(send, in: scope, gates: [])
+    let card = scope.batch.cards[1]
+    let challenge = try await prompt(card, requestID: Fixture.extraIDs[0])
+    scope.batch.dismissReview()
+    await send.value
+    card.choose(challenge.approval.allow, for: challenge)
+    XCTAssertEqual(scope.batch.restoredSelection()?.ids, Set(Fixture.ids.dropFirst()))
+    XCTAssertEqual(scope.batch.lastResult?.notStarted, 2)
+    XCTAssertEqual(fixture.postedIDs, Array(Fixture.ids.prefix(2)))
+    XCTAssertFalse(card.requiresReadback)
+    XCTAssertNil(try scope.graph.get(card.review).attempt.gmailReview)
+  }
+
+  func testReopeningReviewedBatchKeepsOnlyRemainingReadyChoicesAcrossHeaderRefresh()
+    async throws
+  {
+    let began = expectation(description: "Reopened sheet is checking the batch headers")
+    let gate = HTTPResponseGate()
+    let fixture = Fixture { request, _ in
+      if request.url?.path == Fixture.batchReviewPath(Fixture.batchID) {
+        began.fulfill()
+        await gate.wait()
+      }
+    }
+    let first = Fixture.ids[0]
+    let third = Fixture.ids[2]
+    fixture.state.withLock { $0.drafts[first]?.approvals = [Fixture.extraIDs[0]] }
+    let scope = try reviewedScope(fixture)
+    for id in Fixture.ids { await scope.batch.loadDetails(id: id) }
+    let send = Task { await scope.batch.send(ids: [first, third]) }
+    cleanUp(send, in: scope, gates: [gate])
+    _ = try await prompt(scope.batch.cards[0], requestID: Fixture.extraIDs[0])
+    scope.batch.dismissReview()
+    await send.value
+
+    var choices = try XCTUnwrap(scope.batch.restoredSelection())
+    choices.sync(ready: scope.batch.readyIDs)
+    fixture.state.withLock { $0.drafts[first]?.status = "sent" }
+    let refresh = Task { await scope.batch.refresh() }
+    cleanUp(refresh, in: scope, gates: [gate])
+    await fulfillment(of: [began], timeout: 3)
+    choices.sync(ready: scope.batch.readyIDs)
+    gate.open()
+    await refresh.value
+    choices.sync(ready: scope.batch.readyIDs)
+    XCTAssertEqual(choices.ids, [third])
+    XCTAssertEqual(fixture.postedIDs, [first])
+    await scope.batch.send(ids: Array(choices.ids))
+    XCTAssertEqual(fixture.postedIDs, [first, third])
+  }
+
+  func testTimeoutCheckingApprovalDropsQueuedAnswerButUnknownAnswerPostStaysLocked()
+    async throws
+  {
+    let began = expectation(description: "Checking the pending approval after a realtime notice")
+    let gate = HTTPResponseGate()
+    let fixture = Fixture { request, response in
+      if request.httpMethod == "GET", response.status == 409 {
+        began.fulfill()
+        await gate.wait()
+      }
+    }
+    let id = Fixture.ids[0]
+    let requestID = Fixture.extraIDs[0]
+    fixture.state.withLock { $0.drafts[id]?.approvals = [requestID, requestID] }
+    let scope = try reviewedScope(fixture)
+    let card = scope.registry.mailDraft(id)
+    await card.load()
+    let send = Task { await card.send() }
+    cleanUp(send, in: scope, gates: [gate])
+    let original = try await prompt(card, requestID: requestID)
+    fixture.state.withLock { $0.drafts[id]?.readStatus = 409 }
+    await scope.registry.refreshMailDrafts(ids: [id])
+    await fulfillment(of: [began], timeout: 3)
+    card.choose(original.approval.allow, for: original)
+    fixture.state.withLock { $0.drafts[id]?.readStatus = 200 }
+    gate.open()
+    await send.value
+    XCTAssertEqual(fixture.postedIDs, [id])
+    XCTAssertTrue(try scope.graph.get(card.review).isReady)
+
+    // The server restores the same challenge on an explicit review. Old taps stay retired.
+    let retry = Task { await card.send() }
+    cleanUp(retry, in: scope, gates: [])
+    let restored = try await prompt(card, requestID: requestID)
+    fixture.state.withLock { $0.drafts[id]?.sendErrorOnce = 502 }
+    card.choose(original.approval.deny, for: original)
+    card.choose(restored.approval.allow, for: restored)
+    await retry.value
+    await card.refresh()
+    await card.send()
+    XCTAssertTrue(card.requiresReadback)
+    XCTAssertEqual(
+      fixture.state.withLock { $0.reviewed.map(\.answer) },
+      [nil, nil, .init(requestId: requestID, choice: "ALLOW_ONCE")])
+  }
+
+  func testChangedVersionStopsBeforePostingAndUnknownWriteCannotBeRepeated() async throws {
+    let fixture = Fixture()
+    let id = Fixture.ids[0]
+    let scope = try reviewedScope(fixture)
+    let card = scope.registry.mailDraft(id)
+    await card.load()
+    fixture.state.withLock { $0.drafts[id]?.gmailMessageID = "new-version" }
+    await card.send()
+    XCTAssertTrue(fixture.postedIDs.isEmpty)
+    XCTAssertEqual(try scope.graph.get(card.review).draft?.gmailMessageId, "new-version")
+    fixture.state.withLock { $0.drafts[id]?.sendErrorOnce = 502 }
+    await card.send()
+    await card.refresh()
+    await card.send()
+    XCTAssertTrue(card.requiresReadback)
+    XCTAssertEqual(fixture.postedIDs, [id])
+    XCTAssertEqual(fixture.state.withLock { $0.reviewed.first?.messageId }, "new-version")
+  }
+
+  func testLeavingTheConversationRetiresBatchPromptAndReleasesOperation() async throws {
+    for closes in [false, true] {
+      let fixture = Fixture()
+      let id = Fixture.ids[0]
+      fixture.state.withLock { $0.drafts[id]?.approvals = [Fixture.extraIDs[0]] }
+      let scope = try reviewedScope(fixture)
+      await scope.batch.load()
+      let send = Task { await scope.batch.send(ids: Fixture.ids) }
+      cleanUp(send, in: scope, gates: [])
+      let card = scope.batch.cards[0]
+      let challenge = try await prompt(card, requestID: Fixture.extraIDs[0])
+      if closes { scope.registry.close() } else { scope.registry.deactivate() }
+      await send.value
+      card.choose(challenge.approval.allow, for: challenge)
+      XCTAssertFalse(scope.registry.isBusy)
+      XCTAssertFalse(scope.batch.isWorking)
+      XCTAssertFalse(card.requiresReadback)
+      XCTAssertEqual(fixture.postedIDs, [id])
+      if !closes {
+        scope.registry.activate()
+        await scope.batch.load()
+        XCTAssertEqual(scope.batch.readyIDs, Fixture.ids)
+      }
+    }
+  }
+
+  func testReviewedRateLimitStopsTheQueueWithoutReadingEveryDraftAgain() async throws {
+    let fixture = Fixture()
+    let id = Fixture.ids[0]
+    fixture.state.withLock {
+      $0.drafts[id]?.sendErrorOnce = 409
+      $0.drafts[id]?.sendErrorCodeOnce = "MAIL_RATE_LIMITED"
+    }
+    let scope = try reviewedScope(fixture)
+    await scope.batch.load()
+    await scope.batch.send(ids: Fixture.ids)
+    XCTAssertEqual(scope.batch.lastResult?.notStarted, Fixture.ids.count)
+    XCTAssertEqual(fixture.readCount(id), 1)
+    XCTAssertEqual(fixture.postedIDs, [id])
+    XCTAssertEqual(scope.batch.readyIDs, Fixture.ids)
+  }
+
+  func testOutlookOnlySelectionKeepsServerBatchWhenGmailReviewIsEnabled() async throws {
+    let fixture = Fixture()
+    let scope = try reviewedScope(fixture)
+    await scope.batch.load()
+    await scope.batch.send(ids: [Fixture.ids[3]])
+    XCTAssertEqual(fixture.batchSendPayloads, [[Fixture.ids[3]]])
+    XCTAssertTrue(fixture.postedIDs.isEmpty)
   }
 }

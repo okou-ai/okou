@@ -37,7 +37,7 @@ import {
   MCP_DEFAULT_SCOPES,
   mcpServerConfig,
 } from "../../lib/mcp-server-config";
-import { VERCEL_PROTECTION_BYPASS_HEADER } from "../../lib/preview-automation-bypass";
+import { PREVIEW_BYPASS_HEADER } from "../../lib/preview-automation-bypass";
 import { request$ } from "../context/hono";
 import { bodyResultOf, queryOf } from "../context/request";
 import { organizationAuthContext$ } from "../auth/auth-context";
@@ -224,7 +224,7 @@ const toolRoutes = [
     handler: authRoute(
       {
         requireOrganization: true,
-        requiredCapability: "chat-thread:read",
+        agentAccess: true,
         oauthScope: "okou:chat:read",
       },
       mcpThreadSnapshot$,
@@ -235,7 +235,7 @@ const toolRoutes = [
     handler: authRoute(
       {
         requireOrganization: true,
-        requiredCapability: "chat-event:write",
+        agentAccess: true,
         oauthScope: "okou:chat:send",
       },
       mcpSendChat$,
@@ -246,7 +246,7 @@ const toolRoutes = [
     handler: authRoute(
       {
         requireOrganization: true,
-        requiredCapability: "chat-event:write",
+        agentAccess: true,
         oauthScope: "okou:run:cancel",
       },
       mcpRevokeChat$,
@@ -259,7 +259,7 @@ const toolRoutes = [
       {
         requireOrganization: true,
         missingOrganizationStatus: 401,
-        requiredCapability: "chat-event:read",
+        agentAccess: true,
         oauthScope: "okou:chat:read",
       },
       searchResponse$,
@@ -361,7 +361,7 @@ const mcpRequest$ = command(async ({ get, set }, signal: AbortSignal) => {
       requestWebApi: async (webRequest, operationSignal) => {
         const headers = new Headers(webRequest.headers);
         headers.set("Authorization", authorization);
-        for (const name of [VERCEL_PROTECTION_BYPASS_HEADER, "cookie"]) {
+        for (const name of [PREVIEW_BYPASS_HEADER, "cookie"]) {
           const value = original.headers.get(name);
           if (value) {
             headers.set(name, value);

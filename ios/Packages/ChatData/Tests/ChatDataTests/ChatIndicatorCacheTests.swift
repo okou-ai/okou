@@ -1,4 +1,5 @@
 import ChatDataTestSupport
+import ChatDomain
 import Foundation
 import Synchronization
 import XCTest
@@ -72,6 +73,7 @@ final class ChatIndicatorCacheTests: XCTestCase {
         }
         return unreadResponse(later: count > 2)
       case ("POST", "/api/chat-threads/\(indicatorThread)/mark-read"):
+        XCTAssertNil(request.url?.query)
         return ChatHTTPResponse(body: #"{"lastReadAt":"2026-11-09T00:00:00Z"}"#)
       default: return try indicatorMetadata(request)
       }
@@ -142,6 +144,35 @@ final class ChatIndicatorCacheTests: XCTestCase {
     gate.open()
     try await marking.value
     let saved = await app.cachedIndicators()
+    XCTAssertEqual(saved?.unreadAt[indicatorThread], indicatorLaterDate)
+  }
+
+  func testWiderReceiptCannotClearANewerCachedDelivery() async throws {
+    let terminal = ChatEvent(
+      id: UUID().uuidString, runId: UUID().uuidString, createdAt: indicatorDate,
+      eventType: .runCompleted)
+    let boundary = try XCTUnwrap(ChatEventProjection.history(rows: [terminal]).readBoundary)
+    let fixture = ChatHTTPFixture.api { request in
+      if matchesChatRequest(request, method: "GET", path: "/api/indicators") {
+        return unreadResponse(later: true)
+      }
+      guard
+        matchesChatRequest(
+          request, method: "POST", path: "/api/chat-threads/\(indicatorThread)/mark-read",
+          query: ["throughEventId": terminal.id])
+      else { return try indicatorMetadata(request) }
+      return ChatHTTPResponse(body: #"{"lastReadAt":"2026-11-09T00:01:00Z"}"#)
+    }
+    let directory = CacheTestDirectory(owner: self)
+    let scope = indicatorScope(fixture)
+    let sync = ChatSync(client: fixture.client, cache: directory.cache(scope: scope))
+    try await sync.prefetchThreadList()
+    _ = try await sync.indicators()
+    let confirmed = try await ChatCommands(client: fixture.client, sync: sync)
+      .markRead(threadID: indicatorThread, through: boundary)
+    XCTAssertEqual(confirmed, indicatorDate)
+    let reopened = ChatSync(client: fixture.client, cache: directory.cache(scope: scope))
+    let saved = await reopened.cachedIndicators()
     XCTAssertEqual(saved?.unreadAt[indicatorThread], indicatorLaterDate)
   }
 

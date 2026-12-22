@@ -4,6 +4,7 @@ import ai.okou.android.BuildConfig
 import ai.okou.android.api.ApiClient
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.ApiTransport
+import ai.okou.android.api.OkouJson
 import ai.okou.android.api.RequiredUpdate
 import ai.okou.android.api.SignedTransferClient
 import ai.okou.android.api.SignedTransferHttpException
@@ -42,6 +43,7 @@ import ai.okou.android.chat.ArtifactMarkdownDocument
 import ai.okou.android.chat.AssistantRecoveryService
 import ai.okou.android.chat.CanonicalRealtimeService
 import ai.okou.android.chat.CanonicalRemoteDeviceActionService
+import ai.okou.android.chat.CanonicalResponseFeedbackService
 import ai.okou.android.chat.CanonicalVoiceService
 import ai.okou.android.chat.ChatAttachmentReference
 import ai.okou.android.chat.ChatAttachmentService
@@ -59,6 +61,7 @@ import ai.okou.android.chat.HistoryPage
 import ai.okou.android.chat.InputObservation
 import ai.okou.android.chat.RealtimeService
 import ai.okou.android.chat.RemoteDeviceActionService
+import ai.okou.android.chat.ResponseFeedbackService
 import ai.okou.android.chat.RunControlService
 import ai.okou.android.chat.SearchArtifactHit
 import ai.okou.android.chat.SearchArtifactPage
@@ -292,6 +295,8 @@ private constructor(
         api.chatThreadUsage(threadId, runIds).runs.associate { it.runId to it.usage }
     }
 
+    override val responseFeedback: ResponseFeedbackService = CanonicalResponseFeedbackService(api)
+
     override val composerWorkflowService: ComposerWorkflowService
         get() = workflowService.composer
 
@@ -493,8 +498,6 @@ private constructor(
 
     override suspend fun indicators() = api.indicators()
 
-    override suspend fun draftThreadIds() = api.draftThreadIds()
-
     override suspend fun newChatReady(): Boolean = api.onboardingStatus().hasOrg
 
     override suspend fun createThread(request: CreateThreadRequest) = api.createThread(request)
@@ -685,7 +688,7 @@ private constructor(
 
     @OptIn(ExperimentalSerializationApi::class)
     private suspend inline fun <reified T> archive(url: String): T =
-        downloadArchive(url) { transport.json.decodeFromStream<T>(it) }
+        downloadArchive(url) { OkouJson.decodeFromStream<T>(it) }
 
     private suspend fun <T> downloadArchive(url: String, read: (InputStream) -> T): T =
         withContext(Dispatchers.IO) {

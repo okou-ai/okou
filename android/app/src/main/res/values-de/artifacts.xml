@@ -4,16 +4,8 @@
     <string name="artifact_scope_message_attachments">Nachrichtenanhänge</string>
     <string name="artifact_scope_unsent_images">Ungesendete Bilder</string>
     <string name="artifact_search">Artefakte suchen</string>
-    <string name="artifact_return_list">Zurück zu den Artefakten</string>
     <string name="artifact_return_preview">Zurück zur Vorschau</string>
-    <string name="artifact_select_prompt">Artefakt für die Vorschau auswählen</string>
-    <string name="artifact_preview_loading_more">Weitere Ergebnisse werden geladen…</string>
     <string name="chat_resources_wechat">WeChat</string>
     <string name="chat_resources_feishu">Feishu</string>
     <string name="chat_resources_messages">Nachrichten</string>
-    <string name="artifact_zip_entry_encrypted">Diese Datei ist verschlüsselt und kann nicht in der Vorschau angezeigt werden</string>
-    <string name="artifact_zip_entry_too_large">Diese Datei ist für die Vorschau zu groß</string>
-    <string name="artifact_zip_entry_unsafe">Diese Datei kann nicht sicher in der Vorschau angezeigt werden</string>
-    <string name="artifact_zip_entry_load_failed">Diese Datei konnte nicht geöffnet werden</string>
-    <string name="artifact_zip_back">Zurück zum Archiv</string>
 </resources>

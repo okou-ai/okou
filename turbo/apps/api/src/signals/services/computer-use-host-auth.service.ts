@@ -7,7 +7,7 @@ import { nowDate } from "../../lib/time";
 import { pgTextDecoder } from "../../lib/db-structured-result";
 
 import { db$, writeDb$ } from "../external/db";
-import { publishMemberSignal } from "../external/realtime";
+import { publishMemberSignal$ } from "../external/realtime";
 import {
   verifyClerkComputerUseMembership,
   verifyClerkComputerUseSession,
@@ -178,7 +178,7 @@ const refreshComputerUseHostSession$ = command(
         });
       signal.throwIfAborted();
       if (stopped) {
-        await publishMemberSignal(stopped, "computerUseHostsChanged");
+        await set(publishMemberSignal$, stopped, "computerUseHostsChanged");
       }
       return null;
     }

@@ -2,6 +2,7 @@ import { fireEvent, screen, waitFor } from "@testing-library/react";
 import { expect, test, vi } from "vitest";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
 import { click } from "../../../__tests__/page-helper.ts";
+import { initSentry } from "../../../lib/sentry.ts";
 import {
   arrangeNativePage,
   expectStreamingAt,
@@ -303,6 +304,65 @@ test("browser-display-regression-005 An explicit fit recovers from capture prepa
   await fitted(cdp);
 });
 
+test("A reload during the capture clock read still fits the new document", async () => {
+  const sentry = context.mocks.sentry();
+  initSentry();
+  const { cdp, openPage } = workstation();
+  const clock = cdp.holdNext("capture-clock");
+  await openPage();
+  await clock.received;
+  cdp.navigate(cdp.pageSession("reading"), home);
+  await clock.reject("Cannot find context with specified id");
+  await fitted(cdp);
+  await expectStreamingAt(home);
+  expect(sentry.reports).toStrictEqual([]);
+});
+
+test("A live document refusing the capture clock reports only safe diagnostics", async () => {
+  const sentry = context.mocks.sentry();
+  initSentry();
+  const { cdp, openPage } = workstation();
+  const clock = cdp.holdNext("capture-clock");
+  await openPage();
+  await clock.received;
+  await clock.reject("Cannot find context with specified id at " + home);
+  await screen.findByRole("alert");
+  const [report] = sentry.reports;
+  expect(report?.type).toBe("exception");
+  const event = await sentry.initializations[0]?.options?.beforeSend?.(
+    { type: undefined },
+    { originalException: report?.type === "exception" ? report.error : null },
+  );
+  expect(event?.contexts?.browser_cdp).toStrictEqual({
+    kind: "protocol",
+    method: "Runtime.evaluate",
+    phase: "capture-clock",
+    code: -32_000,
+  });
+  expect(JSON.stringify(report)).not.toContain(home);
+  await userEvent.click(await fitOption());
+  await fitted(cdp);
+});
+
+test("Repeated navigation during a capture clock read leaves a recoverable fit error", async () => {
+  const { cdp, openPage } = workstation();
+  const clock = cdp.holdNext("capture-clock");
+  await openPage();
+  await clock.received;
+  const session = cdp.pageSession("reading");
+  cdp.navigate(session, home);
+  const retry = cdp.holdNext("capture-clock");
+  await clock.reject("Execution context was destroyed");
+  await retry.received;
+  cdp.navigate(session, home);
+  await retry.reject("Execution context was destroyed");
+  await expect(screen.findByRole("alert")).resolves.toHaveTextContent(
+    "The browser action could not be completed",
+  );
+  await userEvent.click(await fitOption());
+  await fitted(cdp);
+});
+
 test("browser-display-regression-006 A resize supersedes the held calibration of a minimized window", async () => {
   const { cdp, openPage } = workstation();
   await openPage();
@@ -479,6 +539,27 @@ const statusPage = Object.freeze({
 });
 
 type Chromium = ReturnType<typeof arrangeNativePage>["cdp"];
+
+test("A retired tab's capture clock cannot interrupt the replacement tab", async () => {
+  const sentry = context.mocks.sentry();
+  initSentry();
+  canvasSize(900, 600);
+  const { cdp, openPage } = arrangeNativePage(context, {
+    targets: [notes, statusPage],
+  });
+  const clock = cdp.holdNext("capture-clock");
+  await openPage();
+  await clock.received;
+  click(screen.getByLabelText(statusPage.title, { selector: '[role="tab"]' }));
+  await expectStreamingAt(statusPage.url);
+  await clock.reject("Execution context was destroyed");
+  await waitFor(() => {
+    expect(cdp.viewport).toStrictEqual({ width: 900, height: 600 });
+    expect(input()).toBeEnabled();
+  });
+  expect(browserTab(statusPage.title)).toHaveAttribute("aria-selected", "true");
+  expect(sentry.reports).toStrictEqual([]);
+});
 
 function destroy(cdp: Chromium, targetId: string) {
   const i = cdp.targets.findIndex((t) => {

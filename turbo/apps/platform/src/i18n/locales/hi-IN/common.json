@@ -612,7 +612,9 @@
     "current": {
       "empty": "कोई सक्रिय अनुमति नहीं है",
       "error": "अनुमतियाँ लोड नहीं हो सकीं",
-      "noActions": "बिना मंज़ूरी के किसी भी कार्रवाई की अनुमति नहीं है"
+      "noActions": "बिना मंज़ूरी के किसी भी कार्रवाई की अनुमति नहीं है",
+      "noResults": "कोई मिलता कनेक्टर या डिवाइस नहीं",
+      "search": "खोज"
     },
     "dates": {
       "today": "आज, {{date}}",
@@ -867,24 +869,16 @@
     },
     "concurrency": {
       "activeUntil": "{{date}} तक सक्रिय",
-      "addSlots": "क्लाउड कंप्यूटर जोड़ें",
       "billedMonthly": "मासिक बिल भेजा गया",
       "buyAmount": "{{amount}} खरीदें",
-      "buyButton": "क्लाउड कंप्यूटर जोड़ें",
-      "buyTitle": "क्लाउड कंप्यूटर जोड़ें",
       "cancelDescription": "इससे वर्तमान बिलिंग अवधि के अंत में नवीनीकरण रुक जाता है। मौजूदा क्लाउड कंप्यूटर तब तक सक्रिय रहते हैं।",
       "cancelEntireOption": "पूरी सदस्यता रद्द करें",
       "cancellationScheduled": "रद्दीकरण शेड्यूल किया गया",
       "changeButton": "बदलें",
       "changeQuantityOptionDescription": "बढ़ोतरी तुरंत लागू होती है। कटौती अगली बिलिंग तारीख से शुरू होती है।",
-      "changeTitle": "क्लाउड कंप्यूटर प्रबंधित करें",
-      "concurrentRun_one": "{{value}} क्लाउड कंप्यूटर",
-      "concurrentRun_other": "{{value}} क्लाउड कंप्यूटर",
       "decreaseAria": "क्लाउड कंप्यूटर की संख्या घटाएँ",
       "dueNow": "अभी देय",
       "dueToday": "आज देय",
-      "emptyDescription": "इस वर्कस्पेस में क्लाउड कंप्यूटर जोड़ें। भुगतान हर महीने होगा।",
-      "emptyTitle": "कोई क्लाउड कंप्यूटर सदस्यता नहीं",
       "includedWithPlan": "आपके प्लान में शामिल",
       "increaseAria": "क्लाउड कंप्यूटर की संख्या बढ़ाएँ",
       "monthlyTotal": "मासिक कुल",
@@ -903,10 +897,7 @@
       "scheduleChange": "बदलाव शेड्यूल करें",
       "scheduledChange": "{{date}} को {{quantity}} में बदलाव",
       "scheduledReviewDescription": "आपके मौजूदा क्लाउड कंप्यूटर इस बिलिंग अवधि के अंत तक सक्रिय रहेंगे। कम संख्या नवीनीकरण पर लागू होगी, बिना रिफंड या अकाउंट क्रेडिट के।",
-      "slot_one": "{{value}} क्लाउड कंप्यूटर",
-      "slot_other": "{{value}} क्लाउड कंप्यूटर",
       "slots": "क्लाउड कंप्यूटर",
-      "title": "क्लाउड कंप्यूटर",
       "updateSlots": "क्लाउड कंप्यूटर अपडेट करें"
     },
     "credits": {
@@ -990,10 +981,8 @@
         "name": "फ्री"
       },
       "highlights": {
-        "addOnConcurrency": "क्लाउड कंप्यूटर जोड़ें",
         "advancedTools": "दर्जनों उन्नत टूल, पहले से शामिल",
         "browserAndComputer": "ब्राउज़र और कंप्यूटर का उपयोग",
-        "cloudComputers": "आपके लिए {{slots}} क्लाउड कंप्यूटर",
         "connectedAutomations": "ऐप और शेड्यूल की गई ऑटोमेशन",
         "connectedComputers": "प्रति सदस्य अधिकतम {{limit}} कनेक्टेड कंप्यूटर",
         "create": "स्लाइड, दस्तावेज़, चित्र, साइट और चार्ट · डाउनलोड और एक्सपोर्ट",
@@ -1005,7 +994,6 @@
         "research": "लोगों की खोज और रिसर्च",
         "sharedWorkflows": "टीम वर्कफ़्लो और Webhook ट्रिगर",
         "supportPriority": "प्राथमिकता सहायता",
-        "teamCloudComputers": "{{slots}} क्लाउड कंप्यूटर",
         "teamCompliance": "SOC 2 Type II प्रगति में · GDPR और CCPA/CPRA का अनुपालन",
         "templates": "तैयार और अपने टेम्पलेट",
         "voiceInput": "वॉइस: {{requests}} अनुरोध, {{minutes}} मिनट/दिन"
@@ -1710,6 +1698,8 @@
       "add": "जोड़ें",
       "configureModel": "मॉडल कॉन्फ़िगर करें",
       "create": {
+        "imageSize": "इमेज का आकार",
+        "imageSizeAuto": "अपने आप आकार चुनें",
         "slideCount": "स्लाइड की संख्या",
         "slideCountAuto": "स्वचालित",
         "slideCountRange": "{{range}} स्लाइड"
@@ -1718,10 +1708,9 @@
       "emptyPromptCompact": "मैं कैसे मदद कर सकता हूँ?",
       "followupAcceptLabel": "स्वीकारें",
       "followupTabLabel": "Tab",
-      "followupTouchLabel": "OK",
+      "followupTouchLabel": "उपयोग करें",
       "mentionArtifactHint": "चैट, प्रोजेक्ट और आर्टिफ़ैक्ट खोजें…",
       "mentionComputersHint": "चैट, प्रोजेक्ट और कंप्यूटर खोजें…",
-      "mentionHint": "चैट और प्रोजेक्ट खोजें…",
       "message": "संदेश",
       "modelForThisChat": "इस चैट के लिए मॉडल",
       "presentationFormat": {
@@ -1738,8 +1727,6 @@
         "actions": "कार्रवाइयाँ",
         "archive": "चैट संग्रहित करें",
         "back": "वापस",
-        "connect": "टूल कनेक्ट करें",
-        "connectHint": "Gmail, Slack, Notion और अधिक",
         "effort": "प्रयास",
         "effortHint": "जवाब देने से पहले कितना सोचे",
         "model": "मॉडल",
@@ -1778,21 +1765,8 @@
     },
     "computerUse": {
       "checkingCompatibility": "अनुकूलता की जाँच हो रही है",
-      "connectMyComputer": "मेरा कंप्यूटर कनेक्ट करें",
       "downloadMacos": "macOS के लिए डाउनलोड करें",
-      "macosRequirement": "macOS 14 या नए संस्करण वाला Apple सिलिकॉन Mac आवश्यक है। Intel Mac समर्थित नहीं हैं.",
-      "setupSteps": {
-        "chatDescription": "चैट संदेश बॉक्स में कनेक्टर खोलें, फिर रिमोट डिवाइस में अपने कंप्यूटर तक पहुँच की अनुमति दें।",
-        "chatTitle": "चैट में सक्षम करें",
-        "done": "हो गया",
-        "installDescription": "{{desktopProductName}} इंस्टॉल करके खोलें। वेब ऐप वाला खाता और वर्कस्पेस इस्तेमाल करें।",
-        "installTitle": "इंस्टॉल करें और साइन इन करें",
-        "permissionsDescription": "Accessibility और Screen Recording की अनुमति दें और डेस्कटॉप ऐप ऑनलाइन रखें।",
-        "permissionsTitle": "अनुमतियाँ दें और ऑनलाइन रहें",
-        "thisMac": "यह Mac"
-      },
-      "unsupportedIntelMac": "Apple सिलिकॉन Mac की आवश्यकता है",
-      "yourComputer": "आपका कंप्यूटर"
+      "unsupportedIntelMac": "Apple सिलिकॉन Mac की आवश्यकता है"
     },
     "connectorAccountApproval": {
       "accountFallback": "कनेक्टर खाता",
@@ -1810,65 +1784,75 @@
       "unavailableTitle": "खाता उपलब्ध नहीं है"
     },
     "connectors": {
-      "addConnectors": "कनेक्टर्स जोड़ें",
-      "back": "पीछे",
       "directory": {
-        "allCategories": "सभी",
         "askAdmin": "इसे चालू करने के लिए एडमिन से कहें",
-        "configure": "कॉन्फ़िगर करें",
-        "connected": "कनेक्टेड",
-        "createCustom": "कस्टम बनाएँ",
-        "customBadge": "कस्टम",
-        "detailAccounts": "खाते",
-        "detailCategory": "श्रेणी",
-        "detailConnection": "कनेक्शन",
-        "detailMethod": "तरीका",
-        "detailPermissions": "अनुमतियाँ",
-        "emptyCustomBody": "किसी भी HTTP API या MCP सर्वर से एक बनाएँ, और Okou उसे बाकी कनेक्टर्स की तरह इस्तेमाल कर सकेगा।",
-        "emptyCustomTitle": "अभी कोई कस्टम कनेक्टर नहीं है",
-        "matchCount_one": "{{count}} परिणाम",
-        "matchCount_other": "{{count}} परिणाम",
-        "nextCategories": "अगली श्रेणियाँ",
-        "noResultsBody": "किसी प्रोडक्ट का नाम आज़माएँ, या API या MCP सर्वर से अपना बनाएँ।",
-        "noResultsTitle": "“{{query}}” से मेल खाता कोई कनेक्टर नहीं",
-        "openDetailAria": "{{connector}} का विवरण खोलें",
-        "otherCategory": "अन्य",
-        "permissionCount_one": "{{count}} अनुमति",
-        "permissionCount_other": "{{count}} अनुमतियाँ",
-        "previousCategories": "पिछली श्रेणियाँ",
-        "tabCustom": "कस्टम",
-        "tabDiscover": "खोजें"
-      },
-      "find": "कनेक्टर ढूंढें...",
-      "title": "कनेक्टर्स"
+        "openDetailAria": "{{connector}} का विवरण खोलें"
+      }
     },
     "documentTitle": "चैट",
     "elicitation": {
+      "addAnswer": "एक और जवाब जोड़ें",
+      "allowAction": "“{{action}}” की हमेशा अनुमति दें",
+      "allowAndContinue": "अनुमति दें और जारी रखें",
+      "allowFile": "इस फ़ाइल को ऐक्सेस करने की हमेशा अनुमति दें",
+      "allowFiles": "इन फ़ाइलों को ऐक्सेस करने की हमेशा अनुमति दें",
+      "allowForwardRecipient": "सिर्फ़ इस पाने वाले को फ़ॉरवर्ड करने की हमेशा अनुमति दें",
+      "allowForwardRecipients": "सिर्फ़ इन पाने वालों को फ़ॉरवर्ड करने की हमेशा अनुमति दें",
+      "allowInviteRecipient": "सिर्फ़ इस व्यक्ति को आमंत्रित करने की हमेशा अनुमति दें",
+      "allowInviteRecipients": "सिर्फ़ इन लोगों को आमंत्रित करने की हमेशा अनुमति दें",
+      "allowOwner": "इस व्यक्ति के स्वामित्व वाली सामग्री को ऐक्सेस करने की हमेशा अनुमति दें",
+      "allowOwners": "इन लोगों के स्वामित्व वाली सामग्री को ऐक्सेस करने की हमेशा अनुमति दें",
       "cancelRequest": "अनुरोध रद्द करें",
+      "clear": "जवाब हटाएँ",
       "dateTimePlaceholder": "YYYY-MM-DDTHH:MM:SSZ",
+      "decisionApproved": "मैंने यह अनुरोध मंज़ूर किया है।",
+      "decisionDeclined": "मैंने यह अनुरोध अस्वीकार किया है।",
       "decline": "अस्वीकार करें",
       "declineAnswer": "जवाब देने से मना करें",
-      "defaultTitle": "कार्रवाई आवश्यक है",
       "gmail": {
+        "allowAnyRecipient": "किसी भी प्राप्तकर्ता को भेजने की हमेशा अनुमति दें",
+        "allowConversation": "Okou को ईमेल थ्रेड पढ़ने की हमेशा अनुमति दें",
+        "allowDraft": "Okou को ईमेल के ड्राफ़्ट पढ़ने की हमेशा अनुमति दें",
+        "allowEmail": "Okou को अलग-अलग ईमेल पढ़ने की हमेशा अनुमति दें",
+        "allowForward": "किसी भी प्राप्तकर्ता को ईमेल फ़ॉरवर्ड करने की हमेशा अनुमति दें",
+        "allowOnce": "एक बार अनुमति दें",
+        "allowRecipient": "सिर्फ़ इस प्राप्तकर्ता को भेजने की हमेशा अनुमति दें",
+        "allowRecipients": "सिर्फ़ इन प्राप्तकर्ताओं को भेजने की हमेशा अनुमति दें",
+        "allowSearch": "Okou को ईमेल खोजने की हमेशा अनुमति दें",
+        "createDraft": "ईमेल ड्राफ़्ट बनाएँ",
+        "createFilter": "फ़िल्टर बनाएं",
+        "createLabel": "लेबल बनाएं",
         "name": "Gmail",
         "policyReason": "आपके संगठन की नीति के अनुसार, Okou को ये ईमेल पढ़ने के लिए आपकी मंज़ूरी चाहिए।",
         "readConversation": "ईमेल की बातचीत पढ़ें",
+        "readDraft": "ईमेल का ड्राफ़्ट पढ़ें",
         "readEmail": "ईमेल पढ़ें",
         "reviewRequest": "Gmail के इस अनुरोध की समीक्षा करें",
-        "searchEmails": "अपने ईमेल खोजें"
+        "searchEmails": "अपने ईमेल खोजें",
+        "sendEmail": "क्या Okou को Gmail से यह ईमेल भेजने की अनुमति दें?",
+        "trashConversation": "ईमेल थ्रेड को ट्रैश में ले जाएं",
+        "trashEmail": "ईमेल को ट्रैश में ले जाएं"
       },
+      "grantAnswered": "अनुरोध का जवाब दिया गया",
+      "grantScope": "यह अनुमति इस वर्कस्पेस में आपके सभी खातों और चैट में इस नाम की हर कार्रवाई पर लागू होती है।",
+      "grantScopeSummary": "आपके सभी खाते और चैट",
       "loadFailed": "यह अनुरोध लोड नहीं हो सका।",
-      "nextQuestion": "अगला प्रश्न",
+      "loading": "अनुरोध लोड हो रहा है…",
+      "more": "और विकल्प",
+      "multi": "एक से अधिक चुन सकते हैं",
+      "nextQuestion": "आगे",
       "no": "नहीं",
-      "notifyApproval": "सेव की गई मंज़ूरी चैट में भेजें",
-      "notifyRefusal": "सेव की गई अस्वीकृति चैट में भेजें",
+      "notifyApproval": "Okou को मेरी मंज़ूरी की सूचना दें",
+      "notifyRefusal": "Okou को मेरी अस्वीकृति की सूचना दें",
+      "notifyRefusalFailed": "इनकार सहेजा गया, पर चैट में भेजा नहीं जा सका।",
       "openConversation": "वार्तालाप खोलें",
-      "previous": "पिछला प्रश्न",
+      "previous": "पीछे",
       "selectPlaceholder": "कोई विकल्प चुनें",
-      "skip": "छोड़ें",
-      "skipForm": "यह फ़ॉर्म छोड़ें",
+      "skip": "सवाल छोड़ें",
+      "skipForm": "सभी छोड़ें",
       "skipped": "छोड़ दिया गया",
       "submit": "सबमिट करें",
+      "submitAnswers": "जवाब भेजें",
       "submitFailed": "आपका उत्तर सबमिट नहीं हो सका। कृपया पुनः प्रयास करें।",
       "submitted": "उत्तर सबमिट किया गया",
       "submitting": "सबमिट हो रहा है…",
@@ -1890,6 +1874,7 @@
         "required": "यह फ़ील्ड आवश्यक है",
         "selectAtLeastOne": "कम से कम एक विकल्प चुनें"
       },
+      "writeIn": "या अपना जवाब लिखें",
       "yes": "हाँ"
     },
     "errors": {
@@ -2159,7 +2144,14 @@
       "deletedEmail": "हटाया गया ईमेल: {{subject}}",
       "details": "ईमेल विवरण",
       "email": "ईमेल",
+      "gmailAttachments": "अटैचमेंट देखने या डाउनलोड करने के लिए Gmail खोलें।",
+      "gmailRead": "ऐक्सेस की समीक्षा करें",
+      "gmailReadRequired": "यह ईमेल दिखाने के लिए Google को आपकी अनुमति चाहिए।",
       "gmailTimeout": "Gmail ने जवाब देने में बहुत समय लिया।",
+      "gmailTrash": "ट्रैश में भेजें",
+      "gmailTrashDescription": "Gmail के हर ड्राफ़्ट को ट्रैश में भेजने से पहले Google आपसे पुष्टि माँगेगा। चुने गए अन्य ड्राफ़्ट मिटा दिए जाएँगे।",
+      "gmailTrashed": "ट्रैश में भेजा गया",
+      "gmailTrashUnknown": "Gmail में जाँचें कि ड्राफ़्ट ट्रैश में गया है या नहीं। दोबारा कोशिश न करें।",
       "loadFailed": "ड्राफ़्ट लोड नहीं हो सका",
       "loadingDetails": "ईमेल विवरण लोड हो रहा है",
       "manager": {
@@ -2261,6 +2253,11 @@
     "permissions": {
       "actionDescription": "{{action}} {{permissionName}}",
       "allow": "अनुमति दें",
+      "allowConversation": "इस बातचीत के लिए हमेशा अनुमति दें",
+      "allowEmail": "इस ईमेल के लिए हमेशा अनुमति दें",
+      "allowFile": "इस फ़ाइल के लिए हमेशा अनुमति दें",
+      "allowRecipient": "इस पाने वाले के लिए हमेशा अनुमति दें",
+      "allowTool": "इस टूल को हमेशा अनुमति दें",
       "alreadyAllowed": "पहले से ही अनुमति है",
       "alreadyDenied": "मना किया हुआ",
       "checking": "अनुमति स्थिति की जाँच की जा रही है...",
@@ -2275,7 +2272,9 @@
       "expiresInHours_other": "{{count}} घंटे में समाप्त होता है",
       "loadFailed": "अनुमति स्थिति लोड नहीं की जा सकी",
       "memberNotFound": "वर्कस्पेस सदस्य उपलब्ध नहीं है।",
+      "once": "एक बार",
       "otherEndpoints": "अन्य समापन बिंदु",
+      "scope": "अनुमति का दायरा",
       "unknown": "अज्ञात अनुमति",
       "updated": "अनुमतियाँ अद्यतन की गईं",
       "updateFailed": "अनुमतियाँ अपडेट नहीं की जा सकीं"
@@ -2326,8 +2325,9 @@
       "commentLabel": "अतिरिक्त फ़ीडबैक (वैकल्पिक)",
       "commentPlaceholder": "बताएँ कि आपको किस नतीजे की उम्मीद थी (वैकल्पिक)",
       "description": "कारण चुनें या टिप्पणी जोड़ें। आप बिना कुछ भरे भी भेज सकते हैं।",
-      "goodResponse": "अच्छा उत्तर",
       "label": "उत्तर पर फ़ीडबैक",
+      "like": "पसंद करें",
+      "liked": "पसंद किया",
       "reasons": {
         "formatting": "खराब फ़ॉर्मैटिंग",
         "inaccurate": "गलत नतीजा",
@@ -2339,7 +2339,6 @@
       "reasonsLabel": "कारण (वैकल्पिक)",
       "submit": "फ़ीडबैक भेजें",
       "submitFailed": "फ़ीडबैक भेजा नहीं जा सका। फिर से कोशिश करें।",
-      "thanks": "आपके फ़ीडबैक के लिए धन्यवाद",
       "title": "क्या बेहतर हो सकता था?"
     },
     "run": {
@@ -2380,7 +2379,6 @@
       "keepGoing": "जारी रखें",
       "keepGoingAt": "चलते रहें · {{timestamp}}",
       "modelChangedTo": "मॉडल को {{model}} में बदल दिया गया है",
-      "queueEllipsis": "कतार...",
       "relatedArtifactCount_one": "{{formattedCount}} आर्टिफ़ैक्ट",
       "relatedArtifactCount_other": "{{formattedCount}} आर्टिफ़ैक्ट",
       "relatedArtifacts": "संबंधित आर्टिफ़ैक्ट",
@@ -2391,7 +2389,6 @@
       },
       "ultrafastModelName": "{{model}} · Ultrafast",
       "viewLogs": "रन लॉग देखें",
-      "waitingIn": "प्रतीक्षा कर रहा है",
       "workedFor": "{{duration}} के लिए काम किया",
       "workingFor": "{{duration}} से काम जारी"
     },
@@ -3080,12 +3077,10 @@
   },
   "connectorChatAccess": {
     "accountAccess": "{{account}} की पहुँच",
-    "manageAccounts": "खाते प्रबंधित करें",
     "memberPolicyLoadFailed": "खातों की पहुँच लोड नहीं हो सकी।",
     "memberSettingsDescription": "चुनें कि Okou आपकी चैट में किन {{connector}} खातों का उपयोग कर सकता है।",
     "permissions": "अनुमतियाँ",
-    "permissionsDescription": "ये नियम आपकी सभी चैट और खातों में इस कनेक्टर पर लागू होते हैं।",
-    "totalAccounts": "{{value}} खाते"
+    "permissionsDescription": "ये नियम आपकी सभी चैट और खातों में इस कनेक्टर पर लागू होते हैं।"
   },
   "connectors": {
     "accounts": {
@@ -3277,7 +3272,6 @@
       "myOkouDescriptionWithCount": "अपने Okou के इस्तेमाल के लिए {{value}} सेवाएँ जोड़ें।",
       "noConnectorsAlt": "कोई कनेक्टर नहीं",
       "otherCategory": "अन्य",
-      "remoteAccess": "रिमोट एक्सेस",
       "scope": {
         "aria": "कनेक्टर दायरा",
         "connected": "जुड़े हुए",
@@ -3289,7 +3283,6 @@
       "search": "कनेक्टर खोजें",
       "shelf": {
         "moreCategories": "और श्रेणियाँ",
-        "popular": "लोकप्रिय",
         "seeMore_one": "{{names}} और {{count}} अन्य देखें",
         "seeMore_other": "{{names}} और {{count}} अन्य देखें",
         "top": "शीर्ष कनेक्टर"
@@ -5198,9 +5191,6 @@
     "fromChat": "Create a Project from this chat",
     "hidePath": "पाथ छिपाएँ",
     "localFolder": "स्थानीय फ़ोल्डर (वैकल्पिक)",
-    "localFolderAccessActive": "एक्सेस सक्रिय",
-    "localFolderNeedsAccess": "एक्सेस आवश्यक",
-    "localFolderUnavailable": "कंप्यूटर अनुपलब्ध",
     "move": "Move to Project",
     "moveError": "Could not move chat",
     "moveTitle": "Move chat",
@@ -5214,7 +5204,6 @@
     "project": "Project",
     "projects": "Projects",
     "remove": "Remove from Project",
-    "removeFromNewChat": "{{name}} हटाएँ",
     "rename": "Rename",
     "renameProject": "Rename Project",
     "save": "Save",
@@ -5232,36 +5221,26 @@
     "untitledThread": "Untitled thread"
   },
   "queue": {
-    "concurrentRuns_one": "{{count}} क्लाउड कंप्यूटर",
-    "concurrentRuns_other": "{{count}} क्लाउड कंप्यूटर",
-    "description": "आपका काम कतार में है और क्लाउड कंप्यूटर उपलब्ध होते ही अपने आप शुरू हो जाएगा।",
     "perMonth": "/महीना",
     "pricePerMonth": "{{price}}/महीना",
     "purchase": {
       "addOn": "ऐड ऑन",
       "addsToLimit": "आपकी वर्तमान सीमा में जुड़ जाता है",
       "appliedAfterCheckout": "चेकआउट पूरा होने के बाद लागू किया गया",
-      "buy": "जोड़ें · {{price}}/माह",
       "decreaseQuantity": "क्लाउड कंप्यूटर की संख्या घटाएँ",
-      "description": "इस वर्कस्पेस में क्लाउड कंप्यूटर जोड़ें। भुगतान हर महीने होगा।",
       "increaseQuantity": "क्लाउड कंप्यूटर की संख्या बढ़ाएँ",
       "quantity": "मात्रा",
-      "subscription_one": "{{count}} क्लाउड कंप्यूटर, मासिक भुगतान",
-      "subscription_other": "{{count}} क्लाउड कंप्यूटर, मासिक भुगतान",
       "title": "क्लाउड कंप्यूटर जोड़ें"
     },
     "redirecting": "पुनर्निर्देशन...",
     "status": {
-      "availableNow": "अभी उपलब्ध",
-      "inUse_one": "{{limit}} में से {{active}} क्लाउड कंप्यूटर उपयोग में हैं",
-      "inUse_other": "{{limit}} में से {{active}} क्लाउड कंप्यूटर उपयोग में हैं"
+      "availableNow": "अभी उपलब्ध"
     },
     "tiers": {
       "free": "मुक्त",
       "pro": "प्रो",
       "team": "टीम"
     },
-    "title": "सभी क्लाउड कंप्यूटर व्यस्त हैं",
     "upgrade": {
       "action": "{{plan}} में अपग्रेड करें",
       "features": {
@@ -5273,22 +5252,16 @@
       "proDescription": "{{price}} के सदस्य उपयोग पैक के साथ Pro प्लान।",
       "recommended": "अनुशंसित",
       "teamDescription": "Team के साथ अधिक कार्य एक साथ चलाएँ।"
-    },
-    "usageDescription": "हर क्लाउड कंप्यूटर एक बार में एक काम कर सकता है।",
-    "usageTitle": "क्लाउड कंप्यूटर का उपयोग"
+    }
   },
   "remoteAccessGuide": {
     "bannerTitle": "रिमोट एक्सेस का उपयोग कैसे करें"
   },
   "remoteControlSetup": {
-    "back": "वापस",
-    "catalogDescription": "अपने ऐप्लिकेशन और डिवाइस कनेक्ट करें।",
     "computerUse": "Computer use",
-    "next": "जारी रखें",
     "resourceUnavailable": "यह कॉन्फ़िगरेशन उपलब्ध नहीं है या अब आपके पास इसकी पहुँच नहीं है।"
   },
   "remoteDesktop": {
-    "automatic": "अपने आप",
     "browserRelay": "ब्राउज़र का मुख्य रिले",
     "clipCopy": "रिमोट से कॉपी करें",
     "clipDisconnected": "क्लिपबोर्ड का कनेक्शन टूट गया",
@@ -5306,6 +5279,9 @@
     "denied": "रिमोट डिवाइस में ऐक्सेस की अनुमति देकर फिर कोशिश करें।",
     "disconnect": "डिस्कनेक्ट करें",
     "disconnected": "कनेक्शन टूट गया। फिर से कनेक्ट करने से पहले डिवाइस का ऐक्सेस जाँचें।",
+    "displayNumber": "डिस्प्ले {{number}}",
+    "displayRemoved": "डिस्प्ले डिसकनेक्ट हो गया है। कोई दूसरा डिस्प्ले चुनें।",
+    "displays": "डिस्प्ले",
     "download": "डाउनलोड",
     "expired": "सत्र खत्म हो गया। ऐक्सेस जाँचकर फिर से कनेक्ट करें।",
     "frames": "स्क्रीन अपडेट",
@@ -5318,13 +5294,14 @@
     "options": "डेस्कटॉप के विकल्प",
     "pathRelay": "मौजूदा पथ का रिले",
     "popout": "नए टैब में खोलें",
+    "primaryDisplay": "मुख्य",
     "received": "प्राप्त",
     "release": "नियंत्रण छोड़ें",
     "resolution": "कैप्चर रिज़ॉल्यूशन",
     "resolutionFailed": "चुने गए रिज़ॉल्यूशन पर कनेक्ट नहीं हो सका।",
     "resolutionHint": "सीमा बदलने पर डेस्कटॉप फिर से कनेक्ट होगा।",
     "retry": "फिर कनेक्ट करें",
-    "retryAutomatic": "अपने आप चुने गए रिज़ॉल्यूशन पर फिर से कनेक्ट करें",
+    "retry1080p": "1080p पर फिर से कनेक्ट करें",
     "sent": "भेजा गया",
     "stats": "कनेक्शन के आँकड़े",
     "title": "डेस्कटॉप",
@@ -5333,30 +5310,33 @@
     "upload": "अपलोड",
     "video": "वीडियो",
     "visibility": "इस कंप्यूटर का ऐक्सेस रखने वाला कोई भी व्यक्ति यह डेस्कटॉप देख सकता है।",
+    "waitingForDisplay": "डिस्प्ले कनेक्ट होने की प्रतीक्षा है…",
     "watching": "सिर्फ़ देखें"
   },
   "remoteDevices": {
     "accessImmediateHelp": "अनुमति हटाने से सभी चैट में नई पहुँच रुकती है। मौजूदा कनेक्शन खुले रह सकते हैं।",
     "accessOff": "ऐक्सेस बंद",
-    "accessScope": "अनुमति हटाने से सभी चैट में नई पहुँच रुकती है। मौजूदा कनेक्शन खुले रह सकते हैं।",
     "accessStillActive": "ऐक्सेस अभी भी चालू है",
     "accessUntil": "{{time}} तक",
     "addNode": "नोड जोड़ें",
     "agentAccess": "एजेंट की अनुमतियाँ",
     "allowDuration": "{{duration}} अनुमति दें",
     "alwaysAllowed": "हमेशा अनुमति है",
+    "androidPhone": "Android फ़ोन",
+    "applyProfiles": "चयन लागू करें",
     "approval": "रिमोट डिवाइस की पहुँच",
     "approvalReason": "ऐक्सेस का कारण",
     "approvalTitle": "क्या {{device}} की पहुँच दें?",
     "approved": "डिवाइस की पहुँच दी गई",
     "ask": "हर बार पूछें",
-    "authorizedCount": "{{value}} अधिकृत",
     "batchDevices_one": "डिवाइस: {{count}}",
     "batchDevices_other": "डिवाइस: {{count}}",
     "batchScope": "सभी चैट पर लागू होगा। मौजूदा अनुमतियों की समय सीमा नहीं बदलेगी।",
     "blockAccess": "ऐक्सेस ब्लॉक करें",
     "blocked": "ब्लॉक किया गया",
     "cancel": "रद्द करें",
+    "chromeProfiles": "Chrome प्रोफ़ाइल",
+    "chromeUnavailable": "Okou Desktop में Chrome प्रोफ़ाइल कनेक्ट करके फिर कोशिश करें।",
     "confirmUpdate": "अभी अपडेट करें",
     "connections": "कनेक्शन",
     "continuationFailed": "डिवाइस की पहुँच दी गई। कार्य जारी नहीं हो सका।",
@@ -5375,7 +5355,6 @@
     "linux": "Linux",
     "loadFailed": "रिमोट डिवाइस लोड नहीं हो सके।",
     "mac": "Mac",
-    "manage": "डिवाइस प्रबंधित करें",
     "minutesLeft": "{{minutes}} मिनट बाकी",
     "moreOptions": "{{name}} के लिए और विकल्प",
     "name": "डिवाइस का नाम",
@@ -5386,7 +5365,6 @@
     "offline": "ऑफ़लाइन",
     "online": "ऑनलाइन",
     "onlyMe": "सिर्फ़ मैं",
-    "policy": "{{device}} की पहुँच, {{status}}",
     "quickAccess": "एजेंट की पहुँच",
     "removeReference": "संदर्भ हटाएँ",
     "rename": "नाम बदलें",
@@ -5839,9 +5817,6 @@
       }
     },
     "preferences": {
-      "account": {
-        "manage": "प्रबंधित करें"
-      },
       "appearance": {
         "colorTheme": {
           "description": "हर इंटरफ़ेस परत में एक चमकदार और हल्का रंग पैलेट लागू करें।",
@@ -6766,11 +6741,21 @@
         "frequencyScheduleTitle": "निर्धारित समय",
         "hour": "घंटा",
         "last": "अंतिम",
+        "lastTrigger": "पिछला ट्रिगर",
         "minute": "मिनट",
         "next": "अगला",
         "noRunsYet": "अभी तक कोई रन नहीं",
         "noUpcomingRun": "कोई आगामी रन नहीं",
         "onceOn": "एक बार {{date}} पर {{time}} पर",
+        "outcome": {
+          "cancelled": "रद्द किया गया",
+          "completed": "पूरा हुआ",
+          "failed": "रन विफल रहा",
+          "insufficientCredits": "अपर्याप्त क्रेडिट के कारण छोड़ दिया गया",
+          "queued": "कतार में",
+          "rejected": "शुरू नहीं हुआ",
+          "running": "चल रहा है"
+        },
         "repeatEvery": "प्रत्येक {{interval}}",
         "repeats": "दोहराव",
         "runAt": "पर चलाएँ",

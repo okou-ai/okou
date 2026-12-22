@@ -23,20 +23,28 @@ use crate::tests::status_active_run_records;
 
 #[test]
 fn completion_reason_uses_diagnostic_for_generic_failure() {
-    for (framework, reason, expected) in [
+    for (framework, class, reason, expected) in [
         (
             AgentFramework::ClaudeCode,
+            FailureClass::CliNonzero,
             FailureReason::UsageLimit,
             RequestFailureReason::UsageLimit,
         ),
         (
             AgentFramework::Codex,
+            FailureClass::CliNonzero,
             FailureReason::UnsupportedModel,
             RequestFailureReason::UnsupportedModel,
         ),
+        (
+            AgentFramework::Codex,
+            FailureClass::CliExecutionError,
+            FailureReason::HeartbeatFailed,
+            RequestFailureReason::HeartbeatFailed,
+        ),
     ] {
         let diagnostic = FailureDiagnostic::new(
-            FailureClass::CliNonzero,
+            class,
             framework,
             PromptMetadata::from_prompt("plain prompt"),
         )
@@ -161,6 +169,20 @@ fn completion_reason_reports_proven_guest_oom_and_preserves_known_causes() {
         assert_eq!(completion_failure_reason(0, false, Some(&failure)), None);
         assert_eq!(completion_failure_reason(137, true, Some(&failure)), None);
     }
+}
+
+#[test]
+fn completion_reason_reports_terminal_sandbox_dns_failure() {
+    let failure = executor::ExecutionFailure {
+        kind: executor::ExecutionFailureKind::SandboxDnsReadinessFailed,
+        ..executor::ExecutionFailure::from_error("sandbox preparation failed")
+    };
+    assert_eq!(
+        completion_failure_reason(1, false, Some(&failure)),
+        Some(RequestFailureReason::SandboxDnsReadinessFailed)
+    );
+    assert_eq!(completion_failure_reason(0, false, Some(&failure)), None);
+    assert_eq!(completion_failure_reason(1, true, Some(&failure)), None);
 }
 
 #[test]
@@ -822,6 +844,53 @@ async fn completion_payload_forwards_completion_auth() {
             .failure_reason,
         Some(RequestFailureReason::InputTooLarge)
     );
+}
+
+#[tokio::test]
+async fn deferred_agent_oom_fills_only_the_matching_unknown_guest_failure() {
+    use serde_json::json;
+
+    let run_id = RunId::new_v4();
+    let sandbox_id = SandboxId::new_v4();
+    let oom = Some(RequestFailureReason::GuestMemoryOomKilled);
+    let unknown = Some(RequestFailureReason::Unknown);
+    let known = Some(RequestFailureReason::HeartbeatFailed);
+    for (host_reason, guest_exit, guest_reason, expected) in [
+        (oom, 137, unknown, oom),
+        (oom, 137, known, known),
+        (oom, 137, None, None), // Guest cancellation omits the reason.
+        (oom, 0, None, None),
+        (oom, 1, unknown, unknown),
+        (unknown, 137, unknown, unknown),
+    ] {
+        let provider = CompletionAuthProvider::default();
+        let mut payload = CompletionPayload::new(
+            run_id,
+            137,
+            host_reason,
+            None,
+            sandbox_id,
+            CompletionAuth::sandbox_token(run_id, "completion-token".to_string()),
+        );
+        payload.deferred_completion = Some(
+            serde_json::from_value(json!({
+                "guest": {
+                    "exitCode": guest_exit,
+                    "failureReason": guest_reason,
+                    "outputs": {"completion": {}, "lastEventSequence": 9}
+                }
+            }))
+            .unwrap(),
+        );
+
+        let _ = payload.report(&provider).await;
+        let request = provider.request.into_inner().unwrap().unwrap();
+        assert_eq!(request.exit_code, guest_exit);
+        assert_eq!(request.failure_reason, expected);
+        let outputs = request.guest.unwrap();
+        assert_eq!(outputs.last_event_sequence, Some(9));
+        assert!(outputs.completion.is_some());
+    }
 }
 
 #[tokio::test]

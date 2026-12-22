@@ -1,5 +1,4 @@
 import { trace } from "@opentelemetry/api";
-import { attachDatabasePool } from "@vercel/functions";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
 
@@ -22,11 +21,6 @@ interface SingletonValue<T> {
 }
 
 const pool = singleton((): Pool => {
-  // The official pg instrumentation normally hooks Pool through
-  // require-in-the-middle. The single-file Vercel bundle prevents that hook,
-  // so instrument this lazy singleton directly. The tracer is a no-op when no
-  // provider is registered, keeping local development and ordinary tests
-  // lightweight.
   const pgPool = instrumentPgPool(
     new Pool({
       allowExitOnIdle: true,
@@ -57,8 +51,6 @@ const pool = singleton((): Pool => {
   pgPool.on("release", (_error, client) => {
     client.removeListener("error", activeClientError);
   });
-
-  attachDatabasePool(pgPool);
 
   return pgPool;
 });

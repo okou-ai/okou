@@ -196,23 +196,59 @@ test(
       url: expiredUrl,
       proxy_url: expiredUrl,
     };
+    const otherFiles = ["before", "truncated", "oversized", "after"].map(
+      (name) => {
+        const fileId = uniqueDiscordSnowflake();
+        const url = `https://cdn.discordapp.com/attachments/${channelId}/${fileId}/${name}.txt`;
+        const body =
+          name === "truncated"
+            ? "short"
+            : name === "oversized"
+              ? "too many bytes"
+              : name;
+        server.use(
+          http.get(url, () => {
+            return new HttpResponse(body, {
+              headers: { "content-type": "text/plain" },
+            });
+          }),
+        );
+        return {
+          ...file,
+          id: fileId,
+          filename: name + ".txt",
+          size: name.length,
+          url,
+          proxy_url: url,
+        };
+      },
+    );
+    const attachments = [otherFiles[0]!, file, ...otherFiles.slice(1)];
     const mention = discordMessageForTest(linked, {
       channelId,
       content: `<@${linked.botUserId}> Inspect the deployment checklist`,
-      attachments: [file],
+      attachments,
     });
-    provider.messages.set(mention.id, {
-      ...mention,
-      attachments: [{ ...file, url: refreshedUrl, proxy_url: refreshedUrl }],
-    });
+    provider.messages.set(mention.id, mention);
     server.use(
       http.get(cdn, ({ request }) => {
-        return new URL(request.url).searchParams.get("signature") ===
-          "refreshed"
-          ? new HttpResponse(text, {
-              headers: { "content-type": "text/plain" },
-            })
-          : new HttpResponse(null, { status: 403 });
+        if (
+          new URL(request.url).searchParams.get("signature") === "refreshed"
+        ) {
+          return new HttpResponse(text, {
+            headers: { "content-type": "text/plain" },
+          });
+        }
+        // The capability expires between reading the message and reaching the CDN.
+        provider.messages.set(mention.id, {
+          ...mention,
+          attachments: attachments.map((attachment) => {
+            return attachment.id === id
+              ? { ...file, url: refreshedUrl, proxy_url: refreshedUrl }
+              : attachment;
+          }),
+        });
+        return new HttpResponse(null, { status: 403 });
       }),
     );
     for (let index = 0; index < 25; index += 1) {
@@ -240,12 +276,29 @@ test(
         event.eventType === "input.prompt" && event.runId === execution.runId
       );
     });
-    const stored =
+    const files =
       input?.eventType === "input.prompt"
-        ? input.userMessage.parts.find((part) => {
+        ? input.userMessage.parts.filter((part) => {
             return part.type === "file";
           })
-        : undefined;
+        : [];
+    expect(
+      files.map((entry) => {
+        return entry.filenameSnapshot;
+      }),
+    ).toStrictEqual([
+      "before.txt",
+      "notes.txt",
+      "truncated.txt",
+      "oversized.txt",
+      "after.txt",
+    ]);
+    for (const file of files.slice(2, 4)) {
+      await expect(
+        chat.requestWebFileUrl(linked.actor, file.fileId, [404]),
+      ).resolves.toMatchObject({ status: 404 });
+    }
+    const stored = files[1];
     expect(stored).toMatchObject({
       type: "file",
       filenameSnapshot: "notes.txt",
@@ -529,7 +582,7 @@ test(
       expect.objectContaining({
         channel_id: channelId,
         content:
-          "All cloud computers are busy. Your task is queued and will start automatically when a cloud computer becomes available.",
+          "All Okou Computers are busy. Your task is queued and will start automatically when one is available.\nView computers: http://localhost:3002/computers",
         message_reference: expect.objectContaining({
           message_id: secondMention.id,
         }),

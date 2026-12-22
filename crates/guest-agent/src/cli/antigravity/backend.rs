@@ -161,8 +161,7 @@ async fn run_antigravity_acp(
         0,
     );
     let session_output = session_output::start(
-        runtime.session_output,
-        http.clone(),
+        runtime.skip_session_output || !http.has_api(),
         runtime.run_id.as_ref(),
         user_env_value(runtime.user_env, "OKOU_CHAT_THREAD_ID"),
         session_output::FirstSessionOutputTiming {
@@ -252,15 +251,18 @@ async fn run_antigravity_acp(
                     "value": &launch.model.family,
                 }),
             ),
+        ]
+        .into_iter()
+        .chain(runtime.reasoning_effort.map(|effort| {
             (
                 "session/set_config_option",
                 json!({
                     "sessionId": &session_id,
                     "configId": "thought_level",
-                    "value": &launch.model.effort,
+                    "value": effort,
                 }),
-            ),
-        ] {
+            )
+        })) {
             let res = race_with_heartbeat(client.request_value(method, params), heartbeat_monitor)
                 .await?;
             if let Err(error) = res {

@@ -29,7 +29,7 @@ struct ChatDetailView: View {
   @State private var usageDetails: UsageDetails?
   /// The transcript's graph value, kept in the workspace session's Store.
   @ResolvedValue private var resolvedTranscript: ConversationProjection.Value?
-  /// Send, Stop and failure state, kept in the workspace session's Store.
+  /// Send and failure state, kept in the workspace session's Store.
   @ResolvedValue private var resolvedDelivery: ConversationStore.Delivery?
   /// Whether a failure recovery is running, kept in the workspace session's Store.
   @ResolvedValue private var resolvedRecovery: ConversationFailureRecovery.Recovery?
@@ -215,18 +215,20 @@ struct ChatDetailView: View {
     }
     .onChange(of: scenePhase) { _, phase in
       if phase == .active {
+        scrolling.confirmLatest()
         localDay = .now
         Task { await conversation.connectorActions.refreshKnown() }
       }
     }
     .safeAreaInset(edge: .bottom, spacing: 0) {
       VStack(alignment: .leading, spacing: 0) {
-        if let issue = delivery.stopIssue {
+        if let issue = transcript.stopIssue {
           OkouBanner(Text(issue), icon: "circle-stop") {
             Button("Check status") { Task { await conversation.refresh() } }
               .disabled(syncStatus.isLoading)
-            if syncStatus.historyError == nil && history.canStop {
-              Button("Stop again") { Task { await conversation.stop() } }
+            if syncStatus.historyError == nil && transcript.canRetryStop {
+              Button("Stop again") { Task { await conversation.stop(retrying: true) } }
+                .disabled(syncStatus.isLoading)
             }
           }
           .padding(.horizontal, OkouSpace.lg)

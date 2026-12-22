@@ -34,6 +34,15 @@ final class ComposerVoiceInputTests: XCTestCase {
     return starting
   }
 
+  private func mountVoiceInsertionTarget(_ composer: ComposerDraftStore) async throws -> UIWindow {
+    // Keep the native insertion target without rendering the live waveform during capture.
+    let initial = composer.currentPresentation
+    let input = ChatFeedbackComposer(
+      state: composer, presentation: initial, inputID: initial.attachments.inputID,
+      isFocused: .constant(false), acceptsImages: false)
+    return try await mountMentionHost(UIHostingController(rootView: input))
+  }
+
   func testFailedPolishRestoresRecordingAndReusesTranscriptsAfterRelaunch() async throws {
     let fixture = VoiceComposerFixture()
     let root = temporaryRootWithTeardown()
@@ -78,12 +87,7 @@ final class ComposerVoiceInputTests: XCTestCase {
     let composer = fixture.composer(root: root, capture: capture)
     defer { composer.close() }
     composer.text = "Original draft"
-    // Use the production insertion target without mounting the recording tray or suggestions.
-    let initial = composer.currentPresentation
-    let input = ChatFeedbackComposer(
-      state: composer, presentation: initial, inputID: initial.attachments.inputID,
-      isFocused: .constant(false), acceptsImages: false)
-    let window = try await mountMentionHost(UIHostingController(rootView: input))
+    let window = try await mountVoiceInsertionTarget(composer)
     defer { unmount(window) }
     let gate = VoiceResponseGate(started: expectation(description: "Polish requested"))
     fixture.state.value.withLock { $0.gate = gate }
@@ -126,7 +130,7 @@ final class ComposerVoiceInputTests: XCTestCase {
     capture.finalSeconds = 1
     let composer = fixture.composer(root: root, capture: capture)
     defer { composer.close() }
-    let window = try await mountVoiceEditor(composer)
+    let window = try await mountVoiceInsertionTarget(composer)
     defer { unmount(window) }
     let gate = VoiceResponseGate(started: expectation(description: "Quota requested"))
     fixture.state.value.withLock {
@@ -159,7 +163,7 @@ final class ComposerVoiceInputTests: XCTestCase {
     let composer = fixture.composer(root: root, capture: capture)
     defer { composer.close() }
     composer.text = "Notes: "
-    let window = try await mountVoiceEditor(composer)
+    let window = try await mountVoiceInsertionTarget(composer)
     defer { unmount(window) }
     let gate = VoiceResponseGate(started: expectation(description: "Quota requested"))
     fixture.state.value.withLock {
@@ -199,7 +203,7 @@ final class ComposerVoiceInputTests: XCTestCase {
     let restored = fixture.composer(root: root, capture: VoiceCaptureFixture())
     defer { restored.close() }
     addTeardownBlock { @MainActor in await restored.voice?.discard() }
-    let restoredWindow = try await mountVoiceEditor(restored)
+    let restoredWindow = try await mountVoiceInsertionTarget(restored)
     defer { unmount(restoredWindow) }
     XCTAssertEqual(restored.voice?.duration, 1)
     await restored.voice?.finish()
@@ -214,7 +218,7 @@ final class ComposerVoiceInputTests: XCTestCase {
     let capture = VoiceCaptureFixture()
     let composer = fixture.composer(root: root, capture: capture)
     defer { composer.close() }
-    let window = try await mountVoiceEditor(composer)
+    let window = try await mountVoiceInsertionTarget(composer)
     defer { unmount(window) }
     let gate = VoiceResponseGate(started: expectation(description: "Quota requested"))
     fixture.state.value.withLock { $0.quotaGate = gate }

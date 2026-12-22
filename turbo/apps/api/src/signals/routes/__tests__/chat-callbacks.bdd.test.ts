@@ -407,10 +407,8 @@ async function completedRunWithDevice(
   if (!orgId) {
     throw new Error("Expected the device owner's workspace");
   }
-  const [apns] = await Promise.all([
-    createApnsFixture(context),
-    registerIosPush(context, { userId: owner.actor.userId, orgId }),
-  ]);
+  const apns = createApnsFixture(context);
+  await registerIosPush(context, { userId: owner.actor.userId, orgId });
   const run = await launch(owner, "Prepare the weekly summary");
   await beforeCompletion({ owner, threadId: run.threadId });
   await fixture.completeChatRunOk(run.runId, run.headers);
@@ -1022,10 +1020,8 @@ async function completedNotifications(presenceOrg: "same-org" | "other-org") {
     });
   });
   fixture.chatCallbacks.enableVapid();
-  const [apns] = await Promise.all([
-    createApnsFixture(context),
-    fixture.chatCallbacks.registerPushSubscription(owner.actor),
-  ]);
+  const apns = createApnsFixture(context);
+  await fixture.chatCallbacks.registerPushSubscription(owner.actor);
   // Both registrations configure the signed-in session; register in order.
   await registerIosPush(context, { userId: owner.actor.userId, orgId });
   const run = await launch(owner, "Prepare the board update");
@@ -1262,10 +1258,8 @@ describe("CHAT-02: native badge updates", () => {
       if (!orgId) {
         throw new Error("Expected the device owner's workspace");
       }
-      const [apns] = await Promise.all([
-        createApnsFixture(context),
-        registerIosPush(context, { userId: owner.actor.userId, orgId }),
-      ]);
+      const apns = createApnsFixture(context);
+      await registerIosPush(context, { userId: owner.actor.userId, orgId });
       const run = await launch(owner, "Prepare the weekly summary");
       await fixture.completeChatRunOk(run.runId, run.headers);
       await flushWaitUntilForTest();
@@ -1808,7 +1802,7 @@ describe("CHAT-02: native push envelope", () => {
         throw new Error("Expected the device owner's workspace");
       }
       const actor = { userId: owner.actor.userId, orgId };
-      const apns = await createApnsFixture(context);
+      const apns = createApnsFixture(context);
       const binding = await registerIosPush(context, actor);
       await registerIosPush(context, actor, {
         environment: "sandbox",
@@ -1843,8 +1837,13 @@ describe("CHAT-02: native push envelope", () => {
       expect(apns.requests).toHaveLength(2);
       const [completed, failed] = apns.requests;
       expect(completed?.origin).toBe("https://api.push.apple.com");
+      expect(completed?.path).toBe(`/3/device/${binding.deviceToken}`);
+      expect(JSON.stringify(completed?.headers)).not.toContain(
+        binding.deviceToken,
+      );
       expect(completed?.headers).toMatchObject({
-        ":path": `/3/device/${binding.deviceToken}`,
+        "content-type": "application/json",
+        "apns-id": expect.stringMatching(/^[0-9a-f-]{36}$/u),
         "apns-topic": "ai.okou.ios",
         "apns-push-type": "alert",
         "apns-priority": "10",
@@ -1857,7 +1856,7 @@ describe("CHAT-02: native push envelope", () => {
       const [header, claims, signature] = jwt.split(".");
       expect(decodeJwtPart(header)).toMatchObject({
         alg: "ES256",
-        kid: "TESTKEY001",
+        kid: apns.keyId,
       });
       expect(decodeJwtPart(claims)).toMatchObject({ iss: "TESTTEAM01" });
       expect(
@@ -1879,7 +1878,7 @@ describe("CHAT-02: native push envelope", () => {
           notificationId: `${first.runId}:completed`,
         },
       });
-      expect(failed?.headers[":path"]).toBe(`/3/device/${newToken}`);
+      expect(failed?.path).toBe(`/3/device/${newToken}`);
       expect(failed?.payload).toMatchObject({
         aps: {
           alert: {

@@ -777,8 +777,25 @@ describe("POST /api/mail/drafts/link", () => {
     await expect(draftOf(actor, mailDraftId)).resolves.toMatchObject(expected);
   });
 
-  it("mail-027 uses a healthy Gmail connection with its provider-granted scope", async () => {
+  it("mail-027 keeps an existing Gmail grant usable when filter access becomes available", async () => {
     const { actor, gmail, thread } = await gmailMember();
+    await connectors.updateFeatureSwitches(actor, { _gmailFilterScope: true });
+    const diff = await connectors.readDefaultBuiltinScopeDiff(actor, "gmail");
+    expect(diff.addedScopes).toStrictEqual([
+      "https://www.googleapis.com/auth/gmail.settings.filters",
+    ]);
+    const list = await accept(
+      accounts.connections({
+        headers: as(actor),
+        query: {
+          kind: "builtin",
+          connectorSlug: "gmail",
+          includeScopeMismatch: "true",
+        },
+      }),
+      [200],
+    );
+    expect(list.body.defaultConnection?.scopeMismatch).toBeTruthy();
     mockGmail(gmail.token, { "r-draft": gmailJson("r-draft") });
     const saved = await gmailAccounts(actor);
     const expected = {
@@ -792,6 +809,46 @@ describe("POST /api/mail/drafts/link", () => {
     const response = await link(actor, thread.id, "r-draft");
     expect(response.status).toBe(200);
   });
+
+  it("records filter consent separately from the scopes Google actually grants", async () => {
+    const actor = bdd.user();
+    await connectors.updateFeatureSwitches(actor, { _gmailFilterScope: true });
+    const gmail = await connectGmail(actor, {
+      grantedScope: "https://www.googleapis.com/auth/gmail.modify",
+    });
+    const diff = await connectors.readDefaultBuiltinScopeDiff(actor, "gmail");
+    expect(diff.addedScopes).toStrictEqual([]);
+    expect(diff.removedScopes).toStrictEqual([]);
+    expect(diff.storedScopes).toContain(
+      "https://www.googleapis.com/auth/gmail.settings.filters",
+    );
+    const thread = await chats.createThread(actor, { model: null });
+    mockGmail(gmail.token, { "r-draft": gmailJson("r-draft") });
+    expect((await link(actor, thread.id, "r-draft")).status).toBe(200);
+    const saved = await gmailAccounts(actor);
+    expect(saved.defaultConnection?.oauthScopes).toStrictEqual([
+      "https://www.googleapis.com/auth/gmail.modify",
+    ]);
+  });
+
+  it("rejects a Gmail grant that only permits filter management", async () => {
+    const actor = bdd.user();
+    const gmail = await connectGmail(actor, {
+      grantedScope: "https://www.googleapis.com/auth/gmail.settings.filters",
+    });
+    const thread = await chats.createThread(actor, { model: null });
+    let reads = 0;
+    mockGmail(gmail.token, {
+      "r-draft": () => {
+        reads++;
+        return HttpResponse.json(gmailDraftResource("r-draft"));
+      },
+    });
+    const response = await link(actor, thread.id, "r-draft");
+    expect(response.status).toBe(409);
+    expect(reads).toBe(0);
+  });
+
   it("mail-028 rejects a known-insufficient Gmail grant before provider access", async () => {
     const actor = bdd.user();
     const gmail = await connectGmail(actor, { grantedScope: "" });
@@ -1649,6 +1706,7 @@ describe("thread email list", () => {
       mails: [
         {
           mailDraftId,
+          provider: "gmail",
           status: "draft",
           subject: "Attachment review",
           from: "sender@example.com",
@@ -2637,6 +2695,26 @@ describe("Active chat Run Gmail drafts", () => {
           expect(params.arguments.messageFormat).toBe("MINIMAL");
           const draftId = params.arguments.draftId;
           calls.push(draftId);
+          if (draftId === "r-http") {
+            return HttpResponse.json(
+              {
+                jsonrpc: "2.0",
+                id,
+                error: { code: -32_020, message: "private upstream detail" },
+              },
+              { status: 400 },
+            );
+          }
+          if (draftId === "r-error") {
+            return HttpResponse.json({
+              jsonrpc: "2.0",
+              id,
+              result: {
+                isError: true,
+                content: [{ type: "text", text: "private tool detail" }],
+              },
+            });
+          }
           const draft = {
             id: "r-link",
             messageId: "m-link",
@@ -2658,9 +2736,29 @@ describe("Active chat Run Gmail drafts", () => {
     await expect(linked(actor, thread.id, "r-link")).resolves.toStrictEqual(
       first,
     );
-    expect((await link(actor, thread.id, "r-mismatch")).status).toBe(409);
-    expect((await link(actor, thread.id, "r-prompt")).status).toBe(409);
-    expect(calls).toStrictEqual(["r-link", "r-mismatch", "r-prompt"]);
+    const guidance =
+      "Ask the user to review it in Gmail. Do not recreate the draft or retry via REST.";
+    for (const [draftId, reason] of [
+      [
+        "r-mismatch",
+        "Gmail MCP returned incomplete or mismatched draft metadata.",
+      ],
+      ["r-prompt", "Gmail requires approval to read this draft."],
+      ["r-http", "Gmail MCP returned HTTP 400 while reading this draft."],
+      ["r-error", "Gmail MCP reported an error while reading this draft."],
+    ] as const) {
+      await expect(link(actor, thread.id, draftId)).resolves.toMatchObject({
+        status: 409,
+        body: { error: { code: "CONFLICT", message: `${reason} ${guidance}` } },
+      });
+    }
+    expect(calls).toStrictEqual([
+      "r-link",
+      "r-mismatch",
+      "r-prompt",
+      "r-http",
+      "r-error",
+    ]);
     expect(reads).toBe(0);
   });
 
@@ -3096,6 +3194,11 @@ describe("Active chat Run Gmail drafts", () => {
       }),
       [200],
     );
+    expect(
+      threadList.body.mails.map((mail) => {
+        return mail.provider;
+      }),
+    ).toContain("gmail");
     expect(
       threadList.body.mails.filter((entry) => {
         return entry.status === "queued";

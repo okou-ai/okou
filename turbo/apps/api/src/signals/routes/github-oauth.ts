@@ -11,6 +11,7 @@ import {
 } from "@okouai/api-contracts/contracts/github-oauth";
 import { connectorGrantScopes } from "@okouai/connectors/connector-auth-method";
 import {
+  GITHUB_REST_HEADERS,
   exchangeGitHubCode,
   fetchGitHubUserInfo,
 } from "@okouai/connectors/auth-providers/connectors/github/oauth";
@@ -27,7 +28,7 @@ import { queryOf } from "../context/request";
 import { authorization$, request$ } from "../context/hono";
 import { writeDb$ } from "../external/db";
 import { claimBuiltinConnectorOAuthState$ } from "../services/connector-oauth-state.service";
-import { publishMemberSignal } from "../external/realtime";
+import { publishMemberSignal$ } from "../external/realtime";
 import { env, optionalEnv } from "../../lib/env";
 import { getMemberRoleAndUpdateCache$ } from "../services/auth.service";
 import {
@@ -430,9 +431,8 @@ async function githubInstallationAdmin(
         `https://api.github.com/user/memberships/orgs?state=active&per_page=100&page=${page}`,
         {
           headers: {
+            ...GITHUB_REST_HEADERS,
             Authorization: `Bearer ${args.accessToken}`,
-            Accept: "application/vnd.github+json",
-            "X-GitHub-Api-Version": "2022-11-28",
           },
           signal,
         },
@@ -593,7 +593,11 @@ const connectGithubUserAfterSetup$ = command(
         "This GitHub account is already linked to the installation",
       );
     }
-    await publishMemberSignal({ userId, orgId: args.orgId }, "github:changed");
+    await set(
+      publishMemberSignal$,
+      { userId, orgId: args.orgId },
+      "github:changed",
+    );
     signal.throwIfAborted();
     return {
       ok: true,
@@ -754,7 +758,7 @@ const connectGithubUserOauth$ = command(
         );
       }
 
-      await publishMemberSignal(auth, "github:changed");
+      await set(publishMemberSignal$, auth, "github:changed");
       signal.throwIfAborted();
 
       return redirectResponse(appUrl("/workflows"));
@@ -972,6 +976,7 @@ const completeGithubAppInstallationCallback$ = command(
     );
     if (connection.ok && connection.getStartedTaskEventId) {
       waitUntil(
+        "refresh_get_started_task",
         set(refreshGetStartedTask$, connection.getStartedTaskEventId, signal),
       );
     }

@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="computer_new_chat">新建聊天</string>
+    <string name="computer_chat_failed">无法新建聊天，请重试。</string>
+    <string name="computer_usage">系统用量</string>
+    <string name="computer_cpu">CPU</string>
+    <string name="computer_memory">已用内存</string>
+    <string name="computer_disk">主目录所在磁盘用量</string>
+    <string name="computer_download">下载</string>
+    <string name="computer_upload">上传</string>
+    <string name="computer_rate">%1$s/秒</string>
+    <string name="computer_resolution">分辨率</string>
+    <string name="computer_resolution_hint">更改采集分辨率上限会重新连接桌面，电脑的显示设置保持不变。</string>
+    <string name="computer_auto">自动</string>
+    <string name="computer_retry_hd">以 1080p 重新连接</string>
+    <string name="computer_stats">连接统计</string>
+    <string name="computer_fps">每秒帧数</string>
+    <string name="computer_path">连接方式</string>
+    <string name="computer_direct">直连</string>
+    <string name="computer_relay">中继</string>
+    <string name="computer_rtt">往返延迟</string>
+    <string name="computer_ms">%1$d 毫秒</string>
+    <string name="computer_clipboard">剪贴板</string>
+    <string name="computer_clip_hint">每次可发送一项复制的内容。文本最大 1 MiB，PNG 最大 16 MiB，文件最大 64 MiB。发送后可在电脑上粘贴。</string>
+    <string name="computer_clip_send">发送到电脑</string>
+    <string name="computer_clip_receive">复制到手机</string>
+    <string name="computer_clip_text">文本</string>
+    <string name="computer_clip_waiting">正在等待电脑剪贴板。请解锁电脑以继续。</string>
+    <string name="computer_clip_empty">在电脑上复制新内容后，可在这里接收。</string>
+    <string name="computer_clip_sent">已复制到电脑。</string>
+    <string name="computer_clip_failed">无法传输此项，请检查剪贴板后重试。</string>
+</resources>

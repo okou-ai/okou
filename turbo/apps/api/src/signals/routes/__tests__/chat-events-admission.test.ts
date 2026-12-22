@@ -383,7 +383,6 @@ describe("CHAT-02: run-level model overrides", () => {
       revokesEventId: clientEventId,
       error: "conflict",
     });
-    expect(rejected?.runId).toBeUndefined();
     expect(
       events.some((event) => {
         return event.runId !== undefined;

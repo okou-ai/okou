@@ -6,6 +6,7 @@ import Testing
 
 @Test func remoteDeviceDirectoryListsDeviceConnections() async throws {
   let connectionID = UUID()
+  let phoneID = UUID()
   let requests = Mutex<[String]>([])
   let fixture = ChatHTTPFixture.api { request in
     let path = try #require(request.url?.path)
@@ -17,7 +18,10 @@ import Testing
       body: """
         {"devices":[{"id":"\(connectionID)","displayName":"Build Mac","accessAllowed":true,
         "accessExpiresAt":null,"connections":[{"id":"\(connectionID)","kind":"desktop",
-        "displayName":"Build Mac","lastSeenAt":null,"sshDependencyIds":[]}]}]}
+        "displayName":"Build Mac","lastSeenAt":null,"sshDependencyIds":[]}]},
+        {"id":"\(phoneID)","displayName":"Pixel","services":[],"supportsTunnelV3":true,
+        "connections":[{"id":"\(phoneID)","kind":"desktop","hostKind":"android",
+        "displayName":"Pixel","lastSeenAt":null,"sshDependencyIds":[]}]}]}
         """)
   }
   let service = ChatRemoteDevices(client: fixture.client)
@@ -25,6 +29,10 @@ import Testing
   let connection = try #require(devices.first?.connections.first)
   #expect(connection.id == connectionID)
   #expect(connection.kind == .desktop)
+  let phone = try #require(devices.last)
+  #expect(phone.id == phoneID)
+  #expect(phone.connections.first?.hostKind == .android)
+  #expect(phone.control.isEmpty)
 
   let recorded = requests.withLock { $0 }
   #expect(recorded == ["GET /api/remote-devices/directory"])

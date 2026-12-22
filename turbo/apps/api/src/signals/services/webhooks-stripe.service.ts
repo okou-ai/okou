@@ -2,7 +2,7 @@ import {
   billingTaskInvoiceOffers,
   billingPlanGrantReceipts,
 } from "@okouai/db/schema/billing-invoice-grant";
-import { notifyInvoiceRewardChanged } from "../external/realtime";
+import { notifyInvoiceRewardChanged$ } from "../external/realtime";
 import {
   priorTaskReward,
   taskCompletionIdentity,
@@ -1051,7 +1051,8 @@ const settleCreditGrant$ = command(
     }
     signal.throwIfAborted();
     if (invoice.metadata?.taskKey) {
-      await notifyInvoiceRewardChanged(
+      await set(
+        notifyInvoiceRewardChanged$,
         details.orgId,
         invoice.metadata.userId ?? null,
       );
@@ -3566,6 +3567,7 @@ export const reconcileStripeSubscriptionSnapshot$ = command(
     signal.throwIfAborted();
     if (invoiceOrgId?.getStartedTaskEventId) {
       waitUntil(
+        "refresh_get_started_task",
         set(refreshGetStartedTask$, invoiceOrgId.getStartedTaskEventId, signal),
       );
     }
@@ -3653,6 +3655,7 @@ export const reconcilePaidStripeCheckoutSession$ = command(
 
     if (result.getStartedTaskEventId) {
       waitUntil(
+        "refresh_get_started_task",
         set(refreshGetStartedTask$, result.getStartedTaskEventId, signal),
       );
     }
@@ -3663,6 +3666,7 @@ export const reconcilePaidStripeCheckoutSession$ = command(
     await set(publishBillingChanges$, orgIds, signal);
     if (result.drainOrgId) {
       waitUntil(
+        "pick_queued_threads",
         set(
           pickOrgQueuedChatThreads$,
           { orgId: result.drainOrgId },
@@ -3684,6 +3688,7 @@ export const reconcilePaidStripeInvoice$ = command(
     const { orgId } = result;
     if (result.getStartedTaskEventId) {
       waitUntil(
+        "refresh_get_started_task",
         set(refreshGetStartedTask$, result.getStartedTaskEventId, signal),
       );
     }
@@ -3694,6 +3699,7 @@ export const reconcilePaidStripeInvoice$ = command(
 
     await set(publishBillingChanges$, new Set([orgId]), signal);
     waitUntil(
+      "pick_queued_threads",
       set(pickOrgQueuedChatThreads$, { orgId }, new AbortController().signal),
     );
     return orgId;
@@ -3824,13 +3830,17 @@ export const handleStripeWebhookEvent$ = command(
 
     signal.throwIfAborted();
     if (getStartedTaskEventId) {
-      waitUntil(set(refreshGetStartedTask$, getStartedTaskEventId, signal));
+      waitUntil(
+        "refresh_get_started_task",
+        set(refreshGetStartedTask$, getStartedTaskEventId, signal),
+      );
     }
     await set(publishBillingChanges$, billingChangedOrgIds, signal);
 
     if (drainOrgId) {
       const queueSignal = new AbortController().signal;
       waitUntil(
+        "pick_queued_threads",
         set(pickOrgQueuedChatThreads$, { orgId: drainOrgId }, queueSignal),
       );
     }

@@ -73,6 +73,18 @@ export const threadNodeContract: ClientDescriptor<
       503: true,
     },
   },
+  state: {
+    method: "POST",
+    path: "/api/node-tunnel/v3/state",
+    statuses: {
+      200: true,
+      400: true,
+      401: true,
+      403: true,
+      404: true,
+      503: true,
+    },
+  },
   unregister: {
     method: "POST",
     path: "/api/node-tunnel/v3/unregister",

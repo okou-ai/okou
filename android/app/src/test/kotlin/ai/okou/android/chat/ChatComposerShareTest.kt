@@ -6,8 +6,6 @@ import ai.okou.android.api.generated.AcceptedInput
 import ai.okou.android.api.generated.CreateThreadRequest
 import android.content.ClipData
 import android.content.ClipDescription
-import android.content.ContentProvider
-import android.content.ContentValues
 import android.content.Intent
 import android.content.pm.ApplicationInfo
 import android.content.pm.ProviderInfo
@@ -17,8 +15,6 @@ import android.net.Uri
 import android.os.Process
 import android.provider.OpenableColumns
 import androidx.lifecycle.ViewModelStore
-import androidx.test.core.app.ApplicationProvider
-import java.io.IOException
 import java.io.InputStream
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -38,7 +34,6 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
-import org.robolectric.shadows.ShadowContentResolver
 
 @OptIn(ExperimentalCoroutinesApi::class)
 @RunWith(RobolectricTestRunner::class)
@@ -46,9 +41,7 @@ import org.robolectric.shadows.ShadowContentResolver
 internal class ChatComposerShareTest : ChatComposerModelTestFixture() {
     @Test
     fun emptyDraftPopulatesSharedTextAndResetsStaleDestination() = check { service, _, model ->
-        val composer = model(false, identity)
-        composer.open(ComposerTarget())
-        advanceUntilIdle()
+        val composer = openIdle(model, ComposerTarget())
         composer.selectDestination(ComposerTarget(), DraftSendDestination(projectId = "proj-1"))
         advanceUntilIdle()
 
@@ -71,9 +64,7 @@ internal class ChatComposerShareTest : ChatComposerModelTestFixture() {
             resolver.registerInputStream(first, "old".byteInputStream())
             resolver.registerInputStream(second, "new".byteInputStream())
 
-            val composer = model(false, identity)
-            composer.open(ComposerTarget())
-            advanceUntilIdle()
+            val composer = openIdle(model, ComposerTarget())
             composer.selectDestination(ComposerTarget(), DraftSendDestination(projectId = "proj-1"))
             composer.edit(ComposerTarget(), "Existing note")
             composer.addAttachments("new:", "new:", listOf(first))
@@ -154,9 +145,7 @@ internal class ChatComposerShareTest : ChatComposerModelTestFixture() {
             remoteReadGate.await()
             plainDraftDocument("Stale remote draft")
         }
-        val composer = model(false, identity)
-        composer.open(ComposerTarget())
-        runCurrent()
+        val composer = openModel(model, ComposerTarget())
 
         composer.receiveShare("Fresh local share", emptyList())
         advanceUntilIdle()
@@ -171,16 +160,10 @@ internal class ChatComposerShareTest : ChatComposerModelTestFixture() {
     fun oversizedAndUnreadableExternalUrisSurfaceStandardInlineFailures() =
         check { service, store, model ->
             service.enableAttachments()
-            val unreadable = Uri.parse("content://com.external.missing/gone.pdf")
-            shadowOf(store.contentResolver)
-                .registerInputStream(
-                    unreadable,
-                    object : InputStream() {
-                        override fun read(): Int = throw IOException("The file is unreadable")
-                    },
-                )
+            val unreadable =
+                store.registerAttachment("gone.pdf", failingInputStream(), "com.external.missing")
             val oversized = Uri.parse("content://com.external.big/video.mp4")
-            ShadowContentResolver.registerProviderInternal(
+            registerStubProvider(
                 "com.external.big",
                 object : StubContentProvider() {
                     override fun query(
@@ -199,9 +182,7 @@ internal class ChatComposerShareTest : ChatComposerModelTestFixture() {
                 },
             )
 
-            val composer = model(false, identity)
-            composer.open(ComposerTarget())
-            advanceUntilIdle()
+            val composer = openIdle(model, ComposerTarget())
             composer.receiveShare("", listOf(oversized, unreadable))
             val failedState =
                 composer.uiState.first {
@@ -219,9 +200,7 @@ internal class ChatComposerShareTest : ChatComposerModelTestFixture() {
 
     @Test
     fun clearsStaleCreatedThreadIdBeforeApplyingShare() = check { service, _, model ->
-        val composer = model(false, identity)
-        composer.open(ComposerTarget())
-        advanceUntilIdle()
+        val composer = openIdle(model, ComposerTarget())
 
         composer.edit(ComposerTarget(), "First chat")
         advanceUntilIdle()
@@ -257,9 +236,7 @@ internal class ChatComposerShareTest : ChatComposerModelTestFixture() {
                     )
                     AcceptedInput(request.clientThreadId)
                 }
-                val composer = model(false, identity)
-                composer.open(target)
-                advanceUntilIdle()
+                val composer = openIdle(model, target)
                 composer.edit(target, "First prompt")
                 advanceUntilIdle()
                 composer.send(target)
@@ -347,9 +324,6 @@ internal class ChatComposerShareTest : ChatComposerModelTestFixture() {
                 startupOwner.clear()
             }
         }
-
-    private val app: TestOkouApplication
-        get() = ApplicationProvider.getApplicationContext()
 
     @Test
     fun singleImageVideoPdfOrDocumentContentUriIsConsumedAndRetainsPermissionHandle() {
@@ -456,7 +430,7 @@ internal class ChatComposerShareTest : ChatComposerModelTestFixture() {
             listOf(
                 ClipData.Item(Uri.parse("file:///data/data/${app.packageName}/files/secret.txt")),
                 ClipData.Item(Uri.parse("content://${app.packageName}.chat-attachments/secret")),
-                ClipData.Item(Uri.parse("content://10@${app.packageName}.updates/app.apk")),
+                ClipData.Item(Uri.parse("content://10@${app.packageName}.artifact-shares/private")),
                 ClipData.Item(Uri.parse("content://$customSelfAuthority/private")),
                 ClipData.Item(null, Intent(Intent.ACTION_VIEW), external),
             )
@@ -466,7 +440,7 @@ internal class ChatComposerShareTest : ChatComposerModelTestFixture() {
     @Test
     fun securityAndIllegalArgumentFromGetTypeRejectUriSafely() {
         val authority = "com.external.receive.throwing"
-        ShadowContentResolver.registerProviderInternal(
+        registerStubProvider(
             authority,
             object : StubContentProvider() {
                 override fun getType(uri: Uri): String? =
@@ -485,7 +459,7 @@ internal class ChatComposerShareTest : ChatComposerModelTestFixture() {
     @Test
     fun nonStreamableCursorUrisAreRejectedWhileStreamableCursorUrisAreAccepted() {
         val authority = "com.external.receive.cursor"
-        registerProvider(
+        registerStubProvider(
             authority,
             object : StubContentProvider() {
                 override fun getType(uri: Uri): String? =
@@ -674,41 +648,11 @@ internal class ChatComposerShareTest : ChatComposerModelTestFixture() {
         partitionReceivedClipData(app, clip).attachments.single().clipMimeHint
 
     private fun registerTypedProvider(authority: String, types: Map<String, String>) {
-        registerProvider(
+        registerStubProvider(
             authority,
             object : StubContentProvider() {
                 override fun getType(uri: Uri): String? = types[uri.lastPathSegment]
             },
         )
     }
-
-    private fun registerProvider(authority: String, provider: ContentProvider) {
-        provider.attachInfo(app, ProviderInfo().apply { this.authority = authority })
-        ShadowContentResolver.registerProviderInternal(authority, provider)
-    }
-}
-
-internal open class StubContentProvider : ContentProvider() {
-    override fun onCreate() = true
-
-    override fun query(
-        uri: Uri,
-        projection: Array<out String>?,
-        selection: String?,
-        selectionArgs: Array<out String>?,
-        sortOrder: String?,
-    ): Cursor? = null
-
-    override fun getType(uri: Uri): String? = null
-
-    override fun insert(uri: Uri, values: ContentValues?): Uri? = null
-
-    override fun delete(uri: Uri, selection: String?, selectionArgs: Array<out String>?) = 0
-
-    override fun update(
-        uri: Uri,
-        values: ContentValues?,
-        selection: String?,
-        selectionArgs: Array<out String>?,
-    ) = 0
 }

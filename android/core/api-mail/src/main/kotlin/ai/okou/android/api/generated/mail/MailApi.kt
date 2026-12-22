@@ -2,6 +2,7 @@
 // Regenerate: cd turbo && pnpm -F @okouai/api-contracts generate:kotlin
 package ai.okou.android.api.generated.mail
 
+import kotlinx.serialization.json.JsonObject
 import okhttp3.ResponseBody
 import retrofit2.Call
 import retrofit2.Response
@@ -34,6 +35,27 @@ interface MailApi {
         @Header("Authorization") token: String,
         @Path("batchId") `pathBatchId`: String,
     ): Call<ResponseBody>
+
+    @POST("/api/mail/drafts/{mailDraftId}/send-reviewed")
+    suspend fun `sendReviewedDraft`(
+        @Header("Authorization") token: String,
+        @Path("mailDraftId") `pathMailDraftId`: String,
+        @Body body: ReviewedSendRequest,
+    ): Response<JsonObject>
+
+    @POST("/api/mail/drafts/{mailDraftId}/trash-reviewed")
+    suspend fun `trashReviewedDraft`(
+        @Header("Authorization") token: String,
+        @Path("mailDraftId") `pathMailDraftId`: String,
+        @Body body: ReviewedSendRequest,
+    ): Response<JsonObject>
+
+    @POST("/api/mail/drafts/{mailDraftId}/read-reviewed")
+    suspend fun `readReviewedDraft`(
+        @Header("Authorization") token: String,
+        @Path("mailDraftId") `pathMailDraftId`: String,
+        @Body body: ReviewedSendRequest,
+    ): Response<JsonObject>
 
     @POST("/api/mail/drafts/{mailDraftId}/send")
     suspend fun `sendMailDraft`(

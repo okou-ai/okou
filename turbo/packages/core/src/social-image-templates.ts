@@ -1,9 +1,10 @@
 // Stable selection IDs travel through the existing illustration template field.
-// Only known pairs can resolve to a reference URL and output size.
+// New selections use one reference per design. Previously saved messages can
+// also name a specific placement and its original layout.
 export const SOCIAL_IMAGE_BASE =
   "https://static.vm0.io/vm0/artifact-templates/illustration/social-v1";
 
-export const SOCIAL_DESIGNS = [
+export const LEGACY_SOCIAL_DESIGNS = [
   { slug: "in-motion", title: "In Motion" },
   { slug: "solar-veil", title: "Solar Veil" },
   { slug: "offstage", title: "Offstage" },
@@ -21,6 +22,10 @@ export const SOCIAL_DESIGNS = [
   { slug: "one-afternoon", title: "One Afternoon" },
   { slug: "join-our-studio", title: "Join Our Studio" },
 ] as const;
+
+// Add new designs here with a single feed.webp cover. Only the original
+// catalog has separate reference assets for previously saved placements.
+export const SOCIAL_DESIGNS = [...LEGACY_SOCIAL_DESIGNS] as const;
 
 function preset<P extends string, K extends string>(
   platform: P,
@@ -77,13 +82,15 @@ type SocialDesign = (typeof SOCIAL_DESIGNS)[number];
 
 export function socialImageSelection(
   design: SocialDesign,
-  format: SocialFormat,
+  format?: SocialFormat,
 ) {
   return {
     design,
     format,
-    id: `social-image:${design.slug}:${format.platform}:${format.placement}`,
-    url: `${SOCIAL_IMAGE_BASE}/${design.slug}/${format.layout}.webp`,
+    id: format
+      ? `social-image:${design.slug}:${format.platform}:${format.placement}`
+      : `social-image:${design.slug}`,
+    url: `${SOCIAL_IMAGE_BASE}/${design.slug}/${format?.layout ?? "feed"}.webp`,
   };
 }
 
@@ -92,9 +99,14 @@ export function findSocialImage(id: string) {
     return undefined;
   }
   const [, slug, platform, placement, extra] = id.split(":");
-  const design = SOCIAL_DESIGNS.find((item) => {
+  const designs =
+    platform === undefined ? SOCIAL_DESIGNS : LEGACY_SOCIAL_DESIGNS;
+  const design = designs.find((item) => {
     return item.slug === slug;
   });
+  if (design && platform === undefined) {
+    return socialImageSelection(design);
+  }
   const format = SOCIAL_FORMATS.find((item) => {
     return item.platform === platform && item.placement === placement;
   });

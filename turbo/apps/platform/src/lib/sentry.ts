@@ -99,6 +99,7 @@ function createPlatformSentryOptions(): BrowserOptions {
           browser_cdp: {
             kind: error.kind,
             method: error.request.method,
+            ...(error.request.phase ? { phase: error.request.phase } : {}),
             ...(error.request.code !== undefined
               ? { code: error.request.code }
               : {}),

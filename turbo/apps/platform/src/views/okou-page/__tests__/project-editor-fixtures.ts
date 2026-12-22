@@ -1,5 +1,6 @@
+import { screen } from "@testing-library/react";
 import type { MockChatEventInput } from "./chat-event-test-helpers.ts";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
+
 import {
   projectsContract,
   type Project,
@@ -9,17 +10,13 @@ import {
   chatThreadsContract,
   type ChatThreadSnapshotProjection,
 } from "@okouai/api-contracts/contracts/chat-threads";
-import {
-  click,
-  setupPage,
-  queryAllByRoleFast,
-} from "../../../__tests__/page-helper.ts";
+import { click, setupPage } from "../../../__tests__/page-helper.ts";
 import type { TestContext } from "../../../signals/__tests__/test-helpers.ts";
 import { chatListThread } from "./chat-list-test-helpers.ts";
 import { installContinuityWorkspace } from "./chat-continuity-test-helpers.ts";
 import { mockChatLifecycle } from "./chat-test-helpers.ts";
-import { waitFor } from "@testing-library/react";
-import { clickComposerAddMenuItem } from "./chat-composer-add-menu-test-helpers.ts";
+
+import { findFastControl } from "./chat-message-experience-test-helpers.ts";
 
 const timestamp = "2026-06-09T10:00:00.000Z";
 export function project(name: string): Project {
@@ -35,7 +32,6 @@ export async function projectEditor(
   projects: Project[],
   options: {
     path?: string;
-    computers?: boolean;
     chat?: { threadId: string; chatEvents: MockChatEventInput[] };
     threads?: readonly ChatThreadSnapshotProjection[];
     createGate?: Promise<void>;
@@ -170,9 +166,6 @@ export async function projectEditor(
   await setupPage({
     context,
     ...pageOptions,
-    ...(options.computers
-      ? { featureSwitches: { [FeatureSwitchKey.Computers]: true } }
-      : {}),
     path:
       options.path === "chat" ? "/chats/" + ordinary.id : (options.path ?? "/"),
   });
@@ -184,21 +177,7 @@ export async function projectEditor(
   };
 }
 export async function chooseProject(name: string) {
-  await clickComposerAddMenuItem("Project");
-  click(await projectMenuItem(name));
-}
-
-export function projectMenuItem(name: string) {
-  return waitFor(() => {
-    const item = [
-      ...queryAllByRoleFast("menuitem"),
-      ...queryAllByRoleFast("menuitemradio"),
-    ].find((row) => {
-      return row.textContent?.trim() === name;
-    });
-    if (!item) {
-      throw new Error("Missing project action " + name);
-    }
-    return item;
-  });
+  click(await findFastControl("button", "Project"));
+  const picker = await screen.findByRole("dialog", { name: "Select project" });
+  click(await findFastControl("button", name, picker));
 }

@@ -1,5 +1,4 @@
 import { threadRowKey } from "../../signals/chat-page/chat-thread-list-rows.ts";
-import { computersEnabled$ } from "../../signals/computers.ts";
 import {
   mountRemoteHostStatus$,
   mountRemoteDeviceDirectory$,
@@ -59,10 +58,8 @@ import {
   useChatListFilterOptions,
 } from "./sidebar-shared.tsx";
 import {
-  Tooltip,
-  TooltipContent,
+  TooltipHint,
   TooltipProvider,
-  TooltipTrigger,
   Button,
   Input,
   DropdownMenu,
@@ -444,18 +441,16 @@ function ChatThreadMenuTrigger({
       payload={threadRowKey(signals.threadId)}
       render={<ChatThreadMenuButton signals={signals} touch={touch} />}
     >
-      <Tooltip>
-        <TooltipTrigger
-          render={<ChatThreadMenuGlyph signals={signals} rowIndex={rowIndex} />}
-        />
-        <TooltipContent side="bottom">
-          <p className="text-xs">
-            {t(($) => {
-              return $.chat.actions.more;
-            })}
-          </p>
-        </TooltipContent>
-      </Tooltip>
+      <TooltipHint
+        side="bottom"
+        render={<ChatThreadMenuGlyph signals={signals} rowIndex={rowIndex} />}
+      >
+        <p className="text-xs">
+          {t(($) => {
+            return $.chat.actions.more;
+          })}
+        </p>
+      </TooltipHint>
     </DropdownMenuTrigger>
   );
 }
@@ -540,10 +535,9 @@ function SidebarRowMenu({
   const menuOpenChanged = useSet(projectThreadMenuOpenChanged$);
   // Resolve the feature with the list so opening a local Project doesn't
   // replace the keyboard-focused popup as the feature resolves.
-  const nodeSidebar = useLastResolved(computersEnabled$) === true;
   return (
     <TooltipProvider delay={200}>
-      {nodeSidebar && <ProjectPresence rows={rows} />}
+      <ProjectPresence rows={rows} />
       <DropdownMenu
         onOpenChange={(open, { trigger }) => {
           const threadId = trigger?.closest<HTMLElement>(
@@ -572,11 +566,7 @@ function SidebarRowMenu({
                 />
               )}
               {row?.kind === "project" && (
-                <ProjectMenuPopup
-                  key={row.key}
-                  row={row}
-                  nodeSidebar={nodeSidebar}
-                />
+                <ProjectMenuPopup key={row.key} row={row} />
               )}
             </>
           );
@@ -1181,22 +1171,20 @@ function ChatThreads({
 function ChatThreadsListMenuTooltip() {
   const { t } = useTranslation();
   return (
-    <Tooltip>
-      <TooltipTrigger
-        render={
-          <span>
-            <Ellipsis size={18} />
-          </span>
-        }
-      />
-      <TooltipContent side="bottom">
-        <p className="text-xs">
-          {t(($) => {
-            return $.chat.actions.more;
-          })}
-        </p>
-      </TooltipContent>
-    </Tooltip>
+    <TooltipHint
+      side="bottom"
+      render={
+        <span>
+          <Ellipsis size={18} />
+        </span>
+      }
+    >
+      <p className="text-xs">
+        {t(($) => {
+          return $.chat.actions.more;
+        })}
+      </p>
+    </TooltipHint>
   );
 }
 

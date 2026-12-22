@@ -1,8 +1,7 @@
 import type { IrohNetworkStats } from "@okouai/core/node-tunnel/session";
 import { ByteStreamChannel } from "@okouai/core/node-tunnel/v3/mux";
 import { setPureBrowserIrohDialer$ } from "../../../signals/node-tunnel-transport.ts";
-import { featureSwitchesContract } from "@okouai/api-contracts/contracts/feature-switches";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
+
 import { remoteDevicesContract } from "@okouai/api-contracts/contracts/remote-devices";
 import {
   findFastControl,
@@ -18,7 +17,11 @@ import {
 } from "@okouai/core/node-tunnel/__tests__/test-node";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { expect, test, vi } from "vitest";
-import { click, setupPage } from "../../../__tests__/page-helper.ts";
+import {
+  click,
+  queryAllByRoleFast,
+  setupPage,
+} from "../../../__tests__/page-helper.ts";
 import { mockMonotonicNow, mockNow, now } from "../../../lib/time.ts";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
 
@@ -104,6 +107,7 @@ interface TerminalPeer {
   ids: string[];
   requests: unknown[];
   exitOnAttach?: boolean;
+  listBeforeDetach?: boolean;
 }
 async function listTerminals(stream: TestStream, peer: TerminalPeer) {
   const { receive, send } = await quicPeer(stream);
@@ -113,49 +117,57 @@ async function listTerminals(stream: TestStream, peer: TerminalPeer) {
     size.writeUInt32BE(payload.length);
     return send(Buffer.concat([size, payload]));
   }
+  function snapshot(second: string) {
+    return publish({
+      type: "list",
+      ids: peer.ids,
+      titles: Object.fromEntries(
+        peer.ids.map((id, i) => {
+          return [id, i === 0 ? "Build" : second];
+        }),
+      ),
+    });
+  }
   for (;;) {
     const frame = await receive();
     if (!frame) {
       return;
     }
     const request: unknown = JSON.parse(frame.subarray(4).toString());
-    if (
-      typeof request === "object" &&
-      request &&
-      "type" in request &&
-      request.type === "list"
-    ) {
-      await publish({
-        type: "list",
-        ids: peer.ids,
-        titles: Object.fromEntries(
-          peer.ids.map((id, i) => {
-            return [id, i === 0 ? "Build" : "Logs"];
-          }),
-        ),
-      });
-    } else {
-      if (
-        typeof request === "object" &&
-        request &&
-        "type" in request &&
-        request.type === "attach" &&
-        "id" in request
-      ) {
-        if (peer.exitOnAttach) {
-          peer.ids.shift();
-          await publish({ type: "detached" });
-        } else {
-          await publish({
-            type: "snapshot",
-            id: request.id,
-            cols: 80,
-            rows: 24,
-          });
-        }
-      }
-      peer.requests.push(request);
+    if (!request || typeof request !== "object" || !("type" in request)) {
+      throw new Error("Invalid terminal request");
     }
+    if (request.type === "list") {
+      await snapshot("Idle");
+      continue;
+    }
+    if (request.type === "create") {
+      // A request-only host confirms the shell without pushing a list.
+      const id = crypto.randomUUID();
+      peer.ids.push(id);
+      await publish({ type: "snapshot", id, cols: 80, rows: 24 });
+    }
+    if (request.type === "attach" && "id" in request) {
+      if (peer.exitOnAttach) {
+        peer.ids.shift();
+        if (peer.listBeforeDetach) {
+          await snapshot("Logs");
+        }
+        await publish({ type: "detached" });
+        if (!peer.listBeforeDetach) {
+          await snapshot("Logs");
+        }
+      } else {
+        await publish({
+          type: "snapshot",
+          id: request.id,
+          cols: 80,
+          rows: 24,
+        });
+        await snapshot("Logs");
+      }
+    }
+    peer.requests.push(request);
   }
 }
 function mockDesktopRenderer() {
@@ -306,6 +318,305 @@ test("an authorized desktop keeps the browser cursor visible and takes keyboard 
   expect(display).not.toHaveFocus();
 });
 
+async function switchingDesktop(
+  shared: boolean,
+  renderer?: Parameters<typeof context.mocks.browser.dedicatedWorker>[0],
+) {
+  context.mocks.browser.secureContext();
+  const connectionId = crypto.randomUUID();
+  mockDevice(connectionId, shared);
+  const connection =
+    context.mocks.deferred<Awaited<ReturnType<typeof quicPeer>>>();
+  arrangeDesktop(
+    undefined,
+    async (stream) => {
+      const peer = await quicPeer(stream);
+      if (!connection.settled()) {
+        connection.resolve(peer);
+      }
+      return undefined;
+    },
+    renderer ? ["displaySwitch", "videoFeedback"] : ["displaySwitch"],
+  );
+  if (renderer) {
+    context.mocks.browser.dedicatedWorker(renderer);
+  }
+  await setupPage({
+    context,
+    path: `/connectors?scope=remote-control&desktop=${connectionId}`,
+  });
+  const { send, receive } = await connection.promise;
+  await send(Buffer.from("OKS2"));
+  await expect(receive()).resolves.toStrictEqual(
+    Buffer.of(renderer ? 105 : 41),
+  );
+  await send(Buffer.of(0, 8, 0, 8, 1, 0));
+  await expect(receive()).resolves.toStrictEqual(Buffer.alloc(4));
+  async function catalog(
+    epoch: number,
+    selection: number,
+    active: number,
+    two: boolean,
+  ) {
+    const primary = [0, 0, 0, 1, 0, 8, 0, 8, 1];
+    const other = [0, 0, 0, 2, 0, 16, 0, 8, 0];
+    await send(
+      Buffer.of(
+        4,
+        0,
+        0,
+        0,
+        two ? 34 : 25,
+        0,
+        0,
+        0,
+        epoch,
+        0,
+        0,
+        0,
+        selection,
+        0,
+        0,
+        0,
+        active,
+        0,
+        active * 8,
+        0,
+        active ? 8 : 0,
+        ...primary,
+        ...(two ? other : []),
+      ),
+    );
+  }
+  async function ready(epoch: number) {
+    await expect(receive()).resolves.toStrictEqual(
+      Buffer.of(6, 0, 0, 0, epoch),
+    );
+  }
+  async function paint() {
+    await send(Buffer.of(1, 0, 0, 0, 4, 0, 0, 1, 101));
+    await expect(receive()).resolves.toStrictEqual(Buffer.of(0));
+  }
+  async function draw(epoch: number) {
+    await ready(epoch);
+    await paint();
+  }
+  return { receive, send, catalog, ready, paint, draw };
+}
+
+async function controlledCanvas() {
+  const display = await screen.findByRole("application");
+  await waitFor(() => {
+    expect(display).toHaveAttribute("tabindex", "0");
+  });
+  mockPointerTarget(display);
+  return display;
+}
+
+function mockPointerTarget(display: HTMLElement) {
+  vi.spyOn(display, "getBoundingClientRect").mockReturnValue(
+    new DOMRect(0, 0, 8, 8),
+  );
+  Object.defineProperty(display, "setPointerCapture", {
+    value: vi.fn<(id: number) => void>(),
+    configurable: true,
+  });
+}
+
+test("a stalled decoder reselects once and resumes the same canvas with a fresh key frame", async () => {
+  const sizes: number[] = [];
+  let resumes = 0;
+  const { receive, send, catalog, draw } = await switchingDesktop(
+    false,
+    (message, emit) => {
+      if (message && typeof message === "object") {
+        if ("resume" in message) {
+          resumes += 1;
+        }
+        if ("data" in message && message.data instanceof ArrayBuffer) {
+          sizes.push(message.data.byteLength);
+          if (sizes.length === 3) {
+            emit("recover");
+            emit("recover");
+            emit("ack");
+            return Promise.resolve(undefined);
+          }
+          emit("ack");
+          return Promise.resolve("paint");
+        }
+      }
+      return Promise.resolve(undefined);
+    },
+  );
+  await catalog(1, 0, 1, true);
+  await draw(1);
+  const canvas = await controlledCanvas();
+  // The worker receives only the access unit. Its ACK carries receive time.
+  await send(
+    Buffer.concat([
+      Buffer.of(5, 0, 0, 112, 4, 0, 0, 32, 0),
+      Buffer.alloc(28 * 1024),
+    ]),
+  );
+  const timing = await receive();
+  expect(timing).toHaveLength(5);
+  expect(timing?.[0]).toBe(7);
+  await send(Buffer.of(2, 0, 0, 0, 1, 42));
+  await expect(receive()).resolves.toStrictEqual(Buffer.of(4, 0, 0, 0, 1));
+  expect(canvas).toHaveAttribute("tabindex", "-1");
+  await send(Buffer.of(2, 0, 0, 0, 1, 43));
+  await catalog(2, 1, 1, true);
+  await draw(2);
+  await expect(controlledCanvas()).resolves.toBe(canvas);
+  expect(resumes).toBe(1);
+  expect(sizes).toStrictEqual([4, 8192, 1, 4]);
+});
+
+test("the latest display stays selected and waits for paint before accepting input", async () => {
+  const { receive, send, catalog, ready, paint, draw } =
+    await switchingDesktop(false);
+  await catalog(1, 0, 1, true);
+  await draw(1);
+  await controlledCanvas();
+
+  const picker = () => {
+    click(screen.getByLabelText("Capture resolution"));
+    return screen.findByRole("menu");
+  };
+  click(within(await picker()).getByText("Display 2"));
+  await expect(receive()).resolves.toStrictEqual(Buffer.of(4, 0, 0, 0, 2));
+  click(within(await picker()).getByText("Display 2"));
+  click(within(await picker()).getByText("Display 1"));
+  await expect(receive()).resolves.toStrictEqual(Buffer.of(4, 0, 0, 0, 1));
+
+  // A final in-flight delta belongs to the retired decoder.
+  await send(Buffer.of(2, 0, 0, 0, 1, 43));
+  await catalog(2, 1, 2, true);
+  // A probe on the same stream confirms that the intermediate reply was processed.
+  await send(Buffer.alloc(5));
+  await expect(receive()).resolves.toStrictEqual(Buffer.of(0));
+  const menu = await picker();
+  const first = queryAllByRoleFast("menuitemradio", menu).find((row) => {
+    return row.textContent.includes("Display 1");
+  });
+  expect(first).toBeChecked();
+  fireEvent.keyDown(menu, { key: "Escape" });
+  await catalog(3, 2, 1, true);
+  await ready(3);
+  const canvas = await screen.findByRole("application");
+  expect(screen.getByText("Connecting to the desktop…")).toBeVisible();
+  expect(canvas).not.toHaveAttribute("tabindex", "0");
+  mockPointerTarget(canvas);
+  fireEvent.pointerDown(canvas, {
+    isPrimary: true,
+    pointerId: 1,
+    pointerType: "mouse",
+    buttons: 1,
+    clientX: 2,
+    clientY: 3,
+  });
+  // The next packet must be the picture ACK, without a preceding pointer command.
+  await paint();
+  await expect(controlledCanvas()).resolves.toBe(canvas);
+  expect(screen.queryByText("Connecting to the desktop…")).toBeNull();
+});
+
+test("moving a display releases held input and ignores the old drag and key repeats", async () => {
+  const { receive, catalog, draw } = await switchingDesktop(false);
+  await catalog(1, 0, 1, true);
+  await draw(1);
+  const first = await controlledCanvas();
+  const pointer = {
+    isPrimary: true,
+    pointerId: 1,
+    pointerType: "mouse",
+    clientX: 2,
+    clientY: 3,
+  };
+  const key = { code: "KeyX", key: "x" };
+  fireEvent.pointerDown(first, { ...pointer, buttons: 1 });
+  fireEvent.keyDown(first, key);
+  await expect(receive()).resolves.toStrictEqual(Buffer.of(3, 1, 0, 2, 0, 3));
+  await expect(receive()).resolves.toStrictEqual(Buffer.of(2, 1, 0, 0, 0, 120));
+
+  // The host changed the mapping while the physical button and key stayed down.
+  await catalog(2, 0, 1, true);
+  await expect(receive()).resolves.toStrictEqual(Buffer.of(2, 0, 0, 0, 0, 120));
+  await expect(receive()).resolves.toStrictEqual(Buffer.of(3, 0, 0, 2, 0, 3));
+  await draw(2);
+  const next = await controlledCanvas();
+  expect(next).not.toBe(first);
+  fireEvent.pointerMove(next, { ...pointer, clientX: 4, buttons: 1 });
+  fireEvent.keyDown(next, { ...key, repeat: true });
+  fireEvent.pointerUp(next, { ...pointer, clientX: 4, buttons: 0 });
+  fireEvent.keyUp(next, key);
+
+  // Only a fresh press may reach the replacement capture.
+  fireEvent.pointerDown(next, { ...pointer, clientX: 6, buttons: 1 });
+  fireEvent.pointerUp(next, { ...pointer, clientX: 6, buttons: 0 });
+  fireEvent.keyDown(next, key);
+  fireEvent.keyDown(next, { ...key, repeat: true });
+  fireEvent.keyUp(next, key);
+  await expect(receive()).resolves.toStrictEqual(Buffer.of(3, 1, 0, 6, 0, 3));
+  await expect(receive()).resolves.toStrictEqual(Buffer.of(3, 0, 0, 6, 0, 3));
+  await expect(receive()).resolves.toStrictEqual(Buffer.of(2, 1, 0, 0, 0, 120));
+  await expect(receive()).resolves.toStrictEqual(Buffer.of(2, 1, 0, 0, 0, 120));
+  await expect(receive()).resolves.toStrictEqual(Buffer.of(2, 0, 0, 0, 0, 120));
+});
+
+test.each([false, true])(
+  "a desktop can hotplug, switch and recover without restoring control or reconnecting (shared %s)",
+  async (shared) => {
+    const { receive, catalog, draw } = await switchingDesktop(shared);
+    click(await screen.findByLabelText("Remote input"));
+    await catalog(1, 0, 1, false);
+    await draw(1);
+    const initial = await screen.findByRole("application");
+    click(screen.getByLabelText("Capture resolution"));
+    const choices = within(await screen.findByRole("menu"));
+    expect(choices.queryByText("Displays")).toBeNull();
+    await catalog(1, 0, 1, true);
+    click(await choices.findByText("Display 2"));
+    await expect(receive()).resolves.toStrictEqual(Buffer.of(4, 0, 0, 0, 2));
+    expect(initial).not.toBeInTheDocument();
+    await catalog(2, 1, 2, true);
+    await draw(2);
+    await expect(screen.findByRole("application")).resolves.toHaveAttribute(
+      "width",
+      "16",
+    );
+    // Ask for the previous display, then change our mind before it arrives.
+    // Only the latest mapping may receive READY, even when returning to display 2.
+    click(screen.getByLabelText("Capture resolution"));
+    click(await screen.findByText("Display 1"));
+    await expect(receive()).resolves.toStrictEqual(Buffer.of(4, 0, 0, 0, 1));
+    click(screen.getByLabelText("Capture resolution"));
+    click(await screen.findByText("Display 2"));
+    await expect(receive()).resolves.toStrictEqual(Buffer.of(4, 0, 0, 0, 2));
+    await catalog(3, 2, 1, true);
+    await catalog(4, 3, 2, true);
+    await draw(4);
+    await catalog(5, 3, 0, false);
+    await expect(
+      screen.findByText("Display disconnected. Choose another display."),
+    ).resolves.toBeVisible();
+    expect(screen.queryByRole("application")).toBeNull();
+    click(screen.getByLabelText("Capture resolution"));
+    click(await screen.findByText("Display 1"));
+    await expect(receive()).resolves.toStrictEqual(Buffer.of(4, 0, 0, 0, 1));
+    await catalog(6, 4, 1, false);
+    await draw(6);
+    await expect(screen.findByRole("application")).resolves.toHaveAttribute(
+      "width",
+      "8",
+    );
+    expect(screen.getByLabelText("Remote input")).toHaveAttribute(
+      "aria-pressed",
+      "false",
+    );
+  },
+);
+
 test("changing the capture limit opens a new desktop without taking control", async () => {
   const requests: number[] = [];
   context.mocks.browser.secureContext();
@@ -319,13 +630,15 @@ test("changing the capture limit opens a new desktop without taking control", as
   click(await screen.findByLabelText("Remote input"));
   const old = screen.getByRole("application");
   click(screen.getByLabelText("Capture resolution"));
-  const choices = within(await screen.findByRole("menu"));
-  expect(choices.getByText("Automatic")).toBeChecked();
+  const menu = await screen.findByRole("menu");
+  const choices = within(menu);
+  expect(queryAllByRoleFast("menuitemradio", menu)).toHaveLength(3);
+  expect(choices.getByText("1080p")).toBeChecked();
   click(choices.getByText("1440p"));
   await waitFor(() => {
     expect(screen.getByRole("application")).not.toBe(old);
   });
-  expect(requests).toStrictEqual([0, 2]);
+  expect(requests).toStrictEqual([1, 2]);
   expect(screen.getByLabelText("Remote input")).toHaveAttribute(
     "aria-pressed",
     "false",
@@ -347,7 +660,6 @@ test("capture preferences survive tab changes only until the computer sidebar cl
   await setupPage({
     context,
     path: "/connectors?scope=remote-control",
-    featureSwitches: { [FeatureSwitchKey.Computers]: true },
   });
   click(await findFastControl("link", "Desktop"));
   click(await screen.findByLabelText("Capture resolution"));
@@ -366,11 +678,11 @@ test("capture preferences survive tab changes only until the computer sidebar cl
   click(await findFastControl("link", "Desktop"));
   await expect(
     screen.findByLabelText("Capture resolution"),
-  ).resolves.toHaveTextContent("Automatic");
-  expect(requests).toStrictEqual([0, 3, 0]);
+  ).resolves.toHaveTextContent("1080p");
+  expect(requests).toStrictEqual([1, 3, 1]);
 });
 
-test("a failed manual resolution can reconnect automatically without taking control", async () => {
+test("a failed higher resolution can reconnect at 1080p without taking control", async () => {
   context.mocks.browser.secureContext();
   const requests: number[] = [];
   arrangeDesktop(undefined, async (stream) => {
@@ -391,12 +703,12 @@ test("a failed manual resolution can reconnect automatically without taking cont
   click(await screen.findByLabelText("Remote input"));
   click(screen.getByLabelText("Capture resolution"));
   click(within(await screen.findByRole("menu")).getByText("4K"));
-  click(await findFastControl("button", "Reconnect with automatic resolution"));
+  click(await findFastControl("button", "Reconnect at 1080p"));
   await expect(screen.findByLabelText("Remote input")).resolves.toHaveAttribute(
     "aria-pressed",
     "false",
   );
-  expect(requests).toStrictEqual([0, 3, 0]);
+  expect(requests).toStrictEqual([1, 3, 1]);
 });
 
 test("a Mac receives frame acknowledgments and restores its pointer when control ends", async () => {
@@ -452,9 +764,7 @@ async function inputPeer(features: string[]) {
     path: `/connectors?scope=remote-control&desktop=${crypto.randomUUID()}`,
   });
   const display = await screen.findByRole("application");
-  vi.spyOn(display, "getBoundingClientRect").mockReturnValue(
-    new DOMRect(0, 0, 8, 8),
-  );
+  mockPointerTarget(display);
   await waitFor(() => {
     expect(feedback).toHaveLength(3);
   });
@@ -464,10 +774,6 @@ async function inputPeer(features: string[]) {
 
 test("queued motion keeps the newest point on each side of clicks and keys", async () => {
   const { display, feedback } = await inputPeer([]);
-  Object.defineProperty(display, "setPointerCapture", {
-    value: vi.fn<(id: number) => void>(),
-    configurable: true,
-  });
   const options = {
     isPrimary: true,
     pointerId: 1,
@@ -547,7 +853,7 @@ test("a host selecting an unoffered codec leaves the desktop disconnected", asyn
   arrangeDesktop(undefined, async (stream) => {
     const { receive, send } = await quicPeer(stream);
     await send(Buffer.from("OKS2"));
-    await expect(receive()).resolves.toStrictEqual(Buffer.of(1));
+    await expect(receive()).resolves.toStrictEqual(Buffer.of(9));
     await send(Buffer.of(0, 8, 0, 8, 2, 0));
     return undefined;
   });
@@ -869,22 +1175,34 @@ test("opening the active desktop from the folder again preserves watch-only mode
     threads: [thread],
     path: `/chats/${thread.id}`,
   });
-  click(await findFastControl("button", "build"));
-  click(await screen.findByText("Desktop"));
+  click(await findFastControl("button", /Build Mac.*build/));
+  click(
+    await findFastControl(
+      "button",
+      "Desktop",
+      await screen.findByRole("dialog"),
+    ),
+  );
   click(await screen.findByLabelText("Remote input"));
   expect(screen.getByLabelText("Remote input")).toHaveAttribute(
     "aria-pressed",
     "false",
   );
-  click(await findFastControl("button", "build"));
-  click(await screen.findByText("Desktop"));
+  click(await findFastControl("button", /Build Mac.*build/));
+  click(
+    await findFastControl(
+      "button",
+      "Desktop",
+      await screen.findByRole("dialog"),
+    ),
+  );
   await expect(screen.findByLabelText("Remote input")).resolves.toHaveAttribute(
     "aria-pressed",
     "false",
   );
 });
 
-function mockDevice(connectionId: string) {
+function mockDevice(connectionId: string, shared = false) {
   context.mocks.api(remoteDevicesContract.list, ({ respond }) => {
     return respond(200, {
       devices: [
@@ -892,6 +1210,7 @@ function mockDevice(connectionId: string) {
           id: connectionId,
           displayName: "Build Mac",
           ownerAccess: true,
+          sharedWithMe: shared,
           serviceSessions: true,
           supportsTunnelV3: true,
           accessAllowed: false,
@@ -923,7 +1242,6 @@ test("switching away from the desktop shortcut releases control without discardi
   await setupPage({
     context,
     path: "/connectors?scope=remote-control",
-    featureSwitches: { [FeatureSwitchKey.Computers]: true },
   });
   click(await findFastControl("link", "Desktop"));
   const input = await screen.findByLabelText("Remote input");
@@ -966,11 +1284,6 @@ test.each(["project", "chat"])(
     mockDevice(connectionId);
     context.mocks.browser.secureContext();
     context.mocks.browser.visibilityState("visible");
-    context.mocks.api(featureSwitchesContract.enabled, ({ respond }) => {
-      return respond(200, {
-        enabled: [FeatureSwitchKey.Computers],
-      });
-    });
     const requests: unknown[] = [];
     arrangeDesktop({ ids: [], requests });
     await projectEditor(context, [local], {
@@ -1005,9 +1318,6 @@ test.each([true, false])(
     await setupPage({
       context,
       path: "/connectors?scope=remote-control",
-      featureSwitches: {
-        [FeatureSwitchKey.Computers]: true,
-      },
     });
     await expect(findFastControl("link", "Terminal")).resolves.toHaveAttribute(
       "href",
@@ -1023,10 +1333,12 @@ test.each([true, false])(
         existing ? { type: "attach", id: ids[0] } : { type: "create" },
       ]);
     });
+    const selected = await findFastControl("tab", "Build");
+    expect(selected).toHaveAttribute("aria-selected", "true");
     if (!existing) {
       return;
     }
-    click(await findFastControl("tab", "Build"));
+    click(selected);
     click(await findFastControl("menuitem", "Logs"));
     await waitFor(() => {
       expect(requests.at(-1)).toStrictEqual({ type: "attach", id: ids[1] });
@@ -1049,37 +1361,42 @@ test.each([true, false])(
   },
 );
 
-test("when shells exit the sidebar follows the remaining session then returns to the dashboard without starting a shell", async () => {
-  const connectionId = crypto.randomUUID();
-  mockDevice(connectionId);
-  context.mocks.browser.secureContext();
-  context.mocks.browser.visibilityState("visible");
-  const first = crypto.randomUUID(),
-    second = crypto.randomUUID();
-  const requests: unknown[] = [];
-  arrangeDesktop({ ids: [first, second], requests, exitOnAttach: true });
-  await setupPage({
-    context,
-    path: "/connectors?scope=remote-control",
-    featureSwitches: {
-      [FeatureSwitchKey.Computers]: true,
-    },
-  });
-  click(await findFastControl("link", /Build Mac/));
-  click(await findFastControl("tab", "Terminal"));
-  await waitFor(() => {
-    expect(requests).toStrictEqual([
-      { type: "attach", id: first },
-      { type: "attach", id: second },
-    ]);
-  });
-  await waitFor(() => {
-    expect(queryFastControl("tab", "Dashboard")).toHaveAttribute(
-      "aria-selected",
-      "true",
-    );
-  });
-});
+test.each([true, false])(
+  "when shells exit the sidebar follows the remaining session then returns to the dashboard without starting a shell (list before detach: %s)",
+  async (listBeforeDetach) => {
+    const connectionId = crypto.randomUUID();
+    mockDevice(connectionId);
+    context.mocks.browser.secureContext();
+    context.mocks.browser.visibilityState("visible");
+    const first = crypto.randomUUID(),
+      second = crypto.randomUUID();
+    const requests: unknown[] = [];
+    arrangeDesktop({
+      ids: [first, second],
+      requests,
+      exitOnAttach: true,
+      listBeforeDetach,
+    });
+    await setupPage({
+      context,
+      path: "/connectors?scope=remote-control",
+    });
+    click(await findFastControl("link", /Build Mac/));
+    click(await findFastControl("tab", "Terminal"));
+    await waitFor(() => {
+      expect(requests).toStrictEqual([
+        { type: "attach", id: first },
+        { type: "attach", id: second },
+      ]);
+    });
+    await waitFor(() => {
+      expect(queryFastControl("tab", "Dashboard")).toHaveAttribute(
+        "aria-selected",
+        "true",
+      );
+    });
+  },
+);
 
 function clipPacket(kind: number, body = Buffer.alloc(0)) {
   const frame = Buffer.alloc(5);
@@ -1206,6 +1523,120 @@ test("desktop paste sends UTF-8 on the active desktop clipboard stream and press
       return b[0] === 2;
     }),
   ).toHaveLength(8);
+});
+
+function pasteText(display: HTMLElement, text: string) {
+  fireEvent.paste(display, {
+    clipboardData: {
+      files: [],
+      getData: () => {
+        return text;
+      },
+    },
+  });
+}
+
+function pressReturn(display: HTMLElement) {
+  const enter = { code: "Enter", key: "Enter" };
+  fireEvent.keyDown(display, enter);
+  fireEvent.keyUp(display, enter);
+}
+
+function keyPackets(inputs: Buffer[]) {
+  return inputs.filter((packet) => {
+    return packet[0] === 2;
+  });
+}
+
+test.each(["rejection", "click", "overflow"])(
+  "a desktop paste interrupted by %s releases Command and drops the queued Return",
+  async (interruption) => {
+    const { display, inputs, send, receive } = await desktopWithClipboard();
+    await send(
+      clipPacket(3, Buffer.concat([Buffer.alloc(8), Buffer.from("ready.txt")])),
+    );
+    await screen.findByText("ready.txt");
+    const command = { code: "MetaLeft", key: "Meta" };
+    fireEvent.keyDown(display, command);
+    pasteText(display, "new");
+    fireEvent.keyUp(display, command);
+    pressReturn(display);
+    if (interruption === "overflow") {
+      for (let i = 0; i < 70; i++) {
+        fireEvent.keyDown(display, { code: "KeyA", key: "a" });
+        fireEvent.keyUp(display, { code: "KeyA", key: "a" });
+      }
+      pressReturn(display);
+    }
+    await expect(receive()).resolves.toStrictEqual(Buffer.of(1, 0, 0, 0, 3));
+    await expect(receive()).resolves.toStrictEqual(Buffer.from("new"));
+    await screen.findByText(/Transferring/);
+
+    if (interruption === "click") {
+      mockPointerTarget(display);
+      const pointer = {
+        isPrimary: true,
+        pointerId: 1,
+        pointerType: "mouse",
+        clientX: 2,
+        clientY: 3,
+      };
+      fireEvent.pointerDown(display, { ...pointer, buttons: 1 });
+      fireEvent.pointerUp(display, { ...pointer, buttons: 0 });
+      await send(clipPacket(6, Buffer.of(0, 0, 0, 42)));
+    } else {
+      await send(clipPacket(7));
+      await screen.findByText("Clipboard transfer failed");
+    }
+    await waitFor(() => {
+      expect(screen.queryByText(/Transferring/)).not.toBeInTheDocument();
+    });
+
+    // A fresh key pair marks the end of all earlier input on the screen stream.
+    fireEvent.keyDown(display, { code: "KeyX", key: "x" });
+    fireEvent.keyUp(display, { code: "KeyX", key: "x" });
+    await waitFor(() => {
+      expect(keyPackets(inputs)).toStrictEqual([
+        Buffer.of(2, 1, 0, 0, 255, 235),
+        Buffer.of(2, 0, 0, 0, 255, 235),
+        Buffer.of(2, 1, 0, 0, 0, 120),
+        Buffer.of(2, 0, 0, 0, 0, 120),
+      ]);
+    });
+  },
+);
+
+test("each desktop paste holds its own Return until the host commits it", async () => {
+  const { display, inputs, send, receive } = await desktopWithClipboard();
+  await send(
+    clipPacket(3, Buffer.concat([Buffer.alloc(8), Buffer.from("ready.txt")])),
+  );
+  await screen.findByText("ready.txt");
+  pasteText(display, "first");
+  pressReturn(display);
+  pasteText(display, "second");
+  pressReturn(display);
+  await expect(receive()).resolves.toStrictEqual(Buffer.of(1, 0, 0, 0, 5));
+  await expect(receive()).resolves.toStrictEqual(Buffer.from("first"));
+  await send(clipPacket(6, Buffer.of(0, 0, 0, 42)));
+  await expect(receive()).resolves.toStrictEqual(Buffer.of(1, 0, 0, 0, 6));
+  await expect(receive()).resolves.toStrictEqual(Buffer.from("second"));
+  await send(clipPacket(7));
+  await screen.findByText("Clipboard transfer failed");
+  fireEvent.keyDown(display, { code: "KeyX", key: "x" });
+  fireEvent.keyUp(display, { code: "KeyX", key: "x" });
+  await waitFor(() => {
+    expect(keyPackets(inputs)).toStrictEqual([
+      Buffer.of(2, 1, 0, 0, 255, 235),
+      Buffer.of(2, 1, 0, 0, 0, 118),
+      Buffer.of(2, 0, 0, 0, 0, 118),
+      Buffer.of(2, 0, 0, 0, 255, 235),
+      Buffer.of(2, 1, 0, 0, 255, 13),
+      Buffer.of(2, 0, 0, 0, 255, 13),
+      Buffer.of(2, 1, 0, 0, 0, 120),
+      Buffer.of(2, 0, 0, 0, 0, 120),
+    ]);
+  });
 });
 
 test("desktop only fetches the offered file on request and clears the offer in view-only mode", async () => {

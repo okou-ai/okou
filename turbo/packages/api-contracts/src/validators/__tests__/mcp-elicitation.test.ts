@@ -10,6 +10,8 @@ import {
   mcpElicitationPayloadSchema,
   normalizeRequestedSchema,
   parseElicitationActionUrlParts,
+  readToolCallback,
+  toolCallbackMessage,
   truncateUtf16Safe,
   validateElicitationContent,
   type McpElicitationPayload,
@@ -77,8 +79,9 @@ describe("mcp-elicitation validators and URL codec", () => {
 
   it("only allows the member confirmation marker on action links", () => {
     const payload = {
-      ...GOOGLE_GMAIL_PAYLOAD,
+      v: 1 as const,
       confirmation: "member" as const,
+      grant: { slug: "gmail", toolName: "create_label" },
     };
     expect(mcpElicitationPayloadSchema.safeParse(payload).success).toBe(false);
     const url = new URL(
@@ -92,6 +95,13 @@ describe("mcp-elicitation validators and URL codec", () => {
     expect(parseElicitationActionUrlParts(url, url.href)?.payload).toEqual(
       payload,
     );
+    url.searchParams.set(
+      "payload",
+      encodeBase64UrlUtf8(
+        JSON.stringify({ ...payload, ...GOOGLE_GMAIL_PAYLOAD }),
+      ),
+    );
+    expect(parseElicitationActionUrlParts(url, url.href)).toBeNull();
     url.searchParams.set(
       "payload",
       encodeBase64UrlUtf8(
@@ -508,5 +518,29 @@ describe("mcp-elicitation validators and URL codec", () => {
     expect(fenced).toContain(
       '\n\n```json\n{"elicitationId":"75000000-0000-4000-8000-000000000001","action":"accept","content":{"snippet":"line1\\n```js\\nalert(1)\\n```"}}\n```',
     );
+  });
+});
+
+describe("member tool callback receipts", () => {
+  const target = { slug: "google-gmail-mcp", toolName: "create_draft" };
+
+  it.each([true, false])(
+    "recognizes only the original callback (refused=%s)",
+    (refused) => {
+      const message = toolCallbackMessage(target, REQUEST_ID, refused);
+      expect(readToolCallback(message, REQUEST_ID)).toStrictEqual({
+        ...target,
+        refused,
+      });
+      expect(readToolCallback(message + " extra", REQUEST_ID)).toBeUndefined();
+      expect(
+        readToolCallback(message.replace("create_draft", "/other"), REQUEST_ID),
+      ).toBeUndefined();
+    },
+  );
+
+  it("does not attribute a continuation to another request", () => {
+    const message = toolCallbackMessage(target, REQUEST_ID, false);
+    expect(readToolCallback(message, THREAD_ID)).toBeUndefined();
   });
 });

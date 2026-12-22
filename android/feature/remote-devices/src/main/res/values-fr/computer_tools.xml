@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="computer_new_chat">Nouvelle discussion</string>
+    <string name="computer_chat_failed">Impossible d’ouvrir une nouvelle discussion. Réessayez.</string>
+    <string name="computer_usage">Utilisation du système</string>
+    <string name="computer_cpu">CPU</string>
+    <string name="computer_memory">Mémoire utilisée</string>
+    <string name="computer_disk">Espace utilisé sur le disque du dossier personnel</string>
+    <string name="computer_download">Réception</string>
+    <string name="computer_upload">Envoi</string>
+    <string name="computer_rate">%1$s/s</string>
+    <string name="computer_resolution">Résolution</string>
+    <string name="computer_resolution_hint">Modifier la limite de capture reconnecte le bureau. L’affichage de l’ordinateur reste inchangé.</string>
+    <string name="computer_auto">Automatique</string>
+    <string name="computer_retry_hd">Se reconnecter en 1080p</string>
+    <string name="computer_stats">Statistiques de connexion</string>
+    <string name="computer_fps">Images par seconde</string>
+    <string name="computer_path">Connexion</string>
+    <string name="computer_direct">Directe</string>
+    <string name="computer_relay">Par relais</string>
+    <string name="computer_rtt">Temps aller-retour</string>
+    <string name="computer_ms">%1$d ms</string>
+    <string name="computer_clipboard">Presse-papiers</string>
+    <string name="computer_clip_hint">Envoyez un seul élément copié. Texte de 1 Mio, PNG de 16 Mio ou fichier de 64 Mio maximum. Collez-le ensuite sur l’ordinateur.</string>
+    <string name="computer_clip_send">Envoyer à l’ordinateur</string>
+    <string name="computer_clip_receive">Copier sur le téléphone</string>
+    <string name="computer_clip_text">Texte</string>
+    <string name="computer_clip_waiting">En attente du presse-papiers. Déverrouillez l’ordinateur pour continuer.</string>
+    <string name="computer_clip_empty">Copiez un nouvel élément sur l’ordinateur pour le recevoir ici.</string>
+    <string name="computer_clip_sent">Copié sur l’ordinateur.</string>
+    <string name="computer_clip_failed">Transfert impossible. Vérifiez le presse-papiers et réessayez.</string>
+</resources>

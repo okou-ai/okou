@@ -22,15 +22,13 @@ describe("FeatureSwitchKey", () => {
 describe("isFeatureEnabled", () => {
   it.each([
     FeatureSwitchKey.GmailMcpConnector,
-    FeatureSwitchKey.Computers,
+    FeatureSwitchKey.AuditPermissionSearch,
     FeatureSwitchKey.ChatForms,
     FeatureSwitchKey.ChatRunActivity,
-    FeatureSwitchKey.ForYouInnerVoice,
+    FeatureSwitchKey.UnarchiveIntegrationReplies,
     FeatureSwitchKey.ForYouReflection,
     FeatureSwitchKey.RealtimeDrafts,
-    FeatureSwitchKey.MarkdownFootnotes,
     FeatureSwitchKey.RunEstimate,
-    FeatureSwitchKey.WebsiteMotionPreviews,
     FeatureSwitchKey.ComposerWebsiteCategories,
   ])("defaults %s to staff and honors Lab overrides", (key) => {
     const staff = { orgId: "org_3ANttyrbWYJk6JKRSTRLEsbsDLe" };
@@ -48,6 +46,18 @@ describe("isFeatureEnabled", () => {
     }
   });
 
+  it.each([
+    [FeatureSwitchKey.OkouChromeExtension, "okouChromeExtension"],
+    [FeatureSwitchKey.IosComposerComputers, "iosComposerComputers"],
+  ] as const)("requires opt-in for %s even for staff", (key, name) => {
+    const orgId = "org_3ANttyrbWYJk6JKRSTRLEsbsDLe";
+    expect(key).toBe(name);
+    expect(isFeatureEnabled(key, {})).toBe(false);
+    expect(isFeatureEnabled(key, { orgId })).toBe(false);
+    const overrides = filterFeatureSwitchOverrides({ [key]: true });
+    expect(isFeatureEnabled(key, { orgId, overrides })).toBe(true);
+  });
+
   it("keeps session restore opt-in even for staff", () => {
     const key = FeatureSwitchKey.SessionRestore;
     const orgId = "org_3ANttyrbWYJk6JKRSTRLEsbsDLe";
@@ -59,15 +69,9 @@ describe("isFeatureEnabled", () => {
     );
   });
 
-  it.each([
-    [FeatureSwitchKey.ArtifactThreePointTiming, "internal"],
-    [FeatureSwitchKey.OnDemandConnectorSkills, "released"],
-    [FeatureSwitchKey.SessionOutputRpc, "released"],
-    [FeatureSwitchKey.RemoteBatchApproval, "released"],
-    [FeatureSwitchKey.MailBatchSend, "released"],
-    [FeatureSwitchKey.MailBounceStatus, "released"],
-  ] as const)("enables %s for everyone and honors overrides", (key, stage) => {
-    expect(getFeatureSwitchMetadata()[key].rolloutStage).toBe(stage);
+  it("enables artifact timing for everyone and honors overrides", () => {
+    const key = FeatureSwitchKey.ArtifactThreePointTiming;
+    expect(getFeatureSwitchMetadata()[key].rolloutStage).toBe("internal");
     for (const identity of [
       {},
       { orgId: "external-org" },
@@ -290,7 +294,6 @@ describe("getFeatureSwitchMetadata", () => {
     const metadata = getFeatureSwitchMetadata();
 
     expect(metadata[FeatureSwitchKey.Banking].rolloutStage).toBe("alpha");
-    expect(metadata[FeatureSwitchKey.Computers].rolloutStage).toBe("beta");
     expect(metadata[FeatureSwitchKey.RealtimeDrafts].rolloutStage).toBe("beta");
   });
 });

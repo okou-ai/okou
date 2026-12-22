@@ -1,4 +1,4 @@
-import { publishAgentSuggestionsChangedSafely } from "../external/realtime";
+import { publishAgentSuggestionsChangedSafely$ } from "../external/realtime";
 import { MORNING_BRIEF_OFFICIAL_BLUEPRINT_KEY } from "../../lib/proactive-constants";
 import { chatAutomationContext } from "@okouai/db/schema/chat-automation-context";
 import { morningBriefScheduleClaims } from "@okouai/db/schema/morning-brief-schedule-claim";
@@ -19,6 +19,7 @@ import {
 } from "./automation-disabled-feed-event.service";
 import { settleMorningBriefSchedulePreRunFailure$ } from "./legacy-morning-brief-settlement.service";
 import { calculateNextRun } from "./time-automation";
+import { advanceRecurringWorkflowSchedule$ } from "./workflow-automation-run-callback.service";
 import { scheduleFailurePauseValues } from "./workflow-schedule-failure-policy";
 import type {
   AutomationRow,
@@ -157,7 +158,7 @@ const recordSelectedMorningBriefPreRunFailure$ = command(
           throw new StalePreRunFailure();
         }
         if (feedEvent && shouldDisable) {
-          await publishAgentSuggestionsChangedSafely(feedEvent);
+          await set(publishAgentSuggestionsChangedSafely$, feedEvent);
         }
         return preRunFailureOutcome(updated, failure);
       })(),
@@ -216,7 +217,10 @@ export const recordPreRunFailure$ = command(
           ...(failure.isCreditError
             ? { nextRunAt }
             : scheduleFailurePauseValues(threshold, nextRunAt)),
-          lastRunAt: recurringScheduleClaim?.claimedAt,
+          lastRunAt:
+            automation.scheduleType === "loop"
+              ? recurringScheduleClaim?.claimedAt
+              : undefined,
           updatedAt: failureTime,
         },
         where: and(
@@ -246,7 +250,7 @@ export const recordPreRunFailure$ = command(
       updated.consecutiveFailures >= MAX_CONSECUTIVE_FAILURES
     ) {
       if (feedEvent) {
-        await publishAgentSuggestionsChangedSafely(feedEvent);
+        await set(publishAgentSuggestionsChangedSafely$, feedEvent);
       }
       log.debug(
         "Workflow automation auto-disabled after consecutive failures",
@@ -313,6 +317,20 @@ export const settleRejectedAutomationInput$ = command(
           automationId: target.automation.id,
           claimId: target.claimId,
           isCreditError: failure.isCreditError,
+        },
+        signal,
+      );
+    } else if (
+      target.automation.officialBlueprintKey === null &&
+      (target.automation.scheduleType === "cron" ||
+        target.automation.scheduleType === "loop")
+    ) {
+      await set(
+        advanceRecurringWorkflowSchedule$,
+        {
+          automation: target.automation,
+          scheduleEventId: args.queueEventId,
+          outcome: failure.isCreditError ? "skipped" : "failed",
         },
         signal,
       );

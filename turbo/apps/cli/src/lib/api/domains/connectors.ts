@@ -1,5 +1,3 @@
-import { featureSwitchesContract } from "@okouai/api-contracts/contracts/feature-switches";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { initClient } from "@okouai/api-contracts/contracts/trpc-contract";
 import type {
   ConnectorAuthMethodId,
@@ -33,6 +31,7 @@ import {
   CONNECTOR_CHECK_AWS_CONTEXT_HEADER,
   CONNECTOR_CHECK_AWS_CONTEXT_INSUFFICIENT,
   connectorCheckContract,
+  type ConnectorCheckChatAccount,
   type ConnectorCheckDiagnosticResult,
   type ConnectorCheckRequestBody,
   type ConnectorCheckTargetAwareUrlRequest,
@@ -161,17 +160,6 @@ export async function inspectConnectorAccounts(
   handleError(result, "Failed to inspect connector accounts for this run");
 }
 
-export async function onDemandConnectorSkillsEnabled() {
-  const client = initClient(featureSwitchesContract, await getClientConfig());
-  const response = await client.enabled({});
-  if (response.status !== 200) {
-    handleError(response, "Failed to check connector search availability");
-  }
-  return response.body.enabled.includes(
-    FeatureSwitchKey.OnDemandConnectorSkills,
-  );
-}
-
 export async function searchConnectors(keyword: string, limit?: number) {
   const config = await getClientConfig();
   const client = initClient(builtinConnectorsSearchContract, {
@@ -183,11 +171,6 @@ export async function searchConnectors(keyword: string, limit?: number) {
     query: { keyword, limit, includeCustom: "true" },
   });
   if (result.status !== 200) handleError(result, "Failed to search connectors");
-  if (!("total" in result.body)) {
-    throw new Error(
-      "Connector search availability changed. Run the search again.",
-    );
-  }
   return result.body;
 }
 
@@ -202,11 +185,30 @@ export async function getConnectorSkill(slug: string) {
   handleError(result, "Failed to download connector skill");
 }
 
-export async function listConnectorCatalog(): Promise<ConnectorCatalogListResponse> {
+/**
+ * Reads only the entries a command needs. An older API ignores the filter and
+ * returns the whole catalog, so callers still select from the response.
+ */
+export async function listConnectorCatalog(
+  filter: {
+    readonly connectorSlugs?: readonly string[];
+    readonly selector?: string;
+    readonly generation?: string;
+  } = {},
+): Promise<ConnectorCatalogListResponse> {
+  const { connectorSlugs, selector, generation } = filter;
+  if (connectorSlugs?.length === 0) return { connectors: [] };
   const config = await getClientConfig();
   const client = initClient(connectorCatalogContract, config);
 
-  const result = await client.list({ headers: {} });
+  const result = await client.list({
+    headers: {},
+    query: {
+      connectorSlugs: connectorSlugs?.join(","),
+      selector,
+      generation,
+    },
+  });
 
   if (result.status === 200) {
     return result.body;
@@ -234,6 +236,7 @@ export async function getConnectorCatalogDetail(
 }
 
 export interface ConnectorCheckWithContext {
+  readonly allowedChatAccount?: ConnectorCheckChatAccount;
   readonly diagnostic: ConnectorCheckDiagnosticResult;
   readonly awsContextIncomplete: boolean;
 }
@@ -244,6 +247,7 @@ export type ConnectorDiagnosticRequest =
 
 export async function diagnoseConnectorCheckWithContext(
   request: ConnectorDiagnosticRequest,
+  includeRunAccount = false,
 ): Promise<ConnectorCheckWithContext> {
   const config = await getClientConfig();
   const client = initClient(connectorCheckContract, {
@@ -251,24 +255,23 @@ export async function diagnoseConnectorCheckWithContext(
     validateResponse: true,
   });
 
-  const result = await client.check({ body: request });
+  const result = await client.check({
+    query: includeRunAccount ? { includeRunAccount: "true" } : {},
+    body: request,
+  });
 
   if (result.status === 200) {
-    return {
-      diagnostic: result.body,
-      awsContextIncomplete:
-        result.headers.get(CONNECTOR_CHECK_AWS_CONTEXT_HEADER) ===
-        CONNECTOR_CHECK_AWS_CONTEXT_INSUFFICIENT,
-    };
+    const awsContextIncomplete =
+      result.headers.get(CONNECTOR_CHECK_AWS_CONTEXT_HEADER) ===
+      CONNECTOR_CHECK_AWS_CONTEXT_INSUFFICIENT;
+    if (result.body.outcome === "resolved") {
+      const { allowedChatAccount, ...diagnostic } = result.body;
+      return { diagnostic, allowedChatAccount, awsContextIncomplete };
+    }
+    return { diagnostic: result.body, awsContextIncomplete };
   }
 
   handleError(result, "Failed to diagnose connector");
-}
-
-export async function diagnoseConnectorCheck(
-  request: ConnectorDiagnosticRequest,
-): Promise<ConnectorCheckDiagnosticResult> {
-  return (await diagnoseConnectorCheckWithContext(request)).diagnostic;
 }
 
 export async function connectBuiltinConnectorManualGrant(

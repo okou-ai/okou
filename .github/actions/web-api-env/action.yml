@@ -1,5 +1,5 @@
-name: "Web/API Vercel Environment"
-description: "Render the shared Web and API Vercel environment into a key=value file"
+name: "API Environment"
+description: "Render the API environment into a key=value file"
 
 outputs:
   file:
@@ -7,9 +7,6 @@ outputs:
     value: ${{ steps.render.outputs.file }}
 
 inputs:
-  app:
-    description: "App receiving the environment (web or api)"
-    required: true
   environment:
     description: "Deployment environment (preview or production)"
     required: true
@@ -26,9 +23,8 @@ inputs:
     required: false
     default: ""
   api-backend-url:
-    description: "Backend API URL; required for API deployments, optional for web proxy routes"
-    required: false
-    default: ""
+    description: "Backend API URL"
+    required: true
   browser-extension-release-created:
     description: "Whether this release published a Browser extension"
     required: false
@@ -45,7 +41,6 @@ runs:
       id: render
       shell: bash
       env:
-        INPUT_APP: ${{ inputs.app }}
         INPUT_ENVIRONMENT: ${{ inputs.environment }}
         INPUT_DATABASE_URL: ${{ inputs.database-url }}
         INPUT_JOB_REF: ${{ inputs.job-ref }}
@@ -57,17 +52,12 @@ runs:
         set -euo pipefail
         set +x
 
-        if [[ "$INPUT_APP" != "web" && "$INPUT_APP" != "api" ]]; then
-          echo "::error::app must be web or api"
-          exit 1
-        fi
-
         if [[ "$INPUT_ENVIRONMENT" != "preview" && "$INPUT_ENVIRONMENT" != "production" ]]; then
           echo "::error::environment must be preview or production"
           exit 1
         fi
 
-        if [[ "$INPUT_APP" == "api" && -z "$INPUT_API_BACKEND_URL" ]]; then
+        if [[ -z "$INPUT_API_BACKEND_URL" ]]; then
           echo "::error::api-backend-url is required for API deployments"
           exit 1
         fi
@@ -84,7 +74,7 @@ runs:
         if [[ -z "$doppler_secrets_json" ]]; then
           doppler_secrets_json="{}"
         fi
-        env_file="${RUNNER_TEMP}/web-api-${INPUT_APP}-${INPUT_ENVIRONMENT}.env"
+        env_file="${RUNNER_TEMP}/api-${INPUT_ENVIRONMENT}.env"
 
         declare -A REPO_VARS_MAP=()
         declare -A REPO_SECRETS_MAP=()
@@ -196,9 +186,6 @@ runs:
           runner_default_group="vm0/production"
           concurrent_run_limit_cap="10"
           strapi_url="$(repo_var STRAPI_URL)"
-          marketing_handoff_bucket="$(repo_var R2_MARKETING_HANDOFF_BUCKET_NAME)"
-          marketing_handoff_access_key_id="$(repo_secret R2_MARKETING_HANDOFF_ACCESS_KEY_ID)"
-          marketing_handoff_secret_access_key="$(repo_secret R2_MARKETING_HANDOFF_SECRET_ACCESS_KEY)"
           private_artifacts_bucket="user-artifact-private-prod"
           private_artifacts_access_key_id="$(repo_secret R2_PRIVATE_ARTIFACTS_ACCESS_KEY_ID)"
           private_artifacts_secret_access_key="$(repo_secret R2_PRIVATE_ARTIFACTS_SECRET_ACCESS_KEY)"
@@ -214,9 +201,6 @@ runs:
           runner_default_group="vm0/development-${INPUT_JOB_REF}"
           concurrent_run_limit_cap="0"
           strapi_url=""
-          marketing_handoff_bucket="$(repo_var R2_MARKETING_HANDOFF_BUCKET_NAME_DEV)"
-          marketing_handoff_access_key_id="$(repo_secret R2_MARKETING_HANDOFF_ACCESS_KEY_ID_DEV)"
-          marketing_handoff_secret_access_key="$(repo_secret R2_MARKETING_HANDOFF_SECRET_ACCESS_KEY_DEV)"
           private_artifacts_bucket="user-artifact-private-dev"
           private_artifacts_access_key_id="$(repo_secret R2_PRIVATE_ARTIFACTS_ACCESS_KEY_ID_DEV)"
           private_artifacts_secret_access_key="$(repo_secret R2_PRIVATE_ARTIFACTS_SECRET_ACCESS_KEY_DEV)"
@@ -227,65 +211,57 @@ runs:
           static_assets_base_url="$(first_non_empty "$(repo_var STATIC_ASSETS_BASE_URL_DEV)" "$(repo_var STATIC_ASSETS_BASE_URL)" "https://static.vm7.io")"
         fi
 
-        if [[ -n "$api_backend_url" ]]; then
-          add_env OKOU_API_BACKEND_URL "$api_backend_url"
+        add_env OKOU_API_BACKEND_URL "$api_backend_url"
+        # Android discovery reads the same release authority as the publisher,
+        # including from previews; public CDN freshness is not authoritative.
+        static_bucket="$(repo_var R2_STATIC_BUCKET_NAME)"
+        if [[ -z "$static_bucket" ]]; then
+          echo "::error::R2_STATIC_BUCKET_NAME is missing from GitHub variables" >&2
+          exit 1
         fi
-        if [[ "$INPUT_APP" == "api" ]]; then
-          # Android discovery reads the same release authority as the publisher,
-          # including from previews; public CDN freshness is not authoritative.
-          static_bucket="$(repo_var R2_STATIC_BUCKET_NAME)"
-          if [[ -z "$static_bucket" ]]; then
-            echo "::error::R2_STATIC_BUCKET_NAME is missing from GitHub variables" >&2
-            exit 1
+        if [[ "$INPUT_ENVIRONMENT" == "production" ]]; then
+          prefill_bucket="$(repo_var R2_PREFILL_BUCKET_NAME)"
+          if [[ -n "$prefill_bucket" ]]; then
+            add_env R2_PREFILL_BUCKET_NAME "$prefill_bucket"
+            add_required_secret R2_PREFILL_ACCESS_KEY_ID R2_PREFILL_ACCESS_KEY_ID
+            add_required_secret R2_PREFILL_SECRET_ACCESS_KEY R2_PREFILL_SECRET_ACCESS_KEY
           fi
-          if [[ "$INPUT_ENVIRONMENT" == "production" ]]; then
-            prefill_bucket="$(repo_var R2_PREFILL_BUCKET_NAME)"
-            if [[ -n "$prefill_bucket" ]]; then
-              add_env R2_PREFILL_BUCKET_NAME "$prefill_bucket"
-              add_required_secret R2_PREFILL_ACCESS_KEY_ID R2_PREFILL_ACCESS_KEY_ID
-              add_required_secret R2_PREFILL_SECRET_ACCESS_KEY R2_PREFILL_SECRET_ACCESS_KEY
-            fi
-          elif [[ "$INPUT_JOB_REF" =~ ^pr-[1-9][0-9]*$ && "$INPUT_JOB_REF" == "$(repo_var MARKETING_PREFILL_READER_REF)" ]]; then
-            add_required_secret R2_PREFILL_BUCKET_NAME R2_PREFILL_PREVIEW_BUCKET_NAME
-            add_required_secret R2_PREFILL_ACCESS_KEY_ID R2_PREFILL_ACCESS_KEY_ID_DEV
-            add_required_secret R2_PREFILL_SECRET_ACCESS_KEY R2_PREFILL_SECRET_ACCESS_KEY_DEV
-          fi
-          add_env R2_STATIC_BUCKET_NAME "$static_bucket"
-          add_required_secret R2_STATIC_ACCESS_KEY_ID R2_STATIC_ACCESS_KEY_ID
-          add_required_secret R2_STATIC_SECRET_ACCESS_KEY R2_STATIC_SECRET_ACCESS_KEY
-          # Bind the MCP audience to this deployment's API, including PR aliases.
-          add_env MCP_RESOURCE_URL "${api_backend_url%/}/mcp"
-          # Repository variables configure previews; production overrides the
-          # same names through its GitHub Environment, like the Clerk bindings.
-          add_var MCP_OAUTH_ISSUER MCP_OAUTH_ISSUER
-          # GitHub Environment production overrides the same repository keys.
-          add_var GCP_LLM_PROJECT_ID GCP_LLM_PROJECT_ID
-          add_var GCP_LLM_WORKLOAD_IDENTITY_PROVIDER GCP_LLM_WORKLOAD_IDENTITY_PROVIDER
-          add_var GCP_FCM_SERVICE_ACCOUNT_EMAIL GCP_FCM_SERVICE_ACCOUNT_EMAIL
-          add_env FEISHU_CALLBACK_BASE_URL "$api_backend_url"
-          add_env FINICITY_WEBHOOK_BASE_URL "$api_backend_url"
-          add_env ENV "$deploy_env"
-          if [[ "$INPUT_ENVIRONMENT" == "production" ]]; then
-            add_env OKOU_RELAY_ENV "production"
-            add_secret OKOU_RELAY_TOKEN_PRIVATE_KEY OKOU_RELAY_TOKEN_PRIVATE_KEY_PRODUCTION
-          elif [[ "$INPUT_JOB_REF" == "staging" ]]; then
-            add_env OKOU_RELAY_ENV "staging"
-            add_secret OKOU_RELAY_TOKEN_PRIVATE_KEY OKOU_RELAY_TOKEN_PRIVATE_KEY_STAGING
-          else
-            add_env OKOU_RELAY_ENV "preview"
-            add_secret OKOU_RELAY_TOKEN_PRIVATE_KEY OKOU_RELAY_TOKEN_PRIVATE_KEY_PREVIEW
-          fi
-          if [[ "$INPUT_ENVIRONMENT" == "preview" && -n "$INPUT_JOB_REF" ]]; then
-            add_env OKOU_PREVIEW_JOB_REF "$INPUT_JOB_REF"
-          fi
-          if [[ -n "$machine_secret_key" ]]; then
-            add_env OKOU_MACHINE_SECRET_KEY "$machine_secret_key"
-          fi
+        elif [[ "$INPUT_JOB_REF" =~ ^pr-[1-9][0-9]*$ && "$INPUT_JOB_REF" == "$(repo_var MARKETING_PREFILL_READER_REF)" ]]; then
+          add_required_secret R2_PREFILL_BUCKET_NAME R2_PREFILL_PREVIEW_BUCKET_NAME
+          add_required_secret R2_PREFILL_ACCESS_KEY_ID R2_PREFILL_ACCESS_KEY_ID_DEV
+          add_required_secret R2_PREFILL_SECRET_ACCESS_KEY R2_PREFILL_SECRET_ACCESS_KEY_DEV
         fi
-        # Inject the checked-out build commit explicitly so OTel / Sentry can
-        # tag service.version and release on every deploy. Vercel CLI prebuilt
-        # deploys do not reliably populate Vercel's own VERCEL_GIT_* system
-        # vars, and we don't want runtime to depend on Vercel auto-injection.
+        add_env R2_STATIC_BUCKET_NAME "$static_bucket"
+        add_required_secret R2_STATIC_ACCESS_KEY_ID R2_STATIC_ACCESS_KEY_ID
+        add_required_secret R2_STATIC_SECRET_ACCESS_KEY R2_STATIC_SECRET_ACCESS_KEY
+        # Bind the MCP audience to this deployment's API, including PR aliases.
+        add_env MCP_RESOURCE_URL "${api_backend_url%/}/mcp"
+        # Repository variables configure previews; production overrides the
+        # same names through its GitHub Environment, like the Clerk bindings.
+        add_var MCP_OAUTH_ISSUER MCP_OAUTH_ISSUER
+        # GitHub Environment production overrides the same repository keys.
+        add_var GCP_LLM_PROJECT_ID GCP_LLM_PROJECT_ID
+        add_var GCP_FCM_SERVICE_ACCOUNT_EMAIL GCP_FCM_SERVICE_ACCOUNT_EMAIL
+        add_env FEISHU_CALLBACK_BASE_URL "$api_backend_url"
+        add_env FINICITY_WEBHOOK_BASE_URL "$api_backend_url"
+        add_env ENV "$deploy_env"
+        if [[ "$INPUT_ENVIRONMENT" == "production" ]]; then
+          add_env OKOU_RELAY_ENV "production"
+          add_secret OKOU_RELAY_TOKEN_PRIVATE_KEY OKOU_RELAY_TOKEN_PRIVATE_KEY_PRODUCTION
+        elif [[ "$INPUT_JOB_REF" == "staging" ]]; then
+          add_env OKOU_RELAY_ENV "staging"
+          add_secret OKOU_RELAY_TOKEN_PRIVATE_KEY OKOU_RELAY_TOKEN_PRIVATE_KEY_STAGING
+        else
+          add_env OKOU_RELAY_ENV "preview"
+          add_secret OKOU_RELAY_TOKEN_PRIVATE_KEY OKOU_RELAY_TOKEN_PRIVATE_KEY_PREVIEW
+        fi
+        if [[ "$INPUT_ENVIRONMENT" == "preview" && -n "$INPUT_JOB_REF" ]]; then
+          add_env OKOU_PREVIEW_JOB_REF "$INPUT_JOB_REF"
+        fi
+        if [[ -n "$machine_secret_key" ]]; then
+          add_env OKOU_MACHINE_SECRET_KEY "$machine_secret_key"
+        fi
+        # Tag deployment records with the checked-out commit.
         build_commit_sha="$(bash .github/scripts/resolve-build-commit-sha.sh)"
         add_env GIT_COMMIT_SHA "$build_commit_sha"
         add_env STRAPI_URL "$strapi_url"
@@ -296,9 +272,6 @@ runs:
         add_secret R2_ACCESS_KEY_ID R2_ACCESS_KEY_ID
         add_secret R2_SECRET_ACCESS_KEY R2_SECRET_ACCESS_KEY
         add_var R2_USER_STORAGES_BUCKET_NAME R2_USER_STORAGES_BUCKET_NAME
-        add_env R2_MARKETING_HANDOFF_BUCKET_NAME "$marketing_handoff_bucket"
-        add_env R2_MARKETING_HANDOFF_ACCESS_KEY_ID "$marketing_handoff_access_key_id"
-        add_env R2_MARKETING_HANDOFF_SECRET_ACCESS_KEY "$marketing_handoff_secret_access_key"
         add_env R2_PRIVATE_ARTIFACTS_BUCKET_NAME "$private_artifacts_bucket"
         add_env R2_PRIVATE_ARTIFACTS_ACCESS_KEY_ID "$private_artifacts_access_key_id"
         add_env R2_PRIVATE_ARTIFACTS_SECRET_ACCESS_KEY "$private_artifacts_secret_access_key"
@@ -313,30 +286,24 @@ runs:
           add_env PUBLIC_ARTIFACT_SHARES_BASE_URL "https://files.sites.vm7.io"
         fi
         add_env STATIC_ASSETS_BASE_URL "$static_assets_base_url"
-        if [[ "$INPUT_APP" == "web" ]]; then
-          add_env NEXT_PUBLIC_STATIC_ASSETS_BASE_URL "$static_assets_base_url"
-        fi
         add_var R2_HOSTED_SITES_BUCKET_NAME R2_HOSTED_SITES_BUCKET_NAME
         add_secret R2_HOSTED_SITES_ACCESS_KEY_ID R2_HOSTED_SITES_ACCESS_KEY_ID
         add_secret R2_HOSTED_SITES_SECRET_ACCESS_KEY R2_HOSTED_SITES_SECRET_ACCESS_KEY
-        if [[ "$INPUT_APP" == "api" ]]; then
-          # Optional until the default-off custom-domain feature is provisioned.
-          # Both API runtimes consume this same resolved environment file.
-          for hosted_domain_key in \
-            HOSTED_SITE_DOMAIN_CONNECT_CLOUDFLARE_HOSTNAMES \
-            HOSTED_SITE_DOMAIN_CONNECT_PRIVATE_KEY_BASE64 \
-            HOSTED_SITE_DOMAIN_CONNECT_KEY_HOST \
-            HOSTED_SITE_CUSTOM_DOMAIN_API_TOKEN \
-            HOSTED_SITE_CUSTOM_DOMAIN_ZONE_ID \
-            HOSTED_SITE_CUSTOM_DOMAIN_TARGET \
-            HOSTED_SITE_CUSTOM_DOMAIN_WORKER \
-            HOSTED_SITE_CUSTOM_DOMAIN_APEX_ADDRESSES; do
-            hosted_domain_value="$(doppler_secret "$hosted_domain_key")"
-            if [[ -n "$hosted_domain_value" ]]; then
-              add_env "$hosted_domain_key" "$hosted_domain_value"
-            fi
-          done
-        fi
+        # Optional until the default-off custom-domain feature is provisioned.
+        for hosted_domain_key in \
+          HOSTED_SITE_DOMAIN_CONNECT_CLOUDFLARE_HOSTNAMES \
+          HOSTED_SITE_DOMAIN_CONNECT_PRIVATE_KEY_BASE64 \
+          HOSTED_SITE_DOMAIN_CONNECT_KEY_HOST \
+          HOSTED_SITE_CUSTOM_DOMAIN_API_TOKEN \
+          HOSTED_SITE_CUSTOM_DOMAIN_ZONE_ID \
+          HOSTED_SITE_CUSTOM_DOMAIN_TARGET \
+          HOSTED_SITE_CUSTOM_DOMAIN_WORKER \
+          HOSTED_SITE_CUSTOM_DOMAIN_APEX_ADDRESSES; do
+          hosted_domain_value="$(doppler_secret "$hosted_domain_key")"
+          if [[ -n "$hosted_domain_value" ]]; then
+            add_env "$hosted_domain_key" "$hosted_domain_value"
+          fi
+        done
         add_var OKOU_PUBLIC_HOST_DOMAIN OKOU_PUBLIC_HOST_DOMAIN
         add_var OKOU_HOST_SCHEME OKOU_HOST_SCHEME
         add_secret SECRETS_ENCRYPTION_KEY SECRETS_ENCRYPTION_KEY
@@ -357,6 +324,8 @@ runs:
         add_env AXIOM_DATASET_SUFFIX "$axiom_dataset_suffix"
         if [[ "$INPUT_ENVIRONMENT" == "preview" ]]; then
           add_env USE_MOCK_CLAUDE "true"
+          # Existing preview clients and the test OAuth provider share this credential.
+          add_required_secret VERCEL_AUTOMATION_BYPASS_SECRET VERCEL_AUTOMATION_BYPASS_SECRET
         fi
         add_secret CRON_SECRET CRON_SECRET
         add_secret ABLY_API_KEY ABLY_API_KEY
@@ -372,54 +341,41 @@ runs:
         add_doppler_config TELEGRAM_OFFICIAL_BOT_TOKEN
         add_doppler_config TELEGRAM_OFFICIAL_BOT_USERNAME
         add_doppler_config TELEGRAM_OFFICIAL_WEBHOOK_SECRET
-        if [[ "$INPUT_APP" == "api" ]]; then
-          for google_picker_key in GOOGLE_PICKER_APP_ID GOOGLE_PICKER_API_KEY; do
-            google_picker_value="$(doppler_secret "$google_picker_key")"
-            if [[ -n "$google_picker_value" ]]; then
-              add_env "$google_picker_key" "$google_picker_value"
-            fi
-          done
-          add_doppler_config AXIOM_USAGE_QUERY_TOKEN
-          add_doppler_config BILLING_FEEDBACK_WEBHOOK_SECRET
-          if [[ "$INPUT_ENVIRONMENT" == "production" ]]; then
-            add_secret APNS_PRIVATE_KEY_BASE64 APNS_PRIVATE_KEY_BASE64
-            add_var APNS_KEY_ID APNS_KEY_ID
-            add_var APNS_TEAM_ID APNS_TEAM_ID
+        for google_picker_key in GOOGLE_PICKER_APP_ID GOOGLE_PICKER_API_KEY; do
+          google_picker_value="$(doppler_secret "$google_picker_key")"
+          if [[ -n "$google_picker_value" ]]; then
+            add_env "$google_picker_key" "$google_picker_value"
           fi
-          add_doppler_config LINK_APPROVAL_WORKER_URL
-          add_doppler_config LINK_APPROVAL_WORKER_SECRET
-          add_doppler_config LINK_APPROVAL_CONTROL_SECRET
-          add_doppler_config WECHAT_GATEWAY_URL
-          add_doppler_config WECHAT_GATEWAY_SECRET
-          add_doppler_config WECHAT_GATEWAY_CONTROL_SECRET
-          add_doppler_config LARK_OFFICIAL_APP_ID
-          add_doppler_config LARK_OFFICIAL_APP_SECRET
-          add_doppler_config LARK_OFFICIAL_VERIFICATION_TOKEN
-          add_doppler_config LARK_OFFICIAL_ENCRYPT_KEY
-          add_doppler_config DISCORD_APPLICATION_ID
-          add_doppler_config DISCORD_PUBLIC_KEY
-          add_doppler_config DISCORD_BOT_TOKEN
-          add_doppler_config DISCORD_GATEWAY_SECRET
-          add_env DISCORD_OAUTH_CLIENT_SECRET "$(doppler_secret DISCORD_OAUTH_CLIENT_SECRET)"
-          add_doppler_config MICROSOFT_TEAMS_BOT_APP_ID
-          add_doppler_config MICROSOFT_TEAMS_BOT_APP_PASSWORD
-          add_doppler_config MICROSOFT_TEAMS_APP_TENANT_ID
+        done
+        add_doppler_config AXIOM_USAGE_QUERY_TOKEN
+        add_doppler_config BILLING_FEEDBACK_WEBHOOK_SECRET
+        if [[ "$INPUT_ENVIRONMENT" == "production" ]]; then
+          add_secret APNS_PRIVATE_KEY_BASE64 APNS_PRIVATE_KEY_BASE64
+          add_var APNS_KEY_ID APNS_KEY_ID
+          add_var APNS_TEAM_ID APNS_TEAM_ID
         fi
+        add_doppler_config LINK_APPROVAL_WORKER_URL
+        add_doppler_config LINK_APPROVAL_WORKER_SECRET
+        add_doppler_config LINK_APPROVAL_CONTROL_SECRET
+        add_doppler_config WECHAT_GATEWAY_URL
+        add_doppler_config WECHAT_GATEWAY_SECRET
+        add_doppler_config WECHAT_GATEWAY_CONTROL_SECRET
+        add_doppler_config LARK_OFFICIAL_APP_ID
+        add_doppler_config LARK_OFFICIAL_APP_SECRET
+        add_doppler_config LARK_OFFICIAL_VERIFICATION_TOKEN
+        add_doppler_config LARK_OFFICIAL_ENCRYPT_KEY
+        add_doppler_config DISCORD_APPLICATION_ID
+        add_doppler_config DISCORD_PUBLIC_KEY
+        add_doppler_config DISCORD_BOT_TOKEN
+        add_doppler_config DISCORD_GATEWAY_SECRET
+        add_env DISCORD_OAUTH_CLIENT_SECRET "$(doppler_secret DISCORD_OAUTH_CLIENT_SECRET)"
+        add_doppler_config MICROSOFT_TEAMS_BOT_APP_ID
+        add_doppler_config MICROSOFT_TEAMS_BOT_APP_PASSWORD
+        add_doppler_config MICROSOFT_TEAMS_APP_TENANT_ID
         if [[ "$INPUT_ENVIRONMENT" == "production" ]]; then
           add_var POSTHOG_KEY POSTHOG_KEY
           add_var POSTHOG_HOST POSTHOG_HOST
         fi
-        add_secret SENTRY_DSN_WEB SENTRY_DSN_WEB
-        if [[ "$INPUT_APP" == "api" ]]; then
-          sentry_dsn="$(first_non_empty "$(repo_secret SENTRY_DSN_API)" "$(repo_secret SENTRY_DSN_WEB)" "$(repo_secret SENTRY_DSN)")"
-          add_env SENTRY_DSN_API "$sentry_dsn"
-          add_env SENTRY_DSN "$sentry_dsn"
-          add_env SENTRY_PROJECT "$(first_non_empty "$(repo_var SENTRY_PROJECT_API)" "$(repo_var SENTRY_PROJECT_WEB)")"
-        else
-          add_var SENTRY_PROJECT SENTRY_PROJECT_WEB
-        fi
-        add_secret SENTRY_AUTH_TOKEN SENTRY_AUTH_TOKEN
-        add_var SENTRY_ORG SENTRY_ORG
 
         oauth_client_config_prefixes=(
           GH
@@ -475,28 +431,26 @@ runs:
         add_doppler_config LINKEDIN_OAUTH_CLIENT_SECRET
 
         add_doppler_config GOOGLE_ADS_DEVELOPER_TOKEN
-        if [[ "$INPUT_APP" == "api" ]]; then
-          add_oauth_client_config_key CODEX_OAUTH_CLIENT_ID
-          add_oauth_client_config_key CLAUDE_CODE_OAUTH_CLIENT_ID
-          # Optional while the staff-only Antigravity pilot is unconfigured.
-          add_env ANTIGRAVITY_OAUTH_CLIENT_ID "$(doppler_secret ANTIGRAVITY_OAUTH_CLIENT_ID)"
-          add_env ANTIGRAVITY_OAUTH_CLIENT_SECRET "$(doppler_secret ANTIGRAVITY_OAUTH_CLIENT_SECRET)"
-          # Data Router credentials are configured per deployment.
-          add_secret OKOU_DATA_ROUTER_URL OKOU_DATA_ROUTER_URL
-          add_secret OKOU_DATA_TOKEN OKOU_DATA_TOKEN
-          add_secret OKOU_BROWSER_USE_API_KEY OKOU_BROWSER_USE_API_KEY
-          browser_extension_id="$(
-            BROWSER_EXTENSION_RELEASE_CREATED="$INPUT_BROWSER_EXTENSION_RELEASE_CREATED" \
-            BROWSER_EXTENSION_ID="$INPUT_BROWSER_EXTENSION_ID" \
-            OKOU_BROWSER_USE_API_KEY="$(repo_secret OKOU_BROWSER_USE_API_KEY)" \
-              node .github/scripts/release/resolve-browser-extension.mjs
-          )"
-          add_env OKOU_BROWSER_USE_EXTENSION_ID "$browser_extension_id"
-          # Optional while the default-off hosted-consent pilot is unconfigured.
-          add_env LINK_OAUTH_CLIENT_ID "$(doppler_secret LINK_OAUTH_CLIENT_ID)"
-          add_env LINK_OAUTH_CLIENT_SECRET "$(doppler_secret LINK_OAUTH_CLIENT_SECRET)"
-          add_env LINK_STRIPE_PUBLISHABLE_KEY "$(doppler_secret LINK_STRIPE_PUBLISHABLE_KEY)"
-        fi
+        add_oauth_client_config_key CODEX_OAUTH_CLIENT_ID
+        add_oauth_client_config_key CLAUDE_CODE_OAUTH_CLIENT_ID
+        # Optional while the staff-only Antigravity pilot is unconfigured.
+        add_env ANTIGRAVITY_OAUTH_CLIENT_ID "$(doppler_secret ANTIGRAVITY_OAUTH_CLIENT_ID)"
+        add_env ANTIGRAVITY_OAUTH_CLIENT_SECRET "$(doppler_secret ANTIGRAVITY_OAUTH_CLIENT_SECRET)"
+        # Data Router credentials are configured per deployment.
+        add_secret OKOU_DATA_ROUTER_URL OKOU_DATA_ROUTER_URL
+        add_secret OKOU_DATA_TOKEN OKOU_DATA_TOKEN
+        add_secret OKOU_BROWSER_USE_API_KEY OKOU_BROWSER_USE_API_KEY
+        browser_extension_id="$(
+          BROWSER_EXTENSION_RELEASE_CREATED="$INPUT_BROWSER_EXTENSION_RELEASE_CREATED" \
+          BROWSER_EXTENSION_ID="$INPUT_BROWSER_EXTENSION_ID" \
+          OKOU_BROWSER_USE_API_KEY="$(repo_secret OKOU_BROWSER_USE_API_KEY)" \
+            node .github/scripts/release/resolve-browser-extension.mjs
+        )"
+        add_env OKOU_BROWSER_USE_EXTENSION_ID "$browser_extension_id"
+        # Optional while the default-off hosted-consent pilot is unconfigured.
+        add_env LINK_OAUTH_CLIENT_ID "$(doppler_secret LINK_OAUTH_CLIENT_ID)"
+        add_env LINK_OAUTH_CLIENT_SECRET "$(doppler_secret LINK_OAUTH_CLIENT_SECRET)"
+        add_env LINK_STRIPE_PUBLISHABLE_KEY "$(doppler_secret LINK_STRIPE_PUBLISHABLE_KEY)"
         add_doppler_config STEAM_WEB_API_KEY
         add_doppler_config FINICITY_APP_KEY
         add_doppler_config FINICITY_APP_SECRET
@@ -533,28 +487,22 @@ runs:
         for suffix in "${okou_price_var_suffixes[@]}"; do
           add_var "OKOU_${suffix}" "OKOU_${suffix}"
         done
-        if [[ "$INPUT_APP" == "api" ]]; then
-          for key in OKOU_PRICE_PLAN_GRANT_PRO OKOU_PRICE_PLAN_GRANT_TEAM OKOU_PRICE_CREDIT_SINGLE OKOU_REWARD_CATALOG_PRODUCT_ID; do
-            add_var "$key" "$key"
-          done
-        fi
+        for key in OKOU_PRICE_PLAN_GRANT_PRO OKOU_PRICE_PLAN_GRANT_TEAM OKOU_PRICE_CREDIT_SINGLE OKOU_REWARD_CATALOG_PRODUCT_ID; do
+          add_var "$key" "$key"
+        done
         add_doppler_config AGENTPHONE_API_KEY
         add_doppler_config AGENTPHONE_API_BASE_URL
         add_doppler_config AGENTPHONE_AGENT_ID
         add_doppler_config AGENTPHONE_PHONE_NUMBER
         add_doppler_config AGENTPHONE_WEBHOOK_SECRET
-        if [[ "$INPUT_APP" == "api" ]]; then
-          # Empty or unset disables WhatsApp country filtering.
-          add_var WHATSAPP_ALLOWED_COUNTRY_PREFIXES WHATSAPP_ALLOWED_COUNTRY_PREFIXES
-        fi
+        # Empty or unset disables WhatsApp country filtering.
+        add_var WHATSAPP_ALLOWED_COUNTRY_PREFIXES WHATSAPP_ALLOWED_COUNTRY_PREFIXES
         add_env APP_URL "$app_url"
         add_doppler_config RESEND_API_KEY
         add_doppler_config RESEND_WEBHOOK_SECRET
         add_doppler_config RESEND_FROM_DOMAIN
-        if [[ "$INPUT_APP" == "api" ]]; then
-          add_doppler_config NOTION_WEBHOOK_STAGING_ID
-          add_doppler_config NOTION_WEBHOOK_TRUSTED_IDS
-        fi
+        add_doppler_config NOTION_WEBHOOK_STAGING_ID
+        add_doppler_config NOTION_WEBHOOK_TRUSTED_IDS
         add_doppler_config GMAIL_PUBSUB_TOPIC_NAME
         add_doppler_config GMAIL_PUBSUB_PUSH_AUDIENCE
         add_doppler_config GMAIL_PUBSUB_PUSH_SERVICE_ACCOUNT_EMAIL
@@ -570,7 +518,6 @@ runs:
         add_doppler_config GITHUB_APP_CLIENT_SECRET
         add_doppler_config GITHUB_APP_WEBHOOK_SECRET
         add_doppler_config GITHUB_APP_PRIVATE_KEY
-        add_secret VERCEL_AUTOMATION_BYPASS_SECRET VERCEL_AUTOMATION_BYPASS_SECRET
 
         echo "file=$env_file" >> "$GITHUB_OUTPUT"
-        echo "Rendered $(wc -l < "$env_file") Web/API environment variables to $env_file"
+        echo "Rendered $(wc -l < "$env_file") API environment variables to $env_file"

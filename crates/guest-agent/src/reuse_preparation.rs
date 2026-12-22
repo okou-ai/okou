@@ -25,6 +25,7 @@
 //!    parent, revalidate each protected identity, and measure capacity again.
 //! 6. Inspect home and, only below its byte/inode reserve, reclaim the fixed disposable package
 //!    caches once. Native session files stay in Home across both preparation modes.
+//! 7. For idle reuse only, reclaim temporary files in `/dev/shm` on a best-effort basis.
 //!
 //! The next Run can use a different CLI framework and skip the previous framework's startup
 //! reconciliation, so both login files are removed during preparation.
@@ -48,7 +49,9 @@ use std::ffi::{CString, OsStr, OsString};
 use std::io::{self, Read};
 use std::os::unix::ffi::OsStrExt;
 use std::path::{Component, Path, PathBuf};
+use std::time::{Duration, Instant};
 
+use guest_contracts::disk_cleanup::DiskCleanupFilesystem;
 use guest_contracts::process_containment::{
     AGENT_MEMORY_MIN_BYTES, CGROUP_V2_MOUNT_PATH, CONTROL_CGROUP_NAME, EXEC_CGROUP_BASE_PATH,
     EXEC_CGROUP_NAME_PREFIX, WORKLOAD_CGROUP_NAME, WorkloadResourcePolicy,
@@ -58,12 +61,15 @@ use guest_contracts::reuse_preparation::{
     FilesystemCapacity, REUSE_PREPARATION_EXIT_CLEANUP_FAILED,
     REUSE_PREPARATION_EXIT_CONTAINMENT_FAILED, REUSE_PREPARATION_EXIT_INSPECTION_FAILED,
     REUSE_PREPARATION_EXIT_INVALID_REQUEST, ReusePreparationReport, ReusePreparationRequest,
+    ShmCleanupReport,
 };
 
 use crate::nofollow_fs::{Dir, FileIdentity};
 use crate::paths::{ANTIGRAVITY_CREDENTIAL_FILE, antigravity_config_dir};
 
 const MAX_REQUEST_BYTES: u64 = 64 * 1024;
+// Direct handoff waits for this helper. Stop between filesystem operations.
+const SHM_CLEANUP_BUDGET: Duration = Duration::from_millis(50);
 const CGROUP_EVENTS_FILE: &str = "cgroup.events";
 const CGROUP_CONTROLLERS_FILE: &str = "cgroup.controllers";
 const CGROUP_KILL_FILE: &str = "cgroup.kill";
@@ -166,7 +172,8 @@ struct ProtectedRuntime {
 /// # Returns
 ///
 /// On success, returns a [`ReusePreparationReport`] containing rootfs capacity observed before and
-/// after cleanup and the number of unprotected direct children removed.
+/// after cleanup, the number of unprotected direct children removed and the
+/// outcome of the optional shared memory sweep.
 ///
 /// # Errors
 ///
@@ -349,23 +356,63 @@ fn prepare(
     }
     let (home, home_cleanup_attempted) = prepare_home_capacity(current_name)?;
     let after = rootfs_capacity().map_err(ReusePreparationError::Inspection)?;
+    let shm_cleanup = (retention == RuntimeRetention::IdleReaders).then(|| {
+        let root = crate::disk_cleanup::filesystem_root(DiskCleanupFilesystem::Rootfs);
+        // A failed open or mount check leaves the sweep incomplete with no measurements.
+        cleanup_shm(&root.join("dev/shm"), SHM_CLEANUP_BUDGET).unwrap_or_default()
+    });
+    #[cfg(target_os = "linux")]
+    let session_source = if retention == RuntimeRetention::TerminalCache {
+        current_name
+            .to_str()
+            .and_then(crate::session_recovery::current_source)
+    } else {
+        None
+    };
+    #[cfg(not(target_os = "linux"))]
+    let session_source = None;
     Ok(
         guest_contracts::home_cache_history::TerminalHomeCachePreparationReport {
+            session_source,
             cleanup: ReusePreparationReport {
                 before,
                 after,
                 home,
                 home_cleanup_attempted,
                 removed_entries,
+                shm_cleanup,
             },
         },
     )
 }
 
+// The Session observation can still be needed after a rejected park. Only the
+// dedicated completion cleanup above owns the consumed result's lifetime.
+fn cleanup_shm(path: &Path, budget: Duration) -> io::Result<ShmCleanupReport> {
+    let deadline = Instant::now() + budget;
+    let dir = Dir::open_absolute(path)?;
+    let before = dir.tmpfs_used_bytes()?;
+    let reserved = [
+        OsString::from(crate::session_recovery::OBSERVATION),
+        OsString::from(guest_contracts::deferred_completion::RESULT_FILE),
+    ];
+    let outcome = dir.remove_children_except_while(&reserved, dir.identity()?, &[], &mut || {
+        if Instant::now() >= deadline {
+            return Err(io::ErrorKind::TimedOut.into());
+        }
+        Ok(true)
+    });
+    Ok(ShmCleanupReport {
+        before_used_bytes: Some(before),
+        after_used_bytes: dir.tmpfs_used_bytes().ok(),
+        removed_entries: outcome.removed_entries,
+        complete: outcome.error.is_none(),
+    })
+}
+
 fn prepare_home_capacity(
     run_id: &OsStr,
 ) -> Result<(FilesystemCapacity, bool), ReusePreparationError> {
-    use guest_contracts::disk_cleanup::DiskCleanupFilesystem;
     use guest_contracts::runtime_paths::{
         PrivateFileReplacementTarget, read_private_bounded, replace_private_atomic_ephemeral,
     };
@@ -869,3 +916,6 @@ pub(crate) fn home_path() -> PathBuf {
     }
     PathBuf::from(api_contracts::generated::constants::runners::paths::CANONICAL_GUEST_HOME_DIR)
 }
+
+#[cfg(test)]
+mod tests;

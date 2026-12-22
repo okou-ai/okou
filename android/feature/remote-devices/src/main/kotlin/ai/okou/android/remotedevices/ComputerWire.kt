@@ -82,7 +82,18 @@ internal fun JsonObject.string(key: String): String =
 internal data class ComputerWelcome(
     val sessionId: String,
     val pixelScroll: Boolean,
+    val clipboard: Boolean = false,
+    val desktopLink: DesktopLink? = null,
+    val displaySwitch: Boolean = false,
 )
+
+internal interface DesktopLink {
+    fun path(): DesktopPath?
+
+    suspend fun withClipboard(use: suspend (ComputerStream) -> Unit)
+}
+
+internal data class DesktopPath(val direct: Boolean, val rttMs: Long)
 
 internal sealed interface ComputerSession {
     suspend fun run(stream: ComputerStream, welcome: ComputerWelcome)
@@ -111,6 +122,7 @@ internal suspend fun ComputerStream.hello(
     endpointId: String,
     ticket: String,
     version: String,
+    requireGrants: Boolean = true,
 ): ComputerWelcome {
     writeFrame(
         buildJsonObject {
@@ -132,13 +144,37 @@ internal suspend fun ComputerStream.hello(
     require(welcome.string("nodeId") == nodeId && welcome.string("endpointId") == endpointId)
     require(welcome.string("kind") in setOf("desktop", "standalone"))
     require(welcome.getValue("services").jsonArray.single() == JsonPrimitive("svc:control"))
-    if (welcome["streamGrants"] != JsonPrimitive(true)) {
+    if (requireGrants && welcome["streamGrants"] != JsonPrimitive(true)) {
         throw SessionException(ViewerFailure.Unsupported)
     }
     return ComputerWelcome(
         welcome.string("sessionId").also { require(it.isNotEmpty()) },
         welcome["screenFeatures"]?.jsonArray?.contains(JsonPrimitive("pixelScroll")) == true,
+        welcome["screenFeatures"]?.jsonArray?.contains(JsonPrimitive("clipboard")) == true,
+        displaySwitch =
+            welcome["screenFeatures"]?.jsonArray?.contains(JsonPrimitive("displaySwitch")) == true,
     )
+}
+
+internal suspend fun ComputerStream.openResources() {
+    writeFrame(
+        buildJsonObject {
+            put("target", "svc:control")
+            put("operation", "resources")
+        },
+    )
+    expect("opened")
+}
+
+internal suspend fun ComputerStream.openClipboard(grantId: String) {
+    writeFrame(
+        buildJsonObject {
+            put("target", "svc:control")
+            put("operation", "desktop")
+            putJsonObject("authorization") { put("desktop", grantId) }
+        },
+    )
+    expect("opened")
 }
 
 internal suspend fun ComputerStream.openOperation(mode: ComputerMode, ticket: String) {

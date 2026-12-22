@@ -107,11 +107,12 @@ import * as orgCacheSchema from "./schema/org-cache";
 import * as orgMembersSchema from "./runtime/org-members-metadata";
 import * as orgMembersCacheSchema from "./schema/org-members-cache";
 import * as userCacheSchema from "./schema/user-cache";
+import * as providerResponseCacheSchema from "./schema/provider-response-cache";
+import * as workflowOwnerProfileCacheSchema from "./schema/workflow-owner-profile-cache";
 import * as exportJobSchema from "./schema/export-job";
 import * as backgroundJobSchema from "./schema/background-job";
 import * as userExportEntrySchema from "./schema/user-export-entry";
 import * as emailSuppressionSchema from "./schema/email-suppression";
-import * as builtInSkillSchema from "./schema/built-in-skill";
 import * as usagePricingSchema from "./runtime/usage-pricing";
 import * as composerDraftSchema from "./schema/composer-draft";
 import * as chatThreadDraftSchema from "./schema/chat-thread-draft";
@@ -275,11 +276,12 @@ export const schema = {
   ...orgMembersSchema,
   ...orgMembersCacheSchema,
   ...userCacheSchema,
+  ...providerResponseCacheSchema,
+  ...workflowOwnerProfileCacheSchema,
   ...exportJobSchema,
   ...backgroundJobSchema,
   ...userExportEntrySchema,
   ...emailSuppressionSchema,
-  ...builtInSkillSchema,
   ...usagePricingSchema,
   ...composerDraftSchema,
   ...chatThreadDraftSchema,

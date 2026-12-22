@@ -65,6 +65,9 @@ class LicenseCatalogTest(unittest.TestCase):
             "MIT License\n\nCopyright (c) 2023 LobeHub\n\nMIT terms.", encoding="utf-8"
         )
         (self.licenses / "Android-SDK.txt").write_text("SDK terms.", encoding="utf-8")
+        for filename in ("iroh-BSD3.txt", "tokio.txt"):
+            source = SCRIPT.parents[1] / "gradle/licenses" / filename
+            (self.licenses / filename).write_bytes(source.read_bytes())
         self.write_policy()
 
     def write_policy(self, upstream=None):
@@ -320,15 +323,35 @@ class LicenseCatalogTest(unittest.TestCase):
                     [Module("example:blocked:1", None, [], [pom(license_name)])]
                 )
 
-    def test_remote_native_libraries_elect_only_explicit_apache_alternatives(self):
+    def test_native_transport_keeps_the_locked_crate_notices_without_maven(self):
+        catalog = json.loads(self.generate([]))
+        crates = {
+            entry["name"]: entry
+            for entry in catalog["entries"]
+            if (entry["website"] or "").startswith("https://crates.io/crates/")
+        }
+        lock = (SCRIPT.parents[2] / "crates/Cargo.lock").read_text(encoding="utf-8")
+        for name, entry in crates.items():
+            version = entry["website"].rsplit("/", 1)[1]
+            self.assertIn(f'name = "{name}"\nversion = "{version}"', lock)
+            self.assertEqual(entry["sources"], [f"{name} {version}"])
+        iroh = crates["iroh"]
+        self.assertEqual(iroh["licenseNames"], ["Apache-2.0", "BSD-3-Clause"])
+        self.assertIn("Copyright (c) 2020 Tailscale Inc & AUTHORS.", iroh["copyright"])
+        self.assertEqual(crates["tokio"]["licenses"], crates["tokio-util"]["licenses"])
+        self.assertIn(
+            "Copyright (c) Tokio Contributors", texts_for(catalog, crates["tokio"], "licenses")[0]
+        )
+
+    def test_remote_native_libraries_use_reviewed_versions(self):
         metadata = generator["module_metadata"]
-        for coordinate, licenses in generator["APACHE_ALTERNATIVES"].items():
-            declaration = replace(pom(), licenses=sorted(licenses))
-            module = Module(coordinate, None, [], [declaration])
-            self.assertEqual(["Apache-2.0"], metadata(module, set()).licenses)
-        jna = Module("net.java.dev.jna:jna:5.19.1", None, [], [pom("LGPL-2.1-or-later")])
+        missing = replace(pom(), licenses=[])
+        verifier = Module("org.rustls:rustls-platform-verifier:0.2.0", None, [], [missing])
+        self.assertEqual(["Apache-2.0"], metadata(verifier, set()).licenses)
+        with self.assertRaisesRegex(ValueError, "does not declare"):
+            metadata(replace(verifier, coordinate="org.rustls:rustls-platform-verifier:0.3.0"), set())
         with self.assertRaisesRegex(ValueError, "unapproved license"):
-            metadata(jna, set())
+            metadata(replace(verifier, poms=[pom("LGPL-2.1-or-later")]), set())
         native = Module("org.connectbot:termlib:0.4.0", None, [], [pom("Apache-2.0")])
         (self.licenses / "libvterm.txt").write_text("Terminal terms.", encoding="utf-8")
         attribution = LicenseCatalog(self.licenses, self.bundled).attribution(native, ["Apache-2.0"])

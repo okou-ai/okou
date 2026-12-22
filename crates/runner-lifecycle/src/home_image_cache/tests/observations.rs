@@ -154,6 +154,32 @@ async fn checkout_fallback_records_known_context_without_claiming_a_generation()
 }
 
 #[tokio::test]
+async fn pressure_eviction_releases_the_home_before_reporting_removal() {
+    let f = Fixture::new().await;
+    f.commit("thread", b"home", "2026-10-09T09:00:00Z").await;
+    let key = f.key("thread");
+    let lock = f.cache.entry_lock_path(&key);
+    let entry = f.cache.entry_paths(&key);
+    let (sender, receiver) = std::sync::mpsc::channel();
+    let reporter =
+        runner_storage::SandboxOpReporter::new(|_| async {}).with_record(move |record| {
+            if let Some(home) = record.home
+                && home.kind == Kind::Removal
+                && home.outcome == Outcome::Deleted
+            {
+                let acquired = matches!(
+                    runner_host::lock::try_acquire_or_busy_blocking(&lock),
+                    Ok(runner_host::lock::TryLock::Acquired(_))
+                );
+                sender.send((entry.entry_dir().exists(), acquired)).unwrap();
+            }
+        });
+    let cache = f.cache_under_pressure().with_telemetry(reporter);
+    assert!(cache.gc(false).await.unwrap() > 0);
+    assert_eq!(receiver.try_recv().unwrap(), (false, true));
+}
+
+#[tokio::test]
 async fn gc_reports_the_removed_current_generation_and_dry_run_has_no_deletion_fact() {
     let mut f = Fixture::new().await;
     let old = f.commit("thread", b"home", "2026-10-09T09:00:00Z").await;

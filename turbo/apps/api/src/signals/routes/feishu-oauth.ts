@@ -520,6 +520,7 @@ const finishFeishuOAuthConnection$ = command(
     if (connection.shouldNotify) {
       const backgroundSignal = new AbortController().signal;
       waitUntil(
+        "notify_feishu_connect",
         tapError(
           set(
             notifyFeishuConnect$,
@@ -607,7 +608,10 @@ const finalizeFeishuOAuthConnection$ = command(
   ) => {
     const completed = await set(finishFeishuOAuthConnection$, args, signal);
     if (completed.rewardEventId) {
-      waitUntil(set(refreshGetStartedTask$, completed.rewardEventId, signal));
+      waitUntil(
+        "refresh_get_started_task",
+        set(refreshGetStartedTask$, completed.rewardEventId, signal),
+      );
     }
     return feishuConnectionCompletionResponse(
       completed.result,

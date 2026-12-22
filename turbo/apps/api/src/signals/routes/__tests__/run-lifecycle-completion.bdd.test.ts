@@ -216,35 +216,29 @@ describe("RUN-03: run lifecycle completion, cancellation, and runner authenticat
       });
       await setup.cancelRun(third.runId);
 
-      const [firstRun, secondRun, thirdRun, projectedEvents] =
-        await Promise.all([
-          setup.readRunOutcome(first.threadId, first.runId),
-          setup.readRunOutcome(first.threadId, second.runId),
-          setup.readRunOutcome(first.threadId, third.runId),
-          (async () => {
-            signIn(setup.actor);
-            return await readProjectedChatEvents(context, {
-              threadId: first.threadId,
-              headers: SESSION_HEADERS,
-            });
-          })(),
-        ]);
-
-      expect(firstRun.status).toBe("cancelled");
-      expect(secondRun.status).toBe("cancelled");
-      expect(thirdRun.status).toBe("cancelled");
-
-      const cancelledEvents = projectedEvents.filter((event) => {
-        return event.eventType === "run.cancelled";
+      signIn(setup.actor);
+      const projectedEvents = await readProjectedChatEvents(context, {
+        threadId: first.threadId,
+        headers: SESSION_HEADERS,
       });
-      expect(cancelledEvents).toHaveLength(3);
+      const terminalEvents = projectedEvents.filter((event) => {
+        return (
+          event.eventType === "run.cancelled" ||
+          event.eventType === "run.completed" ||
+          event.eventType === "run.failed"
+        );
+      });
+      expect(terminalEvents).toHaveLength(3);
       for (const runId of [first.runId, second.runId, third.runId]) {
-        const match = cancelledEvents.find((event) => {
+        const match = terminalEvents.find((event) => {
           return event.runId === runId;
         });
-        expect(match?.runLifecycleEvent).toBe("cancelled");
+        expect(match).toMatchObject({
+          eventType: "run.cancelled",
+          runLifecycleEvent: "cancelled",
+        });
       }
-      const thirdEvent = cancelledEvents.find((event) => {
+      const thirdEvent = terminalEvents.find((event) => {
         return event.runId === third.runId;
       });
       expect(thirdEvent?.content).toBe("Run cancelled");
@@ -975,10 +969,14 @@ describe("RUN-03: run lifecycle completion, cancellation, and runner authenticat
     },
   );
 
-  it(
-    "run-lifecycle-completion.bdd-009 preserves an explicit unknown terminal reason with no provider error text",
+  it.each([
+    "unknown",
+    "heartbeat_failed",
+    "sandbox_dns_readiness_failed",
+  ] as const)(
+    "run-lifecycle-completion.bdd-009 preserves an explicit %s terminal reason with no provider error text",
     { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
-    async () => {
+    async (failureReason) => {
       const member = await setupNativeRunMember();
       const run = await member.launchChatRun({
         prompt: "Check the release schedule",
@@ -987,7 +985,7 @@ describe("RUN-03: run lifecycle completion, cancellation, and runner authenticat
       const receipt = await accept(
         webhooksAgentCompleteApi.complete({
           headers: sandboxHeaders(run.execution.sandboxToken),
-          body: { runId: run.runId, exitCode: 1, failureReason: "unknown" },
+          body: { runId: run.runId, exitCode: 1, failureReason },
         }),
         [200],
       );
@@ -1013,7 +1011,7 @@ describe("RUN-03: run lifecycle completion, cancellation, and runner authenticat
       ]);
       expect(settled).toMatchObject({
         status: "failed",
-        failureReason: "unknown",
+        failureReason,
       });
       expect(run.execution.cliAgentType).toBe("claude-code");
       for (const events of [projected, raw.body.rows]) {
@@ -1023,9 +1021,7 @@ describe("RUN-03: run lifecycle completion, cancellation, and runner authenticat
               event.eventType === "run.failed" && event.runId === run.runId
             );
           }),
-        ).toStrictEqual([
-          expect.objectContaining({ failureReason: "unknown" }),
-        ]);
+        ).toStrictEqual([expect.objectContaining({ failureReason })]);
       }
     },
   );

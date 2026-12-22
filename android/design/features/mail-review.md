@@ -9,8 +9,11 @@ the [shared adaptive panel](../shared/components.md#menus-panels-and-confirmatio
 Promote a trusted single-draft or enabled batch link in its own top-level
 paragraph to a full-width
 [conversation resource card](conversation-cards.md#conversation-resource-cards)
-(mail icon or provider mark, draft subject or batch title, recipients + status
-for single drafts, or email count + sent/queued/bounced summary for batches).
+with a mail icon or provider mark. Single drafts show the subject, recipients
+and status. Batches use a 40dp tile with the shared provider logo or a mail
+icon for mixed or unavailable providers. Pair the batch title with `Review N drafts`
+while all members are drafts, then show delivery progress. Wrap the summary
+below the title when they no longer fit together.
 Keep links inside prose, lists, quotes, and tables inline while opening the
 same native review on tap.
 
@@ -50,6 +53,22 @@ Gmail times out while reading a single draft:
   workspace or session failures, and generic read failures) on their existing
   presentation with no manual retry button. An unconfirmed write lock continues
   to take precedence over read-timeout presentation.
+
+## Reviewed Gmail sends
+
+When reviewed Gmail sending is enabled for the workspace, confirm each selected
+draft in order when the selection includes Gmail. Keep the normal Send footer
+while submitting. For a Google approval, replace the actions in that same
+pinned footer with the message, title and description, plus the sender,
+recipients and subject for a batch. Keep the text scrollable. Use the returned
+labels for a text denial, a primary one-time approval and a More actions menu
+only for the persistent scopes Google offers. Keep the buttons in place and
+disabled while answering.
+
+A decline leaves the draft editable. A new prompt requires a fresh decision.
+Closing the review stops further dispatch. On return within ten minutes, restore
+only the remaining selection in the same workspace session and require fresh
+confirmation. Uncertain sends stay locked until a status check resolves them.
 
 ## Bounce status and delivery failures
 
@@ -142,16 +161,20 @@ visible; Back returns to the batch at the same scroll position and row focus
   inert). On non-deleted drafts and sent emails, place `Quote` (without `Fork`)
   in Android's native text-selection menu immediately after `Copy`—ahead of
   `Select all` and third-party text-processing actions—closing review into the
-  focused composer note with mail quote metadata. Open HTTP(S) links in Custom Tabs, `mailto:`
-  in email, `tel:` in dialer (keeping embedded-credential or other-scheme links
-  plain text; reporting launch failures in the panel Snackbar).
+  focused composer note with mail quote metadata. Open HTTP(S) links via
+  [External links](../shared/layout-and-navigation.md#external-links) (routing
+  first-party Okou web URLs to the authenticated WebView when supported),
+  `mailto:` in email, `tel:` in dialer (keeping embedded-credential or
+  other-scheme links plain text; reporting launch failures in the panel
+  Snackbar).
 - **Inline CID images & attachments:** Load authenticated inline draft images
   up to `280dp` tall (`250ms` static skeleton `Loading image…`, styled
   `Image unavailable` on failure), caching Outlook inline parts while unchanged
   and reloading Gmail inline images/previews whenever Gmail replaces the draft
   message. Open previewable attachments (images, PDFs, video, audio, and
   UTF-8 text/Markdown/JSON/CSV/TSV/log files up to `256 KiB`) in the full-screen
-  local viewer above the modal (`Open with`, `Share file`/`Share image`, and
+  local viewer above the modal ([Image details](media-viewers.md#image-viewer)
+  for images, `Open with`, `Share file`/`Share image`, and
   `Save file`/`Save image` once ready); keep unpreviewable or oversized files in
   the adaptive panel (`Save` and `Open with`, reserving `Preview unavailable`
   for unreadable files). Offer
@@ -183,9 +206,10 @@ visible; Back returns to the batch at the same scroll position and row focus
 
 - Verify standalone and inline batch routing across enabled, disabled, failed,
   and unavailable states, plus queued/bounced card and panel summaries.
-- Verify Gmail draft read-timeout `Try again` recovery on both conversation card
-  and review panel (shared in-flight loading state, duplicate-tap prevention,
-  recovery on success, and no retry button on non-timeout errors).
+- Verify that a timed-out draft opens from the entire header while `Try again`
+  retries independently. Check shared in-flight loading state, duplicate-tap
+  prevention, recovery to the fully rounded target and no retry button on
+  non-timeout errors.
 - Verify progressive batch summary streaming without eager full-draft loads for
   unopened rows, lazy detail load on row open with Back return, isolated row
   failures/unavailability, and clean stream cancellation on pause or dismissal.

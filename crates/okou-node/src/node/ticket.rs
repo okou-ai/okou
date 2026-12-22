@@ -20,6 +20,8 @@ pub const SCOPE_FS: &str = "svc:fs";
 pub const SCOPE_EXEC: &str = "svc:exec";
 pub const SCOPE_TERMINAL: &str = "svc:terminal";
 pub const SCOPE_SCREEN: &str = "svc:screen";
+pub const SCOPE_CHROME: &str = "svc:chrome";
+pub const SCOPE_CHROME_PROFILES: &str = "svc:chrome-profiles";
 pub const SCOPE_TCP: &str = "tcp";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -39,6 +41,8 @@ impl Service {
     pub fn operation(self, value: &str) -> Option<&'static str> {
         match (self, value) {
             (Self::Control, "meta") => Some(SCOPE_META),
+            (Self::Control, "chrome") => Some(SCOPE_CHROME),
+            (Self::Control, "chrome-profiles") => Some(SCOPE_CHROME_PROFILES),
             (Self::Control, "exec") => Some(SCOPE_EXEC),
             (Self::Control, "fs") => Some(SCOPE_FS),
             (Self::Control, "resources") => Some(SCOPE_RESOURCES),
@@ -69,7 +73,10 @@ pub struct BridgeGrant {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TicketClaims {
-    pub thread: Option<ThreadBinding>,
+    /// Device control scope, independent of the sandbox endpoint's Run binding.
+    pub chrome_run: Option<uuid::Uuid>,
+    pub run_id: Option<uuid::Uuid>,
+    pub epoch: Option<uuid::Uuid>,
     pub service: Option<Service>,
     pub owner: bool,
     pub sub: String,
@@ -131,14 +138,9 @@ impl TicketError {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ThreadBinding {
-    pub run_id: uuid::Uuid,
-    pub epoch: uuid::Uuid,
-}
-
 #[derive(Debug, Deserialize)]
 struct Payload {
+    chrome_run: Option<uuid::Uuid>,
     #[serde(rename = "runId")]
     run_id: Option<uuid::Uuid>,
     epoch: Option<uuid::Uuid>,
@@ -266,25 +268,26 @@ fn check_claims(payload: Payload, node_id: &str, now: u64) -> Result<TicketClaim
     if payload.link.is_some() || payload.jti.is_empty() {
         return Err(TicketError::Invalid);
     }
-    let thread = match (payload.run_id, payload.epoch) {
-        (None, None) => None,
-        (Some(run_id), Some(epoch))
-            if payload.operations.is_none()
-                && payload.bridge.is_none()
-                && payload.access_version.is_none()
-                && payload.access_exp.is_none()
-                && payload
-                    .iat
-                    .is_some_and(|start| start < payload.exp && payload.exp - start <= 60) =>
-        {
-            Some(ThreadBinding { run_id, epoch })
-        }
-        _ => return Err(TicketError::Invalid),
-    };
+    // Exact Thread grants retain the publication fence during the client rollout.
+    // Network grants bind the Run instead and resolve a publisher per stream.
+    if payload.epoch.is_some() != (payload.run_id.is_some() && payload.operations.is_none()) {
+        return Err(TicketError::Invalid);
+    }
+    if payload.run_id.is_some()
+        && (payload.owner
+            || payload.bridge.is_some()
+            || payload.access_version.is_some()
+            || payload.access_exp.is_some()
+            || !payload
+                .iat
+                .is_some_and(|start| start < payload.exp && payload.exp - start <= 60))
+    {
+        return Err(TicketError::Invalid);
+    }
     let (service, scope) = match (payload.scope.as_slice(), payload.operations) {
         ([name], Some(operations)) if !operations.is_empty() => {
             let group = match name.as_str() {
-                "svc:control" => Service::Control,
+                "svc:control" if payload.run_id.is_none() => Service::Control,
                 "svc:network" if !payload.owner => Service::Network,
                 _ => return Err(TicketError::Invalid),
             };
@@ -292,7 +295,8 @@ fn check_claims(payload: Payload, node_id: &str, now: u64) -> Result<TicketClaim
             for operation in operations {
                 let target = group.operation(&operation).ok_or(TicketError::Invalid)?;
                 if scopes.iter().any(|scope| scope == target)
-                    || (target == SCOPE_EXEC && payload.owner)
+                    || (matches!(target, SCOPE_EXEC | SCOPE_CHROME | SCOPE_CHROME_PROFILES)
+                        && payload.owner)
                     || (matches!(target, SCOPE_SCREEN | SCOPE_TERMINAL) && !payload.owner)
                 {
                     return Err(TicketError::Invalid);
@@ -303,7 +307,7 @@ fn check_claims(payload: Payload, node_id: &str, now: u64) -> Result<TicketClaim
         }
         ([target], None)
             if !payload.owner
-                && thread.is_some()
+                && payload.run_id.is_some()
                 && (target == "svc:agent"
                     || target == "svc:agent:context"
                     || super::sandbox::published_port(target).is_some()) =>
@@ -313,7 +317,9 @@ fn check_claims(payload: Payload, node_id: &str, now: u64) -> Result<TicketClaim
         _ => return Err(TicketError::Invalid),
     };
     Ok(TicketClaims {
-        thread,
+        chrome_run: payload.chrome_run,
+        run_id: payload.run_id,
+        epoch: payload.epoch,
         service,
         owner: payload.owner,
         sub: payload.sub,

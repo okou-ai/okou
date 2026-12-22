@@ -46,22 +46,21 @@ fn validate_hello(
 /// Returns whether `claims` are authorized to run on `link`.
 pub fn link_accepts(link: &LinkKind, claims: &TicketClaims) -> bool {
     match link {
-        LinkKind::Sandbox(publication) => {
-            claims.service.is_none()
-                && claims
-                    .thread
-                    .as_ref()
-                    .is_some_and(|binding| binding.run_id == publication.run_id())
-                && claims.endpoint_id.is_some()
-                && claims.sub == publication.subject()
-                && publication.endpoint_id() == claims.endpoint_id.as_deref()
-                && matches!(
-                    claims.scope.as_slice(),
-                    [target] if publication.allows_target(target)
-                )
+        LinkKind::Sandbox {
+            run_id,
+            subject,
+            endpoint_id,
+            ..
+        } => {
+            matches!(claims.service, None | Some(Service::Network))
+                && claims.run_id == Some(*run_id)
+                && claims.sub == *subject
+                && claims.endpoint_id.as_deref() == Some(endpoint_id.as_str())
         }
         LinkKind::Iroh { endpoint_id, .. } => {
-            claims.service.is_some() && claims.endpoint_id.as_deref() == Some(endpoint_id.as_str())
+            claims.run_id.is_none()
+                && claims.service.is_some()
+                && claims.endpoint_id.as_deref() == Some(endpoint_id.as_str())
         }
     }
 }
@@ -100,6 +99,7 @@ pub struct SessionPolicy {
     client: ClientInfo,
     /// Hard grant boundary captured from the initial ticket; preserved across reauth.
     access_deadline: Option<u64>,
+    chrome_expiry: Option<tokio::sync::watch::Sender<u64>>,
 }
 
 impl SessionPolicy {
@@ -115,16 +115,24 @@ impl SessionPolicy {
             return Err(PolicyError::new("ticket_invalid", LINK_ERROR));
         }
         let access_deadline = claims.access_exp;
+        let chrome_expiry = claims
+            .allows(super::ticket::SCOPE_CHROME)
+            .then(|| tokio::sync::watch::channel(claims.exp).0);
         Ok(Self {
             link,
             claims,
             client,
             access_deadline,
+            chrome_expiry,
         })
     }
 
     pub fn link(&self) -> &LinkKind {
         &self.link
+    }
+
+    pub(super) fn chrome_expiry(&self) -> Option<tokio::sync::watch::Receiver<u64>> {
+        self.chrome_expiry.as_ref().map(|expiry| expiry.subscribe())
     }
 
     pub fn claims(&self) -> &TicketClaims {
@@ -146,6 +154,7 @@ impl SessionPolicy {
     /// initial grant boundary.
     pub fn apply_reauth(&mut self, next: TicketClaims) -> Result<u64, PolicyError> {
         if next.service != self.claims.service
+            || next.chrome_run != self.claims.chrome_run
             || next.scope != self.claims.scope
             || !self.claims.same_grant(&next)
         {
@@ -161,6 +170,9 @@ impl SessionPolicy {
             return Err(PolicyError::new("ticket_invalid", LINK_ERROR));
         }
         let ticket_exp = next.exp;
+        if let Some(expiry) = &self.chrome_expiry {
+            expiry.send_replace(ticket_exp);
+        }
         self.claims = next;
         Ok(ticket_exp)
     }
@@ -228,7 +240,9 @@ mod tests {
 
     fn claims(owner: bool, sub: &str, scope: &[&str]) -> TicketClaims {
         TicketClaims {
-            thread: None,
+            chrome_run: None,
+            run_id: None,
+            epoch: None,
             service: Some(Service::Control),
             owner,
             sub: sub.into(),
@@ -257,6 +271,57 @@ mod tests {
             };
             assert!(authorize_device_target(target, &agent, &web).is_err());
         }
+    }
+
+    #[test]
+    fn chrome_renewal_is_scoped_and_preserves_the_original_deadline() {
+        use crate::node::ticket::{SCOPE_CHROME, SCOPE_CHROME_PROFILES};
+        let link = LinkKind::Iroh {
+            endpoint_id: "host".into(),
+            path: "relay".into(),
+        };
+        let mut original = claims(false, SUB, &[SCOPE_CHROME]);
+        original.chrome_run = Some(uuid::Uuid::new_v4());
+        assert!(
+            authorize_device_target(Target::Service(SCOPE_CHROME), &original, &client("web"))
+                .is_err()
+        );
+        assert!(
+            authorize_device_target(Target::Service(SCOPE_CHROME), &original, &client("cli"))
+                .is_ok()
+        );
+        let profiles = claims(false, SUB, &[SCOPE_CHROME_PROFILES]);
+        assert!(
+            authorize_device_target(
+                Target::Service(SCOPE_CHROME_PROFILES),
+                &profiles,
+                &client("web")
+            )
+            .is_ok()
+        );
+        assert!(
+            authorize_device_target(Target::Service(SCOPE_CHROME), &profiles, &client("cli"))
+                .is_err()
+        );
+        let mut session = SessionPolicy::admit(
+            link,
+            [super::super::iroh::CONTROL_VERSION; 2],
+            original.clone(),
+            client("cli"),
+        )
+        .unwrap();
+        let expiry = session.chrome_expiry().unwrap();
+        assert!(session.apply_reauth(profiles).is_err());
+        let mut another_run = original.clone();
+        another_run.chrome_run = Some(uuid::Uuid::new_v4());
+        assert!(session.apply_reauth(another_run).is_err());
+        assert_eq!(*expiry.borrow(), 2000);
+        let mut renewed = original;
+        renewed.exp = 2200;
+        renewed.access_exp = Some(8000);
+        session.apply_reauth(renewed).unwrap();
+        assert_eq!(*expiry.borrow(), 2200);
+        assert_eq!(session.access_deadline(), Some(5000));
     }
 
     #[test]

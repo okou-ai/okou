@@ -272,6 +272,18 @@ role group may contain many messages, and backward expansion grows the suffix.
   Other fields open the native approval sheet.
   Edits, defaults and sheet dismissal never send. Submit includes validated values,
   while Decline to answer and Cancel request send distinct actions without values.
+- Member links identify a request and, for tool grants, its target. Load the
+  authenticated form inside the card. Only matching grants allow a duration
+  selection and native reverification on approval. Verified Google choices
+  submit the selected value directly, including denial. Localize standard
+  choices only when the action, value and label match. Distinguish reading
+  a draft from sending it and preserve custom policy text. Use `Always allow`
+  when the Gmail heading names the operation and the only persistent choice
+  covers that operation. Spell out distinct scopes and recipient limits.
+  Persist the member decision before delivering the returned callback with
+  the request ID. Put the callback in the assistant context and display the
+  saved decision in the chat bubble. A recovered decision can resume Chat
+  without repeating the answer.
 - The approval registry shares one form draft and operation per request ID.
   Edited drafts and unconfirmed responses protect the card and conversation
   from cache eviction. They remain in memory only for the workspace session.

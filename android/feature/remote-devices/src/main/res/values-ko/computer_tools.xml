@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="computer_new_chat">새 채팅</string>
+    <string name="computer_chat_failed">새 채팅을 열 수 없습니다. 다시 시도하세요.</string>
+    <string name="computer_usage">시스템 사용량</string>
+    <string name="computer_cpu">CPU</string>
+    <string name="computer_memory">사용 중인 메모리</string>
+    <string name="computer_disk">홈 디스크 사용량</string>
+    <string name="computer_download">다운로드</string>
+    <string name="computer_upload">업로드</string>
+    <string name="computer_rate">%1$s/초</string>
+    <string name="computer_resolution">해상도</string>
+    <string name="computer_resolution_hint">캡처 한도를 변경하면 데스크톱에 다시 연결합니다. 컴퓨터의 디스플레이 설정은 그대로 유지됩니다.</string>
+    <string name="computer_auto">자동</string>
+    <string name="computer_retry_hd">1080p로 다시 연결</string>
+    <string name="computer_stats">연결 통계</string>
+    <string name="computer_fps">초당 프레임 수</string>
+    <string name="computer_path">연결 방식</string>
+    <string name="computer_direct">직접 연결</string>
+    <string name="computer_relay">릴레이</string>
+    <string name="computer_rtt">왕복 시간</string>
+    <string name="computer_ms">%1$d밀리초</string>
+    <string name="computer_clipboard">클립보드</string>
+    <string name="computer_clip_hint">복사한 항목을 한 번에 하나씩 보냅니다. 텍스트는 최대 1 MiB, PNG는 16 MiB, 파일은 64 MiB까지 전송할 수 있습니다. 전송 후 컴퓨터에서 붙여넣으세요.</string>
+    <string name="computer_clip_send">컴퓨터로 보내기</string>
+    <string name="computer_clip_receive">휴대전화로 복사</string>
+    <string name="computer_clip_text">텍스트</string>
+    <string name="computer_clip_waiting">클립보드를 기다리는 중입니다. 컴퓨터의 잠금을 해제하세요.</string>
+    <string name="computer_clip_empty">컴퓨터에서 새 항목을 복사하면 여기서 받을 수 있습니다.</string>
+    <string name="computer_clip_sent">컴퓨터에 복사했습니다.</string>
+    <string name="computer_clip_failed">전송할 수 없습니다. 클립보드를 확인한 후 다시 시도하세요.</string>
+</resources>

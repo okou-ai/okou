@@ -1,5 +1,4 @@
 import { allowDurationMenuLabel } from "../computer-access-duration.ts";
-import { computersEnabled$ } from "../../signals/computers.ts";
 import { NodeActions } from "../okou-page/remote-node-actions.tsx";
 import type {
   RemoteDeviceDirectoryItem,
@@ -32,7 +31,6 @@ import { ServiceChoices } from "../okou-page/remote-service-permissions.tsx";
 import {
   useDeviceHost,
   OfflineNode,
-  DeviceIdentity,
   useDeviceExpiry,
 } from "../okou-page/remote-device-directory.tsx";
 import { ComputerIdentity } from "../okou-page/computer-identity.tsx";
@@ -48,6 +46,7 @@ interface Props {
   readonly cwd?: string;
   readonly inline?: boolean;
   readonly onRemove?: () => void;
+  readonly chromeProfiles?: ReactNode;
   readonly accessOnly?: boolean;
 }
 
@@ -91,8 +90,8 @@ function DeviceMenuContent({
   connectionId,
   path,
   cwd,
-  inline,
   onRemove,
+  chromeProfiles,
   accessOnly,
 }: Props) {
   const { t } = useTranslation();
@@ -104,26 +103,16 @@ function DeviceMenuContent({
   const pane = useGet(signals.pane$);
 
   const time = useGet(signals.time$);
-  const sidebarEnabled = useLastResolved(computersEnabled$);
-  const sidebar = inline || sidebarEnabled;
+
   const paired = device.connections.find((c) => {
     return c.kind === "desktop" && c.id === connectionId;
   });
   const host = useDeviceHost(paired);
-  const offline = sidebar && host?.status === "offline";
+  const offline = host?.status === "offline";
   const computer = useLastResolved(computers$)?.get(connectionId);
-  const identity = sidebar ? (
-    computer && (
-      <ComputerIdentity
-        computer={computer}
-        path={path}
-        className="min-w-0 flex-1"
-      />
-    )
-  ) : (
-    <DeviceIdentity
-      device={device}
-      paired={paired}
+  const identity = computer && (
+    <ComputerIdentity
+      computer={computer}
       path={path}
       className="min-w-0 flex-1"
     />
@@ -138,7 +127,7 @@ function DeviceMenuContent({
               {identity}
             </OfflineNode>
           </div>
-        ) : sidebar && paired ? (
+        ) : paired ? (
           <PopoverClose
             className="flex w-full items-center gap-2 rounded-md p-2 text-left hover:bg-state-hover"
             onClick={() => {
@@ -183,6 +172,10 @@ function DeviceMenuContent({
             </div>
           )}
           <DevicePermissions device={device} signals={signals} time={time} />
+          {!offline &&
+            device.software?.product === "desktop" &&
+            deviceAccessAllowed(device, time) &&
+            chromeProfiles}
           {onRemove && (
             <div className="mt-1 border-t border-divider pt-1">
               <PopoverClose render={<PopoverItem />} onClick={onRemove}>

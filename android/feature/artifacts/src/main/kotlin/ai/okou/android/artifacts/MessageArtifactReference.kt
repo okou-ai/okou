@@ -1,5 +1,6 @@
 package ai.okou.android.artifacts
 
+import ai.okou.android.api.FALLBACK_BINARY_MIME_TYPE
 import ai.okou.android.api.generated.ApiHeaders
 import ai.okou.android.chat.TrustedPlatformUrls
 import ai.okou.android.chat.withFormQuerySpaces
@@ -107,11 +108,31 @@ private val shortArtifactFilePath = Regex("^/artifacts/[0-9a-z]{10}\\.[^/]+$")
 private val shortPublicationFilePath =
     Regex("^/(?:[0-9a-z]{10}\\.[^/]+|[a-f0-9]{24}\\.[a-z0-9]{1,12})$")
 private val hostedSiteSlugPattern = Regex("^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$")
-private val shortArtifactHosts = setOf("a.okou.io", "files.sites.vm7.io")
-private val platformFileCdnHosts = setOf("cdn.vm0.io", "cdn.okou.io", "cdn.vm7.io")
+internal const val PreviewSiteDomain = "sites.vm7.io"
+internal const val LegacySiteDomain = "sites.vm0.io"
+private const val ProductionSiteDomain = "okou.app"
+private const val PreviewFileHost = "files.$PreviewSiteDomain"
+internal val artifactDeliveryHosts = setOf("a.okou.io", PreviewFileHost)
+internal val platformFileCdnHosts = setOf("cdn.vm0.io", "cdn.okou.io", "cdn.vm7.io")
 private val publishedSiteSlugPrefixes = listOf("pv-", "ps-", "sh-")
 private val allZeroHash = "0".repeat(32)
 private val allFHash = "f".repeat(32)
+
+internal fun isEditableHostedSiteUrl(
+    url: HttpUrl,
+    webOrigin: String = TrustedPlatformUrls.defaultWebOrigin,
+): Boolean {
+    if (!url.isHttps || url.port != 443) return false
+    val host = url.host.lowercase(Locale.ROOT)
+    if (host == PreviewFileHost) return false
+    val domain =
+        if (TrustedPlatformUrls.isProductionOrigin(webOrigin)) ProductionSiteDomain
+        else PreviewSiteDomain
+    if (!host.endsWith(".$domain")) return false
+    val slug = host.removeSuffix(".$domain")
+    return hostedSiteSlugPattern.matches(slug) &&
+        publishedSiteSlugPrefixes.none { slug.startsWith(it) }
+}
 
 fun messageArtifactLink(value: String): String? =
     parseMessageArtifact(
@@ -191,7 +212,7 @@ fun parseMessageArtifact(
             filename = filename,
             canonicalLink = canonical,
             identityKey = identity,
-            kind = fileArtifactKind("application/octet-stream", displayName),
+            kind = fileArtifactKind(FALLBACK_BINARY_MIME_TYPE, displayName),
             defaultTitle = displayName,
         )
     }
@@ -200,7 +221,7 @@ fun parseMessageArtifact(
     val host = url.host.lowercase(Locale.ROOT)
     val isLegacyPath = legacyPlatformFilePath.matches(path)
     val isShortArtifactPath = shortArtifactFilePath.matches(path)
-    val isShortOrigin = url.isHttps && url.port == 443 && host in shortArtifactHosts
+    val isShortOrigin = url.isHttps && url.port == 443 && host in artifactDeliveryHosts
     val isShortPublication = shortPublicationFilePath.matches(path)
     val isTrustedFileHost =
         TrustedPlatformUrls.isTrustedPlatformOrigin(url, webOrigin, apiOrigin) ||
@@ -262,18 +283,18 @@ fun parseMessageArtifact(
 
     // 5. Hosted & published artifact sites (*.okou.app, *.sites.vm0.io on prod; *.sites.vm7.io on
     // preview)
-    if (explicitOrigin && url.isHttps && url.port == 443 && host != "files.sites.vm7.io") {
+    if (explicitOrigin && url.isHttps && url.port == 443 && host != PreviewFileHost) {
         val domains =
             if (TrustedPlatformUrls.isProductionOrigin(webOrigin)) {
-                listOf("okou.app", "sites.vm0.io")
+                listOf(ProductionSiteDomain, LegacySiteDomain)
             } else {
-                listOf("sites.vm7.io")
+                listOf(PreviewSiteDomain)
             }
         val domain = domains.firstOrNull { host.endsWith(".$it") }
         if (domain != null) {
             val slug = host.removeSuffix(".$domain")
             if (!hostedSiteSlugPattern.matches(slug)) return null
-            if (domain == "sites.vm0.io" || publishedSiteSlugPrefixes.any { slug.startsWith(it) }) {
+            if (!isEditableHostedSiteUrl(url, webOrigin)) {
                 val identity = url.withoutFragmentString()
                 return MessageArtifact.PublishedSite(
                     url = url,

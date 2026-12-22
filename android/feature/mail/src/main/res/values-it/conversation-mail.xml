@@ -1,6 +1,17 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="mail_review_draft">Bozza di email</string>
+    <string name="mail_review_allow_any_recipient">Consenti sempre per qualsiasi destinatario</string>
+    <string name="mail_review_allow_once">Consenti una volta</string>
+    <string name="mail_review_always_allow">Consenti sempre</string>
+    <string name="mail_review_allow_recipient">Consenti sempre solo per questo destinatario</string>
+    <string name="mail_review_allow_recipients">Consenti sempre solo per questi destinatari</string>
+    <string name="mail_review_deny_send">Non consentire</string>
+    <string name="mail_review_send_email">Vuoi consentire a Okou di inviare questa email tramite Gmail?</string>
+    <string name="mail_review_read_draft">Leggi una bozza di email</string>
+    <string name="mail_review_allow_draft">Consenti sempre a Okou di leggere le bozze di email</string>
+    <string name="mail_review_allow_owner">Consenti sempre l’accesso agli elementi di proprietà di questa persona</string>
+    <string name="mail_review_allow_owners">Consenti sempre l’accesso agli elementi di proprietà di queste persone</string>
     <string name="mail_review_batch">Gruppo di email</string>
     <string name="mail_review_no_subject">(Nessun oggetto)</string>
     <string name="mail_review_loading">Caricamento della bozza…</string>
@@ -32,6 +43,13 @@
         <item quantity="many">%d altri indirizzi respinti</item>
         <item quantity="other">%d altri indirizzi respinti</item>
     </plurals>
+    <string name="mail_review_gmail_attachments">Apri Gmail per vedere o scaricare gli allegati.</string>
+    <string name="mail_review_gmail_read">Verifica accesso</string>
+    <string name="mail_review_gmail_read_required">Google richiede la tua approvazione per mostrare questa email.</string>
+    <string name="mail_review_gmail_trash">Sposta nel cestino</string>
+    <string name="mail_review_gmail_trash_description">Google chiederà conferma prima di spostare ogni bozza di Gmail nel cestino. Le altre bozze selezionate verranno eliminate.</string>
+    <string name="mail_review_gmail_trash_unknown">Controlla in Gmail se la bozza è nel cestino. Non riprovare.</string>
+    <string name="mail_review_gmail_trashed">Spostata nel cestino</string>
     <string name="mail_review_deleted">Eliminata</string>
     <string name="mail_review_unavailable">Bozza non disponibile</string>
     <string name="mail_review_read_failed">Impossibile caricare questa bozza.</string>
@@ -64,6 +82,11 @@
         <item quantity="one">%d email</item>
         <item quantity="many">%d email</item>
         <item quantity="other">%d email</item>
+    </plurals>
+    <plurals name="mail_review_drafts_action">
+        <item quantity="one">Rivedi %d bozza</item>
+        <item quantity="many">Rivedi %d bozze</item>
+        <item quantity="other">Rivedi %d bozze</item>
     </plurals>
     <string name="mail_review_sent_email">Email inviata</string>
     <string name="mail_review_sent_detail_unavailable">I dettagli dell’email non sono disponibili.</string>

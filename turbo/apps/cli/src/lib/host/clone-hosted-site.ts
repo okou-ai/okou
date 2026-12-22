@@ -2,7 +2,10 @@ import { createHash } from "node:crypto";
 import { mkdir, writeFile } from "node:fs/promises";
 import { dirname, isAbsolute, relative, resolve, sep } from "node:path";
 
-import type { HostedSiteFilesResponse } from "@okouai/api-contracts/contracts/host";
+import type {
+  HostedSiteDownloadQuery,
+  HostedSiteFilesResponse,
+} from "@okouai/api-contracts/contracts/host";
 import { parseArtifactReference } from "@okouai/api-contracts/contracts/artifact-references";
 import { readHostedArtifactFiles } from "../api/domains/artifact-references";
 import { privateHostedDeploymentId } from "@okouai/core/private-hosted-artifact";
@@ -52,7 +55,10 @@ async function publicSlugFromSite(value: string): Promise<string> {
   return trimmed;
 }
 
-async function siteFilesFromSource(options: CloneHostedSiteOptions) {
+async function siteFilesFromSource(
+  options: CloneHostedSiteOptions,
+  expected: HostedSiteDownloadQuery = {},
+) {
   const source = options.site.trim();
   const reference = parseArtifactReference(source, await getPlatformOrigin());
   if (!reference) {
@@ -64,10 +70,12 @@ async function siteFilesFromSource(options: CloneHostedSiteOptions) {
         : source.includes(".")
           ? source
           : undefined,
+      expected,
     );
   }
   const site = await readHostedArtifactFiles(
     `${reference.hash}${reference.extension}`,
+    expected,
   );
   if (
     options.version !== undefined &&
@@ -129,8 +137,8 @@ function sha256(bytes: Buffer): string {
 async function downloadHostedFile(
   file: HostedSiteFilesResponse["files"][number],
   destination: string,
+  response: Response,
 ): Promise<void> {
-  const response = await fetch(file.downloadUrl);
   if (!response.ok) {
     throw new Error(
       `Failed to download ${file.path} (HTTP ${response.status})`,
@@ -150,6 +158,24 @@ async function downloadHostedFile(
   await writeFile(outputPath, bytes);
 }
 
+function manifestIdentity(site: HostedSiteFilesResponse): string {
+  return JSON.stringify(
+    [...site.files]
+      .sort((left, right) => {
+        return left.path.localeCompare(right.path);
+      })
+      .map((file) => {
+        return [
+          file.path,
+          file.size,
+          file.sha256,
+          file.contentType,
+          file.immutable,
+        ];
+      }),
+  );
+}
+
 function requireEmptyDirectory(destination: string): void {
   const dirStatus = checkDirectoryStatus(destination);
   if (dirStatus.exists && !dirStatus.empty) {
@@ -161,6 +187,9 @@ export async function downloadHostedSiteFiles(
   hostedSite: HostedSiteFilesResponse,
   destination: string,
   onProgress?: (progress: CloneHostedSiteProgress) => void,
+  renew?: (
+    expected: HostedSiteDownloadQuery,
+  ) => Promise<HostedSiteFilesResponse>,
 ): Promise<void> {
   requireEmptyDirectory(destination);
   for (const file of hostedSite.files) {
@@ -172,9 +201,56 @@ export async function downloadHostedSiteFiles(
   });
   await mkdir(destination, { recursive: true });
 
-  for (const file of hostedSite.files) {
+  let current = hostedSite;
+  let files = new Map(
+    current.files.map((file) => {
+      return [file.path, file];
+    }),
+  );
+  const identity = manifestIdentity(hostedSite);
+  const renewDownload = async () => {
+    if (!renew)
+      throw new Error("Download authorization expired; request a new download");
+    const renewed = await renew({
+      expectedDeploymentId: hostedSite.deploymentId,
+      expectedManifestHash: hostedSite.manifestHash,
+    });
+    if (
+      renewed.siteId !== hostedSite.siteId ||
+      renewed.deploymentId !== hostedSite.deploymentId ||
+      renewed.manifestHash !== hostedSite.manifestHash ||
+      manifestIdentity(renewed) !== identity
+    )
+      throw new Error(
+        "Hosted deployment or file manifest changed during download",
+      );
+    if (Date.parse(renewed.downloadExpiresAt) <= Date.now()) {
+      throw new Error("Renewed download authorization has expired");
+    }
+    current = renewed;
+    files = new Map(
+      renewed.files.map((file) => {
+        return [file.path, file];
+      }),
+    );
+  };
+  for (const original of hostedSite.files) {
+    if (Date.parse(current.downloadExpiresAt) <= Date.now() + 30_000) {
+      await renewDownload();
+    }
+    let file = files.get(original.path);
+    if (!file) throw new Error("Hosted file is missing from renewed download");
     onProgress?.({ phase: "downloading", path: file.path });
-    await downloadHostedFile(file, destination);
+    let response = await fetch(file.downloadUrl);
+    if (!response.ok && Date.parse(current.downloadExpiresAt) <= Date.now()) {
+      await response.body?.cancel();
+      await renewDownload();
+      file = files.get(original.path);
+      if (!file)
+        throw new Error("Hosted file is missing from renewed download");
+      response = await fetch(file.downloadUrl);
+    }
+    await downloadHostedFile(file, destination, response);
   }
 }
 
@@ -187,7 +263,14 @@ export async function cloneHostedSite(
   options.onProgress?.({ phase: "checking" });
   const hostedSite = await siteFilesFromSource(options);
   const destination = options.destination ?? hostedSite.publicSlug;
-  await downloadHostedSiteFiles(hostedSite, destination, options.onProgress);
+  await downloadHostedSiteFiles(
+    hostedSite,
+    destination,
+    options.onProgress,
+    (expected) => {
+      return siteFilesFromSource(options, expected);
+    },
+  );
 
   return {
     siteId: hostedSite.siteId,

@@ -17,19 +17,12 @@ import { http, HttpResponse } from "msw";
 import { server } from "../../../mocks/server";
 import { searchCommand } from "../search";
 import chalk from "chalk";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
-import {
-  authCodeMethod,
-  catalogItem,
-  stubConnectorCatalog,
-} from "../../__tests__/helpers/connector-catalog";
 import { stubConnectedConnectors } from "../../__tests__/helpers/connector-accounts";
 import type { BuiltinConnectorSearchItem } from "@okouai/api-contracts/contracts/connectors";
 import type { CustomConnectorResponse } from "@okouai/api-contracts/contracts/custom-connectors";
 import {
   customConnector,
   customMcpConnector,
-  stubCustomConnectors,
 } from "../../__tests__/helpers/custom-connectors";
 import {
   stubRunConnectorAccountInspection,
@@ -69,7 +62,6 @@ function customResult(
   };
 }
 
-const featuresUrl = "http://localhost:3000/api/feature-switches/enabled";
 const searchUrl = "http://localhost:3000/api/connectors/search";
 function stubSearch(
   connectors: BuiltinConnectorSearchItem[],
@@ -120,15 +112,7 @@ describe("okou connector search command", () => {
     searchCommand.setOptionValue("limit", undefined);
     searchCommand.setOptionValue("callbackPrompt", undefined);
     searchCommand.setOptionValue("json", false);
-    server.use(
-      http.get(featuresUrl, () => {
-        return HttpResponse.json({
-          enabled: [FeatureSwitchKey.OnDemandConnectorSkills],
-        });
-      }),
-      stubSearch([builtin("github")]),
-      stubConnectedConnectors([]),
-    );
+    server.use(stubSearch([builtin("github")]), stubConnectedConnectors([]));
   });
 
   afterEach(() => {
@@ -137,36 +121,6 @@ describe("okou connector search command", () => {
     mockConsoleError.mockClear();
     vi.unstubAllEnvs();
     rmSync(directory, { recursive: true, force: true });
-  });
-
-  it("keeps local catalog search and unrestricted limits when the beta is off", async () => {
-    server.use(
-      http.get(featuresUrl, () => {
-        return HttpResponse.json({ enabled: [] });
-      }),
-      stubConnectorCatalog([
-        catalogItem({
-          connectorSlug: "mercury",
-          authMethods: [authCodeMethod("oauth")],
-          tags: ["finance"],
-        }),
-      ]),
-      stubCustomConnectors([]),
-    );
-    await searchCommand.parseAsync([
-      "node",
-      "cli",
-      "finance",
-      "--limit",
-      "101",
-      "--json",
-    ]);
-    const output = mockConsoleLog.mock.calls.flat().join("\n");
-    expect(JSON.parse(output)).toMatchObject({
-      total: 1,
-      connectors: [{ slug: "mercury", score: 70 }],
-    });
-    expect(output).not.toContain("skillCommand");
   });
 
   describe("JSON output", () => {
@@ -270,7 +224,7 @@ describe("okou connector search command", () => {
     it("reports the exact reconnect-required Run account", async () => {
       const target = { kind: "builtin", connectorSlug: "github" } as const;
       vi.stubEnv("OKOU_CONNECTOR_ACCOUNT_CONTEXT_FILE", contextPath);
-      vi.stubEnv("OKOU_TOKEN", capturedRunToken(["connector:read"]));
+      vi.stubEnv("OKOU_TOKEN", capturedRunToken());
       writeRunConnectorAccountContext(contextPath, [
         { ...target, connectionId: RUN_CONNECTION_ID },
       ]);
@@ -330,7 +284,7 @@ describe("okou connector search command", () => {
       "metadata-unavailable",
     ] as const)("preserves the %s run state in JSON", async (state) => {
       vi.stubEnv("OKOU_CONNECTOR_ACCOUNT_CONTEXT_FILE", contextPath);
-      vi.stubEnv("OKOU_TOKEN", capturedRunToken(["connector:read"]));
+      vi.stubEnv("OKOU_TOKEN", capturedRunToken());
       if (state === "not-admitted") {
         writeRunConnectorAccountContext(contextPath, []);
       } else if (state === "context-unavailable") {
@@ -367,7 +321,7 @@ describe("okou connector search command", () => {
 
     it("preserves the callback URL and task inside the JSON action", async () => {
       vi.stubEnv("OKOU_CONNECTOR_ACCOUNT_CONTEXT_FILE", contextPath);
-      vi.stubEnv("OKOU_TOKEN", capturedRunToken(["connector:read"]));
+      vi.stubEnv("OKOU_TOKEN", capturedRunToken());
       vi.stubEnv("OKOU_CHAT_THREAD_ID", THREAD_UUID);
       writeRunConnectorAccountContext(contextPath, []);
 
@@ -414,11 +368,7 @@ describe("okou connector search command", () => {
 
       const lines = mockConsoleLog.mock.calls.flat() as string[];
       const output = lines.join("\n");
-      expect(output).not.toContain("No exact match");
       expect(output).toContain("Supported connector matches:");
-      expect(output).not.toContain("Showing top");
-      expect(output).not.toContain("AUTHORIZED FOR");
-      expect(output).not.toContain("LABEL");
       expect(output).toContain("SAVED ACCOUNTS");
       expect(output).toContain("ACCOUNT STATUS");
 
@@ -496,7 +446,6 @@ describe("okou connector search command", () => {
       const lines = mockConsoleLog.mock.calls.flat() as string[];
       const output = lines.join("\n");
       expect(output).toContain("Supported connector matches: 3.");
-      expect(output).not.toContain("Showing top");
       expect(findDataRows(lines)).toHaveLength(3);
     });
 
@@ -631,7 +580,7 @@ describe("okou connector search command", () => {
             : "/connectors";
           vi.stubEnv("OKOU_CHAT_THREAD_ID", THREAD_UUID);
           vi.stubEnv("OKOU_CONNECTOR_ACCOUNT_CONTEXT_FILE", contextPath);
-          vi.stubEnv("OKOU_TOKEN", capturedRunToken(["connector:read"]));
+          vi.stubEnv("OKOU_TOKEN", capturedRunToken());
           writeRunConnectorAccountContext(contextPath, [
             { ...target, connectionId: RUN_CONNECTION_ID },
           ]);
@@ -719,7 +668,7 @@ describe("okou connector search command", () => {
   describe("run account column", () => {
     it("renders the exact reconnect-required run account independently of saved-account directory membership", async () => {
       vi.stubEnv("OKOU_CONNECTOR_ACCOUNT_CONTEXT_FILE", contextPath);
-      vi.stubEnv("OKOU_TOKEN", capturedRunToken(["connector:read"]));
+      vi.stubEnv("OKOU_TOKEN", capturedRunToken());
       writeRunConnectorAccountContext(contextPath, [
         {
           kind: "builtin",
@@ -764,7 +713,7 @@ describe("okou connector search command", () => {
     it("matches a custom run account by custom connector ID", async () => {
       const definition = customConnector({});
       vi.stubEnv("OKOU_CONNECTOR_ACCOUNT_CONTEXT_FILE", contextPath);
-      vi.stubEnv("OKOU_TOKEN", capturedRunToken(["connector:read"]));
+      vi.stubEnv("OKOU_TOKEN", capturedRunToken());
       writeRunConnectorAccountContext(contextPath, [
         {
           kind: "custom",
@@ -804,7 +753,7 @@ describe("okou connector search command", () => {
 
     it("reports Run availability separately from skill downloads", async () => {
       vi.stubEnv("OKOU_CONNECTOR_ACCOUNT_CONTEXT_FILE", contextPath);
-      vi.stubEnv("OKOU_TOKEN", capturedRunToken(["connector:read"]));
+      vi.stubEnv("OKOU_TOKEN", capturedRunToken());
       writeRunConnectorAccountContext(contextPath, [
         {
           kind: "builtin",
@@ -876,7 +825,7 @@ describe("okou connector search command", () => {
 
     it("retains a deleted exact ID and fails closed for missing legacy context", async () => {
       vi.stubEnv("OKOU_CONNECTOR_ACCOUNT_CONTEXT_FILE", contextPath);
-      vi.stubEnv("OKOU_TOKEN", capturedRunToken(["connector:read"]));
+      vi.stubEnv("OKOU_TOKEN", capturedRunToken());
       writeRunConnectorAccountContext(contextPath, [
         {
           kind: "builtin",
@@ -916,7 +865,7 @@ describe("okou connector search command", () => {
   describe("connection guidance", () => {
     beforeEach(() => {
       vi.stubEnv("OKOU_CONNECTOR_ACCOUNT_CONTEXT_FILE", contextPath);
-      vi.stubEnv("OKOU_TOKEN", capturedRunToken(["connector:read"]));
+      vi.stubEnv("OKOU_TOKEN", capturedRunToken());
       vi.stubEnv("OKOU_CHAT_THREAD_ID", THREAD_UUID);
       writeRunConnectorAccountContext(contextPath, []);
       server.use(

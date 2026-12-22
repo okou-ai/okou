@@ -18,7 +18,6 @@ interface SystemPromptVariables {
   readonly integrationContext?: string;
   readonly platform?: string;
   readonly computerUseContext?: string;
-  readonly connectors?: string;
   readonly codexImageUpload?: string;
   readonly builtInImageModel?: string;
   readonly antigravityRuntimeOverrides?: string;
@@ -143,7 +142,6 @@ export function renderRunPrompts(
       variables.userIdentity,
       surfaceInstructions(surface, variables.platform, mcpOnly),
       variables.computerUseContext,
-      variables.connectors,
       variables.codexImageUpload,
       variables.builtInImageModel,
       variables.antigravityRuntimeOverrides,

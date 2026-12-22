@@ -9,10 +9,12 @@ import ai.okou.android.chat.ConversationHistoryModel
 import ai.okou.android.chat.LocalConversationActionCards
 import ai.okou.android.chat.LocalConversationMermaidRenderer
 import ai.okou.android.chat.LocalMarkdownHtmlPreview
+import ai.okou.android.chat.LocalWorkflowRecapCatalog
 import ai.okou.android.chat.MarkdownHtmlPreviewHost
 import ai.okou.android.chat.deleteWorkspaceProject
 import ai.okou.android.chat.observeComposerWorkflowOutsidePress
 import ai.okou.android.chat.startChatWebView
+import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.feature.settings.R as SettingsR
 import ai.okou.android.settings.OpenSourceLicenseDetail
 import ai.okou.android.settings.OpenSourceLicensesList
@@ -54,7 +56,7 @@ internal fun settingsTitle(destination: SettingsDestination, licenseName: String
             stringResource(SettingsR.string.settings_credit_balance)
         SettingsDestination.MemberCreditBalances ->
             stringResource(SettingsR.string.settings_credit_member_balances)
-        SettingsDestination.CreditUsage -> stringResource(SettingsR.string.settings_credit_usage)
+        SettingsDestination.CreditUsage -> stringResource(UiR.string.okou_credit_usage)
         SettingsDestination.ProactiveServices ->
             stringResource(SettingsR.string.settings_proactive_services)
         SettingsDestination.BuiltInTools -> stringResource(SettingsR.string.settings_built_in_tools)
@@ -302,6 +304,7 @@ internal fun WorkspaceScaffoldHost(
     CompositionLocalProvider(
         LocalConversationMermaidRenderer provides models.mermaidRenderer,
         LocalMarkdownHtmlPreview provides markdownHtmlPreview,
+        LocalWorkflowRecapCatalog provides models.connectors?.uiState,
     ) {
         Scaffold(
             modifier = Modifier.fillMaxSize().observeComposerWorkflowOutsidePress(workflowOverlay),
@@ -362,7 +365,9 @@ internal fun WorkspaceOverlayHost(
     if (composer != null) {
         ConversationForkHost(
             composer,
-            session.forkSource?.takeIf { it.id == visibleConversationId },
+            session.actionableThread?.takeIf {
+                session.forkReady && session.activeShare == null && it.id == visibleConversationId
+            },
             models.projectsState.value,
             models.defaultModel,
             state.attachmentPicker,

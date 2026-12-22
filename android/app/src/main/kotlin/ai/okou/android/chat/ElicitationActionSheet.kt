@@ -45,14 +45,9 @@ internal fun ElicitationActionSheet(
     val locked = entry == FollowupState.Sending
     val submit = stringResource(R.string.elicitation_submit)
     val submitting = stringResource(UiR.string.okou_action_submitting)
-    val questionLabels =
-        ChatQuestionAnswerLabels(
-            yes = stringResource(R.string.elicitation_yes),
-            no = stringResource(R.string.elicitation_no),
-            skipped = stringResource(R.string.elicitation_skipped),
-        )
+    val questionLabels = chatAnswerLabels()
     SettingsSheet(
-        title = payload.title ?: stringResource(R.string.elicitation_title),
+        title = payload.title ?: stringResource(R.string.elicitation_answer),
         onDismiss = onDismiss,
         modifier = Modifier.testTag("elicitation-action-sheet"),
         contentKey = request.resourceKey,

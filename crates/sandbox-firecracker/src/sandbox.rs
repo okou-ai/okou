@@ -4776,34 +4776,28 @@ async fn park_inner_with_guest_and_handoff<'observer>(
 
     *is_parked = true;
     match &outcome {
-        PhysicalParkOutcome::Handoff(_) | PhysicalParkOutcome::Terminal => {
+        PhysicalParkOutcome::Handoff(_)
+        | PhysicalParkOutcome::Terminal
+        | PhysicalParkOutcome::Idle(SandboxParkOutcome::NonReusable(_)) => {
             info!(id = %log_id, "sandbox park transition completed");
         }
-        PhysicalParkOutcome::Idle(_) if reclaim_memory => {
+        PhysicalParkOutcome::Idle(park) if reclaim_memory => {
             info!(
                 id = %log_id,
                 target_mib = target,
-                admission_action = physical_park_admission_action(&outcome),
+                admission_action = park_admission_action(park),
                 "sandbox parked (balloon settled, vCPUs paused)"
             );
         }
-        PhysicalParkOutcome::Idle(_) => {
+        PhysicalParkOutcome::Idle(park) => {
             info!(
                 id = %log_id,
-                admission_action = physical_park_admission_action(&outcome),
+                admission_action = park_admission_action(park),
                 "sandbox parked (vCPUs paused, balloon skipped)"
             );
         }
     }
     (events, Ok(outcome))
-}
-
-fn physical_park_admission_action(outcome: &PhysicalParkOutcome) -> &'static str {
-    match outcome {
-        PhysicalParkOutcome::Idle(outcome) => park_admission_action(outcome),
-        PhysicalParkOutcome::Handoff(_) => "exact_handoff",
-        PhysicalParkOutcome::Terminal => "terminal_cleanup",
-    }
 }
 
 async fn park_inner_with_guest<'observer>(
