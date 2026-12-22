@@ -90,8 +90,8 @@ import { recordTemplateUsage } from "../../lib/template-usage-log";
 
 import { monotonicNow, now, nowDate, nowDateSql } from "../../lib/time";
 import {
-  publishChatIndicatorsChangedSafely,
-  publishThreadListChanged,
+  publishChatIndicatorsChangedSafely$,
+  publishThreadListChanged$,
 } from "../external/realtime";
 
 import { getOfficialTelegramBotConfig } from "../external/telegram-official";
@@ -742,7 +742,7 @@ export function createThreadClaimRunObjects(
         signal,
       );
       signal.throwIfAborted();
-      await publishThreadListChanged({
+      await set(publishThreadListChanged$, {
         userId: head.userId,
         orgId: head.orgId,
       });
@@ -2510,11 +2510,11 @@ export function createThreadClaimRunObjects(
   );
 
   const publishPendingRun$ = command(
-    async (_context, pending: PendingClaimRun, signal: AbortSignal) => {
+    async ({ set }, pending: PendingClaimRun, signal: AbortSignal) => {
       signal.throwIfAborted();
       if (!pending.threadHidden) {
         // The committed pending Run is the active indicator's only start edge.
-        await publishChatIndicatorsChangedSafely({
+        await set(publishChatIndicatorsChangedSafely$, {
           userId: pending.head.userId,
           orgId: pending.head.orgId,
         });

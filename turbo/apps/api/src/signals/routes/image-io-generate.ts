@@ -23,7 +23,7 @@ import { logger } from "../../lib/log";
 import type { RouteEntry } from "../route-entry";
 import { env } from "../../lib/env";
 import { db$ } from "../external/db";
-import { createBuiltInGenerationRealtimeSubscription } from "../external/realtime";
+import { createBuiltInGenerationRealtimeSubscription$ } from "../external/realtime";
 import { checkBillableOperationCredits$ } from "../services/billable-operation-admission.service";
 import {
   getMissingImagePricing,
@@ -337,7 +337,8 @@ const postImageInner$ = command(async ({ get, set }, signal: AbortSignal) => {
   }
 
   const generationId = randomUUID();
-  const realtime = await createBuiltInGenerationRealtimeSubscription(
+  const realtime = await set(
+    createBuiltInGenerationRealtimeSubscription$,
     auth,
     generationId,
   );

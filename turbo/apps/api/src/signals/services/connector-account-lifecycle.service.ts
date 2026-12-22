@@ -1,4 +1,4 @@
-import { publishCustomConnectorChanged } from "./connector-client-invalidation.service";
+import { publishCustomConnectorChanged$ } from "./connector-client-invalidation.service";
 import { customConnectorVisibleTo } from "./custom-connector-access";
 import { connectorAccountAuditSql } from "./audit-event-sql";
 import { Buffer } from "node:buffer";
@@ -852,7 +852,11 @@ export const renameConnectorAccount$ = command(
           connectorAccountAuditSql("account.renamed").as("audit_event_id"),
       });
     if (updated && args.target.kind === "custom") {
-      await publishCustomConnectorChanged(args, args.target.customConnectorId);
+      await set(
+        publishCustomConnectorChanged$,
+        args,
+        args.target.customConnectorId,
+      );
     }
     return updated?.updatedAt ?? null;
   },
@@ -1138,7 +1142,11 @@ const publishConnectorDefault$ = command(
       throw new Error("Connector default update returned no timestamp");
     }
     if (args.target.kind === "custom") {
-      await publishCustomConnectorChanged(args, args.target.customConnectorId);
+      await set(
+        publishCustomConnectorChanged$,
+        args,
+        args.target.customConnectorId,
+      );
     }
     return updated.updatedAt;
   },

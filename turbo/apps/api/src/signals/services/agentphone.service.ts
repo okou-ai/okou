@@ -37,8 +37,8 @@ import {
 import { db$, writeDb$ } from "../external/db";
 import { clerk$, isClerkResourceNotFound } from "../external/clerk";
 import {
-  publishPersonalRewardsChanged,
-  publishMemberSignal,
+  publishPersonalRewardsChanged$,
+  publishMemberSignal$,
 } from "../external/realtime";
 import { safeUrlParse, settle, tapError } from "../utils";
 import {
@@ -944,7 +944,7 @@ const disconnectAgentPhoneUserLink$ = command(
     const links = agentPhoneUserLinksForChannel(args.channel);
     await set(writeDb$).delete(links).where(eq(links.id, args.userLink.id));
     signal.throwIfAborted();
-    await publishAgentPhoneUserChanged(args.userLink);
+    await set(publishAgentPhoneUserChanged$, args.userLink);
     signal.throwIfAborted();
   },
 );
@@ -1384,18 +1384,28 @@ export const handleAgentPhoneMessage$ = command(
   },
 );
 
-export async function publishAgentPhoneUserChanged(owner: {
-  readonly userId: string;
-  readonly orgId: string;
-}): Promise<void> {
-  await publishMemberSignal(owner, "agentphone:changed");
-}
+export const publishAgentPhoneUserChanged$ = command(
+  async (
+    { set },
+    owner: {
+      readonly userId: string;
+      readonly orgId: string;
+    },
+  ): Promise<void> => {
+    await set(publishMemberSignal$, owner, "agentphone:changed");
+  },
+);
 
 /** A new link may also have completed the Get started iMessage quest. */
-export async function publishAgentPhoneUserLinked(owner: {
-  readonly userId: string;
-  readonly orgId: string;
-}): Promise<void> {
-  await publishAgentPhoneUserChanged(owner);
-  await publishPersonalRewardsChanged(owner.userId);
-}
+export const publishAgentPhoneUserLinked$ = command(
+  async (
+    { set },
+    owner: {
+      readonly userId: string;
+      readonly orgId: string;
+    },
+  ): Promise<void> => {
+    await set(publishAgentPhoneUserChanged$, owner);
+    await set(publishPersonalRewardsChanged$, owner.userId);
+  },
+);

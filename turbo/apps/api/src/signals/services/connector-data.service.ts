@@ -86,7 +86,7 @@ import {
   connectorRuntimeSlugSelectionFromRows,
   connectorRuntimeSlugSelectionReadPlan,
 } from "./connector-catalog-slug-source.service";
-import { publishBuiltinConnectorInvalidationAfterCommit } from "./connector-client-invalidation.service";
+import { publishBuiltinConnectorInvalidationAfterCommit$ } from "./connector-client-invalidation.service";
 import {
   resolveConnectorConnectionMutation$,
   type ConnectorConnectionMutationArgs,
@@ -406,59 +406,64 @@ function throwCapturedAbort(error: unknown): void {
   }
 }
 
-async function finalizeConnectorStateChangeAfterCommit(
-  args: {
-    readonly orgId: string;
-    readonly userId: string;
-    readonly connectorSlug: ConnectorSlug;
-    readonly pendingTokenRevoke: PendingBuiltinConnectorTokenRevoke | null;
-    readonly postCommitAbort: unknown;
-  },
-  signal: AbortSignal,
-): Promise<void> {
-  let postCommitAbort = args.postCommitAbort;
-  if (args.pendingTokenRevoke) {
-    const pending = args.pendingTokenRevoke;
-    // Provider revocation is best-effort; local cleanup still owns visible state.
-    const revoked = await settleIncludingAbort(
-      bestEffort(
-        revokeConnectorAuthMethodAccessTokenWithMethod(
-          {
-            connectorSlug: pending.runtimeMethod.connectorSlug,
-            authMethodId: pending.runtimeMethod.authMethodId,
-            method: pending.runtimeMethod.method,
-            readEnv: optionalEnv,
-            loadInputs: () => {
-              return decryptConnectorRevokeInputs({
-                encryptedInputs: pending.encryptedInputs,
-                featureSwitchContext: pending.featureSwitchContext,
-              });
-            },
-          },
-          signal,
-        ),
-      ),
-    );
-    if (!revoked.ok) {
-      postCommitAbort ??= revoked.error;
-    }
-    if (signal.aborted) {
-      postCommitAbort ??= signal.reason;
-    }
-  }
-
-  await publishBuiltinConnectorInvalidationAfterCommit(
-    {
-      orgId: args.orgId,
-      userId: args.userId,
-      connectorSlug: args.connectorSlug,
-      ...(postCommitAbort === null
-        ? {}
-        : { previouslyCapturedAbort: { reason: postCommitAbort } }),
+const finalizeConnectorStateChangeAfterCommit$ = command(
+  async (
+    { set },
+    args: {
+      readonly orgId: string;
+      readonly userId: string;
+      readonly connectorSlug: ConnectorSlug;
+      readonly pendingTokenRevoke: PendingBuiltinConnectorTokenRevoke | null;
+      readonly postCommitAbort: unknown;
     },
-    signal,
-  );
-}
+    signal: AbortSignal,
+  ): Promise<void> => {
+    let postCommitAbort = args.postCommitAbort;
+    if (args.pendingTokenRevoke) {
+      const pending = args.pendingTokenRevoke;
+      // Provider revocation is best-effort; local cleanup still owns visible state.
+      // eslint-disable-next-line api/signal-check-await -- Capture the abort and still notify clients about the committed change.
+      const revoked = await settleIncludingAbort(
+        bestEffort(
+          revokeConnectorAuthMethodAccessTokenWithMethod(
+            {
+              connectorSlug: pending.runtimeMethod.connectorSlug,
+              authMethodId: pending.runtimeMethod.authMethodId,
+              method: pending.runtimeMethod.method,
+              readEnv: optionalEnv,
+              loadInputs: () => {
+                return decryptConnectorRevokeInputs({
+                  encryptedInputs: pending.encryptedInputs,
+                  featureSwitchContext: pending.featureSwitchContext,
+                });
+              },
+            },
+            signal,
+          ),
+        ),
+      );
+      if (!revoked.ok) {
+        postCommitAbort ??= revoked.error;
+      }
+      if (signal.aborted) {
+        postCommitAbort ??= signal.reason;
+      }
+    }
+
+    await set(
+      publishBuiltinConnectorInvalidationAfterCommit$,
+      {
+        orgId: args.orgId,
+        userId: args.userId,
+        connectorSlug: args.connectorSlug,
+        ...(postCommitAbort === null
+          ? {}
+          : { previouslyCapturedAbort: { reason: postCommitAbort } }),
+      },
+      signal,
+    );
+  },
+);
 function prepareManualGrantConnect(
   runtimeMethod: ConnectorRuntimeMethod,
   values: Readonly<Record<string, string>>,
@@ -922,7 +927,8 @@ export const deleteBuiltinConnectorAccountAndPublish$ = command(
         return stopPreparedGoogleFormsWatches(formsCleanup, signal);
       }, signal);
     }
-    await finalizeConnectorStateChangeAfterCommit(
+    await set(
+      finalizeConnectorStateChangeAfterCommit$,
       {
         orgId: args.orgId,
         userId: args.userId,
@@ -1185,7 +1191,8 @@ const completeLocalBuiltinConnection$ = command(
     if (committed.status !== "connected") {
       return committed;
     }
-    await finalizeConnectorStateChangeAfterCommit(
+    await set(
+      finalizeConnectorStateChangeAfterCommit$,
       {
         orgId: args.orgId,
         userId: args.userId,
@@ -1839,7 +1846,8 @@ export const finalizeBuiltinConnectorTokenConnection$ = command(
         signal,
       );
     postCommitAbort ??= automationCleanupAbort;
-    await finalizeConnectorStateChangeAfterCommit(
+    await set(
+      finalizeConnectorStateChangeAfterCommit$,
       {
         orgId: prepared.orgId,
         userId: prepared.userId,

@@ -4,7 +4,7 @@ import { and, asc, eq } from "drizzle-orm";
 import { recordBillingOperationTimings } from "../external/sandbox-op-log";
 import { writeDb$ } from "../external/db";
 import { visibleChatBroadcastTargets$ } from "./chat-event-publication.service";
-import { publishChatDatabaseSignal } from "../external/realtime";
+import { publishChatDatabaseSignal$ } from "../external/realtime";
 import { logger } from "../../lib/log";
 import { safeSync, tapError } from "../utils";
 import { enqueueCreditLowBalanceAlert$ } from "./credit-low-balance-alert.service";
@@ -29,7 +29,8 @@ export const publishVisibleChatUsage$ = command(
       signal,
     );
     for (const target of visible) {
-      await publishChatDatabaseSignal(
+      await set(
+        publishChatDatabaseSignal$,
         { userId: target.userId, orgId },
         `chatThreadUsageChanged:${target.threadId}`,
       );

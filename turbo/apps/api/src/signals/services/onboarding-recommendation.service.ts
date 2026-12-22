@@ -32,7 +32,7 @@ import { optionalEnv } from "../../lib/env";
 import { logger } from "../../lib/log";
 import { nowDate } from "../../lib/time";
 import { db$, writeDb$ } from "../external/db";
-import { publishOnboardingRecommendationChangedSafely } from "../external/realtime";
+import { publishOnboardingRecommendationChangedSafely$ } from "../external/realtime";
 import { OPENROUTER_TEXT_MODEL } from "../external/openrouter-models";
 import {
   generateOpenRouterText,
@@ -749,7 +749,7 @@ const settleJobAttempt$ = command(
     );
     signal.throwIfAborted();
     if (attempt.ok) {
-      await publishOnboardingRecommendationChangedSafely(job);
+      await set(publishOnboardingRecommendationChangedSafely$, job);
       signal.throwIfAborted();
       return;
     }
@@ -766,7 +766,7 @@ const settleJobAttempt$ = command(
     );
     signal.throwIfAborted();
     persistenceSignal.throwIfAborted();
-    await publishOnboardingRecommendationChangedSafely(job);
+    await set(publishOnboardingRecommendationChangedSafely$, job);
     signal.throwIfAborted();
   },
 );

@@ -12,8 +12,8 @@ import { env } from "../../lib/env";
 import { logger } from "../../lib/log";
 import { settle } from "../utils";
 import {
-  publishChatThreadDetailChangedSafely,
-  publishThreadListChanged,
+  publishChatThreadDetailChangedSafely$,
+  publishThreadListChanged$,
 } from "../external/realtime";
 import { getMemberRoleAndUpdateCache$ } from "./auth.service";
 import { memberModelRouteContextFromAccounts } from "./effective-model-route.service";
@@ -303,9 +303,9 @@ export const saveIntegrationModelChoice$ = command(
     if (result.kind !== "ok") {
       return { message: MODEL_RECOVERY_STALE, input: null };
     }
-    await publishChatThreadDetailChangedSafely(args, recovery.threadId);
+    await set(publishChatThreadDetailChangedSafely$, args, recovery.threadId);
     signal.throwIfAborted();
-    await publishThreadListChanged({
+    await set(publishThreadListChanged$, {
       userId: args.userId,
       orgId: args.orgId,
     });

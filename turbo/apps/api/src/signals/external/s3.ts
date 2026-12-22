@@ -1784,6 +1784,34 @@ async function writeObject(
   return result.ETag;
 }
 
+/** Write plain request data using the adapter's existing bucket clients. */
+export const putS3Object$ = command(
+  async (
+    { get },
+    args: PutS3ObjectArgs,
+    signal?: AbortSignal,
+  ): Promise<void> => {
+    const registryBucket = publicArtifactWriteRegistrationBucket(
+      args.bucket,
+      args,
+    );
+    if (registryBucket !== null) {
+      await registerLegacyArtifactWrite(
+        get(hostedSitesS3Client$),
+        registryBucket,
+        args,
+        signal,
+      );
+    }
+    const client$ = s3ClientForBucket(args.bucket);
+    await writeObject(
+      writableBucket(client$, args) ?? get(client$),
+      args,
+      signal,
+    );
+  },
+);
+
 function isAbortSignal(value: unknown): value is AbortSignal {
   return (
     typeof value === "object" &&

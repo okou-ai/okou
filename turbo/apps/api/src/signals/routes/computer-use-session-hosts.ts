@@ -38,8 +38,8 @@ import {
 import { authorization$, setResHeader$ } from "../context/hono";
 import { clerkRateLimit, clerkReadUnavailable } from "../external/clerk";
 import {
-  createComputerUseHostRealtimeToken,
-  publishRequiredComputerUpdateSafely,
+  createComputerUseHostRealtimeToken$,
+  publishRequiredComputerUpdateSafely$,
 } from "../external/realtime";
 import {
   isNodeHostCredential,
@@ -544,14 +544,18 @@ const realtimeTokenHandlers = generationHandlers(
     if (!host) {
       return invalidConnection;
     }
-    const token = await createComputerUseHostRealtimeToken(authority, signal);
+    const token = await set(
+      createComputerUseHostRealtimeToken$,
+      authority,
+      signal,
+    );
     // An idle host can renew its presence indefinitely without a state change.
     // Keep its subscription alive to deliver the update on this generation.
     if (
       host.supportedCapabilities.includes(REMOTE_UPDATE_CAPABILITY) &&
       requiredHostUpgrade(host)
     ) {
-      publishRequiredComputerUpdateSafely(authority);
+      set(publishRequiredComputerUpdateSafely$, authority);
     }
     return { status: 200 as const, body: token };
   },

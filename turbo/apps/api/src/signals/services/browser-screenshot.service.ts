@@ -11,7 +11,7 @@ import { boolean, object } from "zod";
 import { parseRawRows } from "../../lib/db-raw-rows";
 import { logger } from "../../lib/log";
 import { db$, writeDb$ } from "../external/db";
-import { publishBrowserSessionChangedSafely } from "../external/realtime";
+import { publishBrowserSessionChangedSafely$ } from "../external/realtime";
 import { now, nowDate } from "../../lib/time";
 import { flushAxiom, getDatasetName, ingestToAxiom } from "../external/axiom";
 import { putImmutableS3Object } from "../external/s3";
@@ -362,7 +362,7 @@ export const captureAndStoreBrowserScreenshot$ = command(
 
         // Persistence is the success boundary; a deadline after commit must
         // not turn an available preview into a failed capture metric.
-        await publishBrowserSessionChangedSafely(browser, {
+        await set(publishBrowserSessionChangedSafely$, browser, {
           threadId: browser.chatThreadId,
         });
         return true;

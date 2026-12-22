@@ -32,8 +32,8 @@ import {
   storeOutboundAgentPhoneMessage$,
 } from "../services/agentphone-shared.service";
 import {
-  publishAgentPhoneUserChanged,
-  publishAgentPhoneUserLinked,
+  publishAgentPhoneUserChanged$,
+  publishAgentPhoneUserLinked$,
   verifyAgentPhoneConnectSignature,
 } from "../services/agentphone.service";
 import { sendAgentPhoneConnectedMessages$ } from "../services/agentphone-connected-messages.service";
@@ -202,7 +202,7 @@ const connectWhatsapp$ = command(async ({ get, set }, signal: AbortSignal) => {
         : "This WhatsApp account or workspace is already connected. Disconnect it first, or confirm the number you want to replace.",
     );
   }
-  await publishAgentPhoneUserLinked(auth);
+  await set(publishAgentPhoneUserLinked$, auth);
   signal.throwIfAborted();
   await tapError(
     set(
@@ -284,7 +284,7 @@ const unlink$ = command(async ({ get, set }, signal: AbortSignal) => {
       ),
     );
   signal.throwIfAborted();
-  await publishAgentPhoneUserChanged(auth);
+  await set(publishAgentPhoneUserChanged$, auth);
   signal.throwIfAborted();
   return { status: 204 as const, body: undefined };
 });

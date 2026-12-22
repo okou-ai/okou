@@ -1,4 +1,4 @@
-import { publishAgentSuggestionsChangedSafely } from "../external/realtime";
+import { publishAgentSuggestionsChangedSafely$ } from "../external/realtime";
 import {
   inFlightScheduleAdvanceCondition,
   inFlightScheduleAdvanceValues,
@@ -168,7 +168,7 @@ const settleUnjournaledWorkflowAutomationCallback$ = command(
       signal,
     );
     if (committed && !committed.enabled && feedEvent) {
-      await publishAgentSuggestionsChangedSafely(feedEvent);
+      await set(publishAgentSuggestionsChangedSafely$, feedEvent);
     }
     return committed !== null
       ? { success: true }

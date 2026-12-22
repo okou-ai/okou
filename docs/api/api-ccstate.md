@@ -238,9 +238,15 @@ I/O belongs to the request that started it.
 - When losing a copy only costs a repeated read or a repeated cosmetic call,
   keep no copy.
 
-Clients, fixed configuration, values derived only from code, and test controls
-may stay in module state. `api/no-cross-request-state` requires each one to be
-listed by name in `apps/api/eslint.config.mjs`.
+Fixed configuration, values derived only from code, test controls, and clients
+that hold nothing but configuration may stay in module state.
+`api/no-cross-request-state` requires each one to be listed by name in
+`apps/api/eslint.config.mjs`.
+
+An SDK client that remembers what it was called with is request data. Create it
+in a `computed`, so it lives and ends with the request store. The Ably client in
+`external/realtime.ts` is one: it keeps every channel it touched, and channel
+names carry user, organization and Run ids.
 
 ### 7. Cancellation
 

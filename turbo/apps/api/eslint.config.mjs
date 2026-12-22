@@ -84,7 +84,6 @@ const crossRequestStateOwners = {
     "completeVoiceUploadSchemas",
     "getVoicePlaybackUrlSchemas",
   ],
-  "src/signals/external/realtime.ts": ["ablyClient", "rewardProjectionClient"],
   "src/signals/external/s3.ts": ["contentBundleSigning"],
   "src/signals/external/sandbox-op-log.ts": ["telemetryAxiomClient"],
   "src/signals/external/stripe-client.ts": [

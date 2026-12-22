@@ -38,7 +38,7 @@ import { isUniqueViolation, safeSqlStateCode } from "../../lib/pg-errors";
 import { nowDate } from "../../lib/time";
 import { alias, QueryBuilder, type AnyPgColumn } from "drizzle-orm/pg-core";
 import { db$, writeDb$ } from "../external/db";
-import { publishPersonalModelProvidersChangedSafely } from "../external/realtime";
+import { publishPersonalModelProvidersChangedSafely$ } from "../external/realtime";
 import { settle } from "../utils";
 import { fetchClaudeCodeProfileMetadata } from "./claude-code-profile.service";
 import {
@@ -980,7 +980,7 @@ export const upsertPersonalModelProviderAccount$ = command(
     );
     signal.throwIfAborted();
     if (!("status" in result)) {
-      await publishPersonalModelProvidersChangedSafely(args);
+      await set(publishPersonalModelProvidersChangedSafely$, args);
       signal.throwIfAborted();
     }
     return result;
@@ -1144,7 +1144,7 @@ export const activatePersonalModelProviderAccount$ = command(
       return conflict(ACCOUNT_CONFLICT_MESSAGE);
     }
     const result = accountResponse(account);
-    await publishPersonalModelProvidersChangedSafely(args);
+    await set(publishPersonalModelProvidersChangedSafely$, args);
     signal.throwIfAborted();
     return result;
   },

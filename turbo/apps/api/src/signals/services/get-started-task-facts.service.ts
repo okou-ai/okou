@@ -9,7 +9,7 @@ import { object } from "zod";
 import { parseRawRows } from "../../lib/db-raw-rows";
 import { getStartedTaskSourceEventSchema } from "../../lib/get-started-task-events";
 import { writeDb$ } from "../external/db";
-import { publishGetStartedProgressChanged } from "../external/realtime";
+import { publishGetStartedProgressChanged$ } from "../external/realtime";
 import { settle } from "../utils";
 import { LEGACY_TASK_EVENT_JOB_KIND } from "./legacy-task-job-kinds";
 
@@ -61,7 +61,8 @@ export const refreshGetStartedTask$ = command(
     const event = row.input;
     const orgReward = event.type === "slack.oauth-authorized";
     await settle(
-      publishGetStartedProgressChanged(
+      set(
+        publishGetStartedProgressChanged$,
         {
           orgId: event.orgId,
           rewardTarget: orgReward ? "org" : "user",

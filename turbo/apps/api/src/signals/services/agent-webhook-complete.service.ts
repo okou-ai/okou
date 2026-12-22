@@ -25,7 +25,7 @@ import { logger } from "../../lib/log";
 import { now, nowDate } from "../../lib/time";
 import type { SandboxAuth } from "../../types/auth";
 import { db$, writeDb$ } from "../external/db";
-import { publishDesktopShellAuthorizationChangedSafely } from "../external/realtime";
+import { publishDesktopShellAuthorizationChangedSafely$ } from "../external/realtime";
 import { recordSandboxOperation } from "../external/sandbox-op-log";
 import { recordRunCompletionSnapshot } from "./run-context-snapshot.service";
 import { tapError } from "../utils";
@@ -586,7 +586,7 @@ export const dispatchCompleteSideEffectsCore$ = command(
           ? input
           : undefined;
     if (approvalOwner) {
-      await publishDesktopShellAuthorizationChangedSafely({
+      await set(publishDesktopShellAuthorizationChangedSafely$, {
         userId: approvalOwner.userId,
         orgId: input.orgId,
       });

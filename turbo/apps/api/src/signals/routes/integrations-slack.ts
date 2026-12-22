@@ -29,8 +29,8 @@ import {
 import { createSlackClient } from "../external/slack-message-client";
 import { writeDb$ } from "../external/db";
 import {
-  publishMemberSignal,
-  publishMembersSignal,
+  publishMemberSignal$,
+  publishMembersSignal$,
 } from "../external/realtime";
 import { decryptPersistentSecretValue } from "../services/crypto.utils";
 import { loadUserFeatureSwitchContext$ } from "../services/feature-switches.service";
@@ -193,7 +193,7 @@ const uninstallSlackIntegration$ = command(
           signal,
         );
       } else {
-        await publishMembersSignal(orgId, userIds, "slack:changed");
+        await set(publishMembersSignal$, orgId, userIds, "slack:changed");
       }
     }
     signal.throwIfAborted();
@@ -230,7 +230,7 @@ const disconnectSlackIntegration$ = command(
         ),
       );
     signal.throwIfAborted();
-    await publishMemberSignal(args, "slack:changed");
+    await set(publishMemberSignal$, args, "slack:changed");
     signal.throwIfAborted();
     return { status: 200 as const, body: { ok: true } };
   },

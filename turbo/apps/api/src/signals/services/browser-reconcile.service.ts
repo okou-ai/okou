@@ -38,7 +38,7 @@ import {
   type BrowserPublicAuthority,
 } from "./browser-owner.service";
 import { db$, writeDb$ } from "../external/db";
-import { publishBrowserSessionChangedSafely } from "../external/realtime";
+import { publishBrowserSessionChangedSafely$ } from "../external/realtime";
 import { joinAll, settleIncludingAbort } from "../utils";
 import {
   BrowserUseCdpCommandError,
@@ -622,7 +622,7 @@ const retireBrowserWindow$ = command(
     });
     if (target.threadId !== null) {
       progress.phase = "publish-window-change";
-      await publishBrowserSessionChangedSafely(profile, {
+      await set(publishBrowserSessionChangedSafely$, profile, {
         threadId: current.chatThreadId,
         ...(target.operationId ? { operationId: target.operationId } : {}),
       });
@@ -825,7 +825,7 @@ export const stopBrowserForRestart$ = command(
         claim.value.flatMap(({ restart_closing: window }) => {
           return window
             ? [
-                publishBrowserSessionChangedSafely(owner, {
+                set(publishBrowserSessionChangedSafely$, owner, {
                   threadId: window.chatThreadId,
                 }),
               ]

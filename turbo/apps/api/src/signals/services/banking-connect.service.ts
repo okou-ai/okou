@@ -35,7 +35,7 @@ import {
 import { env } from "../../lib/env";
 import { nowDate } from "../../lib/time";
 import { db$, writeDb$ } from "../external/db";
-import { publishMemberSignal } from "../external/realtime";
+import { publishMemberSignal$ } from "../external/realtime";
 import { safeJsonParse } from "../utils";
 import {
   fetchFinicityJson$,
@@ -309,7 +309,7 @@ const replacePendingConnectSession$ = command(
         "The banking connection changed while the request was starting",
       );
     }
-    await publishMemberSignal(args.owner, "bankingAccessChanged");
+    await set(publishMemberSignal$, args.owner, "bankingAccessChanged");
     return result.session;
   },
 );
@@ -328,7 +328,7 @@ const failConnectSession$ = command(
       .set({ status: "failed", completedAt: failedAt, updatedAt: failedAt })
       .where(eq(bankingConnectSessions.id, sessionId));
     signal.throwIfAborted();
-    await publishMemberSignal(owner, "bankingAccessChanged");
+    await set(publishMemberSignal$, owner, "bankingAccessChanged");
     signal.throwIfAborted();
     return error;
   },
@@ -533,7 +533,7 @@ export const saveBankingGrant$ = command(
         set: { ...grantFields, updatedAt: nowDate() },
       });
 
-    await publishMemberSignal(args.owner, "bankingAccessChanged");
+    await set(publishMemberSignal$, args.owner, "bankingAccessChanged");
     return {
       status: 200 as const,
       body: await set(bankingManagementStatusBody$, args.owner),
@@ -558,7 +558,7 @@ export const revokeBankingGrant$ = command(
           ),
         );
       if ((revoked.rowCount ?? 0) > 0) {
-        await publishMemberSignal(args.owner, "bankingAccessChanged");
+        await set(publishMemberSignal$, args.owner, "bankingAccessChanged");
       }
     }
     return {
@@ -989,7 +989,7 @@ export const handleFinicityWebhook$ = command(
     );
     signal.throwIfAborted();
     if (eventType === "added" || eventType === "done") {
-      await publishMemberSignal(row.session, "bankingAccessChanged");
+      await set(publishMemberSignal$, row.session, "bankingAccessChanged");
     }
 
     return { kind: "ok" };

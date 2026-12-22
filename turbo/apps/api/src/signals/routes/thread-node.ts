@@ -27,8 +27,8 @@ import { setResHeader$ } from "../context/hono";
 import { bodyResultOf } from "../context/request";
 import { db$, writeDb$ } from "../external/db";
 import {
-  createNodePresenceToken,
-  threadNodePresence,
+  createNodePresenceToken$,
+  threadNodePresence$,
 } from "../external/realtime";
 import type { RouteEntry } from "../route-entry";
 import {
@@ -200,7 +200,7 @@ const unregister$ = command(async ({ get, set }, signal: AbortSignal) => {
   return { status: 200 as const, body: { ok: true as const } };
 });
 
-const realtimeToken$ = command(async ({ get }, signal: AbortSignal) => {
+const realtimeToken$ = command(async ({ get, set }, signal: AbortSignal) => {
   const dispatch = get(dispatch$);
   if (!dispatch) {
     return missing;
@@ -220,7 +220,8 @@ const realtimeToken$ = command(async ({ get }, signal: AbortSignal) => {
   if (!registered) {
     return missing;
   }
-  const token = await createNodePresenceToken(
+  const token = await set(
+    createNodePresenceToken$,
     channel(dispatch.runId, endpointId, dispatch.nodeAssignment),
     get(organizationAuthContext$).userId,
     signal,
@@ -280,7 +281,8 @@ export const connectThreadNode$ = command(
       return missing;
     }
     const { endpointId, relayUrls, directAddrs } = node.transport;
-    const presence = await threadNodePresence(
+    const presence = await set(
+      threadNodePresence$,
       channel(node.runId, endpointId, {
         runnerId: node.runnerId,
         heartbeatGeneration: node.generation,

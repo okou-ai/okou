@@ -64,8 +64,8 @@ import {
 } from "../services/workflow-recap.service";
 import { bodyResultOf, pathParamsOf } from "../context/request";
 import { db$, writeDb$ } from "../external/db";
-import { publishMemberSignal } from "../external/realtime";
-import { publishSkillImportAfterCommit } from "../services/skill-import-telemetry";
+import { publishMemberSignal$ } from "../external/realtime";
+import { publishSkillImportAfterCommit$ } from "../services/skill-import-telemetry";
 import { ApiDispatchTimingCollector } from "../services/api-dispatch-timing.service";
 import {
   autonomyBudgetExhausted,
@@ -199,19 +199,23 @@ const requireWorkflowSlugAvailable$ = command(
   },
 );
 
-async function publishCreatedWorkflow(
-  owner: { readonly userId: string; readonly orgId: string },
-  chatThreadId: string | null,
-  signal: AbortSignal,
-): Promise<void> {
-  if (chatThreadId) {
-    await publishMemberSignal(
-      owner,
-      `chatThreadWorkflowsChanged:${chatThreadId}`,
-    );
-    signal.throwIfAborted();
-  }
-}
+const publishCreatedWorkflow$ = command(
+  async (
+    { set },
+    owner: { readonly userId: string; readonly orgId: string },
+    chatThreadId: string | null,
+    signal: AbortSignal,
+  ): Promise<void> => {
+    if (chatThreadId) {
+      await set(
+        publishMemberSignal$,
+        owner,
+        `chatThreadWorkflowsChanged:${chatThreadId}`,
+      );
+      signal.throwIfAborted();
+    }
+  },
+);
 
 const createWorkflowBody$ = bodyResultOf(workflowsCollectionContract.create);
 const updateWorkflowBody$ = bodyResultOf(workflowsDetailContract.update);
@@ -575,7 +579,7 @@ const prepareAndCreateWorkflow$ = command(
     if (args.importSource) {
       waitUntil(
         "publish_skill_import",
-        publishSkillImportAfterCommit(pendingPublication, {
+        set(publishSkillImportAfterCommit$, pendingPublication, {
           userId: args.member.userId,
           orgId: args.orgId,
           sessionId: args.importSessionId ?? null,
@@ -711,7 +715,7 @@ const createWorkflowInner$ = command(
     if (recapTarget) {
       await set(publishChatThreadMessageCreated$, recapTarget, signal);
     }
-    await publishCreatedWorkflow(auth, inserted.chatThreadId, signal);
+    await set(publishCreatedWorkflow$, auth, inserted.chatThreadId, signal);
     return { status: 201 as const, body: summary };
   },
 );

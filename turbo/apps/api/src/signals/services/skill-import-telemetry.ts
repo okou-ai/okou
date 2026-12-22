@@ -1,7 +1,8 @@
+import { command } from "ccstate";
 import type { WorkflowImportSource } from "@okouai/api-contracts/contracts/workflows";
 import { nowDate } from "../../lib/time";
 import { getDatasetName, ingestToAxiom } from "../external/axiom";
-import { publishMemberSignal } from "../external/realtime";
+import { publishMemberSignal$ } from "../external/realtime";
 import { settleIncludingAbort } from "../utils";
 
 interface SkillImportIdentity {
@@ -30,16 +31,19 @@ export async function recordSkillImportFact(
 }
 
 /** The request finalizer owns this observer even if its response is cancelled. */
-export async function publishSkillImportAfterCommit(
-  publication: Promise<{ readonly kind: "created" | "error" }>,
-  identity: SkillImportIdentity,
-): Promise<void> {
-  const result = await settleIncludingAbort(publication);
-  if (!result.ok || result.value.kind !== "created") {
-    return;
-  }
-  await Promise.all([
-    recordSkillImportFact({ ...identity, event: "skill_imported" }),
-    publishMemberSignal(identity, "skillImportChanged"),
-  ]);
-}
+export const publishSkillImportAfterCommit$ = command(
+  async (
+    { set },
+    publication: Promise<{ readonly kind: "created" | "error" }>,
+    identity: SkillImportIdentity,
+  ): Promise<void> => {
+    const result = await settleIncludingAbort(publication);
+    if (!result.ok || result.value.kind !== "created") {
+      return;
+    }
+    await Promise.all([
+      recordSkillImportFact({ ...identity, event: "skill_imported" }),
+      set(publishMemberSignal$, identity, "skillImportChanged"),
+    ]);
+  },
+);

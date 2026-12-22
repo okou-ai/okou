@@ -30,7 +30,7 @@ import {
   chatConnectorExecutionReadPlan,
   chatConnectorExecutionFromRows,
 } from "../services/chat-connector-execution";
-import { publishChatThreadDetailChangedSafely } from "../external/realtime";
+import { publishChatThreadDetailChangedSafely$ } from "../external/realtime";
 
 const identity$ = computed((get) => {
   const auth = get(organizationAuthContext$);
@@ -207,7 +207,7 @@ const select$ = command(async ({ get, set }, signal: AbortSignal) => {
       "Account is unavailable or not allowed in this Chat; request owner approval first",
     );
   }
-  await publishChatThreadDetailChangedSafely(owner, owner.chatThreadId);
+  await set(publishChatThreadDetailChangedSafely$, owner, owner.chatThreadId);
   signal.throwIfAborted();
   return { status: 200 as const, body: body.data };
 });

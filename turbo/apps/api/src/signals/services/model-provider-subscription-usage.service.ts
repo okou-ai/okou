@@ -30,7 +30,7 @@ import {
   timestampWithoutTimeZone,
 } from "../../lib/time";
 import { db$, writeDb$ } from "../external/db";
-import { publishPersonalModelProvidersChangedSafely } from "../external/realtime";
+import { publishPersonalModelProvidersChangedSafely$ } from "../external/realtime";
 import { notFound } from "../../lib/error";
 import { joinAll, settle, settleIncludingAbort } from "../utils";
 import { resolveCurrentPersonalSubscriptionBundleForApi$ } from "./agent-webhook-firewall-auth.service";
@@ -752,7 +752,7 @@ export const consumePersonalCodexRateLimitResetCredit$ = command(
     if (!result.ok) {
       throw result.error;
     }
-    await publishPersonalModelProvidersChangedSafely(args);
+    await set(publishPersonalModelProvidersChangedSafely$, args);
     signal.throwIfAborted();
     return result.value;
   },

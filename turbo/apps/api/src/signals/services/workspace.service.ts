@@ -12,9 +12,9 @@ import { nowDate } from "../../lib/time";
 import { db$, writeDb$ } from "../external/db";
 import { workspaceSkillsChangedEvent } from "@okouai/api-contracts/contracts/realtime";
 import {
-  publishChatDatabaseSignal,
-  publishComputerUseWorkspacesChangedSafely,
-  publishWorkspacesChangedSafely,
+  publishChatDatabaseSignal$,
+  publishComputerUseWorkspacesChangedSafely$,
+  publishWorkspacesChangedSafely$,
 } from "../external/realtime";
 
 export function defaultWorkspaceName(rawPath: string): string {
@@ -82,26 +82,29 @@ function activeOwnedHostWhere(params: {
   );
 }
 
-function publishHostWorkspacesChangedIfConnected(
-  params: { readonly orgId: string; readonly userId: string },
-  host:
-    | {
-        readonly id: string;
-        readonly connectionGeneration: number;
-        readonly supportedCapabilities: readonly string[];
-      }
-    | undefined,
-): void {
-  if (host && host.connectionGeneration > 0) {
-    publishComputerUseWorkspacesChangedSafely({
-      userId: params.userId,
-      orgId: params.orgId,
-      hostId: host.id,
-      supportedCapabilities: host.supportedCapabilities,
-      connectionGeneration: host.connectionGeneration,
-    });
-  }
-}
+const publishHostWorkspacesChangedIfConnected$ = command(
+  (
+    { set },
+    params: { readonly orgId: string; readonly userId: string },
+    host:
+      | {
+          readonly id: string;
+          readonly connectionGeneration: number;
+          readonly supportedCapabilities: readonly string[];
+        }
+      | undefined,
+  ): void => {
+    if (host && host.connectionGeneration > 0) {
+      set(publishComputerUseWorkspacesChangedSafely$, {
+        userId: params.userId,
+        orgId: params.orgId,
+        hostId: host.id,
+        supportedCapabilities: host.supportedCapabilities,
+        connectionGeneration: host.connectionGeneration,
+      });
+    }
+  },
+);
 
 export const upsertWorkspace$ = command(
   async (
@@ -196,9 +199,9 @@ export const upsertWorkspace$ = command(
 
     const activated = existing === undefined || existing.archivedAt !== null;
     if (activated) {
-      publishHostWorkspacesChangedIfConnected(params, host);
+      set(publishHostWorkspacesChangedIfConnected$, params, host);
     }
-    await publishWorkspacesChangedSafely({
+    await set(publishWorkspacesChangedSafely$, {
       userId: params.userId,
       orgId: params.orgId,
     });
@@ -306,10 +309,10 @@ export const updateWorkspace$ = command(
         )
         .limit(1);
       signal.throwIfAborted();
-      publishHostWorkspacesChangedIfConnected(params, host);
+      set(publishHostWorkspacesChangedIfConnected$, params, host);
     }
 
-    await publishWorkspacesChangedSafely({
+    await set(publishWorkspacesChangedSafely$, {
       userId: params.userId,
       orgId: params.orgId,
     });
@@ -321,7 +324,7 @@ export const updateWorkspace$ = command(
 
 export const notifyComputerUseHostWorkspacesChanged$ = command(
   async (
-    { get },
+    { get, set },
     params: {
       readonly orgId: string;
       readonly userId: string;
@@ -346,7 +349,7 @@ export const notifyComputerUseHostWorkspacesChanged$ = command(
       )
       .limit(1);
     signal.throwIfAborted();
-    publishHostWorkspacesChangedIfConnected(params, host);
+    set(publishHostWorkspacesChangedIfConnected$, params, host);
   },
 );
 
@@ -606,7 +609,8 @@ export const syncOwnedSkills$ = command(
           .where(eq(computerUseHosts.id, existing.id))
           .returning({ revision: computerUseHosts.personalSkillsRevision });
     signal.throwIfAborted();
-    await publishChatDatabaseSignal(
+    await set(
+      publishChatDatabaseSignal$,
       { userId: args.userId, orgId: args.orgId },
       workspaceSkillsChangedEvent,
       isWorkspace && existing.id ? { workspaceId: existing.id } : null,

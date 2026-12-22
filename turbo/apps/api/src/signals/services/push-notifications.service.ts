@@ -23,7 +23,7 @@ import { pgIntegerDecoder } from "../../lib/db-structured-result";
 import { env, optionalEnv } from "../../lib/env";
 import { logger } from "../../lib/log";
 import { db$, writeDb$ } from "../external/db";
-import { isUserInForeground } from "../external/realtime";
+import { isUserInForeground$ } from "../external/realtime";
 import { settle } from "../utils";
 import { unreadIosNotificationThreadCondition } from "./ios-notification-query";
 
@@ -202,7 +202,8 @@ const sendWebPushTargets$ = command(
     signal: AbortSignal,
   ): Promise<void> => {
     // Web presence is scoped to the notification's org and only gates Web Push.
-    const foreground = await isUserInForeground(
+    const foreground = await set(
+      isUserInForeground$,
       args.userId,
       args.orgId,
       signal,

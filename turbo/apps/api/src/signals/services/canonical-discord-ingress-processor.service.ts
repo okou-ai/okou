@@ -39,7 +39,7 @@ import { discordMessageUrl } from "../../lib/discord-message";
 import { safeSqlStateCode } from "../../lib/pg-errors";
 import { nowDate } from "../../lib/time";
 import { writeDb$ } from "../external/db";
-import { publishThreadListChanged } from "../external/realtime";
+import { publishThreadListChanged$ } from "../external/realtime";
 import { publishCommittedChatThreadEvents$ } from "./chat-event-publication.service";
 import {
   discordClient,
@@ -1196,7 +1196,7 @@ const finishRecordedIngressFailure$ = command(
         signal,
       );
       signal.throwIfAborted();
-      await publishThreadListChanged(recorded.notification);
+      await set(publishThreadListChanged$, recorded.notification);
       signal.throwIfAborted();
     }
     if (recorded?.reply?.kind === "chat") {

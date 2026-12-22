@@ -22,7 +22,7 @@ import { nowDate } from "../../lib/time";
 import { env } from "../../lib/env";
 import { badRequestMessage, chatThreadNotFound } from "../../lib/error";
 import { db$, writeDb$, type ReadonlyDb } from "../external/db";
-import { publishChatDatabaseSignal } from "../external/realtime";
+import { publishChatDatabaseSignal$ } from "../external/realtime";
 import { createUserFeatureSwitchContext } from "./feature-switches.service";
 import { persistChatThreadDraft$ } from "./chat-thread-draft-write.service";
 import { canWriteProjectReferences } from "./project-reference.service";
@@ -237,20 +237,20 @@ type DraftEdit =
     }
   | { kind: "ios"; readSignature: string; body: ChatThreadDraftRequest };
 
-function publishDraftChanged(
-  target: Target,
-  { epoch, revision, signature }: DraftSnapshot,
-) {
-  return publishChatDatabaseSignal(
-    target,
-    "draftChanged:" + (target.threadId ?? "new"),
-    {
-      epoch,
-      revision,
-      signature,
-    },
-  );
-}
+const publishDraftChanged$ = command(
+  ({ set }, target: Target, { epoch, revision, signature }: DraftSnapshot) => {
+    return set(
+      publishChatDatabaseSignal$,
+      target,
+      "draftChanged:" + (target.threadId ?? "new"),
+      {
+        epoch,
+        revision,
+        signature,
+      },
+    );
+  },
+);
 
 const writeDraft$ = command(
   async (
@@ -282,7 +282,7 @@ const writeDraft$ = command(
       }
       // Sending ends the whole epoch, including any autosaves that raced it.
       if (edit.kind === "sync" && edit.epoch !== epoch) {
-        await publishDraftChanged(target, current.sync);
+        await set(publishDraftChanged$, target, current.sync);
         signal.throwIfAborted();
         return {
           status: 200 as const,
@@ -355,7 +355,8 @@ const writeDraft$ = command(
       const refresh = local.ydoc !== fields.draftYdoc;
       // Subscribers compare against the committed document, even when the
       // writer's receipt has the same revision but a different branch.
-      await publishDraftChanged(
+      await set(
+        publishDraftChanged$,
         target,
         refresh
           ? signed(

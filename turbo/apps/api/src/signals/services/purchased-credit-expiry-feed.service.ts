@@ -27,7 +27,7 @@ import {
 } from "../../lib/db-structured-result";
 import { nowDate } from "../../lib/time";
 import { db$, writeDb$ } from "../external/db";
-import { publishAgentSuggestionsChangedSafely } from "../external/realtime";
+import { publishAgentSuggestionsChangedSafely$ } from "../external/realtime";
 
 const DAY_MS = 86_400_000;
 const BATCH_SIZE = 250;
@@ -123,16 +123,18 @@ function reminderForGroup(
   };
 }
 
-async function notifyOwners(owners: readonly Owner[]) {
+const notifyOwners$ = command(async ({ set }, owners: readonly Owner[]) => {
   const unique = new Map(
     owners.map((owner) => {
       return [JSON.stringify([owner.orgId, owner.userId]), owner];
     }),
   );
   await Promise.all(
-    Array.from(unique.values(), publishAgentSuggestionsChangedSafely),
+    Array.from(unique.values(), (owner) => {
+      return set(publishAgentSuggestionsChangedSafely$, owner);
+    }),
   );
-}
+});
 
 const ownerColumns = Object.freeze({
   orgId: feedItems.orgId,
@@ -186,7 +188,7 @@ const retireCreditExpiryReminders$ = command(
         .where(and(exhausted, page(exhausted)))
         .returning(ownerColumns);
       signal.throwIfAborted();
-      await notifyOwners([...expired, ...spent]);
+      await set(notifyOwners$, [...expired, ...spent]);
       signal.throwIfAborted();
       retired += expired.length + spent.length;
       if (expired.length < BATCH_SIZE && spent.length < BATCH_SIZE) {
@@ -267,7 +269,7 @@ export const deliverPurchasedCreditExpiryReminders$ = command(
           })
           .returning(ownerColumns);
         signal.throwIfAborted();
-        await notifyOwners(changed);
+        await set(notifyOwners$, changed);
         signal.throwIfAborted();
         published += changed.length;
       }
