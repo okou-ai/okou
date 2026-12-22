@@ -13,6 +13,7 @@ import { chatEventsContract } from "@okouai/api-contracts/contracts/chat-threads
 import {
   buildElicitationActionUrl,
   type McpElicitationPayload,
+  toolCallbackMessage,
 } from "@okouai/api-contracts/validators/mcp-elicitation";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -1167,10 +1168,13 @@ test("a Gmail draft request shows its scope, saves the selected duration and rep
   expect(view.getByText("All your accounts and chats")).toBeInTheDocument();
   const details = await findEnabledButton("View permission details", card);
   click(details);
-  await screen.findByText("google-gmail-mcp · create_draft");
-  expect(
-    screen.getByText(/including every route with this tool name/u),
-  ).toBeInTheDocument();
+  const popover = await screen.findByRole("dialog");
+  expect(popover).toHaveTextContent("Create email drafts");
+  expect(popover).toHaveTextContent(
+    "including every route with this tool name",
+  );
+  expect(popover).not.toHaveTextContent("google-gmail-mcp");
+  expect(popover).not.toHaveTextContent("create_draft");
   await userEvent.keyboard("{Escape}");
   click(view.getByLabelText("Permission duration"));
   click(await screen.findByText("24 hours"));
@@ -1278,6 +1282,7 @@ test("Gmail scopes are selected in place and Deny still refuses a selected persi
   const scope = await view.findByLabelText("Permission scope");
   expect(scope).toHaveTextContent("Just once");
   expect(card).toHaveTextContent("Read an email · Re: Proposal");
+  expect(view.getByText("user@example.com")).toBeInTheDocument();
   expect(queryButton("Review permissions", card)).toBeNull();
   click(await findEnabledButton("View permission details", card));
   const details = await screen.findByRole("dialog");
@@ -1287,9 +1292,10 @@ test("Gmail scopes are selected in place and Deny still refuses a selected persi
   expect(details).not.toHaveTextContent("This agent");
   expect(details).not.toHaveTextContent("**");
   expect(details).not.toHaveTextContent("okou-cli");
-  expect(details).toHaveTextContent(
-    "google-gmail-mcp · get_message · primary · user@example.com",
-  );
+  expect(details).not.toHaveTextContent("Do you want to allow this?");
+  expect(details).not.toHaveTextContent("google-gmail-mcp");
+  expect(details).not.toHaveTextContent("get_message");
+  expect(details).not.toHaveTextContent("user@example.com");
   await userEvent.keyboard("{Escape}");
   click(scope);
   const list = within(await screen.findByRole("listbox"));
@@ -1395,6 +1401,11 @@ test("retrying a grant continuation does not grant permissions twice", async () 
 
 test("a Gmail confirmation retries a failed read and waits for confirmation after selecting a scope", async () => {
   const requestId = crypto.randomUUID();
+  const message = toolCallbackMessage(
+    { slug: "google-gmail-mcp", toolName: "search_threads" },
+    requestId,
+    false,
+  );
   const token = crypto.randomUUID();
   const firstRead = context.mocks.deferred<void>();
   const sent = context.mocks.deferred<CallbackReceipt>();
@@ -1434,7 +1445,7 @@ test("a Gmail confirmation retries a failed read and waits for confirmation afte
     ({ body, respond }) => {
       answers.push(body);
       return respond(200, {
-        message: "Resume the saved Gmail search",
+        message,
         refused: false,
       });
     },
@@ -1461,10 +1472,13 @@ test("a Gmail confirmation retries a failed read and waits for confirmation afte
   click(await screen.findByText("Always allow this tool"));
   expect(scope).toHaveTextContent("Always allow this tool");
   expect(answers).toHaveLength(0);
+  expect(sent.settled()).toBeFalsy();
   click(await findEnabledButton("Allow and continue", card));
   await expect(sent.promise).resolves.toMatchObject({
     clientEventId: requestId,
-    prompt: "Resume the saved Gmail search",
+    threadId: RUN_THREAD_ID,
+    prompt: message,
+    userMessage: { parts: [{ type: "text", text: message }] },
   });
   expect(answers).toStrictEqual([
     {

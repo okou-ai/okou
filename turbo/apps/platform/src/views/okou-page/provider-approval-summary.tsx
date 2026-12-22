@@ -43,10 +43,15 @@ export function gmailToolTitle(tool: string) {
   }
 }
 
-// Brand the prompt only. A subject, recipient or quoted message can itself
-// contain the words "This agent" and must stay verbatim.
+// Keep quoted subjects and draft previews intact. The decision buttons
+// already ask the provider's closing question.
 export function approvalPrompt(text: string) {
-  return text.replace(/^This agent\b/iu, "Okou");
+  if (text.startsWith("To:")) {
+    return text;
+  }
+  return text
+    .replace(/^This agent\b/iu, "Okou")
+    .replace(/\.\s+Do you want to allow this\?\s*$/u, ".");
 }
 
 function requestTitle(gmail: boolean, tool?: string, prompt?: string) {
@@ -67,7 +72,6 @@ export interface ProviderSummary {
   readonly name?: string;
   readonly icon?: PlatformConnectorPermissionMetadata["icon"];
   readonly account?: string;
-  readonly context?: string;
   readonly title?: string;
 }
 
@@ -85,7 +89,6 @@ function providerContext(
     tool,
     prompt: prompt && approvalPrompt(prompt),
     account: parts?.length === 4 ? parts[3] : form?.toolContext,
-    context: parts?.length === 4 ? form?.toolContext : undefined,
   };
 }
 
@@ -99,10 +102,7 @@ export function useProviderSummary(
   const metadata = meta.state === "hasData" ? meta.data : null;
   const source = form?.payload.source ?? recorded?.slug;
   const gmail = source === "google-gmail-mcp" || source === "gmail";
-  const { tool, prompt, account, context } = providerContext(
-    form,
-    recorded?.toolName,
-  );
+  const { tool, prompt, account } = providerContext(form, recorded?.toolName);
   return {
     gmail,
     name: gmail
@@ -112,7 +112,6 @@ export function useProviderSummary(
       : (metadata?.label ?? source),
     icon: metadata?.icon ?? (source ? connectorCatalogIcon(source) : undefined),
     account,
-    context,
     title:
       requestTitle(gmail, tool, prompt) ??
       (gmail
@@ -141,33 +140,6 @@ function subjectLines(message: string) {
   return output;
 }
 
-function ProviderContext({ context }: { readonly context: string }) {
-  const { t } = useTranslation();
-  return (
-    <Popover>
-      <PopoverTrigger
-        render={
-          <button
-            type="button"
-            aria-label={t(($) => {
-              return $.authorization.permissionBatch.details;
-            })}
-            className="shrink-0 rounded p-1 text-muted-foreground hover:bg-state-hover hover:text-foreground"
-          />
-        }
-      >
-        <Info size={14} aria-hidden />
-      </PopoverTrigger>
-      <PopoverContent
-        align="start"
-        className="w-72 max-w-(--available-width) p-3 text-xs wrap-anywhere"
-      >
-        <code>{context}</code>
-      </PopoverContent>
-    </Popover>
-  );
-}
-
 function useExplanation(provider: ProviderSummary, message: string) {
   const { t } = useTranslation();
   return provider.gmail &&
@@ -178,8 +150,7 @@ function useExplanation(provider: ProviderSummary, message: string) {
     : approvalPrompt(message);
 }
 
-// Retain the full prompt and authenticated tool context when the compact
-// transcript row truncates the target or account.
+// The card already shows the account. Expand just the request and its reason.
 export function ProviderDetails({
   provider,
   message,
@@ -233,9 +204,6 @@ export function ProviderDetails({
           {subjectLines(explanation)}
         </p>
         {description && <p>{approvalPrompt(description)}</p>}
-        <code className="block text-xs text-muted-foreground">
-          {provider.context ?? provider.account}
-        </code>
       </PopoverContent>
     </Popover>
   );
@@ -282,12 +250,9 @@ export function ProviderApprovalSummary({
               </p>
             )}
             {account && (
-              <div className="flex items-center gap-1 text-sm leading-5 text-muted-foreground">
-                <p>{account}</p>
-                {provider.context && (
-                  <ProviderContext context={provider.context} />
-                )}
-              </div>
+              <p className="text-sm leading-5 text-muted-foreground">
+                {account}
+              </p>
             )}
           </div>
         </div>

@@ -796,7 +796,7 @@ test.each([
 test.each([
   {
     variant: "matching",
-    bodyHtml: "<p>Please check<br>the dates.</p>",
+    bodyHtml: "<p>Please check<br>the dates. Do you want to allow this?</p>",
     expected: [/Please check/u],
   },
   {
@@ -804,13 +804,14 @@ test.each([
     bodyHtml: "<p>Please review the attachment.</p>",
     expected: [
       /Please review the attachment\./u,
-      /Body: Please check the dates\./u,
+      /Body: Please check the dates\. Do you want to allow this\?/u,
     ],
   },
   {
     variant: "filtered",
-    bodyHtml: "<button>Please check the dates.</button>",
-    expected: [/Body: Please check the dates\./u],
+    bodyHtml:
+      "<button>Please check the dates. Do you want to allow this?</button>",
+    expected: [/Body: Please check the dates\. Do you want to allow this\?/u],
   },
 ])(
   "Gmail shows the plain text once with $variant HTML",
@@ -818,7 +819,7 @@ test.each([
     const id = crypto.randomUUID();
     const draft = gmailDraft({
       subject: "Release review",
-      body: "Please check the dates.",
+      body: "Please check the dates. Do you want to allow this?",
       bodyHtml,
     });
     mockMailDrafts(new Map([[id, draft]]));
@@ -887,7 +888,8 @@ test.each([
           payload: {
             v: 1,
             source: "gmail",
-            message: "Your organization requires approval for external mail.",
+            message:
+              "Your organization requires approval for external mail. Do you want to allow this?",
             requestedSchema: {
               type: "object",
               properties: {

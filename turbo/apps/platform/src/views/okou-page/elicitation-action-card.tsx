@@ -600,9 +600,6 @@ function GrantDetails({
         className="w-72 max-w-(--available-width) space-y-2 p-3 text-sm wrap-anywhere"
       >
         <p className="font-medium">{description}</p>
-        <code className="text-xs">
-          {grant.target.slug} · {grant.target.toolName}
-        </code>
         <p className="text-muted-foreground">
           {t(($) => {
             return $.chat.elicitation.grantScope;
