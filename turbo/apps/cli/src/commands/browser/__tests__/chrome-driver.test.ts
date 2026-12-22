@@ -1,10 +1,14 @@
 import { randomUUID } from "node:crypto";
 import { on, once } from "node:events";
+import { mkdtemp, rm } from "node:fs/promises";
+import { createServer } from "node:http";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { http, passthrough } from "msw";
 import { expect, it } from "vitest";
 import { WebSocket, WebSocketServer } from "ws";
 import { number, object, unknown } from "zod";
-import { server } from "../../../mocks/server";
+import { server as mockServer } from "../../../mocks/server";
 import { connectChromeDriver } from "../chrome-driver";
 
 const method = "Accessibility.getFullAXTree";
@@ -17,23 +21,24 @@ const reply = object({
 // Drive the actual local CDP endpoint. Only the remote Chrome peer is synthetic.
 async function snapshot(...frames: unknown[]) {
   const requests: unknown[] = [];
-  const bridge = new WebSocketServer({ host: "127.0.0.1", port: 0 });
+  const directory = await mkdtemp(join(tmpdir(), "okou-cdp-"));
+  const path = join(directory, "cdp.sock");
+  const server = createServer();
+  const bridge = new WebSocketServer({ server });
   bridge.on("connection", (socket) => {
     connectChromeDriver(socket, "https://example.org", (request) => {
       requests.push(request);
       return Promise.resolve(frames.shift());
     });
   });
-  await once(bridge, "listening");
-  const address = bridge.address();
-  if (!address || typeof address === "string") throw new Error("No CDP port");
-  const host = `127.0.0.1:${address.port}`;
-  server.use(
-    http.get(`http://${host}/`, () => {
+  server.listen(path);
+  await once(server, "listening");
+  mockServer.use(
+    http.get("http://localhost/cdp", () => {
       return passthrough();
     }),
   );
-  const client = new WebSocket(`ws://${host}/`);
+  const client = new WebSocket(`ws+unix://${path}:/cdp`);
   try {
     await once(client, "open");
     client.send(
@@ -55,6 +60,9 @@ async function snapshot(...frames: unknown[]) {
     const closed = once(bridge, "close");
     bridge.close();
     await closed;
+    server.close();
+    await once(server, "close");
+    await rm(directory, { recursive: true, force: true });
   }
 }
 
