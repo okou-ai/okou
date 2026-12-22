@@ -217,6 +217,52 @@ describe("private Projects", () => {
     expect(sorts[1]?.sortOrder).toBe(firstRank);
   });
 
+  it("projects-012 returns the initial empty snapshot inline and archives the last Project's deletion", async () => {
+    const member = await onboardedMember();
+    const archives = recordSnapshots();
+
+    const initial = await accept(as(member).snapshot({ headers }), [200]);
+    expect(initial.body).toStrictEqual({
+      projects: [],
+      latestEventId: null,
+      latestSeqId: 0,
+    });
+    expect(archives).toStrictEqual([]);
+
+    const project = await createProject(member, "First");
+    const deletionId = operationId();
+    await accept(
+      as(member).delete({
+        headers,
+        params: { id: project.id },
+        body: { eventId: deletionId },
+      }),
+      [204],
+    );
+    const changes = await accept(
+      as(member).events({
+        headers,
+        query: { sinceSeqId: initial.body.latestSeqId },
+      }),
+      [200],
+    );
+    expect(changes.body.events).toMatchObject([
+      { kind: "created", projectId: project.id },
+      { kind: "deleted", projectId: project.id, id: deletionId },
+    ]);
+
+    const afterDeletion = await accept(as(member).snapshot({ headers }), [200]);
+    const cursor = {
+      latestEventId: deletionId,
+      latestSeqId: changes.body.events.at(-1)?.seqId,
+    };
+    expect(afterDeletion.body).toStrictEqual({
+      url: "https://r2.example.com/project-snapshot.json.gz",
+      ...cursor,
+    });
+    expect(archives).toStrictEqual([{ projects: [], ...cursor }]);
+  });
+
   it("projects-001 archives and restores a Project with its original member", async () => {
     const member = await onboardedMember();
     const project = await createProject(member, "Archive me");
