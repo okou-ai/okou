@@ -134,6 +134,7 @@ for component in "${components[@]}"; do
       ":(top,glob)android/**/build.gradle.kts"
       ":(top)android/build.gradle.kts"
       ":(top)android/settings.gradle.kts"
+      ":(top)android/ndk-version.txt"
       ":(top)android/gradle.properties"
       ":(top,glob)android/**/gradle.properties"
       ":(top,glob)android/gradle/**"

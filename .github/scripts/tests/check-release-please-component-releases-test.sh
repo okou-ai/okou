@@ -892,7 +892,7 @@ merge_head=$(create_merge_head "$REPO" merge-both "$merge_base" '.["turbo/apps/a
 expect_success "$REPO" "$merge_base" "$merge_head" "$release_head"
 
 for native_source in desktop/Okou/App.swift desktop/ComputerUse/Package.swift desktop/ComputerUse/Package.resolved \
-  android/app/src/main/kotlin/App.kt android/app/build.gradle.kts android/gradle/libs.versions.toml \
+  android/app/src/main/kotlin/App.kt android/app/build.gradle.kts android/ndk-version.txt android/gradle/libs.versions.toml \
   android/core/database/src/main/kotlin/Db.kt android/core/database/src/release/AndroidManifest.xml \
   android/core/api/build.gradle.kts android/core/api/gradle.properties; do
 component=${native_source%%/*}
