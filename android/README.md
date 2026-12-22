@@ -1383,11 +1383,13 @@ Draft GET does not delay the initial screen. Hydration and synchronization leave
 the editor layout in place. The local journal coalesces ordinary typing for
 250 ms. Structural changes, journal loads, Activity pause or stop and store
 shutdown expedite pending writes. A hard process exit can lose edits still
-awaiting persistence. Server synchronization verifies the saved draft before
-PATCH and keeps Web's 500 ms debounce and immediate explicit clears. Requests are serialized
-per target, and delayed hydration/save completions cannot replace newer local
-input. Independent clients retain Web's existing unconditional last-writer
-behavior; no server compare-and-swap or revision protocol is added.
+awaiting persistence. Requests are serialized per target, and delayed reads or
+saves cannot replace newer local input.
+
+When the server supplies a signed `sync` snapshot, Android sends it with the
+draft in a PUT, keeps the returned snapshot for the next edit and reads the
+draft again when the receipt requests a refresh. Without a snapshot, Android
+uses PATCH with a 500 ms debounce for edits and immediate explicit clears.
 
 Format 3 stores canonical editable drafts, dirty intent and assistant recovery
 records. Existing formats 1/2 retain independent draft text and recovery identity.
@@ -1397,9 +1399,9 @@ are empty. Failed server reads leave the draft untouched.
 The ordinary composer syncs text, uploaded files, voice clips and editable quotes.
 The message and quote notes support inline references to Projects, Chats without
 an attached run, Computers, artifacts, workspace files and directories, skills
-and templates. Before saving the complete draft
-to the server, Android checks that every attachment has an upload reference
-and that the local journal has persisted the current draft.
+and templates. Before saving the complete draft to the server, Android checks
+that every attachment has an upload reference and that the local journal has
+persisted the current draft.
 See [Draft persistence](design/features/composer.md#draft-persistence).
 
 Android applies an editable server draft only if the local draft has no
@@ -1413,9 +1415,11 @@ failure or an HTTP 408, 429 or 5xx response. It retries only while the draft
 saved to disk is still current. A valid `Retry-After` overrides the default
 three-second delay before each retry. A new edit stops further retries of
 the old version without canceling a PATCH already in flight.
-Foreground/manual opening refreshes a clean editor; automatic live draft events
-remain later work. Sending and clearing a saved draft are separate operations;
-uncertain submissions retain their original identities in memory.
+Opening a draft or receiving a `draftChanged` event for the active editor
+triggers a refresh. A change to a reference can move the caret to its boundary
+even when the visible label stays the same. Sending and clearing a saved draft
+are separate operations. Uncertain submissions retain their original identities
+in memory.
 
 Chat options shows the same connector account access policies as the connector
 directory. Each policy applies to the signed-in member across all chats and
