@@ -320,7 +320,8 @@ private struct ChatComposerContent: View {
       placeholder: configuration.placeholder,
       followup: followup,
       showsTrailingParagraph: showsTrailingFeedbackInput,
-      expanded: showsEditingLayout
+      expanded: showsEditingLayout,
+      mentionSource: mentionSource
     )
     .id(inputID)
     .transition(.identity)
