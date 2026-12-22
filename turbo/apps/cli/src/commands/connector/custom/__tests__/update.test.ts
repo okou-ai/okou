@@ -8,6 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { CustomConnectorMcpResponse } from "@okouai/api-contracts/contracts/custom-connectors";
 
 import { server } from "../../../../mocks/server";
+import { capturedRunToken } from "../../../../test/fixtures/captured-run-token";
 import {
   customConnector,
   stubCustomConnectors,
@@ -21,24 +22,6 @@ import {
 import { customConnectorIconDataUrlSchema } from "@okouai/api-contracts/validators/custom-connector-icon";
 
 const CONNECTOR_ID = "33333333-3333-4333-8333-333333333333";
-
-function buildOkouToken(capabilities: readonly string[] = []): string {
-  const header = Buffer.from(JSON.stringify({ alg: "HS256" })).toString(
-    "base64url",
-  );
-  const payload = Buffer.from(
-    JSON.stringify({
-      userId: "user-1",
-      runId: "run-1",
-      orgId: "org-1",
-      scope: "okou",
-      capabilities,
-      iat: 1,
-      exp: 2,
-    }),
-  ).toString("base64url");
-  return `vm0_sandbox_${header}.${payload}.test-signature`;
-}
 
 function manualMcpDefinition() {
   return {
@@ -127,7 +110,7 @@ describe("okou connector custom update", () => {
     updateCustomConnectorCommand.setOptionValue("removeIcon", undefined);
     tempDir = mkdtempSync(join(tmpdir(), "custom-connector-update-"));
     vi.stubEnv("OKOU_API_BACKEND_URL", "http://localhost:3000");
-    vi.stubEnv("OKOU_TOKEN", buildOkouToken());
+    vi.stubEnv("OKOU_TOKEN", capturedRunToken());
   });
 
   afterEach(() => {

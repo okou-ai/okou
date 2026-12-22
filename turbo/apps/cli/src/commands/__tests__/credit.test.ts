@@ -2,25 +2,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { http, HttpResponse } from "msw";
 import chalk from "chalk";
 import { server } from "../../mocks/server";
+import { capturedRunToken } from "../../test/fixtures/captured-run-token";
 import { creditCommand } from "../credit";
-
-function buildOkouToken(capabilities: readonly string[]): string {
-  const header = Buffer.from(JSON.stringify({ alg: "HS256" })).toString(
-    "base64url",
-  );
-  const body = Buffer.from(
-    JSON.stringify({
-      userId: "user-credit",
-      runId: "run-credit",
-      orgId: "org-credit",
-      scope: "okou",
-      capabilities,
-      iat: 1000,
-      exp: 2000,
-    }),
-  ).toString("base64url");
-  return `vm0_sandbox_${header}.${body}.test-signature`;
-}
 
 function stubBillingStatus(
   overrides: {
@@ -64,7 +47,7 @@ describe("okou credit command", () => {
   beforeEach(() => {
     chalk.level = 0;
     vi.stubEnv("OKOU_API_BACKEND_URL", "http://localhost:3000");
-    vi.stubEnv("OKOU_TOKEN", buildOkouToken([]));
+    vi.stubEnv("OKOU_TOKEN", capturedRunToken());
     server.use(stubBillingStatus());
   });
 
