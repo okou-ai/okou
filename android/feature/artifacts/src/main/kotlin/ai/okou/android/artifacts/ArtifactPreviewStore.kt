@@ -69,6 +69,20 @@ private enum class ReadStage {
     FileAccess,
 }
 
+// Active and cached copies of a preview share its identity. Permissions stay in the grants.
+internal class PreviewIdentity(val canonicalLink: String?) {
+    var artifactId: String? = null
+        private set
+
+    private var confirmedAt = 0L
+
+    fun confirm(id: String, read: Long) {
+        if (read < confirmedAt) return
+        confirmedAt = read
+        artifactId = id
+    }
+}
+
 /** Owns preview selection slots, caches, document overlays, reads, and export state. */
 class ArtifactPreviewStore(private val catalog: ArtifactCatalogModel) {
     private val service
@@ -85,12 +99,16 @@ class ArtifactPreviewStore(private val catalog: ArtifactCatalogModel) {
 
     private data class PreviewRecord(
         val state: ArtifactPreviewState,
+        val identity: PreviewIdentity,
         val sourceChatId: String? = null,
         val imageKey: MemoryCache.Key? = null,
         val isFittedImage: Boolean = false,
     ) {
         val effectiveChatId: String?
             get() = state.info?.sourceChatId ?: sourceChatId
+
+        val artifactId: String?
+            get() = state.info?.artifactId ?: state.access?.artifactId ?: identity.artifactId
     }
 
     private val mutableSaveResult = MutableStateFlow<Pair<String, ArtifactSaveResult>?>(null)
@@ -300,19 +318,25 @@ class ArtifactPreviewStore(private val catalog: ArtifactCatalogModel) {
         }
     }
 
-    internal fun keysForArtifacts(
-        ids: Set<String>,
-        links: Set<ArtifactLinkSource>,
-    ): Sequence<String> = sequence {
-        for (records in listOf(activePreviews, previews)) {
-            for ((key, record) in records) {
-                val state = record.state
-                if (state.access?.artifactId in ids || state.linkSource in links) yield(key)
+    private val records
+        get() = activePreviews.values.asSequence() + previews.values.asSequence()
+
+    internal fun retainedArtifactIds() = records.mapNotNull { it.artifactId }
+
+    internal fun identitiesFor(link: String) =
+        records.map { it.identity }.filter { it.canonicalLink == link }
+
+    internal fun identitiesFor(source: ArtifactLinkSource) =
+        records.filter { it.state.linkSource == source }.map { it.identity }
+
+    internal fun evictArtifacts(artifactIds: Set<String>) {
+        val ids = buildSet {
+            // A catalog page can be in a visit before its preview has loaded.
+            addAll(artifactIds)
+            for (record in records) {
+                if (record.artifactId in artifactIds) add(record.state.id)
             }
         }
-    }
-
-    internal fun evictArtifacts(ids: Set<String>) {
         listOfNotNull(previewVisit, overlayPreviewVisit, sourceReturnVisit).forEach {
             it.retire(ids)
         }
@@ -1321,6 +1345,7 @@ class ArtifactPreviewStore(private val catalog: ArtifactCatalogModel) {
             val hydrated = hydratePreview(cached)
             return PreviewRecord(
                 state = hydrated,
+                identity = cached.identity,
                 sourceChatId =
                     hydrated.info?.sourceChatId
                         ?: sourceChatId
@@ -1331,6 +1356,7 @@ class ArtifactPreviewStore(private val catalog: ArtifactCatalogModel) {
         val info = if (item == null) knownMessageSiteInfo(id) else null
         return PreviewRecord(
             state = ArtifactPreviewState(id, item ?: info?.item, info = info),
+            identity = PreviewIdentity(service.parseArtifact(id)?.canonicalLink),
             sourceChatId = info?.sourceChatId ?: contextChatId,
         )
     }
@@ -1358,25 +1384,28 @@ class ArtifactPreviewStore(private val catalog: ArtifactCatalogModel) {
     }
 
     private fun rememberPreview(preview: ArtifactPreviewState, fitted: MemoryCache.Key? = null) {
+        val active = activePreviews[preview.id] ?: return
         val sourceChatId =
-            preview.info?.sourceChatId
-                ?: activePreviews[preview.id]?.effectiveChatId
-                ?: contextChatIdFor(preview.id)
+            preview.info?.sourceChatId ?: active.effectiveChatId ?: contextChatIdFor(preview.id)
         previews[preview.id] =
             when (val content = preview.content) {
                 is ArtifactContent.Image ->
-                    PreviewRecord(preview.copy(content = null), sourceChatId, content.memoryKey)
+                    active.copy(
+                        state = preview.copy(content = null),
+                        sourceChatId = sourceChatId,
+                        imageKey = content.memoryKey,
+                    )
                 is ArtifactContent.WebsiteCover ->
-                    PreviewRecord(
-                        preview.copy(content = ArtifactContent.WebsiteCover(null)),
-                        sourceChatId,
-                        content.image?.memoryKey,
+                    active.copy(
+                        state = preview.copy(content = ArtifactContent.WebsiteCover(null)),
+                        sourceChatId = sourceChatId,
+                        imageKey = content.image?.memoryKey,
                     )
                 else ->
-                    PreviewRecord(
-                        preview,
-                        sourceChatId,
-                        fitted,
+                    active.copy(
+                        state = preview,
+                        sourceChatId = sourceChatId,
+                        imageKey = fitted,
                         isFittedImage = fitted != null,
                     )
             }
@@ -1419,7 +1448,7 @@ class ArtifactPreviewStore(private val catalog: ArtifactCatalogModel) {
             previewJobs.remove(id)?.cancel()
             activePreviews[id]?.let { record ->
                 activePreviews[id] =
-                    PreviewRecord(
+                    record.copy(
                         state = ArtifactPreviewState(id, record.state.item, problem = lostAccess),
                         sourceChatId = record.effectiveChatId,
                     )

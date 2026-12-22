@@ -102,7 +102,10 @@ internal constructor(
 
     private val policyLocks = mutableMapOf<String, PolicyLock>()
 
-    suspend fun read(source: ArtifactLinkSource): ArtifactLink =
+    suspend fun read(
+        source: ArtifactLinkSource,
+        onArtifactId: (String) -> Unit = {},
+    ): ArtifactLink =
         when (source) {
             is ArtifactLinkSource.File ->
                 withPolicy("file:${source.id}") {
@@ -110,7 +113,7 @@ internal constructor(
                 }
             is ArtifactLinkSource.LegacyDeployment -> legacyDeploymentLink(source.id)
             is ArtifactLinkSource.SiteAlias -> currentSiteLink(source)
-            is ArtifactLinkSource.Website -> websiteLink(source)
+            is ArtifactLinkSource.Website -> websiteLink(source, onArtifactId)
         }
 
     suspend fun update(
@@ -203,7 +206,10 @@ internal constructor(
         visibility.await().siteLink(site.siteId, address, ArtifactLinkVersion.CurrentSite)
     }
 
-    private suspend fun websiteLink(source: ArtifactLinkSource.Website): ArtifactLink {
+    private suspend fun websiteLink(
+        source: ArtifactLinkSource.Website,
+        onArtifactId: (String) -> Unit,
+    ): ArtifactLink {
         val host = source.address.host
         val label = host.substringBefore('.')
         val deployment =
@@ -256,6 +262,8 @@ internal constructor(
             knownArtifactId
                 ?: site.artifactId
                 ?: return ArtifactLink(address, ArtifactAudience.PUBLIC, version = version)
+        // The site lookup already identified the artifact even if the policy read fails.
+        onArtifactId(artifactId)
         return withPolicy("site:${site.siteId}") {
             transport
                 .read(service) { artifactVisibility(it, artifactId) }
@@ -379,6 +387,7 @@ class ArtifactLinkEditor(
     private val source: ArtifactLinkSource,
     private val access: ArtifactLinkAccess,
     private val scope: CoroutineScope,
+    private val beginLinkLookup: (ArtifactLinkSource) -> (String) -> Unit = { {} },
     private val onSessionFailure: (Exception) -> Unit,
 ) {
     private val mutable = MutableStateFlow(ArtifactLinkState())
@@ -394,10 +403,16 @@ class ArtifactLinkEditor(
             if (background) current.copy(refreshing = true)
             else current.copy(phase = ArtifactLinkPhase.Loading, refreshing = false)
         val requestGeneration = ++generation
+        val confirm = beginLinkLookup(source)
         readJob = scope.launch {
             try {
-                val link = retryArtifactOperation { access.read(source) }
+                val link = retryArtifactOperation {
+                    access.read(source) { id ->
+                        if (generation == requestGeneration) confirm(id)
+                    }
+                }
                 if (generation != requestGeneration) return@launch
+                link.artifactId?.let(confirm)
                 mutable.value = refreshedState(mutable.value, link, background)
             } catch (cancelled: CancellationException) {
                 throw cancelled
@@ -554,6 +569,7 @@ class ArtifactLinkCache(
     private val scope: CoroutineScope,
     private val onSessionFailure: (Exception) -> Unit,
     private val maxEntries: Int = MaxCachedLinkEditors,
+    private val beginLinkLookup: (ArtifactLinkSource) -> (String) -> Unit = { {} },
 ) {
     private val editors =
         LinkedHashMap<ArtifactLinkSource, ArtifactLinkEditor>(maxEntries, 0.75f, true)
@@ -562,7 +578,7 @@ class ArtifactLinkCache(
         editors[source]?.let {
             return it
         }
-        val created = ArtifactLinkEditor(source, access, scope, onSessionFailure)
+        val created = ArtifactLinkEditor(source, access, scope, beginLinkLookup, onSessionFailure)
         editors[source] = created
         trim(keep = source)
         return created
@@ -573,10 +589,9 @@ class ArtifactLinkCache(
         editors.remove(source)?.invalidate()
     }
 
-    internal fun evictArtifacts(ids: Set<String>): Set<ArtifactLinkSource> {
+    internal fun evictArtifacts(ids: Set<String>) {
         val sources = editors.filterValues { it.state.value.confirmed?.artifactId in ids }.keys
         sources.forEach(::evict)
-        return sources
     }
 
     fun clear() {

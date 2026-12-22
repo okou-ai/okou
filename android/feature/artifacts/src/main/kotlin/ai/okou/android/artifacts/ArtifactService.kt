@@ -141,6 +141,8 @@ data class ArtifactInfo(
     val browserUrl: HttpUrl? = null,
     val resolvedAccess: ArtifactAccess? = null,
     val linkSource: ArtifactLinkSource? = null,
+    // Unlike item.id, which can be a chat URL, this only comes from an artifact response.
+    val artifactId: String? = resolvedAccess?.artifactId,
 ) {
     val thumbnailUrl: String?
         get() = item.thumbnail ?: (resource as? ArtifactResource.File)?.cover
@@ -513,6 +515,7 @@ class ArtifactService(
                                     if (resolved.sharedThreadSnapshot == null)
                                         ArtifactLinkSource.LegacyDeployment(resolved.target.id)
                                     else null,
+                                artifactId = resolved.artifactId?.takeIf { it.isNotBlank() },
                             )
                         } else {
                             val file =
@@ -1505,6 +1508,7 @@ private fun FavoriteArtifactDetail.toInfo(
                     file.id,
                     file.size.takeIf { it.isFinite() && it >= 0.0 }?.toLong(),
                 ),
+                artifactId = id,
             )
         }
         is FavoriteArtifactDetailVariant2 -> {
@@ -1523,6 +1527,7 @@ private fun FavoriteArtifactDetail.toInfo(
                 linkSource =
                     if (isOwner) ArtifactLinkSource.SiteAlias(site.publicSlug, site.id, id)
                     else null,
+                artifactId = id,
             )
         }
         is FavoriteArtifactDetailVariant3 ->
@@ -1531,6 +1536,7 @@ private fun FavoriteArtifactDetail.toInfo(
                 sourceChatThreadId,
                 ArtifactResource.Unsupported,
                 webOrigin.toHttpUrlOrNull()?.threadShareUrl(sharedThreadId),
+                artifactId = id,
             )
     }
 }
@@ -1553,6 +1559,7 @@ private fun siteInfo(
             canonical?.let {
                 ArtifactLinkSource.Website(it, siteId, version?.toInt(), artifactId = item.id)
             },
+        artifactId = item.id,
     )
 }
 
@@ -1590,6 +1597,7 @@ private fun ArtifactDetail.toInfo(webOrigin: String): ArtifactInfo {
             source,
             resource,
             browser,
+            artifactId = id,
         )
 
     return when (this) {

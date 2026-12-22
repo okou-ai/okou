@@ -42,12 +42,7 @@ internal fun artifactMenuActions(
         confirmation
             ?.takeIf { target?.isOwner == true }
             ?.let { request ->
-                DeleteArtifactDialog(
-                    request,
-                    actions,
-                    source = item.id,
-                    dismiss = { confirmation = null },
-                )
+                DeleteArtifactDialog(request, actions, dismiss = { confirmation = null })
             }
         ViewerOverflowActions(
             hasActions = true,
@@ -129,7 +124,6 @@ internal fun artifactMenuActions(
 private fun DeleteArtifactDialog(
     item: ArtifactItem,
     actions: ArtifactActions,
-    source: String,
     dismiss: () -> Unit,
 ) {
     val pending = actions.deleting(item.id)
@@ -152,7 +146,7 @@ private fun DeleteArtifactDialog(
         onDismiss = dismiss,
         onConfirm = {
             failed = false
-            actions.delete(item, source) { failed = true }
+            actions.delete(item) { failed = true }
         },
         actionStatus =
             if (!failed) null

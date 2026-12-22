@@ -41,6 +41,12 @@ in the trailing `filter_list`
   offers only `Remove from favorites`. When any page confirms lost access,
   including during continuous preview browsing, clear the previous metadata
   and content across views immediately, even if a later page fails to load.
+- **Chat previews:** Keep the server-confirmed artifact ID with each retained
+  preview, including links opened by readers who cannot manage sharing.
+  On deletion or loss of access, clear all previews confirmed to reference
+  that artifact. Keep unrelated previews and their reading positions. A late
+  lookup for an evicted preview cannot identify a new visit to the same URL.
+  The ID alone grants no access, export or management rights.
 - **Saved files:** For an owner's file, use its canonical reference to check
   [export and link permissions](sharing.md#artifact-sharing-export-and-access)
   just as in the directory. A temporary preview URL alone grants neither

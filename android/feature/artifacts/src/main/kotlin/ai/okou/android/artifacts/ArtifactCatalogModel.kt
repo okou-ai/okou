@@ -155,10 +155,16 @@ class ArtifactCatalogModel(
     private val workflowsCache =
         LinkedHashMap<String, Pair<Set<String>, ConfirmedWorkflowResources>>(8, 0.75f, true)
 
+    val actions = sharedActions ?: ArtifactActions(this, onArtifactsUnavailable)
     private val ownsLinkEditors = sharedLinkEditors == null
     val linkEditors =
         sharedLinkEditors
-            ?: ArtifactLinkCache(service.links, viewModelScope, ::handleSessionFailure)
+            ?: ArtifactLinkCache(
+                service.links,
+                viewModelScope,
+                ::handleSessionFailure,
+                beginLinkLookup = actions::beginLinkLookup,
+            )
 
     private data class ThumbnailKey(val url: String, val item: String?, val revision: String?)
 
@@ -211,7 +217,6 @@ class ArtifactCatalogModel(
         get() = activeCatalogState.query.chatThreadId.takeIf { catalogVisible }
 
     val previewStore = ArtifactPreviewStore(this)
-    val actions = sharedActions ?: ArtifactActions(this, onArtifactsUnavailable)
 
     val saveResult: StateFlow<Pair<String, ArtifactSaveResult>?>
         get() = previewStore.saveResult
@@ -583,7 +588,10 @@ class ArtifactCatalogModel(
         for (cached in catalogs.values) {
             for (item in cached.catalog.page.items) yield(item.id)
         }
-        previewVisit?.entries?.forEach { yield(it.source) }
+        for (entry in previewVisit?.entries.orEmpty()) {
+            entry.item?.let { yield(it.id) }
+        }
+        yieldAll(previewStore.retainedArtifactIds())
     }
 
     internal fun favoriteChanged(id: String, added: Boolean) {
@@ -602,12 +610,11 @@ class ArtifactCatalogModel(
 
     internal fun invalidateArtifacts(
         ids: Set<String>,
-        previewKeys: Set<String>,
         restart: Boolean = true,
     ) {
         updateRows(ids, removeFavorite = false)
         evictThumbnails(ids)
-        previewStore.evictArtifacts(previewKeys)
+        previewStore.evictArtifacts(ids)
         cache?.let { store -> storeCatalog { store.invalidateArtifactCatalogs(ids) } }
         if (restart && catalogJob?.isActive == true) readCatalog()
         syncAll()

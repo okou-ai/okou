@@ -65,7 +65,7 @@ internal constructor(
         val read = ++revision
         val ticket = generation
         val ids = page.items.map { it.id }
-        // Keep status metadata only for retained catalog pages and active operations.
+        // Keep status metadata only for retained pages, previews and active operations.
         val retained = catalogs.flatMapTo(mutableSetOf()) { it.retainedArtifactIds() }
         statuses.keys.removeAll { it !in retained && !busy(it) }
         if (favorites) {
@@ -104,18 +104,18 @@ internal constructor(
 
     private fun invalidate(
         ids: Set<String>,
-        source: String? = null,
         refreshed: ArtifactCatalogModel? = null,
     ) {
-        // Collect URL keys from both catalogs before evicting their previews.
-        val links = owner.linkEditors.evictArtifacts(ids)
-        val previewKeys = buildSet {
-            addAll(ids)
-            if (source != null) add(source)
-            for (catalog in catalogs) addAll(catalog.previewStore.keysForArtifacts(ids, links))
-        }
-        catalogs.forEach { it.invalidateArtifacts(ids, previewKeys, restart = it !== refreshed) }
+        owner.linkEditors.evictArtifacts(ids)
+        catalogs.forEach { it.invalidateArtifacts(ids, restart = it !== refreshed) }
         onUnavailable(ids)
+    }
+
+    // Capture the records before the request. A later visit can reuse the same URL.
+    internal fun beginLinkLookup(source: ArtifactLinkSource): (String) -> Unit {
+        val read = ++revision
+        val previews = catalogs.flatMapTo(mutableSetOf()) { it.previewStore.identitiesFor(source) }
+        return { id -> previews.forEach { it.confirm(id, read) } }
     }
 
     internal suspend fun favoriteInfo(id: String): ArtifactInfo {
@@ -135,6 +135,9 @@ internal constructor(
     internal suspend fun resolve(item: ArtifactItem, link: String?): ArtifactItem {
         val ticket = generation
         val read = ++revision
+        val previews = link?.let { url ->
+            catalogs.flatMapTo(mutableSetOf()) { it.previewStore.identitiesFor(url) }
+        }
         val resolved = link?.let { owner.service.resolveFavorite(it) }
         val id = resolved?.artifactId ?: item.id
         val status =
@@ -142,6 +145,8 @@ internal constructor(
         currentCoroutineContext().ensureActive()
         if (!current(ticket)) throw CancellationException()
         if (status == null) throw ApiFailure.IncompatibleResponse()
+        // The next detail read can already report lost access.
+        previews?.forEach { it.confirm(id, read) }
         record(id, status, read)
         if (item.isOwner != null || item.kind == ArtifactKind.Unavailable) return item
         val target = favoriteInfo(id).item
@@ -155,12 +160,12 @@ internal constructor(
         write(item.id, if (value) Write.Add else Write.Remove, onFailure)
     }
 
-    internal fun delete(item: ArtifactItem, source: String, onFailure: () -> Unit) {
+    internal fun delete(item: ArtifactItem, onFailure: () -> Unit) {
         if (item.isOwner != true) return
-        write(item.id, Write.Delete, onFailure, source)
+        write(item.id, Write.Delete, onFailure)
     }
 
-    private fun write(id: String, action: Write, onFailure: () -> Unit, source: String = id) {
+    private fun write(id: String, action: Write, onFailure: () -> Unit) {
         val ticket = generation
         if (!current(ticket) || busy(id)) return
         pending[id] = action
@@ -181,7 +186,7 @@ internal constructor(
             }
             if (!current(ticket)) return@launch
             if (action == Write.Delete) {
-                invalidate(setOf(id), source)
+                invalidate(setOf(id))
             } else {
                 val added = action == Write.Add
                 statuses[id] = Status(added, ++revision)
