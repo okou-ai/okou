@@ -1,13 +1,14 @@
 package ai.okou.android.chat
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
-class HtmlPreviewTextTest {
-    private fun copy(markdown: String, streaming: Boolean = false) =
-        parseHistoryMarkdownDocument(markdown)
-            .markdownForCopy(MarkdownCopyHooks("Image"), streaming = streaming, htmlPreview = true)
+private fun copy(markdown: String, streaming: Boolean = false) =
+    parseHistoryMarkdownDocument(markdown)
+        .markdownForCopy(MarkdownCopyHooks("Image"), streaming = streaming, htmlPreview = true)
 
+class HtmlPreviewTextTest {
     @Test
     fun openFenceContributesNothingUntilItClosesOrTheStreamStops() {
         val html = "<p>Quarterly sales</p>"
@@ -75,7 +76,9 @@ class HtmlPreviewTextTest {
         )
         assertEquals("│ Sales\n", copy(hidden + "> Sales<br>"))
     }
+}
 
+class HtmlPreviewLayoutTest {
     @Test
     fun stylesheetHidingUsesTheMatchingSelectorsPriorityAndSourceOrder() {
         val html =
@@ -168,6 +171,22 @@ class HtmlPreviewTextTest {
     }
 
     @Test
+    fun flexAndGridItemsPassThroughContentsWrappersWithoutSplittingInlineWords() {
+        assertPreviewCopyAndFind(
+            "Sales 42% Tax 3 Net 39",
+            """
+            <style>.row, .cells { display:contents }</style>
+            <div style="display:grid">
+              <div class="row"><span>Sa<b>les</b></span><span>42<i>%</i></span></div>
+              <div class="row"><div class="cells"><span>Tax</span><span>3</span></div></div>
+            </div>
+            <div style="display:flex">N<span class="row">e</span>t<span>39</span></div>
+            """
+                .trimIndent(),
+        )
+    }
+
+    @Test
     fun inlineAmountsStayTogetherWithoutChangingOtherBlocksOrGridItems() {
         assertPreviewCopyAndFind(
             "Sales 1,200.00 Tax 42% Net 39",
@@ -211,6 +230,60 @@ class HtmlPreviewTextTest {
             """
                 .trimIndent()
         assertPreviewCopyAndFind("Sales Tax", html)
+    }
+
+    @Test
+    fun chartReadsLocalLabelsInUseOrderAndSkipsUnpaintedDefinitions() {
+        assertPreviewCopyAndFind(
+            "Q4 Sales Tax 42 Sales",
+            """
+            <svg>
+              <defs>
+                <g id="metrics"><text y="20"><tspan>Sa</tspan>les</text><text y="40">Tax</text></g>
+                <text id="draft">Old</text>
+                <text id="total" y="60">42</text>
+              </defs>
+              <symbol id="label"><text y="20">Sales</text></symbol>
+              <clipPath id="clip"><text>Cutout</text></clipPath>
+              <mask id="mask"><text>Watermark</text></mask>
+              <text x="100" y="20">Q4</text>
+              <use href="#metrics"/>
+              <use visibility="hidden" href="#draft"/>
+              <use xlink:href="#total"/>
+              <use href="#label" y="60"/>
+            </svg>
+            """
+                .trimIndent(),
+        )
+    }
+
+    @Test
+    fun chartReferencesCanShareLabelsWithoutExpandingCyclesOrDroppingLaterText() {
+        val label = "Sales".repeat(100)
+        val html =
+            """
+            <svg>
+              <defs>
+                <text id="sales">$label</text>
+                <g id="row"><use href="#sales"/></g>
+                <g id="loop"><use href="#loop"/></g>
+                <text id="tax">Tax</text>
+              </defs>
+              <use href="#loop"/>
+              <use href="#row"/>
+              <use href="#row"/>
+              <use href="#tax"/>
+              <text>End</text>
+            </svg>
+            """
+                .trimIndent()
+        assertPreviewCopyAndFind("$label $label Tax End", html)
+        val repeated = html.replace("""<use href="#row"/>""", """<use href="#row"/>""".repeat(10))
+        val text = copy("~~~html-preview\n$repeated\n~~~")
+        assertTrue(text.startsWith("$label $label "))
+        assertTrue(text.length <= repeated.length * 2)
+        assertTrue(text.endsWith("Tax End"))
+        assertPreviewCopyAndFind(text, repeated)
     }
 
     @Test

@@ -187,15 +187,19 @@ syntax-highlighted across common languages at `>= 4.5:1` contrast).
 - **Preview text:** Copy reply and Find messages use the same default body
   text in reading order, even before a preview has been on screen. Omit
   markup, attributes, scripts, style rules and hidden content. Skip titles,
-  input suggestions, unopened popovers and closed dialogs. Keep SVG labels
-  separate and omit chart metadata. Closed details contribute only their
-  first summary, and only when that summary is visible.
+  input suggestions, unopened popovers and closed dialogs. Closed details
+  contribute only their first summary, and only when that summary is visible.
+  - Read SVG labels at their position in the chart, including local `use`
+    references to text, groups and symbols. Ignore metadata, masks, clipping
+    paths, unused definitions and cycles. Limit repeated references to the
+    size of the preview source so later distinct labels and prose are kept.
   - Apply common `display` and `visibility` values from inline styles and
     unconditional style rules with type, class, ID, child and descendant
     selectors. Respect `!important`, specificity, declaration order and
     inherited visibility. An explicit display style can reveal a label
     hidden by the HTML `hidden` attribute. Separate block, flex and grid
-    items while keeping inline labels, amounts and units together.
+    items while keeping inline labels, amounts and units together. A
+    `display: contents` wrapper passes its children through to that layout.
   - Ignore media queries, imported styles, unsupported selectors and
     generated content. A label that switches at a breakpoint keeps its
     default wording for both actions, regardless of screen width.

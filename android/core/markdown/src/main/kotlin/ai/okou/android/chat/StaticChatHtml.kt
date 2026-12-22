@@ -2,6 +2,7 @@ package ai.okou.android.chat
 
 import org.jsoup.Jsoup
 import org.jsoup.nodes.Document
+import org.jsoup.nodes.Element
 
 internal fun parseStaticChatHtml(source: String): Document {
     val parsed = Jsoup.parse(source)
@@ -30,10 +31,48 @@ internal fun htmlPreviewText(source: String): String? {
         }
     }
     body.select("title, style, datalist, [hidden], [popover], dialog:not([open])").remove()
-    // Separate chart labels without splitting a label across its styled spans.
-    for (svg in body.select("svg")) {
-        svg.select("desc, defs, symbol").remove()
-        svg.text(svg.select("text").eachText().joinToString(" "))
-    }
+    body.replaceChartsWithLabels(source.length)
     return body.text()
+}
+
+private fun Element.replaceChartsWithLabels(sourceLength: Int) {
+    val charts = select("svg")
+    if (charts.isEmpty()) return
+    charts.select("desc, metadata, clipPath, mask, marker, pattern").remove()
+    // Index local targets before detaching the definitions. A use can reference another chart.
+    val targets = charts.select("text[id], g[id], symbol[id]").associateBy { "#${it.id()}" }
+    charts.select("defs, symbol").remove()
+
+    // Reserve one copy of each original label. Charge only repeated visits against the
+    // input size, so a reused group cannot grow a small card into a huge Find entry.
+    var remaining = sourceLength
+    val seen = mutableSetOf<Element>()
+    val active = mutableSetOf<Element>()
+    val labels = StringBuilder()
+    val read =
+        DeepRecursiveFunction<Element, Unit> { node ->
+            val repeated = !seen.add(node)
+            if (repeated && remaining <= 0) return@DeepRecursiveFunction
+            val label = if (node.normalName() == "text") node.text() else null
+            if (repeated) {
+                remaining -= (label?.length ?: 0) + 1
+                if (remaining < 0) return@DeepRecursiveFunction
+            }
+            if (label != null) labels.append(label).append(' ')
+            else if (active.add(node)) {
+                for (child in node.selectStream("text, use").iterator()) {
+                    if (child.normalName() == "text") callRecursive(child)
+                    else {
+                        val href = child.attr("href").ifEmpty { child.attr("xlink:href") }
+                        callRecursive(targets[href] ?: continue)
+                    }
+                }
+                active.remove(node)
+            }
+        }
+    for (svg in charts) {
+        labels.clear()
+        read(svg)
+        svg.text(labels.toString().trimEnd())
+    }
 }

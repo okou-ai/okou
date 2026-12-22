@@ -65,9 +65,8 @@ private fun Selector.matching(elements: List<Element>, depth: Int = 0): Set<Elem
 private val itemLayouts = setOf("flex", "inline-flex", "grid", "inline-grid")
 private val blockLayouts =
     itemLayouts + setOf("block", "flow-root", "list-item", "table", "table-row", "table-cell")
-private val inlineLayouts =
-    setOf("contents", "inline", "inline-block", "inline-table", "initial", "unset")
-private val displayValues = blockLayouts + inlineLayouts + setOf("none", "revert")
+private val inlineLayouts = setOf("inline", "inline-block", "inline-table", "initial", "unset")
+private val displayValues = blockLayouts + inlineLayouts + setOf("contents", "none", "revert")
 private val visibilityValues =
     setOf("hidden", "collapse", "visible", "initial", "inherit", "unset", "revert")
 
@@ -160,6 +159,7 @@ internal fun Document.applyPreviewStyles() {
     val elements = html.allElements
     val styles = previewStyles(elements)
     val invisible = mutableSetOf<Element>()
+    val itemContainers = mutableSetOf<Element>()
     for (element in elements) {
         fun value(name: String) =
             styles[element]?.get(name)?.value
@@ -177,8 +177,11 @@ internal fun Document.applyPreviewStyles() {
         if (display.isNotEmpty() && display != "revert") {
             element.attr("hidden", display == "none")
         }
-        val item = styles[element.parent()]?.get("display")?.value in itemLayouts
+        // A contents wrapper has no box. Its children participate in the enclosing layout.
+        val item = element.parent() in itemContainers
+        if (display in itemLayouts || (item && display == "contents")) itemContainers.add(element)
         when {
+            display == "contents" -> element.setBlockBoundary(false)
             item || display in blockLayouts -> element.setBlockBoundary(true)
             display in inlineLayouts -> element.setBlockBoundary(false)
         }
@@ -194,6 +197,8 @@ internal fun Document.applyPreviewStyles() {
         if (hidden) {
             invisible.add(element)
             element.textNodes().forEach { it.remove() }
+            // An SVG use renders its label by reference, without a child text node.
+            if (element.normalName() == "use") element.attr("hidden", true)
         }
     }
 }
