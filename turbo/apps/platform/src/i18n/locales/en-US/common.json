@@ -1799,12 +1799,18 @@
       "decline": "Decline",
       "declineAnswer": "Decline to answer",
       "gmail": {
+        "allowAnyRecipient": "Always allow for any recipient",
+        "allowOnce": "Allow once",
+        "allowRecipient": "Always allow for this recipient only",
+        "allowRecipients": "Always allow for these recipients only",
+        "denySend": "Don't allow",
         "name": "Gmail",
         "policyReason": "Your organization requires approval before Okou can read these emails.",
         "readConversation": "Read an email conversation",
         "readEmail": "Read an email",
         "reviewRequest": "Review this Gmail request",
-        "searchEmails": "Search your emails"
+        "searchEmails": "Search your emails",
+        "sendEmail": "Allow Okou to send this email via Gmail?"
       },
       "grantScope": "Applies to all your accounts and chats in this workspace, including every route with this tool name.",
       "grantTitle": "Allow {{slug}} to use {{toolName}}?",
