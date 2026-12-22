@@ -9,6 +9,7 @@ import ai.okou.android.R
 import ai.okou.android.TestOkouApplication
 import ai.okou.android.WORKFLOW_RELEASE
 import ai.okou.android.WorkspaceChatFeedback
+import ai.okou.android.api.generated.SetThreadModelRequestReasoningEffort
 import ai.okou.android.desc
 import ai.okou.android.historyEventWire
 import ai.okou.android.httpStatusResponse
@@ -17,7 +18,6 @@ import ai.okou.android.node
 import ai.okou.android.prepareTestApplicationPermissions
 import ai.okou.android.settings.DefaultModelChoice
 import ai.okou.android.settings.DefaultModelOptions
-import ai.okou.android.settings.ModelEffort
 import ai.okou.android.tag
 import ai.okou.android.text
 import ai.okou.android.textLayoutResult
@@ -511,7 +511,7 @@ internal class ConversationFeedbackOverlayTest : ConversationRouteTestFixture() 
             model.saveConversationModel(
                 CHAT_PERSONAL,
                 "auto",
-                ModelEffort.HIGH,
+                SetThreadModelRequestReasoningEffort.HIGH,
                 null,
                 selectingModel = true,
             )

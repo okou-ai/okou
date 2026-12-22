@@ -1,7 +1,6 @@
 package ai.okou.android.chat
 
 import ai.okou.android.api.generated.ChatArchiveChatThreadsItemServiceTier
-import ai.okou.android.settings.isAutoDefaultModel
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 

@@ -4,7 +4,6 @@ import ai.okou.android.*
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.generated.*
 import ai.okou.android.api.generated.ProjectEventsEventsItemKind.*
-import ai.okou.android.settings.ModelEffort
 import java.net.SocketTimeoutException
 import java.util.UUID
 import kotlinx.coroutines.CompletableDeferred
@@ -498,7 +497,7 @@ internal class ProjectMutationIsolationModelTest : ChatListModelTestFixture() {
 
     private fun ChatListModel.editModel(
         model: String,
-        effort: ModelEffort? = null,
+        effort: SetThreadModelRequestReasoningEffort? = null,
         fast: Boolean? = null,
     ) = saveConversationModel(CHAT_PERSONAL, model, effort, fast)
 
@@ -572,6 +571,84 @@ internal class ProjectMutationIsolationModelTest : ChatListModelTestFixture() {
     }
 
     @Test
+    fun newerSelectionStaysVisibleThroughReplayAndEarlierAcknowledgement() {
+        val first = gate()
+        val next = gate()
+        modelEditTest({ request ->
+            if (request.model == "first") first.await() else next.await()
+        }) { service, model ->
+            model.selectModel("first")
+            runCurrent()
+            val receipt = service.requests.single()
+            model.selectModel("next")
+            model.editModel("next", effort = SetThreadModelRequestReasoningEffort.HIGH)
+            service.listRead = { page(confirmedEvents(receipt, seq = 18)) }
+            model.refreshList()
+            runCurrent()
+            assertEquals("other-client-model", model.confirmedChat.selectedModel)
+            assertEquals("next", model.displayedChat.selectedModel)
+
+            first.complete(Unit)
+            runCurrent()
+            assertEquals("other-client-model", model.confirmedChat.selectedModel)
+            assertEquals("next", model.displayedChat.selectedModel)
+            assertEquals("HIGH", model.displayedChat.modelSettings?.get("next")?.effort?.name)
+
+            next.complete(Unit)
+            runCurrent()
+            assertEquals("next", model.confirmedChat.selectedModel)
+            assertEquals("HIGH", model.confirmedChat.modelSettings?.get("next")?.effort?.name)
+            assertNull(model.edits)
+        }
+    }
+
+    @Test
+    fun rejectedSwitchDropsItsDependentEffortWithoutBlockingAnotherChat() {
+        val reject = gate()
+        val personalWrites = mutableListOf<SetThreadModelRequest>()
+        val service =
+            object : ProjectService() {
+                override suspend fun setThreadModel(
+                    threadId: String,
+                    request: SetThreadModelRequest,
+                ) {
+                    if (threadId == CHAT_PERSONAL) {
+                        personalWrites += request
+                        reject.await()
+                        throw ApiFailure.Http(400, null, null, null)
+                    }
+                }
+            }
+        projectTest(service) {
+            fun chat(id: String) = st().confirmedThreads.single { it.id == id }
+            model.selectModel("rejected")
+            runCurrent()
+            model.editModel("rejected", effort = SetThreadModelRequestReasoningEffort.HIGH)
+            model.saveConversationModel(
+                CHAT_IN_PROJECT,
+                "accepted",
+                null,
+                false,
+                selectingModel = true,
+            )
+            runCurrent()
+            val pending = chat(CHAT_PERSONAL).withModelEdits(model.edits)
+            assertEquals("HIGH", pending.modelSettings?.get("rejected")?.effort?.name)
+            assertEquals("accepted", chat(CHAT_IN_PROJECT).selectedModel)
+
+            release(reject)
+            assertNull(personalWrites.single().reasoningEffort)
+            assertNull(chat(CHAT_PERSONAL).withModelEdits(model.edits).selectedModel)
+            assertEquals("accepted", chat(CHAT_IN_PROJECT).selectedModel)
+            assertEquals(setOf(CHAT_PERSONAL), st().conversationModelEdits.keys)
+            val failure = checkNotNull(model.edits).failures.single()
+            assertEquals(R.string.chat_model_save_failed, failure.value)
+            model.dismissConversationModelFailure(CHAT_PERSONAL, failure)
+            assertTrue(st().conversationModelEdits.isEmpty())
+        }
+    }
+
+    @Test
     fun replacementSnapshotCanAdvancePastAnAcknowledgedModelWrite() =
         modelEditTest { service, model ->
             model.selectModel("first-model")
@@ -606,9 +683,9 @@ internal class ProjectMutationIsolationModelTest : ChatListModelTestFixture() {
         }) { service, model ->
             val initialReads = service.reads
             model.selectModel("lost-model")
-            model.editModel("lost-model", effort = ModelEffort.HIGH)
+            model.editModel("lost-model", effort = SetThreadModelRequestReasoningEffort.HIGH)
             model.selectModel("next-model")
-            model.editModel("next-model", effort = ModelEffort.MEDIUM)
+            model.editModel("next-model", effort = SetThreadModelRequestReasoningEffort.MEDIUM)
             runCurrent()
             assertEquals(listOf("lost-model"), service.requests.map { it.model })
             assertEquals("next-model", model.displayedChat.selectedModel)
@@ -648,9 +725,9 @@ internal class ProjectMutationIsolationModelTest : ChatListModelTestFixture() {
             runCurrent()
             model.selectModel("second-model")
             model.selectModel("third-model")
-            model.editModel("third-model", effort = ModelEffort.HIGH)
+            model.editModel("third-model", effort = SetThreadModelRequestReasoningEffort.HIGH)
             model.editModel("third-model", fast = true)
-            model.editModel("third-model", effort = ModelEffort.MEDIUM)
+            model.editModel("third-model", effort = SetThreadModelRequestReasoningEffort.MEDIUM)
             model.editModel("third-model", fast = false)
             model.editModel("third-model", fast = true)
             assertEquals(listOf("first-model"), service.requests.map { it.model })

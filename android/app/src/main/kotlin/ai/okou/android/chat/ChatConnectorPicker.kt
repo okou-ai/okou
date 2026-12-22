@@ -6,6 +6,7 @@ import ai.okou.android.R
 import ai.okou.android.SettingsSheet
 import ai.okou.android.SettingsSheetFeedback
 import ai.okou.android.api.generated.ChatArchiveChatThreadsItemServiceTier
+import ai.okou.android.api.generated.SetThreadModelRequestReasoningEffort
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.rememberDestinationActivated
 import ai.okou.android.settings.DefaultModelSettings
@@ -422,7 +423,7 @@ private fun ChatOptionsModelPage(
                     conversationModel.chats.saveConversationModel(
                         conversationModel.confirmed.id,
                         choice.id,
-                        effort,
+                        SetThreadModelRequestReasoningEffort.valueOf(effort.name),
                         fast = if (preserveServerTier) null else false,
                     )
                 }

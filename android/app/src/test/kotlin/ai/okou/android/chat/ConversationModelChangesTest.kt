@@ -8,6 +8,7 @@ import ai.okou.android.api.generated.CanonicalOptional
 import ai.okou.android.api.generated.ChatArchiveChatThreadsItemServiceTier
 import ai.okou.android.api.generated.SetThreadModelRequest
 import ai.okou.android.api.generated.SetThreadModelRequestCodexServiceTier
+import ai.okou.android.api.generated.SetThreadModelRequestReasoningEffort
 import ai.okou.android.artifacts.inlineImageSource
 import ai.okou.android.historyEventWire
 import ai.okou.android.testConfirmedChat
@@ -126,6 +127,40 @@ class ConversationModelChangesTest {
             )) {
             assertNull(history.copy(execution = execution).activeModelChange(effective))
         }
+    }
+
+    @Test
+    fun effortOnlyKeepsFastModeUntilAnExplicitClearChangesTheNextRun() {
+        val history = transcript(input(1, "one", "gpt-model", "priority"))
+        val chat =
+            testConfirmedChat(
+                CHAT_PERSONAL,
+                title = null,
+                selectedModel = "gpt-model",
+                serviceTier = ChatArchiveChatThreadsItemServiceTier.PRIORITY,
+            )
+        val effort =
+            ConversationModelEdit(
+                SetThreadModelRequest("gpt-model", SetThreadModelRequestReasoningEffort.HIGH),
+                expectedModel = "gpt-model",
+            )
+        val clear =
+            ConversationModelEdit(
+                SetThreadModelRequest(
+                    "gpt-model",
+                    codexServiceTier = CanonicalOptional.Present(null),
+                ),
+                expectedModel = "gpt-model",
+            )
+        val adjusted = chat.withModelEdits(ConversationModelEdits(listOf(effort)))
+        assertEquals("HIGH", adjusted.modelSettings?.get("gpt-model")?.effort?.name)
+        assertEquals(chat.serviceTier, adjusted.serviceTier)
+        assertNull(history.activeModelChange(adjusted))
+
+        val standard = chat.withModelEdits(ConversationModelEdits(listOf(effort, clear)))
+        assertEquals(adjusted.modelSettings, standard.modelSettings)
+        assertNull(standard.serviceTier)
+        assertEquals(HistoryModelChangeKind.FastMode, history.activeModelChange(standard)?.kind)
     }
 
     @Test

@@ -7,6 +7,8 @@ private val strictUuidPattern =
 
 fun isChatId(value: String): Boolean = isUuidHex(value)
 
+fun isAutoDefaultModel(id: String?): Boolean = id == null || id == "auto" || id == "okou-1.0"
+
 fun isUuidHex(value: String): Boolean {
     if (value.length != 36) return false
     for (index in 0 until 36) {

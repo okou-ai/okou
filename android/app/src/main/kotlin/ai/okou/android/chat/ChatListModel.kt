@@ -6,6 +6,7 @@ import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.continuousRetryDelays
 import ai.okou.android.api.generated.Indicators
 import ai.okou.android.api.generated.IndicatorsThreadsValue
+import ai.okou.android.api.generated.SetThreadModelRequestReasoningEffort
 import ai.okou.android.api.isWorkspaceSessionFailure
 import ai.okou.android.api.nextContinuousRetryIndex
 import ai.okou.android.api.retryAfterSeconds
@@ -16,7 +17,6 @@ import ai.okou.android.markContentReadStart
 import ai.okou.android.monotonicTimeSource
 import ai.okou.android.nextPaneFeedbackOrder
 import ai.okou.android.push.AndroidNotificationReconciler
-import ai.okou.android.settings.ModelEffort
 import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -1349,7 +1349,7 @@ class ChatListModel(
     internal fun saveConversationModel(
         threadId: String,
         model: String?,
-        effort: ModelEffort?,
+        effort: SetThreadModelRequestReasoningEffort?,
         fast: Boolean?,
         selectingModel: Boolean = false,
     ) = modelEdits.save(threadId, model, effort, fast, selectingModel)
