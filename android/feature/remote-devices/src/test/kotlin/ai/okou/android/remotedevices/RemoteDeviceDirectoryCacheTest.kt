@@ -491,7 +491,6 @@ internal class RemoteDeviceDirectoryCacheTest : RemoteDeviceDirectoryFixture() {
 
     @Test
     fun unauthenticatedReadEvictsAllSnapshotsFailuresAndSetup() = runHarness { h ->
-        h.model.refreshSessionSwitches()
         val device = ownedDevice()
         val member =
             WorkspaceMemberSummary("u-2", "bob@example.com", "Bob", null, "", isAdmin = false)

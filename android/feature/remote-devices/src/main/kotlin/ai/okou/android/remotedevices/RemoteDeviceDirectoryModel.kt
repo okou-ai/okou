@@ -7,10 +7,8 @@ import ai.okou.android.api.CoalescedRead
 import ai.okou.android.api.isAuthorizationLostFailure
 import ai.okou.android.api.isUnauthenticatedFailure
 import ai.okou.android.api.isWorkspaceSessionFailure
-import ai.okou.android.api.readWithBoundedRetry
 import ai.okou.android.api.retryUnexecutedWrite
 import ai.okou.android.api.targetUnavailable
-import ai.okou.android.auth.WorkspaceFeatureSwitches
 import ai.okou.android.isFreshMemorySnapshot
 import ai.okou.android.markContentReadStart
 import ai.okou.android.nextPaneFeedbackOrder
@@ -177,7 +175,6 @@ data class RemoteDeviceDirectoryUiState(
 
 class RemoteDeviceDirectoryModel(
     private val service: RemoteDeviceDirectoryService,
-    private val featureSwitches: WorkspaceFeatureSwitches,
     private val authorized: () -> Boolean,
     private val snapshotClock: TimeSource = MemorySnapshotClock,
     realtimeInvalidations: Flow<RemoteDeviceRealtimeInvalidation> = emptyFlow(),
@@ -282,13 +279,6 @@ class RemoteDeviceDirectoryModel(
 
     init {
         viewModelScope.launch {
-            featureSwitches.snapshot.collect { switches ->
-                if (switches["computers"] != true && mutableState.value.setup != null) {
-                    dismissComputerSetup()
-                }
-            }
-        }
-        viewModelScope.launch {
             realtimeInvalidations.collect { invalidation ->
                 handleRealtimeInvalidation(invalidation)
             }
@@ -296,19 +286,6 @@ class RemoteDeviceDirectoryModel(
     }
 
     private fun canLoad(): Boolean = authorized() && open && foreground
-
-    internal val sessionSwitches
-        get() = featureSwitches.snapshot
-
-    internal suspend fun refreshSessionSwitches() {
-        try {
-            readWithBoundedRetry(authorized) { featureSwitches.read() }
-        } catch (cancelled: CancellationException) {
-            throw cancelled
-        } catch (error: Exception) {
-            reportIfSessionFailure(error)
-        }
-    }
 
     internal suspend fun withSession(
         deviceId: String,
@@ -341,12 +318,7 @@ class RemoteDeviceDirectoryModel(
         fun currentHost(): String {
             val state = uiState.value
             val device = state.deviceById(deviceId)
-            if (
-                !canLoad() ||
-                    selectedDeviceId != deviceId ||
-                    device == null ||
-                    sessionSwitches.value["computers"] != true
-            ) {
+            if (!canLoad() || selectedDeviceId != deviceId || device == null) {
                 throw SessionException(ViewerFailure.Access)
             }
             return state.resolve(device) ?: throw SessionException(ViewerFailure.Offline)
@@ -383,13 +355,7 @@ class RemoteDeviceDirectoryModel(
     }
 
     fun openComputerSetup() {
-        if (
-            !canLoad() ||
-                !catalogOpen ||
-                sessionSwitches.value["computers"] != true ||
-                mutableState.value.setup != null
-        )
-            return
+        if (!canLoad() || !catalogOpen || mutableState.value.setup != null) return
         mutableState.update { it.copy(setup = ComputerSetupState()) }
         // A cached directory can predate registration on another client.
         directoryRead.join()
@@ -402,13 +368,7 @@ class RemoteDeviceDirectoryModel(
     fun checkComputerConnection() {
         val state = mutableState.value
         val setup = state.setup ?: return
-        if (
-            !canLoad() ||
-                sessionSwitches.value["computers"] != true ||
-                state.directoryRefreshing ||
-                directoryRead.running
-        )
-            return
+        if (!canLoad() || state.directoryRefreshing || directoryRead.running) return
         if (setup.initialHostIds != null) {
             mutableState.update { it.copy(setup = setup.copy(checked = true)) }
         }
