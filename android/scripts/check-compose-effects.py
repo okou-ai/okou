@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Guard Composable side-effect, back-handler, STARTED-lifecycle, Coil, motion, feedback, and UI primitive boundaries."""
+"""Guard Android main-source boundaries for Compose, lifecycle and shared APIs."""
 
 import os
 import re
@@ -88,6 +88,51 @@ OUTLINED_TEXT_FIELD_ALLOWED = frozenset(
     }
 )
 
+# The selection field and compact, inline actions own their button layout.
+BUTTON_ALLOWED = frozenset(
+    {
+        Path("core/ui/src/main/kotlin/ai/okou/android/OkouFormControls.kt"),
+        Path("core/ui/src/main/kotlin/ai/okou/android/WorkspaceFeedbackHost.kt"),
+        Path("app/src/main/kotlin/ai/okou/android/chat/ChatListScreen.kt"),
+        Path("app/src/main/kotlin/ai/okou/android/chat/ConversationReplyActions.kt"),
+        Path("core/media/src/main/kotlin/ai/okou/android/artifacts/ArtifactMediaPlayback.kt"),
+    }
+)
+
+WEB_VIEW_ALLOWED = frozenset(
+    {
+        Path("app/src/main/kotlin/ai/okou/android/OkouApplication.kt"),
+        Path("core/markdown/src/main/kotlin/ai/okou/android/chat/ConversationHtmlPreview.kt"),
+        Path("core/media/src/main/kotlin/ai/okou/android/artifacts/ArtifactPresentationViewer.kt"),
+    }
+)
+
+SNACKBAR_DURATION_ALLOWED = frozenset(
+    {
+        Path("core/ui/src/main/kotlin/ai/okou/android/WorkspaceFeedbackHost.kt"),
+        Path("app/src/main/kotlin/ai/okou/android/WorkspaceFeedback.kt"),
+    }
+)
+
+# Synchronous platform and SDK callbacks that must finish work before returning.
+RUN_BLOCKING_ALLOWED = frozenset(
+    {
+        Path("app/src/main/kotlin/ai/okou/android/widget/StatusChatsWidgetRemoteViewsService.kt"),
+        Path("core/push/src/main/kotlin/ai/okou/android/push/OkouFirebaseMessagingService.kt"),
+        Path("core/realtime/src/main/kotlin/ai/okou/android/chat/AblyRealtimeConnection.kt"),
+    }
+)
+
+# Shared default, persistence formats with explicit defaults, and strict URL parsing.
+JSON_BUILDER_ALLOWED = frozenset(
+    {
+        Path("core/network/src/main/kotlin/ai/okou/android/api/OkouJson.kt"),
+        Path("app/src/main/kotlin/ai/okou/android/chat/ChatCacheStore.kt"),
+        Path("app/src/main/kotlin/ai/okou/android/chat/ConversationUrlScanner.kt"),
+        Path("feature/settings/src/main/kotlin/ai/okou/android/instructions/PersonalInstructionsDraftStore.kt"),
+    }
+)
+
 FILTER_CHIP_ALLOWED = frozenset(
     {
         Path("core/ui/src/main/kotlin/ai/okou/android/WorkspaceFilterRow.kt"),
@@ -154,6 +199,15 @@ LINEAR_PROGRESS_ALIAS = re.compile(
     r"\bimport\s+androidx\s*\.\s*compose\s*\.\s*material3\s*\.\s*LinearProgressIndicator\s+as\b"
 )
 PROGRESS_NAMED_ARG = re.compile(r"^\s*progress\s*=")
+
+BUTTON_NAME = r"(?:Button|FilledTonalButton|ElevatedButton|OutlinedButton|TextButton)"
+CALL_ALIAS = re.compile(
+    r"\bimport\s+(?:\w+\s*\.\s*)+"
+    rf"({BUTTON_NAME}|WebView|Json|DateUtils|Instant|runCatching|println|TODO)\s+as\s+(\w+)"
+)
+JSON_RETURN_TYPE = re.compile(
+    r"(:\s*(?:kotlinx\s*\.\s*serialization\s*\.\s*json\s*\.\s*)?)Json(?=\s*\{)"
+)
 
 RULES = (
     (
@@ -242,6 +296,56 @@ RULES = (
         re.compile(r"\b(?:OutlinedTextField|OutlinedSecureTextField)\b"),
         OUTLINED_TEXT_FIELD_ALLOWED,
         "use OkouOutlinedTextField or OkouOutlinedSecureTextField instead of raw OutlinedTextField/OutlinedSecureTextField",
+    ),
+    (
+        re.compile(rf"\b{BUTTON_NAME}\s*\("),
+        BUTTON_ALLOWED,
+        "use OkouActionButton for actions instead of raw Material buttons",
+    ),
+    (
+        re.compile(r"\bWebView\s*\("),
+        WEB_VIEW_ALLOWED,
+        "use the existing WebView hosts or audit a new WebView constructor",
+    ),
+    (
+        re.compile(r"\bSnackbarDuration\b"),
+        SNACKBAR_DURATION_ALLOWED,
+        "let WorkspaceFeedbackTimeout own the deadline instead of setting SnackbarDuration",
+    ),
+    (
+        re.compile(r"\brunBlocking\b"),
+        RUN_BLOCKING_ALLOWED,
+        "use suspending work instead of runBlocking outside audited synchronous callbacks",
+    ),
+    (
+        re.compile(r"\bJson\s*(?:\([^()]*\)\s*)?\{"),
+        JSON_BUILDER_ALLOWED,
+        "reuse OkouJson or audit a distinct Json configuration",
+    ),
+    (
+        re.compile(r"\borg\s*\.\s*json\s*\.\s*(?:\w+|\*)|\b(?:JSONObject|JSONArray)\b"),
+        frozenset(),
+        "use kotlinx.serialization instead of org.json",
+    ),
+    (
+        re.compile(r"\bDateUtils\s*\.\s*(?:formatDateTime|getRelativeTimeSpanString)\b"),
+        frozenset(),
+        "use shared formatters in LocalActivityDates.kt instead of DateUtils",
+    ),
+    (
+        re.compile(r"\bprintln\s*\("),
+        frozenset(),
+        "remove println from production code",
+    ),
+    (
+        re.compile(r"\bTODO\s*\("),
+        frozenset(),
+        "replace TODO with an implementation",
+    ),
+    (
+        re.compile(r"\brunCatching\s*\{\s*(?:kotlin\s*\.\s*time\s*\.\s*)?Instant\s*\.\s*parse\s*\("),
+        frozenset(),
+        "use Instant.parseOrNull instead of wrapping Instant.parse in runCatching",
     ),
     (
         re.compile(r"\bFilterChip\b"),
@@ -374,6 +478,14 @@ def code_only(source: str) -> str:
     return "".join(result)
 
 
+def normalize_calls(source: str) -> str:
+    """Match aliased calls without rejecting imports used only as types."""
+    for name, alias in CALL_ALIAS.findall(source):
+        source = re.sub(rf"(?<![\w.]){alias}\b", name, source)
+    # In 'fun codec(): Json { ... }' the brace starts the function body.
+    return JSON_RETURN_TYPE.sub(r"\1", source)
+
+
 def main_source_files(root: Path) -> list[Path]:
     files: list[Path] = []
     for current, dirs, _ in os.walk(root):
@@ -446,7 +558,7 @@ def violations(root: Path) -> list[str]:
     errors = []
     for path in main_source_files(root):
         relative = path.relative_to(root)
-        source = code_only(path.read_text()).replace("`", "")
+        source = normalize_calls(code_only(path.read_text()).replace("`", ""))
         for pattern, allowed, message in RULES:
             if relative in allowed:
                 continue
