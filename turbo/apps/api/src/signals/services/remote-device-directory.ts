@@ -1,4 +1,3 @@
-import { androidNodeEnabled$ } from "./android-node-host";
 import { sharedConnection } from "./remote-audience";
 import {
   remoteShares,
@@ -376,14 +375,7 @@ export const readRemoteDeviceDirectory$ = command(
       .from(computerUseHosts)
       .where(and(ownedConnection(owner), runActive));
     signal.throwIfAborted();
-    const hideAndroid =
-      rows.some((row) => {
-        return isAndroidHost(row.capabilities);
-      }) && !(await set(androidNodeEnabled$, owner, signal));
     for (const { lastSeenAt, host, ...row } of rows) {
-      if (hideAndroid && isAndroidHost(row.capabilities)) {
-        continue;
-      }
       const requested = inspect === "all" || inspect === row.id;
       const device = directoryDevice(row, lastSeenAt, {
         runActive,

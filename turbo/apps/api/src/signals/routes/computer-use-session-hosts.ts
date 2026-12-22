@@ -9,7 +9,6 @@ import {
   REMOTE_SHARE_CAPABILITY,
   REMOTE_UPDATE_CAPABILITY,
 } from "@okouai/api-contracts/contracts/remote-devices";
-import { visibleHost$ } from "../services/android-node-host";
 import { androidUpgradeRequired } from "../../lib/android-client-compatibility";
 import { desktopUpgradeRequired } from "../../lib/desktop-compatibility";
 import {
@@ -548,10 +547,7 @@ const v3Access$ = hostBodyHandler(
       { ...auth.identity, ...params, ...body },
       signal,
     );
-    if (
-      !host?.supportedCapabilities.includes(NODE_V3_PRESENCE) ||
-      !(await set(visibleHost$, host, signal))
-    ) {
+    if (!host?.supportedCapabilities.includes(NODE_V3_PRESENCE)) {
       return invalidConnection;
     }
     set(setResHeader$, "Cache-Control", "private, no-store");
@@ -575,7 +571,7 @@ const realtimeTokenHandlers = generationHandlers(
   async ({ set }, { auth, params, body }, signal) => {
     const authority = { ...params, ...body, ...auth.identity };
     const host = await set(resolveComputerUseHost$, authority, signal);
-    if (!host || !(await set(visibleHost$, host, signal))) {
+    if (!host) {
       return invalidConnection;
     }
     const token = await createComputerUseHostRealtimeToken(authority, signal);

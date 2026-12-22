@@ -46,12 +46,7 @@ import {
 } from "../../lib/desktop-compatibility";
 import { androidMinimumSupportedVersion } from "../../lib/android-client-compatibility";
 import { compareAndroidVersions } from "@okouai/api-contracts/validators/android-version";
-import {
-  androidHostCondition,
-  androidNodeEnabled$,
-  validAndroidHost,
-  visibleHost$,
-} from "./android-node-host";
+import { androidHostCondition, validAndroidHost } from "./android-node-host";
 import { desktopVersionIsSupported } from "../../lib/desktop-version";
 import { providerUnavailable } from "../../lib/error";
 import { logger } from "../../lib/log";
@@ -677,37 +672,28 @@ type HostRuntime = Omit<StartComputerUseHostParams, "installationId"> & {
   readonly installationId?: string;
 };
 
-const verifyRuntime$ = command(
-  async (
-    { set },
-    params: HostRuntime,
-    installationId: string | null,
-    signal: AbortSignal,
-  ) => {
-    const android = isAndroidHost(params.supportedCapabilities);
-    if (
-      android &&
-      (params.installationId !== installationId ||
-        !validAndroidHost(params) ||
-        !(await set(androidNodeEnabled$, params, signal)))
-    ) {
-      return { status: "invalid_host_profile" as const };
-    }
-    const upgrade = requiredHostUpgrade(params);
-    if (upgrade) {
-      return upgrade;
-    }
-    const transport = verifyHostIrohTransport(
-      params.irohTransport,
-      installationId,
-      nowDate(),
-    );
-    if (!transport.ok || (android && !transport.value)) {
-      return { status: "invalid_iroh_transport" as const };
-    }
-    return { status: "verified" as const, value: transport.value };
-  },
-);
+function verifyRuntime(params: HostRuntime, installationId: string | null) {
+  const android = isAndroidHost(params.supportedCapabilities);
+  if (
+    android &&
+    (params.installationId !== installationId || !validAndroidHost(params))
+  ) {
+    return { status: "invalid_host_profile" as const };
+  }
+  const upgrade = requiredHostUpgrade(params);
+  if (upgrade) {
+    return upgrade;
+  }
+  const transport = verifyHostIrohTransport(
+    params.irohTransport,
+    installationId,
+    nowDate(),
+  );
+  if (!transport.ok || (android && !transport.value)) {
+    return { status: "invalid_iroh_transport" as const };
+  }
+  return { status: "verified" as const, value: transport.value };
+}
 
 export const startComputerUseHost$ = command(
   async (
@@ -727,12 +713,7 @@ export const startComputerUseHost$ = command(
     if (!(await set(verifyComputerUseHostSession$, params, signal))) {
       return { status: "invalid_session" };
     }
-    const verified = await set(
-      verifyRuntime$,
-      params,
-      params.installationId,
-      signal,
-    );
+    const verified = verifyRuntime(params, params.installationId);
     if (verified.status !== "verified") {
       return verified;
     }
@@ -1264,12 +1245,7 @@ export const syncComputerUseHostState$ = command(
     ) {
       return { status: "invalid_host_profile" };
     }
-    const verifiedIroh = await set(
-      verifyRuntime$,
-      params,
-      host.installationId,
-      signal,
-    );
+    const verifiedIroh = verifyRuntime(params, host.installationId);
     if (verifiedIroh.status !== "verified") {
       return verifiedIroh;
     }
@@ -1394,7 +1370,7 @@ function registeredAvailability(host: ComputerUseHostRow): HostAvailability {
 /** Inventory without presence, so one unreachable host cannot fail the list. */
 export const listComputerUseHosts$ = command(
   async (
-    { get, set },
+    { get },
     params: {
       readonly orgId: string;
       readonly userId: string;
@@ -1408,17 +1384,8 @@ export const listComputerUseHosts$ = command(
       .where(ownedHostsCondition(params))
       .orderBy(desc(computerUseHosts.lastSeenAt));
     signal.throwIfAborted();
-    const hideAndroid =
-      hosts.some((host) => {
-        return isAndroidHost(host.supportedCapabilities);
-      }) && !(await set(androidNodeEnabled$, params, signal));
-    const visible = hideAndroid
-      ? hosts.filter((host) => {
-          return !isAndroidHost(host.supportedCapabilities);
-        })
-      : hosts;
     return {
-      hosts: visible.map((host) => {
+      hosts: hosts.map((host) => {
         return serializeHost(host, registeredAvailability(host));
       }),
     };
@@ -1447,7 +1414,7 @@ export const readComputerUseHost$ = command(
         ),
       );
     signal.throwIfAborted();
-    if (!host || !(await set(visibleHost$, host, signal))) {
+    if (!host) {
       return null;
     }
     // Reuse this snapshot's validated session instead of re-reading the host.

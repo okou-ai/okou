@@ -857,27 +857,17 @@ describe("Native Computer Use session authentication", () => {
     };
   }
 
-  async function androidRollout(
-    owner: ApiTestUser & { orgId: string },
-    enabled: boolean,
-  ) {
+  function signInAndroid(owner: ApiTestUser) {
     androidClientCompatibility.minimumSupportedVersion = "0.191.0";
-    await updateFeatureSwitchesForUser(context, owner, {
-      [FeatureSwitchKey.AndroidNodeHost]: enabled,
-    });
     signInDesktop(owner);
   }
 
-  it("requires an enabled session, Android version, restricted capabilities and signed endpoint for a phone", async () => {
+  it("requires a signed-in session, Android version, restricted capabilities and signed endpoint for a phone", async () => {
     const { owner, oauthHeaders } = standaloneOwner();
-    signInDesktop(owner);
+    signInAndroid(owner);
     const host = sessionHosts();
     const body = androidBody();
     const headers = sessionHeaders;
-    const disabled = await accept(host.register({ headers, body }), [403]);
-    expect(disabled.body.error.code).toBe("INVALID_HOST_PROFILE");
-
-    await androidRollout(owner, true);
     await accept(host.enroll({ headers: oauthHeaders, body }), [403]);
     await accept(
       host.register({ headers, body: { ...body, appVersion: "bad" } }),
@@ -937,10 +927,10 @@ describe("Native Computer Use session authentication", () => {
     );
   });
 
-  it("preserves phone identity and quota across installed and v3 routes and supports stop and unlink after rollback", async () => {
+  it("preserves phone identity and quota across installed and v3 routes until unlink", async () => {
     setupOkouRelayEnv();
     const { owner, oauthHeaders } = standaloneOwner();
-    await androidRollout(owner, true);
+    signInAndroid(owner);
     const host = sessionHosts();
     const v3 = setupApp({ context, routes: nodeTunnelRoutes })(
       deviceNodeContract,
@@ -1024,33 +1014,46 @@ describe("Native Computer Use session authentication", () => {
     const v3State = { ...body, hostId, ...generation };
     const oldV3 = await accept(v3.state({ headers, body: v3State }), [426]);
     expect(oldV3.body.error.code).toBe("ANDROID_UPDATE_REQUIRED");
-    await androidRollout(owner, false);
-    await accept(v3.state({ headers, body: v3State }), [403]);
     await accept(
-      host.state({ headers, params, body: { ...body, ...generation } }),
-      [403],
+      v3.state({ headers, body: { ...v3State, appVersion: "0.192.0" } }),
+      [200],
     );
-    expect(
-      (await accept(devices.list({ headers }), [200])).body.devices,
-    ).toStrictEqual([]);
-    await api.requestReadComputerUseHost(owner, hostId, [404]);
+    const updated = await api.readComputerUseHost(owner, hostId);
+    expect(updated).toMatchObject({ id: hostId, appVersion: "0.192.0" });
     signInDesktop(owner);
-    await accept(host.v3Access({ headers, params, body: generation }), [409]);
+    const access = await accept(
+      host.v3Access({ headers, params, body: generation }),
+      [200],
+    );
+    expect(access.body.generation).toBe(generation.connectionGeneration);
+    context.mocks.ably.createTokenRequest.mockResolvedValue({
+      keyName: "test.key",
+      timestamp: nowDate().getTime(),
+      capability: "{}",
+      clientId: owner.userId,
+      nonce: randomUUID(),
+      mac: randomUUID(),
+    });
     await accept(
       host.realtimeToken({ headers, params, body: generation }),
-      [409],
+      [200],
     );
     await accept(
       v3.realtimeToken({ headers, body: { hostId, ...generation } }),
-      [409],
+      [200],
     );
     await accept(host.stop({ headers, params, body: generation }), [200]);
+    await accept(host.v3Access({ headers, params, body: generation }), [409]);
+    const stopped = await accept(
+      host.register({ headers, body: runtimeBody() }),
+      [403],
+    );
+    expect(stopped.body.error.code).toBe("COMPUTER_LIMIT_REACHED");
     await accept(
       devices.delete({ headers, params: { deviceId: hostId } }),
       [204],
     );
     await accept(host.register({ headers, body: desktop }), [200]);
-    await androidRollout(owner, true);
     const rejected = await accept(
       host.register({ headers, body: { ...body, appVersion: "0.192.0" } }),
       [403],
@@ -1078,7 +1081,7 @@ describe("Native Computer Use session authentication", () => {
     const agentHeaders = {
       authorization: "Bearer " + okouTokenFromExecution(execution),
     };
-    await androidRollout(owner, true);
+    signInAndroid(owner);
     const headers = sessionHeaders;
     const host = sessionHosts();
     const desktop = await accept(
