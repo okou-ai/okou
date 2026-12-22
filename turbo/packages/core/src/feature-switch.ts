@@ -116,6 +116,7 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     maintainer: "lancy@okou.ai",
     description: "Open Computers below Connectors in Add to chat on iOS.",
     enabled: false,
+    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
   [FeatureSwitchKey.OkouChromeExtension]: {
     maintainer: "lancy@okou.ai",

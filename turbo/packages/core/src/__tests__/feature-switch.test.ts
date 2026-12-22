@@ -16,6 +16,7 @@ describe("FeatureSwitchKey", () => {
     expect(FeatureSwitchKey.OkouDebug).toBe("_debug");
     expect(FeatureSwitchKey.RealAgentInPreview).toBe("_realAgentInPreview");
     expect(FeatureSwitchKey.TestOauthConnector).toBe("_testOauthConnector");
+    expect(FeatureSwitchKey.IosComposerComputers).toBe("iosComposerComputers");
   });
 });
 
@@ -30,6 +31,7 @@ describe("isFeatureEnabled", () => {
     FeatureSwitchKey.RealtimeDrafts,
     FeatureSwitchKey.RunEstimate,
     FeatureSwitchKey.ComposerWebsiteCategories,
+    FeatureSwitchKey.IosComposerComputers,
   ])("defaults %s to staff and honors Lab overrides", (key) => {
     const staff = { orgId: "org_3ANttyrbWYJk6JKRSTRLEsbsDLe" };
     for (const [context, enabled] of [
@@ -48,7 +50,6 @@ describe("isFeatureEnabled", () => {
 
   it.each([
     [FeatureSwitchKey.OkouChromeExtension, "okouChromeExtension"],
-    [FeatureSwitchKey.IosComposerComputers, "iosComposerComputers"],
   ] as const)("requires opt-in for %s even for staff", (key, name) => {
     const orgId = "org_3ANttyrbWYJk6JKRSTRLEsbsDLe";
     expect(key).toBe(name);
@@ -304,6 +305,9 @@ describe("getFeatureSwitchMetadata", () => {
 
     expect(metadata[FeatureSwitchKey.Banking].rolloutStage).toBe("alpha");
     expect(metadata[FeatureSwitchKey.RealtimeDrafts].rolloutStage).toBe("beta");
+    expect(metadata[FeatureSwitchKey.IosComposerComputers].rolloutStage).toBe(
+      "beta",
+    );
   });
 });
 
