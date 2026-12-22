@@ -328,6 +328,32 @@ internal class PrimaryPredictiveBackRootTest : ArtifactCatalogRootTestFixture() 
     }
 
     @Test
+    fun inlineArtifactToLinkedChatPreviewsReadOnlyInlineArtifactAndCommits() {
+        val fixture = installArtifactToPeerFixture(inlineHistory = true)
+        app.responseGate.countDown()
+        awaitText(fixture.sourceTitle)
+        text(fixture.sourceTitle).performClick()
+        awaitText(fixture.summary.title)
+        node(hasText(fixture.summary.title) and hasClickAction()).performClick()
+        awaitText("Peer chat", partial = true)
+
+        text("Peer chat", substring = true).performFirstLinkClick()
+        awaitText("Peer transcript")
+        val conversation = tag("conversation").assertIsDisplayed()
+        val back = PredictiveBackGesture(compose)
+        val underlay = back.previewReadOnlyUnderlay(conversation, "Peer chat")
+        back.cancel()
+        underlay.assertDoesNotExist()
+        text("Peer transcript").assertIsDisplayed()
+
+        back.assertSlides(conversation)
+        underlay.assertExists()
+        back.commit()
+        awaitText("Peer chat", partial = true)
+        tag("artifact_preview_surface").assertIsDisplayed()
+    }
+
+    @Test
     fun cyclicLinkedChatsDeduplicateBackStackAndPreviewPreviousThread() {
         openLinkedPeerChat(
             linkLabel = "Peer chat",
@@ -480,10 +506,12 @@ internal class PrimaryPredictiveBackRootTest : ArtifactCatalogRootTestFixture() 
     }
 
     private fun installArtifactToPeerFixture(
+        inlineHistory: Boolean = false,
         recordPath: (String) -> Unit = {},
     ): ArtifactApiFixture {
         val fixture = ArtifactApiFixture(app.fixture).also { it.install() }
         installSourceAndPeerThreads(fixture.sourceTitle)
+        if (inlineHistory) fixture.installInlineHistory()
         val respond = app.fixture.commandResponse
         app.fixture.commandResponse = { request ->
             val path = request.requestUrl?.encodedPath

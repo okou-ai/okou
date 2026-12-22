@@ -1674,11 +1674,24 @@ internal class ArtifactCatalogAccessRootTest : ArtifactCatalogRootTestFixture() 
     }
 
     @Test
+    fun compactPreviewDismissesTheCatalogNoticeWithoutRepeatingItOnBack() {
+        val fixture = openCatalog()
+        failCatalogRefresh()
+        awaitText(REFRESH_FAILURE)
+        val row = text(fixture.summary.title)
+        row.performClick()
+        val back = desc("Back to artifacts").assertIsDisplayed()
+        text(REFRESH_FAILURE).assertDoesNotExist()
+        back.performClick()
+        row.assertIsDisplayed().assertIsNotFocused()
+        text(REFRESH_FAILURE).assertDoesNotExist()
+    }
+
+    @Test
     @Config(qualifiers = "en-rUS-w1180dp-h820dp")
     fun splitPreviewKeepsTheNoticeInTheStillVisibleCatalog() {
-        val fixture = installAndOpen(openHub = true, awaitItem = { it.summary.title })
-        failPath("/api/artifacts/catalog", 400, oneShot = true)
-        resumeArtifactRoute()
+        val fixture = openCatalog()
+        failCatalogRefresh()
         awaitText(REFRESH_FAILURE)
         text(fixture.summary.title).performClick()
         desc("Back to artifacts").assertIsDisplayed()
@@ -1797,6 +1810,13 @@ internal class ArtifactCatalogAccessRootTest : ArtifactCatalogRootTestFixture() 
         awaitText(fixture.summary.title)
         assertMissing(empty, REFRESH_FAILURE)
         art.assertDoesNotExist()
+    }
+
+    private fun openCatalog() = installAndOpen(openHub = true, awaitItem = { it.summary.title })
+
+    private fun failCatalogRefresh() {
+        failPath("/api/artifacts/catalog", 400, oneShot = true)
+        resumeArtifactRoute()
     }
 
     private fun <T> openSeededWithFailedRefresh(

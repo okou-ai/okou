@@ -2464,6 +2464,19 @@ internal class ChatListRootTest : ChatListRootTestFixture() {
             assertEquals(toolbarBounds, filter.bounds())
         }
     }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w320dp-h270dp")
+    fun aShortPaneScrollsNewChatWithTheRows() {
+        chatApp.fixture.setInitialEvents(numberedChatEvents(1..14, "Short pane chat"))
+        startList()
+        text("New chat").assertIsDisplayed()
+        scrollListTo(hasText("Short pane chat 1"))
+        text("Short pane chat 1").assertIsDisplayed()
+        text("New chat").assertDoesNotExist()
+        tag("chat_list").performScrollToIndex(0)
+        text("New chat").assertIsDisplayed()
+    }
 }
 
 @RunWith(RobolectricTestRunner::class)

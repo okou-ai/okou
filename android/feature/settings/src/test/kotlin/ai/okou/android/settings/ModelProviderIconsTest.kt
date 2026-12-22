@@ -2,6 +2,9 @@ package ai.okou.android.settings
 
 import ai.okou.android.MemorySnapshotClock
 import ai.okou.android.OkouTheme
+import ai.okou.android.api.generated.settings.ImageToolVendor
+import ai.okou.android.api.generated.settings.imageToolOptions
+import ai.okou.android.api.generated.settings.publicImageToolOptions
 import ai.okou.android.auth.WorkspaceIdentity
 import android.graphics.Insets
 import android.view.WindowInsets as PlatformInsets
@@ -66,6 +69,7 @@ import kotlinx.coroutines.cancel
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -83,6 +87,18 @@ class ModelProviderIconsTest {
     @After
     fun closeOwner() {
         scope.cancel()
+    }
+
+    @Test
+    fun imageToolCatalogCoversEveryVendorWithLoadableDrawables() {
+        assertEquals(
+            ImageToolVendor.entries.toSet(),
+            publicImageToolOptions.mapNotNull { it.vendor }.toSet(),
+        )
+        for (option in imageToolOptions.filter { it.showWhenSaved }) {
+            val vendor = checkNotNull(option.vendor) { "Missing vendor for ${option.id}" }
+            assertNotNull(compose.activity.getDrawable(imageToolVendorIcon(vendor)))
+        }
     }
 
     @Test

@@ -20,6 +20,7 @@ import androidx.compose.ui.test.click
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipe
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
@@ -163,6 +164,34 @@ internal class ChatListReadSwipeTest : ChatListInteractionFixture() {
     }
 
     @Test
+    fun unreadMarkReadOnLastProjectChildClosesProjectHeaderWithoutEmptyAction() {
+        val destinations = mutableListOf<String?>()
+        showUnreadList(
+            chat(MENU_CHAT_A, "Unread child", projectId = MENU_PROJECT),
+            chat(MENU_CHAT_B, "Next"),
+            includeProject = true,
+            newChat = { destinations += it },
+        )
+        val header = text("Research")
+        val target = header.bounds().top
+        val list = chatList()
+        val headerTop = target - list.bounds().top
+        val positions =
+            swipeAndTrackNextRow(swipeRight = true) {
+                list.performTouchInput {
+                    val start = Offset(centerX, (headerTop + 4.dp).toPx())
+                    swipe(start, start + Offset(96.dp.toPx(), 0f), durationMillis = 48)
+                }
+                compose.runOnIdle {
+                    assertTrue("Departing header opened $destinations", destinations.isEmpty())
+                }
+                header.assertDoesNotExist()
+            }
+        assertSmoothClose(positions, target)
+        assertMissing(header, projectActionNode())
+    }
+
+    @Test
     fun unreadMarkReadRollbackReversesRowAndProjectHeaderSmoothly() {
         val uiState =
             showUnreadList(
@@ -196,6 +225,36 @@ internal class ChatListReadSwipeTest : ChatListInteractionFixture() {
             chatNode(MENU_CHAT_A).assertDoesNotExist()
             empty.assertIsDisplayed()
         }
+    }
+
+    @Test
+    fun syncedUnreadChildTakesProjectSlotDuringLastMarkReadExit() {
+        val child = pin(MENU_CHAT_A, "Child", projectId = MENU_PROJECT)
+        val incoming = chat(MENU_CHAT_C, "Incoming", projectId = MENU_PROJECT)
+        val uiState = showUnreadList(child, chat(MENU_CHAT_B, "Next"), includeProject = true)
+        val original = boundsOf(MENU_CHAT_A)
+        val positions =
+            swipeAndTrackNextRow(swipeRight = true) {
+                chatNode(MENU_CHAT_A).assertDoesNotExist()
+                uiState.update {
+                    val current = indicators ?: Indicators(emptyMap(), emptyMap())
+                    copy(
+                        threads = threads + incoming,
+                        indicators =
+                            current.copy(
+                                threads =
+                                    current.threads +
+                                        (incoming.id to IndicatorsThreadsValue.UNREAD),
+                                unreadAt = current.unreadAt + (incoming.id to MENU_TEST_DATE),
+                            ),
+                    )
+                }
+            }
+        assertTrue("Header should close before sync: $positions", positions.min() < original.bottom)
+        assertTrue("Extra unread row: $positions", positions.max() <= original.bottom)
+        assertEquals(original.bottom, positions.last())
+        assertEquals(original, chatNode(MENU_CHAT_C).displayedBounds())
+        projectActionNode().assertDoesNotExist()
     }
 
     @Test
@@ -312,14 +371,39 @@ internal class ChatListReadSwipeTest : ChatListInteractionFixture() {
             val neighbor = chatNode(MENU_CHAT_B)
             val restingStart = row.bounds().left
             val neighborTop = neighbor.bounds().top
-            row.swipeRight()
-            assertEquals(listOf(MENU_CHAT_A to expectedAction), requests)
             assertEquals(
-                if (initiallyUnread) FontWeight.Normal else FontWeight.SemiBold,
+                if (initiallyUnread) FontWeight.SemiBold else FontWeight.Normal,
                 titleWeight("Chat A"),
             )
-            assertEquals(restingStart, row.bounds().left)
-            assertEquals(neighborTop, neighbor.bounds().top)
+            compose.runWithManualClock {
+                row.performTouchInput {
+                    down(center)
+                    moveTo(center + Offset(96.dp.toPx(), 0f))
+                }
+                advance(48)
+                val releaseStart = row.bounds().left
+                assertTrue(
+                    "$filter release=$releaseStart rest=$restingStart",
+                    releaseStart > restingStart,
+                )
+                row.performTouchInput { up() }
+                advance(32)
+                assertEquals(listOf(MENU_CHAT_A to expectedAction), requests)
+                assertEquals(
+                    if (initiallyUnread) FontWeight.Normal else FontWeight.SemiBold,
+                    titleWeight("Chat A"),
+                )
+                advance(64)
+                val returningStart = row.bounds().left
+                assertTrue(
+                    "$filter return: $releaseStart -> $returningStart -> $restingStart",
+                    returningStart > restingStart && returningStart < releaseStart,
+                )
+                assertEquals(neighborTop, neighbor.bounds().top)
+                advance(200)
+                assertEquals(restingStart, row.bounds().left)
+                assertEquals(neighborTop, neighbor.bounds().top)
+            }
             uiState.update { copy(pendingRowActions = emptyMap()) }
             row.performTouchInput { click() }
             compose.runOnIdle { assertEquals(listOf(MENU_CHAT_A), opened) }
@@ -413,6 +497,7 @@ internal class ChatListReadSwipeTest : ChatListInteractionFixture() {
         includeProject: Boolean = false,
         layoutDirection: LayoutDirection? = null,
         animationScale: Float? = null,
+        newChat: (String?) -> Unit = {},
         performRowAction: ((MutableState<ChatListUiState>) -> (String, ChatRowAction) -> Boolean)? =
             null,
     ): MutableState<ChatListUiState> {
@@ -428,6 +513,7 @@ internal class ChatListReadSwipeTest : ChatListInteractionFixture() {
             expandProjects = if (includeProject) setOf(MENU_PROJECT) else emptySet(),
             layoutDirection = layoutDirection,
             animationScale = animationScale,
+            newChat = newChat,
             performRowAction = performRowAction?.invoke(state) ?: markReadOnSwipe(state),
         )
         return state
