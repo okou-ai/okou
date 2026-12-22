@@ -167,10 +167,11 @@ internal data class OptionsText(
             return MarkdownContent(AnnotatedString(""))
         val payload = request.payload
         val option = payload.selectedOption(selected[request.requestId])
+        // Match the card's link labels, then discard the link annotations for read-only text.
         val preview =
-            optionsPreviewBlocks(option.preview).markdownFindPassages().joinToString("\n\n") {
-                it.text.trimEnd('\n')
-            }
+            optionsPreviewBlocks(option.preview, interactiveLinks = true)
+                .markdownFindPassages()
+                .joinToString("\n\n") { it.text.trimEnd('\n') }
         val text =
             listOfNotNull(
                     payload.title,

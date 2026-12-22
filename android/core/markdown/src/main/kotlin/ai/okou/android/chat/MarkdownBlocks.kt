@@ -100,7 +100,7 @@ class MarkdownEmbedSlots(
     val copyTable: (suspend (MarkdownSource, path: String) -> String?)? = null,
 )
 
-fun optionsPreviewBlocks(source: String, interactiveLinks: Boolean = false): List<MarkdownBlock> =
+fun optionsPreviewBlocks(source: String, interactiveLinks: Boolean): List<MarkdownBlock> =
     markdownBlocks(
         source = source,
         interactiveLinks = interactiveLinks,

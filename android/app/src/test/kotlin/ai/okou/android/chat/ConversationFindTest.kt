@@ -172,6 +172,31 @@ class ConversationFindTest {
     }
 
     @Test
+    fun inlineOptionsCopyAndFindKeepLinkLabelsAndVisibleUrls() = runTest {
+        val row = HistoryEvent.decode(historyEventWire(seq = 1))
+        val fence =
+            PlanOptionsFence.replace(
+                "First **preview**",
+                "[Read more](https://example.org/hidden-target) or https://example.org/visible",
+            )
+        val messages = listOf(textMessage(row, fence))
+        val options = OptionsText(row.threadId)
+        val visible = "Read more or https://example.org/visible"
+        assertEquals("Plan\nBrief\n$visible", messages.copyText("Image", null, null, options))
+        suspend fun find(keyword: String) =
+            conversationFindResults(
+                messages,
+                listOf(row),
+                false,
+                emptyMap(),
+                keyword,
+                optionsText = options,
+            )
+        assertTrue(find("hidden-target").isEmpty())
+        assertEquals("Plan Brief $visible", find("Read more").single().text)
+    }
+
+    @Test
     fun inlineOptionsIndexOnlyVisibleTextAndKeepTheOriginalBlockPosition() = runTest {
         val row = HistoryEvent.decode(historyEventWire(seq = 1))
         val body = "Choose\n\n$PlanOptionsFence\n\nAfter"

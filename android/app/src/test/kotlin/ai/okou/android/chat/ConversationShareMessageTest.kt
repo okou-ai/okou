@@ -183,14 +183,16 @@ class ConversationShareMessageTest {
 
     @Test
     fun inlineOptionsInShareUseTheOriginalBlockSelectionWithoutCardControls() {
+        val json =
+            PlanOptionsJson.replace("Hidden detail", "[Hidden detail](/chats/$CHAT_PERSONAL)")
         val reply =
             shareMessage(
                 "reply",
                 HistoryRole.Assistant,
                 textBlock("Choose"),
-                textBlock(PlanOptionsFence),
+                textBlock("```okou-options\n$json\n```"),
             )
-        val card = checkNotNull(parseOptionsFence(PlanOptionsJson, CHAT_PERSONAL, "reply/1", 0))
+        val card = checkNotNull(parseOptionsFence(json, CHAT_PERSONAL, "reply/1", 0))
         val text = OptionsText(CHAT_PERSONAL, mapOf(card.requestId to "two"))
         compose.setContent {
             OkouTheme(dark = false) { ConversationShareMessage(reply, optionsText = text) }
