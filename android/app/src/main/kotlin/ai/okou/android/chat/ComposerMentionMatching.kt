@@ -123,9 +123,7 @@ internal class ComposerInputEdit(
     private val initial: ComposerInlineContent,
     val externalRevision: Int,
 ) {
-    private data class Change(val start: Int, val removed: String, val inserted: String)
-
-    private val changes = mutableListOf<Change>()
+    private val changes = mutableListOf<ComposerTextChange>()
     var content = initial
         private set
 
@@ -134,24 +132,8 @@ internal class ComposerInputEdit(
         when {
             current == initial -> content
             current.text != initial.text -> null
-            else -> applyChanges(current, content.text, 0)
+            else -> current.afterChanges(content.text, changes)
         }
-
-    private fun applyChanges(
-        base: ComposerInlineContent,
-        text: String,
-        from: Int,
-    ): ComposerInlineContent {
-        var mentions = base.mentions
-        var parts = base.structuredParts
-        for (index in from until changes.size) {
-            val (start, removed, inserted) = changes[index]
-            if (mentions.isNotEmpty())
-                mentions = mentions.afterTextEdit(start, start + removed.length, inserted.length)
-            parts = parts?.replaceDraftRange(start, removed, inserted)
-        }
-        return ComposerInlineContent(text, mentions, parts)
-    }
 
     @OptIn(ExperimentalFoundationApi::class)
     fun transform(buffer: TextFieldBuffer, previousComposition: TextRange?) {
@@ -181,14 +163,14 @@ internal class ComposerInputEdit(
         val first = changes.size
         buffer.changes.forEachChangeReversed { newRange, originalRange ->
             changes.add(
-                Change(
+                ComposerTextChange(
                     originalRange.min,
                     content.text.substring(originalRange.min, originalRange.max),
                     text.substring(newRange.min, newRange.max),
                 ),
             )
         }
-        content = applyChanges(content, text, first)
+        content = content.afterChanges(text, changes.subList(first, changes.size))
     }
 }
 

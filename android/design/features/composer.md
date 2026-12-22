@@ -112,7 +112,8 @@ quotes exist, and `Send`), keeping the shared composer card frame.
   an independent `48dp` remove (`×`) button.
 - Place a dedicated note editor (`Ask or comment on this quote`) directly below
   each quote, showing interstitial text editors around quotes when non-empty or
-  focused.
+  focused. Keep a newly emptied editor visible while its `+` menu is open and
+  until focus returns.
 - Cap the quote scroll area at `280dp` (`140dp` in short/compact IME windows)
   clamped above the `48dp` bottom row so `+`, count, and `Send` stay visible.
 - Adding a quote focuses and scrolls its note into view; removing a quote
@@ -162,8 +163,10 @@ is committed, show the replacement and discard edits to the previous text.
 This also applies inside a quote note and between quotes when the quoted
 passages and their order stay the same. If a refreshed reference replaces
 a pending `/` or `@` query, dismiss its popup
-or full-screen picker and return focus to the editor. Replacing a quoted
-passage closes its picker without applying a selection to another note.
+or full-screen picker and return focus to the editor. Workflows (including
+those opened from `+`), mentions and dictation stay with the editor where
+they started. If a refresh rebuilds the quote editors, dismiss the picker
+and never apply a pending selection or transcript to a different note.
 
 Keep each reference tied to its original item, including the skill's scope and
 the template's settings, through edits around it, reopening and failed sends.

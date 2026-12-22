@@ -358,6 +358,40 @@ internal class VoiceInputTest : VoiceInputTestFixture() {
     }
 
     @Test
+    fun removingAnEmptyNoteBeforeConversionFinishesKeepsTheClip() = check { service, _, create ->
+        service.drafts[existingRemote] =
+            EditableComposerDraft(feedbackBlocks = listOf(ComposerFeedbackBlock("q", "Review")))
+                .draftDocument(listOf(sampleClip))
+        val model = openIdle(create)
+        val state = model.uiState.value
+        val blockId = checkNotNull(state.draft(existing)).feedbackBlocks.single().id
+        val clip = model.attachments().single()
+        val editor = JournalEditor(TextFieldState())
+        val transcript = CompletableDeferred<String>()
+        val voice =
+            VoiceInput(
+                ComposerTextController(editor, model, existing, blockId),
+                state.draftKey(existing),
+                Speech(transcript::await) { wave },
+                playback = null,
+            ) {
+                error("Unexpected send")
+            }
+
+        voice.convert(clip)
+        runCurrent()
+        assertTrue(voice.converting)
+        // The old controller can still be mounted until the next Compose frame.
+        model.removeFeedback(existing, blockId)
+        transcript.complete("Hello")
+        advanceUntilIdle()
+        assertEquals(R.string.voice_changed, voice.error)
+        assertEquals(listOf(clip), model.attachments())
+        assertEquals("", editor.text)
+        assertFalse(model.uiState.value.hasFeedback(existing))
+    }
+
+    @Test
     fun editingDuringConversionKeepsTheClipAndRetryPreservesFilesAndMentions() =
         check { service, _, create ->
             val mention =

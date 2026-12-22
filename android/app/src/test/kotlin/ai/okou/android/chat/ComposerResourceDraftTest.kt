@@ -172,7 +172,9 @@ internal class ComposerResourceDraftTest {
         for ((index, item) in draft.mentions.withIndex()) {
             val selection = TextRange(item.start, item.end)
             val edited =
-                draft.editedText(draft.inlineContent.replaceSelection(selection, "").content)
+                draft.editedText(
+                    draft.inlineContent.atSelection(selection).replaceSelection("").content,
+                )
             val saved = edited.draftDocument()
             assertEquals(document(expected[index]), saved)
             val reopened = edited.refreshed(checkNotNull(saved.structuredContent()), null)
@@ -242,10 +244,12 @@ internal class ComposerResourceDraftTest {
         val draft = note("/re ").restore()
         val block = draft.feedbackBlocks.single()
         val command =
-            block.note.insertWorkflow(TextRange(3), "review", WorkflowToken(TextRange(0, 3), "re"))
+            block.note
+                .atSelection(TextRange(3))
+                .insertWorkflow("review", WorkflowToken(TextRange(0, 3), "re"))
         assertEquals("/review /review", command.content.text)
         assertEquals(TextRange(8), command.selection)
-        val dictated = command.content.replaceSelection(command.selection, "再看 ")
+        val dictated = command.replaceSelection("再看 ")
         val edited = checkNotNull(draft.withEditedBlock(block.id, dictated.content))
         val expected = note("/review 再看 ")
         assertEquals(expected, edited.draftDocument())

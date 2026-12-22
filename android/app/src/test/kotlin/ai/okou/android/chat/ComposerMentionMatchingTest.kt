@@ -228,7 +228,8 @@ internal class ComposerMentionMatchingTest {
             assertEquals(WorkflowToken(TextRange(0, 6), "dr"), token)
             val edit =
                 ComposerInlineContent(text, listOf(span))
-                    .insertWorkflow(field.selection, "run", token)
+                    .atSelection(field.selection)
+                    .insertWorkflow("run", token)
             assertEquals("/run $title", edit.content.text)
             assertEquals(TextRange(5), edit.selection)
             assertEquals(listOf(span.shiftedBy(-1)), edit.content.mentions)
@@ -257,11 +258,11 @@ internal class ComposerMentionMatchingTest {
             ComposerMentionTarget.WorkspaceSkill(CHAT_PROJECT, "plan", "plan/SKILL.md", "personal")
         val content = ComposerInlineContent("/plan", listOf(ComposerInlineMention(0, 5, skill)))
 
-        val before = content.insertWorkflow(TextRange(1), "run", null)
+        val before = content.atSelection(TextRange(1)).insertWorkflow("run", null)
         assertEquals(listOf(textDraftPart("/run "), skill.messagePart()), before.content.parts())
         assertEquals(TextRange(5), before.selection)
 
-        val after = content.insertWorkflow(TextRange(2, 0), "run", null)
+        val after = content.atSelection(TextRange(2, 0)).insertWorkflow("run", null)
         assertEquals(listOf(skill.messagePart(), textDraftPart(" /run ")), after.content.parts())
         assertEquals(TextRange(11), after.selection)
     }
@@ -275,7 +276,7 @@ internal class ComposerMentionMatchingTest {
                 "Left  Right",
                 listOf(ComposerInlineMention(0, 5, left), ComposerInlineMention(5, 11, right)),
             )
-        val edit = content.insertWorkflow(TextRange(5), "run", null)
+        val edit = content.atSelection(TextRange(5)).insertWorkflow("run", null)
         assertEquals(TextRange(11), edit.selection)
         assertEquals(
             listOf(left.messagePart(), textDraftPart(" /run "), right.messagePart()),
@@ -289,8 +290,8 @@ internal class ComposerMentionMatchingTest {
         val draftSelection = TextRange(7)
         val replacement =
             ComposerInlineContent(draftText)
+                .atSelection(draftSelection)
                 .insertWorkflow(
-                    draftSelection,
                     "draft",
                     activeWorkflowToken(draftText, draftSelection),
                 )
@@ -301,15 +302,15 @@ internal class ComposerMentionMatchingTest {
         assertEquals(
             ComposerTextEdit(ComposerInlineContent("/draft\nnext"), TextRange(6)),
             ComposerInlineContent(newlineText)
+                .atSelection(newlineSelection)
                 .insertWorkflow(
-                    newlineSelection,
                     "draft",
                     activeWorkflowToken(newlineText, newlineSelection),
                 ),
         )
         assertEquals(
             ComposerTextEdit(ComposerInlineContent("run /draft "), TextRange(11)),
-            ComposerInlineContent("run ").insertWorkflow(TextRange(3), "draft", null),
+            ComposerInlineContent("run ").atSelection(TextRange(3)).insertWorkflow("draft", null),
         )
     }
 

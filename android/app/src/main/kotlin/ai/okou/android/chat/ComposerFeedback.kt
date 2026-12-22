@@ -437,13 +437,8 @@ internal fun EditableComposerDraft.withAppendedShareText(
                 !inlineContent.hasContent -> sharedText
                 else -> "$text\n\n$sharedText"
             }
-        return copy(
-            text = mergedText,
-            dirty = true,
-            revision = revision + 1,
-            attachments = mergedAttachments,
-            structuredParts = structuredParts?.replaceDraftText(mergedText),
-        )
+        return editedText(ComposerInlineContent(mergedText, mentions))
+            .copy(attachments = mergedAttachments)
     }
     val gaps = normalizedTextGaps().toMutableList()
     if (sharedText.isNotEmpty()) {

@@ -5,22 +5,33 @@ import androidx.compose.ui.text.TextRange
 /** A programmatic edit updates the text, bindings and selection together. */
 internal data class ComposerTextEdit(val content: ComposerInlineContent, val selection: TextRange)
 
-internal fun ComposerInlineContent.replaceSelection(range: TextRange, replacement: String) =
+// A picker or dictation can start before the editor observes a newly bound label.
+internal fun ComposerInlineContent.atSelection(
+    selection: TextRange,
+    composition: TextRange? = null,
+) = ComposerTextEdit(this, snapMentionSelection(selection, composition, mentions))
+
+internal fun ComposerTextEdit.workflowToken() =
+    activeWorkflowToken(content.text, selection, content.mentions)
+
+internal fun ComposerTextEdit.mentionToken() =
+    activeMentionToken(content.text, selection, content.mentions)
+
+internal fun ComposerTextEdit.replaceSelection(replacement: String) =
     ComposerTextEdit(
-        replaceRange(range.min, range.max, replacement),
-        TextRange(range.min + replacement.length),
+        content.replaceRange(selection.min, selection.max, replacement),
+        TextRange(selection.min + replacement.length),
     )
 
-internal fun ComposerInlineContent.insertWorkflow(
-    selection: TextRange,
+internal fun ComposerTextEdit.insertWorkflow(
     name: String,
     token: WorkflowToken?,
 ): ComposerTextEdit {
-    // The options picker can commit before the editor observes a newly bound label.
-    val range = token?.range ?: TextRange(snapMentionSelection(selection, null, mentions).max)
+    val range = token?.range ?: TextRange(selection.max)
     val separator =
-        if (token == null && range.min > 0 && plainWhitespaceAt(range.min - 1) == null) " " else ""
-    return insertToken(range, "$separator/$name")
+        if (token == null && range.min > 0 && content.plainWhitespaceAt(range.min - 1) == null) " "
+        else ""
+    return content.insertToken(range, "$separator/$name")
 }
 
 internal fun ComposerInlineContent.insertMention(

@@ -177,6 +177,8 @@ internal fun JsonObject.mentionTarget(): ComposerMentionTarget? =
 internal fun ComposerMentionTarget.messagePart() =
     Json.encodeToJsonElement<ComposerMentionTarget>(this).jsonObject
 
+internal data class ComposerTextChange(val start: Int, val removed: String, val inserted: String)
+
 /** The editor's visible text and its resource bindings form one value, including in quote notes. */
 internal data class ComposerInlineContent(
     val text: String = "",
@@ -192,11 +194,23 @@ internal data class ComposerInlineContent(
     }
 
     fun replaceRange(start: Int, end: Int, replacement: String) =
-        ComposerInlineContent(
+        afterChanges(
             text.replaceRange(start, end, replacement),
-            mentions.afterTextEdit(start, end, replacement.length),
-            structuredParts?.replaceDraftRange(start, text.substring(start, end), replacement),
+            listOf(ComposerTextChange(start, text.substring(start, end), replacement)),
         )
+
+    // Native input already supplies the final text. Replay only the affected ranges on bindings.
+    fun afterChanges(edited: String, changes: List<ComposerTextChange>): ComposerInlineContent {
+        var spans = mentions
+        var layout = structuredParts
+        for (change in changes) {
+            val (start, removed, inserted) = change
+            if (spans.isNotEmpty())
+                spans = spans.afterTextEdit(start, start + removed.length, inserted.length)
+            layout = layout?.replaceDraftRange(change)
+        }
+        return ComposerInlineContent(edited, spans, layout)
+    }
 
     fun startsWithCommand(command: String): Boolean {
         val existing = text.trimStart()
@@ -221,9 +235,6 @@ internal data class ComposerInlineContent(
         return null
     }
 
-    private fun textRuns() =
-        structuredParts ?: listOfNotNull(text.takeIf { it.isNotEmpty() }?.let(::textDraftPart))
-
     fun append(other: ComposerInlineContent, separator: String): ComposerInlineContent {
         if (text.isEmpty() && structuredParts == null) return other
         if (other.text.isEmpty() && other.structuredParts == null) return this
@@ -232,13 +243,7 @@ internal data class ComposerInlineContent(
         return ComposerInlineContent(
             text + gap + other.text,
             mentions + other.mentions.map { it.shiftedBy(offset) },
-            if (structuredParts == null && other.structuredParts == null) null
-            else
-                buildList {
-                    addAll(textRuns())
-                    if (gap.isNotEmpty()) add(textDraftPart(gap))
-                    addAll(other.textRuns())
-                },
+            joinHandoff(other, gap),
         )
     }
 
@@ -249,8 +254,6 @@ internal data class ComposerInlineContent(
             return structuredParts?.replaceDraftText(plain)
                 ?: if (plain.isEmpty()) emptyList() else listOf(textDraftPart(plain))
         }
-        // A handoff may keep opaque parts between editable runs. Mentions use offsets in
-        // the visible text stream, so a binding can cross a run boundary.
         return buildList {
             var cursor = 0
             var index = 0
@@ -272,15 +275,7 @@ internal data class ComposerInlineContent(
                 plainUntil(end)
             }
             if (structuredParts == null) runUntil(text.length)
-            else {
-                var end = 0
-                for (part in structuredParts.replaceDraftText(text)) {
-                    if (part.stringField("type") == "text") {
-                        end += checkNotNull(part.stringField("text")).length
-                        runUntil(end)
-                    } else add(part)
-                }
-            }
+            else addHandoffParts(structuredParts, text, ::runUntil)
         }
     }
 }

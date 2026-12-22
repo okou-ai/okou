@@ -456,6 +456,73 @@ internal class ComposerWorkflowPresentationTest : ComposeRuleFixture {
     }
 
     @Test
+    fun addingAQuoteWhileBrowsingWorkflowsFromPlusCancelsTheSelection() {
+        withComposer { model, _ ->
+            val target = ComposerTarget()
+            fun notes() = model.uiState.value.draft(target)?.feedbackBlocks.orEmpty()
+            fun refresh(vararg quotes: String) {
+                drafts["/api/chat-drafts/composer"] =
+                    EditableComposerDraft(
+                            feedbackBlocks = quotes.map { ComposerFeedbackBlock(it, it, "note") },
+                        )
+                        .draftDocument()
+                compose.runOnIdle { model.open(target) }
+                awaitMain { notes().map { it.quote } == quotes.toList() }
+            }
+
+            refresh("A", "B")
+            tag("composer_quote_note_${notes().first().id}").performClick().assertIsFocused()
+            openWorkflowMenu()
+            refresh("A", "B", "C")
+            waitGone(hasTestTag("composer-workflow-search"), 5_000)
+            assertEquals(listOf("note", "note", "note"), notes().map { it.noteText })
+        }
+    }
+
+    @Test
+    fun selectingAWorkflowFromPlusKeepsTheJustEmptiedEditorBetweenQuotes() {
+        withComposer { model, _ ->
+            val target = ComposerTarget()
+            val label = skill.displayToken()
+            val binding = ComposerInlineMention(0, label.length, skill)
+            drafts["/api/chat-drafts/composer"] =
+                EditableComposerDraft(
+                        feedbackBlocks =
+                            listOf(
+                                ComposerFeedbackBlock("a", "A"),
+                                ComposerFeedbackBlock("b", "B"),
+                            ),
+                        textGaps =
+                            listOf(
+                                ComposerTextGap("before"),
+                                ComposerTextGap("middle", label, listOf(binding)),
+                                ComposerTextGap("after"),
+                            ),
+                    )
+                    .draftDocument()
+            compose.runOnIdle { model.open(target) }
+            fun draft() = model.uiState.value.draft(target)
+            awaitMain { draft()?.feedbackBlocks?.size == 2 }
+            val gap = checkNotNull(draft()).textGaps[1]
+            val input = tag("composer_gap_${gap.id}")
+            input.performClick().performTextReplacement("")
+            awaitMain { draft()?.blockContent(gap.id)?.text == "" }
+            openWorkflowMenu()
+            text("/release-check").performClick()
+            input.assertIsFocused().assertTextContains("/release-check ")
+            assertEquals(ComposerInlineContent("/release-check "), draft()?.blockContent(gap.id))
+            assertEquals(listOf("", ""), draft()?.feedbackBlocks?.map { it.noteText })
+        }
+    }
+
+    private fun openWorkflowMenu() {
+        tag("chat-options-button").performClick()
+        tag("chat-options-workflows").performClick()
+        waitTag("composer-workflow-search", 5_000)
+        waitExists(hasText("/release-check"), 5_000)
+    }
+
+    @Test
     fun bindingAnExistingSkillLabelInAQuoteKeepsTheFocusedNoteAndSurroundingEditors() {
         withComposer { model, _ ->
             val target = ComposerTarget()
