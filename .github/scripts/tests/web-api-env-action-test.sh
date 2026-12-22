@@ -200,8 +200,6 @@ build_doppler_secrets_json() {
       reduce (inputs | . + "_OAUTH_CLIENT_ID", . + "_OAUTH_CLIENT_SECRET") as $key
         ({}; if $key == $omit_key then . else .[$key] = "doppler-\($key)" end)
       | . + {
-        CHROME_WEB_STORE_OAUTH_CLIENT_ID: "doppler-chrome-web-store-client-id",
-        CHROME_WEB_STORE_OAUTH_CLIENT_SECRET: "doppler-chrome-web-store-client-secret",
         EXPENSIFY_OAUTH_CLIENT_ID: "doppler-expensify-client-id",
         EXPENSIFY_OAUTH_CLIENT_SECRET: "doppler-expensify-client-secret",
         CODEX_OAUTH_CLIENT_ID: "doppler-CODEX_OAUTH_CLIENT_ID",
@@ -502,11 +500,11 @@ assert_env_value "$integration_env_file" MCP_OAUTH_ISSUER "$integration_mcp_issu
 assert_env_value "$integration_env_file" FEISHU_CALLBACK_BASE_URL "$integration_api_url"
 assert_env_value "$integration_env_file" FINICITY_WEBHOOK_BASE_URL "$integration_api_url"
 
-# Optional OAuth credentials stay empty when Doppler has no values.
+# The optional Link and Antigravity values stay empty despite conflicting GitHub inputs.
 machine_secret_dir="$(mktemp -d)"
 TEMP_DIRS+=("$machine_secret_dir")
 machine_secret_output="$(run_action \
-  "$(jq -c 'del(.CHROME_WEB_STORE_OAUTH_CLIENT_ID, .CHROME_WEB_STORE_OAUTH_CLIENT_SECRET, .LINK_OAUTH_CLIENT_ID, .LINK_OAUTH_CLIENT_SECRET, .LINK_STRIPE_PUBLISHABLE_KEY, .ANTIGRAVITY_OAUTH_CLIENT_ID, .ANTIGRAVITY_OAUTH_CLIENT_SECRET)' <<< "$BASE_DOPPLER_SECRETS_JSON")" \
+  "$(jq -c 'del(.LINK_OAUTH_CLIENT_ID, .LINK_OAUTH_CLIENT_SECRET, .LINK_STRIPE_PUBLISHABLE_KEY, .ANTIGRAVITY_OAUTH_CLIENT_ID, .ANTIGRAVITY_OAUTH_CLIENT_SECRET)' <<< "$BASE_DOPPLER_SECRETS_JSON")" \
   "$machine_secret_dir" preview "" \
   '{"OKOU_MACHINE_SECRET_KEY":" preview-canonical-machine-secret=bytes "}' "" 2>&1)"
 machine_secret_env_file="$(awk -F= '$1 == "file" { sub(/^[^=]*=/, ""); print }' "${machine_secret_dir}/github-output")"
@@ -514,8 +512,6 @@ assert_no_fixture_secret_values "$machine_secret_output"
 assert_not_contains "$machine_secret_output" " preview-canonical-machine-secret=bytes "
 assert_machine_secret_canonical "$machine_secret_env_file" " preview-canonical-machine-secret=bytes "
 assert_preview_job_ref_absent "$machine_secret_env_file"
-assert_env_value "$machine_secret_env_file" CHROME_WEB_STORE_OAUTH_CLIENT_ID ""
-assert_env_value "$machine_secret_env_file" CHROME_WEB_STORE_OAUTH_CLIENT_SECRET ""
 assert_env_value "$machine_secret_env_file" LINK_OAUTH_CLIENT_ID ""
 assert_env_value "$machine_secret_env_file" LINK_OAUTH_CLIENT_SECRET ""
 assert_env_value "$machine_secret_env_file" ANTIGRAVITY_OAUTH_CLIENT_ID ""
@@ -553,9 +549,6 @@ assert_not_contains "$success_output" "handoff-dev-secret"
 assert_env_value "$success_env_file" R2_PRIVATE_ARTIFACTS_BUCKET_NAME "user-artifact-private-dev"
 assert_env_value "$success_env_file" R2_PRIVATE_ARTIFACTS_ACCESS_KEY_ID "private-dev-key"
 assert_env_value "$success_env_file" R2_PRIVATE_ARTIFACTS_SECRET_ACCESS_KEY "private-dev-secret"
-assert_env_value "$success_env_file" CHROME_WEB_STORE_OAUTH_CLIENT_ID "doppler-chrome-web-store-client-id"
-assert_env_value "$success_env_file" CHROME_WEB_STORE_OAUTH_CLIENT_SECRET "doppler-chrome-web-store-client-secret"
-assert_not_contains "$success_output" "doppler-chrome-web-store-client-secret"
 assert_env_value "$success_env_file" EXPENSIFY_OAUTH_CLIENT_ID "doppler-expensify-client-id"
 assert_env_value "$success_env_file" EXPENSIFY_OAUTH_CLIENT_SECRET "doppler-expensify-client-secret"
 assert_env_value "$success_env_file" CODEX_OAUTH_CLIENT_ID "doppler-CODEX_OAUTH_CLIENT_ID"

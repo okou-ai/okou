@@ -27,9 +27,9 @@ const selection = {
   } as const,
   method: {
     client: {
-      clientIdEnv: "CHROME_WEB_STORE_OAUTH_CLIENT_ID",
+      clientIdEnv: "GOOGLE_OAUTH_CLIENT_ID",
       clientRegistration: "static",
-      clientSecretEnv: "CHROME_WEB_STORE_OAUTH_CLIENT_SECRET",
+      clientSecretEnv: "GOOGLE_OAUTH_CLIENT_SECRET",
       clientType: "confidential",
     },
     storage: {
@@ -81,7 +81,7 @@ const userInfo = http.get(
   },
 );
 
-it("grants offline access through the registered method and refreshes without rotating the grant", async () => {
+it("requests only Web Store and email access and refreshes through the shared Google client", async () => {
   const url = new URL(
     String(
       await buildConnectorAuthCodeAuthorizationUrlWithMethod({
@@ -92,6 +92,7 @@ it("grants offline access through the registered method and refreshes without ro
     ),
   );
   expect(url.origin).toBe("https://accounts.google.com");
+  expect(url.searchParams.get("include_granted_scopes")).not.toBe("true");
   expect(Object.fromEntries(url.searchParams)).toMatchObject({
     client_id: "test-client",
     redirect_uri: redirectUri,
@@ -105,6 +106,12 @@ it("grants offline access through the registered method and refreshes without ro
   server.use(
     http.post(tokenUrl, async ({ request }) => {
       const body = new URLSearchParams(await request.text());
+      if (
+        body.get("client_id") !== selection.authClient.clientId ||
+        body.get("client_secret") !== selection.authClient.clientSecret
+      ) {
+        return new HttpResponse(null, { status: 401 });
+      }
       if (
         body.get("grant_type") === "authorization_code" &&
         body.get("code") === "test-code" &&

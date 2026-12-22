@@ -313,15 +313,7 @@ export const CONNECTOR_AUTH_PROVIDER_METHOD_REGISTRATIONS = [
   {
     connectorSlug: "chrome-extension",
     authMethodId: "oauth",
-    // Keep Web Store publishing consent isolated from Workspace grants.
-    contract: {
-      ...googleOAuthContract,
-      client: {
-        kind: "static-confidential-env",
-        clientIdEnv: "CHROME_WEB_STORE_OAUTH_CLIENT_ID",
-        clientSecretEnv: "CHROME_WEB_STORE_OAUTH_CLIENT_SECRET",
-      },
-    },
+    contract: googleOAuthContract,
   },
   {
     connectorSlug: "close",
