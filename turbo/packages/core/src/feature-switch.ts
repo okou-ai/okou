@@ -107,6 +107,11 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
       "Record versioned research, generation, and authenticated completion observations in Axiom.",
     enabled: true,
   },
+  [FeatureSwitchKey.IosComputerMentions]: {
+    maintainer: "lancy@okou.ai",
+    description: "Mention computers with @ in the iOS chat composer.",
+    enabled: true,
+  },
   [FeatureSwitchKey.IosComposerComputers]: {
     maintainer: "lancy@okou.ai",
     description: "Open Computers below Connectors in Add to chat on iOS.",

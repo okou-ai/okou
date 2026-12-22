@@ -34,13 +34,20 @@ final class AttachmentFlowFixture: Sendable {
     attachment: ChatAttachment? = nil,
     fileChecks: [String: HTTPResponseGate] = [:],
     threadList: ChatHTTPFixture.Handler? = nil,
-    feed: ChatHTTPFixture.Handler? = nil
+    feed: ChatHTTPFixture.Handler? = nil,
+    computerDirectory: ChatHTTPFixture.Handler? = nil
   ) {
     let state = self.state
     http = ChatHTTPFixture.api { request in
       let path = request.url?.path ?? ""
       if path == "/api/chat-drafts/composer" {
         return try Self.composerDraftResponse(request, path: path, state: state)
+      }
+      if request.httpMethod == "GET", let computerDirectory {
+        if path == "/api/feature-switches/enabled" {
+          return ChatHTTPResponse(body: #"{"enabled":["iosComputerMentions"]}"#)
+        }
+        if path == "/api/remote-devices/directory" { return try await computerDirectory(request) }
       }
       if request.httpMethod == "GET", let response = Self.supportResponse(path: path) {
         return response

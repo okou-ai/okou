@@ -225,6 +225,9 @@ final class ChatModelSelectionStore {
     let allowsSending: Bool
 
     var configuration: ChatModelConfiguration? { snapshot.configuration }
+    var canMentionComputers: Bool {
+      !isClosed && snapshot.switches?.isEnabled("iosComputerMentions") == true
+    }
     var canOpenComputersFromComposer: Bool {
       !isClosed && snapshot.switches?.isEnabled("iosComposerComputers") == true
     }

@@ -320,8 +320,7 @@ private struct ChatComposerContent: View {
       placeholder: configuration.placeholder,
       followup: followup,
       showsTrailingParagraph: showsTrailingFeedbackInput,
-      expanded: showsEditingLayout,
-      mentionSource: mentionSource
+      expanded: showsEditingLayout
     )
     .id(inputID)
     .transition(.identity)
@@ -578,8 +577,11 @@ extension ChatComposerContent {
         let content: ComposerSuggestionPresentation.Content
         if editor.workflows.query != nil {
           content = .workflows(editor.workflows)
-        } else if editor.mentionQuery != nil {
-          content = .chats(editor, mentionSource)
+        } else if editor.mentionQuery != nil, let mentionSource {
+          let devices =
+            !writesDirection && models?.canMentionComputers == true
+            ? connectorSelection?.remoteDevices : nil
+          content = .mentions(draftState, mentionSource, devices)
         } else {
           return nil
         }

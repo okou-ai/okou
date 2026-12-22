@@ -60,6 +60,52 @@ public struct ChatDraftDocument: Codable, Equatable, Sendable {
     self.parts = parts
   }
 
+  public init(from decoder: Decoder) throws {
+    let fields = try decoder.container(keyedBy: CodingKeys.self)
+    version = try fields.decode(Int.self, forKey: .version)
+    parts = try fields.decode([MessageJSON].self, forKey: .parts)
+    guard version == 1 else { return }
+    for index in parts.indices {
+      if parts[index]["type"]?.string == "feedback", case .object(var quote) = parts[index],
+        case .array(let note) = quote["note"]
+      {
+        quote["note"] = .array(note.map(Self.restoreReference))
+        parts[index] = .object(quote)
+      } else {
+        parts[index] = Self.restoreReference(parts[index])
+      }
+    }
+  }
+
+  /// Draft reads expose computer mentions as tagged text. Restore the write format once,
+  /// before editing, local persistence or sending. A typed @name never carries an ID.
+  private static func restoreReference(_ part: MessageJSON) -> MessageJSON {
+    guard part["type"]?.string == "text", let id = part["remoteDeviceId"]?.string,
+      UUID(uuidString: id) != nil, let label = part["text"]?.string, label.hasPrefix("@"),
+      label.count > 1
+    else { return part }
+    var reference: [String: MessageJSON] = [
+      "type": .string("remote_device"), "deviceId": .string(id),
+      "nameSnapshot": .string(String(label.dropFirst()))
+    ]
+    reference["chromeProfiles"] = part["chromeProfiles"]
+    return .object(reference)
+  }
+
+  public static func isInline(_ part: MessageJSON) -> Bool {
+    ["text", "chat_thread", "remote_device", "template"].contains(part["type"]?.string ?? "")
+  }
+
+  private static func isEditableInline(_ part: MessageJSON) -> Bool {
+    switch part["type"]?.string {
+    case "text": part["remoteDeviceId"] == nil && part["chromeProfiles"] == nil
+    case "remote_device":
+      part["deviceId"]?.string.flatMap(UUID.init(uuidString:)) != nil
+        && part["nameSnapshot"]?.string?.isEmpty == false
+    default: isInline(part)
+    }
+  }
+
   public var text: String {
     parts.filter { $0["type"]?.string == "text" }.compactMap { $0["text"]?.string }.joined()
   }
@@ -71,14 +117,10 @@ public struct ChatDraftDocument: Codable, Equatable, Sendable {
           guard let quote = $0["quote"]?.string, !quote.isEmpty,
             case .array(let note) = $0["note"]
           else { return false }
-          return note.allSatisfy {
-            ["text", "chat_thread", "template"].contains($0["type"]?.string ?? "")
-          }
+          return note.allSatisfy(Self.isEditableInline)
         }
-        return [
-          "text", "file", "voice", "chat_thread", "template", "source", "additional_info",
-          "automation", "feedback"
-        ].contains(type)
+        return Self.isEditableInline($0)
+          || ["file", "voice", "source", "additional_info", "automation"].contains(type)
       }
   }
   public var hasFeedback: Bool { parts.contains { $0["type"]?.string == "feedback" } }
@@ -95,7 +137,8 @@ public struct ChatDraftDocument: Codable, Equatable, Sendable {
       if part["type"]?.string == "text" {
         return !(part["text"]?.string ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
       }
-      return ["voice", "chat_thread", "feedback"].contains(part["type"]?.string ?? "")
+      return ["voice", "chat_thread", "remote_device", "feedback"].contains(
+        part["type"]?.string ?? "")
     }
   }
 
@@ -104,6 +147,7 @@ public struct ChatDraftDocument: Codable, Equatable, Sendable {
       switch part["type"]?.string {
       case "text", "file", "voice": return nil
       case "chat_thread", "template": return part["titleSnapshot"]?.string
+      case "remote_device": return part["nameSnapshot"]?.string
       case "feedback": return nil
       case "source": return "Source context"
       case "additional_info": return "Additional context"

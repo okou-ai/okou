@@ -80,14 +80,23 @@ final class ComposerEditor {
   @ObservationIgnored private var mentionRange: NSRange?
   @ObservationIgnored private var dismissedMention: String?
 
-  /// The chats the menu shows for the active query, from the source its composer renders.
-  func mentionSuggestions(from source: ComposerMentionSource?) -> [ComposerMentionSuggestion] {
-    mentionQuery.map { source?.suggestions(for: $0) ?? [] } ?? []
+  // The directory can arrive after the chat matches. Keyboard and touch must activate
+  // the same rows, including when an older menu is being dismantled.
+  @ObservationIgnored private weak var rowsOwner: AnyObject?
+  private(set) var mentionSuggestions: [ComposerMentionSuggestion] = []
+
+  func registerMentions(
+    _ owner: AnyObject, query: String, suggestions: [ComposerMentionSuggestion]
+  ) {
+    guard query == mentionQuery else { return }
+    rowsOwner = owner
+    if suggestions != mentionSuggestions { mentionSuggestions = suggestions }
   }
 
-  /// Keyboard activation reads the source the mentioning input was last rendered with.
-  var mentionSuggestions: [ComposerMentionSuggestion] {
-    mentionSuggestions(from: mentionView?.mentionSource)
+  func unregisterMentions(_ owner: AnyObject) {
+    guard rowsOwner === owner else { return }
+    rowsOwner = nil
+    mentionSuggestions = []
   }
 
   func updateMention(in view: ComposerTextView, textChanged: Bool = false) {
@@ -105,6 +114,7 @@ final class ComposerEditor {
     let key = "\(ObjectIdentifier(view))-\(range.location)-\(range.length)-\(query)"
     guard key != dismissedMention else { return }
     if mentionQuery != query || mentionView !== view || mentionRange != range {
+      mentionSuggestions = []
       selectedMentionIndex = query.isEmpty ? -1 : 0
     }
     mentionView = view
@@ -133,6 +143,8 @@ final class ComposerEditor {
   }
 
   private func clearMention() {
+    rowsOwner = nil
+    mentionSuggestions = []
     mentionView = nil
     mentionRange = nil
     mentionQuery = nil

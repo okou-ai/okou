@@ -69,6 +69,15 @@ describe("isFeatureEnabled", () => {
     );
   });
 
+  it("offers iOS computer mentions independently of the Add menu", () => {
+    const key = FeatureSwitchKey.IosComputerMentions;
+    expect(isFeatureEnabled(key, {})).toBe(true);
+    expect(isFeatureEnabled(FeatureSwitchKey.IosComposerComputers, {})).toBe(
+      false,
+    );
+    expect(isFeatureEnabled(key, { overrides: { [key]: false } })).toBe(false);
+  });
+
   it("enables artifact timing for everyone and honors overrides", () => {
     const key = FeatureSwitchKey.ArtifactThreePointTiming;
     expect(getFeatureSwitchMetadata()[key].rolloutStage).toBe("internal");

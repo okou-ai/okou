@@ -364,6 +364,23 @@
         }
       }
     },
+    "Chats and computers": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "聊天和电脑"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "聊天和電腦"
+          }
+        }
+      }
+    },
     "Check connection": {
       "extractionState": "manual",
       "localizations": {
@@ -567,6 +584,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "電腦詳情"
+          }
+        }
+      }
+    },
+    "Computer: %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "电脑：%@"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "電腦：%@"
           }
         }
       }
@@ -883,6 +917,23 @@
         }
       }
     },
+    "Couldn’t load computers. Retry": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法加载电脑，点击重试"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "無法載入電腦，點一下重試"
+          }
+        }
+      }
+    },
     "Couldn’t rotate the display.": {
       "extractionState": "manual",
       "localizations": {
@@ -964,6 +1015,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "已斷開"
+          }
+        }
+      }
+    },
+    "Dismiss suggestions": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "收起建议"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "收合建議"
           }
         }
       }
@@ -1151,6 +1219,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "可操作"
+          }
+        }
+      }
+    },
+    "Inserts this computer into your message": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "将这台电脑插入消息"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "將這部電腦插入訊息"
           }
         }
       }
@@ -1355,6 +1440,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "未連線"
+          }
+        }
+      }
+    },
+    "No matching chats or computers": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "没有匹配的聊天或电脑"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "沒有符合的聊天或電腦"
           }
         }
       }
