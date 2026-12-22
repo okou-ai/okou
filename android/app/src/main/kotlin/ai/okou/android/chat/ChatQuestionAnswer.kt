@@ -166,20 +166,11 @@ private fun formatFieldAnswers(
 ): List<String> {
     if (value == null) return emptyList()
     val entries = if (value is JsonArray) value.toList() else listOf(value)
-    val options =
-        when (kind) {
-            is ElicitationFieldKind.SingleChoice -> kind.options
-            is ElicitationFieldKind.MultipleChoice -> kind.options
-            else -> null
-        }
     return entries.map { entry ->
         when {
             entry == JsonPrimitive(true) -> labels.yes
             entry == JsonPrimitive(false) -> labels.no
-            entry is JsonPrimitive -> {
-                val raw = entry.content
-                options?.firstOrNull { it.value == raw }?.label ?: raw
-            }
+            entry is JsonPrimitive -> kind.answerLabel(entry.content)
             else -> entry.toString()
         }
     }

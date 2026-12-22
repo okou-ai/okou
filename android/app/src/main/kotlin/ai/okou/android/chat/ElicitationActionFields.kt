@@ -14,8 +14,10 @@ import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.InputTransformation
 import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.clearText
 import androidx.compose.foundation.text.input.maxLengthReject
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
+import androidx.compose.foundation.text.input.then
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -35,12 +37,31 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonPrimitive
 
+internal val TextFieldState.hasAnswer: Boolean
+    get() = text.hasAnswer
+
+private val CharSequence.hasAnswer: Boolean
+    get() = any { !it.isWebWhitespace() }
+
+private fun writeInInput(hasPreset: Boolean, clearPreset: () -> Unit): InputTransformation {
+    val limit = InputTransformation.maxLengthReject(ElicitationMaxTextLength)
+    if (!hasPreset) return limit
+    // An edit and its deletion can both precede the next frame. Forward the accepted
+    // edit to the choice model without changing the native text or selection.
+    return limit.then(
+        InputTransformation {
+            if (changes.changeCount > 0 && asCharSequence().hasAnswer) clearPreset()
+        },
+    )
+}
+
 @Composable
 internal fun ElicitationActionField(
     key: String,
     field: McpElicitationField,
     value: JsonElement?,
     text: TextFieldState?,
+    writeIn: TextFieldState?,
     required: Boolean,
     enabled: Boolean,
     issue: ElicitationIssue?,
@@ -56,7 +77,7 @@ internal fun ElicitationActionField(
     val kind = field.kind
     val outlinedChoice =
         kind is ElicitationFieldKind.SingleChoice && kind.options.size > ElicitationRadioLimit
-    val inlineSupport = text == null && !outlinedChoice
+    val inlineSupport = text == null && !outlinedChoice && writeIn == null
     val inlineIssue = issueText.takeIf { inlineSupport }
     val focusModifier = focusRequester?.let { Modifier.focusRequester(it) } ?: Modifier
     val hasInnerFocusTarget =
@@ -144,13 +165,34 @@ internal fun ElicitationActionField(
                 }
             }
         }
+        if (writeIn != null) {
+            val writeInLabel =
+                stringResource(
+                    if (kind is ElicitationFieldKind.MultipleChoice) R.string.elicitation_add_answer
+                    else R.string.elicitation_write_in,
+                )
+            OkouOutlinedTextField(
+                state = writeIn,
+                label = writeInLabel,
+                enabled = enabled,
+                inputTransformation =
+                    writeInInput(kind is ElicitationFieldKind.SingleChoice && value != null) {
+                        change(null)
+                    },
+                supportingText = issueText.takeUnless { outlinedChoice },
+                isError = issueText != null,
+            )
+        }
         if (
             !required &&
-                value != null &&
+                (value != null || writeIn?.hasAnswer == true) &&
                 (field.kind is ElicitationFieldKind.SingleChoice ||
                     field.kind == ElicitationFieldKind.BooleanValue)
         ) {
-            BrowserClearButton(enabled) { change(null) }
+            BrowserClearButton(enabled) {
+                writeIn?.clearText()
+                change(null)
+            }
         }
         field.description?.let { ConversationActionText(it) }
         if (inlineIssue != null) {

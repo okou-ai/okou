@@ -86,6 +86,8 @@
     <string name="elicitation_cancel_request">Annuler la demande</string>
     <string name="elicitation_submit">Envoyer</string>
     <string name="elicitation_skip_all">Tout ignorer</string>
+    <string name="elicitation_write_in">Ou saisissez votre réponse</string>
+    <string name="elicitation_add_answer">Ajouter une réponse</string>
     <string name="elicitation_submitted">Réponse envoyée</string>
     <string name="elicitation_select">Sélectionner une option</string>
     <string name="elicitation_write_failed">Impossible d’envoyer votre réponse. Veuillez réessayer.</string>

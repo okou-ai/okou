@@ -5,6 +5,7 @@ import ai.okou.android.RecordingChatComposerService
 import ai.okou.android.api.ApiClient
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.WorkspaceTokenProvider
+import ai.okou.android.auth.FeatureSwitchSnapshot
 import ai.okou.android.chat.FollowupState.*
 import ai.okou.android.connectors.ConnectorService
 import ai.okou.android.connectors.MemberConfirmationCallback
@@ -156,6 +157,7 @@ class MemberConfirmationElicitationModelTest {
     private fun runWithModel(
         withService: Boolean = true,
         onSessionFailure: (ApiFailure) -> Unit = { throw it },
+        switches: FeatureSwitchSnapshot = FeatureSwitchSnapshot(),
         block: suspend Env.() -> Unit,
     ) {
         val composer = RecordingChatComposerService()
@@ -174,12 +176,49 @@ class MemberConfirmationElicitationModelTest {
                             onSessionFailure = onSessionFailure,
                             scope = scope,
                             memberConfirmations = if (withService) backend.service() else null,
+                            featureSwitches = MutableStateFlow(switches),
                         ),
                 )
             },
         ) { cards ->
             Env(this, composer, backend, checkNotNull(cards.elicitationActions), history, accepted)
                 .block()
+        }
+    }
+
+    @Test
+    fun chatFormsNeverAllowsWriteInsForMemberProviderOrToolDecisions() {
+        val switches = FeatureSwitchSnapshot(full = setOf("chatForms", "_googleOAuthRemediation"))
+        for (source in listOf("google-drive", "other-service")) {
+            runWithModel(switches = switches) {
+                backend.onRead = { _, _ ->
+                    MemberConfirmationForm.Pending(
+                        memberPayload(source = source),
+                        MemberConfirmationTestToken,
+                        MemberConfirmationSource.Provider,
+                    )
+                }
+                model.activate(request)
+                runCurrent()
+                val state = card()
+                assertEquals(source == "google-drive", state.workspaceApproval != null)
+                assertNull(state.inlineWriteIn)
+                model.selectInlineChoice(request, JsonPrimitive("other"))
+                model.submit(request)
+                runCurrent()
+                assertTrue(backend.answers.isEmpty())
+                assertTrue(composer.writes.isEmpty())
+            }
+        }
+        runWithModel(switches = switches) {
+            val grant = activateGrant()
+            assertNull(card(grant).inlineWriteIn)
+            model.selectInlineChoice(grant, JsonPrimitive("other"))
+            model.submit(grant)
+            runCurrent()
+            assertEquals(0, backend.reverifyCount)
+            assertTrue(backend.answers.isEmpty())
+            assertTrue(composer.writes.isEmpty())
         }
     }
 
