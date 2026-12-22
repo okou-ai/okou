@@ -43,7 +43,7 @@ function labelHoverInk(previewTone: "light" | "dark" | undefined) {
  * targets. On a shelf the card selects and the corner previews; where the card
  * itself opens the preview, the corner is the Use action instead.
  */
-function ComposerTemplateSuggestion({
+export function ComposerTemplateSuggestion({
   title,
   onPreview,
   onUse,
