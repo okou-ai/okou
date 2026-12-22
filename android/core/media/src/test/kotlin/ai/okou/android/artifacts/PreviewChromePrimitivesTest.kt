@@ -4,13 +4,8 @@ import ai.okou.android.CopyFeedbackNotice
 import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.LocalPlatformAnimationScale
 import ai.okou.android.OkouTheme
-import ai.okou.android.R
-import ai.okou.android.TestOkouApplication
-import ai.okou.android.chat.ChatAttachmentFilePreview
 import ai.okou.android.core.media.R as MediaR
 import ai.okou.android.core.ui.R as UiR
-import ai.okou.android.runWithManualClock
-import ai.okou.android.withKeyboardInput
 import android.app.Activity
 import android.content.Intent
 import android.net.Uri
@@ -27,11 +22,9 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
-import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.unit.dp
-import java.io.ByteArrayOutputStream
-import java.io.File
+import androidx.test.platform.app.InstrumentationRegistry
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -39,7 +32,6 @@ import kotlinx.coroutines.launch
 import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
-import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
@@ -49,12 +41,11 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(
     sdk = [35],
-    application = TestOkouApplication::class,
+    application = MediaTestApplication::class,
     qualifiers = "en-rUS-w412dp-h892dp-mdpi",
 )
 class PreviewChromePrimitivesTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
-    @get:Rule val temporary = TemporaryFolder()
 
     private val hasLiveRegion = SemanticsMatcher.keyIsDefined(SemanticsProperties.LiveRegion)
     private val noLiveRegion = SemanticsMatcher.keyNotDefined(SemanticsProperties.LiveRegion)
@@ -214,7 +205,7 @@ class PreviewChromePrimitivesTest {
     }
 
     @Test
-    fun viewportPagingFocusRestoresFocusAndAllowsFocusToLeave() = compose.withKeyboardInput {
+    fun viewportPagingFocusRestoresFocusAndAllowsFocusToLeave() = withKeyboardInput {
         val restorePending = mutableStateOf(false)
         var restored = 0
         compose.setContent {
@@ -328,52 +319,6 @@ class PreviewChromePrimitivesTest {
     }
 
     @Test
-    fun chatAttachmentFilePreviewGatesSaveWhilePickingAndReportsInvalidDestination() {
-        val archive = File(temporary.root, "bundle.bin").apply { writeBytes(byteArrayOf(1, 2, 3)) }
-        compose.setContent { InteractiveTheme { AttachmentFilePreviewHost(archive) } }
-
-        val saveButton = compose.onNodeWithText(str(UiR.string.instructions_save))
-        saveButton.assertIsEnabled().performClick()
-        val firstLaunch = nextActivityForResult()
-        assertEquals(Intent.ACTION_CREATE_DOCUMENT, firstLaunch.intent.action)
-        saveButton.assertIsNotEnabled()
-
-        dispatchPickerResult(firstLaunch.requestCode, Activity.RESULT_CANCELED)
-        saveButton.assertIsEnabled().performClick()
-        dispatchNextPickerResult(uri = Uri.parse("file:///invalid.bin"))
-        waitForText(str(MediaR.string.artifact_save_failed))
-        compose
-            .onNodeWithText(str(R.string.chat_attachment_preview_unavailable))
-            .assertDoesNotExist()
-        compose.onNodeWithText(str(MediaR.string.artifact_saved)).assertDoesNotExist()
-        saveButton.assertIsEnabled()
-    }
-
-    @Test
-    fun chatAttachmentFilePreviewSavesAfterStateRestorationWhilePickerIsOpen() {
-        val archive =
-            File(temporary.root, "restored.bin").apply { writeBytes(byteArrayOf(7, 8, 9, 10)) }
-        val restoration = StateRestorationTester(compose)
-        restoration.setContent { InteractiveTheme { AttachmentFilePreviewHost(archive) } }
-
-        val saveButton = compose.onNodeWithText(str(UiR.string.instructions_save))
-        saveButton.assertIsEnabled().performClick()
-        val launch = nextActivityForResult()
-        assertEquals(Intent.ACTION_CREATE_DOCUMENT, launch.intent.action)
-
-        restoration.emulateSavedInstanceStateRestore()
-        saveButton.assertIsNotEnabled()
-
-        val destination = Uri.parse("content://save-fixture/restored.bin")
-        val output = ByteArrayOutputStream()
-        shadowOf(compose.activity.contentResolver).registerOutputStream(destination, output)
-        dispatchPickerResult(launch.requestCode, uri = destination)
-        waitForText(str(MediaR.string.artifact_saved))
-        assertTrue(output.toByteArray().contentEquals(byteArrayOf(7, 8, 9, 10)))
-        saveButton.assertIsEnabled()
-    }
-
-    @Test
     fun localPreviewExportShareFailureRetiresPendingCopyNotice() {
         val shareGate = CompletableDeferred<ArtifactSaveResult>()
         val export = setExportContent("doc", feedbackKey = "doc", showSnackbarOnly = true)
@@ -392,54 +337,6 @@ class PreviewChromePrimitivesTest {
         compose.waitForIdle()
         compose.onNodeWithText(shareFailedLabel).assertDoesNotExist()
         compose.onNodeWithText(copiedLabel).assertDoesNotExist()
-    }
-
-    @Test
-    fun artifactReadingPreviewFrameOverlaysInProgressFeedbackWithoutShiftingContent() {
-        val saveResult = mutableStateOf<ArtifactSaveResult?>(null)
-        val sharing = mutableStateOf(false)
-        val snackbar = SnackbarHostState()
-        compose.setContent {
-            InteractiveTheme {
-                ArtifactReadingPreviewFrame(
-                    header =
-                        ArtifactReadingPreviewHeader(
-                            UiR.drawable.okou_ic_description,
-                            "Release Notes",
-                            "Document",
-                        ),
-                    wide = false,
-                    saveResult = saveResult.value,
-                    sharing = sharing.value,
-                    shareSnackbar = snackbar,
-                    modifier = Modifier.size(360.dp, 480.dp),
-                ) {
-                    Text("Body paragraph", Modifier.testTag("reading_frame_body"))
-                }
-            }
-        }
-
-        val savingLabel = str(MediaR.string.artifact_saving)
-        val sharePreparing = str(MediaR.string.artifact_share_preparing)
-        val body = compose.onNodeWithTag("reading_frame_body")
-        val baseline = body.getUnclippedBoundsInRoot()
-
-        compose.runOnIdle { saveResult.value = ArtifactSaveResult.Saving }
-        compose.onNodeWithText(savingLabel).assertIsDisplayed().assert(politeLiveRegion)
-        assertEquals(baseline, body.getUnclippedBoundsInRoot())
-
-        compose.runOnIdle {
-            saveResult.value = ArtifactSaveResult.Failed
-            sharing.value = true
-        }
-        compose.onNodeWithText(sharePreparing).assertIsDisplayed()
-        assertEquals(baseline, body.getUnclippedBoundsInRoot())
-
-        compose.runOnIdle { sharing.value = false }
-        compose.onNodeWithText(savingLabel).assertDoesNotExist()
-        compose.onNodeWithText(sharePreparing).assertDoesNotExist()
-        compose.onNodeWithText(str(MediaR.string.artifact_save_failed)).assertDoesNotExist()
-        assertEquals(baseline, body.getUnclippedBoundsInRoot())
     }
 
     @Test
@@ -665,6 +562,17 @@ class PreviewChromePrimitivesTest {
         compose.onNodeWithText(title).assertDoesNotExist()
     }
 
+    private fun withKeyboardInput(block: () -> Unit) {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        instrumentation.setInTouchMode(false)
+        try {
+            compose.activityRule.scenario.recreate()
+            block()
+        } finally {
+            instrumentation.resetInTouchMode()
+        }
+    }
+
     @Composable
     private fun InteractiveTheme(
         interactive: Boolean = true,
@@ -685,17 +593,6 @@ class PreviewChromePrimitivesTest {
                 )
             }
         }
-    }
-
-    @Composable
-    private fun AttachmentFilePreviewHost(archive: File) {
-        ChatAttachmentFilePreview(
-            filename = archive.name,
-            contentType = "application/octet-stream",
-            size = archive.length(),
-            file = LocalFileState.Ready(archive),
-            close = {},
-        )
     }
 
     private data class GatedOpen(
@@ -734,13 +631,18 @@ class PreviewChromePrimitivesTest {
         completion: T,
         isCancelled: () -> Boolean,
     ) {
-        compose.runWithManualClock {
+        val clock = compose.mainClock
+        val autoAdvance = clock.autoAdvance
+        clock.autoAdvance = false
+        try {
             compose.runOnUiThread {
                 export.cancelHandoff()
                 gate.complete(completion)
-                compose.mainClock.scheduler.runCurrent()
+                clock.scheduler.runCurrent()
             }
             assertTrue(isCancelled())
+        } finally {
+            clock.autoAdvance = autoAdvance
         }
     }
 
@@ -822,17 +724,13 @@ class PreviewChromePrimitivesTest {
     private fun dispatchNextPickerResult(uri: Uri) =
         dispatchPickerResult(nextActivityForResult().requestCode, uri = uri)
 
-    private fun dispatchPickerResult(
-        requestCode: Int,
-        resultCode: Int = Activity.RESULT_OK,
-        uri: Uri? = null,
-    ) {
+    private fun dispatchPickerResult(requestCode: Int, uri: Uri) {
         compose.activityRule.scenario.onActivity { activity ->
             assertTrue(
                 activity.activityResultRegistry.dispatchResult(
                     requestCode,
-                    resultCode,
-                    uri?.let { Intent().setData(it) },
+                    Activity.RESULT_OK,
+                    Intent().setData(uri),
                 ),
             )
         }
