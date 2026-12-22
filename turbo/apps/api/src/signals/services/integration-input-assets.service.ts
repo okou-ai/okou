@@ -5,6 +5,8 @@ import {
   canonicalInputContentType,
   canonicalInputMessageFiles,
   prepareCanonicalInputFile$,
+  prepareCanonicalSlackInputFile$,
+  type CanonicalSlackInputAsset,
   storeCanonicalInputFile$,
   completeCanonicalInputFile$,
   canonicalInputImportSignals,
@@ -13,10 +15,17 @@ import {
   type CanonicalInputImportPlan,
   type CanonicalInputImportReady,
   type CanonicalInputAsset,
-  InputFileImportError,
 } from "./canonical-asset.service";
+import { InputFileImportError } from "./input-file-upload.service";
 
-import { downloadFeishuMessageResource$ } from "../external/feishu-client";
+import {
+  type FeishuRequestContext,
+  feishuResourceCredentials$,
+  fetchFeishuResource,
+} from "../external/feishu-client";
+import { fetchSlackFile } from "../external/slack-file-fetcher";
+import type { SlackFile } from "../../lib/slack-webhook-context";
+import { mapConcurrent } from "../../lib/map-concurrent";
 import { settle, safeUrlParse, settleIncludingAbort } from "../utils";
 import { isAllowedTeamsDownloadUrl } from "../../lib/teams-file-url";
 import { fetchTeamsFile } from "../external/teams-bot-client";
@@ -113,180 +122,290 @@ async function downloadTelegramInputResource(
   return response;
 }
 
-const downloadIntegrationInputResource$ = command(
-  async (
-    { set },
-    resource: IntegrationInputResource,
-    signal: AbortSignal,
-  ): Promise<Response> => {
-    switch (resource.provider) {
-      case "email": {
-        return await fetchResendAttachment(
-          resource.emailId,
-          resource.attachmentId,
-          signal,
-        );
-      }
-      case "wechat": {
-        return await downloadWechatInputMedia(resource.item, signal);
-      }
-      case "feishu":
-      case "lark": {
-        return await set(downloadFeishuMessageResource$, resource, signal);
-      }
-      case "telegram": {
-        return await downloadTelegramInputResource(resource, signal);
-      }
-      case "teams": {
-        if (!isAllowedTeamsDownloadUrl(resource.payload.url)) {
-          throw new InputFileImportError(
-            "invalid-url",
-            "Invalid Teams attachment URL",
-          );
-        }
-        const result = await fetchTeamsFile(resource.payload, signal);
-        signal.throwIfAborted();
-        if (result.kind === "teams-error") {
-          throw new InputFileImportError(
-            "download-failed",
-            "Teams attachment download failed",
-            result.status,
-          );
-        }
-        return result.response;
-      }
-      case "agentphone": {
-        if (safeUrlParse(resource.url)?.protocol !== "https:") {
-          throw new InputFileImportError(
-            "invalid-url",
-            "Phone media URL must use HTTPS",
-          );
-        }
-        const acceptedResponse2 = await settle(
-          accept(fetch(resource.url, { signal }), [200]),
-        );
-        signal.throwIfAborted();
-        let response: Response;
-        if (acceptedResponse2.ok) {
-          response = acceptedResponse2.value;
-        } else if (
-          acceptedResponse2.error instanceof HttpStatusError &&
-          acceptedResponse2.error.status >= 300
-        ) {
-          response = acceptedResponse2.error.response;
-        } else {
-          throw acceptedResponse2.error;
-        }
-        signal.throwIfAborted();
-        return response;
-      }
+const INPUT_TRANSFER_CONCURRENCY = 4;
+
+type FeishuResource = Extract<
+  IntegrationInputResource,
+  { provider: "feishu" | "lark" }
+>;
+type DownloadResource =
+  | Exclude<IntegrationInputResource, FeishuResource>
+  | (FeishuResource & { readonly access: FeishuRequestContext })
+  | {
+      readonly provider: "slack";
+      readonly url: string;
+      readonly botToken: string;
+    };
+
+async function downloadIntegrationInputResource(
+  resource: DownloadResource,
+  signal: AbortSignal,
+): Promise<Response> {
+  switch (resource.provider) {
+    case "slack": {
+      return await fetchSlackFile(resource.url, resource.botToken, signal);
     }
-  },
-);
+    case "email": {
+      return await fetchResendAttachment(
+        resource.emailId,
+        resource.attachmentId,
+        signal,
+      );
+    }
+    case "wechat": {
+      return await downloadWechatInputMedia(resource.item, signal);
+    }
+    case "feishu":
+    case "lark": {
+      return await fetchFeishuResource(resource.access, resource, signal);
+    }
+    case "telegram": {
+      return await downloadTelegramInputResource(resource, signal);
+    }
+    case "teams": {
+      if (!isAllowedTeamsDownloadUrl(resource.payload.url)) {
+        throw new InputFileImportError(
+          "invalid-url",
+          "Invalid Teams attachment URL",
+        );
+      }
+      const result = await fetchTeamsFile(resource.payload, signal);
+      signal.throwIfAborted();
+      if (result.kind === "teams-error") {
+        throw new InputFileImportError(
+          "download-failed",
+          "Teams attachment download failed",
+          result.status,
+        );
+      }
+      return result.response;
+    }
+    case "agentphone": {
+      if (safeUrlParse(resource.url)?.protocol !== "https:") {
+        throw new InputFileImportError(
+          "invalid-url",
+          "Phone media URL must use HTTPS",
+        );
+      }
+      const acceptedResponse2 = await settle(
+        accept(fetch(resource.url, { signal }), [200]),
+      );
+      signal.throwIfAborted();
+      let response: Response;
+      if (acceptedResponse2.ok) {
+        response = acceptedResponse2.value;
+      } else if (
+        acceptedResponse2.error instanceof HttpStatusError &&
+        acceptedResponse2.error.status >= 300
+      ) {
+        response = acceptedResponse2.error.response;
+      } else {
+        throw acceptedResponse2.error;
+      }
+      signal.throwIfAborted();
+      return response;
+    }
+  }
+}
 
 const importIntegrationInputFile$ = command(
   async (
     { set },
     plan: CanonicalInputImportPlan,
-    resource: IntegrationInputFile["resource"],
+    resource: DownloadResource,
     signal: AbortSignal,
   ): Promise<CanonicalInputImportReady> => {
-    const response = await set(
-      downloadIntegrationInputResource$,
-      resource,
-      signal,
-    );
+    const response = await downloadIntegrationInputResource(resource, signal);
     signal.throwIfAborted();
     return await set(storeCanonicalInputFile$, plan, response, signal);
   },
 );
 
-const materializeIntegrationInputFile$ = command(
+interface InputOwner {
+  readonly userId: string;
+  readonly orgId: string;
+  readonly chatThreadId: string;
+}
+
+type PreparedInput = { readonly sourceId: string } & (
+  | { readonly kind: "complete"; readonly asset: CanonicalInputAsset }
+  | {
+      readonly kind: "import";
+      readonly plan: CanonicalInputImportPlan;
+      readonly resource: DownloadResource;
+    }
+);
+
+// The same external file can appear more than once in one message. Keep each
+// reference in order, but give its private object a single writer.
+const transferInputs$ = command(
   async (
     { set },
-    args: {
-      readonly userId: string;
-      readonly orgId: string;
-      readonly chatThreadId: string;
-    },
-    file: IntegrationInputFile,
+    inputs: readonly PreparedInput[],
     signal: AbortSignal,
-  ): Promise<IntegrationInputAsset> => {
-    const { provider, externalFileId, installationId } = file.provenance;
-    const prepared = await set(
-      prepareCanonicalInputFile$,
-      {
-        ...args,
-        source: provider,
-        scope: `${provider}-input`,
-        key: JSON.stringify([args.orgId, installationId, externalFileId]),
-        externalId: externalFileId,
-        provenance: file.provenance,
-        filename: file.filename,
-        contentType: canonicalInputContentType(file.filename, file.contentType),
-        size: file.size,
-        maxBytes: file.maxBytes,
+  ): Promise<readonly IntegrationInputAsset[]> => {
+    const transfers = new Map<
+      string,
+      Extract<PreparedInput, { kind: "import" }>
+    >();
+    for (const input of inputs) {
+      if (input.kind === "import" && !transfers.has(input.plan.asset.id)) {
+        transfers.set(input.plan.asset.id, input);
+      }
+    }
+    const results = await mapConcurrent(
+      [...transfers.values()],
+      INPUT_TRANSFER_CONCURRENCY,
+      async ({ plan, resource }) => {
+        signal.throwIfAborted();
+        const { importController, importSignal } =
+          canonicalInputImportSignals(signal);
+        const imported = await settleIncludingAbort(
+          set(importIntegrationInputFile$, plan, resource, importSignal),
+        );
+        signal.throwIfAborted();
+        const outcome = canonicalInputImportOutcome(imported, importSignal);
+        if (!imported.ok) {
+          importController.abort();
+        }
+        return { plan, outcome };
       },
-      signal,
     );
     signal.throwIfAborted();
-    if (prepared.kind === "complete") {
-      return { sourceId: file.sourceId, asset: prepared.asset };
+    const stored = new Map<string, CanonicalInputAsset>();
+    for (const { plan, outcome } of results) {
+      const asset = await set(
+        completeCanonicalInputFile$,
+        plan,
+        outcome,
+        signal,
+      );
+      stored.set(plan.asset.id, asset);
     }
-    const { importController, importSignal } =
-      canonicalInputImportSignals(signal);
-    const imported = await settleIncludingAbort(
-      set(
-        importIntegrationInputFile$,
-        prepared.plan,
-        file.resource,
-        importSignal,
-      ),
-    );
-    signal.throwIfAborted();
-    const outcome = canonicalInputImportOutcome(imported, importSignal);
-    if (!imported.ok) {
-      importController.abort();
+    return inputs.map((input) => {
+      const asset =
+        input.kind === "complete"
+          ? input.asset
+          : stored.get(input.plan.asset.id);
+      if (!asset) {
+        throw new Error("Missing integration file result");
+      }
+      return { sourceId: input.sourceId, asset };
+    });
+  },
+);
+
+export const materializeCanonicalSlackInputAssets$ = command(
+  async (
+    { set },
+    args: InputOwner & {
+      readonly workspaceId: string;
+      readonly channelId: string;
+      readonly messageTs: string;
+      readonly botToken: string;
+      readonly files: readonly SlackFile[];
+    },
+    signal: AbortSignal,
+  ): Promise<readonly CanonicalSlackInputAsset[]> => {
+    const inputs: PreparedInput[] = [];
+    for (const file of args.files) {
+      const prepared = await set(
+        prepareCanonicalSlackInputFile$,
+        { ...args, file },
+        signal,
+      );
+      if (prepared?.kind === "complete") {
+        inputs.push({
+          kind: "complete",
+          sourceId: prepared.asset.slackFileId,
+          asset: prepared.asset,
+        });
+      } else if (prepared) {
+        inputs.push({
+          kind: "import",
+          sourceId: prepared.slackFileId,
+          plan: prepared.plan,
+          resource: { provider: "slack", ...prepared.download },
+        });
+      }
     }
-    const asset = await set(
-      completeCanonicalInputFile$,
-      prepared.plan,
-      outcome,
-      signal,
-    );
-    signal.throwIfAborted();
-    return { sourceId: file.sourceId, asset };
+    const assets = await set(transferInputs$, inputs, signal);
+    return assets.map(({ asset, sourceId }) => {
+      return { ...asset, slackFileId: sourceId };
+    });
   },
 );
 
 export const materializeIntegrationInputAssets$ = command(
   async (
     { set },
-    args: {
-      readonly userId: string;
-      readonly orgId: string;
-      readonly chatThreadId: string;
-      readonly files: readonly IntegrationInputFile[];
-    },
+    args: InputOwner & { readonly files: readonly IntegrationInputFile[] },
     signal: AbortSignal,
-  ): Promise<readonly IntegrationInputAsset[]> => {
-    const assets: IntegrationInputAsset[] = [];
+  ) => {
+    const inputs: PreparedInput[] = [];
+    const credentials = new Map<
+      string,
+      Awaited<ReturnType<typeof settle<FeishuRequestContext>>>
+    >();
     for (const file of args.files) {
-      assets.push(
-        await set(
-          materializeIntegrationInputFile$,
-          {
-            userId: args.userId,
-            orgId: args.orgId,
-            chatThreadId: args.chatThreadId,
-          },
-          file,
-          signal,
-        ),
+      const { provider, externalFileId, installationId } = file.provenance;
+      const { sourceId, resource } = file;
+      const prepared = await set(
+        prepareCanonicalInputFile$,
+        {
+          userId: args.userId,
+          orgId: args.orgId,
+          chatThreadId: args.chatThreadId,
+          source: provider,
+          scope: `${provider}-input`,
+          key: JSON.stringify([args.orgId, installationId, externalFileId]),
+          externalId: externalFileId,
+          provenance: file.provenance,
+          filename: file.filename,
+          contentType: canonicalInputContentType(
+            file.filename,
+            file.contentType,
+          ),
+          size: file.size,
+          maxBytes: file.maxBytes,
+        },
+        signal,
       );
-      signal.throwIfAborted();
+      if (prepared.kind === "complete") {
+        inputs.push({ ...prepared, sourceId });
+        continue;
+      }
+      // Authorization reads the installation and feature flags. Resolve once
+      // per installation before the external transfers run concurrently.
+      if ("installationId" in resource) {
+        let access = credentials.get(resource.installationId);
+        if (!access) {
+          access = await settle(
+            set(feishuResourceCredentials$, resource.installationId, signal),
+            signal,
+          );
+          credentials.set(resource.installationId, access);
+        }
+        if (!access.ok) {
+          const asset = await set(
+            completeCanonicalInputFile$,
+            prepared.plan,
+            canonicalInputImportOutcome(access, signal),
+            signal,
+          );
+          inputs.push({ kind: "complete", asset, sourceId });
+        } else {
+          inputs.push({
+            ...prepared,
+            sourceId,
+            resource: { ...resource, access: access.value },
+          });
+        }
+      } else {
+        inputs.push({ ...prepared, sourceId, resource });
+      }
     }
-    return assets;
+    return await set(transferInputs$, inputs, signal);
   },
 );
 

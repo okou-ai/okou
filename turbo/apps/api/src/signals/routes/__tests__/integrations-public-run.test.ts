@@ -50,6 +50,8 @@ import { OPENROUTER_URL, openRouterTextResponse } from "./helpers/openrouter";
 import { publicChatActor } from "./helpers/public-chat-actor";
 import { createPublicTelegramActor } from "./helpers/public-telegram-actor";
 import { createRouteMocks } from "./helpers/route-test";
+import { installDurableUserExportStorage } from "./helpers/durable-user-export-storage";
+import { installSharedThreadStorage } from "./helpers/shared-thread-storage";
 import { uniqueSlackUserId } from "./helpers/slack-public-install";
 
 const context = testContext();
@@ -87,6 +89,24 @@ function threadOf(execution: RunnerExecutionInput): string {
     throw new Error("Expected integration Run to expose its chat thread");
   }
   return threadId;
+}
+
+async function slackInputFiles(
+  actor: ApiTestUser,
+  execution: RunnerExecutionInput,
+) {
+  const { events } = await chat.listThreadEvents(actor, threadOf(execution));
+  const input = events.find((event) => {
+    return (
+      event.eventType === "input.prompt" && event.runId === execution.runId
+    );
+  });
+  if (input?.eventType !== "input.prompt") {
+    throw new Error("Expected a Slack input");
+  }
+  return input.userMessage.parts.filter((part) => {
+    return part.type === "file";
+  });
 }
 
 async function slackDelivery(
@@ -559,6 +579,204 @@ describe("Slack and Telegram conversations through provider entry points", () =>
       expect(slackThreadStatuses().at(-1)).toMatchObject({ status: "active" });
     },
   );
+
+  it("keeps Slack attachments in message order and reuses the private file on redelivery", async () => {
+    const inbox = await slackInbox();
+    installSharedThreadStorage(context);
+    const files = ["red", "blue", "green", "yellow", "purple"].map(
+      (name, index) => {
+        return {
+          id: "FNOTES" + index,
+          name: name + ".txt",
+          mimetype: "text/plain",
+          size: name.length,
+          url_private_download: "https://files.slack.com/files/" + name,
+        };
+      },
+    );
+    server.use(
+      http.get("https://files.slack.com/files/:name", ({ params }) => {
+        const name = String(params.name);
+        return new HttpResponse(name, {
+          headers: {
+            "content-type": "text/plain",
+            "content-length": String(name.length),
+          },
+        });
+      }),
+    );
+    const first = await inbox.receive({
+      ...inbox.mention("Read these notes"),
+      files,
+    });
+    const stored = await slackInputFiles(inbox.owner.actor, first);
+    expect(
+      stored.map((file) => {
+        return file.filenameSnapshot;
+      }),
+    ).toStrictEqual(
+      files.map((file) => {
+        return file.name;
+      }),
+    );
+    for (const file of stored) {
+      const attachment = await chat.resolveWebFileUrl(
+        inbox.owner.actor,
+        file.fileId,
+      );
+      expect(attachment.publicUrl).toBeNull();
+      const response = await fetch(attachment.url);
+      expect(response.status).toBe(200);
+      await expect(response.text()).resolves.toBe(
+        file.filenameSnapshot.replace(".txt", ""),
+      );
+    }
+    await reply(first, "I read the notes.");
+    server.use(
+      http.get("https://files.slack.com/files/:name", () => {
+        return new HttpResponse(null, { status: 403 });
+      }),
+    );
+    const second = await inbox.receive({
+      ...inbox.mention("Read them again", 2),
+      files,
+    });
+    await expect(
+      slackInputFiles(inbox.owner.actor, second),
+    ).resolves.toStrictEqual(stored);
+    await reply(second, "I still have the notes.");
+  });
+
+  it("makes only complete Slack downloads available alongside a large streamed file", async () => {
+    const inbox = await slackInbox();
+    const storage = installDurableUserExportStorage(context, {
+      prefixes: ["private-artifacts/"],
+    });
+    // A distinct tail detects a missing part or reuse of the first part's bytes.
+    const large = new Uint8Array(5 * 1024 * 1024 + 17).fill(97);
+    large.fill(98, large.length - 17);
+    const downloads = [
+      { name: "empty", body: new Uint8Array(), length: undefined },
+      { name: "short", body: new Uint8Array(10), length: 11 },
+      { name: "long", body: new Uint8Array(12), length: 11 },
+      {
+        name: "oversized",
+        body: new Uint8Array(1),
+        length: 100 * 1024 * 1024 + 1,
+      },
+      { name: "truncated", body: large, length: large.length + 1 },
+      { name: "large", body: large, length: undefined },
+    ];
+    const files = downloads.map(({ name, body, length }, index) => {
+      const url = "https://files.slack.com/files/" + name;
+      server.use(
+        http.get(url, () => {
+          return new HttpResponse(
+            new ReadableStream<Uint8Array>({
+              start(controller) {
+                // Each provider chunk should own only its bytes when MSW
+                // clones the response for its listeners.
+                for (let offset = 0; offset < body.length; offset += 65_535) {
+                  controller.enqueue(body.slice(offset, offset + 65_535));
+                }
+                controller.close();
+              },
+            }),
+            {
+              headers: {
+                "content-type": "text/plain",
+                ...(length === undefined
+                  ? {}
+                  : { "content-length": String(length) }),
+              },
+            },
+          );
+        }),
+      );
+      return {
+        id: "FSTREAM" + index,
+        name: name + ".txt",
+        mimetype: "text/plain",
+        url_private_download: url,
+      };
+    });
+    const execution = await inbox.receive({
+      ...inbox.mention("Read the complete attachment"),
+      files,
+    });
+    const stored = await slackInputFiles(inbox.owner.actor, execution);
+    expect(
+      stored.map((file) => {
+        return file.filenameSnapshot;
+      }),
+    ).toStrictEqual(
+      files.map((file) => {
+        return file.name;
+      }),
+    );
+    for (const file of stored.slice(0, -1)) {
+      await expect(
+        chat.requestWebFileUrl(inbox.owner.actor, file.fileId, [404]),
+      ).resolves.toMatchObject({ status: 404 });
+    }
+    const attachment = await chat.resolveWebFileUrl(
+      inbox.owner.actor,
+      stored.at(-1)!.fileId,
+    );
+    expect(attachment.publicUrl).toBeNull();
+    expect(storage.download(attachment.url).equals(large)).toBeTruthy();
+    await reply(execution, "I read the complete attachment.");
+  });
+
+  it("keeps repeated Slack file references private when a sibling download fails", async () => {
+    const inbox = await slackInbox();
+    installSharedThreadStorage(context);
+    const file = {
+      id: "FSHARED",
+      name: "shared.txt",
+      mimetype: "text/plain",
+      size: 6,
+      url_private_download: "https://files.slack.com/files/shared",
+    };
+    const failed = {
+      ...file,
+      id: "FEXPIRED",
+      name: "expired.txt",
+      url_private_download: "https://files.slack.com/files/expired",
+    };
+    server.use(
+      http.get(file.url_private_download, () => {
+        return new HttpResponse("shared", {
+          headers: { "content-type": "text/plain" },
+        });
+      }),
+      http.get(failed.url_private_download, () => {
+        return new HttpResponse(null, { status: 403 });
+      }),
+    );
+    const execution = await inbox.receive({
+      ...inbox.mention("Check the available files"),
+      files: [file, failed, file],
+    });
+    const files = await slackInputFiles(inbox.owner.actor, execution);
+    expect(
+      files.map((part) => {
+        return part.filenameSnapshot;
+      }),
+    ).toStrictEqual(["shared.txt", "expired.txt", "shared.txt"]);
+    expect(files[0]?.fileId).toBe(files[2]?.fileId);
+    await expect(
+      chat.requestWebFileUrl(inbox.owner.actor, files[1]!.fileId, [404]),
+    ).resolves.toMatchObject({ status: 404 });
+    const url = await chat.resolveWebFileUrl(
+      inbox.owner.actor,
+      files[0]!.fileId,
+    );
+    expect(url.publicUrl).toBeNull();
+    const response = await fetch(url.url);
+    await expect(response.text()).resolves.toBe("shared");
+    await reply(execution, "I read the available file.");
+  });
 
   it(
     "integrations.bdd-024 preserves Slack thread context for a mention with no additional text",
