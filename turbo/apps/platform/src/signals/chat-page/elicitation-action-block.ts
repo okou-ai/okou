@@ -1,5 +1,6 @@
 import { mcpConnectorsContract } from "@okouai/api-contracts/client/mcp-connectors";
 import type { UserMessageInputDocument } from "@okouai/api-contracts/contracts/chat-threads";
+import { isPresentationPreferenceContext } from "@okouai/api-contracts/contracts/presentation-preference-context";
 import type { ToolConfirmation } from "@okouai/api-contracts/contracts/mcp-connectors";
 import { chatInputStatusContract } from "@okouai/api-contracts/client/chat-input-status";
 import {
@@ -938,20 +939,28 @@ export function createElicitationActionCardSignalsRegistry(
       if (event.seqId === undefined || event.eventType !== "input.prompt") {
         continue;
       }
-      // Read the server callback, never the localized decision shown in Chat.
       const { parts } = event.userMessage;
       const [part, decision] = parts;
       if (
-        (parts.length === 1 && part?.type === "text") ||
-        (parts.length === 2 &&
-          part?.type === "additional_info" &&
-          decision?.type === "text")
+        part?.type !== "text" &&
+        !(part?.type === "additional_info" && decision?.type === "text")
       ) {
-        const requestId = event.id.toLowerCase();
-        const receipt = readToolCallback(part.text, requestId);
-        if (receipt) {
-          callbacks.set(requestId, receipt);
-        }
+        continue;
+      }
+      // A claimed prompt replaces the queued input and keeps its original ID here.
+      const requestId = (event.revokesEventId ?? event.id).toLowerCase();
+      const receipt = readToolCallback(part.text, requestId);
+      if (!receipt) {
+        continue;
+      }
+      // Only the server's preference and model annotations may follow a receipt.
+      const metadata = parts.slice(part.type === "text" ? 1 : 2);
+      if (
+        metadata.every((item) => {
+          return item.type === "model" || isPresentationPreferenceContext(item);
+        })
+      ) {
+        callbacks.set(requestId, receipt);
       }
     }
     return callbacks;

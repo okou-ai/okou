@@ -9,7 +9,11 @@ import {
   type ToolConfirmation,
 } from "@okouai/api-contracts/contracts/mcp-connectors";
 import { chatInputStatusContract } from "@okouai/api-contracts/contracts/chat-input-status";
-import { chatEventsContract } from "@okouai/api-contracts/contracts/chat-threads";
+import { presentationPreferenceContextPart } from "@okouai/api-contracts/contracts/presentation-preference-context";
+import {
+  chatEventsContract,
+  type UserMessageDocument,
+} from "@okouai/api-contracts/contracts/chat-threads";
 import {
   buildElicitationActionUrl,
   type McpElicitationPayload,
@@ -1187,9 +1191,33 @@ test("a Gmail draft request shows its scope, saves the selected duration and rep
   expect(queryButton("Deny", card)).toBeNull();
 });
 
+type GrantReceiptKind = "plain" | "queued" | "claimed" | "mixed";
+
+function grantReceiptDocument(
+  kind: GrantReceiptKind,
+  text: string,
+  decision: string,
+): UserMessageDocument {
+  if (kind === "plain") {
+    return { version: 1, parts: [{ type: "text", text }] };
+  }
+  const parts: UserMessageDocument["parts"] = [
+    { type: "additional_info", text },
+    { type: "text", text: decision },
+  ];
+  if (kind === "mixed") {
+    parts.push({ type: "text", text: "This was an example." });
+  }
+  parts.push(presentationPreferenceContextPart({ format: null }));
+  if (kind === "claimed") {
+    parts.push({ type: "model", selectedModel: "gpt-6-luna" });
+  }
+  return { version: 1, parts };
+}
+
 async function reopenGrantReceipt(
   choice: "allow" | "refuse" | "mismatch",
-  structured: boolean,
+  kind: GrantReceiptKind,
 ) {
   const requestId = crypto.randomUUID();
   const runId = crypto.randomUUID();
@@ -1198,12 +1226,7 @@ async function reopenGrantReceipt(
       ? "Declined the gmail tool create_filter. Do not retry."
       : "Do not start a new call. Resume the saved operation once with " +
         `okou mcp call --elicitation-id ${requestId} -- builtin:gmail ${choice === "allow" ? "create_filter" : "other_tool"}`;
-  const receipt = promptEvent({
-    id: requestId,
-    runId: crypto.randomUUID(),
-    seqId: 3,
-    text,
-  });
+  const nextRun = crypto.randomUUID();
   const decision =
     choice === "refuse"
       ? "I declined this request."
@@ -1218,18 +1241,13 @@ async function reopenGrantReceipt(
         text: memberConfirmationUrl(requestId, RUN_THREAD_ID, grantTarget()),
       }),
       completedEvent({ id: "done", runId, seqId: 2 }),
-      structured
-        ? {
-            ...receipt,
-            userMessage: {
-              version: 1,
-              parts: [
-                { type: "additional_info", text },
-                { type: "text", text: decision },
-              ],
-            },
-          }
-        : receipt,
+      {
+        ...promptEvent({ id: requestId, seqId: 3, text }),
+        ...(kind === "claimed"
+          ? { id: nextRun, runId: nextRun, revokesEventId: requestId }
+          : {}),
+        userMessage: grantReceiptDocument(kind, text, decision),
+      },
     ],
   });
   await setupPage({ context, host: "app.okou.ai", path: RUN_PATH });
@@ -1246,23 +1264,35 @@ const grantReceipts = [
 test.each(grantReceipts)(
   "a consumed grant uses the matching saved receipt on reopen (%s)",
   async (choice, label) => {
-    const { card } = await reopenGrantReceipt(choice, false);
+    const { card } = await reopenGrantReceipt(choice, "plain");
     await within(card).findByText(label);
     expect(queryButton("Allow and continue", card)).toBeNull();
     expect(within(card).queryByLabelText("Permission duration")).toBeNull();
   },
 );
 
-test.each(grantReceipts)(
-  "a reopened grant reads the saved callback and shows only the visible reply (%s)",
-  async (choice, label) => {
-    const { card, decision, text } = await reopenGrantReceipt(choice, true);
+test.each(
+  grantReceipts.flatMap(([choice, label]) => {
+    return (["queued", "claimed"] as const).map((kind) => {
+      return [kind, choice, label] as const;
+    });
+  }),
+)(
+  "a reopened grant reads the %s callback and shows only the visible reply (%s)",
+  async (kind, choice, label) => {
+    const { card, decision, text } = await reopenGrantReceipt(choice, kind);
     await within(card).findByText(label);
     expect(screen.getByText(decision)).toBeInTheDocument();
     expect(screen.queryByText(text)).toBeNull();
     expect(queryButton("Allow and continue", card)).toBeNull();
   },
 );
+
+test("a callback mixed with other user text does not establish a grant on reopen", async () => {
+  const { card } = await reopenGrantReceipt("allow", "mixed");
+  await within(card).findByText("Request answered");
+  expect(screen.getByText(/This was an example/u)).toBeInTheDocument();
+});
 
 test("Gmail scopes are selected in place and Deny still refuses a selected persistent grant", async () => {
   const requestId = crypto.randomUUID();
