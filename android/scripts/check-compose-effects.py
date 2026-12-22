@@ -208,6 +208,7 @@ CALL_ALIAS = re.compile(
 JSON_RETURN_TYPE = re.compile(
     r"(\)\s*:\s*(?:kotlinx\s*\.\s*serialization\s*\.\s*json\s*\.\s*)?)Json(?=\s*\{)"
 )
+JSON_CALL = re.compile(r"\bJson\s*[({]")
 
 RULES = (
     (
@@ -318,11 +319,6 @@ RULES = (
         "use suspending work instead of runBlocking outside audited synchronous callbacks",
     ),
     (
-        re.compile(r"\bJson\s*(?:\([^()]*\)\s*)?\{"),
-        JSON_BUILDER_ALLOWED,
-        "reuse OkouJson or audit a distinct Json configuration",
-    ),
-    (
         re.compile(r"\borg\s*\.\s*json\s*\.\s*(?:\w+|\*)|\b(?:JSONObject|JSONArray)\b"),
         frozenset(),
         "use kotlinx.serialization instead of org.json",
@@ -429,18 +425,27 @@ RULES = (
 )
 
 
+CODE_MARKER = re.compile(r'''//[^\n]*|/\*|"""|["'{}]''')
+
+
 def code_only(source: str) -> str:
     """Mask comments and literal text, preserving offsets for actionable diagnostics."""
     result = list(source)
+    # Resume the enclosing string when the matching template expression ends.
+    templates: list[tuple[int, str]] = []
+    braces = 0
     i = 0
-    while i < len(source):
-        start = i
-        if source.startswith("//", i):
-            end = source.find("\n", i)
-            i = len(source) if end < 0 else end
-        elif source.startswith("/*", i):
+    while marker := CODE_MARKER.search(source, i):
+        start, i = marker.span()
+        token = marker.group()
+        if token == "}" and templates and braces == templates[-1][0]:
+            _, token = templates.pop()
+        elif token in ("{", "}"):
+            braces += 1 if token == "{" else -1
+            continue
+
+        if token == "/*":
             depth = 1
-            i += 2
             while i < len(source) and depth:
                 if source.startswith("/*", i):
                     depth += 1
@@ -450,28 +455,22 @@ def code_only(source: str) -> str:
                     i += 2
                 else:
                     i += 1
-        elif source.startswith('"""', i):
-            end = source.find('"""', i + 3)
-            if end < 0:
-                i = len(source)
-            else:
-                i = end + 3
-                while i < len(source) and source[i] == '"':
-                    i += 1
-        elif source[i] in ('"', "'"):
-            quote = source[i]
-            i += 1
+        elif token in ('"', '"""', "'"):
             while i < len(source):
-                if source[i] == "\\":
+                if token != '"""' and source[i] == "\\":
                     i += 2
-                elif source[i] == quote:
-                    i += 1
+                elif token != "'" and source.startswith("${", i):
+                    templates.append((braces, token))
+                    i += 2
+                    break
+                elif source.startswith(token, i):
+                    i += len(token)
+                    if token == '"""':
+                        while i < len(source) and source[i] == '"':
+                            i += 1
                     break
                 else:
                     i += 1
-        else:
-            i += 1
-            continue
         for pos in range(start, min(i, len(source))):
             if result[pos] != "\n":
                 result[pos] = " "
@@ -502,8 +501,8 @@ def main_source_files(root: Path) -> list[Path]:
     return sorted(files)
 
 
-def top_level_call_args(source: str, open_paren: int) -> list[str] | None:
-    """Split a balanced parenthesized call at open_paren into top-level argument strings."""
+def top_level_call_args(source: str, open_paren: int) -> tuple[list[str], int] | None:
+    """Return top-level arguments and the offset after the matching parenthesis."""
     depth = 0
     args: list[str] = []
     current: list[str] = []
@@ -520,7 +519,7 @@ def top_level_call_args(source: str, open_paren: int) -> list[str] | None:
                 arg = "".join(current).strip()
                 if arg:
                     args.append(arg)
-                return args
+                return args, i + 1
             current.append(ch)
         elif ch == "," and depth == 1:
             args.append("".join(current).strip())
@@ -529,6 +528,25 @@ def top_level_call_args(source: str, open_paren: int) -> list[str] | None:
             current.append(ch)
         i += 1
     return None
+
+
+def json_builder_violations(relative: Path, source: str) -> list[str]:
+    if relative in JSON_BUILDER_ALLOWED:
+        return []
+    errors: list[str] = []
+    for match in JSON_CALL.finditer(source):
+        if match.group().endswith("("):
+            call = top_level_call_args(source, match.end() - 1)
+            if call is None:
+                continue
+            args, end = call
+            # Require a builder to distinguish calls from enum entries like Json("json").
+            has_builder = any(arg.startswith("{") or re.match(r"builderAction\s*=", arg) for arg in args)
+            if not has_builder and not source[end:].lstrip().startswith("{"):
+                continue
+        line = source.count("\n", 0, match.start()) + 1
+        errors.append(f"{relative}:{line}: reuse OkouJson or audit a distinct Json configuration")
+    return errors
 
 
 def indeterminate_linear_progress_violations(relative: Path, source: str) -> list[str]:
@@ -543,8 +561,9 @@ def indeterminate_linear_progress_violations(relative: Path, source: str) -> lis
         line = source.count("\n", 0, match.start()) + 1
         errors.append(f"{relative}:{line}: {message}")
     for match in LINEAR_PROGRESS_CALL.finditer(source):
-        args = top_level_call_args(source, match.end() - 1)
-        is_determinate = args is not None and (
+        call = top_level_call_args(source, match.end() - 1)
+        args = call[0] if call else []
+        is_determinate = (
             any(PROGRESS_NAMED_ARG.match(arg) for arg in args)
             or (len(args) > 0 and args[0].startswith("{"))
         )
@@ -565,6 +584,7 @@ def violations(root: Path) -> list[str]:
             for match in pattern.finditer(source):
                 line = source.count("\n", 0, match.start()) + 1
                 errors.append(f"{relative}:{line}: {message}")
+        errors.extend(json_builder_violations(relative, source))
         errors.extend(indeterminate_linear_progress_violations(relative, source))
     return errors
 

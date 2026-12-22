@@ -462,6 +462,9 @@ class CheckComposeEffectsTest(unittest.TestCase):
             ("kotlinx.coroutines.runBlocking(Dispatchers.IO) {}", "runBlocking"),
             ("Json { ignoreUnknownKeys = true }", "OkouJson"),
             ("Json(OkouJson) { encodeDefaults = true }", "OkouJson"),
+            ("Json(from = getJson()) { encodeDefaults = true }", "OkouJson"),
+            ("Json(OkouJson, { encodeDefaults = true })", "OkouJson"),
+            ("Json(builderAction = { encodeDefaults = true })", "OkouJson"),
             ("saved ?: Json { ignoreUnknownKeys = true }", "OkouJson"),
             ("JSONObject(raw)", "org.json"),
             ("org.json.JSONArray(raw)", "org.json"),
@@ -483,6 +486,24 @@ class CheckComposeEffectsTest(unittest.TestCase):
                     self.assertEqual(1, len(findings), findings)
                     self.assertIn("Screen.kt:2:", findings[0])
                     self.assertIn(message, findings[0])
+
+    def test_checks_template_expressions_but_not_their_literal_text(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            self.write_source(
+                root,
+                "app/src/main/kotlin/Message.kt",
+                'val label = "Hi ${name ?: TODO()}"\n'
+                'val date = """Parsed:\n'
+                '${runCatching { Instant.parse(s) }.getOrNull()}"""\n'
+                'val example = "Example: ${name.ifEmpty { "TODO()" }}"\n'
+                'val escaped = "\\${println(1)}"\n'
+                'val nested = "Result: ${values.map { "item ${JSONObject(it)}" }}"\n',
+            )
+            findings = MODULE.violations(root)
+            self.assertEqual(3, len(findings), findings)
+            for line, message in ((1, "TODO"), (3, "Instant.parseOrNull"), (6, "org.json")):
+                self.assertTrue(any(f"Message.kt:{line}:" in item and message in item for item in findings))
 
     def test_exceptions_are_scoped_to_the_exact_file_and_rule(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -546,12 +567,14 @@ class CheckComposeEffectsTest(unittest.TestCase):
                 "    OkouActionButton(label, onClick)\n"
                 "    IconButton(onClick = {}) {}\n"
                 "    Json.decodeFromString<Model>(raw)\n"
+                "    val format = Syntax.Json\n"
                 "    JsonObject(emptyMap())\n"
                 "    Instant.parse(value)\n"
                 "    runCatching { Instant.parseOrNull(value) }\n"
                 "    // WebView(ctx) TODO() println() runBlocking {}\n"
                 '    val label = "Button( SnackbarDuration Json { org.json.JSONArray"\n'
-                "}\n",
+                "}\n"
+                'enum class Syntax(val kind: String) { Json("json") }\n',
             )
             self.write_source(root, "app/src/test/kotlin/ScreenTest.kt", "runBlocking { println(1) }")
             self.assertEqual([], MODULE.violations(root))

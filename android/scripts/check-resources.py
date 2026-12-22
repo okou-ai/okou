@@ -51,6 +51,12 @@ def resources(path: Path, errors: list[str]) -> Iterator[tuple[Key, bool]]:
             kind = "array"
         translated = kind in ("string", "plurals") and value.get("translatable") != "false"
         yield (kind, name), translated
+        if kind == "declare-styleable":
+            for attr in value.findall("attr"):
+                # A bare attr references an existing definition, including framework attributes.
+                attr_name = attr.get("name")
+                if attr_name and ("format" in attr.attrib or len(attr)):
+                    yield ("attr", attr_name), False
 
 
 def violations(root: Path) -> list[str]:
@@ -76,8 +82,10 @@ def violations(root: Path) -> list[str]:
                         keys[folder].add(key)
 
             # Build-type overlays inherit the main translations, but cannot fill gaps in main.
-            for locale in TRANSLATIONS:
-                missing = keys["values"] - keys[locale] - main_keys
+            required = keys["values"] - main_keys
+            for locale in sorted((keys.keys() | TRANSLATIONS) - {"values"}):
+                # Other qualifiers can override individual keys, but cannot introduce new copy.
+                missing = required - keys[locale] if locale in TRANSLATIONS else set()
                 extra = keys[locale] - keys["values"] - main_keys
                 for problem, items in (("missing", missing), ("extra", extra)):
                     if items:

@@ -69,6 +69,22 @@ class ResourcePolicyTest(unittest.TestCase):
         self.assertTrue(any("drawable/okou_card" in e and APP in e and CORE in e for e in errors))
         self.assertTrue(any("color/accent" in e and CORE in e and FEATURE in e for e in errors))
 
+    def test_styleable_attributes_define_resources_but_references_do_not(self):
+        self.values(f"{CORE}/values/attrs.xml", '<attr name="accent" format="color"/>')
+        self.values(
+            f"{APP}/values/attrs.xml",
+            '<declare-styleable name="Card"><attr name="accent"/></declare-styleable>',
+        )
+        self.values(
+            f"{FEATURE}/values/attrs.xml",
+            '<declare-styleable name="Chip"><attr name="accent" format="string"/></declare-styleable>',
+        )
+        errors = audit.violations(self.root)
+        self.assertEqual(1, len(errors), errors)
+        self.assertIn("duplicate attr/accent", errors[0])
+        self.assertIn(CORE, errors[0])
+        self.assertIn(FEATURE, errors[0])
+
     def test_parity_combines_files_but_excludes_constants_and_non_locale_variants(self):
         self.values(f"{APP}/values/title.xml", TITLE)
         self.values(f"{APP}/values/count.xml", COUNT)
@@ -77,7 +93,16 @@ class ResourcePolicyTest(unittest.TestCase):
             self.values(f"{APP}/{locale}/copy.xml", TITLE + COUNT)
         self.values(f"{APP}/values-v31/override.xml", TITLE)
         self.values("app/src/debug/res/values/override.xml", TITLE)
+        self.values("app/src/debug/res/values-de-night/override.xml", TITLE)
         self.assertEqual([], audit.violations(self.root))
+
+    def test_qualified_resources_cannot_introduce_untranslated_keys(self):
+        self.values(f"{CORE}/values-night/labels.xml", TITLE)
+        self.values(f"{CORE}/values-de-v31/labels.xml", COUNT)
+        self.assertCountEqual(
+            [f"{CORE}/values-night: extra string/title", f"{CORE}/values-de-v31: extra plurals/count"],
+            audit.violations(self.root),
+        )
 
     def test_missing_directories_cannot_be_hidden_by_other_modules_or_variants(self):
         self.values(f"{CORE}/values/labels.xml", TITLE)
