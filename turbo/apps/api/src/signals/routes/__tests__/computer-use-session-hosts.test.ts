@@ -1309,6 +1309,20 @@ describe("Native Computer Use session authentication", () => {
     return (await registerShareableConnection(oauthHeaders)).hostId;
   }
 
+  async function readAccessVersions(
+    connection: Awaited<ReturnType<typeof registerShareableConnection>>,
+  ) {
+    const result = await accept(
+      sessionHosts().v3Access({
+        headers: connection.headers,
+        params: { hostId: connection.hostId },
+        body: { connectionGeneration: connection.connectionGeneration },
+      }),
+      [200],
+    );
+    return result.body;
+  }
+
   it("keeps V3 forward revocations separate for the node owner and each recipient across regrant", async () => {
     const { owner, oauthHeaders } = standaloneOwner();
     const recipient = createBddApi(context).user({
@@ -1322,16 +1336,8 @@ describe("Native Computer Use session authentication", () => {
     signInDesktop(owner);
     const connection = await registerShareableConnection(oauthHeaders);
     const params = { deviceId: connection.hostId };
-    const read = async () => {
-      const result = await accept(
-        sessionHosts().v3Access({
-          headers: connection.headers,
-          params: { hostId: connection.hostId },
-          body: { connectionGeneration: connection.connectionGeneration },
-        }),
-        [200],
-      );
-      return result.body;
+    const read = () => {
+      return readAccessVersions(connection);
     };
     const forward = async (action: "allow" | "deny") => {
       await accept(
@@ -1516,6 +1522,83 @@ describe("Native Computer Use session authentication", () => {
         return device.id === deviceId;
       })?.sharing,
     ).toStrictEqual({ scope: "private" });
+  });
+
+  it("revokes only shortened V3 grants and notifies the shared host once per tightening", async () => {
+    mockEnv("ENV", "development");
+    const { owner, oauthHeaders } = standaloneOwner();
+    const connection = await registerShareableConnection(oauthHeaders);
+    const recipient = createBddApi(context).user({
+      orgId: owner.orgId,
+      orgRole: "org:member",
+    });
+    await purchaseUsagePacks(
+      context,
+      owner,
+      [{ userId: owner.userId, usd: 20 }],
+      { tier: "team" },
+    );
+    const app = setupApp({
+      context,
+      routes: [...remoteDevicesRoutes, ...orgReadRoutes],
+    });
+    const devices = app(remoteDevicesContract);
+    const org = app(orgContract);
+    const headers = sessionHeaders;
+    const params = { deviceId: connection.hostId };
+    const grant = (
+      service: "control" | "forward",
+      expiresIn: ComputerAccessDuration,
+    ) => {
+      return devices.setServiceAccess({
+        headers,
+        params,
+        body: { service, action: "allow", expiresIn },
+      });
+    };
+    const setLimit = (limit: ComputerAccessDuration) => {
+      return org.setComputerAccessLimit({ headers, body: { limit } });
+    };
+    signInDesktop(owner);
+    await accept(
+      devices.setSharing({ headers, params, body: { scope: "organization" } }),
+      [204],
+    );
+    await accept(grant("control", "24h"), [204]);
+    await accept(grant("forward", "1h"), [204]);
+    signInDesktop(recipient);
+    await accept(grant("control", "7d"), [204]);
+    await accept(grant("forward", "always"), [204]);
+    signInDesktop(owner);
+
+    const target = {
+      channel: connection.v3Channel,
+      topic: computerUseAccessChangedEvent,
+    };
+    const before = countPublishedTo(context.mocks, target);
+    const initial = await readAccessVersions(connection);
+    await accept(setLimit("14d"), [204]);
+    const shared = await readAccessVersions(connection);
+    expect(shared).toStrictEqual({
+      ...initial,
+      members: [{ memberId: expect.any(String), control: 0, network: 1 }],
+    });
+    expect(countPublishedTo(context.mocks, target)).toBe(before + 1);
+
+    await accept(setLimit("1h"), [204]);
+    const capped = await readAccessVersions(connection);
+    expect(capped).toStrictEqual({
+      ...initial,
+      control: initial.control + 1,
+      members: [
+        { memberId: shared.members?.[0]?.memberId, control: 1, network: 2 },
+      ],
+    });
+    await accept(setLimit("1h"), [204]);
+    await accept(setLimit("always"), [204]);
+    await accept(setLimit("24h"), [204]);
+    await expect(readAccessVersions(connection)).resolves.toStrictEqual(capped);
+    expect(countPublishedTo(context.mocks, target)).toBe(before + 2);
   });
 
   it("caps existing owner and recipient grants without extending them when Team relaxes the policy", async () => {
@@ -2416,6 +2499,7 @@ describe("Native Computer Use session authentication", () => {
         JSON.parse(Buffer.from(payload, "base64url").toString()),
       ).toMatchObject({
         access_exp: Math.floor(start / 1000) + 3600,
+        access_version: { network: 1 },
       });
     }
     await accept(

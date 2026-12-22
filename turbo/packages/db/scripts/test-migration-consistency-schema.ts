@@ -1507,7 +1507,17 @@ const EXPECTED_PERMANENT_FUNCTIONS: readonly PermanentFunction[] = [
     volatility: "v",
     securityDefiner: false,
     parallel: "u",
-    bodyHash: "1ff4a0e24b4089cc92f89bb797df291d",
+    bodyHash: "7d930c3f26c8a13a055fe57aba81304a",
+  },
+  {
+    schemaName: "public",
+    functionName: "revoke_capped_computer_access",
+    identityArguments: "p_org_id text, p_deadline timestamp without time zone",
+    kind: "f",
+    volatility: "v",
+    securityDefiner: false,
+    parallel: "u",
+    bodyHash: "fbdb06d0c64d4fa8a5929b21264ad3af",
   },
   {
     schemaName: "public",

@@ -5209,6 +5209,13 @@
       "when": 1797931460544,
       "tag": "1822_onboarding_suggestion_drafts",
       "breakpoints": true
+    },
+    {
+      "idx": 1823,
+      "version": "7",
+      "when": 1797935259447,
+      "tag": "1823_revoke_capped_computer_access",
+      "breakpoints": true
     }
   ]
 }
