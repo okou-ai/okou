@@ -2402,26 +2402,29 @@ function openChromeReference() {
 }
 
 test("Chrome profile discovery can be retried after a stalled connection", async () => {
-  context.mocks.api(nodeTunnelContract.connectV3, ({ never }) => {
-    return never();
-  });
-  await openChromeReference();
-  const user = userEvent.setup({ delay: null });
-  await user.click(await screen.findByText("Chrome profiles"));
-  await screen.findByText(
-    "Connect a Chrome profile in Okou Desktop and try again.",
-  );
-
+  let available = false;
   mockTunnelNode(context, {
     nodeId: deviceId,
-    chromeProfiles: [
-      { profileId: "11223300-0000-4000-8000-000000000001", name: "Work" },
-    ],
+    chromeProfiles() {
+      return available
+        ? [{ profileId: "11223300-0000-4000-8000-000000000001", name: "Work" }]
+        : "pending";
+    },
     fs: () => {
       throw new Error("Unexpected filesystem access");
     },
   });
-  await user.click(screen.getByText("Chrome profiles"));
+  await openChromeReference();
+  const discover = await screen.findByText("Chrome profiles");
+  click(discover);
+  await expect(
+    screen.findByText(
+      "Connect a Chrome profile in Okou Desktop and try again.",
+    ),
+  ).resolves.toBeInTheDocument();
+
+  available = true;
+  click(screen.getByText("Chrome profiles"));
   await expect(screen.findByText("112233")).resolves.toBeInTheDocument();
 });
 
@@ -2438,7 +2441,9 @@ test("a computer reference sends both selected Chrome profiles even with identic
   });
   mockTunnelNode(context, {
     nodeId: deviceId,
-    chromeProfiles: profiles,
+    chromeProfiles() {
+      return profiles;
+    },
     fs: () => {
       throw new Error("Unexpected filesystem access");
     },
