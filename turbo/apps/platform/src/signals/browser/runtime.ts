@@ -1211,6 +1211,9 @@ function createRootObservation(
             if (lease && root.contains(lease.identity.nodes.surface.node)) {
               set(retireLease$, lease);
             }
+            // A reopened viewer starts watching before its native connection
+            // mounts. It must not observe the previous viewer's last failure.
+            set(context.model.transition$, { type: "reset" });
           },
           { once: true },
         );
