@@ -561,6 +561,7 @@ internal class ConversationUsageRootTest : ArtifactCatalogRootTestFixture() {
             awaitText("Native history reply")
 
             compose.onNodeWithContentDescription("Chat actions").performClick()
+            compose.onNodeWithText("Manage chat").performClick()
             compose.onNodeWithText("Unarchive chat").performClick()
             val conversationFeedback = hasAnyAncestor(hasTestTag("conversation_feedback"))
             compose.waitUntilExactlyOneExists(

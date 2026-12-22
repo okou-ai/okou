@@ -27,6 +27,7 @@
     <string name="chat_pinned">已置顶</string>
     <string name="chat_active">活跃</string>
     <string name="chat_actions">聊天操作</string>
+    <string name="chat_manage">管理聊天</string>
     <string name="chat_mark_read">标为已读</string>
     <string name="chat_mark_unread">标为未读</string>
     <string name="chat_read_action_pending">正在更新已读状态…</string>

@@ -1436,6 +1436,7 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
         val readingBounds = transcript.bounds()
         val actions = desc("Chat actions")
         actions.performClick()
+        text("Manage chat").performClick()
         text("Archive chat").performClick()
         val undo = hasText("Undo")
         waitExists(undo, 10_000)
@@ -1470,6 +1471,7 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
         node(undo).gone()
 
         actions.performClick()
+        text("Manage chat").performClick()
         node(hasText("Mark as read") or hasText("Mark as unread")).performClick()
         awaitConversation {
             ready.chats.uiState.value.rowActionFailures.any { !it.action.updatesChat }

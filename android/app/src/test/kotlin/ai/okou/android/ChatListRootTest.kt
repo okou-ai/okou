@@ -197,6 +197,7 @@ internal class ChatRenameFormRootTest : ChatListRootTestFixture() {
         }
         startList()
         chatRow().focusAndPress(Key.Menu)
+        text("Manage chat").focusAndPress(Key.Enter)
         text("Chat status").performClick()
         val urgent = text("Urgent")
         val choiceBounds = urgent.bounds()
@@ -222,10 +223,10 @@ internal class ChatRenameFormRootTest : ChatListRootTestFixture() {
         assertMissing(urgent, text(failure))
 
         chatRow().performClick()
-        openChatAction("Chat status")
+        chooseConversationManagement("Chat status")
         urgent.assertIsSelected().performClick()
         urgent.assertDoesNotExist()
-        openChatAction("Chat status")
+        chooseConversationManagement("Chat status")
         node(keyDefined(SemanticsProperties.SelectableGroup))
             .performScrollToNode(hasText("Clear status"))
         text("Clear status").performClick()
@@ -249,7 +250,7 @@ internal class ChatRenameFormRootTest : ChatListRootTestFixture() {
         }
         startList()
         chatRow().performClick()
-        chooseRowAction("Chat status")
+        chooseRowManagement("Chat status")
         text("Urgent").performClick()
         val failure = str(R.string.chat_status_failed)
         waitText(failure)
@@ -286,7 +287,7 @@ internal class ChatRenameFormRootTest : ChatListRootTestFixture() {
         events += renamedChatEvent(24, "🔥 Personal chat")
         refreshWorkspaceChats()
         awaitConfirmedTitle("🔥 Personal chat")
-        chooseRowAction("Chat status")
+        chooseRowManagement("Chat status")
         node(keyDefined(SemanticsProperties.SelectableGroup))
             .performScrollToNode(hasText("Clear status"))
         val clear = text("Clear status")
@@ -317,7 +318,7 @@ internal class ChatRenameFormRootTest : ChatListRootTestFixture() {
             httpStatusResponse(204)
         }
         startList()
-        chooseRowAction("Chat status")
+        chooseRowManagement("Chat status")
         events += renamedChatEvent(24, "🇯🇵 ✅ New 👩🏽‍💻 title")
         refreshWorkspaceChats()
         awaitConfirmedTitle("🇯🇵 ✅ New 👩🏽‍💻 title")
@@ -342,6 +343,7 @@ internal class ChatRenameFormRootTest : ChatListRootTestFixture() {
         val editor = node(hasSetTextAction() and hasContentDescription("New name"))
 
         fun rejectRename(proposed: String) {
+            text("Manage chat").performClick()
             text("Rename chat").performClick()
             val save = text("Save")
             save.assertIsNotEnabled()
@@ -398,7 +400,7 @@ internal class ChatRenameFormRootTest : ChatListRootTestFixture() {
     fun chatRenameUsesTheLatestConfirmedNameWhileKeepingEditsAndSelection() {
         val events = chatApp.fixture.rowEventTail()
         startList()
-        chooseRowAction("Rename chat")
+        chooseRowManagement("Rename chat")
         val editor = renameEditor()
         val save = text("Save")
         val saveBounds = save.bounds()
@@ -452,7 +454,7 @@ internal class ChatRenameFormRootTest : ChatListRootTestFixture() {
         val events = chatApp.fixture.rowEventTail()
         interceptPersonalRename { httpStatusResponse(400) }
         startList()
-        chooseRowAction("Rename chat")
+        chooseRowManagement("Rename chat")
         val editor = renameEditor()
         editor.performTextReplacement("First title")
         text("Save").performClick()
@@ -478,7 +480,7 @@ internal class ChatRenameFormRootTest : ChatListRootTestFixture() {
         }
         startList()
         chatRow().performClick()
-        openChatAction("Rename chat")
+        chooseConversationManagement("Rename chat")
         val editor = renameEditor()
         editor.performTextReplacement("Renamed conversation")
         text("Save").performClick()
@@ -502,7 +504,7 @@ internal class ChatRenameFormRootTest : ChatListRootTestFixture() {
 
         releaseLatches(releaseWrite) {
             val row = chatRow()
-            chooseRowAction("Rename chat")
+            chooseRowManagement("Rename chat")
             val editor = renameEditor()
             editor.performTextReplacement("Submitted title")
             text("Save").performClick()
@@ -514,7 +516,7 @@ internal class ChatRenameFormRootTest : ChatListRootTestFixture() {
 
             assertMissing(editor, text("Chat title saved"))
             row.assert(hasText("Newer title"))
-            chooseRowAction("Rename chat")
+            chooseRowManagement("Rename chat")
             editor.assertTextContains("Newer title")
             text("Save").assertIsNotEnabled()
         }
@@ -551,7 +553,7 @@ internal class ChatRenameFormRootTest : ChatListRootTestFixture() {
             }
         }
         startList()
-        chooseRowAction("Rename chat")
+        chooseRowManagement("Rename chat")
         val editor = renameEditor()
         editor.assertWidthIsEqualTo(608.dp)
         val bounds = editor.bounds()
@@ -603,7 +605,7 @@ internal class ChatRenameFormRootTest : ChatListRootTestFixture() {
             httpStatusResponse(204)
         }
         startList()
-        chooseRowAction("Rename chat")
+        chooseRowManagement("Rename chat")
         val editor = renameEditor()
         val save = text("Save")
         editor.performTextReplacement("Submitted title")
@@ -627,7 +629,7 @@ internal class ChatRenameFormRootTest : ChatListRootTestFixture() {
     @Config(qualifiers = "en-rUS-w760dp-h400dp")
     fun chatRenameKeepsTheEditorAndActionsReachableInAShortWindow() {
         startList()
-        chooseRowAction("Rename chat")
+        chooseRowManagement("Rename chat")
         assertDisplayed(renameEditor(), text("Save"), text("Cancel"))
         desc("Back").assertIsDisplayed().performClick()
         renameEditor().assertDoesNotExist()
@@ -900,6 +902,11 @@ internal fun ChatListRootTestFixture.chooseRowAction(label: String, id: String =
     text(label).performClick()
 }
 
+internal fun ChatListRootTestFixture.chooseRowManagement(label: String) {
+    chooseRowAction("Manage chat")
+    text(label).performClick()
+}
+
 internal fun ChatListRootTestFixture.confirmProjectDelete(
     trigger: SemanticsNodeInteraction = text("Research"),
     viaSecondaryClick: Boolean = false,
@@ -934,6 +941,11 @@ internal fun ChatListRootTestFixture.openFilter(label: String) {
 
 internal fun ChatListRootTestFixture.openChatAction(label: String) {
     desc("Chat actions").performClick()
+    text(label).performClick()
+}
+
+internal fun ChatListRootTestFixture.chooseConversationManagement(label: String) {
+    openChatAction("Manage chat")
     text(label).performClick()
 }
 
@@ -2711,7 +2723,7 @@ internal class ChatConversationLinkRootTest : ChatListRootTestFixture() {
         startList()
         chatRow().performClick()
         awaitInlineLink("Unavailable conversation")
-        openChatAction("Archive chat")
+        chooseConversationManagement("Archive chat")
         val feedback = inConversationFeedback()
         val undo = hasText("Undo") and feedback
         waitOne(undo and isEnabled())
@@ -3053,7 +3065,7 @@ internal class ChatConversationLinkRootTest : ChatListRootTestFixture() {
     fun reversingSearchEntryCancelsAnInProgressRowLongPress() {
         startList()
         val row = chatRow()
-        val rename = text("Rename chat")
+        val manage = text("Manage chat")
         withManualClock {
             row.performTouchInput { down(center) }
             // Activate the controls without releasing the finger on the row.
@@ -3068,12 +3080,12 @@ internal class ChatConversationLinkRootTest : ChatListRootTestFixture() {
             compose.waitForIdle()
             advance(ViewConfiguration.getLongPressTimeout().toLong())
             row.assertIsDisplayed()
-            rename.assertDoesNotExist()
+            manage.assertDoesNotExist()
             row.performTouchInput { up() }
         }
-        rename.assertDoesNotExist()
+        manage.assertDoesNotExist()
         row.longPress()
-        rename.assertIsDisplayed()
+        manage.assertIsDisplayed()
     }
 
     @Test fun phoneSearchExpandsAndContractsInPlace() = verifyTransition { clickBack() }
@@ -4339,7 +4351,7 @@ internal class ChatListRowActionsRootTest : ChatListRootTestFixture() {
             row.performClick()
             tag("conversation").assertExists()
             fun openConfirmation() {
-                chooseRowAction("Delete chat")
+                chooseRowManagement("Delete chat")
                 text("Delete chat?").assertIsDisplayed()
             }
             openConfirmation()
@@ -4434,6 +4446,7 @@ internal class ChatListRowActionsRootTest : ChatListRootTestFixture() {
         }
 
     private fun confirmChatDelete() {
+        text("Manage chat").performClick()
         text("Delete chat").performClick()
         text("Delete chat?").assertIsDisplayed()
         text("Delete chat").performClick()
@@ -4518,7 +4531,7 @@ internal class ChatListRowActionsRootTest : ChatListRootTestFixture() {
         waitOne(jump)
         val composer = tag("chat_composer").assertIsDisplayed()
         val bottom = composer.bounds().bottom
-        openChatAction("Archive chat")
+        chooseConversationManagement("Archive chat")
         waitAny(hasText("Undo") and isEnabled())
         val feedbackBounds = tag("conversation_feedback").assertIsDisplayed().bounds()
         val jumpBounds = node(jump).assertIsDisplayed().bounds()
@@ -4560,12 +4573,12 @@ internal class ChatListRowActionsRootTest : ChatListRootTestFixture() {
             tag("conversation_feedback").assertIsDisplayed()
             tag("chat_list_feedback").assertDoesNotExist()
         }
-        openChatAction("Archive chat")
+        chooseConversationManagement("Archive chat")
         assertConversationFeedback("Couldn’t complete “Archive chat”.")
         row.assertIsDisplayed()
 
         accept.set(true)
-        openChatAction("Archive chat")
+        chooseConversationManagement("Archive chat")
         assertConversationFeedback("Undo")
         row.assertDoesNotExist()
 
@@ -4604,7 +4617,7 @@ internal class ChatListRowActionsRootTest : ChatListRootTestFixture() {
         val inList = inListFeedback()
         waitOne(hasText(PROJECT_DELETE_FAILED) and inList)
 
-        openChatAction("Archive chat")
+        chooseConversationManagement("Archive chat")
         waitOne(hasText("Couldn’t complete “Archive chat”.") and inConversationFeedback())
         node(hasText(PROJECT_DELETE_FAILED) and inList).assertIsDisplayed()
         assertMissing(
@@ -4714,7 +4727,7 @@ internal class ChatListRowActionsRootTest : ChatListRootTestFixture() {
         }
         startList()
         chatRow().performClick()
-        openChatAction("Archive chat")
+        chooseConversationManagement("Archive chat")
         val listHost = inListFeedback()
         val conversationHost = inConversationFeedback()
         val undo = hasText("Undo")
@@ -4894,7 +4907,7 @@ internal class ChatListRowActionsRootTest : ChatListRootTestFixture() {
             val pinned = stateDesc("Active, Pinned")
             val personal = hasChatRow()
             row.longClickAction()
-            text("Rename chat").assertExists()
+            text("Manage chat").assertExists()
             text("Pin chat").performClick()
             waitAny(personal and stateDesc("Active, Pinned, Updating chat…"))
             pinResponse.countDown()
@@ -5149,6 +5162,7 @@ internal class ChatListProjectsRootTest : ChatListRootTestFixture() {
     @Test
     fun keyboardMoveFocusesTheCollapsedDestinationWithoutOpeningIt() = withKeyboardProjectMove {
         chatRow().focusAndPress(Key.Menu)
+        text("Manage chat").focusAndPress(Key.Enter)
         text("Move chat").focusAndPress(Key.Enter)
         chooseResearchByKeyboard()
 
@@ -5253,6 +5267,7 @@ internal class ChatListProjectsRootTest : ChatListRootTestFixture() {
 
     private fun openConversationMovePicker() {
         desc("Chat actions").focusAndPress(Key.Enter)
+        text("Manage chat").focusAndPress(Key.Enter)
         text("Move chat").focusAndPress(Key.Enter)
     }
 
@@ -5394,7 +5409,7 @@ internal class ChatListProjectsRootTest : ChatListRootTestFixture() {
             }
             node(archiveError).assertIsDisplayed()
             node(projectError).assertDoesNotExist()
-            chooseRowAction("Move chat")
+            chooseRowManagement("Move chat")
             node(hasText("Research") and inDialog()).performClick()
             waitFor { thread()?.projectId == CHAT_PROJECT }
 
