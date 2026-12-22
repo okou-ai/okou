@@ -3,7 +3,7 @@ import {
   mcpElicitationFieldOptions,
   type McpElicitationPayload,
 } from "@okouai/api-contracts/validators/mcp-elicitation";
-import { command, computed, state } from "ccstate";
+import { state } from "ccstate";
 
 // Never infer grants from the tool name or cache choices from earlier calls.
 export function createWorkspaceApproval(payload: McpElicitationPayload) {
@@ -41,21 +41,8 @@ export function createWorkspaceApproval(payload: McpElicitationPayload) {
   }
   // Each challenge starts with one-time access regardless of option order
   // or schema default. Picking a scope does not submit an answer.
-  const selected$ = state(allow.value);
   return {
-    selection$: computed((get) => {
-      return get(selected$);
-    }),
-    select$: command(({ set }, value: string) => {
-      if (
-        value === allow.value ||
-        persistent.some((option) => {
-          return option.value === value;
-        })
-      ) {
-        set(selected$, value);
-      }
-    }),
+    selection$: state(allow.value),
     allow,
     deny,
     persistent,

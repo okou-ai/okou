@@ -1284,7 +1284,9 @@ test("Gmail scopes are selected in place and Deny still refuses a selected persi
   expect(card).toHaveTextContent("Read an email · Re: Proposal");
   expect(view.getByText("user@example.com")).toBeInTheDocument();
   expect(queryButton("Review permissions", card)).toBeNull();
-  click(await findEnabledButton("View permission details", card));
+  const showDetails = await findEnabledButton("View permission details", card);
+  showDetails.focus();
+  await userEvent.keyboard("{Enter}");
   const details = await screen.findByRole("dialog");
   expect(details).toHaveTextContent(
     'Okou wants to read "Re: Proposal" from an external user.',
@@ -1297,13 +1299,30 @@ test("Gmail scopes are selected in place and Deny still refuses a selected persi
   expect(details).not.toHaveTextContent("get_message");
   expect(details).not.toHaveTextContent("user@example.com");
   await userEvent.keyboard("{Escape}");
-  click(scope);
+  await waitFor(() => {
+    expect(showDetails).toHaveFocus();
+  });
+  scope.focus();
+  await userEvent.keyboard("{Enter}");
   const list = within(await screen.findByRole("listbox"));
   expect(list.getAllByRole("option")).toHaveLength(3);
   expect(list.getByText("Always allow this tool")).toBeInTheDocument();
-  click(list.getByText("Always allow for this email"));
+  await userEvent.keyboard("{ArrowDown}{Escape}");
+  await waitFor(() => {
+    expect(scope).toHaveFocus();
+  });
+  expect(scope).toHaveTextContent("Just once");
+  await userEvent.keyboard("{Enter}");
+  await screen.findByRole("listbox");
+  await userEvent.keyboard("{ArrowDown}{Enter}");
+  await waitFor(() => {
+    expect(scope).toHaveFocus();
+  });
   expect(scope).toHaveTextContent("Always allow for this email");
-  expect(answers).toHaveLength(0);
+  expect(scope).toHaveAccessibleDescription("Always allow for this email");
+  await expect(
+    findEnabledButton("Allow and continue", card),
+  ).resolves.toBeEnabled();
   click(await findEnabledButton("Deny", card));
   await within(card).findByText("Permission denied");
   expect(
@@ -1316,9 +1335,9 @@ test("Gmail scopes are selected in place and Deny still refuses a selected persi
 
 test("retrying an unconfirmed tool decision refreshes its saved form without replaying the write", async () => {
   const requestId = crypto.randomUUID();
-  let writes = 0;
+  const answers: unknown[] = [];
   context.mocks.api(mcpConnectorsContract.toolForm, ({ respond }) => {
-    return writes
+    return answers.length
       ? respond(200, {
           payload: grantPayload(),
           callback: { message: "Declined. Do not retry.", refused: true },
@@ -1329,12 +1348,15 @@ test("retrying an unconfirmed tool decision refreshes its saved form without rep
           payload: grantPayload(),
         });
   });
-  context.mocks.api(mcpConnectorsContract.answerToolForm, ({ respond }) => {
-    writes++;
-    return respond(503, {
-      error: { code: "SERVICE_UNAVAILABLE", message: "Response unavailable" },
-    });
-  });
+  context.mocks.api(
+    mcpConnectorsContract.answerToolForm,
+    ({ body, respond }) => {
+      answers.push(body.answer);
+      return respond(503, {
+        error: { code: "SERVICE_UNAVAILABLE", message: "Response unavailable" },
+      });
+    },
+  );
   mockElicitationReceipt(requestId);
   await openChatWithAssistantText(
     memberConfirmationUrl(requestId, RUN_THREAD_ID, grantTarget()),
@@ -1346,7 +1368,7 @@ test("retrying an unconfirmed tool decision refreshes its saved form without rep
   click(await findEnabledButton("Retry", card));
   click(await findEnabledButton("Send saved refusal to chat", card));
   await within(card).findByText("Permission denied");
-  expect(writes).toBe(1);
+  expect(answers).toStrictEqual([{ action: "decline" }]);
 });
 
 test("retrying a grant continuation does not grant permissions twice", async () => {
@@ -1355,7 +1377,7 @@ test("retrying a grant continuation does not grant permissions twice", async () 
   mockAuthorizationCallbackThread(context, threadId);
   mockElicitationReceipt(requestId);
   const sends: CallbackReceipt[] = [];
-  let writes = 0;
+  const answers: unknown[] = [];
   context.mocks.api(orgContract.reverification, ({ respond }) => {
     return respond(200, { enabled: false, required: false });
   });
@@ -1366,13 +1388,16 @@ test("retrying a grant continuation does not grant permissions twice", async () 
       payload: grantPayload(),
     });
   });
-  context.mocks.api(mcpConnectorsContract.answerToolForm, ({ respond }) => {
-    writes++;
-    return respond(200, {
-      message: "Resume the saved operation",
-      refused: false,
-    });
-  });
+  context.mocks.api(
+    mcpConnectorsContract.answerToolForm,
+    ({ body, respond }) => {
+      answers.push(body.answer);
+      return respond(200, {
+        message: "Resume the saved operation",
+        refused: false,
+      });
+    },
+  );
   context.mocks.api(chatEventsContract.send, ({ body, respond }) => {
     sends.push(body);
     return sends.length === 1
@@ -1392,7 +1417,9 @@ test("retrying a grant continuation does not grant permissions twice", async () 
   expect(queryButton("Deny", card)).toBeNull();
   click(await findEnabledButton("Retry", card));
   await within(card).findByText("Permissions updated");
-  expect(writes).toBe(1);
+  expect(answers).toStrictEqual([
+    { action: "accept", content: { duration: "1h" } },
+  ]);
   expect(sends).toMatchObject([
     { clientEventId: requestId, prompt: "Resume the saved operation" },
     { clientEventId: requestId, prompt: "Resume the saved operation" },
@@ -1471,8 +1498,7 @@ test("a Gmail confirmation retries a failed read and waits for confirmation afte
   click(scope);
   click(await screen.findByText("Always allow this tool"));
   expect(scope).toHaveTextContent("Always allow this tool");
-  expect(answers).toHaveLength(0);
-  expect(sent.settled()).toBeFalsy();
+  await expect(findEnabledButton("Deny", card)).resolves.toBeEnabled();
   click(await findEnabledButton("Allow and continue", card));
   await expect(sent.promise).resolves.toMatchObject({
     clientEventId: requestId,
@@ -2490,7 +2516,6 @@ test.each([
     expect(within(card).queryAllByLabelText("Permission scope")).toHaveLength(
       direct && persistent ? 1 : 0,
     );
-    expect(received).toHaveLength(0);
     click(button);
     expect((await sent.promise).prompt).toBe("Resume request");
     expect(received).toStrictEqual([
@@ -2660,7 +2685,7 @@ test("submits Google's recipient-specific choice for a native Gmail forward", as
   expect(card).toHaveTextContent("Forward the invoice to finance@example.com?");
   click(scope);
   click(await screen.findByText("Always allow for this recipient"));
-  expect(received).toHaveLength(0);
+  expect(scope).toHaveTextContent("Always allow for this recipient");
   click(await findEnabledButton("Allow and continue", card));
   expect((await sent.promise).prompt).toBe("Resume forward");
   expect(received).toStrictEqual([

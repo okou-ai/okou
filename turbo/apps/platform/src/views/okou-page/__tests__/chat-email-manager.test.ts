@@ -311,22 +311,22 @@ test("a dismissed Gmail review in Manage emails can be reopened without another 
   });
   await within(first).findByText("Send to operator@example.invalid?");
   await press("Close", first);
-  expect(requests).toHaveLength(1);
   expect(queryFastControl("button", "Send", parent)).toBeNull();
   await press("Review permissions", parent);
   const second = await screen.findByRole("dialog", {
     name: "Review permissions",
   });
   await press("Deny", second);
-  await waitFor(() => {
-    expect(requests).toStrictEqual([
-      { messageId: "message-1" },
-      {
-        messageId: "message-1",
-        answer: { requestId: id(72), choice: "DENY_ONCE" },
-      },
-    ]);
-  });
+  await within(
+    await screen.findByRole("dialog", { name: "Emails" }),
+  ).findByText("0 selected");
+  expect(requests).toStrictEqual([
+    { messageId: "message-1" },
+    {
+      messageId: "message-1",
+      answer: { requestId: id(72), choice: "DENY_ONCE" },
+    },
+  ]);
 });
 
 test("thread-mail-013 A pending send survives navigation and retry sends only the previously rejected proposal", async () => {

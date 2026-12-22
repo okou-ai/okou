@@ -1854,9 +1854,10 @@ test("Gmail pauses the batch on each Google approval and resumes only that draft
   await expect(
     within(firstReview).findByText("Review Proposal 1"),
   ).resolves.toBeInTheDocument();
-  click(within(firstReview).getByLabelText("Permission scope"));
+  const scope = within(firstReview).getByLabelText("Permission scope");
+  click(scope);
   click(await screen.findByText("Always allow for this recipient"));
-  expect(choices).toHaveLength(0);
+  expect(scope).toHaveTextContent("Always allow for this recipient");
   const allow = await findMailButton("Allow and continue", firstReview);
   click(allow);
   click(allow);

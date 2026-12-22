@@ -104,7 +104,7 @@ export function PermissionSelect<T extends string>({
     >
       <SelectTrigger
         aria-label={ariaLabel}
-        title={current?.label}
+        aria-description={current?.label}
         className={cn(
           "h-8 w-[116px] min-w-0 rounded-lg text-xs hover:bg-state-hover",
           wide

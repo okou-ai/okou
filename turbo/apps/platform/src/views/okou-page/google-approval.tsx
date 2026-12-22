@@ -68,7 +68,7 @@ export function GoogleApprovalActions({
 }: GoogleChoiceProps & { readonly busy: boolean }) {
   const { t } = useTranslation();
   const scope = useGet(choices.selection$);
-  const select = useSet(choices.select$);
+  const select = useSet(choices.selection$);
   const once = t(($) => {
     return $.chat.elicitation.gmail.allowOnce;
   });
