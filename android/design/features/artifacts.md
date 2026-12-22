@@ -63,7 +63,10 @@ in the trailing `filter_list`
   remains. Lock the dialog during `Deleting…`. On failure retain it with
   `Couldn’t delete artifact.` and allow another attempt. On confirmation remove
   the artifact across directories, search and chat resources and close only
-  its preview. A saved favorite becomes unavailable until explicitly removed.
+  its preview. Clear cached previews and sharing controls for chat links
+  confirmed to reference the same artifact. Reopen the original chat file
+  with a fresh access check. A saved favorite becomes unavailable until
+  explicitly removed.
 
 ## Preview framing and containers
 
@@ -243,8 +246,10 @@ conversation's [composer draft](composer.md#quoted-passages).
   presentation from Favorites in the viewer and browser. For an owned site,
   verify that Copy link uses the confirmed custom domain. Check owner and
   editor menus, cancellation and failure. Refresh a cached chat row during
-  deletion and verify that the pending dialog and retry survive. In two panes,
-  delete an earlier row and verify that the open preview keeps its reading
+  deletion and verify that the pending dialog and retry survive. Open a file
+  from chat, delete it from the directory, then reopen the chat file. Verify
+  its content is still readable for the owner and the old share link is gone.
+  In two panes, delete an earlier row and verify that the open preview keeps its reading
   position and active Find query. Verify stable rows and reachable actions at
   narrow widths, large text and in both themes.
 - Verify Artifact catalog date grouping, type filter, pagination, and phone vs.

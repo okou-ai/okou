@@ -602,12 +602,12 @@ class ArtifactCatalogModel(
 
     internal fun invalidateArtifacts(
         ids: Set<String>,
-        source: String? = null,
+        previewKeys: Set<String>,
         restart: Boolean = true,
     ) {
         updateRows(ids, removeFavorite = false)
         evictThumbnails(ids)
-        previewStore.evictArtifacts(if (source == null) ids else ids + source)
+        previewStore.evictArtifacts(previewKeys)
         cache?.let { store -> storeCatalog { store.invalidateArtifactCatalogs(ids) } }
         if (restart && catalogJob?.isActive == true) readCatalog()
         syncAll()

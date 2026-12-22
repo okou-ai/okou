@@ -573,6 +573,12 @@ class ArtifactLinkCache(
         editors.remove(source)?.invalidate()
     }
 
+    internal fun evictArtifacts(ids: Set<String>): Set<ArtifactLinkSource> {
+        val sources = editors.filterValues { it.state.value.confirmed?.artifactId in ids }.keys
+        sources.forEach(::evict)
+        return sources
+    }
+
     fun clear() {
         editors.values.forEach(ArtifactLinkEditor::invalidate)
         editors.clear()

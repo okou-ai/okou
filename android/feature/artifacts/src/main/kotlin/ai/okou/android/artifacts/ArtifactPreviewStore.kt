@@ -300,8 +300,19 @@ class ArtifactPreviewStore(private val catalog: ArtifactCatalogModel) {
         }
     }
 
+    internal fun keysForArtifacts(
+        ids: Set<String>,
+        links: Set<ArtifactLinkSource>,
+    ): Sequence<String> = sequence {
+        for (records in listOf(activePreviews, previews)) {
+            for ((key, record) in records) {
+                val state = record.state
+                if (state.access?.artifactId in ids || state.linkSource in links) yield(key)
+            }
+        }
+    }
+
     internal fun evictArtifacts(ids: Set<String>) {
-        ids.forEach { evictPreviewLinkEditors(it) }
         listOfNotNull(previewVisit, overlayPreviewVisit, sourceReturnVisit).forEach {
             it.retire(ids)
         }

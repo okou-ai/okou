@@ -101,7 +101,14 @@ internal constructor(
         source: String? = null,
         refreshed: ArtifactCatalogModel? = null,
     ) {
-        catalogs.forEach { it.invalidateArtifacts(ids, source, restart = it !== refreshed) }
+        // Collect URL keys from both catalogs before evicting their previews.
+        val links = owner.linkEditors.evictArtifacts(ids)
+        val previewKeys = buildSet {
+            addAll(ids)
+            if (source != null) add(source)
+            for (catalog in catalogs) addAll(catalog.previewStore.keysForArtifacts(ids, links))
+        }
+        catalogs.forEach { it.invalidateArtifacts(ids, previewKeys, restart = it !== refreshed) }
         onUnavailable(ids)
     }
 
