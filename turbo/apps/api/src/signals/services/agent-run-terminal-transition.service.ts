@@ -43,6 +43,7 @@ import {
   canonicalChatEventInputQueries,
   canonicalChatEventInsertSql,
 } from "./chat-event-append.service";
+import { terminalChatEventPlan } from "./run-terminal-chat";
 import { RUN_CANCELLED_MESSAGE } from "./run-error-format.service";
 
 export interface CancelRunResult {
@@ -109,7 +110,7 @@ function cancellationResult(
       lastEventSequence: null,
       autonomyBudget: run.autonomyBudget,
       completedAt: new Date(apiStartTime),
-      cancellationEvent: run.cancellationEvent,
+      terminalEvent: run.terminalEvent,
     },
   };
 }
@@ -414,7 +415,7 @@ const buildTerminalCleanupCtes$ = command(
 
 type CommittedCancellationRow = LockedCancellationRun & {
   readonly status: string;
-  readonly cancellationEvent: TerminalRunCallbackSnapshot["cancellationEvent"];
+  readonly terminalEvent: TerminalRunCallbackSnapshot["terminalEvent"];
   readonly upgradedRunId: string | null;
   readonly releasedOrgId: string | null;
 };
@@ -544,7 +545,7 @@ export const commitRunCancellation$ = command(
       row &&
       withLaunchStatus({
         ...row,
-        cancellationEvent:
+        terminalEvent:
           row.cancellationSeqId === null
             ? undefined
             : { ...marker, seqId: row.cancellationSeqId },
@@ -807,6 +808,7 @@ interface StaleRunTimeoutCandidate {
 }
 
 export interface StaleRunTimeoutResult {
+  readonly terminalEvent: TerminalRunCallbackSnapshot["terminalEvent"];
   readonly previousStatus: "pending" | "running";
   readonly orgId: string;
   readonly userId: string;
@@ -833,7 +835,7 @@ function timeoutTerminalRunsSql(
   expectedChatThreadId: string | null,
   cutoff: Date,
 ): SQL {
-  return sql`SELECT run_id AS id, org_id, user_id, model_provider_id
+  return sql`SELECT run_id AS id, org_id, user_id, model_provider_id, chat_thread_id, trigger_source
     FROM timeout_locked_run
     WHERE status = ${run.status}
       AND status IN ('pending', 'running')
@@ -844,6 +846,7 @@ function timeoutTerminalRunsSql(
 type TimeoutStatementRow = ActiveTerminalRun & {
   readonly lastHeartbeatAt: Date;
   readonly terminalRunId: string | null;
+  readonly terminalEvent: TerminalRunCallbackSnapshot["terminalEvent"];
   readonly releasedOrgId: string | null;
 };
 
@@ -873,6 +876,7 @@ function timeoutStatementResult(
     kind: "committed",
     timeout: {
       previousStatus: row.status,
+      terminalEvent: row.terminalEvent,
       orgId: row.orgId,
       userId: row.userId,
       sandboxId: row.sandboxId,
@@ -919,11 +923,20 @@ export const commitStaleRunTimeout$ = command(
         prefix: "timeout",
         cleanupAccounts: true,
       });
+      const marker = terminalChatEventPlan({
+        runId: run.id,
+        chatThreadId: expectedChatThreadId,
+        at: completedAt,
+        terminalRuns: sql`timeout_terminal_runs`,
+        contextType: null,
+        failure: { reason: TIMEOUT_FAILURE_REASON, message: "Run timed out" },
+      });
       const [row] = await db
-        .with(locked, terminal, ...ctes)
+        .with(locked, terminal, ...marker.ctes, ...ctes)
         .select({
           ...locked._.selectedFields,
           terminalRunId: terminal.id,
+          terminalSeqId: marker.seqId,
           releasedOrgId: released.orgId,
         })
         .from(locked)
@@ -938,7 +951,13 @@ export const commitStaleRunTimeout$ = command(
         );
       }
       const result = timeoutStatementResult(
-        row,
+        row && {
+          ...row,
+          terminalEvent:
+            marker.marker && row.terminalSeqId !== null
+              ? { ...marker.marker, seqId: row.terminalSeqId }
+              : null,
+        },
         run,
         expectedChatThreadId,
         cutoff,
