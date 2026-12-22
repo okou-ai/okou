@@ -738,9 +738,11 @@ test("publishes only the choices in the Android Options share preview", async ()
     "Example\n\n````markdown\n" +
     card.replaceAll("Hidden detail", "Literal example") +
     "\n````\n\n```okou-options\n{}\n```";
+  // Android treats a standalone break as a paragraph, so the next fence is a card.
+  const intro = "Choose\n\n<br />";
   // CommonMark allows trailing tabs on closing fences and decodes the info string.
   const source = [
-    "Choose",
+    intro,
     card + "\t",
     "Then",
     card.replaceAll("okou-options", "okou-options&#32;"),
@@ -778,9 +780,9 @@ test("publishes only the choices in the Android Options share preview", async ()
   const first = "Plan\nBrief\nFirst preview wraps\nhere\n\nReview draft";
   const second = "Plan\nLong\nHidden detail for name Chart Report {{code}}";
   const both = await accept(create(["one", "two"]), [201]);
-  await checkSnapshot(both.body.id, ["Choose", first, "Then", second]);
+  await checkSnapshot(both.body.id, [intro, first, "Then", second]);
   const one = await accept(create(["two", null]), [201]);
-  await checkSnapshot(one.body.id, ["Choose", second, "Then"]);
+  await checkSnapshot(one.body.id, [intro, second, "Then"]);
   await accept(create(["missing", "one"]), [400]);
   await accept(create(["two"]), [400]);
   const legacy = await accept(
@@ -791,7 +793,7 @@ test("publishes only the choices in the Android Options share preview", async ()
     }),
     [201],
   );
-  await checkSnapshot(legacy.body.id, ["Choose", "Then"]);
+  await checkSnapshot(legacy.body.id, [intro, "Then"]);
   const original = await accept(
     threadEvents.rows({
       headers: signIn(actor),

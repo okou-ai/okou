@@ -1,6 +1,6 @@
 import { chatOptionsSpecSchema } from "@okouai/api-contracts/validators/chat-options";
 import { decodeHTMLStrict } from "entities";
-import { Lexer, type Token } from "marked";
+import { Lexer, Marked, type Token } from "marked";
 
 import { safeJsonParse } from "../utils";
 
@@ -81,10 +81,21 @@ export function projectSharedOptions(
       return line.replaceAll("\t", " ");
     },
   );
+  const parser = new Marked({
+    tokenizer: {
+      html(src) {
+        // Match Android's ConversationLineBreakBlockFactory. A standalone
+        // break starts a paragraph so an HTML block cannot swallow the next card.
+        return /^ {0,3}<br[ \t]*\/?>[ \t]*(?:\n|$)/iu.test(src)
+          ? undefined
+          : false;
+      },
+    },
+  });
   let offset = 0;
   let index = 0;
   const parts: string[] = [];
-  for (const token of Lexer.lex(markdown)) {
+  for (const token of parser.lexer(markdown)) {
     const start = offset;
     offset += token.raw.length;
     const spec = readOptionsFence(token);
