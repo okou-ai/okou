@@ -319,27 +319,43 @@ function hostBodyHandler<
   });
 }
 
-function generationHandler<TBody extends { readonly hostId: string }, TResult>(
+// Installed clients put the host ID in the path. The shared v3 routes
+// carry it in the validated body, with exactly the same authority checks.
+function generationHandlers<TBody, TResult>(
+  params$: Computed<{ hostId: string }>,
   body$: Computed<Promise<BodyResult<TBody>>>,
+  v3Body$: Computed<Promise<BodyResult<TBody & { hostId: string }>>>,
   run: (
     ctx: { readonly get: Getter; readonly set: Setter },
-    input: { auth: HostRouteAuth; body: TBody },
+    input: { auth: HostRouteAuth; body: TBody & { hostId: string } },
     signal: AbortSignal,
   ) => Promise<TResult>,
 ) {
-  return hostRoute(
-    command(async (ctx, auth: HostRouteAuth, signal: AbortSignal) => {
-      const body = await ctx.get(body$);
-      signal.throwIfAborted();
-      if (!body.ok) {
-        return body.response;
-      }
-      if (nodeHostMismatch(auth, body.data.hostId)) {
-        return forbiddenHost;
-      }
-      return run(ctx, { auth, body: body.data }, signal);
-    }),
-  );
+  return {
+    installed: hostRoute(
+      hostBodyHandler(params$, body$, (ctx, { auth, params, body }, signal) => {
+        return run(
+          ctx,
+          { auth, body: { ...body, hostId: params.hostId } },
+          signal,
+        );
+      }),
+    ),
+    v3: hostRoute(
+      command(async (ctx, auth: HostRouteAuth, signal: AbortSignal) => {
+        const body = await ctx.get(v3Body$);
+        signal.throwIfAborted();
+        if (!body.ok) {
+          return body.response;
+        }
+        const { hostId } = body.data;
+        if (nodeHostMismatch(auth, hostId)) {
+          return forbiddenHost;
+        }
+        return run(ctx, { auth, body: body.data }, signal);
+      }),
+    ),
+  };
 }
 
 const enrollBody$ = bodyResultOf(contract.enroll);
@@ -417,7 +433,9 @@ const hostRelay$ = command(
   },
 );
 
-const registerBody$ = bodyResultOf(deviceNodeContract.register);
+// The v3 entry point already enforces its strict, disjoint device and Run
+// schemas. Installed clients may include extra fields on registration.
+const registerBody$ = bodyResultOf(contract.register);
 const register$ = command(
   async ({ get, set }, auth: HostRouteAuth, signal: AbortSignal) => {
     const body = await get(registerBody$);
@@ -473,6 +491,7 @@ const register$ = command(
       body: {
         hostId: result.hostId,
         connectionGeneration: result.connectionGeneration,
+        rendezvous: false as const,
         v3Channel: computerUseHostChannelName(
           auth.identity.userId,
           auth.identity.orgId,
@@ -485,7 +504,9 @@ const register$ = command(
   },
 );
 
-const state$ = generationHandler(
+const stateHandlers = generationHandlers(
+  pathParamsOf(contract.state),
+  bodyResultOf(contract.state),
   bodyResultOf(deviceNodeContract.state),
   async ({ set }, { auth, body }, signal) => {
     const result = await set(
@@ -552,7 +573,9 @@ const v3Access$ = hostBodyHandler(
     };
   },
 );
-const realtimeToken$ = generationHandler(
+const realtimeTokenHandlers = generationHandlers(
+  pathParamsOf(contract.realtimeToken),
+  bodyResultOf(contract.realtimeToken),
   bodyResultOf(deviceNodeContract.realtimeToken),
   async ({ set }, { auth, body }, signal) => {
     const authority = { ...body, ...auth.identity };
@@ -573,7 +596,9 @@ const realtimeToken$ = generationHandler(
   },
 );
 
-const unregister$ = generationHandler(
+const unregisterHandlers = generationHandlers(
+  pathParamsOf(contract.stop),
+  bodyResultOf(contract.stop),
   bodyResultOf(deviceNodeContract.unregister),
   async ({ set }, { auth, body }, signal) => {
     const result = await set(
@@ -712,14 +737,18 @@ export const deviceHostHandlers: Readonly<
   >
 > = {
   register: hostRoute(register$),
-  state: state$,
-  realtimeToken: realtimeToken$,
-  unregister: unregister$,
+  state: stateHandlers.v3,
+  realtimeToken: realtimeTokenHandlers.v3,
+  unregister: unregisterHandlers.v3,
 };
 
 export const computerUseSessionHostRoutes: readonly RouteEntry[] = [
   { route: contract.enroll, handler: enrollRoute(enroll$) },
+  { route: contract.register, handler: deviceHostHandlers.register },
+  { route: contract.state, handler: stateHandlers.installed },
   { route: contract.v3Access, handler: hostRoute(v3Access$) },
+  { route: contract.realtimeToken, handler: realtimeTokenHandlers.installed },
+  { route: contract.stop, handler: unregisterHandlers.installed },
   { route: contract.revoke, handler: hostRoute(revoke$) },
   { route: contract.workspaces, handler: hostRoute(hostWorkspaces$) },
   {

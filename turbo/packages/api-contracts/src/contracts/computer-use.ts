@@ -240,6 +240,68 @@ const sessionHostResponses = {
   429: apiErrorSchema,
   503: apiErrorSchema,
 };
+
+const deviceGenerationSchema = sessionHostGenerationSchema
+  .extend(sessionHostPathParamsSchema.shape)
+  .strict();
+
+export const deviceNodeContract = c.router({
+  register: {
+    method: "POST",
+    path: "/api/node-tunnel/v3/register",
+    headers: authHeadersSchema,
+    body: computerUseHostStartBodySchema.strict(),
+    responses: {
+      200: sessionHostGenerationSchema.extend({
+        hostId: uuid(),
+        // Required by the published Desktop registration contract.
+        rendezvous: literal(false),
+        v3Channel: string().min(1),
+        /** Server-configured Okou iroh-relay URLs (RelayMap) for Tunnel v3. */
+        irohRelays: array(irohRelayUrlSchema).optional(),
+        /** Short-lived signed Ed25519 relay auth token (`okr1.`) for Tunnel v3. */
+        irohRelayToken: string().min(1).optional(),
+      }),
+      426: desktopUpgradeRequiredSchema,
+      ...sessionHostResponses,
+    },
+    summary: "Register a device host",
+  },
+  state: {
+    method: "POST",
+    path: "/api/node-tunnel/v3/state",
+    headers: authHeadersSchema,
+    body: computerUseRuntimeBodySchema
+      .extend(deviceGenerationSchema.shape)
+      .strict(),
+    responses: {
+      200: computerUseHostStateResponseSchema,
+      426: desktopUpgradeRequiredSchema,
+      ...sessionHostResponses,
+    },
+    summary: "Synchronize changed computer-use host state",
+  },
+  realtimeToken: {
+    method: "POST",
+    path: "/api/node-tunnel/v3/realtime-token",
+    headers: authHeadersSchema,
+    body: deviceGenerationSchema,
+    responses: { 200: ablyTokenRequestSchema, ...sessionHostResponses },
+    summary: "Issue realtime credentials for this authorized host generation",
+  },
+  unregister: {
+    method: "POST",
+    path: "/api/node-tunnel/v3/unregister",
+    headers: authHeadersSchema,
+    body: deviceGenerationSchema,
+    responses: {
+      200: computerUseHostStopResponseSchema,
+      ...sessionHostResponses,
+    },
+    summary: "Withdraw the current device connection",
+  },
+});
+
 export const computerUseSessionHostsContract = c.router({
   enroll: {
     method: "POST",
@@ -256,6 +318,20 @@ export const computerUseSessionHostsContract = c.router({
     },
     summary:
       "Enroll a node host using Clerk OAuth and issue a per-host credential",
+  },
+  // Installed device clients use the same operations with path-bound host IDs.
+  register: {
+    ...deviceNodeContract.register,
+    path: "/api/computer-use/hosts/register",
+    body: computerUseHostStartBodySchema,
+  },
+  state: {
+    ...deviceNodeContract.state,
+    path: "/api/computer-use/hosts/:hostId/state",
+    pathParams: sessionHostPathParamsSchema,
+    body: computerUseRuntimeBodySchema.extend(
+      sessionHostGenerationSchema.shape,
+    ),
   },
   v3Access: {
     method: "POST",
@@ -279,6 +355,18 @@ export const computerUseSessionHostsContract = c.router({
       ...sessionHostResponses,
     },
     summary: "Read current revocation versions for this host generation",
+  },
+  realtimeToken: {
+    ...deviceNodeContract.realtimeToken,
+    path: "/api/computer-use/hosts/:hostId/realtime-token",
+    pathParams: sessionHostPathParamsSchema,
+    body: sessionHostGenerationSchema,
+  },
+  stop: {
+    ...deviceNodeContract.unregister,
+    path: "/api/computer-use/hosts/:hostId/stop",
+    pathParams: sessionHostPathParamsSchema,
+    body: sessionHostGenerationSchema,
   },
   revoke: {
     method: "POST",
@@ -348,64 +436,5 @@ export const computerUseSessionHostsContract = c.router({
       ...sessionHostResponses,
     },
     summary: "Synchronize workspace-scoped skills discovered on Desktop",
-  },
-});
-
-const deviceGenerationSchema = sessionHostGenerationSchema
-  .extend(sessionHostPathParamsSchema.shape)
-  .strict();
-
-export const deviceNodeContract = c.router({
-  register: {
-    method: "POST",
-    path: "/api/node-tunnel/v3/register",
-    headers: authHeadersSchema,
-    body: computerUseHostStartBodySchema.strict(),
-    responses: {
-      200: sessionHostGenerationSchema.extend({
-        hostId: uuid(),
-        v3Channel: string().min(1),
-        /** Server-configured Okou iroh-relay URLs (RelayMap) for Tunnel v3. */
-        irohRelays: array(irohRelayUrlSchema).optional(),
-        /** Short-lived signed Ed25519 relay auth token (`okr1.`) for Tunnel v3. */
-        irohRelayToken: string().min(1).optional(),
-      }),
-      426: desktopUpgradeRequiredSchema,
-      ...sessionHostResponses,
-    },
-    summary: "Register a device host",
-  },
-  state: {
-    method: "POST",
-    path: "/api/node-tunnel/v3/state",
-    headers: authHeadersSchema,
-    body: computerUseRuntimeBodySchema
-      .extend(deviceGenerationSchema.shape)
-      .strict(),
-    responses: {
-      200: computerUseHostStateResponseSchema,
-      426: desktopUpgradeRequiredSchema,
-      ...sessionHostResponses,
-    },
-    summary: "Synchronize changed computer-use host state",
-  },
-  realtimeToken: {
-    method: "POST",
-    path: "/api/node-tunnel/v3/realtime-token",
-    headers: authHeadersSchema,
-    body: deviceGenerationSchema,
-    responses: { 200: ablyTokenRequestSchema, ...sessionHostResponses },
-    summary: "Issue realtime credentials for this authorized host generation",
-  },
-  unregister: {
-    method: "POST",
-    path: "/api/node-tunnel/v3/unregister",
-    headers: authHeadersSchema,
-    body: deviceGenerationSchema,
-    responses: {
-      200: computerUseHostStopResponseSchema,
-      ...sessionHostResponses,
-    },
-    summary: "Withdraw the current device connection",
   },
 });

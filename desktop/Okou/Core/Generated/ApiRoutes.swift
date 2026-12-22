@@ -33,11 +33,37 @@ public enum ApiRoutes {
     method: "POST", path: "/api/node-tunnel/v3/unregister"
   )
 
+  /// Register a device host
+  public static let computerUseHostRegister = ApiRoute(
+    method: "POST", path: "/api/computer-use/hosts/register"
+  )
+
+  /// Synchronize changed computer-use host state
+  public static func computerUseHostState(hostId: String) -> ApiRoute {
+    ApiRoute(
+      method: "POST",
+      path: "/api/computer-use/hosts/\(pathSegment(hostId))/state")
+  }
+
   /// Read current revocation versions for this host generation
   public static func computerUseHostV3Access(hostId: String) -> ApiRoute {
     ApiRoute(
       method: "POST",
       path: "/api/computer-use/hosts/\(pathSegment(hostId))/v3-access")
+  }
+
+  /// Issue realtime credentials for this authorized host generation
+  public static func computerUseHostRealtimeToken(hostId: String) -> ApiRoute {
+    ApiRoute(
+      method: "POST",
+      path: "/api/computer-use/hosts/\(pathSegment(hostId))/realtime-token")
+  }
+
+  /// Withdraw the current device connection
+  public static func computerUseHostStop(hostId: String) -> ApiRoute {
+    ApiRoute(
+      method: "POST",
+      path: "/api/computer-use/hosts/\(pathSegment(hostId))/stop")
   }
 
   /// List active workspaces assigned to this computer-use host

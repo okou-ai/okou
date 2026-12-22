@@ -763,7 +763,63 @@ describe("Native Computer Use session authentication", () => {
     };
   }
 
-  it("binds v3 presence, state and withdrawal to the enrolled Node", async () => {
+  it("uses one host generation across v3 and installed Desktop routes", async () => {
+    const desktop = createBddApi(context).user();
+    signInDesktop(desktop);
+    const v3 = deviceHost();
+    const headers = sessionHeaders;
+    const body = runtimeBody();
+    const first = await accept(v3.register({ headers, body }), [200]);
+    const { hostId, connectionGeneration } = first.body;
+    expect(first.body).toMatchObject({ rendezvous: false });
+    await accept(
+      sessionHosts().state({
+        headers,
+        params: { hostId },
+        body: { ...body, connectionGeneration },
+      }),
+      [200],
+    );
+    const next = await accept(
+      sessionHosts().register({ headers, body }),
+      [200],
+    );
+    expect(next.body).toMatchObject({ hostId, rendezvous: false });
+    await accept(
+      v3.unregister({ headers, body: { hostId, connectionGeneration } }),
+      [409],
+    );
+    await accept(
+      v3.state({
+        headers,
+        body: {
+          ...body,
+          hostId,
+          connectionGeneration: next.body.connectionGeneration,
+        },
+      }),
+      [200],
+    );
+    const current = { connectionGeneration: next.body.connectionGeneration };
+    await accept(
+      sessionHosts().stop({
+        headers,
+        params: { hostId },
+        body: { connectionGeneration },
+      }),
+      [409],
+    );
+    await accept(
+      sessionHosts().stop({ headers, params: { hostId }, body: current }),
+      [200],
+    );
+    await accept(
+      v3.realtimeToken({ headers, body: { hostId, ...current } }),
+      [409],
+    );
+  });
+
+  it("binds both host route families to the enrolled Node", async () => {
     const { owner, oauthHeaders } = standaloneOwner();
     const v3 = deviceHost();
     const body = runtimeBody({ appVersion: supportedNodeVersion });
@@ -780,7 +836,7 @@ describe("Native Computer Use session authentication", () => {
       [403],
     );
     await accept(v3.state({ headers, body: { ...body, ...grant } }), [200]);
-    context.mocks.ably.createTokenRequest.mockResolvedValueOnce({
+    context.mocks.ably.createTokenRequest.mockResolvedValue({
       keyName: "test.key",
       timestamp: nowDate().getTime(),
       capability: "{}",
@@ -794,6 +850,39 @@ describe("Native Computer Use session authentication", () => {
         capability: { [v3Channel]: ["subscribe", "presence"] },
         clientId: owner.userId,
       }),
+    );
+    const installed = sessionHosts();
+    await accept(
+      installed.realtimeToken({
+        headers,
+        params: { hostId },
+        body: { connectionGeneration },
+      }),
+      [200],
+    );
+    await accept(
+      installed.state({
+        headers,
+        params: { hostId: randomUUID() },
+        body: { ...body, connectionGeneration },
+      }),
+      [403],
+    );
+    await accept(
+      installed.realtimeToken({
+        headers,
+        params: { hostId: randomUUID() },
+        body: { connectionGeneration },
+      }),
+      [403],
+    );
+    await accept(
+      installed.stop({
+        headers,
+        params: { hostId: randomUUID() },
+        body: { connectionGeneration },
+      }),
+      [403],
     );
     await accept(v3.unregister({ headers, body: grant }), [200]);
     await accept(v3.realtimeToken({ headers, body: grant }), [409]);

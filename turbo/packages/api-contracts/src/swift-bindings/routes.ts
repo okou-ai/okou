@@ -31,9 +31,27 @@ export const swiftRouteBindings = [
   { swiftName: "nodeV3State", route: deviceNodeContract.state },
   { swiftName: "nodeV3RealtimeToken", route: deviceNodeContract.realtimeToken },
   { swiftName: "nodeV3Unregister", route: deviceNodeContract.unregister },
+  // Keep installed Desktop routes in the compatibility inventory until
+  // the supported floor excludes their callers (#58366).
+  {
+    swiftName: "computerUseHostRegister",
+    route: computerUseSessionHostsContract.register,
+  },
+  {
+    swiftName: "computerUseHostState",
+    route: computerUseSessionHostsContract.state,
+  },
   {
     swiftName: "computerUseHostV3Access",
     route: computerUseSessionHostsContract.v3Access,
+  },
+  {
+    swiftName: "computerUseHostRealtimeToken",
+    route: computerUseSessionHostsContract.realtimeToken,
+  },
+  {
+    swiftName: "computerUseHostStop",
+    route: computerUseSessionHostsContract.stop,
   },
   {
     swiftName: "computerUseHostWorkspaces",
