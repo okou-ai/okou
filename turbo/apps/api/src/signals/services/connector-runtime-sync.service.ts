@@ -8,7 +8,7 @@ import { builtinAccountStatus } from "./connector-account-setup";
 import { builtinRuntimeValueColumns } from "./builtin-connector-runtime-values";
 import { connectorPermissionGrants } from "@okouai/db/schema/connector-permission-grant";
 import { connectors } from "@okouai/db/runtime/connector";
-import { and, eq } from "drizzle-orm";
+import { and } from "drizzle-orm";
 import { nowDate } from "../../lib/time";
 
 import {
@@ -38,6 +38,7 @@ import {
 } from "./builtin-connector-credential-access.service";
 import {
   connectorAccountTargetKey,
+  connectorAccountTargetCondition,
   connectorAccountResolutionsFromRows,
   connectorAccountResolutionReadPlan,
   resolvedConnectorAccountIdsByTarget,
@@ -46,7 +47,7 @@ import {
 import {
   getConnectorRuntimeMethod,
   type ConnectorRuntimeLookup,
-  type ConnectorRuntimeSelection,
+  type ConnectorExecutionRuntimeSelection,
 } from "./connector-catalog-runtime.service";
 import {
   connectorCatalog,
@@ -533,7 +534,7 @@ function resolveBuiltinTarget(args: {
           },
         })
       : undefined;
-  const refresh = args.refreshes.get(connectorRuntimeTargetKey(target));
+  const refresh = args.refreshes.get(target.connectorSlug);
   const credentialResolution = builtinMcpCredentialResolution({
     snapshot,
     registration,
@@ -579,26 +580,29 @@ type AllowedChatAccount = (
 interface DiagnosticRuntimeContext {
   readonly workspaceMcpOnly: boolean;
   readonly includeRunAccount: boolean;
-  readonly builtinCatalogSelection?: ConnectorRuntimeSelection;
+  readonly builtinCatalogSelection?: ConnectorExecutionRuntimeSelection;
 }
 
 const selectChatRuntimeAccounts$ = command(
-  async ({ get }, args: ConnectorRuntimeTargetResolutionInput) => {
+  async (
+    { get },
+    args: ConnectorRuntimeTargetResolutionInput,
+    diagnostic: boolean,
+  ) => {
     const db = get(db$);
-
-    const singleTarget =
-      args.targets.length === 1 ? args.targets[0] : undefined;
-    const connectorSlug =
-      singleTarget?.kind === "builtin" ? singleTarget.connectorSlug : undefined;
+    const targets =
+      diagnostic ||
+      (args.targets.length === 1 && args.targets[0]?.kind === "builtin")
+        ? args.targets
+        : undefined;
     const memberRules = await db
       .select(memberConnectorPermissionColumns())
       .from(connectorPermissionGrants)
       .where(
         and(
           activeMemberConnectorPermissionCondition(args.scope, nowDate()),
-          connectorSlug === undefined
-            ? undefined
-            : eq(connectorPermissionGrants.connectorSlug, connectorSlug),
+          targets &&
+            connectorAccountTargetCondition(targets, connectorPermissionGrants),
         ),
       );
     const unavailableTargets = new Set<string>();
@@ -607,7 +611,7 @@ const selectChatRuntimeAccounts$ = command(
         ...args.scope,
         kind: "run",
       },
-      connectorSlug,
+      targets,
     ).as("chat_execution_accounts");
     const execution = chatConnectorExecutionFromRows(
       await db.select().from(read),
@@ -639,7 +643,7 @@ const loadBuiltinRuntimeCatalog$ = command(
   async (
     { get },
     builtinConnectorSlugs: readonly string[],
-    builtinCatalogSelection?: ConnectorRuntimeSelection,
+    builtinCatalogSelection?: ConnectorExecutionRuntimeSelection,
   ) => {
     if (builtinConnectorSlugs.length > 0 && !builtinCatalogSelection) {
       const db = get(db$);
@@ -811,7 +815,11 @@ const resolveConnectorRuntimeTargetStates$ = command(
     args: ConnectorRuntimeTargetResolutionInput,
     diagnostic?: DiagnosticRuntimeContext,
   ) => {
-    const selected = await set(selectChatRuntimeAccounts$, args);
+    const selected = await set(
+      selectChatRuntimeAccounts$,
+      args,
+      diagnostic !== undefined,
+    );
     args = { ...args, targets: selected.targets };
     const { memberRules, unavailableTargets } = selected;
     const builtinConnectorSlugs = args.targets.flatMap((target) => {
@@ -871,15 +879,9 @@ const resolveConnectorRuntimeTargetStates$ = command(
             memberRules,
           })
         : undefined;
-    const builtinByTarget = new Map(
+    const builtinBySlug = new Map(
       builtinRefreshes.map((refresh) => {
-        return [
-          connectorRuntimeTargetKey({
-            kind: "builtin",
-            connectorSlug: refresh.connectorSlug,
-          }),
-          refresh,
-        ] as const;
+        return [refresh.connectorSlug, refresh] as const;
       }),
     );
 
@@ -928,12 +930,12 @@ const resolveConnectorRuntimeTargetStates$ = command(
           scope: args.scope,
           snapshot: builtinCatalogSelection,
           accounts: builtinAccountResolutions,
-          refreshes: builtinByTarget,
+          refreshes: builtinBySlug,
         }),
       );
     }
     logResolvedConnectorRuntimeTargets(args.targets, resolvedTargets);
-    return { resolvedTargets, builtinCatalogSelection, allowedChatAccount };
+    return { resolvedTargets, allowedChatAccount };
   },
 );
 function logResolvedConnectorRuntimeTargets(
@@ -996,14 +998,16 @@ export const resolveConnectorRuntimeDiagnosticTargets$ = command(
     diagnostic: DiagnosticRuntimeContext,
   ): Promise<{
     readonly runtimes: readonly ConnectorRuntimeDiagnosticResult[];
-    readonly builtinCatalogSelection: ConnectorRuntimeSelection | undefined;
     readonly allowedChatAccount?: AllowedChatAccount;
   }> => {
     if (args.targets.length === 0) {
-      return { runtimes: [], builtinCatalogSelection: undefined };
+      return { runtimes: [] };
     }
-    const { resolvedTargets, builtinCatalogSelection, allowedChatAccount } =
-      await set(resolveConnectorRuntimeTargetStates$, args, diagnostic);
+    const { resolvedTargets, allowedChatAccount } = await set(
+      resolveConnectorRuntimeTargetStates$,
+      args,
+      diagnostic,
+    );
     const runtimes = resolvedTargets.map((resolved) => {
       if (resolved.kind === "builtin") {
         const { result } = resolved;
@@ -1050,6 +1054,6 @@ export const resolveConnectorRuntimeDiagnosticTargets$ = command(
         networkPolicy: result.networkPolicy,
       };
     });
-    return { runtimes, builtinCatalogSelection, allowedChatAccount };
+    return { runtimes, allowedChatAccount };
   },
 );

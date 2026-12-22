@@ -255,12 +255,6 @@ export async function diagnoseConnectorCheckWithContext(
   handleError(result, "Failed to diagnose connector");
 }
 
-export async function diagnoseConnectorCheck(
-  request: ConnectorDiagnosticRequest,
-): Promise<ConnectorCheckDiagnosticResult> {
-  return (await diagnoseConnectorCheckWithContext(request)).diagnostic;
-}
-
 export async function connectBuiltinConnectorManualGrant(
   connectorSlug: ConnectorSlug,
   authMethod: ConnectorAuthMethodId,
