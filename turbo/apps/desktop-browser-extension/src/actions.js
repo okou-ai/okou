@@ -347,6 +347,8 @@ export function actionManager(worker) {
     },
     prune,
     active: () => jobs.size,
+    // A task can still hold previews and references between requests.
+    idle: () => !jobs.size && !scopes.size,
     state: () => ({
       tasks: [...scopes].map(([run, s]) => ({
         run,

@@ -15,7 +15,9 @@ function event() {
       listeners.add(listener);
     },
     emit(...args) {
-      for (const listener of listeners) listener(...args);
+      return Promise.all(
+        Array.from(listeners, (listener) => listener(...args)),
+      );
     },
   };
 }
@@ -561,11 +563,11 @@ for (const [variant, host] of [
         if (m.id) pending.get(m.id)(m.body);
       },
     };
-    const send = (kind, binding, body = {}) => {
+    const send = async (kind, binding, body = {}) => {
       const id = randomUUID();
       const p = Promise.withResolvers();
       pending.set(id, p.resolve);
-      port.onMessage.emit({ id, kind, binding, ...body });
+      await port.onMessage.emit({ id, kind, binding, ...body });
       return p.promise;
     };
     const tree = { nodes: [] };
@@ -591,6 +593,17 @@ for (const [variant, host] of [
       fileSize: 5,
       byExtensionId: await chromeId(variant),
     };
+    const manifest = {
+      version: "0.2.9",
+      key: variant,
+      manifest_version: 3,
+      permissions: ["tabs"],
+      background: { service_worker: "worker.js" },
+    };
+    let disk = { ...manifest, version: "0.2.10" };
+    let install = { enabled: true, installType: "development" };
+    let reloads = 0;
+    const tick = () => chrome.alarms.onAlarm.emit({ name: "cleanup" });
     globalThis.chrome = {
       runtime: {
         id: await chromeId(variant),
@@ -598,14 +611,22 @@ for (const [variant, host] of [
         onStartup: event(),
         onInstalled: event(),
         onMessage: event(),
-        getManifest: () => ({ version: "2", permissions: ["tabs"] }),
-        getURL: (file) => "chrome-extension://test/" + file,
+        getManifest: () => manifest,
+        getURL: (file) =>
+          file === "manifest.json"
+            ? "data:application/json," +
+              encodeURIComponent(JSON.stringify(disk))
+            : "chrome-extension://test/" + file,
+        reload() {
+          reloads++;
+        },
         connectNative(name) {
           assert.equal(name, host);
           return port;
         },
       },
       extension: { inIncognitoContext: false },
+      management: { getSelf: async () => install },
       permissions: {
         getAll: async () => ({ permissions: ["tabs"] }),
         contains: async () => siteAccess,
@@ -744,6 +765,8 @@ for (const [variant, host] of [
         );
       });
     assert.equal((await fromPage("popup.html", "pick")).picked, true);
+    await tick();
+    assert.equal(reloads, 0, "keep a marked tab");
     tabs[0].active = false;
     const result = await send("tabs");
     assert.equal(result.tabs.length, 1);
@@ -751,6 +774,8 @@ for (const [variant, host] of [
     assert.equal(result.tabs[0].origin, "https://example.org");
     assert.equal(result.tabs[0].picked, true);
     assert.equal((await send("bind", "a", { tab })).background, true);
+    await tick();
+    assert.equal(reloads, 0, "keep a bound tab even without a task id");
     assert.equal((await send("tabs")).tabs[0].picked, false);
     assert.ok((await send("bind", "b", { tab })).error);
     assert.deepEqual(detached, []);
@@ -1177,6 +1202,59 @@ for (const [variant, host] of [
     await t.test(
       "new background groups use task names and preserve existing titles",
       (t) => verifyTabGroups(send, t),
+    );
+    await t.test(
+      "reload only a newer unpacked build between tasks",
+      async () => {
+        await send("stop");
+        const upgrade = disk;
+        for (const version of [
+          "0.2.9",
+          "0.2.8",
+          "0.1.99",
+          "0.2.010",
+          "0.2.10-beta",
+          "1.0.65536",
+        ]) {
+          disk = { ...manifest, version };
+          await tick();
+        }
+        for (const change of [
+          { key: "another extension" },
+          { permissions: ["tabs", "downloads"] },
+          { background: undefined },
+          { minimum_chrome_version: "200" },
+        ]) {
+          disk = { ...upgrade, ...change };
+          await tick();
+        }
+        disk = undefined;
+        await tick();
+        disk = upgrade;
+        const development = install;
+        install = { enabled: true, installType: "normal" };
+        await tick();
+        install = { ...development, enabled: false };
+        await tick();
+        assert.equal(reloads, 0);
+
+        // A task can start while Chrome reads the local bundle.
+        const reading = Promise.withResolvers();
+        install = reading.promise;
+        const checking = tick();
+        await action("task.name", { name: "Keep this task" });
+        reading.resolve(development);
+        await checking;
+        await tick();
+        assert.equal(reloads, 0);
+        assert.equal(
+          (await action("task.status")).result.name,
+          "Keep this task",
+        );
+        await action("task.finish");
+        await Promise.all([tick(), tick()]);
+        assert.equal(reloads, 1);
+      },
     );
   });
 }
