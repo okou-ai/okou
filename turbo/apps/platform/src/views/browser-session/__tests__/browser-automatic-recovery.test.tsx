@@ -464,6 +464,18 @@ test("browser-automatic-recovery-103 A rejected close keeps Ledger's manual imag
   expect(live.cdp.connections()).toBe(1);
   expect(live.errors.reports).toStrictEqual(reported);
 });
+test("browser-automatic-recovery-104 Closing Ledger after image retries run out makes Other usable before the close reply", async () => {
+  const live = await online();
+  const reported = await exhaust(live);
+  const reply = live.cdp.holdNext("Target.closeTarget", primary.targetId);
+  click(screen.getByLabelText("Close Ledger"));
+  await reply.received;
+  await expectStreamingAt(sibling.url);
+  expect(screen.queryByText("Retry live image")).toBeNull();
+  await reply.release();
+  await write(live, "r", sibling.targetId);
+  expect(live.errors.reports).toStrictEqual(reported);
+});
 async function waitForReloadAfterDelay(live: Live) {
   const reload = screen.getByText("Reload", { selector: "button" });
   expect(reload).toBeDisabled();

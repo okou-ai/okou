@@ -218,6 +218,38 @@ test("browser-page-crash-020 A tab that crashes and closes while paused leaves o
   );
   expect(reports).toMatchObject([crashReport]);
 });
+test("browser-page-crash-021 Closing a crashed middle tab selects its right neighbor before the close reply", async () => {
+  const { reports } = context.mocks.sentry();
+  const lastUrl = "https://notes.example";
+  const { cdp, openPage } = arrangeNativePage(context, {
+    targets: [
+      { targetId: first, title: "Example", url: crashedTabUrl, windowId: 101 },
+      { targetId: other, title: "Other", url: otherUrl, windowId: 101 },
+      { targetId: "notes", title: "Notes", url: lastUrl, windowId: 101 },
+    ],
+  });
+  await openPage();
+  await expectStreamingAt(crashedTabUrl);
+  click(screen.getByLabelText("Other", { selector: '[role="tab"]' }));
+  await expectStreamingAt(otherUrl);
+  cdp.crash(other, "both");
+  await screen.findByText("Reload", { selector: "button" });
+
+  const reply = cdp.holdNext("Target.closeTarget", other);
+  click(screen.getByLabelText("Close Other"));
+  await reply.received;
+  await expectStreamingAt(lastUrl);
+  expect(screen.queryByText("Reload", { selector: "button" })).toBeNull();
+
+  click(screen.getByLabelText("Example", { selector: '[role="tab"]' }));
+  await expectStreamingAt(crashedTabUrl);
+  await reply.release();
+  await navigateTo(cdp, first, "https://example.com/after-close");
+  expect(cdp.requests).not.toContainEqual(
+    expect.objectContaining({ method: "Page.reload" }),
+  );
+  expect(reports).toMatchObject([crashReport]);
+});
 test("browser-page-crash-016 A second crash during Reload has its own report and the next Reload restores the tab", async () => {
   const { reports } = context.mocks.sentry();
   const cdp = await twoTabs();
@@ -295,6 +327,40 @@ test("browser-page-crash-019 Reload waits for the original input receipt and con
   await expectStreamingAt(crashedTabUrl);
   expect(cdp.connections()).toBe(1);
   expect(reloads()).toHaveLength(1);
+  expect(reports).toMatchObject([crashReport]);
+});
+async function closeOtherTab() {
+  click(screen.getByLabelText("Close Other"));
+  await waitFor(() => {
+    expect(screen.queryByLabelText("Close Other")).toBeNull();
+  });
+}
+test("browser-page-crash-022 Closing Other while Reload waits for input keeps the original request", async () => {
+  const pending = await reloadWithPendingInput();
+  await closeOtherTab();
+  expect(reload()).toBeDisabled();
+  await pending.receipt.release();
+  await expectStreamingAt(crashedTabUrl);
+  expect(pending.reloads()).toHaveLength(1);
+  expect(pending.reports).toMatchObject([crashReport]);
+});
+test("browser-page-crash-023 Closing Other after the browser reloads Example keeps its delayed reply valid", async () => {
+  const { reports } = context.mocks.sentry();
+  const cdp = await twoTabs();
+  cdp.crash(first, "session");
+  const reply = cdp.holdNext("Page.reload", first);
+  click(await screen.findByText("Reload", { selector: "button" }));
+  await reply.received;
+  await closeOtherTab();
+  expect(reload()).toBeDisabled();
+  await reply.release();
+  await expectStreamingAt(crashedTabUrl);
+  await navigateTo(cdp, first, "https://example.com/after-reload");
+  expect(
+    cdp.requests.filter((request) => {
+      return request.method === "Page.reload";
+    }),
+  ).toHaveLength(1);
   expect(reports).toMatchObject([crashReport]);
 });
 test("browser-page-crash-012 The failed Reload belongs to the crashed tab and the sibling can recover independently", async () => {

@@ -678,7 +678,11 @@ function createControllerAtoms(canvas: HTMLCanvasElement) {
   const extensionRevision$ = state(0);
   const readinessFailure$ = state<unknown>(null);
   const authorityRevoked$ = state(false);
-  const closingTargets$ = state<ReadonlySet<string>>(new Set());
+  // Keep the original left neighbors until either destruction or the close
+  // reply removes the tab from discovery.
+  const closingTargets$ = state<ReadonlyMap<string, ReadonlySet<string>>>(
+    new Map(),
+  );
   const creationOwner$ = state<object | null>(null);
   return {
     resetOwner$,
@@ -983,7 +987,11 @@ function createDiscoveryInvalidation(
       if (!get(context.connected$)) {
         return;
       }
-      if (!retainAttached || !get(context.attachedState$)) {
+      // A tab opening or closing invalidates an unfinished attachment. A
+      // crashed selection has already retired and Reload checks membership itself.
+      const attaching =
+        get(context.selectedOwner$) && !get(context.attachedState$);
+      if (!retainAttached || attaching) {
         set(get(links$).retireCurrent$, "target-replaced", true, true);
       } else {
         // Retain resources, not authority: discovery gates input and frame admission
@@ -1051,6 +1059,17 @@ function createDiscoveryReadmission(links$: DiscoveryDependencies) {
   });
 }
 
+function successorAfterClose(
+  targets: readonly ViewerTarget[],
+  preceding: ReadonlySet<string>,
+) {
+  return (
+    targets.find((target) => {
+      return !preceding.has(target.id);
+    }) ?? targets.at(-1)
+  );
+}
+
 function createDiscoveryGraph(
   context: DiscoveryContext,
   links$: DiscoveryDependencies,
@@ -1083,16 +1102,22 @@ function createDiscoveryGraph(
         return isRecoverableReadFailure(error) ? null : error;
       });
       const snapshot = get(model.snapshot$);
+      const { targets } = snapshot.inventory;
+      let next: ViewerTarget | undefined = targets[0];
       let selected = snapshot.selectedTargetId;
       if (
         selected &&
-        !snapshot.inventory.targets.some((target) => {
+        !targets.some((target) => {
           return target.id === selected;
-        }) &&
-        !get(closingTargets$).has(selected)
+        })
       ) {
+        const preceding = get(closingTargets$).get(selected);
+        if (preceding) {
+          next = successorAfterClose(targets, preceding);
+        }
         set(context.selectionChanged$);
-        set(get(links$).retireCurrent$, "target-replaced", false, true);
+        // An explicit close supersedes a pending new tab. Passive loss lets it finish.
+        set(get(links$).retireCurrent$, "target-replaced", false, !preceding);
         // Successor selection or discovery owns any final failure after this loss.
         set(model.transition$, {
           type: "target-lost",
@@ -1119,19 +1144,15 @@ function createDiscoveryGraph(
         !get(context.creationOwner$) &&
         !get(chosenOnce$) &&
         !get(bootstrapping$) &&
-        snapshot.inventory.targets[0] &&
+        next &&
         get(available$)
       ) {
         detachBrowser(
-          set(get(links$).selectTab$, snapshot.inventory.targets[0].id, signal),
+          set(get(links$).selectTab$, next.id, signal),
           Reason.DomCallback,
           "browser discovered selection",
         );
-      } else if (
-        !selected &&
-        !snapshot.inventory.targets.length &&
-        !get(context.creationOwner$)
-      ) {
+      } else if (!selected && !targets.length && !get(context.creationOwner$)) {
         set(model.transition$, { type: "target-lost", error: null });
       }
       set(readmitted$);
@@ -4033,9 +4054,7 @@ function createTabClosingGraph(
     | "canRetryDiscovery$"
     | "discovery$"
     | "discoveryChanged$"
-    | "retireCurrent$"
     | "retryDiscovery$"
-    | "selectTab$"
   >,
 ) {
   const {
@@ -4054,7 +4073,6 @@ function createTabClosingGraph(
       signal: AbortSignal,
     ): Promise<void> => {
       set(assertAvailable$, signal);
-      const selectionIntent = get(model.intent$).selection;
       // Input can be ready before the inventory is complete. Revalidate a failed
       // read or join the current scan before counting survivors for a close.
       if (get(get(links$).canRetryDiscovery$)) {
@@ -4077,13 +4095,21 @@ function createTabClosingGraph(
       const client = get(clientState$)!;
       const directory = get(directory$)!;
       const discovery = get(get(links$).discovery$)!;
-      set(closingTargets$, new Set(get(closingTargets$)).add(targetId));
+      const preceding = new Set(
+        snapshot.inventory.targets.slice(0, index).map((target) => {
+          return target.id;
+        }),
+      );
+      set(
+        closingTargets$,
+        new Map(get(closingTargets$)).set(targetId, preceding),
+      );
       using _closing = {
         [Symbol.dispose]: () => {
-          const closing = new Set(get(closingTargets$));
+          set(get(links$).discoveryChanged$, client.signal);
+          const closing = new Map(get(closingTargets$));
           closing.delete(targetId);
           set(closingTargets$, closing);
-          set(get(links$).discoveryChanged$, client.signal);
         },
       };
       // Reserve the replacement before awaiting: other pending closes cannot
@@ -4113,35 +4139,9 @@ function createTabClosingGraph(
         throw new CdpFault("tab", "The browser did not close the tab.");
       }
       set(assertAvailable$, signal);
-      set(model.inventoryUpdate$, { type: "retired", id: targetId });
       set(targetRevision$, (value) => {
         return value + 1;
       });
-      if (
-        get(model.selectedTabId$) === targetId &&
-        get(model.intent$).selection === selectionIntent
-      ) {
-        const preceding = new Set(
-          snapshot.inventory.targets.slice(0, index).map((target) => {
-            return target.id;
-          }),
-        );
-        const targets = get(model.snapshot$).inventory.targets;
-        const next =
-          targets.find((target) => {
-            return !preceding.has(target.id);
-          }) ?? targets.at(-1);
-        if (next) {
-          detachBrowser(
-            set(get(links$).selectTab$, next.id, client.signal),
-            Reason.DomCallback,
-            "browser close successor",
-          );
-        } else {
-          set(get(links$).retireCurrent$, "target-replaced", false);
-          set(model.transition$, { type: "target-lost", error: null });
-        }
-      }
       set(discovery.removed$, targetId, client.signal);
       if (
         get(model.snapshot$).inventory.targets.some((target) => {
