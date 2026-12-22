@@ -7,6 +7,7 @@ import ai.okou.android.CHAT_PROJECT
 import ai.okou.android.ComposerApiFixture
 import ai.okou.android.TestOkouApplication
 import ai.okou.android.api.ApiFailure
+import ai.okou.android.api.generated.SaveThreadDraft
 import ai.okou.android.auth.WorkspaceIdentity
 import ai.okou.android.auth.workspaceStorageKey
 import ai.okou.android.cancelAndJoinFixtureJobs
@@ -48,6 +49,7 @@ import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.decodeFromJsonElement
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import okhttp3.mockwebserver.MockResponse
@@ -428,7 +430,7 @@ class ComposerJournalRecoveryTest {
                 .jsonObject
         f.api.drafts[path] = JsonObject(snapshot(" it") + ("sync" to sync))
         f.api.chats.interceptCommandPath(path, "PUT") { request ->
-            f.api.drafts[path] = request.jsonBody()
+            f.api.requests += request
             MockResponse()
                 .setHeader("Content-Type", "application/json")
                 .setBody("""{"sync":$sync,"refresh":false}""")
@@ -441,9 +443,13 @@ class ComposerJournalRecoveryTest {
         model.editBlock(target, block.id, block.noteText + "!", block.noteMentions)
         model.awaitSync(durable = true)
         val expected = snapshot(" it!")
+        val put = f.api.requests.single { it.method == "PUT" }.jsonBody()
+        // The API models attachment sizes as Double, while the journal stores byte counts as Long.
         assertEquals(
-            JsonObject(expected + mapOf("sync" to sync, "sent" to JsonPrimitive(false))),
-            f.api.drafts[path],
+            Json.decodeFromJsonElement<SaveThreadDraft>(
+                JsonObject(expected + mapOf("sync" to sync, "sent" to JsonPrimitive(false))),
+            ),
+            Json.decodeFromJsonElement<SaveThreadDraft>(put),
         )
         f.reopen()
         assertEquals(expected, f.journal().drafts.getValue(target.key).draftDocument())
