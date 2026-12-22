@@ -47,7 +47,7 @@ interface ConnectorAuthProviderMethodRegistration {
 
 // This is Okou's executable compatibility contract, not connector catalog data.
 // Keep it limited to facts required to select and validate provider handlers.
-const gmailContract = {
+const googleOAuthContract = {
   client: {
     kind: "static-confidential-env",
     clientIdEnv: "GOOGLE_OAUTH_CLIENT_ID",
@@ -311,6 +311,11 @@ export const CONNECTOR_AUTH_PROVIDER_METHOD_REGISTRATIONS = [
     },
   },
   {
+    connectorSlug: "chrome-extension",
+    authMethodId: "oauth",
+    contract: googleOAuthContract,
+  },
+  {
     connectorSlug: "close",
     authMethodId: "oauth",
     contract: {
@@ -556,12 +561,12 @@ export const CONNECTOR_AUTH_PROVIDER_METHOD_REGISTRATIONS = [
   {
     connectorSlug: "gmail",
     authMethodId: "oauth",
-    contract: gmailContract,
+    contract: googleOAuthContract,
   },
   {
     connectorSlug: "google-gmail-mcp",
     authMethodId: "oauth",
-    contract: gmailContract,
+    contract: googleOAuthContract,
   },
   {
     connectorSlug: "google-ads",

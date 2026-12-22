@@ -60,6 +60,7 @@ import { base44Provider } from "./connectors/base44/provider";
 import { boxProvider } from "./connectors/box/provider";
 import { calComProvider } from "./connectors/cal-com/provider";
 import { calendlyProvider } from "./connectors/calendly/provider";
+import { chromeExtensionProvider } from "./connectors/chrome-extension/provider";
 import { closeProvider } from "./connectors/close/provider";
 import { copperProvider } from "./connectors/copper/provider";
 import { cloudflareProvider } from "./connectors/cloudflare/provider";
@@ -935,6 +936,11 @@ const CONNECTOR_AUTH_METHOD_PROVIDER_ENTRIES = [
     "calendly",
     "oauth",
     calendlyProvider,
+  ),
+  authCodeRefreshProviderEntry(
+    "chrome-extension",
+    "oauth",
+    chromeExtensionProvider,
   ),
   authCodeRefreshProviderEntry("close", "oauth", closeProvider),
   authCodeProviderEntry("copper", "oauth", copperProvider),
