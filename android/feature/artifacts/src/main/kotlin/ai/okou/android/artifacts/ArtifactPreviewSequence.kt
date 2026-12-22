@@ -97,12 +97,12 @@ internal fun ArtifactPreviewPages(
     val expanded = rememberImageViewerExpanded(overlay?.initiallyExpanded == true)
     val settledPage = settlement.settledPage
     val paging = !settlement.isSettled
-    val entries = visit.entries
-    // Catalog pages can move after a deletion. Inline sequences can repeat the same link.
+    // Read the same live entries as pageCount, including appends before recomposition.
+    // Catalog IDs survive removals. Inline sequences can repeat the same link.
     val pageKey: (Int) -> Any = { index ->
-        if (visit.query == null) index else entries[index].source
+        if (visit.query == null) index else visit.entries[index].source
     }
-    val selectedEntry = entries[settledPage]
+    val selectedEntry = visit.entries[settledPage]
     val selected = selectedEntry.source
     if (isStandalone && model.previewStore.removedSelection == selected) {
         LaunchedWhenInteractive(model, selected) { onBack() }
@@ -365,7 +365,7 @@ internal fun ArtifactPreviewPages(
                     }
                 },
             ) { index, zoom, viewer, pagingActions, modifier, animationScale ->
-                val entry = entries[index]
+                val entry = visit.entries[index]
                 val active = index == settledPage
                 val preview by
                     remember(model, entry.source) { model.observePreview(entry.source) }
@@ -379,7 +379,7 @@ internal fun ArtifactPreviewPages(
                 val showEdgeFeedback =
                     !isStandalone &&
                         active &&
-                        index == entries.lastIndex &&
+                        index == visit.entries.lastIndex &&
                         (visit.edge == ArtifactPreviewEdge.Loading ||
                             visit.edge == ArtifactPreviewEdge.Failed)
                 val pageChrome =
