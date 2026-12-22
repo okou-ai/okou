@@ -1513,10 +1513,6 @@ jobs:
           GCP_MTLS_CERTIFICATE_ID: ${{ vars[format('CF_API_GCP_MTLS_CERTIFICATE_ID_{0}', needs.prepare.outputs.job-ref == 'staging' && 'STAGING' || 'PREVIEW')] }}
           GCP_MTLS_CERTIFICATE_CHAIN: ${{ vars[format('CF_API_GCP_MTLS_CERTIFICATE_CHAIN_{0}', needs.prepare.outputs.job-ref == 'staging' && 'STAGING' || 'PREVIEW')] }}
           GCP_MTLS_WORKLOAD_IDENTITY_PROVIDER: ${{ vars[format('CF_API_GCP_MTLS_WORKLOAD_IDENTITY_PROVIDER_{0}', needs.prepare.outputs.job-ref == 'staging' && 'STAGING' || 'PREVIEW')] }}
-          # Shared dev OTLP destinations are provisioned outside deployment CI.
-          # Set these variables to their slugs; CI only attaches the exports.
-          CF_API_TRACES_DESTINATION: ${{ vars.CF_API_TRACES_DESTINATION }}
-          CF_API_LOGS_DESTINATION: ${{ vars.CF_API_LOGS_DESTINATION }}
           GH_TOKEN: ${{ github.token }}
         run: node .github/scripts/api-worker-preview.cjs deploy
 

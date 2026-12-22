@@ -34,18 +34,17 @@ unavailable, state which conclusion it limits and continue with other evidence.
 
 1. Fix a half-open time window and record its time zone. If unspecified, use
    the last 24 hours of production ending at least three minutes behind now.
-   Verify dataset region, retention and export lag. For Axiom, supply finite
-   UTC `startTime` and `endTime` and filter `_time` first in each query branch.
+   API Worker logs and traces are in Cloudflare Workers Observability for
+   seven days. Runner telemetry is in Axiom, where every query needs a finite
+   UTC `startTime` and `endTime` with `_time` filtered first in each branch.
    When matching a request-start dashboard, allow for emission lag in the
    transport window and reapply the exact window to the request start field.
    Flag incomplete, estimated or truncated results and gaps in coverage.
    Filter named fields and project only the columns needed for diagnosis.
 2. Count [HTTP fetch invocations](https://developers.cloudflare.com/workers/observability/logs/workers-logs/#invocation-logs)
    for `okou-api-production` once each. Exclude console messages, lifecycle
-   events and scheduled invocations. Verify the exported event schema before
-   querying `okou-cf-logs-prod`. For older revisions, select the logical
-   `vm0-request-log-prod` stream from the Worker. Keep sources separate
-   across the cutover.
+   events and scheduled invocations. Look up field names and types before
+   filtering, because a wrong type returns no rows instead of an error.
 3. Group by method and status. Report missing statuses and separate failures
    from successes. For per-route timing, use the matched `api.request` spans
    or analyze `request_lifecycle` by `path_template` and `api_commit_sha`.
@@ -61,18 +60,19 @@ unavailable, state which conclusion it limits and continue with other evidence.
 
 Select fast, typical and tail samples for the same operation. Check the
 [deployed sampling configuration](../../.github/scripts/api-worker-preview.cjs)
-and report matched traces and missing coverage. In `okou-cf-traces-prod`,
-filter `resource.faas.name` to `okou-api-production`. Match the
+and report matched traces and missing coverage. In Workers Observability,
+select the `okou-api-production` Worker. Match the
 [Worker's `api.request` span](../../turbo/apps/api/src/worker.ts) by
 `http.request.method`, `http.route` and the custom `okou.api.commit_sha`.
 Use the trace ID to find related spans, then check parentage and timing
 before assigning work to a single request. Leave ambiguous matches
 unattributed.
 
-- Order spans by start time and normalize units (Worker trace durations are
-  nanoseconds). Follow the actual awaits from route to service to dependency.
-  Check queueing, startup, authorization, database calls, object storage,
-  external HTTP, Runner work, computation and serialization as relevant.
+- Order spans by start time and normalize units (`durationMS` is rounded down
+  to whole milliseconds, start and end times are nanoseconds). Follow the
+  actual awaits from route to service to dependency. Check queueing, startup,
+  authorization, database calls, object storage, external HTTP, Runner work,
+  computation and serialization as relevant.
 - Clip intervals to the response boundary. Exclude background work after
   response and remove parent/child double counting. Measure overlapping
   intervals once and use dependencies to identify which work delayed the

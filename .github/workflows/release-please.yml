@@ -2154,8 +2154,6 @@ jobs:
           GCP_MTLS_CERTIFICATE_ID: ${{ vars.CF_API_GCP_MTLS_CERTIFICATE_ID_PRODUCTION }}
           GCP_MTLS_CERTIFICATE_CHAIN: ${{ vars.CF_API_GCP_MTLS_CERTIFICATE_CHAIN_PRODUCTION }}
           GCP_MTLS_WORKLOAD_IDENTITY_PROVIDER: ${{ vars.CF_API_GCP_MTLS_WORKLOAD_IDENTITY_PROVIDER_PRODUCTION }}
-          CF_API_LOGS_DESTINATION: ${{ vars.CF_API_LOGS_DESTINATION_PRODUCTION }}
-          CF_API_TRACES_DESTINATION: ${{ vars.CF_API_TRACES_DESTINATION_PRODUCTION }}
         run: node .github/scripts/api-worker-preview.cjs deploy-production
 
       - name: Report API Worker production failure

@@ -8,9 +8,7 @@
 // (JSON, base64 DER leaf first), and GCP_MTLS_WORKLOAD_IDENTITY_PROVIDER from the
 // target's own certificate federation configuration. The shared API env file
 // supplies GCP_LLM_PROJECT_ID and GCP_FCM_SERVICE_ACCOUNT_EMAIL.
-// Both native OTLP exports are required. Workflows supply the selected
-// environment's CF_API_{LOGS,TRACES}_DESTINATION slugs.
-// Account destination provisioning and credentials belong to their operator.
+// Worker logs and traces stay in Cloudflare Workers Observability.
 // deploy reads the branch prepared by deploy-api; it never creates or migrates it.
 // deploy-production uploads the Worker built before migrations and binds the
 // pinned production Hyperdrive. It requires ENV=production,
@@ -721,23 +719,10 @@ async function main(mode) {
       !runtime.CLERK_PUBLISHABLE_KEY?.startsWith("pk_live_"))
   )
     throw new Error("Production Worker requires live Clerk keys");
-  // The destination selects the physical dataset for every record. A log
-  // attribute cannot redirect a production event out of a development sink.
+  // The suffix selects the Axiom datasets the API still reads and writes.
   const suffix = production ? "prod" : "dev";
   if (runtime.AXIOM_DATASET_SUFFIX !== suffix)
-    throw new Error(
-      `Native telemetry requires an Axiom ${suffix} configuration`,
-    );
-  const destinations = {};
-  for (const kind of ["logs", "traces"]) {
-    const key = `CF_API_${kind.toUpperCase()}_DESTINATION`;
-    const slug = process.env[key];
-    if (slug !== `okou-api-${suffix}-${kind}`)
-      throw new Error(
-        `Native telemetry requires a valid ${key} slug for ${suffix} ${kind}`,
-      );
-    destinations[kind] = slug;
-  }
+    throw new Error(`Worker requires an Axiom ${suffix} configuration`);
   const googleCertificates = googleCertificateBinding(runtime);
   if (production && googleCertificates.length !== 1)
     throw new Error("Production Worker requires Google certificate federation");
@@ -801,10 +786,7 @@ async function main(mode) {
 
   const schedules = require("../../turbo/apps/api/cron-schedules.json");
   const crons = production ? [...new Set(Object.values(schedules))] : [];
-  const { logs, traces } = rawConfig.observability;
-  logs.destinations = [destinations.logs];
-  traces.destinations = [destinations.traces];
-  if (!production) traces.head_sampling_rate = 1;
+  if (!production) rawConfig.observability.traces.head_sampling_rate = 1;
   const generated = {
     ...base,
     ...target,
@@ -958,7 +940,7 @@ async function main(mode) {
     if (process.env.GITHUB_STEP_SUMMARY)
       fs.appendFileSync(
         process.env.GITHUB_STEP_SUMMARY,
-        `API Worker ${production ? "production" : "preview"}: ${url}\n\nSource: \`${runtime.GIT_COMMIT_SHA}\`\n\nNative OTLP destinations: ${destinations.logs}, ${destinations.traces}\n` +
+        `API Worker ${production ? "production" : "preview"}: ${url}\n\nSource: \`${runtime.GIT_COMMIT_SHA}\`\n` +
           (timing ? `\n${timing}\n` : ""),
       );
   } finally {
