@@ -1078,21 +1078,44 @@ function renderMailHtmlNode(args: {
   });
 }
 
+function parseDraftHtml(draft: MailDraft) {
+  return draft.bodyHtml && typeof DOMParser !== "undefined"
+    ? new DOMParser().parseFromString(draft.bodyHtml, "text/html").body
+    : null;
+}
+
+// The HTML alternative can differ from the plain part. Use the same parsed
+// nodes and filtering as the preview. textContent alone joins words across breaks.
+function visibleMailText(element: Element): string {
+  return Array.from(element.childNodes, (node) => {
+    if (!isElementNode(node)) {
+      return node.nodeType === 3 ? node.textContent : "";
+    }
+    if (blockedMailHtmlElement(node.tagName.toLowerCase())) {
+      return "";
+    }
+    const text = visibleMailText(node);
+    return node.matches(
+      "br, p, div, li, blockquote, pre, h1, h2, h3, h4, h5, h6, hr, tr, td, th",
+    )
+      ? ` ${text} `
+      : text;
+  }).join("");
+}
+
 function MailDraftRichMessage({
+  htmlBody,
   inlineImages,
   inlineImagesLoading,
   draft,
   signals,
 }: {
+  readonly htmlBody: HTMLElement;
   readonly inlineImages: readonly MailInlineImagePreview[] | null;
   readonly inlineImagesLoading: boolean;
   readonly draft: MailDraft;
   readonly signals: MailDraftSignals;
 }) {
-  if (!draft.bodyHtml || typeof DOMParser === "undefined") {
-    return null;
-  }
-  const document = new DOMParser().parseFromString(draft.bodyHtml, "text/html");
   // While previews load, the draft's own list stands in so cid: images render
   // their placeholders; the walk keys its own input by content id.
   const inlineImagePreviews =
@@ -1120,7 +1143,7 @@ function MailDraftRichMessage({
       }
       className="break-words text-sm leading-6 text-foreground [&_a]:text-brand-text [&_a]:underline [&_blockquote]:my-2 [&_blockquote]:border-l-2 [&_blockquote]:border-border [&_blockquote]:pl-3 [&_code]:rounded [&_code]:bg-muted [&_code]:px-1 [&_h1]:text-xl [&_h1]:font-semibold [&_h2]:text-lg [&_h2]:font-semibold [&_h3]:font-semibold [&_hr]:my-3 [&_li]:ml-5 [&_ol]:list-decimal [&_p]:my-2 [&_pre]:my-2 [&_pre]:overflow-x-auto [&_pre]:whitespace-pre-wrap [&_pre]:rounded [&_pre]:bg-muted [&_pre]:p-2 [&_table]:my-2 [&_table]:block [&_table]:max-w-full [&_table]:overflow-x-auto [&_td]:border [&_td]:border-border [&_td]:px-2 [&_td]:py-1 [&_th]:border [&_th]:border-border [&_th]:px-2 [&_th]:py-1 [&_ul]:list-disc"
     >
-      {Array.from(document.body.childNodes).map((node, index) => {
+      {Array.from(htmlBody.childNodes).map((node, index) => {
         return renderMailHtmlNode({
           node,
           key: `mail-html-${index}`,
@@ -1133,20 +1156,23 @@ function MailDraftRichMessage({
 }
 
 function MailDraftMessage({
+  htmlBody,
   inlineImages,
   inlineImagesLoading,
   draft,
   signals,
 }: {
+  readonly htmlBody: HTMLElement | null;
   readonly inlineImages: readonly MailInlineImagePreview[] | null;
   readonly inlineImagesLoading: boolean;
   readonly draft: MailDraft;
   readonly signals: MailDraftSignals;
 }) {
   const { t } = useTranslation();
-  if (draft.bodyHtml && typeof DOMParser !== "undefined") {
+  if (htmlBody) {
     return (
       <MailDraftRichMessage
+        htmlBody={htmlBody}
         inlineImages={inlineImages}
         inlineImagesLoading={inlineImagesLoading}
         draft={draft}
@@ -1181,11 +1207,13 @@ export function MailDraftDetails({
   close,
   compactHeader,
   draft,
+  htmlBody = parseDraftHtml(draft),
   signals,
 }: {
   readonly close: (() => void) | undefined;
   readonly compactHeader?: ReactNode;
   readonly draft: MailDraft;
+  readonly htmlBody?: HTMLElement | null;
   readonly signals: MailDraftSignals;
 }) {
   const { t } = useTranslation();
@@ -1218,6 +1246,7 @@ export function MailDraftDetails({
       >
         <div className={compactHeader ? "py-2" : "py-5"}>
           <MailDraftMessage
+            htmlBody={htmlBody}
             inlineImages={attachmentPreviews?.inlineImages ?? null}
             inlineImagesLoading={attachmentPreviewsLoading}
             draft={draft}
@@ -1263,10 +1292,12 @@ export function getMailDraftProviderUrl(draft: MailDraft): string | undefined {
 
 function MailDraftActions({
   draft,
+  htmlBody,
   signals,
   deleteDraft$,
 }: {
   readonly draft: MailDraft;
+  readonly htmlBody: HTMLElement | null;
   readonly signals: MailDraftSignals;
   readonly deleteDraft$: DeleteMailDraftCommand | undefined;
 }) {
@@ -1295,7 +1326,15 @@ function MailDraftActions({
     detach(send(pageSignal), Reason.DomCallback);
   };
   if (approval) {
-    return <GmailSendReview visibleDraft={draft} review$={signals.approval$} />;
+    return (
+      <GmailSendReview
+        visibleDraft={{
+          draft,
+          bodyText: htmlBody ? visibleMailText(htmlBody) : draft.body,
+        }}
+        review$={signals.approval$}
+      />
+    );
   }
   return (
     <footer className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-t border-border/60 px-4 py-3">
@@ -1389,6 +1428,7 @@ function MailDraftDetail({
 }) {
   const { t } = useTranslation();
   const Container = close ? "aside" : "section";
+  const htmlBody = parseDraftHtml(draft);
   return (
     <Container
       aria-label={t(($) => {
@@ -1404,6 +1444,7 @@ function MailDraftDetail({
       <MailDraftDetails
         close={showCloseButton ? close : undefined}
         draft={draft}
+        htmlBody={htmlBody}
         signals={signals}
       />
       {draft.status === "sending" ? (
@@ -1421,6 +1462,7 @@ function MailDraftDetail({
       ) : null}
       <MailDraftActions
         draft={draft}
+        htmlBody={htmlBody}
         signals={signals}
         deleteDraft$={deleteDraft$}
       />

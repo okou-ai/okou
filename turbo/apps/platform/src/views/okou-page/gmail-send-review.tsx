@@ -88,9 +88,24 @@ function sendReviewChoices(
   };
 }
 
+interface VisibleDraft {
+  readonly draft: GmailReview["draft"];
+  readonly bodyText: string;
+}
+
+function normalizedText(text: string) {
+  return text.replace(/\s+/gu, " ").trim();
+}
+
 // Gmail can return the draft itself as the approval message. Keep any extra
 // instructions or differences visible, even when the draft is open above it.
-function repeatsDraft(message: string, draft: GmailReview["draft"]) {
+function repeatsDraft(message: string, { draft, bodyText }: VisibleDraft) {
+  if (
+    bodyText !== draft.body &&
+    normalizedText(bodyText) !== normalizedText(draft.body)
+  ) {
+    return false;
+  }
   const preview = [
     `To: ${draft.to.join(", ")}`,
     draft.cc.length > 0 && `Cc: ${draft.cc.join(", ")}`,
@@ -100,10 +115,7 @@ function repeatsDraft(message: string, draft: GmailReview["draft"]) {
   ]
     .filter(Boolean)
     .join(" ");
-  return (
-    message.replace(/\s+/gu, " ").trim() ===
-    preview.replace(/\s+/gu, " ").trim()
-  );
+  return normalizedText(message) === normalizedText(preview);
 }
 
 export function GmailSendReview({
@@ -111,7 +123,7 @@ export function GmailSendReview({
   visibleDraft,
 }: {
   readonly review$: Computed<GmailReview | null>;
-  readonly visibleDraft?: GmailReview["draft"];
+  readonly visibleDraft?: VisibleDraft;
 }) {
   const { t } = useTranslation();
   const review = useGet(review$);
@@ -124,9 +136,9 @@ export function GmailSendReview({
     return null;
   }
   const compact =
-    visibleDraft?.provider === "gmail" &&
+    visibleDraft?.draft.provider === "gmail" &&
     draft.provider === "gmail" &&
-    visibleDraft.gmailMessageId === draft.gmailMessageId;
+    visibleDraft.draft.gmailMessageId === draft.gmailMessageId;
   const message =
     compact && repeatsDraft(approval.payload.message, visibleDraft)
       ? null

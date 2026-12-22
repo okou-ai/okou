@@ -794,6 +794,74 @@ test.each([
 );
 
 test.each([
+  {
+    variant: "matching",
+    bodyHtml: "<p>Please check<br>the dates.</p>",
+    expected: [/Please check/u],
+  },
+  {
+    variant: "different",
+    bodyHtml: "<p>Please review the attachment.</p>",
+    expected: [
+      /Please review the attachment\./u,
+      /Body: Please check the dates\./u,
+    ],
+  },
+  {
+    variant: "filtered",
+    bodyHtml: "<button>Please check the dates.</button>",
+    expected: [/Body: Please check the dates\./u],
+  },
+])(
+  "Gmail shows the plain text once with $variant HTML",
+  async ({ bodyHtml, expected }) => {
+    const id = crypto.randomUUID();
+    const draft = gmailDraft({
+      subject: "Release review",
+      body: "Please check the dates.",
+      bodyHtml,
+    });
+    mockMailDrafts(new Map([[id, draft]]));
+    context.mocks.api(mailContract.sendReviewedDraft, ({ respond }) => {
+      return respond(202, {
+        requestId: crypto.randomUUID(),
+        payload: {
+          v: 1,
+          source: "gmail",
+          message: `To: reviewer@example.com\n\nSubject: Release review\n\nBody:\n${draft.body}`,
+          requestedSchema: {
+            type: "object",
+            properties: {
+              approval_choice: {
+                type: "string",
+                title: "Allow Okou to use send_message?",
+                enum: ["ALLOW_ONCE", "DENY_ONCE"],
+                enumNames: ["Allow once", "Don't allow"],
+              },
+            },
+            required: ["approval_choice"],
+          },
+        },
+      });
+    });
+    installCapabilityChat({ events: completedConversation(mailUrl(id)) });
+    await setupPage({
+      context,
+      path: RUN_PATH,
+      host: "app.okou.ai",
+      featureSwitches: { [FeatureSwitchKey.GoogleOAuthRemediation]: true },
+    });
+    await readyChat();
+    const panel = await openMail("Open draft email: Release review");
+    click(action("Send", panel));
+    await within(panel).findByText("Allow Okou to send this email via Gmail?");
+    for (const text of expected) {
+      expect(within(panel).getByText(text)).toBeInTheDocument();
+    }
+  },
+);
+
+test.each([
   [
     "this recipient",
     "Always allow for this recipient only",
