@@ -345,7 +345,9 @@ Ordinary and provider forms use these controls.
   `Submit` with `Skip all`. Reserve space for both labels. `Skip all` declines
   the questions without sending values. `Submit` sends only the answers
   provided. The receipt shows `Skipped` for each unanswered question.
-  The sheet’s `Cancel` closes it without sending a decision.
+  The sheet’s `Cancel` closes it without sending a decision. While a sheet
+  submission is pending, keep the card’s button labels unchanged and show
+  progress in its status row, even if navigation closes the sheet.
 - `Decline` or `Decline to answer` refuses the request. `Cancel request`
   dismisses it without answering. Neither sends field values. Show
   `Response submitted`, `Follow-up rejected`, or `Follow-up revoked` on
