@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.39.0](https://github.com/okou-ai/okou/compare/okou-node-v1.38.0...okou-node-v1.39.0) (2026-12-22)
+
+
+### Features
+
+* **desktop:** name new chrome tab groups after the task ([#58544](https://github.com/okou-ai/okou/issues/58544)) ([8bf6592](https://github.com/okou-ai/okou/commit/8bf6592b68ddb792d1b0c1b59321a9708e02c79a))
+
 ## [1.38.0](https://github.com/okou-ai/okou/compare/okou-node-v1.37.1...okou-node-v1.38.0) (2026-12-22)
 
 
