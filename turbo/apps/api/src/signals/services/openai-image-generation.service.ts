@@ -45,6 +45,7 @@ import {
   retrieveOpenAiImageResponse,
   submitOpenAiImageResponse,
   type OpenAiImageMainModelUsage,
+  type OpenAiImageRetrievalError,
 } from "./openai-image-response";
 import { resolveProviderReferenceUrls$ } from "./provider-reference-url.service";
 import { recordProviderUsageBatch$ } from "./provider-usage-publication.service";
@@ -117,6 +118,7 @@ class OpenAiImageRecoveryCodedError extends Error {
 interface OpenAiImageRecoveryTracker {
   phase: OpenAiImageRecoveryPhase;
   hasStoredResult: boolean;
+  validation?: OpenAiImageRetrievalError["validation"];
 }
 
 type AdvanceOpenAiImageJobOutcome =
@@ -156,6 +158,7 @@ function recoveryFailureDiagnostics(
     generationId,
     caller,
     phase: tracker.phase,
+    ...tracker.validation,
     errorName: error instanceof Error ? error.name : "NonError",
     ...(errorCode ? { errorCode } : {}),
     ...(httpStatus === undefined ? {} : { httpStatus }),
@@ -593,6 +596,7 @@ const advanceOpenAiImageJob$ = command(
     signal.throwIfAborted();
     if ("body" in response) {
       // Retain the provider identity on an unavailable/expired result. Never POST again.
+      tracker.validation = response.validation;
       throw new OpenAiImageRecoveryCodedError(
         response.body.error.code,
         response.body.error.code,
