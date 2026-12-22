@@ -15,13 +15,26 @@ The bundled `okou-screen` helper uses VideoToolbox HEVC or H.264 and CGEvent inp
 
 ## Okou Chrome Extension
 
-Start Desktop, sign in, grant Screen Recording and Accessibility and go online.
-With `okouChromeExtension` enabled, open **Settings → Chrome**. Select **Install
-Chrome Extension** in each regular Google Chrome profile you want to use. Chrome
-asks for permission, shows the debugger banner during use and handles store
-updates. Use the short profile codes to distinguish identical names. Desktop
-can rename a profile or stop its work. Use the extension popup to mark an
-existing tab. Opening a controlled background tab releases that tab.
+1. Install Desktop in Applications, sign in, grant Screen Recording and
+   Accessibility, and go online. Enable `okouChromeExtension` for your account.
+2. In Desktop, open **Settings → Chrome → Install Chrome Extension**. Finder
+   selects the bundled `ChromeExtension` folder. Leave it in place.
+3. In the Chrome profile you want to connect, open `chrome://extensions`,
+   turn on **Developer mode** and click **Load unpacked**. Drag the selected
+   folder from Finder into the folder chooser and confirm the selection.
+4. Check for **Connected** in Desktop. To add another regular Chrome profile,
+   choose **Connect Another Profile** and repeat the Chrome steps in that profile.
+
+After Desktop updates, click **Reload** on the extension in `chrome://extensions`
+to pick up changes. If you move Desktop, load the folder from the new location.
+Okou and Okou Dev bundle separate extension IDs and connect to separate Native
+Messaging hosts (`ai.okou.chrome` and `ai.okou.chrome.dev`). Keep their public
+keys stable across builds so Chrome retains profile settings.
+
+Chrome shows the debugger banner during use. Use the short profile codes to
+distinguish identical names. Desktop can rename a profile or stop its work.
+Use the extension popup to mark an existing tab. Opening a controlled background
+tab releases that tab.
 
 Computer Control covers signed-in pages. Requested page content may reach
 the agent. Use temporary profiles and synthetic data for tests. The extension
@@ -29,19 +42,8 @@ only runs with a connected bundled helper. It needs no remote debugging port.
 Hidden tabs use a DOM click. Check the resulting state and stop if the site
 requires a trusted gesture or the outcome is ambiguous.
 
-For an unpacked development build, **Install Chrome Extension** reveals the
-bundled directory. In an isolated test profile, open `chrome://extensions`,
-enable Developer mode and choose **Load unpacked**. Repeat for each profile.
-The developer origin only connects to `ai.okou.chrome.dev`. Run the worker tests
-with `node --test desktop/scripts/chrome_extension_test.mjs` on Node 24+.
-
-Create the store upload with
-`python3 desktop/scripts/package_chrome_extension.py /tmp/okou-chrome.zip`.
-This omits the development key. Set the repository variable
-`OKOU_CHROME_EXTENSION_ID` to the Chrome Web Store listing ID for production
-builds. Without it, production Desktop leaves the integration disabled.
-Verify the signed helper path after moving or updating Desktop. Store upload,
-review and enabling the switch are separate release actions.
+Run the worker tests with `node --test desktop/scripts/chrome_extension_test.mjs`
+on Node 24+. Verify the signed helper path after moving or updating Desktop.
 
 ## Development
 

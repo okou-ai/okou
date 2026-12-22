@@ -1,7 +1,7 @@
 // Exercise the installed worker entry point with a deterministic Chrome host.
 // Run with Node 24+ using node --test desktop/scripts/chrome_extension_test.mjs.
 import assert from "node:assert/strict";
-import { randomUUID } from "node:crypto";
+import { createHash, createPublicKey, randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
 import { controller, webOrigin } from "../ChromeExtension/driver.js";
@@ -126,10 +126,25 @@ test("only snapshot elements on the selected tab can reach the debugger", async 
   assert.equal(calls.length, 2);
 });
 
-test(
-  "the worker protects existing tabs, releases on takeover and ignores stale handles",
-  { timeout: 5000 },
-  async (t) => {
+async function chromeId(variant) {
+  const pem = await readFile(new URL(`chrome-${variant}.pub`, import.meta.url));
+  const publicKey = createPublicKey(pem).export({
+    type: "spki",
+    format: "der",
+  });
+  return createHash("sha256")
+    .update(publicKey)
+    .digest("hex")
+    .slice(0, 32)
+    .replace(/./g, (digit) => "abcdefghijklmnop"[parseInt(digit, 16)]);
+}
+
+for (const [variant, host] of [
+  ["production", "ai.okou.chrome"],
+  ["development", "ai.okou.chrome.dev"],
+]) {
+  const title = `the ${variant} worker connects to ${host} and releases tabs on takeover`;
+  test(title, { timeout: 5000 }, async (t) => {
     const tabs = [
       {
         id: 1,
@@ -160,12 +175,15 @@ test(
     };
     globalThis.chrome = {
       runtime: {
-        id: "test",
+        id: await chromeId(variant),
         onStartup: event(),
         onInstalled: event(),
         onMessage: event(),
         getManifest: () => ({ version: "1" }),
-        connectNative: () => port,
+        connectNative(name) {
+          assert.equal(name, host);
+          return port;
+        },
       },
       extension: { inIncognitoContext: false },
       storage: { local: { get: async () => ({}), set: async () => {} } },
@@ -192,7 +210,7 @@ test(
     t.after(() => {
       delete globalThis.chrome;
     });
-    await import("../ChromeExtension/worker.js");
+    await import(`../ChromeExtension/worker.js?${variant}`);
     assert.equal((await ready.promise).protocol, 1);
     const result = await send("tabs");
     assert.equal(result.tabs.length, 1);
@@ -221,5 +239,5 @@ test(
       true,
     );
     assert.deepEqual(detached, [1]);
-  },
-);
+  });
+}
