@@ -1358,9 +1358,9 @@ function ownedHostsCondition(params: {
  * - Old web App -> API: pages from before the per-host detail route read
  *   list `status` for presence. Gate: `web-client-compatibility.json`
  *   excludes those builds.
- * - iOS -> API: `ChatComputerHost` decodes `status` from
- *   `/api/remotes/overview` as required. Gate: iOS stops decoding it and
- *   `ios-client-compatibility.json` excludes builds that still do.
+ * - iOS -> API: installed builds still require `status` on
+ *   `/api/remotes/overview`. Gate: `ios-client-compatibility.json` excludes
+ *   builds whose ChatComputerHost decoder requires the field.
  * Remove this and `status` from the list contract once both gates pass.
  */
 function registeredAvailability(host: ComputerUseHostRow): HostAvailability {

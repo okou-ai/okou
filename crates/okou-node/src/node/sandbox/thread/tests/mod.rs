@@ -192,6 +192,13 @@ async fn tcp_grants_follow_live_ports_and_each_stream_stays_with_its_publisher()
         address: Some(format!("127.0.0.1:{port}")),
         ..open("svc:network")
     };
+    let presence = v3_presence::Host::Run(&services.attached);
+    let event = async |event| {
+        v3_presence::listen_events(&presence, futures_util::stream::iter([event])).await;
+    };
+    let offline_ticket = signed(&pair, &claims("svc:network"));
+    assert!(dial(&offline_ticket).await.is_err());
+    event(ably_subscriber::Event::Connected).await;
     for (key, wrong) in [
         ("aud", json!(Uuid::new_v4())),
         ("runId", json!(Uuid::new_v4())),
@@ -281,17 +288,18 @@ async fn tcp_grants_follow_live_ports_and_each_stream_stays_with_its_publisher()
     assert_eq!(other_socket.read_u8().await.unwrap(), b'b');
     assert!(b.open_target(&tcp_open(other_port)).await.is_ok());
     let _next = publish(&tcp).unwrap();
+    event(ably_subscriber::Event::Disconnected { reason: None }).await;
+    assert!(dial(&unused).await.is_err());
     assert!(dial(&custom).await.is_err());
+    event(ably_subscriber::Event::Connected).await;
     let fresh = dial(&unused).await.unwrap();
     let mut reopened = a.open_target(&tcp_open(port)).await.unwrap();
     let (mut replacement, _) = listener.accept().await.unwrap();
     reopened.write_all(b"r").await.unwrap();
     assert_eq!(replacement.read_u8().await.unwrap(), b'r');
     a.reauth(&ticket).await.unwrap();
-    assert!(c.reauth(&custom).await.is_err());
-    c.reauth(&signed(&pair, &claims("svc:agent")))
-        .await
-        .unwrap();
+    c.reauth(&custom).await.unwrap();
+    d.reauth(&readonly).await.unwrap();
     let mut independent = c.open_target(&open("svc:agent")).await.unwrap();
     let (mut peer, _) = listener.accept().await.unwrap();
     independent.write_all(b"c").await.unwrap();
@@ -300,6 +308,14 @@ async fn tcp_grants_follow_live_ports_and_each_stream_stays_with_its_publisher()
     timeout(Duration::from_secs(3), c.connection().closed())
         .await
         .unwrap();
+    let _replacement_agent = publish(&Registration {
+        ports: vec![],
+        agent_port: Some(port),
+        context: false,
+    })
+    .unwrap();
+    assert!(dial(&custom).await.is_err());
+    let _new_agent = dial(&signed(&pair, &claims("svc:agent"))).await.unwrap();
     assert!(fresh.open_target(&tcp_open(port)).await.is_ok());
     ctx.shutdown();
     timeout(Duration::from_secs(3), fresh.connection().closed())

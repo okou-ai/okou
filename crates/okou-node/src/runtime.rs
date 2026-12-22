@@ -224,7 +224,7 @@ impl Host for Device {
         grant: &DeviceGrant,
         transport: &Transport,
         state: &Self::State,
-    ) -> Result<Option<Relays>, String> {
+    ) -> Result<Relays, String> {
         let body = HostRuntimeBody {
             host_id: grant.host_id.clone(),
             installation_id: self.options.installation_id.clone(),
@@ -236,18 +236,16 @@ impl Host for Device {
             permissions: state.1.clone(),
             iroh_transport: Some(transport.clone()),
         };
-        match self.api.publish_state(&body).await {
-            Ok(response) => Ok(Some(Relays {
-                urls: response.iroh_relays,
-                token: response.iroh_relay_token,
-                timeout: Duration::from_secs(5),
-            })),
-            Err(err) if is_fatal_authority(&err) => Err(err.to_string()),
-            Err(err) => {
-                tracing::warn!(error = %err, "Publishing host state failed");
-                Ok(None)
-            }
-        }
+        let response = self
+            .api
+            .publish_state(&body)
+            .await
+            .map_err(|err| err.to_string())?;
+        Ok(Relays {
+            urls: response.iroh_relays,
+            token: response.iroh_relay_token,
+            timeout: Duration::from_secs(5),
+        })
     }
 
     async fn presence(&self, grant: &DeviceGrant, stop: CancellationToken) -> Result<(), String> {
@@ -272,7 +270,7 @@ impl Host for Device {
         let listen = async {
             let _ = v3_presence::listen(
                 client.config(grant.channel.clone()),
-                Some(&client),
+                v3_presence::Host::Device(&client),
                 stop.cancelled(),
             )
             .await;
@@ -321,9 +319,8 @@ impl Host for Device {
         result
     }
 
-    fn relay_error(&self, error: String) -> Result<(), String> {
-        tracing::warn!(%error, "Failed applying iroh relay configuration");
-        Ok(())
+    fn relay_error(&self, error: String) -> String {
+        error
     }
 
     fn endpoint_error(&self) -> String {

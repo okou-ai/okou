@@ -184,7 +184,6 @@ pub(super) async fn reject(stream: &mut TunnelStream, code: &str, message: &str)
     format!("rejected: {code}")
 }
 
-// Sandbox and stand-alone test endpoints have no host presence channel.
 async fn serve_session(
     ctx: Arc<NodeContext>,
     kind: LinkKind,
@@ -222,6 +221,9 @@ async fn serve_session(
             let Some(services) = ctx.thread_services.get() else {
                 return reject_session(&mut control, "policy_denied", "Thread unavailable").await;
             };
+            if !services.attached() {
+                return reject_session(&mut control, "unauthorized", "Presence offline").await;
+            }
             if claims.service.is_none() {
                 publisher = services.exact(&claims);
                 if publisher.is_none() {

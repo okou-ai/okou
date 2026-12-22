@@ -134,7 +134,7 @@ current relay grant. Device clients renew on the same connection with the
 original service and `renewEndpoint=<endpoint ID>`. The API verifies current
 access and the endpoint again and returns a ticket without fetching new
 routes or relay credentials. Thread clients repeat the original Sandbox dial
-request on demand and check the Thread, Run and endpoint before sending
+request and check the Thread, Run and endpoint before sending
 `reauth` on the existing connection.
 
 | Service       | Operations                                                                            | Example stream header                                                   |
@@ -198,12 +198,12 @@ a binding and pins it to this profile connection. The extension validates
 the operation and fields before dispatch. A reply ends with `result` or
 `error`, or includes one continuation in `next`.
 
-| next | Caller frame | Meaning |
-| --- | --- | --- |
-| `approve` | `{}` | Wait for a decision from the extension panel |
-| `wait` | `{}` | Poll the outstanding operation |
-| `write` | `{offset, chunk}` | Send base64 bytes at the requested byte offset |
-| `read` | `{offset}` | Acknowledge bytes received and request more |
+| next      | Caller frame      | Meaning                                        |
+| --------- | ----------------- | ---------------------------------------------- |
+| `approve` | `{}`              | Wait for a decision from the extension panel   |
+| `wait`    | `{}`              | Poll the outstanding operation                 |
+| `write`   | `{offset, chunk}` | Send base64 bytes at the requested byte offset |
+| `read`    | `{offset}`        | Acknowledge bytes received and request more    |
 
 Only the offset and chunk pass through on continuations. The final read
 includes a byte count. Closing a stream cancels pending consent and frees
@@ -877,7 +877,11 @@ Context and custom agent sessions stay bound to their individual publishers.
 The Guest's existing child owns one in-memory key and the device host's relay
 and address watchers. It never starts a device loopback adapter. Only
 registration, changed hints or a relay credential rejection require a
-transport write. Local publication and withdrawal require no API requests.
+transport write. A failed state write or relay configuration ends the host
+generation and triggers withdrawal. Local publication and withdrawal require
+no API requests. Both host types require attached Ably presence for a new
+session. During a transient disconnect, admitted sessions keep their existing
+limits and new connections are rejected until reattachment.
 
 A TCP session can open streams to any currently published loopback port.
 Each OPEN carries `target: "svc:network"`, `operation: "tcp"` and a canonical
@@ -888,7 +892,8 @@ Other streams and the TCP session survive. Until ticket expiry, a new stream
 can reach a newly published port or a replacement publisher on the same Run.
 
 Agent and Context grants include the random publication `epoch` (32 lowercase
-hex digits) from presence. Each publication rotates the epoch. An exact
+hex digits) from presence. Only Agent or Context publication rotates
+the epoch. Publishing TCP ports leaves both grants valid. An exact
 grant with a stale epoch cannot start or renew a session. Network grants
 omit the epoch. Ably re-enters with the latest data after reconnect
 and never receives any port inventory.
@@ -897,8 +902,9 @@ In the target Run, keep `okou remote publish --port 3000 --json` running.
 In the calling Run, use the returned Thread ID in
 `okou remote pipe 4000 --thread-id <thread-id> --remote-port 3000 --reason "Preview"`.
 The CLI requests `svc:network` once and sends the destination port only
-when opening a stream. New TCP connections share the session. A new stream near ticket expiry
-requests a fresh ticket on demand. A different Run or endpoint requires
+when opening a stream. New TCP connections share the session.
+The CLI schedules renewal for both devices and Threads. A TCP open near
+expiry shares any in-flight renewal. A different Run or endpoint requires
 a new pipe. With `--thread-id`, `--service svc:agent` addresses only a
 custom agent port. `--service svc:agent:context` selects the built-in
 Unix socket and permits only the single optional diagnostics selector
