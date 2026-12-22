@@ -115,7 +115,7 @@ fn runtime_with_timeout(
     assert_eq!(config.framework, Framework::Antigravity);
     config.test_antigravity_cli_path = Some(root.join("agy-peer").display().to_string());
     config.user_env = HashMap::from([
-        ("OKOU_ANTIGRAVITY_MODEL".into(), "gemini-4-carbon".into()),
+        ("OKOU_ANTIGRAVITY_MODEL".into(), "gemini-4-argon".into()),
         ("OKOU_REASONING_EFFORT".into(), "high".into()),
         ("OKOU_CHAT_THREAD_ID".into(), THREAD.into()),
         ("GEMINI_API_KEY".into(), "must-not-reach-the-peer".into()),

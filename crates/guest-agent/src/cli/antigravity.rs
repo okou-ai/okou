@@ -229,20 +229,13 @@ fn settings() -> serde_json::Value {
 }
 
 fn model_spec(model: Option<&str>, effort: Option<&str>) -> Result<ModelSpec, AgentError> {
-    let family = match model {
-        Some(model @ ("gemini-4-carbon" | "gemini-4-neon" | "gemini-4-hydrogen")) => model,
-        _ => {
-            return Err(AgentError::Execution(
-                "Missing or unsupported Antigravity model".into(),
-            ));
-        }
-    };
+    let family = model
+        .filter(|value| !value.trim().is_empty())
+        .ok_or_else(|| AgentError::Execution("Missing Antigravity model".into()))?;
     let effort = effort.unwrap_or("medium");
-    if !matches!(effort, "low" | "medium" | "high")
-        && !(effort == "xhigh" && family != "gemini-4-carbon")
-    {
+    if effort.trim().is_empty() {
         return Err(AgentError::Execution(
-            "Unsupported reasoning effort for the selected Antigravity model".into(),
+            "Missing Antigravity reasoning effort".into(),
         ));
     }
     Ok(ModelSpec {

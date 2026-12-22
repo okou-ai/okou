@@ -316,10 +316,10 @@ send_result(mode_req["id"], {})
 assert model_req["params"] == {
     "sessionId": session,
     "configId": "model",
-    "value": "gemini-4-carbon",
+    "value": "gemini-4-argon",
 }
 if mode == "unknown-model":
-    send_error(model_req["id"], -32602, "Unknown model ID: gemini-4-carbon")
+    send_error(model_req["id"], -32602, "Unknown model ID: gemini-4-argon")
     finish(session)
     sys.exit(0)
 send_result(model_req["id"], {})
