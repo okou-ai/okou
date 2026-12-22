@@ -72,7 +72,10 @@ Expose scope filtering (`All`, `Only me`, `Workspace shared`) in the trailing
   Require complete, current file contents for changes. Keep unsaved text
   under the same discard and failure rules as instructions. If the file
   disappears while being edited, keep modified text as an unsaved addition.
-  Saving an addition at an existing path always asks before replacing it.
+  If an addition matches the current path and text, disable Save and allow
+  leaving without a discard prompt. Keep the path editable for saving a copy.
+  Different text at an existing path always requires replacement confirmation
+  for an addition.
   After saving instructions or files, show the confirmed metadata immediately.
   When a nonempty file list lacks bodies, refresh the open detail and keep
   file actions disabled until the current text arrives. A failed refresh

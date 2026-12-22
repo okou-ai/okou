@@ -66,6 +66,7 @@ import ai.okou.android.api.generated.workflows.WorkflowAutomationVariant7
 import ai.okou.android.api.generated.workflows.WorkflowAutomationVariant8
 import ai.okou.android.api.generated.workflows.WorkflowAutomationVariant9
 import ai.okou.android.api.generated.workflows.WorkflowDetail
+import ai.okou.android.api.generated.workflows.WorkflowDetailFileContentsItem
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.feature.workflows.R
 import androidx.annotation.DrawableRes
@@ -183,17 +184,15 @@ internal class WorkflowEditStatus(
     val available = !state.writing && detail.canEdit(draft, state.contentEditable)
     val pathError = file?.let { workflowPathError(it.path, files) }
     val fitsLimits = file == null || file.fitsFileLimits(files)
-    val replacement =
-        if (file != null && file.original == null)
-            detail.fileContents?.find { it.path == file.path }
-        else null
+    val replacement = file?.replacementIn(detail)
     val connectionRequired =
         (draft as? WorkflowEdit.Rule)?.blockingConnection(detail, state.connections)
     val canSave =
         available &&
             state.issue?.failure != WorkflowWriteFailure.UncertainCreate &&
             when (draft) {
-                is WorkflowEdit.File -> draft.changed && pathError == null && fitsLimits
+                is WorkflowEdit.File ->
+                    draft.differsFrom(replacement) && pathError == null && fitsLimits
                 is WorkflowEdit.Instructions -> draft.canSave
                 is WorkflowEdit.Rule -> draft.canSave && connectionRequired == null
             }
@@ -212,6 +211,13 @@ internal sealed interface WorkflowEdit {
 
         override val changed
             get() = !readOnly && text != original
+
+        // An upload keeps its editable path even when it matches a confirmed file.
+        fun replacementIn(detail: WorkflowDetail?) =
+            if (original == null) detail?.fileContents?.find { it.path == path } else null
+
+        fun differsFrom(replacement: WorkflowDetailFileContentsItem?) =
+            changed && text != replacement?.content
 
         override fun toString() = "WorkflowFile(readOnly=$readOnly)"
     }

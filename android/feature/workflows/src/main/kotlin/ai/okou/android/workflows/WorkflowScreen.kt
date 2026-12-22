@@ -270,7 +270,7 @@ fun WorkflowDetailHost(
     fun exitEditor() {
         val current = model?.state?.value ?: return
         if (handoffPending || current.writing || current.editing !== editing) return
-        if (editing?.draft?.changed == true) discard = true else model.edit(null)
+        if (current.hasUnsavedEdits) discard = true else model.edit(null)
     }
     fun back() {
         when {
@@ -283,7 +283,7 @@ fun WorkflowDetailHost(
         handleSystemBack &&
             editing != null &&
             !waitingForDetail &&
-            !editing.draft.changed &&
+            !state.hasUnsavedEdits &&
             !state.writing &&
             !handoffPending
     LiveDestinationBackHandler(

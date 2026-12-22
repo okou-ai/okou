@@ -103,7 +103,11 @@ internal constructor(
         get() = editing != null
 
     val hasUnsavedEdits: Boolean
-        get() = editing?.draft?.changed == true
+        get() =
+            when (val draft = editor) {
+                is WorkflowEdit.File -> draft.differsFrom(draft.replacementIn(detail))
+                else -> draft?.changed == true
+            }
 
     internal val editor: WorkflowEdit?
         get() = editing?.draft

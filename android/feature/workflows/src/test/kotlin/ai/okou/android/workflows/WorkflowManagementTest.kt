@@ -352,6 +352,43 @@ internal class WorkflowManagementTest : WorkflowModelTestFixture() {
     }
 
     @Test
+    fun matchingUploadNeedsNeitherSaveNorDiscardUntilThePathOrTextDiffers() = workflowTest {
+        val existing = WorkflowDetailFileContentsItem("notes.txt", "one")
+        service.detail =
+            service.detail.copy(
+                files = listOf(WorkflowDetailFilesItem(existing.path, 3.0)),
+                fileContents = listOf(existing),
+            )
+        openWorkflow()
+        model.edit(WorkflowEdit.File(existing.path, existing.content))
+        val editing = ui.editing as WorkflowEditSession.File
+        fun checkChanges(expected: Boolean) {
+            val status = WorkflowEditStatus(ui, checkNotNull(ui.detail), editing.draft)
+            assertEquals(expected, status.canSave)
+            assertEquals(expected, ui.hasUnsavedEdits)
+        }
+
+        checkChanges(false)
+        val reads = service.detailReads
+        model.save(editing.draft, replacing = existing)
+        runCurrent()
+        assertEquals(reads, service.detailReads)
+        assertTrue(service.workflowUpdates.isEmpty())
+
+        editing.path.edit { replace(0, length, "copy.txt") }
+        checkChanges(true)
+        editing.path.edit { replace(0, length, existing.path) }
+        checkChanges(false)
+        editing.content.edit { replace(0, length, "two") }
+        checkChanges(true)
+        service.detail = service.detail.copy(fileContents = listOf(existing.copy(content = "two")))
+        reforeground()
+        checkChanges(false)
+        assertEquals("two", editing.content.text.toString())
+        assertNull(editing.draft.original)
+    }
+
+    @Test
     fun fileDraftSurvivesAnIncompleteReadAndAConcurrentRemoval() {
         val draft = WorkflowEdit.File("notes.txt", "unsaved", "one")
         val session = WorkflowEditSession.File(draft)
