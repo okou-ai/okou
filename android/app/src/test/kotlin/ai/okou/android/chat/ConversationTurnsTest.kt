@@ -526,6 +526,18 @@ class ConversationTurnsTest {
 
 class ConversationFollowupInsertionTest {
     @Test
+    fun aFollowupSkipsAnIdenticalArtifactTitleAndSelectsOnlyThePlainLine() {
+        val prompt = "Make a checklist"
+        val artifact = ComposerMentionTarget.Artifact(CHAT_EVENT, prompt)
+        val spans = listOf(ComposerInlineMention(0, prompt.length, artifact))
+        val first = insertConversationFollowup(prompt, prompt, spans)
+        assertEquals("$prompt\n$prompt", first.text)
+        val repeated = insertConversationFollowup(first.text, prompt, spans)
+        assertEquals(first.text, repeated.text)
+        assertEquals(TextRange(prompt.length + 1, first.text.length), repeated.selection)
+    }
+
+    @Test
     fun aSuggestionAppendsToTheDraftAndARepeatedTapSelectsAnExactLine() {
         val first = insertConversationFollowup("Make a checklist with timings", "Make a checklist")
         assertEquals("Make a checklist with timings\nMake a checklist", first.text)

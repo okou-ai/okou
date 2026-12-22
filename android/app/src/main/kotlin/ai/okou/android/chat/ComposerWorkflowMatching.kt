@@ -12,8 +12,12 @@ internal data class ComposerDraftText(val text: String, val selection: TextRange
 
 private val fuzzyParts = Regex("[0-9]+|[^0-9]")
 
-internal fun TextFieldState.activeWorkflowToken(): WorkflowToken? =
-    activeWorkflowToken(text, selection)
+internal fun TextFieldState.activeWorkflowToken(
+    mentions: List<ComposerInlineMention>,
+): WorkflowToken? =
+    activeWorkflowToken(text, selection)?.takeUnless {
+        mentions.overlaps(it.range.min, it.range.max)
+    }
 
 internal fun activeWorkflowToken(text: CharSequence, selection: TextRange): WorkflowToken? {
     if (!selection.collapsed) return null

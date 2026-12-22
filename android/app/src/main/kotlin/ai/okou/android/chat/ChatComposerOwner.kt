@@ -550,8 +550,11 @@ internal class ChatComposerOwner(
                     (it.target as? ComposerMentionTarget.Computer)?.deviceId == computer.deviceId
                 }
             } else {
+                val start = text.length - existing.length
                 existing.startsWith(command) &&
-                    (existing.length == command.length || existing[command.length].isWhitespace())
+                    (existing.length == command.length ||
+                        existing[command.length].isWhitespace()) &&
+                    !mentions.overlaps(start, start + command.length)
             }
         if (!alreadyPrefilled) {
             val updated = buildList {

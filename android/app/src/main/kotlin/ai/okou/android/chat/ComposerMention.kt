@@ -85,6 +85,10 @@ data class ComposerInlineMention(val start: Int, val end: Int, val target: Compo
     internal fun shiftedBy(delta: Int) = copy(start = start + delta, end = end + delta)
 }
 
+internal fun List<ComposerInlineMention>.overlaps(start: Int, end: Int): Boolean = any {
+    it.start < end && it.end > start
+}
+
 internal fun ComposerMentionTarget.displayToken(): String {
     val label = title.replace('\r', ' ').replace('\n', ' ')
     return when (this) {

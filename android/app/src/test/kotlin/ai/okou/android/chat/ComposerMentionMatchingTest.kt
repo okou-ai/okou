@@ -203,10 +203,19 @@ internal class ComposerMentionMatchingTest {
             assertNull(activeWorkflowToken(text, TextRange(text.length)))
         }
         assertNull(activeWorkflowToken("/draft", TextRange(1, 4)))
+        val field = TextFieldState("/draft", TextRange(6))
         assertEquals(
             WorkflowToken(TextRange(0, 6), "draft"),
-            TextFieldState("/draft", TextRange(6)).activeWorkflowToken(),
+            field.activeWorkflowToken(emptyList()),
         )
+        val skill =
+            ComposerMentionTarget.WorkspaceSkill(
+                CHAT_PROJECT,
+                "draft",
+                "draft/SKILL.md",
+                "workspace",
+            )
+        assertNull(field.activeWorkflowToken(listOf(ComposerInlineMention(0, 6, skill))))
         assertNull(activeWorkflowToken("/usr/bin", TextRange(2)))
     }
 

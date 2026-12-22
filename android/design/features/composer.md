@@ -143,7 +143,9 @@ Restore references in place in the message and in each quote note. Show
 artifacts and templates by their saved title, workspace files and folders as
 `@path`, and skills as `/name`. Use the [inline mention](#at-sign-mention-suggestions)
 highlight, selection and deletion behavior. A bound skill does not open workflow
-suggestions. Typing the same label as ordinary text does not select a resource.
+suggestions. When inserting a workflow command or follow-up, only matching
+plain text counts as already inserted. Keep any same-label reference intact.
+Typing the same label as ordinary text does not select a resource.
 
 Keep each reference tied to its original item, including the skill's scope and
 the template's settings, through edits around it, reopening and failed sends.

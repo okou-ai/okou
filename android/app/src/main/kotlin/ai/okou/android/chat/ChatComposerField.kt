@@ -629,11 +629,7 @@ internal fun ChatComposerField(
         else null
     val workflowToken =
         if (canSuggest && workflowCatalog != null && mentionToken == null)
-            activeInput.state.activeWorkflowToken()?.takeUnless { token ->
-                activeEffectiveMentions.any {
-                    it.start < token.range.max && it.end > token.range.min
-                }
-            }
+            activeInput.state.activeWorkflowToken(activeEffectiveMentions)
         else null
     var dismissedSuggestionInput by
         remember(target.key) { mutableStateOf<ComposerDraftPosition?>(null) }
@@ -731,11 +727,15 @@ internal fun ChatComposerField(
     }
     LaunchedEffect(compactToken, compactWorkflow) {
         if (compactToken != null && compactWorkflow == null) {
-            val current = latestActiveInput
+            val currentController = latestActiveController
+            currentController.synchronize()
+            val current = currentController.editor
             val position = current.draftPosition()
             if (
                 current.composition == null &&
-                    current.state.activeWorkflowToken() == compactToken &&
+                    current.state.activeWorkflowToken(
+                        currentController.committedMentions(model.uiState.value),
+                    ) == compactToken &&
                     position != dismissedSuggestionInput
             ) {
                 compactWorkflow = CompactSuggestionVisit(compactToken, position, imeVisible)
@@ -791,7 +791,8 @@ internal fun ChatComposerField(
         val currentController = latestActiveController
         currentController.synchronize()
         val editor = currentController.editor
-        if (token != null && editor.state.activeWorkflowToken() != token) return
+        val currentMentions = currentController.committedMentions(model.uiState.value)
+        if (token != null && editor.state.activeWorkflowToken(currentMentions) != token) return
         if (workflowCatalog?.state?.value?.snapshot?.matches(item) != true) {
             dismissSuggestions()
             return
@@ -802,7 +803,6 @@ internal fun ChatComposerField(
         dismissedSuggestionInput = ComposerDraftPosition(updated.text, updated.selection)
         if (updated.text != previousText) {
             val range = token?.range ?: TextRange(previousSelection.max)
-            val currentMentions = currentController.committedMentions(model.uiState.value)
             val shifted =
                 currentMentions.afterTextEdit(
                     range.min,
@@ -999,7 +999,7 @@ internal fun ChatComposerField(
         val editor = currentController.editor
         val previousText = editor.text
         val spans = currentController.committedMentions(model.uiState.value)
-        val updated = insertConversationFollowup(previousText, followup)
+        val updated = insertConversationFollowup(previousText, followup, spans)
         if (updated.text == previousText) {
             val snapped = snapMentionSelection(updated.selection, null, spans)
             editor.select(snapped)
@@ -1942,13 +1942,18 @@ private fun ComposerSuggestionSheet(
     }
 }
 
-internal fun insertConversationFollowup(text: String, prompt: String): ComposerDraftText {
+internal fun insertConversationFollowup(
+    text: String,
+    prompt: String,
+    mentions: List<ComposerInlineMention> = emptyList(),
+): ComposerDraftText {
     var start = text.indexOf(prompt)
     while (start in text.indices) {
         val end = start + prompt.length
         val wholeLines =
             (start == 0 || text[start - 1] == '\n') && (end == text.length || text[end] == '\n')
-        if (wholeLines) return ComposerDraftText(text, TextRange(start, end))
+        if (wholeLines && !mentions.overlaps(start, end))
+            return ComposerDraftText(text, TextRange(start, end))
         start = text.indexOf(prompt, start + 1)
     }
     val separator = if (text.isEmpty() || text.endsWith('\n')) "" else "\n"

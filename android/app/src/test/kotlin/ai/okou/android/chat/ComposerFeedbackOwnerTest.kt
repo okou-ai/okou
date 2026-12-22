@@ -253,6 +253,24 @@ internal class ComposerFeedbackOwnerTest : ChatComposerModelTestFixture() {
     }
 
     @Test
+    fun workflowPrefillAddsOneEditableCommandBeforeASameNameSkill() = check { service, _, create ->
+        val remote = ServerDraftTarget()
+        val skill =
+            """{"type":"workspace_skill","workspaceId":"$CHAT_PROJECT","name":"review","path":"review/SKILL.md","scope":"workspace"}"""
+        val quote = """{"type":"feedback","quote":"Check","note":[]}"""
+        service.drafts[remote] = draftDoc("$skill,$quote")
+        val model = create(false, identity)
+        repeat(2) {
+            assertEquals(ComposerPrefillResult.Ready, model.prefillNew("/review "))
+            advanceUntilIdle()
+            assertEquals(
+                draftDoc("""{"type":"text","text":"/review "},$skill,$quote"""),
+                service.drafts[remote],
+            )
+        }
+    }
+
+    @Test
     fun rejectedTemplateOnlyFirstInputPreservesSelectionAndNewerEdits() =
         check { service, store, create ->
             val project = ComposerTarget(projectId = CHAT_PROJECT)
