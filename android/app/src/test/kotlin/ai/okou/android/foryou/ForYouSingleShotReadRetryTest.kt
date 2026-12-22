@@ -8,6 +8,7 @@ import ai.okou.android.TestChatComposerService
 import ai.okou.android.TestChatService
 import ai.okou.android.TestOkouApplication
 import ai.okou.android.api.ApiFailure
+import ai.okou.android.api.RequiredUpdate
 import ai.okou.android.api.generated.ChatEvents
 import ai.okou.android.api.generated.ChatSnapshot
 import ai.okou.android.api.generated.ChatThreadMetadata
@@ -38,6 +39,10 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -55,16 +60,25 @@ class ForYouSingleShotReadRetryTest {
     private val json = Json { ignoreUnknownKeys = true }
 
     private class Service : ForYouService {
+        var unreadRead: suspend () -> Long = { 0L }
         var cardsRead: suspend () -> ForYouCards = { ForYouCards(emptyList()) }
         var sourceRead: suspend (String) -> ChatThreadMetadata? = { null }
         var mark: suspend (String) -> Unit = {}
         var feedbackWrite: suspend (ForYouFeedbackRequest) -> Unit = {}
+        var unreadAttempts = 0
+        var cardAttempts = 0
         val sourceAttempts = mutableMapOf<String, Int>()
         val consumedOptions = mutableListOf<Pair<String, String?>>()
 
-        override suspend fun unreadCount(): Long = 0L
+        override suspend fun unreadCount(): Long {
+            unreadAttempts++
+            return unreadRead()
+        }
 
-        override suspend fun cards(): ForYouCards = cardsRead()
+        override suspend fun cards(): ForYouCards {
+            cardAttempts++
+            return cardsRead()
+        }
 
         override suspend fun markRead(id: String) = mark(id)
 
@@ -190,7 +204,11 @@ class ForYouSingleShotReadRetryTest {
     private fun draftJson(sourceThreadId: String) =
         """{"draftUserMessage":{"version":1,"parts":[{"type":"chat_thread","threadId":"$sourceThreadId"}]},"draftAttachments":null}"""
 
-    private fun check(block: suspend TestScope.(Service, ForYouModel) -> Unit) = runTest {
+    private fun check(
+        authorized: () -> Boolean = { true },
+        sessionFailure: (Exception) -> Unit = {},
+        block: suspend TestScope.(Service, ForYouModel) -> Unit,
+    ) = runTest {
         val dispatcher = StandardTestDispatcher(testScheduler)
         Dispatchers.setMain(dispatcher)
         val context = ApplicationProvider.getApplicationContext<TestOkouApplication>()
@@ -238,9 +256,14 @@ class ForYouSingleShotReadRetryTest {
                     )
                     .also { store.put("composer", it) }
             val model =
-                ForYouModel(service, chats, CompletableDeferred(composer), { true }, {}).also {
-                    store.put("for-you", it)
-                }
+                ForYouModel(
+                        service,
+                        chats,
+                        CompletableDeferred(composer),
+                        authorized,
+                        sessionFailure,
+                    )
+                    .also { store.put("for-you", it) }
             block(service, model)
         } finally {
             try {
@@ -312,4 +335,166 @@ class ForYouSingleShotReadRetryTest {
             assertEquals(listOf(FIRST_SUGGESTION to "continue"), service.consumedOptions)
             assertTrue(model.state.value.cards.orEmpty().isEmpty())
         }
+
+    @Test
+    fun authorizationLossClearsUnreadAndDirtyLoopsAndUnifiesColdAndWarm403() {
+        val sessionFailures = mutableListOf<Exception>()
+        check(sessionFailure = sessionFailures::add) { service, model ->
+            service.unreadRead = { 3L }
+            service.cardsRead = { throw ApiFailure.Http(403, null, null, null) }
+            model.foreground(true)
+            model.visible(true)
+            runCurrent()
+            assertNull(model.state.value.cards)
+            assertTrue(model.state.value.readFailed)
+            assertEquals(0L, model.state.value.unreadCount)
+            assertNull(model.state.value.refreshFailure)
+            assertNull(model.state.value.initialReadStartedAt)
+
+            service.cardsRead = { cards(suggestion("live"), suggestion("other")) }
+            model.foreground(false)
+            model.foreground(true)
+            runCurrent()
+            assertEquals(3L, model.state.value.unreadCount)
+            assertEquals(2, model.state.value.cards?.size)
+            assertFalse(model.state.value.readFailed)
+
+            val heldDeck = CompletableDeferred<ForYouCards>()
+            service.cardAttempts = 0
+            service.cardsRead = { heldDeck.await() }
+            model.load()
+            runCurrent()
+            model.load()
+            val _ = heldDeck.completeExceptionally(ApiFailure.Http(403, null, null, null))
+            runCurrent()
+            assertEquals(1, service.cardAttempts)
+            assertNull(model.state.value.cards)
+            assertTrue(model.state.value.readFailed)
+            assertEquals(0L, model.state.value.unreadCount)
+            assertNull(model.state.value.refreshFailure)
+            assertTrue(sessionFailures.isEmpty())
+
+            service.unreadRead = { 4L }
+            service.cardsRead = { cards(suggestion("live"), suggestion("other")) }
+            model.foreground(false)
+            model.foreground(true)
+            runCurrent()
+            assertEquals(4L, model.state.value.unreadCount)
+
+            val heldSummary = CompletableDeferred<Long>()
+            service.unreadAttempts = 0
+            service.unreadRead = { heldSummary.await() }
+            model.shown("live")
+            runCurrent()
+            model.selectPage("live", "other")
+            model.shown("other")
+            runCurrent()
+            val _ = heldSummary.completeExceptionally(ApiFailure.Http(403, null, null, null))
+            runCurrent()
+            assertEquals(1, service.unreadAttempts)
+            assertEquals(0L, model.state.value.unreadCount)
+
+            service.unreadRead = { 2L }
+            model.foreground(false)
+            model.foreground(true)
+            runCurrent()
+            assertEquals(2L, model.state.value.unreadCount)
+            val heldSession = CompletableDeferred<ForYouCards>()
+            service.cardAttempts = 0
+            service.cardsRead = { heldSession.await() }
+            model.load()
+            runCurrent()
+            model.load()
+            val _ =
+                heldSession.completeExceptionally(
+                    ApiFailure.UpdateRequired(RequiredUpdate("2.0.0")),
+                )
+            runCurrent()
+            assertEquals(1, service.cardAttempts)
+            assertEquals(1, sessionFailures.size)
+            assertNull(model.state.value.cards)
+            assertTrue(model.state.value.readFailed)
+            assertEquals(0L, model.state.value.unreadCount)
+        }
+    }
+
+    @Test
+    fun deckDirtySuppressesColdAndWarmNonTerminalFailuresUntilTrailingReadSettles() =
+        check { service, model ->
+            val firstCold = CompletableDeferred<ForYouCards>()
+            val secondCold = CompletableDeferred<ForYouCards>()
+            service.cardsRead = {
+                if (service.cardAttempts == 1) firstCold.await() else secondCold.await()
+            }
+            model.foreground(true)
+            model.visible(true)
+            runCurrent()
+            val startedAt = checkNotNull(model.state.value.initialReadStartedAt)
+            model.load()
+            val _ = firstCold.completeExceptionally(ApiFailure.Http(400, null, null, null))
+            runCurrent()
+            assertEquals(2, service.cardAttempts)
+            assertFalse(model.state.value.readFailed)
+            assertNull(model.state.value.cards)
+            assertSame(startedAt, model.state.value.initialReadStartedAt)
+
+            val _ = secondCold.complete(cards(suggestion("live")))
+            runCurrent()
+            assertEquals(listOf("live"), model.state.value.cards?.map { it.id })
+            assertFalse(model.state.value.readFailed)
+            assertNull(model.state.value.initialReadStartedAt)
+
+            val firstWarm = CompletableDeferred<ForYouCards>()
+            val secondWarm = CompletableDeferred<ForYouCards>()
+            service.cardAttempts = 0
+            service.cardsRead = {
+                if (service.cardAttempts == 1) firstWarm.await() else secondWarm.await()
+            }
+            model.load()
+            runCurrent()
+            model.load()
+            val _ = firstWarm.completeExceptionally(ApiFailure.Http(400, null, null, null))
+            runCurrent()
+            assertEquals(2, service.cardAttempts)
+            assertNull(model.state.value.refreshFailure)
+            assertEquals(listOf("live"), model.state.value.cards?.map { it.id })
+
+            val _ = secondWarm.complete(cards(suggestion("next")))
+            runCurrent()
+            assertEquals(listOf("next"), model.state.value.cards?.map { it.id })
+            assertNull(model.state.value.refreshFailure)
+
+            service.cardsRead = { throw ApiFailure.Http(400, null, null, null) }
+            model.load()
+            runCurrent()
+            assertNotNull(model.state.value.refreshFailure)
+        }
+
+    @Test
+    fun deck403WhileHiddenEvictsWarmCardsAndCancelsPassiveSourceChecks() = check { service, model ->
+        service.unreadRead = { 2L }
+        service.cardsRead = { cards(suggestion("live")) }
+        val heldSource = CompletableDeferred<ChatThreadMetadata?>()
+        service.sourceRead = { heldSource.await() }
+        model.foreground(true)
+        model.visible(true)
+        runCurrent()
+        model.checkSource("option-a")
+        runCurrent()
+
+        val heldDeck = CompletableDeferred<ForYouCards>()
+        service.cardsRead = { heldDeck.await() }
+        model.load()
+        runCurrent()
+        model.visible(false)
+        val _ = heldDeck.completeExceptionally(ApiFailure.Http(403, null, null, null))
+        runCurrent()
+        assertNull(model.state.value.cards)
+        assertTrue(model.state.value.readFailed)
+        assertEquals(0L, model.state.value.unreadCount)
+
+        val _ = heldSource.complete(ChatThreadMetadata("option-a", "Stale title"))
+        runCurrent()
+        assertTrue(model.state.value.sourceTitles.isEmpty())
+    }
 }

@@ -8,6 +8,7 @@ import ai.okou.android.api.generated.ForYouConsumeRequest
 import ai.okou.android.api.generated.ForYouFeedbackRequest
 import ai.okou.android.api.generated.ForYouFeedbackRequestKind
 import ai.okou.android.api.generated.ForYouReceiptSnapshot
+import ai.okou.android.api.isAuthorizationLostFailure
 import ai.okou.android.api.isWorkspaceSessionFailure
 import ai.okou.android.api.readWithBoundedRetry
 import ai.okou.android.api.retryBoundedRead
@@ -25,6 +26,7 @@ import androidx.lifecycle.viewModelScope
 import java.util.UUID
 import kotlin.time.TimeMark
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
@@ -123,6 +125,8 @@ internal constructor(
         foreground = value
         if (value) refresh()
         else {
+            summaryDirty = false
+            deckDirty = false
             summary?.cancel()
             summary = null
             deck?.cancel()
@@ -156,24 +160,38 @@ internal constructor(
             summaryDirty = true
             return
         }
-        summary = viewModelScope.launch {
-            do {
-                summaryDirty = false
+        val job =
+            viewModelScope.launch(start = CoroutineStart.LAZY) {
+                val owner = currentCoroutineContext()[Job]
                 try {
-                    composerReady.await()
-                    val unread =
-                        readWithBoundedRetry({ foreground && authorized() }) {
-                            service.unreadCount()
+                    do {
+                        summaryDirty = false
+                        try {
+                            composerReady.await()
+                            val unread =
+                                readWithBoundedRetry({ foreground && authorized() }) {
+                                    summaryDirty = false
+                                    service.unreadCount()
+                                }
+                            requireCurrent()
+                            mutable.update { it.copy(unreadCount = unread) }
+                        } catch (cancelled: CancellationException) {
+                            throw cancelled
+                        } catch (error: Exception) {
+                            if (error.isAuthorizationLostFailure()) {
+                                summaryDirty = false
+                                deckDirty = false
+                                mutable.update { it.copy(unreadCount = 0) }
+                            }
+                            report(error)
                         }
-                    requireCurrent()
-                    mutable.update { it.copy(unreadCount = unread) }
-                } catch (cancelled: CancellationException) {
-                    throw cancelled
-                } catch (error: Exception) {
-                    report(error)
+                    } while (summaryDirty && foreground && authorized())
+                } finally {
+                    if (summary === owner) summary = null
                 }
-            } while (summaryDirty && foreground && authorized())
-        }
+            }
+        summary = job
+        job.start()
     }
 
     internal fun load() {
@@ -182,70 +200,102 @@ internal constructor(
             deckDirty = true
             return
         }
-        deck = viewModelScope.launch {
-            do {
-                deckDirty = false
-                readDeck()
-            } while (deckDirty && canReadDeck())
-        }
+        val job =
+            viewModelScope.launch(start = CoroutineStart.LAZY) {
+                val owner = currentCoroutineContext()[Job]
+                var burstStartedAt: TimeMark? = null
+                try {
+                    do {
+                        deckDirty = false
+                        if (mutable.value.cards == null && burstStartedAt == null) {
+                            burstStartedAt = markContentReadStart()
+                            mutable.update {
+                                it.copy(readFailed = false, initialReadStartedAt = burstStartedAt)
+                            }
+                        } else if (mutable.value.readFailed) {
+                            mutable.update { it.copy(readFailed = false) }
+                        }
+                        readDeck()
+                        if (mutable.value.cards != null || mutable.value.readFailed) {
+                            burstStartedAt = null
+                        }
+                    } while (deckDirty && canReadDeck())
+                } finally {
+                    if (deck === owner) deck = null
+                    val started = burstStartedAt
+                    if (started != null) {
+                        mutable.update {
+                            if (it.initialReadStartedAt === started)
+                                it.copy(initialReadStartedAt = null)
+                            else it
+                        }
+                    }
+                }
+            }
+        deck = job
+        job.start()
     }
 
     private fun canReadDeck(): Boolean = foreground && visible && authorized()
 
     private suspend fun readDeck() {
-        val startedAt = if (mutable.value.cards == null) markContentReadStart() else null
-        mutable.update { it.copy(readFailed = false, initialReadStartedAt = startedAt) }
-        try {
-            // Cached inboxes can open this screen before the verified composer is available.
-            val composer = composerReady.await()
-            val error =
-                retryBoundedRead(::canReadDeck) {
-                    try {
-                        val page = service.cards()
-                        val snapshots = page.items.toMutableList()
-                        for (reminder in page.creditExpiryReminders.orEmpty()) {
-                            if (reminder.position !in 0L..snapshots.size.toLong())
-                                throw ApiFailure.IncompatibleResponse()
-                            snapshots.add(reminder.position.toInt(), reminder.item)
-                        }
-                        requireCurrent()
-                        // A lagging feed read can still offer an input we already confirmed.
-                        val entries = composer.uiState.value.journal?.entries.orEmpty()
-                        val cards = snapshots.mapNotNull { snapshot ->
-                            val card = snapshot.toForYouCard() ?: return@mapNotNull null
-                            val attempt = entries[ComposerTarget(suggestionId = card.id).key]
-                            card.takeUnless {
-                                attempt?.suggestionOption == "custom" && attempt.receipt != null
-                            }
-                        }
-                        acknowledgeSettledDirections(composer, page.receipts.orEmpty())
-                        mutable.value = pruneForDeck(cards).copy(refreshFailure = null)
-                        null
-                    } catch (cancelled: CancellationException) {
-                        throw cancelled
-                    } catch (error: Exception) {
-                        error
+        // Cached inboxes can open this screen before the verified composer is available.
+        val composer = composerReady.await()
+        val error =
+            retryBoundedRead(::canReadDeck) {
+                deckDirty = false
+                try {
+                    val page = service.cards()
+                    val snapshots = page.items.toMutableList()
+                    for (reminder in page.creditExpiryReminders.orEmpty()) {
+                        if (reminder.position !in 0L..snapshots.size.toLong())
+                            throw ApiFailure.IncompatibleResponse()
+                        snapshots.add(reminder.position.toInt(), reminder.item)
                     }
+                    requireCurrent()
+                    // A lagging feed read can still offer an input we already confirmed.
+                    val entries = composer.uiState.value.journal?.entries.orEmpty()
+                    val cards = snapshots.mapNotNull { snapshot ->
+                        val card = snapshot.toForYouCard() ?: return@mapNotNull null
+                        val attempt = entries[ComposerTarget(suggestionId = card.id).key]
+                        card.takeUnless {
+                            attempt?.suggestionOption == "custom" && attempt.receipt != null
+                        }
+                    }
+                    acknowledgeSettledDirections(composer, page.receipts.orEmpty())
+                    mutable.value = pruneForDeck(cards).copy(refreshFailure = null)
+                    null
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (error: Exception) {
+                    error
                 }
-            if (error != null && canReadDeck()) {
+            }
+        if (error != null) {
+            if (error.isAuthorizationLostFailure() && authorized()) {
+                summaryDirty = false
+                deckDirty = false
                 report(error)
+                sourceReads.values.toList().forEach(Job::cancel)
+                sourceReads.clear()
+                mutable.value =
+                    pruneForDeck(emptyList())
+                        .copy(
+                            cards = null,
+                            readFailed = true,
+                            unreadCount = 0,
+                            refreshFailure = null,
+                            initialReadStartedAt = null,
+                        )
+            } else if (canReadDeck() && !deckDirty) {
                 val state = mutable.value
                 mutable.value =
                     if (state.cards == null)
                         state.copy(readFailed = true, initialReadStartedAt = null)
-                    else if (error is ApiFailure.Http && error.status == 403)
-                        pruneForDeck(emptyList()).copy(unreadCount = 0, refreshFailure = null)
                     else
                         state.copy(
                             refreshFailure = FeedbackReceipt(R.string.for_you_read_failed),
                         )
-            }
-        } finally {
-            if (startedAt != null) {
-                mutable.update {
-                    if (it.initialReadStartedAt === startedAt) it.copy(initialReadStartedAt = null)
-                    else it
-                }
             }
         }
     }
@@ -691,7 +741,12 @@ internal constructor(
     }
 
     private fun report(error: Exception) {
-        if (authorized() && (error.isWorkspaceSessionFailure())) sessionFailure(error)
+        if (error.isWorkspaceSessionFailure()) {
+            summaryDirty = false
+            deckDirty = false
+            mutable.update { it.copy(unreadCount = 0) }
+            if (authorized()) sessionFailure(error)
+        }
     }
 
     private suspend fun requireCurrent() {

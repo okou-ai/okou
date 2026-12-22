@@ -19,6 +19,7 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
 /** One main-thread transaction owner per attached origin/user/workspace, shared by Activities. */
@@ -38,7 +39,7 @@ internal class PersonalInstructionsOwner(
         var retired = false
             private set
 
-        fun current() = !retired && authorized()
+        fun current() = !retired && scope.isActive && authorized()
 
         fun retire() {
             retired = true
@@ -57,6 +58,7 @@ internal class PersonalInstructionsOwner(
     private val connections = mutableSetOf<Connection>()
     private val openPanels = mutableSetOf<Connection>()
     private var operation: Operation? = null
+    private var pendingRefresh: Connection? = null
     private var restored = false
     private var journalPresent = false
     private var pendingJournal: Deferred<InstructionsCommit>? = null
@@ -65,6 +67,7 @@ internal class PersonalInstructionsOwner(
 
     fun attach(next: WorkspaceIdentity, connection: Connection) {
         if (identity != next) {
+            pendingRefresh = null
             store.forgetConfirmed(identity)
             connections.forEach(Connection::retire)
             openPanels.clear()
@@ -86,6 +89,7 @@ internal class PersonalInstructionsOwner(
     }
 
     fun evictConfirmed() {
+        pendingRefresh = null
         operation?.let(::interrupt)
         val state = mutable.value
         if (
@@ -220,6 +224,9 @@ internal class PersonalInstructionsOwner(
 
     fun closePanel(connection: Connection, clearFeedback: Boolean = false) {
         openPanels -= connection
+        if (pendingRefresh === connection || pendingRefresh?.current() == false) {
+            pendingRefresh = null
+        }
         if (
             clearFeedback &&
                 openPanels.none { it.current() } &&
@@ -231,15 +238,36 @@ internal class PersonalInstructionsOwner(
 
     fun refresh(connection: Connection) {
         val before = mutable.value
-        if (!connection.current() || before.busy) return
+        if (!connection.current()) return
+        if (before.busy) {
+            if (
+                before.request == InstructionsRequest.Reading ||
+                    before.request == InstructionsRequest.Refreshing
+            ) {
+                pendingRefresh = connection
+            }
+            return
+        }
+        pendingRefresh = null
+        startRefresh(connection, continuing = null)
+    }
+
+    private fun startRefresh(connection: Connection, continuing: PersonalInstructionsState?) {
+        val before = continuing ?: mutable.value
         started = true
         val op = Operation(connection, before)
         operation = op
         val background =
-            before.saved != null &&
-                (before.read == InstructionsRead.Ready ||
-                    before.read == InstructionsRead.RefreshFailed)
-        val initialReadStartedAt = if (background) null else markContentReadStart()
+            if (continuing != null && continuing.request == InstructionsRequest.Reading) {
+                store.freshConfirmed(identity) != null
+            } else {
+                before.saved != null &&
+                    (before.read == InstructionsRead.Ready ||
+                        before.read == InstructionsRead.RefreshFailed)
+            }
+        val initialReadStartedAt =
+            if (background) null
+            else continuing?.initialReadStartedAt ?: markContentReadStart(store.clock)
         mutable.value =
             before.copy(
                 request =
@@ -321,6 +349,7 @@ internal class PersonalInstructionsOwner(
         if (!connection.current() || !before.canSave) return
         val attempt =
             checkNotNull(before.draft).copy(base = checkNotNull(before.saved), attempted = true)
+        pendingRefresh = null
         val op = Operation(connection, before)
         val refresh = operation
         operation = op
@@ -420,6 +449,7 @@ internal class PersonalInstructionsOwner(
         requireCurrent(op)
         suspend fun attempt(): Exception? =
             try {
+                if (pendingRefresh === op.connection) pendingRefresh = null
                 val saved = op.connection.service.personalInstructions()
                 requireCurrent(op)
                 acceptRead(saved)
@@ -436,10 +466,17 @@ internal class PersonalInstructionsOwner(
 
     private fun failRead(op: Operation, error: Exception) {
         if (!current(op)) return
-        val state = mutable.value
         val status = (error as? ApiFailure.Http)?.status
         val unauthenticated = error.isUnauthenticatedFailure()
         val denied = status == 403 || status == 404
+        val sessionFailure = error.isWorkspaceSessionFailure()
+        if (sessionFailure || denied) {
+            pendingRefresh = null
+        } else if (pendingRefresh?.current() == true) {
+            finish(op)
+            return
+        }
+        val state = mutable.value
         val saved = if (unauthenticated || denied) null else state.saved
         val read =
             when {
@@ -476,7 +513,13 @@ internal class PersonalInstructionsOwner(
         val reading =
             state.request == InstructionsRequest.Reading ||
                 state.request == InstructionsRequest.Refreshing
+        val queued = if (reading) pendingRefresh else null
+        if (reading) pendingRefresh = null
         operation = null
+        if (queued != null && queued.current()) {
+            startRefresh(queued, continuing = state)
+            return
+        }
         val interruptedRead = interrupted && reading && state.read != InstructionsRead.Unavailable
         val next =
             state.copy(

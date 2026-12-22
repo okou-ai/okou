@@ -1,7 +1,7 @@
 package ai.okou.android.chat
 
 import ai.okou.android.api.ApiFailure
-import ai.okou.android.api.isAccessDeniedFailure
+import ai.okou.android.api.isAuthorizationLostFailure
 import ai.okou.android.api.isWorkspaceSessionFailure
 import ai.okou.android.api.readWithBoundedRetry
 import ai.okou.android.remotedevices.RemoteDeviceDuration
@@ -310,8 +310,7 @@ class RemoteDeviceActionModel(
                     }
                 } catch (failure: ApiFailure) {
                     ensureActive()
-                    clearCached =
-                        failure.isAccessDeniedFailure() || failure.isWorkspaceSessionFailure()
+                    clearCached = failure.isAuthorizationLostFailure()
                     if (clearCached) {
                         accessDenied = true
                         directoryReads.clearPending(Unit)
@@ -362,7 +361,7 @@ class RemoteDeviceActionModel(
                     .devices
                     .associateBy { it.id }
             } catch (failure: ApiFailure) {
-                if (failure.isAccessDeniedFailure() || failure.isWorkspaceSessionFailure()) {
+                if (failure.isAuthorizationLostFailure()) {
                     directoryReads.clearPending(Unit)
                     mutable.update { snapshot ->
                         if (epoch < snapshot.lastPublishedEpoch) return@update snapshot
@@ -444,9 +443,7 @@ class RemoteDeviceActionModel(
                         try {
                             refreshDirectoryNow()
                         } catch (readFailure: ApiFailure) {
-                            val clearCached =
-                                readFailure.isAccessDeniedFailure() ||
-                                    readFailure.isWorkspaceSessionFailure()
+                            val clearCached = readFailure.isAuthorizationLostFailure()
                             if (!clearCached) {
                                 if (directoryReads.hasJob(Unit) && hasVisibleRequest()) {
                                     directoryReads.requestPending(Unit)
