@@ -450,6 +450,164 @@ class CheckComposeEffectsTest(unittest.TestCase):
             self.assertEqual(5, len(findings))
             self.assertTrue(all("OkouOutlinedTextField" in item for item in findings))
 
+    def test_rejects_raw_actions_and_shared_api_bypasses_in_main_sources(self) -> None:
+        cases = (
+            ("Button(onClick = {}) {}", "OkouActionButton"),
+            ("FilledTonalButton(onClick = {}) {}", "OkouActionButton"),
+            ("ElevatedButton(onClick = {}) {}", "OkouActionButton"),
+            ("androidx.compose.material3.OutlinedButton(onClick = {}) {}", "OkouActionButton"),
+            ("TextButton /* click */ (onClick = {}) {}", "OkouActionButton"),
+            ("object : android.webkit.WebView(context) {}", "WebView"),
+            ("SnackbarDuration.Indefinite", "WorkspaceFeedbackTimeout"),
+            ("kotlinx.coroutines.runBlocking(Dispatchers.IO) {}", "runBlocking"),
+            ("Json { ignoreUnknownKeys = true }", "OkouJson"),
+            ("Json(OkouJson) { encodeDefaults = true }", "OkouJson"),
+            ("Json(from = getJson()) { encodeDefaults = true }", "OkouJson"),
+            ("Json(OkouJson, { encodeDefaults = true })", "OkouJson"),
+            ("Json(builderAction = { encodeDefaults = true })", "OkouJson"),
+            ("saved ?: Json { ignoreUnknownKeys = true }", "OkouJson"),
+            ("JSONObject(raw)", "org.json"),
+            ("org.json.JSONArray(raw)", "org.json"),
+            ("android.text.format.DateUtils.formatDateTime(ctx, time, flags)", "LocalActivityDates"),
+            ("DateUtils . getRelativeTimeSpanString(time)", "LocalActivityDates"),
+            ("kotlin.io.println(value)", "println"),
+            ('`TODO`("later")', "TODO"),
+            ("runCatching { Instant.parse(value) }.getOrNull()", "Instant.parseOrNull"),
+            ("runCatching {\n /* ISO */ kotlin.time.Instant . parse(value)\n}", "Instant.parseOrNull"),
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for expression, message in cases:
+                with self.subTest(expression=expression):
+                    self.write_source(
+                        root, "feature/tasks/src/main/kotlin/Screen.kt", f"fun example() =\n    {expression}"
+                    )
+                    findings = MODULE.violations(root)
+                    self.assertEqual(1, len(findings), findings)
+                    self.assertIn("Screen.kt:2:", findings[0])
+                    self.assertIn(message, findings[0])
+
+    def test_checks_template_expressions_but_not_their_literal_text(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            self.write_source(
+                root,
+                "app/src/main/kotlin/Message.kt",
+                'val label = "Hi ${name ?: TODO()}"\n'
+                'val date = """Parsed:\n'
+                '${runCatching { Instant.parse(s) }.getOrNull()}"""\n'
+                'val example = "Example: ${name.ifEmpty { "TODO()" }}"\n'
+                'val escaped = "\\${println(1)}"\n'
+                'val nested = "Result: ${values.map { "item ${JSONObject(it)}" }}"\n',
+            )
+            findings = MODULE.violations(root)
+            self.assertEqual(3, len(findings), findings)
+            for line, message in ((1, "TODO"), (3, "Instant.parseOrNull"), (6, "org.json")):
+                self.assertTrue(any(f"Message.kt:{line}:" in item and message in item for item in findings))
+
+    def test_observes_the_interpolation_prefix_of_each_string(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            self.write_source(
+                root,
+                "app/src/main/kotlin/Message.kt",
+                'val text = $$"${Thread.sleep(1)} $${Thread.sleep(2)}"\n'
+                'val raw = $$$"""${TODO()} $$${name.ifBlank { "TODO()" }}\n'
+                '$${WebView(context)} $$${println(value)}"""\n',
+            )
+            findings = MODULE.violations(root)
+            self.assertEqual(2, len(findings), findings)
+            self.assertTrue(any("Message.kt:1:" in item and "Thread.sleep" in item for item in findings))
+            self.assertTrue(any("Message.kt:3:" in item and "println" in item for item in findings))
+
+    def test_quoted_identifiers_do_not_hide_calls_or_expose_words_as_code(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            self.write_source(
+                root,
+                "app/src/main/kotlin/Example.kt",
+                "fun `example with runBlocking`() = Unit\n"
+                "fun `doesn't block`() { `TODO`() }\n",
+            )
+            findings = MODULE.violations(root)
+            self.assertEqual(1, len(findings), findings)
+            self.assertIn("Example.kt:2:", findings[0])
+            self.assertIn("TODO", findings[0])
+
+    def test_exceptions_are_scoped_to_the_exact_file_and_rule(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for module, file, source in (
+                ("core/ui", "WorkspaceFeedbackHost", "TextButton(onClick = {}) {}\nSnackbarDuration.Long"),
+                ("core/markdown", "chat/ConversationHtmlPreview", "WebView(context)"),
+                ("core/realtime", "chat/AblyRealtimeConnection", "runBlocking { work() }"),
+                ("core/network", "api/OkouJson", "Json { ignoreUnknownKeys = true }"),
+                ("app", "chat/ChatCacheStore", "Json { encodeDefaults = true }"),
+            ):
+                self.write_source(root, f"{module}/src/main/kotlin/ai/okou/android/{file}.kt", source)
+            self.assertEqual([], MODULE.violations(root))
+
+            self.write_source(
+                root,
+                "app/src/main/kotlin/ai/okou/android/WorkspaceFeedbackHost.kt",
+                "TextButton(onClick = {}) {}\nSnackbarDuration.Long",
+            )
+            self.write_source(
+                root,
+                "core/network/src/main/kotlin/ai/okou/android/api/OkouJson.kt",
+                "Json {}\nrunBlocking {}\nWebView(ctx)\nJSONObject()",
+            )
+            findings = MODULE.violations(root)
+            self.assertEqual(5, len(findings))
+            for message in ("OkouActionButton", "SnackbarDuration", "runBlocking", "WebView", "org.json"):
+                self.assertTrue(any(message in item for item in findings))
+
+    def test_distinguishes_aliased_calls_from_type_references(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            self.write_source(
+                root,
+                "app/src/main/kotlin/Screen.kt",
+                "import android.webkit.WebView as Browser\n"
+                "import kotlinx.serialization.json.Json as Codec\n"
+                "import androidx.compose.material3.Button as Action\n"
+                "fun show(view: Browser, json: Codec) {\n"
+                "    Action(onClick = {}) {}\n"
+                "    Browser(context)\n"
+                "    Codec { ignoreUnknownKeys = true }\n"
+                "}\n",
+            )
+            findings = MODULE.violations(root)
+            self.assertEqual(3, len(findings))
+            for line in (5, 6, 7):
+                self.assertTrue(any(f"Screen.kt:{line}:" in item for item in findings))
+
+    def test_allows_wrappers_type_references_normal_json_and_strict_parsing(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            self.write_source(
+                root,
+                "app/src/main/kotlin/Screen.kt",
+                "import android.webkit.WebView\n"
+                "import kotlinx.serialization.json.Json\n"
+                "fun codec(): Json { return OkouJson }\n"
+                "fun show(view: WebView) {\n"
+                "    val role = Role.Button\n"
+                "    OkouActionButton(label, onClick)\n"
+                "    IconButton(onClick = {}) {}\n"
+                "    Json.decodeFromString<Model>(raw)\n"
+                "    val format = Syntax.Json\n"
+                "    JsonObject(emptyMap())\n"
+                "    Instant.parse(value)\n"
+                "    runCatching { Instant.parseOrNull(value) }\n"
+                "    // WebView(ctx) TODO() println() runBlocking {}\n"
+                '    val label = "Button( SnackbarDuration Json { org.json.JSONArray"\n'
+                "}\n"
+                'enum class Syntax(val kind: String) { Json("json") }\n',
+            )
+            self.write_source(root, "app/src/test/kotlin/ScreenTest.kt", "runBlocking { println(1) }")
+            self.assertEqual([], MODULE.violations(root))
+
     def test_rejects_raw_filter_chip_outside_workspace_filter_row(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
