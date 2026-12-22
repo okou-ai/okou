@@ -47,6 +47,7 @@ export function projectArtifactDraft<T extends ComposerDraft>(draft: T): T {
 export function nativeArtifactTransforms(
   route: AppRoute,
   transform: ClientResponseTransform["transform"],
+  readerCapability?: ClientResponseTransform["readerCapability"],
 ): readonly ClientResponseTransform[] {
   return [
     {
@@ -55,6 +56,7 @@ export function nativeArtifactTransforms(
       path: route.path,
       status: 200,
       maxVersion: null,
+      ...(readerCapability && { readerCapability }),
       since: "#53066",
       transform,
     },

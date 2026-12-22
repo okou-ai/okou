@@ -253,6 +253,33 @@ final class ComposerRichDraftTests: XCTestCase {
     XCTAssertEqual(reopened.text, "Replacement draft")
   }
 
+  func testVisibleComposerRestoresAndEditsAnArtifactInARemoteQuote() async throws {
+    let artifact = MessageJSON.object([
+      "type": .string("artifact"), "artifactId": .string("40000000-0000-4000-8000-000000000072"),
+      "titleSnapshot": .string("Plan.pdf")
+    ])
+    let quote = MessageJSON.object([
+      "type": .string("feedback"), "quote": .string("Which plan?"), "note": .array([artifact])
+    ])
+    let server = DraftServer(remote: ComposerDraft(document: ChatDraftDocument(parts: [quote])))
+    let composer = server.composer()
+    defer { composer.close() }
+    var visibleNote: ChatDraftDocument?
+    let subscription = try composer.store.watch(composer.presentation) {
+      visibleNote = composer.editorBlocks.first(where: \.isFeedback)?.content
+    }
+    defer { try! subscription.cancel() }
+
+    await composer.synchronize()
+    XCTAssertEqual(visibleNote?.parts, [artifact])
+    let note = try XCTUnwrap(composer.editorBlocks.first(where: \.isFeedback))
+    let reply = MessageJSON.object(["type": .string("text"), "text": .string(" please")])
+    composer.editBlock(note.id, document: ChatDraftDocument(parts: [artifact, reply]))
+    await composer.synchronize()
+    let saved = try await server.readBack()
+    XCTAssertEqual(saved.draftUserMessage?.parts.first?["note"], .array([artifact, reply]))
+  }
+
   func testRichQuoteAndAttachmentsRoundTripRestartAndRemoteConflictChoice() async throws {
     let remote = try quotedRichDraft()
     let server = DraftServer(remote: remote)

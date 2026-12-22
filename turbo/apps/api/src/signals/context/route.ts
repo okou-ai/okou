@@ -198,6 +198,7 @@ export function honoSignalHandler(
       transforms: responseTransforms,
       client: context.req.header(CLIENT_TYPE_HEADER),
       version: context.req.header(CLIENT_VERSION_HEADER),
+      headers: context.req.raw.headers,
       method: contract.method,
       path: contract.path,
       status,
