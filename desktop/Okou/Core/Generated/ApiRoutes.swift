@@ -17,6 +17,22 @@ public struct ApiRoute: Equatable, Sendable {
 
 /// Routes the Desktop app calls. Path parameters are percent-encoded as single segments.
 public enum ApiRoutes {
+  /// Read one linked computer-use host with live presence
+  public static func computerUseHost(hostId: String) -> ApiRoute {
+    ApiRoute(
+      method: "GET",
+      path: "/api/computer-use/hosts/\(pathSegment(hostId))")
+  }
+
+  /// Issue an endpoint-bound Tunnel v3 ticket, target iroh relay hints, and a 24-hour relay auth
+  /// token
+  public static let nodeV3Connect = ApiRoute(method: "POST", path: "/api/node-tunnel/v3/connect")
+
+  /// Authorize one terminal or desktop on an authenticated QUIC session
+  public static let nodeV3AuthorizeStream = ApiRoute(
+    method: "POST", path: "/api/node-tunnel/v3/authorize-stream"
+  )
+
   /// Register a device host
   public static let nodeV3Register = ApiRoute(method: "POST", path: "/api/node-tunnel/v3/register")
 

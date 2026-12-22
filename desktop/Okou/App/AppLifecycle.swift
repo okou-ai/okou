@@ -13,8 +13,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTo
   private static let backgroundUpdateVersionKey = "desktopBackgroundUpdateRelaunchVersion"
   private var wordmarkView: NSImageView?
   private var modeSwitchControl: NSSegmentedControl?
+  private var modeSwitchModes: [WindowMode] = []
   private static let compactSize = NSSize(width: 640, height: 700)
-  private var logsSize = NSSize(width: 1024, height: 700)
+  private var expandedSize = NSSize(width: 1024, height: 700)
   private var window: NSWindow!
   private var model: DesktopModel!
   private var statusItem: NSStatusItem!
@@ -30,6 +31,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTo
     "Check for Updates...", action: #selector(checkForUpdates), enabled: false)
   private lazy var settingsItem = item("Settings...", action: #selector(showSettings), key: ",")
   private lazy var statusViewItem = item("Status", action: #selector(showStatus), key: "1")
+  private lazy var computersViewItem = item("Computers", action: #selector(showComputers), key: "4")
   private lazy var logsViewItem = item("Logs", action: #selector(showLogs), key: "2")
   private lazy var settingsViewItem = item("Settings", action: #selector(showSettings), key: "3")
   private lazy var mainMenu = makeMainMenu()
@@ -302,18 +304,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTo
     willBeInsertedIntoToolbar flag: Bool
   ) -> NSToolbarItem? {
     if itemIdentifier == Self.modeSwitchItem {
-      let control = NSSegmentedControl(
-        labels: ["Status", "Logs", "Settings"],
-        trackingMode: .selectOne,
-        target: self,
-        action: #selector(modeSwitchChanged(_:)))
-      control.segmentStyle = .automatic
-      for segment in 0..<control.segmentCount { control.setWidth(72, forSegment: segment) }
-      control.selectedSegment = model?.windowMode.rawValue ?? WindowMode.status.rawValue
-      modeSwitchControl = control
       let item = NSToolbarItem(itemIdentifier: itemIdentifier)
       item.label = "View"
-      item.view = control
+      item.view = makeModeSwitch()
       return item
     }
     guard itemIdentifier == Self.wordmarkItem,
@@ -341,20 +334,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTo
     item.isBordered = false
     return item
   }
-  private func syncWindowSize(showingLogs: Bool) {
-    guard window.styleMask.contains(.resizable) != showingLogs else { return }
+  private func syncWindowSize(expanded: Bool) {
+    guard window.styleMask.contains(.resizable) != expanded else { return }
 
     let previous = window.frame
-    if showingLogs {
+    if expanded {
       window.styleMask.insert(.resizable)
       window.contentMinSize = NSSize(width: 840, height: 580)
     } else {
-      logsSize = previous.size
+      expandedSize = previous.size
       window.contentMinSize = .zero
       window.styleMask.remove(.resizable)
     }
 
-    fitWindow(showingLogs ? logsSize : Self.compactSize, relativeTo: previous)
+    fitWindow(expanded ? expandedSize : Self.compactSize, relativeTo: previous)
   }
   // Keep the centered tab control under the pointer unless the screen edge intervenes.
   private func fitWindow(_ requested: NSSize, relativeTo previous: NSRect) {
@@ -373,18 +366,40 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTo
     let frame = NSRect(origin: origin, size: size)
     if frame != window.frame { window.setFrame(frame, display: window.isVisible) }
   }
+  private func makeModeSwitch() -> NSSegmentedControl {
+    modeSwitchModes = model.windowModes
+    let control = NSSegmentedControl(
+      labels: modeSwitchModes.map(\.rawValue), trackingMode: .selectOne,
+      target: self, action: #selector(modeSwitchChanged(_:)))
+    control.segmentStyle = .automatic
+    for (index, mode) in modeSwitchModes.enumerated() {
+      control.setWidth(mode == .computers ? 96 : 72, forSegment: index)
+    }
+    modeSwitchControl = control
+    return control
+  }
   private func syncToolbarModeSwitch() {
     guard let toolbar = window?.toolbar, model != nil else { return }
-    let shouldShow = model.ready && !model.preparing && !model.compatibility.required
-    syncWindowSize(showingLogs: shouldShow && model.windowMode == .logs)
+    let shouldShow = model.canShow(.status)
+    syncWindowSize(expanded: shouldShow && [.logs, .computers].contains(model.windowMode))
     let existingIndex = toolbar.items.firstIndex { $0.itemIdentifier == Self.modeSwitchItem }
     if shouldShow {
-      if existingIndex == nil {
+      if let existingIndex {
+        if modeSwitchModes != model.windowModes {
+          toolbar.items[existingIndex].view = makeModeSwitch()
+        }
+      } else {
         toolbar.insertItem(withItemIdentifier: Self.modeSwitchItem, at: toolbar.items.count)
         toolbar.insertItem(withItemIdentifier: .flexibleSpace, at: toolbar.items.count)
       }
-      if modeSwitchControl?.selectedSegment != model.windowMode.rawValue {
-        modeSwitchControl?.selectedSegment = model.windowMode.rawValue
+      guard let control = modeSwitchControl else { return }
+      for (index, mode) in modeSwitchModes.enumerated() {
+        control.setEnabled(model.canShow(mode), forSegment: index)
+      }
+      if let index = modeSwitchModes.firstIndex(of: model.windowMode),
+        control.selectedSegment != index
+      {
+        control.selectedSegment = index
       }
     } else if let existingIndex {
       toolbar.removeItem(at: existingIndex)
@@ -607,16 +622,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTo
     if model.canCheckForUpdates != canCheckForUpdates {
       model.canCheckForUpdates = canCheckForUpdates
     }
-    let modeSwitchEnabled = model.ready && !model.preparing && !model.compatibility.required
     let viewItems: [(NSMenuItem, WindowMode)] = [
-      (statusViewItem, .status), (logsViewItem, .logs), (settingsViewItem, .settings),
+      (statusViewItem, .status), (computersViewItem, .computers),
+      (logsViewItem, .logs), (settingsViewItem, .settings),
     ]
+    computersViewItem.isHidden = !model.computersAvailable
     for (menuItem, mode) in viewItems {
-      if menuItem.isEnabled != modeSwitchEnabled { menuItem.isEnabled = modeSwitchEnabled }
+      let enabled = model.canShow(mode)
+      if menuItem.isEnabled != enabled { menuItem.isEnabled = enabled }
       let state: NSControl.StateValue = model.windowMode == mode ? .on : .off
       if menuItem.state != state { menuItem.state = state }
     }
-    if settingsItem.isEnabled != modeSwitchEnabled { settingsItem.isEnabled = modeSwitchEnabled }
+    let settingsEnabled = model.canShow(.settings)
+    if settingsItem.isEnabled != settingsEnabled { settingsItem.isEnabled = settingsEnabled }
     // Replacing the main menu makes AppKit re-read input sources for its shortcuts.
     // Permission changes only need to update the existing menu items.
     if NSApplication.shared.mainMenu !== main {
@@ -650,6 +668,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTo
     let viewMenu = NSMenu(title: "View")
     viewMenu.autoenablesItems = false
     viewMenu.addItem(statusViewItem)
+    viewMenu.addItem(computersViewItem)
     viewMenu.addItem(logsViewItem)
     viewMenu.addItem(settingsViewItem)
     let view = NSMenuItem(title: "View", action: nil, keyEquivalent: "")
@@ -677,11 +696,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTo
   }
 
   @objc private func modeSwitchChanged(_ sender: NSSegmentedControl) {
-    guard let mode = WindowMode(rawValue: sender.selectedSegment) else { return }
-    model.setWindowMode(mode)
+    guard sender === modeSwitchControl, modeSwitchModes.indices.contains(sender.selectedSegment)
+    else { return }
+    model.setWindowMode(modeSwitchModes[sender.selectedSegment])
   }
   @objc private func showStatus() {
     model.setWindowMode(.status)
+    showWindow()
+  }
+  @objc private func showComputers() {
+    guard model.canShow(.computers) else { return }
+    model.setWindowMode(.computers)
     showWindow()
   }
   @objc private func showLogs() {

@@ -1,10 +1,12 @@
 import { authContract } from "../contracts/auth";
 import {
+  computerUseHostsContract,
   computerUseSessionHostsContract,
   deviceNodeContract,
 } from "../contracts/computer-use";
 import { desktopUpdatesContract } from "../contracts/desktop-updates";
 import { featureSwitchesContract } from "../contracts/feature-switches";
+import { nodeTunnelContract } from "../contracts/node-tunnel";
 import { orgContract } from "../contracts/org-routes";
 import { personalModelProvidersMainContract } from "../contracts/personal-model-providers";
 import { platformRealtimeTokenContract } from "../contracts/realtime";
@@ -27,6 +29,13 @@ export interface SwiftRouteBinding {
  * become functions.
  */
 export const swiftRouteBindings = [
+  { swiftName: "computerUseHost", route: computerUseHostsContract.get },
+  { swiftName: "nodeV3Connect", route: nodeTunnelContract.connectV3 },
+  {
+    swiftName: "nodeV3AuthorizeStream",
+    route: nodeTunnelContract.authorizeStream,
+  },
+
   { swiftName: "nodeV3Register", route: deviceNodeContract.register },
   { swiftName: "nodeV3State", route: deviceNodeContract.state },
   { swiftName: "nodeV3RealtimeToken", route: deviceNodeContract.realtimeToken },

@@ -1,9 +1,47 @@
 import CoreGraphics
 import XCTest
 
+@testable import OkouCore
 @testable import ScreenClipboard
 
 final class ScreenInputTests: XCTestCase {
+  @MainActor
+  func testViewerShortcutsArriveAsNativeCommandCombinations() async throws {
+    @MainActor final class Receiver {
+      var events: [CGEvent] = []
+      lazy var input = Input(
+        bounds: CGRect(x: 0, y: 0, width: 800, height: 600), width: 800, height: 600,
+        doubleClickInterval: 0.4, deliver: { [weak self] in self?.events.append($0) })
+
+      func receive(_ data: Data) {
+        // The node translates OKS2 command 2 to the helper's K command.
+        guard data.count.isMultiple(of: 6) else { return XCTFail("Incomplete key packet") }
+        for offset in stride(from: 0, to: data.count, by: 6) {
+          XCTAssertEqual(data[offset], 2)
+          let symbol = data[(offset + 2)..<(offset + 6)].reduce(0) { $0 << 8 | Int($1) }
+          input.apply("K \(data[offset + 1]) \(symbol)")
+        }
+      }
+    }
+
+    let receiver = Receiver()
+    let viewer = ComputerInput(
+      format: DesktopFormat(width: 800, height: 600, codec: 1, pixelScroll: true),
+      control: true, write: { await receiver.receive($0) },
+      disconnected: { XCTFail("Unexpected disconnect") })
+    viewer.present()
+    viewer.shortcut(.switchApp)
+    viewer.shortcut(.spotlight)
+    await viewer.flush()
+    XCTAssertEqual(receiver.events.map { $0.getIntegerValueField(.keyboardEventKeycode) },
+      [55, 48, 48, 55, 55, 49, 49, 55])
+    XCTAssertEqual(receiver.events.map { $0.flags.contains(.maskCommand) },
+      [true, true, true, false, true, true, true, false])
+    XCTAssertEqual(receiver.events.filter {
+      $0.getIntegerValueField(.keyboardEventKeycode) != 55
+    }.map(\.type), [.keyDown, .keyUp, .keyDown, .keyUp])
+  }
+
   func testRepeatedPointerClicksSetAppKitClickCountOnBothEdges() {
     var events: [CGEvent] = []
     let input = Input(

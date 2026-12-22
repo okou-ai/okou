@@ -13,6 +13,36 @@ control the main display through ScreenCaptureKit. Go offline or revoke either
 system permission to stop native access.
 The bundled `okou-screen` helper uses VideoToolbox HEVC or H.264 and CGEvent input.
 
+### Connect to another computer
+
+The `desktopComputers` Lab switch enables the viewer by default in staff
+workspaces. After changing the switch, bring Desktop back to the foreground
+to refresh it. Turning it off closes the viewer and hides the tab and its
+menu shortcut. Hosting on this Mac is independent of the switch.
+
+After signing in and selecting a workspace, open **Computers** (⌘4) and
+select an owned or shared computer. You can connect without going online
+as a host or enabling Screen Recording on this Mac. **View only**
+starts the live preview without sending input. **Take control** enables the
+mouse and keyboard after the first decoded frame. Press Escape to return to
+view-only mode. Disconnect or close the viewer to end the stream. Opening
+a different computer replaces the current session. Terminal opens in the
+browser with the selected connection.
+
+While the viewer has keyboard focus, **System shortcuts** routes ⌘Tab and
+⌘Space individually. Disable either shortcut to keep it local. The toolbar
+buttons can still send each combination once if macOS blocks interception.
+⌘W and ⌘Q stay local. Input is released on focus loss or display changes.
+These actions do not change agent grants or pause or resume a running task.
+
+The viewer uses the bundled node's private iroh mux and a separate single-use
+desktop grant. The session never stores screen images on disk. Display switching
+requires host support. The viewer requests up to 1080p H.264 or HEVC.
+
+For protected PR previews, the development app accepts the test environment's
+`OKOU_PREVIEW_API_BYPASS` at launch. It is used only for API requests to the
+configured preview host. Never bundle the value or pass it in arguments.
+
 ## Okou Chrome Extension
 
 1. Install Desktop in Applications, sign in, grant Screen Recording and
