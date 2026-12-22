@@ -32,10 +32,13 @@ function mailboxLookupNote(mcpOnly: boolean, activeInput?: ActiveEmailInput) {
   }
   return [
     mcpOnly
-      ? "- Only for missing context, check `okou mcp list --json` for Gmail or `okou mail list` for Outlook. For a ready Outlook mailbox, read the `outlook-mail` skill first."
-      : "- Only for missing context, check `okou mail list` for a ready mailbox. Read its `gmail` or `outlook-mail` skill before use.",
+      ? "- Only for missing context, check `okou mcp list --json` for Gmail or `okou mail list` for Outlook."
+      : "- Only for missing context, check `okou mail list` for a ready mailbox.",
     MAILBOX_HISTORY_RULES,
-    ...(mcpOnly ? [GMAIL_MCP_GUIDANCE] : []),
+    mcpOnly
+      ? GMAIL_MCP_GUIDANCE
+      : "- For a ready Gmail mailbox, read the `gmail` skill. Search with `rfc822msgid:` followed by the RFC Message-ID. Verify the `Message-ID` header before using `threadId`.",
+    '- For a ready Outlook mailbox, use `GET https://graph.microsoft.com/v1.0/me/messages` with a URL-encoded `$filter` on `internetMessageId`. Use the matched `conversationId` for history. Include `Authorization: Bearer $OUTLOOK_MAIL_TOKEN`, `X-Okou-Connector-Intent: outlook-mail` and `Prefer: IdType="ImmutableId"` on each Outlook Mail request to Graph.',
   ].join("\n");
 }
 

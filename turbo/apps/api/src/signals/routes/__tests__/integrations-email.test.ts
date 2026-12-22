@@ -3920,6 +3920,7 @@ describe("Email integration runs", () => {
       expect(runContext).not.toContain(login.connectionId);
       expect(runContext).toContain("okou mail list");
       expect(runContext).toContain("single exact match for the RFC Message-ID");
+      expect(runContext).toContain("rfc822msgid:");
     },
   );
 
@@ -3968,6 +3969,8 @@ describe("Email integration runs", () => {
       expect(runContext).toContain("okou mcp list --json");
       expect(runContext).not.toContain("GMAIL_TOKEN");
       expect(runContext).toContain("Gmail MCP");
+      expect(runContext).toContain("search_threads");
+      expect(runContext).toContain("X-Okou-Connector-Intent: outlook-mail");
       expect(execution.platformEnvironment.OKOU_WORKSPACE_MCP_ONLY).toBe("1");
 
       await harness.deliverInboundEmail({
@@ -4024,6 +4027,10 @@ describe("Email integration runs", () => {
       expect(runContext).not.toContain(mailboxEmail);
       expect(runContext).not.toContain("Outlook Sender");
       expect(runContext).toContain("okou mail list");
+      expect(runContext).toContain("X-Okou-Connector-Intent: outlook-mail");
+      expect(runContext).toContain('Prefer: IdType="ImmutableId"');
+      expect(runContext).toContain("internetMessageId");
+      expect(runContext).toContain("conversationId");
     },
   );
 });
