@@ -165,6 +165,20 @@ public enum ChatExecutionState: String, Equatable, Sendable {
 }
 
 public struct ChatHistory: Equatable, Sendable {
+  /// The final terminal in event order and the time covered by that prefix.
+  public struct ReadBoundary: Equatable, Sendable {
+    public let eventID: String
+    public let watermark: Date
+
+    init?(terminals: [ChatEvent]) {
+      guard let last = terminals.last, let latest = terminals.lazy.map(\.createdAt).max() else {
+        return nil
+      }
+      eventID = last.id
+      watermark = latest
+    }
+  }
+
   public let messages: [ChatMessage]
   public let workSections: [ChatWorkSection]
   public private(set) var executionState: ChatExecutionState
@@ -173,7 +187,7 @@ public struct ChatHistory: Equatable, Sendable {
   public private(set) var activityRunID: String?
   public private(set) var queuedEventIDs: [String]
   public var persistedEventIDs: Set<String> = []
-  public let latestRunFinishAt: Date?
+  public let readBoundary: ReadBoundary?
   public let latestFailureID: String?
   public let retiredFailureIDs: Set<String>
   public let completion: ChatRunCompletion?
@@ -191,7 +205,7 @@ public struct ChatHistory: Equatable, Sendable {
     queuedEventIDs: [String],
     persistedEventIDs: Set<String> = [],
     workSections: [ChatWorkSection] = [],
-    latestRunFinishAt: Date? = nil,
+    readBoundary: ReadBoundary? = nil,
     latestFailureID: String? = nil,
     retiredFailureIDs: Set<String> = [],
     completion: ChatRunCompletion? = nil,
@@ -201,7 +215,7 @@ public struct ChatHistory: Equatable, Sendable {
   ) {
     self.messages = messages
     self.workSections = workSections
-    self.latestRunFinishAt = latestRunFinishAt
+    self.readBoundary = readBoundary
     self.latestFailureID = latestFailureID
     self.retiredFailureIDs = retiredFailureIDs
     self.completion = completion

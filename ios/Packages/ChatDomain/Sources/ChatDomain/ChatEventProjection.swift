@@ -3,7 +3,8 @@ import Foundation
 public enum ChatEventProjection {
   public static func history(rows: [ChatEvent]) throws -> ChatHistory {
     let revoked = Set(rows.compactMap(\.revokesEventId))
-    let terminated = Set(rows.filter { $0.eventType.isTerminal }.compactMap(\.runId))
+    let terminals = rows.filter { $0.eventType.isTerminal }
+    let terminated = Set(terminals.compactMap(\.runId))
     let interrupted = Set(rows.filter { $0.eventType == .controlInterrupt }.compactMap(\.runId))
     let activeRuns = Set(
       rows.filter {
@@ -43,7 +44,7 @@ public enum ChatEventProjection {
     } else if !queuedInputs.isEmpty {
       state = .queued
     } else {
-      switch rows.last(where: { $0.eventType.isTerminal })?.eventType {
+      switch terminals.last?.eventType {
       case .runCompleted: state = .completed
       case .runFailed: state = .failed
       case .runCancelled: state = .cancelled
@@ -58,7 +59,7 @@ public enum ChatEventProjection {
       activityRunID: state == .running ? orderedRuns.last(where: activeRuns.contains) : nil,
       latestRunID: orderedRuns.last, queuedEventIDs: queuedInputs,
       persistedEventIDs: Set(rows.map(\.id)), workSections: work.sections,
-      latestRunFinishAt: rows.filter { $0.eventType.isTerminal }.map(\.createdAt).max(),
+      readBoundary: ChatHistory.ReadBoundary(terminals: terminals),
       latestFailureID: latestFailure(
         rows: rows, messages: messages, revoked: revoked,
         hasQueuedInput: !queuedInputs.isEmpty),
