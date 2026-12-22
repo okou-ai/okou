@@ -18,8 +18,9 @@ with client-side Gradle pushes disabled via `OKOU_GRADLE_REMOTE_CACHE_PUSH=false
 and `r2-sccache` on native misses. Captures run `android-node.yml` with
 `read_only_cache: true` so they never publish into `node-jni-v1` or `refs/heads/main`'s
 Actions Cache. Without an R2 secret grant, the capture skips R2, builds the native
-libraries in parallel for `arm64-v8a`, `armeabi-v7a` and `x86_64`, downloads Gradle
-dependencies online, and uses a cold managed device.
+libraries in parallel, downloads Gradle dependencies online, and uses a cold
+managed device. The native jobs follow the ABI list in the requested commit,
+including when the workflow runs from a different revision.
 
 Each PR uses its own directory, with no shared scenario registry:
 

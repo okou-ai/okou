@@ -911,10 +911,13 @@ target. It consumes only native artifacts from its own run.
 Android CI, Android Capture, Release Please and manual APK builds call
 [the Android Node workflow](../.github/workflows/android-node.yml) with the
 same commit used for APK assembly. Its read-only matrix prepares `arm64-v8a`,
-`armeabi-v7a` and `x86_64` in parallel. Each job uploads its library as
+`armeabi-v7a` and `x86_64` in parallel. When Capture or Release Please builds a
+different commit, the workflow reads the ABI list from that commit's
+`scripts/build-node.py` so Gradle receives the libraries required by that source.
+Each job uploads its library as
 a three-day artifact for the current run. Device shards, Release smoke, Play,
 captures and signed builds wait for the matrix and pass the merged directory to Gradle
-via `okouNodeJniDir`. Gradle checks all three libraries during variant
+via `okouNodeJniDir`. Gradle checks the required libraries during variant
 configuration. Only `arm64-v8a` libraries go into the Release APK.
 
 The four workflows cache each compressed library in the private R2 development

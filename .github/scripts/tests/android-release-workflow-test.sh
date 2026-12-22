@@ -1029,7 +1029,42 @@ assert native_workflow['on']['workflow_call']['inputs']['read_only_cache']['defa
 assert native_workflow['permissions'] == {'contents': 'read'}
 node = native_workflow['jobs']['build']
 assert 'environment' not in node
-assert set(node['strategy']['matrix']['abi']) == {'arm64-v8a', 'armeabi-v7a', 'x86_64'}
+# Only cross-revision builds need a lookup. Older capture targets still require
+# their full native set during Gradle configuration, even on an x86_64 emulator.
+source_abis = native_workflow['jobs']['source-abis']
+assert source_abis['if'] == 'inputs.source_sha != github.sha'
+assert node['needs'] == 'source-abis'
+matrix = node['strategy']['matrix']['abi']
+assert 'needs.source-abis.outputs.abis' in matrix
+current_abis = json.loads(matrix.split("'")[1])
+assert set(current_abis) == {'arm64-v8a', 'armeabi-v7a', 'x86_64'}
+resolve, = source_abis['steps']
+with tempfile.TemporaryDirectory() as temp:
+    work = Path(temp)
+    client = work / 'gh'
+    client.write_text("""#!/usr/bin/env bash
+set -euo pipefail
+[[ "${!#}" == "repos/owner/repo/contents/android/scripts/build-node.py?ref=$SOURCE_SHA" ]]
+cat builder.py
+""")
+    client.chmod(0o755)
+    historical = dict.fromkeys([*current_abis, 'x86'], 'rust-target')
+    for label, source, expected in [
+        ('current', (root / 'android/scripts/build-node.py').read_text(), current_abis),
+        ('pinned', f'TARGETS = {historical!r}\nraise RuntimeError("must not execute")', list(historical)),
+        ('invalid', 'TARGETS = {"../bad": "rust-target"}', None),
+    ]:
+        (work / 'builder.py').write_text(source)
+        output = work / label
+        result = subprocess.run([sys.executable, '-c', resolve['run']], cwd=work,
+            env=dict(os.environ, PATH=f"{work}:{os.environ['PATH']}", SOURCE_SHA='a' * 40,
+                     GITHUB_REPOSITORY='owner/repo', GITHUB_OUTPUT=str(output), GH_TOKEN='fixture'),
+            text=True, capture_output=True)
+        if expected is None:
+            assert result.returncode != 0 and not output.exists(), label
+        else:
+            assert result.returncode == 0, (label, result.stderr)
+            assert json.loads(output.read_text().removeprefix('abis=')) == expected, label
 node_steps = node['steps']
 validate_source, = (s for s in node_steps if s.get('name') == 'Validate immutable source')
 node_checkout, = (s for s in node_steps if s.get('uses', '').startswith('actions/checkout@'))
