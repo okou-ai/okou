@@ -57,8 +57,6 @@ export type AgentAuthContext =
       readonly chatThreadId?: string;
       readonly nodeAssignment?: NodeAssignment;
       readonly capabilities: readonly Capability[];
-      readonly customConnectorSourceIds?: Readonly<Record<string, string>>;
-      readonly builtinConnectorSourceIds?: Readonly<Record<string, string>>;
     }
   | {
       readonly tokenType: "agent";
@@ -118,8 +116,6 @@ export interface AgentAuth {
   readonly nodeAssignment?: NodeAssignment;
   readonly capabilities: readonly Capability[];
   readonly cloudBrowserEnabled?: true;
-  readonly customConnectorSourceIds?: Readonly<Record<string, string>>;
-  readonly builtinConnectorSourceIds?: Readonly<Record<string, string>>;
 }
 
 export interface CliAuth {

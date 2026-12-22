@@ -194,11 +194,7 @@ const forwardAccount$ = command(
       signal,
     );
     signal.throwIfAborted();
-    const run = await set(
-      runningToolAccount$,
-      { ...owner, liveSelection: true },
-      "forward",
-    );
+    const run = await set(runningToolAccount$, owner, "forward");
     signal.throwIfAborted();
     if (!run?.chatThreadId) {
       return null;

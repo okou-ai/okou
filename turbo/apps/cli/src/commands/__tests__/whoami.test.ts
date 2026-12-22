@@ -160,7 +160,7 @@ describe("okou whoami command", () => {
           orgId: "org-1",
           runId: "run-1",
           scope: "okou",
-          capabilities: ["connector-account:switch", "connector:read"],
+          capabilities: ["connector:read"],
         }),
       );
       const target = { kind: "builtin", connectorSlug: "gmail" } as const;
@@ -217,7 +217,7 @@ describe("okou whoami command", () => {
           orgId: "org-1",
           runId: "run-1",
           scope: "okou",
-          capabilities: ["connector-account:switch", "connector:read"],
+          capabilities: ["connector:read"],
         }),
       );
       const github = { kind: "builtin", connectorSlug: "github" } as const;
