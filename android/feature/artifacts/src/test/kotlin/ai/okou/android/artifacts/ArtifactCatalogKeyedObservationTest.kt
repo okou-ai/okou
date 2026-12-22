@@ -1032,13 +1032,15 @@ class ArtifactCatalogKeyedObservationTest {
                         if (revokeMounted.get()) {
                             mountedGate.enter()
                             MockResponse().setResponseCode(403)
-                        } else fileUrlResponse("/downloads/upload-mounted.png")
+                        } else
+                            fileUrlResponse(server.url("/downloads/upload-mounted.png").toString())
                     path == "/api/web/file-url" &&
                         url.queryParameter("file_id") == "upload-cached" ->
                         if (revokeCached.get()) {
                             cachedGate.enter()
                             MockResponse().setResponseCode(404)
-                        } else fileUrlResponse("/downloads/upload-cached.png")
+                        } else
+                            fileUrlResponse(server.url("/downloads/upload-cached.png").toString())
                     path.startsWith("/downloads/") -> pngResponse(pngBytes)
                     else -> null
                 }

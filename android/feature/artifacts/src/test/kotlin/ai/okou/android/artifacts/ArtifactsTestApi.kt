@@ -151,9 +151,6 @@ internal fun fileUrlResponse(url: String, downloadUrl: String = url): MockRespon
         """{"url":"$url","expiresAt":"2027-01-01T00:00:00.000Z","downloadUrl":"$downloadUrl","publicUrl":null,"previewImageUrl":null}""",
     )
 
-internal fun ArtifactsTestApi.fileUrlResponse(path: String): MockResponse =
-    fileUrlResponse(server.url(path).toString())
-
 internal fun sitePreviewResponse(
     url: String,
     expiresAt: String? = null,
