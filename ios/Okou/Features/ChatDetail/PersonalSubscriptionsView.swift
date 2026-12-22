@@ -455,9 +455,8 @@ struct SubscriptionUsageUpdatedAt: View {
 
   var body: some View {
     if let observedAt = account.subscriptionUsageCachedAt {
-      Text(
-        "Updated at \(observedAt.formatted(Date.FormatStyle(date: .abbreviated, time: .shortened).locale(locale)))"
-      )
+      let style = Date.FormatStyle(date: .abbreviated, time: .shortened).locale(locale)
+      Text("Updated at \(observedAt.formatted(style))", tableName: "Subscriptions")
     }
   }
 }

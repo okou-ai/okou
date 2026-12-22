@@ -19407,47 +19407,6 @@
         }
       }
     },
-    "Reset credits unavailable": {
-      "extractionState": "manual",
-      "localizations": {
-        "de": {
-          "stringUnit": { "state": "translated", "value": "Anzahl der Zurücksetzungen nicht verfügbar" }
-        },
-        "en": {
-          "stringUnit": { "state": "translated", "value": "Reset credits unavailable" }
-        },
-        "es": {
-          "stringUnit": { "state": "translated", "value": "Créditos de restablecimiento no disponibles" }
-        },
-        "fr": {
-          "stringUnit": { "state": "translated", "value": "Crédits de réinitialisation indisponibles" }
-        },
-        "hi": {
-          "stringUnit": { "state": "translated", "value": "रीसेट क्रेडिट की जानकारी उपलब्ध नहीं है" }
-        },
-        "id": {
-          "stringUnit": { "state": "translated", "value": "Informasi kredit reset tidak tersedia" }
-        },
-        "it": {
-          "stringUnit": { "state": "translated", "value": "Crediti di ripristino non disponibili" }
-        },
-        "ja": {
-          "stringUnit": { "state": "translated", "value": "リセット可能回数を取得できません" }
-        },
-        "ko": {
-          "stringUnit": { "state": "translated", "value": "초기화 가능 횟수를 확인할 수 없음" }
-        },
-        "pt-BR": {
-          "stringUnit": { "state": "translated", "value": "Créditos de redefinição indisponíveis" }
-        },
-        "zh-Hans": {
-          "stringUnit": { "state": "translated", "value": "重置次数暂不可用" }
-        },
-        "zh-Hant": {
-          "stringUnit": { "state": "translated", "value": "暫時無法取得重設次數" }
-        }
-      }
-    },
     "Reset subscription usage?": {
       "extractionState": "manual",
       "localizations": {
@@ -25390,47 +25349,6 @@
         },
         "zh-Hant": {
           "stringUnit": { "state": "translated", "value": "用量已重設。" }
-        }
-      }
-    },
-    "Updated at %@": {
-      "extractionState": "manual",
-      "localizations": {
-        "de": {
-          "stringUnit": { "state": "translated", "value": "Aktualisiert %@" }
-        },
-        "en": {
-          "stringUnit": { "state": "translated", "value": "Updated at %@" }
-        },
-        "es": {
-          "stringUnit": { "state": "translated", "value": "Actualizado el %@" }
-        },
-        "fr": {
-          "stringUnit": { "state": "translated", "value": "Mis à jour le %@" }
-        },
-        "hi": {
-          "stringUnit": { "state": "translated", "value": "%@ को अपडेट किया गया" }
-        },
-        "id": {
-          "stringUnit": { "state": "translated", "value": "Diperbarui %@" }
-        },
-        "it": {
-          "stringUnit": { "state": "translated", "value": "Aggiornato %@" }
-        },
-        "ja": {
-          "stringUnit": { "state": "translated", "value": "%@ に更新" }
-        },
-        "ko": {
-          "stringUnit": { "state": "translated", "value": "업데이트됨 %@" }
-        },
-        "pt-BR": {
-          "stringUnit": { "state": "translated", "value": "Atualizado em %@" }
-        },
-        "zh-Hans": {
-          "stringUnit": { "state": "translated", "value": "更新于 %@" }
-        },
-        "zh-Hant": {
-          "stringUnit": { "state": "translated", "value": "更新於 %@" }
         }
       }
     },
