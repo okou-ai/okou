@@ -178,15 +178,13 @@ type ChatEventRowsPage =
       readonly hasMore: boolean;
     };
 
-interface ChatEventRowsBaseArgs {
+export interface OwnedThreadArgs {
   readonly threadId: string;
   readonly userId: string;
   readonly orgId: string;
-  readonly limit: number;
 }
 
-type ChatEventRowsArgs = ChatEventRowsBaseArgs &
-  (
+type ChatEventRowsArgs = OwnedThreadArgs & { readonly limit: number } & (
     | { readonly sinceSeqId: 0; readonly sinceEventId?: never }
     | {
         readonly sinceSeqId: number;
@@ -206,15 +204,9 @@ export const ownedThread = (
   );
 };
 
-interface SnapshotPointer {
-  readonly objectKey: string;
-  readonly lastEventId: string | null;
-  readonly lastSeqId: number;
-}
-
-function currentSnapshotCondition(threadId: string) {
+function currentSnapshotJoin() {
   return and(
-    eq(chatEventSnapshots.chatThreadId, threadId),
+    eq(chatEventSnapshots.chatThreadId, chatThreads.id),
     eq(
       chatEventSnapshots.archiveSchemaVersion,
       CURRENT_CHAT_EVENT_SCHEMA_VERSION,
@@ -239,98 +231,55 @@ export function assertValidSnapshotCursor(cursor: {
   return cursor.lastSeqId;
 }
 
-export const currentSnapshotPointer$ = command(
-  async ({ get }, threadId: string): Promise<SnapshotPointer | null> => {
+export function ownedSnapshotPointer(args: OwnedThreadArgs) {
+  return computed(async (get) => {
     const [pointer] = await get(db$)
       .select({
         objectKey: chatEventSnapshots.objectKey,
         lastEventId: chatEventSnapshots.terminalEventId,
         lastSeqId: chatEventSnapshots.terminalSeqId,
       })
-      .from(chatEventSnapshots)
-      .where(currentSnapshotCondition(threadId))
+      .from(chatThreads)
+      .leftJoin(chatEventSnapshots, currentSnapshotJoin())
+      .where(ownedThread(args.threadId, args.userId, args.orgId))
       .limit(1);
     if (pointer === undefined) {
-      return null;
+      return { kind: "thread-not-found" } as const;
     }
-    return { ...pointer, lastSeqId: assertValidSnapshotCursor(pointer) };
-  },
-);
-
-function cursorMatches(
-  cursor: { readonly lastEventId: string | null; readonly lastSeqId: number },
-  args: ChatEventRowsArgs,
-): boolean {
-  return (
-    cursor.lastSeqId === args.sinceSeqId &&
-    cursor.lastEventId ===
-      (args.sinceSeqId === THREAD_START_SEQ_ID ? null : args.sinceEventId)
-  );
+    if (pointer.objectKey === null) {
+      return { kind: "snapshot-not-found" } as const;
+    }
+    return {
+      kind: "ok",
+      objectKey: pointer.objectKey,
+      lastEventId: pointer.lastEventId,
+      lastSeqId: assertValidSnapshotCursor(pointer),
+    } as const;
+  });
 }
 
 interface CurrentSnapshotCursor {
   readonly lastEventId: string | null;
   readonly lastSeqId: number | null;
-  readonly physicalLastSeqId: number;
-}
-
-function currentSnapshotCursor(
-  args: ChatEventRowsArgs,
-): Computed<Promise<CurrentSnapshotCursor | undefined>> {
-  return computed(async (get) => {
-    const [snapshot] = await get(db$)
-      .select({
-        lastEventId: chatEventSnapshots.terminalEventId,
-        lastSeqId: chatEventSnapshots.terminalSeqId,
-        physicalLastSeqId: chatEventSnapshots.lastSeqId,
-      })
-      .from(chatEventSnapshots)
-      .where(currentSnapshotCondition(args.threadId))
-      .limit(1);
-    return snapshot;
-  });
-}
-
-function currentSnapshotContinuation(
-  current: CurrentSnapshotCursor | undefined,
-  args: ChatEventRowsArgs,
-): number | undefined {
-  if (
-    current === undefined ||
-    current.lastSeqId === null ||
-    !cursorMatches(
-      { lastEventId: current.lastEventId, lastSeqId: current.lastSeqId },
-      args,
-    )
-  ) {
-    return undefined;
-  }
-  return current.physicalLastSeqId;
+  readonly physicalLastSeqId: number | null;
 }
 
 function cursorContinuationSeqId(
   args: ChatEventRowsArgs,
+  snapshot: CurrentSnapshotCursor,
 ): Computed<Promise<number | null>> {
   return computed(async (get) => {
-    const currentSnapshot = await get(currentSnapshotCursor(args));
-    const currentContinuation = currentSnapshotContinuation(
-      currentSnapshot,
-      args,
-    );
-    if (currentContinuation !== undefined) {
-      return currentContinuation;
-    }
-    // The cold-start cursor precedes every event, so it owns no row. It is
-    // valid only while nothing has ever been archived; once any Snapshot exists
-    // the client must start from that Snapshot's paired cursor.
+    // Even an empty snapshot can cover physical rows beyond its (0, null) cursor.
     if (
-      args.sinceSeqId === THREAD_START_SEQ_ID &&
-      currentSnapshot === undefined
+      snapshot.lastSeqId === args.sinceSeqId &&
+      snapshot.lastEventId ===
+        (args.sinceSeqId === THREAD_START_SEQ_ID ? null : args.sinceEventId)
     ) {
-      return THREAD_START_SEQ_ID;
+      return snapshot.physicalLastSeqId;
     }
+    // A null physical watermark means the left join found no snapshot.
     if (args.sinceSeqId === THREAD_START_SEQ_ID) {
-      return null;
+      return snapshot.physicalLastSeqId === null ? THREAD_START_SEQ_ID : null;
     }
     const [physicalCursorRow] = await get(db$)
       .select({ id: chatEvents.id })
@@ -352,14 +301,19 @@ export function chatThreadEventRows(
   return computed(async (get) => {
     const db = get(db$);
     const [owned] = await db
-      .select({ id: chatThreads.id })
+      .select({
+        lastEventId: chatEventSnapshots.terminalEventId,
+        lastSeqId: chatEventSnapshots.terminalSeqId,
+        physicalLastSeqId: chatEventSnapshots.lastSeqId,
+      })
       .from(chatThreads)
+      .leftJoin(chatEventSnapshots, currentSnapshotJoin())
       .where(ownedThread(args.threadId, args.userId, args.orgId))
       .limit(1);
     if (!owned) {
       return { kind: "thread-not-found" } as const;
     }
-    const continuationSeqId = await get(cursorContinuationSeqId(args));
+    const continuationSeqId = await get(cursorContinuationSeqId(args, owned));
     if (continuationSeqId === null) {
       return { kind: "expired" } as const;
     }

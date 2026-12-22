@@ -597,6 +597,32 @@ describe("chat event snapshots", () => {
     await archive();
     const published = await accept(snapshot(), [200]);
     expect(published.body.lastEventId).toBe(rows.at(-1)?.id);
+    expect(published.body.lastSeqId).toBe(rows.at(-1)?.seqId);
+
+    const expired = await accept(
+      events(owner).rows({
+        headers,
+        params: { threadId },
+        query: { sinceSeqId: 0 },
+      }),
+      [410],
+    );
+    expect(expired.body.error.code).toBe("CHAT_EVENTS_EXPIRED");
+
+    const nextId = randomUUID();
+    await sendAuto(owner, {
+      threadId,
+      prompt: "After the snapshot",
+      clientEventId: nextId,
+      model: null,
+    });
+    await flushWaitUntilForTest();
+    const tail = await chat.listThreadEventRows(
+      owner,
+      threadId,
+      published.body,
+    );
+    expect(tail[0]).toMatchObject({ id: nextId, eventType: "input.prompt" });
 
     // A missing ID forces an archive read. UUID casing must work as it does in SQL.
     const created = await accept(
