@@ -139,6 +139,9 @@ internal sealed class WorkflowEditSession {
         }
 
         private var options by mutableStateOf(initial)
+        // Compare a frequency with its own starting input until the server supplies a value.
+        private val scheduleBaselines =
+            mutableStateMapOf(initial.original.schedule.frequency to initial.original.schedule)
         private val inactiveSchedules = mutableStateMapOf<RuleFrequency, ScheduleFields>()
 
         override val draft by
@@ -178,13 +181,13 @@ internal sealed class WorkflowEditSession {
         fun selectFrequency(frequency: RuleFrequency) {
             val current = draft.value.schedule
             if (frequency == current.frequency) return
-            val confirmed = options.original.schedule
-            // A parked, untouched schedule must continue to follow the server.
-            if (!current.sameEditorInput(confirmed)) inactiveSchedules[current.frequency] = current
+            if (!current.sameEditorInput(scheduleBaselines.getValue(current.frequency)))
+                inactiveSchedules[current.frequency] = current
             val next =
                 inactiveSchedules.remove(frequency)
-                    ?: confirmed.takeIf { it.frequency == frequency }
-                    ?: ScheduleFields(current.timezone, frequency, time = current.time)
+                    ?: scheduleBaselines.getOrPut(frequency) {
+                        ScheduleFields(current.timezone, frequency, time = current.time)
+                    }
             showSchedule(next)
             options = options.withSchedule(next)
         }
@@ -241,6 +244,7 @@ internal sealed class WorkflowEditSession {
                 }
             val keep = composing != null || !local.sameEditorInput(current.original.schedule)
             val next = confirmed.schedule
+            scheduleBaselines[next.frequency] = next
             // A parked edit can also become clean while another frequency is visible.
             if (!keep || inactiveSchedules[next.frequency]?.sameEditorInput(next) == true)
                 inactiveSchedules.remove(next.frequency)

@@ -77,6 +77,35 @@ internal class WorkflowRuleRefreshTest : WorkflowModelTestFixture() {
     }
 
     @Test
+    fun visitingAnIntervalDoesNotOverrideANewlyConfirmedDuration() = workflowTest {
+        val daily = openRule(service.weeklyRule().copy(schedule = cronSchedule("0 9 * * *")))
+        model.edit(checkNotNull(daily.editableRule("UTC")))
+        val editing = ui.editing as WorkflowEditSession.Rule
+        editing.selectFrequency(RuleFrequency.Interval)
+        assertEquals("15", editing.interval.text.toString())
+        editing.selectFrequency(RuleFrequency.Custom)
+        editing.expression.edit { replace(0, length, "0 9 * * *") }
+        assertFalse(editing.draft.canSave)
+
+        service.setSingleRule(service.intervalRule(41 * 60L))
+        reforeground()
+        assertEquals(RuleFrequency.Custom, editing.draft.value.schedule.frequency)
+        assertTrue(editing.draft.canSave)
+        editing.selectFrequency(RuleFrequency.Interval)
+        assertEquals("41", editing.interval.text.toString())
+        assertFalse(editing.draft.canSave)
+
+        // Typing the same number as the old default is now an edit against 41.
+        editing.interval.edit { replace(0, length, "15") }
+        editing.selectFrequency(RuleFrequency.Custom)
+        service.setSingleRule(service.intervalRule(43 * 60L))
+        reforeground()
+        editing.selectFrequency(RuleFrequency.Interval)
+        assertEquals("15", editing.interval.text.toString())
+        assertTrue(editing.draft.canSave)
+    }
+
+    @Test
     fun returningToTheConfirmedFrequencyFollowsRefreshUnlessItsInputWasEdited() = workflowTest {
         val initial = openRule(service.intervalRule(3600))
         model.edit(checkNotNull(initial.editableRule("UTC")))

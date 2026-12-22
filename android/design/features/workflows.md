@@ -174,7 +174,10 @@ for the zone field and picker. Confirming an unchanged date, time or zone
 preserves the chosen offset and any seconds in the original timestamp.
 When first switching frequencies, start with the previous wall time and zone.
 On return, restore that frequency's edits, including across refreshes of
-another frequency. An untouched frequency follows its latest confirmed values.
+another frequency. An untouched frequency follows its latest confirmed values,
+even if you opened it earlier and saw the defaults. If the current frequency
+has no outstanding edit and a refresh changes the frequency, show the newly
+confirmed schedule with Save disabled.
 Compare only the submitted schedule for `Save` eligibility. Switching from a
 preset to its identical custom cron or changing interval units without
 changing the duration leaves Save disabled. On refresh, keep the edited interval
