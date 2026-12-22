@@ -696,7 +696,7 @@ internal fun attachmentSummary(type: String, size: Long?, filename: String = "")
     return if (size == null) label
     else
         stringResource(
-            UiR.string.artifact_metadata,
+            UiR.string.okou_metadata,
             label,
             Formatter.formatShortFileSize(LocalContext.current, size),
         )

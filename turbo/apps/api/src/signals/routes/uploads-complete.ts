@@ -188,7 +188,7 @@ export const uploadsCompleteRoutes: readonly RouteEntry[] = [
   {
     route: uploadsContract.complete,
     handler: authRoute(
-      { requiredCapability: "file:write", oauthScope: "okou:chat:send" },
+      { agentAccess: true, oauthScope: "okou:chat:send" },
       completeInner$,
     ),
   },

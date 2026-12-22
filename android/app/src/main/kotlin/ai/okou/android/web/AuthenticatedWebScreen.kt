@@ -207,7 +207,7 @@ internal fun AuthenticatedWebScreen(
                                     WorkspaceMenuItem(
                                         label =
                                             stringResource(
-                                                R.string.authenticated_web_open_in_browser,
+                                                UiR.string.okou_action_open_in_browser,
                                             ),
                                         icon = UiR.drawable.okou_ic_open_in_new,
                                         onClick = {

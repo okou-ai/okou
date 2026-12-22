@@ -6,7 +6,6 @@ import { authRoute } from "../auth/auth-route";
 import { pathParamsOf, queryOf } from "../context/request";
 import type { RouteEntry } from "../route-entry";
 import { createArtifactMentionCandidates } from "../services/artifact-mention-candidates.service";
-import { canAccessPersonalProjects } from "../services/project-reference.service";
 
 const identity$ = computed((get) => {
   const { orgId, userId } = get(organizationAuthContext$);
@@ -21,9 +20,6 @@ const request$ = computed((get) => {
 });
 const candidates$ = createArtifactMentionCandidates(request$);
 const list$ = computed(async (get) => {
-  if (!canAccessPersonalProjects(get(organizationAuthContext$))) {
-    return notFound("Project not found");
-  }
   const result = await get(candidates$);
   if (result.kind === "not_found") {
     return notFound("Chat thread not found");
@@ -50,7 +46,7 @@ export const artifactMentionCandidatesRoutes: readonly RouteEntry[] = [
       {
         requireOrganization: true,
         missingOrganizationStatus: 401,
-        requiredCapability: "chat-event:read",
+        agentAccess: true,
       },
       list$,
     ),

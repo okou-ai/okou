@@ -167,6 +167,7 @@ readonly COMPUTER_USE_COMMAND_NOTIFICATIONS_PATH=.github/rollback-floors/compute
 readonly THREAD_NODES_GA_API_PATH=.github/rollback-floors/thread-nodes-ga-api
 readonly SANDBOX_LEASE_INDEPENDENT_API_PATH=.github/rollback-floors/sandbox-lease-independent-api
 readonly THREAD_NODES_RUNNER_PATH=.github/rollback-floors/thread-nodes-runner
+readonly NODE_V3_HOSTS_PATH=.github/rollback-floors/node-v3-hosts
 readonly NODE_TUNNEL_V2_PATH=.github/rollback-floors/node-tunnel-v2
 readonly COMPUTER_USE_HOST_SESSION_ONLY_PATH=turbo/packages/db/src/runtime/computer-use-host.ts
 readonly NATIVE_BRIEF_MEMBER_RUNTIME_PATH=turbo/packages/db/src/runtime/org-members-metadata.ts
@@ -1815,6 +1816,17 @@ if ! git merge-base --is-ancestor "$sandbox_lease_floor" "$TARGET_COMMIT"; then
   fail "Rollback target predates sandbox lease retirement: ${sandbox_lease_floor}."
 fi
 
+# Installed hosts and draining Guests can keep sending v3 state and network
+# requests after a rollback. Both destinations must include the receivers.
+if ! node_v3_hosts_floor=$(git show "origin/main:${NODE_V3_HOSTS_PATH}") ||
+  [[ ! "$node_v3_hosts_floor" =~ ^[0-9a-f]{40}$ ]] ||
+  ! git merge-base --is-ancestor "$node_v3_hosts_floor" origin/main; then
+  fail "Cannot resolve the v3 host floor on main."
+fi
+if ! git merge-base --is-ancestor "$node_v3_hosts_floor" "$TARGET_COMMIT"; then
+  fail "Rollback API target predates v3 host support: ${node_v3_hosts_floor}."
+fi
+
 # The App and outgoing CLIs require v2 even during rollback. Require
 # Yamux enabled by default (#55814) on the API and the paired Runner
 # release. The relay no longer accepts the old direct-pipe mode.
@@ -2042,7 +2054,11 @@ fi
 if ! git merge-base --is-ancestor "$node_tunnel_v2_floor" "$runner_tag_commit"; then
   fail "Runner release ${runner_tag} predates node tunnel v2: ${node_tunnel_v2_floor}."
 fi
-# Runner rolls back first. Its Node must start without the retired dispatch selector.
+# Runner can roll back first. Check the actual tag, even on a newer API release.
+if ! git merge-base --is-ancestor "$node_v3_hosts_floor" "$runner_tag_commit"; then
+  fail "Runner release ${runner_tag} predates v3 host support: ${node_v3_hosts_floor}."
+fi
+# Its Node must also start without the retired dispatch selector.
 if ! thread_nodes_runner_floor=$(git show "origin/main:${THREAD_NODES_RUNNER_PATH}") ||
   [[ ! "$thread_nodes_runner_floor" =~ ^[0-9a-f]{40}$ ]] ||
   ! git merge-base --is-ancestor "$thread_nodes_runner_floor" origin/main; then

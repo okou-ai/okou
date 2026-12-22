@@ -79,7 +79,7 @@ export const customConnectorsUpdateRoutes: readonly RouteEntry[] = [
       {
         requireOrganization: true,
         missingOrganizationStatus: 401,
-        requiredCapability: "connector:write",
+        agentAccess: true,
       },
       shareInner$,
     ),
@@ -90,7 +90,7 @@ export const customConnectorsUpdateRoutes: readonly RouteEntry[] = [
       {
         requireOrganization: true,
         missingOrganizationStatus: 401,
-        requiredCapability: "connector:write",
+        agentAccess: true,
       },
       updateInner$,
     ),

@@ -41,7 +41,7 @@ func workspaceStoreFixture(
       try requireListSnapshotRead(request)
     case "/api/chat-threads/events":
       _ = try listEventsCursor(request, path: path)
-    case "/api/indicators", "/api/chat-thread-drafts",
+    case "/api/indicators",
       "/api/chat-threads/\(storeThreadID)/event-snapshot",
       "/api/chat-threads/\(storeThreadID)/metadata":
       guard matchesChatRequest(request, method: "GET", path: path) else {
@@ -86,12 +86,12 @@ func storeEventID(_ sequence: Int) -> String {
   String(format: "50000000-0000-4000-8000-%012d", sequence)
 }
 
-func threadSnapshot(title: String, threadIDs: [String] = [storeThreadID])
+func threadSnapshot(title: String, threadIDs: [String] = [storeThreadID], hasDraft: Bool = false)
   -> ChatHTTPResponse
 {
   let threads = threadIDs.map { id in
     """
-    {"id":"\(id)","title":"\(title)","sortAt":"\(storeDate)","createdAt":"\(storeDate)","updatedAt":"\(storeDate)","pinnedAt":null,"renamedAt":null,"selectedModel":"gpt-5.6-sol","serviceTier":null,"computerUseHostId":null,"cloudBrowserEnabled":false}
+    {"id":"\(id)","title":"\(title)","hasDraft":\(hasDraft),"sortAt":"\(storeDate)","createdAt":"\(storeDate)","updatedAt":"\(storeDate)","pinnedAt":null,"renamedAt":null,"selectedModel":"gpt-5.6-sol","serviceTier":null,"computerUseHostId":null,"cloudBrowserEnabled":false}
     """
   }
   return ChatHTTPResponse(

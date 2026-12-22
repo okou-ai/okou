@@ -251,15 +251,18 @@ async fn run_antigravity_acp(
                     "value": &launch.model.family,
                 }),
             ),
+        ]
+        .into_iter()
+        .chain(runtime.reasoning_effort.map(|effort| {
             (
                 "session/set_config_option",
                 json!({
                     "sessionId": &session_id,
                     "configId": "thought_level",
-                    "value": &launch.model.effort,
+                    "value": effort,
                 }),
-            ),
-        ] {
+            )
+        })) {
             let res = race_with_heartbeat(client.request_value(method, params), heartbeat_monitor)
                 .await?;
             if let Err(error) = res {

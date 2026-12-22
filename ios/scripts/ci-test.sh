@@ -117,6 +117,10 @@ if [[ "$ios_test_phase" == all || "$ios_test_phase" == run ]]; then
     echo "Expected exactly one built test specification, found ${#test_runs[@]}" >&2
     exit 1
   fi
+  # A slow CI console can block the simulator's main thread during a burst of UIKit logs.
+  # Replay both streams only after XCTest has finished timing the tests.
+  test_log=$(mktemp "$build_root/test-output.XXXXXX")
+  trap 'rm -f "$test_log"' EXIT
   # Keep test results and attachments without failure-triggered simulator sysdiagnoses.
   xcodebuild -xctestrun "${test_runs[0]}" \
     -destination "$IOS_TEST_DESTINATION" \
@@ -124,7 +128,13 @@ if [[ "$ios_test_phase" == all || "$ios_test_phase" == run ]]; then
     -maximum-concurrent-test-simulator-destinations 1 \
     -collect-test-diagnostics never \
     -resultBundlePath "$build_root/Tests.xcresult" \
-    test-without-building
+    test-without-building >"$test_log" 2>&1 || {
+      test_status=$?
+      # Preserve Xcode's exit code even if the console has closed.
+      cat "$test_log" >&2 || true
+      exit "$test_status"
+    }
+  cat "$test_log"
   cmp "$resolved" "$build_root/Package.resolved.before"
   echo "iOS test-without-building: $((SECONDS - ios_phase_started)) seconds"
 fi

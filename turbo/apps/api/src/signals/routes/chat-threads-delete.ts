@@ -57,6 +57,7 @@ const deleteAndCleanUp$ = command(
     }
 
     waitUntil(
+      "sync_push_badge",
       set(synchronizeUserPushBadge$, args.userId, new AbortController().signal),
     );
 
@@ -65,6 +66,7 @@ const deleteAndCleanUp$ = command(
     for (const cancelled of result.cancelledRuns) {
       const backgroundSignal = new AbortController().signal;
       waitUntil(
+        "dispatch_cancel_side_effects",
         tapError(
           set(dispatchCancelSideEffects$, cancelled, backgroundSignal),
           (error) => {
@@ -123,7 +125,7 @@ const deleteInner$ = command(async ({ get, set }, signal: AbortSignal) => {
   // Register its entire deletion/cleanup owner before awaiting that statement,
   // so committed Run cancellation receipts retain a finite completion owner.
   const completion = set(deleteAndCleanUp$, args, new AbortController().signal);
-  waitUntil(completion);
+  waitUntil("delete_thread_and_clean_up", completion);
   const result = await completion;
   signal.throwIfAborted();
   return result;

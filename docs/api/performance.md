@@ -40,19 +40,18 @@ unavailable, state which conclusion it limits and continue with other evidence.
    transport window and reapply the exact window to the request start field.
    Flag incomplete, estimated or truncated results and gaps in coverage.
    Filter named fields and project only the columns needed for diagnosis.
-2. Count [foreground request records](../../turbo/apps/api/src/app-factory-core.ts)
-   once each. In `okou-cf-logs-prod`, filter `resource.cloudflare.script_name`
-   to `okou-api-production` and parse the [log body](../../turbo/apps/api/src/lib/log.ts).
-   Select `okou_runtime=cloudflare-workers` and
-   `axiom_dataset=vm0-request-log-prod`. Exclude invocation and lifecycle
-   records. Check the separate `vm0-request-log-prod` dataset for legacy
-   traffic when relevant. Keep runtimes, environments and traffic sources
-   separate until coverage and overlap are understood.
-3. Group by method, sanitized `path_template` and `api_commit_sha` where
-   available. Keep unknowns visible. Report counts, 5xx rate and P50/P95
-   from individual `request_time_ms` values. Separate successes from failures
-   when comparing latency. Never average percentiles, deduplicate requests
-   by trace ID or substitute sampled spans for total requests.
+2. Count [HTTP fetch invocations](https://developers.cloudflare.com/workers/observability/logs/workers-logs/#invocation-logs)
+   for `okou-api-production` once each. Exclude console messages, lifecycle
+   events and scheduled invocations. Verify the exported event schema before
+   querying `okou-cf-logs-prod`. For older revisions, select the logical
+   `vm0-request-log-prod` stream from the Worker or check the separate
+   legacy dataset. Keep sources separate across the cutover.
+3. Group by method and status. Report missing statuses and separate failures
+   from successes. For per-route timing, use the matched `api.request` spans
+   or analyze `request_lifecycle` by `path_template` and `api_commit_sha`.
+   Report sampled TTFB, handler time (`request_time_ms`) and invocation wall
+   time separately. Never average percentiles, deduplicate requests by trace
+   ID or substitute sampled spans for total requests.
 4. Compare with a healthy window under similar traffic, region and input
    sizes. Separate changes in request mix from regressions within a group.
    Check polling loops, retries and unusual traffic before attributing growth

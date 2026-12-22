@@ -217,21 +217,21 @@ final class NodeProcessManagerTests: XCTestCase {
     await manager.configureChrome(id)
     XCTAssertEqual(node.messages.last?["extension"].string, id)
     let pending = await manager.supportedCapabilities()
-    XCTAssertFalse(pending.contains("node.chrome.v1"))
+    XCTAssertFalse(pending.contains("node.chrome.v2"))
     let profile = UUID().uuidString
     node.output(
       #"{"type":"chromeProfiles","extension":"\#(id)","profiles":[{"profileId":"\#(profile)","name":"Work","active":1,"version":"0.1.0","compatible":true}]}"#
     )
     await waitUntil { await manager.chromeProfiles.count == 1 }
     let ready = await manager.supportedCapabilities()
-    XCTAssertTrue(ready.contains("node.chrome.v1"))
+    XCTAssertTrue(ready.contains("node.chrome.v2"))
     await manager.manageChrome(profile: profile, name: nil)
     XCTAssertEqual(node.messages.last?["profile"].string, profile)
     await manager.updatePermissions(.object([
       "screenRecording": .bool(false), "accessibility": .bool(true),
     ]))
     let after = await manager.supportedCapabilities()
-    XCTAssertFalse(after.contains("node.chrome.v1"))
+    XCTAssertFalse(after.contains("node.chrome.v2"))
     let profiles = await manager.chromeProfiles
     XCTAssertTrue(profiles.isEmpty)
     await manager.stop()

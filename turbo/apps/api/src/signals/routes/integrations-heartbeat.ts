@@ -72,6 +72,7 @@ const refreshIntegrationHeartbeat$ = command(
         if (config.botToken) {
           const botToken = config.botToken;
           waitUntil(
+            "send_telegram_typing",
             tapError(sendChatAction(botToken, target.chatId), (error) => {
               L.debug("Failed to refresh Telegram typing from heartbeat", {
                 runId: args.runId,
@@ -95,6 +96,7 @@ const refreshIntegrationHeartbeat$ = command(
         const conversationId = target.conversationId;
         const backgroundSignal = new AbortController().signal;
         waitUntil(
+          "send_agentphone_typing",
           tapError(
             sendAgentPhoneRunTyping(
               {
@@ -121,6 +123,7 @@ const refreshIntegrationHeartbeat$ = command(
           return false;
         }
         waitUntil(
+          "reconcile_wechat_typing",
           set(
             reconcileWechatThreadTyping$,
             { chatThreadId: args.chatThreadId, target },

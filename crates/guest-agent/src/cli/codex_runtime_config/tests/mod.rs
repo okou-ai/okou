@@ -2,27 +2,6 @@ use super::*;
 use serde_json::json;
 
 #[test]
-fn default_reasoning_effort_matches_supported_models() {
-    for (model, effort) in [
-        ("gpt-6-astra", "max"),
-        ("openai/gpt-6-astra", "max"),
-        ("gpt-6-sol", "max"),
-        ("openai/gpt-6-sol", "max"),
-        ("gpt-6-luna", "max"),
-        ("openai/gpt-6-luna", "max"),
-        ("gpt-5.5", "xhigh"),
-        ("openai/gpt-5.5", "xhigh"),
-        ("gpt-5.6-sol", "max"),
-        ("openai/gpt-5.6-sol", "max"),
-        ("gpt-5.6-luna", "max"),
-        ("openai/gpt-5.6-luna", "max"),
-    ] {
-        assert_eq!(default_reasoning_effort_for_model(model), Some(effort));
-    }
-    assert_eq!(default_reasoning_effort_for_model("custom-model"), None);
-}
-
-#[test]
 fn startup_config_overrides_include_provider_and_catalog_path() {
     let codex_home = Path::new("/tmp/codex-home");
     let config = CodexRuntimeConfig {

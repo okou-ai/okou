@@ -63,6 +63,53 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+it("shows a phone separately from computers in a mixed Run directory", async () => {
+  vi.stubEnv("OKOU_TOKEN", "remote-device-run-token");
+  vi.stubEnv("OKOU_API_BACKEND_URL", "http://localhost:3000");
+  const id = "c0000000-0000-4000-8000-000000000004";
+  const displayName = "Pixel";
+  const phone = {
+    id,
+    displayName,
+    accessAllowed: false,
+    accessExpiresAt: null,
+    supportsTunnelV3: true,
+    services: [],
+    connections: [
+      {
+        id,
+        displayName,
+        kind: "desktop",
+        hostKind: "android",
+        lastSeenAt: null,
+        sshDependencyIds: [],
+      },
+    ],
+  };
+  server.use(
+    http.get("http://localhost:3000/api/run/remote-devices/directory", () => {
+      return HttpResponse.json({ chatThreadId, devices: [...devices, phone] });
+    }),
+  );
+  const log = vi.spyOn(console, "log").mockImplementation(() => {});
+  await remoteCommand.parseAsync(["list", "--json"], { from: "user" });
+  expect(JSON.parse(String(log.mock.lastCall?.[0]))).toEqual({
+    connections: [
+      ...connections,
+      {
+        id,
+        displayName,
+        lastSeenAt: null,
+        kind: "android",
+        supportsTunnelV3: true,
+        services: [],
+      },
+    ],
+  });
+  await createRemoteCommand().parseAsync(["show", id], { from: "user" });
+  expect(log.mock.lastCall?.[0]).toContain("Android: Pixel");
+});
+
 it("prints exact connection IDs and builds a Chat-scoped approval link from the Run directory", async () => {
   vi.stubEnv("OKOU_TOKEN", "remote-device-run-token");
   vi.stubEnv("OKOU_API_BACKEND_URL", "http://localhost:3000");
@@ -193,7 +240,7 @@ it("shows publish in remote help only for Runs with Sandbox publication", () => 
   }
 });
 
-it("limits Thread pipes to exact authorized loopback and agent targets", async () => {
+it("limits Thread pipes to loopback TCP and separately authorized agent services", async () => {
   vi.stubEnv("OKOU_API_BACKEND_URL", "http://localhost:3000");
   const threadId = "a0000000-0000-4000-8000-000000000002";
   const requests: unknown[] = [];
@@ -215,27 +262,17 @@ it("limits Thread pipes to exact authorized loopback and agent targets", async (
   });
   for (const [capabilities, args] of [
     [[], []],
-    [["sandbox-node:publish"], ["--service", "svc:agent"]],
-    [["chat-event:write"], ["--service", "svc:agent"]],
+    [[], ["--service", "svc:agent"]],
     [["sandbox-node:publish"], ["--remote-host", "example.com"]],
     [
-      ["sandbox-node:publish", "chat-event:write"],
+      ["sandbox-node:publish"],
       ["--service", "svc:agent", "--remote-port", "3000"],
     ],
     [["sandbox-node:publish"], ["--connection-id", desktopConnectionId]],
     [["sandbox-node:publish"], ["--remote-port", "3000"]],
-    [
-      ["sandbox-node:publish", "chat-event:write"],
-      ["--service", "svc:network"],
-    ],
-    [
-      ["sandbox-node:publish", "chat-event:write"],
-      ["--service", "svc:agent:context"],
-    ],
-    [
-      ["sandbox-node:publish", "chat-event:write"],
-      ["--service", "svc:agent"],
-    ],
+    [["sandbox-node:publish"], ["--service", "svc:network"]],
+    [["sandbox-node:publish"], ["--service", "svc:agent:context"]],
+    [["sandbox-node:publish"], ["--service", "svc:agent"]],
   ] as const) {
     const payload = Buffer.from(
       JSON.stringify({ runId: chatThreadId, scope: "okou", capabilities }),
@@ -249,7 +286,7 @@ it("limits Thread pipes to exact authorized loopback and agent targets", async (
     ).rejects.toThrow("process.exit called");
   }
   expect(requests).toEqual([
-    { threadId, target: "tcp://127.0.0.1:3000" },
+    { threadId, target: "svc:network" },
     { threadId, target: "svc:agent:context" },
     { threadId, target: "svc:agent" },
   ]);

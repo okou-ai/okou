@@ -1,6 +1,5 @@
 package ai.okou.android.remotedevices
 
-import ai.okou.android.LaunchedWhenInteractive
 import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.OkouActionButton
 import ai.okou.android.OkouActionTreatment
@@ -64,7 +63,8 @@ private val ComputerMode.label: Int
 private val ComputerMode.icon: Int
     @DrawableRes
     get() =
-        if (this == ComputerMode.Desktop) R.drawable.ic_desktop_windows else R.drawable.ic_terminal
+        if (this == ComputerMode.Desktop) R.drawable.okou_ic_desktop_windows
+        else R.drawable.okou_ic_terminal
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -83,10 +83,6 @@ internal fun ComputerSessionActions(
     val usage =
         device.supportsTunnelV3 && device.supportsResources && device.connections.isNotEmpty()
     val chat = onNewChat?.takeIf { device.connections.isNotEmpty() }
-    if (modes.isEmpty() && !showMacHelp && !usage && chat == null) return
-    val switches by model.sessionSwitches.collectAsStateWithLifecycle()
-    LaunchedWhenInteractive(model, device.id, enabled = enabled) { model.refreshSessionSwitches() }
-    if (switches["computers"] != true) return
     if (showMacHelp) MacPermissionHelp(Modifier.padding(top = 16.dp))
     if (modes.isEmpty() && !usage && chat == null) return
     val interactive = enabled && LocalDestinationInteractive.current

@@ -7,6 +7,18 @@ final class ReplayContractTests: XCTestCase {
 
   private func date(_ t: TimeInterval) -> Date { Date(timeIntervalSince1970: t) }
 
+  func testDraftChangesPreserveActivityAcrossSnapshotBoundaries() {
+    let item = ChatThread(
+      id: thread, title: "Chat", createdAt: date(1), updatedAt: date(1), sortAt: date(1))
+    let saved = ChatThreadChange(
+      kind: .sortTouched, chatThreadId: thread, hasDraft: true, createdAt: date(2))
+    let cleared = ChatThreadChange(
+      kind: .sortTouched, chatThreadId: thread, hasDraft: false, createdAt: date(3))
+    let snapshot = ChatThreadReplay.replay(snapshot: [item], events: [saved])
+    XCTAssertEqual(snapshot.first?.hasDraft, true)
+    XCTAssertEqual(ChatThreadReplay.replay(snapshot: snapshot, events: [cleared]), [item])
+  }
+
   func testMovingPinningAndMutingAThreadLeaveItsActivityIntactAcrossSnapshotBoundaries() throws {
     let project = UUID().uuidString
     let created = ChatThreadChange(

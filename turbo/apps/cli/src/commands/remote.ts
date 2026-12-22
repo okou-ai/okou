@@ -85,7 +85,7 @@ async function readDirectory(inspect?: string) {
       serviceSessions: item.serviceSessions,
       supportsTunnelV3: item.supportsTunnelV3,
       software: item.software,
-      kind: connection.kind,
+      kind: connection.hostKind === "android" ? "android" : connection.kind,
       displayName: connection.displayName,
       lastSeenAt: connection.lastSeenAt,
       status,
@@ -120,6 +120,11 @@ async function resolveConnection(
     return entry.id === connectionId.toLowerCase();
   });
   if (match) {
+    if (!inspect && match.kind === "android") {
+      throw new Error(
+        "No remote operations are available on this Android phone.",
+      );
+    }
     if (!inspect && !(match.supportsTunnelV3 && match.serviceSessions))
       throw new Error(
         "This computer does not support Tunnel v3 service sessions.",
@@ -133,6 +138,11 @@ async function resolveConnection(
 
 async function updateComputer(id: string) {
   const device = await resolveConnection(id, true);
+  if (device.kind === "android") {
+    throw new Error(
+      "Remote update is unavailable on Android. Update the app on the phone.",
+    );
+  }
   if (device.sharedWithMe) {
     throw new Error("Only the owner can update a Desktop or Node connection.");
   }
@@ -715,6 +725,12 @@ export function createRemoteCommand(): Command {
         for (const device of connections) {
           console.log(`${device.kind}: ${describeConnection(device)}`);
         }
+        if (
+          connections.every((device) => {
+            return device.kind === "android";
+          })
+        )
+          return;
         console.log(
           "Use --connection-id for exec, upload, download, resources and pipe. Request Control with okou remote request-access <id>. For TCP forwarding only, add --service network. Respect deny.",
         );
@@ -777,7 +793,9 @@ export function createRemoteCommand(): Command {
         console.log(
           options.json
             ? JSON.stringify(describePermissions(connection))
-            : describeConnection(connection),
+            : connection.kind === "android"
+              ? `Android: ${describeConnection(connection)}`
+              : describeConnection(connection),
         );
       }),
     );
@@ -1074,7 +1092,7 @@ Jobs write to /tmp/okou-remote/<connection-id>/<job-id>/{stdout,stderr,status.js
     )
     .option(
       "--service <target>",
-      "With --thread-id use svc:agent:context for read-only Context or svc:agent for a custom publisher. Requires chat-event:write.",
+      "With --thread-id use svc:agent:context for read-only Context or svc:agent for a custom publisher.",
     )
     .option(
       "--connection-id <id>",
@@ -1114,11 +1132,9 @@ Jobs write to /tmp/okou-remote/<connection-id>/<job-id>/{stdout,stderr,status.js
           if (!uuid().safeParse(options.threadId).success)
             throw new Error("Expected a Thread UUID for --thread-id.");
           assertCapability("sandbox-node:publish", "Thread pipe");
-          if (options.service)
-            assertCapability("chat-event:write", "Thread pipe");
           const peer = await openThreadTunnel(
             options.threadId.toLowerCase(),
-            options.service ?? "tcp://" + address,
+            options.service ?? "svc:network",
           );
           return runTunnelForward(
             peer,

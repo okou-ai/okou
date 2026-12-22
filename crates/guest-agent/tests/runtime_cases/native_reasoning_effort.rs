@@ -65,7 +65,6 @@ async fn selected_effort_reaches_new_and_resumed_native_runs() -> TestResult {
             Some("ultra"),
             Some("ultra"),
         ),
-        ("codex", &codex_mock, "gpt-6-sol", None, Some("max")),
         ("codex", &codex_mock, "gpt-6-luna", Some("max"), Some("max")),
         (
             "codex",
@@ -74,7 +73,7 @@ async fn selected_effort_reaches_new_and_resumed_native_runs() -> TestResult {
             Some("xhigh"),
             Some("xhigh"),
         ),
-        ("codex", &codex_mock, "gpt-6-luna", None, Some("max")),
+        ("codex", &codex_mock, "gpt-6-luna", None, None),
         (
             "codex",
             &codex_mock,
@@ -82,9 +81,13 @@ async fn selected_effort_reaches_new_and_resumed_native_runs() -> TestResult {
             Some("ultra"),
             Some("ultra"),
         ),
-        ("codex", &codex_mock, "gpt-5.6-sol", None, Some("max")),
-        ("codex", &codex_mock, "openai/gpt-5.5", None, Some("xhigh")),
-        ("codex", &codex_mock, "custom-model", None, None),
+        (
+            "codex",
+            &codex_mock,
+            "custom-model",
+            Some("custom"),
+            Some("custom"),
+        ),
         (
             "claude-code",
             &claude_mock,
@@ -106,13 +109,7 @@ async fn selected_effort_reaches_new_and_resumed_native_runs() -> TestResult {
             Some("extra"),
             Some("xhigh"),
         ),
-        (
-            "claude-code",
-            &claude_mock,
-            "claude-opus-5-5",
-            None,
-            Some("medium"),
-        ),
+        ("claude-code", &claude_mock, "claude-opus-5-5", None, None),
         (
             "claude-code",
             &claude_mock,
@@ -154,11 +151,10 @@ async fn selected_effort_reaches_new_and_resumed_native_runs() -> TestResult {
         (
             "claude-code",
             &claude_mock,
-            "claude-fable-5-1",
-            None,
-            Some("max"),
+            "custom-model",
+            Some("custom"),
+            Some("custom"),
         ),
-        ("claude-code", &claude_mock, "claude-sonnet-5", None, None),
     ] {
         let fast_modes: &[bool] = if framework == "codex" {
             &[false, true]

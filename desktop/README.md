@@ -45,6 +45,59 @@ requires a trusted gesture or the outcome is ambiguous.
 Run the worker tests with `node --test desktop/scripts/chrome_extension_test.mjs`
 on Node 24+. Verify the signed helper path after moving or updating Desktop.
 
+### Browser actions
+
+Chrome, Desktop and the bundled Node use protocol 2 together. Reload the
+unpacked extension after updating the app. When Chrome requests site access,
+only enable the sites you want Okou to use. The public Chrome Web Store
+publication flow is separate from this developer installation.
+
+Use an authorized agent run and select the exact computer and profile. Start
+with the current manifest, operation fields, permission state and limits.
+
+```sh
+okou browser profiles --connection-id "$device" --json
+profile_args=(--connection-id "$device" --profile-id "$profile")
+okou browser action capabilities.get "${profile_args[@]}"
+okou browser action history.search "${profile_args[@]}" --args '{"query":"Design","limit":5}'
+okou browser action tabs.create "${profile_args[@]}" --args '{"ref":"<history result ref>"}'
+okou browser action tabs.search "${profile_args[@]}" --args '{"query":"Design","icons":true}'
+okou browser action tabs.readMany "${profile_args[@]}" --args '{"tabs":["<first>","<second>"]}'
+okou browser action changes.preview "${profile_args[@]}" --args '{"op":"tabs.group","args":{"tabs":["<first>","<second>"],"title":"Design"}}'
+okou browser action changes.apply "${profile_args[@]}" --args '{"preview":"<preview>"}'
+okou browser action changes.list "${profile_args[@]}"
+```
+
+- Open the extension side panel to inspect the selected profile and task.
+  Approve or decline history, bookmarks, recent and frequent sites, management
+  changes, file transfers and dialog responses there. Approval is for one
+  request. A preview expires after one use. Inspect the actual destination
+  and group members after a change. Never replay a write after a disconnect.
+- Reference IDs are local to this run and profile. They expire after ten
+  minutes or on disconnect. Relist tabs after navigation.
+- Use `browser use --tab` to claim a tab for interaction. For `element.*`,
+  select by role and text or a simple tag, class or ID selector. Use
+  `page.frames` to select a subframe. Synthetic events require checking the
+  resulting state. Pass the task back to the user if the page requires a
+  trusted gesture. The user resumes a paused task from the side panel.
+  A new tab binding is required after takeover.
+- Use `--out` with screenshots, `content.export` (text or PDF),
+  `assets.bundle` (JSON with base64 items) and `downloads.deliver`. Output
+  files are created exclusively and limited to 32 MiB. Element screenshots
+  require the element to fit inside the main viewport. PDF support depends
+  on the target browser.
+- `downloads.save` and `media.save` start a Chrome download from a listed
+  resource. Use its download ID for status, waiting, cancellation and
+  delivery. Delivering a saved Mac file requires choosing it in Chrome.
+  Direct asset delivery reads a same-origin linked resource. Opening a
+  download requires a user click and optional Chrome permission. To attach a
+  file, select a field with `uploads.choose` and use `uploads.attach --file`.
+  An attachment may cause the website to upload immediately.
+- Clipboard text is local to the task. Developer logs contain event metadata.
+  Temporary network rules can block images, media or fonts on the bound tab
+  only. Passing an empty block list clears them. Release restores the
+  viewport and clears rules. `task.finish` leaves the tabs open.
+
 ## Development
 
 Use Xcode 26 or later. `Okou.xcodeproj` builds the application and packages the

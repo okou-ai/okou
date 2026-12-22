@@ -248,7 +248,7 @@ public actor NodeProcessManager {
     guard isAvailable, isReady else { return [] }
     var capabilities = Self.capabilities
     if nativeScreenEnabled { capabilities.append("node.screen.v2") }
-    if nativeScreenEnabled && chromeReady { capabilities.append("node.chrome.v1") }
+    if nativeScreenEnabled && chromeReady { capabilities.append("node.chrome.v2") }
     if irohTransport != nil {
       capabilities.append(NodeProcessManager.nodeTunnelV3Capability)
     }

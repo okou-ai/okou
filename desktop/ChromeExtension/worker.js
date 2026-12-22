@@ -1,3 +1,6 @@
+import { actionManager } from "./actions.js";
+import { check } from "./common.js";
+import { observeBindings, releasePolicy, resetRules } from "./pages.js";
 import { controller, webOrigin } from "./driver.js";
 
 const host =
@@ -6,6 +9,7 @@ const host =
     : "ai.okou.chrome";
 const bindings = new Map();
 const owned = new Map();
+const captures = new Map();
 const handles = new Map();
 const groups = new Map();
 let grouping = Promise.resolve();
@@ -36,11 +40,19 @@ let profileId;
 let connecting = false;
 
 function status() {
-  port?.postMessage({ kind: "status", active: bindings.size, name });
+  port?.postMessage({
+    kind: "status",
+    active: bindings.size + actions.active(),
+    name,
+  });
 }
 function allowed(tab) {
   return (
-    !tab.incognito && tab.id != null && webOrigin(tab.url) && !tab.pendingUrl
+    tab &&
+    !tab.incognito &&
+    tab.id != null &&
+    webOrigin(tab.url) &&
+    !tab.pendingUrl
   );
 }
 function handle(tab) {
@@ -53,24 +65,161 @@ function handle(tab) {
 async function tabs() {
   return (await chrome.tabs.query({ windowType: "normal" }))
     .filter(allowed)
-    .map((tab) => {
-      const id = handle(tab);
-      return {
-        id,
-        origin: webOrigin(tab.url),
-        active: tab.active,
-        picked: picked === id,
-        busy: owned.has(tab.id),
-      };
-    });
+    .map(describe);
 }
+function describe(tab) {
+  const id = handle(tab);
+  return {
+    id,
+    origin: webOrigin(tab.url),
+    active: tab.active,
+    picked: picked === id,
+    busy: owned.has(tab.id),
+    opener: handles.get(tab.openerTabId)?.id,
+  };
+}
+function held(run) {
+  return [...bindings.values()].filter((b) => b.run === run && b.attached);
+}
+function context(run, current, pin) {
+  const belongs = (b) =>
+    b && b.run === run && b.attached && bindings.get(owned.get(b.tabId)) === b;
+  async function verify(tab, id) {
+    const live = await chrome.tabs.get(tab.id);
+    current();
+    check(
+      allowed(live) && handle(live) === id,
+      "Tab changed. List tabs again.",
+    );
+    const b = bindings.get(owned.get(tab.id));
+    check(!owned.has(tab.id) || belongs(b), "Tab in use.");
+    return live;
+  }
+  async function tab(id) {
+    const entry = [...handles].find(([, saved]) => saved.id === id);
+    check(entry, "Tab reference expired. List tabs again.");
+    return verify({ id: entry[0] }, id);
+  }
+  async function bound(id) {
+    const target = await tab(id);
+    const b = bindings.get(owned.get(target.id));
+    check(belongs(b), "Claim this tab using browser use --tab first.");
+    pin(b);
+    return b;
+  }
+  async function capture(id, doc, pdf, full) {
+    const target = await tab(id);
+    const tabId = target.id;
+    const existing = bindings.get(owned.get(tabId));
+    const owner = crypto.randomUUID();
+    let attached = false;
+    if (!existing) {
+      check(!owned.has(tabId), "Tab busy.");
+      owned.set(tabId, owner);
+      captures.set(owner, { cancelled: false });
+    } else {
+      check(belongs(existing), "Tab busy.");
+      pin(existing);
+    }
+    async function recheck() {
+      const page = await chrome.webNavigation.getFrame({ tabId, frameId: 0 });
+      current();
+      check(
+        page?.documentId === doc &&
+          handles.get(tabId)?.id === id &&
+          (existing
+            ? belongs(existing)
+            : owned.get(tabId) === owner && !captures.get(owner)?.cancelled),
+        "Target changed during capture.",
+      );
+    }
+    const send = (method, params = {}) =>
+      chrome.debugger.sendCommand({ tabId }, method, params);
+    try {
+      if (!existing) {
+        await chrome.debugger.attach({ tabId }, "1.3");
+        attached = true;
+      }
+      await recheck();
+      let clip;
+      if (full) {
+        const { cssContentSize: size } = await send("Page.getLayoutMetrics");
+        check(
+          size.width * size.height <= 16000000,
+          "Page too large for full capture.",
+        );
+        clip = { ...size, scale: 1 };
+        await recheck();
+      }
+      const { data } = pdf
+        ? await send("Page.printToPDF", { printBackground: true })
+        : await send("Page.captureScreenshot", {
+            format: "png",
+            captureBeyondViewport: full,
+            clip,
+          });
+      await recheck();
+      return data;
+    } finally {
+      if (!existing && owned.get(tabId) === owner) {
+        try {
+          if (attached) await chrome.debugger.detach({ tabId });
+        } finally {
+          captures.delete(owner);
+          owned.delete(tabId);
+        }
+      }
+    }
+  }
+  return {
+    tab,
+    verify,
+    describe,
+    bound,
+    current: belongs,
+    capture,
+    busy: (id) => owned.has(id),
+    eligible: allowed,
+    held: () =>
+      held(run)
+        .map((b) => handles.get(b.tabId)?.id)
+        .filter(Boolean),
+    async releaseTab(id) {
+      const b = await bound(id);
+      await release(owned.get(b.tabId));
+      return { released: true };
+    },
+    mark(tab) {
+      picked = handle(tab);
+      return { picked };
+    },
+  };
+}
+const actions = actionManager({
+  status,
+  context,
+  held,
+  detach: (run) =>
+    Promise.all(
+      [...bindings].filter(([, b]) => b.run === run).map(([id]) => release(id)),
+    ),
+});
+observeBindings(owned, bindings);
+void resetRules();
 async function release(id, detach = true) {
+  const capture = captures.get(id);
+  if (capture) {
+    capture.cancelled = true;
+    return;
+  }
   const b = bindings.get(id);
-  if (!b) return;
+  if (!b) return actions.release(id);
+  actions.unpin(b);
   bindings.delete(id);
   b.driver?.invalidate();
   if (b.tabId != null && owned.get(b.tabId) === id) {
     try {
+      if (b.rule) await releasePolicy(b).catch(() => {});
       if (detach && b.attached)
         await chrome.debugger.detach({ tabId: b.tabId });
     } catch {
@@ -82,6 +231,9 @@ async function release(id, detach = true) {
   status();
 }
 async function stop() {
+  picked = undefined;
+  actions.stop();
+  for (const capture of captures.values()) capture.cancelled = true;
   await Promise.all([...bindings.keys()].map((id) => release(id)));
 }
 // tabs.create may resolve before the initial document has committed.
@@ -100,9 +252,11 @@ async function blankTab(id) {
     throw new Error("Tab changed");
   return tab;
 }
-async function bind({ binding: id, tab: reference, group }) {
-  if (bindings.has(id)) throw new Error("Already bound");
-  const b = {};
+async function bind({ binding: id, tab: reference, group, run }) {
+  if (bindings.has(id) || !actions.permitted(run))
+    throw new Error("Already bound");
+  if (run) actions.register(run, group);
+  const b = { run };
   bindings.set(id, b);
   const current = () => bindings.get(id) === b;
   try {
@@ -148,6 +302,10 @@ async function bind({ binding: id, tab: reference, group }) {
     )
       throw new Error("Tab changed");
     b.driver = controller(tab.id, current);
+    await chrome.debugger.sendCommand({ tabId: tab.id }, "Page.enable");
+    if (!current()) throw new Error("Tab released");
+    await chrome.debugger.sendCommand({ tabId: tab.id }, "Log.enable");
+    if (!current()) throw new Error("Tab released");
     status();
     return {
       origin: webOrigin(actual.url) ?? "about:blank",
@@ -160,6 +318,9 @@ async function bind({ binding: id, tab: reference, group }) {
 }
 async function request(m) {
   switch (m.kind) {
+    case "action":
+    case "continue":
+      return actions.request(m);
     case "tabs":
       return { tabs: await tabs() };
     case "bind":
@@ -195,6 +356,7 @@ async function request(m) {
   throw new Error("Unknown command");
 }
 async function receive(source, m) {
+  if (source !== port) return;
   let body;
   try {
     body = await request(m);
@@ -221,6 +383,7 @@ async function connect() {
     profileId = saved.profileId ?? crypto.randomUUID();
     name = saved.name ?? "";
     if (!saved.profileId) await chrome.storage.local.set({ profileId });
+    await chrome.alarms.create("cleanup", { periodInMinutes: 1 });
     const source = chrome.runtime.connectNative(host);
     port = source;
     source.onDisconnect.addListener(() => {
@@ -236,7 +399,7 @@ async function connect() {
     source.postMessage({
       profileId,
       name,
-      protocol: 1,
+      protocol: 2,
       version: chrome.runtime.getManifest().version,
     });
   } finally {
@@ -267,29 +430,41 @@ chrome.tabs.onUpdated.addListener((id, changes) => {
 chrome.runtime.onMessage.addListener((m, sender, reply) => {
   if (
     sender.id !== chrome.runtime.id ||
-    sender.url !== chrome.runtime.getURL("popup.html")
+    !["popup.html", "panel.html"].some(
+      (file) => sender.url === chrome.runtime.getURL(file),
+    )
   )
     return;
   void (async () => {
-    await connect();
     const [tab] = await chrome.tabs.query({
       active: true,
       currentWindow: true,
     });
     if (m === "stop") await stop();
-    if (m === "pick" && tab && allowed(tab)) picked = handle(tab);
+    if (m === "pick" && allowed(tab)) picked = handle(tab);
+    if (
+      typeof m === "object" &&
+      sender.url === chrome.runtime.getURL("panel.html")
+    )
+      await actions.panel(m);
     reply({
       name,
       code: profileId?.slice(0, 6),
       online: !!port,
-      active: bindings.size,
+      active: bindings.size + actions.active(),
       available: !!tab && !!allowed(tab),
       picked: !!tab && !!picked && handles.get(tab.id)?.id === picked,
+      ...actions.state(),
     });
-  })();
+  })().catch(() =>
+    reply({ error: "Request unavailable. Open the extension again." }),
+  );
   return true;
 });
 chrome.runtime.onInstalled.addListener(connect);
 chrome.runtime.onStartup.addListener(connect);
-chrome.alarms.onAlarm.addListener(connect);
+chrome.alarms.onAlarm.addListener(() => {
+  actions.prune();
+  void connect();
+});
 void connect();

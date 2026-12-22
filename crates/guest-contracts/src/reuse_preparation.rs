@@ -58,6 +58,20 @@ impl FilesystemCapacity {
     }
 }
 
+/// Best-effort cleanup of the Guest's shared memory mount during idle preparation.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ShmCleanupReport {
+    /// Allocated tmpfs bytes before the sweep, when available.
+    pub before_used_bytes: Option<u64>,
+    /// Allocated tmpfs bytes after the sweep, including open unlinked files.
+    pub after_used_bytes: Option<u64>,
+    /// Number of direct children unlinked, including fully removed directories.
+    pub removed_entries: u64,
+    /// Whether traversal finished without an error or budget stop.
+    pub complete: bool,
+}
+
 /// Result emitted after stale runner-owned runtime state is reclaimed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -72,4 +86,7 @@ pub struct ReusePreparationReport {
     pub home_cleanup_attempted: bool,
     /// Number of unprotected entries removed directly below the runtime parent.
     pub removed_entries: u64,
+    /// Only idle preparation attempts this sweep. Its outcome does not gate reuse.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shm_cleanup: Option<ShmCleanupReport>,
 }

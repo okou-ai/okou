@@ -596,6 +596,22 @@ export const kotlinRouteBindings: readonly KotlinRouteBinding[] = [
   },
   {
     domain: "mail",
+    name: "trashReviewedDraft",
+    request: "ReviewedSendRequest",
+    response: "MailDraftResponse",
+    acceptedResponse: "GmailApproval",
+    route: mailContract.trashReviewedDraft,
+  },
+  {
+    domain: "mail",
+    name: "readReviewedDraft",
+    request: "ReviewedSendRequest",
+    response: "MailDraftResponse",
+    acceptedResponse: "GmailApproval",
+    route: mailContract.readReviewedDraft,
+  },
+  {
+    domain: "mail",
     name: "sendMailDraft",
     response: "MailDraftResponse",
     route: mailContract.sendDraft,
@@ -1991,6 +2007,8 @@ export const kotlinTypeBindings: readonly KotlinTypeBinding[] = [
         bounces: true,
         attachments: true,
         gmailDraftId: true,
+        gmailAttachmentMetadata: true,
+        gmailReview: true,
         gmailThreadId: true,
         gmailMessageId: true,
       })

@@ -174,7 +174,7 @@ test.each([false, true])(
     expect(screen.getByText(PRESENTATION_PROMPT)).toBeVisible();
     expect(screen.queryByRole("group", { name: "Keep going" })).toBeNull();
     const accept = await findFastControl("button", "Use this suggestion");
-    expect(accept).toHaveTextContent(touch ? "OK" : "Tab");
+    expect(accept).toHaveTextContent(touch ? "Use" : "Tab");
     await user.click(accept);
     expect(editor).toHaveFocus();
     expect(editor.textContent).toBe(PRESENTATION_PROMPT);

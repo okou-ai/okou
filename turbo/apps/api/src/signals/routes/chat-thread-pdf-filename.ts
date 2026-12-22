@@ -41,7 +41,7 @@ export const chatThreadPdfFilenameRoutes: readonly RouteEntry[] = [
       {
         requireOrganization: true,
         missingOrganizationStatus: 401,
-        requiredCapability: "chat-event:read",
+        agentAccess: true,
       },
       generate$,
     ),

@@ -5,7 +5,6 @@ import {
   deleteCustomConnector,
   shareCustomConnector,
 } from "../../../lib/api/domains/connectors";
-import { decodeSandboxTokenPayload } from "../../../lib/api/sandbox-token";
 import { withErrorHandler } from "../../../lib/command/with-error-handler";
 import { resolveCustomConnectorId } from "../custom-connector-selector";
 import { customConnectorMetadata } from "../management";
@@ -50,11 +49,6 @@ export const deleteCustomConnectorCommand = new Command("delete")
   .option("--json", "Print deleted definition ID as JSON")
   .action(
     withErrorHandler(async (selector: string, options: { json?: boolean }) => {
-      const payload = decodeSandboxTokenPayload();
-      if (payload && !payload.capabilities.includes("connector:write"))
-        throw new Error(
-          "Custom connector deletion is not enabled for this Run",
-        );
       const id = await resolveCustomConnectorId(selector);
       await deleteCustomConnector(id);
       if (options.json)
@@ -76,11 +70,6 @@ export const shareCustomConnectorCommand = new Command("share")
   .action(
     withErrorHandler(
       async (selector: string, options: { access: string; json?: boolean }) => {
-        const payload = decodeSandboxTokenPayload();
-        if (payload && !payload.capabilities.includes("connector:write"))
-          throw new Error(
-            "Custom connector sharing is not enabled for this Run",
-          );
         const mode = customConnectorAccessModeSchema.safeParse(options.access);
         if (!mode.success)
           throw new Error("Use --access private, viewer, or editor");

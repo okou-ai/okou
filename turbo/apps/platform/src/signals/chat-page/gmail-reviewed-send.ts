@@ -9,6 +9,10 @@ import type {
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { mailDraftChangedEvent } from "@okouai/api-contracts/validators/realtime";
 import { accept } from "../../lib/accept.ts";
+import {
+  createWorkspaceApproval,
+  type WorkspaceApproval,
+} from "./workspace-approval.ts";
 import { apiClient$ } from "../api-client.ts";
 import { featureSwitches$ } from "../external/feature-switch.ts";
 import { setAblyLoop$ } from "../realtime.ts";
@@ -18,34 +22,38 @@ import {
   type DeferredPromise,
 } from "../utils.ts";
 
-type ReviewedSendResult = Extract<
+type ReviewResult = Extract<
   ClientInferResponses<typeof mailContract.sendReviewedDraft>,
   { status: 200 | 204 }
 >;
 
 export interface GmailReview {
   readonly approval: GmailApproval;
+  readonly workspaceApproval: WorkspaceApproval | undefined;
   readonly draft: MailDraft;
   readonly choose: (choice: string) => Promise<void>;
 }
 
-interface SendOperation {
+type Action = "read" | "send" | "trash";
+
+interface ReviewOperation {
+  readonly action: Action;
   readonly draft: Extract<MailDraft, { provider: "gmail" }>;
-  readonly completion: DeferredPromise<ReviewedSendResult>;
+  readonly completion: DeferredPromise<ReviewResult>;
 }
 
-function createReviewedSendEvents(
+function createReviewEvents(
   mailDraftId: string,
   pending$: State<GmailReview | null>,
-  active$: State<SendOperation | null>,
+  active$: State<ReviewOperation | null>,
 ) {
   const submit$: Command<
     Promise<void>,
-    [SendOperation, ReviewedSend["answer"], AbortSignal]
+    [ReviewOperation, ReviewedSend["answer"], AbortSignal]
   > = command(
     async (
       { get, set },
-      operation: SendOperation,
+      operation: ReviewOperation,
       answer: ReviewedSend["answer"],
       signal: AbortSignal,
     ): Promise<void> => {
@@ -63,9 +71,16 @@ function createReviewedSendEvents(
         // Consume the displayed challenge before dispatching, including double clicks.
         set(pending$, null);
       }
+      const client = get(apiClient$)(mailContract);
+      const submit =
+        operation.action === "read"
+          ? client.readReviewedDraft
+          : operation.action === "trash"
+            ? client.trashReviewedDraft
+            : client.sendReviewedDraft;
       const [response] = await Promise.allSettled([
         accept(
-          get(apiClient$)(mailContract).sendReviewedDraft({
+          submit({
             params: { mailDraftId },
             body: { messageId: operation.draft.gmailMessageId, answer },
             fetchOptions: { signal },
@@ -79,8 +94,21 @@ function createReviewedSendEvents(
         return;
       }
       if (response.status === "rejected") {
-        // The awaiting send owns the failure. Never replay an uncertain write.
+        // The caller owns the failure. Never replay an uncertain write.
         operation.completion.reject(response.reason);
+        return;
+      }
+      if (
+        response.value.status === 200 &&
+        (response.value.body.mailDraftId !== mailDraftId ||
+          response.value.body.mailDraft.provider !== "gmail" ||
+          (operation.action === "read" &&
+            (response.value.body.mailDraft.gmailReview !== "ready" ||
+              !response.value.body.mailDraft.detailAvailable)) ||
+          (operation.action === "trash" &&
+            response.value.body.mailDraft.gmailReview !== "trashed"))
+      ) {
+        operation.completion.reject(new Error("Unconfirmed Gmail operation"));
         return;
       }
       if (response.value.status !== 202) {
@@ -90,6 +118,8 @@ function createReviewedSendEvents(
       const approval = response.value.body;
       set(pending$, {
         approval,
+        // A follow-up may address a different recipient, even for the same draft.
+        workspaceApproval: createWorkspaceApproval(approval.payload),
         draft: operation.draft,
         choose(choice) {
           return set(
@@ -103,10 +133,14 @@ function createReviewedSendEvents(
     },
   );
 
-  const reconcileSent$ = command(
+  const reconcileReview$ = command(
     async ({ get }, signal: AbortSignal): Promise<boolean> => {
       const operation = get(active$);
-      if (!operation || operation.completion.settled()) {
+      if (
+        !operation ||
+        operation.action === "read" ||
+        operation.completion.settled()
+      ) {
         return true;
       }
       const response = await accept(
@@ -123,7 +157,9 @@ function createReviewedSendEvents(
       }
       if (
         response.status === 200 &&
-        response.body.mailDraft.status === "sent"
+        (operation.action === "send"
+          ? response.body.mailDraft.status === "sent"
+          : response.body.mailDraft.gmailReview === "trashed")
       ) {
         operation.completion.resolve(response);
         return true;
@@ -132,38 +168,32 @@ function createReviewedSendEvents(
     },
   );
 
-  return { submit$, reconcileSent$ };
+  return { submit$, reconcileReview$ };
 }
 
-export function createReviewedSend(mailDraftId: string) {
+export function createGmailReview(mailDraftId: string) {
   const pending$ = state<GmailReview | null>(null);
-  const active$ = state<SendOperation | null>(null);
+  const active$ = state<ReviewOperation | null>(null);
   const resetOperation$ = resetSignal();
-  const { submit$, reconcileSent$ } = createReviewedSendEvents(
+  const { submit$, reconcileReview$ } = createReviewEvents(
     mailDraftId,
     pending$,
     active$,
   );
 
-  const send$ = command(
-    async ({ get, set }, draft: MailDraft | null, ownerSignal: AbortSignal) => {
-      const params = { mailDraftId };
-      const client = get(apiClient$)(mailContract);
-      if (
-        draft?.provider !== "gmail" ||
-        !(await get(featureSwitches$))[FeatureSwitchKey.GoogleOAuthRemediation]
-      ) {
-        return await accept(
-          client.sendDraft({ params, fetchOptions: { signal: ownerSignal } }),
-          [200],
-          ownerSignal,
-        );
-      }
+  const review$ = command(
+    async (
+      { get, set },
+      action: Action,
+      draft: ReviewOperation["draft"],
+      ownerSignal: AbortSignal,
+    ) => {
       const signal = set(resetOperation$, ownerSignal);
       signal.throwIfAborted();
-      const operation: SendOperation = {
+      const operation: ReviewOperation = {
         draft,
-        completion: createDeferredPromise<ReviewedSendResult>(
+        action,
+        completion: createDeferredPromise<ReviewResult>(
           { rejection: "owner" },
           signal,
         ),
@@ -174,7 +204,7 @@ export function createReviewedSend(mailDraftId: string) {
         {
           scope: "credential",
           topic: mailDraftChangedEvent(mailDraftId),
-          loopCommand$: reconcileSent$,
+          loopCommand$: reconcileReview$,
         },
         signal,
       );
@@ -189,7 +219,11 @@ export function createReviewedSend(mailDraftId: string) {
         }
       });
       ownerSignal.throwIfAborted();
-      if (result.status === 204) {
+      if (
+        result.status === 204 ||
+        action !== "send" ||
+        result.body.mailDraft.gmailReview
+      ) {
         return result;
       }
       return {
@@ -205,8 +239,49 @@ export function createReviewedSend(mailDraftId: string) {
       };
     },
   );
+  const write$ = command(
+    async (
+      { get, set },
+      action: "send" | "delete",
+      draft: MailDraft,
+      signal: AbortSignal,
+    ) => {
+      const client = get(apiClient$)(mailContract);
+      const params = { mailDraftId };
+      if (
+        draft.provider === "gmail" &&
+        (draft.gmailReview ||
+          draft.connectorSlug === "google-gmail-mcp" ||
+          (await get(featureSwitches$))[
+            FeatureSwitchKey.GoogleOAuthRemediation
+          ])
+      ) {
+        signal.throwIfAborted();
+        const result = await set(
+          review$,
+          action === "send" ? "send" : "trash",
+          draft,
+          signal,
+        );
+        return result.status === 204 ? { status: "declined" as const } : result;
+      }
+      signal.throwIfAborted();
+      return action === "send"
+        ? await accept(
+            client.sendDraft({ params, fetchOptions: { signal } }),
+            [200],
+            signal,
+          )
+        : await accept(
+            client.deleteDraft({ params, fetchOptions: { signal } }),
+            [204],
+            signal,
+          );
+    },
+  );
   return {
-    send$,
+    write$,
+    review$,
     approval$: computed((get) => {
       return get(pending$);
     }),

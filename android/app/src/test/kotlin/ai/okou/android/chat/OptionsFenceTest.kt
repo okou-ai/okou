@@ -1,10 +1,53 @@
 package ai.okou.android.chat
 
+import ai.okou.android.CHAT_PERSONAL
+import java.util.Locale
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
+internal const val PlanOptionsJson =
+    """{"title":"Plan","options":[{"id":"one","label":"Brief","preview":"First **preview**"},{"id":"two","label":"Long","preview":"Hidden detail"}],"actions":[{"type":"confirm","label":"Use it"}]}"""
+
+internal const val PlanOptionsFence = "```okou-options\n$PlanOptionsJson\n```"
+
 class OptionsFenceTest {
+    @Test
+    fun onlyRecognizedOptionsActionsSuppressSuggestions() {
+        fun hasCard(text: String, enabled: Boolean = true, inlineImages: Boolean = true): Boolean =
+            HistoryMessage(
+                    "reply",
+                    "run",
+                    HistoryRole.Assistant,
+                    listOf(HistoryBlock(HistoryBlockKind.Text, text)),
+                )
+                .hasOptionsCard(
+                    ConversationActionContext(CHAT_PERSONAL, chatFormsEnabled = enabled),
+                    inlineImages = inlineImages,
+                    timeFormat = MarkdownTimeFormat(Locale.US, "UTC", "HH:mm"),
+                )
+
+        val link = optionsFixtureLink()
+        assertTrue(hasCard(PlanOptionsFence))
+        assertTrue(hasCard("- [Choose]($link)", enabled = false))
+        assertTrue(hasCard("[Choose](${link.replace("/options/", "/&#111;ptions/")})"))
+        assertFalse(hasCard(PlanOptionsFence, enabled = false))
+        assertFalse(hasCard(PlanOptionsFence.prependIndent("> ")))
+        assertFalse(hasCard(PlanOptionsFence.removeSuffix("```")))
+        assertFalse(hasCard("```okou-options\n{}\n```"))
+        assertFalse(hasCard("`$link`"))
+        val image = "![[Choose]($link)](https://example.org/plan.png)"
+        assertFalse(hasCard(image))
+        assertTrue(hasCard(image, inlineImages = false))
+        assertTrue(hasCard("[![Plan](https://example.org/plan.png)]($link)"))
+        assertTrue(hasCard("""At <time datetime="invalid">[Choose]($link)</time>."""))
+        assertTrue(hasCard("""[<time datetime="2026-02-02T18:30:00Z">Later</time>]($link)"""))
+        assertFalse(hasCard("| Plan |\n| --- |\n| [Choose]($link) |"))
+        assertFalse(hasCard(optionsFixtureLink(thread = thread)))
+    }
+
     private val thread = "b0000000-0000-4000-a000-000000000801"
     private val spec =
         """{"title":"Plan","options":[{"id":"one","label":"Brief","preview":"First preview"}],"actions":[{"type":"confirm","label":"Use brief"}]}"""

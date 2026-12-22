@@ -29,6 +29,7 @@ import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ComposeUiTestConfig
 import androidx.compose.ui.test.SemanticsMatcher
@@ -42,6 +43,7 @@ import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -90,12 +92,14 @@ class ChatListViewportTest {
             background = true,
             newChatEnabled = { enabled.value },
             newChat = { opens++ },
+            openProjectCreation = { opens++ },
         )
 
         val action = compose.onNode(hasText("New chat") and hasClickAction())
         action
             .assertIsDisplayed()
             .assertIsNotEnabled()
+            .assert(SemanticsMatcher.keyNotDefined(SemanticsActions.OnLongClick))
             .assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Button))
 
         val colors = resolvePalette(OkouColorPalette.DEFAULT, dark = false)
@@ -130,6 +134,7 @@ class ChatListViewportTest {
         }
 
         action.performTouchInput { click() }
+        action.performTouchInput { longClick() }
         compose.runOnIdle {
             assertEquals(0, opens)
             enabled.value = true
@@ -193,7 +198,7 @@ class ChatListViewportTest {
     fun newChatSharesTheRowEndAcrossTheShortHeightBreakpoint() {
         val height = mutableStateOf(320.dp)
         val inset = 24.dp
-        renderViewport(height = { height.value }, contentInset = inset) {
+        renderViewport(height = { height.value }, contentInset = inset, openProjectCreation = {}) {
             listState,
             bottomSpace,
             inline ->
@@ -218,6 +223,10 @@ class ChatListViewportTest {
         val inline = action.getUnclippedBoundsInRoot()
         assertEquals(floating.right, inline.right)
         assertEquals(row.getUnclippedBoundsInRoot().right, inline.right)
+        assertEquals(
+            "New Project",
+            action.fetchSemanticsNode().config[SemanticsActions.OnLongClick].label,
+        )
     }
 
     @Test
@@ -407,6 +416,7 @@ class ChatListViewportTest {
         filter: () -> ChatListFilter = { ChatListFilter.Inbox },
         newChatEnabled: () -> Boolean = { true },
         newChat: () -> Unit = {},
+        openProjectCreation: (() -> Unit)? = null,
         feedback: @Composable () -> Unit = {},
         content: @Composable (LazyListState, Dp, (@Composable () -> Unit)?) -> Unit = { _, _, _ ->
             Box(Modifier.fillMaxWidth())
@@ -432,6 +442,7 @@ class ChatListViewportTest {
                     filter = filter(),
                     newChatEnabled = newChatEnabled(),
                     newChat = newChat,
+                    openProjectCreation = openProjectCreation,
                     feedback = feedback,
                 ) { _, bottomSpace, inline ->
                     content(listState, bottomSpace, inline)

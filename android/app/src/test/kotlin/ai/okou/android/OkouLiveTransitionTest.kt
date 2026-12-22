@@ -601,8 +601,6 @@ internal class OkouLiveTransitionTest : OkouLiveTransitionFixture() {
                 override suspend fun chatEvents(since: Long?) = ChatEvents(emptyList(), false)
 
                 override suspend fun indicators() = Indicators(emptyMap(), emptyMap())
-
-                override suspend fun draftThreadIds() = emptyList<String>()
             }
         val forYouService =
             object : ForYouService {
@@ -874,7 +872,7 @@ internal class OkouLiveTransitionTest : OkouLiveTransitionFixture() {
                             rememberLauncherForActivityResult(
                                 ActivityResultContracts.StartActivityForResult(),
                             ) {}
-                        ArtifactPreviewSequence(
+                        ArtifactDocumentHost(
                             model,
                             visit,
                             false,
@@ -882,8 +880,7 @@ internal class OkouLiveTransitionTest : OkouLiveTransitionFixture() {
                             UiR.string.okou_back,
                             page,
                             saveLauncher,
-                            threads = emptyList(),
-                            onSource = {},
+                            actions = rememberArtifactPreviewActions(onSource = {}),
                         )
                     }
                     compose.waitUntil(5_000) {
@@ -1065,10 +1062,11 @@ internal class OkouLiveTransitionTest : OkouLiveTransitionFixture() {
 
             override fun reviewBatch(id: String) = error("Unexpected batch review")
 
-            override suspend fun sendReviewed(
+            override suspend fun reviewGmail(
                 id: String,
                 messageId: String,
                 answer: GmailAnswer?,
+                action: GmailAction,
             ): Nothing = error("Unexpected Gmail review")
 
             override suspend fun send(id: String): MailDraft = error("Unexpected send")

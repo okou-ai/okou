@@ -106,13 +106,11 @@ function hostServiceResponse<T>(
   }
 }
 
-function orgHostAuth(requiredCapability: "host:read" | "host:write") {
-  return {
-    requiredCapability,
-    requireOrganization: true,
-    missingOrganizationStatus: 401 as const,
-  };
-}
+const orgHostAuth = {
+  requireOrganization: true,
+  missingOrganizationStatus: 401,
+  agentAccess: true,
+} as const;
 
 const prepareBody$ = bodyResultOf(hostContract.prepare);
 const prepareInner$ = command(
@@ -337,7 +335,7 @@ export const hostRoutes: readonly RouteEntry[] = [
   {
     route: hostContract.preparePrivate,
     handler: authRoute(
-      orgHostAuth("host:write"),
+      orgHostAuth,
       command(({ set }, signal: AbortSignal) => {
         return set(prepareInner$, true, signal);
       }),
@@ -346,7 +344,7 @@ export const hostRoutes: readonly RouteEntry[] = [
   {
     route: hostContract.prepare,
     handler: authRoute(
-      orgHostAuth("host:write"),
+      orgHostAuth,
       command(({ set }, signal: AbortSignal) => {
         return set(prepareInner$, false, signal);
       }),
@@ -354,7 +352,7 @@ export const hostRoutes: readonly RouteEntry[] = [
   },
   {
     route: hostContract.complete,
-    handler: authRoute(orgHostAuth("host:write"), completeInner$),
+    handler: authRoute(orgHostAuth, completeInner$),
   },
   {
     route: hostContract.publicFiles,
@@ -374,14 +372,14 @@ export const hostRoutes: readonly RouteEntry[] = [
   },
   {
     route: hostContract.files,
-    handler: authRoute({ requiredCapability: "host:read" }, filesInner$),
+    handler: authRoute({ agentAccess: true }, filesInner$),
   },
   {
     route: hostContract.deployments,
-    handler: authRoute(orgHostAuth("host:read"), deploymentsInner$),
+    handler: authRoute(orgHostAuth, deploymentsInner$),
   },
   {
     route: hostContract.deleteSite,
-    handler: authRoute(orgHostAuth("host:write"), deleteSiteInner$),
+    handler: authRoute(orgHostAuth, deleteSiteInner$),
   },
 ];

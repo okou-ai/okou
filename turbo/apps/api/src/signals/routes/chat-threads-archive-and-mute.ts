@@ -52,6 +52,7 @@ export const chatThreadArchiveAndMuteRoutes: readonly RouteEntry[] =
       }
 
       waitUntil(
+        "sync_push_badge",
         set(synchronizeUserPushBadge$, userId, new AbortController().signal),
       );
       await publishThreadListChanged({ userId, orgId });
@@ -70,7 +71,7 @@ export const chatThreadArchiveAndMuteRoutes: readonly RouteEntry[] =
         {
           requireOrganization: true,
           missingOrganizationStatus: 401,
-          requiredCapability: "chat-thread:write",
+          agentAccess: true,
         },
         update$,
       ),

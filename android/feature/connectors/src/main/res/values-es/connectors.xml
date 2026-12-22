@@ -26,12 +26,9 @@
     <string name="connector_permissions_other_endpoints">Otros puntos de conexión</string>
     <string name="connector_permissions_other_endpoints_copy">Solicitudes que no coinciden con ningún permiso de la lista.</string>
     <string name="connector_permissions_all">Todos los permisos</string>
-    <string name="connector_permissions_ask">Preguntar cada vez</string>
     <string name="connector_permissions_allowed">Permitido</string>
     <string name="connector_permissions_denied">Denegado</string>
     <string name="connector_permissions_mixed">Mixto</string>
-    <string name="connector_permissions_expanded">Expandido</string>
-    <string name="connector_permissions_collapsed">Contraído</string>
     <string name="connector_permissions_group_actions">Cambiar las políticas de %1$s</string>
     <string name="connector_permissions_reset">Restablecer valores predeterminados</string>
     <string name="connector_permissions_apply">Aplicar</string>
@@ -133,11 +130,6 @@
     <string name="connector_device_failed">No se pudo completar la autorización del dispositivo.</string>
     <string name="connector_access_scope">Las políticas de acceso se aplican a todos tus chats en este espacio de trabajo.</string>
     <string name="connector_access_policy">Política de acceso</string>
-    <string name="connector_access_timed">Permitido · durante %1$s más</string>
-    <string name="connector_access_allow_always">Permitir siempre</string>
-    <string name="connector_access_allow_hour">Permitir durante 1 h</string>
-    <string name="connector_access_allow_day">Permitir durante 24 h</string>
-    <string name="connector_access_allow_week">Permitir durante 7 días</string>
     <string name="connector_field_configured">Configurado</string>
     <string name="connector_custom">Personalizados</string>
     <string name="connector_empty_custom">Aún no hay conectores personalizados</string>

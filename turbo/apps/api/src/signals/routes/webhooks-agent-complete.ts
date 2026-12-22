@@ -37,13 +37,17 @@ const scheduleWorkflowProgress$ = command(
     signal: AbortSignal,
   ) => {
     if (completedId) {
-      waitUntil(set(refreshGetStartedTask$, completedId, signal));
+      waitUntil(
+        "refresh_get_started_task",
+        set(refreshGetStartedTask$, completedId, signal),
+      );
     } else if (
       transition?.kind === "terminal" &&
       transition.firstTerminalTransition &&
       transition.status !== "completed"
     ) {
       waitUntil(
+        "refresh_get_started_task",
         set(
           refreshGetStartedTask$,
           workflowTaskSourceEventId("run", transition.runId),
@@ -113,7 +117,7 @@ const completeAgentRunRoute$ = command(
       }
       return { status: result.status, body: result.body };
     })();
-    waitUntil(settleIncludingAbort(work));
+    waitUntil("complete_run", settleIncludingAbort(work));
     return work;
   },
 );
@@ -128,18 +132,17 @@ const dispatchCompletion$ = command(
       const firstSuccessfulCompletion =
         result.sideEffects.firstTerminalTransition &&
         result.sideEffects.status === "completed";
-      if (firstSuccessfulCompletion) {
-        const receivedAt = new Date(get(apiStartTime$));
-        const telemetrySignal = AbortSignal.any([
-          signal,
-          AbortSignal.timeout(5000),
-        ]);
-        waitUntil(
-          settleIncludingAbort(
-            set(phaseCallback.record$, receivedAt, telemetrySignal),
-          ),
-        );
-      }
+      // Resolve the timing switch alongside delivery. A failed mark cannot
+      // prevent the terminal event or hold up the released slots.
+      const phaseMark = firstSuccessfulCompletion
+        ? settleIncludingAbort(
+            set(
+              phaseCallback.record$,
+              new Date(get(apiStartTime$)),
+              AbortSignal.any([signal, AbortSignal.timeout(5000)]),
+            ),
+          )
+        : undefined;
 
       // Delivery failures are logged, never retried: the completion is still
       // acknowledged so the runner does not resend it.
@@ -177,6 +180,7 @@ const dispatchCompletion$ = command(
 
       const backgroundSignal = new AbortController().signal;
       waitUntil(
+        "dispatch_complete_side_effects",
         tapError(
           set(
             dispatchCompleteSideEffects$,
@@ -196,9 +200,11 @@ const dispatchCompletion$ = command(
       // chat callback and released-slot picks first access to the pool.
       if (firstSuccessfulCompletion && result.memoryWarmSource) {
         waitUntil(
+          "warm_memory_peers",
           set(warmCommittedMemoryPeers$, result.memoryWarmSource, signal),
         );
       }
+      await phaseMark;
     } else {
       set(scheduleReleasedSlotPicks$, result.releasedSlots, signal);
       set(
@@ -209,6 +215,7 @@ const dispatchCompletion$ = command(
       );
       if (result.sideEffects) {
         waitUntil(
+          "dispatch_complete_side_effects",
           tapError(
             set(dispatchCompleteSideEffects$, result.sideEffects, signal),
             (error) => {
@@ -261,7 +268,7 @@ const activityRoute$ = command(async ({ get, set }, signal: AbortSignal) => {
   );
   // Keep the terminal submission alive even if the Guest disconnects.
   if (terminal) {
-    waitUntil(work);
+    waitUntil("update_run_activity", work);
   }
   const result = await work;
   signal.throwIfAborted();

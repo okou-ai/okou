@@ -4,9 +4,7 @@
     <string name="artifact_scope_message_attachments">Allegati del messaggio</string>
     <string name="artifact_scope_unsent_images">Immagini non inviate</string>
     <string name="artifact_search">Cerca artefatti</string>
-    <string name="artifact_return_list">Torna agli artefatti</string>
     <string name="artifact_return_preview">Torna all’anteprima</string>
-    <string name="artifact_select_prompt">Seleziona un artefatto per vedere l’anteprima</string>
     <string name="chat_resources_wechat">WeChat</string>
     <string name="chat_resources_feishu">Feishu</string>
     <string name="chat_resources_messages">Messaggi</string>

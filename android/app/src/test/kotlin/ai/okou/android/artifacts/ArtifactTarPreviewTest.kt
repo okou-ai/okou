@@ -215,7 +215,7 @@ class ArtifactTarPreviewTest {
                     CompositionLocalProvider(LocalDestinationInteractive provides true) {
                         val page = rememberArtifactPageState()
                         val saveLauncher = rememberArtifactSaveLauncher(model, page)
-                        ArtifactPreviewSequence(
+                        ArtifactDocumentHost(
                             model = model,
                             visit = visit,
                             wide = false,
@@ -223,6 +223,7 @@ class ArtifactTarPreviewTest {
                             backLabel = UiR.string.okou_back,
                             page = page,
                             saveLauncher = saveLauncher,
+                            actions = rememberArtifactPreviewActions(),
                         )
                     }
                 }

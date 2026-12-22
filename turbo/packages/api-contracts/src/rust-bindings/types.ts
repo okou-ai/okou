@@ -596,6 +596,9 @@ export const rustTypeBindings = [
           guest_memory_oom_killed: [
             "The sandbox OOM killer terminated the agent runtime.",
           ],
+          sandbox_dns_readiness_failed: [
+            "The sandbox failed its DNS readiness check before the agent started.",
+          ],
           execution_timeout: ["The run reached its execution time limit."],
           insufficient_credits: ["The vm0 workspace lacks credits."],
           provider_insufficient_credits: [

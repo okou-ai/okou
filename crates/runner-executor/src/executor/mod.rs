@@ -477,9 +477,20 @@ pub struct ExecuteOutcome {
 }
 
 impl ExecuteOutcome {
-    fn preparation_failure(error: impl ToString) -> Self {
+    fn preparation_failure(error: RunnerError) -> Self {
+        let mut failure = ExecutionFailure::from_error(error.to_string());
+        if matches!(
+            error,
+            RunnerError::Sandbox(sandbox::SandboxError::GuestDnsReadiness { .. })
+        ) {
+            failure.kind = ExecutionFailureKind::SandboxDnsReadinessFailed;
+        }
+        Self::failed_before_start(failure)
+    }
+
+    fn failed_before_start(failure: ExecutionFailure) -> Self {
         Self {
-            failure: Some(ExecutionFailure::from_error(error.to_string())),
+            failure: Some(failure),
             sandbox_reuse_disposition: SandboxReuseDisposition::default(),
             storage_fingerprints: StorageFingerprints::default(),
             sandbox: None,
@@ -551,6 +562,7 @@ pub struct ExecutionFailure {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ExecutionFailureKind {
     Generic,
+    SandboxDnsReadinessFailed,
     RunnerJobTimeout {
         timeout_ms: u128,
         elapsed_ms: u128,
@@ -782,11 +794,11 @@ pub async fn execute_job_with_prepared_notifier(
     let outcome =
         match prepare_execution_context(&context, config, &sandbox_id, &cancellation.any()) {
             Err(RunnerError::Cancelled) => {
-                let mut outcome = ExecuteOutcome::preparation_failure("cancelled");
-                outcome.mark_cancelled();
-                outcome
+                ExecuteOutcome::failed_before_start(ExecutionFailure::cancelled())
             }
-            Err(RunnerError::Internal(message)) => ExecuteOutcome::preparation_failure(message),
+            Err(RunnerError::Internal(message)) => {
+                ExecuteOutcome::failed_before_start(ExecutionFailure::from_error(message))
+            }
             Err(error) => ExecuteOutcome::preparation_failure(error),
             Ok(prepared_run_payload) => match execute_new_sandbox_with_prepared_notifier(
                 factory,

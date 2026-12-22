@@ -4,7 +4,6 @@ import ai.okou.android.CopyFeedbackNotice
 import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.OkouTheme
 import ai.okou.android.core.ui.R as UiR
-import ai.okou.android.feature.artifacts.R as ArtifactsR
 import ai.okou.android.state.rememberArtifactPageState
 import android.os.Build
 import android.os.Looper
@@ -185,17 +184,17 @@ class ArtifactLinkPanelTest {
                 compose.onNodeWithText(compose.activity.getString(UiR.string.browser_unavailable))
             val copyError =
                 compose.onNodeWithText(
-                    compose.activity.getString(ArtifactsR.string.artifact_link_copy_failed),
+                    compose.activity.getString(UiR.string.okou_link_copy_failed),
                 )
             val copySuccess =
                 compose.onNodeWithText(
-                    compose.activity.getString(ArtifactsR.string.artifact_link_copied),
+                    compose.activity.getString(UiR.string.okou_link_copied),
                 )
 
             compose.runOnIdle {
                 export.onBrowserLaunchFailure()
                 export.onLinkCopyFeedback(
-                    CopyFeedbackNotice(ArtifactsR.string.artifact_link_copied),
+                    CopyFeedbackNotice(UiR.string.okou_link_copied),
                 )
             }
             browserError.assertIsDisplayed()
@@ -203,7 +202,7 @@ class ArtifactLinkPanelTest {
 
             compose.runOnIdle {
                 export.onLinkCopyFeedback(
-                    CopyFeedbackNotice(ArtifactsR.string.artifact_link_copy_failed, isError = true),
+                    CopyFeedbackNotice(UiR.string.okou_link_copy_failed, isError = true),
                 )
                 export.snackbar.currentSnackbarData?.dismiss()
             }

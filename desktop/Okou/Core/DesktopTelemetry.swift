@@ -114,7 +114,7 @@ public enum DesktopTelemetry {
     ]
     var diagnostics = context
     diagnostics["method"] = "POST"
-    diagnostics["pathTemplate"] = "/api/computer-use/hosts/:hostId/state"
+    diagnostics["pathTemplate"] = ApiRoutes.nodeV3State.path
     event.context = [key: diagnostics]
     SentrySDK.capture(event: event)
   }

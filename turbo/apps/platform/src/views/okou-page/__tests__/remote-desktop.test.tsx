@@ -318,7 +318,10 @@ test("an authorized desktop keeps the browser cursor visible and takes keyboard 
   expect(display).not.toHaveFocus();
 });
 
-async function switchingDesktop(shared: boolean) {
+async function switchingDesktop(
+  shared: boolean,
+  renderer?: Parameters<typeof context.mocks.browser.dedicatedWorker>[0],
+) {
   context.mocks.browser.secureContext();
   const connectionId = crypto.randomUUID();
   mockDevice(connectionId, shared);
@@ -333,15 +336,20 @@ async function switchingDesktop(shared: boolean) {
       }
       return undefined;
     },
-    ["displaySwitch"],
+    renderer ? ["displaySwitch", "videoFeedback"] : ["displaySwitch"],
   );
+  if (renderer) {
+    context.mocks.browser.dedicatedWorker(renderer);
+  }
   await setupPage({
     context,
     path: `/connectors?scope=remote-control&desktop=${connectionId}`,
   });
   const { send, receive } = await connection.promise;
   await send(Buffer.from("OKS2"));
-  await expect(receive()).resolves.toStrictEqual(Buffer.of(33));
+  await expect(receive()).resolves.toStrictEqual(
+    Buffer.of(renderer ? 105 : 41),
+  );
   await send(Buffer.of(0, 8, 0, 8, 1, 0));
   await expect(receive()).resolves.toStrictEqual(Buffer.alloc(4));
   async function catalog(
@@ -415,6 +423,55 @@ function mockPointerTarget(display: HTMLElement) {
   });
 }
 
+test("a stalled decoder reselects once and resumes the same canvas with a fresh key frame", async () => {
+  const sizes: number[] = [];
+  let resumes = 0;
+  const { receive, send, catalog, draw } = await switchingDesktop(
+    false,
+    (message, emit) => {
+      if (message && typeof message === "object") {
+        if ("resume" in message) {
+          resumes += 1;
+        }
+        if ("data" in message && message.data instanceof ArrayBuffer) {
+          sizes.push(message.data.byteLength);
+          if (sizes.length === 3) {
+            emit("recover");
+            emit("recover");
+            emit("ack");
+            return Promise.resolve(undefined);
+          }
+          emit("ack");
+          return Promise.resolve("paint");
+        }
+      }
+      return Promise.resolve(undefined);
+    },
+  );
+  await catalog(1, 0, 1, true);
+  await draw(1);
+  const canvas = await controlledCanvas();
+  // The worker receives only the access unit. Its ACK carries receive time.
+  await send(
+    Buffer.concat([
+      Buffer.of(5, 0, 0, 112, 4, 0, 0, 32, 0),
+      Buffer.alloc(28 * 1024),
+    ]),
+  );
+  const timing = await receive();
+  expect(timing).toHaveLength(5);
+  expect(timing?.[0]).toBe(7);
+  await send(Buffer.of(2, 0, 0, 0, 1, 42));
+  await expect(receive()).resolves.toStrictEqual(Buffer.of(4, 0, 0, 0, 1));
+  expect(canvas).toHaveAttribute("tabindex", "-1");
+  await send(Buffer.of(2, 0, 0, 0, 1, 43));
+  await catalog(2, 1, 1, true);
+  await draw(2);
+  await expect(controlledCanvas()).resolves.toBe(canvas);
+  expect(resumes).toBe(1);
+  expect(sizes).toStrictEqual([4, 8192, 1, 4]);
+});
+
 test("the latest display stays selected and waits for paint before accepting input", async () => {
   const { receive, send, catalog, ready, paint, draw } =
     await switchingDesktop(false);
@@ -432,6 +489,8 @@ test("the latest display stays selected and waits for paint before accepting inp
   click(within(await picker()).getByText("Display 1"));
   await expect(receive()).resolves.toStrictEqual(Buffer.of(4, 0, 0, 0, 1));
 
+  // A final in-flight delta belongs to the retired decoder.
+  await send(Buffer.of(2, 0, 0, 0, 1, 43));
   await catalog(2, 1, 2, true);
   // A probe on the same stream confirms that the intermediate reply was processed.
   await send(Buffer.alloc(5));
@@ -571,13 +630,15 @@ test("changing the capture limit opens a new desktop without taking control", as
   click(await screen.findByLabelText("Remote input"));
   const old = screen.getByRole("application");
   click(screen.getByLabelText("Capture resolution"));
-  const choices = within(await screen.findByRole("menu"));
-  expect(choices.getByText("Automatic")).toBeChecked();
+  const menu = await screen.findByRole("menu");
+  const choices = within(menu);
+  expect(queryAllByRoleFast("menuitemradio", menu)).toHaveLength(3);
+  expect(choices.getByText("1080p")).toBeChecked();
   click(choices.getByText("1440p"));
   await waitFor(() => {
     expect(screen.getByRole("application")).not.toBe(old);
   });
-  expect(requests).toStrictEqual([0, 2]);
+  expect(requests).toStrictEqual([1, 2]);
   expect(screen.getByLabelText("Remote input")).toHaveAttribute(
     "aria-pressed",
     "false",
@@ -617,11 +678,11 @@ test("capture preferences survive tab changes only until the computer sidebar cl
   click(await findFastControl("link", "Desktop"));
   await expect(
     screen.findByLabelText("Capture resolution"),
-  ).resolves.toHaveTextContent("Automatic");
-  expect(requests).toStrictEqual([0, 3, 0]);
+  ).resolves.toHaveTextContent("1080p");
+  expect(requests).toStrictEqual([1, 3, 1]);
 });
 
-test("a failed manual resolution can reconnect automatically without taking control", async () => {
+test("a failed higher resolution can reconnect at 1080p without taking control", async () => {
   context.mocks.browser.secureContext();
   const requests: number[] = [];
   arrangeDesktop(undefined, async (stream) => {
@@ -642,12 +703,12 @@ test("a failed manual resolution can reconnect automatically without taking cont
   click(await screen.findByLabelText("Remote input"));
   click(screen.getByLabelText("Capture resolution"));
   click(within(await screen.findByRole("menu")).getByText("4K"));
-  click(await findFastControl("button", "Reconnect with automatic resolution"));
+  click(await findFastControl("button", "Reconnect at 1080p"));
   await expect(screen.findByLabelText("Remote input")).resolves.toHaveAttribute(
     "aria-pressed",
     "false",
   );
-  expect(requests).toStrictEqual([0, 3, 0]);
+  expect(requests).toStrictEqual([1, 3, 1]);
 });
 
 test("a Mac receives frame acknowledgments and restores its pointer when control ends", async () => {
@@ -792,7 +853,7 @@ test("a host selecting an unoffered codec leaves the desktop disconnected", asyn
   arrangeDesktop(undefined, async (stream) => {
     const { receive, send } = await quicPeer(stream);
     await send(Buffer.from("OKS2"));
-    await expect(receive()).resolves.toStrictEqual(Buffer.of(1));
+    await expect(receive()).resolves.toStrictEqual(Buffer.of(9));
     await send(Buffer.of(0, 8, 0, 8, 2, 0));
     return undefined;
   });
@@ -1462,6 +1523,120 @@ test("desktop paste sends UTF-8 on the active desktop clipboard stream and press
       return b[0] === 2;
     }),
   ).toHaveLength(8);
+});
+
+function pasteText(display: HTMLElement, text: string) {
+  fireEvent.paste(display, {
+    clipboardData: {
+      files: [],
+      getData: () => {
+        return text;
+      },
+    },
+  });
+}
+
+function pressReturn(display: HTMLElement) {
+  const enter = { code: "Enter", key: "Enter" };
+  fireEvent.keyDown(display, enter);
+  fireEvent.keyUp(display, enter);
+}
+
+function keyPackets(inputs: Buffer[]) {
+  return inputs.filter((packet) => {
+    return packet[0] === 2;
+  });
+}
+
+test.each(["rejection", "click", "overflow"])(
+  "a desktop paste interrupted by %s releases Command and drops the queued Return",
+  async (interruption) => {
+    const { display, inputs, send, receive } = await desktopWithClipboard();
+    await send(
+      clipPacket(3, Buffer.concat([Buffer.alloc(8), Buffer.from("ready.txt")])),
+    );
+    await screen.findByText("ready.txt");
+    const command = { code: "MetaLeft", key: "Meta" };
+    fireEvent.keyDown(display, command);
+    pasteText(display, "new");
+    fireEvent.keyUp(display, command);
+    pressReturn(display);
+    if (interruption === "overflow") {
+      for (let i = 0; i < 70; i++) {
+        fireEvent.keyDown(display, { code: "KeyA", key: "a" });
+        fireEvent.keyUp(display, { code: "KeyA", key: "a" });
+      }
+      pressReturn(display);
+    }
+    await expect(receive()).resolves.toStrictEqual(Buffer.of(1, 0, 0, 0, 3));
+    await expect(receive()).resolves.toStrictEqual(Buffer.from("new"));
+    await screen.findByText(/Transferring/);
+
+    if (interruption === "click") {
+      mockPointerTarget(display);
+      const pointer = {
+        isPrimary: true,
+        pointerId: 1,
+        pointerType: "mouse",
+        clientX: 2,
+        clientY: 3,
+      };
+      fireEvent.pointerDown(display, { ...pointer, buttons: 1 });
+      fireEvent.pointerUp(display, { ...pointer, buttons: 0 });
+      await send(clipPacket(6, Buffer.of(0, 0, 0, 42)));
+    } else {
+      await send(clipPacket(7));
+      await screen.findByText("Clipboard transfer failed");
+    }
+    await waitFor(() => {
+      expect(screen.queryByText(/Transferring/)).not.toBeInTheDocument();
+    });
+
+    // A fresh key pair marks the end of all earlier input on the screen stream.
+    fireEvent.keyDown(display, { code: "KeyX", key: "x" });
+    fireEvent.keyUp(display, { code: "KeyX", key: "x" });
+    await waitFor(() => {
+      expect(keyPackets(inputs)).toStrictEqual([
+        Buffer.of(2, 1, 0, 0, 255, 235),
+        Buffer.of(2, 0, 0, 0, 255, 235),
+        Buffer.of(2, 1, 0, 0, 0, 120),
+        Buffer.of(2, 0, 0, 0, 0, 120),
+      ]);
+    });
+  },
+);
+
+test("each desktop paste holds its own Return until the host commits it", async () => {
+  const { display, inputs, send, receive } = await desktopWithClipboard();
+  await send(
+    clipPacket(3, Buffer.concat([Buffer.alloc(8), Buffer.from("ready.txt")])),
+  );
+  await screen.findByText("ready.txt");
+  pasteText(display, "first");
+  pressReturn(display);
+  pasteText(display, "second");
+  pressReturn(display);
+  await expect(receive()).resolves.toStrictEqual(Buffer.of(1, 0, 0, 0, 5));
+  await expect(receive()).resolves.toStrictEqual(Buffer.from("first"));
+  await send(clipPacket(6, Buffer.of(0, 0, 0, 42)));
+  await expect(receive()).resolves.toStrictEqual(Buffer.of(1, 0, 0, 0, 6));
+  await expect(receive()).resolves.toStrictEqual(Buffer.from("second"));
+  await send(clipPacket(7));
+  await screen.findByText("Clipboard transfer failed");
+  fireEvent.keyDown(display, { code: "KeyX", key: "x" });
+  fireEvent.keyUp(display, { code: "KeyX", key: "x" });
+  await waitFor(() => {
+    expect(keyPackets(inputs)).toStrictEqual([
+      Buffer.of(2, 1, 0, 0, 255, 235),
+      Buffer.of(2, 1, 0, 0, 0, 118),
+      Buffer.of(2, 0, 0, 0, 0, 118),
+      Buffer.of(2, 0, 0, 0, 255, 235),
+      Buffer.of(2, 1, 0, 0, 255, 13),
+      Buffer.of(2, 0, 0, 0, 255, 13),
+      Buffer.of(2, 1, 0, 0, 0, 120),
+      Buffer.of(2, 0, 0, 0, 0, 120),
+    ]);
+  });
 });
 
 test("desktop only fetches the offered file on request and clears the offer in view-only mode", async () => {

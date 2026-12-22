@@ -651,7 +651,7 @@ describe("GET /api/billing/status", () => {
   });
 
   it(
-    "billing-status-005 returns billing status for the Run's agent token with billing read capability",
+    "billing-status-005 returns the workspace credit balance for a Run token",
     { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const actor = bdd.user({ orgRole: "org:admin" });

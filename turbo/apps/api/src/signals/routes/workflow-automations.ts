@@ -38,16 +38,10 @@ import {
 import { runOwnedWorkflowAutomationNow$ } from "../services/workflow-automation-manual-run.service";
 import type { RouteEntry, SignalRouteHandler } from "../route-entry";
 
-const workflowAutomationReadAuth = {
+const workflowAuth = {
   requireOrganization: true,
   missingOrganizationStatus: 401,
-  requiredCapability: "agent:read",
-} as const;
-
-const workflowWriteAuth = {
-  requireOrganization: true,
-  missingOrganizationStatus: 401,
-  requiredCapability: "agent:write",
+  agentAccess: true,
 } as const;
 
 function memberFromAuth(auth: {
@@ -443,23 +437,17 @@ const runAutomationInner$ = command(
 const workflowAutomationRouteHandlers: Readonly<
   Record<keyof typeof workflowAutomationsContract, SignalRouteHandler<unknown>>
 > = {
-  listWorkspace: authRoute(
-    workflowAutomationReadAuth,
-    listWorkspaceAutomationsInner$,
-  ),
-  listForChatThread: authRoute(
-    workflowAutomationReadAuth,
-    listChatThreadAutomationsInner$,
-  ),
-  list: authRoute(workflowAutomationReadAuth, listAutomationsInner$),
-  create: authRoute(workflowWriteAuth, createAutomationInner$),
-  get: authRoute(workflowAutomationReadAuth, getAutomationInner$),
-  update: authRoute(workflowWriteAuth, updateAutomationInner$),
-  delete: authRoute(workflowWriteAuth, deleteAutomationInner$),
-  enable: authRoute(workflowWriteAuth, enableAutomationInner$),
-  disable: authRoute(workflowWriteAuth, disableAutomationInner$),
-  run: authRoute(workflowWriteAuth, runAutomationInner$),
-  revealWebhookSecret: authRoute(workflowWriteAuth, revealWebhookSecretInner$),
+  listWorkspace: authRoute(workflowAuth, listWorkspaceAutomationsInner$),
+  listForChatThread: authRoute(workflowAuth, listChatThreadAutomationsInner$),
+  list: authRoute(workflowAuth, listAutomationsInner$),
+  create: authRoute(workflowAuth, createAutomationInner$),
+  get: authRoute(workflowAuth, getAutomationInner$),
+  update: authRoute(workflowAuth, updateAutomationInner$),
+  delete: authRoute(workflowAuth, deleteAutomationInner$),
+  enable: authRoute(workflowAuth, enableAutomationInner$),
+  disable: authRoute(workflowAuth, disableAutomationInner$),
+  run: authRoute(workflowAuth, runAutomationInner$),
+  revealWebhookSecret: authRoute(workflowAuth, revealWebhookSecretInner$),
 };
 
 export const workflowAutomationsRoutes: readonly RouteEntry[] = [

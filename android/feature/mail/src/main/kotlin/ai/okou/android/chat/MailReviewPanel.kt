@@ -289,6 +289,7 @@ fun MailReviewCard(
         modifier,
         contentModifier = Modifier.focusRequester(focus).testTag("mail-review-card"),
         onClick = if (enabled) onOpen else null,
+        headerOnly = timeoutId != null,
     ) { cardContent ->
         val header: @Composable () -> Unit = {
             ConversationResourceCardHeader(
@@ -758,11 +759,24 @@ fun MailReviewPanel(
                     }
                 }
             }
+            id != null && draft?.gmailReview == GmailReviewState.APPROVAL -> {
+                {
+                    OkouActionButton(
+                        label = stringResource(MailR.string.mail_review_gmail_read),
+                        onClick = { model.requestRead(id, draft) },
+                    )
+                }
+            }
             id != null && draft != null && draftStatusAllowsWrite && entry.showWriteActions -> {
                 {
                     val deleting = entry.writing == MailDraftModel.Write.Delete
                     val sending = entry.writing == MailDraftModel.Write.Send
-                    val deleteLabel = stringResource(UiR.string.okou_action_delete)
+                    val trash = draft.gmailReview == GmailReviewState.READY
+                    val deleteLabel =
+                        stringResource(
+                            if (trash) MailR.string.mail_review_gmail_trash
+                            else UiR.string.okou_action_delete,
+                        )
                     val deletingLabel = stringResource(UiR.string.okou_action_deleting)
                     val sendLabel = stringResource(UiR.string.composer_send)
                     val sendingLabel = stringResource(UiR.string.composer_sending)
@@ -785,7 +799,10 @@ fun MailReviewPanel(
                         ) {
                             OkouActionButton(
                                 label = if (deleting) deletingLabel else deleteLabel,
-                                onClick = { model.openDeleteConfirmation(id, draft) },
+                                onClick = {
+                                    if (trash) model.delete(id, draft)
+                                    else model.openDeleteConfirmation(id, draft)
+                                },
                                 enabled = entry.canDelete,
                                 treatment = OkouActionTreatment.Text,
                                 layoutLabels = listOf(deleteLabel, deletingLabel),
@@ -1366,20 +1383,34 @@ fun MailReviewPanel(
                     }
                 }
             } else {
+                val trash =
+                    confirmation.drafts.all { it.second.gmailReview == GmailReviewState.READY }
                 OkouConfirmationDialog(
                     title =
-                        pluralStringResource(
-                            MailR.plurals.mail_review_batch_discard_title,
-                            count,
-                            count,
+                        if (trash) stringResource(MailR.string.mail_review_gmail_trash)
+                        else
+                            pluralStringResource(
+                                MailR.plurals.mail_review_batch_discard_title,
+                                count,
+                                count,
+                            ),
+                    confirm =
+                        stringResource(
+                            if (trash) MailR.string.mail_review_gmail_trash
+                            else MailR.string.mail_review_discard,
                         ),
-                    confirm = stringResource(MailR.string.mail_review_discard),
                     destructive = true,
                     confirmEnabled = confirmValid,
                     onDismiss = { model.dismissBatchConfirmation(batchLink.id) },
                     onConfirm = { model.confirmAndDiscardBatch(batchLink.id) },
                 ) {
-                    Text(stringResource(MailR.string.mail_review_batch_discard_description))
+                    Text(
+                        stringResource(
+                            if (confirmation.drafts.any { it.second.gmailReview != null })
+                                MailR.string.mail_review_gmail_trash_description
+                            else MailR.string.mail_review_batch_discard_description,
+                        ),
+                    )
                 }
             }
         }
@@ -1664,6 +1695,11 @@ private fun MailDraftDetails(
             treatment = OkouActionTreatment.Text,
         )
     }
+    if (
+        draft.gmailReview == GmailReviewState.APPROVAL ||
+            draft.gmailReview == GmailReviewState.TRASHING
+    )
+        return
     if (!draft.detailAvailable || reconnectRequired) {
         MailReviewNotice(
             if (effectiveStatus == MailDraftStatus.SENT)
@@ -1681,6 +1717,10 @@ private fun MailDraftDetails(
         selectionModifier = selectionModifier,
         openLink = openLink,
     )
+    if (draft.gmailReview == GmailReviewState.READY) {
+        for (name in draft.gmailAttachmentNames) Text(name)
+        MailReviewNotice(MailR.string.mail_review_gmail_attachments)
+    }
     for (part in draft.attachments) {
         val clickable = part.partId != null
         SettingsRow(
@@ -1746,6 +1786,11 @@ private fun mailBatchRowStatusLabel(
         status == null ->
             if (unconfirmed) MailR.string.mail_review_batch_row_unconfirmed
             else MailR.string.mail_review_read_failed
+        summary?.gmailReview == GmailReviewState.APPROVAL ->
+            MailR.string.mail_review_gmail_read_required
+        summary?.gmailReview == GmailReviewState.TRASHING ->
+            MailR.string.mail_review_gmail_trash_unknown
+        summary?.gmailReview == GmailReviewState.TRASHED -> MailR.string.mail_review_gmail_trashed
         member.reviewNeedsReconnect(summary) -> UiR.string.settings_account_reconnect
         unconfirmed -> MailR.string.mail_review_batch_row_unconfirmed
         status == MailDraftStatus.DRAFT && item?.error == Error.RateLimited ->
@@ -1884,6 +1929,11 @@ private fun mailDraftStatusLabel(
         status == MailDraftStatus.SENT &&
             (member?.bounced == true || !draft?.bounces.isNullOrEmpty()) ->
             MailR.string.mail_review_bounced
+        draft?.gmailReview == GmailReviewState.APPROVAL ->
+            MailR.string.mail_review_gmail_read_required
+        draft?.gmailReview == GmailReviewState.TRASHING ->
+            MailR.string.mail_review_gmail_trash_unknown
+        draft?.gmailReview == GmailReviewState.TRASHED -> MailR.string.mail_review_gmail_trashed
         member.needsReconnect(draft) -> UiR.string.settings_account_reconnect
         else ->
             when (status) {

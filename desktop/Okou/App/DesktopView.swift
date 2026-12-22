@@ -6,6 +6,7 @@ struct DesktopView: View {
   static let titlebarExtension: CGFloat = 4
   @Environment(\.displayScale) private var displayScale
   @ObservedObject var model: DesktopModel
+  @State private var showingChromeConsent = false
   @State private var selectedLogId: String?
   @State private var selectedThreadFilter: LogsThreadFilter = .all
   @State private var logSearchQuery = ""
@@ -790,7 +791,9 @@ struct DesktopView: View {
             : isEven ? Color.primary.opacity(0.035) : .clear
       )
       .overlay(alignment: .bottom) {
-        Divider()
+        Rectangle()
+          .fill(Color(nsColor: .separatorColor))
+          .frame(height: dividerThickness)
       }
     }
     .buttonStyle(.plain)
@@ -1165,7 +1168,17 @@ struct DesktopView: View {
       if model.chromeAvailable {
         Section {
           Button(model.chromeProfiles.isEmpty ? "Install Chrome Extension" : "Connect Another Profile") {
-            model.openChromeInstallation()
+            showingChromeConsent = true
+          }
+          .alert("Connect this Chrome profile to Okou?", isPresented: $showingChromeConsent) {
+            Button("Continue") { model.openChromeInstallation() }
+            Button("Cancel", role: .cancel) {}
+          } message: {
+            Text(
+              "With Computer Control, Okou can read and interact with signed-in pages. "
+                + "Requested page content, selections, history, bookmarks and files may be sent to your AI agent. "
+                + "Review sensitive requests in the extension side panel. Stop access here at any time."
+            )
           }
           settingsFootnote(
             "In your Chrome profile, open chrome://extensions and turn on Developer mode. "
@@ -1188,7 +1201,7 @@ struct DesktopView: View {
         } header: {
           Text("Chrome")
         } footer: {
-          settingsFootnote("Computer Control includes signed-in Chrome pages. Requested content may reach your agent.")
+          settingsFootnote("Open the extension side panel to review requests, resume a task, or stop it.")
         }
       }
       if model.antigravityAvailable {

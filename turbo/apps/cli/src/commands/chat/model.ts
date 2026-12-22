@@ -226,7 +226,7 @@ Examples:
 Notes:
   - Defaults --thread to OKOU_CHAT_THREAD_ID
   - Effort levels depend on the model; Claude uses extra where Codex uses xhigh
-  - Authenticates via OKOU_TOKEN (requires chat-thread:write capability to switch)`,
+  - Authenticates via OKOU_TOKEN`,
   )
   .action(
     withErrorHandler(

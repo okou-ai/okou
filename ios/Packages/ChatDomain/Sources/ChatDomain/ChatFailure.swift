@@ -151,6 +151,7 @@ public struct ChatFailure: Equatable, Sendable {
     switch knownReason {
     case .sessionHistoryLimit, .contextWindowExceeded: kind = .newChat
     case .guestRootFilesystemFull, .guestHomeFilesystemFull, .guestMemoryOomKilled,
+      .sandboxDnsReadinessFailed,
       .providerRateLimited, .providerStreamTimeout, .providerRequestTimeout, .providerQueueTimeout,
       .providerServerError, .responseConnectionLost, .codexAccessProgramUnavailable,
       .providerBadRequest:

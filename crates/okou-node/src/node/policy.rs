@@ -154,6 +154,7 @@ impl SessionPolicy {
     /// initial grant boundary.
     pub fn apply_reauth(&mut self, next: TicketClaims) -> Result<u64, PolicyError> {
         if next.service != self.claims.service
+            || next.chrome_run != self.claims.chrome_run
             || next.scope != self.claims.scope
             || !self.claims.same_grant(&next)
         {
@@ -239,6 +240,7 @@ mod tests {
 
     fn claims(owner: bool, sub: &str, scope: &[&str]) -> TicketClaims {
         TicketClaims {
+            chrome_run: None,
             run_id: None,
             epoch: None,
             service: Some(Service::Control),
@@ -278,7 +280,8 @@ mod tests {
             endpoint_id: "host".into(),
             path: "relay".into(),
         };
-        let original = claims(false, SUB, &[SCOPE_CHROME]);
+        let mut original = claims(false, SUB, &[SCOPE_CHROME]);
+        original.chrome_run = Some(uuid::Uuid::new_v4());
         assert!(
             authorize_device_target(Target::Service(SCOPE_CHROME), &original, &client("web"))
                 .is_err()
@@ -309,6 +312,9 @@ mod tests {
         .unwrap();
         let expiry = session.chrome_expiry().unwrap();
         assert!(session.apply_reauth(profiles).is_err());
+        let mut another_run = original.clone();
+        another_run.chrome_run = Some(uuid::Uuid::new_v4());
+        assert!(session.apply_reauth(another_run).is_err());
         assert_eq!(*expiry.borrow(), 2000);
         let mut renewed = original;
         renewed.exp = 2200;

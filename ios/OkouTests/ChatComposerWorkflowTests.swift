@@ -12,8 +12,7 @@ import XCTest
 final class ChatComposerWorkflowTests: XCTestCase {
   func testIMEConfirmationCannotInsertWorkflowOrSend() async throws {
     let fixture = workflowFixture()
-    let source = ComposerWorkflowSource(
-      client: fixture.http.client, storage: nil, didFail: { _ in })
+    let source = ComposerWorkflowSource(client: fixture.http.client, didFail: { _ in })
     let conversation = fixture.conversation(workflowSource: source)
     defer {
       conversation.close()
@@ -69,31 +68,54 @@ final class ChatComposerWorkflowTests: XCTestCase {
 
 @MainActor
 final class ComposerWorkflowResourceTests: XCTestCase {
-  func testNewChatWorkflowSurvivesReopenAndUsesTextProtocol() async throws {
-    let fixture = workflowFixture()
+  func testReopenedDraftSendsSlashCommandAndLinkAsTextWithoutLoadingTheMenu() async throws {
+    // The catalog is available only to menu interactions. This fixture rejects any workflow request.
+    let fixture = AttachmentFlowFixture()
+    let text = "Summarize /morning-brief https://example.invalid/notes for 12/22"
     let directory = CacheTestDirectory(owner: self)
     let workspace = fixture.http.workspace(draftsIn: directory)
     workspace.setPhase(.active)
     await workspace.prepareWorkspaceComposer()
-    workspace.newChatDraft = "Summarize /morning-brief "
-    XCTAssertEqual(workspace.newChatDraft, "Summarize /morning-brief ")
+    workspace.newChatDraft = text + " "
+    XCTAssertEqual(workspace.newChatDraft, text + " ")
     XCTAssertTrue(fixture.state.value.withLock { $0.messages.isEmpty })
     await workspace.newComposer.synchronize()
     await workspace.close().value
     let reopened = fixture.http.workspace(draftsIn: directory)
     addTeardownBlock { @MainActor in await reopened.close().value }
     await reopened.prepareWorkspaceComposer()
-    XCTAssertEqual(reopened.newChatDraft, "Summarize /morning-brief ")
-    XCTAssertTrue(reopened.composerWorkflows.recentIDs().isEmpty)
+    XCTAssertEqual(reopened.newChatDraft, text + " ")
     await reopened.sendNewChat()
     XCTAssertEqual(reopened.selectedThreadID, AttachmentFlowFixture.threadID)
-    XCTAssertEqual(reopened.composerWorkflows.recentIDs(), [ComposerFixtureWorkflowID.morning])
     let messages = fixture.state.value.withLock { $0.messages }
     XCTAssertEqual(messages.count, 1)
     let body = try XCTUnwrap(messages.first)
     let sent = try JSONDecoder().decode(AttachmentFlowFixture.Message.self, from: body)
     XCTAssertEqual(sent.userMessage.parts.map(\.type), ["text"])
-    XCTAssertEqual(sent.userMessage.parts.first?.text, "Summarize /morning-brief")
+    XCTAssertEqual(sent.userMessage.parts.first?.text, text)
+  }
+
+  func testSlashMenuRanksMatchesByRelevanceThenNameAfterSendingACommand() async throws {
+    let fixture = workflowFixture()
+    let source = ComposerWorkflowSource(client: fixture.http.client, didFail: { _ in })
+    let conversation = fixture.conversation(workflowSource: source)
+    let resources = conversation.composer.editor.workflows.resources
+    defer {
+      resources.dismiss()
+      conversation.close()
+      source.close()
+    }
+    conversation.draft = "/research-notes"
+    await conversation.send()
+    XCTAssertEqual(
+      try fixture.sentMessages().first?.userMessage.parts.first?.text, "/research-notes")
+
+    resources.update(query: "re")
+    resources.reload(source: source)
+    let matches = try await resources.store.get(resources.matches).value
+    XCTAssertEqual(
+      matches.values.map(\.name),
+      ["rel", "release", "report-12", "report-132", "research-notes", "pre-release"])
   }
 
   func testCandidateReplacementAndDismissalCancelTheirOriginalHTTP() async throws {
@@ -122,8 +144,7 @@ final class ComposerWorkflowResourceTests: XCTestCase {
       }
       return ChatHTTPResponse(body: workflowResponse)
     })
-    let source = ComposerWorkflowSource(
-      client: fixture.http.client, storage: nil, didFail: { _ in })
+    let source = ComposerWorkflowSource(client: fixture.http.client, didFail: { _ in })
     let resources = ComposerWorkflowResources(graph: makeTestWorkspaceGraph())
     defer {
       resources.dismiss()
@@ -164,16 +185,10 @@ final class ComposerWorkflowResourceTests: XCTestCase {
 
 @MainActor
 extension XCTestCase {
-  fileprivate func workflowFixture(failSend: Bool = false)
-    -> AttachmentFlowFixture
-  {
-    AttachmentFlowFixture(
-      failSend: failSend,
-      workflows: { request in
-        guard request.url?.query == nil else { throw URLError(.unsupportedURL) }
-        return ChatHTTPResponse(body: workflowResponse)
-      })
+  fileprivate func workflowFixture() -> AttachmentFlowFixture {
+    AttachmentFlowFixture(workflows: { _ in ChatHTTPResponse(body: workflowResponse) })
   }
+
   fileprivate func composer(_ conversation: ConversationStore) -> some View {
     StoreProvider(conversation.composer.store) {
       ChatComposerView(

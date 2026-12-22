@@ -134,6 +134,13 @@ final class RemoteDeviceAccessTests: XCTestCase {
   func testDirectoryLookupMatchesDesktopHostConnection() {
     let directory = RemoteDeviceDirectory(devices: [
       .init(
+        id: "phone", displayName: "Pixel", accessAllowed: false, accessExpiresAt: nil,
+        connections: [
+          .init(
+            id: "phone", kind: .desktop, hostKind: .android, displayName: "Pixel", lastSeenAt: nil,
+            sshDependencyIds: [])
+        ]),
+      .init(
         id: "dev-unknown", displayName: "box", accessAllowed: true, accessExpiresAt: nil,
         connections: [
           .init(
@@ -154,6 +161,7 @@ final class RemoteDeviceAccessTests: XCTestCase {
     XCTAssertEqual(found?.deviceId, "dev-mac")
     XCTAssertEqual(found?.displayName, "lisa")
     XCTAssertEqual(found?.services.first?.action, .allow)
+    XCTAssertNil(RemoteDeviceAccessState.from(directory: directory, hostId: "phone"))
     XCTAssertNil(RemoteDeviceAccessState.from(directory: directory, hostId: "host-missing"))
   }
 }

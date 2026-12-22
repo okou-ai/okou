@@ -138,7 +138,7 @@ class NativeMediaPlaybackTest {
             }
             val readsAfterFirstPlay = videoByteReads.get()
 
-            desc(R.string.artifact_return_list).click()
+            desc(ArtifactsR.string.artifact_return_list).click()
             text(artifacts.video.title).click()
             desc(MediaR.string.artifact_play).click()
             await("Reopened video with rotated presigned URL plays from SimpleCache") {
@@ -146,7 +146,7 @@ class NativeMediaPlaybackTest {
             }
             assertEquals(readsAfterFirstPlay, videoByteReads.get())
 
-            desc(R.string.artifact_return_list).click()
+            desc(ArtifactsR.string.artifact_return_list).click()
             desc(UiR.string.okou_back).click()
             text(artifacts.sourceTitle).click()
             text(audioFilename).click()

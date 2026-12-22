@@ -320,7 +320,7 @@ function ThreadMailRows({ thread }: { readonly thread: ChatPanelSignals }) {
   const listRef = useSet(thread.mail.listRef$);
   const rows = filtered.state === "hasData" ? filtered.data : [];
   const showSelection = rows.some((mail) => {
-    return mail.status === "draft";
+    return mail.status === "draft" && !mail.gmailReview;
   });
   return (
     <div
@@ -427,7 +427,7 @@ function ThreadMailFooter({ thread }: { readonly thread: ChatPanelSignals }) {
     draftCount === 0 ||
     filtered.state !== "hasData" ||
     !filtered.data.some((mail) => {
-      return mail.status === "draft";
+      return mail.status === "draft" && !mail.gmailReview;
     })
   ) {
     return result && (result.awaitingConfirmation > 0 || result.queued > 0) ? (
@@ -457,9 +457,16 @@ function ThreadMailFooter({ thread }: { readonly thread: ChatPanelSignals }) {
           }}
         >
           <Trash size={15} />
-          {t(($) => {
-            return $.chat.actions.delete;
-          })}
+          {drafts.state === "hasData" &&
+          drafts.data.every((mail) => {
+            return !!mail.gmailMessageId;
+          })
+            ? t(($) => {
+                return $.chat.mail.gmailTrash;
+              })
+            : t(($) => {
+                return $.chat.actions.delete;
+              })}
         </Button>
         <Button
           type="button"
@@ -510,7 +517,7 @@ function ThreadMailRow({
       )}
     >
       {showSelection &&
-        (mail.status === "draft" ? (
+        (mail.status === "draft" && !mail.gmailReview ? (
           <Checkbox
             className="ml-2"
             checked={selected.has(mail.mailDraftId)}
@@ -554,21 +561,25 @@ function ThreadMailRow({
           </p>
         </div>
         <span className="shrink-0 rounded-md bg-muted px-2 py-1 text-xs font-normal text-muted-foreground">
-          {mail.status === "sending"
+          {mail.gmailReview === "trashing"
             ? t(($) => {
-                return $.chat.mail.status.sending;
+                return $.chat.mail.batch.unknown;
               })
-            : mail.status === "queued"
+            : mail.status === "sending"
               ? t(($) => {
-                  return $.chat.mail.status.queued;
+                  return $.chat.mail.status.sending;
                 })
-              : mail.status === "sent"
+              : mail.status === "queued"
                 ? t(($) => {
-                    return $.chat.mail.manager.sent;
+                    return $.chat.mail.status.queued;
                   })
-                : t(($) => {
-                    return $.chat.mail.manager.draft;
-                  })}
+                : mail.status === "sent"
+                  ? t(($) => {
+                      return $.chat.mail.manager.sent;
+                    })
+                  : t(($) => {
+                      return $.chat.mail.manager.draft;
+                    })}
         </span>
         <ChevronRight size={14} className="text-muted-foreground" />
       </ThreadMailLink>
@@ -583,12 +594,19 @@ function ThreadMailConfirmation({
 }) {
   const { t } = useTranslation();
   const pending = useGet(thread.mail.pending$);
+  const reviewing = useGet(thread.mail.approval$) !== null;
   const cancel = useSet(thread.mail.cancel$);
   const [confirmation, confirm] = useLoadableSet(thread.mail.confirm$);
   const busy = confirmation.state === "loading";
   const signal = useGet(pageSignal$);
   const sending = pending?.action === "send";
   const count = pending?.mails.length ?? 0;
+  const trash = pending?.mails.some((mail) => {
+    return !!mail.gmailMessageId;
+  });
+  const onlyTrash = pending?.mails.every((mail) => {
+    return !!mail.gmailMessageId;
+  });
   return (
     <Dialog
       open={pending !== null}
@@ -618,12 +636,16 @@ function ThreadMailConfirmation({
                   },
                   { quantity: count },
                 )
-              : t(
-                  ($) => {
-                    return $.chat.mail.manager.deleteTitle;
-                  },
-                  { quantity: count },
-                )}
+              : onlyTrash
+                ? t(($) => {
+                    return $.chat.mail.gmailTrash;
+                  })
+                : t(
+                    ($) => {
+                      return $.chat.mail.manager.deleteTitle;
+                    },
+                    { quantity: count },
+                  )}
           </DialogTitle>
           <DialogDescription>
             {sending
@@ -633,47 +655,57 @@ function ThreadMailConfirmation({
                   },
                   { quantity: count },
                 )
-              : t(
-                  ($) => {
-                    return $.chat.mail.manager.deleteDescription;
-                  },
-                  { quantity: count },
-                )}
+              : trash
+                ? t(($) => {
+                    return $.chat.mail.gmailTrashDescription;
+                  })
+                : t(
+                    ($) => {
+                      return $.chat.mail.manager.deleteDescription;
+                    },
+                    { quantity: count },
+                  )}
           </DialogDescription>
         </DialogHeader>
         <GmailSendReview review$={thread.mail.approval$} />
-        <DialogFooter>
-          <Button variant="outline" disabled={busy} onClick={cancel}>
-            {t(($) => {
-              return $.chat.mail.manager.cancel;
-            })}
-          </Button>
-          <Button
-            variant={sending ? "default" : "destructive"}
-            disabled={busy}
-            onClick={() => {
-              detach(confirm(signal), Reason.DomCallback);
-            }}
-          >
-            {busy ? (
-              <Loader2
-                size={16}
-                className="animate-spin motion-reduce:animate-none"
-              />
-            ) : sending ? (
-              <Send size={16} />
-            ) : (
-              <Trash size={16} />
-            )}
-            {sending
-              ? t(($) => {
-                  return $.chat.actions.send;
-                })
-              : t(($) => {
-                  return $.chat.actions.delete;
-                })}
-          </Button>
-        </DialogFooter>
+        {!reviewing && (
+          <DialogFooter>
+            <Button variant="outline" disabled={busy} onClick={cancel}>
+              {t(($) => {
+                return $.chat.mail.manager.cancel;
+              })}
+            </Button>
+            <Button
+              variant={sending ? "default" : "destructive"}
+              disabled={busy}
+              onClick={() => {
+                detach(confirm(signal), Reason.DomCallback);
+              }}
+            >
+              {busy ? (
+                <Loader2
+                  size={16}
+                  className="animate-spin motion-reduce:animate-none"
+                />
+              ) : sending ? (
+                <Send size={16} />
+              ) : (
+                <Trash size={16} />
+              )}
+              {sending
+                ? t(($) => {
+                    return $.chat.actions.send;
+                  })
+                : onlyTrash
+                  ? t(($) => {
+                      return $.chat.mail.gmailTrash;
+                    })
+                  : t(($) => {
+                      return $.chat.actions.delete;
+                    })}
+            </Button>
+          </DialogFooter>
+        )}
       </DialogContent>
     </Dialog>
   );

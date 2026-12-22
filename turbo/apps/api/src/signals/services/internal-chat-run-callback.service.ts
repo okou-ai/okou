@@ -386,13 +386,9 @@ const runTerminalChatCallbackSideEffects$ = command(
         TerminalChatCallbackWork,
         { readonly outcome: "written" }
       >["deferredSideEffects"];
-      readonly sendClientPush: boolean;
     },
     signal: AbortSignal,
   ): Promise<void> => {
-    if (!args.sendClientPush) {
-      return;
-    }
     const { deferredSideEffects } = args;
     const basePush = {
       runId: args.runId,
@@ -620,6 +616,7 @@ const deliverQueuedAdmissionFailureToChannel$ = command(
     signal.throwIfAborted();
     if (channel.kind === "Wechat") {
       waitUntil(
+        "reconcile_wechat_typing",
         set(
           reconcileWechatThreadTyping$,
           { chatThreadId: channel.chatThreadId, target: channel.target },
@@ -670,6 +667,7 @@ export const recordQueuedPromptRunLaunch$ = command(
     set(writeDb$);
     const { threadId, userId, channel } = args;
     waitUntil(
+      "generate_thread_title",
       set(
         generateAndPersistChatThreadTitle$,
         {
@@ -683,6 +681,7 @@ export const recordQueuedPromptRunLaunch$ = command(
       ),
     );
     waitUntil(
+      "estimate_launched_run",
       set(
         estimateLaunchedRun$,
         {
@@ -705,6 +704,7 @@ export const recordQueuedPromptRunLaunch$ = command(
     }
     if (channel?.kind === "Wechat") {
       waitUntil(
+        "reconcile_wechat_typing",
         set(
           reconcileWechatThreadTyping$,
           { chatThreadId: threadId, target: channel.target },
@@ -780,6 +780,7 @@ const prepareCompletedTerminalChatCallbackWork$ = command(
     });
     signal.throwIfAborted();
     waitUntil(
+      "record_last_event_to_complete",
       tapError(
         set(recordLastEventToComplete$, args.runId, args.run.completedAt),
         (error) => {
@@ -1115,6 +1116,7 @@ const finishTerminalChatCallbackAfterProjection$ = command(
       // must neither hold the completion ACK nor be cancelled with its request.
       // The thread's queue is woken by whoever releases the run's active slot.
       waitUntil(
+        "clear_integration_status",
         set(
           clearTerminalIntegrationStatus$,
           args.deliveryChannel,
@@ -1131,17 +1133,25 @@ const finishTerminalChatCallbackAfterProjection$ = command(
     );
     signal.throwIfAborted();
 
+    // Hidden threads never need a push summary. Mute and archive state can
+    // change during generation, so delivery still checks the current thread.
+    // Channel failures must not fall back to client push.
+    if (
+      args.chatThread.hidden ||
+      isExternalDeliveryContextType(args.inputContextType)
+    ) {
+      return;
+    }
+
     // Terminal chat events commit at most once per run, so push runs at most once.
-    // Use this Run's source context type, not delivery success.
-    // Channel failures must not fall back to Web push.
     waitUntil(
+      "push_run_notification",
       set(
         runTerminalChatCallbackSideEffects$,
         {
           runId: args.runId,
           chatThread: args.chatThread,
           deferredSideEffects: work.deferredSideEffects,
-          sendClientPush: !isExternalDeliveryContextType(args.inputContextType),
         },
         new AbortController().signal,
       ),

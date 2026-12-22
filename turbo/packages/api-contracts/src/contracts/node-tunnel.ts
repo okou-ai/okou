@@ -17,6 +17,13 @@ import { loopbackChallengeSchema } from "../validators/computer-use";
 import { ablyTokenRequestSchema } from "./realtime";
 import { apiErrorSchema } from "./errors";
 
+/** Restricted session host profile. This conveys no operation grants. */
+export const NODE_ANDROID_CAPABILITY = "node.android.v1";
+
+export function isAndroidHost(capabilities: readonly string[]) {
+  return capabilities.includes(NODE_ANDROID_CAPABILITY);
+}
+
 export const NODE_SERVICE_CAPABILITY = "node.service.v1";
 
 /** Capability a Desktop/Node host advertises when it runs Okou Tunnel v3 (native iroh + QUIC). */
@@ -85,7 +92,7 @@ export const NODE_TERMINAL_CAPABILITY = "node.terminal.v1";
 export const NODE_RESOURCES_CAPABILITY = "node.resources.v1";
 
 /** Advertised only by the bundled node supervised by Okou Desktop on macOS. */
-export const NODE_CHROME_CAPABILITY = "node.chrome.v1";
+export const NODE_CHROME_CAPABILITY = "node.chrome.v2";
 
 const nodeTunnelServiceSchema = zEnum([
   "svc:resources",

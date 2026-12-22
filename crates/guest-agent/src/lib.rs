@@ -50,10 +50,12 @@
 //! [`ReusePreparationReport`](guest_contracts::reuse_preparation::ReusePreparationReport) to stdout.
 //! Its rootfs `before`/`after` and post-cleanup `home` values are
 //! [`FilesystemCapacity`](guest_contracts::reuse_preparation::FilesystemCapacity) records, and
-//! `removedEntries` reports the number of unprotected direct children removed.
+//! `removedEntries` counts direct children removed from the runtime parent.
+//! The optional `shmCleanup` reports the separate best-effort sweep of
+//! temporary workload files in `/dev/shm` before park or direct handoff.
 //! A home below its byte or inode reserve also gets one fixed npm/pip cache
-//! reclamation attempt before the report. Healthy homes retain package caches;
-//! current/retained runtimes and ordinary user files remain protected.
+//! reclamation attempt before the report. Healthy homes retain package caches.
+//! Current and retained runtimes and ordinary Home files remain protected.
 //! Helper failures are written to stderr and use these stable exit codes:
 //!
 //! - [`REUSE_PREPARATION_EXIT_SUCCESS`](guest_contracts::reuse_preparation::REUSE_PREPARATION_EXIT_SUCCESS)

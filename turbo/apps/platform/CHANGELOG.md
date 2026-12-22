@@ -14,6 +14,49 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [0.1342.0](https://github.com/okou-ai/okou/compare/app-v0.1341.0...app-v0.1342.0) (2026-12-22)
+
+
+### Features
+
+* recognize restricted android node hosts across device directories ([#58417](https://github.com/okou-ai/okou/issues/58417)) ([35c7303](https://github.com/okou-ai/okou/commit/35c7303e6c0ef5cbfcd4bad4930e6d0d62d5253d))
+
+
+### Bug Fixes
+
+* **app:** align connector and tool permission reviews ([#58443](https://github.com/okou-ai/okou/issues/58443)) ([3d209c5](https://github.com/okou-ai/okou/commit/3d209c5da89d2a52fa0b34e6babc2a79f5b1126c))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.96.0
+    * @okouai/connectors bumped to 3.37.2
+    * @okouai/core bumped to 8.1019.0
+    * @okouai/ui bumped to 1.33.13
+
+## [0.1341.0](https://github.com/okou-ai/okou/compare/app-v0.1340.1...app-v0.1341.0) (2026-12-22)
+
+
+### Features
+
+* **ios:** accept recommended follow-ups from the editor, keep send as send ([#58459](https://github.com/okou-ai/okou/issues/58459)) ([970bc91](https://github.com/okou-ai/okou/commit/970bc91e1770d396ab9c41865fffadce297c3a98))
+
+
+### Bug Fixes
+
+* **runner:** preserve sandbox dns and confirmed agent oom failure reasons ([#58423](https://github.com/okou-ai/okou/issues/58423)) ([e3850b6](https://github.com/okou-ai/okou/commit/e3850b68f289813fabbea1a7502673ca9043056f)) [#58416](https://github.com/okou-ai/okou/issues/58416)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.95.0
+    * @okouai/core bumped to 8.1018.1
+    * @okouai/ui bumped to 1.33.12
+
 ## [0.1340.1](https://github.com/okou-ai/okou/compare/app-v0.1340.0...app-v0.1340.1) (2026-12-22)
 
 

@@ -1,17 +1,13 @@
 import {
-  isSingleSelectEnumField,
-  mcpElicitationFieldOptions,
-  type McpElicitationPayload,
-} from "@okouai/api-contracts/validators/mcp-elicitation";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
-import { useTranslation } from "react-i18next";
-import {
   workspaceLabel,
   type WorkspaceAction,
 } from "./google-approval-copy.ts";
-import { Button } from "@okouai/ui";
-import { useLastResolved } from "ccstate-react";
-import { ArrowRight, ShieldCheck } from "lucide-react";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
+import type { WorkspaceApproval } from "../../signals/chat-page/workspace-approval.ts";
+import { useTranslation } from "react-i18next";
+import { useGet, useLastResolved, useSet } from "ccstate-react";
+import { PermissionSelect } from "../components/permission-grant-duration-select.tsx";
+import { PermissionDecisionButtons } from "./components/permission-card.tsx";
 import { featureSwitches$ } from "../../signals/external/feature-switch.ts";
 
 export function useGoogleRemediation() {
@@ -22,106 +18,84 @@ export function useGoogleRemediation() {
   );
 }
 
-// Never infer grants from the tool name or cache choices from earlier calls.
-export function workspaceChoices(payload: McpElicitationPayload) {
-  const persistentScopes = new Set([
-    "ALLOW_RESOURCE_ALWAYS",
-    "ALLOW_TOOL_ALWAYS",
-    "ALLOW_AUDIENCE_ALWAYS",
-    "ALLOW_OWNER_ALWAYS",
-  ]);
-
-  const { properties } = payload.requestedSchema;
-  const field = properties.approval_choice;
-  if (
-    !field ||
-    Object.keys(properties).length !== 1 ||
-    !isSingleSelectEnumField(field)
-  ) {
-    return;
-  }
-  const options = mcpElicitationFieldOptions(field);
-  if (!options) {
-    return;
-  }
-  const allow = options.find((option) => {
-    return option.value === "ALLOW_ONCE";
-  });
-  const deny = options.find((option) => {
-    return option.value === "DENY_ONCE";
-  });
-  const persistent = options.filter((option) => {
-    return persistentScopes.has(option.value);
-  });
-  if (!allow || !deny || persistent.length + 2 !== options.length) {
-    return;
-  }
-  return {
-    allow,
-    deny,
-    persistent,
-    title: field.title,
-    description: field.description,
-  };
-}
-
-export interface GoogleChoiceProps {
-  readonly choices: NonNullable<ReturnType<typeof workspaceChoices>>;
+interface GoogleChoiceProps {
+  readonly choices: WorkspaceApproval;
+  readonly action?: WorkspaceAction;
   readonly choose: (value: string) => void;
   readonly submitting?: string;
-  readonly showTitle?: boolean;
-  readonly action?: WorkspaceAction;
 }
 
-export function GoogleApprovalButtons({
+export function GoogleApprovalActions({
   choices,
+  action,
   choose,
   busy,
   submitting,
-  showTitle = true,
-  action,
 }: GoogleChoiceProps & { readonly busy: boolean }) {
   const { t } = useTranslation();
-  const options = [choices.allow, ...choices.persistent, choices.deny];
+  const scope = useGet(choices.selection$);
+  const select = useSet(choices.selection$);
+  const once = t(($) => {
+    return $.chat.elicitation.gmail.allowOnce;
+  });
+  const allow =
+    choices.allow.label === "Allow once" ||
+    choices.allow.label === choices.allow.value
+      ? { value: choices.allow.value, label: once }
+      : choices.allow;
+  const shortOnce =
+    scope === allow.value && allow.label === once
+      ? t(($) => {
+          return $.chat.permissions.once;
+        })
+      : undefined;
+  const multiple = choices.persistent.length > 0;
+  const denyLabel = choices.deny.label;
   return (
-    <>
-      {showTitle && (
-        <div className="flex w-full min-w-0 items-start gap-2 text-sm font-medium">
-          <ShieldCheck
-            aria-hidden
-            className="mt-0.5 size-4 shrink-0 text-brand-text"
-          />
-          {choices.title}
-        </div>
+    <div className="flex w-full min-w-0 items-center gap-2 text-sm @max-xs:gap-1">
+      {multiple && (
+        <PermissionSelect
+          items={[
+            allow,
+            ...choices.persistent.map((item) => {
+              return {
+                value: item.value,
+                label: workspaceLabel(item, action, t),
+              };
+            }),
+          ]}
+          value={scope}
+          ariaLabel={t(($) => {
+            return $.chat.permissions.scope;
+          })}
+          valueLabel={shortOnce}
+          wide={!shortOnce}
+          disabled={busy}
+          onValueChange={select}
+        />
       )}
-      <div className="grid w-full min-w-0 gap-2">
-        {options.map((option) => {
-          return (
-            <Button
-              key={option.value}
-              type="button"
-              variant={
-                option.value === choices.allow.value
-                  ? "default"
-                  : option.value === choices.deny.value
-                    ? "quiet"
-                    : "neutral"
-              }
-              className="h-auto min-h-11 w-full justify-between gap-3 whitespace-normal break-words px-3 py-2.5 text-left leading-5"
-              disabled={busy}
-              pending={submitting === option.value}
-              onClick={() => {
-                choose(option.value);
-              }}
-            >
-              <span className="min-w-0 text-balance">
-                {workspaceLabel(option, action, t)}
-              </span>
-              <ArrowRight aria-hidden className="shrink-0" />
-            </Button>
-          );
-        })}
-      </div>
-    </>
+      <PermissionDecisionButtons
+        disabled={busy}
+        pending={
+          submitting
+            ? submitting === choices.deny.value
+              ? "deny"
+              : "allow"
+            : undefined
+        }
+        denyLabel={
+          denyLabel === "Don't allow" || denyLabel === choices.deny.value
+            ? undefined
+            : denyLabel
+        }
+        allowLabel={multiple ? undefined : allow.label}
+        deny={() => {
+          choose(choices.deny.value);
+        }}
+        allow={() => {
+          choose(scope);
+        }}
+      />
+    </div>
   );
 }

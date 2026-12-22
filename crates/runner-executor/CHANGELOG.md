@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.38.7](https://github.com/okou-ai/okou/compare/runner-executor-v0.38.6...runner-executor-v0.38.7) (2026-12-22)
+
+## [0.38.6](https://github.com/okou-ai/okou/compare/runner-executor-v0.38.5...runner-executor-v0.38.6) (2026-12-22)
+
+
+### Bug Fixes
+
+* **runner:** preserve sandbox dns and confirmed agent oom failure reasons ([#58423](https://github.com/okou-ai/okou/issues/58423)) ([e3850b6](https://github.com/okou-ai/okou/commit/e3850b68f289813fabbea1a7502673ca9043056f)) [#58416](https://github.com/okou-ai/okou/issues/58416)
+
 ## [0.38.5](https://github.com/okou-ai/okou/compare/runner-executor-v0.38.4...runner-executor-v0.38.5) (2026-12-22)
 
 ## [0.38.4](https://github.com/okou-ai/okou/compare/runner-executor-v0.38.3...runner-executor-v0.38.4) (2026-12-22)

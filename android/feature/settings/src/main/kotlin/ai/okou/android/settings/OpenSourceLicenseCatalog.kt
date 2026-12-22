@@ -1,5 +1,6 @@
 package ai.okou.android.settings
 
+import ai.okou.android.api.parseHttpsUrl
 import android.content.res.AssetManager
 import java.io.IOException
 import java.io.InputStream
@@ -11,7 +12,6 @@ import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.decodeFromStream
-import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
 @Serializable
 data class OpenSourceLicenseEntry(
@@ -28,11 +28,7 @@ data class OpenSourceLicenseEntry(
     val notices: List<String>,
 ) {
     val projectUrl
-        get() =
-            website
-                ?.takeIf { it.startsWith("https://", ignoreCase = true) }
-                ?.toHttpUrlOrNull()
-                ?.takeIf { it.isHttps && it.username.isEmpty() && it.password.isEmpty() }
+        get() = website?.let(::parseHttpsUrl)
 
     fun matches(query: String): Boolean =
         name.contains(query, ignoreCase = true) ||

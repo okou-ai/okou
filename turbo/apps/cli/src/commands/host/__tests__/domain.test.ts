@@ -314,7 +314,7 @@ describe("okou host domain", () => {
     expect(help).toContain("no automatic polling");
     expect(help).toContain("domain select my-report www.example.com");
     expect(help).toContain("--default keeps connected domains active");
-    expect(help).toContain("Requires OKOU_TOKEN with host:write");
+    expect(help).toContain("Requires OKOU_TOKEN");
     expect(help).toContain("active paid subscription");
   });
 

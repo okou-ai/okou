@@ -220,6 +220,7 @@ const postGithubInstallationWebhook$ = command(
     }
 
     waitUntil(
+      "handle_github_installation",
       tapError(
         set(handleGithubInstallationEvent$, parsed.data, signal),
         (error) => {
@@ -286,6 +287,7 @@ const postGithubWebhook$ = command(
     }
     if (event !== "ignored") {
       waitUntil(
+        "dispatch_github_automations",
         tapError(
           set(
             dispatchGithubWebhookAutomations$,

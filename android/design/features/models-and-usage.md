@@ -253,7 +253,9 @@ to Settings Overview.
     failure.
   - *Team usage (administrators):* One row per member showing a `40dp` circular
     monogram avatar, member name and email, tabular credits, and the same `6dp`
-    relative-magnitude stacked kind bar.
+    relative-magnitude stacked kind bar. The member ID selects a stable color
+    from the shared categorical palette using the same FNV-1a hash as custom
+    connector monograms.
 - **Breakdown detail panel:** Tapping any thread or member row opens the
   [shared adaptive panel](../shared/components.md#menus-panels-and-confirmation-dialogs)
   displaying `Total credits`, a divider, and grouped category and provider rows

@@ -35,6 +35,7 @@ import {
   internalChromeCommand,
   type ChromeOptions,
 } from "./chrome";
+import { chromeActionCommand } from "./chrome-action";
 import { launchBrowserBridge } from "./bridge";
 import { captureBrowserInputTargets } from "./browser-user-action-capture";
 import { BrowserInputRequestError } from "./browser-input-request-error";
@@ -721,6 +722,7 @@ export const browserCommand = new Command()
   .addCommand(useCommand)
   .addCommand(profilesCommand)
   .addCommand(chromeTabsCommand)
+  .addCommand(chromeActionCommand)
   .addCommand(internalChromeCommand, { hidden: true })
   .addCommand(restartCommand)
   .addCommand(leaseCommand)
@@ -734,6 +736,7 @@ export const browserCommand = new Command()
     "after",
     `
 Examples:
+  Mac Chrome actions:        okou browser action --help
   Attach or resume:          okou browser use
   Inspect existing tabs:     okou browser tab list
   Select an existing tab:    okou browser tab select t2

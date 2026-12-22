@@ -260,7 +260,7 @@ class ScreenTest(unittest.TestCase):
             self.assertEqual(actual, kind)
             return node.stdout.read(length)
 
-        command("41")
+        command("105")  # AVC, 1080p, display switching and video feedback.
         self.assertEqual(struct.unpack(">HHB", node.stdout.read(5)), (640, 720, 1))
         command("V")
         self.assertEqual(struct.unpack_from(">IIIHH", read(4)), (1, 0, 1, 640, 720))
@@ -278,7 +278,7 @@ class ScreenTest(unittest.TestCase):
         command("R 2")
         read(1)
         command("P 0 20 30\nS 2")
-        read(4)
+        self.assertEqual(struct.unpack_from(">IIIHH", read(4)), (3, 2, 2, 600, 800))
         fields = [ctypes.c_int() for _ in range(5)]
         root_return, child = ctypes.c_ulong(), ctypes.c_ulong()
         x.XQueryPointer(display, root, ctypes.byref(root_return), ctypes.byref(child),

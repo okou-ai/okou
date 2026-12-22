@@ -59,6 +59,9 @@ internal data class ChatOptionsPayload(
 
     val prefillAction: ChatOptionsAction.Prefill?
         get() = actions.filterIsInstance<ChatOptionsAction.Prefill>().firstOrNull()
+
+    fun selectedOption(id: String?): ChatOptionsOption =
+        options.firstOrNull { it.id == id } ?: options.first()
 }
 
 internal data class ChatOptionsOption(

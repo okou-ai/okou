@@ -23,6 +23,7 @@ import ai.okou.android.artifacts.InlineArtifactImages
 import ai.okou.android.artifacts.InlineImageRequest
 import ai.okou.android.artifacts.LoadNextArtifactPage
 import ai.okou.android.artifacts.PresentationViewerPage
+import ai.okou.android.artifacts.rememberArtifactPreviewActions
 import ai.okou.android.auth.WorkspaceChooser
 import ai.okou.android.auth.WorkspaceFeatureSwitches
 import ai.okou.android.auth.WorkspaceIdentity
@@ -40,6 +41,7 @@ import ai.okou.android.chat.ConversationCodeSource
 import ai.okou.android.chat.ConversationHistoryModel
 import ai.okou.android.chat.ConversationMermaidRenderer
 import ai.okou.android.chat.ConversationRunControlVerification
+import ai.okou.android.chat.GmailAction
 import ai.okou.android.chat.GmailAnswer
 import ai.okou.android.chat.HistoryCursor
 import ai.okou.android.chat.HistoryEvent
@@ -241,7 +243,13 @@ internal class StartedLifecycleSideEffectsTest {
             ) { model ->
                 val lifecycle = mountScoped {
                     ArtifactVisibilityLifecycle(model)
-                    ChatArtifactSequence(model, visit, wide = false, onBack = {})
+                    ChatArtifactSequence(
+                        model,
+                        visit,
+                        wide = false,
+                        onBack = {},
+                        actions = rememberArtifactPreviewActions(),
+                    )
                 }
                 lifecycle.onIdleThenResume {
                     assertFalse(model.active)
@@ -1145,10 +1153,11 @@ internal class StartedLifecycleSideEffectsTest {
 
             override fun reviewBatch(id: String) = error("Unexpected batch review")
 
-            override suspend fun sendReviewed(
+            override suspend fun reviewGmail(
                 id: String,
                 messageId: String,
                 answer: GmailAnswer?,
+                action: GmailAction,
             ): Nothing = error("Unexpected Gmail review")
 
             override suspend fun send(id: String): MailDraft = error("Unexpected send")

@@ -1,6 +1,6 @@
 import { MAX_STREAMS, IROH_CONTROL_VERSION } from "./protocol";
 
-export type NodeKind = "desktop" | "standalone" | "sandbox";
+export type NodeKind = "desktop" | "standalone" | "android" | "sandbox";
 
 export interface NodeTunnelClientInfo {
   readonly kind: "web" | "cli";
@@ -104,7 +104,13 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 function streamRoute(welcome: NodeTunnelWelcome, target: string) {
   const [service] = welcome.services;
-  if (welcome.kind === "sandbox") {
+  if (service === undefined) {
+    throw new NodeTunnelError(
+      "policy_denied",
+      "No active service on this host",
+    );
+  }
+  if (welcome.kind === "sandbox" && service !== "svc:network") {
     if (target !== service) {
       throw new NodeTunnelError("policy_denied", "Unexpected Sandbox target");
     }
@@ -127,6 +133,21 @@ function streamRoute(welcome: NodeTunnelWelcome, target: string) {
   return { target: service, operation };
 }
 
+function validWelcomeServices(
+  kind: NodeKind,
+  services: unknown[],
+): services is string[] {
+  if (services.length === 0) return kind === "android";
+  const [service] = services;
+  return (
+    services.length === 1 &&
+    typeof service === "string" &&
+    (kind === "sandbox" ||
+      service === "svc:control" ||
+      service === "svc:network")
+  );
+}
+
 function parseWelcome(
   value: Record<string, unknown>,
   expectedEndpointId: string,
@@ -136,14 +157,13 @@ function parseWelcome(
   if (
     value.version !== IROH_CONTROL_VERSION ||
     typeof value.nodeId !== "string" ||
-    (kind !== "desktop" && kind !== "standalone" && kind !== "sandbox") ||
+    (kind !== "desktop" &&
+      kind !== "standalone" &&
+      kind !== "android" &&
+      kind !== "sandbox") ||
     typeof value.nodeVersion !== "string" ||
     !Array.isArray(value.services) ||
-    value.services.length !== 1 ||
-    typeof value.services[0] !== "string" ||
-    (kind !== "sandbox" &&
-      value.services[0] !== "svc:control" &&
-      value.services[0] !== "svc:network") ||
+    !validWelcomeServices(kind, value.services) ||
     !isRecord(limits) ||
     typeof limits.maxStreams !== "number" ||
     typeof value.sessionId !== "string" ||
@@ -168,7 +188,7 @@ function parseWelcome(
           return typeof feature === "string";
         })
       : [],
-    services: [value.services[0]],
+    services: value.services,
     limits: {
       maxStreams: Number(limits.maxStreams),
     },

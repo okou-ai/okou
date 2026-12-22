@@ -823,6 +823,8 @@ internal class MainActivityAppEntryTest : ComposeRuleFixture {
 
                 // Open a non-route dialog (Rename chat) while resolveThread is suspended.
                 text("Thread A").performSemanticsAction(SemanticsActions.OnLongClick)
+                waitMainText("Manage chat")
+                text("Manage chat").performClick()
                 waitMainText("Rename chat")
                 text("Rename chat").performClick()
                 waitMainText("Save")

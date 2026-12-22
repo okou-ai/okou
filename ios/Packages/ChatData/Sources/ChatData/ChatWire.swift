@@ -47,6 +47,7 @@ struct ThreadProjection: Codable, Sendable {
   let archived: Bool?
   let hidden: Bool?
   let muted: Bool?
+  let hasDraft: Bool?
   let renamedAt: Date?
   let modelSettings: [String: ThreadModelSetting]?
   let serviceTier: String?
@@ -62,7 +63,7 @@ struct ThreadProjection: Codable, Sendable {
       modelSettings: modelSettings ?? [:], serviceTier: serviceTier,
       computerUseHostId: computerUseHostId, cloudBrowserEnabled: cloudBrowserEnabled ?? false,
       isArchived: archived ?? false, isHidden: hidden ?? false, indicator: nil,
-      isMuted: muted ?? false)
+      isMuted: muted ?? false, hasDraft: hasDraft ?? false)
   }
 }
 
@@ -83,6 +84,7 @@ struct ThreadEvent: Codable, Sendable {
   let pinOrder: String?
   let hidden: Bool?
   let muted: Bool?
+  let hasDraft: Bool?
   let modelSettings: [String: ThreadModelSetting]?
   let modelSettingsPatch: ThreadModelSettingsPatch?
   let serviceTier: String?
@@ -95,7 +97,8 @@ struct ThreadEvent: Codable, Sendable {
       chatThreadId: chatThreadId,
       projectId: projectId, title: title,
       selectedModel: selectedModel,
-      pinOrder: pinOrder, hidden: hidden, muted: muted, modelSettings: modelSettings,
+      pinOrder: pinOrder, hidden: hidden, muted: muted, hasDraft: hasDraft,
+      modelSettings: modelSettings,
       modelSettingsPatch: modelSettingsPatch,
       serviceTier: serviceTier, computerUseHostId: computerUseHostId,
       cloudBrowserEnabled: cloudBrowserEnabled, createdAt: createdAt)

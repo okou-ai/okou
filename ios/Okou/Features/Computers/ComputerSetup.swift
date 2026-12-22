@@ -97,7 +97,7 @@ struct ComputerSetup: View {
         let result = try await resources.checkComputers()
         try Task.checkCancellation()
         if result.mine.contains(where: { entry in
-          entry.connection.map { !original.contains($0.id) } == true
+          !entry.isAndroid && entry.connection.map { !original.contains($0.id) } == true
         }) {
           dismiss()
           return

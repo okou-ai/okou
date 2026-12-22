@@ -7,6 +7,7 @@ import ai.okou.android.artifacts.ArtifactPreviewEdge
 import ai.okou.android.artifacts.ArtifactPreviewMode
 import ai.okou.android.artifacts.ArtifactQuery
 import ai.okou.android.artifacts.previewMode
+import ai.okou.android.artifacts.rememberArtifactPreviewActions
 import ai.okou.android.artifacts.rememberArtifactSaveLauncher
 import ai.okou.android.chat.ChatListUiState
 import ai.okou.android.chat.WorkspaceSearchHeader
@@ -956,10 +957,9 @@ internal fun WorkspaceHubStandalone(
                                             ?: ArtifactPreviewMode.Standard,
                                 wide = wide,
                                 saveLauncher = artifactSaveLauncher,
-                                threads = emptyList(),
                                 onBack = ::closeArtifactDetail,
-                                onSource = onSource,
                                 startupRecovery = startupRecovery,
+                                actions = rememberArtifactPreviewActions(onSource = onSource),
                             )
                         }
                         if (selectedId != null) {

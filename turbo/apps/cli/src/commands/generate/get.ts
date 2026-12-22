@@ -21,7 +21,7 @@ export function createGetGenerationCommand(): Command {
   if (imageEnabled) {
     command.option(
       "--refresh",
-      "Advance this job once before querying (file:write); never submits another job",
+      "Advance this job once before querying without submitting another job",
     );
   }
   return command

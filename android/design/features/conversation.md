@@ -14,8 +14,9 @@ end actions (Queue when non-empty, then More listing `Find messages`,
 `Chat resources`, `Automations`, `Open browser` for confirmed chats once
 workspace access is ready—opening `${WEB_ORIGIN}/browsers/<threadId>` via the
 [authenticated in-app WebView](../shared/layout-and-navigation.md#authenticated-first-party-in-app-webview)
-or Custom Tabs fallback—eligible `Share conversation`, divider, and management
-actions including the shared [chat status](inbox.md#chat-status) action).
+or Custom Tabs fallback—and eligible `Share conversation`). Keep these tools
+on the first level and group chat actions under the shared
+[`Manage chat` submenu](inbox.md#manage-chat).
 
 - **Title typography exception:** Use `18/24sp` Medium (`500`, `0sp` tracking)
   for the single-line chat title and default `labelMedium` for the subtitle
@@ -108,10 +109,24 @@ creates no transcript notice.
   (wrapping without ellipsis). Keep reference-only messages visible; render
   unsupported or malformed parts as `bodySmall` `OnSurfaceVariant` fallback
   placeholders.
-- **Voice message parts:** Render inline Material 3 play/pause controls
-  (`>= 48dp` target), resolving private audio only on play, advancing in
-  document order, pausing on background/departure or when voice recording
-  starts, and never displaying clip IDs or signed URLs.
+- **Voice message parts:** Make a voice-only bubble one play/pause button
+  with one ripple and TalkBack action. The row owns the bubble padding
+  (`184dp` standard width, `48dp` minimum height). Keep the user bubble shape,
+  color and width limit. In a mixed message only the voice row plays audio.
+  - Place `play_arrow` / `pause` beside a fixed voice pattern and a tabular
+    `bodyMedium` time. Mark the played portion of the current clip in
+    `Primary` with a gap to the remaining bars. The pattern represents
+    playback progress and carries no recording amplitude data.
+  - Show the known duration (`0:05`) or `Voice` until available. Keep the
+    duration of recent locally sent recordings within the workspace session.
+    Show elapsed time during playback and pause, then restore the total at
+    completion. For multiple clips, display the current clip number and count
+    instead. Let the row grow with text and shorten the pattern first.
+  - Resolve private audio only on play. Follow the [media buffering
+    delay](artifacts-and-viewers.md#video-and-audio-playback) for the ring
+    around the icon. Show `Can’t play audio` in place on failure and let
+    the same action retry. Advance in document order, pause on background,
+    departure or recording, and never display clip IDs or signed URLs.
 - **Structured quote groups (feedback):** Group consecutive quoted items
   sharing a source inside the user bubble beneath a `bodySmall`
   `OnSurfaceVariant` heading:
@@ -268,6 +283,14 @@ to the composer (or selects an existing identical line), focuses the editor,
 and waits for explicit Send. Remove the completion footer as soon as the next
 send, queued trigger, or turn starts.
 
+Keep the finish row but omit the suggested reply when the latest completed
+turn contains an [Options card](conversation-cards.md#options-preview-and-confirmation),
+including one in a collapsed earlier message. A fixed suggestion could name
+the wrong choice after the reader switches previews. Do not request or show
+one, even from cache or a late response. The card's own actions still use
+the selected choice. Examples and links that stay ordinary text or code do
+not suppress suggestions. The next eligible turn can offer one again.
+
 ## Inline text actions
 
 Shared compact text-action style for turn summary expansion, navigable trigger
@@ -294,6 +317,7 @@ secondary is `OutlinedButton` (`8dp` wrapping gaps).
 | ------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
 | Execution timeout / Reply length limit                  | Explain limit; keep produced content and offer `Continue`.                                                                  |
 | Run storage full / Run out of memory                    | Explain interruption; keep content and offer `Retry`.                                                                       |
+| Sandbox DNS readiness failed                            | Offer `Retry` in the same chat. Keep the selected model.                                                                    |
 | Codex temporarily unavailable                           | Explain temporary issue; `Retry` in the same chat.                                                                          |
 | Model rate limit, timeout, provider error, interrupted  | Explain condition; offer `Retry` or `Change model`.                                                                         |
 | Selected model unavailable or restricted                | Offer `Change model`; expose `Retry` once an eligible replacement saves.                                                    |
@@ -304,7 +328,7 @@ secondary is `OutlinedButton` (`8dp` wrapping gaps).
 | Conversation/context length limit                       | Explain limit and offer `New chat`.                                                                                         |
 | Oversized input or image / Safety refusal               | Explain constraint; keep composer available for revision.                                                                   |
 | Claude or Google account verification required          | Explain required provider verification (Google instructs opening Antigravity with the same account; no automatic retry).    |
-| Internal auth failure or unknown cause                  | Generic run-incomplete explanation.                                                                                         |
+| Generic failure, including internal auth errors         | `This run couldn’t finish` — `Send “continue” here to ask Okou to pick up where it left off.` No recovery button.           |
 
 `Retry` and `Continue` send one continuation through ordinary send/queue while
 preserving the user's draft. `Reset usage and continue` confirms account and
@@ -346,10 +370,12 @@ Only conversation-wide Share selection hides the whole row for sharing.
   [External links](../shared/layout-and-navigation.md#external-links), updating
   immediately when debug visibility toggles in
   [Developer options](developer-options.md).
-- **Copy reply:** Copies full rendered reply text (including tables and image
-  descriptions/permitted links; cancels superseded copy requests across reply,
-  table, and code). Shows `Reply copied` on Android 12L and earlier (system
-  feedback on Android 13+), or `Couldn’t copy reply.` on clipboard failure.
+- **Copy reply** copies the rendered reply, including tables, image
+  descriptions, permitted links and
+  [inline Options text](conversation-cards.md#options-preview-and-confirmation).
+  A new copy request supersedes any pending reply, table or code copy.
+  Show `Reply copied` on Android 12L and earlier (system feedback on Android
+  13+), or `Couldn’t copy reply.` on clipboard failure.
 - **Share reply:** Opens the fixed-selection
   [Share preview](sharing.md#conversation-sharing) with the persisted reply and
   its preceding shareable prompt.
@@ -509,6 +535,14 @@ state when no rules deliver here.
 
 ## Verification
 
+- Check sent voice playback from the time and icon, pause, resume, delayed
+  buffering, failure, clip advancement and replay. Verify mixed text stays
+  selectable, sharing stays read-only and the row fits in both themes at
+  `320dp` with `200%` text.
+
+- Check that More lists the available tools followed by `Manage chat` when
+  applicable. Verify that Back from management returns to the tools and
+  that a pending chat action does not disable the tools.
 - Verify rating placement through live replies and additional instructions,
   cancellation, replacement, removal, failed saves, and share selection.
   Reopen the same chat during a read and during a write. Check that unchanged
@@ -527,6 +561,8 @@ state when no rules deliver here.
   access-loss history clearing.
 - Verify that a late-confirmed follow-up appears once above the final reply
   with the completion mark below it, both on refresh and after reopening.
+- Switch Options previews and reopen the chat. Verify the completion mark
+  stays visible without a suggestion, then check a plain reply can offer one.
 - Verify turn timelines, completion mark & cached follow-ups, failure recovery
   cards (including Codex idempotent reset and Google AI renewal display),
   compact `32dp` reply action bar, selection `Quote`/`Fork`, Find date grouping,

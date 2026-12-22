@@ -7,8 +7,9 @@ import ai.okou.android.api.generated.CanonicalInteger1
 import ai.okou.android.api.generated.SettledRunUsage
 import ai.okou.android.api.generated.SettledRunUsageBreakdownItem
 import ai.okou.android.api.generated.SettledRunUsageBreakdownItemProvidersItem
-import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.historyEventWire
+import ai.okou.android.settings.CreditUsageDisplayLabel
+import ai.okou.android.settings.CreditUsageManagedLabel
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
@@ -269,18 +270,15 @@ class ConversationReplyUsageTest {
             )
         assertEquals(
             listOf(
-                CreditUsageRow(CreditUsageLabel.Resource(UiR.string.app_name), 10),
-                CreditUsageRow(CreditUsageLabel.Name("Retired model"), 17),
-                CreditUsageRow(
-                    CreditUsageLabel.Resource(R.string.conversation_usage_data_search),
-                    5,
-                ),
-                CreditUsageRow(CreditUsageLabel.Name("Nano Banana 2 Lite"), 9),
-                CreditUsageRow(CreditUsageLabel.Name("Seedance 2.5"), 7),
-                CreditUsageRow(CreditUsageLabel.Name("Bytedance Custom Video"), 4),
-                CreditUsageRow(CreditUsageLabel.Name("vendor/blank-name"), 6),
+                CreditUsageDisplayLabel.Managed(CreditUsageManagedLabel.AppName) to 10.0,
+                CreditUsageDisplayLabel.Name("Retired model") to 17.0,
+                CreditUsageDisplayLabel.Managed(CreditUsageManagedLabel.DataSearch) to 5.0,
+                CreditUsageDisplayLabel.Name("Nano Banana 2 Lite") to 9.0,
+                CreditUsageDisplayLabel.Name("Seedance 2.5") to 7.0,
+                CreditUsageDisplayLabel.Name("Bytedance Custom Video") to 4.0,
+                CreditUsageDisplayLabel.Name("vendor/blank-name") to 6.0,
             ),
-            creditUsageRows(usage),
+            creditUsageRows(usage).map { it.label to it.credits },
         )
     }
 }

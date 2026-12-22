@@ -20,6 +20,7 @@ use uuid::Uuid;
 use super::context::{NodeContext, NodeKind};
 use super::frame::{read_json, write_json};
 
+const PROTOCOL: u32 = 2;
 const MAX_PROFILES: usize = 32;
 const MAX_FRAME: usize = 1024 * 1024;
 const RESPONSE_TIMEOUT: Duration = Duration::from_secs(25);
@@ -131,7 +132,7 @@ impl Hub {
                     &display
                 };
                 json!({"profileId":p.hello.profile_id,"name":name,"version":label(&p.hello.version),
-              "active":p.active, "compatible":p.hello.protocol==1})
+              "active":p.active, "compatible":p.hello.protocol==PROTOCOL})
             })
             .collect();
         rows.sort_by_key(|v| v["profileId"].to_string());
@@ -392,6 +393,12 @@ enum Request {
     #[serde(rename_all = "camelCase")]
     Tabs { profile_id: Uuid },
     #[serde(rename_all = "camelCase")]
+    Action {
+        profile_id: Uuid,
+        op: String,
+        args: serde_json::Map<String, Value>,
+    },
+    #[serde(rename_all = "camelCase")]
     Bind {
         profile_id: Uuid,
         tab: Option<Uuid>,
@@ -404,25 +411,40 @@ pub(super) async fn serve(
     stream: &mut (impl AsyncRead + AsyncWrite + Unpin),
     mut expiry: watch::Receiver<u64>,
     thread_id: Option<&str>,
+    run: Option<Uuid>,
 ) -> io::Result<()> {
     let group = thread_id.and_then(|id| Uuid::parse_str(id).ok());
     let req: Request = timeout(Duration::from_secs(10), read_json(stream)).await??;
+    let action = matches!(req, Request::Action { .. });
     let (profile, message) = match req {
+        Request::Action {
+            profile_id,
+            op,
+            args,
+        } => {
+            // Activity labels are caller-supplied. Only the signed run can own action state.
+            let run = run.ok_or_else(invalid)?;
+            (
+                profile_id,
+                json!({"kind":"action","op":op,"args":args,"run":run,"group":group}),
+            )
+        }
         Request::Tabs { profile_id } => (profile_id, json!({"kind":"tabs"})),
         Request::Bind {
             profile_id,
             tab,
             new_tab,
-        } if new_tab == tab.is_none() => {
-            (profile_id, json!({"kind":"bind","tab":tab,"group":group}))
-        }
+        } if new_tab == tab.is_none() => (
+            profile_id,
+            json!({"kind":"bind","tab":tab,"group":group,"run":run}),
+        ),
         _ => return Err(invalid()),
     };
     let port = ctx
         .chrome
         .entries()
         .get(&profile)
-        .filter(|p| p.hello.protocol == 1)
+        .filter(|p| p.hello.protocol == PROTOCOL)
         .map(|p| p.port.clone());
     let Some(port) = port else {
         return write_json(stream, &json!({"error":"Profile offline or incompatible"})).await;
@@ -445,6 +467,10 @@ pub(super) async fn serve(
                 .ok_or_else(invalid)?
                 .insert("binding".into(), json!(binding.id));
             let reply = binding.call(message).await?;
+            if !ctx.chrome.available(ctx) || ctx.now_unix() >= *current.borrow() {
+                return Err(invalid());
+            }
+            let done = action && reply.get("next").is_none();
             let bytes = serde_json::to_vec(&reply)?;
             if bytes.len() > MAX_FRAME {
                 return Err(invalid());
@@ -452,12 +478,21 @@ pub(super) async fn serve(
             stream.write_u32(bytes.len() as u32).await?;
             stream.write_all(&bytes).await?;
             stream.flush().await?;
-            if listing || reply.get("closed").is_some() || first && reply.get("error").is_some() {
+            if done
+                || listing
+                || reply.get("closed").is_some()
+                || first && reply.get("error").is_some()
+            {
                 return Ok(());
             }
             first = false;
             let cmd: Value = read_json(stream).await?;
-            message = json!({"kind":"cdp","method":cmd.get("method"),"params":cmd.get("params")});
+            message = if action {
+                // A continuation can only advance this operation. The worker owns the cursor.
+                json!({"kind":"continue","chunk":cmd.get("chunk"),"offset":cmd.get("offset")})
+            } else {
+                json!({"kind":"cdp","method":cmd.get("method"),"params":cmd.get("params")})
+            };
         }
     };
     let deadline = async {

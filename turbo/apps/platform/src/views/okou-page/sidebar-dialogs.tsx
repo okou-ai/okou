@@ -27,6 +27,8 @@ import {
   monthDayTimeFormat$,
   relativeTimeFormat$,
 } from "../../signals/locale-formatters.ts";
+import { projects$ } from "../../signals/projects/projects.ts";
+import { ChatProjectLabel } from "../projects/project-icon.tsx";
 import { emptySearchImg } from "./platform-assets.ts";
 import {
   chatListQuery$,
@@ -216,6 +218,25 @@ const SPOTLIGHT_ROW_CLASS = "group w-full gap-3.5 py-2 pl-1 pr-2";
 const SPOTLIGHT_AVATAR_CLASS =
   "h-8 w-8 shrink-0 rounded-lg object-cover object-top";
 
+function SpotlightThreadTitle({
+  thread,
+}: {
+  readonly thread: WorkspaceSearchChatThread;
+}) {
+  const projects = useGet(projects$);
+  const project = thread.projectId
+    ? projects.find((p) => {
+        return p.id === thread.projectId;
+      })
+    : undefined;
+  return (
+    <span className="flex min-w-0 flex-1 items-center gap-2 text-left text-sm text-foreground">
+      <span className="min-w-0 truncate">{thread.title}</span>
+      {project && <ChatProjectLabel project={project} />}
+    </span>
+  );
+}
+
 function SpotlightThreadCommandItem({
   thread,
   onSelect,
@@ -238,9 +259,7 @@ function SpotlightThreadCommandItem({
         alt=""
         className={SPOTLIGHT_AVATAR_CLASS}
       />
-      <span className="min-w-0 flex-1 truncate text-left text-sm text-foreground">
-        {thread.title}
-      </span>
+      <SpotlightThreadTitle thread={thread} />
       <SpotlightRowMeta
         shortcutNumber={shortcutNumber}
         indicatorThreadId={thread.id}
@@ -267,7 +286,6 @@ function SpotlightMessageCommandItem({
 }) {
   const relativeTimeFormat = useGet(relativeTimeFormat$);
   const monthDayTimeFormat = useGet(monthDayTimeFormat$);
-  const title = thread.title;
 
   return (
     <CommandItem
@@ -285,7 +303,7 @@ function SpotlightMessageCommandItem({
         second line, so the snippet already tells the two kinds apart.
       */}
       <span className="min-w-0 flex-1 text-left">
-        <span className="block truncate text-sm text-foreground">{title}</span>
+        <SpotlightThreadTitle thread={thread} />
         <ChatMessageSnippet message={message} />
       </span>
       <SpotlightRowMeta

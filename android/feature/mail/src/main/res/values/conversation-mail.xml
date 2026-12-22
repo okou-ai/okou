@@ -40,6 +40,13 @@
         <item quantity="one">%d more bounced address</item>
         <item quantity="other">%d more bounced addresses</item>
     </plurals>
+    <string name="mail_review_gmail_attachments">Open Gmail to check or download attachments.</string>
+    <string name="mail_review_gmail_read">Review access</string>
+    <string name="mail_review_gmail_read_required">Google needs your approval to show this email.</string>
+    <string name="mail_review_gmail_trash">Move to Trash</string>
+    <string name="mail_review_gmail_trash_description">Google will ask before moving each Gmail draft to Trash. Other selected drafts will be deleted.</string>
+    <string name="mail_review_gmail_trash_unknown">Check Gmail to see whether this draft moved to Trash. Do not retry.</string>
+    <string name="mail_review_gmail_trashed">Moved to Trash</string>
     <string name="mail_review_deleted">Deleted</string>
     <string name="mail_review_unavailable">Email draft unavailable</string>
     <string name="mail_review_read_failed">Couldn’t load this draft.</string>

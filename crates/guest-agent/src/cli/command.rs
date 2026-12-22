@@ -18,7 +18,6 @@ pub(super) fn build_claude_command_for_runtime(runtime: &CliRuntimeConfig<'_>) -
         runtime.use_mock_claude,
         runtime.mock_claude_path.as_ref(),
         ClaudeArgsConfig {
-            model: runtime.anthropic_model.as_ref(),
             effort: runtime.reasoning_effort,
             resume_id: runtime.resume_session_id.as_ref(),
             append_system_prompt_file: (!runtime.append_system_prompt.is_empty())
@@ -82,7 +81,6 @@ fn push_disallowed_tools(args: &mut Vec<String>, values: &str) {
 
 /// Build the argument list from explicit parameters (testable).
 struct ClaudeArgsConfig<'a> {
-    model: &'a str,
     effort: Option<&'a str>,
     resume_id: &'a str,
     append_system_prompt_file: Option<&'a str>,
@@ -117,24 +115,12 @@ fn build_claude_args(config: ClaudeArgsConfig<'_>) -> Vec<String> {
 
     push_disallowed_tools(&mut args, config.disallowed_tools);
 
-    if let Some(effort) = config
-        .effort
-        .or_else(|| default_claude_effort_for_model(config.model))
-    {
+    if let Some(effort) = config.effort {
         args.push("--effort".to_string());
         args.push(effort.to_string());
     }
 
     args
-}
-
-/// Per-model default for Claude Code's `--effort` flag.
-fn default_claude_effort_for_model(model: &str) -> Option<&'static str> {
-    match model {
-        "claude-fable-5-1" => Some("max"),
-        "claude-opus-5-5" => Some("medium"),
-        _ => None,
-    }
 }
 
 fn build_claude_command_with_config(

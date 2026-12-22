@@ -12,6 +12,7 @@ import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasContentDescription
@@ -475,6 +476,7 @@ internal class ChatListProjectOrganizationRootTest : ChatListRootTestFixture() {
         val chat = chatRow()
         fun openMoveCreation() {
             chat.performTouchInput { longClick() }
+            text("Manage chat").performClick()
             text("Move chat").performClick()
             node(hasText("Outside Projects") and hasAnyAncestor(isDialog())).assertDoesNotExist()
             node(hasText("New Project") and hasAnyAncestor(isDialog())).performClick()
@@ -494,6 +496,22 @@ internal class ChatListProjectOrganizationRootTest : ChatListRootTestFixture() {
         }
         waitOne(createdProject())
         chat.assertIsDisplayed()
+    }
+
+    @Test
+    fun longPressingNewChatOpensProjectCreationAndTappingStillStartsAChat() {
+        startList()
+        text("New chat").performTouchInput { longClick() }
+        waitTag("create_project_sheet")
+        desc("Project name").assertIsFocused()
+        confirmCreate().assertIsNotEnabled()
+        text("Cancel").performClick()
+        waitGone(hasTestTag("create_project_sheet"))
+        chatRow().assertIsDisplayed()
+
+        text("New chat").performTouchInput { click() }
+        waitTag("message_input")
+        tag("message_input").assertIsDisplayed()
     }
 
     @Test

@@ -76,6 +76,8 @@ export function chatThreadColumns() {
     hidden: boolean("hidden").default(false).notNull(),
     /** Suppress unread indicators and user push notifications, not execution. */
     muted: boolean("muted").default(false).notNull(),
+    /** Only the owner's nonempty draft is visible in their sidebar. */
+    hasDraft: boolean("has_draft").default(false).notNull(),
     /**
      * Timestamp at which the user manually renamed this thread.
      * NULL means the thread has never been renamed.

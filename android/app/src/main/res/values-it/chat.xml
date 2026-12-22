@@ -27,6 +27,7 @@
     <string name="chat_pinned">Fissata</string>
     <string name="chat_active">Attiva</string>
     <string name="chat_actions">Azioni della chat</string>
+    <string name="chat_manage">Gestisci chat</string>
     <string name="chat_mark_read">Segna come letto</string>
     <string name="chat_mark_unread">Segna come non letto</string>
     <string name="chat_read_action_pending">Aggiornamento dello stato di lettura…</string>
@@ -87,7 +88,6 @@
     <string name="chat_project_delete_rejected">Impossibile eliminare il progetto.</string>
     <string name="chat_row_action_rejected_named">Impossibile completare «%1$s».</string>
     <string name="chat_row_action_offline_named">Impossibile completare «%1$s». Controlla la connessione e riprova.</string>
-    <string name="chat_rename_required">Inserisci un nome.</string>
     <string name="inline_image_loading_short">Caricamento</string>
     <string name="inline_image_no_thumbnail">Miniatura non disponibile</string>
     <string name="inline_image_view_original">Visualizza originale</string>

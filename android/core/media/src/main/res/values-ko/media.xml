@@ -29,7 +29,6 @@
     <string name="artifact_open_package_message">%1$s은(는) Android 앱 패키지이며 기기에 앱을 설치할 수 있습니다. 출처를 신뢰하는 경우에만 여세요.</string>
     <string name="artifact_open_package_title">앱 패키지를 열까요?</string>
     <string name="artifact_open_preparing">열기 준비 중…</string>
-    <string name="artifact_open_website">브라우저에서 열기</string>
     <string name="artifact_open_with">다른 앱에서 열기</string>
     <string name="artifact_pause">일시중지</string>
     <string name="artifact_pdf_loading">PDF 불러오는 중…</string>

@@ -40,6 +40,13 @@
         <item quantity="one">%d और पता वापस आया</item>
         <item quantity="other">%d और पते वापस आए</item>
     </plurals>
+    <string name="mail_review_gmail_attachments">अटैचमेंट देखने या डाउनलोड करने के लिए Gmail खोलें।</string>
+    <string name="mail_review_gmail_read">ऐक्सेस की समीक्षा करें</string>
+    <string name="mail_review_gmail_read_required">यह ईमेल दिखाने के लिए Google को आपकी अनुमति चाहिए।</string>
+    <string name="mail_review_gmail_trash">ट्रैश में भेजें</string>
+    <string name="mail_review_gmail_trash_description">Gmail के हर ड्राफ़्ट को ट्रैश में भेजने से पहले Google आपसे पुष्टि माँगेगा। चुने गए अन्य ड्राफ़्ट मिटा दिए जाएँगे।</string>
+    <string name="mail_review_gmail_trash_unknown">Gmail में जाँचें कि ड्राफ़्ट ट्रैश में गया है या नहीं। दोबारा कोशिश न करें।</string>
+    <string name="mail_review_gmail_trashed">ट्रैश में भेजा गया</string>
     <string name="mail_review_deleted">मिटाया गया</string>
     <string name="mail_review_unavailable">ईमेल का ड्राफ़्ट उपलब्ध नहीं है</string>
     <string name="mail_review_read_failed">यह ड्राफ़्ट लोड नहीं हो सका।</string>

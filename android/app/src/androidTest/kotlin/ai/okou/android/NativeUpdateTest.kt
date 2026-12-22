@@ -2,13 +2,13 @@ package ai.okou.android
 
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.RequiredUpdate
-import ai.okou.android.api.generated.AndroidUpdates
-import ai.okou.android.api.generated.AndroidUpdatesRelease
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.feature.updates.R as UpdatesR
 import ai.okou.android.updates.AppUpdates
 import ai.okou.android.updates.UpdateCheck
+import ai.okou.android.updates.UpdateInfo
 import ai.okou.android.updates.UpdateRecord
+import ai.okou.android.updates.UpdateRelease
 import ai.okou.android.updates.UpdateService
 import ai.okou.android.updates.UpdateStore
 import ai.okou.android.updates.UpdateTransfer
@@ -59,16 +59,15 @@ class NativeUpdateTest {
             val owner =
                 AppUpdates(
                     object : UpdateService {
-                        override suspend fun initialize(retainedRelease: AndroidUpdatesRelease?) =
-                            Unit
+                        override suspend fun initialize(retainedRelease: UpdateRelease?) = Unit
 
-                        override suspend fun check() = AndroidUpdates(null, release)
+                        override suspend fun check() = UpdateInfo(null, release)
 
-                        override suspend fun recover(release: AndroidUpdatesRelease): File? =
+                        override suspend fun recover(release: UpdateRelease): File? =
                             error("A paused Activity cannot start the install handoff")
 
                         override suspend fun download(
-                            release: AndroidUpdatesRelease,
+                            release: UpdateRelease,
                             progress: (Long) -> Unit,
                         ): File {
                             download.await()
@@ -154,23 +153,23 @@ class NativeUpdateTest {
             val owner =
                 AppUpdates(
                     object : UpdateService {
-                        override suspend fun initialize(retainedRelease: AndroidUpdatesRelease?) {
+                        override suspend fun initialize(retainedRelease: UpdateRelease?) {
                             initialization.await()
                         }
 
-                        override suspend fun check(): AndroidUpdates {
+                        override suspend fun check(): UpdateInfo {
                             gate.await()
                             heldCheck.get()?.await()
                             if (failNextCheck.getAndSet(false))
                                 throw IOException("fixture check failed")
-                            return AndroidUpdates(null, candidate.get())
+                            return UpdateInfo(null, candidate.get())
                         }
 
-                        override suspend fun recover(release: AndroidUpdatesRelease): File? =
+                        override suspend fun recover(release: UpdateRelease): File? =
                             file.takeIf(File::isFile)
 
                         override suspend fun download(
-                            release: AndroidUpdatesRelease,
+                            release: UpdateRelease,
                             progress: (Long) -> Unit,
                         ): File {
                             firstProgress.await()
@@ -1043,7 +1042,7 @@ private fun Rect.strictlyContains(inner: Rect): Boolean =
         inner.bottom < bottom
 
 private fun nativeUpdateRelease() =
-    AndroidUpdatesRelease(
+    UpdateRelease(
         "99.0.0",
         24,
         10_200_000,

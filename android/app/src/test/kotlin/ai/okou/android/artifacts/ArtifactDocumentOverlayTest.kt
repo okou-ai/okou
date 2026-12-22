@@ -17,7 +17,6 @@ import ai.okou.android.chat.ConversationCodeTarget
 import ai.okou.android.chat.ConversationLink
 import ai.okou.android.core.media.R as MediaR
 import ai.okou.android.core.ui.R as UiR
-import ai.okou.android.feature.artifacts.R as ArtifactsR
 import ai.okou.android.httpStatusResponse
 import ai.okou.android.jsonResponse
 import ai.okou.android.markContentReadStart
@@ -272,7 +271,7 @@ class ArtifactDocumentOverlayTest {
                 actions.media.open("/artifacts/seconddoc1.md", "link:second")
                 assertSame(replaced, model.previewStore.documentOverlay)
                 assertEquals(
-                    CopyFeedbackNotice(ArtifactsR.string.artifact_link_unavailable, true),
+                    CopyFeedbackNotice(UiR.string.okou_link_unavailable, true),
                     feedback.last(),
                 )
             }
@@ -386,6 +385,7 @@ class ArtifactDocumentOverlayTest {
                             v,
                             wide = false,
                             onBack = { model.showArtifactVisit(null) },
+                            actions = rememberArtifactPreviewActions(),
                         )
                     }
                 }
@@ -416,7 +416,15 @@ class ArtifactDocumentOverlayTest {
             val clipboard = PendingClipboard()
             val v = visit(first, second)
             compose.runOnUiThread { model.showArtifactVisit(v) }
-            setVisitContent(clipboard) { ChatArtifactSequence(model, v, wide = false, onBack = {}) }
+            setVisitContent(clipboard) {
+                ChatArtifactSequence(
+                    model,
+                    v,
+                    wide = false,
+                    onBack = {},
+                    actions = rememberArtifactPreviewActions(),
+                )
+            }
             waitOnMain { model.observePreview(first.id).value?.linkSource != null }
             startOverflowCopy(clipboard)
 
@@ -525,7 +533,7 @@ class ArtifactDocumentOverlayTest {
             waitForText("Published file body")
             compose
                 .onNodeWithText(
-                    compose.activity.getString(ArtifactsR.string.artifact_link_unavailable),
+                    compose.activity.getString(UiR.string.okou_link_unavailable),
                 )
                 .assertDoesNotExist()
         }
@@ -708,6 +716,7 @@ class ArtifactDocumentOverlayTest {
                                         onBack = {},
                                         backLabel = UiR.string.okou_back,
                                         openingMode = ArtifactPreviewMode.Standard,
+                                        actions = rememberArtifactPreviewActions(),
                                     )
                                 }
                             }
@@ -925,7 +934,13 @@ class ArtifactDocumentOverlayTest {
         clipboard: Clipboard? = null,
     ) =
         setVisitContent(clipboard) {
-            ChatArtifactLinkPreview(model, link, wide = false, onClose = {})
+            ChatArtifactLinkPreview(
+                model,
+                link,
+                wide = false,
+                onClose = {},
+                actions = rememberArtifactPreviewActions(),
+            )
         }
 
     private fun showsText(text: String) =

@@ -60,7 +60,10 @@ export function builtinConnectorSessionRoute<
     if ("getStartedTaskEventId" in result) {
       const { getStartedTaskEventId, ...response } = result;
       if (typeof getStartedTaskEventId === "string" && getStartedTaskEventId) {
-        waitUntil(set(refreshGetStartedTask$, getStartedTaskEventId, signal));
+        waitUntil(
+          "refresh_get_started_task",
+          set(refreshGetStartedTask$, getStartedTaskEventId, signal),
+        );
       }
       return response;
     }

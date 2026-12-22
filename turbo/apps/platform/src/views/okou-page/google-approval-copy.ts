@@ -6,6 +6,11 @@ export function gmailActionName(
   t: TFunction<"common">,
 ) {
   switch (tool) {
+    case "create_draft": {
+      return t(($) => {
+        return $.chat.elicitation.gmail.createDraft;
+      });
+    }
     case "get_thread": {
       return t(($) => {
         return $.chat.elicitation.gmail.readConversation;
@@ -89,26 +94,41 @@ export function workspaceLabel(
   action: WorkspaceAction | undefined,
   t: TFunction<"common">,
 ) {
-  if (!action) {
-    return label;
-  }
-  if (value === "ALLOW_ONCE" && label === "Allow once") {
-    return t(($) => {
-      return $.chat.elicitation.gmail.allowOnce;
-    });
-  }
-  if (value === "DENY_ONCE" && label === "Don't allow") {
-    return t(($) => {
-      return $.chat.elicitation.gmail.denySend;
-    });
-  }
-  if (value === "ALLOW_AUDIENCE_ALWAYS") {
-    return audienceLabel(label, action, t);
+  if (value === "ALLOW_RESOURCE_ALWAYS") {
+    if (label === "Always allow for this email") {
+      return t(($) => {
+        return $.chat.permissions.allowEmail;
+      });
+    }
+    if (label === "Always allow for this conversation") {
+      return t(($) => {
+        return $.chat.permissions.allowConversation;
+      });
+    }
+    if (label === "Always allow this file") {
+      return t(($) => {
+        return $.chat.permissions.allowFile;
+      });
+    }
   }
   if (value === "ALLOW_TOOL_ALWAYS" && label === "Always allow this tool") {
-    return persistentLabel(action, t);
+    return action
+      ? persistentLabel(action, t)
+      : t(($) => {
+          return $.chat.permissions.allowTool;
+        });
   }
-  if (readsContent(action.toolName)) {
+  if (value === "ALLOW_AUDIENCE_ALWAYS") {
+    if (action) {
+      return audienceLabel(label, action, t);
+    }
+    if (label === "Always allow for this recipient") {
+      return t(($) => {
+        return $.chat.permissions.allowRecipient;
+      });
+    }
+  }
+  if (action && readsContent(action.toolName)) {
     return readLabel(value, label, t);
   }
   return label;

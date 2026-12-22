@@ -43,6 +43,13 @@
         <item quantity="many">%d autres adresses non remises</item>
         <item quantity="other">%d autres adresses non remises</item>
     </plurals>
+    <string name="mail_review_gmail_attachments">Ouvrez Gmail pour consulter ou télécharger les pièces jointes.</string>
+    <string name="mail_review_gmail_read">Vérifier l’accès</string>
+    <string name="mail_review_gmail_read_required">Google a besoin de votre accord pour afficher cet e-mail.</string>
+    <string name="mail_review_gmail_trash">Mettre à la corbeille</string>
+    <string name="mail_review_gmail_trash_description">Google demandera confirmation avant de mettre chaque brouillon Gmail à la corbeille. Les autres brouillons sélectionnés seront supprimés.</string>
+    <string name="mail_review_gmail_trash_unknown">Vérifiez dans Gmail si le brouillon est dans la corbeille. Ne réessayez pas.</string>
+    <string name="mail_review_gmail_trashed">Mis à la corbeille</string>
     <string name="mail_review_deleted">Supprimé</string>
     <string name="mail_review_unavailable">Brouillon indisponible</string>
     <string name="mail_review_read_failed">Impossible de charger ce brouillon.</string>

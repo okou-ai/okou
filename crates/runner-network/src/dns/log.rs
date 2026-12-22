@@ -18,9 +18,7 @@ const DNS_READINESS_LOG_SCAN_MAX_BYTES: u64 = 64 * 1024;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 /// The outcome of inspecting the network-log segment for one DNS readiness attempt.
 ///
-/// The status describes the quality and completeness of the bytes that were readable; it does
-/// not turn either observation flag into proof that the corresponding event did or did not occur
-/// elsewhere.
+/// Counts cover only the readable portion of the segment.
 ///
 /// `as_str` exposes these variants as `complete`, `truncated`, `invalid_offset`, `malformed`, and
 /// `unavailable` for the structured `scan_status` warning field.
@@ -31,13 +29,12 @@ pub enum DnsReadinessLogScanStatus {
     /// The attempt segment was larger than 64 KiB, so only its first 64 KiB were inspected.
     ///
     /// This status takes precedence over [`Self::Malformed`] when the inspected prefix also
-    /// contains malformed rows. The observation flags can still be true for matching rows found
-    /// in that prefix.
+    /// contains malformed rows. Matching rows in that prefix still count.
     Truncated,
     /// The file was shorter than the attempt-local offset captured before sandbox start.
     InvalidOffset,
     /// At least one non-whitespace row in an otherwise bounded readable segment was not valid
-    /// JSON. Valid rows in the same segment still contribute to the observation flags.
+    /// JSON. Valid rows in the same segment still contribute to the counts.
     Malformed,
     /// The file could not be opened or inspected because of an I/O failure, or the caller could
     /// not provide an attempt-local offset.
@@ -57,36 +54,26 @@ impl DnsReadinessLogScanStatus {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-/// Evidence found while inspecting one attempt-local portion of the DNS network log.
-///
-/// The flags describe only the readable segment passed to
-/// `inspect_readiness_log_segment`. A `false` flag means that the corresponding evidence was not
-/// observed in that bounded segment; it is not proof of absence from the full log, from an
-/// unreadable portion of the file, or from the DNS request path.
+/// Counts of readiness log rows in the readable portion of one attachment's log.
+/// Results describe resolver decisions and do not prove delivery to the guest.
 pub struct DnsReadinessLogObservation {
-    /// Whether a `type = "dns"` row for `DNS_READINESS_HOSTNAME` with `dns_event = "query"` was
-    /// observed in the inspected segment.
-    pub query_observed: bool,
-    /// Whether a matching row with `dns_event = "reply"`, `"cached"`, or `"config"` was observed
-    /// in the inspected segment.
-    pub result_observed: bool,
-    /// Describes whether the inspected segment was complete, truncated, malformed, invalidly
-    /// offset, or unavailable.
+    pub query_count: u32,
+    pub result_count: u32,
     pub status: DnsReadinessLogScanStatus,
 }
 
 impl DnsReadinessLogObservation {
-    /// Return an observation for a segment that could not be inspected.
-    ///
-    /// Both event flags are false because no evidence was readable, and callers must interpret
-    /// them together with the `Unavailable` status rather than as evidence that no DNS event
-    /// occurred.
-    pub fn unavailable() -> Self {
+    fn empty(status: DnsReadinessLogScanStatus) -> Self {
         Self {
-            query_observed: false,
-            result_observed: false,
-            status: DnsReadinessLogScanStatus::Unavailable,
+            query_count: 0,
+            result_count: 0,
+            status,
         }
+    }
+
+    /// No evidence could be read. Zero counts here say nothing about DNS traffic.
+    pub fn unavailable() -> Self {
+        Self::empty(DnsReadinessLogScanStatus::Unavailable)
     }
 }
 
@@ -148,22 +135,10 @@ async fn handle_dns_line(network_log_manager: &NetworkLogManager, line: &str) {
 /// `NetworkLogSession::close_for_upload` and then calls this function, so inspection covers the
 /// bytes from that attempt-local offset through the file length observed at inspection time.
 ///
-/// At most the first 64 KiB of the attempt segment are read. Only valid JSON rows whose `type`
-/// is `"dns"` and whose `host` is `DNS_READINESS_HOSTNAME` contribute evidence. A `dns_event` of
-/// `"query"` sets `query_observed`; `"reply"`, `"cached"`, and `"config"` set
-/// `result_observed`. Other valid rows and whitespace-only lines are ignored. A malformed
-/// non-whitespace row is recorded without stopping the scan, so valid observations from other
-/// rows remain available.
-///
-/// A missing file returns `Complete` with both flags false. A file shorter than `start_offset`
-/// returns `InvalidOffset` with both flags false. Other open, metadata, seek, or read failures
-/// return `Unavailable` with both flags false. For a readable segment, `Truncated` takes
-/// precedence over `Malformed`; an otherwise valid segment returns `Complete`.
-///
-/// The returned flags describe only the readable bounded segment. In particular, `false` means
-/// that evidence was not observed there, not that it is absent from the full attempt or from an
-/// unavailable part of the path. The executor uses this result for diagnostics only; it does not
-/// change the original sandbox error, cleanup result, or retry decision.
+/// Count query and result (reply, cached, config) rows for the readiness hostname
+/// in at most the first 64 KiB. Skip malformed rows and report the scan status
+/// alongside the counts. A missing file is an empty, complete segment.
+/// These diagnostics never change the sandbox error, cleanup or retry decision.
 pub async fn inspect_readiness_log_segment(
     path: &Path,
     start_offset: u64,
@@ -171,11 +146,7 @@ pub async fn inspect_readiness_log_segment(
     let mut file = match tokio::fs::File::open(path).await {
         Ok(file) => file,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-            return DnsReadinessLogObservation {
-                query_observed: false,
-                result_observed: false,
-                status: DnsReadinessLogScanStatus::Complete,
-            };
+            return DnsReadinessLogObservation::empty(DnsReadinessLogScanStatus::Complete);
         }
         Err(_) => return DnsReadinessLogObservation::unavailable(),
     };
@@ -184,11 +155,7 @@ pub async fn inspect_readiness_log_segment(
         Err(_) => return DnsReadinessLogObservation::unavailable(),
     };
     if file_len < start_offset {
-        return DnsReadinessLogObservation {
-            query_observed: false,
-            result_observed: false,
-            status: DnsReadinessLogScanStatus::InvalidOffset,
-        };
+        return DnsReadinessLogObservation::empty(DnsReadinessLogScanStatus::InvalidOffset);
     }
     if file.seek(SeekFrom::Start(start_offset)).await.is_err() {
         return DnsReadinessLogObservation::unavailable();
@@ -201,8 +168,8 @@ pub async fn inspect_readiness_log_segment(
         return DnsReadinessLogObservation::unavailable();
     }
 
-    let mut query_observed = false;
-    let mut result_observed = false;
+    let mut query_count = 0;
+    let mut result_count = 0;
     let mut malformed = false;
     for line in bytes.split(|byte| *byte == b'\n') {
         if line.iter().all(u8::is_ascii_whitespace) {
@@ -218,8 +185,8 @@ pub async fn inspect_readiness_log_segment(
             continue;
         }
         match row.get("dns_event").and_then(serde_json::Value::as_str) {
-            Some("query") => query_observed = true,
-            Some("reply" | "cached" | "config") => result_observed = true,
+            Some("query") => query_count += 1,
+            Some("reply" | "cached" | "config") => result_count += 1,
             _ => {}
         }
     }
@@ -232,8 +199,8 @@ pub async fn inspect_readiness_log_segment(
         DnsReadinessLogScanStatus::Complete
     };
     DnsReadinessLogObservation {
-        query_observed,
-        result_observed,
+        query_count,
+        result_count,
         status,
     }
 }

@@ -41,7 +41,7 @@ export const hostedSiteTitleRoutes: readonly RouteEntry[] = [
     route: hostContract.updateSiteTitle,
     handler: authRoute(
       {
-        requiredCapability: "host:write",
+        agentAccess: true,
         requireOrganization: true,
         missingOrganizationStatus: 401,
       },

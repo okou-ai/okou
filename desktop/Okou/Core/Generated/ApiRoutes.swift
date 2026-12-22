@@ -18,6 +18,22 @@ public struct ApiRoute: Equatable, Sendable {
 /// Routes the Desktop app calls. Path parameters are percent-encoded as single segments.
 public enum ApiRoutes {
   /// Register a computer-use host bound to the current Clerk session
+  public static let nodeV3Register = ApiRoute(method: "POST", path: "/api/node-tunnel/v3/register")
+
+  /// Synchronize changed computer-use host state
+  public static let nodeV3State = ApiRoute(method: "POST", path: "/api/node-tunnel/v3/state")
+
+  /// Issue realtime credentials for this authorized host generation
+  public static let nodeV3RealtimeToken = ApiRoute(
+    method: "POST", path: "/api/node-tunnel/v3/realtime-token"
+  )
+
+  /// Stop the current session's computer-use host connection
+  public static let nodeV3Unregister = ApiRoute(
+    method: "POST", path: "/api/node-tunnel/v3/unregister"
+  )
+
+  /// Register a computer-use host bound to the current Clerk session
   public static let computerUseHostRegister = ApiRoute(
     method: "POST", path: "/api/computer-use/hosts/register"
   )

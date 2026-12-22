@@ -109,8 +109,9 @@ every frame, no center dot, distinct from the solid `8dp` unread dot):
 - **Tap / context menu:** Tap opens a chat or toggles a Project. Long press
   (native timing/haptics), right-click, or keyboard context key opens the
   anchored `DropdownMenu` directly on the first action.
-  - *Chat actions:* Pin/unpin, pin order, eligible read/unread toggle, rename,
-    [chat status](#chat-status), move, mute/unmute, archive/restore, delete.
+  - *Chat actions:* Keep pin/unpin, pin order, read/unread, mute/unmute and
+    archive/restore directly available when eligible. End with
+    [`Manage chat`](#manage-chat) for the other actions.
   - *Project actions:* New chat inside (active Projects only), rename,
     archive/restore, move up/down, delete.
 - **Horizontal row swipes (mirrored in RTL):**
@@ -142,10 +143,27 @@ every frame, no center dot, distinct from the solid `8dp` unread dot):
     undone, and updating directly at reduced motion). Menu actions and
     background sync never trigger swipe exit motion.
 
+### Manage chat
+
+Both the row menu and [conversation More](conversation.md#transcript-and-app-bar)
+end with `Manage chat` (`tune`) when there are actions to manage. Separate it
+from preceding items with a divider. Replace the first level in place in the
+[anchored menu](../shared/components.md#menus-panels-and-confirmation-dialogs),
+following the Home Filter submenu pattern.
+
+- List `Rename chat`, [`Chat status`](#chat-status), `Move chat` and finally
+  `Delete chat` in that order. Separate the destructive action with a divider.
+  In a conversation, also include unpin and the read/unread toggle before
+  rename, then mute/unmute and archive/restore after move. Only show eligible
+  actions, once each.
+- Start each level at the top. Back or Escape returns one level. Outside
+  dismissal and Tab close the entire menu. Choosing an action closes the
+  menu before opening its editor or confirmation.
+
 ### Chat status
 
-- Show `Chat status` (`check_circle`) after `Rename chat` in the row menu and
-  conversation More menu when the chat can be renamed and has a nonblank
+- Show `Chat status` (`check_circle`) after `Rename chat` in
+  [`Manage chat`](#manage-chat) when the chat can be renamed and has a nonblank
   title. Leave untitled chats eligible for automatic naming.
 - Open the [adaptive single-choice panel](../shared/components.md#switches-and-single-choices)
   titled `Chat status`. Pair each emoji with its label in order — ✅ `Done`,
@@ -177,9 +195,15 @@ every frame, no center dot, distinct from the solid `8dp` unread dot):
 
 ## New chat action and list bottom
 
-Use Material 3 `ExtendedFloatingActionButton` (`edit_square` + `New chat`,
-native elevation and motion; disabled state uses `12%` `OnSurface` container,
-`38%` `OnSurface` content, `0dp` shadow). Align to the logical end of the
+Tap `New chat` to start a chat outside Projects. Long press to open the same
+`New Project` form as the Filter menu, with platform long-press haptics.
+Releasing after a long press leaves the form open. Expose `New Project` as
+the accessible long-click action when available. A disabled button accepts
+neither gesture.
+
+Match the Material 3 extended FAB (`edit_square` + `New chat`) with a single
+target for both gestures. The disabled state uses a `12%` `OnSurface` container,
+`38%` `OnSurface` content and `0dp` shadow. Align to the logical end of the
 `720dp`-capped list column (`16dp` inset `< 600dp`, `24dp` wider single pane,
 `12dp` two-pane):
 
@@ -258,6 +282,12 @@ with one pane Snackbar.
 
 - Verify Home toolbar slot stability with and without an available update,
   filter headers, bulk read, and FAB regular vs. short-height placement.
+- In both placements, verify that a tap opens a chat and a long press opens
+  only `New Project`. Cancel and check that the list stays in place. Check
+  the accessible action label and disabled behavior.
+- Check both menu levels as eligibility changes, including pinned, muted and
+  untitled chats. Verify keyboard focus, Back, outside dismissal and access
+  to the last action in a short window with large text.
 - Verify chat/Project row priority indicators (muted > running > unread),
   running pulse contrast and reduced-motion static rings, and LTR/RTL swipe
   thresholds, haptics, and Undo rollback.

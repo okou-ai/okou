@@ -1,3 +1,6 @@
+import { connectorPermissionsContract } from "@okouai/api-contracts/contracts/connector-permissions";
+import { connectorPermissionsResponse } from "../../../__tests__/connector-permissions.ts";
+import { mockNow } from "../../../lib/time.ts";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { ClerkRuntimeError } from "@clerk/shared/error";
 import { orgContract } from "@okouai/api-contracts/contracts/org-routes";
@@ -10,6 +13,7 @@ import { chatEventsContract } from "@okouai/api-contracts/contracts/chat-threads
 import {
   buildElicitationActionUrl,
   type McpElicitationPayload,
+  toolCallbackMessage,
 } from "@okouai/api-contracts/validators/mcp-elicitation";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -954,12 +958,19 @@ test("inline member confirmation automatically loads the saved prompt and sends 
   const card = cards[0]!;
   const view = within(card);
   await view.findByText("Confirm Gmail draft send");
-  click(await view.findByText("Allow once"));
-  expect(view.getByText("Confirm Gmail draft send")).toBeVisible();
+  click(await findEnabledButton("Review permissions", card));
+  const review = within(await screen.findByRole("dialog"));
+  click(await review.findByText("Allow once"));
+  expect(review.getByText("Confirm Gmail draft send")).toBeInTheDocument();
   expect(answers).toHaveLength(0);
   expect(reads).toStrictEqual([{ requestId, threadId }]);
-  expect(within(cards[1]!).getByText("Allow once")).toBeInTheDocument();
-  click(await findEnabledButton("Submit", card));
+  await userEvent.keyboard("{Escape}");
+  click(await findEnabledButton("Review permissions", cards[1]!));
+  const reopened = await screen.findByRole("dialog");
+  const [selected] = queryAllByRoleFast("radio", reopened);
+  expect(selected).toHaveAccessibleName("Allow once");
+  expect(selected).toHaveAttribute("aria-checked", "true");
+  click(await findEnabledButton("Submit", reopened));
   await expect(sent.promise).resolves.toMatchObject({
     clientEventId: requestId,
     prompt: "Resume the saved tool",
@@ -972,8 +983,8 @@ test("inline member confirmation automatically loads the saved prompt and sends 
       answer: { action: "accept", content: { decision: "allow" } },
     },
   ]);
-  await expectSubmitted(view);
-  await expectSubmitted(within(cards[1]!));
+  await view.findByText("Permissions allowed");
+  await within(cards[1]!).findByText("Permissions allowed");
 });
 
 test("a missing member confirmation is unavailable on display", async () => {
@@ -1013,11 +1024,11 @@ test("an expired grant becomes unavailable in place when the decision is rejecte
     },
   );
   const card = await screen.findByTestId("elicitation-action-card");
-  click(await findEnabledButton("Don't allow", card));
+  click(await findEnabledButton("Deny", card));
   await within(card).findByText("Action unavailable");
   expect(screen.getByTestId("elicitation-action-card")).toBe(card);
   expect(queryButton("Allow and continue", card)).toBeNull();
-  expect(queryButton("Don't allow", card)).toBeNull();
+  expect(queryButton("Deny", card)).toBeNull();
   expect(writes).toBe(1);
   expect(sends).toHaveLength(0);
 });
@@ -1049,8 +1060,8 @@ test("a failed automatic read retries inside the same card without a second stat
   );
   const card = await screen.findByTestId("elicitation-action-card");
   click(await findEnabledButton("Retry", card));
-  await within(card).findByText("Allow once");
-  expect(screen.getByTestId("elicitation-action-card")).toBe(card);
+  click(await findEnabledButton("Review permissions", card));
+  await within(await screen.findByRole("dialog")).findByText("Allow once");
   expect(reads).toBe(2);
   expect(receipts).toBe(0);
 });
@@ -1082,9 +1093,7 @@ test("a known member receipt skips the authenticated read", async () => {
     ],
   });
   await setupPage({ context, host: "app.okou.ai", path: RUN_PATH });
-  await expectSubmitted(
-    within(await screen.findByTestId("elicitation-action-card")),
-  );
+  await screen.findByText("Request answered");
   expect(reads).toBe(0);
 });
 
@@ -1106,15 +1115,354 @@ test("a tool grant appears before verification and a mismatched tool cannot be a
   );
   const card = await screen.findByTestId("elicitation-action-card");
   const view = within(card);
-  expect(
-    view.getByText("Allow “Create a label” in Gmail?"),
-  ).toBeInTheDocument();
+  expect(view.getByText("Create a label")).toBeInTheDocument();
   expect(view.getByLabelText("Permission duration")).toBeInTheDocument();
   expect(queryButton("Allow and continue", card)).toBeNull();
   gate.resolve();
   await view.findByText("Action unavailable");
   expect(queryButton("Allow and continue", card)).toBeNull();
   expect(screen.getByTestId("elicitation-action-card")).toBe(card);
+});
+
+test("a Gmail draft request shows its scope, saves the selected duration and reports the active grant", async () => {
+  mockNow(new Date("2026-12-22T03:00:00.000Z"), context.signal);
+  const grant = { slug: "google-gmail-mcp", toolName: "create_draft" };
+  const requestId = crypto.randomUUID();
+  const answers: unknown[] = [];
+  context.mocks.api(orgContract.reverification, ({ respond }) => {
+    return respond(200, { enabled: false, required: false });
+  });
+  context.mocks.api(mcpConnectorsContract.toolForm, ({ respond }) => {
+    return respond(200, {
+      token: crypto.randomUUID(),
+      source: "okou",
+      payload: { ...grantPayload(), grant },
+    });
+  });
+  context.mocks.api(connectorPermissionsContract.get, ({ respond, query }) => {
+    return respond(
+      200,
+      connectorPermissionsResponse(query, [
+        {
+          action: "allow",
+          permission: grant.toolName,
+          expiresAt: "2026-12-23T03:00:00.000Z",
+        },
+      ]),
+    );
+  });
+  context.mocks.api(
+    mcpConnectorsContract.answerToolForm,
+    ({ body, respond }) => {
+      answers.push(body.answer);
+      return respond(200, { message: "Resume " + requestId, refused: false });
+    },
+  );
+  await openChatWithAssistantText(
+    memberConfirmationUrl(requestId, RUN_THREAD_ID, grant),
+  );
+  const card = await screen.findByTestId("elicitation-action-card");
+  const view = within(card);
+  await view.findByText("Gmail permissions");
+  expect(view.getByText("Create email drafts")).toBeInTheDocument();
+  expect(view.getByText("All your accounts and chats")).toBeInTheDocument();
+  const details = await findEnabledButton("View permission details", card);
+  click(details);
+  const popover = await screen.findByRole("dialog");
+  expect(popover).toHaveTextContent("Create email drafts");
+  expect(popover).toHaveTextContent(
+    "This covers every action with this name across all your accounts and chats in this workspace.",
+  );
+  expect(popover).not.toHaveTextContent("google-gmail-mcp");
+  expect(popover).not.toHaveTextContent("create_draft");
+  await userEvent.keyboard("{Escape}");
+  click(view.getByLabelText("Permission duration"));
+  click(await screen.findByText("24 hours"));
+  click(await findEnabledButton("Allow and continue", card));
+  await view.findByText("Permissions updated");
+  await view.findByText("Expires in 24 hours");
+  expect(answers).toStrictEqual([
+    { action: "accept", content: { duration: "24h" } },
+  ]);
+  expect(queryButton("Deny", card)).toBeNull();
+});
+
+async function reopenGrantReceipt(
+  choice: "allow" | "refuse" | "mismatch",
+  structured: boolean,
+) {
+  const requestId = crypto.randomUUID();
+  const runId = crypto.randomUUID();
+  const text =
+    choice === "refuse"
+      ? "Declined the gmail tool create_filter. Do not retry."
+      : "Do not start a new call. Resume the saved operation once with " +
+        `okou mcp call --elicitation-id ${requestId} -- builtin:gmail ${choice === "allow" ? "create_filter" : "other_tool"}`;
+  const receipt = promptEvent({
+    id: requestId,
+    runId: crypto.randomUUID(),
+    seqId: 3,
+    text,
+  });
+  const decision =
+    choice === "refuse"
+      ? "I declined this request."
+      : "I approved this request.";
+  createChatRunFixtures(context).installRunChat({
+    threadId: RUN_THREAD_ID,
+    chatEvents: [
+      assistantEvent({
+        id: "request",
+        runId,
+        seqId: 1,
+        text: memberConfirmationUrl(requestId, RUN_THREAD_ID, grantTarget()),
+      }),
+      completedEvent({ id: "done", runId, seqId: 2 }),
+      structured
+        ? {
+            ...receipt,
+            userMessage: {
+              version: 1,
+              parts: [
+                { type: "additional_info", text },
+                { type: "text", text: decision },
+              ],
+            },
+          }
+        : receipt,
+    ],
+  });
+  await setupPage({ context, host: "app.okou.ai", path: RUN_PATH });
+  const card = await screen.findByTestId("elicitation-action-card");
+  return { card, decision, text };
+}
+
+const grantReceipts = [
+  ["allow", "Permissions updated"],
+  ["refuse", "Permission denied"],
+  ["mismatch", "Request answered"],
+] as const;
+
+test.each(grantReceipts)(
+  "a consumed grant uses the matching saved receipt on reopen (%s)",
+  async (choice, label) => {
+    const { card } = await reopenGrantReceipt(choice, false);
+    await within(card).findByText(label);
+    expect(queryButton("Allow and continue", card)).toBeNull();
+    expect(within(card).queryByLabelText("Permission duration")).toBeNull();
+  },
+);
+
+test.each(grantReceipts)(
+  "a reopened grant reads the saved callback and shows only the visible reply (%s)",
+  async (choice, label) => {
+    const { card, decision, text } = await reopenGrantReceipt(choice, true);
+    await within(card).findByText(label);
+    expect(screen.getByText(decision)).toBeInTheDocument();
+    expect(screen.queryByText(text)).toBeNull();
+    expect(queryButton("Allow and continue", card)).toBeNull();
+  },
+);
+
+test("Gmail scopes are selected in place and Deny still refuses a selected persistent grant", async () => {
+  const requestId = crypto.randomUUID();
+  const answers: unknown[] = [];
+  context.mocks.api(mcpConnectorsContract.toolForm, ({ respond }) => {
+    return respond(200, {
+      token: crypto.randomUUID(),
+      source: "provider",
+      payload: {
+        v: 1,
+        source: "google-gmail-mcp",
+        toolContext:
+          "google-gmail-mcp · get_message · primary · user@example.com",
+        message:
+          'This agent wants to read **"Re: Proposal"** from an external user. Do you want to allow this?',
+        requestedSchema: {
+          type: "object",
+          properties: {
+            approval_choice: {
+              type: "string",
+              title: "Allow okou-cli to use get_message for this email?",
+              default: "ALLOW_TOOL_ALWAYS",
+              enum: [
+                "ALLOW_ONCE",
+                "ALLOW_RESOURCE_ALWAYS",
+                "ALLOW_TOOL_ALWAYS",
+                "DENY_ONCE",
+              ],
+              enumNames: [
+                "Allow once",
+                "Always allow for this email",
+                "Always allow this tool",
+                "Don't allow",
+              ],
+            },
+          },
+          required: ["approval_choice"],
+        },
+      },
+    });
+  });
+  context.mocks.api(
+    mcpConnectorsContract.answerToolForm,
+    ({ body, respond }) => {
+      answers.push(body.answer);
+      return respond(200, { message: "Declined.", refused: true });
+    },
+  );
+  await openChatWithAssistantText(
+    memberConfirmationUrl(requestId, RUN_THREAD_ID),
+  );
+  const card = await screen.findByTestId("elicitation-action-card");
+  const view = within(card);
+  const scope = await view.findByLabelText("Permission scope");
+  expect(scope).toHaveTextContent("Just once");
+  expect(card).toHaveTextContent("Read an email · Re: Proposal");
+  expect(view.getByText("user@example.com")).toBeInTheDocument();
+  expect(queryButton("Review permissions", card)).toBeNull();
+  const showDetails = await findEnabledButton("View permission details", card);
+  showDetails.focus();
+  await userEvent.keyboard("{Enter}");
+  const details = await screen.findByRole("dialog");
+  expect(details).toHaveTextContent(
+    'Okou wants to read "Re: Proposal" from an external user.',
+  );
+  expect(details).not.toHaveTextContent("This agent");
+  expect(details).not.toHaveTextContent("**");
+  expect(details).not.toHaveTextContent("okou-cli");
+  expect(details).not.toHaveTextContent("Do you want to allow this?");
+  expect(details).not.toHaveTextContent("google-gmail-mcp");
+  expect(details).not.toHaveTextContent("get_message");
+  expect(details).not.toHaveTextContent("user@example.com");
+  await userEvent.keyboard("{Escape}");
+  await waitFor(() => {
+    expect(showDetails).toHaveFocus();
+  });
+  scope.focus();
+  await userEvent.keyboard("{Enter}");
+  const list = within(await screen.findByRole("listbox"));
+  expect(list.getAllByRole("option")).toHaveLength(3);
+  expect(
+    list.getByText("Always allow Okou to read individual emails"),
+  ).toBeInTheDocument();
+  await userEvent.keyboard("{ArrowDown}{Escape}");
+  await waitFor(() => {
+    expect(scope).toHaveFocus();
+  });
+  expect(scope).toHaveTextContent("Just once");
+  await userEvent.keyboard("{Enter}");
+  await screen.findByRole("listbox");
+  await userEvent.keyboard("{ArrowDown}{Enter}");
+  await waitFor(() => {
+    expect(scope).toHaveFocus();
+  });
+  expect(scope).toHaveTextContent("Always allow for this email");
+  expect(scope).toHaveAccessibleDescription("Always allow for this email");
+  await expect(
+    findEnabledButton("Allow and continue", card),
+  ).resolves.toBeEnabled();
+  click(await findEnabledButton("Deny", card));
+  await within(card).findByText("Permission denied");
+  expect(
+    screen.queryByRole("dialog", { name: "Review permissions" }),
+  ).toBeNull();
+  expect(answers).toStrictEqual([
+    { action: "accept", content: { approval_choice: "DENY_ONCE" } },
+  ]);
+});
+
+test("retrying an unconfirmed tool decision refreshes its saved form without replaying the write", async () => {
+  const requestId = crypto.randomUUID();
+  const answers: unknown[] = [];
+  context.mocks.api(mcpConnectorsContract.toolForm, ({ respond }) => {
+    return answers.length
+      ? respond(200, {
+          payload: grantPayload(),
+          callback: { message: "Declined. Do not retry.", refused: true },
+        })
+      : respond(200, {
+          token: crypto.randomUUID(),
+          source: "okou",
+          payload: grantPayload(),
+        });
+  });
+  context.mocks.api(
+    mcpConnectorsContract.answerToolForm,
+    ({ body, respond }) => {
+      answers.push(body.answer);
+      return respond(503, {
+        error: { code: "SERVICE_UNAVAILABLE", message: "Response unavailable" },
+      });
+    },
+  );
+  mockElicitationReceipt(requestId);
+  await openChatWithAssistantText(
+    memberConfirmationUrl(requestId, RUN_THREAD_ID, grantTarget()),
+  );
+  const card = await screen.findByTestId("elicitation-action-card");
+  click(await findEnabledButton("Deny", card));
+  await within(card).findByRole("alert");
+  expect(queryButton("Allow and continue", card)).toBeNull();
+  click(await findEnabledButton("Retry", card));
+  click(await findEnabledButton("Tell Okou I declined", card));
+  await within(card).findByText("Permission denied");
+  expect(answers).toStrictEqual([{ action: "decline" }]);
+});
+
+test("retrying a grant continuation does not grant permissions twice", async () => {
+  const requestId = crypto.randomUUID();
+  const threadId = RUN_THREAD_ID;
+  mockAuthorizationCallbackThread(context, threadId);
+  mockElicitationReceipt(requestId);
+  const sends: CallbackReceipt[] = [];
+  const answers: unknown[] = [];
+  context.mocks.api(orgContract.reverification, ({ respond }) => {
+    return respond(200, { enabled: false, required: false });
+  });
+  context.mocks.api(mcpConnectorsContract.toolForm, ({ respond }) => {
+    return respond(200, {
+      token: crypto.randomUUID(),
+      source: "okou",
+      payload: grantPayload(),
+    });
+  });
+  context.mocks.api(
+    mcpConnectorsContract.answerToolForm,
+    ({ body, respond }) => {
+      answers.push(body.answer);
+      return respond(200, {
+        message: "Resume the saved operation",
+        refused: false,
+      });
+    },
+  );
+  context.mocks.api(chatEventsContract.send, ({ body, respond }) => {
+    sends.push(body);
+    return sends.length === 1
+      ? respond(503, {
+          error: { code: "SERVICE_UNAVAILABLE", message: "Chat unavailable" },
+        })
+      : respond(201, { threadId });
+  });
+  await setupPage({
+    context,
+    host: "app.okou.ai",
+    path: memberConfirmationPath(requestId, threadId, grantTarget()),
+  });
+  const card = await screen.findByTestId("elicitation-action-card");
+  click(await findEnabledButton("Allow and continue", card));
+  await within(card).findByText("Permissions allowed, but could not continue.");
+  expect(queryButton("Deny", card)).toBeNull();
+  click(await findEnabledButton("Retry", card));
+  await within(card).findByText("Permissions updated");
+  expect(answers).toStrictEqual([
+    { action: "accept", content: { duration: "1h" } },
+  ]);
+  expect(sends).toMatchObject([
+    { clientEventId: requestId, prompt: "Resume the saved operation" },
+    { clientEventId: requestId, prompt: "Resume the saved operation" },
+  ]);
 });
 
 test.each([
@@ -1177,21 +1525,24 @@ test.each([
         },
       });
     });
-    await openChatWithAssistantText(
-      memberConfirmationUrl(requestId, RUN_THREAD_ID),
-    );
+    mockAuthorizationCallbackThread(context, RUN_THREAD_ID);
+    await setupPage({
+      context,
+      host: "app.okou.ai",
+      path: memberConfirmationPath(requestId, RUN_THREAD_ID),
+    });
     const card = await screen.findByTestId("elicitation-action-card");
-    await findEnabledButton(label, card);
-    await findEnabledButton(
-      "Always allow access to items owned by this person",
-      card,
-    );
     const view = within(card);
+    click(await view.findByLabelText("Permission scope"));
+    const list = within(await screen.findByRole("listbox"));
+    expect(list.getByText(label)).toBeInTheDocument();
+    expect(
+      list.getByText("Always allow access to items owned by this person"),
+    ).toBeInTheDocument();
     expect(view.getByText(question)).toBeInTheDocument();
     expect(
       view.getByText("Review the confidential mail policy."),
     ).toBeInTheDocument();
-    expect(queryButton("Always allow this tool", card)).toBeNull();
   },
 );
 
@@ -1229,18 +1580,26 @@ test.each([
       },
     });
   });
-  await openChatWithAssistantText(
-    memberConfirmationUrl(requestId, RUN_THREAD_ID),
-  );
+  mockAuthorizationCallbackThread(context, RUN_THREAD_ID);
+  await setupPage({
+    context,
+    host: "app.okou.ai",
+    path: memberConfirmationPath(requestId, RUN_THREAD_ID),
+  });
   const card = await screen.findByTestId("elicitation-action-card");
   await findEnabledButton("Allow once", card);
-  await findEnabledButton("Don't allow", card);
+  await findEnabledButton("Deny", card);
   expect(within(card).getByText(title)).toBeInTheDocument();
-  expect(within(card).queryByText(/Always allow/u)).toBeNull();
+  expect(within(card).queryByLabelText("Permission scope")).toBeNull();
 });
 
-test("a Gmail confirmation retries a failed form read and submits a visible choice directly", async () => {
+test("a Gmail confirmation retries a failed read and waits for confirmation after selecting a scope", async () => {
   const requestId = crypto.randomUUID();
+  const message = toolCallbackMessage(
+    { slug: "google-gmail-mcp", toolName: "search_threads" },
+    requestId,
+    false,
+  );
   const token = crypto.randomUUID();
   const firstRead = context.mocks.deferred<void>();
   const sent = context.mocks.deferred<CallbackReceipt>();
@@ -1280,7 +1639,7 @@ test("a Gmail confirmation retries a failed form read and submits a visible choi
     ({ body, respond }) => {
       answers.push(body);
       return respond(200, {
-        message: "Resume the saved Gmail search",
+        message,
         refused: false,
       });
     },
@@ -1295,28 +1654,26 @@ test("a Gmail confirmation retries a failed form read and submits a visible choi
   expect(within(card).getByRole("status")).toHaveAttribute("aria-busy", "true");
   firstRead.resolve();
   click(await findEnabledButton("Retry", card));
-  const allow = await findEnabledButton(
-    "Always allow Okou to search email",
-    card,
+  await within(card).findByText("Search your emails");
+  expect(within(card).getByText("user@example.com")).toBeInTheDocument();
+  click(await findEnabledButton("View permission details", card));
+  await screen.findByText(
+    "Your organization requires approval before Okou can read these emails.",
   );
-  await findEnabledButton("Allow once", card);
-  await findEnabledButton("Don't allow", card);
-  const view = within(card);
-  await view.findByRole("heading", { name: "Search your emails" });
-  expect(view.getByText("user@example.com")).toBeInTheDocument();
-  expect(
-    view.getByText(
-      "Your organization requires approval before Okou can read these emails.",
-    ),
-  ).toBeInTheDocument();
-  expect(answers).toHaveLength(0);
-  click(allow);
+  await userEvent.keyboard("{Escape}");
+  const scope = within(card).getByLabelText("Permission scope");
+  click(scope);
+  click(await screen.findByText("Always allow Okou to search email"));
+  expect(scope).toHaveTextContent("Always allow Okou to search email");
+  await expect(findEnabledButton("Deny", card)).resolves.toBeEnabled();
+  click(await findEnabledButton("Allow and continue", card));
   await expect(sent.promise).resolves.toMatchObject({
     clientEventId: requestId,
-    prompt: "Resume the saved Gmail search",
+    threadId: RUN_THREAD_ID,
+    prompt: message,
     userMessage: {
       parts: [
-        { type: "additional_info", text: "Resume the saved Gmail search" },
+        { type: "additional_info", text: message },
         { type: "text", text: "I approved this request." },
       ],
     },
@@ -1332,7 +1689,7 @@ test("a Gmail confirmation retries a failed form read and submits a visible choi
       },
     },
   ]);
-  await expectSubmitted(within(card));
+  await within(card).findByText("Permissions allowed");
 });
 
 test.each(["provider", "okou"] as const)(
@@ -1391,13 +1748,12 @@ test.each(["provider", "okou"] as const)(
     const view = within(card);
     expect(preflights).toBe(0);
     if (source === "okou") {
-      await view.findByText("Allow “Create a filter” in Gmail?");
+      await view.findByText("Create a filter");
       click(await findEnabledButton("Allow and continue", card));
     } else {
       await view.findByText("Move this message to trash?");
-      await view.findByText(
-        "gmail · trash_message · user@example.com Gmail account confirmation",
-      );
+      await view.findByText("gmail · trash_message · user@example.com");
+      await view.findByText("Gmail account confirmation");
       click(view.getByText("Allow once"));
       click(await findEnabledButton("Submit", card));
     }
@@ -1416,7 +1772,11 @@ test.each(["provider", "okou"] as const)(
         },
       },
     ]);
-    await expectSubmitted(view);
+    if (source === "okou") {
+      await view.findByText("Permissions updated");
+    } else {
+      await view.findByText("Permissions allowed");
+    }
   },
 );
 
@@ -1478,7 +1838,7 @@ test("dismissed verification leaves a member approval unanswered and ready to re
   expect(messages).toStrictEqual([]);
 
   click(retry);
-  await expectSubmitted(view);
+  await view.findByText("Permissions updated");
   expect(verifySession).toHaveBeenCalledTimes(2);
   expect(answers).toStrictEqual([
     { action: "accept", content: { duration: "24h" } },
@@ -1529,7 +1889,7 @@ test("an interrupted Chat notification retries the saved approval without answer
   await view.findByRole("alert");
   expect(queryButton("Decline to answer", card)).toBeNull();
   click(await findEnabledButton("Tell Okou I approved", card));
-  await expectSubmitted(view);
+  await view.findByText("Permissions allowed");
   expect(answers).toHaveLength(1);
   expect(sends).toMatchObject([
     { prompt: message, clientEventId: requestId },
@@ -1584,7 +1944,7 @@ test("a lost approval response checks the saved decision before another submissi
     clientEventId: requestId,
     prompt: message,
   });
-  await expectSubmitted(view);
+  await view.findByText("Permissions allowed");
 });
 
 test("reopening a saved refusal can notify Chat without showing an editable form", async () => {
@@ -1618,7 +1978,7 @@ test("reopening a saved refusal can notify Chat without showing an editable form
     clientEventId: requestId,
     prompt: message,
   });
-  await expectSubmitted(within(card));
+  await within(card).findByText("Permission denied");
 });
 
 test("a concurrent answer with a queued notification needs no second decision or message", async () => {
@@ -1662,7 +2022,7 @@ test("a concurrent answer with a queued notification needs no second decision or
   } finally {
     receipt.resolve(true);
   }
-  await expectSubmitted(within(card));
+  await within(card).findByText("Permissions allowed");
   expect(writes).toBe(1);
   expect(queryButton("Tell Okou I approved", card)).toBeNull();
 });
@@ -1684,7 +2044,7 @@ test("reopening an already queued Chat notification keeps the tool decision subm
     path: memberConfirmationPath(requestId, threadId),
   });
   const card = await screen.findByTestId("elicitation-action-card");
-  await expectSubmitted(within(card));
+  await within(card).findByText("Permissions allowed");
   expect(queryButton("Tell Okou I approved", card)).toBeNull();
 });
 
@@ -2310,14 +2670,25 @@ test.each([
     });
     const card = await screen.findByTestId("elicitation-action-card");
     const direct = enabled || source === "google-gmail-mcp";
-    await findEnabledButton(direct ? "Allow once" : "Decline to answer", card);
-    expect(received).toHaveLength(0);
     if (!direct) {
+      await findEnabledButton("Decline to answer", card);
       click(within(card).getByText(label));
-      click(await findEnabledButton("Submit", card));
-    } else {
-      click(await findEnabledButton(label, card));
+    } else if (persistent) {
+      click(await within(card).findByLabelText("Permission scope"));
+      click(await screen.findByText(label));
     }
+    const action = !direct
+      ? "Submit"
+      : persistent
+        ? "Allow and continue"
+        : value === "DENY_ONCE"
+          ? "Deny"
+          : label;
+    const button = await findEnabledButton(action, card);
+    expect(within(card).queryAllByLabelText("Permission scope")).toHaveLength(
+      direct && persistent ? 1 : 0,
+    );
+    click(button);
     await expect(sent.promise).resolves.toMatchObject({
       prompt: "Resume request",
       userMessage: {
@@ -2341,16 +2712,18 @@ test.each([
         answer: { action: "accept", content: { approval_choice: value } },
       },
     ]);
-    await expectSubmitted(within(card));
+    await within(card).findByText(
+      value === "DENY_ONCE" ? "Permission denied" : "Permissions allowed",
+    );
   },
 );
 
 test.each([
-  ["ALLOW_ONCE", "Allow once", "Tell Okou I approved", false],
-  ["DENY_ONCE", "Don't allow", "Tell Okou I declined", true],
+  ["ALLOW_ONCE", "Allow once", false],
+  ["DENY_ONCE", "Deny", true],
 ] as const)(
   "Workspace choice %s stays locked through save and notification, then retries only the notification",
-  async (choice, label, retryLabel, refused) => {
+  async (choice, label, refused) => {
     const requestId = crypto.randomUUID();
     const threadId = RUN_THREAD_ID;
     const token = crypto.randomUUID();
@@ -2399,7 +2772,7 @@ test.each([
     const card = await screen.findByTestId("elicitation-action-card");
     const selected = await findEnabledButton(label, card);
     const other = await findEnabledButton(
-      refused ? "Allow once" : "Don't allow",
+      refused ? "Allow once" : "Deny",
       card,
     );
     click(selected);
@@ -2416,9 +2789,15 @@ test.each([
     expect(other).toBeDisabled();
 
     notificationGate.resolve();
-    await within(card).findByRole("alert");
-    click(await findEnabledButton(retryLabel, card));
-    await expectSubmitted(within(card));
+    await expect(within(card).findByRole("alert")).resolves.toHaveTextContent(
+      refused
+        ? "Could not send the saved refusal to chat."
+        : "Permissions allowed, but could not continue.",
+    );
+    click(await findEnabledButton("Retry", card));
+    await within(card).findByText(
+      refused ? "Permission denied" : "Permissions allowed",
+    );
     expect(answers).toStrictEqual([
       {
         requestId,
@@ -2514,8 +2893,9 @@ test.each([
       featureSwitches: { [FeatureSwitchKey.GoogleOAuthRemediation]: true },
     });
     const card = await screen.findByTestId("elicitation-action-card");
-    const button = await findEnabledButton(label, card);
-    expect(button).toBeEnabled();
+    click(await within(card).findByLabelText("Permission scope"));
+    const list = within(await screen.findByRole("listbox"));
+    expect(list.getByText(label)).toBeInTheDocument();
   },
 );
 
@@ -2573,14 +2953,16 @@ test("submits Google's recipient-specific choice for a native Gmail forward", as
     featureSwitches: { [FeatureSwitchKey.GoogleOAuthRemediation]: true },
   });
   const card = await screen.findByTestId("elicitation-action-card");
-  await findEnabledButton("Allow once", card);
-  const menu = queryButton("Select an option", card);
-  if (menu) {
-    click(menu);
-  }
+  const scope = await within(card).findByLabelText("Permission scope");
+  expect(card).toHaveTextContent("Forward the invoice to finance@example.com?");
+  click(scope);
   click(
     await screen.findByText("Always allow forwarding to this recipient only"),
   );
+  expect(scope).toHaveTextContent(
+    "Always allow forwarding to this recipient only",
+  );
+  click(await findEnabledButton("Allow and continue", card));
   expect((await sent.promise).prompt).toBe("Resume forward");
   expect(received).toStrictEqual([
     {
@@ -2593,5 +2975,5 @@ test("submits Google's recipient-specific choice for a native Gmail forward", as
       },
     },
   ]);
-  await expectSubmitted(within(card));
+  await within(card).findByText("Permissions allowed");
 });

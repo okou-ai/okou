@@ -43,6 +43,20 @@ interface MailApi {
         @Body body: ReviewedSendRequest,
     ): Response<JsonObject>
 
+    @POST("/api/mail/drafts/{mailDraftId}/trash-reviewed")
+    suspend fun `trashReviewedDraft`(
+        @Header("Authorization") token: String,
+        @Path("mailDraftId") `pathMailDraftId`: String,
+        @Body body: ReviewedSendRequest,
+    ): Response<JsonObject>
+
+    @POST("/api/mail/drafts/{mailDraftId}/read-reviewed")
+    suspend fun `readReviewedDraft`(
+        @Header("Authorization") token: String,
+        @Path("mailDraftId") `pathMailDraftId`: String,
+        @Body body: ReviewedSendRequest,
+    ): Response<JsonObject>
+
     @POST("/api/mail/drafts/{mailDraftId}/send")
     suspend fun `sendMailDraft`(
         @Header("Authorization") token: String,

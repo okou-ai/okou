@@ -81,7 +81,7 @@ const bootstrapCreditAutoRechargeOrg$ = command(
 );
 
 const creditRouteOptions = {
-  requiredCapability: "billing:write",
+  agentAccess: true,
   adminMessage: "Only org admins can buy credits",
 } as const;
 

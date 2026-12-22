@@ -173,7 +173,10 @@ export const saveAndContinueIntegrationModelChoice$ = command(
   ): Promise<string> => {
     const saved = await set(saveIntegrationModelChoice$, args, signal);
     if (saved.input) {
-      waitUntil(set(continueIntegrationRecovery$, saved.input, signal));
+      waitUntil(
+        "continue_integration_recovery",
+        set(continueIntegrationRecovery$, saved.input, signal),
+      );
     }
     return saved.message;
   },

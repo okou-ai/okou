@@ -43,6 +43,13 @@
         <item quantity="many">%d direcciones devueltas más</item>
         <item quantity="other">%d direcciones devueltas más</item>
     </plurals>
+    <string name="mail_review_gmail_attachments">Abre Gmail para ver o descargar los archivos adjuntos.</string>
+    <string name="mail_review_gmail_read">Revisar acceso</string>
+    <string name="mail_review_gmail_read_required">Google necesita tu aprobación para mostrar este correo.</string>
+    <string name="mail_review_gmail_trash">Mover a la papelera</string>
+    <string name="mail_review_gmail_trash_description">Google pedirá confirmación antes de mover cada borrador de Gmail a la papelera. Los demás borradores seleccionados se eliminarán.</string>
+    <string name="mail_review_gmail_trash_unknown">Comprueba si el borrador está en la papelera de Gmail. No vuelvas a intentarlo.</string>
+    <string name="mail_review_gmail_trashed">Movido a la papelera</string>
     <string name="mail_review_deleted">Eliminado</string>
     <string name="mail_review_unavailable">Borrador de correo no disponible</string>
     <string name="mail_review_read_failed">No se pudo cargar el borrador.</string>

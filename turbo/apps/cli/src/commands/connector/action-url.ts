@@ -24,11 +24,10 @@ function serializeCallbackActionUrl(
   return finalizedUrl.toString();
 }
 
-export function finalizeActionUrl(
-  actionUrl: URL,
+export function resolveActionCallback(
   callbackPrompt: string | undefined,
   resolveThreadId = getOkouChatThreadId,
-): string {
+) {
   const threadId = resolveThreadId()?.trim();
   if (
     threadId &&
@@ -41,7 +40,7 @@ export function finalizeActionUrl(
     );
   }
   if (callbackPrompt === undefined) {
-    return actionUrl.toString();
+    return undefined;
   }
 
   const normalizedPrompt = callbackPrompt.trim();
@@ -59,7 +58,18 @@ export function finalizeActionUrl(
       "--callback-prompt requires the current web chat and its execution context",
     );
   }
-  return serializeCallbackActionUrl(actionUrl, threadId, normalizedPrompt);
+  return { threadId, prompt: normalizedPrompt };
+}
+
+export function finalizeActionUrl(
+  actionUrl: URL,
+  callbackPrompt: string | undefined,
+  resolveThreadId = getOkouChatThreadId,
+): string {
+  const callback = resolveActionCallback(callbackPrompt, resolveThreadId);
+  return callback
+    ? serializeCallbackActionUrl(actionUrl, callback.threadId, callback.prompt)
+    : actionUrl.toString();
 }
 
 /** Discovery can list many accounts. Only emit a Chat card after the agent

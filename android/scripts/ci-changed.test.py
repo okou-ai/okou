@@ -95,7 +95,7 @@ class ChangeSelectionTest(unittest.TestCase):
                 "android/app/gradle.properties", "android/core/api/build.gradle.kts",
                 "android/core/api/gradle.properties", "android/gradle/libs.versions.toml",
                 "android/gradle/wrapper/gradle-wrapper.jar", "android/gradlew",
-                "android/version.txt", "android/scripts/version-code.sh",
+                "android/version.txt", "android/ndk-version.txt", "android/scripts/version-code.sh",
                 "android/scripts/ci-changed.sh", ".github/workflows/android.yml",
                 ".github/scripts/checks/changed-base-ref.sh",
             ):

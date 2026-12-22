@@ -896,7 +896,7 @@ private fun WorkspaceSettingsContent(
                         )
                         HorizontalDivider()
                         SettingsRow(
-                            stringResource(SettingsR.string.settings_credit_usage),
+                            stringResource(UiR.string.okou_credit_usage),
                             leading = { SettingsIcon(UiR.drawable.okou_ic_history) },
                             modifier = focusFor(SettingsDestination.CreditUsage),
                             onClick = { openPage(SettingsDestination.CreditUsage) },
@@ -945,7 +945,7 @@ private fun WorkspaceSettingsContent(
                         HorizontalDivider()
                         SettingsRow(
                             stringResource(SettingsR.string.settings_proactive_services),
-                            leading = { SettingsIcon(R.drawable.ic_auto_awesome) },
+                            leading = { SettingsIcon(UiR.drawable.okou_ic_auto_awesome) },
                             modifier = focusFor(SettingsDestination.ProactiveServices),
                             onClick = { openPage(SettingsDestination.ProactiveServices) },
                         )
@@ -979,7 +979,7 @@ private fun WorkspaceSettingsContent(
                         {
                             SettingsRow(
                                 stringResource(SettingsR.string.settings_developer_options),
-                                leading = { SettingsIcon(R.drawable.ic_code) },
+                                leading = { SettingsIcon(UiR.drawable.okou_ic_code) },
                                 modifier = focusFor(SettingsDestination.DeveloperOptions),
                                 onClick = { openPage(SettingsDestination.DeveloperOptions) },
                             )

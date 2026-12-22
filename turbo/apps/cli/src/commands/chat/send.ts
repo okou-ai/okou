@@ -190,7 +190,7 @@ Notes:
   - Failures such as insufficient credits appear later in the thread as a rejected message, not as a send error
   - Cancel the message while it is still queued with okou chat cancel --event-id <event-id>
   - Sync the thread's messages with okou chat messages --thread-id <thread-id> --output-dir /tmp/okou-chat-history
-  - Authenticates via OKOU_TOKEN (requires chat-thread:read and chat-event:write capabilities)`,
+  - Authenticates via OKOU_TOKEN`,
   )
   .action(
     withErrorHandler(async (options: SendOptions) => {

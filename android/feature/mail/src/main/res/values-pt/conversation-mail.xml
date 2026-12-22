@@ -43,6 +43,13 @@
         <item quantity="many">Mais %d endereços devolvidos</item>
         <item quantity="other">Mais %d endereços devolvidos</item>
     </plurals>
+    <string name="mail_review_gmail_attachments">Abra o Gmail para conferir ou baixar os anexos.</string>
+    <string name="mail_review_gmail_read">Revisar acesso</string>
+    <string name="mail_review_gmail_read_required">O Google precisa da sua aprovação para mostrar este e-mail.</string>
+    <string name="mail_review_gmail_trash">Mover para a lixeira</string>
+    <string name="mail_review_gmail_trash_description">O Google pedirá confirmação antes de mover cada rascunho do Gmail para a lixeira. Os demais rascunhos selecionados serão excluídos.</string>
+    <string name="mail_review_gmail_trash_unknown">Confira no Gmail se o rascunho está na lixeira. Não tente novamente.</string>
+    <string name="mail_review_gmail_trashed">Movido para a lixeira</string>
     <string name="mail_review_deleted">Excluído</string>
     <string name="mail_review_unavailable">Rascunho indisponível</string>
     <string name="mail_review_read_failed">Não foi possível carregar este rascunho.</string>

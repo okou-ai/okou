@@ -19,10 +19,6 @@ import { command, state } from "ccstate";
 import { isUniqueViolation } from "../../lib/pg-errors";
 import { nowDate } from "../../lib/time";
 import {
-  recordSharedThreadPhase,
-  measureSharedThreadPhase,
-} from "./shared-thread-telemetry";
-import {
   sharedThreadArtifactAuthorUserId,
   sharedThreadArtifactLogicalKey,
 } from "../../lib/shared-thread-artifact";
@@ -64,7 +60,6 @@ export interface CreateSharedThreadArgs {
   readonly userId: string;
   readonly threadId: string;
   readonly eventIds: readonly string[];
-  readonly canReadAttachments: boolean;
   readonly audience?: SharedThreadAudience;
   /** Client-generated ID, so the caller can copy the link before creation. */
   readonly id?: string;
@@ -73,7 +68,6 @@ export interface CreateSharedThreadArgs {
 type CreateSharedThreadResult =
   | { readonly kind: "created"; readonly id: string }
   | { readonly kind: "thread-not-found" }
-  | { readonly kind: "attachments-forbidden" }
   | { readonly kind: "no-shareable-messages" }
   | { readonly kind: "artifact-unavailable" }
   | { readonly kind: "too-large" }
@@ -160,10 +154,6 @@ function sharedThreadMessageColumns(messages: readonly SharedMessage[]) {
   return { messages: persistedMessages, messageAttachments };
 }
 
-type PreparedSharedThreadMessages =
-  | { readonly kind: "attachments-forbidden" }
-  | { readonly kind: "prepared"; readonly input: SharedThreadArtifactInput };
-
 const prepareSharedThreadMessages$ = command(
   async (
     { set },
@@ -171,7 +161,7 @@ const prepareSharedThreadMessages$ = command(
     rows: readonly SharedThreadSourceRow[],
     shareId: string,
     signal: AbortSignal,
-  ): Promise<PreparedSharedThreadMessages> => {
+  ): Promise<SharedThreadArtifactInput> => {
     const runIndices = new Map<string, number>();
     const attachmentCopies = new Map<string, SharedThreadAttachmentCopy>();
     const segmentsByMessage = new Map<number, readonly PublicShareSegment[]>();
@@ -185,9 +175,6 @@ const prepareSharedThreadMessages$ = command(
         }) ?? []
       );
     });
-    if (!args.canReadAttachments && fileIds.length) {
-      return { kind: "attachments-forbidden" };
-    }
     const records = await set(privateArtifactRecords$, fileIds, signal);
     for (const row of rows) {
       const document =
@@ -235,10 +222,7 @@ const prepareSharedThreadMessages$ = command(
         ...(runIndex === undefined ? {} : { runIndex }),
       });
     }
-    return {
-      kind: "prepared",
-      input: { messages, attachmentCopies, segmentsByMessage },
-    };
+    return { messages, attachmentCopies, segmentsByMessage };
   },
 );
 
@@ -451,7 +435,6 @@ const prepareAndPersistSharedThread$ = command(
     signal: AbortSignal,
   ) => {
     const { id, title, input } = snapshot;
-    const preparationStartedAt = performance.now();
     const preparation = await settle(
       set(
         prepareSharedThreadArtifacts$,
@@ -460,12 +443,6 @@ const prepareAndPersistSharedThread$ = command(
       ),
       signal,
     );
-    recordSharedThreadPhase({
-      shareId: id,
-      phase: "prepare",
-      durationMs: Math.round(performance.now() - preparationStartedAt),
-      status: preparation.ok ? "success" : "failed",
-    });
     if (!preparation.ok) {
       if (preparation.error instanceof SharedThreadArtifactUnavailable) {
         return { kind: "artifact-unavailable" } as const;
@@ -520,7 +497,6 @@ export const createSharedThread$ = command(
     args: CreateSharedThreadArgs,
     signal: AbortSignal,
   ): Promise<CreateSharedThreadResult> => {
-    const startedAt = performance.now();
     const db = get(db$);
     const [thread] = await db
       .select({ id: chatThreads.id })
@@ -568,10 +544,7 @@ export const createSharedThread$ = command(
       shareId,
       signal,
     );
-    if (prepared.kind === "attachments-forbidden") {
-      return prepared;
-    }
-    const { messages } = prepared.input;
+    const { messages } = prepared;
 
     if (messages.length === 0) {
       return { kind: "no-shareable-messages" };
@@ -584,28 +557,22 @@ export const createSharedThread$ = command(
       return { kind: "too-large" };
     }
 
-    const title = measureSharedThreadPhase(
-      { shareId, phase: "title" },
-      generateSharedThreadTitle(await get(openRouterKey$), messages, signal),
+    const title = generateSharedThreadTitle(
+      await get(openRouterKey$),
+      messages,
+      signal,
     );
     // Join every started branch even when preparation fails or the request is
     // cancelled; no copy may outlive rollback and write into a revoked share.
-    const [, result] = await measureSharedThreadPhase(
-      { shareId, phase: "total" },
-      joinAll([
-        title,
-        set(
-          prepareAndPersistSharedThread$,
-          args,
-          { id: shareId, input: prepared.input, title },
-          signal,
-        ),
-      ]),
-      ([, publication]) => {
-        return publication.kind;
-      },
-      startedAt,
-    );
+    const [, result] = await joinAll([
+      title,
+      set(
+        prepareAndPersistSharedThread$,
+        args,
+        { id: shareId, input: prepared, title },
+        signal,
+      ),
+    ]);
     signal.throwIfAborted();
     return result;
   },

@@ -1,6 +1,5 @@
 package ai.okou.android
 
-import ai.okou.android.api.generated.AndroidUpdates
 import ai.okou.android.auth.SessionEntryScreen
 import ai.okou.android.auth.SessionStage
 import ai.okou.android.auth.SessionUiState
@@ -15,10 +14,10 @@ import ai.okou.android.connectors.ConnectorAccountPolicyRow
 import ai.okou.android.connectors.ConnectorChevron
 import ai.okou.android.connectors.ConnectorMemberPolicy
 import ai.okou.android.core.ui.R as UiR
-import ai.okou.android.feature.settings.R as SettingsR
 import ai.okou.android.preferences.MemberColorTheme
 import ai.okou.android.preferences.PaletteSelectionSheet
 import ai.okou.android.updates.UpdateCheck
+import ai.okou.android.updates.UpdateInfo
 import ai.okou.android.updates.UpdateSheet
 import ai.okou.android.updates.UpdateTransfer
 import ai.okou.android.updates.UpdateUiState
@@ -369,7 +368,7 @@ class AdaptivePanelAndIconBaselineTest {
                 Box(Modifier.testTag("connector-chevron")) { ConnectorChevron() }
                 SettingsRow(
                     "Appearance",
-                    leading = { SettingsIcon(SettingsR.drawable.ic_palette) },
+                    leading = { SettingsIcon(UiR.drawable.okou_ic_palette) },
                     modifier = Modifier.testTag("settings-row"),
                     value = "System",
                     onClick = {},
@@ -527,7 +526,7 @@ class AdaptivePanelAndIconBaselineTest {
         val state =
             UpdateUiState(
                 installedVersion = "0.12.0",
-                info = AndroidUpdates(null, updateRelease("0.13.0")),
+                info = UpdateInfo(null, updateRelease("0.13.0")),
                 check = UpdateCheck.Checked,
                 transfer = UpdateTransfer.Idle,
                 sdk = 35,

@@ -37,7 +37,7 @@ export const dataRouterHistoryRoutes: readonly RouteEntry[] = [
   {
     route: dataRouterHistoryContract.list,
     handler: authRoute(
-      { requireOrganization: true, requiredCapability: "data-search:read" },
+      { requireOrganization: true, agentAccess: "data-search:read" },
       list$,
     ),
   },

@@ -1,4 +1,3 @@
-import { personalProjectAccess$ } from "./projects";
 import { upsertWorkspace$ } from "../services/workspace.service";
 import { organizationAuthContext$ } from "../auth/auth-context";
 import { db$ } from "../external/db";
@@ -283,8 +282,7 @@ const createWithProject$ = command(
     }
     if (
       body.data.projectId !== undefined &&
-      (!get(personalProjectAccess$) ||
-        !(await get(projectById(auth, body.data.projectId))))
+      !(await get(projectById(auth, body.data.projectId)))
     ) {
       return notFound("Project not found");
     }
@@ -328,7 +326,7 @@ export const chatThreadCreateRoutes: readonly RouteEntry[] = [
     route: chatThreadsContract.create,
     handler: authRoute(
       {
-        requiredCapability: "chat-thread:write",
+        agentAccess: true,
         oauthScope: "okou:chat:send",
         requireOrganization: true,
         missingOrganizationStatus: 401,

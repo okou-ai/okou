@@ -1,5 +1,27 @@
 # Changelog
 
+## [0.282.0](https://github.com/okou-ai/okou/compare/runner-rs-v0.281.2...runner-rs-v0.282.0) (2026-12-22)
+
+
+### Features
+
+* refresh personal subscription usage from run heartbeats ([#58360](https://github.com/okou-ai/okou/issues/58360)) ([2add2c6](https://github.com/okou-ai/okou/commit/2add2c6fc8093a119b5a26d9998e97cf2f61441e))
+
+
+### Performance Improvements
+
+* **runner:** reclaim temporary shared memory files before sandbox reuse ([#58451](https://github.com/okou-ai/okou/issues/58451)) ([35b1e38](https://github.com/okou-ai/okou/commit/35b1e386d560f99a016be6c119d9f5eed68921df))
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
+## [0.281.2](https://github.com/okou-ai/okou/compare/runner-rs-v0.281.1...runner-rs-v0.281.2) (2026-12-22)
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
 ## [0.281.1](https://github.com/okou-ai/okou/compare/runner-rs-v0.281.0...runner-rs-v0.281.1) (2026-12-22)
 
 ### Release Dependencies

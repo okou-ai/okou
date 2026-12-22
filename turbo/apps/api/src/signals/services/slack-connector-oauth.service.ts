@@ -558,6 +558,7 @@ const finishSlackAccountConnection$ = command(
     );
     if (context.sourceWorkspaceId && context.channelId) {
       waitUntil(
+        "notify_slack_account_connected",
         tapError(
           set(notifySlackAccountConnected$, context, signal),
           (error) => {
@@ -567,6 +568,7 @@ const finishSlackAccountConnection$ = command(
       );
     }
     waitUntil(
+      "notify_slack_connect",
       set(
         notifyPendingSlackConnectWelcomes$,
         {
@@ -689,7 +691,10 @@ const finishSlackConnectorOAuth$ = command(
         signal,
       );
       if (getStartedTaskEventId) {
-        waitUntil(set(refreshGetStartedTask$, getStartedTaskEventId, signal));
+        waitUntil(
+          "refresh_get_started_task",
+          set(refreshGetStartedTask$, getStartedTaskEventId, signal),
+        );
       }
     }
     const connector = await set(
@@ -719,6 +724,7 @@ const finishSlackConnectorOAuth$ = command(
     }
     if (connector.getStartedTaskEventId) {
       waitUntil(
+        "refresh_get_started_task",
         set(refreshGetStartedTask$, connector.getStartedTaskEventId, signal),
       );
     }
@@ -738,6 +744,7 @@ const finishSlackConnectorOAuth$ = command(
       return connection;
     }
     waitUntil(
+      "notify_slack_installation",
       tapError(
         set(
           notifySlackInstallationConnect$,

@@ -42,7 +42,7 @@ describe("okou search --source chat", () => {
     // see calls made by the current case.
     vi.clearAllMocks();
     vi.stubEnv("OKOU_API_BACKEND_URL", "http://localhost:3000");
-    vi.stubEnv("OKOU_TOKEN", capturedRunToken(["chat-thread:read"]));
+    vi.stubEnv("OKOU_TOKEN", capturedRunToken());
     // Commander retains collector state across parseAsync calls on the
     // same command instance. Reset before each case.
     searchCommand.setOptionValue("source", []);

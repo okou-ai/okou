@@ -740,6 +740,7 @@ const completeOAuth2Callback$ = command(
     }
     if (persistence.getStartedTaskEventId) {
       waitUntil(
+        "refresh_get_started_task",
         set(refreshGetStartedTask$, persistence.getStartedTaskEventId, signal),
       );
     }
@@ -792,7 +793,7 @@ export const customConnectorOAuth2Routes: readonly RouteEntry[] = [
         requireOrganization: true,
         reverify: "connectorAuthorization",
         missingOrganizationStatus: 401,
-        requiredCapability: "connector:write",
+        agentAccess: true,
       },
       startOAuth2Inner$,
     ),

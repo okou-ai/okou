@@ -8,6 +8,7 @@ import {
   type State,
 } from "ccstate";
 import { mailContract } from "@okouai/api-contracts/client/mail";
+import type { MailReviewDraft } from "@okouai/api-contracts/validators/mail";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import type {
   MailDraftStatus,
@@ -20,9 +21,10 @@ import { apiClient$ } from "../api-client.ts";
 import { featureSwitches$ } from "../external/feature-switch.ts";
 import { onRef, resetSignal } from "../utils.ts";
 import { hash$, replaceSearchParams$, searchParams$ } from "../route.ts";
-import type {
-  MailDraftCardSignalsRegistry,
-  MailDraftSignals,
+import {
+  gmailReviewId,
+  type MailDraftCardSignalsRegistry,
+  type MailDraftSignals,
 } from "./mail-draft.ts";
 import {
   closeThreadMailLocation$,
@@ -35,7 +37,12 @@ export type ThreadMailAction = "send" | "delete";
 
 export interface MailSelectionItem {
   readonly provider?: string | null;
-  readonly draft?: { readonly provider: string } | null;
+  readonly gmailReview?: "trashing";
+  readonly gmailMessageId?: string;
+  readonly draft?: Pick<
+    MailReviewDraft,
+    "provider" | "gmailMessageId" | "gmailReview"
+  > | null;
   readonly mailDraftId: string;
   readonly status: MailDraftStatus | null;
   readonly ready?: boolean;
@@ -60,8 +67,12 @@ export interface MailConfirmation<Row extends MailSelectionItem> {
   readonly mails: readonly Row[];
 }
 
+function selectedGmailReviewId(mail: MailSelectionItem) {
+  return mail.draft ? gmailReviewId(mail.draft) : mail.gmailMessageId;
+}
+
 function isReadyMail(mail: MailSelectionItem): boolean {
-  return mail.status === "draft" && mail.ready !== false;
+  return mail.status === "draft" && !mail.gmailReview && mail.ready !== false;
 }
 
 function isActionableMail(
@@ -70,7 +81,9 @@ function isActionableMail(
 ): boolean {
   return action === "send"
     ? isReadyMail(mail)
-    : mail.status === "draft" && mail.discardable !== false;
+    : mail.status === "draft" &&
+        !mail.gmailReview &&
+        mail.discardable !== false;
 }
 
 type ReadyMails = readonly Pick<MailSelectionItem, "mailDraftId">[];
@@ -92,7 +105,7 @@ function createThreadMailSelectionSignals(
     const mails = get(mails$);
     const selected = get(selected$);
     return (await mails).filter((mail) => {
-      return mail.status === "draft" && selected.has(mail.mailDraftId);
+      return isReadyMail(mail) && selected.has(mail.mailDraftId);
     });
   });
   const selectedDrafts$ = computed(async (get) => {
@@ -430,12 +443,17 @@ function createSequentialBulkCommand<Row extends MailSelectionItem>({
             return false;
           }
         }
+        const mail = target.mails[nextIndex]!;
         const draft = drafts[nextIndex++]!;
         set(activeDraft$, draft);
         const [step] = await Promise.allSettled([
           set(
             draft.mutate$,
-            { action: target.action, canProceed: canDispatch },
+            {
+              action: target.action,
+              canProceed: canDispatch,
+              reviewedMessageId: selectedGmailReviewId(mail),
+            },
             signal,
           ),
         ]);
@@ -503,11 +521,6 @@ function createMailBulkConfirmCommand<Row extends MailSelectionItem>(options: {
       skipped: 0,
       notStarted: 0,
     };
-    const hasGmail =
-      target.action === "send" &&
-      target.mails.some((mail) => {
-        return (mail.provider ?? mail.draft?.provider) === "gmail";
-      });
     const retire = () => {
       running = false;
       set(activeDraft$, null);
@@ -523,9 +536,18 @@ function createMailBulkConfirmCommand<Row extends MailSelectionItem>(options: {
       target.mails,
       ownerSignal,
     );
+    // A stale browser switch must never downgrade a server-reviewed selection.
     const review =
-      hasGmail &&
-      (await get(featureSwitches$))[FeatureSwitchKey.GoogleOAuthRemediation];
+      target.action === "send" &&
+      (target.mails.some((mail) => {
+        return selectedGmailReviewId(mail) !== undefined;
+      }) ||
+        (target.mails.some((mail) => {
+          return (mail.provider ?? mail.draft?.provider) === "gmail";
+        }) &&
+          (await get(featureSwitches$))[
+            FeatureSwitchKey.GoogleOAuthRemediation
+          ]));
     signal.throwIfAborted();
 
     const [settled] = await Promise.allSettled([

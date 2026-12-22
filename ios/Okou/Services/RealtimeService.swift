@@ -145,7 +145,9 @@ final class RealtimeService {
     for name in channelNames {
       let channel = realtime.channels.get(name)
       channel.subscribe { [weak self] message in
-        guard let invalidation = ChatInvalidation(notification: message.name ?? "") else { return }
+        guard
+          let invalidation = ChatInvalidation(notification: message.name ?? "", data: message.data)
+        else { return }
         Task { @MainActor [weak self] in
           guard let self, self.generation == generation else { return }
           onChange(invalidation)

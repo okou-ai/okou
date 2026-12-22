@@ -44,7 +44,8 @@ export function decodedResult(value: unknown) {
 // state or credentials to a Run. No retries on ambiguous writes.
 export async function callGmailMcp(
   accessToken: string,
-  name: "get_draft" | "send_message" | "forward",
+  name:
+    "get_draft" | "get_message" | "trash_message" | "send_message" | "forward",
   input: object,
   replay: object,
   signal: AbortSignal,
@@ -53,7 +54,7 @@ export async function callGmailMcp(
   const version = "2026-07-28";
   const method = "tools/call";
   const response = await fetch(GMAIL_MCP_ENDPOINT, {
-    ...(name === "forward" ? { redirect: "error" as const } : {}),
+    redirect: "error",
     method: "POST",
     signal: AbortSignal.any([signal, AbortSignal.timeout(30_000)]),
     headers: {

@@ -1,5 +1,42 @@
 # Changelog
 
+## [0.122.0](https://github.com/okou-ai/okou/compare/ios-v0.121.0...ios-v0.122.0) (2026-12-22)
+
+
+### Features
+
+* recognize restricted android node hosts across device directories ([#58417](https://github.com/okou-ai/okou/issues/58417)) ([35c7303](https://github.com/okou-ai/okou/commit/35c7303e6c0ef5cbfcd4bad4930e6d0d62d5253d))
+
+
+### Bug Fixes
+
+* **ios:** finish notification chat navigation when the account is ready ([#58490](https://github.com/okou-ai/okou/issues/58490)) ([e59442f](https://github.com/okou-ai/okou/commit/e59442f78e5af80e5aa8bf313d3a411f15279ac9))
+
+
+### Refactoring
+
+* **api:** use worker invocation logs and simplify dispatch telemetry ([#58463](https://github.com/okou-ai/okou/issues/58463)) ([d935c3a](https://github.com/okou-ai/okou/commit/d935c3a837297d91aafbb56e5b1fa38431c8dfd7))
+
+## [0.121.0](https://github.com/okou-ai/okou/compare/ios-v0.120.0...ios-v0.121.0) (2026-12-22)
+
+
+### Features
+
+* **ios:** accept recommended follow-ups from the editor, keep send as send ([#58459](https://github.com/okou-ai/okou/issues/58459)) ([970bc91](https://github.com/okou-ai/okou/commit/970bc91e1770d396ab9c41865fffadce297c3a98))
+* **ios:** receive web links from the system share sheet ([#58435](https://github.com/okou-ai/okou/issues/58435)) ([5380f57](https://github.com/okou-ai/okou/commit/5380f57d3ecca1326ce2bf4c23d17d4a756bf018))
+
+
+### Bug Fixes
+
+* **ios:** buffer simulator output until XCTest finishes ([#58471](https://github.com/okou-ai/okou/issues/58471)) ([eabcc5a](https://github.com/okou-ai/okou/commit/eabcc5ac091825c221f7ec98de90455864f7ae03))
+* **ios:** only mark displayed chat replies as read ([#58465](https://github.com/okou-ai/okou/issues/58465)) ([f01904c](https://github.com/okou-ai/okou/commit/f01904ce8463ec8bc9cb0f9477663bdc35d1bf52))
+* **runner:** preserve sandbox dns and confirmed agent oom failure reasons ([#58423](https://github.com/okou-ai/okou/issues/58423)) ([e3850b6](https://github.com/okou-ai/okou/commit/e3850b68f289813fabbea1a7502673ca9043056f)) [#58416](https://github.com/okou-ai/okou/issues/58416)
+
+
+### Performance Improvements
+
+* **ios:** reuse confirmed draft snapshots and skip realtime echoes ([#58446](https://github.com/okou-ai/okou/issues/58446)) ([ddc2ee9](https://github.com/okou-ai/okou/commit/ddc2ee9be5a816ecffd5cb8ea4fbe5ce8f8b3149))
+
 ## [0.120.0](https://github.com/okou-ai/okou/compare/ios-v0.119.0...ios-v0.120.0) (2026-12-22)
 
 
