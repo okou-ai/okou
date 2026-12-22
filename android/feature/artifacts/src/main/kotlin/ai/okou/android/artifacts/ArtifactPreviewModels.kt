@@ -2,6 +2,7 @@ package ai.okou.android.artifacts
 
 import ai.okou.android.chat.ConversationCodeSource
 import ai.okou.android.chat.ConversationCodeTarget
+import ai.okou.android.chat.MermaidDiagramVisit
 import ai.okou.android.state.ArtifactPreviewPageHistory
 import androidx.annotation.StringRes
 import androidx.compose.runtime.Composable
@@ -51,14 +52,6 @@ data class ArtifactCatalogChange(
     override val artifactThreads: Set<String> = emptySet(),
 ) : ArtifactCatalogChanges
 
-interface ArtifactDocumentActions {
-    val restoring: Boolean
-
-    fun withReplyFallback(requestTitleFocus: () -> Boolean): ArtifactDocumentActions
-}
-
-interface ArtifactDiagramVisit
-
 interface ArtifactMarkdownContent {
     val revision: ByteString
     val images: List<Pair<String, ArtifactPreviewEntry>>
@@ -75,7 +68,7 @@ data class ArtifactPreviewEntry(
     val description: String,
     val localFile: File? = null,
     val item: ArtifactItem? = null,
-    val diagram: ArtifactDiagramVisit? = null,
+    val diagram: MermaidDiagramVisit? = null,
 ) {
     private val knownKind: ArtifactKind?
         get() = item?.kind ?: parsePreviewTarget(source).directKind
@@ -148,7 +141,7 @@ class ArtifactPreviewVisit(
 
     internal val imagesOnly: Boolean =
         (cursor == null || query?.filter == ArtifactFilter.Images) && entries.all { it.isImage }
-    val canHostDocumentOverlay: Boolean =
+    internal val canHostDocumentOverlay: Boolean =
         cursor != null || entries.any { !it.isImage && !it.isVideo }
     internal val hasPaging = entries.size > 1 || cursor != null
 
@@ -244,7 +237,7 @@ sealed interface ArtifactDocumentOverlay {
         override val openerArtifactId: String,
         override val openerRevision: ByteString,
         override val openingFocus: String,
-        val diagram: ArtifactDiagramVisit,
+        val diagram: MermaidDiagramVisit,
         val description: String,
         override val initiallyExpanded: Boolean,
         override val overlayId: Long = nextDocumentOverlayNumber.getAndIncrement(),

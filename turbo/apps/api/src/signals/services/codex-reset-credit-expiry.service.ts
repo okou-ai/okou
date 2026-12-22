@@ -75,6 +75,29 @@ function extractEarliestFutureResetCreditExpiry(
   return expiresAt;
 }
 
+// Error names and messages can include provider data. Only emit fixed labels.
+function readErrorClass(error: unknown) {
+  if (error instanceof TypeError) {
+    return "TypeError";
+  }
+  if (error instanceof DOMException) {
+    return "DOMException";
+  }
+  return error instanceof Error ? "Error" : "unknown";
+}
+
+function failedDetails(
+  failureStage:
+    "transport" | "http_status" | "body_read" | "json_parse" | "schema",
+  errorClass: string,
+  httpStatus?: number,
+) {
+  return {
+    outcome: "unexpected_failure" as const,
+    fields: { failureStage, errorClass, httpStatus },
+  };
+}
+
 async function fetchDetails(args: Credentials, signal: AbortSignal) {
   const response = await onRejection(
     accept(
@@ -119,9 +142,15 @@ async function fetchDetails(args: Credentials, signal: AbortSignal) {
       cooldownUntil: now() + COOLDOWN_MS,
     };
   }
-  const parsed = detailsSchema.safeParse(await response.json());
+  const body = await settle(response.json());
+  if (!body.ok) {
+    return body.error instanceof SyntaxError
+      ? failedDetails("json_parse", "SyntaxError", response.status)
+      : failedDetails("body_read", readErrorClass(body.error), response.status);
+  }
+  const parsed = detailsSchema.safeParse(body.value);
   if (!parsed.success) {
-    throw new Error("Codex reset credit details response shape unrecognized");
+    return failedDetails("schema", "ZodError", response.status);
   }
   return {
     outcome: "success" as const,
@@ -162,15 +191,20 @@ export async function readCodexResetCreditExpiry(
     return { ...stored, nextExpiresAt: trustedExpiry(cache) };
   }
   const result = await settle(fetchDetails(args, signal), signal);
-  if (!result.ok) {
-    L.warn("failed to read codex reset credit expiry", { error: result.error });
+  const details = result.ok
+    ? result.value
+    : result.error instanceof HttpStatusError
+      ? failedDetails("http_status", "HttpStatusError", result.error.status)
+      : failedDetails("transport", readErrorClass(result.error));
+  if (details.outcome === "unexpected_failure") {
+    L.warn("failed to read codex reset credit expiry", details.fields);
     return { nextExpiresAt: null };
   }
-  L.info("codex reset credit expiry read", { outcome: result.value.outcome });
-  return result.value.outcome === "success"
+  L.info("codex reset credit expiry read", { outcome: details.outcome });
+  return details.outcome === "success"
     ? {
-        nextExpiresAt: result.value.expiresAt,
+        nextExpiresAt: details.expiresAt,
         trustedUntilMs: now() + TTL_MS,
       }
-    : { nextExpiresAt: null, retryAfterMs: result.value.cooldownUntil };
+    : { nextExpiresAt: null, retryAfterMs: details.cooldownUntil };
 }

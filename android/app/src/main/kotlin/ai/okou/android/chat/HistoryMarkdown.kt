@@ -8,7 +8,6 @@ import ai.okou.android.artifacts.ArtifactKind
 import ai.okou.android.artifacts.ArtifactMarkdownContent
 import ai.okou.android.artifacts.ArtifactPreviewEntry
 import ai.okou.android.artifacts.ArtifactPreviewVisit
-import ai.okou.android.artifacts.ChatArtifactDocumentActions
 import ai.okou.android.artifacts.InlineArtifactImages
 import ai.okou.android.artifacts.InlineImageRequest
 import ai.okou.android.artifacts.InlineImageStatus
@@ -70,19 +69,6 @@ import org.commonmark.ext.gfm.tables.TableBlock
 import org.commonmark.node.BlockQuote
 import org.commonmark.node.LinkReferenceDefinition
 import org.commonmark.node.ListBlock
-
-internal data class ChatArtifactActions(
-    val open: (link: String, focusKey: String) -> Unit,
-    val restoreKey: String?,
-    val restored: () -> Unit,
-    val images: InlineArtifactImages? = null,
-    val threadId: String = "",
-    val restoreReply: () -> Unit = restored,
-    val openPreview: ((ArtifactPreviewVisit, String) -> Unit)? = null,
-    val openInlineImage: ((String, String) -> Unit)? = null,
-    val openInlineVideo: ((String, String) -> Unit)? = null,
-    val canOpenInlineMedia: Boolean = true,
-)
 
 private fun ChatArtifactActions.toMermaidPreviewActions(): MermaidPreviewActions =
     MermaidPreviewActions(
@@ -766,14 +752,15 @@ internal fun MessageArtifactCard(
                             .clip(RoundedCornerShape(8.dp))
                             .background(colors.surfaceContainerHigh)
                     else Modifier.size(20.dp)
+                val images = actions.images
                 val thumbnail =
-                    if (visualCard && actions.images != null) {
+                    if (visualCard && images != null) {
                         val thumbnailSource = remember(link) { inlineImageSource(link) ?: link }
-                        remember(actions.images, actions.threadId, thumbnailSource) {
-                                actions.images.observeThumbnail(actions.threadId, thumbnailSource)
+                        remember(images, actions.threadId, thumbnailSource) {
+                                images.observeThumbnail(actions.threadId, thumbnailSource)
                             }
                             .collectAsStateWithLifecycle(
-                                actions.images.thumbnail(actions.threadId, thumbnailSource),
+                                images.thumbnail(actions.threadId, thumbnailSource),
                             )
                             .value
                     } else null
@@ -1053,15 +1040,14 @@ internal class ArtifactMarkdownDocument(
                 }
                 formatted
             } else blocks
-        val chatActions = actions as? ChatArtifactDocumentActions
-        val artifacts = chatActions?.media
-        val links = chatActions?.links
-        val code = chatActions?.let {
+        val artifacts = actions?.media
+        val links = actions?.links
+        val code = actions?.let {
             ConversationCodeBody(it.code, "document", 0, it.media.restoreReply)
         }
-        val feedback by rememberUpdatedState(chatActions?.code?.feedback)
+        val feedback by rememberUpdatedState(actions?.code?.feedback)
         val copy =
-            if (chatActions != null) remember { ConversationCopyActions { feedback?.invoke(it) } }
+            if (actions != null) remember { ConversationCopyActions { feedback?.invoke(it) } }
             else null
         if (rememberDestinationResumed()) {
             RestoreMarkdownFocus(

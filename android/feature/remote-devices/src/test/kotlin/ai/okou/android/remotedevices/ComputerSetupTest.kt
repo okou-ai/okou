@@ -143,4 +143,40 @@ internal class ComputerSetupTest : RemoteDeviceDirectoryFixture() {
         assertTrue(h.model.uiState.value.newComputers.isEmpty())
         assertEquals(listOf(ownedDevice()), h.model.uiState.value.devices)
     }
+
+    @Test
+    fun openSetupAndRepeatedChecksJoinPendingDirectoryReadBeforeDispatch() = runHarness { h ->
+        h.model.refreshSessionSwitches()
+        val existing = ownedDevice(hostIds = listOf("host-1"))
+        val firstGate = CompletableDeferred<List<RemoteDeviceItem>>()
+        h.service.listDevicesHandler = { firstGate.await() }
+
+        // Calling openComputerSetup() right after setOpen(true) before coroutine dispatch must
+        // join the pending directory read rather than queueing a duplicate listDevices() call.
+        h.model.setOpen(true)
+        h.model.openComputerSetup()
+        runCurrent()
+        assertEquals(1, h.service.listCalls)
+        assertTrue(h.model.uiState.value.directoryRefreshing)
+        assertNull(h.model.uiState.value.setup?.initialHostIds)
+
+        firstGate.complete(listOf(existing))
+        runCurrent()
+        assertEquals(1, h.service.listCalls)
+        assertEquals(setOf("host-1"), h.model.uiState.value.setup?.initialHostIds)
+
+        // Repeated checkComputerConnection() taps before coroutine dispatch must be gated by
+        // directoryRead.running and join without queueing a trailing rerun.
+        val secondGate = CompletableDeferred<List<RemoteDeviceItem>>()
+        h.service.listDevicesHandler = { secondGate.await() }
+        h.model.checkComputerConnection()
+        h.model.checkComputerConnection()
+        runCurrent()
+        assertEquals(2, h.service.listCalls)
+        assertTrue(h.model.uiState.value.setup?.checked == true)
+
+        secondGate.complete(listOf(existing))
+        runCurrent()
+        assertEquals(2, h.service.listCalls)
+    }
 }
