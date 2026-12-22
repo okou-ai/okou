@@ -3,6 +3,20 @@ import CCStateSwiftUI
 import ChatData
 import SwiftUI
 
+struct GmailAttachmentNotice: View {
+  let draft: ChatMailDraft
+
+  var body: some View {
+    if draft.gmailReview == .ready {
+      let names = draft.gmailAttachmentMetadata?.compactMap { $0.filename ?? $0.mimeType } ?? []
+      if !names.isEmpty {
+        OkouApprovalDetailRow(title: "Attachments", value: names.joined(separator: ", "))
+      }
+      Text("Open Gmail to check or download attachments.", tableName: "MailBatch").okouSectionNote()
+    }
+  }
+}
+
 /// Okou's email, ready to send from the phone: who it goes to, what it says, and
 /// Send / Discard. Nothing leaves until the user confirms.
 struct MailDraftCard: View {
@@ -223,7 +237,7 @@ private struct MailDraftCardContent: View {
       } else if draft.status == .deleted {
         Section {
           OkouApprovalStatusRow(
-            message: String(localized: "Discarded"), icon: "circle-x", tone: .muted)
+            message: statusText(draft), icon: "circle-x", tone: .muted)
         }
       }
       Section {
@@ -236,6 +250,7 @@ private struct MailDraftCardContent: View {
           title: "Subject",
           value: draft.subject.isEmpty ? String(localized: "(No subject)") : draft.subject)
         OkouApprovalDetailRow(title: "Status", value: statusText(draft))
+        GmailAttachmentNotice(draft: draft)
         if draft.detailAvailable, !draft.attachments.isEmpty {
           OkouApprovalDetailRow(
             title: "Attachments",
@@ -306,15 +321,33 @@ private struct MailDraftCardContent: View {
     if let prompt = attempt.gmailReview, prompt.batchID == nil {
       GmailSendReviewFooter(prompt: prompt, card: store)
         .id(prompt.id)
+    } else if let draft, draft.gmailReview == .approval {
+      Button(String(localized: "Review access", table: "MailBatch")) {
+        Task { await store.requestRead(draft) }
+      }
+      .buttonStyle(OkouButtonStyle(isPrimary: true, isCapsule: true))
+      .disabled(attempt.isWorking || isLoading)
     } else if attempt.requiresReadback && phase.error == nil && !attempt.isReviewingGmail {
       Button("Check draft status") { Task { await store.refresh() } }
         .buttonStyle(OkouButtonStyle(isPrimary: false, isCapsule: true))
         .disabled(attempt.isWorking || isLoading)
     } else if let draft = draft, draft.status == .draft && draft.detailAvailable {
       HStack(spacing: OkouSpace.sm) {
-        Button("Discard", role: .destructive) { confirmsDiscard = true }
-          .buttonStyle(OkouButtonStyle(isPrimary: false, isCompact: true, isCapsule: true))
-          .disabled(attempt.isWorking || isLoading || attempt.requiresReadback)
+        Button(
+          draft.gmailReview == .ready
+            ? String(localized: "Move to Trash", table: "MailBatch") : String(localized: "Discard"),
+          role: .destructive
+        ) {
+          if draft.gmailReview == .ready {
+            let target = MailSendTarget(
+              id: store.id, summary: ChatMailReviewDraft(draft: draft), draft: draft)
+            Task { await store.discard(reviewed: target) }
+          } else {
+            confirmsDiscard = true
+          }
+        }
+        .buttonStyle(OkouButtonStyle(isPrimary: false, isCompact: true, isCapsule: true))
+        .disabled(attempt.isWorking || isLoading || attempt.requiresReadback)
         Button {
           confirmsSend = draft
         } label: {
@@ -335,6 +368,9 @@ private struct MailDraftCardContent: View {
 
   private func providerLink(_ draft: ChatMailDraft) -> URL? {
     if draft.provider == "outlook" { return draft.outlookWebLink }
+    if draft.gmailReview != nil {
+      return draft.gmailURL
+    }
     return URL(string: "https://mail.google.com/mail/u/0/#drafts")
   }
 
@@ -347,6 +383,7 @@ private struct MailDraftCardContent: View {
   }
 
   private func statusText(_ draft: ChatMailDraft) -> String {
+    if let status = draft.gmailReview?.reviewNotice { return status }
     if attempt.requiresReadback { return String(localized: "Check draft status") }
     if draft.hasBounces { return String(localized: "Bounced") }
     return switch draft.status {
