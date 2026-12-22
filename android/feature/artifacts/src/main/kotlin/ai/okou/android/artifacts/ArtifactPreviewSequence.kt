@@ -261,9 +261,13 @@ internal fun ArtifactPreviewPages(
     val toolbarOpenWith = export.openWith
     val linkSource = current?.linkSource.takeUnless { currentUnavailable }
     val actionItem =
-        current?.info?.item?.takeUnless {
-            currentUnavailable || selectedEntry.localFile != null || it.id != selected
-        }
+        current
+            ?.takeIf { it.access != null || it.content != null }
+            ?.info
+            ?.item
+            ?.takeUnless {
+                currentUnavailable || selectedEntry.localFile != null || it.id != selected
+            }
     val target = remember(model, selected) { parsePreviewTarget(selected, model::parseArtifact) }
     val artifactActions =
         if (
@@ -281,16 +285,15 @@ internal fun ArtifactPreviewPages(
             }
         } else ViewerOverflowActions.None
     val hasMediaActions =
-        artifactActions.hasActions ||
-            toolbarSource != null ||
+        toolbarSource != null ||
             toolbarOpenWith != null ||
             toolbarShare != null ||
             toolbarSave != null ||
             linkSource != null ||
             onOpenInBrowser != null
     val restoreToolbarFocus =
-        // When the source disappears, the viewport still owns the return even if
-        // the image page can contribute a details item to the menu.
+        // Image details and artifact management can keep a menu visible even when
+        // the original source action disappears. Return focus to the viewport then.
         (restoreSourceFocus && fullViewport && hasMediaActions) ||
             browserFocus.shouldRestore(hasMediaActions)
     val visitBody: @Composable (@Composable (Int, @Composable () -> Unit) -> Unit) -> Unit =

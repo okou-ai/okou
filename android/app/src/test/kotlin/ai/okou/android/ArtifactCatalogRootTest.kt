@@ -218,7 +218,10 @@ internal abstract class ArtifactCatalogRootTestFixture : MainActivityComposeFixt
 
     internal fun selectArtifactFilter(label: String) {
         tag("artifact_type_filter").performClick()
-        compose.onNode(hasText(label) and hasAnyAncestor(isPopup())).performClick()
+        compose
+            .onNode(hasText(label) and hasAnyAncestor(isPopup()))
+            .performScrollTo()
+            .performClick()
     }
 
     protected fun assertArtifactFilterSelected(label: String) {
@@ -748,15 +751,12 @@ internal class ArtifactActionsRootTest : ArtifactCatalogRootTestFixture() {
     }
 
     @Test
-    fun favoritePreviewShowsOwnerActionsAndRetainsTheDialogAfterDeletionFails() {
+    fun favoritePreviewKeepsFailedDeleteOpenAndReturnsToTheDirectoryOnRetry() {
         val api =
             installAndOpen(openHub = true, filter = "Favorites") {
                 favoriteIds = setOf(checklist.id)
             }
-        interceptPath("/api/artifacts/catalog/${api.checklist.id}") { request, respond ->
-            if (request.method == "DELETE") MockResponse().setResponseCode(403)
-            else respond(request)
-        }
+        failPath("/api/artifacts/catalog/${api.checklist.id}", 403, oneShot = true)
         clickAfter(api.checklist.title)
         awaitText("Check the release notes", partial = true)
         openArtifactActions()
@@ -765,11 +765,12 @@ internal class ArtifactActionsRootTest : ArtifactCatalogRootTestFixture() {
         awaitText("Delete artifact?")
         text("Delete").performClick()
         awaitText("Couldn’t delete artifact.")
-        text("Delete").assertIsEnabled()
-        text("Cancel").performClick()
-        awaitText("Check the release notes", partial = true)
-        backToArtifacts()
-        waitExists(row(api.checklist.title))
+        assertTrue(api.removedCatalogIds.isEmpty())
+        text("Delete").assertIsEnabled().performClick()
+        awaitText("Unavailable")
+        assertArtifactFilterSelected("Favorites")
+        assertMissing(api.checklist.title, "Delete artifact?")
+        assertTrue(api.checklist.id in api.removedCatalogIds)
     }
 }
 
