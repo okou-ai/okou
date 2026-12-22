@@ -11,7 +11,7 @@ import { number, object, unknown } from "zod";
 import { server as mockServer } from "../../../mocks/server";
 import { connectChromeDriver } from "../chrome-driver";
 
-const method = "Accessibility.getFullAXTree";
+const snapshotMethod = "Accessibility.getFullAXTree";
 const reply = object({
   id: number().optional(),
   result: unknown().optional(),
@@ -19,7 +19,7 @@ const reply = object({
 });
 
 // Drive the actual local CDP endpoint. Only the remote Chrome peer is synthetic.
-async function snapshot(...frames: unknown[]) {
+async function exchange(method: string, frames: unknown[]) {
   const requests: unknown[] = [];
   const directory = await mkdtemp(join(tmpdir(), "okou-cdp-"));
   const path = join(directory, "cdp.sock");
@@ -53,7 +53,7 @@ async function snapshot(...frames: unknown[]) {
       const message = reply.parse(JSON.parse(String(data)));
       if (message.id === 2) return { ...message, requests };
     }
-    throw new Error("Missing snapshot reply");
+    throw new Error("Missing driver reply");
   } finally {
     client.terminate();
     for (const socket of bridge.clients) socket.terminate();
@@ -66,12 +66,29 @@ async function snapshot(...frames: unknown[]) {
   }
 }
 
+function snapshot(...frames: unknown[]) {
+  return exchange(snapshotMethod, frames);
+}
+
+it("tells the caller how to fill a number and when to inspect a changed value", async () => {
+  for (const [error, hint] of Object.entries({
+    NUMBER_REQUIRES_FILL: "Use fill",
+    INVALID_NUMBER: "complete number",
+    NUMBER_CHANGED: "Check the page",
+  })) {
+    const result = await exchange("Input.insertText", [{ error }]);
+    expect(result.error).toMatchObject({
+      message: expect.stringContaining(hint),
+    });
+  }
+});
+
 it("delivers an ordinary protocol 2 response with one request", async () => {
   const result = { nodes: [{ name: { value: "Tennis" } }] };
   const received = await snapshot({ result });
   expect(received.result).toEqual(result);
   expect(received.requests).toEqual([
-    { method, params: { okouSnapshotChunks: true } },
+    { method: snapshotMethod, params: { okouSnapshotChunks: true } },
   ]);
 });
 
@@ -96,7 +113,7 @@ it("reassembles one CDP reply even when UTF-8 characters span blocks", async () 
   const received = await snapshot(...frames);
   expect(received.result).toEqual(result);
   expect(received.requests).toEqual([
-    { method, params: { okouSnapshotChunks: true } },
+    { method: snapshotMethod, params: { okouSnapshotChunks: true } },
     ...offsets.slice(1).map((offset) => {
       return {
         method: "Okou.readSnapshotChunk",

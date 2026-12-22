@@ -12,6 +12,17 @@ import test from "node:test";
 
 const documents = {
   "/writer": "<textarea autofocus>unfinished draft</textarea>",
+  "/amount": `
+    <form><label>Amount<input type="number" name="amount" step="any" value="7"></label><button>Save</button></form>
+    <script>
+      document.oninput = (event) => {
+        if (event.target.value === "999") event.target.value = "42";
+      };
+      document.onsubmit = (event) => {
+        event.preventDefault();
+        document.title += new FormData(event.target).get("amount") + "|";
+      };
+    </script>`,
   "/search": `
     <form><label>Order<input name="q" value="10" required></label><button>Search</button></form>
     <script>
@@ -78,23 +89,65 @@ function connectHost(base) {
     while (response.next === "wait") response = await request("continue", id);
     return response.result;
   }
+  async function focusField(cdp, role) {
+    const { nodes } = await cdp("Accessibility.getFullAXTree");
+    const input = nodes.find((n) => n.role?.value === role);
+    const { object } = await cdp("DOM.resolveNode", {
+      backendNodeId: input.backendDOMNodeId,
+    });
+    await cdp("Runtime.callFunctionOn", {
+      objectId: object.objectId,
+      functionDeclaration: "function() { this.focus(); }",
+    });
+    return object.objectId;
+  }
+  async function numbers(cdp) {
+    await cdp("Page.navigate", { url: base + "/amount" });
+    const tab = (await request("tabs")).tabs.find((t) => t.busy).id;
+    const submit = () => action("element.click", { tab, selector: "button" });
+    const fill = (value) =>
+      action("element.fill", { tab, selector: "input", value });
+    const replace = async (text) => {
+      const objectId = await focusField(cdp, "spinbutton");
+      await cdp("Runtime.callFunctionOn", {
+        objectId,
+        functionDeclaration: "function() { this.select && this.select(); }",
+      });
+      await cdp("Input.insertText", { text });
+    };
+    async function rejected(operation, expected) {
+      try {
+        await operation();
+      } catch (error) {
+        if (error.message.includes(expected)) return;
+        throw error;
+      }
+      throw Error("Expected " + expected);
+    }
+    await replace("-12.34");
+    // Even the first digit of a multi-character append must leave no prefix.
+    await focusField(cdp, "spinbutton");
+    await rejected(
+      () => cdp("Input.insertText", { text: "1" }),
+      "NUMBER_REQUIRES_FILL",
+    );
+    await rejected(() => replace("12."), "INVALID_NUMBER");
+    await rejected(() => fill("-"), "Invalid number");
+    await submit();
+    await fill("1e3");
+    await submit();
+    if ((await action("page.read", { tab })).title !== "-12.34|1e3|")
+      throw Error("Unexpected amount submitted");
+    await rejected(() => replace("999"), "NUMBER_CHANGED");
+    await rejected(() => fill("999"), "Number changed");
+  }
   async function search(cdp) {
     await cdp("Page.navigate", { url: base + "/search" });
     const tab = (await request("tabs")).tabs.find((t) => t.busy).id;
     const submit = () => action("element.click", { tab, selector: "button" });
     const fill = (value) =>
       action("element.fill", { tab, selector: "input", value });
-    const focus = async () => {
-      const { nodes } = await cdp("Accessibility.getFullAXTree");
-      const input = nodes.find((n) => n.role?.value === "textbox");
-      const { object } = await cdp("DOM.resolveNode", {
-        backendNodeId: input.backendDOMNodeId,
-      });
-      await cdp("Runtime.callFunctionOn", {
-        objectId: object.objectId,
-        functionDeclaration: "function() { this.focus(); }",
-      });
-    };
+    const focus = () => focusField(cdp, "textbox");
     // agent-browser type appends one character at a time. Submit without
     // navigating, then reuse this exact field through both entry points.
     await focus();
@@ -140,6 +193,7 @@ function connectHost(base) {
     const cdp = async (method, params = {}) =>
       (await request("cdp", binding, { method, params })).result;
     await cdp("Runtime.enable");
+    await numbers(cdp);
     await search(cdp);
     await cdp("Page.navigate", { url: base + "/source" });
     const tab = (await request("tabs")).tabs.find((t) => t.busy).id;
@@ -307,7 +361,7 @@ function connectHost(base) {
 }
 
 test(
-  "repeated searches protect user edits and 100 background links keep the editor focused",
+  "verify numeric fills, protect user edits in repeated searches and keep focus across 100 background links",
   { timeout: 90000 },
   async (t) => {
     const root = await mkdtemp(join(tmpdir(), "okou-focus-"));

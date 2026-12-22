@@ -89,6 +89,9 @@ okou browser action changes.list "${profile_args[@]}"
   resulting state. Leave fields the user is editing alone and continue with
   other targets. If a trusted gesture is required, ask the user to do it
   directly on the same page. Use `tabs.release` or `task.finish` when done.
+- For numeric inputs, use `agent-browser fill` or `element.fill` with the
+  complete value. Incremental `type` is rejected before the first character.
+  If the page changes the number during input, inspect it before continuing.
 - On a held tab, use `element.openBackground` with a link locator to open
   its HTTP(S) address in the background in the source window and task group.
   Plain new-tab links take this path on click too. This skips page click

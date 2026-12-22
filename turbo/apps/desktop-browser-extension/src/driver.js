@@ -1,4 +1,4 @@
-import { bytesToBase64, webOrigin } from "./common.js";
+import { ActionError, bytesToBase64, webOrigin } from "./common.js";
 import { documentAction } from "./pages.js";
 
 // Chrome's debugger is privileged. Reconstruct every request locally. In
@@ -27,6 +27,15 @@ function field(isolated, text, replace) {
   )
     return false;
   if (text === undefined) return true;
+  const numeric = this.type === "number";
+  if (numeric) {
+    // A stream of appends has no end marker. Even a valid first digit could
+    // precede a partial value like "12." that Chrome silently clears.
+    if (!replace) return "NUMBER_REQUIRES_FILL";
+    const probe = this.cloneNode(false);
+    probe.value = text;
+    if (probe.value !== text) return "INVALID_NUMBER";
+  }
   const { x, y, width, height } = this.getBoundingClientRect();
   const prototype = this.matches("textarea")
     ? HTMLTextAreaElement.prototype
@@ -42,6 +51,11 @@ function field(isolated, text, replace) {
       data: text,
     }),
   );
+  if (
+    numeric &&
+    (!this.isConnected || this.type !== "number" || this.value !== text)
+  )
+    return "NUMBER_CHANGED";
   return { x, y, width, height };
 }
 
@@ -348,6 +362,12 @@ export function controller(tabId, current, show, openBackground) {
         const single = /^.$/su.test(p.text);
         if (until && (!single || Date.now() > until)) break;
         const rect = (await edit(id, p.text, replace)).result.value;
+        if (
+          ["NUMBER_REQUIRES_FILL", "INVALID_NUMBER", "NUMBER_CHANGED"].includes(
+            rect,
+          )
+        )
+          throw new ActionError(rect);
         if (!rect) {
           show?.({ kind: "skip" });
           break;

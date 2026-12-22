@@ -1,6 +1,6 @@
 import { actionManager } from "./actions.js";
 import { installActivity } from "./activity.js";
-import { check, safeName, webOrigin } from "./common.js";
+import { ActionError, check, safeName, webOrigin } from "./common.js";
 import { observeBindings, releasePolicy, resetRules } from "./pages.js";
 import { controller } from "./driver.js";
 
@@ -537,14 +537,21 @@ async function receive(source, m) {
   let body;
   try {
     body = await request(m);
-  } catch {
+  } catch (error) {
     // Debugger errors can include private URLs or page content.
-    body = {
-      error:
-        m.kind === "bind"
-          ? "Tab unavailable, changed or already controlled"
-          : "Action unavailable. Check the page before continuing.",
-    };
+    if (
+      m.kind === "cdp" &&
+      m.method === "Input.insertText" &&
+      error instanceof ActionError
+    )
+      body = { error: error.message };
+    else
+      body = {
+        error:
+          m.kind === "bind"
+            ? "Tab unavailable, changed or already controlled"
+            : "Action unavailable. Check the page before continuing.",
+      };
   }
   if (source !== port || !m.id) return;
   const reply = { id: m.id, body };

@@ -331,14 +331,26 @@ export function documentAction(op, a) {
       el.dispatchEvent(new Event("change", { bubbles: true }));
       return { selected: el.selectedOptions.length };
     }
-    case "element.fill":
+    case "element.fill": {
       if (!el.matches("textarea,input") || el.readOnly) return null;
+      const numeric = el.type === "number";
+      if (numeric) {
+        const probe = el.cloneNode(false);
+        probe.value = a.value;
+        if (probe.value !== a.value) return { skipped: "invalid-number" };
+      }
       point("type");
       el.value = a.value;
       activity?.written.add(el);
       el.dispatchEvent(new Event("input", { bubbles: true }));
       el.dispatchEvent(new Event("change", { bubbles: true }));
+      if (
+        numeric &&
+        (!el.isConnected || el.type !== "number" || el.value !== a.value)
+      )
+        return { changed: true };
       break;
+    }
     case "input.key":
       point("type");
       for (const type of ["keydown", "keyup"])
@@ -689,6 +701,16 @@ export async function performPage(ctx, op, a) {
   if (op.startsWith("input.") || op.startsWith("element.")) {
     const owner = await ctx.bound(a.tab);
     const result = await inject(ctx, a, documentAction, [op, a]);
+    if (op === "element.fill") {
+      check(
+        result.skipped !== "invalid-number",
+        "Invalid number. Supply a complete number.",
+      );
+      check(
+        !result.changed,
+        "Number changed during input. Check the page before continuing.",
+      );
+    }
     if (Object.hasOwn(result, "backgroundUrl"))
       return ctx.openBackground(owner, result.backgroundUrl, a.tab);
     return result;
