@@ -139,9 +139,9 @@ final class ComputerTerminalTests: XCTestCase {
 
     let grid = ComputerTerminalGrid()
     defer { grid.finish() }
-    let report = Task { grid.confirm(host) }
+    async let report: Void = grid.confirm(host)
     try await grid.wait(for: host)
-    await report.value
+    await report
     try await grid.wait(for: host)
     XCTAssertEqual(grid.applied, host)
   }
