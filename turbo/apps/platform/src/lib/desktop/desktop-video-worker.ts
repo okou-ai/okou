@@ -4,7 +4,9 @@ type Request =
   | {
       surface: OffscreenCanvas;
       codec: number;
+      feedback: boolean;
     }
+  | { resume: true }
   | { key: boolean; data: ArrayBuffer };
 
 const scope = globalThis as unknown as {
@@ -12,7 +14,7 @@ const scope = globalThis as unknown as {
     type: "message",
     listener: (event: MessageEvent<Request>) => void,
   ): void;
-  postMessage(status: "paint" | "ack" | "error"): void;
+  postMessage(status: "paint" | "ack" | "recover" | "error"): void;
   requestAnimationFrame(callback: () => void): number;
 };
 
@@ -64,11 +66,11 @@ function renderer(surface: OffscreenCanvas) {
   surface.addEventListener("webglcontextlost", fail);
   let latest: VideoFrame | undefined;
   let first = true;
-  return (picture: VideoFrame) => {
+  return (picture?: VideoFrame) => {
     const previous = latest;
     latest = picture;
-    if (previous) {
-      previous.close();
+    previous?.close();
+    if (previous || !picture) {
       return;
     }
     scope.requestAnimationFrame(() => {
@@ -102,41 +104,144 @@ function fail() {
   scope.postMessage("error");
 }
 
-function listen() {
-  let decode: ((bytes: ArrayBuffer, key: boolean) => void) | undefined;
+// Only watch outstanding decodes. A static desktop can be silent indefinitely.
+function playback({
+  surface,
+  codec,
+  feedback,
+}: Extract<Request, { surface: OffscreenCanvas }>) {
+  const draw = renderer(surface);
+  const config = {
+    codec: codec === 2 ? "hvc1.1.6.L153.B0" : "avc1.42e02a",
+    optimizeForLatency: true,
+  };
+  let timestamp = 0;
+  let firstTimestamp = 0;
+  let pending = 0;
+  let deadline = 0;
+  let alarm: AbortSignal | undefined;
+  let waiting = false;
+  let retrying = false;
 
-  function start({
-    surface,
-    codec,
-  }: Extract<Request, { surface: OffscreenCanvas }>) {
-    const draw = renderer(surface);
-    function output(frame: VideoFrame) {
-      draw(frame);
-      scope.postMessage("ack");
+  // At most one alarm per stall window, even at 120 fps.
+  function checkProgress() {
+    alarm = undefined;
+    if (!pending) {
+      return;
     }
-    const decoder = new VideoDecoder({ output, error: fail });
-    decoder.configure({
-      codec: codec === 2 ? "hvc1.1.6.L153.B0" : "avc1.42e02a",
-      optimizeForLatency: true,
-    });
-    let timestamp = 0;
-    decode = (data, key) => {
-      decoder.decode(
-        new EncodedVideoChunk({
-          type: key ? "key" : "delta",
-          timestamp: timestamp++,
-          data,
-        }),
-      );
-    };
+    const remaining = Math.ceil(deadline - performance.now());
+    if (remaining <= 0) {
+      recover();
+      return;
+    }
+    alarm = AbortSignal.timeout(remaining);
+    alarm.addEventListener("abort", checkProgress, { once: true });
   }
 
+  function watch() {
+    deadline = performance.now() + 750;
+    if (!alarm) {
+      checkProgress();
+    }
+  }
+
+  function recover() {
+    if (waiting) {
+      return;
+    }
+    if (!feedback || retrying) {
+      fail();
+      return;
+    }
+    waiting = true;
+    retrying = true;
+    firstTimestamp = timestamp;
+    pending = 0;
+    draw();
+    if (decoder.state !== "closed") {
+      decoder.reset();
+    }
+    scope.postMessage("recover");
+    const request = firstTimestamp;
+    AbortSignal.timeout(10_000).addEventListener(
+      "abort",
+      () => {
+        if (retrying && request === firstTimestamp) {
+          fail();
+        }
+      },
+      { once: true },
+    );
+  }
+
+  function output(frame: VideoFrame) {
+    if (waiting || frame.timestamp < firstTimestamp) {
+      frame.close();
+      return;
+    }
+    retrying = false;
+    pending -= 1;
+    if (feedback && pending > 0) {
+      watch();
+    }
+    draw(frame);
+    scope.postMessage("ack");
+  }
+
+  // WebCodecs can reject a key-marked chunk synchronously instead of
+  // invoking the decoder's error callback. Keep other worker faults fatal.
+  globalThis.addEventListener("error", (event) => {
+    const error: unknown = event.error;
+    if (
+      pending > 0 &&
+      error instanceof DOMException &&
+      error.name === "DataError"
+    ) {
+      event.preventDefault();
+      recover();
+    }
+  });
+
+  let decoder = new VideoDecoder({ output, error: recover });
+  decoder.configure(config);
+  return (message: Exclude<Request, { surface: OffscreenCanvas }>) => {
+    if ("resume" in message) {
+      // This message follows all old-epoch chunks on the worker's FIFO.
+      if (decoder.state === "closed") {
+        decoder = new VideoDecoder({ output, error: recover });
+      }
+      decoder.configure(config);
+      waiting = false;
+      return;
+    }
+    if (waiting) {
+      return;
+    }
+    if (decoder.state !== "configured") {
+      recover();
+      return;
+    }
+    pending += 1;
+    if (feedback && pending === 1) {
+      watch();
+    }
+    const chunk = new EncodedVideoChunk({
+      type: message.key ? "key" : "delta",
+      timestamp: timestamp++,
+      data: message.data,
+    });
+    decoder.decode(chunk);
+  };
+}
+
+function listen() {
+  let decode: ReturnType<typeof playback> | undefined;
   globalThis.addEventListener("unhandledrejection", fail);
   scope.addEventListener("message", ({ data }) => {
     if ("surface" in data) {
-      start(data);
+      decode = playback(data);
     } else {
-      decode?.(data.data, data.key);
+      decode?.(data);
     }
   });
 }

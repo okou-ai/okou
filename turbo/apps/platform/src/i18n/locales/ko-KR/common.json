@@ -5145,7 +5145,6 @@
     "resourceUnavailable": "이 설정을 사용할 수 없거나 더 이상 접근 권한이 없습니다."
   },
   "remoteDesktop": {
-    "automatic": "자동",
     "browserRelay": "브라우저 기본 릴레이",
     "clipCopy": "원격 기기에서 복사",
     "clipDisconnected": "클립보드 연결이 끊어졌습니다",
@@ -5185,7 +5184,7 @@
     "resolutionFailed": "선택한 해상도로 연결할 수 없습니다.",
     "resolutionHint": "상한을 변경하면 데스크톱에 다시 연결됩니다.",
     "retry": "다시 연결",
-    "retryAutomatic": "자동 해상도로 다시 연결",
+    "retry1080p": "1080p로 다시 연결",
     "sent": "송신량",
     "stats": "연결 통계",
     "title": "데스크톱",
