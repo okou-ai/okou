@@ -241,6 +241,35 @@ internal class ComposerWorkflowPresentationTest : ComposeRuleFixture {
     }
 
     @Test
+    fun firstSlashRestoresDiskCommandsWhileWorkspaceSearchIsPending() {
+        val response = CompletableDeferred<Unit>()
+        withComposer(
+            prepare = { fixture, workflows, file ->
+                val _ = file.parentFile?.mkdirs()
+                val cached = ComposerWorkflowSnapshot(listOf(alpha), emptyList())
+                file.writeText(Json.encodeToString(cached))
+                fixture.chats.searchWorkflows = {
+                    runBlocking { response.await() }
+                    jsonResponse("[]")
+                }
+                compose.runOnUiThread {
+                    workflows.foregroundChanged(true)
+                    workflows.searchVisibilityChanged(true)
+                }
+            },
+        ) { _, _ ->
+            try {
+                tag("message_input").performClick().performTextInput("/")
+                waitExists(hasText("/deploy-alpha"), 5_000)
+            } finally {
+                val _ = response.complete(Unit)
+            }
+            waitExists(hasText("No workflows available"), 5_000)
+            text("/deploy-alpha").assertDoesNotExist()
+        }
+    }
+
+    @Test
     fun firstSlashUsesTheDirectoryResultAndKeepsOnlyCommandFieldsOnDisk() {
         val id = ComposerWorkflowApiFixture.ReviewId
         withComposer(

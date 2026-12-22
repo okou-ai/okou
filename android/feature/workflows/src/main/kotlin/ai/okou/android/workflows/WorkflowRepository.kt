@@ -76,11 +76,9 @@ class WorkflowRepository(
         updates: Map<String, WorkflowDirectoryUpdate?>,
     ): List<WorkflowCatalogItem> {
         val rows =
-            if (updates.isEmpty()) directory
-            else
-                directory.mapNotNull { row ->
-                    if (row.id in updates) updates[row.id]?.applyTo(row) else row
-                }
+            updates.entries.fold(directory) { current, (id, update) ->
+                current.updated(id, update)
+            }
         val ids = rows.mapTo(mutableSetOf()) { it.id }
         val removed = state.value.snapshot?.workflows?.any { it.id !in ids } == true
         publish(rows, rows.commands(), removed)
@@ -89,12 +87,9 @@ class WorkflowRepository(
     }
 
     internal fun update(id: String, update: WorkflowDirectoryUpdate?) {
-        val rows = catalog?.mapNotNull { if (it.id == id) update?.applyTo(it) else it }
-        val commands =
-            rows?.commands()
-                ?: state.value.snapshot?.workflows?.mapNotNull {
-                    if (it.id == id) update?.applyTo(it) else it
-                }
+        val rows = catalog?.updated(id, update)
+        val previous = state.value.snapshot?.workflows
+        val commands = rows?.commands() ?: previous?.updatedCommands(id, update)
         if (commands == null) {
             // A single detail cannot seed a complete list. Restart only an outstanding cold read.
             if (commandRead?.isActive == true) {
@@ -103,8 +98,15 @@ class WorkflowRepository(
             }
             return
         }
-        val changed = update == null || commands != state.value.snapshot?.workflows
-        publish(rows, commands, removed = update == null)
+        val changed = update == null || commands != previous
+        val item = update?.item
+        val replaced =
+            changed &&
+                item != null &&
+                previous.orEmpty().any {
+                    it.name == item.name && it.id != (item.shadowedBy?.id ?: item.id)
+                }
+        publish(rows, commands, removed = update == null || replaced)
         if (changed) commandRead?.cancel()
     }
 
@@ -205,10 +207,10 @@ class WorkflowRepository(
         mutable.value = mutable.value.copy(failed = false)
         return scope
             .launch {
+                hydrate()
                 // A successful directory read publishes commands and cancels this job. If the
                 // directory closes or fails instead, the composer still needs its own answer.
                 catalogRead.job?.join()
-                hydrate()
                 val failure =
                     retryBoundedRead(authorized) {
                         val workflows =
@@ -240,13 +242,14 @@ class WorkflowRepository(
         scope.launch {
             hydrate()
             recentUpdates.withLock {
-                val pending = commandRead?.takeIf { it.isActive } ?: catalogRead.job
-                if (pending != null) pending.join()
-                else if (
+                // Missing IDs need the same handoff as a query if a search closes mid-read.
+                val pending = commandRead?.takeIf { it.isActive }
+                when {
+                    pending != null -> pending.join()
                     mutable.value.snapshot?.workflows.orEmpty().count { it.name in commands } <
-                        commands.size
-                )
-                    refreshCatalog()?.join()
+                        commands.size -> refreshCatalog()?.join()
+                    else -> catalogRead.job?.join()
+                }
                 val snapshot = mutable.value.snapshot ?: return@withLock
                 val ids = snapshot.workflows.filter { it.name in commands }.map { it.id }
                 if (!authorized() || ids.isEmpty()) return@withLock
@@ -350,6 +353,34 @@ class WorkflowRepository(
         // Replacement sessions with the same scope can reopen the same atomic file.
         val cacheIo = Dispatchers.IO.limitedParallelism(1)
     }
+}
+
+private fun List<WorkflowCatalogItem>.updated(
+    id: String,
+    update: WorkflowDirectoryUpdate?,
+): List<WorkflowCatalogItem> {
+    if (update == null) return filterNot { it.id == id }
+    val rows = mapNotNullTo(mutableListOf(), update::applyTo)
+    if (update.includesMetadata && rows.none { it.id == id }) rows.add(update.item)
+    return rows
+}
+
+// The disk snapshot knows just the winning command, without management metadata.
+private fun List<ComposerWorkflow>.updatedCommands(
+    id: String,
+    update: WorkflowDirectoryUpdate?,
+): List<ComposerWorkflow> {
+    if (update == null) return filterNot { it.id == id }
+    if (!update.includesMetadata) return this
+    val item = update.item
+    val commands = toMutableList()
+    val index = indexOfFirst { it.id == id || it.name == item.name }
+    when {
+        item.canUse && index < 0 -> commands.add(item.command)
+        item.canUse -> commands[index] = item.command
+        index >= 0 && commands[index].id != item.shadowedBy?.id -> commands.removeAt(index)
+    }
+    return commands
 }
 
 private fun List<WorkflowCatalogItem>.commands() = mapNotNull {

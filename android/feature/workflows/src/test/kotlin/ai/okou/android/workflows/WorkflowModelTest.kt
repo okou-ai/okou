@@ -504,7 +504,12 @@ internal abstract class WorkflowModelTestFixture {
             return listOf(summary.id)
         }
 
-        override suspend fun recordComposerWorkflowUse(ids: List<String>) = error("unused")
+        val usageWrites = mutableListOf<List<String>>()
+
+        override suspend fun recordComposerWorkflowUse(ids: List<String>): List<String> {
+            usageWrites.add(ids)
+            return ids
+        }
 
         override suspend fun workflows(): List<WorkflowSummary> {
             catalogReads++
@@ -847,12 +852,12 @@ internal class WorkflowRuleStateTest : WorkflowModelTestFixture() {
 
     @Test
     fun aPendingDirectoryKeepsNewerRulesBeyondTheDetailCacheCapacity() = workflowTest {
-        val workflows = List(9) { service.summary.copy(id = "workflow-$it") }
+        val workflows = List(9) { service.summary.copy(id = "workflow-$it", name = "workflow-$it") }
         val directory = service.holdRules()
         service.catalogRead = { workflows }
         service.detailRead = { id ->
             val rule = service.weeklyRule().copy(id = "rule-$id")
-            service.detail.copy(id = id, automations = listOf(rule))
+            service.detail.copy(id = id, name = id, automations = listOf(rule))
         }
         showDirectory()
         for (workflow in workflows) selectAndRun(workflow.id)
@@ -1393,6 +1398,136 @@ internal class ChatAutomationsModelTest : WorkflowModelTestFixture() {
 
 internal class WorkflowModelTest : WorkflowModelTestFixture() {
     @Test
+    fun aSharedDetailReplacesThePrivateCommandEvenWhenTheOldCatalogArrivesLast() {
+        for (catalogFirst in listOf(true, false)) {
+            workflowTest {
+                val mine = service.summary
+                val shared =
+                    mine.copy(
+                        id = "shared",
+                        displayName = "Team review",
+                        visibility = WorkflowSummaryVisibility.PUBLIC,
+                        canManage = false,
+                    )
+                val oldRows =
+                    listOf(
+                        mine,
+                        shared.copy(
+                            shadowedBy =
+                                WorkflowSummaryShadowedBy(mine.id, mine.name, mine.displayName),
+                        ),
+                    )
+                val directory = service.holdCatalog()
+                showDirectory()
+                if (catalogFirst) {
+                    completeAndRun(directory, oldRows)
+                    selectAndRun(mine.id)
+                }
+                service.detail =
+                    service.detail.copy(
+                        id = shared.id,
+                        displayName = shared.displayName,
+                        visibility = WorkflowDetailVisibility.PUBLIC,
+                        canManage = false,
+                    )
+                selectAndRun(shared.id)
+                if (!catalogFirst) completeAndRun(directory, oldRows)
+                assertEquals(listOf(shared.toCatalogItem()), ui.catalog)
+                assertEquals(listOf(shared.toCatalogItem().command), commands)
+                model.repository.recordUse(setOf(mine.name))
+                runCurrent()
+                assertEquals(listOf(listOf(shared.id)), service.usageWrites)
+                assertEquals(0, service.commandReads)
+                val _ = service.holdDetail()
+                selectAndRun(mine.id)
+                assertColdDetail()
+            }
+        }
+    }
+
+    @Test
+    fun aNewPrivateDetailShadowsTheCachedSharedWorkflowWithoutRemovingIt() = workflowTest {
+        val mine = service.detail
+        val shared =
+            service.summary.copy(
+                id = "shared",
+                visibility = WorkflowSummaryVisibility.PUBLIC,
+                canManage = false,
+            )
+        service.catalogRead = { listOf(shared) }
+        service.detail =
+            mine.copy(
+                id = shared.id,
+                visibility = WorkflowDetailVisibility.PUBLIC,
+                canManage = false,
+            )
+        openDetail(shared.id)
+        service.detail = mine
+        selectAndRun(mine.id)
+        assertEquals(listOf(service.summary.toCatalogItem().command), commands)
+        val shadowed = checkNotNull(ui.catalog).single { it.id == shared.id }
+        assertEquals(mine.id, shadowed.shadowedBy?.id)
+        assertFalse(shadowed.canManage)
+        val _ = service.holdDetail()
+        selectAndRun(shared.id)
+        assertEquals(mine.id, ui.detail?.shadowedBy?.id)
+    }
+
+    @Test
+    fun detailReplacesACommandOnlySnapshotWithoutInventingManagementData() = workflowTest {
+        val mine = catalogList.single().command
+        service.commandRead = { listOf(mine.copy(id = "old", displayName = "Before")) }
+        model.repository.refresh()
+        runCurrent()
+        val _ = service.holdCatalog()
+        openWorkflow()
+        assertNull(ui.catalog)
+        assertEquals(listOf(mine), commands)
+        assertEquals(1, service.commandReads)
+    }
+
+    @Test
+    fun aDeniedChatReadRetiresAnEarlierSaveEvenAfterLeavingThePage() = workflowTest {
+        openWorkflow()
+        val save = CompletableDeferred<WorkflowDetail>()
+        service.updateInstructions = { _, _ -> withContext(NonCancellable) { save.await() } }
+        editAndSave(editableInstructions().withInstruction("Updated"))
+        assertTrue(ui.writing)
+        showDirectory(false)
+        service.commandRead = { throw httpError(403) }
+        model.repository.refresh()
+        runCurrent()
+        assertWriteEvicted()
+        completeAndRun(save, service.detail.copy(instruction = "Updated"))
+        val _ = service.holdCatalog()
+        val _ = service.holdDetail()
+        showDirectory()
+        assertColdDetail()
+        assertNull(ui.catalog)
+        assertNull(commands)
+    }
+
+    @Test
+    fun acceptedCommandUsesThePendingSearchOrOneCommandReadIfSearchCloses() {
+        for (closes in listOf(true, false)) {
+            workflowTest {
+                val directory = service.holdCatalog()
+                openSearch()
+                service.commandRead = { listOf(catalogList.single().command) }
+                model.repository.recordUse(setOf(service.summary.name))
+                runCurrent()
+                assertTrue(service.usageWrites.isEmpty())
+                if (closes) model.searchVisibilityChanged(false)
+                else completeAndRun(directory, summaryList)
+                runCurrent()
+                assertEquals(listOf(listOf(workflowId)), service.usageWrites)
+                assertEquals(if (closes) 1 else 0, service.commandReads)
+                assertEquals(0, service.recentReads)
+            }
+        }
+    }
+
+    @Test
     fun reopeningRevalidatesEachRangeAndOnlyShowsItsUnexpiredCache() = workflowTest {
         val rules = service.holdRules()
         val connections = service.holdConnections()
@@ -1524,7 +1659,9 @@ internal class WorkflowModelTest : WorkflowModelTestFixture() {
     fun switchingBackShowsCachedDetailAndReadsTheLatestWhileItIsVisible() = workflowTest {
         val first = service.detail
         val second = first.copy(id = "b2222222-2222-4222-8222-222222222222", name = "other")
-        service.catalogRead = { listOf(service.summary, service.summary.copy(id = second.id)) }
+        service.catalogRead = {
+            listOf(service.summary, service.summary.copy(id = second.id, name = second.name))
+        }
         service.detailRead = { if (it == first.id) first else second }
         openWorkflow(first.id)
         selectAndRun(second.id)

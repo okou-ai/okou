@@ -984,7 +984,16 @@ class WorkflowModel(
         publishRules(mutable.value.copy(rulesFailure = null), directoryLoaded = true)
     }
 
+    private fun cancelWriteUnlessCaller(caller: Job? = null) {
+        val pending = writeJob ?: return
+        if (pending === caller) return
+        writeJob = null
+        readsAfterWrite.clear()
+        pending.cancel()
+    }
+
     private fun clearAccess() {
+        cancelWriteUnlessCaller()
         imports.close()
         chat.value.threadId?.let(::forgetChatAutomations)
         ruleStore.clear()
@@ -1000,6 +1009,7 @@ class WorkflowModel(
                 rules = null,
                 connections = null,
                 detail = null,
+                writing = false,
                 catalogFailure = WorkflowReadFailure.Unavailable,
                 rulesFailure = null,
                 connectionsFailure = null,
@@ -1616,6 +1626,16 @@ class WorkflowModel(
                     .toMap()
             } else current.toggles
         val update = WorkflowDirectoryUpdate(detail)
+        details.retainEntries { key, snapshot ->
+            val cached = snapshot.value
+            if (key == id || cached.name != detail.name) return@retainEntries snapshot
+            val sibling = update.applyTo(cached.toCatalogItem())
+            if (sibling == null) {
+                ruleStore.removeWorkflow(key)
+                recordDetailUpdate(key, null, sequence)
+                null
+            } else snapshot.copy(value = cached.withSummary(sibling))
+        }
         // The directory read may complete after the user has left this detail.
         recordDetailUpdate(id, update, sequence)
         repository.update(id, update)
@@ -1685,12 +1705,7 @@ class WorkflowModel(
                 connectionsRead.receipt = null
             }
             if (detailLoad !== callerJob) cancelDetailRead() else detailPendingRefresh = false
-            val retiringWrite = writeJob?.takeIf { it !== callerJob }
-            val cancelledOtherWrite = retiringWrite != null
-            if (cancelledOtherWrite) {
-                writeJob = null
-                readsAfterWrite.clear()
-            }
+            cancelWriteUnlessCaller(callerJob)
             details.clear()
             ruleStore.clear()
             chatRead?.cancel()
@@ -1707,13 +1722,12 @@ class WorkflowModel(
                     rulesFailure = null,
                     connectionsFailure = null,
                     detailFailure = null,
-                    writing = if (cancelledOtherWrite) false else mutable.value.writing,
+                    writing = writeJob != null,
                     toggles = emptyMap(),
                     editing = null,
                     savedRuleId = null,
                     issue = null,
                 )
-            retiringWrite?.cancel()
         }
         if (error.isWorkspaceSessionFailure()) onFailure(error)
     }
@@ -1770,34 +1784,34 @@ internal class WorkflowDirectoryUpdate(
     detail: WorkflowDetail,
     val includesMetadata: Boolean = true,
 ) {
-    private val command =
-        ComposerWorkflow(detail.id, detail.name, detail.displayName, detail.description)
-    private val canManage = detail.canManage
-    private val shadowedBy =
-        detail.shadowedBy?.let { WorkflowShadow(it.id, it.name, it.displayName) }
-    private val visibility =
-        when (detail.visibility) {
-            WorkflowDetailVisibility.PUBLIC -> WorkflowVisibility.Public
-            WorkflowDetailVisibility.PRIVATE -> WorkflowVisibility.Private
-        }
+    val item = detail.toCatalogItem()
 
-    fun applyTo(row: ComposerWorkflow): ComposerWorkflow? =
+    // The service allows one private and one public workflow per name. Only the
+    // caller's private workflow can shadow another workflow.
+    fun applyTo(row: WorkflowCatalogItem): WorkflowCatalogItem? =
         when {
-            !includesMetadata -> row
-            shadowedBy != null -> null
-            else -> command
+            row.id == item.id ->
+                if (includesMetadata) item
+                else row.copy(canManage = item.canManage, visibility = item.visibility)
+            !includesMetadata || row.name != item.name || row.id == item.shadowedBy?.id -> row
+            item.visibility == WorkflowVisibility.Private &&
+                row.visibility == WorkflowVisibility.Public ->
+                row.copy(shadowedBy = WorkflowShadow(item.id, item.name, item.displayName))
+            else -> null
         }
-
-    fun applyTo(row: WorkflowCatalogItem): WorkflowCatalogItem =
-        if (!includesMetadata) row.copy(canManage = canManage, visibility = visibility)
-        else
-            row.copy(
-                command = command,
-                canManage = canManage,
-                visibility = visibility,
-                shadowedBy = shadowedBy,
-            )
 }
+
+private fun WorkflowDetail.toCatalogItem() =
+    WorkflowCatalogItem(
+        command = ComposerWorkflow(id, name, displayName, description),
+        visibility =
+            when (visibility) {
+                WorkflowDetailVisibility.PUBLIC -> WorkflowVisibility.Public
+                WorkflowDetailVisibility.PRIVATE -> WorkflowVisibility.Private
+            },
+        canManage = canManage,
+        shadowedBy = shadowedBy?.let { WorkflowShadow(it.id, it.name, it.displayName) },
+    )
 
 private fun WorkflowDetail.chatOwner() = ChatWorkflow(id, name, displayName, description)
 

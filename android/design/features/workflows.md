@@ -14,14 +14,19 @@ Share one directory within the authorized workspace. Search and management
 load the visible workflow summaries, including same-name overrides. Chat uses
 the available commands from that directory. When only chat needs a refresh,
 request just the ID, command, display name and purpose. Reuse an in-flight
-directory read. A command refresh cannot establish management permissions or
+directory read while showing the authorized disk cache. If search closes
+before returning IDs needed for an accepted send, use one command read.
+A command refresh cannot establish management permissions or
 extend the lifetime of cached details. Keep only command fields and confirmed
 recent IDs on disk.
 
 Apply confirmed labels to the next query even if the detail was closed before
 the response arrived. Retire a deleted or inaccessible workflow immediately.
 When a private override disappears, wait for confirmation of the shared
-command before offering it. Keep the recent order associated with workflow IDs.
+command before offering it. A detail that confirms the active command
+supersedes an older same-name entry, including a pending list response.
+Keep the recent order associated with workflow IDs. An access denial clears
+the workspace directory and prevents earlier save responses from restoring it.
 
 - **Grouping:** In `All` scope (blank or searching), split matching workflows
   into two segmented groups—`Only me` above `Workspace shared`—omitting empty
