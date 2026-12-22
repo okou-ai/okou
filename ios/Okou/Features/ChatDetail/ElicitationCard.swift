@@ -108,9 +108,12 @@ private struct ElicitationReview: View {
         } else {
           status
         }
-      } else if let approval = state.googleApproval, pending || state.submittingChoice != nil {
-        WorkspaceApprovalCard(form: form, approval: approval, state: state) { choice in
+      } else if let approval = state.googleApproval {
+        WorkspaceApprovalCard(form: form, approval: approval, state: state, pending: pending) {
+          choice in
           respond(.accept, choice: choice)
+        } status: {
+          status
         }
       } else if opensSheet {
         Button {

@@ -2,11 +2,13 @@ import ChatData
 import SwiftUI
 
 /// Provider labels describe each scope. The button always submits that option's wire value.
-struct WorkspaceApprovalCard: View {
+struct WorkspaceApprovalCard<Status: View>: View {
   let form: ChatElicitation
   let approval: ChatGmailApproval
   let state: ElicitationStore.Presentation
+  let pending: Bool
   let choose: (ChatElicitation.Option) -> Void
+  @ViewBuilder let status: () -> Status
 
   var body: some View {
     ChatActionCard {
@@ -25,7 +27,7 @@ struct WorkspaceApprovalCard: View {
         if let description = approval.description {
           Text(verbatim: description).foregroundStyle(OkouColor.mutedForeground)
         }
-        if let error = state.error {
+        if pending, let error = state.error {
           Text(verbatim: error).foregroundStyle(OkouColor.destructive)
         }
       }
@@ -33,14 +35,18 @@ struct WorkspaceApprovalCard: View {
       .fixedSize(horizontal: false, vertical: true)
       .textSelection(.enabled)
     } actions: {
-      VStack(spacing: OkouSpace.xs) {
-        button(approval.allow, emphasis: .primary)
-        ForEach(approval.persistent) { choice in
-          button(choice, emphasis: .standard)
+      if pending || state.submittingChoice != nil {
+        VStack(spacing: OkouSpace.xs) {
+          button(approval.allow, emphasis: .primary)
+          ForEach(approval.persistent) { choice in
+            button(choice, emphasis: .standard)
+          }
+          button(approval.deny, emphasis: .detail)
         }
-        button(approval.deny, emphasis: .detail)
+        .disabled(state.working)
+      } else {
+        status()
       }
-      .disabled(state.working)
     }
   }
 
