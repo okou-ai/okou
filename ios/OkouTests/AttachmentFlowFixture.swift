@@ -38,6 +38,7 @@ final class AttachmentFlowFixture: Sendable {
     },
     voiceInput: ChatHTTPFixture.Handler? = nil,
     attachment: ChatAttachment? = nil,
+    fileChecks: [String: HTTPResponseGate] = [:],
     threadList: ChatHTTPFixture.Handler? = nil,
     feed: ChatHTTPFixture.Handler? = nil
   ) {
@@ -64,10 +65,14 @@ final class AttachmentFlowFixture: Sendable {
       case "/api/chat-threads/\(Self.threadID)/composer-draft":
         return try await Self.threadDraftResponse(request, state: state, draftRead: draftRead)
       case "/api/web/file-url":
+        let id =
+          fileChecks.keys.first {
+            matchesChatRequest(request, method: "GET", path: path, query: ["file_id": $0])
+          } ?? attachment?.id ?? Self.fileID
+        await fileChecks[id]?.wait()
         let objectURL = try XCTUnwrap(URL(string: "/storage/object", relativeTo: request.url))
           .absoluteURL
-        return try fixtureFileURLResponse(
-          request, id: attachment?.id ?? Self.fileID, url: objectURL)
+        return try fixtureFileURLResponse(request, id: id, url: objectURL)
       case "/api/uploads/prepare", "/storage/object", "/api/uploads/complete":
         return try await Self.uploadResponse(
           request, attachment: attachment, state: state, failUpload: failUpload, storage: storage)
