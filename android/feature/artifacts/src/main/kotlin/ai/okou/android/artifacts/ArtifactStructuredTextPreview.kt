@@ -36,7 +36,6 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -130,8 +129,6 @@ fun ArtifactStructuredTextPreview(
             )
     }
 }
-
-private data class CodeTextFindState(val query: String, val matches: TextFindMatches)
 
 @Composable
 private fun ArtifactTablePreview(
@@ -338,37 +335,7 @@ private fun ArtifactCodePreview(
     val tree = outline?.takeIf { it.showing }
     val searchText = tree?.document?.searchText ?: displayText
     val interactive = active && LocalDestinationInteractive.current && LocalPagerSettled.current
-    BindPreviewFindMode(
-        find = find,
-        enabled = active && find != null && displayText.isNotEmpty(),
-        mode = PreviewFindMode.NavigateMatches,
-    )
-    val activeFind = find?.takeIf { active && it.isOpen }
-    val findQuery = activeFind?.debouncedQuery.orEmpty()
-    var findState by
-        remember(searchText) {
-            mutableStateOf(CodeTextFindState("", TextFindMatches(emptyList())))
-        }
-    LaunchedEffect(searchText, activeFind, findQuery) {
-        if (activeFind == null || findQuery.isBlank()) {
-            findState = CodeTextFindState("", TextFindMatches(emptyList()))
-            activeFind?.updateStatus(PreviewFindStatus.Idle)
-            return@LaunchedEffect
-        }
-        val found =
-            withContext(Dispatchers.Default) { findTextMatchesSuspend(searchText, findQuery) }
-        findState = CodeTextFindState(findQuery, found)
-        val activeIdx =
-            if (found.ranges.isEmpty()) 0
-            else activeFind.activeMatchIndex.coerceIn(0, found.ranges.lastIndex)
-        activeFind.updateStatus(
-            PreviewFindStatus.Matches(
-                activeIndex = activeIdx,
-                count = found.ranges.size,
-                hasMore = found.hasMore,
-            ),
-        )
-    }
+    val findOpen = active && find?.isOpen == true
     val copy =
         rememberStructuredCopyAction(
             text = { copyText },
@@ -388,51 +355,38 @@ private fun ArtifactCodePreview(
     val baseText = if (hasActiveSelection) retainedBaseText.value else resolvedBaseText
     SideEffect { retainedBaseText.value = baseText }
     // A later search or page change takes over navigation. Do not replay the old jump on return.
-    if (activeFind != null || !interactive) SideEffect { outline?.sourceTarget = null }
-    val target = outline?.sourceTarget?.takeIf { tree == null && activeFind == null && interactive }
-    val currentMatches =
-        when {
-            activeFind != null && findState.query == findQuery -> findState.matches.ranges
-            target != null -> {
+    if (findOpen || !interactive) SideEffect { outline?.sourceTarget = null }
+    val target = outline?.sourceTarget?.takeIf { tree == null && !findOpen && interactive }
+    val fallbackHighlights =
+        remember(displayText, target) {
+            if (target == null) {
+                emptyList()
+            } else {
                 val end =
                     displayText.indexOf('\n', target).let {
                         if (it == -1) displayText.length else it
                     }
                 listOf(target until end)
             }
-            else -> emptyList()
         }
-    val activeMatchIndex = activeFind?.activeMatchIndex ?: -1
-    val shownText =
-        remember(baseText, currentMatches, activeMatchIndex, colors) {
-            if (currentMatches.isEmpty()) {
-                baseText
-            } else {
-                applyTextFindHighlights(
-                    base = baseText,
-                    matches = currentMatches,
-                    activeIndex = activeMatchIndex,
-                    matchBackground = colors.secondaryContainer,
-                    matchForeground = colors.onSecondaryContainer,
-                    activeBackground = colors.primary,
-                    activeForeground = colors.onPrimary,
-                )
-            }
-        }
+    val textFind =
+        rememberSingleTextFind(
+            searchText = searchText,
+            baseText = baseText,
+            active = active,
+            find = find,
+            enabled = displayText.isNotEmpty(),
+            fallbackHighlights = fallbackHighlights,
+        )
     val bringIntoView = remember { BringIntoViewRequester() }
     var textLayout by
         remember(wrapLines, displayText, tree) { mutableStateOf<TextLayoutResult?>(null) }
-    val activeRange =
-        if (currentMatches.isNotEmpty()) {
-            currentMatches.getOrNull(activeMatchIndex.coerceIn(0, currentMatches.lastIndex))
-        } else null
-    val navigationKey = Triple(findQuery, activeMatchIndex, activeFind?.navigationEpoch ?: 0)
     if (tree == null) {
         BringTextRangeIntoView(
             bringIntoView = bringIntoView,
             textLayout = textLayout,
-            activeRange = target?.let { it..it } ?: activeRange,
-            navigationKey = target ?: (navigationKey to wrapLines),
+            activeRange = target?.let { it..it } ?: textFind.activeRange,
+            navigationKey = target ?: (textFind.navigationKey to wrapLines),
         )
     }
     val navigation = LocalDiffNavigation.current
@@ -485,9 +439,9 @@ private fun ArtifactCodePreview(
                     if (tree != null) {
                         StructureRows(
                             tree,
-                            shownText,
-                            activeRange,
-                            navigationKey,
+                            textFind.shownText,
+                            textFind.activeRange,
+                            textFind.navigationKey,
                             interactive,
                             onCopyFeedback,
                         ) { node ->
@@ -511,7 +465,7 @@ private fun ArtifactCodePreview(
                             .testTag(sourceTag),
                     ) {
                         Text(
-                            text = shownText,
+                            text = textFind.shownText,
                             modifier = Modifier.bringIntoViewRequester(bringIntoView),
                             softWrap = wrapLines,
                             onTextLayout = { textLayout = it },

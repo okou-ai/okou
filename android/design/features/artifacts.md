@@ -141,11 +141,13 @@ unsupported files, and PDFs on devices without platform PDF search support.
     `keyboard_arrow_down` (`Next match`) `IconButton`s (`4dp` gap) in
     match-navigation modes (PDF, Markdown, formatted JSON, code, plain text),
     omitted in Archive and tabular filter modes.
-  - **Responsive reflow:** Keep the search bar on one row whenever available
-    width leaves at least `136dp` for the search input pill; otherwise wrap the
-    counter and navigation controls cleanly onto a second row (including `320dp`
-    at `200%` font scale) while keeping every interactive control at least
-    `48 × 48dp`.
+  - **Responsive reflow:** Reserve space for the localized maximum counter
+    (`1,000 / 1,000+` and `Searching…` in match-navigation modes;
+    `2,000 / 2,000` in filter modes) so the bar does not reflow mid-search.
+    Keep the search bar on one row whenever available width leaves at least
+    `136dp` for the search input pill; otherwise wrap the counter and
+    navigation controls cleanly onto a second row (including `320dp` at `200%`
+    font scale) while keeping every interactive control at least `48 × 48dp`.
 - **Back order & lifecycle:** Back precedence is IME → text selection → topmost
   menu or dialog → close Find → exit wide fullscreen → pop nested archive or
   table overlay → exit preview. Switching pager pages resets Find state and
