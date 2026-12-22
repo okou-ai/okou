@@ -1025,40 +1025,6 @@ class ArtifactStructuredTextPreviewTest {
         )
     }
 
-    @Composable
-    private fun StructuredPreview(
-        id: String,
-        title: String,
-        text: String,
-        structured: ArtifactStructuredText?,
-        modifier: Modifier = Modifier,
-        active: Boolean = true,
-        onFeedback: ((CopyFeedbackNotice) -> Unit)? = null,
-        find: PreviewFindController? = null,
-    ) {
-        val item = ArtifactItem(id, title, ArtifactKind.File, null)
-        val preview =
-            ArtifactPreviewState(
-                item.id,
-                item,
-                content = ArtifactContent.Text(text, structured = structured),
-            )
-        ArtifactPreview(
-            source = ViewerMediaSource.Artifact(preview, model = null),
-            position = rememberScrollState(),
-            wide = false,
-            sourceChat = null,
-            restoreSourceFocus = false,
-            onSourceFocusRestored = {},
-            onSource = {},
-            chrome = ViewerPageChrome(onFeedback = onFeedback),
-            onBrowserLaunchFailure = null,
-            modifier = modifier,
-            active = active,
-            find = find,
-        )
-    }
-
     private fun setThemedContent(
         dark: Boolean = false,
         rtl: Boolean = false,
@@ -1136,4 +1102,38 @@ class ArtifactStructuredTextPreviewTest {
                 "AlphaValue,BetaValue,GammaValue,DeltaValue,EpsilonValue,ZetaValue"
         val WIDE_JSON = """{"longKey":"${"very_long_segment_".repeat(12)}"}"""
     }
+}
+
+@Composable
+internal fun StructuredPreview(
+    id: String,
+    title: String,
+    text: String,
+    structured: ArtifactStructuredText?,
+    modifier: Modifier = Modifier,
+    active: Boolean = true,
+    onFeedback: ((CopyFeedbackNotice) -> Unit)? = null,
+    find: PreviewFindController? = null,
+) {
+    val item = ArtifactItem(id, title, ArtifactKind.File, null)
+    val preview =
+        ArtifactPreviewState(
+            item.id,
+            item,
+            content = ArtifactContent.Text(text, structured = structured),
+        )
+    ArtifactPreview(
+        source = ViewerMediaSource.Artifact(preview, model = null),
+        position = rememberScrollState(),
+        wide = false,
+        sourceChat = null,
+        restoreSourceFocus = false,
+        onSourceFocusRestored = {},
+        onSource = {},
+        chrome = ViewerPageChrome(onFeedback = onFeedback),
+        onBrowserLaunchFailure = null,
+        modifier = modifier,
+        active = active,
+        find = find,
+    )
 }
