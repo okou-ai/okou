@@ -196,8 +196,6 @@ final class AttachmentFlowFixture: Sendable {
   /// Shared navigation/metadata responses, independent of uploads, drafts and delivery.
   private static func supportResponse(path: String) -> ChatHTTPResponse? {
     switch path {
-    case "/api/chat-thread-drafts":
-      return ChatHTTPResponse(body: #"{"draftThreadIds":[]}"#)
     case "/api/remotes/overview":
       return ChatHTTPResponse(
         body:

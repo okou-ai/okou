@@ -132,8 +132,6 @@ private constructor(val transport: ApiTransport, private val ownsTransport: Bool
 
     suspend fun indicators(): Indicators = read { indicators(it) }
 
-    suspend fun draftThreadIds(): List<String> = read { chatDraftIndex(it) }.draftThreadIds
-
     suspend fun createThread(body: CreateThreadRequest) = write(201) { createThread(it, body) }
 
     suspend fun sendInput(body: SendRequest) = write(201) { sendInput(it, body) }
