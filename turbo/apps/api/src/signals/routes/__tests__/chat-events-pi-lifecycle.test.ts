@@ -2094,10 +2094,18 @@ describe("chat-events-pi-lifecycle", () => {
             ]);
           },
         );
+        // Either request can persist its result first. Send the prompt actually shown.
+        const chosenPrompt = firstSuggested.body.followup?.prompt;
+        if (!chosenPrompt) {
+          throw new Error("Expected a suggested follow-up prompt");
+        }
+        expect(["Review launch checklist", "Inspect error budget"]).toContain(
+          chosenPrompt,
+        );
         expect(firstSuggested.body).toStrictEqual({
           userEventId,
           status: "available",
-          followup: { prompt: "Review launch checklist", kind: "talk" },
+          followup: { prompt: chosenPrompt, kind: "talk" },
         });
         expect(concurrentSuggested.body).toStrictEqual(firstSuggested.body);
 
@@ -2108,7 +2116,6 @@ describe("chat-events-pi-lifecycle", () => {
         expect(replayedSuggested.body).toStrictEqual(firstSuggested.body);
         expect(followupModelCalls).toBe(callsBeforeReplay);
 
-        const chosenPrompt = "Review launch checklist";
         const candidateId = randomUUID();
         const sendChosen = () => {
           return accept(
