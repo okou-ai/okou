@@ -3364,6 +3364,7 @@ export const updateWorkflowAutomation$ = command(
         intervalSeconds: cols.intervalSeconds,
         atTime: cols.atTime,
         timezone: cols.timezone,
+        pendingScheduleEventId: null,
         nextRunAt,
         updatedAt: now,
       })
@@ -3762,6 +3763,7 @@ const persistEnabledWorkflowAutomation$ = command(
           }
         : {}),
       nextRunAt: args.nextRunAt,
+      pendingScheduleEventId: null,
       ...(args.automation.officialBlueprintKey === null
         ? { consecutiveFailures: 0 }
         : {}),
@@ -4191,6 +4193,7 @@ const persistDisabledWorkflowAutomation$ = command(
         .update(workflowAutomations)
         .set({
           enabled: false,
+          pendingScheduleEventId: null,
           nextRunAt: args.nextRunAt,
           updatedAt: args.now,
           ...(args.automation.officialBlueprintKey === null

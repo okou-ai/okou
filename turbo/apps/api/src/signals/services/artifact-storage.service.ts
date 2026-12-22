@@ -27,7 +27,6 @@ import {
   putS3Object,
   s3ObjectHead,
   type S3ObjectHead,
-  type S3ObjectReadCounts,
   tryListMultipartS3Parts,
 } from "../external/s3";
 import { safeUriComponentDecode, safeUrlParse } from "../utils";
@@ -415,17 +414,14 @@ function resolvedV2ArtifactObjectFromHead(args: {
   };
 }
 
-function publicArtifactObjectReads(
-  counts: S3ObjectReadCounts | undefined,
-  signal: AbortSignal,
-) {
+function publicArtifactObjectReads(signal: AbortSignal) {
   const bucket = env("R2_USER_ARTIFACTS_BUCKET_NAME");
   return {
     head(key: string) {
-      return s3ObjectHead(bucket, key, counts, signal);
+      return s3ObjectHead(bucket, key, signal);
     },
     list(prefix: string) {
-      return listS3Objects(bucket, prefix, counts, signal);
+      return listS3Objects(bucket, prefix, signal);
     },
   };
 }
@@ -447,10 +443,9 @@ function memoizeObjectRead<T>(read: (key: string) => T) {
 
 /** Reuse each physical storage read across the filename hints in a send. */
 export function createPublicArtifactObjectReads(
-  counts: S3ObjectReadCounts,
   signal: AbortSignal,
 ): PublicArtifactObjectReads {
-  const reads = publicArtifactObjectReads(counts, signal);
+  const reads = publicArtifactObjectReads(signal);
   return {
     head: memoizeObjectRead(reads.head),
     list: memoizeObjectRead(reads.list),
@@ -470,7 +465,7 @@ export const resolvedArtifactObject$ = command(
     signal: AbortSignal,
   ): Promise<ResolvedArtifactObject | null> => {
     const { userId, id, filenameHint, variant } = args;
-    const reads = args.reads ?? publicArtifactObjectReads(undefined, signal);
+    const reads = args.reads ?? publicArtifactObjectReads(signal);
     if (filenameHint !== undefined) {
       const key = buildArtifactKeyV2(id, filenameHint, variant);
       const head = await get(reads.head(key));

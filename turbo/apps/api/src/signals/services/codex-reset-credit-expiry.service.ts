@@ -200,7 +200,6 @@ export async function readCodexResetCreditExpiry(
     L.warn("failed to read codex reset credit expiry", details.fields);
     return { nextExpiresAt: null };
   }
-  L.info("codex reset credit expiry read", { outcome: details.outcome });
   return details.outcome === "success"
     ? {
         nextExpiresAt: details.expiresAt,

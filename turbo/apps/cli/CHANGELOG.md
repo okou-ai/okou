@@ -1,5 +1,26 @@
 # Changelog
 
+## [11.55.0](https://github.com/okou-ai/okou/compare/cli-v11.54.2...cli-v11.55.0) (2026-12-22)
+
+
+### Features
+
+* **desktop:** add scoped chrome actions and file transfers ([#58434](https://github.com/okou-ai/okou/issues/58434)) ([83126ff](https://github.com/okou-ai/okou/commit/83126ff52616ae1a35e4669333304a2c9176ce91))
+
+
+### Refactoring
+
+* **node:** switch hosts and thread pipes to the shared v3 protocol ([#58455](https://github.com/okou-ai/okou/issues/58455)) ([09d1e28](https://github.com/okou-ai/okou/commit/09d1e28a7c60460659813a0cbd210a29de40ec13))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @okouai/api-contracts bumped to 3.95.0
+    * @okouai/core bumped to 8.1018.1
+    * @okouai/pi-agent-runtime bumped to 1.59.26
+
 ## [11.54.2](https://github.com/okou-ai/okou/compare/cli-v11.54.1...cli-v11.54.2) (2026-12-22)
 
 

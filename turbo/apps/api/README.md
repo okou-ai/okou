@@ -195,16 +195,17 @@ Logs can carry a trace ID even when the trace was not sampled. To verify
 delivery, match a sampled `api.request` span to its logs by trace ID and
 release SHA.
 
-Workers redact query strings and disable automatic invocation logs. Request
-records use route templates or `unmatched`. Database spans carry operation
-names and timings without SQL text. Automatic handler and outbound fetch
-spans can still contain URL paths. Keep credentials out of URLs.
+The API Worker enables [invocation logs](https://developers.cloudflare.com/workers/observability/logs/workers-logs/#invocation-logs)
+and redacts query strings. Automatic logs and spans can contain URL paths.
+Keep credentials out of URLs. Database spans carry operation names and timings
+without SQL text.
 
-- For **request RED**, parse `body` with `parse_json(tostring(body))`. Filter
-  by `resource.cloudflare.script_name`, `okou_runtime` and the logical
-  `request-log` dataset in `axiom_dataset`. Exclude lifecycle events. Group
-  by method and route template to measure request rate, HTTP 5xx rate and
-  `request_time_ms` percentiles.
+- For **request RED**, count HTTP fetch invocations for the target script.
+  Separate scheduled events, exceptions and console output. Report missing
+  statuses. Use sampled fetch spans for time to first byte and the matched
+  `api.request` span for the route template. Wall time includes background
+  work. The `request_lifecycle` application log tracks background tasks
+  and handler timing separately. Never add it to the invocation count.
 - For **SQL RED**, group sampled PostgreSQL spans by operation. Calculate
   error rates from known `okou.outcome` values. Report the sample size and
   missing outcomes. Multiply observed counts by ten only for production

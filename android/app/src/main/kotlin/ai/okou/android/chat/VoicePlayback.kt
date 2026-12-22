@@ -4,6 +4,7 @@ import ai.okou.android.LaunchedWhenInteractive
 import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.R
 import ai.okou.android.api.isWorkspaceSessionFailure
+import ai.okou.android.artifacts.ArtifactMediaController
 import ai.okou.android.artifacts.MediaStream
 import ai.okou.android.artifacts.rememberArtifactMediaPlayer
 import ai.okou.android.contentFade
@@ -20,6 +21,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LongState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
@@ -48,6 +50,7 @@ internal class VoicePlayback(
     val workspace: String,
     private val authorized: () -> Boolean = { true },
     private val onSessionFailure: (Exception) -> Unit = {},
+    val sentVoiceSeconds: (String) -> Int? = { null },
 ) {
     private val resolvedService =
         (service as? CanonicalVoiceService)?.withReadGate(authorized) ?: service
@@ -79,32 +82,33 @@ internal class VoicePlayback(
 
 internal val LocalVoicePlayback = staticCompositionLocalOf<VoicePlayback?> { null }
 
-@Composable
-internal fun VoiceMessagePlayer(ids: List<String>) {
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
-    ) {
-        VoicePlayer(ids, null, null, Modifier.weight(1f, fill = false))
-    }
+internal class VoicePlayerState(
+    val enabled: Boolean,
+    val active: Boolean,
+    val failed: Boolean,
+    val index: Int,
+    val durationMs: Long,
+    val position: LongState,
+    val controller: ArtifactMediaController?,
+    val toggle: () -> Unit,
+) {
+    val durationSeconds: Int?
+        get() = if (durationMs > 0L) ((durationMs + 999) / 1000).toInt() else null
 }
 
 /** Only the selected row resolves a signed URL or mounts a player. */
 @Composable
-internal fun VoicePlayer(
+internal fun rememberVoicePlayer(
     ids: List<String>,
-    local: File?,
-    duration: Int?,
-    modifier: Modifier = Modifier,
+    local: File? = null,
     enabled: Boolean = true,
-    status: (@Composable (String) -> Unit)? = null,
-) {
+): VoicePlayerState {
     val playback = LocalVoicePlayback.current
     val interactive = LocalDestinationInteractive.current
     val owner = remember(playback, local ?: ids) { Any() }
     var index by remember(owner) { mutableIntStateOf(0) }
     var failed by remember(owner) { mutableStateOf(false) }
-    var seconds by remember(owner) { mutableStateOf(duration) }
+    var durationMs by remember(owner, index) { mutableLongStateOf(0L) }
     val active = playback != null && playback.active === owner && interactive && enabled
     fun stop() {
         if (playback != null && playback.active === owner) playback.active = null
@@ -112,6 +116,7 @@ internal fun VoicePlayer(
     DisposableEffect(owner, interactive, enabled) { onDispose { stop() } }
     LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) { stop() }
     val position = remember(owner, index) { mutableLongStateOf(0L) }
+    var media: ArtifactMediaController? = null
     if (active) {
         val clipIndex = index
         key(owner, clipIndex) {
@@ -175,15 +180,15 @@ internal fun VoicePlayer(
                         stop()
                     },
                 )
+            media = controller
             val player = controller.player
             if (player != null) {
                 DisposableEffect(player) {
                     fun updatePlayback() {
                         if (playback.active !== owner || index != clipIndex) return
-                        if (player.duration > 0) seconds = ((player.duration + 999) / 1000).toInt()
+                        if (player.duration > 0) durationMs = player.duration
                         if (player.playbackState == Player.STATE_ENDED) {
                             if (clipIndex + 1 < ids.size) {
-                                seconds = null
                                 index = clipIndex + 1
                             } else {
                                 index = 0
@@ -209,38 +214,60 @@ internal fun VoicePlayer(
             }
         }
     }
-    IconButton(
-        onClick = {
-            if (active) stop()
-            else if (playback != null && !playback.recording) {
-                failed = false
-                playback.active = owner
-            }
-        },
+    return VoicePlayerState(
         enabled =
             enabled &&
                 playback != null &&
                 !playback.recording &&
                 interactive &&
                 (ids.isNotEmpty() || local != null),
-        modifier = Modifier.size(48.dp),
-    ) {
-        Icon(
-            painterResource(
-                if (active) MediaR.drawable.okou_ic_pause else MediaR.drawable.okou_ic_play_arrow,
-            ),
-            stringResource(if (active) R.string.voice_pause else R.string.voice_play),
-            modifier = Modifier.contentFade(active),
-        )
+        active = active,
+        failed = failed,
+        index = index,
+        durationMs = durationMs,
+        position = position,
+        controller = media,
+        toggle = {
+            if (active) stop()
+            else if (playback != null && !playback.recording) {
+                failed = false
+                playback.active = owner
+            }
+        },
+    )
+}
+
+@Composable
+internal fun VoicePlayIcon(active: Boolean) {
+    Icon(
+        painterResource(
+            if (active) MediaR.drawable.okou_ic_pause else MediaR.drawable.okou_ic_play_arrow,
+        ),
+        stringResource(if (active) R.string.voice_pause else R.string.voice_play),
+        modifier = Modifier.contentFade(active),
+    )
+}
+
+@Composable
+internal fun VoiceDraftPlayer(
+    ids: List<String>,
+    local: File?,
+    duration: Int?,
+    modifier: Modifier,
+    enabled: Boolean,
+    status: (@Composable (String) -> Unit)?,
+) {
+    val state = rememberVoicePlayer(ids, local, enabled)
+    IconButton(onClick = state.toggle, enabled = state.enabled, modifier = Modifier.size(48.dp)) {
+        VoicePlayIcon(state.active)
     }
     val label =
-        if (failed) stringResource(R.string.voice_play_failed)
-        else if (ids.size > 1) stringResource(R.string.voice_clip, index + 1, ids.size)
+        if (state.failed) stringResource(R.string.voice_play_failed)
         else
-            seconds?.let { stringResource(R.string.voice_seconds, it) }
+            (state.durationSeconds ?: duration)?.let { stringResource(R.string.voice_seconds, it) }
                 ?: stringResource(R.string.voice_message)
     Row(
-        modifier.contentFade(status != null || failed, resetKey = owner),
+        modifier.contentFade(status != null || state.failed, resetKey = local ?: ids),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
@@ -248,7 +275,7 @@ internal fun VoicePlayer(
             status(label)
             return@Row
         }
-        if (local != null && !failed) {
+        if (local != null && !state.failed) {
             var levels by remember(local) { mutableStateOf(emptyList<Float>()) }
             LaunchedWhenInteractive(local) { levels = voicePreview(local) }
             Box(Modifier.weight(1f).height(28.dp)) {

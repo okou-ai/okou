@@ -203,6 +203,16 @@ describe("Control session ownership", () => {
 });
 
 describe("node tunnel session", () => {
+  it("preserves the restricted Android identity without assuming any services", async () => {
+    const session = await start(
+      fakeNode(undefined, { ...WELCOME, kind: "android", services: [] }),
+    );
+    expect(session.welcome).toMatchObject({ kind: "android", services: [] });
+    await expect(session.openStream("svc:fs")).rejects.toMatchObject({
+      code: "policy_denied",
+    });
+  });
+
   it("completes the handshake and exposes the welcome", async () => {
     const link = fakeNode();
     const session = await start(link);

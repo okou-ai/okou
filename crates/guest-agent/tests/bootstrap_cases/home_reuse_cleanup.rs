@@ -50,12 +50,20 @@ else
 fi
 mkdir -p "$OKOU_TEST_DISK_CLEANUP_ROOT/run" "$OKOU_TEST_DISK_CLEANUP_ROOT/dev"
 /usr/bin/mount -t tmpfs tmpfs "$OKOU_TEST_DISK_CLEANUP_ROOT/dev"
+shm="$OKOU_TEST_DISK_CLEANUP_ROOT/dev/shm"
+mkdir "$shm"
 if [ "$OKOU_PRESSURE" = both ]; then
     # Reclaimable Home caches must remain usable when /run has no free inode.
     /usr/bin/mount -t tmpfs -o nr_inodes=1 tmpfs "$OKOU_TEST_DISK_CLEANUP_ROOT/run"
     test "$(stat -f -c %d "$OKOU_TEST_DISK_CLEANUP_ROOT/run")" -eq 0
 fi
 case "$OKOU_PRESSURE" in
+    shm-bind)
+        # Even a bind mount on the same tmpfs must stop optional cleanup.
+        mkdir "$shm/mounted" "$OKOU_TEST_DISK_CLEANUP_ROOT/dev/other"
+        printf keep > "$OKOU_TEST_DISK_CLEANUP_ROOT/dev/other/file"
+        /usr/bin/mount --bind "$OKOU_TEST_DISK_CLEANUP_ROOT/dev/other" "$shm/mounted"
+        ;;
     bytes|both)
         if dd if=/dev/zero of="$OKOU_HOME/.npm/_cacache/payload" bs=1M count=128 2>/dev/null; then
             exit 1
@@ -71,7 +79,8 @@ case "$OKOU_PRESSURE" in
         ;;
     idle-then-terminal)
         # Let the real agent hand off the observed ID after the CLI fills Home.
-        mkdir -p "$OKOU_TEST_DISK_CLEANUP_ROOT/dev/shm" "$OKOU_GUEST_RUNTIME_DIR/run-payload"
+        mkdir -p "$OKOU_GUEST_RUNTIME_DIR/run-payload"
+        dd if=/dev/zero of="$shm/workload" bs=1M count=1 2>/dev/null
         payload="$OKOU_GUEST_RUNTIME_DIR/run-payload/payload.json"
         printf '%s' '{"prompt":"fill Home"}' > "$payload"
         cat > "$OKOU_HOME/cli" <<'CLI'
@@ -116,6 +125,9 @@ if [ "$OKOU_PRESSURE" = idle-then-terminal ]; then
     cat > "$OKOU_REQUEST"
     "$OKOU_HELPER" prepare-for-reuse < "$OKOU_REQUEST" > "$OKOU_REPORT"
     test ! -e "$OKOU_RESULT"
+    test ! -e "$shm/workload"
+    cp "$OKOU_REPORT" "$OKOU_TEST_DISK_CLEANUP_ROOT/idle.json"
+    printf terminal > "$shm/after-idle"
     test ! -e "$OKOU_HOME/.npm/_cacache/payload"
     printf second > "$OKOU_HOME/.npm/_cacache/after-idle"
     exec < "$OKOU_REQUEST"
@@ -134,13 +146,17 @@ if [ "$OKOU_PRESSURE" = unsafe ]; then
     test -L "$OKOU_HOME/.cache/pip"
 fi
 test "$status" -eq 0
+if [ "$OKOU_PRESSURE" = shm-bind ]; then
+    test "$(cat "$shm/mounted/file")" = keep
+fi
 case "$OKOU_PRESSURE" in
-    healthy|runtime) test -f "$OKOU_HOME/.npm/_cacache/payload" ;;
+    healthy|runtime|shm-bind) test -f "$OKOU_HOME/.npm/_cacache/payload" ;;
     inodes) : ;; # Enough free inodes need not empty the entire cache.
     *) test ! -e "$OKOU_HOME/.npm/_cacache/payload" ;;
 esac
 if [ "$OKOU_PRESSURE" = idle-then-terminal ]; then
     test "$(cat "$OKOU_HOME/.npm/_cacache/after-idle")" = second
+    test "$(cat "$shm/after-idle")" = terminal
 fi
 if [ "$OKOU_PREPARATION" = prepare-for-reuse ]; then
     test -f "$OKOU_GUEST_RUNTIME_DIR/run-context.json"
@@ -281,6 +297,15 @@ async fn run_preparation(pressure: &str, terminal: bool) -> TestResult<Output> {
     {
         use guest_contracts::deferred_completion::DeferredCompletion;
         use guest_contracts::home_cache_history::SessionRecoveryReport;
+        let idle: ReusePreparationReport =
+            serde_json::from_slice(&std::fs::read(root.path().join("idle.json"))?)?;
+        let shm = idle.shm_cleanup.ok_or("missing idle cleanup report")?;
+        assert!(shm.complete);
+        assert_eq!(shm.removed_entries, 1);
+        assert_eq!(
+            shm.before_used_bytes.ok_or("missing initial tmpfs usage")?,
+            shm.after_used_bytes.ok_or("missing final tmpfs usage")? + 1024 * 1024
+        );
         // This process has no Runner RPC service. It must leave completion
         // to its supervisor instead of releasing the thread before migration.
         assert!(
@@ -365,6 +390,19 @@ async fn healthy_or_privately_recovered_home_retains_package_caches() -> TestRes
 
 #[tokio::test]
 #[ignore = "requires mount namespaces; selected by guest-home-cleanup-test CI"]
+async fn nested_shm_mount_stops_only_the_optional_sweep() -> TestResult {
+    let output = run_preparation("shm-bind", false).await?;
+    let report = report(&output, false)?;
+    assert_eq!(report.home.home_rejection_reason(), None);
+    let shm = report.shm_cleanup.ok_or("missing idle cleanup report")?;
+    assert!(!shm.complete);
+    assert_eq!(shm.removed_entries, 0);
+    assert!(shm.before_used_bytes.is_some());
+    Ok(())
+}
+
+#[tokio::test]
+#[ignore = "requires mount namespaces; selected by guest-home-cleanup-test CI"]
 async fn insufficient_reclamation_reports_unusable_home_and_retains_outputs() -> TestResult {
     for terminal in [false, true] {
         for (pressure, reason) in [
@@ -380,6 +418,7 @@ async fn insufficient_reclamation_reports_unusable_home_and_retains_outputs() ->
     let output = run_preparation("idle-then-terminal", true).await?;
     let terminal = report(&output, true)?;
     assert!(!terminal.home_cleanup_attempted);
+    assert!(terminal.shm_cleanup.is_none());
     assert_eq!(
         terminal.home.home_rejection_reason(),
         Some("home_low_bytes")

@@ -5164,8 +5164,15 @@
     {
       "idx": 1816,
       "version": "7",
-      "when": 1797917521781,
-      "tag": "1816_smooth_ghost_rider",
+      "when": 1797917450754,
+      "tag": "1816_track_pending_recurring_schedule_input",
+      "breakpoints": true
+    },
+    {
+      "idx": 1817,
+      "version": "7",
+      "when": 1797920058478,
+      "tag": "1817_smooth_ghost_rider",
       "breakpoints": true
     }
   ]

@@ -15,28 +15,7 @@ import type {
   PricedUsageEvent,
   ProcessOrgUsageEventsResult,
   SettledUsageThreadTarget,
-  SettlementWorkObservation,
 } from "./credit-usage-pricing";
-
-function initialSettlementObservation(): SettlementWorkObservation {
-  return {
-    lockWaitMs: 0,
-    settlementWorkMs: 0,
-    pendingEvents: 0,
-    pricingRows: 0,
-    affectedUsers: 0,
-    grantRows: 0,
-    expiredRows: 0,
-    expiryRows: 0,
-  };
-}
-
-export function settlementObservation(pricingRows: number) {
-  return {
-    startedAt: performance.now(),
-    work: { ...initialSettlementObservation(), pricingRows },
-  };
-}
 
 export function planUsageCharges(events: readonly PricedUsageEvent[]) {
   const byUser = new Map<string, number>();
@@ -142,7 +121,6 @@ export function planMemberGrantDeductions(
   }
   return {
     updates,
-    work: { affectedUsers: charges.size, grantRows: grants.length },
     sharedCredits: [...remaining.values()].reduce((total, charge) => {
       return total + charge;
     }, 0),
@@ -182,16 +160,12 @@ export function planExpiryLotDeductions(
 ) {
   let left = amount;
   let expired = 0;
-  let expiredRows = 0;
-  let expiryRows = 0;
   const updates: ConditionalDeduction[] = [];
   for (const lot of lots) {
     if (lot.expiresAt <= at) {
       expired += lot.remaining;
-      expiredRows += 1;
       updates.push({ id: lot.id, amount: lot.remaining });
     } else {
-      expiryRows += 1;
       if (left <= 0) {
         continue;
       }
@@ -200,7 +174,7 @@ export function planExpiryLotDeductions(
       left -= deduction;
     }
   }
-  return { updates, expired, expiredRows, expiryRows };
+  return { updates, expired };
 }
 
 /** Apply the organization expiry-lot split; only the wallet can carry debt. */
@@ -275,7 +249,7 @@ export function settlementReceipt(
   args: {
     readonly amount: number;
     readonly afterCredits: number;
-    readonly work: SettlementWorkObservation;
+    readonly pendingEvents: number;
   },
 ): ProcessOrgUsageEventsResult {
   const threshold = LOW_CREDIT_EMAIL_ALERT_THRESHOLD_CREDITS;
@@ -304,7 +278,7 @@ export function settlementReceipt(
             thresholdCredits: threshold,
           }
         : null,
-    work: args.work,
+    pendingEvents: args.pendingEvents,
   };
 }
 
@@ -314,21 +288,6 @@ export function settlementDebitValues(
   at: Date,
 ) {
   return { credits: settlementBalanceValue(amount, expired), updatedAt: at };
-}
-
-export function completeSettlementReceipt(
-  result: ProcessOrgUsageEventsResult,
-  startedAt: number,
-) {
-  const durationMs = Math.round(performance.now() - startedAt);
-  return {
-    ...result,
-    work: {
-      ...result.work,
-      settlementWorkMs: durationMs,
-      transactionDurationMs: durationMs,
-    },
-  };
 }
 
 /**
@@ -362,14 +321,12 @@ export function orgDebitPlan(
   };
 }
 
-export function emptySettlementReceipt(
-  work: SettlementWorkObservation,
-): ProcessOrgUsageEventsResult {
+export function emptySettlementReceipt(): ProcessOrgUsageEventsResult {
   return {
     chargedRunIds: [],
     sharedCreditsCharged: 0,
     threadTargets: [],
     lowBalanceAlert: null,
-    work,
+    pendingEvents: 0,
   };
 }

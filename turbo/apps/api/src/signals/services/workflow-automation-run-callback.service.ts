@@ -14,8 +14,11 @@ import {
 } from "@okouai/db/schema/chat-event";
 import { morningBriefScheduleClaims } from "@okouai/db/schema/morning-brief-schedule-claim";
 import { workflowAutomations } from "@okouai/db/runtime/workflow-automation";
-import { and, eq, inArray, sql } from "drizzle-orm";
-import { pgIntegerDecoder } from "../../lib/db-structured-result";
+import { and, eq, inArray, isNull, sql } from "drizzle-orm";
+import {
+  nullableDriverValueDecoder,
+  pgIntegerDecoder,
+} from "../../lib/db-structured-result";
 import { db$, writeDb$ } from "../external/db";
 import { nowDate } from "../../lib/time";
 import { advanceTimeAutomationAfterCompletion } from "./time-automation";
@@ -25,6 +28,7 @@ import {
   prepareAutomationDisabledFeedEvent$,
 } from "./automation-disabled-feed-event.service";
 import { settleMorningBriefScheduleForRun$ } from "./legacy-morning-brief-settlement.service";
+import type { AutomationRow } from "./workflow-automation-enqueue.service";
 
 const MAX_CONSECUTIVE_FAILURES = 3;
 
@@ -69,46 +73,39 @@ const isCreditFailure$ = command(
   },
 );
 
-/** Settle pre-journal callbacks under the Official empty-slot fence; ordinary recurrences retain their existing contract. */
-const settleUnjournaledWorkflowAutomationCallback$ = command(
+/** A skipped occurrence or credit failure preserves the existing failure count. */
+export const advanceRecurringWorkflowSchedule$ = command(
   async (
     { set },
     args: {
-      readonly automationId: string;
-      readonly callback: TerminalRunSettlementEnvelope;
+      readonly automation: AutomationRow;
+      readonly scheduleEventId: string | null;
+      readonly manual?: boolean;
+      readonly outcome: "completed" | "failed" | "skipped";
     },
-    signal?: AbortSignal,
-  ): Promise<TerminalRunSettlementResult> => {
-    const db = set(writeDb$);
-    const [automation] = await db
-      .select(workflowAutomationColumns())
-      .from(workflowAutomations)
-      .where(eq(workflowAutomations.id, args.automationId))
-      .limit(1);
-    signal?.throwIfAborted();
+    signal: AbortSignal,
+  ): Promise<boolean> => {
+    const { automation, scheduleEventId, outcome } = args;
     if (
-      !automation?.enabled ||
+      !automation.enabled ||
       automation.kind !== "schedule" ||
-      (automation.scheduleType !== "cron" && automation.scheduleType !== "loop")
+      (automation.scheduleType !== "cron" &&
+        automation.scheduleType !== "loop") ||
+      (automation.pendingScheduleEventId !== null &&
+        automation.pendingScheduleEventId !== scheduleEventId)
     ) {
-      return { success: true, skipped: true };
+      return false;
     }
     const isMorningBrief =
-      automation.officialBlueprintKey ===
-        MORNING_BRIEF_OFFICIAL_BLUEPRINT_KEY && automation.ownerUserId !== null;
-    if (isMorningBrief && automation.nextRunAt !== null) {
-      // A pre-journal Morning Brief callback owns only the empty slot. A
-      // toggle or a writer that already published a successor wins unchanged.
-      return { success: true, skipped: true };
+      automation.officialBlueprintKey === MORNING_BRIEF_OFFICIAL_BLUEPRINT_KEY;
+    // A manual Run can advance an idle schedule, but cannot consume a queued
+    // occurrence. An edit or a prior settlement wins over a scheduled Run.
+    const requireEmptySlot = isMorningBrief || !args.manual;
+    if (requireEmptySlot && automation.nextRunAt !== null) {
+      return false;
     }
     const completedAt = nowDate();
-    const isOrdinaryFailure =
-      args.callback.status === "failed" &&
-      !(await set(
-        isCreditFailure$,
-        { callback: args.callback, orgId: automation.orgId },
-        signal,
-      ));
+    const isOrdinaryFailure = outcome === "failed";
     const scheduleType = automation.scheduleType;
     const nextRunAt = advanceTimeAutomationAfterCompletion({
       scheduleType,
@@ -118,7 +115,7 @@ const settleUnjournaledWorkflowAutomationCallback$ = command(
       completedAt,
     });
     const advance: InFlightScheduleAdvance = {
-      automationId: args.automationId,
+      automationId: automation.id,
       read: { ...automation, scheduleType },
       automationValues: {
         consecutiveFailures: 0,
@@ -126,20 +123,17 @@ const settleUnjournaledWorkflowAutomationCallback$ = command(
         updatedAt: completedAt,
       },
       ordinaryFailure: {
-        reset: args.callback.status === "completed",
+        reset: outcome === "completed",
         increment: isOrdinaryFailure ? 1 : 0,
         disableAt: MAX_CONSECUTIVE_FAILURES,
       },
       at: completedAt,
-      // A Morning Brief compatibility callback owns only the empty slot; an
-      // ordinary recurrence keeps its pre-existing enabled-only predicate.
-      requireEmptySlot: isMorningBrief,
+      requireEmptySlot,
       requireUnjournaledSlot: isMorningBrief,
     };
-    // Schedule edits publish their own next occurrence. A callback prepared
-    // from an older recurrence must leave that publication and failure count
-    // unchanged instead of correcting the new schedule after writing it.
-    signal?.throwIfAborted();
+    // Check the observed queue ID again in the UPDATE. A newer occurrence
+    // can own the same empty slot with exactly the same schedule settings.
+    signal.throwIfAborted();
     const feedEvent = isOrdinaryFailure
       ? await set(
           prepareAutomationDisabledFeedEvent$,
@@ -151,9 +145,18 @@ const settleUnjournaledWorkflowAutomationCallback$ = command(
     const committed = await set(
       commitAutomationDisableTransition$,
       {
-        values: inFlightScheduleAdvanceValues(advance),
+        values: {
+          ...inFlightScheduleAdvanceValues(advance),
+          pendingScheduleEventId: null,
+        },
         where: and(
           inFlightScheduleAdvanceCondition(advance),
+          automation.pendingScheduleEventId === null
+            ? isNull(workflowAutomations.pendingScheduleEventId)
+            : eq(
+                workflowAutomations.pendingScheduleEventId,
+                automation.pendingScheduleEventId,
+              ),
           eq(workflowAutomations.scheduleType, automation.scheduleType),
           sql`${workflowAutomations.cronExpression} IS NOT DISTINCT FROM ${automation.cronExpression}`,
           sql`${workflowAutomations.intervalSeconds} IS NOT DISTINCT FROM ${automation.intervalSeconds}`,
@@ -170,23 +173,19 @@ const settleUnjournaledWorkflowAutomationCallback$ = command(
     if (committed && !committed.enabled && feedEvent) {
       await set(publishAgentSuggestionsChangedSafely$, feedEvent);
     }
-    return committed !== null
-      ? { success: true }
-      : { success: true, skipped: true };
+    return committed !== null;
   },
 );
 
-const loadScheduledAutomationIdForRun$ = command(
-  async (
-    { get },
-    runId: string,
-    signal: AbortSignal,
-  ): Promise<string | null> => {
+const loadScheduledAutomationForRun$ = command(
+  async ({ get }, runId: string, signal: AbortSignal) => {
     const db = get(db$);
     // Prefer event-linked context; fall back to persisted schedule tables for deleted threads.
     const [match] = await db
       .select({
         automationId: chatAutomationContext.automationId,
+        scheduleEventId: chatEvents.revokesEventId,
+        eventType: chatAutomationContext.eventType,
         priority: sql`0`.mapWith(pgIntegerDecoder).as("priority"),
       })
       .from(chatEvents)
@@ -201,6 +200,10 @@ const loadScheduledAutomationIdForRun$ = command(
         db
           .select({
             automationId: morningBriefScheduleClaims.automationId,
+            scheduleEventId: morningBriefScheduleClaims.queueEventId,
+            eventType: sql`NULL::text`.mapWith(
+              nullableDriverValueDecoder(chatAutomationContext.eventType),
+            ),
             priority: sql`1`.mapWith(pgIntegerDecoder).as("priority"),
           })
           .from(morningBriefScheduleClaims)
@@ -210,6 +213,12 @@ const loadScheduledAutomationIdForRun$ = command(
         db
           .select({
             automationId: workflowAutomations.id,
+            scheduleEventId: sql`NULL::uuid`.mapWith(
+              nullableDriverValueDecoder(chatEvents.revokesEventId),
+            ),
+            eventType: sql`NULL::text`.mapWith(
+              nullableDriverValueDecoder(chatAutomationContext.eventType),
+            ),
             priority: sql`2`.mapWith(pgIntegerDecoder).as("priority"),
           })
           .from(workflowAutomations)
@@ -224,7 +233,7 @@ const loadScheduledAutomationIdForRun$ = command(
       .orderBy(sql`"priority" ASC`)
       .limit(1);
     signal.throwIfAborted();
-    return match?.automationId ?? null;
+    return match;
   },
 );
 
@@ -235,15 +244,16 @@ export const settleWorkflowAutomationRun$ = command(
     input: TerminalRunSettlementEnvelope,
     signal: AbortSignal,
   ): Promise<TerminalRunSettlementResult> => {
-    const automationId = await set(
-      loadScheduledAutomationIdForRun$,
+    const match = await set(
+      loadScheduledAutomationForRun$,
       input.runId,
       signal,
     );
     signal.throwIfAborted();
-    if (!automationId) {
+    if (!match) {
       return { success: true, skipped: true };
     }
+    const { automationId, scheduleEventId } = match;
     const settled = await set(
       settleMorningBriefScheduleForRun$,
       {
@@ -256,10 +266,30 @@ export const settleWorkflowAutomationRun$ = command(
     if (settled) {
       return { success: true };
     }
-    return await set(
-      settleUnjournaledWorkflowAutomationCallback$,
-      { automationId, callback: input },
+    const [automation] = await set(writeDb$)
+      .select(workflowAutomationColumns())
+      .from(workflowAutomations)
+      .where(eq(workflowAutomations.id, automationId))
+      .limit(1);
+    signal.throwIfAborted();
+    if (!automation) {
+      return { success: true, skipped: true };
+    }
+    const creditFailure = await set(
+      isCreditFailure$,
+      { callback: input, orgId: automation.orgId },
       signal,
     );
+    const advanced = await set(
+      advanceRecurringWorkflowSchedule$,
+      {
+        automation,
+        scheduleEventId,
+        manual: match.eventType === "manual",
+        outcome: creditFailure ? "skipped" : input.status,
+      },
+      signal,
+    );
+    return advanced ? { success: true } : { success: true, skipped: true };
   },
 );

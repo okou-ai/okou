@@ -42,7 +42,6 @@ async function decide(id, approve, data) {
   if (result.error) throw new Error();
 }
 const labels = {
-  "context.share": "Share the selected text",
   "history.search": "Search browsing history",
   "sessions.recent": "Read recently closed tabs",
   "topSites.list": "Read frequently visited sites",
@@ -156,36 +155,6 @@ function task(item, card) {
     actions,
   );
 }
-function sharing(state, card) {
-  const share = state.share;
-  const link = new URL("https://app.okou.ai/");
-  if (share) {
-    link.pathname = "/prompt";
-    link.searchParams.set(
-      "prompt",
-      "In my Mac Chrome profile " +
-        state.profileId +
-        ", summarize the " +
-        (share.selection ? "selection shared using context.share" : "page") +
-        " in the tab I marked. Confirm the profile and tab before reading.",
-    );
-  }
-  card.append(
-    el("h3", share ? share.origin : "Ask about a page"),
-    el(
-      "p",
-      share
-        ? "Start a new chat and ask Okou to summarize this " +
-            (share.selection ? "selection." : "page.")
-        : "Right-click a page or selected text and choose Ask Okou.",
-    ),
-    button(
-      share ? "Send to new chat" : "Open Okou",
-      () => chrome.tabs.create({ url: link.href }),
-      "primary",
-    ),
-  );
-}
 function download(item, card) {
   card.append(
     el("p", item.name),
@@ -219,13 +188,9 @@ async function refresh() {
   ].join(" · ");
   byId("status").textContent = state.online ? "Connected" : "Offline";
   byId("status").className = state.online ? "online" : "";
+  byId("reconnect").hidden = state.online;
   section("requests", "Review in Chrome", state.pending, request);
   section("tasks", "Recent tasks", state.tasks, task);
-  section("sharing", "Start a chat", state.online ? [state] : [], sharing);
-  if (!state.online)
-    byId("sharing").append(
-      el("p", "Open Okou Desktop and check Settings → Chrome to reconnect."),
-    );
   section("downloads", "Downloads", state.downloads, download);
   byId("stop").hidden = !state.active && !state.tasks.length;
 }

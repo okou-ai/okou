@@ -468,27 +468,14 @@ function boundBucket(client$: Computed<S3Client>, bucket: string) {
   return undefined;
 }
 
-/** Storage operations, including failures and each LIST page. */
-export interface S3ObjectReadCounts {
-  head: number;
-  list: number;
-}
-
 export function listS3Objects(
   bucket: string,
   prefix: string,
-  counts?: S3ObjectReadCounts,
   signal?: AbortSignal,
 ): Computed<Promise<readonly S3Object[]>> {
   const client$ = s3ClientForBucket(bucket);
   return computed(async (get) => {
-    return await listS3ObjectsWithClient(
-      get(client$),
-      bucket,
-      prefix,
-      counts,
-      signal,
-    );
+    return await listS3ObjectsWithClient(get(client$), bucket, prefix, signal);
   });
 }
 
@@ -498,7 +485,6 @@ export const listS3Objects$ = command(
       get(s3ClientForBucket(bucket)),
       bucket,
       prefix,
-      undefined,
       signal,
     );
   },
@@ -515,7 +501,6 @@ export const listHostedDeploymentSizes$ = command(
       get(hostedSitesS3Client$),
       bucket,
       `${deploymentPrefix}/`,
-      undefined,
       signal,
     );
     return new Map(
@@ -530,7 +515,6 @@ async function listS3ObjectsWithClient(
   client: S3Client,
   bucket: string,
   prefix: string,
-  counts?: S3ObjectReadCounts,
   signal?: AbortSignal,
 ): Promise<readonly S3Object[]> {
   const objects: S3Object[] = [];
@@ -538,9 +522,6 @@ async function listS3ObjectsWithClient(
 
   do {
     signal?.throwIfAborted();
-    if (counts) {
-      counts.list += 1;
-    }
     const response = await client.send(
       new ListObjectsV2Command({
         Bucket: bucket,
@@ -2482,13 +2463,9 @@ export function isS3NotFoundError(error: unknown): boolean {
 export function s3ObjectHead(
   bucket: string,
   key: string,
-  counts?: S3ObjectReadCounts,
   signal?: AbortSignal,
 ): Computed<Promise<S3ObjectHead>> {
   return computed(async (get): Promise<S3ObjectHead> => {
-    if (counts) {
-      counts.head += 1;
-    }
     const client$ = s3ClientForBucket(bucket);
     return await objectHead(
       boundBucket(client$, bucket) ?? get(client$),

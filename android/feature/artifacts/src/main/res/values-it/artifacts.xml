@@ -4,6 +4,10 @@
     <string name="chat_resources">Risorse della chat</string>
     <string name="chat_resources_back">Torna alle risorse della chat</string>
     <string name="artifact_title">Artefatti</string>
+    <string name="artifact_return_list">Torna agli artefatti</string>
+    <string name="artifact_select_prompt">Seleziona un artefatto per vedere l’anteprima</string>
+    <string name="chat_search_preview_scope">Risultati della ricerca</string>
+    <string name="chat_search_close_artifact_preview">Chiudi anteprima dell’artefatto</string>
     <string name="chat_resources_syncing">Sincronizzazione delle risorse della chat</string>
     <string name="chat_resources_related">Chat correlate</string>
     <string name="chat_resources_related_access_lost">Le chat correlate non sono più disponibili</string>

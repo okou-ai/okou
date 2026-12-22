@@ -5173,7 +5173,6 @@
     "resourceUnavailable": "Diese Konfiguration ist nicht verfügbar oder du hast keinen Zugriff mehr darauf."
   },
   "remoteDesktop": {
-    "automatic": "Automatisch",
     "browserRelay": "Hauptrelay des Browsers",
     "clipCopy": "Vom Remote-Gerät kopieren",
     "clipDisconnected": "Zwischenablage getrennt",
@@ -5213,7 +5212,7 @@
     "resolutionFailed": "Verbindung mit der gewählten Auflösung fehlgeschlagen.",
     "resolutionHint": "Bei Änderung der Obergrenze wird die Desktopverbindung neu aufgebaut.",
     "retry": "Erneut verbinden",
-    "retryAutomatic": "Mit automatischer Auflösung neu verbinden",
+    "retry1080p": "Mit 1080p neu verbinden",
     "sent": "Gesendet",
     "stats": "Verbindungsstatistik",
     "title": "Desktop",
@@ -5234,6 +5233,7 @@
     "agentAccess": "Agentenberechtigungen",
     "allowDuration": "{{duration}} erlauben",
     "alwaysAllowed": "Immer erlaubt",
+    "androidPhone": "Android-Smartphone",
     "applyProfiles": "Auswahl übernehmen",
     "approval": "Zugriff auf ein Remote-Gerät",
     "approvalReason": "Grund für den Zugriff",

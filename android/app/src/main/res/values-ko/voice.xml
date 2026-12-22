@@ -2,6 +2,9 @@
 <resources>
     <string name="voice_record">음성 녹음</string>
     <string name="voice_message">음성 메시지</string>
+    <string name="voice_short">음성</string>
+    <string name="voice_loading">불러오는 중</string>
+    <string name="voice_clip_position">%1$d / %2$d</string>
     <string name="voice_recording">녹음 중</string>
     <string name="voice_time">%1$02d / %2$d초</string>
     <string name="voice_seconds">%1$02d초</string>

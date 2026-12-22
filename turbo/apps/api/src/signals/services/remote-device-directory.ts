@@ -23,6 +23,7 @@ import {
   hostAvailabilityFields,
 } from "./computer-use.service";
 import {
+  isAndroidHost,
   NODE_SCREEN_CAPABILITY,
   NODE_RESOURCES_CAPABILITY,
   NODE_TERMINAL_CAPABILITY,
@@ -138,6 +139,7 @@ const sharedDevices$ = command(
               id: host.id,
               displayName: host.displayName,
               kind: "desktop",
+              hostKind: "standalone",
               lastSeenAt: host.lastSeenAt.toISOString(),
               supportsRemoteDesktop:
                 !runActive &&
@@ -252,6 +254,25 @@ function directoryDevice(
     share: typeof remoteShares.$inferSelect | undefined;
   },
 ): RemoteDeviceDirectoryItem {
+  const connection = {
+    id: row.id,
+    displayName: row.displayName,
+    kind: "desktop" as const,
+    lastSeenAt: lastSeenAt.toISOString(),
+    sshDependencyIds: [],
+  };
+  if (isAndroidHost(row.capabilities)) {
+    // The phone does not inherit desktop grants, owner access or update policy.
+    return {
+      id: row.id,
+      displayName: row.displayName,
+      accessAllowed: false,
+      accessExpiresAt: null,
+      supportsTunnelV3: true,
+      services: [],
+      connections: [{ ...connection, hostKind: "android" }],
+    };
+  }
   const supported = supportsTunnelV3(row.capabilities);
   const supportsRemoteDesktop =
     supported && row.capabilities.includes(NODE_SCREEN_CAPABILITY);
@@ -283,13 +304,10 @@ function directoryDevice(
     ...directoryAccess(services, batch),
     connections: [
       {
-        id: row.id,
-        displayName: row.displayName,
-        kind: "desktop",
-        lastSeenAt: lastSeenAt.toISOString(),
+        ...connection,
+        hostKind: node ? "standalone" : "desktop",
         supportsRemoteDesktop,
         ...terminalFeatures(row.capabilities, runActive),
-        sshDependencyIds: [],
       },
     ],
   };

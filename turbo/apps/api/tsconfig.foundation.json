@@ -14,6 +14,8 @@
   "include": [
     "src/signals/services/audit-event-sql.ts",
     "src/lib/browser-constants.ts",
+    "src/lib/android-client-compatibility.json",
+    "src/lib/android-client-compatibility.ts",
     "src/lib/desktop-compatibility.json",
     "src/lib/desktop-compatibility.ts",
     "src/lib/node-compatibility.json",
@@ -285,6 +287,7 @@
     "src/signals/services/claude-code-profile.service.ts",
     "src/signals/services/codex-reset-credit-expiry.service.ts",
     "src/signals/services/computer-use-host-auth.service.ts",
+    "src/signals/services/android-node-host.ts",
     "src/signals/services/computer-use.service.ts",
     "src/signals/services/node-access-versions.ts",
     "src/signals/services/iroh-transport.ts",

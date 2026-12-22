@@ -18,7 +18,7 @@ import {
   type SQL,
 } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
-import { boolean, int, number, object, string } from "zod";
+import { boolean, int, object, string } from "zod";
 
 import {
   parseRawRows,
@@ -27,8 +27,7 @@ import {
 import { logger } from "../../lib/log";
 import { timestampWithoutTimeZone } from "../../lib/time";
 import { writeDb$ } from "../external/db";
-import { recordBillingOperationTimings } from "../external/sandbox-op-log";
-import { safeSync, settle } from "../utils";
+import { settle } from "../utils";
 import { safeSqlStateCode } from "../../lib/pg-errors";
 
 const L = logger("CronCompactUsageEvents");
@@ -55,11 +54,6 @@ interface UsageEventCompactionStats {
 }
 
 const integerTextSchema = string().regex(/^-?\d+$/);
-const safeCountSchema = string()
-  .regex(/^\d+$/)
-  .transform(Number)
-  .pipe(number().int().nonnegative().max(Number.MAX_SAFE_INTEGER));
-
 const cutoffRowSchema = object({
   cutoff: pgTimestampWithoutTimezoneToDateSchema,
 });
@@ -79,7 +73,6 @@ const compactionRowSchema = object({
   rawRowsDeleted: int(),
   hourlyRowsDeleted: int(),
   hourlyRowsInserted: int(),
-  maxGrainSourceRows: safeCountSchema,
   quantity: integerTextSchema,
   creditsCharged: integerTextSchema,
   reconciled: boolean(),
@@ -214,8 +207,7 @@ function consumedSourceCtes(): SQL {
       SELECT
         ${rollupGrainColumns("source_facts")},
         SUM(source_facts.quantity) AS quantity,
-        SUM(source_facts.credits_charged) AS credits_charged,
-        ${count()} AS source_rows
+        SUM(source_facts.credits_charged) AS credits_charged
       FROM source_facts
       GROUP BY ${rollupGrainColumns("source_facts")}
     )
@@ -296,8 +288,6 @@ function compactionSummarySelect(): SQL {
       row_counts.raw_rows_deleted AS "rawRowsDeleted",
       row_counts.hourly_rows_deleted AS "hourlyRowsDeleted",
       row_counts.hourly_rows_inserted AS "hourlyRowsInserted",
-      COALESCE((SELECT MAX(source_rows) FROM consolidated), 0)::text
-        AS "maxGrainSourceRows",
       source_totals.quantity::text AS "quantity",
       source_totals.credits_charged::text AS "creditsCharged",
       (1 / CASE WHEN (
@@ -372,11 +362,7 @@ const compactUsageEventBatch$ = command(
   async (
     { set },
     signal: AbortSignal,
-  ): Promise<
-    Omit<UsageEventCompactionStats, "durationMs"> & {
-      readonly maxGrainSourceRows: number;
-    }
-  > => {
+  ): Promise<Omit<UsageEventCompactionStats, "durationMs">> => {
     const db = set(writeDb$);
     const rawSeedLimit = USAGE_EVENT_COMPACTION_RAW_SEED_LIMIT;
     const lockWaitMs = 0;
@@ -458,7 +444,6 @@ const compactUsageEventBatch$ = command(
       rawSeedLimit,
       seededRawRows: compaction.seededRawRows,
       selectedGrains: compaction.selectedGrains,
-      maxGrainSourceRows: compaction.maxGrainSourceRows,
       probedRawRows: holdProbe.probedRawRows,
       billingErrorHeldRows: holdProbe.billingErrorHeldRows,
       billingErrorRowsDeleted: billingErrorDeletion.billingErrorRowsDeleted,
@@ -477,49 +462,12 @@ const compactUsageEventBatch$ = command(
 export const compactUsageEvents$ = command(
   async ({ set }, signal: AbortSignal): Promise<UsageEventCompactionStats> => {
     const startedAt = performance.now();
-    const { maxGrainSourceRows, ...batch } = await set(
-      compactUsageEventBatch$,
-      signal,
-    );
+    const batch = await set(compactUsageEventBatch$, signal);
 
     const stats = {
       ...batch,
       durationMs: Math.round(performance.now() - startedAt),
     };
-    const logicalInputRows = stats.rawRowsDeleted + stats.hourlyRowsDeleted;
-    // The batch has committed; telemetry failure cannot make its response
-    // ambiguous. Cancellation still propagates via safeSync.
-    safeSync(() => {
-      recordBillingOperationTimings([
-        {
-          actionType: "api_billing_usage_compaction_batch",
-          durationMs: stats.durationMs,
-          success: true,
-          dimensions: {
-            raw_seed_limit: stats.rawSeedLimit,
-            seeded_raw_rows: stats.seededRawRows,
-            selected_grains: stats.selectedGrains,
-            raw_rows_deleted: stats.rawRowsDeleted,
-            hourly_rows_deleted: stats.hourlyRowsDeleted,
-            hourly_rows_inserted: stats.hourlyRowsInserted,
-            billing_error_held_rows: stats.billingErrorHeldRows,
-            billing_error_rows_deleted: stats.billingErrorRowsDeleted,
-            logical_input_rows: logicalInputRows,
-            max_grain_source_rows: maxGrainSourceRows,
-            logical_compression_ratio:
-              stats.hourlyRowsInserted === 0
-                ? null
-                : logicalInputRows / stats.hourlyRowsInserted,
-            has_more: stats.hasMore,
-          },
-        },
-        {
-          actionType: "api_billing_usage_compaction_lock_wait",
-          durationMs: stats.lockWaitMs,
-          success: true,
-        },
-      ]);
-    });
     return stats;
   },
 );

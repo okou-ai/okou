@@ -335,7 +335,7 @@ const materializeActiveInputPrompt$ = command(
       explicit: projection.primaryTemplate,
       explicitTemplates: projection.templates,
       includeManagedImageInstructions: disabledImageGeneration === undefined,
-    }).prompt;
+    });
     const prompt = integration ? integration.prompt : projection.agentPrompt;
     const fromEmail = integration && "emailSource" in integration;
     const integrationContext = fromEmail

@@ -22,11 +22,10 @@ import { and, eq } from "drizzle-orm";
 import type { infer as zInfer } from "zod";
 import { badRequestMessage, notFound } from "../../lib/error";
 import { logger } from "../../lib/log";
-import { now, nowDate } from "../../lib/time";
+import { nowDate } from "../../lib/time";
 import type { SandboxAuth } from "../../types/auth";
 import { db$, writeDb$ } from "../external/db";
 import { publishDesktopShellAuthorizationChangedSafely$ } from "../external/realtime";
-import { recordSandboxOperation } from "../external/sandbox-op-log";
 import { recordRunCompletionSnapshot } from "./run-context-snapshot.service";
 import { tapError } from "../utils";
 import { expireRunTimeBudgetInput$ } from "./active-input-delivery.service";
@@ -675,7 +674,6 @@ function recordWebhookCompletionSnapshot(
   );
 }
 
-/** Record terminal-transition metrics. */
 function recordCompletionCommitOutcome(
   input: CompleteAgentRunInput,
   commit: ReleasedCompletionCommit,
@@ -683,14 +681,6 @@ function recordCompletionCommitOutcome(
   if (!commit.transitioned) {
     return;
   }
-  recordSandboxOperation({
-    sandboxType: "runner",
-    actionType: "run_terminal_transition_committed",
-    durationMs: 0,
-    success: true,
-    runId: input.body.runId,
-    timestamp: new Date(now()).toISOString(),
-  });
   logAgentRunCompletionOutcome(input, commit);
 }
 
