@@ -1,19 +1,13 @@
 import { createHash, randomUUID } from "node:crypto";
-import { connectorCatalogContract } from "@okouai/api-contracts/contracts/connector-catalog";
 import { healthContract } from "@okouai/api-contracts/contracts/health";
-import { http, HttpResponse } from "msw";
 import { describe, expect, it } from "vitest";
 
-import { mockEnv, mockOptionalEnv } from "../lib/env";
+import { mockEnv } from "../lib/env";
 import webClientCompatibility from "../lib/web-client-compatibility.json";
-import { server } from "../mocks/server";
-import { flushWaitUntilForTest } from "../signals/context/wait-until";
 import { createRouteMocks } from "../signals/routes/__tests__/helpers/route-test";
 import { chatThreadCreateRoutes } from "../signals/routes/chat-threads-create";
-import { connectorCatalogRoutes } from "../signals/routes/connector-catalog";
 import { featureSwitchesRoutes } from "../signals/routes/feature-switches";
 import { healthRoutes } from "../signals/routes/health";
-import { createDeferredPromise } from "../signals/utils";
 import { accept, testContext } from "./test-context";
 import { setupApp, setupRawAppRequest } from "./test-helpers";
 
@@ -32,63 +26,6 @@ function requirePreviewBypass(): string {
 }
 
 describe("createApp", () => {
-  it("serves concurrent Vercel requests while warming the active Run catalog snapshot once", async () => {
-    const endpoint = `https://${randomUUID()}.r2.example.com`;
-    const bucket = `catalog-warmup-${randomUUID()}`;
-    mockEnv("S3_ENDPOINT", endpoint);
-    mockEnv("S3_FORCE_PATH_STYLE", "true");
-    mockEnv("R2_USER_STORAGES_BUCKET_NAME", bucket);
-    mockOptionalEnv("VERCEL_REGION", "iad1");
-    context.mocks.s3.useRealGetObject.mockReturnValue(true);
-    const started = createDeferredPromise<void>(context.signal);
-    const release = createDeferredPromise<void>(context.signal);
-    const requestedPaths: string[] = [];
-    server.use(
-      http.get(`${endpoint}/*`, async ({ request }) => {
-        requestedPaths.push(
-          new URL(request.url).pathname
-            .split("/")
-            .map((segment) => {
-              return decodeURIComponent(segment);
-            })
-            .join("/"),
-        );
-        started.resolve();
-        await release.promise;
-        return HttpResponse.xml(
-          "<Error><Code>NoSuchKey</Code><Message>The specified key does not exist.</Message></Error>",
-          { status: 404 },
-        );
-      }),
-    );
-
-    const responses = await Promise.all([checkHealth({}), checkHealth({})]);
-    await started.promise;
-    const duringWarmup = await checkHealth({});
-    release.resolve();
-    await flushWaitUntilForTest();
-
-    for (const response of [...responses, duringWarmup]) {
-      expect(response.body).toMatchObject({ status: "ok" });
-    }
-    createRouteMocks(context).clerk.session(
-      `user_${randomUUID()}`,
-      `org_${randomUUID()}`,
-    );
-    const catalog = setupApp({ context, routes: connectorCatalogRoutes })(
-      connectorCatalogContract,
-    );
-    const headers = { authorization: "Bearer clerk-session" };
-    const { body } = await accept(catalog.release({ headers }), [200]);
-    if (!body.catalog) {
-      throw new Error("Missing active catalog");
-    }
-    const { schemaVersion, catalogDigest } = body.catalog;
-    expect(requestedPaths).toStrictEqual([
-      `/${bucket}/connectors/v${schemaVersion}/run-snapshots/v1/${catalogDigest}.json.gz`,
-    ]);
-  });
-
   describe("not found", () => {
     it("app-factory-001 redirects /sign-in?redirect_url=https%3A%2F%2Fwww.okou.ai%2Fconnect to the configured app origin", async () => {
       mockEnv("APP_URL", "https://pr-123-app.vm6.ai");
@@ -123,7 +60,7 @@ describe("createApp", () => {
   });
 
   describe("preview automation bypass", () => {
-    it("app-factory-007 rejects preview requests without the Vercel bypass header or cookie", async () => {
+    it("app-factory-007 rejects preview requests without the automation bypass header or cookie", async () => {
       const secret = requirePreviewBypass();
       const request = setupRawAppRequest({ context, routes: healthRoutes });
 
@@ -142,7 +79,7 @@ describe("createApp", () => {
       });
     });
 
-    it("app-factory-013 allows preview requests from https://pr-20640-app.omby.ai with the matching Vercel bypass header", async () => {
+    it("app-factory-013 allows preview requests from https://pr-20640-app.omby.ai with the matching automation bypass header", async () => {
       const secret = requirePreviewBypass();
       const origin = "https://pr-20640-app.omby.ai";
 
@@ -237,7 +174,7 @@ describe("createApp", () => {
 
   describe("web client compatibility", () => {
     it.each(["/api/feature-switches", "/api/feature-switches/enabled"])(
-      "app-factory-034 force-upgrades App 0.1331.1 before matching %s",
+      "app-factory-034 force-upgrades App 0.1337.0 before matching %s",
       async (path) => {
         const request = setupRawAppRequest({
           context,
@@ -246,7 +183,7 @@ describe("createApp", () => {
 
         const response = await request(path, {
           method: "GET",
-          headers: { "x-client-type": "App", "x-client-version": "0.1331.1" },
+          headers: { "x-client-type": "App", "x-client-version": "0.1337.0" },
         });
 
         expect(response.status).toBe(426);
@@ -256,22 +193,6 @@ describe("createApp", () => {
         });
       },
     );
-
-    it("refreshes a supported Web tab with a cached pre-cutover Context selection", async () => {
-      const request = setupRawAppRequest({
-        context,
-        routes: featureSwitchesRoutes,
-      });
-      const response = await request("/api/node-tunnel/sandbox/context", {
-        method: "POST",
-        headers: {
-          "x-client-type": "App",
-          "x-client-version": webClientCompatibility.minimumSupportedVersion,
-        },
-      });
-      expect(response.status).toBe(426);
-      expect(response.headers.get("cache-control")).toBe("no-store");
-    });
 
     it("app-factory-039 allows the minimum supported App version", async () => {
       await expect(

@@ -15,9 +15,3 @@ export const brandName$ = computed<BrandName>(() => {
 export const assistantName$ = computed<AssistantName>(() => {
   return ASSISTANT_NAME;
 });
-
-// Computer Use currently follows the public assistant identity. Keep the
-// domain-specific signal name for its existing consumers.
-export const computerUseProductName$ = computed<AssistantName>((get) => {
-  return get(assistantName$);
-});

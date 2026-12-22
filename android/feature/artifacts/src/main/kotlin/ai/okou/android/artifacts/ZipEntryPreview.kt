@@ -35,7 +35,7 @@ sealed interface ZipEntryPrepared {
             }
 }
 
-val ZipArchiveEntry.previewPlaceholder: ZipEntryPrepared
+internal val ZipArchiveEntry.previewPlaceholder: ZipEntryPrepared
     get() =
         when {
             isEncrypted -> ZipEntryPrepared.Encrypted

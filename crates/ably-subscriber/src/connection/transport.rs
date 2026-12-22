@@ -261,7 +261,17 @@ pub(super) async fn connect_pending(
     close_timeout: Duration,
     close_tracker: TransportCloseTracker,
 ) -> Result<PendingWsTransport, Error> {
+    #[cfg(not(target_os = "android"))]
     let (ws, _resp) = tokio_tungstenite::connect_async_with_config(url, None, true).await?;
+    // Android exposes system trust through the JVM, not a Unix CA bundle.
+    #[cfg(target_os = "android")]
+    let (ws, _resp) = {
+        use rustls_platform_verifier::ConfigVerifierExt;
+        let tls = rustls::ClientConfig::with_platform_verifier()
+            .map_err(|err| tungstenite::Error::Io(std::io::Error::other(err)))?;
+        let connector = tokio_tungstenite::Connector::Rustls(Arc::new(tls));
+        tokio_tungstenite::connect_async_tls_with_config(url, None, true, Some(connector)).await?
+    };
     let tcp = ws.get_ref().get_ref();
     let local_addr = tcp.local_addr().ok();
     let peer_addr = tcp.peer_addr().ok();

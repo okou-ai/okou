@@ -1,5 +1,50 @@
 # Changelog
 
+## [1.19.0](https://github.com/okou-ai/okou/compare/app-worker-v1.18.11...app-worker-v1.19.0) (2026-12-22)
+
+
+### Features
+
+* **platform:** sweep a grey okou mark while the app boots ([#58399](https://github.com/okou-ai/okou/issues/58399)) ([0fc7340](https://github.com/okou-ai/okou/commit/0fc7340e649fc9d400bbe89285540827c7bd557c))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.93.0
+    * @okouai/core bumped to 8.1017.1
+
+## [1.18.11](https://github.com/okou-ai/okou/compare/app-worker-v1.18.10...app-worker-v1.18.11) (2026-12-22)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.92.0
+    * @okouai/core bumped to 8.1017.0
+
+## [1.18.10](https://github.com/okou-ai/okou/compare/app-worker-v1.18.9...app-worker-v1.18.10) (2026-12-21)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.91.1
+    * @okouai/core bumped to 8.1016.1
+
+## [1.18.9](https://github.com/okou-ai/okou/compare/app-worker-v1.18.8...app-worker-v1.18.9) (2026-12-21)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.91.0
+    * @okouai/core bumped to 8.1016.0
+
 ## [1.18.8](https://github.com/okou-ai/okou/compare/app-worker-v1.18.7...app-worker-v1.18.8) (2026-12-21)
 
 

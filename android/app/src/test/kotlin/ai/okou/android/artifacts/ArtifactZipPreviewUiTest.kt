@@ -5,10 +5,7 @@ import ai.okou.android.CHAT_PERSONAL
 import ai.okou.android.ChatListApiFixture
 import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.OkouTheme
-import ai.okou.android.R
 import ai.okou.android.TestOkouApplication
-import ai.okou.android.chat.LocalFilePreviewItem
-import ai.okou.android.chat.LocalFilePreviewKind
 import ai.okou.android.chat.LocalFileViewer
 import ai.okou.android.core.media.R as MediaR
 import ai.okou.android.core.ui.R as UiR
@@ -349,7 +346,7 @@ class ArtifactZipPreviewUiTest {
 
             // Swipe left to encrypted entry.
             compose.onNodeWithTag("artifact_preview").performTouchInput { swipeLeft() }
-            waitText(str(R.string.artifact_zip_entry_encrypted))
+            waitText(str(ArtifactsR.string.artifact_zip_entry_encrypted))
 
             // Swipe left to unsupported binary entry.
             compose.onNodeWithTag("artifact_preview").performTouchInput { swipeLeft() }
@@ -403,7 +400,7 @@ class ArtifactZipPreviewUiTest {
             waitText("Deepest content!")
             assertEquals(3, model.previewStore.overlays.zipEntryStack.size)
 
-            val backToArchive = str(R.string.artifact_zip_back)
+            val backToArchive = str(ArtifactsR.string.artifact_zip_back)
             compose.onNodeWithContentDescription(backToArchive).performClick()
             compose.waitUntil(5_000) { model.previewStore.overlays.zipEntryStack.size == 2 }
             waitText("deep.txt")
@@ -445,7 +442,7 @@ class ArtifactZipPreviewUiTest {
             // Start on encrypted entry ("locked.txt" sorts before "open.txt") -> More/Export
             // hidden.
             openEntry("locked.txt")
-            waitText(str(R.string.artifact_zip_entry_encrypted))
+            waitText(str(ArtifactsR.string.artifact_zip_entry_encrypted))
             toolbarMore().assertDoesNotExist()
 
             // Swipe left to plain entry ("open.txt") -> More menu exposes Save & Share, never Copy
@@ -456,6 +453,32 @@ class ArtifactZipPreviewUiTest {
             waitText(str(MediaR.string.artifact_save))
             compose.onNodeWithText(str(MediaR.string.artifact_share_file)).assertIsDisplayed()
             compose.onNodeWithText(str(ArtifactsR.string.artifact_copy_link)).assertDoesNotExist()
+        }
+    }
+
+    @Test
+    fun hidesExportForAnExternalOnlyEntryMarkedEncryptedInTheLocalHeader() {
+        val archive = buildZipBytes(listOf("locked.docx" to byteArrayOf(1)))
+        archive[6] = (archive[6].toInt() or 1).toByte()
+        mountZipArtifact(archive) { _, _ ->
+            waitTag("artifact_zip_all_encrypted_notice")
+            openEntry("locked.docx")
+            waitText(str(ArtifactsR.string.artifact_zip_entry_encrypted))
+            toolbarMore().assertDoesNotExist()
+            compose.onNodeWithTag("artifact_open_with_button").assertDoesNotExist()
+        }
+    }
+
+    @Test
+    fun hidesExportWhenReadingRevealsEncryptionAfterIndexing() {
+        val archive = buildZipBytes(listOf("locked.txt" to byteArrayOf(1)))
+        mountZipArtifact(archive) { model, id ->
+            val indexed = model.observePreview(id).value?.content as ArtifactContent.Zip
+            archive[6] = (archive[6].toInt() or 1).toByte()
+            indexed.file.writeBytes(archive)
+            openEntry("locked.txt")
+            waitText(str(ArtifactsR.string.artifact_zip_entry_encrypted))
+            toolbarMore().assertDoesNotExist()
         }
     }
 
@@ -573,7 +596,7 @@ class ArtifactZipPreviewUiTest {
         openEntry("inside.txt")
         waitText("Local nested text")
 
-        val backToArchive = str(R.string.artifact_zip_back)
+        val backToArchive = str(ArtifactsR.string.artifact_zip_back)
         fun backToDirectory(filename: String, rowTag: String) {
             compose.runWithManualClock {
                 compose.onNodeWithContentDescription(backToArchive).performClick()

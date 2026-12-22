@@ -2,7 +2,9 @@ package ai.okou.android.chat
 
 import ai.okou.android.TestOkouApplication
 import ai.okou.android.artifacts.ArtifactDocumentFormat
+import ai.okou.android.artifacts.LocalFilePreviewKind
 import ai.okou.android.artifacts.artifactDocumentFormat
+import ai.okou.android.artifacts.localFilePreviewKind
 import android.content.pm.ProviderInfo
 import android.database.Cursor
 import android.database.MatrixCursor

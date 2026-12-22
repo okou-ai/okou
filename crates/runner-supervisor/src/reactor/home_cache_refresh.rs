@@ -33,7 +33,12 @@ struct RefreshContext {
 struct RefreshWork {
     change: HomeCacheChange,
     retry_only_keys: BTreeSet<String>,
-    full_inventory: bool,
+    full_inventory: Option<FullInventory>,
+}
+
+enum FullInventory {
+    Scan,
+    StartupRecheck,
 }
 
 struct RefreshResult {
@@ -214,7 +219,7 @@ impl HomeCacheRefresh {
         let work = RefreshWork {
             change,
             retry_only_keys,
-            full_inventory: self.full_refresh_in_flight,
+            full_inventory: self.full_refresh_in_flight.then_some(FullInventory::Scan),
         };
         self.task = Some(tokio::spawn(
             async move { refresh(&context, token, work).await }.in_current_span(),
@@ -301,7 +306,7 @@ impl HomeCacheRefresh {
             RefreshWork {
                 change,
                 retry_only_keys: BTreeSet::new(),
-                full_inventory,
+                full_inventory: full_inventory.then_some(FullInventory::StartupRecheck),
             },
         )
         .await;
@@ -331,11 +336,20 @@ async fn refresh(
         full_inventory,
     } = work;
     let profiles = profile_home_sizes(&context.profiles);
-    let (outcome, busy_keys) = match &context.cache {
-        Some(cache) if full_inventory => {
-            let inventory = cache
-                .home_cache_inventory_after_change(&profiles, &change.dirty_cache_keys)
-                .await;
+    let (outcome, busy_keys) = match (&context.cache, full_inventory) {
+        (Some(cache), Some(pass)) => {
+            let inventory = match pass {
+                FullInventory::Scan => {
+                    cache
+                        .home_cache_inventory_after_change(&profiles, &change.dirty_cache_keys)
+                        .await
+                }
+                FullInventory::StartupRecheck => {
+                    cache
+                        .recheck_initial_home_cache_inventory(&profiles, &change.dirty_cache_keys)
+                        .await
+                }
+            };
             let mut busy_keys = inventory.locked_keys.clone();
             if inventory.incomplete {
                 // No full result will commit. Keep known observations owned
@@ -347,7 +361,7 @@ async fn refresh(
                 busy_keys,
             )
         }
-        Some(cache) => {
+        (Some(cache), None) => {
             let mut updates = cache
                 .revalidate_home_cache_keys(&profiles, &change.dirty_cache_keys)
                 .await;
@@ -364,7 +378,7 @@ async fn refresh(
                 busy_keys,
             )
         }
-        None => (
+        (None, _) => (
             context
                 .snapshot
                 .finish_home_cache_refresh(token, HomeCacheInventory::default()),

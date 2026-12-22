@@ -8,7 +8,6 @@ import {
   type AuthorizationWindowRequest,
 } from "./authorization-window.ts";
 import { command, computed, state } from "ccstate";
-import { delay } from "signal-timers";
 import { toast } from "@okouai/ui/components/ui/sonner";
 
 import { accept } from "../../../lib/accept.ts";
@@ -320,30 +319,6 @@ export function matchesConnectorSearch(
 ): boolean {
   const needle = search.trim().toLowerCase();
   return !needle || matchesAnyText(needle, [connector.label, connector.slug]);
-}
-
-/**
- * Directory search. Widens `matchesConnectorSearch` to the description and the
- * catalog tags, so intent words ("email", "chat", "crm") reach the connectors
- * that serve them even when the product name shares no letters with the query.
- */
-export function matchesConnectorDirectorySearch(
-  search: string,
-  connector: Pick<
-    PlatformConnectorCatalogStatusItem,
-    "slug" | "label" | "description" | "tags"
-  >,
-): boolean {
-  const needle = search.trim().toLowerCase();
-  return (
-    !needle ||
-    matchesAnyText(needle, [
-      connector.label,
-      connector.slug,
-      connector.description,
-      ...connector.tags,
-    ])
-  );
 }
 
 // ---------------------------------------------------------------------------
@@ -925,7 +900,7 @@ function secondsToMilliseconds(value: number): number {
 // OAuth device authorization flow state
 // ---------------------------------------------------------------------------
 
-const OAUTH_DEVICE_AUTH_MIN_POLL_INTERVAL_MS = IN_VITEST ? 10 : 1000;
+const OAUTH_DEVICE_AUTH_MIN_POLL_INTERVAL_MS = 1000;
 
 type DeviceAuthParams = GrantParams & {
   readonly startOptions?: ConnectorDeviceAuthStartOptions;
@@ -1141,9 +1116,7 @@ export const connectBuiltinConnectorOAuthDeviceAuth$ = command(
           secondsToMilliseconds(result.interval),
           OAUTH_DEVICE_AUTH_MIN_POLL_INTERVAL_MS,
         );
-        await delay(Math.min(interval, remaining), { signal: loopSignal });
-        loopSignal.throwIfAborted();
-        return false;
+        return { nextIntervalMs: Math.min(interval, remaining) };
       },
       0,
       signal,

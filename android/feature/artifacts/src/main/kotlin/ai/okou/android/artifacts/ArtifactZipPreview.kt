@@ -73,7 +73,7 @@ fun zipArchiveSummaryText(index: ZipArchiveIndex): String {
 }
 
 @DrawableRes
-fun ZipArchiveEntry.iconRes(): Int =
+internal fun ZipArchiveEntry.iconRes(): Int =
     if (isEncrypted) {
         R.drawable.ic_lock
     } else {
@@ -90,7 +90,7 @@ fun ZipArchiveEntry.iconRes(): Int =
     }
 
 @StringRes
-fun ZipArchiveEntry.typeLabelRes(): Int =
+private fun ZipArchiveEntry.typeLabelRes(): Int =
     if (isEncrypted) {
         R.string.artifact_zip_encrypted_label
     } else {
@@ -107,7 +107,7 @@ fun ZipArchiveEntry.typeLabelRes(): Int =
     }
 
 @Composable
-fun zipEntrySubtitle(entry: ZipArchiveEntry): String {
+internal fun zipEntrySubtitle(entry: ZipArchiveEntry): String {
     val sizeLabel = Formatter.formatShortFileSize(LocalContext.current, entry.uncompressedSize)
     return stringResource(
         UiR.string.artifact_metadata,

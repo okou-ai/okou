@@ -2,7 +2,6 @@ import { GrantDurationSelect } from "../components/permission-grant-duration-sel
 import { accessDurations } from "@okouai/api-contracts/validators/computer-access";
 import { allowDurationMenuLabel } from "../computer-access-duration.ts";
 import type { remoteApprovalScope } from "@okouai/api-contracts/validators/remote-device-approval";
-import { computersEnabled$ } from "../../signals/computers.ts";
 import {
   serviceGroupLabel,
   serviceLabel,
@@ -394,7 +393,6 @@ export function RemoteDeviceApprovalCard({
   readonly onCancel?: () => void;
   readonly presentation?: "inline" | "dialog";
 }) {
-  const sidebar = useLastResolved(computersEnabled$);
   const monitor = useSet(mountRemoteHostStatus$);
   const load = useLoadable(signals.status$);
   const lastStatus = useLastResolved(signals.status$);
@@ -426,7 +424,7 @@ export function RemoteDeviceApprovalCard({
   );
   return (
     <>
-      {sidebar && <span hidden ref={monitor} />}
+      <span hidden ref={monitor} />
       <RemoteDeviceApprovalLayout
         presentation={presentation}
         title={title}

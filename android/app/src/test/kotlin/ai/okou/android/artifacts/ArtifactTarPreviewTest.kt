@@ -5,10 +5,7 @@ import ai.okou.android.CHAT_PERSONAL
 import ai.okou.android.ChatListApiFixture
 import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.OkouTheme
-import ai.okou.android.R
 import ai.okou.android.TestOkouApplication
-import ai.okou.android.chat.LocalFilePreviewItem
-import ai.okou.android.chat.LocalFilePreviewKind
 import ai.okou.android.chat.LocalFileViewer
 import ai.okou.android.core.media.R as MediaR
 import ai.okou.android.core.ui.R as UiR
@@ -302,7 +299,7 @@ class ArtifactTarPreviewTest {
             compose.onNodeWithText("hello.txt").performClick()
             compose.waitUntilExactlyOneExists(hasText("Inside ZIP inside TarGz"), 5_000)
 
-            val backToArchive = compose.activity.getString(R.string.artifact_zip_back)
+            val backToArchive = compose.activity.getString(ArtifactsR.string.artifact_zip_back)
             compose.onNodeWithContentDescription(backToArchive).performClick()
             compose.waitUntilExactlyOneExists(hasText("hello.txt"), 5_000)
             compose.onNodeWithContentDescription(backToArchive).performClick()
@@ -473,7 +470,7 @@ class ArtifactTarPreviewTest {
                     ),
                 ),
             )
-        val backToArchive = compose.activity.getString(R.string.artifact_zip_back)
+        val backToArchive = compose.activity.getString(ArtifactsR.string.artifact_zip_back)
 
         showLocalArchive(
             "local-outer-zip-nested",

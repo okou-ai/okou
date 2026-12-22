@@ -407,10 +407,6 @@ const invalidPaths = [
   ["no batch", "/mail/drafts/batch"],
   ["an empty batch ID", "/mail/drafts/batch?batch="],
   ["a malformed batch ID", "/mail/drafts/batch?batch=not-a-uuid"],
-  [
-    "an invalid UUID variant",
-    "/mail/drafts/batch?batch=a0000000-0000-4000-7000-000000000001",
-  ],
   ["a duplicate batch query", `${storedPath}&batch=${batchMailId(2)}`],
   ["an extra query", `${storedPath}&title=Second`],
   ["a fragment", `${storedPath}#not-allowed`],
@@ -456,27 +452,7 @@ test.each(invalidPaths)(
   },
 );
 
-test("With MailBatchSend disabled a direct batch link cannot expose review or send actions", async () => {
-  const id = batchMailId(1);
-  const mailbox = installBatchMailApi(context, [[id, batchGmailDraft(1)]]);
-
-  await setupPage({
-    context,
-    path: batchMailPath(context, [id], "Disabled batch"),
-    host: "app.okou.ai",
-    ...batchMailPageFixture(false),
-  });
-
-  await expect(screen.findByText(UNAVAILABLE)).resolves.toBeInTheDocument();
-  expect(screen.queryByTestId("mail-draft-batch-panel")).toBeNull();
-  expect(screen.queryByText("Proposal 1")).toBeNull();
-  expect(mailbox.reads).toStrictEqual([]);
-  expect(mailbox.reviews).toStrictEqual([]);
-  expect(mailbox.sends).toStrictEqual([]);
-  expect(mailbox.discards).toStrictEqual([]);
-});
-
-test("A customer who opts into batch mail can review a standalone batch URL", async () => {
+test("A customer can review a standalone batch URL", async () => {
   const id = batchMailId(1);
   const mailbox = installBatchMailApi(context, [[id, batchGmailDraft(1)]]);
 
@@ -484,7 +460,7 @@ test("A customer who opts into batch mail can review a standalone batch URL", as
     context,
     path: batchMailPath(context, [id], "Private review"),
     host: "app.okou.ai",
-    ...batchMailPageFixture(true, "customer-mail-user", "org_customer"),
+    ...batchMailPageFixture("customer-mail-user", "org_customer"),
   });
 
   const panel = await screen.findByTestId("mail-draft-batch-panel");
@@ -672,7 +648,7 @@ test("A confirmed per-row Discard keeps naming the email it removed", async () =
   const discarded = batchRow(panel, discardedId);
   expect(
     mailButton("Expand ana@example.com · Proposal 1", discarded),
-  ).toHaveAttribute("aria-disabled", "true");
+  ).toBeDisabled();
   expect(within(discarded).queryByText("(No subject)")).not.toBeInTheDocument();
   expect(mailbox.sends).toStrictEqual([]);
 });

@@ -83,4 +83,19 @@
         <item quantity="one">%1$d Zitat</item>
         <item quantity="other">%1$d Zitate</item>
     </plurals>
+    <string name="response_feedback_good">Gute Antwort</string>
+    <string name="response_feedback_bad">Schlechte Antwort</string>
+    <string name="response_feedback_title">Was könnte besser sein?</string>
+    <string name="response_feedback_reasons">Gründe (optional)</string>
+    <string name="response_feedback_formatting">Schlecht formatiert</string>
+    <string name="response_feedback_inaccurate">Falsches Ergebnis</string>
+    <string name="response_feedback_incomplete">Unvollständiger Inhalt</string>
+    <string name="response_feedback_instructions">Anweisungen nicht befolgt</string>
+    <string name="response_feedback_other">Sonstiges</string>
+    <string name="response_feedback_slow">Zu langsam oder hängt</string>
+    <string name="response_feedback_comment">Zusätzliches Feedback (optional)</string>
+    <string name="response_feedback_count">%1$d / %2$d</string>
+    <string name="response_feedback_submit">Feedback senden</string>
+    <string name="response_feedback_load_failed">Feedback konnte nicht geladen werden.</string>
+    <string name="response_feedback_save_failed">Feedback konnte nicht gespeichert werden.</string>
 </resources>

@@ -777,6 +777,7 @@ fn capture_dispatch_terminal_log_events_with_lifecycle(
         label,
         ExecTermination::Exited { exit_code: 0 },
         false,
+        "",
     )
 }
 
@@ -785,6 +786,7 @@ fn capture_dispatch_terminal_log_events_with_options(
     label: &str,
     termination: ExecTermination,
     host_cancel_requested: bool,
+    diagnostic: &str,
 ) -> (Vec<CapturedEvent>, ExecOperationResult) {
     let (result_tx, mut result_rx) = oneshot::channel();
     let (shared, _read_stream, _diagnostic) =
@@ -794,7 +796,7 @@ fn capture_dispatch_terminal_log_events_with_options(
         10,
         ExecCapturedOutput::Discarded,
         ExecCapturedOutput::Discarded,
-        "",
+        diagnostic,
     )
     .unwrap();
     let msg = RawMessage {
@@ -942,6 +944,7 @@ async fn dispatch_result_logs_host_requested_cancel_as_info() {
         "dispatch-host-cancelled-terminal-log",
         ExecTermination::Cancelled,
         true,
+        "",
     );
 
     assert_eq!(events.len(), 1, "captured events: {events:#?}");
@@ -950,6 +953,52 @@ async fn dispatch_result_logs_host_requested_cancel_as_info() {
     assert_terminal_log_field(&events[0], "host_cancel_requested", "true");
     assert_terminal_log_field(&events[0], "terminal_reason", "expected_cancel");
     assert_eq!(result.termination, ExecTermination::Cancelled);
+}
+
+#[tokio::test]
+async fn dispatch_result_keeps_oom_attribution_separate_from_cancellation() {
+    for (victim, requested, level, reason, classification) in [
+        (
+            TOOL_LEAF_VICTIM,
+            true,
+            Level::INFO,
+            "expected_cancel",
+            "contained_tool_oom",
+        ),
+        (
+            TOOL_LEAF_VICTIM,
+            false,
+            Level::WARN,
+            "notable",
+            "contained_tool_oom",
+        ),
+        (
+            AGENT_DOMAIN_VICTIM,
+            true,
+            Level::WARN,
+            "notable",
+            "agent_oom_kill",
+        ),
+    ] {
+        let diagnostic = oom_evidence_diagnostic_for(true, victim);
+        let (events, result) = capture_dispatch_terminal_log_events_with_options(
+            ExecOperationLifecycle::SupervisedStarted {
+                pid: 42,
+                control_nonce: None,
+            },
+            "guest-agent",
+            ExecTermination::Cancelled,
+            requested,
+            &diagnostic,
+        );
+
+        assert_eq!(result.termination, ExecTermination::Cancelled);
+        assert_eq!(result.diagnostic, diagnostic);
+        assert_eq!(events.len(), 1);
+        assert_eq!(events[0].level, level);
+        assert_terminal_log_field(&events[0], "terminal_reason", reason);
+        assert_terminal_log_field(&events[0], "oom_classification", classification);
+    }
 }
 
 #[tokio::test]
@@ -1358,6 +1407,13 @@ fn exec_terminal_log_severity_warns_for_expected_host_cancel_with_metadata() {
         },
         ExecTerminalLogContext {
             evidence_malformed: true,
+            ..clean_cancel
+        },
+        ExecTerminalLogContext {
+            evidence_has_proof: true,
+            classification: Some(
+                guest_contracts::oom_evidence::OomClassification::UnprovenContainment,
+            ),
             ..clean_cancel
         },
     ] {
@@ -1871,7 +1927,13 @@ fn contained_tool_oom_log_informs_on_every_exit_and_retains_independent_failures
             Level::WARN,
         ),
         (ExecTermination::TimedOut, false, "", Level::WARN),
-        (ExecTermination::Cancelled, false, "", Level::WARN),
+        (ExecTermination::Cancelled, false, "", Level::INFO),
+        (
+            ExecTermination::Cancelled,
+            false,
+            "disk failure\n",
+            Level::WARN,
+        ),
         (ExecTermination::StartFailed, false, "", Level::WARN),
         (ExecTermination::WaitFailed, false, "", Level::WARN),
     ] {
@@ -1898,6 +1960,8 @@ fn contained_tool_oom_log_informs_on_every_exit_and_retains_independent_failures
             "termination={termination:?}, overflow={overflow}, residual={residual}"
         );
         assert_terminal_log_field(&events[0], "oom_classification", "contained_tool_oom");
+        assert_terminal_log_field(&events[0], "oom_tools_kills", "1");
+        assert_terminal_log_field(&events[0], "oom_runtime_local_kills", "0");
         assert_terminal_log_field(&events[0], "oom_incidents", "1");
         assert_terminal_log_field(&events[0], "oom_kernel_events", "1");
         assert!(events[0].fields["operation_id"].contains(&evidence.operation_id));

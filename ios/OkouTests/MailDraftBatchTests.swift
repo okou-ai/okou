@@ -69,31 +69,13 @@ final class MailDraftBatchParsingTests: XCTestCase {
 final class MailDraftBatchTests: XCTestCase {
   private typealias Fixture = MailDraftBatchHTTPFixture
 
-  func testRegistryRechecksConfirmedFeatureAdmissionForLoadAndSend() async throws {
+  func testReviewMakesDraftsReadyForConfirmation() async throws {
     let fixture = Fixture()
     let scope = try setup(fixture)
     await scope.batch.send(ids: Fixture.ids)
     XCTAssertTrue(fixture.state.withLock { $0.requests.isEmpty }, "Unreviewed IDs cannot be sent")
-    try setEnabled(false, in: scope, revision: 2)
-    XCTAssertFalse(try scope.graph.get(scope.registry.mailBatchEnabled))
     await scope.batch.load()
-    await scope.batch.refresh()
-    await scope.batch.refresh(id: Fixture.ids[0])
-    await scope.batch.send(ids: Fixture.ids)
-    await scope.batch.discard(id: Fixture.ids[0])
-    XCTAssertTrue(fixture.state.withLock { $0.requests.isEmpty })
-    try setEnabled(true, in: scope, revision: 3)
-    await scope.batch.load()
-    XCTAssertTrue(try scope.graph.get(scope.registry.mailBatchEnabled))
     XCTAssertTrue(try scope.graph.get(scope.batch.items).allSatisfy(\.isReady))
-    try setEnabled(false, in: scope, revision: 4)
-    let reviewedRequests = fixture.state.withLock { $0.requests }
-    await scope.batch.refresh()
-    await scope.batch.refresh(id: Fixture.ids[0])
-    await scope.batch.send(ids: Fixture.ids)
-    await scope.batch.discard(id: Fixture.ids[0])
-    await scope.registry.refreshMailDrafts()
-    XCTAssertEqual(fixture.state.withLock { $0.requests }, reviewedRequests)
     XCTAssertTrue(fixture.state.withLock { $0.requests.allSatisfy { $0.httpMethod == "GET" } })
   }
 
@@ -277,17 +259,17 @@ final class MailDraftBatchTests: XCTestCase {
   }
 
   private func setup(
-    _ fixture: Fixture, didFail: @escaping @MainActor (Error) -> Void = { _ in }
+    _ fixture: Fixture, reviewedGmail: Bool = false,
+    didFail: @escaping @MainActor (Error) -> Void = { _ in }
   ) throws -> Scope {
     let graph = makeTestWorkspaceGraph()
     let sync = ChatSync(client: fixture.http.client)
     let commands = ChatCommands(client: fixture.http.client, sync: sync)
-    let switches = CCState.State(
-      WorkspaceFeatureSwitches.Confirmed(switches: try features(true), revision: 1))
-    let featureSwitches = Computed { try $0(switches) }
+    let switches = SidebarFeatureSwitches(enabled: reviewedGmail ? ["_googleOAuthRemediation"] : [])
     let registry = ApprovalCardRegistry(
       thread: thread(), commands: commands, sync: sync, graph: graph,
-      featureSwitches: featureSwitches, didFail: didFail, didContinue: {})
+      featureSwitches: Computed { _ in .init(switches: switches, revision: 1) },
+      didFail: didFail, didContinue: {})
     addTeardownBlock { @MainActor in
       registry.close()
       fixture.http.session.invalidateAndCancel()
@@ -296,7 +278,7 @@ final class MailDraftBatchTests: XCTestCase {
     let action = try XCTUnwrap(
       ChatMailDraftBatchAction(value: Fixture.link(), webURL: fixture.http.baseURL))
     return try Scope(
-      graph: graph, switches: switches, registry: registry,
+      graph: graph, registry: registry,
       batch: registry.mailDraftBatch(action, batch: Fixture.batch()))
   }
 }
@@ -315,19 +297,8 @@ extension MailDraftBatchTests {
 
   private struct Scope {
     let graph: CCState.Store
-    let switches: CCState.State<WorkspaceFeatureSwitches.Confirmed>
     let registry: ApprovalCardRegistry
     let batch: MailDraftBatchStore
-  }
-
-  private func features(_ enabled: Bool) throws -> SidebarFeatureSwitches {
-    SidebarFeatureSwitches(enabled: enabled ? ["mailBatchSend"] : [])
-  }
-
-  private func setEnabled(_ enabled: Bool, in scope: Scope, revision: Int) throws {
-    try scope.graph.set(
-      scope.switches,
-      WorkspaceFeatureSwitches.Confirmed(switches: try features(enabled), revision: revision))
   }
 
   private func thread() -> ChatThread {
@@ -339,10 +310,7 @@ extension MailDraftBatchTests {
 
 extension MailDraftBatchTests {
   private func reviewedScope(_ fixture: Fixture) throws -> Scope {
-    let scope = try setup(fixture)
-    let enabled = SidebarFeatureSwitches(enabled: ["mailBatchSend", "_googleOAuthRemediation"])
-    try scope.graph.set(scope.switches, .init(switches: enabled, revision: 2))
-    return scope
+    try setup(fixture, reviewedGmail: true)
   }
 
   private func prompt(

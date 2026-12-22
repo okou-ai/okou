@@ -127,7 +127,7 @@ credentials.
 
 | Service       | Operations                                                        | Example stream header                                                   |
 | ------------- | ----------------------------------------------------------------- | ----------------------------------------------------------------------- |
-| `svc:control` | `exec`, `fs`, `terminal`, `desktop`, `resources`, internal `meta` | `{"target":"svc:control","operation":"fs"}`                             |
+| `svc:control` | `exec`, `fs`, `terminal`, `desktop`, `resources`, `meta`, `chrome-profiles`, `chrome` | `{"target":"svc:control","operation":"fs"}`                             |
 | `svc:network` | `tcp`                                                             | `{"target":"svc:network","operation":"tcp","address":"127.0.0.1:8080"}` |
 
 Both sides use the existing framing and operation payloads. The Node checks
@@ -154,6 +154,26 @@ adds `remoteService=control|network`. Installed iOS versions that ignore the
 scope confirm device-wide access for the current recipient. Explicit denials
 and longer grants are retained. Device management surfaces expose Control,
 with Network available through the CLI and explicit requests.
+
+### Chrome operations
+
+Each Chrome session has a single signed Control operation. Web clients may
+only request `chrome-profiles`. Both operations use the effective agent grant,
+including its original deadline and revocation version. The API checks
+`okouChromeExtension` and `node.chrome.v1` on issue and renewal. A Desktop
+that has both system permissions advertises this capability after the
+bundled Node acknowledges the local Native Messaging listener. The Node
+closes active Chrome streams on ticket expiry even if the grant is longer.
+
+After `opened`, frames contain a four-byte big-endian length and UTF-8 JSON.
+The maximum request size is 64 KiB and the maximum reply size is 1 MiB.
+`chrome-profiles` sends one array of profile summaries and ends. A `chrome`
+stream starts with `tabs` for one profile or `bind` with its profile ID and
+either an opaque tab handle or a request for a new tab. Binding pins the
+stream to one connection generation. Further frames are method and parameter
+pairs with one outstanding request at a time. The extension reconstructs
+supported actions on that tab. Closing the stream releases the debugger
+without closing the tab. A reconnect requires a new binding.
 
 ## Session
 
@@ -345,8 +365,9 @@ byte (bit 0 AVC, bit 1 HEVC, bit 2 direct video). At least one video
 codec must be offered. Bits 3–4 select the capture ceiling. Zero preserves
 the automatic choice, 1 requests 1920 × 1080, 2 requests 2560 × 1440 and 3
 requests 3840 × 2160. Fit the source within both bounds without upscaling
-or changing the host display. Keep bits 5–7 zero. Changing the ceiling
-requires a fresh desktop stream.
+or changing the host display. Bit 5 opts into display switching only when
+`welcome.screenFeatures` includes `displaySwitch`. Keep bits 6–7 zero.
+Changing the ceiling requires a fresh desktop stream.
 
 The node replies with
 big-endian u16 width and height, u8 codec (1 AVC, 2 HEVC) and u8 local
@@ -378,8 +399,8 @@ opens the window for more pictures. The window holds one picture plus a
 minimum round trip of pictures at the current cadence, up to the six-picture
 limit. The host uses the selected iroh path's congestion window and excess
 round-trip time to adjust encoder bitrate and cadence after the next decode.
-Changing paths resets the latency baseline. Resolution stays fixed for the
-session.
+Changing paths resets the latency baseline. The codec and capture ceiling
+stay fixed for the session.
 
 The V3 host selects mode V on the private helper pipe. After the first
 picture, each G command permits one more encode of the latest raw frame.
@@ -402,6 +423,49 @@ Preserve button and key transitions in order.
 An iroh relay sees routing metadata, sizes and timing. View-only mode
 governs browser input and grants no authorization. Closing the stream
 closes the helper pipes. Loss of Mac screen permissions ends active capture.
+
+### Display switching
+
+A desktop grant lets the owner or current sharing recipient select one
+authorized display. Switching keeps the same session, grant and revocation
+checks. A Wayland portal offers only the sources approved for that session.
+Adding another source outside that grant requires reconnecting for consent.
+The portal grant supplies logical input coordinates. If the source changes
+pixel dimensions or its aspect ratio conflicts with the grant, the helper
+stops input and ends the stream. Reconnect to obtain a fresh mapping.
+Without bit 5 the initial geometry stays fixed and no extension packets
+or commands are sent.
+
+With bit 5 the host sends downstream kind 4 after the probe, after every
+selection and whenever the authorized display list or mapping changes.
+It contains the following big-endian fields, with no padding.
+
+| Field | Format | Meaning |
+| --- | --- | --- |
+| Epoch | u32 | Starts at 1. Increments on every selection or change to the active capture mapping. |
+| Selection | u32 | Number of SELECT commands processed, initially zero. |
+| Active | u32 | Active display ID or zero when paused. |
+| Capture size | u16, u16 | Encoded width and height within the negotiated ceiling, both zero when paused. |
+| Displays | 0–64 records of 9 bytes | Nonzero u32 ID, u16 logical width, u16 logical height, u8 primary flag (0 or 1). |
+
+Display IDs are unique within the stream and retired on removal. The
+payload length is 16 + 9 × the record count. A catalog-only update keeps
+the epoch, decoder, selection and input mapping intact. On loss of the
+active source, release held input and pause until an explicit selection,
+even when a single display remains.
+
+- Upstream command 4 (SELECT, u32 ID) requests a listed source. A target
+  that has disappeared leaves the previous source selected if still present.
+  Each request gets a fresh epoch, including stale requests. The viewer
+  stops input on selection and ignores superseded responses.
+- Upstream command 6 (READY, u32 epoch) follows retirement of the previous
+  decoder and its outstanding acknowledgements. Send it once for a new
+  active epoch after processing all pending selections. The host ignores
+  stale READY commands and gates capture and input until a matching READY.
+  This ordered boundary retires earlier frame credits and resets pacing.
+  The first picture must be a key frame with decoder parameters. Enable
+  input only after the replacement picture is displayed, retaining view-only
+  mode. Display packets do not consume picture credits.
 
 ### Clipboard
 
@@ -513,8 +577,11 @@ Revocation and explicit grant deadlines still end them. Reconnect with a fresh g
 after an uncertain outcome.
 
 Frames use a big-endian u32 length and at most
-64 KiB of UTF-8 JSON with a `type` discriminator. Send `list` for `ids`,
-`create` for a new controlling view or `attach` with an `id` to watch.
+64 KiB of UTF-8 JSON with a `type` discriminator. Send `list` for `ids`
+and optional `titles`. The first `list` subscribes this stream until it closes.
+The node pushes the latest full list on creation, removal and OSC title changes.
+Another `list` requests a fresh snapshot without adding a subscription.
+Send `create` for a new controlling view or `attach` with an `id` to watch.
 The host atomically subscribes and sends `snapshot` (id, cols, rows),
 base64 `output` frames (data) for the current screen, then `control`
 (control boolean) and live output. The current view may `take` control.

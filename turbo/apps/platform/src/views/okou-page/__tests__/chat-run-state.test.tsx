@@ -106,8 +106,8 @@ test("chat-run-state-004 tracks the same checklist through local send, queue, cl
   await screen.findByText("Thinking...");
   expect(screen.getAllByText(text)).toHaveLength(1);
   gate.resolve();
-  await findButton("queue...");
-  expect(screen.getByText("Waiting in")).toBeVisible();
+  await findButton("View usage");
+  expect(screen.getByText("Waiting for an Okou Computer")).toBeVisible();
   const editor = screen.getByRole("textbox", { name: "Message" });
   await fill(editor, "Another question");
   await findEnabledButton("Send");
@@ -127,7 +127,7 @@ test("chat-run-state-004 tracks the same checklist through local send, queue, cl
   publishRunUpdate();
   await findEnabledButton("Stop");
   expect(screen.getByText("Thinking...")).toBeVisible();
-  expect(queryButton("queue...")).toBeNull();
+  expect(queryButton("View usage")).toBeNull();
   events.push({
     ...assistantEvent({
       id: "summary",

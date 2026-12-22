@@ -33,20 +33,11 @@ export const createdOrganizationsCount$ = computed(async (get) => {
 });
 
 /**
- * Current user's role in their org.
- * Defaults to "member" if org is not available.
- */
-const orgRole$ = computed(async (get) => {
-  const org = await get(org$);
-  return org?.role ?? "member";
-});
-
-/**
  * Whether the current user is an admin of their org.
  */
 export const isOrgAdmin$ = computed(async (get) => {
-  const role = await get(orgRole$);
-  return role === "admin";
+  const org = await get(org$);
+  return org?.role === "admin";
 });
 
 /**

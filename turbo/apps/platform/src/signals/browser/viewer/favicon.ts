@@ -24,7 +24,7 @@ export async function readFavicon(
     "Runtime.evaluate",
     { expression, returnByValue: true, timeout: 1000 },
     sessionId,
-    release,
+    { late: release, phase: "favicon" },
   );
   release(result);
   const value: unknown = isRecord(result.result) ? result.result.value : null;

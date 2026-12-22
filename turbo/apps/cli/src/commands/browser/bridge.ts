@@ -32,10 +32,27 @@ async function readPort(pipe: Readable): Promise<number> {
   }
 }
 
-export async function launchBrowserBridge() {
+export async function launchBrowserBridge(chrome?: {
+  connectionId: string;
+  profileId: string;
+  tab: string;
+  key: string;
+}) {
+  const entry = process.argv[1];
+  if (chrome && !entry) throw new Error("CLI entry point missing");
   const task = await launchGuestTask(
-    "/usr/local/bin/runner-rpc-client",
-    ["browser-bridge", "--ready-fd", "4"],
+    chrome ? process.execPath : "/usr/local/bin/runner-rpc-client",
+    chrome && entry
+      ? [
+          entry,
+          "browser",
+          "__chrome",
+          chrome.connectionId,
+          chrome.profileId,
+          chrome.tab,
+          chrome.key,
+        ]
+      : ["browser-bridge", "--ready-fd", "4"],
     {
       stdin: "ignore",
       stdout: "ignore",
@@ -48,12 +65,18 @@ export async function launchBrowserBridge() {
     if (!task.ready) throw new Error("Missing Browser bridge readiness pipe");
     const port = await readPort(task.ready);
     return {
-      endpoint: `ws://127.0.0.1:${port}/devtools/browser`,
+      endpoint:
+        `ws://127.0.0.1:${port}/devtools/browser` +
+        (chrome ? "/" + chrome.key : ""),
       detach: task.detach,
       stop: task.stop,
     };
   } catch {
     await task.stop();
-    throw new Error("Could not start the managed Browser bridge");
+    throw new Error(
+      chrome
+        ? "Could not attach Chrome. Check Desktop, Control, profile and tab availability."
+        : "Could not start the managed Browser bridge",
+    );
   }
 }

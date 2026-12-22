@@ -38,6 +38,10 @@ impl HomeImageLease {
                             super::super::io_context::with_path(error, "revoke_commit", &metadata)
                         })?;
                         entry
+                            .inner
+                            .checkout_revocations
+                            .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                        entry
                             .unused_selection
                             .store(false, std::sync::atomic::Ordering::Relaxed);
                         Ok(())

@@ -77,9 +77,7 @@ import ai.okou.android.releaseLatches
 import ai.okou.android.remotedevices.RemoteDeviceDuration
 import ai.okou.android.settings.DefaultModelPreferenceUpdate
 import ai.okou.android.settings.DefaultModelStore
-import ai.okou.android.settings.EffectiveFeatureSwitches
 import ai.okou.android.settings.EnabledFeatureSwitches
-import ai.okou.android.settings.LabFeatureSwitchCatalog
 import ai.okou.android.settings.ModelUsageRange
 import ai.okou.android.testAuthenticationState
 import ai.okou.android.testImageContext
@@ -184,17 +182,13 @@ abstract class SessionModelTestFixture {
         ) = canonical.usageMembers(range, timezone)
 
         var readFeatureSwitches: suspend () -> EnabledFeatureSwitches = canonical::featureSwitches
-        var readLabFeatureSwitches: suspend () -> LabFeatureSwitchCatalog =
-            canonical::labFeatureSwitches
-        var writeFeatureSwitches: suspend (Map<String, Boolean>) -> EffectiveFeatureSwitches =
-            canonical::updateFeatureSwitches
 
         override suspend fun featureSwitches() = readFeatureSwitches()
 
-        override suspend fun labFeatureSwitches() = readLabFeatureSwitches()
+        override suspend fun labFeatureSwitches() = canonical.labFeatureSwitches()
 
         override suspend fun updateFeatureSwitches(switches: Map<String, Boolean>) =
-            writeFeatureSwitches(switches)
+            canonical.updateFeatureSwitches(switches)
 
         override suspend fun resetFeatureSwitches() = canonical.resetFeatureSwitches()
 
@@ -1018,6 +1012,8 @@ class SessionWorkspaceIntegrationTest : SessionModelTestFixture() {
                 listOf(RemoteDeviceDirectoryEntry(deviceId, "Desktop", accessAllowed, null)),
             )
 
+        override suspend fun hostPresence(hostId: String) = error("Unexpected host $hostId")
+
         override suspend fun approveRemoteConnection(
             threadId: String,
             deviceId: String,
@@ -1072,6 +1068,7 @@ class SessionWorkspaceIntegrationTest : SessionModelTestFixture() {
                             Organization(
                                 id = "org-a",
                                 name = "Workspace A",
+                                tier = "pro",
                                 role = orgARole,
                                 computerLimit = orgAComputerLimit,
                             )
@@ -1155,6 +1152,7 @@ class SessionWorkspaceIntegrationTest : SessionModelTestFixture() {
                 Organization(
                     id = "org-a",
                     name = "Stale Workspace A",
+                    tier = "pro",
                     role = OrganizationRole.ADMIN,
                     computerLimit = 99L,
                 ),

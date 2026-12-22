@@ -101,7 +101,7 @@ function DeviceList({ review }: { review: BatchReview }) {
   return (
     <>
       {" "}
-      {data?.enabled &&
+      {data &&
         ids.map((id) => {
           const entries = data.rows.filter((row) => {
             return row.item.deviceId === id;
@@ -256,7 +256,7 @@ export function RemoteBatchContent({
       </div>
       <Dialog>
         <DialogTrigger
-          disabled={data?.enabled !== true}
+          disabled={!data}
           render={<Button size="sm" variant="neutral" />}
         >
           {ready

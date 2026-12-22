@@ -2,6 +2,8 @@ package ai.okou.android.chat
 
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.isWorkspaceSessionFailure
+import ai.okou.android.api.readWithBoundedRetry
+import ai.okou.android.api.targetUnavailable
 import java.util.Locale
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.currentCoroutineContext
@@ -73,9 +75,7 @@ internal constructor(
 
     internal fun onChatChanges(changes: ChatChanges) {
         if (retired || !changes.resync) return
-        for (key in jobs.visibleKeys) {
-            if (!isSettled(key)) refreshStatus(key)
-        }
+        for (key in jobs.visibleKeys) refreshStatus(key)
     }
 
     internal fun currentCard(request: OptionsActionRequest): OptionsCardState {
@@ -94,13 +94,16 @@ internal constructor(
     internal fun activate(request: OptionsActionRequest) {
         if (retired) return
         val key = request.receiptKey
-        if (jobs.activate(key) && !isSettled(key)) refreshStatus(key)
+        if (jobs.activate(key)) refreshStatus(key)
     }
 
     internal fun deactivate(request: OptionsActionRequest) {
         if (retired) return
         val key = request.receiptKey
-        if (jobs.deactivate(key)) prune(key)
+        if (jobs.deactivate(key)) {
+            if (currentEntry(key).followup.canSend) jobs.cancel(key)
+            prune(key)
+        }
     }
 
     internal fun selectOption(request: OptionsActionRequest, optionId: String) {
@@ -153,7 +156,17 @@ internal constructor(
                     optionLabel = option.label,
                 )
             try {
-                val delivery = continuation.send(key.threadId, key.requestId, prompt)
+                val delivery =
+                    continuation.sendDocument(
+                        threadId = key.threadId,
+                        actionId = key.requestId,
+                        prompt = prompt,
+                        userMessage =
+                            questionAnswerDocument(
+                                prompt,
+                                "${request.payload.title}\n${option.label}",
+                            ),
+                    )
                 val selection =
                     if (delivery == FollowupDelivery.Sent) {
                         ChatOptionsSelection(key.requestId, option.id, option.label)
@@ -169,7 +182,14 @@ internal constructor(
                 }
                 if (delivery == FollowupDelivery.Sent) onAccepted(key.threadId)
             } catch (error: ApiFailure) {
-                handleFailure(key, error) { entry -> entry.copy(followup = FollowupState.Failed) }
+                currentCoroutineContext().ensureActive()
+                if (retired || isSettled(key)) return@launchExclusive
+                if (error.isWorkspaceSessionFailure()) {
+                    updateEntry(key) { it.copy(followup = FollowupState.Idle) }
+                    onSessionFailure(error)
+                } else {
+                    updateEntry(key) { it.copy(followup = FollowupState.Failed) }
+                }
             }
         }
     }
@@ -181,69 +201,42 @@ internal constructor(
     }
 
     private fun refreshStatus(key: OptionsReceiptKey) {
-        if (retired || isSettled(key) || currentEntry(key).followup == FollowupState.Sending) return
+        fun canRead() =
+            !retired && jobs.isVisible(key) && effectiveFollowup(key, currentEntry(key)).canSend
+
+        if (!canRead()) return
         jobs.launchCoalesced(
             key = key,
-            shouldContinue = {
-                !retired &&
-                    jobs.isVisible(key) &&
-                    !isSettled(key) &&
-                    currentEntry(key).followup != FollowupState.Sending
-            },
+            shouldContinue = ::canRead,
             onFinally = { if (!retired) prune(key) },
         ) {
-            if (isSettled(key)) return@launchCoalesced
             try {
-                val observed = composer.observeInput(key.threadId, key.requestId)
-                if (retired || isSettled(key)) return@launchCoalesced
-                val disposition = observed.disposition
-                updateEntry(key) { entry ->
-                    val followup = effectiveFollowup(key, entry)
-                    if (followup.isReceipt || followup == FollowupState.Sending) {
-                        entry
-                    } else {
-                        entry.copy(
-                            readStatus = OptionsReadStatus.Pending,
-                            followup = disposition?.toFollowupState() ?: entry.followup,
-                        )
+                val observed =
+                    readWithBoundedRetry(::canRead) {
+                        composer.observeInput(key.threadId, key.requestId)
                     }
+                currentCoroutineContext().ensureActive()
+                if (!canRead()) return@launchCoalesced
+                updateEntry(key) { entry ->
+                    entry.copy(
+                        readStatus = OptionsReadStatus.Pending,
+                        followup = observed.disposition?.toFollowupState() ?: entry.followup,
+                    )
                 }
             } catch (error: ApiFailure) {
-                handleFailure(key, error) { entry ->
-                    if (entry.followup == FollowupState.Sending) {
-                        entry
-                    } else {
-                        val nextStatus =
-                            if (error is ApiFailure.Http && error.status == 404) {
-                                OptionsReadStatus.Unavailable
-                            } else {
-                                OptionsReadStatus.LoadFailed
-                            }
-                        entry.copy(readStatus = nextStatus)
+                currentCoroutineContext().ensureActive()
+                if (!canRead()) return@launchCoalesced
+                when {
+                    error.isWorkspaceSessionFailure() -> onSessionFailure(error)
+                    error.targetUnavailable() -> {
+                        jobs.clearPending(key)
+                        updateEntry(key) { Entry(readStatus = OptionsReadStatus.Unavailable) }
+                    }
+                    currentEntry(key).readStatus != OptionsReadStatus.Unavailable -> {
+                        updateEntry(key) { it.copy(readStatus = OptionsReadStatus.LoadFailed) }
                     }
                 }
             }
-        }
-    }
-
-    private suspend fun handleFailure(
-        key: OptionsReceiptKey,
-        error: ApiFailure,
-        onRecoverable: (Entry) -> Entry,
-    ) {
-        currentCoroutineContext().ensureActive()
-        if (retired || isSettled(key)) return
-        if (error.isWorkspaceSessionFailure()) {
-            updateEntry(key) { entry ->
-                if (entry.followup == FollowupState.Sending)
-                    entry.copy(followup = FollowupState.Idle)
-                else entry
-            }
-            onSessionFailure(error)
-            return
-        }
-        updateEntry(key) { entry ->
-            if (effectiveFollowup(key, entry).isReceipt) entry else onRecoverable(entry)
         }
     }
 

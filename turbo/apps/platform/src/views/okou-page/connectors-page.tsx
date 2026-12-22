@@ -1,7 +1,5 @@
-import { computersEnabled$ } from "../../signals/computers.ts";
 import { ComputersDirectory } from "./computers-directory.tsx";
-import { NotFoundPage } from "../not-found-page.tsx";
-import { activeRoute$ } from "../../signals/active-route.ts";
+
 import { RemoteNodeSidebar } from "./remote-node-sidebar.tsx";
 import { SplitPane } from "./page-frame.tsx";
 import {
@@ -31,7 +29,6 @@ import {
   useSet,
   useLoadable,
   useLastLoadable,
-  useLastResolved,
   type Loadable,
 } from "ccstate-react";
 import { useTranslation } from "react-i18next";
@@ -57,7 +54,6 @@ import {
 } from "./connectors-directory-content.tsx";
 import {
   connectorDirectoryCustomScope$,
-  revealRemoteScope$,
   connectorsScope$,
   isRemoteAccessScope,
   setConnectorsScope$,
@@ -120,7 +116,7 @@ import {
 } from "@okouai/ui";
 import { connectedConnectorTargetKeys$ } from "../../signals/okou-page/connector-accounts.ts";
 import { ConnectorAccountNameDialog } from "./components/settings/connector-account-name-dialog.tsx";
-import { RemoteAccessDirectory } from "./remote-access-directory.tsx";
+
 import { ConnectorDirectorySearch } from "./connector-directory-controls.tsx";
 import { PageScrollArea } from "../components/page-scroll-area.tsx";
 
@@ -158,9 +154,8 @@ function ConnectorsScopeCount({
 function ConnectorsScopeSegment() {
   const { t } = useTranslation();
   const scope = useGet(connectorsScope$);
-  const computers = useLastResolved(computersEnabled$);
   const setScope = useSet(setConnectorsScope$);
-  const reveal = useSet(revealRemoteScope$);
+
   return (
     <SegmentControl
       className="@max-md:min-w-full @max-md:[&_[role=radio]]:grow @max-md:[&_[role=radio]]:px-1.5 @max-md:[&_[role=radio]]:text-xs @max-xs:[&_[role=radio]]:px-1"
@@ -197,17 +192,6 @@ function ConnectorsScopeSegment() {
           count$={connectorDirectoryPageSignals.customCount$}
         />
       </SegmentControlItem>
-      {!computers && (
-        <SegmentControlItem
-          value="remote-control"
-          ref={isRemoteAccessScope(scope) ? reveal : undefined}
-          data-testid="connectors-scope-remote-access"
-        >
-          {t(($) => {
-            return $.connectors.catalog.remoteAccess;
-          })}
-        </SegmentControlItem>
-      )}
     </SegmentControl>
   );
 }
@@ -218,7 +202,6 @@ function ConnectorsScopeSegment() {
  * built.
  */
 function ConnectorsDirectoryToolbar() {
-  const remote = isRemoteAccessScope(useGet(connectorsScope$));
   return (
     // The controls stay reachable by standing above the scroll region rather
     // than being pinned inside it: nothing scrolls beneath them, so they paint
@@ -232,7 +215,7 @@ function ConnectorsDirectoryToolbar() {
             <ConnectorsScopeSegment />
           </div>
         </div>
-        {!remote && <DirectoryControls />}
+        <DirectoryControls />
       </div>
     </div>
   );
@@ -687,7 +670,7 @@ function ConnectorCatalogHeader() {
 
   const count = useLastLoadable(connectorDirectoryPageSignals.catalogCount$);
   const connectorCatalogCount = count.state === "hasData" ? count.data : null;
-  const remote = isRemoteAccessScope(useGet(connectorsScope$));
+
   const catalogDescription =
     connectorCatalogCount !== null
       ? t(
@@ -710,22 +693,8 @@ function ConnectorCatalogHeader() {
               return $.connectors.catalog.title;
             })}
           </h1>
-          {/* Both descriptions size the row so translated text can wrap without shifting the toolbar. */}
-          <p className="mt-0.5 grid text-sm text-muted-foreground">
-            <span
-              aria-hidden={remote}
-              className="col-start-1 row-start-1 aria-hidden:invisible"
-            >
-              {catalogDescription}
-            </span>
-            <span
-              aria-hidden={!remote}
-              className="col-start-1 row-start-1 aria-hidden:invisible"
-            >
-              {t(($) => {
-                return $.remoteControlSetup.catalogDescription;
-              })}
-            </span>
+          <p className="mt-0.5 text-sm text-muted-foreground">
+            {catalogDescription}
           </p>
         </div>
       </div>
@@ -916,9 +885,6 @@ function ConnectedDirectoryPanel() {
 
 function ConnectorsCurrentScopeContent() {
   const scope = useGet(connectorsScope$);
-  if (isRemoteAccessScope(scope)) {
-    return <RemoteAccessDirectory />;
-  }
   if (scope === "connected") {
     return <ConnectedDirectoryPanel />;
   }
@@ -953,19 +919,11 @@ function RemoteAccessDialogs() {
 
 export function ConnectorsPage() {
   const scope = useGet(connectorsScope$);
-  const computers = useLoadable(computersEnabled$);
-  const onComputers = useGet(activeRoute$) === "computers";
-  if (onComputers && (computers.state !== "hasData" || !computers.data)) {
-    return computers.state === "loading" ? null : <NotFoundPage />;
-  }
-  const directory =
-    computers.state === "hasData" &&
-    computers.data &&
-    isRemoteAccessScope(scope) ? (
-      <ComputersDirectory />
-    ) : (
-      <ConnectorsDirectoryPage />
-    );
+  const directory = isRemoteAccessScope(scope) ? (
+    <ComputersDirectory />
+  ) : (
+    <ConnectorsDirectoryPage />
+  );
   return <DevicePanels directory={directory} />;
 }
 
@@ -973,19 +931,10 @@ function DevicePanels({ directory }: { readonly directory: ReactNode }) {
   const desktopId = useGet(standaloneDesktopId$);
   const terminalId = useGet(terminalConnection$);
   const sidebar = useGet(remoteSidebar$);
-  const enabled = useLastResolved(computersEnabled$);
   const dashboard = useGet(dashboardConnection$);
   const close = useSet(closeRemotePanel$);
   const scope = useGet(connectorsScope$);
-  // Do not start standalone sessions while resolving a sidebar link.
-  if (sidebar && enabled === undefined) {
-    return null;
-  }
-  if (
-    enabled &&
-    isRemoteAccessScope(scope) &&
-    (sidebar || (!desktopId && !terminalId))
-  ) {
+  if (isRemoteAccessScope(scope) && (sidebar || (!desktopId && !terminalId))) {
     const id = terminalId ?? desktopId ?? dashboard;
     const initial = terminalId
       ? "terminal"

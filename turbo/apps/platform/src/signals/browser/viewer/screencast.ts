@@ -397,8 +397,10 @@ function createCaptureStop(owner: ScreencastOwner, graph: CaptureState) {
           "Page.stopScreencast",
           undefined,
           owner.sessionId,
-          () => {
-            set(stopConfirmed$, native);
+          {
+            late: () => {
+              set(stopConfirmed$, native);
+            },
           },
           signal,
         ),
@@ -539,10 +541,12 @@ function createCaptureBegin(
           sendLastFrame: true,
         },
         owner.sessionId,
-        async () => {
-          // Native receipt cleanup outlives the cancelled selected owner. The
-          // client signal is this original transport's fixed resource scope.
-          await set(cleanupLateStart$, native, owner.client.signal);
+        {
+          late: async () => {
+            // Native receipt cleanup outlives the cancelled selected owner. The
+            // client signal is this original transport's fixed resource scope.
+            await set(cleanupLateStart$, native, owner.client.signal);
+          },
         },
         signal,
       );

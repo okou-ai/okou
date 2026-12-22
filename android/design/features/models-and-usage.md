@@ -290,6 +290,9 @@ to Settings Overview.
   that the page response confirms the model without overriding an edited draft.
 - Verify Model usage chart scrubbing/keyboard selection, `By model` highlight
   toggle, and empty billing-period/zero-usage states.
+- On Model usage and each Credit usage tab, pause while a refresh failure
+  Snackbar is visible. On return, keep the last loaded usage and show another
+  Snackbar only if a new refresh fails.
 - Verify Credit balance and Credit usage are sibling entries on Settings
   Overview. Credit balance has no Credit usage row. Back from Credit usage
   previews and returns to Settings Overview.

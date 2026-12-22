@@ -1,7 +1,5 @@
 import userEvent from "@testing-library/user-event";
 import { screen, waitFor, within } from "@testing-library/react";
-import { builtinTemplatesContract } from "@okouai/api-contracts/contracts/builtin-templates";
-import { buildBuiltinTemplatesResponse } from "@okouai/core/builtin-templates-catalog";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { expect, test } from "vitest";
 import { click, fill, setupPage } from "../../../__tests__/page-helper.ts";
@@ -444,36 +442,6 @@ test("Product & Material shows the eighteen styles in order", async () => {
       return card.textContent;
     }),
   ).toStrictEqual(productMaterialOrder);
-  expect(
-    productMaterial.queryByLabelText("Preview template Screen Print"),
-  ).not.toBeInTheDocument();
-  expect(
-    productMaterial.queryByLabelText("Preview template Bauhaus"),
-  ).not.toBeInTheDocument();
-  expect(
-    productMaterial.queryByLabelText("Preview template Emboss & Deboss"),
-  ).not.toBeInTheDocument();
-  expect(
-    productMaterial.queryByLabelText("Preview template Flow Visualization"),
-  ).not.toBeInTheDocument();
-});
-
-test("opening Image directly against an older catalog omits Product & Material", async () => {
-  const catalog = buildBuiltinTemplatesResponse();
-  context.mocks.api(builtinTemplatesContract.get, ({ respond }) => {
-    return respond(200, {
-      ...catalog,
-      productMaterialImages: undefined,
-    });
-  });
-  await setupImagePage();
-  click(await findAction("button", "Image"));
-  const picker = await screen.findByRole("group", { name: "Image styles" });
-  click(await findAction("tab", "Illustration", picker));
-  await within(picker).findByLabelText("Preview template Emboss & Deboss");
-  expect(
-    within(picker).queryByText("Product & Material"),
-  ).not.toBeInTheDocument();
 });
 
 async function chooseHeader() {

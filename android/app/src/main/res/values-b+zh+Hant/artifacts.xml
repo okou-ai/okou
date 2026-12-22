@@ -7,13 +7,7 @@
     <string name="artifact_return_list">返回成果列表</string>
     <string name="artifact_return_preview">返回成果預覽</string>
     <string name="artifact_select_prompt">選擇成果查看詳情</string>
-    <string name="artifact_preview_loading_more">正在載入後續成果…</string>
     <string name="chat_resources_wechat">微信</string>
     <string name="chat_resources_feishu">飛書</string>
     <string name="chat_resources_messages">訊息</string>
-    <string name="artifact_zip_entry_encrypted">此檔案已加密，無法預覽</string>
-    <string name="artifact_zip_entry_too_large">此檔案過大，無法預覽</string>
-    <string name="artifact_zip_entry_unsafe">無法安全預覽此檔案</string>
-    <string name="artifact_zip_entry_load_failed">無法開啟此檔案</string>
-    <string name="artifact_zip_back">返回壓縮檔</string>
 </resources>

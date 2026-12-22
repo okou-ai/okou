@@ -81,6 +81,7 @@ describe("okou host clone command", () => {
       deploymentId: "00000000-0000-4000-8000-000000000002",
       publicSlug: "demo-site-a1b2c3d4-release-01",
       url: HOSTED_SITE_URL,
+      manifestHash: "a".repeat(64),
       downloadExpiresAt: "2099-01-01T00:00:00.000Z",
       deploymentVersion: 1,
       artifactUrl: ARTIFACT_URL,
@@ -210,6 +211,7 @@ describe("okou host clone command", () => {
             deploymentId: "00000000-0000-4000-8000-000000000002",
             publicSlug: "demo-site-a1b2c3d4-release-01",
             url: HOSTED_SITE_URL,
+            manifestHash: "a".repeat(64),
             downloadExpiresAt: "2099-01-01T00:00:00.000Z",
             fileCount: 1,
             size: index.byteLength,
@@ -310,7 +312,7 @@ describe("okou host clone command", () => {
     { source: ARTIFACT_URL, renewal: "deny" },
     { source: ARTIFACT_URL, renewal: "deployment" },
     { source: ARTIFACT_URL, renewal: "manifest" },
-    { source: ARTIFACT_URL, renewal: "legacy-manifest" },
+    { source: ARTIFACT_URL, renewal: "fingerprint" },
   ])(
     "renews $source without restarting completed files ($renewal)",
     async ({ source, renewal }) => {
@@ -334,7 +336,7 @@ describe("okou host clone command", () => {
           const url = new URL(request.url);
           expect(url.searchParams.get("expectedDeploymentId")).toBe(originalId);
           expect(url.searchParams.get("expectedManifestHash")).toBe(
-            renewal === "legacy-manifest" ? null : "a".repeat(64),
+            "a".repeat(64),
           );
           if (renewal === "deny")
             return HttpResponse.json(
@@ -355,9 +357,10 @@ describe("okou host clone command", () => {
               : originalId,
           publicSlug: "demo-site-a1b2c3d4-release-01",
           url: HOSTED_SITE_URL,
-          ...(renewal === "legacy-manifest"
-            ? {}
-            : { manifestHash: "a".repeat(64) }),
+          manifestHash:
+            listings > 1 && renewal === "fingerprint"
+              ? "b".repeat(64)
+              : "a".repeat(64),
           downloadExpiresAt: new Date(
             start + listings * 30 * 60 * 1000,
           ).toISOString(),
@@ -368,7 +371,7 @@ describe("okou host clone command", () => {
               path,
               size: contents[index]!.length,
               sha256:
-                listings > 1 && index === 1 && renewal.endsWith("manifest")
+                listings > 1 && index === 1 && renewal === "manifest"
                   ? "f".repeat(64)
                   : sha256(contents[index]!),
               contentType: index === 0 ? "text/html" : "application/javascript",

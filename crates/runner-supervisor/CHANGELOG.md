@@ -1,5 +1,22 @@
 # Changelog
 
+## [0.37.0](https://github.com/okou-ai/okou/compare/runner-supervisor-v0.36.4...runner-supervisor-v0.37.0) (2026-12-22)
+
+
+### Features
+
+* **runner:** stage sessions on home eviction and upload asynchronously ([#58075](https://github.com/okou-ai/okou/issues/58075)) ([85d4f8e](https://github.com/okou-ai/okou/commit/85d4f8e115b47114932850e4ea211bda32da9349))
+
+## [0.36.4](https://github.com/okou-ai/okou/compare/runner-supervisor-v0.36.3...runner-supervisor-v0.36.4) (2026-12-22)
+
+
+### Bug Fixes
+
+* **runner:** report expected balloon retention once at info ([#58337](https://github.com/okou-ai/okou/issues/58337)) ([ab5fbf5](https://github.com/okou-ai/okou/commit/ab5fbf52dee336a1e8926b84a155935b14072fc0))
+* **runner:** summarize missing storage fingerprints once per home cache scan ([#58293](https://github.com/okou-ai/okou/issues/58293)) ([6606815](https://github.com/okou-ai/okou/commit/66068157302a814eaecce15e6b67800bb0783221))
+
+## [0.36.3](https://github.com/okou-ai/okou/compare/runner-supervisor-v0.36.2...runner-supervisor-v0.36.3) (2026-12-21)
+
 ## [0.36.2](https://github.com/okou-ai/okou/compare/runner-supervisor-v0.36.1...runner-supervisor-v0.36.2) (2026-12-21)
 
 

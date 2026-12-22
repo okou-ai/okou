@@ -27,6 +27,7 @@ import kotlinx.serialization.json.Json
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
+import okhttp3.mockwebserver.SocketPolicy
 import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
@@ -120,12 +121,25 @@ class AndroidUpdateClientTest {
 
     @Test
     fun rejectedApkRequestBecomesRecoverableDownloadFailure() = runBlocking {
+        assertDownloadFailure(MockResponse().setResponseCode(404))
+    }
+
+    @Test
+    fun disconnectedApkStreamReportsDownloadFailure() = runBlocking {
+        assertDownloadFailure(
+            MockResponse()
+                .setBody("partial download")
+                .setSocketPolicy(SocketPolicy.DISCONNECT_DURING_RESPONSE_BODY),
+        )
+    }
+
+    private suspend fun assertDownloadFailure(response: MockResponse) {
         withUpdateServer { server, directory ->
             val release = releaseOn(server)
             server.enqueue(
                 MockResponse().setBody(Json.encodeToString(AndroidUpdates(null, release))),
             )
-            server.enqueue(MockResponse().setResponseCode(404))
+            server.enqueue(response)
             val client = updateClient(server, directory, useServerArtifacts = true)
             AppUpdates(client, FileUpdateStore(directory), "0.12.0", 35, Dispatchers.Default).use {
                 owner ->

@@ -105,6 +105,155 @@ fn ensure_crypto_provider() {
 }
 
 #[tokio::test]
+async fn embedded_host_ends_events_when_initial_presence_authentication_fails() {
+    use okou_node::node::embedded::{Event, Handlers, Host};
+
+    ensure_crypto_provider();
+    let mut host = Host::start(
+        IrohIdentity::ephemeral(),
+        "node".into(),
+        "channel".into(),
+        TicketKeys::from_static(HashMap::new()),
+        IrohEndpointConfig {
+            bind_addr: Some("127.0.0.1:0".parse().unwrap()),
+            ..Default::default()
+        },
+        Handlers::default(),
+    )
+    .await
+    .unwrap();
+    tokio::time::timeout(Duration::from_secs(5), async {
+        let mut requested = false;
+        while let Some(event) = host.next_event().await {
+            match event {
+                Event::RealtimeToken(reply) => {
+                    requested = true;
+                    drop(reply);
+                }
+                Event::AddressChanged | Event::Offline => {}
+                _ => panic!("unexpected event without a presence token"),
+            }
+        }
+        assert!(requested);
+        assert!(host.next_event().await.is_none());
+        host.shutdown().await;
+    })
+    .await
+    .unwrap();
+}
+
+#[cfg(feature = "dev-relay")]
+async fn rejecting_relay() -> httpmock::MockServer {
+    let relay = httpmock::MockServer::start_async().await;
+    relay
+        .mock_async(|when, then| {
+            when.path("/ping");
+            then.status(200);
+        })
+        .await;
+    relay
+        .mock_async(|when, then| {
+            when.path("/relay")
+                .header("Authorization", "Bearer okr1.expired");
+            then.status(401);
+        })
+        .await;
+    relay
+}
+
+#[cfg(feature = "dev-relay")]
+#[tokio::test]
+async fn embedded_host_registers_before_binding_and_remains_relay_only_on_refresh() {
+    use okou_node::node::embedded::{Event, Handlers, Host};
+    use okou_node::node::iroh::identity::verify_endpoint_proof;
+
+    ensure_crypto_provider();
+    let id = IrohIdentity::ephemeral();
+    let proof = id.registration("install");
+    assert!(proof.direct_addrs.is_empty() && proof.relay_urls.is_empty());
+    assert!(verify_endpoint_proof(
+        &proof.endpoint_id,
+        "install",
+        proof.proof_timestamp,
+        &proof.endpoint_proof,
+    ));
+
+    let expired = rejecting_relay().await;
+    let mut host = Host::start(
+        id,
+        "node".into(),
+        "channel".into(),
+        TicketKeys::from_static(HashMap::new()),
+        IrohEndpointConfig {
+            relay_only: true,
+            relay_urls: vec![expired.base_url()],
+            relay_auth_token: Some("okr1.expired".into()),
+            ..Default::default()
+        },
+        Handlers::default(),
+    )
+    .await
+    .unwrap();
+    let wait = Duration::from_secs(5);
+    // Hold the app's token request open. Transport events must still progress.
+    let mut token = None;
+    let mut refresh = false;
+    tokio::time::timeout(wait, async {
+        while token.is_none() || !refresh {
+            match host.next_event().await.unwrap() {
+                Event::RefreshCredentials => refresh = true,
+                Event::RealtimeToken(reply) => token = Some(reply),
+                Event::AddressChanged => {}
+                _ => panic!("unexpected event before presence authentication"),
+            }
+        }
+    })
+    .await
+    .unwrap();
+    let relay = LocalIrohRelay::spawn("127.0.0.1:0".parse().unwrap(), None)
+        .await
+        .unwrap();
+    assert!(
+        host.configure_relays(&[relay.url()], Some("okr1.fresh".into()), wait)
+            .await
+            .unwrap()
+    );
+    let updated = host.registration("install").await;
+    assert_eq!(updated.endpoint_id, proof.endpoint_id);
+    assert_eq!(updated.relay_urls, [relay.url()]);
+    assert!(updated.direct_addrs.is_empty());
+    // The registration lists configured relays even if they never connect.
+    // A V3 rejection proves the replacement listener answered before presence.
+    let addr = build_endpoint_addr(
+        updated.endpoint_id.parse().unwrap(),
+        &updated.relay_urls,
+        &updated.direct_addrs,
+    )
+    .unwrap();
+    let dialer = build_endpoint(
+        &IrohIdentity::ephemeral(),
+        &IrohEndpointConfig {
+            relay_only: true,
+            relay_urls: updated.relay_urls,
+            ..Default::default()
+        },
+    )
+    .await
+    .unwrap();
+    assert!(wait_relay_online(&dialer, wait).await);
+    let Err(reason) = IrohSession::connect(&dialer, addr, "invalid", "cli").await else {
+        panic!("accepted an invalid ticket");
+    };
+    assert!(reason.contains("ticket_invalid"), "{reason}");
+    let token = token.unwrap();
+    assert!(!token.is_closed());
+    tokio::time::timeout(wait, host.shutdown()).await.unwrap();
+    assert!(token.is_closed());
+    dialer.close().await;
+    relay.shutdown().await;
+}
+
+#[tokio::test]
 async fn unread_streams_share_a_bounded_tunnel_receive_window() {
     use bytes::Bytes;
     use futures_util::FutureExt;
@@ -816,19 +965,7 @@ async fn desktop_node_emits_iroh_transport() {
         dialer.close().await;
         // Exercise the real child IPC boundary, including a relay rejection
         // and the parent's replacement grant, with the original direct session open.
-        let rejected = httpmock::MockServer::start_async().await;
-        rejected
-            .mock_async(|when, then| {
-                when.path("/ping");
-                then.status(200);
-            })
-            .await;
-        rejected
-            .mock_async(|when, then| {
-                when.path("/relay");
-                then.status(401);
-            })
-            .await;
+        let rejected = rejecting_relay().await;
         let mut cfg = configure.clone();
         cfg["irohRelays"] = json!([rejected.base_url()]);
         cfg["irohRelayToken"] = json!("okr1.expired");

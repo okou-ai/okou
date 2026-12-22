@@ -1,5 +1,6 @@
 import { command } from "ccstate";
 import { animationFrame, delay } from "signal-timers";
+import { IN_VITEST } from "../../env.ts";
 import { detach, onRef, Reason, resetSignal } from "../utils.ts";
 
 const REDUCED_MOTION = "(prefers-reduced-motion: reduce)";
@@ -143,7 +144,7 @@ export const startAmbientClip$ = command(
       input === "hover" ? resetHover$ : resetFocus$,
       pageSignal,
     );
-    await delay(200, { signal });
+    await delay(IN_VITEST ? 0 : 200, { signal });
     signal.throwIfAborted();
     if (video.isConnected && video.dataset.previewUrl) {
       await playPreview(video, video.dataset.previewUrl);

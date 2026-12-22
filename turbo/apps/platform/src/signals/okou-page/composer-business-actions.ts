@@ -18,10 +18,8 @@ import type {
   ComposerImagePreview,
   ComposerUiSignalGroups,
 } from "./chat-composer.ts";
-import type { ComposerConnectorSignals } from "./connectors.ts";
 import { loadCustomTemplateCatalog$ } from "./custom-template-library.ts";
 
-import { registerComposerConnectHost$ } from "./composer-connect-hosts.ts";
 import { withCleanup } from "../utils.ts";
 
 export function createComposerTemplateSelection(
@@ -211,29 +209,5 @@ export function createComposerDraftActions(
   return {
     restorePastedAttachments$,
     confirmAttachmentAnnotations$,
-  };
-}
-
-export function createConnectorCompletion(connector: ComposerConnectorSignals) {
-  const refreshConnectors$ = command(({ set }) => {
-    set(connector.chatAccess.reload$);
-  });
-  // A connection started from this composer finds it again by this key.
-  const connectHostKey = crypto.randomUUID();
-  const registerConnectHost$ = command(({ set }, signal: AbortSignal) => {
-    set(
-      registerComposerConnectHost$,
-      connectHostKey,
-      {
-        connector,
-        refreshConnectors$,
-      },
-      signal,
-    );
-  });
-  return {
-    refreshConnectors$,
-    connectHostKey,
-    registerConnectHost$,
   };
 }

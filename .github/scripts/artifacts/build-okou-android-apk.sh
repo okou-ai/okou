@@ -42,6 +42,7 @@ if "$tools/apksigner" verify "$unsigned" >/dev/null 2>&1; then
 fi
 "$tools/zipalign" -f -P 16 4 "$unsigned" "$work/aligned.apk"
 "$tools/zipalign" -c -P 16 4 "$work/aligned.apk"
+python3 scripts/check-release-node.py "$work/aligned.apk"
 mkdir -p "$output"
 # Refuse to overwrite a caller's existing output.
 (

@@ -1305,19 +1305,6 @@ cat >"${fake_bin}/curl" <<'SH'
 #!/usr/bin/env bash
 set -euo pipefail
 printf 'curl %s\n' "$*" >>"$MOCK_BOUNDARY_LOG"
-if [[ "$*" == *"api.vercel.com/v6/deployments"* ]]; then
-  jq -n \
-    --arg sha "$TARGET_COMMIT" \
-    --argjson count "${MOCK_VERCEL_MATCH_COUNT:-1}" \
-    '{deployments: [range(0; $count) | {
-      meta: {githubCommitSha: $sha},
-      state: "READY",
-      target: "production",
-      url: ("api-" + (tostring) + ".vercel.app")
-    }]}'
-  exit 0
-fi
-
 if [ "${MOCK_RUNNER_ASSETS_VALID:-1}" = "1" ]; then
   jq -n --arg version "${MOCK_RUNNER_VERSION:-1.2.3}" '{assets: [
     {name: ("runner-v" + $version + "-aarch64-linux"), digest: ("sha256:" + ("1" * 64))},
@@ -1413,9 +1400,6 @@ run_resolver() {
     MOCK_BUILT_IN_SKILL_CATALOG_API_FLOOR=9d9d9d9d9d9d9d9d9d9d9d9d9d9d9d9d9d9d9d9d \
     MOCK_CONTENT_BUNDLE_REFERENCE_API_FLOOR="$content_bundle_reference_api_floor" \
     TARGET_COMMIT="$target_commit" \
-    VERCEL_ORG_ID=test-org \
-    VERCEL_PROJECT_ID=test-project \
-    VERCEL_TOKEN=test-vercel-token \
     MOCK_BOUNDARY_FD=7 \
     "$@" \
     bash "$script" 7>>"$boundary_log"
@@ -1876,7 +1860,6 @@ grep -Fxq "git log --reverse --first-parent --diff-filter=A --format=%H origin/m
 grep -Fxq "git merge-base --is-ancestor 5252525252525252525252525252525252525252 ${target_commit}" "${tmp_dir}/boundaries.log" || fail "compatible API target must pass the Session storage-mount runtime floor"
 grep -Fxq "git merge-base --is-ancestor 4141414141414141414141414141414141414141 ${target_commit}" "${tmp_dir}/boundaries.log" || fail "compatible API target must pass the Usage Allowance retirement floor"
 grep -qx "target_commit=${target_commit}" "$output_file" || fail "missing target commit output"
-grep -qx "api_deployment_url=https://api-0.vercel.app" "$output_file" || fail "missing API deployment output"
 grep -qx "runner_version=1.2.3" "$output_file" || fail "missing Runner version output"
 grep -qx "runner_tag=runner-rs-v1.2.3" "$output_file" || fail "missing retained Runner tag output"
 grep -Fxq "git merge-base --is-ancestor 968063848aea8cf54acd6f56facdf7cdcbd79051 ${target_commit}" "${tmp_dir}/boundaries.log" || fail "API target must include the independent finalizing source writer"
@@ -1977,7 +1960,7 @@ queue_rejection "Rollback target predates sandbox lease retirement" '^(curl|ssh)
   MOCK_SANDBOX_LEASE_API_VALID=0
 queue_rejection "Cannot resolve the Thread nodes Runner floor" '^curl .*releases/tags/|^ssh ' '' '' \
   MOCK_THREAD_NODES_RUNNER_FLOOR=invalid
-queue_rejection "predates Thread node support" '^curl .*releases/tags/|^ssh ' '' '' \
+queue_rejection "requires the retired Thread node selector" '^curl .*releases/tags/|^ssh ' '' '' \
   MOCK_THREAD_NODES_RUNNER_VALID=0
 
 queue_rejection "predates gzip direct dispatch" '^curl .*releases/tags/|^ssh ' '' '' \
@@ -2225,7 +2208,6 @@ queue_rejection "predates structured provider balance failures" \
 queue_rejection "predates the pair-free disk telemetry writer" \
   '^ssh |api.github.com/repos/.*/releases/tags/' '625c4607ccdcd2d46a5c7227f61419928035e13f' '' \
   MOCK_PAIR_FREE_DISK_WRITER_FLOOR_VALID=0
-queue_rejection "found 0" '' '' '' MOCK_VERCEL_MATCH_COUNT=0
 queue_rejection "predates the Link wallet grant metadata writer" '' '' '' \
   MOCK_LINK_GRANT_WRITER_FLOOR_VALID=0
 queue_rejection "predates bundled-only CLI startup" \
@@ -2234,7 +2216,6 @@ queue_rejection "predates bundled-only CLI startup" \
 queue_rejection "predates the model-provider placeholder cutover" \
   '^ssh |api.github.com/repos/.*/releases/tags/' '' '' \
   MOCK_MODEL_PROVIDER_PLACEHOLDER_RUNNER_VALID=0
-queue_rejection "found 2" '' '' '' MOCK_VERCEL_MATCH_COUNT=2
 queue_rejection "is missing runner-v1.2.3-x86_64-linux" '' '' '' MOCK_RUNNER_ASSETS_VALID=0
 queue_rejection "must be a full lowercase SHA-1" '.' '' '' TARGET_COMMIT=not-a-full-sha
 queue_rejection "Runner release runner-rs-v1.2.3 predates the blank sandbox status reader" \
@@ -2537,7 +2518,7 @@ ruby - \
 
   api_release_steps = release.fetch("promote-api-production").fetch("steps")
   before = api_release_steps.index { |step| step["id"] == "production-migrations" }
-  deploy = api_release_steps.index { |step| step["id"] == "deploy" }
+  deploy = api_release_steps.index { |step| step["id"] == "api-worker-deploy" }
   unless before && deploy && before < deploy
     raise "production migrations must finish before API deployment"
   end
@@ -2622,7 +2603,7 @@ queue_rejection "Rollback target predates Vercel OAuth v2 support" \
 queue_rejection "Rollback target predates the Seed Skill bundle-only publisher" \
   '^(curl|ssh|git rev-list) ' '' '' \
   MOCK_SEED_SKILL_BUNDLE_ONLY_API_VALID=0
-queue_rejection "Rollback target predates the independent built-in Skill publisher" \
+queue_rejection "Rollback target predates removal of built-in Skill catalog access" \
   '^(curl|ssh|git rev-list) ' '' '' \
   MOCK_BUILT_IN_SKILL_CATALOG_API_VALID=0
 queue_rejection "Rollback target predates Connector Skill bundle claim precedence" \

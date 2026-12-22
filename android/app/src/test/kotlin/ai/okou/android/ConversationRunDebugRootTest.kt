@@ -4,13 +4,17 @@ import ai.okou.android.auth.SessionModel
 import ai.okou.android.web.AuthenticatedWebActivity
 import ai.okou.android.web.AuthenticatedWebLaunchRequest
 import ai.okou.android.web.AuthenticatedWebSessionScope
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Intent
 import android.os.Looper
+import androidx.activity.ComponentDialog
 import androidx.browser.customtabs.CustomTabsIntent
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
@@ -20,6 +24,8 @@ import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isEnabled
+import androidx.compose.ui.test.isOff
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -48,6 +54,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import org.robolectric.shadows.ShadowDialog
 
 class ConversationRunDebugApplication : TestOkouApplication() {
     internal val transport = ChatListApiFixture()
@@ -264,6 +271,102 @@ class ConversationRunDebugRootTest {
         assertDebugIntent(failedRunId)
     }
 
+    private fun clickBeforeNextFrame(vararg actions: SemanticsNodeInteraction) {
+        val clicks = actions.map {
+            checkNotNull(it.fetchSemanticsNode().config[SemanticsActions.OnClick].action)
+        }
+        // Dispatch all taps before a modal window or a recomposition can intercept the next one.
+        compose.runOnIdle { clicks.forEach { click -> assertTrue(click()) } }
+    }
+
+    @Test
+    fun replyShareKeepsTheEntireToolbarInPlaceAndBlocksCompetingActions() {
+        app.settings.enabledFeatureSwitches = listOf("_debug")
+        ConversationUsageApiFixture(app.transport)
+        app.transport.interceptCommandPath(
+            "/api/chat-threads/$CHAT_PERSONAL/response-feedback/$HISTORY_RUN",
+            "PUT",
+        ) {
+            jsonResponse(
+                """{"runId":"$HISTORY_RUN","rating":"up","reasons":[],"comment":""}""",
+            )
+        }
+        openPersonalChat(hasContentDescription("Credit usage"))
+        waitForDebugState(expected = true)
+        compose.waitUntilExactlyOneExists(hasContentDescription("Fork from here"), 10_000)
+        val unrated = hasContentDescription("Good response") and isEnabled() and isOff()
+        compose.waitUntilExactlyOneExists(unrated, 10_000)
+        val logs = compose.onNode(debugButtonMatcher)
+        val copy = compose.onNode(copyButtonMatcher)
+        val share = compose.onNodeWithContentDescription("Share reply")
+        val fork = compose.onNodeWithContentDescription("Fork from here")
+        val good = compose.onNodeWithContentDescription("Good response")
+        val bad = compose.onNodeWithContentDescription("Bad response")
+        val usage = compose.onNodeWithContentDescription("Credit usage")
+        fun bounds() =
+            listOf(logs, copy, share, fork, good, bad, usage).map { it.getUnclippedBoundsInRoot() }
+        val original = bounds()
+        val clipboard = compose.runOnIdle {
+            checkNotNull(compose.activity.getSystemService(ClipboardManager::class.java)).apply {
+                setPrimaryClip(ClipData.newPlainText(null, "previous"))
+            }
+        }
+
+        clickBeforeNextFrame(share, fork, usage, copy, logs, good, bad)
+        val panel = hasTestTag("conversation_share_panel")
+        compose.waitUntilExactlyOneExists(panel, 10_000)
+        assertEquals(original, bounds())
+        compose.onNodeWithTag("conversation_credit_usage_panel").assertDoesNotExist()
+        compose.onNodeWithText("Fork chat").assertDoesNotExist()
+        assertEquals("previous", compose.runOnIdle { clipboard.primaryClip?.getItemAt(0)?.text })
+        assertNull(shadowOf(compose.activity).nextStartedActivity)
+
+        compose.onNode(hasContentDescription("Back") and hasAnyAncestor(panel)).performClick()
+        compose.onNode(panel).assertDoesNotExist()
+        compose.onNode(unrated).assertIsDisplayed()
+        compose.onNodeWithTag("response_feedback_sheet").assertDoesNotExist()
+        assertEquals(original, bounds())
+        fork.performClick()
+        compose.onNodeWithText("Fork chat").assertIsDisplayed()
+    }
+
+    @Test
+    fun usageFeedbackAndForkEachBlockOtherReplyPanelsUntilDismissed() {
+        ConversationUsageApiFixture(app.transport)
+        openPersonalChat(hasContentDescription("Credit usage"))
+        compose.waitUntilExactlyOneExists(hasContentDescription("Fork from here"), 10_000)
+        val downvote = hasContentDescription("Bad response") and isEnabled() and isOff()
+        compose.waitUntilExactlyOneExists(downvote, 10_000)
+        val bad = compose.onNode(downvote)
+        val form = hasTestTag("response_feedback_sheet")
+        val share = compose.onNodeWithContentDescription("Share reply")
+        val fork = compose.onNodeWithContentDescription("Fork from here")
+        val usage = compose.onNodeWithContentDescription("Credit usage")
+
+        clickBeforeNextFrame(usage, fork, share, bad)
+        compose.onNodeWithText("Total credits").assertIsDisplayed()
+        compose.onNode(form).assertDoesNotExist()
+        compose.onNodeWithText("Fork chat").assertDoesNotExist()
+        compose.onNodeWithTag("conversation_share_panel").assertDoesNotExist()
+        val dialog = compose.runOnIdle { ShadowDialog.getLatestDialog() as ComponentDialog }
+        compose.runOnIdle { dialog.onBackPressedDispatcher.onBackPressed() }
+        compose.onNodeWithTag("conversation_credit_usage_panel").assertDoesNotExist()
+
+        clickBeforeNextFrame(bad, fork, share, usage)
+        compose.onNode(form).assertIsDisplayed()
+        compose.onNodeWithText("Fork chat").assertDoesNotExist()
+        compose.onNodeWithTag("conversation_share_panel").assertDoesNotExist()
+        compose.onNodeWithTag("conversation_credit_usage_panel").assertDoesNotExist()
+        compose.onNodeWithText("Cancel").performClick()
+        compose.onNode(form).assertDoesNotExist()
+
+        clickBeforeNextFrame(fork, share, usage, bad)
+        compose.onNodeWithText("Fork chat").assertIsDisplayed()
+        compose.onNode(form).assertDoesNotExist()
+        compose.onNodeWithTag("conversation_share_panel").assertDoesNotExist()
+        compose.onNodeWithTag("conversation_credit_usage_panel").assertDoesNotExist()
+    }
+
     @Test
     fun shareSelectionHidesRunDebugLinkAndDisablingDebugInSettingsRemovesItImmediately() {
         app.settings.enabledFeatureSwitches = listOf("_debug")
@@ -275,6 +378,7 @@ class ConversationRunDebugRootTest {
         compose.onNodeWithContentDescription("Chat actions").performClick()
         compose.onNodeWithText("Share conversation").performClick()
         compose.waitUntilExactlyOneExists(hasText("Select all"), 10_000)
+        compose.onNodeWithTag("conversation_reply_actions").assertDoesNotExist()
         compose.onNodeWithContentDescription("View run logs").assertDoesNotExist()
         compose.onNodeWithContentDescription("Close").performClick()
         compose.waitUntilExactlyOneExists(hasContentDescription("View run logs"), 10_000)

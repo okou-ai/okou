@@ -28,6 +28,28 @@
     <string name="computers_title">Computers</string>
     <string name="computers_filter">Filter computers</string>
     <string name="computers_scope_mine">My devices</string>
+    <string name="computers_setup_mac" translatable="false">Mac</string>
+    <string name="computers_setup_linux" translatable="false">Linux</string>
+    <string name="computers_connect">Connect</string>
+    <string name="computers_setup_title">Connect a computer</string>
+    <string name="computers_setup_limit">You’ve reached the computer limit for this workspace. Remove a computer before connecting another.</string>
+    <string name="computers_setup_install_mac">On an Apple silicon Mac with macOS 14 or later, download Okou Desktop from Computers at %1$s.</string>
+    <string name="computers_setup_copy_link">Copy Mac download link</string>
+    <string name="computers_setup_sign_in_mac">Open Okou Desktop and sign in with the same account and workspace as on your phone. Keep your Mac awake and online.</string>
+    <string name="computers_setup_permissions">Mac permissions</string>
+    <string name="computers_setup_permissions_body">On your Mac, go to System Settings → Privacy &amp; Security. Allow Screen Recording and Accessibility for Okou. Reopen Okou if prompted.</string>
+    <string name="computers_setup_install_linux">Install Okou Node in a terminal on the Linux computer.</string>
+    <string name="computers_setup_login_linux">Run the login command and open the link it prints. Use the same account and workspace as on your phone.</string>
+    <string name="computers_setup_service">Install and start the systemd user service.</string>
+    <string name="computers_setup_foreground">Without a systemd user service, run this instead and keep the terminal open.</string>
+    <string name="computers_setup_headless">Computers without a graphical desktop offer Remote terminal only.</string>
+    <string name="computers_setup_copy_command">Copy command %1$s</string>
+    <string name="computers_setup_copied">Copied</string>
+    <string name="computers_setup_copy_failed">Couldn’t copy. Try again.</string>
+    <string name="computers_setup_check">Check connection</string>
+    <string name="computers_setup_no_result">No new computer found. Check your workspace and try again.</string>
+    <string name="computers_setup_check_failed">Couldn’t check the connection. Try again.</string>
+    <string name="computers_setup_found">Newly linked computers</string>
     <string name="computers_scope_shared">Shared with me</string>
     <string name="computers_loading">Loading computers</string>
     <string name="computers_refresh_failed">Couldn’t refresh. Showing the last loaded computers.</string>
@@ -129,6 +151,11 @@
     <string name="computer_viewer_end_body">Running commands will stop for everyone who uses this terminal.</string>
     <string name="computer_viewer_shell">Terminal %1$d</string>
     <string name="computer_viewer_missing">This terminal is unavailable.</string>
+    <string name="computer_viewer_displays">Displays</string>
+    <string name="computer_viewer_display">Display %1$d\n%2$d × %3$d</string>
+    <string name="computer_viewer_display_primary">Display %1$d · Primary\n%2$d × %3$d</string>
+    <string name="computer_viewer_display_removed">Display disconnected. Choose another display.</string>
+    <string name="computer_viewer_display_waiting">Waiting for a display…</string>
     <string name="computer_viewer_fullscreen">Fullscreen</string>
     <string name="computer_viewer_exit_fullscreen">Exit fullscreen</string>
     <string name="computer_viewer_fit">Fit to screen</string>

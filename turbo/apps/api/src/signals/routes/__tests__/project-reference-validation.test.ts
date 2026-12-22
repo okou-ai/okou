@@ -432,6 +432,8 @@ describe("project reference admission through chat send", () => {
     const other = await desktops.startComputerUseHost(bdd.user(), {
       hostName: "Private workstation",
     });
+    const work = { profileId: randomUUID(), name: "Work" };
+    const duplicateName = { profileId: randomUUID(), name: "Work" };
     await accept(
       chatEventsClient.send({
         headers: sessionHeaders(actor),
@@ -447,6 +449,13 @@ describe("project reference admission through chat send", () => {
                 type: "remote_device",
                 deviceId: host.hostId,
                 nameSnapshot: "Previous name",
+                chromeProfiles: [work],
+              },
+              {
+                type: "remote_device",
+                deviceId: host.hostId,
+                nameSnapshot: "Build Mac",
+                chromeProfiles: [work, duplicateName],
               },
               {
                 type: "remote_device",
@@ -470,6 +479,7 @@ describe("project reference admission through chat send", () => {
     cleanup.track(execution.runId, execution.sandboxToken);
     expect(execution.prompt).toContain(`"deviceId":"${host.hostId}"`);
     expect(execution.prompt).toContain(`"deviceId":"${other.hostId}"`);
+    expect(execution.prompt).toContain(JSON.stringify([work, duplicateName]));
     expect(execution.prompt).toContain("okou remote show");
     expect(execution.prompt).toContain("okou project get");
     expect(execution.prompt).toContain('"path":"src/index.ts"');

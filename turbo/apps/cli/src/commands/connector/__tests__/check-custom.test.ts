@@ -21,7 +21,9 @@ import {
 } from "../../__tests__/helpers/connector-accounts";
 import {
   catalogItem,
+  catalogStatusItem,
   stubConnectorCatalog,
+  stubConnectorCatalogDetail,
 } from "../../__tests__/helpers/connector-catalog";
 import {
   customConnector,
@@ -1298,7 +1300,9 @@ describe("custom connector URL diagnostics", () => {
 
   it("reports an unadmitted builtin target without using the current default", async () => {
     server.use(
-      stubConnectorCatalog([catalogItem({ connectorSlug: "github" })]),
+      stubConnectorCatalogDetail([
+        catalogStatusItem({ connectorSlug: "github" }),
+      ]),
     );
     stubDiagnostic({
       outcome: "target-unavailable",
@@ -1407,6 +1411,9 @@ describe("custom connector URL diagnostics", () => {
     "diagnoses a UUID-shaped builtin slug selected by %s",
     async (selector) => {
       server.use(
+        stubConnectorCatalogDetail([
+          catalogStatusItem({ connectorSlug: CUSTOM_ID }),
+        ]),
         stubConnectorCatalog([catalogItem({ connectorSlug: CUSTOM_ID })]),
         stubCustomConnectors([]),
       );

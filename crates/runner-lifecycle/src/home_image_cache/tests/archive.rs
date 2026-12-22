@@ -13,6 +13,8 @@ use super::super::*;
 use super::support::{CWD, Fixture, PROFILE, ROOTFS};
 use crate::storage_fingerprints::StorageFingerprints;
 
+mod backup;
+
 const EXT4_SIZE: u64 = 16 * 1024 * 1024;
 const CLAUDE_ID: &str = "11111111-1111-4111-8111-111111111111";
 const ZSTD_FRAME_MAGIC: [u8; 4] = [0x28, 0xB5, 0x2F, 0xFD];
@@ -29,11 +31,11 @@ fn claude_session_body(prompt_body: &str) -> String {
     )
 }
 
-fn build_real_home_ext4(img_path: &Path, size_bytes: u64, prompt_body: &str) {
+fn build_real_home_ext4(img_path: &Path, size_bytes: u64, write_session: impl FnOnce(&Path)) {
     let stage = tempfile::tempdir().unwrap();
     let claude = stage.path().join(claude_rel_path());
     fs::create_dir_all(claude.parent().unwrap()).unwrap();
-    fs::write(&claude, claude_session_body(prompt_body)).unwrap();
+    write_session(&claude);
     fs::create_dir_all(img_path.parent().unwrap()).unwrap();
     File::create(img_path).unwrap().set_len(size_bytes).unwrap();
     let out = Command::new("mkfs.ext4")
@@ -57,6 +59,32 @@ fn prepare_req(reuse: &str, image_size_bytes: u64) -> HomeImagePrepareRequest<'_
 }
 
 async fn promote_real_ext4(fixture: &Fixture, reuse: &str, prompt_body: &str) -> RunId {
+    promote_real_ext4_at(fixture, reuse, prompt_body, 0).await
+}
+
+async fn promote_real_ext4_at(
+    fixture: &Fixture,
+    reuse: &str,
+    prompt_body: &str,
+    second: u8,
+) -> RunId {
+    promote_session_file(fixture, reuse, &claude_session_body(prompt_body), second).await
+}
+
+async fn promote_session_file(fixture: &Fixture, reuse: &str, session: &str, second: u8) -> RunId {
+    promote_session_image(fixture, reuse, second, EXT4_SIZE, |path| {
+        fs::write(path, session).unwrap();
+    })
+    .await
+}
+
+async fn promote_session_image(
+    fixture: &Fixture,
+    reuse: &str,
+    second: u8,
+    image_size_bytes: u64,
+    write_session: impl FnOnce(&Path),
+) -> RunId {
     let (run_id, sandbox_id) = (RunId::new_v4(), sandbox::SandboxId::new_v4());
     let lease = fixture
         .cache
@@ -68,25 +96,27 @@ async fn promote_real_ext4(fixture: &Fixture, reuse: &str, prompt_body: &str) ->
                 rootfs_hash: ROOTFS,
                 reuse_key: Some(reuse),
                 working_dir: CWD,
-                image_size_bytes: EXT4_SIZE,
+                image_size_bytes,
             },
             home_drive_available: true,
         })
         .await;
     build_real_home_ext4(
         &fixture.paths.active_home_image(&sandbox_id),
-        EXT4_SIZE,
-        prompt_body,
+        image_size_bytes,
+        write_session,
     );
-    let ctx = lease
+    let mut ctx = lease
         .into_promotion_context(HomeImagePromotionRequest {
             run_id,
             sandbox_id,
             terminal_status: HomeCacheTerminalStatus::Success,
-            completed_at: "2026-12-18T00:00:00Z".into(),
+            completed_at: format!("2026-12-18T00:{:02}:{:02}Z", second / 60, second % 60),
             storage_fingerprints: StorageFingerprints::default(),
         })
         .unwrap();
+    // The collector may run in a different process from the producing Runner.
+    ctx.business.session_source = Some(SessionSource::ClaudeCode(CLAUDE_ID.to_owned()));
     assert_eq!(
         ctx.promote().await.unwrap(),
         HomeImagePromotionOutcome::Promoted

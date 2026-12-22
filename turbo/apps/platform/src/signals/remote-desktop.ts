@@ -14,6 +14,7 @@ import {
   type CaptureHeight,
   type DesktopClient,
   type DesktopPhase,
+  type DisplayMenu,
 } from "./remote-desktop-client.ts";
 import type { DesktopStats } from "./remote-desktop-stats.ts";
 import { searchParams$, updateSearchParams$ } from "./route.ts";
@@ -51,8 +52,10 @@ function desktopMount(
   current$: State<DesktopClient | undefined>,
   preference$: State<CapturePreference | undefined>,
   syncClipboard$: Command<void, []>,
+  displays$: State<DisplayMenu | undefined>,
 ) {
   const resetSession$ = resetSignal();
+  const resetSurface$ = resetSignal();
   return onRef(
     command(
       async ({ set, get }, element: HTMLDivElement, signal: AbortSignal) => {
@@ -68,6 +71,9 @@ function desktopMount(
             client.control(false);
             return;
           }
+          if (!client) {
+            set(displays$, undefined);
+          }
           set(current$, client);
           set(status$, status);
           set(syncClipboard$);
@@ -77,6 +83,7 @@ function desktopMount(
           "abort",
           () => {
             set(current$, undefined);
+            set(displays$, undefined);
             set(syncClipboard$);
           },
           { once: true },
@@ -117,6 +124,14 @@ function desktopMount(
         await runDesktopClient(
           {
             ...issued.body,
+            resetSurface() {
+              return set(resetSurface$, lifetime);
+            },
+            displays(catalog) {
+              if (!lifetime.aborted) {
+                set(displays$, catalog);
+              }
+            },
             watching:
               preference?.connectionId === connectionId && preference.watching,
             resolution:
@@ -201,6 +216,7 @@ function createClipboardSignals(
 export function createDesktopSignals() {
   const status$ = state<DesktopPhase>("connecting");
   const current$ = state<DesktopClient | undefined>(undefined);
+  const displays$ = state<DisplayMenu | undefined>(undefined);
   const attempt$ = state(0);
   const preference$ = state<CapturePreference | undefined>(undefined);
   const retry$ = command(({ set }) => {
@@ -231,7 +247,19 @@ export function createDesktopSignals() {
     }),
   );
   return {
-    mount$: desktopMount(status$, current$, preference$, syncClipboard$),
+    mount$: desktopMount(
+      status$,
+      current$,
+      preference$,
+      syncClipboard$,
+      displays$,
+    ),
+    displays$: computed((get) => {
+      return get(displays$);
+    }),
+    selectDisplay$: command(({ get }, id: number) => {
+      get(current$)?.selectDisplay(id);
+    }),
     ...clipboard,
     monitor$,
     stats$: computed((get) => {

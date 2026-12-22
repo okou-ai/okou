@@ -23,6 +23,9 @@ import ai.okou.android.rememberReducedMotion
 import ai.okou.android.restoreFocusIfKeyboard
 import ai.okou.android.updateFocusOutline
 import androidx.annotation.DrawableRes
+import androidx.compose.animation.core.FiniteAnimationSpec
+import androidx.compose.animation.core.SnapSpec
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
@@ -79,6 +82,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
@@ -86,7 +90,10 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
@@ -105,7 +112,9 @@ import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalInputModeManager
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
@@ -130,8 +139,10 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.vectordrawable.graphics.drawable.SeekableAnimatedVectorDrawable
 import java.text.NumberFormat
 import kotlin.math.roundToInt
+import kotlin.math.roundToLong
 import kotlinx.coroutines.flow.first
 
 private val ChatListContentInset = 16.dp
@@ -140,7 +151,7 @@ internal val ChatListLeadingIconSize = 18.dp
 internal val ChatListLeadingIconGap = 8.dp
 private val ChatListRowFocusInset = 3.dp
 private val projectPlacement = tween<IntOffset>(OkouMotion.Medium1, easing = OkouMotion.Standard)
-private val projectChildFade = tween<Float>(OkouMotion.Medium1, easing = OkouMotion.Standard)
+private val projectExpansionTween = tween<Float>(OkouMotion.Medium1, easing = OkouMotion.Standard)
 private val immediatePlacement = snap<IntOffset>()
 internal const val ForYouRowKey = "for-you"
 
@@ -165,7 +176,7 @@ internal fun ChatListScreen(
     requestMove: (String) -> Unit,
     moveFocus: ProjectMoveFocus?,
     onMoveFocusFinished: (ProjectMoveFocus) -> Unit,
-    renameThread: (String, Boolean) -> Unit,
+    renameThread: (WorkspaceRenameTarget.Chat, Boolean) -> Unit,
     renameProject: (String, Boolean) -> Unit,
     setProjectArchived: (String, Boolean) -> Boolean,
     stepProject: (String, Boolean) -> Boolean,
@@ -461,6 +472,12 @@ internal fun ChatListScreen(
             knownProjects.isEmpty() -> null
             expansionChanged -> projectPlacement
             else -> immediatePlacement
+        }
+    val iconMotion =
+        when {
+            reducedMotion -> null
+            expansionChanged -> projectExpansionTween
+            else -> snap<Float>()
         }
     SideEffect { previousExpansion.ids = savedExpansion }
     val sections =
@@ -900,6 +917,7 @@ internal fun ChatListScreen(
                                 organizationFocus =
                                     undoRowFocus.takeIf { undoFocus?.rowKey == key },
                                 activity = activity,
+                                iconMotion = iconMotion,
                                 runningFrame = runningFrame,
                                 row = section.firstRow,
                                 toggle = { projectExpansion?.toggle(project.id) },
@@ -929,11 +947,11 @@ internal fun ChatListScreen(
                                 Column(
                                     Modifier.animateItem(
                                             fadeInSpec =
-                                                projectChildFade.takeIf {
+                                                projectExpansionTween.takeIf {
                                                     project.id in newlyExpanded
                                                 },
                                             placementSpec = placement,
-                                            fadeOutSpec = projectChildFade,
+                                            fadeOutSpec = projectExpansionTween,
                                         )
                                         .projectChildIndent(outline),
                                 ) {
@@ -951,12 +969,14 @@ internal fun ChatListScreen(
                             val item =
                                 Modifier.animateItem(
                                     fadeInSpec =
-                                        projectChildFade.takeIf {
+                                        projectExpansionTween.takeIf {
                                             project != null && project.id in newlyExpanded
                                         },
                                     placementSpec = placement,
                                     fadeOutSpec =
-                                        projectChildFade.takeIf { project != null && !swiping },
+                                        projectExpansionTween.takeIf {
+                                            project != null && !swiping
+                                        },
                                 )
                             return if (group.projectId == null) item
                             else item.projectChildIndent(outline)
@@ -1089,7 +1109,7 @@ internal fun ChatListScreen(
                                     },
                                     deleteDialogOpen = deletingId == id,
                                     undoFocus = undoRowFocus.takeIf { id == undoFocus?.rowKey },
-                                    rename = { restore -> renameThread(id, restore) },
+                                    rename = renameThread,
                                     renameFocus =
                                         (renameFocus as? WorkspaceRenameTarget.Chat)?.takeIf {
                                             !it.fromConversation && it.id == id
@@ -1774,6 +1794,7 @@ private fun ProjectRow(
     organizationActions: List<WorkspaceMenuItem>,
     organizationFocus: FocusRequester?,
     activity: ProjectActivity?,
+    iconMotion: FiniteAnimationSpec<Float>?,
     runningFrame: LongState,
     row: Int,
     toggle: () -> Unit,
@@ -1872,7 +1893,7 @@ private fun ProjectRow(
                             }
                         },
             ) {
-                ProjectRowContent(name, archived, activity, runningFrame, row)
+                ProjectRowContent(name, archived, activity, runningFrame, row, iconMotion)
             }
         }
         val showMenu = menuOpen && canOpenMenu
@@ -1936,19 +1957,24 @@ private fun ProjectRowContent(
     activity: ProjectActivity?,
     runningFrame: LongState,
     row: Int,
+    iconMotion: FiniteAnimationSpec<Float>? = null,
 ) {
     val collapsed = activity != null
+    val target = if (collapsed) 0f else 1f
+    val expansion =
+        if (iconMotion == null) rememberUpdatedState(target)
+        else {
+            // Keep the transition choice through unrelated refreshes. Even snap() waits for
+            // a frame, so show restored icons at their destination immediately.
+            val motion = remember(target) { iconMotion }
+            val animated = animateFloatAsState(target, motion, label = "Project")
+            if (motion is SnapSpec<*>) rememberUpdatedState(target) else animated
+        }
+    val turn = if (LocalLayoutDirection.current == LayoutDirection.Rtl) -90f else 90f
     val status = activity?.status ?: ChatRowStatus.None
     val colors = MaterialTheme.colorScheme
     Row(verticalAlignment = Alignment.CenterVertically) {
-        Icon(
-            painterResource(
-                if (collapsed) UiR.drawable.okou_ic_folder else R.drawable.ic_folder_open,
-            ),
-            contentDescription = null,
-            tint = colors.onSurfaceVariant,
-            modifier = Modifier.size(ChatListLeadingIconSize),
-        )
+        ProjectFolderIcon(collapsed, expansion)
         Spacer(Modifier.width(ChatListLeadingIconGap))
         Row(
             Modifier.weight(1f),
@@ -1971,17 +1997,50 @@ private fun ProjectRowContent(
                 )
             }
             Icon(
-                painterResource(
-                    if (collapsed) UiR.drawable.okou_ic_chevron_right
-                    else UiR.drawable.okou_ic_expand_more,
-                ),
+                painterResource(UiR.drawable.okou_ic_chevron_right),
                 contentDescription = null,
                 tint = colors.onSurfaceVariant,
-                modifier = Modifier.size(16.dp),
+                modifier =
+                    Modifier.size(16.dp).graphicsLayer { rotationZ = expansion.value * turn },
             )
         }
         ChatStatusGlyph(status, runningFrame, row)
     }
+}
+
+@Composable
+private fun ProjectFolderIcon(collapsed: Boolean, expansion: State<Float>) {
+    val context = LocalContext.current
+    val tint = MaterialTheme.colorScheme.onSurfaceVariant
+    // Keep the stock symbols at rest. Only a header that moves needs its own seekable vector.
+    val folder by
+        remember(context, tint) {
+            lazy(LazyThreadSafetyMode.NONE) {
+                checkNotNull(
+                        SeekableAnimatedVectorDrawable.create(
+                            context,
+                            R.drawable.avd_project_folder,
+                        ),
+                    )
+                    .apply { setTint(tint.toArgb()) }
+            }
+        }
+    Icon(
+        painterResource(if (collapsed) UiR.drawable.okou_ic_folder else R.drawable.ic_folder_open),
+        contentDescription = null,
+        tint = tint,
+        modifier =
+            Modifier.size(ChatListLeadingIconSize).drawWithContent {
+                val progress = expansion.value
+                if (progress == (if (collapsed) 0f else 1f)) {
+                    drawContent()
+                } else {
+                    folder.setBounds(0, 0, size.width.roundToInt(), size.height.roundToInt())
+                    folder.currentPlayTime = (progress * folder.totalDuration).roundToLong()
+                    drawIntoCanvas { folder.draw(it.nativeCanvas) }
+                }
+            },
+    )
 }
 
 @Composable
@@ -2029,7 +2088,7 @@ private fun ChatRow(
     commitSwipe: (ChatRowAction, Float, IntSize) -> Unit,
     deleteDialogOpen: Boolean,
     undoFocus: FocusRequester?,
-    rename: (Boolean) -> Unit,
+    rename: (WorkspaceRenameTarget.Chat, Boolean) -> Unit,
     renameFocus: WorkspaceRenameTarget?,
     onRenameFocusFinished: (WorkspaceRenameTarget) -> Unit,
     performAction: (ChatRowAction) -> Unit,
@@ -2148,22 +2207,62 @@ private fun ChatRow(
             items =
                 if (!showMenu) emptyList()
                 else
-                    actions.map { action ->
-                        WorkspaceMenuItem(
-                            stringResource(action.label()),
-                            action.icon(),
-                            destructive = action == ChatRowAction.Delete,
-                            key = action.menuItemKey(),
-                        ) {
+                    chatActionMenuItems(
+                        actions,
+                        title,
+                        rename = { editStatus ->
                             menuOpen = false
-                            if (action == ChatRowAction.Rename) {
-                                rename(restoreMenuFocus)
-                                restoreMenuFocus = false
-                            } else performAction(action)
-                        }
+                            rename(
+                                WorkspaceRenameTarget.Chat(
+                                    threadId,
+                                    fromConversation = false,
+                                    editStatus = editStatus,
+                                ),
+                                restoreMenuFocus,
+                            )
+                            restoreMenuFocus = false
+                        },
+                    ) { action ->
+                        menuOpen = false
+                        performAction(action)
                     },
             close = { menuOpen = false },
         )
+    }
+}
+
+@Composable
+internal fun chatActionMenuItems(
+    actions: List<ChatRowAction>,
+    title: String?,
+    enabled: Boolean = true,
+    rename: (editStatus: Boolean) -> Unit,
+    performAction: (ChatRowAction) -> Unit,
+): List<WorkspaceMenuItem> = buildList {
+    for (action in actions) {
+        add(
+            WorkspaceMenuItem(
+                stringResource(action.label()),
+                action.icon(),
+                enabled = enabled,
+                destructive = action == ChatRowAction.Delete,
+                key = action.menuItemKey(),
+            ) {
+                if (action == ChatRowAction.Rename) rename(false) else performAction(action)
+            },
+        )
+        if (action == ChatRowAction.Rename && title.canSetChatStatus()) {
+            add(
+                WorkspaceMenuItem(
+                    stringResource(R.string.chat_status),
+                    R.drawable.ic_check_circle,
+                    enabled = enabled,
+                    key = "chat-status",
+                ) {
+                    rename(true)
+                },
+            )
+        }
     }
 }
 

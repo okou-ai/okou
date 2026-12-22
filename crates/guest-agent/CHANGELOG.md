@@ -1,5 +1,26 @@
 # Changelog
 
+## [0.142.0](https://github.com/okou-ai/okou/compare/guest-agent-v0.141.6...guest-agent-v0.142.0) (2026-12-22)
+
+
+### Features
+
+* **runner:** stage sessions on home eviction and upload asynchronously ([#58075](https://github.com/okou-ai/okou/issues/58075)) ([85d4f8e](https://github.com/okou-ai/okou/commit/85d4f8e115b47114932850e4ea211bda32da9349))
+
+## [0.141.6](https://github.com/okou-ai/okou/compare/guest-agent-v0.141.5...guest-agent-v0.141.6) (2026-12-22)
+
+## [0.141.5](https://github.com/okou-ai/okou/compare/guest-agent-v0.141.4...guest-agent-v0.141.5) (2026-12-21)
+
+
+### Bug Fixes
+
+* isolate thread host failures and defer background diagnostics ([#58287](https://github.com/okou-ai/okou/issues/58287)) ([6cd696c](https://github.com/okou-ai/okou/commit/6cd696c5f7da752b169db462c53169dfc2ee35c6))
+
+
+### Refactoring
+
+* retire seven feature switches including computers at full rollout ([#58202](https://github.com/okou-ai/okou/issues/58202)) ([f250e28](https://github.com/okou-ai/okou/commit/f250e281ae81e9eaa40d9ba6ce5500fb65ef22b4))
+
 ## [0.141.4](https://github.com/okou-ai/okou/compare/guest-agent-v0.141.3...guest-agent-v0.141.4) (2026-12-21)
 
 

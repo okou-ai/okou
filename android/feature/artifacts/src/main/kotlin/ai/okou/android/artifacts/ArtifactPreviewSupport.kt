@@ -87,7 +87,7 @@ fun resolveArtifactPreviewMode(
 }
 
 @Composable
-fun artifactPreviewDescription(
+internal fun artifactPreviewDescription(
     explicitDescription: String,
     preview: ArtifactPreviewState?,
     mode: ArtifactPreviewMode,
@@ -111,7 +111,7 @@ fun artifactPreviewDescription(
 }
 
 @Composable
-fun ArtifactPreviewViewportBody(
+internal fun ArtifactPreviewViewportBody(
     mode: ArtifactPreviewMode,
     source: ViewerMediaSource,
     description: String?,
@@ -214,7 +214,7 @@ data class ArtifactExportControls(
 )
 
 @Composable
-fun rememberArtifactExportControls(
+internal fun rememberArtifactExportControls(
     model: ArtifactCatalogModel,
     page: ArtifactPageState,
     id: String,

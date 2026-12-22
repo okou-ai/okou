@@ -208,6 +208,7 @@ function accountResetFields(
   weekly: UsageWindow | null = null,
 ) {
   if (
+    account.type !== "claude-code-oauth-token" &&
     account.subscriptionNextResetAt &&
     account.subscriptionNextResetAt.getTime() > nowMs
   ) {
@@ -491,7 +492,10 @@ interface CacheUpdateContext {
 }
 
 function measuredQuotaUpdate(ctx: CacheUpdateContext) {
-  const { account, prior, observed, planType, nowMs } = ctx;
+  const { account, observed, planType, nowMs } = ctx;
+  // An exhausted shared week from a previous Claude report masks model quotas.
+  const prior =
+    account.type === "claude-code-oauth-token" ? undefined : ctx.prior;
   const fiveHour = resolveWindow(
     ctx.obsFiveHour,
     prior?.subscriptionUsage?.fiveHour,
@@ -722,14 +726,6 @@ export function subscriptionResponse(
 ): ModelProviderResponse {
   const { account, snapshot, cachedAtMs } = stored;
   const provider = accountResponse(account);
-  // Previously stored Claude quotas can outlive the last refresh.
-  if (account.type === "claude-code-oauth-token") {
-    return {
-      ...provider,
-      subscriptionUsage: null,
-      subscriptionUsageCachedAt: null,
-    };
-  }
   if (account.needsReconnect) {
     return {
       ...provider,

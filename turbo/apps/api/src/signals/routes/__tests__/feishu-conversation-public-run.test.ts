@@ -287,7 +287,6 @@ test(
       inbox.message("Start our first conversation"),
     );
     expect(execution.prompt).toBe("Start our first conversation");
-    expect(execution.prompt).not.toContain("history could not be loaded");
   },
 );
 

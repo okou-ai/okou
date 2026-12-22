@@ -3,6 +3,14 @@ import ChatData
 import SwiftUI
 import UIKit
 
+extension ComputerDisplays.Monitor {
+  fileprivate var title: String { computerText("Display") + " \(id)" }
+  fileprivate var label: String {
+    let marker = primary ? " · " + computerText("Primary") : ""
+    return title + marker + " · \(width) × \(height)"
+  }
+}
+
 struct ComputerSessionView: View {
   let resources: RemoteDeviceResources
   let selection: ComputerSelection
@@ -12,7 +20,7 @@ struct ComputerSessionView: View {
   private var input: ComputerInput { stream.input }
   private var sessionState: ComputerFrame { stream.frame }
   @State private var keyboard = false
-  @State private var zoom = false
+  private var zoom: Bool { stream.zoomed }
   @State private var sessions = false
   @State private var resume = ""
   @State private var end: String?
@@ -56,28 +64,35 @@ struct ComputerSessionView: View {
         if sessionState.failure == nil {
           if mode == .desktop && !wide {
             desktopTools
-            if !keyboard {
-              ComputerTrackpad(input: input, controlling: sessionState.canType)
-                .frame(height: max(100, min(232, proxy.size.height * 0.28)))
-                .padding(.horizontal, OkouSpace.lg)
-            }
+            ComputerTrackpad(input: input, controlling: sessionState.canType && stream.hasVideo)
+              .id(stream.displays?.epoch)
+              .disabled(!stream.hasVideo)
+              .frame(height: max(100, min(232, proxy.size.height * 0.28)))
+              .padding(.horizontal, OkouSpace.lg)
           } else if mode == .terminal && sessionState.phase == "ready" {
             terminalTools
-          }
-          if keyboard, sessionState.canType {
-            ComputerKeys(input: input, mode: mode, close: hideKeyboard)
           }
         }
       }
       .overlay(alignment: .topTrailing) {
         if wide {
           HStack {
+            displayMenu
             pictureButton
             icon("maximize-2", computerText("Portrait")) { rotate(false) }
             icon("x", computerText("Close")) { dismiss() }
           }
           .background(.regularMaterial, in: Capsule())
         }
+      }
+    }
+    // Let the keyboard cover the desktop controls. Only the video follows its top edge.
+    .ignoresSafeArea(mode == .desktop ? .keyboard : [], edges: .bottom)
+    .background {
+      if mode == .desktop, keyboard, sessionState.canType {
+        ComputerKeyboard(input: input, close: hideKeyboard)
+          .id(stream.id)
+          .allowsHitTesting(false)
       }
     }
     .disabled(pip.starting)
@@ -112,6 +127,9 @@ struct ComputerSessionView: View {
       if !value.canType { keyboard = false }
       if !value.current.isEmpty { resume = value.current }
     }
+    .onChange(of: stream.displays?.epoch) { _, _ in
+      keyboard = false
+    }
     .onChange(of: mode) { _, _ in reconnect() }
     // A restored UIHostingController does not inherit the SwiftUI scene's
     // environment. Both presentation paths use the same app lifecycle event.
@@ -139,9 +157,11 @@ struct ComputerSessionView: View {
         Text(status).okouSectionNote()
       }
       Spacer(minLength: 0)
+      displayMenu
       pictureButton
       if mode == .terminal, sessionState.phase == "ready" {
         Button {
+          input.send("list")
           sessions = true
         } label: {
           HStack(spacing: OkouSpace.xs) {
@@ -156,11 +176,43 @@ struct ComputerSessionView: View {
     .padding(.horizontal, OkouSpace.md)
   }
 
+  @ViewBuilder private var displayMenu: some View {
+    if mode == .desktop, sessionState.failure == nil, let catalog = stream.displays,
+      catalog.showChoices
+    {
+      let selected = stream.selectedDisplay
+      Menu {
+        ForEach(catalog.displays) { display in
+          Button {
+            keyboard = false
+            stream.selectDisplay(display.id)
+          } label: {
+            Label {
+              Text(verbatim: display.label)
+            } icon: {
+              if display.id == selected?.id { OkouIcon("check", size: OkouIconSize.menu) }
+            }
+          }
+        }
+      } label: {
+        HStack(spacing: OkouSpace.xs) {
+          Text(verbatim: selected?.title ?? computerText("Displays")).lineLimit(1)
+          OkouIcon("chevron-down", size: OkouIconSize.inline)
+        }
+        .font(.okou(.subheadline))
+        .frame(minHeight: OkouControl.minimumTarget)
+        .padding(.horizontal, OkouSpace.xs)
+      }
+      .accessibilityLabel(computerText("Displays"))
+      .accessibilityValue(selected?.label ?? "")
+      .accessibilityIdentifier("computer-display-menu")
+    }
+  }
+
   @ViewBuilder private var pictureButton: some View {
     if mode == .desktop, stream.hasVideo, sessionState.failure == nil, stream.pip.available {
       Button {
         keyboard = false
-        zoom = false
         stream.pip.start(stream)
       } label: {
         Image(uiImage: AVPictureInPictureController.pictureInPictureButtonStartImage)
@@ -185,7 +237,6 @@ struct ComputerSessionView: View {
       if stream.session != nil, sessionState.failure == nil {
         ComputerSurface(stream: stream)
           .id(stream.id)
-          .allowsHitTesting(mode == .desktop || sessionState.canType)
       }
       if let error = sessionState.failure {
         VStack(spacing: OkouSpace.md) {
@@ -194,7 +245,15 @@ struct ComputerSessionView: View {
             .buttonStyle(OkouButtonStyle(isPrimary: true))
         }
         .padding(OkouSpace.xl)
-      } else if sessionState.phase == "connecting" {
+      } else if let catalog = stream.displays, stream.selectedDisplay == nil {
+        Text(
+          catalog.displays.isEmpty
+            ? computerText("Waiting for a display…")
+            : computerText("Display disconnected. Choose another display.")
+        )
+        .multilineTextAlignment(.center)
+        .padding(OkouSpace.xl)
+      } else if sessionState.phase == "connecting" || (mode == .desktop && !stream.hasVideo) {
         ProgressView().tint(OkouMediaColor.foreground)
       } else if mode == .terminal && sessionState.current.isEmpty {
         Button(computerText("Terminal sessions")) { sessions = true }
@@ -207,7 +266,6 @@ struct ComputerSessionView: View {
     HStack {
       tool(zoom ? "zoom-out" : "zoom-in", zoom ? computerText("Fit") : computerText("Zoom")) {
         input.send("zoom")
-        zoom.toggle()
       }
       tool("terminal", computerText("Keyboard")) { keyboard.toggle() }.disabled(
         !sessionState.canType)
@@ -217,7 +275,7 @@ struct ComputerSessionView: View {
         sessionState.canType ? computerText("View only") : computerText("Take control"),
         action: toggleControl)
     }
-    .disabled(sessionState.phase == "connecting")
+    .disabled(sessionState.phase == "connecting" || !stream.hasVideo)
     .padding(.horizontal, OkouSpace.md)
   }
 
@@ -238,7 +296,7 @@ struct ComputerSessionView: View {
       Button(computerText("New terminal")) { input.send("create") }
       Spacer()
       if sessionState.canType {
-        Button(computerText("Keyboard")) { keyboard.toggle() }
+        Button(computerText("Keyboard")) { input.send("keyboard") }
       }
     }
     .font(.okou(.subheadline).weight(.medium))
@@ -312,12 +370,10 @@ struct ComputerSessionView: View {
 
   private func toggleControl() {
     input.send("control")
-    zoom = false
   }
 
   private func reconnect() {
     keyboard = false
-    zoom = false
     stream.close()
     stream = ComputerStream(
       resources: resources, selection: ComputerSelection(computer: computer, mode: mode),

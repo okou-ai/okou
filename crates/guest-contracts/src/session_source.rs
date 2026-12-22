@@ -43,6 +43,27 @@ impl std::fmt::Debug for SessionSource {
 }
 
 impl SessionSource {
+    /// Screen untrusted identities before retaining them. Archive export also
+    /// validates the actual file and its contents against this identity.
+    #[must_use]
+    pub fn is_valid(&self) -> bool {
+        use crate::cli_agent_session_id::is_valid_cli_agent_session_id;
+        match self {
+            Self::ClaudeCode(id) => is_valid_cli_agent_session_id(id),
+            Self::Codex(id) => crate::codex_thread_id::canonical_codex_thread_id(id).is_some(),
+            // The UUID text is the database filename stem. Only the exact
+            // lowercase hyphenated spelling can be exported and restored.
+            Self::Antigravity(id) => {
+                uuid::Uuid::try_parse(id).is_ok_and(|parsed| parsed.to_string() == *id)
+            }
+            Self::Pi { id, file } => {
+                is_valid_cli_agent_session_id(id)
+                    && pi_session_file_name(file)
+                        .is_some_and(|name| !name.as_encoded_bytes().contains(&0))
+            }
+        }
+    }
+
     /// Stable framework name for diagnostics without leaking Session IDs.
     #[must_use]
     pub const fn framework_name(&self) -> &'static str {

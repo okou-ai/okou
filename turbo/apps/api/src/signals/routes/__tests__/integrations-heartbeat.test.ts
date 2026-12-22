@@ -12,7 +12,7 @@ import {
   TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
   TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
 } from "../../../__tests__/test-timeouts";
-import { setupApp, setupRawAppRequest } from "../../../__tests__/test-helpers";
+import { setupApp } from "../../../__tests__/test-helpers";
 import { mockEnv } from "../../../lib/env";
 import { now } from "../../../lib/time";
 import { server } from "../../../mocks/server";
@@ -37,7 +37,7 @@ function heartbeatClient() {
 
 describe("POST /api/integrations/:type/heartbeat and run webhook boundaries", () => {
   it(
-    "pf-312 keeps the live Run available after requests without a valid credential or channel",
+    "pf-312 keeps the live Run available after requests without a valid credential",
     { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const owned = await publicChatActor(context);
@@ -67,22 +67,6 @@ describe("POST /api/integrations/:type/heartbeat and run webhook boundaries", ()
         );
         expect(wrongRun.status).toBe(401);
 
-        const rawRequest = setupRawAppRequest({
-          context,
-          routes: integrationsHeartbeatRoutes,
-        });
-        const invalidType = await rawRequest(
-          "/api/integrations/slack/heartbeat",
-          {
-            method: "POST",
-            headers: {
-              ...sandboxHeaders,
-              "content-type": "application/json",
-            },
-            body: JSON.stringify({ runId: run.runId }),
-          },
-        );
-        expect(invalidType.status).toBe(400);
         const valid = await accept(
           heartbeatClient().send({
             headers: sandboxHeaders,

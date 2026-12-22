@@ -37,7 +37,7 @@ pub fn canonical_session_relative_path(source: &SessionSource) -> io::Result<Opt
                 .join(pi_session_file_name(file).ok_or_else(invalid)?),
         )),
         SessionSource::Antigravity(_) => {
-            if !uuid::Uuid::try_parse(id).is_ok_and(|parsed| parsed.to_string() == id) {
+            if !source.is_valid() {
                 return Err(invalid());
             }
             Ok(Some(

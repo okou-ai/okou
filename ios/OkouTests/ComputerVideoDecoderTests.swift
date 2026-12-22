@@ -16,7 +16,8 @@ final class ComputerVideoDecoderTests: XCTestCase {
     for (index, pair) in [[avc, "AAAAAUGaIDqCMA=="], [hevc, "AAAAAQIB0Al4gXyPzEA="]].enumerated() {
       let decoder = ComputerVideoDecoder()
       for (frame, data) in pair.enumerated() {
-        let picture = try await decoder.decode(data, codec: index + 1, key: frame == 0)
+        let bytes = try XCTUnwrap(Data(base64Encoded: data))
+        let picture = try await decoder.decode(bytes, codec: index + 1, key: frame == 0)
         let sample = try picture.sample()
         let image = try XCTUnwrap(sample.imageBuffer)
         XCTAssertEqual(CVPixelBufferGetWidth(image), 64)
@@ -30,7 +31,8 @@ final class ComputerVideoDecoderTests: XCTestCase {
   func testCannotDisplayDeltaFromAPreviousConnection() async throws {
     let decoder = ComputerVideoDecoder()
     do {
-      _ = try await decoder.decode("AAAAAUGaIDqCMA==", codec: 1, key: false)
+      let bytes = try XCTUnwrap(Data(base64Encoded: "AAAAAUGaIDqCMA=="))
+      _ = try await decoder.decode(bytes, codec: 1, key: false)
       XCTFail("A new viewer must wait for its own key frame")
     } catch ComputerVideoDecoder.Failure.invalidFrame {}
   }

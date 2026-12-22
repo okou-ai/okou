@@ -81,14 +81,17 @@ pub async fn read_to_bytes_required(
     max_bytes: u64,
     owner_check: OwnerCheck,
 ) -> HostResult<Vec<u8>> {
-    match read_to_bytes(path, max_bytes, owner_check).await? {
-        Some(bytes) => Ok(bytes),
-        None => Err(std::io::Error::new(
-            std::io::ErrorKind::NotFound,
-            format!("state file {} not found", path.display()),
-        )
-        .into()),
-    }
+    read_to_bytes(path, max_bytes, owner_check)
+        .await?
+        .ok_or_else(|| missing_state_file(path))
+}
+
+fn missing_state_file(path: &Path) -> HostError {
+    std::io::Error::new(
+        std::io::ErrorKind::NotFound,
+        format!("state file {} not found", path.display()),
+    )
+    .into()
 }
 
 async fn read_to_bytes(
@@ -117,7 +120,7 @@ async fn read_to_bytes_unix(
     let mut options = tokio::fs::OpenOptions::new();
     options
         .read(true)
-        .custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC | libc::O_NONBLOCK);
+        .custom_flags(crate::host_file::private_file_open_flags());
     let file = match options.open(path).await {
         Ok(file) => file,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
@@ -130,6 +133,29 @@ async fn read_to_bytes_unix(
     };
     validate_open_state_file(&file, path, owner_check)?;
     read_open_file_bytes(file, path, max_bytes).await.map(Some)
+}
+
+/// Read a required state file within a blocking filesystem operation.
+/// Uses the same descriptor and size checks as [`read_to_bytes_required`].
+#[cfg(unix)]
+pub fn read_to_bytes_required_blocking(
+    path: &Path,
+    max_bytes: u64,
+    owner_check: OwnerCheck,
+) -> HostResult<Vec<u8>> {
+    use std::os::unix::fs::OpenOptionsExt;
+
+    let file = File::options()
+        .read(true)
+        .custom_flags(crate::host_file::private_file_open_flags())
+        .open(path)
+        .map_err(|error| match error.kind() {
+            std::io::ErrorKind::NotFound => missing_state_file(path),
+            _ => HostError::Internal(format!("open state file {}: {error}", path.display())),
+        })?;
+    validate_open_state_file(&file, path, owner_check)?;
+    crate::host_file::read_bounded_contents_blocking(file, path, max_bytes, "state file")
+        .map_err(|error| HostError::Internal(error.to_string()))
 }
 
 #[cfg(not(unix))]

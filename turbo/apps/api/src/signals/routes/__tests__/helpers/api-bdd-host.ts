@@ -13,8 +13,10 @@ import {
 
 import { setupAppWithRoutes } from "../../../../__tests__/test-app";
 import { accept, type TestContext } from "../../../../__tests__/test-context";
+import { env } from "../../../../lib/env";
 import { hostRoutes } from "../../host";
 import type { ApiTestUser } from "./api-bdd";
+import { installHostedUploadTransport } from "./api-bdd-host-files";
 import { createRouteMocks } from "./route-test";
 
 interface AuthHeaders {
@@ -41,8 +43,7 @@ interface HostedSitesS3Capture {
   readonly puts: { readonly key: string; readonly body: string }[];
   readonly copies: { readonly key: string; readonly copySource: string }[];
   readonly deletes: string[];
-  readonly missingKeys: Set<string>;
-  /** Stored hosted-sites objects; seed or inspect them by key. */
+  /** Hosted-site objects written through the storage boundary. */
   readonly objects: Map<string, string>;
 }
 
@@ -133,6 +134,34 @@ function objectPreconditionFails(
   );
 }
 
+function listHostedPage(
+  objects: ReadonlyMap<string, string>,
+  input: Record<string, unknown>,
+  pageSize = 1000,
+) {
+  const prefix = String(input.Prefix);
+  const entries = [...objects.entries()]
+    .filter(([path]) => {
+      return path.startsWith(prefix);
+    })
+    .sort(([a], [b]) => {
+      return a.localeCompare(b);
+    });
+  const start = Number(input.ContinuationToken ?? 0);
+  const end = start + pageSize;
+  return Promise.resolve({
+    Contents: entries.slice(start, end).map(([path, body]) => {
+      return {
+        Key: path,
+        Size: Buffer.byteLength(body),
+        LastModified: new Date("2026-01-01T00:00:00Z"),
+      };
+    }),
+    IsTruncated: end < entries.length,
+    NextContinuationToken: end < entries.length ? String(end) : undefined,
+  });
+}
+
 export function createHostBddApi(context: TestContext) {
   function hostClient() {
     return setupAppWithRoutes({
@@ -145,55 +174,53 @@ export function createHostBddApi(context: TestContext) {
   return {
     /**
      * Install an explicit hosted-sites S3 boundary: presigned upload URLs
-     * resolve, HeadObject reports every key uploaded except `missingKeys`,
+     * resolve, HEAD and LIST reflect completed uploads,
      * and Put/Copy/Delete commands are recorded for boundary-contract
      * assertions.
      * Context mocks are reset in the global afterEach, so no teardown is
      * needed.
      */
-    captureHostedSitesS3(): HostedSitesS3Capture {
+    captureHostedSitesS3(options?: {
+      pageSize?: number;
+    }): HostedSitesS3Capture {
       const objects = new Map<string, string>();
       const capture: HostedSitesS3Capture = {
         puts: [],
         copies: [],
         deletes: [],
-        missingKeys: new Set<string>(),
         objects,
       };
-      context.mocks.s3.getSignedUrl.mockImplementation((_client, command) => {
-        const input = commandInput(command);
-        if (
-          commandName(command) === "PutObjectCommand" &&
-          typeof input.Key === "string"
-        ) {
-          objects.set(input.Key, "Hosted fixture");
-        }
-        return Promise.resolve(
-          "https://r2.example.com/hosted-sites/upload?sig=bdd",
-        );
-      });
+      context.mocks.s3.getSignedUrl.mockResolvedValue(
+        "https://r2.example.com/hosted-sites/upload?sig=bdd",
+      );
+      installHostedUploadTransport(
+        context,
+        {
+          addObject({ key, body }) {
+            if (!body) {
+              throw new Error("Missing hosted upload body");
+            }
+            objects.set(key, Buffer.from(body).toString("utf8"));
+          },
+        },
+        env("R2_HOSTED_SITES_BUCKET_NAME"),
+      );
       context.mocks.s3.send.mockImplementation((command: unknown) => {
         const name = commandName(command);
         const input = commandInput(command);
         const key = typeof input.Key === "string" ? input.Key : "";
-        if (name === "HeadObjectCommand" && capture.missingKeys.has(key)) {
-          return Promise.reject(notFoundS3Error(key));
+        if (name === "ListObjectsV2Command") {
+          return listHostedPage(objects, input, options?.pageSize);
         }
-        if (name === "GetObjectCommand") {
-          if (capture.missingKeys.has(key)) {
-            return Promise.reject(notFoundS3Error(key));
-          }
-          const body =
-            objects.get(key) ??
-            ((key.startsWith("private-sites/") || key.startsWith("sites/")) &&
-            !/\/(?:manifest|active)\.json$/u.test(key)
-              ? "Hosted fixture"
-              : undefined);
+        if (name === "HeadObjectCommand" || name === "GetObjectCommand") {
+          const body = objects.get(key);
           if (body === undefined) {
             return Promise.reject(notFoundS3Error(key));
           }
           return Promise.resolve({
-            Body: Readable.from([Buffer.from(body)]),
+            ...(name === "GetObjectCommand"
+              ? { Body: Readable.from([Buffer.from(body)]) }
+              : {}),
             ETag: objectEtag(body),
             ContentLength: Buffer.byteLength(body),
           });

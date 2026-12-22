@@ -72,7 +72,6 @@ describe("Thread node admission", () => {
     return {
       runId,
       threadId,
-      mode: executionContext.platformEnvironment.OKOU_THREAD_NODE,
       headers,
       binding,
       endpointId,
@@ -183,7 +182,6 @@ describe("Thread node admission", () => {
   it("matches proof, presence, browser rights and assignment before issuing a ticket", async () => {
     const actor = await workspace();
     const node = await start(actor);
-    expect(node.mode).toBe("1");
     await accept(
       node.register(makeIrohTransport(node.binding + ":wrong").transport),
       [400],
@@ -290,7 +288,6 @@ describe("Thread node admission", () => {
   it("issues one exact peer target and rechecks the caller after presence I/O", async () => {
     const actor = await workspace();
     const node = await start(actor);
-    expect(node.mode).toBe("1");
     const peer = await start(actor);
     await accept(node.register(), [200]);
     context.mocks.ably.presenceGet.mockResolvedValue({

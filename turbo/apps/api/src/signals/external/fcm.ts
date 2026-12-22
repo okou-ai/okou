@@ -82,8 +82,6 @@ function classifyFcmError(status: number, bodyText: string): FcmSendResult {
 
 /**
  * Send one high-priority data-only FCM HTTP v1 message.
- * Uses only Web-standard fetch and AbortSignal APIs so both Node/Vercel and
- * Cloudflare Workers runtimes share the exact same transport.
  */
 export async function sendFcmNotification(
   args: {

@@ -276,6 +276,27 @@ interface CanonicalApi {
         @Query("throughEventId") `queryThroughEventId`: String? = null,
     ): Response<ReadState>
 
+    @GET("/api/chat-threads/{threadId}/response-feedback")
+    suspend fun `chatResponseFeedback`(
+        @Header("Authorization") token: String,
+        @Path("threadId") `pathThreadId`: String,
+    ): Response<ChatResponseFeedbackList>
+
+    @PUT("/api/chat-threads/{threadId}/response-feedback/{runId}")
+    suspend fun `saveChatResponseFeedback`(
+        @Header("Authorization") token: String,
+        @Path("threadId") `pathThreadId`: String,
+        @Path("runId") `pathRunId`: String,
+        @Body body: ChatResponseFeedbackRequest,
+    ): Response<ChatResponseFeedback>
+
+    @DELETE("/api/chat-threads/{threadId}/response-feedback/{runId}")
+    suspend fun `removeChatResponseFeedback`(
+        @Header("Authorization") token: String,
+        @Path("threadId") `pathThreadId`: String,
+        @Path("runId") `pathRunId`: String,
+    ): Response<Unit>
+
     @POST("/api/chat-thread-unreads/mark-read")
     suspend fun `markAllRead`(
         @Header("Authorization") token: String,

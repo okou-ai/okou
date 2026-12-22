@@ -50,15 +50,7 @@ export function validatedEnvironmentRecord(text: string): string {
   if (Object.hasOwn(values, VALIDATED_API_ENV)) {
     throw new Error(`Environment file already contains ${VALIDATED_API_ENV}`);
   }
-  // The Vercel deploy action trims trailing whitespace from each record line.
-  // Keep the values the canonical API runtime has always validated.
-  const decoded = decodeApiEnv(
-    Object.fromEntries(
-      Object.entries(values).map(([key, value]) => {
-        return [key, value.trimEnd()];
-      }),
-    ),
-  );
+  const decoded = decodeApiEnv(values);
   return `${VALIDATED_API_ENV}=${JSON.stringify(decoded)}\n`;
 }
 

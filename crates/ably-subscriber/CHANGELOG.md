@@ -1,5 +1,14 @@
 # Changelog
 
+## [2.4.0](https://github.com/okou-ai/okou/compare/ably-subscriber-v2.3.2...ably-subscriber-v2.4.0) (2026-12-22)
+
+
+### Features
+
+* **android:** share one iroh library between the viewer and embedded node ([#58331](https://github.com/okou-ai/okou/issues/58331)) ([4665a14](https://github.com/okou-ai/okou/commit/4665a1418f6df7444f8c0584050b9d2ffcb05f8e))
+
+## [2.3.2](https://github.com/okou-ai/okou/compare/ably-subscriber-v2.3.1...ably-subscriber-v2.3.2) (2026-12-21)
+
 ## [2.3.1](https://github.com/okou-ai/okou/compare/ably-subscriber-v2.3.0...ably-subscriber-v2.3.1) (2026-12-21)
 
 

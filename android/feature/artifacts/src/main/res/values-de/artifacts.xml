@@ -27,6 +27,7 @@
     <string name="artifact_catalog_load_failed">Artefakte können vorübergehend nicht geladen werden</string>
     <string name="artifact_catalog_refresh_failed">Aktualisierung vorübergehend nicht möglich. Geladene Artefakte werden angezeigt.</string>
     <string name="artifact_catalog_page_failed">Weitere Inhalte können vorübergehend nicht geladen werden</string>
+    <string name="artifact_preview_loading_more">Weitere Ergebnisse werden geladen…</string>
     <string name="chat_resources_load_failed">Chat-Ressourcen können vorübergehend nicht geladen werden</string>
     <string name="artifact_catalog_access_denied">Du hast keinen Zugriff auf diesen Artefaktkatalog</string>
     <string name="artifact_catalog_missing">Dieser Artefaktkatalog ist nicht mehr verfügbar</string>
@@ -102,6 +103,11 @@
     <string name="artifact_zip_too_large">Archive über 32 MB können nicht in der Vorschau angezeigt werden</string>
     <string name="artifact_zip_invalid">Dieses Archiv konnte nicht geöffnet werden</string>
     <string name="artifact_zip_too_many_entries">Dieses Archiv enthält zu viele Dateien für die Vorschau</string>
+    <string name="artifact_zip_entry_encrypted">Diese Datei ist verschlüsselt und kann nicht in der Vorschau angezeigt werden</string>
+    <string name="artifact_zip_entry_too_large">Diese Datei ist für die Vorschau zu groß</string>
+    <string name="artifact_zip_entry_unsafe">Diese Datei kann nicht sicher in der Vorschau angezeigt werden</string>
+    <string name="artifact_zip_entry_load_failed">Diese Datei konnte nicht geöffnet werden</string>
+    <string name="artifact_zip_back">Zurück zum Archiv</string>
     <string name="artifact_text_truncated_of_total_exportable">Die ersten %1$s von %2$s werden angezeigt. Speichere oder öffne die Datei für den vollständigen Inhalt.</string>
     <string name="artifact_text_truncated_of_total">Die ersten %1$s von %2$s werden angezeigt.</string>
     <string name="artifact_text_truncated_exportable">Die ersten %1$s werden angezeigt. Speichere oder öffne die Datei für den vollständigen Inhalt.</string>

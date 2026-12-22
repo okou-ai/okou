@@ -263,15 +263,6 @@ async fn dry_run_pre_cleanup_recovery_to_low_water_does_not_propose_valid_image_
 
 #[test]
 fn pressure_watermarks_cover_small_infeasible_and_integer_boundaries() {
-    let example = HomeCachePressureThresholds::from_fs_stats(FsStats {
-        total_bytes: 400 * GIB,
-        available_bytes: 200 * GIB,
-        ..FsStats::default()
-    });
-    assert_eq!(example.reserve_bytes, 50 * GIB);
-    assert_eq!(example.low_free_bytes, 75 * GIB);
-    assert_eq!(example.high_free_bytes, 100 * GIB);
-    assert!(example.reserve_feasible);
     for total_bytes in [0, 1, 40 * GIB] {
         let policy = HomeCachePressureThresholds::from_fs_stats(FsStats {
             total_bytes,
@@ -280,27 +271,25 @@ fn pressure_watermarks_cover_small_infeasible_and_integer_boundaries() {
         assert_eq!(policy.reserve_bytes, 50 * GIB);
         assert!(!policy.reserve_feasible);
     }
-    for total_bytes in [50 * GIB, 50 * GIB + 1, 75 * GIB, 100 * GIB] {
+    for (total_bytes, low, high) in [
+        (50 * GIB, 50 * GIB, 50 * GIB),
+        (50 * GIB + 1, 50 * GIB, 50 * GIB),
+        (75 * GIB, 125 * GIB / 2, 75 * GIB),
+        (100 * GIB, 75 * GIB, 100 * GIB),
+        (105 * GIB, 80 * GIB, 105 * GIB),
+        (110 * GIB, 85 * GIB, 110 * GIB),
+        (400 * GIB, 85 * GIB, 110 * GIB),
+        (u64::MAX, 85 * GIB, 110 * GIB),
+    ] {
         let policy = HomeCachePressureThresholds::from_fs_stats(FsStats {
             total_bytes,
             ..FsStats::default()
         });
         assert_eq!(policy.reserve_bytes, 50 * GIB);
         assert!(policy.reserve_feasible);
-        assert!(policy.reserve_bytes <= policy.low_free_bytes);
-        assert!(policy.low_free_bytes <= policy.high_free_bytes);
-        assert!(policy.high_free_bytes <= total_bytes);
+        assert_eq!(policy.low_free_bytes, low, "capacity {total_bytes}");
+        assert_eq!(policy.high_free_bytes, high, "capacity {total_bytes}");
     }
-    let largest = HomeCachePressureThresholds::from_fs_stats(FsStats {
-        total_bytes: u64::MAX,
-        ..FsStats::default()
-    });
-    assert_eq!(largest.reserve_bytes, 50 * GIB);
-    assert!(largest.reserve_feasible);
-    assert!(largest.reserve_bytes < largest.low_free_bytes);
-    assert!(largest.low_free_bytes < largest.high_free_bytes);
-    assert_eq!(largest.low_free_bytes, 75 * GIB);
-    assert_eq!(largest.high_free_bytes, 100 * GIB);
 }
 
 #[test]
@@ -321,7 +310,7 @@ fn foreground_peak_and_complete_legacy_projection_are_distinct_from_background_r
     let complete = CacheBudget::from_observed_allocation(stats, Some(250 * GIB));
     assert!(complete.complete);
     assert_eq!(complete.max_cache_bytes, 251 * GIB);
-    assert_eq!(complete.target_after_gc_bytes, 201 * GIB);
+    assert_eq!(complete.target_after_gc_bytes, 191 * GIB);
     let unavailable = CacheBudget::from_observed_allocation(stats, None);
     assert!(!unavailable.complete);
     assert_eq!(unavailable.max_cache_bytes, 0);

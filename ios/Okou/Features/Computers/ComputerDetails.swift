@@ -337,3 +337,8 @@ private struct ComputerAccessSheet: View {
     }
   }
 }
+
+func isValidDeviceName(_ name: String) -> Bool {
+  let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+  return !trimmed.isEmpty && trimmed.utf16.count <= 120
+}

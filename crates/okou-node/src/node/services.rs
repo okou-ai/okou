@@ -7,7 +7,7 @@ use std::sync::Arc;
 use hyper::header::{self, HeaderValue};
 use hyper::{Method, StatusCode};
 use serde::Deserialize;
-use serde_json::{Value, json};
+use serde_json::json;
 use tokio::io::{AsyncRead, AsyncSeekExt, AsyncWrite, AsyncWriteExt};
 
 use crate::activity_log::{
@@ -95,6 +95,7 @@ async fn route(
         (&Method::GET, "/v1/meta") => meta(&ctx),
         (&Method::PUT, "/v1/meta/workspaces") => put_workspaces(&ctx, req).await,
         (&Method::GET, "/v1/fs/list") => fs_list(&ctx, &req).await,
+        #[cfg(not(target_os = "android"))]
         (&Method::GET, "/v1/fs/search") => fs_search(&ctx, &req).await,
         (&Method::GET, "/v1/fs/read") => fs_read(&req).await,
         (&Method::PUT, "/v1/fs/write") => fs_write(req, labels).await,
@@ -170,6 +171,7 @@ async fn fs_list(ctx: &NodeContext, req: &Request) -> Response {
     }
 }
 
+#[cfg(not(target_os = "android"))]
 async fn fs_search(ctx: &NodeContext, req: &Request) -> Response {
     let Some(root) = http::query_param(req.uri(), "workspace").and_then(|raw| absolute_path(&raw))
     else {
@@ -196,7 +198,7 @@ async fn fs_search(ctx: &NodeContext, req: &Request) -> Response {
     let result = ctx.fs_index.search(&root, &query, limit).await;
     http::json_response(
         StatusCode::OK,
-        &serde_json::to_value(result).unwrap_or(Value::Null),
+        &serde_json::to_value(result).unwrap_or(serde_json::Value::Null),
     )
 }
 

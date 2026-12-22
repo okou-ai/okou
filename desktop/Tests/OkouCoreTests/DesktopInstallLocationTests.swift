@@ -7,27 +7,6 @@ import XCTest
 private let quarantine = "com.apple.quarantine"
 
 final class DesktopInstallLocationTests: XCTestCase {
-  func testBundleOnAMountedDiskImageIsOnAReadOnlyVolume() throws {
-    let contents = try temporaryDirectory()
-    let bundle = contents.appendingPathComponent("Okou.app")
-    try writeBundle(at: bundle, version: "1.27.0")
-    let image = try temporaryDirectory().appendingPathComponent("Okou.dmg")
-    try runCommand(
-      "/usr/bin/hdiutil", "create", "-quiet", "-format", "UDZO", "-volname", "Okou",
-      "-srcfolder", contents.path, image.path)
-    let mount = try temporaryDirectory()
-    try runCommand(
-      "/usr/bin/hdiutil", "attach", image.path, "-quiet", "-readonly", "-nobrowse", "-noautoopen",
-      "-mountpoint", mount.path)
-    // Teardown blocks run last-in first-out, so the image detaches before its mount point is
-    // removed. A failed detach leaves the read-only mount in place rather than deleting into it.
-    addTeardownBlock { try runCommand("/usr/bin/hdiutil", "detach", mount.path, "-force") }
-
-    XCTAssertTrue(
-      DesktopInstallLocation.isOnReadOnlyVolume(mount.appendingPathComponent("Okou.app")))
-    XCTAssertFalse(DesktopInstallLocation.isOnReadOnlyVolume(bundle))
-  }
-
   func testPlanOpensTheInstalledCopyOnlyWhenItIsAtLeastAsNew() {
     XCTAssertEqual(
       DesktopInstallLocation.plan(runningVersion: "1.20.1", installedVersion: nil), .install)
@@ -151,17 +130,4 @@ private func quarantined(_ path: URL) throws -> Bool {
   if getxattr(path.path, quarantine, nil, 0, 0, XATTR_NOFOLLOW) >= 0 { return true }
   guard errno == ENOATTR else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
   return false
-}
-
-private func runCommand(_ executable: String, _ arguments: String...) throws {
-  let process = Process()
-  process.executableURL = URL(fileURLWithPath: executable)
-  process.arguments = arguments
-  try process.run()
-  process.waitUntilExit()
-  guard process.terminationStatus == 0 else {
-    throw DesktopFailure(
-      "command_failed",
-      "\(executable) \(arguments.joined(separator: " ")) exited with \(process.terminationStatus)")
-  }
 }

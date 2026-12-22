@@ -1,5 +1,43 @@
 # Changelog
 
+## [1.37.0](https://github.com/okou-ai/okou/compare/okou-node-v1.36.0...okou-node-v1.37.0) (2026-12-22)
+
+
+### Features
+
+* **android:** share one iroh library between the viewer and embedded node ([#58331](https://github.com/okou-ai/okou/issues/58331)) ([4665a14](https://github.com/okou-ai/okou/commit/4665a1418f6df7444f8c0584050b9d2ffcb05f8e))
+* switch displays in live remote desktop sessions ([#58294](https://github.com/okou-ai/okou/issues/58294)) ([af57176](https://github.com/okou-ai/okou/commit/af571769e2510e3222a4be8b5cc419a45743a78c))
+
+## [1.36.0](https://github.com/okou-ai/okou/compare/okou-node-v1.35.0...okou-node-v1.36.0) (2026-12-22)
+
+
+### Features
+
+* **desktop:** control selected chrome profiles through okou desktop ([#58272](https://github.com/okou-ai/okou/issues/58272)) ([7f1b4ce](https://github.com/okou-ai/okou/commit/7f1b4ce7da156d72b1eede6aa092b63bb0b9ed7e))
+
+
+### Bug Fixes
+
+* **okou-node:** release both instance locks on drop ([#58307](https://github.com/okou-ai/okou/issues/58307)) ([2660759](https://github.com/okou-ai/okou/commit/26607590df93b63f8f3099725c07f0cc21a56494))
+
+## [1.35.0](https://github.com/okou-ai/okou/compare/okou-node-v1.34.2...okou-node-v1.35.0) (2026-12-21)
+
+
+### Features
+
+* **okou-node:** add a restricted in-process host for android ([#58252](https://github.com/okou-ai/okou/issues/58252)) ([0d709cd](https://github.com/okou-ai/okou/commit/0d709cdf08f71f54b598c9e14cecdce1f36bd2b9))
+
+
+### Bug Fixes
+
+* isolate thread host failures and defer background diagnostics ([#58287](https://github.com/okou-ai/okou/issues/58287)) ([6cd696c](https://github.com/okou-ai/okou/commit/6cd696c5f7da752b169db462c53169dfc2ee35c6))
+* **node:** restore the shell for viewers joining full-screen terminals ([#58296](https://github.com/okou-ai/okou/issues/58296)) ([95ec366](https://github.com/okou-ai/okou/commit/95ec36663cf80cdc0f2b8cf7292cfc284e12af88))
+
+
+### Refactoring
+
+* **node:** replace host polling with permission, session and output events ([#58115](https://github.com/okou-ai/okou/issues/58115)) ([b36b68b](https://github.com/okou-ai/okou/commit/b36b68bd48f627edd0a32455d1c4fc34e91e75d0))
+
 ## [1.34.2](https://github.com/okou-ai/okou/compare/okou-node-v1.34.1...okou-node-v1.34.2) (2026-12-21)
 
 

@@ -298,28 +298,31 @@ for event in ['pull_request', 'merge_group', 'push']:
 # Android must publish a result even when detection fails or native work is skipped.
 android = workflow('android')
 android_gate = android['ci-gate-android']
-parallel_jobs = ['build', 'lint', 'build-test', 'instrumentation', 'release-smoke']
-assert {'detect', *parallel_jobs} <= set(android_gate['needs'])
+validation_jobs = ['build', 'lint', 'build-test', 'node', 'instrumentation', 'release-smoke']
+assert {'detect', *validation_jobs} <= set(android_gate['needs'])
 for needed in ['true', 'false']:
     values = {
         'needs.detect.result': 'success',
         'needs.detect.outputs.skip': 'false',
         'needs.detect.outputs.needed': needed,
-        **{f'needs.{job}.result': 'success' if needed == 'true' else 'skipped' for job in parallel_jobs},
+        **{f'needs.{job}.result': 'success' if needed == 'true' else 'skipped' for job in validation_jobs},
     }
-    for job in parallel_jobs:
+    for job in validation_jobs:
         assert condition(android[job], values) == (needed == 'true')
     assert condition(android_gate, values, cancelled=True)
     gate(android, 'ci-gate-android', values, True)
     for failure in ['failure', 'cancelled', 'skipped']:
         blocked = values | {'needs.detect.result': failure}
-        for job in parallel_jobs:
+        for job in validation_jobs:
             assert not condition(android[job], blocked)
         assert condition(android_gate, blocked)
         gate(android, 'ci-gate-android', blocked, False)
-    for job in parallel_jobs:
+    for job in validation_jobs:
         for result in ['failure', 'cancelled', 'skipped' if needed == 'true' else 'success']:
             blocked = values | {f'needs.{job}.result': result}
+            if job == 'node':
+                for consumer in ['instrumentation', 'release-smoke']:
+                    assert not condition(android[consumer], blocked)
             assert condition(android_gate, blocked)
             gate(android, 'ci-gate-android', blocked, False)
     for invalid in ['', 'unknown']:

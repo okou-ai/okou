@@ -28,7 +28,16 @@ export const setupProjectActionShortcuts$ = command(
           shouldHandle,
           run: (event) => {
             const project = targetProject(event);
-            if (project) {
+            if (!project) {
+              return;
+            }
+            // Let Base UI dismiss the open menu as it hands focus to the editor.
+            const renameItem = document.querySelector<HTMLElement>(
+              `[data-project-menu-content-id="${project.id}"][data-open] [aria-keyshortcuts="${GLOBAL_KEYBOARD_SHORTCUTS.rename.ariaKeyShortcuts}"]`,
+            );
+            if (renameItem) {
+              renameItem.click();
+            } else {
               set(openProjectEditor$, { projectId: project.id }, project.name);
             }
           },

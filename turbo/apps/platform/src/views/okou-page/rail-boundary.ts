@@ -29,11 +29,3 @@ export const COMPOSER_RAIL_FADE = cn(
   "[mask-image:linear-gradient(to_right,transparent_0,#000_calc(56px_*_var(--rail-can-back,0)),#000_calc(100%_-_56px_*_var(--rail-can-forward,0)),transparent_100%)]",
   RAIL_FADE_OFF,
 );
-
-/** The category rail's pager and gutter use a narrower, 48px dissolve. */
-export const CATEGORY_RAIL_FADE = cn(
-  RAIL_BOUNDARY_INPUTS,
-  "[-webkit-mask-image:linear-gradient(to_right,transparent_0,#000_calc(48px_*_var(--rail-can-back,0)),#000_calc(100%_-_48px_*_var(--rail-can-forward,0)),transparent_100%)]",
-  "[mask-image:linear-gradient(to_right,transparent_0,#000_calc(48px_*_var(--rail-can-back,0)),#000_calc(100%_-_48px_*_var(--rail-can-forward,0)),transparent_100%)]",
-  RAIL_FADE_OFF,
-);

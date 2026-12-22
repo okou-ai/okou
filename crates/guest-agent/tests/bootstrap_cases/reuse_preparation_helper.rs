@@ -995,6 +995,51 @@ async fn large_native_sessions_survive_finalization_and_both_reuse_paths() -> Te
 }
 
 #[tokio::test]
+async fn prepare_for_cache_returns_only_the_current_runs_valid_session() -> TestResult {
+    let home = tempfile::tempdir()?;
+    let runs = guest_contracts::runtime_paths::runtime_parent_for_home(home.path());
+    let memory = home.path().join("dev/shm");
+    std::fs::create_dir_all(&memory)?;
+    let request = ReusePreparationRequest {
+        current_runtime_dir: path_string(&runs.join("current")),
+        retained_runtime_dir: None,
+    };
+    let source = serde_json::json!({"ClaudeCode":"session-1"});
+    for (observation, expected) in [
+        (
+            serde_json::json!(["current", source]).to_string(),
+            Some(&source),
+        ),
+        (serde_json::json!(["previous", source]).to_string(), None),
+        (r#"["current",{"Codex":"invalid"}]"#.to_owned(), None),
+        (
+            r#"["current",{"Pi":{"id":"pi","file":"/tmp/history.jsonl"}}]"#.to_owned(),
+            None,
+        ),
+        (
+            format!(
+                "{}{}",
+                serde_json::json!(["current", source]),
+                " ".repeat(4096)
+            ),
+            None,
+        ),
+    ] {
+        std::fs::write(memory.join(".okou-current-session"), observation)?;
+        let output = run_cache_helper(&request, &runs, &home.path().join(".codex"), None).await?;
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        let report: serde_json::Value = serde_json::from_slice(&output.stdout)?;
+        assert_eq!(report.get("sessionSource"), expected);
+        assert!(output.stderr.is_empty());
+    }
+    Ok(())
+}
+
+#[tokio::test]
 async fn prepare_for_cache_removes_completed_private_state_and_preserves_user_history() -> TestResult
 {
     let home = tempfile::tempdir()?;
@@ -1241,6 +1286,9 @@ async fn run_cache_helper(
         owned = ContainmentFixture::new()?;
         &owned
     };
+    let home = codex_home
+        .parent()
+        .ok_or("fixture Codex home has no parent")?;
     let mut command = Command::new(env!("CARGO_BIN_EXE_guest-agent"));
     command
         .env_clear()
@@ -1251,12 +1299,8 @@ async fn run_cache_helper(
         )
         .env("OKOU_TEST_CODEX_HOME_DIR", codex_home)
         .env("OKOU_TEST_CACHE_RUNTIME_PARENT", runtime_parent)
-        .env(
-            "OKOU_TEST_HOME_CAPACITY_ROOT",
-            codex_home
-                .parent()
-                .ok_or("fixture Codex home has no parent")?,
-        )
+        .env("OKOU_TEST_DISK_CLEANUP_ROOT", home)
+        .env("OKOU_TEST_HOME_CAPACITY_ROOT", home)
         .arg("prepare-for-cache");
     Ok(common::command_output_with_stdin_timeout(
         &mut command,

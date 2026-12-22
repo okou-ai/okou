@@ -2,14 +2,14 @@
 # Read-only App rollback validation. Run from a full repository checkout.
 # Required env: TARGET_COMMIT (exact artifact SHA), APP_VERSION_ID (CF UUID),
 # CONFIRMED_COMPATIBLE=yes, GITHUB_REPOSITORY, GH_TOKEN, CLOUDFLARE_ACCOUNT_ID,
-# CLOUDFLARE_API_TOKEN, VERCEL_ORG_ID, VERCEL_PROJECT_ID, VERCEL_TOKEN.
+# CLOUDFLARE_API_TOKEN.
 # Dependencies: bash, git, gh, curl, jq, python3, timeout. Emits JSON on stdout;
 # diagnostics go to stderr. Missing/ambiguous evidence exits nonzero.
 set -euo pipefail
 
 fail() { echo "::error::$*" >&2; exit 1; }
 for name in TARGET_COMMIT APP_VERSION_ID CONFIRMED_COMPATIBLE GITHUB_REPOSITORY GH_TOKEN \
-  CLOUDFLARE_ACCOUNT_ID CLOUDFLARE_API_TOKEN VERCEL_ORG_ID VERCEL_PROJECT_ID VERCEL_TOKEN; do
+  CLOUDFLARE_ACCOUNT_ID CLOUDFLARE_API_TOKEN; do
   [[ -n "${!name:-}" ]] || fail "Missing required environment variable: $name"
 done
 [[ "$CONFIRMED_COMPATIBLE" == yes ]] || fail "Confirm App compatibility with the serving API, signed Telegram links, and bare Slack links."
@@ -17,22 +17,16 @@ done
 [[ "$APP_VERSION_ID" =~ ^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$ ]] || fail "app_version_id must be a Cloudflare version UUID."
 [[ "$CLOUDFLARE_ACCOUNT_ID" =~ ^[0-9a-f]{32}$ ]] || fail "Invalid Cloudflare account ID."
 [[ "$GITHUB_REPOSITORY" == okou-ai/okou ]] || fail "App rollback is only supported for okou-ai/okou."
-[[ "$VERCEL_ORG_ID" =~ ^team_[a-zA-Z0-9]+$ && "$VERCEL_PROJECT_ID" =~ ^prj_[a-zA-Z0-9]+$ ]] || fail "Invalid Vercel project/team identity."
 
 umask 077
 work_dir=$(mktemp -d)
 trap 'rm -rf "$work_dir"' EXIT
 # Header files keep credentials out of process arguments and diagnostics.
 printf 'Authorization: Bearer %s\n' "$CLOUDFLARE_API_TOKEN" > "$work_dir/cf-header"
-printf 'Authorization: Bearer %s\n' "$VERCEL_TOKEN" > "$work_dir/vercel-header"
 cf_base="https://api.cloudflare.com/client/v4/accounts/${CLOUDFLARE_ACCOUNT_ID}/workers/scripts/okou-app-production"
 cf_get() {
   curl -fsS --connect-timeout 10 --max-time 30 -H "@$work_dir/cf-header" "$cf_base/$1" \
     | jq -e 'if .success == true then .result else error("Cloudflare lookup failed") end'
-}
-vercel_get() {
-  curl -fsS --connect-timeout 10 --max-time 30 -H "@$work_dir/vercel-header" \
-    "https://api.vercel.com/$1?teamId=$VERCEL_ORG_ID"
 }
 github_get() { timeout 30 gh api "repos/$GITHUB_REPOSITORY/$1"; }
 refresh_main() {
@@ -174,15 +168,10 @@ for page in {1..10}; do
 done
 [[ -n "$github_deployment_id" ]] || fail "No successful GitHub App deployment for the artifact (deployment SHA is not artifact identity)."
 
-# Query the authoritative production alias, not the newest build or main.
-alias_json=$(vercel_get v4/aliases/api.okou.ai)
-api_deployment_id=$(jq -er --arg project "$VERCEL_PROJECT_ID" \
-  'select(.alias == "api.okou.ai" and .projectId == $project and .redirect == null and .microfrontends == null) | .deploymentId' <<< "$alias_json") || fail "Cannot resolve a trusted production API alias."
-[[ "$api_deployment_id" =~ ^dpl_[a-zA-Z0-9]+$ ]] || fail "Cannot resolve the serving API deployment."
-api_deployment=$(vercel_get "v13/deployments/$api_deployment_id")
-api_sha=$(jq -er --arg id "$api_deployment_id" --arg project "$VERCEL_PROJECT_ID" \
-  'select(.id == $id and .projectId == $project and .readyState == "READY" and .target == "production" and .meta.githubCommitOrg == "okou-ai" and .meta.githubCommitRepo == "okou") | .meta.githubCommitSha' <<< "$api_deployment") || fail "Cannot verify the serving API artifact identity/readiness."
-[[ "$api_sha" =~ ^[0-9a-f]{40}$ ]] || fail "Serving API has no trustworthy artifact SHA."
+identity_script="$(dirname "${BASH_SOURCE[0]}")/resolve-serving-api.sh"
+api_deployment=$(bash "$identity_script")
+api_deployment_id=$(jq -er '.id' <<< "$api_deployment")
+api_sha=$(jq -er '.commit' <<< "$api_deployment")
 git merge-base --is-ancestor "$api_sha" origin/main || fail "Serving API artifact is not reachable from main."
 api_floor=$(git show "$api_sha:turbo/apps/api/src/lib/web-client-compatibility.json" | jq -er '.minimumSupportedVersion') || fail "Cannot read the serving API App floor."
 python3 - "$app_version" "$api_floor" <<'PY'
@@ -203,14 +192,12 @@ git diff --quiet "$policy_main" origin/main -- .github/rollback-floors/telegram-
   .github/rollback-floors/data-router-stateless-mcp-app \
   .github/rollback-floors/template-guidance-diagnostic-app \
   .github/scripts/release/resolve-app-rollback-target.sh .github/scripts/release/rollback-app-production.sh \
-  .github/workflows/rollback-production.yml || fail "App rollback policy changed during validation; rerun from current main."
+  .github/scripts/release/resolve-serving-api.sh .github/workflows/rollback-production.yml || fail "App rollback policy changed during validation; rerun from current main."
 git diff --quiet HEAD origin/main -- .github/scripts/release/resolve-app-rollback-target.sh \
-  .github/scripts/release/rollback-app-production.sh || fail "App rollback tooling is stale; rerun from current main."
+  .github/scripts/release/resolve-serving-api.sh .github/scripts/release/rollback-app-production.sh || fail "App rollback tooling is stale; rerun from current main."
 verify_cf_version
-current_alias=$(vercel_get v4/aliases/api.okou.ai)
-jq -e --arg id "$api_deployment_id" --arg project "$VERCEL_PROJECT_ID" \
-  '.deploymentId == $id and .projectId == $project and .alias == "api.okou.ai" and .redirect == null and .microfrontends == null' \
-  <<< "$current_alias" >/dev/null || fail "Serving API changed during App validation; rerun."
+current_api=$(bash "$identity_script")
+[[ "$current_api" == "$api_deployment" ]] || fail "Serving API changed during App validation; rerun."
 jq -n --arg artifact "$TARGET_COMMIT" --arg version "$APP_VERSION_ID" --arg app "$app_version" \
   --arg floor "$floor" --arg slack_floor "$slack_floor" --arg api_floor "$api_floor" --arg api_sha "$api_sha" --arg api_deployment "$api_deployment_id" \
   --arg cf_deployment "$cf_deployment_id" --arg github_deployment "$github_deployment_id" \

@@ -169,51 +169,62 @@ describe("CLI Tunnel v3 native QUIC", () => {
     expect(grants).toBe(2);
   });
 
-  it("keeps the current ticket and stops renewing when reauthorization is denied", async () => {
-    const session = makeFakeSession(
-      ["svc:control"],
-      "standalone",
-      Math.floor(Date.now() / 1000) + 61,
-    );
-    const log = vi.fn();
-    let grants = 0;
-    server.use(
-      http.post(CONNECT_V3_URL, () => {
-        grants += 1;
-        return HttpResponse.json({
-          service: "control",
-          ticket: `ticket-${grants}`,
-          ticketExp: Math.floor(Date.now() / 1000) + 61,
-          target: {
-            nodeId: NODE_ID,
-            endpointId: ENDPOINT_ID,
-            relayUrls: ["https://wnam.relay.okou.site"],
-            relayToken: "okr1.cli-payload.sig",
-            directAddrs: [],
-          },
-        });
-      }),
-    );
-    vi.mocked(session.reauth).mockRejectedValue(new Error("access denied"));
-    tunnel = await openCliTunnel({
-      service: "control",
-      connectionId: CONNECTION_ID,
-      services: ["svc:exec"],
-      dialV3: vi.fn<IrohV3Dial>().mockResolvedValue(session),
-      log,
-    });
+  it.each(["svc:exec", "svc:chrome"] as const)(
+    "stops renewal for %s on denial and releases Chrome immediately",
+    async (service) => {
+      const session = makeFakeSession(
+        ["svc:control"],
+        service === "svc:chrome" ? "desktop" : "standalone",
+        Math.floor(Date.now() / 1000) + 61,
+      );
+      const log = vi.fn();
+      let grants = 0;
+      server.use(
+        http.post(CONNECT_V3_URL, () => {
+          grants += 1;
+          return HttpResponse.json({
+            service: "control",
+            ticket: `ticket-${grants}`,
+            ticketExp: Math.floor(Date.now() / 1000) + 61,
+            target: {
+              nodeId: NODE_ID,
+              endpointId: ENDPOINT_ID,
+              relayUrls: ["https://wnam.relay.okou.site"],
+              relayToken: "okr1.cli-payload.sig",
+              directAddrs: [],
+            },
+          });
+        }),
+      );
+      vi.mocked(session.reauth).mockRejectedValue(new Error("access denied"));
+      tunnel = await openCliTunnel({
+        service: "control",
+        connectionId: CONNECTION_ID,
+        services: [service],
+        dialV3: vi.fn<IrohV3Dial>().mockResolvedValue(session),
+        log,
+      });
 
-    await vi.waitFor(
-      () => {
-        expect(log).toHaveBeenCalledWith(
-          expect.stringContaining("access denied"),
+      await vi.waitFor(
+        () => {
+          expect(log).toHaveBeenCalledWith(
+            expect.stringContaining("access denied"),
+          );
+        },
+        { timeout: 3000 },
+      );
+      expect(session.reauth).toHaveBeenCalledWith("ticket-2");
+      expect(grants).toBe(2);
+      if (service === "svc:chrome") {
+        await expect(session.closed).resolves.toBe(
+          "Chrome authorization ended",
         );
-      },
-      { timeout: 3000 },
-    );
-    expect(session.reauth).toHaveBeenCalledWith("ticket-2");
-    expect(grants).toBe(2);
-  });
+      } else {
+        session.close("Command finished");
+        await expect(session.closed).resolves.toBe("Command finished");
+      }
+    },
+  );
 
   it("retires the expired daemon after a 503 without interrupting its work or unlinking the replacement", async ({
     onTestFinished,

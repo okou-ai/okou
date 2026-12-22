@@ -1,12 +1,8 @@
-import { featureSwitchesContract } from "@okouai/api-contracts/contracts/feature-switches";
-import { featureSwitchesRoutes } from "../feature-switches";
 import {
   builtinConnectorNoAuthGrantContract,
   builtinConnectorsSearchContract,
   connectorSkillContract,
 } from "@okouai/api-contracts/contracts/connectors";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
-import { getCustomConnectorSkillName } from "@okouai/core/storage-names";
 import { builtinConnectorsRoutes } from "../connectors";
 import { mockNintendoStoreExternalCodeProvider } from "./helpers/connector-auth-provider-fixtures";
 import { connectorWhisper } from "./helpers/connector-inner-voice";
@@ -28,7 +24,6 @@ import {
   openRouterTextResponse,
 } from "./helpers/openrouter";
 
-import { mockEnv } from "../../../lib/env";
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
 import {
@@ -72,9 +67,6 @@ const innerVoice = setupApp({ context, routes: runInnerVoiceRoutes })(
 );
 const mcpGuidance =
   "# MCP Connectors\nokou mcp --help and okou mcp list --json. Verify connectivity.";
-const switches = setupApp({ context, routes: featureSwitchesRoutes })(
-  featureSwitchesContract,
-);
 const skills = connectorClient(connectorSkillContract);
 const search = connectorClient(builtinConnectorsSearchContract);
 const gitlab = { kind: "builtin", connectorSlug: "gitlab" } as const;
@@ -373,7 +365,7 @@ test("connected-connectors-005 (2/2) preserves the saved directory for its membe
 });
 
 test(
-  "connector-skill-bundles-001 dispatches the reconnected account and its updated base with the authored Skill bundle",
+  "connector-skill-bundles-001 dispatches the reconnected account and its updated base",
   { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
   async () => {
     const fixture: { connectorId?: string } = {};
@@ -385,11 +377,7 @@ test(
       },
     });
     const { actor } = owner;
-    owner.ownsFeatureSwitches();
-    await connectors.updateFeatureSwitches(actor, {
-      [FeatureSwitchKey.OnDemandConnectorSkills]: false,
-    });
-    const { objects } = installWorkflowVolumeS3Fixture(context, new Map(), {
+    installWorkflowVolumeS3Fixture(context, new Map(), {
       bundlesOnly: true,
     });
     const base = "https://original-release-catalog.example.test/v1/";
@@ -462,18 +450,6 @@ test(
         sourceId: account.connectionId,
       }),
     );
-    const name = `custom-${created.slug.slice(1, 49)}-${created.id.replaceAll("-", "").slice(0, 8)}`;
-    const mount = run.startupInputs.contentBundles.skills.find((entry) => {
-      return entry.name === name;
-    });
-    if (!mount) {
-      throw new Error("Expected the reconnected connector's Claude Skill");
-    }
-    expect(
-      readExecutionContentBundle(objects, mount.bundle)
-        .get("SKILL.md")
-        ?.toString("utf8"),
-    ).toContain(authored);
   },
 );
 
@@ -506,59 +482,6 @@ async function connectSkillFixtures(actor: ApiTestUser, kind: "http" | "mcp") {
   return { custom, slug };
 }
 
-test(
-  "a new Chat honors disabled on-demand skills and follow-ups use the latest member switch",
-  { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
-  async () => {
-    mockEnv("ENV", "production");
-    const owner = await publicChatActor(context);
-    owner.ownsFeatureSwitches();
-    const { actor } = owner;
-    installWorkflowVolumeS3Fixture(context, new Map(), { bundlesOnly: true });
-    const { custom, slug } = await connectSkillFixtures(actor, "mcp");
-    const names = [slug, getCustomConnectorSkillName(custom.slug, custom.id)];
-    const fixture = createChatEventsFixture(context);
-    let threadId: string | undefined;
-    for (const enabled of [false, true, false]) {
-      await connectors.updateFeatureSwitches(actor, {
-        [FeatureSwitchKey.OnDemandConnectorSkills]: enabled,
-      });
-      const sent = await owner.sendChatRun(actor, {
-        prompt: "Check the release catalog",
-        threadId,
-      });
-      threadId = sent.threadId;
-      const { execution, sandboxHeaders } = await owner.runExecution(
-        sent.runId,
-      );
-      expect(execution.featureFlags?.onDemandConnectorSkills).toBe(
-        enabled ? true : undefined,
-      );
-      const mounts = new Set(
-        execution.startupInputs.contentBundles.skills.map((skill) => {
-          return skill.name;
-        }),
-      );
-      for (const name of names) {
-        expect(mounts.has(name)).toBe(!enabled);
-      }
-      expect(execution.appendSystemPrompt?.includes(mcpGuidance)).toBe(
-        !enabled,
-      );
-      expect(execution.connectorRuntimeTargets).toContainEqual(
-        expect.objectContaining(customTarget(custom.id)),
-      );
-      expect(execution.appendSystemPrompt).toContain(
-        enabled
-          ? "okou connector skill <slug>"
-          : "Private: skill, okou connector search.",
-      );
-      await fixture.completeChatRunOk(sent.runId, sandboxHeaders);
-      await flushWaitUntilForTest();
-    }
-  },
-);
-
 test("the Inner Voice mechanism combines MCP guidance with suggestions and keeps it when selection fails", async () => {
   const owner = await publicChatActor(context);
   const { actor } = owner;
@@ -567,9 +490,7 @@ test("the Inner Voice mechanism combines MCP guidance with suggestions and keeps
   const sent = await owner.sendChatRun(actor, {
     prompt: "Check the release catalog",
   });
-  const { execution, sandboxHeaders } = await owner.runExecution(sent.runId);
-  expect(execution.featureFlags?.onDemandConnectorSkills).toBeTruthy();
-  expect(execution.appendSystemPrompt).not.toContain(mcpGuidance);
+  const { sandboxHeaders } = await owner.runExecution(sent.runId);
   await flushWaitUntilForTest();
   let reply: string | null = JSON.stringify({ slugs: [custom.slug] });
   server.use(
@@ -603,9 +524,8 @@ test("an MCP connector without a skill needs no model call and respects Chat acc
     [200],
   );
   const sent = await owner.sendChatRun(actor, { prompt: "List tools" });
-  const { execution, sandboxHeaders } = await owner.runExecution(sent.runId);
+  const { sandboxHeaders } = await owner.runExecution(sent.runId);
   await flushWaitUntilForTest();
-  expect(execution.appendSystemPrompt).not.toContain(mcpGuidance);
   let requests = 0;
   server.use(
     http.post(OPENROUTER_URL, () => {
@@ -615,7 +535,6 @@ test("an MCP connector without a skill needs no model call and respects Chat acc
   );
   const hint = await connectorWhisper(context, sandboxHeaders);
   expect(hint).toContain(mcpGuidance);
-  expect(hint).not.toContain("public-mcp");
   await chatAccess.setPolicy(
     actor,
     {
@@ -630,11 +549,7 @@ test("an MCP connector without a skill needs no model call and respects Chat acc
 
 test("the Inner Voice mechanism selects only live connected skills for the authenticated task", async () => {
   const owner = await publicChatActor(context);
-  owner.ownsFeatureSwitches();
   const { actor } = owner;
-  await connectors.updateFeatureSwitches(actor, {
-    [FeatureSwitchKey.OnDemandConnectorSkills]: true,
-  });
   installWorkflowVolumeS3Fixture(context, new Map(), { bundlesOnly: true });
   const task = "Check the release catalog for Nintendo Store";
   const sent = await owner.sendChatRun(actor, { prompt: task });
@@ -689,13 +604,6 @@ test("the Inner Voice mechanism selects only live connected skills for the authe
     await expect(connectorWhisper(context, sandboxHeaders)).resolves.toBeNull();
   }
   expect(requests).toHaveLength(4);
-  await connectors.updateFeatureSwitches(actor, {
-    [FeatureSwitchKey.OnDemandConnectorSkills]: false,
-  });
-  await expect(connectorWhisper(context, sandboxHeaders)).resolves.toBeNull();
-  await connectors.updateFeatureSwitches(actor, {
-    [FeatureSwitchKey.OnDemandConnectorSkills]: true,
-  });
   await createChatEventsFixture(context).completeChatRunOk(
     sent.runId,
     sandboxHeaders,
@@ -705,10 +613,9 @@ test("the Inner Voice mechanism selects only live connected skills for the authe
 });
 
 test(
-  "production runs omit startup mounts by default and let the agent read newly connected skills",
+  "a running agent discovers connected skills and follows new grants and revocations",
   { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
   async () => {
-    mockEnv("ENV", "production");
     const owner = await publicChatActor(context);
     const { actor } = owner;
     const { objects } = installWorkflowVolumeS3Fixture(context, new Map(), {
@@ -718,18 +625,7 @@ test(
 
     const run = await launch(owner);
     const headers = bearer(okouTokenFromExecution(run));
-    const mounted = run.startupInputs.contentBundles.skills.map((skill) => {
-      return skill.name;
-    });
-    expect(mounted).not.toContain(slug);
-    expect(mounted).not.toContain(
-      getCustomConnectorSkillName(custom.slug, custom.id),
-    );
     expect(run.appendSystemPrompt).toContain("okou connector skill <slug>");
-    const flags = await accept(switches.enabled({ headers }), [200]);
-    expect(flags.body.enabled).toContain(
-      FeatureSwitchKey.OnDemandConnectorSkills,
-    );
     const matches = await accept(
       search.search({
         headers,
@@ -826,29 +722,11 @@ test("skill access follows the current workspace member and publication without 
   const query = { slug: custom.slug };
   const headers = bearer(token);
   await connectors.setCustomConnectorValues(actor, custom.id, []);
-  await connectors.updateFeatureSwitches(actor, {
-    [FeatureSwitchKey.OnDemandConnectorSkills]: false,
-  });
-  await accept(skills.download({ headers, query }), [404]);
-  const standard = await accept(
-    search.search({
-      headers,
-      query: { keyword: `custom:${custom.id}`, includeCustom: "true" },
-    }),
-    [200],
-  );
-  expect(standard.body).toStrictEqual({ connectors: [] });
-  await connectors.updateFeatureSwitches(actor, {
-    [FeatureSwitchKey.OnDemandConnectorSkills]: true,
-  });
   const first = await accept(skills.download({ headers, query }), [200]);
   for (const other of [
     api.user({ orgId: actor.orgId }),
     api.user({ userId: actor.userId }),
   ]) {
-    await connectors.updateFeatureSwitches(other, {
-      [FeatureSwitchKey.OnDemandConnectorSkills]: true,
-    });
     await accept(skills.download({ headers: session(other), query }), [404]);
   }
   await connectors.updateCustomConnector(actor, custom.id, {

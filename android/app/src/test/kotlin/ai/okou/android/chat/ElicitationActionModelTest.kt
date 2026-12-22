@@ -24,7 +24,7 @@ class ElicitationActionModelTest {
         )
 
     private inner class Env(
-        private val scope: TestScope,
+        val scope: TestScope,
         val api: RecordingChatComposerService,
         val model: ElicitationActionModel,
         val history: MutableStateFlow<ConversationUiState>,
@@ -123,6 +123,76 @@ class ElicitationActionModelTest {
         ) { cards ->
             Env(this, api, checkNotNull(cards.elicitationActions), history, accepted).block()
         }
+    }
+
+    @Test
+    fun deniedRefreshClosesAndClearsTheFormAndBlocksStaleActions() = runWithModel {
+        openForm()
+        editName()
+        val input = nameInput()
+        assertEquals("Ada", input.state.text.toString())
+        val gate = CompletableDeferred<InputObservation>()
+        api.observe = { _, _ -> gate.await() }
+        model.onChatChanges(ChatChanges(resync = true))
+        runCurrent()
+        model.onChatChanges(ChatChanges(resync = true))
+        gate.completeExceptionally(ApiFailure.Http(410, null, null, null))
+        runCurrent()
+        assertEquals(2, api.observations.size)
+        assertTrue(card().isUnavailable)
+        assertNull(editor())
+        assertEquals("", input.state.text.toString())
+
+        api.observe = { _, _ -> throw ApiFailure.Network(IOException("offline")) }
+        model.onChatChanges(ChatChanges(resync = true))
+        scope.advanceUntilIdle()
+        assertTrue(card().isUnavailable)
+        assertFalse(model.open(form))
+        model.submit(form)
+        model.decline(form)
+        model.cancelRequest(form)
+        runCurrent()
+        assertTrue(api.writes.isEmpty())
+    }
+
+    @Test
+    fun forbiddenInlineChoiceDoesNotReappearAfterReactivation() = runWithModel {
+        val choice =
+            elicitationFixtureRequest(
+                """"env":{"type":"string","enum":["dev","prod"]}""",
+                """"env"""",
+            )
+        activateReady(choice)
+        val initial = card(choice).inlineDraft
+        model.selectInlineChoice(choice, JsonPrimitive("prod"))
+        assertEquals(JsonPrimitive("prod"), card(choice).inlineDraft["env"])
+        api.observe = { _, _ -> throw ApiFailure.Http(403, null, null, null) }
+        model.onChatChanges(ChatChanges(resync = true))
+        runCurrent()
+        assertTrue(card(choice).isUnavailable)
+        model.deactivate(choice)
+        api.observe = { thread, event -> InputObservation(thread, event, null) }
+        activateReady(choice)
+        assertEquals(ElicitationReadStatus.Pending, card(choice).readStatus)
+        assertEquals(initial, card(choice).inlineDraft)
+    }
+
+    @Test
+    fun temporaryRefreshFailureKeepsDraftAndReceiptStopsFurtherRetries() = runWithModel {
+        openForm()
+        editName()
+        api.observe = { _, _ -> throw ApiFailure.Http(503, null, null, null) }
+        model.onChatChanges(ChatChanges(resync = true))
+        scope.advanceUntilIdle()
+        assertEquals(4, api.observations.size)
+        assertEquals(ElicitationReadStatus.LoadFailed, card().readStatus)
+        assertEquals("Ada", nameInput().state.text.toString())
+        model.onChatChanges(ChatChanges(resync = true))
+        runCurrent()
+        recordReceipt(form)
+        scope.advanceUntilIdle()
+        assertEquals(5, api.observations.size)
+        assertEditorClosed()
     }
 
     @Test

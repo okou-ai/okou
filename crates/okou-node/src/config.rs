@@ -374,6 +374,7 @@ fn truncate_os_version(value: String) -> String {
     value.chars().take(128).collect()
 }
 
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 fn uname_release() -> Option<String> {
     // SAFETY: utsname is a plain C struct initialized by libc::uname.
     let mut info: libc::utsname = unsafe { std::mem::zeroed() };

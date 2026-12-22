@@ -984,7 +984,13 @@ async function startMeteredVoiceInput(
   context.mocks.browser.voiceInput({ rms: 0.12 });
   createChatCapabilityHelpers(context).installCapabilityChat({ events: [] });
   context.mocks.api(orgContract.get, ({ respond }) => {
-    return respond(200, { id: "org_default", name: "Launch team", role });
+    return respond(200, {
+      id: "org_default",
+      name: "Launch team",
+      role,
+      tier,
+      computerLimit: tier === "pro" ? 5 : 1,
+    });
   });
   context.mocks.api(billingStatusContract.get, ({ respond }) => {
     return respond(200, {

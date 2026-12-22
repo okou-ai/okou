@@ -13,12 +13,12 @@ fn low_space(cache: &HomeImageCache) {
 
 #[tokio::test]
 async fn foreground_target_and_cheap_background_watermarks_remain_independent() {
-    for capacity_gib in [100, 1024, 2048] {
+    for (capacity_gib, trigger_gib) in [(100, 75), (1024, 85), (2048, 85)] {
         let f = Fixture::new().await;
         let committed = f.commit("home", b"home", "2026-10-09T09:00:00Z").await;
         f.cache.set_fs_stats_for_test(FsStats {
             total_bytes: capacity_gib * GIB,
-            available_bytes: 75 * GIB,
+            available_bytes: trigger_gib * GIB,
             ..FsStats::default()
         });
         f.cache.reset_gc_root_scan_count();
@@ -27,7 +27,7 @@ async fn foreground_target_and_cheap_background_watermarks_remain_independent() 
         assert_eq!(f.cache.gc_root_scan_count(), 0);
         f.cache.set_fs_stats_for_test(FsStats {
             total_bytes: capacity_gib * GIB,
-            available_bytes: 70 * GIB,
+            available_bytes: trigger_gib * GIB - 1,
             ..FsStats::default()
         });
         let demand = f.cache.reclaim_foreground_for_test(51 * GIB).await.unwrap();
@@ -228,7 +228,12 @@ async fn routine_pressure_turn_releases_collector_and_retains_inventory_between_
         f.commit(&format!("home-{i:02}"), b"home", "2026-10-09T09:00:00Z")
             .await;
     }
-    low_space(&f.cache);
+    let mut stats = FsStats {
+        total_bytes: 400 * GIB,
+        available_bytes: 80 * GIB,
+        ..FsStats::default()
+    };
+    f.cache.set_fs_stats_for_test(stats);
     let gate = HomeImagePrepareLockTestGate::default();
     let cache = f.cache.clone().with_pressure_turn_test_gate(gate.clone());
     f.cache.reset_gc_root_scan_count();
@@ -260,11 +265,8 @@ async fn routine_pressure_turn_releases_collector_and_retains_inventory_between_
         .unwrap()
         .count();
     // Recovery above the trigger is not enough to stop an accepted collection.
-    f.cache.set_fs_stats_for_test(FsStats {
-        total_bytes: 100 * GIB,
-        available_bytes: 99 * GIB,
-        ..FsStats::default()
-    });
+    stats.available_bytes = 110 * GIB - 1;
+    f.cache.set_fs_stats_for_test(stats);
     gate.release();
     gate.wait_entered(Duration::from_secs(5)).await;
     gate.release();
@@ -273,11 +275,8 @@ async fn routine_pressure_turn_releases_collector_and_retains_inventory_between_
         .unwrap()
         .count();
     assert!(at_target > 0 && at_target < before_recovery);
-    f.cache.set_fs_stats_for_test(FsStats {
-        total_bytes: 100 * GIB,
-        available_bytes: 100 * GIB,
-        ..FsStats::default()
-    });
+    stats.available_bytes = 110 * GIB;
+    f.cache.set_fs_stats_for_test(stats);
     let published = f
         .commit("intervening", b"new-home", "2026-10-09T10:00:00Z")
         .await;
@@ -299,6 +298,84 @@ async fn routine_pressure_turn_releases_collector_and_retains_inventory_between_
             .len(),
         1
     );
+}
+
+#[tokio::test]
+async fn routine_collection_honors_count_relief_from_a_concurrent_handoff() {
+    use runner_types::types::MAX_HELD_HOME_STATES;
+
+    let f = Fixture::new().await;
+    let mut metadata = f.commit("recent", b"home", "2026-10-09T10:00:00Z").await;
+    metadata.last_completed_at = "2026-10-09T09:00:00Z".into();
+    let mut bytes = Vec::new();
+    for i in 0..MAX_HELD_HOME_STATES {
+        metadata.reuse_key = format!("home-{i}");
+        f.seed_inventory_image(&mut metadata, &mut bytes);
+    }
+    f.cache.reset_gc_root_scan_count();
+    let gate = HomeImagePrepareLockTestGate::default();
+    let cache = f.cache.clone().with_pressure_turn_test_gate(gate.clone());
+    let worker = tokio::spawn(async move { cache.try_routine_gc(Duration::ZERO).await });
+    gate.wait_entered(Duration::from_secs(30)).await;
+
+    // Checkout revokes a different, newer commit while GC still owns the collector.
+    let mut lease = f.lease("recent").await;
+    assert_eq!(lease.result(), HomeCacheCheckoutResult::Hit);
+    assert!(lease.home_drive_config().await.unwrap().is_some());
+    assert!(!f.cache.entry_paths(&f.key("recent")).metadata().exists());
+    gate.release();
+    assert_eq!(worker.await.unwrap().unwrap(), Some(0));
+    assert_eq!(f.cache.gc_root_scan_count(), 1);
+    let inventory = f.cache.gc_candidates(|| true).await.unwrap().unwrap();
+    assert_eq!(inventory.candidates.len(), MAX_HELD_HOME_STATES);
+
+    // A later scan starts from the actual commits and must not discount this handoff again.
+    metadata.reuse_key = "extra".into();
+    f.seed_inventory_image(&mut metadata, &mut bytes);
+    assert!(
+        f.cache
+            .try_routine_gc(Duration::ZERO)
+            .await
+            .unwrap()
+            .unwrap()
+            > 0
+    );
+    let inventory = f.cache.gc_candidates(|| true).await.unwrap().unwrap();
+    assert_eq!(inventory.candidates.len(), MAX_HELD_HOME_STATES);
+}
+
+#[tokio::test]
+async fn yielded_routine_turn_honors_count_relief_from_another_collector() {
+    use runner_types::types::MAX_HELD_HOME_STATES;
+
+    let f = Fixture::new().await;
+    let mut metadata = f.commit("first", b"home", "2026-10-09T09:00:00Z").await;
+    let mut bytes = Vec::new();
+    // Exceed the cap by one more than a full mutation turn.
+    for i in 0..MAX_HELD_HOME_STATES + 16 {
+        metadata.reuse_key = format!("home-{i}");
+        f.seed_inventory_image(&mut metadata, &mut bytes);
+    }
+    let count = || {
+        std::fs::read_dir(f.cache.home_image_cache_dir())
+            .unwrap()
+            .count()
+    };
+    let gate = HomeImagePrepareLockTestGate::default();
+    let cache = f.cache.clone().with_pressure_turn_test_gate(gate.clone());
+    let worker = tokio::spawn(async move { cache.try_routine_gc(Duration::ZERO).await });
+    gate.wait_entered(Duration::from_secs(30)).await;
+    gate.release();
+    gate.wait_entered(Duration::from_secs(5)).await;
+    assert!(count() > MAX_HELD_HOME_STATES);
+    // Manual GC relieves count pressure without advancing the routine marker.
+    assert!(f.cache.gc(false).await.unwrap() > 0);
+    assert_eq!(count(), MAX_HELD_HOME_STATES);
+    gate.release();
+    gate.wait_entered(Duration::from_secs(5)).await;
+    gate.release();
+    assert!(worker.await.unwrap().unwrap().is_some());
+    assert_eq!(count(), MAX_HELD_HOME_STATES);
 }
 
 #[tokio::test]

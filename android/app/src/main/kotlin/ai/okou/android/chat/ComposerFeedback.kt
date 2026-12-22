@@ -154,6 +154,7 @@ internal fun parseFeedbackPart(part: JsonObject): ComposerFeedbackBlock? {
                     if (obj.keys != setOf("type", "text")) return null
                     append(obj.stringField("text") ?: return null)
                 }
+                JsonPrimitive("remote_device"),
                 JsonPrimitive("chat_thread"),
                 JsonPrimitive("project") -> {
                     val target = obj.mentionTarget() ?: return null

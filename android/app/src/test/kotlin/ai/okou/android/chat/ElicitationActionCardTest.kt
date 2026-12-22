@@ -590,8 +590,31 @@ class ElicitationActionCardTest {
     }
 
     @Test
+    fun accessLossDismissesTheOpenQuestionAndHidesItsActions() {
+        val form =
+            elicitationFixtureRequest(
+                """"name":{"type":"string","title":"Display name"}""",
+                """"name"""",
+            )
+        val cards = render { ElicitationActionCard(form) }
+        openSheet()
+        compose.onNode(hasSetTextAction()).performTextInput("Ada")
+        compose.runOnIdle {
+            api.observe = { _, _ -> throw ApiFailure.Http(403, null, null, null) }
+            cards.onChatChanges(ChatChanges(resync = true))
+        }
+        await("Action unavailable")
+        compose.onNodeWithTag("elicitation-action-sheet").assertDoesNotExist()
+        compose.onNodeWithTag("elicitation-action-card").assertDoesNotExist()
+        compose.runOnIdle {
+            assertNull(cards.activeOverlay)
+            assertTrue(api.writes.isEmpty())
+        }
+    }
+
+    @Test
     fun nonMemberCardShowsNonErrorReadFailureNoteWhileKeepingSubmitInteractive() {
-        api.observe = { _, _ -> throw ApiFailure.Network(IOException("offline")) }
+        api.observe = { _, _ -> throw ApiFailure.Http(503, null, null, retryAfterSeconds = 0) }
         val form =
             elicitationFixtureRequest(
                 """"env":{"type":"string","title":"Environment","enum":["dev","prod"]}""",
@@ -600,6 +623,9 @@ class ElicitationActionCardTest {
 
         render { ElicitationActionCard(form) }
         await("Couldn’t check this request. You can still submit.")
+        compose
+            .onNodeWithText("Couldn’t check this request. You can still submit.")
+            .assert(politeLiveRegion)
         compose.onNodeWithText("prod").performClick()
         compose.onNodeWithText("Submit").assertIsEnabled().performClick()
         await("Response submitted")
@@ -673,7 +699,7 @@ class ElicitationActionCardTest {
     @Test
     @Config(qualifiers = "en-rUS-w320dp-h640dp")
     fun questionAnswerAndReadFailureCardRemainReadableAtCompact320dpAnd200PercentFontScale() {
-        api.observe = { _, _ -> throw ApiFailure.Network(IOException("offline")) }
+        api.observe = { _, _ -> throw ApiFailure.Http(503, null, null, retryAfterSeconds = 0) }
         val form =
             elicitationFixtureRequest(
                 """"env":{"type":"string","title":"Environment","enum":["dev","prod"]}""",
@@ -726,7 +752,7 @@ class ElicitationActionCardTest {
         history: MutableStateFlow<ConversationUiState> = MutableStateFlow(ConversationUiState()),
         fontScale: Float = 1f,
         content: @Composable () -> Unit,
-    ) {
+    ): ConversationActionCards {
         val cards = ConversationActionCards.forTesting { scope ->
             ConversationActionCardStores(
                 elicitationActions =
@@ -761,6 +787,7 @@ class ElicitationActionCardTest {
                 )
             }
         }
+        return cards
     }
 
     private fun await(label: String) {

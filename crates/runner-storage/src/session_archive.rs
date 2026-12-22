@@ -14,7 +14,7 @@ use std::path::Path;
 use thiserror::Error;
 
 pub use archive::pack_extracted_session_archive;
-pub use ext4::extract_ext4_session_files;
+pub use ext4::{MAX_EXTRACTED_SESSION_BYTES, extract_ext4_session_files};
 
 /// Private `0o700` scratch directory removed automatically on drop.
 pub type ScratchDir = tempfile::TempDir;
@@ -36,6 +36,9 @@ pub enum SessionArchiveError {
     /// Export exceeded configured compressed or extracted Session byte limits.
     #[error("session archive exceeded safety limit: {0}")]
     LimitExceeded(String),
+    /// The caller's remaining scratch budget cannot hold this snapshot.
+    #[error("session staging capacity unavailable")]
+    StagingFull,
     /// Host filesystem I/O error.
     #[error("session archive I/O error: {0}")]
     Io(#[from] io::Error),

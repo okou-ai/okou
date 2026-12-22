@@ -379,13 +379,35 @@ export ANDROID_HOME="${XDG_DATA_HOME:-$HOME/.local/share}/android-sdk"
 export PATH="$ANDROID_HOME/platform-tools:$PATH"
 ```
 
-To strip native libraries locally as CI does, install the optional NDK version
-pinned in `app/build.gradle.kts`. Without it, Gradle warns and packages the
-libraries as supplied by their dependencies.
+APK assembly requires rustup, Python 3 and the NDK version pinned in
+`app/build.gradle.kts`. `scripts/build-node.py` adds the Android targets to
+the repository's pinned Rust toolchain. Run once online to fetch the toolchain,
+targets and locked dependencies. Kotlin compilation and JVM tests do not need
+the native build.
 
 ```bash
 "$ANDROID_HOME/cmdline-tools/13114758/bin/sdkmanager" --sdk_root="$ANDROID_HOME" 'ndk;29.0.14206865'
 ```
+
+The computer viewer and the restricted Node host use one
+`libokou_node_android.so` per ABI. Gradle builds both ARM ABIs for Release and
+also x86 and x86_64 for Debug. The Android PR workflow shares the native
+outputs across its device shards. Keep the JVM verifier coordinate in
+`gradle/libs.versions.toml` aligned with `rustls-platform-verifier-android`
+in `crates/Cargo.lock` and pin the verifier's Maven archive in settings.
+The application context must reach both iroh DNS and rustls before opening
+endpoints. Keep viewer identities, streams and network callbacks session scoped.
+
+From the repository root, run
+`cargo test --locked --profile local --manifest-path crates/Cargo.toml -p okou-node-android`
+for local V3 and relay fixtures. On a connected test device, run
+`bash android/scripts/gradle.sh :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=ai.okou.android.NativeNodeTest`
+to exercise JNI cancellation and repeated restricted-host shutdown. Only Debug
+declares the loopback probe. It has no trusted keys or operation handlers.
+Before enabling hosting, independently exercise ticket-key HTTPS, Ably WSS and
+authenticated relay TLS with staged credentials on hardware. Verify network
+switches and simultaneous playback, terminal, metrics and clipboard use in a
+shrunk build. Record the ABI, APK size and memory measurements for that build.
 
 Android Studio's ignored `local.properties` can select another SDK for IDE
 builds. Keep SDKs, local paths, keystores, and build outputs out of Git. Windows
@@ -413,11 +435,13 @@ reuse the local Gradle daemon and size the daemon heap to available host/cgroup 
 `OKOU_ANDROID_GRADLE_HEAP` (for example `OKOU_ANDROID_GRADLE_HEAP=3g`) or pass an explicit
 `-Dorg.gradle.jvmargs=...` argument to override it, and run `bash android/scripts/gradle.sh --stop`
 before switching to unrelated heavy toolchains in a small sandbox. CI passes `--no-daemon`
-explicitly with a 4 GiB workflow heap and also verifies generated palettes using the pinned
-Node and pnpm toolchain. CI runs `check.sh --ci-build` and `check.sh --ci-lint` on
-separate runners. Both pass `--parallel` to Gradle. Each runner has its own two workers
-and heap, so Debug lint analysis can run alongside module tests. The default local
-`check.sh` still runs the full suite in one Gradle invocation.
+explicitly, sets a 6 GiB workflow heap with `-Dorg.gradle.parallel=true` and
+`-Dorg.gradle.workers.max=4` via `GRADLE_OPTS` (capped at 2 workers on Release APK builds so
+parallel `lintVital` tasks do not oversubscribe multi-threaded R8), and also verifies generated
+palettes using the pinned Node and pnpm toolchain. CI runs `check.sh --ci-build` and
+`check.sh --ci-lint` on separate runners, each with its own four workers and heap, so Debug lint
+analysis runs alongside module tests. The default local `check.sh` still runs the full suite in
+one Gradle invocation.
 
 If no Android SDK is installed locally, do not install it just to run local checks: skip
 `check.sh`, Android Gradle verification tasks, and SDK-backed script tests such as
@@ -722,6 +746,17 @@ Device shard 2 requests
 `:app:assembleDebug` alongside its managed tests to audit the merged authentication
 manifest and reuse the application APK that the tests already package.
 
+On hosted CI, `bash android/scripts/test-instrumentation.sh --install-emulator`
+installs `emulator` and `system-images;android-35;default;x86_64` in a temporary
+SDK and restores a clean R2 Quick Boot snapshot for `pixel2Api35` (`dev35_default_x86_64_Pixel_2`
+under `$ANDROID_AVD_HOME/gradle-managed/`) in parallel with Debug and AndroidTest
+APK assembly, moves the SDK packages into `ANDROID_HOME` once both finish, and
+reuses the warm Gradle daemon for `:app:pixel2Api35DebugAndroidTest`. A separate
+`instrumentation-avd` job on clean `main` pushes builds and publishes the snapshot
+via `:app:pixel2Api35Setup` (`android-gradle-dependencies/gmd-avd-v1/<sha256>.tar.zst`,
+14-day expiry, 7-day refresh) without installing Okou. Fork and Dependabot PRs, or
+any incompatible/missing snapshot, fall back cleanly to AGP's standard cold setup.
+
 The `build` job runs format, policy and palette checks, `:checks:test`, `:core:api-artifacts:test`,
 `:core:api-banking:test`, `:core:api-browser:test`, `:core:api-common:test`, `:core:api-connectors:test`, `:core:api-mail:test`, `:core:api-push:test`,
 `:core:api-remote-devices:test`, `:core:api-settings:test`, `:core:api-workflows:test`, `:core:api:test`, `:core:auth:testDebugUnitTest`,
@@ -1004,6 +1039,21 @@ rewriting history so subsequent APK codes increase; rebuilding the same commit
 keeps the same code. Upgrade policy compares numeric components of `version`,
 independently of this Android installation identifier.
 
+The APK bundles `okou-node-android`. Release Please tracks this private JNI
+crate so a release of `ably-subscriber` or `okou-node` propagates to it through
+the Cargo workspace. A release of the JNI crate, including a bridge-only fix,
+triggers at least an Android patch release through `release-dependencies`.
+Direct Android changes can still request a larger bump in the same release.
+
+Release Please and the manual APK workflow build the JNI library from the
+same checkout as the app. Gradle runs `:app:buildReleaseNode` as part of
+`:app:assembleRelease`. These jobs can run when the Linux and macOS Node
+releases are skipped. The PR smoke test instead supplies the native outputs
+from its ABI matrix. In all three paths the shared APK builder runs
+`scripts/check-release-node.py` on the aligned APK before signing. It
+requires one shared transport per ARM ABI and checks the JNI callbacks and
+platform certificate verifier after R8.
+
 Release enables AGP's `optimization` pipeline: R8 removes unused code, optimizes
 and shortens identifiers, and shrinks resources using the default Android rules
 and dependency-provided consumer rules. Direct-distribution Release APKs also
@@ -1011,10 +1061,11 @@ restrict native libraries to ARM ABIs (`arm64-v8a` and `armeabi-v7a`), filter
 `resources.arsc` with `androidResources.localeFilters` to the app's 12 supported
 locales plus matching third-party library region configs (`pt-rBR`, `zh-rCN`,
 `zh-rTW`, `zh-rHK`), and enable `useLegacyPackaging = true` for `dex` and
-`jniLibs` via the Release variant API. This trades install-time extraction and
-roughly 3.6–4.5 MB of extracted on-device native library storage for a much
-smaller direct-download APK while keeping Debug builds uncompressed with all
-four ABIs (for emulator and instrumentation tests) and leaving
+`jniLibs` via the Release variant API. Compression reduces the download size.
+At install time Android extracts native libraries for the device ABI. To
+estimate their storage, sum the uncompressed sizes under `lib/<abi>/` in
+the APK. Debug builds keep all four ABIs uncompressed for
+emulator and instrumentation tests. The build leaves
 `useLegacyPackagingFromBundle` false for future Google Play App Bundle builds.
 Debug stays unoptimized. Run
 `./gradlew :app:assembleRelease` to build the optimized APK. The matching
@@ -1171,7 +1222,7 @@ After installation-source authorization, the app stages the verified APK in a
 `PackageInstaller.Session`. A resumed Activity triggers the commit on the I/O
 dispatcher. The app closes the session handle as soon as commit returns and
 listens for the result across Activity lifetimes. Android 12
-and later can grant [self-updates without another prompt](https://developer.android.com/reference/android/content/pm/PackageInstaller.SessionParams#setRequireUserAction(int)).
+and later can grant [self-updates without another prompt](<https://developer.android.com/reference/android/content/pm/PackageInstaller.SessionParams#setRequireUserAction(int)>).
 If Android requests confirmation, a resumed Activity opens the system prompt
 once. If the prompt disappears without a final status, `Continue installation`
 reopens the same request without staging or committing another package.

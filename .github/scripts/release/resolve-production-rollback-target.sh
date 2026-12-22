@@ -254,10 +254,7 @@ for name in \
   GITHUB_OUTPUT \
   GITHUB_REPOSITORY \
   METAL_USER \
-  TARGET_COMMIT \
-  VERCEL_ORG_ID \
-  VERCEL_PROJECT_ID \
-  VERCEL_TOKEN; do
+  TARGET_COMMIT; do
   require_env "$name"
 done
 
@@ -1350,7 +1347,7 @@ if ! git merge-base --is-ancestor "$seed_skill_bundle_only_api_commit" "$TARGET_
   fail "Rollback target predates the Seed Skill bundle-only publisher: ${seed_skill_bundle_only_api_commit}."
 fi
 
-# The rollback API must publish to the independent catalog without the legacy skills mirror.
+# Earlier APIs query built_in_skills during run startup and publish to it from cron.
 if ! built_in_skill_catalog_api_commit=$(git show "origin/main:${BUILT_IN_SKILL_CATALOG_API_PATH}"); then
   fail "Cannot read the built-in Skill catalog API rollback floor from main."
 fi
@@ -1361,7 +1358,7 @@ if ! git merge-base --is-ancestor "$built_in_skill_catalog_api_commit" origin/ma
   fail "Built-in Skill catalog API rollback floor is not on main."
 fi
 if ! git merge-base --is-ancestor "$built_in_skill_catalog_api_commit" "$TARGET_COMMIT"; then
-  fail "Rollback target predates the independent built-in Skill publisher: ${built_in_skill_catalog_api_commit}."
+  fail "Rollback target predates removal of built-in Skill catalog access: ${built_in_skill_catalog_api_commit}."
 fi
 
 # Captured Connector bundles must retain Workflow precedence, even after the
@@ -1998,27 +1995,6 @@ if ! git merge-base --is-ancestor "$chat_instant_retirement" "$TARGET_COMMIT"; t
   fail "Rollback API target predates chat_instant retirement: ${chat_instant_retirement}."
 fi
 
-deployments=$(curl -fsS --get "https://api.vercel.com/v6/deployments" \
-  -H "Authorization: Bearer ${VERCEL_TOKEN}" \
-  --data-urlencode "teamId=${VERCEL_ORG_ID}" \
-  --data-urlencode "projectId=${VERCEL_PROJECT_ID}" \
-  --data-urlencode "target=production" \
-  --data-urlencode "state=READY" \
-  --data-urlencode "meta-githubCommitSha=${TARGET_COMMIT}" \
-  --data-urlencode "limit=100")
-
-matches=$(jq -c --arg sha "$TARGET_COMMIT" '[
-  (.deployments // [])[]
-  | select(.meta.githubCommitSha == $sha)
-  | select(.state == "READY")
-  | select(.target == "production")
-]' <<<"$deployments")
-match_count=$(jq -r 'length' <<<"$matches")
-if [ "$match_count" -ne 1 ]; then
-  fail "Expected exactly one READY production API deployment for ${TARGET_COMMIT}, found ${match_count}."
-fi
-api_deployment_url="https://$(jq -r '.[0].url' <<<"$matches")"
-
 . "${script_dir}/../runner/runner-image-target.sh"
 runner_version=$(git show "${TARGET_COMMIT}:crates/runner/Cargo.toml" \
   | sed -nE 's/^version = "([^"]+)"/\1/p' \
@@ -2066,14 +2042,14 @@ fi
 if ! git merge-base --is-ancestor "$node_tunnel_v2_floor" "$runner_tag_commit"; then
   fail "Runner release ${runner_tag} predates node tunnel v2: ${node_tunnel_v2_floor}."
 fi
-# Runner rolls back first. Its Guest and bundled CLI need Thread publication.
+# Runner rolls back first. Its Node must start without the retired dispatch selector.
 if ! thread_nodes_runner_floor=$(git show "origin/main:${THREAD_NODES_RUNNER_PATH}") ||
   [[ ! "$thread_nodes_runner_floor" =~ ^[0-9a-f]{40}$ ]] ||
   ! git merge-base --is-ancestor "$thread_nodes_runner_floor" origin/main; then
   fail "Cannot resolve the Thread nodes Runner floor on main."
 fi
 if ! git merge-base --is-ancestor "$thread_nodes_runner_floor" "$runner_tag_commit"; then
-  fail "Runner release ${runner_tag} predates Thread node support: ${thread_nodes_runner_floor}."
+  fail "Runner release ${runner_tag} requires the retired Thread node selector: ${thread_nodes_runner_floor}."
 fi
 # The production API can keep sending gzip while Runner rollback runs.
 if ! git merge-base --is-ancestor "$DIRECT_DISPATCH_GZIP_READER_COMMIT" "$runner_tag_commit"; then
@@ -2198,7 +2174,6 @@ while IFS= read -r target; do
 done <<<"$runner_targets"
 
 {
-  echo "api_deployment_url=$api_deployment_url"
   echo "runner_matrix=$runner_matrix"
   echo "runner_tag=$runner_tag"
   echo "runner_version=$runner_version"
@@ -2207,6 +2182,5 @@ done <<<"$runner_targets"
 
 echo "Release target: ${TARGET_COMMIT}"
 printf '%s\n' "$release_tags"
-echo "API target: ${api_deployment_url}"
 echo "Runner target: ${runner_tag}"
 jq . <<<"$runner_matrix"

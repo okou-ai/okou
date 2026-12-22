@@ -299,8 +299,23 @@ pub(super) struct PinnedImage {
 }
 impl PinnedImage {
     pub(super) fn open(path: &Path, expected_size: u64) -> LifecycleResult<Self> {
-        use std::os::unix::fs::OpenOptionsExt;
         secure_home_cache_publication_file(path)?;
+        Self::open_validated(path, expected_size)
+    }
+
+    /// Backup has no entry lock. Never repair permissions on a file that
+    /// checkout may already be moving to a writable Guest.
+    pub(super) fn open_for_backup(path: &Path, expected_size: u64) -> LifecycleResult<Self> {
+        runner_host::host_file::validate_dir(
+            runner_host::host_file::file_parent(path),
+            runner_host::host_file::DirMode::TrustedParent,
+            "home image cache entry",
+        )?;
+        Self::open_validated(path, expected_size)
+    }
+
+    fn open_validated(path: &Path, expected_size: u64) -> LifecycleResult<Self> {
+        use std::os::unix::fs::OpenOptionsExt;
         let file = std::fs::OpenOptions::new()
             .read(true)
             .custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC | libc::O_NONBLOCK)
@@ -309,7 +324,12 @@ impl PinnedImage {
         let metadata = file
             .metadata()
             .map_err(|error| with_path(error, "File::metadata", path))?;
-        if !metadata.is_file() || metadata.nlink() != 1 || metadata.len() != expected_size {
+        if !metadata.is_file()
+            || metadata.nlink() != 1
+            || metadata.len() != expected_size
+            || metadata.uid() != nix::unistd::geteuid().as_raw()
+            || metadata.mode() & 0o7777 != runner_host::host_file::PRIVATE_FILE_MODE
+        {
             return Err(LifecycleError::Internal(
                 "home image is not an owned exact-shape regular file".into(),
             ));

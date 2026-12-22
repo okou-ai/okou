@@ -343,18 +343,12 @@ export interface ApiTestMocks {
       readonly retrieve: AsyncMock;
     };
   };
-  readonly apns: {
-    readonly connect: Mock<typeof import("node:http2").connect>;
-  };
   readonly webpush: {
     readonly sendNotification: AsyncMock;
   };
   readonly telegram: {
     readonly getFile: AsyncMock;
     readonly getUserProfilePhotos: AsyncMock;
-  };
-  readonly otel: {
-    readonly registerOTel: Mock<typeof import("@vercel/otel").registerOTel>;
   };
   readonly sentry: {
     readonly captureException: SyncMock;
@@ -661,14 +655,10 @@ const apiTestMocks: ApiTestMocks = vi.hoisted((): ApiTestMocks => {
     },
     slack,
     stripe,
-    apns: { connect: vi.fn<typeof import("node:http2").connect>() },
     webpush: {
       sendNotification: vi.fn<(...args: unknown[]) => Promise<unknown>>(),
     },
     telegram,
-    otel: {
-      registerOTel: vi.fn<typeof import("@vercel/otel").registerOTel>(),
-    },
     sentry: {
       captureException: vi.fn<(...args: unknown[]) => void>(),
       httpIntegration: vi.fn<typeof import("@sentry/node").httpIntegration>(
@@ -1292,19 +1282,6 @@ vi.mock("@clerk/backend/webhooks", () => {
   };
 });
 
-vi.mock("node:http2", async (importActual) => {
-  const actual = await importActual<typeof import("node:http2")>();
-  return {
-    ...actual,
-    default: {
-      ...actual,
-      connect: (...args: Parameters<typeof actual.connect>) => {
-        return apiTestMocks.apns.connect(...args);
-      },
-    },
-  };
-});
-
 vi.mock("web-push", async (importActual) => {
   const actual = await importActual<typeof import("web-push")>();
   return {
@@ -1411,10 +1388,6 @@ vi.mock("ably", async (importOriginal) => {
 
 vi.mock("@sentry/node", () => {
   return apiTestMocks.sentry;
-});
-
-vi.mock("@vercel/otel", () => {
-  return apiTestMocks.otel;
 });
 
 vi.mock("stripe", async (importOriginal) => {
@@ -1975,7 +1948,6 @@ export function resetApiTestMocks(): void {
   apiTestMocks.stripe.products.retrieve.mockImplementation((id) => {
     return Promise.resolve(apiTestStripeProduct(id));
   });
-  apiTestMocks.apns.connect.mockReset();
   apiTestMocks.webpush.sendNotification.mockReset();
   apiTestMocks.webpush.sendNotification.mockResolvedValue(undefined);
   // Re-install the Stripe client override so getStripeClient() returns
@@ -1985,7 +1957,6 @@ export function resetApiTestMocks(): void {
   mockStripeClient(apiTestMocks.stripe as unknown as StripeSDK);
   apiTestMocks.telegram.getFile.mockReset();
   apiTestMocks.telegram.getUserProfilePhotos.mockReset();
-  apiTestMocks.otel.registerOTel.mockReset();
   apiTestMocks.sentry.captureException.mockReset();
   apiTestMocks.sentry.httpIntegration.mockReset();
   apiTestMocks.sentry.init.mockReset();

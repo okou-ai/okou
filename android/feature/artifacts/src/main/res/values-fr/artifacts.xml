@@ -27,6 +27,7 @@
     <string name="artifact_catalog_load_failed">Chargement des artefacts temporairement indisponible</string>
     <string name="artifact_catalog_refresh_failed">Mise à jour temporairement indisponible. Les artefacts déjà chargés restent visibles.</string>
     <string name="artifact_catalog_page_failed">Impossible de charger davantage pour le moment</string>
+    <string name="artifact_preview_loading_more">Chargement de résultats supplémentaires…</string>
     <string name="chat_resources_load_failed">Chargement des ressources de la conversation temporairement indisponible</string>
     <string name="artifact_catalog_access_denied">Vous n’avez pas accès à ce catalogue d’artefacts</string>
     <string name="artifact_catalog_missing">Ce catalogue d’artefacts n’est plus disponible</string>
@@ -104,6 +105,11 @@
     <string name="artifact_zip_too_large">Les archives de plus de 32 Mo ne peuvent pas être prévisualisées</string>
     <string name="artifact_zip_invalid">Impossible d’ouvrir cette archive</string>
     <string name="artifact_zip_too_many_entries">Cette archive contient trop de fichiers pour l’aperçu</string>
+    <string name="artifact_zip_entry_encrypted">Ce fichier est chiffré et ne peut pas être prévisualisé</string>
+    <string name="artifact_zip_entry_too_large">Ce fichier est trop volumineux pour l’aperçu</string>
+    <string name="artifact_zip_entry_unsafe">Ce fichier ne peut pas être prévisualisé en toute sécurité</string>
+    <string name="artifact_zip_entry_load_failed">Impossible d’ouvrir ce fichier</string>
+    <string name="artifact_zip_back">Retour à l’archive</string>
     <string name="artifact_text_truncated_of_total_exportable">Affichage des premiers %1$s sur %2$s. Enregistrez ou ouvrez le fichier pour voir le contenu complet.</string>
     <string name="artifact_text_truncated_of_total">Affichage des premiers %1$s sur %2$s.</string>
     <string name="artifact_text_truncated_exportable">Affichage des premiers %1$s. Enregistrez ou ouvrez le fichier pour voir le contenu complet.</string>

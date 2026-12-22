@@ -25,11 +25,10 @@ import ai.okou.android.chat.ConfirmedChat
 import ai.okou.android.chat.ConversationLink
 import ai.okou.android.chat.ConversationTextContextMenuKeys
 import ai.okou.android.chat.EditableComposerDraft
-import ai.okou.android.chat.LocalFilePreviewItem
-import ai.okou.android.chat.LocalFilePreviewKind
 import ai.okou.android.chat.LocalFileViewer
 import ai.okou.android.chat.NoOpMagnifierShadow
 import ai.okou.android.chat.ServerDraftTarget
+import ai.okou.android.chat.rememberReadOnlyPreviewMarkdown
 import ai.okou.android.chat.textDraftPart
 import ai.okou.android.own
 import ai.okou.android.releaseLatches
@@ -1089,12 +1088,12 @@ internal class ArtifactSelectionQuoteUiTest {
             ),
         )
         val zipProvider = renderWithContextMenu {
-            ZipEntrySequenceScreen(
+            PreviewOverlayHost(
                 overlays = overlays,
-                overlay = overlays.zipEntryStack.single(),
                 wide = false,
-                canExportArchive = { true },
-            )
+                markdown = rememberReadOnlyPreviewMarkdown(),
+                exportAccess = { { true } },
+            ) {}
         }
         await {
             compose.onAllNodes(hasText("Archived entry text")).fetchSemanticsNodes().isNotEmpty()

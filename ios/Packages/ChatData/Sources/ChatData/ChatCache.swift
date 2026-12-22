@@ -170,10 +170,8 @@ public actor ChatCache {
     try updateIndicatorState { $0.beginRead() }
   }
 
-  func saveIndicators(
-    _ indicators: Indicators, threads: [ChatThread], request: ChatIndicatorsRead
-  ) throws -> Bool {
-    try updateIndicatorState { $0.save(indicators, threads: threads, request: request) }
+  func saveIndicators(_ indicators: Indicators, request: ChatIndicatorsRead) throws -> Bool {
+    try updateIndicatorState { $0.save(indicators, request: request) }
   }
 
   func changeReadState(_ change: ChatReadStateChange, threads: [ChatThread]) throws {

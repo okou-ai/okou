@@ -84,7 +84,7 @@ public struct ChatComputerDirectory: Sendable, Equatable {
 }
 
 extension ChatRemoteDevices {
-  private struct Allowance: Decodable, Sendable { let computerLimit: Int? }
+  private struct Allowance: Decodable, Sendable { let computerLimit: Int }
 
   /// Individual host lookups can fail independently of directory membership.
   /// Bound fan-out and retain the directory order even on slow connections.

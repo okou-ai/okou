@@ -7,13 +7,7 @@
     <string name="artifact_return_list">Volver a los artefactos</string>
     <string name="artifact_return_preview">Volver a la vista previa</string>
     <string name="artifact_select_prompt">Selecciona un artefacto para previsualizarlo</string>
-    <string name="artifact_preview_loading_more">Cargando más resultados…</string>
     <string name="chat_resources_wechat">WeChat</string>
     <string name="chat_resources_feishu">Feishu</string>
     <string name="chat_resources_messages">Mensajes</string>
-    <string name="artifact_zip_entry_encrypted">Este archivo está cifrado y no se puede previsualizar</string>
-    <string name="artifact_zip_entry_too_large">Este archivo es demasiado grande para previsualizarlo</string>
-    <string name="artifact_zip_entry_unsafe">Este archivo no se puede previsualizar de forma segura</string>
-    <string name="artifact_zip_entry_load_failed">No se pudo abrir este archivo</string>
-    <string name="artifact_zip_back">Volver al archivo comprimido</string>
 </resources>

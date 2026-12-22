@@ -17,6 +17,7 @@ import { connectorPermissionGrants as grants } from "@okouai/db/schema/connector
 import { permissionGrantsToFirewallPolicies } from "@okouai/connectors/firewall-metadata/policy";
 import {
   allowedMcpTools,
+  isGmailConnector,
   needsGmailAttachmentCheck,
 } from "./connector-tool-policy";
 import { productAllowsTool } from "@okouai/connectors/connector-catalog/artifacts/tool-policy";
@@ -160,7 +161,8 @@ function builtinMcpConnectors(
         : [];
     });
     const remediation =
-      restricted.includes("gmail") && workspaceMcpOnly(await get(features$));
+      restricted.some(isGmailConnector) &&
+      workspaceMcpOnly(await get(features$));
     const overrides = await readToolOverrides(
       get(db$),
       await get(scope$),

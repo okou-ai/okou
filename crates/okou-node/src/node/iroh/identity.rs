@@ -29,6 +29,18 @@ impl fmt::Debug for IrohIdentity {
 }
 
 impl IrohIdentity {
+    /// Sign a registration before binding, when the API supplies the first relay URLs.
+    pub fn registration(&self, installation_id: &str) -> IrohTransportRegistration {
+        let proof_timestamp = crate::node::ticket::now_unix();
+        IrohTransportRegistration {
+            endpoint_id: self.endpoint_id_hex(),
+            endpoint_proof: self.sign_endpoint_proof(installation_id, proof_timestamp),
+            proof_timestamp,
+            relay_urls: Vec::new(),
+            direct_addrs: Vec::new(),
+        }
+    }
+
     /// Generates a fresh in-memory Ed25519 identity.
     pub fn ephemeral() -> Self {
         Self {

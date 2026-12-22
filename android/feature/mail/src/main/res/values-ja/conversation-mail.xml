@@ -55,6 +55,9 @@
     <plurals name="mail_review_email_count">
         <item quantity="other">メール %d 件</item>
     </plurals>
+    <plurals name="mail_review_drafts_action">
+        <item quantity="other">下書き %d 件を確認</item>
+    </plurals>
     <string name="mail_review_sent_email">送信済みメール</string>
     <string name="mail_review_sent_detail_unavailable">メールの詳細を表示できません。</string>
     <string name="mail_review_open_provider">%1$s で開く</string>

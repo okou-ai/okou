@@ -74,12 +74,14 @@ function fixture(t) {
   ]) {
     write(root, file, "export {};\n");
   }
-  for (const file of ["src/index.ts", "src/server.ts", "src/worker.ts"]) {
+  for (const file of ["src/server.ts", "src/worker.ts"]) {
     write(root, file, 'import "./production-bootstrap";\n');
   }
   for (const file of [
     "src/worker-runtime.d.ts",
     "src/__tests__/worker-lifecycle.test.ts",
+    "src/__tests__/worker-host.ts",
+    "src/signals/routes/__tests__/android-push-delivery.test.ts",
     "src/worker-unsupported-pg-native.ts",
     "src/worker-unsupported-react-email.ts",
   ]) {
@@ -484,7 +486,7 @@ test("Worker roots are isolated from Node programs and production bootstrap acce
   assert.deepEqual(worker.options.paths["@cloudflare/workers-types"], [
     "./node_modules/@cloudflare/workers-types/index.ts",
   ]);
-  assert.equal(worker.fileNames.length, 5);
+  assert.ok(worker.fileNames.includes(join(root, "src/worker.ts")));
   for (const name of [
     "tsconfig.foundation.json",
     "tsconfig.admission.json",

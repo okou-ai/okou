@@ -813,7 +813,7 @@ test(
       }),
     ).toStrictEqual([first.runId]);
     expect(inbox.userNotices()).toContainEqual(
-      expect.stringContaining("All cloud computers are busy"),
+      expect.stringContaining("All Okou Computers are busy"),
     );
     await runs.requestCancelRun(inbox.actor, first.runId, [200]);
     await complete(first);

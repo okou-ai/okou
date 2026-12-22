@@ -209,7 +209,10 @@ function createQueueProtocol(
       return set(awaitWrite$, job, operation, graph.client.signal);
     },
   );
-  function requestFor<M extends PreparationMethod>(method: M) {
+  function requestFor<M extends PreparationMethod>(
+    method: M,
+    phase?: "caret" | "selection",
+  ) {
     const request$ = command(
       async (
         { set },
@@ -228,7 +231,7 @@ function createQueueProtocol(
           method,
           params,
           job.owner.sessionId,
-          runtime ? releaseResult : undefined,
+          runtime ? { late: releaseResult, phase } : undefined,
           signal,
         );
         signal.throwIfAborted();
@@ -262,10 +265,11 @@ function createQueueProtocol(
     return set(layoutRequest$, job, undefined);
   });
   const createWorld$ = requestFor("Page.createIsolatedWorld");
-  const evaluate$ = requestFor("Runtime.evaluate");
+  const caret$ = requestFor("Runtime.evaluate", "caret");
+  const selection$ = requestFor("Runtime.evaluate", "selection");
   const callFunction$ = requestFor("Runtime.callFunctionOn");
 
-  return { write$, layout$, createWorld$, evaluate$, callFunction$ };
+  return { write$, layout$, createWorld$, caret$, selection$, callFunction$ };
 }
 type QueueGraph = QueueOwnership &
   ReturnType<typeof createQueueProtocol> & {

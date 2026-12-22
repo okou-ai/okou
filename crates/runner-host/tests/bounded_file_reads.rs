@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 
 use runner_host::HostError;
 use runner_host::private_fs::read_private_file_to_string_with_max;
+use runner_host::state_file::read_to_bytes_required_blocking;
 use runner_host::state_file::{self, OwnerCheck};
 
 fn write_file(root: &Path, name: &str, content: &[u8], mode: u32) -> io::Result<PathBuf> {
@@ -38,6 +39,10 @@ async fn byte_limits_preserve_complete_contents_and_utf8_boundaries()
         let limit = u64::try_from(text.len())?;
         assert_eq!(
             state_file::read_to_bytes_required(&path, limit, OwnerCheck::None).await?,
+            text.as_bytes()
+        );
+        assert_eq!(
+            read_to_bytes_required_blocking(&path, limit, OwnerCheck::None)?,
             text.as_bytes()
         );
         assert_eq!(
@@ -105,6 +110,10 @@ async fn content_errors_keep_category_context_and_precedence()
         (u64::MAX, "read limit is too large"),
     ] {
         assert_internal(
+            read_to_bytes_required_blocking(&path, limit, OwnerCheck::None).unwrap_err(),
+            format!("state file {} {detail}", path.display()),
+        );
+        assert_internal(
             state_file::read_to_bytes_required(&path, limit, OwnerCheck::None)
                 .await
                 .unwrap_err(),
@@ -146,6 +155,10 @@ async fn missing_validation_and_permission_policies_precede_content_limits()
         let error = state_file::read_to_bytes_required(&missing, limit, OwnerCheck::None)
             .await
             .unwrap_err();
+        assert!(matches!(
+            read_to_bytes_required_blocking(&missing, limit, OwnerCheck::None),
+            Err(HostError::Io(error)) if error.kind() == io::ErrorKind::NotFound
+        ));
         assert!(matches!(&error, HostError::Io(error) if error.kind() == io::ErrorKind::NotFound));
         assert_eq!(
             error.to_string(),
@@ -170,6 +183,10 @@ async fn missing_validation_and_permission_policies_precede_content_limits()
     assert_eq!(mode(&safe)?, 0o600);
 
     let unsafe_file = write_file(dir.path(), "unsafe", b"x", 0o666)?;
+    assert!(matches!(
+        read_to_bytes_required_blocking(&unsafe_file, 1, OwnerCheck::CurrentEuidNoUntrustedWrites),
+        Err(HostError::Internal(_))
+    ));
     assert_internal(
         state_file::read_to_string(
             &unsafe_file,
@@ -194,6 +211,10 @@ async fn missing_validation_and_permission_policies_precede_content_limits()
     let target = write_file(dir.path(), "target", b"target", 0o644)?;
     let link = dir.path().join("link");
     symlink(&target, &link)?;
+    assert!(matches!(
+        read_to_bytes_required_blocking(&link, 6, OwnerCheck::None),
+        Err(HostError::Internal(_))
+    ));
     let state_error = state_file::read_to_string(&link, u64::MAX, OwnerCheck::None)
         .await
         .unwrap_err();

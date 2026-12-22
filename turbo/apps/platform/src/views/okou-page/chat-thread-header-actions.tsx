@@ -1,5 +1,4 @@
-import { computersEnabled$ } from "../../signals/computers.ts";
-import { useGet, useSet, useLastResolved } from "ccstate-react";
+import { useGet, useSet } from "ccstate-react";
 import { useLoadableSet } from "ccstate-react/experimental";
 import { useTranslation } from "react-i18next";
 import {
@@ -139,14 +138,11 @@ export function ChatComputersAction({
   readonly mobile?: boolean;
 }) {
   const { t } = useTranslation();
-  const computers = useLastResolved(computersEnabled$);
   const open = useSet(openThreadComputers$);
   const close = useSet(thread.sidebar.close$);
   const target = useGet(thread.sidebar.target$);
   const transitioning = useChatHeaderTransitioning(thread);
-  if (!computers) {
-    return null;
-  }
+
   const label = t(($) => {
     return $.remoteDevices.title;
   });

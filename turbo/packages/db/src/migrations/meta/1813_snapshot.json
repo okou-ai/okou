@@ -1,5 +1,5 @@
 {
-  "id": "e5955af5-8a9c-4487-8eb4-0fb45ce998cb",
+  "id": "94e31d53-519f-4991-87ed-c05ac7b60387",
   "prevId": "64f69105-a4a8-482d-b26c-bf32e25c3a09",
   "version": "7",
   "dialect": "postgresql",
@@ -5139,68 +5139,6 @@
       "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {},
-      "isRLSEnabled": false
-    },
-    "public.built_in_skills": {
-      "name": "built_in_skills",
-      "schema": "",
-      "columns": {
-        "url": {
-          "name": "url",
-          "type": "text",
-          "primaryKey": true,
-          "notNull": true
-        },
-        "version_hash": {
-          "name": "version_hash",
-          "type": "varchar(64)",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "content_bundle": {
-          "name": "content_bundle",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "content_bundle_source_version_hash": {
-          "name": "content_bundle_source_version_hash",
-          "type": "varchar(64)",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "commit_sha": {
-          "name": "commit_sha",
-          "type": "varchar(40)",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "updated_at": {
-          "name": "updated_at",
-          "type": "timestamp",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        },
-        "authoritative": {
-          "name": "authoritative",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": true
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {},
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {
-        "built_in_skills_bundle_version_check": {
-          "name": "built_in_skills_bundle_version_check",
-          "value": "\"built_in_skills\".\"version_hash\" ~ '^[0-9a-f]{64}$'\n        AND \"built_in_skills\".\"content_bundle_source_version_hash\" = \"built_in_skills\".\"version_hash\""
-        }
-      },
       "isRLSEnabled": false
     },
     "public.chat_agentphone_context": {
@@ -27472,20 +27410,6 @@
           "primaryKey": false,
           "notNull": true
         },
-        "research_complexity": {
-          "name": "research_complexity",
-          "type": "run_estimate_complexity",
-          "typeSchema": "public",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "production_complexity": {
-          "name": "production_complexity",
-          "type": "run_estimate_complexity",
-          "typeSchema": "public",
-          "primaryKey": false,
-          "notNull": false
-        },
         "estimated_seconds": {
           "name": "estimated_seconds",
           "type": "integer",
@@ -36414,15 +36338,6 @@
         "renamed",
         "deleted",
         "sort_updated"
-      ]
-    },
-    "public.run_estimate_complexity": {
-      "name": "run_estimate_complexity",
-      "schema": "public",
-      "values": [
-        "low",
-        "medium",
-        "high"
       ]
     }
   },

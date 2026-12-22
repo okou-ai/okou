@@ -215,7 +215,14 @@ internal class ChatSentImageViewerRootTest : ArtifactCatalogRootTestFixture() {
         }
         compose.runOnIdle { assertNull(selectedAttachment()?.access?.save) }
         awaitImage(fixture.first)
-        compose.onNodeWithContentDescription("Image actions").assertDoesNotExist()
+        compose.waitUntilExactlyOneExists(hasContentDescription("Image actions"), 10_000)
+        compose.onNodeWithContentDescription("Image actions").performClick()
+        compose.onNodeWithText("Share image").assertDoesNotExist()
+        compose.onNodeWithText("Save image").assertDoesNotExist()
+        compose.onNodeWithText("Open with").assertDoesNotExist()
+        compose.onNodeWithText("Image details").performClick()
+        awaitText("Original resolution")
+        compose.onNodeWithText("PNG").assertIsDisplayed()
         assertNull(shadowOf(compose.activity).nextStartedActivity)
     }
 

@@ -11,6 +11,124 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [3.98.0](https://github.com/okou-ai/okou/compare/api-v3.97.0...api-v3.98.0) (2026-12-22)
+
+
+### Features
+
+* **runner:** stage sessions on home eviction and upload asynchronously ([#58075](https://github.com/okou-ai/okou/issues/58075)) ([85d4f8e](https://github.com/okou-ai/okou/commit/85d4f8e115b47114932850e4ea211bda32da9349))
+
+
+### Bug Fixes
+
+* **api:** preserve signed content length on streamed prefill uploads ([#58363](https://github.com/okou-ai/okou/issues/58363)) ([e74cf0f](https://github.com/okou-ai/okou/commit/e74cf0f69bcac131e9b075faa814853bc7f386c7))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.93.0
+    * @okouai/core bumped to 8.1017.1
+    * @okouai/db bumped to 3.47.11
+    * @okouai/pi-agent-runtime bumped to 1.59.24
+
+## [3.97.0](https://github.com/okou-ai/okou/compare/api-v3.96.1...api-v3.97.0) (2026-12-22)
+
+
+### Features
+
+* **desktop:** control selected chrome profiles through okou desktop ([#58272](https://github.com/okou-ai/okou/issues/58272)) ([7f1b4ce](https://github.com/okou-ai/okou/commit/7f1b4ce7da156d72b1eede6aa092b63bb0b9ed7e))
+* passively report claude code oauth usage through the runner ([#58261](https://github.com/okou-ai/okou/issues/58261)) ([3d4f23d](https://github.com/okou-ai/okou/commit/3d4f23d785390f2e664781aaef4dff15a509e022))
+
+
+### Bug Fixes
+
+* **runner:** upgrade claude code to 2.1.354 for opus and sonnet 5.6 ([#58361](https://github.com/okou-ai/okou/issues/58361)) ([3a15a3e](https://github.com/okou-ai/okou/commit/3a15a3e303cd690c4b3a7a9f5e48ec99b34696ca))
+
+
+### Refactoring
+
+* remove mail batch send and bounce status feature switches ([#58094](https://github.com/okou-ai/okou/issues/58094)) ([11d16d6](https://github.com/okou-ai/okou/commit/11d16d6c1055b23c762a57ff08b96cee2a68a7d7))
+
+
+### Performance Improvements
+
+* **cli:** reduce round trips for connector checks ([#58328](https://github.com/okou-ai/okou/issues/58328)) ([f0e07c0](https://github.com/okou-ai/okou/commit/f0e07c014ca8a3b9850ba89417f687fcfdb8211f))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.92.0
+    * @okouai/core bumped to 8.1017.0
+    * @okouai/db bumped to 3.47.10
+    * @okouai/pi-agent-runtime bumped to 1.59.23
+
+## [3.96.1](https://github.com/okou-ai/okou/compare/api-v3.96.0...api-v3.96.1) (2026-12-21)
+
+
+### Bug Fixes
+
+* **api:** keep run completion alive when the guest disconnects ([#58262](https://github.com/okou-ai/okou/issues/58262)) ([771d8be](https://github.com/okou-ai/okou/commit/771d8bef986cd9db73dab418546715670d61f0e0))
+* **api:** register a rejecting fetch handler for the private APNs Worker ([#58326](https://github.com/okou-ai/okou/issues/58326)) ([6f170dc](https://github.com/okou-ai/okou/commit/6f170dc6cef2c35a130f6211260cc36d597e0bce))
+
+
+### Performance Improvements
+
+* **api:** reuse connector diagnostic reads and narrow environment checks ([#58270](https://github.com/okou-ai/okou/issues/58270)) ([238f752](https://github.com/okou-ai/okou/commit/238f7522f6c5655e05bd4d18c192aace2176844f)) [#58264](https://github.com/okou-ai/okou/issues/58264)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.91.1
+    * @okouai/connectors bumped to 3.37.1
+    * @okouai/core bumped to 8.1016.1
+    * @okouai/db bumped to 3.47.9
+    * @okouai/pi-agent-runtime bumped to 1.59.22
+
+## [3.96.0](https://github.com/okou-ai/okou/compare/api-v3.95.3...api-v3.96.0) (2026-12-21)
+
+
+### Features
+
+* **api:** use google per-call approval for gmail mcp trash actions ([#58103](https://github.com/okou-ai/okou/issues/58103)) ([e886cac](https://github.com/okou-ai/okou/commit/e886cac046ba309e942b046009c209ce86b3430c)) [#57292](https://github.com/okou-ai/okou/issues/57292)
+* support per-question skipping and write-in answers in web chat ([#58218](https://github.com/okou-ai/okou/issues/58218)) ([1f65c6e](https://github.com/okou-ai/okou/commit/1f65c6e46c4d54ef1cbc2a33e51f0a864aea61bc))
+
+
+### Bug Fixes
+
+* **api:** keep native codex questions in chat as text ([#58268](https://github.com/okou-ai/okou/issues/58268)) ([4821f7a](https://github.com/okou-ai/okou/commit/4821f7af76e42af236d5cbfcf732957ffb71fbc4))
+* **api:** restore ios push delivery on cloudflare workers ([#58302](https://github.com/okou-ai/okou/issues/58302)) ([26b828c](https://github.com/okou-ai/okou/commit/26b828c26b080e29c03d2b8f71c2a0166341c561))
+* **api:** send required gmail mcp headers and explain draft link failures ([#58271](https://github.com/okou-ai/okou/issues/58271)) ([c399ad4](https://github.com/okou-ai/okou/commit/c399ad4567b0212b89c2c62291b9cded6fbdc201)) [#57292](https://github.com/okou-ai/okou/issues/57292)
+* isolate thread host failures and defer background diagnostics ([#58287](https://github.com/okou-ai/okou/issues/58287)) ([6cd696c](https://github.com/okou-ai/okou/commit/6cd696c5f7da752b169db462c53169dfc2ee35c6))
+
+
+### Refactoring
+
+* **api:** bind r2 storage and rely on the worker deployment script ([#58291](https://github.com/okou-ai/okou/issues/58291)) ([526bd80](https://github.com/okou-ai/okou/commit/526bd80f6a87a2fbd44c40b7c41b7454b26b33bb))
+* **api:** make cloudflare workers the sole deployment and rollback target ([#58232](https://github.com/okou-ai/okou/issues/58232)) ([370a604](https://github.com/okou-ai/okou/commit/370a6040023eb2b0876713f95815048a40359b6d))
+* retire seven feature switches including computers at full rollout ([#58202](https://github.com/okou-ai/okou/issues/58202)) ([f250e28](https://github.com/okou-ai/okou/commit/f250e281ae81e9eaa40d9ba6ce5500fb65ef22b4))
+
+
+### Performance Improvements
+
+* **api:** batch hosted upload checks and speed up preview publication ([#58190](https://github.com/okou-ai/okou/issues/58190)) ([19229e4](https://github.com/okou-ai/okou/commit/19229e4c90ec61f9fb35f233ffb5358d6acc8a51))
+* skip redundant realtime draft reads after saves ([#58186](https://github.com/okou-ai/okou/issues/58186)) ([8714c70](https://github.com/okou-ai/okou/commit/8714c70e84e9b0419325d9e8fef68adccda6aec0))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.91.0
+    * @okouai/core bumped to 8.1016.0
+    * @okouai/db bumped to 3.47.8
+    * @okouai/pi-agent-runtime bumped to 1.59.21
+
 ## [3.95.3](https://github.com/okou-ai/okou/compare/api-v3.95.2...api-v3.95.3) (2026-12-21)
 
 

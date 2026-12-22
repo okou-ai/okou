@@ -156,7 +156,7 @@ class ModelUsageSettingsTest {
                 assertEquals(0, fixture.modelUsageReads.size)
 
                 model.show("Asia/Shanghai")
-                model.state.first { it.data.value != null }
+                val loaded = model.state.first { it.data.value != null }
                 assertEquals(listOf("today" to "Asia/Shanghai"), fixture.modelUsageReads.toList())
 
                 model.hide()
@@ -170,6 +170,9 @@ class ModelUsageSettingsTest {
 
                 clock += 11.minutes
                 model.setForeground(false)
+                assertNull(model.state.value.data.refreshFailure)
+                assertEquals(loaded.data.value, model.state.value.data.value)
+
                 model.setForeground(true)
                 enteredThirdRead.await()
                 assertTrue(model.state.value.data.refreshing)
@@ -386,6 +389,38 @@ class ModelUsageSettingsTest {
             assertNull(todayFailed.data.value)
             assertTrue(todayFailed.data.initialFailure)
             assertNull(todayFailed.data.refreshFailure)
+        }
+    }
+
+    @Test
+    fun pausingMyUsageClearsRefreshFailureAndKeepsRows() = runTest {
+        withCreditUsage(onSessionFailure = {}) { fixture, model, _ ->
+            model.show("UTC", isAdmin = false)
+            val loaded = model.state.first { it.myData.value != null }
+            fixture.creditUsageRecordStatus = 400
+            model.refreshIfVisible()
+            model.state.first { it.myData.refreshFailure != null }
+
+            model.setForeground(false)
+            assertNull(model.state.value.myData.refreshFailure)
+            assertEquals(loaded.myData.value, model.state.value.myData.value)
+        }
+    }
+
+    @Test
+    fun pausingTeamUsageClearsRefreshFailureAndKeepsMembers() = runTest {
+        withCreditUsage(onSessionFailure = {}) { fixture, model, _ ->
+            model.show("UTC", isAdmin = true)
+            model.state.first { it.myData.value != null }
+            model.selectTab(CreditUsageTab.Team)
+            val loaded = model.state.first { it.teamData.value != null }
+            fixture.creditUsageMembersStatus = 400
+            model.refreshIfVisible()
+            model.state.first { it.teamData.refreshFailure != null }
+
+            model.setForeground(false)
+            assertNull(model.state.value.teamData.refreshFailure)
+            assertEquals(loaded.teamData.value, model.state.value.teamData.value)
         }
     }
 

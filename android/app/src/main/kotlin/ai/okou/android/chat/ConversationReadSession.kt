@@ -86,6 +86,7 @@ internal constructor(
     private val cachedFollowup: (String) -> ConversationFollowupResult? = { null },
     private val rememberFollowup: (ConversationFollowupResult) -> Unit = {},
     private val currentCachedConfirmation: () -> HistoryConfirmation? = { null },
+    private val responseFeedback: ResponseFeedbackModel? = null,
 ) : AutoCloseable {
     private val scope =
         CoroutineScope(workspaceScope.coroutineContext + Job(workspaceScope.coroutineContext[Job]))
@@ -145,6 +146,10 @@ internal constructor(
     internal fun stopAutomaticRead() {
         automaticRead = false
         readQueues[threadId]?.stop()
+    }
+
+    internal fun showResponseFeedback() {
+        if (current()) responseFeedback?.load(threadId)
     }
 
     internal fun showRunActivity(runId: String?) {
@@ -295,7 +300,9 @@ internal constructor(
     }
 
     override fun close() {
+        if (closed) return
         closed = true
         scope.cancel()
+        responseFeedback?.endVisit()
     }
 }

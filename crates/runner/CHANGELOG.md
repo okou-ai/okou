@@ -1,5 +1,55 @@
 # Changelog
 
+## [0.281.0](https://github.com/okou-ai/okou/compare/runner-rs-v0.280.0...runner-rs-v0.281.0) (2026-12-22)
+
+
+### Features
+
+* **runner:** stage sessions on home eviction and upload asynchronously ([#58075](https://github.com/okou-ai/okou/issues/58075)) ([85d4f8e](https://github.com/okou-ai/okou/commit/85d4f8e115b47114932850e4ea211bda32da9349))
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
+## [0.280.0](https://github.com/okou-ai/okou/compare/runner-rs-v0.279.1...runner-rs-v0.280.0) (2026-12-22)
+
+
+### Features
+
+* passively report claude code oauth usage through the runner ([#58261](https://github.com/okou-ai/okou/issues/58261)) ([3d4f23d](https://github.com/okou-ai/okou/commit/3d4f23d785390f2e664781aaef4dff15a509e022))
+
+
+### Bug Fixes
+
+* **runner:** skip inference parsing for codex wham quota responses ([#58345](https://github.com/okou-ai/okou/issues/58345)) ([14c6532](https://github.com/okou-ai/okou/commit/14c65329af8e23093aef51c107212d8f90f4f442))
+* **runner:** upgrade claude code to 2.1.354 for opus and sonnet 5.6 ([#58361](https://github.com/okou-ai/okou/issues/58361)) ([3a15a3e](https://github.com/okou-ai/okou/commit/3a15a3e303cd690c4b3a7a9f5e48ec99b34696ca))
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
+## [0.279.1](https://github.com/okou-ai/okou/compare/runner-rs-v0.279.0...runner-rs-v0.279.1) (2026-12-21)
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
+## [0.279.0](https://github.com/okou-ai/okou/compare/runner-rs-v0.278.2...runner-rs-v0.279.0) (2026-12-21)
+
+
+### Features
+
+* **presentation:** register ambient and cmf native pptx archives for release ([#58279](https://github.com/okou-ai/okou/issues/58279)) ([835a997](https://github.com/okou-ai/okou/commit/835a9973d7a9253924f174b38a5ca78fff5c7644))
+
+
+### CI
+
+* **runner:** check the full current invocation for dns readiness ([#58280](https://github.com/okou-ai/okou/issues/58280)) ([7a271e1](https://github.com/okou-ai/okou/commit/7a271e135c2ec061209f2ee352c3e4872bd9d546))
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
 ## [0.278.2](https://github.com/okou-ai/okou/compare/runner-rs-v0.278.1...runner-rs-v0.278.2) (2026-12-21)
 
 ### Release Dependencies

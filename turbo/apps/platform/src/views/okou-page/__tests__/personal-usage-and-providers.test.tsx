@@ -216,7 +216,6 @@ test("personal-usage-tab-008 An administrator sees Theo's assigned package and i
     return respond(200, {
       tier: "pro",
       currentPeriodEnd: expiry,
-      supportsMemberAdditions: true,
       allocations: [
         {
           id: crypto.randomUUID(),

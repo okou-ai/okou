@@ -15,7 +15,7 @@ import {
 } from "./project-editor-fixtures.ts";
 import { findFastControl } from "./chat-message-experience-test-helpers.ts";
 import { findComposerEditor } from "./chat-composer-test-helpers.ts";
-import { clickComposerAddMenuItem } from "./chat-composer-add-menu-test-helpers.ts";
+
 import userEvent from "@testing-library/user-event";
 import { mockChatLifecycle } from "./chat-test-helpers.ts";
 import { composerDraftContract } from "@okouai/api-contracts/contracts/composer-draft";
@@ -50,6 +50,12 @@ async function confirmSent(
     }),
   ).resolves.toBeVisible();
 }
+async function currentProject(name: string) {
+  const label = await screen.findByText(name, {
+    selector: "[data-chat-composer] button *",
+  });
+  return label.closest("button")!;
+}
 test("projects-043 The composer preserves its message while changing from Launch to Campaign and sends to Campaign", async () => {
   const launch = project("Launch"),
     campaign = project("Campaign");
@@ -57,13 +63,16 @@ test("projects-043 The composer preserves its message while changing from Launch
   const text = "Plan the launch";
   await fill(await findComposerEditor(), text);
   await chooseProject(launch.name);
-  await screen.findByLabelText("Remove Launch");
-  await clickComposerAddMenuItem("Project");
-  const menu = within(await screen.findByRole("menu", { name: "Project" }));
-  const current = menu.getByText("Launch").closest('[role="menuitemradio"]');
-  expect(current).toHaveAttribute("aria-disabled", "true");
+  click(await currentProject("Launch"));
+  const menu = within(
+    await screen.findByRole("dialog", { name: "Select project" }),
+  );
+  expect(menu.getByText("Launch").closest("button")).toHaveAttribute(
+    "aria-current",
+    "true",
+  );
   click(menu.getByText("Campaign"));
-  await screen.findByLabelText("Remove Campaign");
+  await currentProject("Campaign");
   await expect(findComposerEditor()).resolves.toHaveTextContent(text);
   await confirmSent(ws, campaign.id, text);
 });
@@ -74,25 +83,26 @@ test("projects-044 Removing the Launch chip keeps the message and sends it outsi
   });
   const text = "Outside the launch";
   await fill(await findComposerEditor(), text);
-  click(await screen.findByLabelText("Remove Launch"));
+  click(await currentProject("Launch"));
+  click(await findFastControl("button", "No project"));
   await waitFor(() => {
     return expect(location.pathname).toBe("/");
   });
-  expect(screen.queryByLabelText("Remove Launch")).toBeNull();
+  await findFastControl("button", "Project");
   await expect(findComposerEditor()).resolves.toHaveTextContent(text);
   await confirmSent(ws, null, text);
 });
 test("projects-045 The composer chip and current menu option show the full Project name including its emoji", async () => {
   const coffee = project("☕ Coffee");
   await projectEditor(context, [coffee], { path: "/projects/" + coffee.id });
-  const chip = await screen.findByLabelText("Remove ☕ Coffee");
-  expect(within(chip).getByText(coffee.name)).toBeVisible();
-  await clickComposerAddMenuItem("Project");
-  const menu = within(await screen.findByRole("menu", { name: "Project" }));
-  const selected = menu.getByText(coffee.name);
-  expect(selected).toBeVisible();
-  expect(selected.closest('[role="menuitemradio"]')).toHaveAttribute(
-    "aria-disabled",
+  const chip = await currentProject(coffee.name);
+  expect(chip).toBeVisible();
+  click(chip);
+  const menu = within(
+    await screen.findByRole("dialog", { name: "Select project" }),
+  );
+  expect(menu.getByText(coffee.name).closest("button")).toHaveAttribute(
+    "aria-current",
     "true",
   );
 });
@@ -109,7 +119,7 @@ test("projects-046 A message entered on Home waits for its new Campaign project 
   await waitFor(() => {
     return expect(location.pathname).toBe("/projects/" + id);
   });
-  await screen.findByLabelText("Remove Campaign");
+  await currentProject("Campaign");
   await expect(findComposerEditor()).resolves.toHaveTextContent(text);
   const sending = await findFastControl("button", "Send");
   expect(sending).toBeDisabled();
@@ -135,7 +145,7 @@ test("projects-029 Messages composed on the optimistic project home can be sent 
   await waitFor(() => {
     expect(location.pathname).toBe("/projects/" + id);
   });
-  await screen.findByLabelText("Remove Campaign");
+  await currentProject("Campaign");
   await fill(await findComposerEditor(), text);
   const send = await findFastControl("button", "Send");
   expect(send).toBeDisabled();
@@ -412,7 +422,7 @@ test("prompt-link-018 A file-only handoff opens a chat with the privately import
 
 test("the project picker keeps the draft and sends it to the selected cloud project", async () => {
   const campaign = project("⏰ Campaign");
-  const ws = await projectEditor(context, [campaign], { computers: true });
+  const ws = await projectEditor(context, [campaign]);
   const message = "Prepare the spring campaign";
   await fill(await findComposerEditor(), message);
   click(await findFastControl("button", "Project"));

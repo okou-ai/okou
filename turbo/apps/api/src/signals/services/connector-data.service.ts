@@ -2135,7 +2135,7 @@ export const builtinConnectorSearch$ = command(
       readonly keyword: string | undefined;
       readonly limit: number | undefined;
       readonly custom: readonly SearchableConnector[];
-      readonly skillSlugs: ReadonlySet<string> | null;
+      readonly skillSlugs: ReadonlySet<string>;
     },
   ): Promise<BuiltinConnectorSearchResponse> => {
     const featureStates = getAllFeatureStates(args.features);

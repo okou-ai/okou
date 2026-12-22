@@ -3,6 +3,7 @@ package ai.okou.android.api
 import ai.okou.android.api.generated.CanonicalApi
 import ai.okou.android.api.generated.CanonicalZero
 import ai.okou.android.api.generated.ChatEvents
+import ai.okou.android.api.generated.ChatResponseFeedbackRequest
 import ai.okou.android.api.generated.ChatSnapshot
 import ai.okou.android.api.generated.ChatThreadUsageRequest
 import ai.okou.android.api.generated.ComposerDraft
@@ -229,6 +230,18 @@ private constructor(val transport: ApiTransport, private val ownsTransport: Bool
 
     suspend fun chatThreadUsage(threadId: String, runIds: List<String>) = read {
         chatThreadUsage(it, threadId, ChatThreadUsageRequest(chatEventIds = runIds))
+    }
+
+    suspend fun chatResponseFeedback(threadId: String) = read { chatResponseFeedback(it, threadId) }
+
+    suspend fun saveChatResponseFeedback(
+        threadId: String,
+        runId: String,
+        body: ChatResponseFeedbackRequest,
+    ) = write { saveChatResponseFeedback(it, threadId, runId, body) }
+
+    suspend fun removeChatResponseFeedback(threadId: String, runId: String) = writeNoContent {
+        removeChatResponseFeedback(it, threadId, runId)
     }
 
     suspend fun threadDetail(threadId: String) = read { threadDetail(it, threadId) }

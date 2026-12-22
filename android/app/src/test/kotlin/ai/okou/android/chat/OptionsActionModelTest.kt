@@ -1,8 +1,10 @@
 package ai.okou.android.chat
 
 import ai.okou.android.CHAT_DATE
+import ai.okou.android.HISTORY_RUN
 import ai.okou.android.RecordingChatComposerService
 import ai.okou.android.api.ApiFailure
+import ai.okou.android.api.generated.SendRequestVariant1UserMessage
 import ai.okou.android.historyEventWire
 import java.io.IOException
 import kotlinx.coroutines.CompletableDeferred
@@ -10,10 +12,11 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runCurrent
-import kotlinx.serialization.json.buildJsonArray
-import kotlinx.serialization.json.buildJsonObject
-import kotlinx.serialization.json.put
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -23,9 +26,23 @@ import org.junit.Test
 @OptIn(ExperimentalCoroutinesApi::class)
 class OptionsActionModelTest {
     private val request = optionsFixtureRequest()
+    private val warmPrompt =
+        formatChatOptionsSelectionMessage(
+            request.requestId,
+            request.payload.title,
+            "warm",
+            "Warm intro",
+        )
+    private val visibleAnswer = "${request.payload.title}\nWarm intro"
+
+    private fun part(type: String, text: String) =
+        """{"type":"$type","text":${JsonPrimitive(text)}}"""
+
+    private val metadata = part("additional_info", warmPrompt)
+    private val answer = part("text", visibleAnswer)
 
     private inner class Env(
-        private val scope: TestScope,
+        val scope: TestScope,
         val api: RecordingChatComposerService,
         val model: OptionsActionModel,
         val history: MutableStateFlow<ConversationUiState>,
@@ -104,6 +121,58 @@ class OptionsActionModelTest {
     }
 
     @Test
+    fun accessLossDiscardsQueuedReadsAndSelectionUntilAuthorizedAgain() = runWithModel {
+        model.activate(request)
+        runCurrent()
+        model.selectOption(request, "warm")
+        val gate = CompletableDeferred<InputObservation>()
+        api.observe = { _, _ -> gate.await() }
+        model.onChatChanges(ChatChanges(resync = true))
+        runCurrent()
+        model.onChatChanges(ChatChanges(resync = true))
+        gate.completeExceptionally(ApiFailure.Http(403, null, null, null))
+        runCurrent()
+        assertEquals(2, api.observations.size)
+        assertTrue(card().isUnavailable)
+
+        api.observe = { _, _ -> throw ApiFailure.Network(IOException("offline")) }
+        model.onChatChanges(ChatChanges(resync = true))
+        scope.advanceUntilIdle()
+        assertTrue(card().isUnavailable)
+        model.selectOption(request, "warm")
+        model.confirm(request)
+        runCurrent()
+        assertTrue(api.writes.isEmpty())
+
+        api.observe = { thread, event -> InputObservation(thread, event, null) }
+        model.onChatChanges(ChatChanges(resync = true))
+        runCurrent()
+        assertFalse(card().controlsDisabled)
+        assertEquals("direct", card().selectedOption.id)
+    }
+
+    @Test
+    fun retryAfterRespectsDuplicateCardsAndStopsWhenLastCardLeaves() = runWithModel {
+        api.observe = { _, _ -> throw ApiFailure.Http(429, null, null, 7) }
+        model.activate(request)
+        model.activate(request)
+        runCurrent()
+        model.deactivate(request)
+        scope.advanceTimeBy(7_000)
+        assertEquals(1, api.observations.size)
+        runCurrent()
+        assertEquals(2, api.observations.size)
+        model.deactivate(request)
+
+        api.observe = { thread, event -> InputObservation(thread, event, null) }
+        model.activate(request)
+        runCurrent()
+        assertFalse(card().controlsDisabled)
+        scope.advanceUntilIdle()
+        assertEquals(3, api.observations.size)
+    }
+
+    @Test
     fun observeInputAlreadySubmittedLocksCardWithFallbackLabel() = runWithModel {
         api.observe = { thread, event ->
             InputObservation(thread, event, disposition = TextDisposition.Completed)
@@ -122,6 +191,13 @@ class OptionsActionModelTest {
         api.observe = { _, _ -> throw ApiFailure.Network(IOException("offline")) }
         model.activate(request)
         runCurrent()
+        repeat(2) { retry ->
+            scope.advanceTimeBy(3_000)
+            assertEquals(retry + 1, api.observations.size)
+            assertEquals(OptionsReadStatus.Loading, card().readStatus)
+            runCurrent()
+        }
+        assertEquals(3, api.observations.size)
         val failed = card()
         assertEquals(OptionsReadStatus.LoadFailed, failed.readStatus)
         assertFalse(failed.controlsDisabled)
@@ -138,22 +214,14 @@ class OptionsActionModelTest {
 
     @Test
     fun passiveTranscriptReceiptSkipsStatusApiAndLocksConfirmedOption() = runWithModel {
-        val replacementEventId = "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee"
-        val prompt =
-            formatChatOptionsSelectionMessage(
-                requestId = request.requestId,
-                title = request.payload.title,
-                optionId = "warm",
-                optionLabel = "Warm intro",
-            )
         val transcript =
             projectHistory(
                 checkpoint(
                     promptRow(
-                        id = replacementEventId,
-                        seq = 1L,
+                        id = HISTORY_RUN,
+                        run = HISTORY_RUN,
                         revokesId = request.requestId,
-                        text = prompt,
+                        parts = part("text", warmPrompt),
                     ),
                 ),
             )
@@ -167,21 +235,77 @@ class OptionsActionModelTest {
         assertEquals(FollowupState.Sent, settled.followup)
         assertEquals("warm", settled.selectedOption.id)
         assertEquals("Warm intro", settled.confirmedLabel)
+        assertEquals(warmPrompt, transcript.messages.single().blocks.userSummaryText())
+    }
+
+    @Test
+    fun webReplacementRestoresPreviewAndReadableAnswerWithTrailingMetadata() = runWithModel {
+        val row =
+            promptRow(
+                id = HISTORY_RUN,
+                run = HISTORY_RUN,
+                revokesId = request.requestId,
+                parts = "$metadata,$answer,${part("additional_info", "Presentation preferences")}",
+            )
+        val transcript = projectHistory(checkpoint(row))
+        history.value = uiStateWithTranscript(request.threadId, transcript)
+        model.activate(request)
+        runCurrent()
+        val settled = card()
+        assertEquals(request.payload.options[1], settled.selectedOption)
+        assertEquals("Warm intro", settled.confirmedLabel)
+        assertTrue(settled.controlsDisabled)
+        model.confirm(request)
+        runCurrent()
+        assertTrue(api.writes.isEmpty())
+
+        val message = transcript.messages.single()
+        assertEquals(
+            HistoryQuestionAnswerItem("warm", request.payload.title, listOf("Warm intro")),
+            message.blocks.single().questionAnswer?.items?.single(),
+        )
+        assertEquals(visibleAnswer, message.blocks.userSummaryText())
+        assertTrue(message.eligibleForConversationShare(transcript))
+        val hits =
+            conversationFindResults(
+                messages = transcript.messages,
+                rows = listOf(row),
+                artifactCards = false,
+                imageNames = emptyMap(),
+                keyword = "Warm intro",
+            )
+        assertEquals(row.id, hits.single().id)
+    }
+
+    @Test
+    fun unrelatedOrMalformedContextLeavesOrdinaryTextAlone() {
+        val wrongId = warmPrompt.replace(request.requestId, "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee")
+        for (context in listOf(wrongId, warmPrompt.replace("\"warm\"", "{"))) {
+            val row = promptRow(parts = "${part("additional_info", context)},$answer")
+            val transcript = projectHistory(checkpoint(row))
+            assertTrue(transcript.optionsSelections.isEmpty())
+            assertEquals(HistoryBlockKind.Text, transcript.messages.single().blocks.single().kind)
+            assertEquals(visibleAnswer, transcript.messages.single().blocks.userSummaryText())
+        }
+    }
+
+    @Test
+    fun receiptDoesNotRestyleMismatchedOrNonAdjacentProse() {
+        val edited = part("text", "Ordinary text")
+        val other = part("additional_info", "Other context")
+        for (parts in listOf("$metadata,$edited", "$metadata,$other,$answer")) {
+            val transcript = projectHistory(checkpoint(promptRow(parts = parts)))
+            assertEquals("warm", transcript.optionsSelections[request.requestId]?.optionId)
+            assertEquals(HistoryBlockKind.Text, transcript.messages.single().blocks.single().kind)
+        }
     }
 
     @Test
     fun revokedTranscriptEventClearsSelectionAndShowsRevokedReceipt() = runWithModel {
-        val prompt =
-            formatChatOptionsSelectionMessage(
-                requestId = request.requestId,
-                title = request.payload.title,
-                optionId = "warm",
-                optionLabel = "Warm intro",
-            )
         val transcript =
             projectHistory(
                 checkpoint(
-                    promptRow(id = request.requestId, seq = 1L, revokesId = null, text = prompt),
+                    promptRow(parts = "$metadata,$answer"),
                     revokeRow(
                         id = "ffffffff-ffff-4fff-8fff-ffffffffffff",
                         seq = 2L,
@@ -190,6 +314,7 @@ class OptionsActionModelTest {
                 ),
             )
         assertTrue(transcript.optionsSelections.isEmpty())
+        assertTrue(transcript.messages.isEmpty())
         history.value = uiStateWithTranscript(request.threadId, transcript)
 
         model.activate(request)
@@ -198,6 +323,33 @@ class OptionsActionModelTest {
         assertEquals(FollowupState.Revoked, revoked.followup)
         assertNull(revoked.confirmedLabel)
         assertTrue(revoked.controlsDisabled)
+    }
+
+    @Test
+    fun rejectionReplacesStructuredConfirmationWithoutKeepingTheSelection() = runWithModel {
+        val transcript =
+            projectHistory(
+                checkpoint(
+                    promptRow(parts = "$metadata,$answer"),
+                    promptRow(
+                        id = "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee",
+                        seq = 2L,
+                        revokesId = request.requestId,
+                        type = "input.rejected",
+                        parts = "$metadata,$answer",
+                    ),
+                ),
+            )
+        history.value = uiStateWithTranscript(request.threadId, transcript)
+        model.activate(request)
+        runCurrent()
+        assertTrue(transcript.optionsSelections.isEmpty())
+        val rejected = transcript.messages.single()
+        assertTrue(rejected.rejected)
+        assertEquals(visibleAnswer, rejected.blocks.userSummaryText())
+        assertEquals(FollowupState.Rejected, card().followup)
+        assertNull(card().confirmedLabel)
+        assertTrue(card().controlsDisabled)
     }
 
     @Test
@@ -219,7 +371,10 @@ class OptionsActionModelTest {
         assertEquals("warm", card().selectedOption.id)
         assertEquals(1, api.writes.size)
 
+        model.deactivate(request)
         gate.complete(Unit)
+        runCurrent()
+        model.activate(request)
         runCurrent()
         assertEquals(FollowupState.Failed, card().followup)
         assertEquals("warm", card().selectedOption.id)
@@ -235,9 +390,10 @@ class OptionsActionModelTest {
         val sent = api.writes.last()
         assertEquals(request.requestId, sent.clientEventId)
         assertEquals(request.requestId, sent.chatThreadSortEventId)
+        assertEquals(warmPrompt, sent.prompt)
         assertEquals(
-            ChatOptionsSelection(request.requestId, "warm", "Warm intro"),
-            parseChatOptionsSelectionMessage(sent.prompt.orEmpty(), request.requestId),
+            Json.parseToJsonElement("""{"version":1,"parts":[$metadata,$answer]}"""),
+            Json.encodeToJsonElement(SendRequestVariant1UserMessage.serializer(), sent.userMessage),
         )
     }
 
@@ -275,7 +431,7 @@ class OptionsActionModelTest {
         api.observe = { thread, event ->
             if (failFirstRead) {
                 failFirstRead = false
-                throw ApiFailure.Network(IOException("offline"))
+                throw ApiFailure.IncompatibleResponse()
             }
             resyncGate.await()
             InputObservation(thread, event, disposition = null)
@@ -310,19 +466,7 @@ class OptionsActionModelTest {
         assertEquals("direct", card().selectedOption.id)
         assertEquals("Direct pitch", card().confirmedLabel)
 
-        val prompt =
-            formatChatOptionsSelectionMessage(
-                requestId = request.requestId,
-                title = request.payload.title,
-                optionId = "warm",
-                optionLabel = "Warm intro",
-            )
-        val transcript =
-            projectHistory(
-                checkpoint(
-                    promptRow(id = request.requestId, seq = 1L, revokesId = null, text = prompt),
-                ),
-            )
+        val transcript = projectHistory(checkpoint(promptRow(parts = "$metadata,$answer")))
         history.value = uiStateWithTranscript(request.threadId, transcript)
         runCurrent()
         val reconciled = card()
@@ -338,42 +482,24 @@ class OptionsActionModelTest {
         )
 
     private fun promptRow(
-        id: String,
-        seq: Long,
-        revokesId: String?,
-        text: String,
-    ): HistoryEvent {
-        val payload = buildJsonObject {
-            put(
-                "userMessage",
-                buildJsonObject {
-                    put("version", 1)
-                    put(
-                        "parts",
-                        buildJsonArray {
-                            add(
-                                buildJsonObject {
-                                    put("type", "text")
-                                    put("text", text)
-                                },
-                            )
-                        },
-                    )
-                },
-            )
-        }
-        return HistoryEvent.decode(
+        id: String = request.requestId,
+        seq: Long = 1L,
+        run: String? = null,
+        revokesId: String? = null,
+        type: String = "input.prompt",
+        parts: String,
+    ): HistoryEvent =
+        HistoryEvent.decode(
             historyEventWire(
                 id = id,
                 seq = seq,
                 thread = request.threadId,
-                type = "input.prompt",
-                payload = payload.toString(),
-                run = null,
+                type = type,
+                payload = """{"userMessage":{"version":1,"parts":[$parts]}}""",
+                run = run,
                 revoke = revokesId,
             ),
         )
-    }
 
     private fun revokeRow(id: String, seq: Long, revokesId: String): HistoryEvent =
         HistoryEvent.decode(

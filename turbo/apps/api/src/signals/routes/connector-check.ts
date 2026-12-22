@@ -10,7 +10,7 @@ import {
   type AuthErrorResponse,
 } from "../auth/auth-context";
 import { authRoute } from "../auth/auth-route";
-import { bodyResultOf } from "../context/request";
+import { bodyResultOf, queryOf } from "../context/request";
 import { setResHeader$ } from "../context/hono";
 import type { RouteEntry } from "../route-entry";
 import { resolveConnectorCheck$ } from "../services/connector-check.service";
@@ -46,6 +46,10 @@ const checkInner$ = command(async ({ get, set }, signal: AbortSignal) => {
     resolveConnectorCheck$,
     {
       request: bodyResult.data,
+      includeRunAccount:
+        auth.tokenType === "agent" &&
+        auth.capabilities.includes("connector-account:switch") &&
+        get(queryOf(connectorCheckContract.check)).includeRunAccount === "true",
       orgId: auth.orgId,
       userId: auth.userId,
       stateSource:

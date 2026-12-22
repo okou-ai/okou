@@ -316,6 +316,8 @@ export const apiHandlers = [
         slug: "user-default",
         name: "Default Workspace",
         tier: "limited-free-1",
+        role: "member",
+        computerLimit: 1,
       },
       { status: 200 },
     );

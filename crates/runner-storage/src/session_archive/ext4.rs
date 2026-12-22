@@ -6,7 +6,7 @@ use std::os::unix::fs::{FileExt, OpenOptionsExt};
 use std::path::{Component, Path, PathBuf};
 use std::time::{Duration, UNIX_EPOCH};
 
-use ext4_view::{Ext4, Ext4Error};
+use ext4_view::{Ext4, Ext4Error, File as Ext4File};
 use guest_contracts::codex_thread_id::CodexThreadId;
 use guest_contracts::session_files::{
     canonical_session_relative_path, codex_rollout_thread_id, codex_sessions_relative_dir,
@@ -26,7 +26,7 @@ const MAX_EXT4_LOG_BLOCK_SIZE: u32 = 6;
 const MAX_EXT4_BLOCK_GROUPS: u64 = 65_536;
 const MAX_CODEX_SCAN_ENTRIES: usize = 16_384;
 /// Safety ceiling for a single extracted Session file (`4 GiB`).
-const MAX_EXTRACTED_SESSION_BYTES: u64 = 4 * 1024 * 1024 * 1024;
+pub const MAX_EXTRACTED_SESSION_BYTES: u64 = 4 * 1024 * 1024 * 1024;
 
 fn map_superblock_read_error(error: io::Error) -> SessionArchiveError {
     if error.kind() == io::ErrorKind::UnexpectedEof {
@@ -108,11 +108,14 @@ fn validate_ext4_superblock_clean(file: &File) -> Result<u64, SessionArchiveErro
 
 /// Extract only the selected canonical Session file (plus optional Antigravity `-wal`) from an
 /// inactive ext4 image descriptor into `dest_root` using pure-Rust `ext4-view`.
+/// Charge both files to the caller's remaining staging budget before copying.
+/// Returns the total native bytes copied, including any WAL.
 pub fn extract_ext4_session_files(
     image_file: File,
     selected: &SessionSource,
     dest_root: &Path,
-) -> Result<(), SessionArchiveError> {
+    staging_bytes: u64,
+) -> Result<u64, SessionArchiveError> {
     let image_len = validate_ext4_superblock_clean(&image_file)?;
     let max_extract_bytes = image_len.min(MAX_EXTRACTED_SESSION_BYTES);
     let fs = Ext4::load(Box::new(image_file)).map_err(map_ext4_read_error)?;
@@ -130,8 +133,7 @@ pub fn extract_ext4_session_files(
         }
     };
 
-    copy_verified_ext4_regular_file(&fs, &rel, dest_root, true, max_extract_bytes)?;
-
+    let mut sidecar = None;
     if matches!(selected, SessionSource::Antigravity(_)) {
         let mut journal = rel.as_os_str().to_owned();
         journal.push("-journal");
@@ -149,10 +151,26 @@ pub fn extract_ext4_session_files(
 
         let mut wal = rel.as_os_str().to_owned();
         wal.push("-wal");
-        copy_verified_ext4_regular_file(&fs, Path::new(&wal), dest_root, false, max_extract_bytes)?;
+        sidecar = Some(PathBuf::from(wal));
     }
 
-    Ok(())
+    // Check the combined footprint before copying a potentially large
+    // database. A transient lack of slots does not invalidate the Session.
+    let mut files = Vec::with_capacity(2);
+    let mut bytes = 0;
+    for (index, path) in std::iter::once(rel).chain(sidecar).enumerate() {
+        if let Some(file) = open_verified_ext4_file(&fs, &path, index == 0, max_extract_bytes)? {
+            bytes += file.metadata().len();
+            files.push((path, file));
+        }
+    }
+    if bytes > staging_bytes {
+        return Err(SessionArchiveError::StagingFull);
+    }
+    for (path, file) in files {
+        copy_verified_ext4_regular_file(file, &path, dest_root)?;
+    }
+    Ok(bytes)
 }
 
 fn find_ext4_codex_rollout(fs: &Ext4, id: &str) -> Result<PathBuf, SessionArchiveError> {
@@ -262,13 +280,12 @@ fn scan_ext4_codex_rollouts(
     Ok(())
 }
 
-fn copy_verified_ext4_regular_file(
+fn open_verified_ext4_file(
     fs: &Ext4,
     rel: &Path,
-    dest_root: &Path,
     required: bool,
     max_extract_bytes: u64,
-) -> Result<(), SessionArchiveError> {
+) -> Result<Option<Ext4File>, SessionArchiveError> {
     let label = if required {
         "selected session file"
     } else {
@@ -277,7 +294,7 @@ fn copy_verified_ext4_regular_file(
     let abs = ext4_abs_path(rel)?;
     let meta = match fs.symlink_metadata(abs.as_str()) {
         Ok(meta) => meta,
-        Err(Ext4Error::NotFound) if !required => return Ok(()),
+        Err(Ext4Error::NotFound) if !required => return Ok(None),
         Err(Ext4Error::NotFound) => {
             return Err(SessionArchiveError::Invalid(format!("{label} not found")));
         }
@@ -295,11 +312,24 @@ fn copy_verified_ext4_regular_file(
         )));
     }
 
+    let file = fs.open(abs.as_str()).map_err(map_ext4_read_error)?;
+    if file.metadata() != &meta {
+        return Err(SessionArchiveError::Invalid(format!(
+            "{label} changed during selection"
+        )));
+    }
+    Ok(Some(file))
+}
+
+fn copy_verified_ext4_regular_file(
+    mut src: Ext4File,
+    rel: &Path,
+    dest_root: &Path,
+) -> Result<(), SessionArchiveError> {
     let dest = dest_root.join(rel);
     if let Some(parent) = dest.parent() {
         std::fs::create_dir_all(parent)?;
     }
-    let mut src = fs.open(abs.as_str()).map_err(map_ext4_read_error)?;
     let mut dst = OpenOptions::new()
         .write(true)
         .create_new(true)
@@ -311,9 +341,10 @@ fn copy_verified_ext4_regular_file(
             .downcast::<Ext4Error>()
             .map_or_else(SessionArchiveError::Io, map_ext4_read_error)
     })?;
+    let meta = src.metadata();
     if copied != meta.len() {
         return Err(SessionArchiveError::Invalid(format!(
-            "{label} size mismatch: expected {}, read {copied}",
+            "session file size mismatch: expected {}, read {copied}",
             meta.len()
         )));
     }

@@ -20,7 +20,7 @@ type ExecutionDefinitionFields =
   | "skillMarkdown"
   | "oauthConfig";
 
-/** Execution uses prepared Skill bundles and only the OAuth provider adapter. */
+/** Run admission needs only the OAuth provider adapter. Skills are fetched on demand. */
 export type CustomConnectorExecutionDefinition =
   | (Omit<CustomConnectorHttpRow, ExecutionDefinitionFields> & {
       readonly oauthConfig: CustomConnectorExecutionOAuthConfig | null;

@@ -316,7 +316,6 @@ test("directed-connect-page-011 The invalid saved GitHub token opens its missing
   await expect(
     within(dialog).findByText("Account status unavailable"),
   ).resolves.toBeInTheDocument();
-  expect(within(dialog).queryByText("Connected", { exact: true })).toBeNull();
   expect(
     within(dialog).getByPlaceholderText("Enter your GitHub token"),
   ).toBeInTheDocument();

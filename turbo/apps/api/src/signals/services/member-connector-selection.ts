@@ -3,18 +3,7 @@ import { connectors } from "@okouai/db/runtime/connector";
 import { connectorPermissionGrants } from "@okouai/db/schema/connector-permission-grant";
 import { orgCustomConnectors } from "@okouai/db/schema/org-custom-connector";
 import { orgCustomConnectorOauthConfigs } from "@okouai/db/schema/org-custom-connector-oauth-config";
-import {
-  and,
-  asc,
-  eq,
-  exists,
-  gt,
-  isNotNull,
-  isNull,
-  or,
-  sql,
-  type SQL,
-} from "drizzle-orm";
+import { and, asc, eq, exists, gt, isNull, or, sql } from "drizzle-orm";
 import { QueryBuilder } from "drizzle-orm/pg-core";
 import { unknown as zUnknown } from "zod";
 
@@ -70,7 +59,6 @@ export function activeMemberConnectorPermissionCondition(
 export function memberConnectorSelectionQueries(
   owner: ConnectorMember,
   at: Date,
-  onDemandConnectorSkills: SQL.Aliased,
 ) {
   const builder = new QueryBuilder();
   const ownedAccount = and(
@@ -83,9 +71,6 @@ export function memberConnectorSelectionQueries(
     .select({
       payload: sql`jsonb_build_object(
       'connector', ${contextJsonProjection(definitionColumns)},
-      'skillPublication', CASE WHEN ${onDemandConnectorSkills} THEN NULL
-        WHEN ${isNotNull(orgCustomConnectors.skillMarkdown)}
-        THEN ${contextJsonProjection(customSkillPublicationColumns)} END,
       'oauthConfig', CASE WHEN ${orgCustomConnectorOauthConfigs.connectorId} IS NULL THEN NULL ELSE ${contextJsonProjection(oauthColumns)} END)`
         .mapWith(zodDriverValueDecoder(zUnknown()))
         .as("payload"),
@@ -133,7 +118,3 @@ export function memberConnectorSelectionQueries(
     );
   return { custom, permissions };
 }
-
-export const customSkillPublicationColumns = Object.freeze({
-  bundle: orgCustomConnectors.skillContentBundle,
-});

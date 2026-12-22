@@ -113,7 +113,6 @@ const generatePdfContent$ = command(
       {
         imageUrls,
         fileCards,
-        footnotes: features[FeatureSwitchKey.MarkdownFootnotes],
         htmlPreview: features[FeatureSwitchKey.MarkdownHtmlPreview] && "chat",
       },
       signal,

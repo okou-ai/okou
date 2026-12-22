@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.25.12](https://github.com/okou-ai/okou/compare/guest-control-client-v0.25.11...guest-control-client-v0.25.12) (2026-12-22)
+
+## [0.25.11](https://github.com/okou-ai/okou/compare/guest-control-client-v0.25.10...guest-control-client-v0.25.11) (2026-12-22)
+
+
+### Bug Fixes
+
+* **runner:** keep host cancellations informational after a contained tool oom ([#58334](https://github.com/okou-ai/okou/issues/58334)) ([0970853](https://github.com/okou-ai/okou/commit/0970853c93514b73a9e186a69b60f26feb4a1e2e))
+
+## [0.25.10](https://github.com/okou-ai/okou/compare/guest-control-client-v0.25.9...guest-control-client-v0.25.10) (2026-12-21)
+
 ## [0.25.9](https://github.com/okou-ai/okou/compare/guest-control-client-v0.25.8...guest-control-client-v0.25.9) (2026-12-21)
 
 ## [0.25.8](https://github.com/okou-ai/okou/compare/guest-control-client-v0.25.7...guest-control-client-v0.25.8) (2026-12-20)

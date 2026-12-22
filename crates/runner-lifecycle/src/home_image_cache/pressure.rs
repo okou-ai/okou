@@ -1,12 +1,15 @@
-//! Single accepted pressure worker with bounded observers and joined physical IO.
+//! Coalesce pressure requests and join physical IO. With Session backups,
+//! foreground demand runs separately so it never queues behind extraction.
 
 use std::os::unix::fs::MetadataExt;
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use tokio::sync::watch;
 use tokio_util::task::TaskTracker;
 
 use super::background::BackgroundGcActivity;
+use super::gc::GcInventory;
 use super::gc_pressure::{
     GcContinuation, GcTarget, HomeCacheReclaimOutcome, HomeCacheReclaimStatus,
 };
@@ -15,62 +18,119 @@ use crate::error::{LifecycleError, LifecycleResult};
 
 type ReclaimResult = Result<HomeCacheReclaimOutcome, String>;
 
+/// Only routine discovery already has a complete inventory to offer.
+/// A coalesced request always keeps the running sweep's inventory.
+enum PressureSource {
+    Foreground,
+    Probe,
+    Routine(GcInventory, Duration),
+}
+
 struct PressureWork {
     demand: Mutex<PressureDemand>,
     completion: watch::Receiver<Option<ReclaimResult>>,
 }
 
-#[derive(Default)]
 struct PressureDemand {
     foreground: Option<u64>,
     background: Option<(u64, BackgroundGcActivity)>,
+    // Consumed once, when the worker owns its first local filesystem turn.
+    pending_source: Option<PressureSource>,
 }
 
 impl PressureDemand {
-    fn merge(&mut self, required: u64, background: Option<BackgroundGcActivity>) {
-        if let Some(activity) = background {
+    fn merge(&mut self, incoming: Self) {
+        if let Some((required, activity)) = incoming.background {
             if !activity.is_active() {
                 return;
             }
+            // Only a queued probe can adopt a completed routine inventory.
+            // A sweep that has already started keeps its own ordering.
+            if matches!(self.pending_source, Some(PressureSource::Probe)) {
+                self.pending_source = incoming.pending_source;
+            }
             let required = self
-                .background
-                .as_ref()
-                .filter(|(_, previous)| previous.is_active())
-                .map_or(required, |(previous, _)| required.max(*previous));
+                .background_required()
+                .map_or(required, |previous| required.max(previous));
             self.background = Some((required, activity));
         } else {
-            self.foreground = Some(self.foreground.map_or(required, |old| old.max(required)));
+            self.foreground = self.foreground.max(incoming.foreground);
         }
     }
 
+    fn background_required(&self) -> Option<u64> {
+        self.background
+            .as_ref()
+            .filter(|(_, activity)| activity.is_active())
+            .map(|(required, _)| *required)
+    }
+
     fn required(&self) -> Option<u64> {
-        self.foreground.max(
-            self.background
-                .as_ref()
-                .filter(|(_, activity)| activity.is_active())
-                .map(|(required, _)| *required),
-        )
+        self.foreground.max(self.background_required())
     }
 }
 
 impl PressureWork {
-    fn required(&self) -> Option<u64> {
+    fn running(&self) -> bool {
+        self.completion.borrow().is_none() && self.completion.has_changed().is_ok()
+    }
+
+    fn demand(&self) -> std::sync::MutexGuard<'_, PressureDemand> {
         self.demand
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .required()
+    }
+
+    fn required(&self) -> Option<u64> {
+        self.demand().required()
     }
 }
 
 pub(super) struct PressureReclamation {
     accepted: Mutex<Option<Arc<PressureWork>>>,
-    io: TaskTracker,
+    foreground: Mutex<Option<Arc<PressureWork>>>,
+    pub(super) turn: tokio::sync::Mutex<()>,
+    pub(super) io: TaskTracker,
 }
 
 impl PressureReclamation {
+    // Routine maintenance holds the filesystem turn until it offers the scan.
+    // A queued probe cannot consume its source in between.
+    pub(super) fn queued_probe_target(&self) -> Option<u64> {
+        let accepted = self
+            .accepted
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let work = accepted.as_ref().filter(|work| work.running())?;
+        let demand = work.demand();
+        if matches!(demand.pending_source, Some(PressureSource::Probe)) {
+            demand.background_required()
+        } else {
+            None
+        }
+    }
+
+    pub(super) fn recovering_space(&self) -> bool {
+        self.accepted
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .as_ref()
+            .is_some_and(|work| work.running() && work.required().is_some())
+    }
+
+    fn slot(&self, urgent: bool) -> &Mutex<Option<Arc<PressureWork>>> {
+        if urgent {
+            &self.foreground
+        } else {
+            &self.accepted
+        }
+    }
+
     pub(super) fn new() -> Self {
         Self {
             accepted: Mutex::new(None),
+            foreground: Mutex::new(None),
+            turn: tokio::sync::Mutex::new(()),
             io: TaskTracker::new(),
         }
     }
@@ -141,7 +201,7 @@ impl HomeImageCache {
         &self,
         required: u64,
     ) -> LifecycleResult<HomeCacheReclaimOutcome> {
-        let mut completion = self.accept_pressure(required, None);
+        let mut completion = self.accept_pressure(required, PressureSource::Foreground);
         Self::observe_pressure(&mut completion).await
     }
 
@@ -162,7 +222,7 @@ impl HomeImageCache {
                     self.fs_stats().await?.available_bytes,
                 ));
             }
-            let mut completion = self.accept_pressure(required, None);
+            let mut completion = self.accept_pressure(required, PressureSource::Foreground);
             #[cfg(test)]
             self.inner.pressure_demand_accepted.notify_one();
             Self::observe_pressure(&mut completion).await
@@ -190,7 +250,7 @@ impl HomeImageCache {
             .pressure_thresholds(stats)
             .reserve_bytes
             .saturating_add(additional_peak_bytes);
-        let mut completion = self.accept_pressure(required, None);
+        let mut completion = self.accept_pressure(required, PressureSource::Foreground);
         #[cfg(test)]
         self.inner.pressure_demand_accepted.notify_one();
         // Share accepted demand instead of losing a try-only collector race.
@@ -222,35 +282,53 @@ impl HomeImageCache {
         }
         if stats.available_bytes < policy.low_free_bytes && self.background_gc.is_active() {
             let mut completion =
-                self.accept_pressure(policy.high_free_bytes, Some(self.background_gc.clone()));
+                self.accept_pressure(policy.high_free_bytes, PressureSource::Probe);
             Self::observe_pressure(&mut completion).await?;
         }
         Ok(())
     }
 
+    pub(super) fn start_routine_pressure(
+        &self,
+        required: u64,
+        inventory: GcInventory,
+        minimum_interval: Duration,
+    ) -> impl Future<Output = LifecycleResult<HomeCacheReclaimOutcome>> {
+        let mut completion = self.accept_pressure(
+            required,
+            PressureSource::Routine(inventory, minimum_interval),
+        );
+        async move { Self::observe_pressure(&mut completion).await }
+    }
+
     fn accept_pressure(
         &self,
         required: u64,
-        background: Option<BackgroundGcActivity>,
+        source: PressureSource,
     ) -> watch::Receiver<Option<ReclaimResult>> {
         let owner = &self.inner.pressure_reclamation;
-        let mut accepted = owner
-            .accepted
+        let foreground = matches!(source, PressureSource::Foreground);
+        let demand = PressureDemand {
+            foreground: foreground.then_some(required),
+            background: (!foreground).then(|| (required, self.background_gc.clone())),
+            pending_source: Some(source),
+        };
+        // Foreground disk admission cannot queue behind local extraction.
+        // Both workers still use the same try-only mutation lock and IO join.
+        let urgent = self.session_backup.is_some() && foreground;
+        let slot = owner.slot(urgent);
+        let mut accepted = slot
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         if let Some(work) = accepted.as_ref()
-            && work.completion.borrow().is_none()
-            && work.completion.has_changed().is_ok()
+            && work.running()
+            // A fresh Running generation must never revive a pre-drain inventory.
+            && (foreground || work.required().is_some())
         {
-            work.demand
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner)
-                .merge(required, background);
+            work.demand().merge(demand);
             return work.completion.clone();
         }
         let (sender, completion) = watch::channel(None);
-        let mut demand = PressureDemand::default();
-        demand.merge(required, background);
         let work = Arc::new(PressureWork {
             demand: Mutex::new(demand),
             completion: completion.clone(),
@@ -259,14 +337,14 @@ impl HomeImageCache {
         let cache = self.clone();
         owner.io.spawn(async move {
             loop {
-                let result = cache.run_pressure_reclamation(&work).await;
+                let result = cache.run_pressure_reclamation(&work, urgent).await;
                 #[cfg(test)]
                 if let Some(gate) = &cache.pressure_completion_test_gate {
                     gate.enter_and_wait().await;
                 }
                 // Admission and completion share this short lock. A request
                 // cannot merge a higher target into work already being retired.
-                let accepted = cache.inner.pressure_reclamation.accepted.lock()
+                let accepted = cache.inner.pressure_reclamation.slot(urgent).lock()
                     .unwrap_or_else(std::sync::PoisonError::into_inner);
                 if result.as_ref().is_ok_and(|outcome| {
                     work.required().is_some_and(|required| {
@@ -308,13 +386,22 @@ impl HomeImageCache {
     async fn run_pressure_reclamation(
         &self,
         work: &PressureWork,
+        urgent: bool,
     ) -> LifecycleResult<HomeCacheReclaimOutcome> {
+        let mut minimum_interval = None;
         let mut continuation = None;
         let mut removed = 0_u64;
         let mut attempts = 0;
         let mut initial_available = None;
         loop {
-            let Some(required) = work.required() else {
+            // A local probe must not make accepted foreground demand lose
+            // the try-only collector race. Share only the filesystem turn.
+            let turn = self.inner.pressure_reclamation.turn.lock().await;
+            let (required, source) = {
+                let mut demand = work.demand();
+                (demand.required(), demand.pending_source.take())
+            };
+            let Some(required) = required else {
                 return Ok(HomeCacheReclaimOutcome {
                     status: HomeCacheReclaimStatus::BackgroundStopped,
                     available_before: initial_available,
@@ -323,18 +410,17 @@ impl HomeImageCache {
                     victim_attempts: attempts,
                 });
             };
+            if let Some(PressureSource::Routine(inventory, interval)) = source {
+                minimum_interval = Some(interval);
+                continuation = Some(GcContinuation::new(inventory, 0));
+            }
             // Every collector uses the same try-only routine owner.
-            let routine = match runner_host::lock::try_acquire_or_busy(self.routine_gc_lock_path())
-                .await?
-            {
-                runner_host::lock::TryLock::Acquired(lock) => lock,
-                runner_host::lock::TryLock::Busy => {
-                    return Ok(HomeCacheReclaimOutcome::observed(
-                        HomeCacheReclaimStatus::Contended,
-                        self.fs_stats().await?.available_bytes,
-                    )
-                    .with_progress(initial_available, removed, attempts));
-                }
+            let Some(routine) = self.try_gc_lock(minimum_interval).await? else {
+                return Ok(HomeCacheReclaimOutcome::observed(
+                    HomeCacheReclaimStatus::Contended,
+                    self.fs_stats().await?.available_bytes,
+                )
+                .with_progress(initial_available, removed, attempts));
             };
             let current_continuation = match &mut continuation {
                 Some(cursor) => cursor,
@@ -352,26 +438,31 @@ impl HomeImageCache {
                     }
                     // Discovery owns no mutation authority. Entry acquisition
                     // revalidates every candidate before eviction.
-                    let Some(candidates) = self.gc_candidates(|| work.required().is_some()).await?
+                    let Some(inventory) = self.gc_candidates(|| work.required().is_some()).await?
                     else {
                         // Expiry can race a new foreground request. A partial
                         // inventory cannot establish complete LRU/no-progress;
                         // release the owner and restart discovery if still needed.
                         continue;
                     };
-                    empty.insert(GcContinuation::new(candidates, 0))
+                    empty.insert(GcContinuation::new(inventory, 0))
                 }
             };
             #[cfg(any(test, feature = "test-support"))]
             if let Some(gate) = &self.pressure_turn_test_gate {
                 gate.enter_and_wait().await;
             }
-            let mut outcome = self
+            let (mut outcome, backup) = self
                 .reclaim_gc_turn(
                     current_continuation,
                     || {
-                        work.required()
-                            .map_or(GcTarget::Inactive, GcTarget::FreeBytes)
+                        work.required().map_or(GcTarget::Inactive, |bytes| {
+                            if urgent {
+                                GcTarget::Urgent(bytes)
+                            } else {
+                                GcTarget::FreeBytes(bytes)
+                            }
+                        })
                     },
                     false,
                     "filesystem_pressure",
@@ -381,7 +472,17 @@ impl HomeImageCache {
             removed = removed.saturating_add(outcome.removed_allocated_bytes);
             attempts += outcome.victim_attempts;
             drop(routine);
+            drop(turn);
             if outcome.status == HomeCacheReclaimStatus::BudgetExhausted {
+                if let Some(selected) = backup {
+                    current_continuation.stage(self, selected).await;
+                }
+                #[cfg(any(test, feature = "test-support"))]
+                if minimum_interval.is_some()
+                    && let Some(gate) = &self.pressure_turn_test_gate
+                {
+                    gate.enter_and_wait().await;
+                }
                 tracing::info!(
                     victim_attempts = outcome.victim_attempts,
                     available_after = outcome.available_after,
