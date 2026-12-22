@@ -183,8 +183,10 @@ internal constructor(
         val host = source.address.host
         val label = host.substringBefore('.')
         val deployment =
-            if (label.startsWith("dpl-")) label.removePrefix("dpl-").takeIf(::isStrictUuid)
-            else null
+            if (label.startsWith("dpl-")) {
+                // The site URL API and host worker reserve only UUID versions 1–5 for deployments.
+                label.removePrefix("dpl-").takeIf { isStrictUuid(it) && it[14] in '1'..'5' }
+            } else null
         val version =
             if (deployment == null) ArtifactLinkVersion.CurrentSite
             else ArtifactLinkVersion.Deployment(source.version)

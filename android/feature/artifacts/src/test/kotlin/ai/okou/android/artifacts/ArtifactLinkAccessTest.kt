@@ -278,6 +278,31 @@ class ArtifactLinkAccessTest {
     }
 
     @Test
+    fun websiteLinksDistinguishFixedDeploymentsFromUuidShapedAliases() = runTest {
+        ArtifactsTestApi().use { api ->
+            val siteId = artifactId(109)
+            val alias = "dpl-11111111-2222-7333-8444-555555555555"
+            val deployment = "dpl-11111111-2222-4333-8444-555555555555"
+            for (label in listOf(alias, deployment)) {
+                api.onPath("/api/host/sites/$label/url") { siteUrlResponse(siteId, alias) }
+            }
+
+            suspend fun read(label: String): ArtifactLink {
+                val site = knownMessageSiteInfo("https://$label.okou.app/")
+                return api.artifacts.links.read(checkNotNull(site?.linkSource))
+            }
+
+            val current = read(alias)
+            assertEquals(ArtifactLinkVersion.CurrentSite, current.version)
+            assertEquals("https://launch.example.com/", current.address.toString())
+
+            val fixed = read(deployment)
+            assertEquals(ArtifactLinkVersion.Deployment(null), fixed.version)
+            assertEquals("https://$deployment.okou.app/", fixed.address.toString())
+        }
+    }
+
+    @Test
     fun catalogWebsiteLookupRunsUrlAndVisibilityInParallel() = runTest {
         ArtifactsTestApi().use { api ->
             val siteId = artifactId(108)
