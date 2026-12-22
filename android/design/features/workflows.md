@@ -138,6 +138,8 @@ Keep local edits and selections, including an intentional clear. Show the
 latest confirmed text in untouched fields and omit them from the save request.
 When a chat command refresh arrives after opening a detail or its editor,
 apply the same field rules to the name and purpose for that workflow ID.
+If the response arrives during a save, reconcile any remaining draft with
+those values as soon as the save finishes, even if its response was lost.
 Keep Save disabled if the response confirms all outstanding edits.
 When a save or a later refresh confirms a new display name or purpose, update
 the [composer suggestions](composer.md#slash-workflow-suggestions) for the next

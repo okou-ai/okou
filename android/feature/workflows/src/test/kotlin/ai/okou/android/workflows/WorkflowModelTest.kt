@@ -1397,19 +1397,25 @@ internal class ChatAutomationsModelTest : WorkflowModelTestFixture() {
 }
 
 internal class WorkflowCommandDirectoryTest : WorkflowModelTestFixture() {
+    private fun WorkflowTestScope.reopenWithPendingCommands():
+        CompletableDeferred<List<ComposerWorkflow>> {
+        openWorkflow()
+        showDirectory(false)
+        val response = CompletableDeferred<List<ComposerWorkflow>>()
+        service.commandRead = { response.await() }
+        model.repository.refresh()
+        runCurrent()
+        val _ = service.holdCatalog()
+        val _ = service.holdDetail()
+        showDirectory()
+        return response
+    }
+
     @Test
     fun aLateCommandReadUpdatesTheInstructionBaselineWithoutReplacingLocalText() {
         for (alreadyEditing in listOf(false, true)) {
             workflowTest {
-                openWorkflow()
-                showDirectory(false)
-                val response = CompletableDeferred<List<ComposerWorkflow>>()
-                service.commandRead = { response.await() }
-                model.repository.refresh()
-                runCurrent()
-                val _ = service.holdCatalog()
-                val _ = service.holdDetail()
-                showDirectory()
+                val response = reopenWithPendingCommands()
 
                 fun editInstructions() = model.edit(editableInstructions().withInstruction("Mine"))
                 if (alreadyEditing) editInstructions()
@@ -1428,6 +1434,36 @@ internal class WorkflowCommandDirectoryTest : WorkflowModelTestFixture() {
                 assertEquals(CanonicalOptional.Present("Mine"), request.instruction)
                 assertEquals(CanonicalOptional.Absent, request.displayName)
                 assertEquals(CanonicalOptional.Absent, request.description)
+            }
+        }
+    }
+
+    @Test
+    fun aLostSaveResponseUsesTheLabelsConfirmedDuringTheWrite() {
+        for (alsoEditingBody in listOf(false, true)) {
+            workflowTest {
+                val response = reopenWithPendingCommands()
+                val save = service.holdSave()
+                val edit = editableInstructions()
+                val rename = edit.copy(value = edit.value.copy(title = "Current"))
+                editAndSave(if (alsoEditingBody) rename.withInstruction("Mine") else rename)
+                val latest = service.detail.copy(displayName = "Current", description = "Purpose")
+                completeAndRun(response, listOf(latest.toCommand()))
+                assertTrue(ui.writing)
+                failAndRun(save, networkError())
+
+                val draft = instructionDraft()
+                assertEquals(latest.editableInstructions().value, draft.original)
+                assertEquals("Purpose", draft.value.purpose)
+                assertEquals(alsoEditingBody, draft.canSave)
+                if (alsoEditingBody) {
+                    assertEquals("Mine", draft.value.instruction)
+                    assertEquals(draft, ui.issue?.failedDraft)
+                } else {
+                    assertNull(ui.issue)
+                    saveAndRun(draft)
+                    assertEquals(1, service.workflowUpdates.size)
+                }
             }
         }
     }

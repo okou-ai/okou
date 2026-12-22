@@ -229,16 +229,31 @@ data class WorkflowDraftHandoff(
     val outcome: WorkflowDraftOutcome = WorkflowDraftOutcome.Pending,
 )
 
-private fun WorkflowState.editingFor(detail: WorkflowDetail?): WorkflowEditSession? = detail?.let {
-    val session = editing ?: return null
+private fun WorkflowState.reconcileEditor(): WorkflowState {
+    val session = editing ?: return this
+    if (detail == null) return copy(editing = null)
     // The detail arrives before the workspace role. Keep a rejected draft frozen until
     // the access read confirms whether this member can resume editing.
     val awaitingRole =
-        it.visibility == WorkflowDetailVisibility.PUBLIC &&
-            !it.canManage &&
+        detail.visibility == WorkflowDetailVisibility.PUBLIC &&
+            !detail.canManage &&
             access == null &&
             session !is WorkflowEditSession.Rule
-    if (writing || awaitingRole || session.receiveConfirmed(it, contentEditable)) session else null
+    if (writing || awaitingRole) return this
+
+    // Check for user input before merging. A refresh of an untouched field must not
+    // dismiss a save error for another field.
+    val failed = issue?.failedDraft
+    val edited = failed != null && editor != failed
+    val refreshed =
+        if (session.receiveConfirmed(detail, contentEditable)) this else copy(editing = null)
+    return when {
+        // A new rule has no confirmed counterpart and can submit unchanged defaults.
+        failed == null || failed is WorkflowEdit.Rule && failed.id == null -> refreshed
+        edited || !refreshed.hasUnsavedEdits -> refreshed.copy(issue = null)
+        refreshed.editor == failed -> refreshed
+        else -> refreshed.copy(issue = issue.copy(failedDraft = refreshed.editor))
+    }
 }
 
 internal enum class WorkflowTogglePhase {
@@ -628,7 +643,7 @@ class WorkflowModel(
         val detail = current.detail?.let { it.withCommand(byId[it.id]) }
         val catalog = repository.catalog ?: current.catalog
         if (detail != current.detail || catalog != current.catalog) {
-            publishRules(current.copy(detail = detail, catalog = catalog))
+            mutable.value = current.copy(detail = detail, catalog = catalog).reconcileEditor()
         }
     }
 
@@ -655,24 +670,10 @@ class WorkflowModel(
                 )
         }
         val detail = state.detail?.let { it.withRules(ruleStore.forWorkflow(it.id)) }
-        // editingFor merges confirmed values into the live session. Check for user input
-        // before the merge so a refresh of an untouched field cannot dismiss a save error.
-        val failed = state.issue?.failedDraft
-        val edited = failed != null && state.editor != failed
-        val refreshed =
-            state.copy(
-                detail = detail,
-                editing = state.editingFor(detail),
-                rules = if (directoryLoaded) ruleStore.directory() else null,
-            )
         mutable.value =
-            when {
-                // A new rule has no confirmed counterpart and can submit unchanged defaults.
-                failed == null || failed is WorkflowEdit.Rule && failed.id == null -> refreshed
-                edited || !refreshed.hasUnsavedEdits -> refreshed.copy(issue = null)
-                refreshed.editor == failed -> refreshed
-                else -> refreshed.copy(issue = state.issue.copy(failedDraft = refreshed.editor))
-            }
+            state
+                .copy(detail = detail, rules = if (directoryLoaded) ruleStore.directory() else null)
+                .reconcileEditor()
         // An older directory read can still need a newer detail after its metadata is evicted.
         ruleStore.prune(directoryLoaded) { id ->
             id == detail?.id ||
@@ -1595,7 +1596,11 @@ class WorkflowModel(
                                 current.toggles - ruleId
                             else current.toggles
                         if (current.writing || updatedToggles !== current.toggles) {
-                            mutable.value = current.copy(writing = false, toggles = updatedToggles)
+                            // A command read may have confirmed labels while the draft was frozen.
+                            mutable.value =
+                                current
+                                    .copy(writing = false, toggles = updatedToggles)
+                                    .reconcileEditor()
                         }
                         val pending = readsAfterWrite.toSet()
                         readsAfterWrite.clear()
