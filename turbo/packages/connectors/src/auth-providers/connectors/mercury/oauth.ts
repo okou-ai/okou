@@ -4,6 +4,7 @@ import type { ConnectorAuthCodeGrantConfig } from "@okouai/connectors/connector-
 import { requireConnectorGrantUserId } from "../../grant-result";
 import { throwOAuthError } from "../../oauth/error";
 import { effectiveOAuthScopes, reportedOAuthScopes } from "../../oauth/scope";
+import { ProviderConfigurationError } from "../../provider-error";
 
 const MERCURY_ENDPOINTS = {
   production: {
@@ -46,7 +47,7 @@ function mercuryEndpoints(environment: string | undefined): MercuryEndpoints {
   if (environment === "sandbox") {
     return MERCURY_ENDPOINTS.sandbox;
   }
-  throw new Error(
+  throw new ProviderConfigurationError(
     'MERCURY_OAUTH_ENVIRONMENT must be "sandbox" or "production"',
   );
 }

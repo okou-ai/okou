@@ -10,6 +10,7 @@ import {
   isOAuthProviderHttpError,
   oauthFailureDiagnostics,
 } from "@okouai/connectors/auth-providers/oauth/error";
+import { ProviderConfigurationError } from "@okouai/connectors/auth-providers/provider-error";
 import { resolveConnectorAuthClient } from "@okouai/connectors/connector-auth-method";
 import { connectors } from "@okouai/db/runtime/connector";
 import { secrets } from "@okouai/db/schema/secret";
@@ -942,6 +943,9 @@ export const refreshBuiltinConnectorCredentialAccess$ = command(
     );
     signal.throwIfAborted();
     if (!refreshed.ok) {
+      if (refreshed.error instanceof ProviderConfigurationError) {
+        return { kind: "configuration-unavailable" };
+      }
       const terminalFailure = await set(
         terminalConnectorCredentialRefreshFailure$,
         args,

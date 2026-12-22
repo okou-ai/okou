@@ -58,6 +58,7 @@ import { isGoogleOAuthConnectorSlug } from "@okouai/connectors/auth-providers/oa
 import {
   isProviderHttpError,
   isProviderResponseError,
+  ProviderConfigurationError,
 } from "@okouai/connectors/auth-providers/provider-error";
 import {
   connectorAuthMethodAccessMetadata,
@@ -1890,6 +1891,9 @@ const refreshPreparedStoredAccessToken$ = command(
         refreshSignal,
       );
     if (!refreshResult.ok) {
+      if (refreshResult.error instanceof ProviderConfigurationError) {
+        return { ok: false, sourceMissing: true };
+      }
       const failure = refreshFailureUpdate(refreshArgs, {
         error: refreshResult.error,
         attempted: retryAttempted,

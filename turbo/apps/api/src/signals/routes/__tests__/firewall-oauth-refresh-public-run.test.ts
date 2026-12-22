@@ -5,6 +5,7 @@ import {
   TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
   TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
 } from "../../../__tests__/test-timeouts";
+import { mockOptionalEnv } from "../../../lib/env";
 import { server } from "../../../mocks/server";
 import { createDeferredPromise, settleIncludingAbort } from "../../utils";
 import { createConnectorBddApi } from "./helpers/api-bdd-connectors";
@@ -161,7 +162,7 @@ async function verifyRefreshWinner(lateOutcome: "success" | "invalid_grant") {
   return outcome.value;
 }
 
-test("keeps expired Mercury credentials on the configured sandbox during refresh", async () => {
+async function expiredMercuryConnection() {
   const connections = createPublicFirewallConnections(context);
   onTestFinished(() => {
     return connections.cleanup();
@@ -196,14 +197,38 @@ test("keeps expired Mercury credentials on the configured sandbox during refresh
   );
   await connections.completeOAuth(actor, "mercury");
   const account = await connectors.readDefaultBuiltinAccount(actor, "mercury");
-  const result = await firewall.requestFirewallAuth(
-    headers,
-    oauthFirewallAuthRequest("mercury", account.id),
-    [200],
-  );
+  const request = oauthFirewallAuthRequest("mercury", account.id);
+  return { connectors, actor, account, firewall, headers, request };
+}
+
+test("keeps expired Mercury credentials on the configured sandbox during refresh", async () => {
+  const { firewall, headers, request } = await expiredMercuryConnection();
+  const result = await firewall.requestFirewallAuth(headers, request, [200]);
   expect(result.body).toMatchObject({
     headers: { Authorization: "Bearer sandbox-access" },
     refreshedConnectors: ["mercury"],
+  });
+});
+
+test("keeps a Mercury connection usable after correcting a mistyped sandbox setting", async () => {
+  const { connectors, actor, account, firewall, headers, request } =
+    await expiredMercuryConnection();
+  mockOptionalEnv("MERCURY_OAUTH_ENVIRONMENT", "sandbx");
+  const failed = await firewall.requestFirewallAuth(headers, request, [424]);
+  expect(failed.body).toMatchObject({
+    error: { code: "CONNECTOR_NOT_CONFIGURED" },
+  });
+  await expect(
+    connectors.readBuiltinConnectorAccount(actor, "mercury", account.id),
+  ).resolves.toMatchObject({
+    connectionStatus: "connected",
+    reconnectReason: null,
+  });
+
+  mockOptionalEnv("MERCURY_OAUTH_ENVIRONMENT", "sandbox");
+  const result = await firewall.requestFirewallAuth(headers, request, [200]);
+  expect(result.body).toMatchObject({
+    headers: { Authorization: "Bearer sandbox-access" },
   });
 });
 
