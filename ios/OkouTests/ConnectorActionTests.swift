@@ -235,7 +235,7 @@ final class ConnectorAuthorizationSessionTests: XCTestCase {
         guard ["wrong-code", "correct-code"].contains(code) else { throw URLError(.unsupportedURL) }
         submissions.withLock { $0 += 1 }
         if code == "wrong-code" {
-          return ChatHTTPResponse(status: 400, body: "{\"error\":{\"message\":\"Invalid code\"}}")
+          return ChatHTTPResponse(status: 400, errorCode: "BAD_REQUEST", message: "Invalid code")
         }
         linked.withLock { $0 = true }
         return ChatHTTPResponse(

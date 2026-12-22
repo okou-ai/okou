@@ -39,8 +39,7 @@ internal fun ElicitationActionSheet(
         remember(request.resourceKey, schema.fields) {
             schema.fields.keys.associateWith { FocusRequester() }
         }
-    val validation =
-        if (editor.showValidation) validateElicitationDraft(schema, editor.currentDraft()) else null
+    val validation = if (editor.showValidation) editor.validate() else null
     val issues = validation?.issues.orEmpty()
     val skipLabel =
         if (payload.isOptionalChatForm) stringResource(R.string.elicitation_skip_all) else null
@@ -64,10 +63,9 @@ internal fun ElicitationActionSheet(
             ) {
                 val skipAll =
                     skipLabel != null &&
-                        (validation ?: validateElicitationDraft(schema, editor.currentDraft()))
-                            .let {
-                                it.issues.isEmpty() && it.content.isEmpty()
-                            }
+                        (validation ?: editor.validate()).let {
+                            it.issues.isEmpty() && it.content.isEmpty()
+                        }
                 OkouFormActions(
                     cancelLabel = stringResource(UiR.string.settings_cancel),
                     confirmLabel =
@@ -103,6 +101,7 @@ internal fun ElicitationActionSheet(
                     field = field,
                     value = editor.draft[name],
                     text = inputs[name]?.state,
+                    writeIn = editor.writeIns[name],
                     required = name in schema.required,
                     enabled = entry.canSend,
                     issue = issues[name],

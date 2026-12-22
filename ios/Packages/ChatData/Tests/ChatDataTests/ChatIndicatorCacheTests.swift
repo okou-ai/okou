@@ -241,9 +241,9 @@ private func indicatorMetadata(_ request: URLRequest) throws -> ChatHTTPResponse
   switch request.url?.path {
   case "/api/chat-threads/snapshot":
     try requireListSnapshotRead(request)
-    return ChatHTTPResponse(
-      body: """
-        {"chatThreads":[{"id":"\(indicatorThread)","title":"Unread","createdAt":"2026-11-09T00:00:00Z","updatedAt":"2026-11-09T00:00:00Z","sortAt":"2026-11-09T00:00:00Z"}],"latestEventId":null,"latestSeqId":null}
+    return ChatHTTPResponse.threadSnapshot(
+      archive: """
+        {"chatThreads":[{"id":"\(indicatorThread)","title":"Unread","createdAt":"2026-11-09T00:00:00Z","updatedAt":"2026-11-09T00:00:00Z","sortAt":"2026-11-09T00:00:00Z","pinnedAt":null,"renamedAt":null,"archived":false}]}
         """)
   case "/api/chat-threads/events":
     return ChatHTTPResponse(body: #"{"events":[],"hasMore":false}"#)

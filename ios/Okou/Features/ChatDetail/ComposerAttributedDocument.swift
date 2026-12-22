@@ -196,6 +196,7 @@ final class ComposerReferenceAttachment: NSTextAttachment {
       if part["type"]?.string == "remote_device" {
         return String(localized: "Computer: \(title)", table: "Computers")
       }
+      if part["type"]?.string == "artifact" { return title }
       let kind = part["type"]?.string == "chat_thread" ? "Chat" : "Template"
       return kind + ": " + title
     }

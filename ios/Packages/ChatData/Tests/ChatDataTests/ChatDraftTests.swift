@@ -118,8 +118,10 @@ final class ChatDraftTests: XCTestCase {
           writes.withLock { $0[path] = saved }
           return ChatHTTPResponse(status: 204, body: "")
         }
-        return try ChatHTTPResponse(
-          json: draft)
+        guard request.httpMethod == "GET",
+          request.value(forHTTPHeaderField: "X-Okou-Draft-Artifacts") == "1"
+        else { throw URLError(.badServerResponse) }
+        return try ChatHTTPResponse(json: draft)
       })
     let repository = ChatDraftRepository(client: fixture.client)
     for target in [ChatDraftTarget.workspace, .thread(threadID)] {

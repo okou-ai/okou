@@ -439,7 +439,7 @@ final class ElicitationCardTests: XCTestCase {
         $0.answered = $0.accept
         return $0.loseResponse
       }
-      if lost { return ChatHTTPResponse(status: 503, body: #"{"error":{"message":"Busy"}}"#) }
+      if lost { throw URLError(.networkConnectionLost) }
       return ChatHTTPResponse(status: 201, body: #"{"threadId":"\#(thread)"}"#)
     }
     let graph = makeTestWorkspaceGraph()

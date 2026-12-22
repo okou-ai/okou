@@ -67,7 +67,7 @@ final class AttachmentDownloadTests: XCTestCase {
           request, method: "GET", path: "/api/web/file-url", query: ["file_id": "private-file"])
       else { throw URLError(.unsupportedURL) }
       if denied.withLock({ $0 }) {
-        return ChatHTTPResponse(status: 404, body: "{\"error\":{\"message\":\"File not found\"}}")
+        return ChatHTTPResponse(status: 404, errorCode: "NOT_FOUND", message: "File not found")
       }
       return ChatHTTPResponse(
         body: """

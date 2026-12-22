@@ -1,13 +1,16 @@
 import { apiTasks } from "@okouai/db/schema/api-task";
 import { command } from "ccstate";
-import { and, asc, eq, gt, isNull, lte, sql } from "drizzle-orm";
+import { and, asc, eq, gt, inArray, isNull, lte, sql } from "drizzle-orm";
 
 import { nowDateSql } from "../../lib/time";
 import { writeDb$ } from "../external/db";
-import { settle } from "../utils";
+import { joinAllInOrder, settle } from "../utils";
 import { monitorChatEventQueue$ } from "./cron-monitor-chat-event-queue.service";
+import { publishGetStartedTaskRefresh$ } from "./get-started-task-facts.service";
+import { workflowProgressKind } from "./workflow-task-events";
 
 const monitor = "monitor-chat-event-queue";
+type TaskKind = typeof monitor | typeof workflowProgressKind;
 const maxAttempts = 3;
 
 function occurrenceKey(scheduledTime: number) {
@@ -33,33 +36,31 @@ export const admitQueueMonitor$ = command(
   },
 );
 
-function unfinishedMonitor() {
+function unfinished(kind: TaskKind) {
   return and(
-    eq(apiTasks.kind, monitor),
+    eq(apiTasks.kind, kind),
     isNull(apiTasks.completedAt),
     isNull(apiTasks.failedAt),
   );
 }
 
-const claimQueueMonitor$ = command(
-  async ({ set }, scheduledTime: number | undefined) => {
+const claimTasks$ = command(
+  async ({ set }, kind: TaskKind, scheduledTime?: number) => {
     const db = set(writeDb$);
-    const due = and(
-      unfinishedMonitor(),
-      lte(apiTasks.availableAt, nowDateSql()),
-    );
+    const due = and(unfinished(kind), lte(apiTasks.availableAt, nowDateSql()));
     const oldest = db
       .select({ taskKey: apiTasks.taskKey })
       .from(apiTasks)
       .where(due)
       .orderBy(asc(apiTasks.availableAt), asc(apiTasks.taskKey))
-      .limit(1);
+      .limit(kind === monitor ? 1 : 8)
+      .for("update", { skipLocked: true });
 
     // Recheck eligibility on the UPDATE itself. A concurrent winner may have
     // moved the same candidate into the future since this statement began.
     // A crash on the final attempt also needs a durable failure outcome.
     const exhausted = sql`${apiTasks.attempt} >= ${maxAttempts}`;
-    const [task] = await db
+    return await db
       .update(apiTasks)
       .set({
         attempt: sql`CASE WHEN ${exhausted} THEN ${apiTasks.attempt} ELSE ${apiTasks.attempt} + 1 END`,
@@ -69,10 +70,9 @@ const claimQueueMonitor$ = command(
       .where(
         and(
           due,
-          eq(
-            apiTasks.taskKey,
-            scheduledTime === undefined ? oldest : occurrenceKey(scheduledTime),
-          ),
+          scheduledTime === undefined
+            ? inArray(apiTasks.taskKey, oldest)
+            : eq(apiTasks.taskKey, occurrenceKey(scheduledTime)),
         ),
       )
       .returning({
@@ -80,25 +80,29 @@ const claimQueueMonitor$ = command(
         attempt: apiTasks.attempt,
         failedAt: apiTasks.failedAt,
       });
-    return task;
   },
 );
 
-export const runQueueMonitor$ = command(
-  async ({ set }, scheduledTime: number | undefined, signal: AbortSignal) => {
+type Claim = Pick<
+  typeof apiTasks.$inferSelect,
+  "taskKey" | "attempt" | "failedAt"
+>;
+
+const consumeTask$ = command(
+  async ({ set }, kind: TaskKind, task: Claim, signal: AbortSignal) => {
     signal.throwIfAborted();
-    const task = await set(claimQueueMonitor$, scheduledTime);
-    signal.throwIfAborted();
-    if (!task) {
-      return "idle" as const;
-    }
     if (task.failedAt !== null) {
       return "failed" as const;
     }
 
-    // Only the read-only monitor is eligible here. A timeout cannot establish
-    // whether an external effect occurred, so it must never enter this retry loop.
-    const result = await settle(set(monitorChatEventQueue$, signal), signal);
+    // Repeating a read or a client cache invalidation is safe after a lost
+    // acknowledgement. No charge, notification or Run dispatch belongs here.
+    const result = await settle<unknown>(
+      kind === monitor
+        ? set(monitorChatEventQueue$, signal)
+        : set(publishGetStartedTaskRefresh$, task.taskKey, signal),
+      signal,
+    );
     signal.throwIfAborted();
     if (!result.ok && task.attempt < maxAttempts) {
       // The next scheduled scan will see the row again at availableAt.
@@ -111,7 +115,7 @@ export const runQueueMonitor$ = command(
       )
       .where(
         and(
-          unfinishedMonitor(),
+          unfinished(kind),
           eq(apiTasks.taskKey, task.taskKey),
           eq(apiTasks.attempt, task.attempt),
           gt(apiTasks.availableAt, nowDateSql()),
@@ -123,5 +127,42 @@ export const runQueueMonitor$ = command(
       return "superseded" as const;
     }
     return result.ok ? ("completed" as const) : ("failed" as const);
+  },
+);
+
+export const runQueueMonitor$ = command(
+  async ({ set }, scheduledTime: number | undefined, signal: AbortSignal) => {
+    signal.throwIfAborted();
+    const [task] = await set(claimTasks$, monitor, scheduledTime);
+    signal.throwIfAborted();
+    return task
+      ? await set(consumeTask$, monitor, task, signal)
+      : ("idle" as const);
+  },
+);
+
+export const runWorkflowProgress$ = command(
+  async ({ set }, signal: AbortSignal) => {
+    signal.throwIfAborted();
+    const tasks = await set(claimTasks$, workflowProgressKind);
+    signal.throwIfAborted();
+    if (!tasks.length) {
+      return "idle" as const;
+    }
+    const outcomes = await joinAllInOrder(
+      tasks.map((task) => {
+        return set(consumeTask$, workflowProgressKind, task, signal);
+      }),
+      signal,
+    );
+    if (outcomes.includes("failed")) {
+      return "failed" as const;
+    }
+    if (outcomes.includes("deferred")) {
+      return "deferred" as const;
+    }
+    return outcomes.includes("superseded")
+      ? ("superseded" as const)
+      : ("completed" as const);
   },
 );

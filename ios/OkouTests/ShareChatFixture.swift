@@ -37,8 +37,7 @@ final class ShareChatFixture: Sendable {
       if url.path == "/api/v2/models", request.httpMethod == "GET" {
         return requiresUpgrade
           ? ChatHTTPResponse(
-            status: 426,
-            body: #"{"error":{"code":"IOS_UPDATE_REQUIRED","message":"Update required"}}"#)
+            status: 426, errorCode: "IOS_UPDATE_REQUIRED", message: "Update Okou to continue.")
           : userModelsResponse()
       }
       if url.path.hasPrefix("/api/uploads/") || url.path == "/storage/object" {

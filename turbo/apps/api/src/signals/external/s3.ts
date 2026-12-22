@@ -221,6 +221,9 @@ function createS3ClientGetter(
         : internalS3Endpoint(),
       credentials: credentials(),
       requestChecksumCalculation: "WHEN_REQUIRED",
+      // Workers' node:http exposes the interim 100 as the final response,
+      // so the SDK never receives the part ETag for uploads of 2 MiB or more.
+      expectContinueHeader: currentRequestRuntime() ? false : undefined,
       requestHandler,
     });
   });

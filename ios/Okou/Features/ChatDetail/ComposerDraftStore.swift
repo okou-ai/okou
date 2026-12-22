@@ -55,10 +55,10 @@ final class ComposerDraftStore {
   var editorGeneration: UUID { signals.snapshot.generation }
   var editorBlocks: [EditorBlock] { signals.editorBlocks }
 
-  private func resetEditors() {
+  private func resetEditors(with document: ChatDraftDocument) {
     editor.dismissMentions()
     editor.workflows.dismiss()
-    signals.resetEditors()
+    signals.resetEditors(with: document)
   }
 
   func requestEditorFocus(_ id: UUID) { signals.requestFocus(id) }
@@ -246,7 +246,7 @@ final class ComposerDraftStore {
       // A successful read with no file is final, just like a decoded record or a read error.
       let restored = localDraft ?? LocalRead { try storage?.load(target.key, as: LocalRecord.self) }
       if let saved = try restored.get() {
-        document = saved.value.draftUserMessage ?? ChatDraftDocument()
+        resetEditors(with: saved.value.draftUserMessage ?? ChatDraftDocument())
         metadata = saved.value.draftAttachments ?? []
         baseline = saved.baseline
         dirty = saved.dirty
@@ -261,7 +261,6 @@ final class ComposerDraftStore {
         + error.localizedDescription
       didFail(error)
     }
-    resetEditors()
     voice?.composer = self
     attachments.didChange = { [weak self] in self?.changed() }
     attachments.didRemove = { [weak self] fileID in
@@ -353,17 +352,15 @@ final class ComposerDraftStore {
     let merged = try (existing.draftUserMessage ?? ChatDraftDocument()).prependingSuggestion(
       incoming)
     try attachments.appendRemoteFiles(added)
-    document = merged
     metadata = files + added
-    resetEditors()
+    resetEditors(with: merged)
     changed()
   }
 
   private func apply(_ remote: ComposerDraft) {
     applying = true
-    document = remote.draftUserMessage ?? ChatDraftDocument()
     metadata = remote.draftAttachments ?? []
-    resetEditors()
+    resetEditors(with: remote.draftUserMessage ?? ChatDraftDocument())
     cleared = false
     attachments.restoreRemote(remote)
     applying = false
@@ -400,8 +397,7 @@ final class ComposerDraftStore {
     localReadFailed = false
     cleared = true
     applying = true
-    document = ChatDraftDocument()
-    resetEditors()
+    resetEditors(with: ChatDraftDocument())
     metadata = []
     attachments.reset()
     applying = false
@@ -412,9 +408,8 @@ final class ComposerDraftStore {
 
   func move(to destination: ComposerDraftStore) {
     destination.applying = true
-    destination.document = value.draftUserMessage ?? ChatDraftDocument()
     destination.metadata = value.draftAttachments ?? []
-    destination.resetEditors()
+    destination.resetEditors(with: value.draftUserMessage ?? ChatDraftDocument())
     attachments.moveReadyFiles(to: destination.attachments)
     destination.applying = false
     destination.changed()

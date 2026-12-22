@@ -12,6 +12,8 @@ interface ClientResponseTransformRequest {
   readonly client: string | undefined;
   /** The request's `X-Client-Version` header, if any. */
   readonly version: string | undefined;
+  /** Missing capability headers always preserve installed-reader compatibility. */
+  readonly headers?: Headers;
   /** The matched contract route's method and path template. */
   readonly method: string;
   readonly path: string;
@@ -59,6 +61,7 @@ export function selectClientResponseTransforms({
   transforms,
   client,
   version,
+  headers,
   method,
   path,
   status,
@@ -89,6 +92,10 @@ export function selectClientResponseTransforms({
       entry.path !== path ||
       entry.status !== status
     ) {
+      return false;
+    }
+    const capability = entry.readerCapability;
+    if (capability && headers?.get(capability.header) === capability.value) {
       return false;
     }
     if (entry.maxVersion === null) {

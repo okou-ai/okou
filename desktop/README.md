@@ -45,12 +45,11 @@ only runs with a connected bundled helper. It needs no remote debugging port.
 Hidden tabs use a DOM click for ordinary controls. Check the result and stop if the site
 requires a trusted gesture or the outcome is ambiguous.
 
-Run the worker tests with `node --test desktop/scripts/chrome_extension_test.mjs`
-on Node 24+. Run `node --test desktop/scripts/chrome_focus_test.mjs` with
-Chrome for Testing on macOS or set `CHROME_BIN` to its executable on another
-graphical host. The test opens a temporary browser profile with synthetic
-pages and a test native port. Verify the signed helper path after moving
-or updating Desktop.
+The [Desktop browser extension](../turbo/apps/desktop-browser-extension)
+has its own Release Please version. Each extension release also ships a new
+Desktop build. A Desktop-only update leaves the extension version unchanged.
+Run `pnpm test` and `pnpm test:chrome` in that package for the worker, packaging
+and browser tests. Verify the signed helper path after moving or updating Desktop.
 
 ### Browser actions
 

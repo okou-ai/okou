@@ -16,7 +16,7 @@ final class ResultAccessTests: XCTestCase {
         if matchesChatRequest(
           request, method: "GET", path: "/api/artifacts/by-url", query: ["url": link])
         {
-          return ChatHTTPResponse(status: 404, body: #"{"error":{"message":"No detail"}}"#)
+          return ChatHTTPResponse(status: 404, errorCode: "NOT_FOUND", message: "No detail")
         }
         guard
           matchesChatRequest(
@@ -28,7 +28,7 @@ final class ResultAccessTests: XCTestCase {
           return $0
         }
         if attempt > 1 && revoked {
-          return ChatHTTPResponse(status: 403, body: #"{"error":{"message":"Access denied"}}"#)
+          return ChatHTTPResponse(status: 403, errorCode: "FORBIDDEN", message: "Access denied")
         }
         let expiry = attempt == 1 ? "2000-01-01T00:00:00Z" : "2099-01-01T00:00:00Z"
         return try ChatHTTPResponse(json: [

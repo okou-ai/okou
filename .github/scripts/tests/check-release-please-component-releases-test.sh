@@ -918,6 +918,37 @@ merge_head=$(create_merge_head "$REPO" merge-both "$merge_base" ".[\"turbo/apps/
 expect_success "$REPO" "$merge_base" "$merge_head" "$release_head"
 done
 
+setup_repo "desktop-browser-extension"
+extension_path=turbo/apps/desktop-browser-extension
+mkdir -p "$REPO/$extension_path" "$REPO/desktop"
+printf '%s\n' '{"name":"desktop-browser-extension","version":"0.2.0"}' > "$REPO/$extension_path/package.json"
+printf '%s\n' '{"version":"0.2.0"}' > "$REPO/$extension_path/manifest.json"
+update_manifest "$REPO" '.["turbo/apps/desktop-browser-extension"] = "0.2.0" | .desktop = "1.0.0"'
+jq '.packages["turbo/apps/desktop-browser-extension"] = {"release-type":"node"} | .packages.desktop = {"release-type":"simple"}' \
+  "$REPO/release-please-config.json" > "$REPO/config.next"
+mv "$REPO/config.next" "$REPO/release-please-config.json"
+git -C "$REPO" add --all
+git -C "$REPO" commit -qm "baseline desktop extension"
+BASE=$(git -C "$REPO" rev-parse HEAD)
+desktop_release='.desktop = "1.0.1"'
+extension_release='.["turbo/apps/desktop-browser-extension"] = "0.2.1"'
+release_head=$(create_release_head "$REPO" release-extension "$extension_release")
+merge_head=$(create_merge_head "$REPO" merge-extension "$BASE" "$extension_release")
+expect_failure "$REPO" "$BASE" "$merge_head" "$release_head" "extension release requires a Desktop release"
+release_head=$(create_release_head "$REPO" release-desktop "$desktop_release")
+merge_head=$(create_merge_head "$REPO" merge-desktop "$BASE" "$desktop_release")
+expect_success "$REPO" "$BASE" "$merge_head" "$release_head"
+
+git -C "$REPO" switch -q main
+printf '%s\n' '{"version":"0.2.0","permissions":["tabs"]}' > "$REPO/$extension_path/manifest.json"
+git -C "$REPO" commit -qam "fix(desktop): update extension permissions"
+merge_base=$(git -C "$REPO" rev-parse HEAD)
+merge_head=$(create_merge_head "$REPO" merge-stale "$merge_base" "$desktop_release")
+expect_failure "$REPO" "$merge_base" "$merge_head" "$release_head" "$extension_path has intervening source changes"
+release_head=$(create_release_head "$REPO" release-both "$desktop_release | $extension_release")
+merge_head=$(create_merge_head "$REPO" merge-both "$merge_base" "$desktop_release | $extension_release")
+expect_success "$REPO" "$merge_base" "$merge_head" "$release_head"
+
 setup_repo "standalone-android-nested-test-only"
 mkdir -p \
   "$REPO/android/app/src/main/kotlin" \

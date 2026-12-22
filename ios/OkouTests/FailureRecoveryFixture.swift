@@ -11,7 +11,7 @@ final class FailureRecoveryFixture: Sendable {
   struct State {
     var rows: [String]
     var model = "codex-model"
-    var modelSaveStatus = 204
+    var loseModelSaveResponse = false
     var modelSaveGate: HTTPResponseGate?
     var modelSaveRequested: (@Sendable () -> Void)?
     var threadEvents: [String] = []
@@ -26,7 +26,7 @@ final class FailureRecoveryFixture: Sendable {
     .replacingOccurrences(of: "\"usedPercent\":20", with: "\"usedPercent\":100")
     var sends: [Data] = []
     var stopWrites = 0
-    var sendStatus = 200
+    var sendStatus = 201
     var persistSend = true
     var resetOutcome = "reset"
     var resetKeys: [String] = []
@@ -90,9 +90,9 @@ final class FailureRecoveryFixture: Sendable {
       switch (request.httpMethod, path) {
       case ("GET", "/api/chat-threads/snapshot"):
         try requireListSnapshotRead(request)
-        return ChatHTTPResponse(
-          body: """
-            {"chatThreads":[{"id":"\(ModelHTTPFixtures.threadID)","title":"Failure recovery","selectedModel":"codex-model","modelSettings":{"codex-model":{"effort":"max"}},"createdAt":"2026-10-20T00:00:00Z","updatedAt":"2026-10-20T00:00:00Z","sortAt":"2026-10-20T00:00:00Z"}],"latestEventId":null,"latestSeqId":0}
+        return ChatHTTPResponse.threadSnapshot(
+          archive: """
+            {"chatThreads":[{"id":"\(ModelHTTPFixtures.threadID)","title":"Failure recovery","selectedModel":"codex-model","modelSettings":{"codex-model":{"effort":"max"}},"createdAt":"2026-10-20T00:00:00Z","updatedAt":"2026-10-20T00:00:00Z","sortAt":"2026-10-20T00:00:00Z","pinnedAt":null,"renamedAt":null,"archived":false}]}
             """)
       case ("GET", "/api/chat-threads/events"):
         return try await Self.threadEventsResponse(request, state: state)
@@ -118,7 +118,8 @@ final class FailureRecoveryFixture: Sendable {
           value.accountStatus == 200
             ? ChatHTTPResponse(body: value.accounts)
             : ChatHTTPResponse(
-              status: value.accountStatus, body: #"{"error":{"message":"Accounts unavailable"}}"#)
+              status: value.accountStatus, errorCode: "INTERNAL_SERVER_ERROR",
+              message: "Accounts unavailable")
         }
       case ("GET", "/api/billing/status"):
         return await Self.billingResponse(state: state)
@@ -167,7 +168,8 @@ final class FailureRecoveryFixture: Sendable {
       guard let upload = try? JSONDecoder().decode(Upload.self, from: chatRequestBody(request)),
         !upload.filename.isEmpty, !upload.contentType.isEmpty, upload.size >= 0
       else { throw URLError(.unsupportedURL) }
-      return ChatHTTPResponse(status: 503, body: #"{"error":{"message":"Upload unavailable"}}"#)
+      return ChatHTTPResponse(
+        status: 500, errorCode: "INTERNAL_SERVER_ERROR", message: "Upload unavailable")
     case ("POST", threadPath + "/usage"):
       try requireRunUsageRequest(request, threadID: ModelHTTPFixtures.threadID, runIDs: [runID])
       return ChatHTTPResponse(body: #"{"runs":[]}"#)
@@ -192,7 +194,8 @@ final class FailureRecoveryFixture: Sendable {
     return state.value.withLock { value in
       if let status = value.accountStatusAfterReset { value.accountStatus = status }
       return value.resetOutcome == "failure"
-        ? ChatHTTPResponse(status: 503, body: #"{"error":{"message":"Reset unavailable"}}"#)
+        ? ChatHTTPResponse(
+          status: 500, errorCode: "INTERNAL_SERVER_ERROR", message: "Reset unavailable")
         : ChatHTTPResponse(body: "{\"outcome\":\"\(value.resetOutcome)\"}")
     }
   }
@@ -239,15 +242,14 @@ final class FailureRecoveryFixture: Sendable {
   ) async throws -> ChatHTTPResponse {
     let body = try XCTUnwrap(
       JSONSerialization.jsonObject(with: chatRequestBody(request)) as? [String: Any])
-    let (status, gate, requested) = state.value.withLock { value in
+    let (lost, gate, requested) = state.value.withLock { value in
       value.model = body["model"] as? String ?? "auto"
-      return (value.modelSaveStatus, value.modelSaveGate, value.modelSaveRequested)
+      return (value.loseModelSaveResponse, value.modelSaveGate, value.modelSaveRequested)
     }
     requested?()
     if let gate { await gate.wait() }
-    return ChatHTTPResponse(
-      status: status,
-      body: status == 204 ? "" : #"{"error":{"message":"Save response unavailable"}}"#)
+    if lost { throw URLError(.networkConnectionLost) }
+    return ChatHTTPResponse(status: 204, body: "")
   }
 
   private static func sendResponse(
@@ -264,7 +266,8 @@ final class FailureRecoveryFixture: Sendable {
       if stopping {
         value.stopWrites += 1
         return ChatHTTPResponse(
-          status: 503, body: #"{"error":{"message":"Stop response unavailable"}}"#)
+          status: 503, errorCode: "EVENT_DELIVERY_UNAVAILABLE", message: "Stop response unavailable"
+        )
       }
       value.sends.append(data)
       if value.persistSend {
@@ -284,10 +287,12 @@ final class FailureRecoveryFixture: Sendable {
               payload: #"{"error":"Unavailable"}"#, failureReason: "provider_server_error"))
         }
       }
-      return value.sendStatus == 200
-        ? ChatHTTPResponse(body: "{\"threadId\":\"\(ModelHTTPFixtures.threadID)\"}")
+      return value.sendStatus == 201
+        ? ChatHTTPResponse(status: 201, body: "{\"threadId\":\"\(ModelHTTPFixtures.threadID)\"}")
         : ChatHTTPResponse(
-          status: value.sendStatus, body: #"{"error":{"message":"Response lost"}}"#)
+          status: value.sendStatus,
+          errorCode: value.sendStatus == 403 ? "FORBIDDEN" : "EVENT_DELIVERY_UNAVAILABLE",
+          message: "Response lost")
     }
   }
 
@@ -300,7 +305,8 @@ final class FailureRecoveryFixture: Sendable {
         ? ChatHTTPResponse(
           body: "{\"canBuyCredits\":\(value.canBuyCredits),\"credits\":\(value.credits)}")
         : ChatHTTPResponse(
-          status: value.billingStatus, body: #"{"error":{"message":"Billing unavailable"}}"#)
+          status: value.billingStatus, errorCode: "IOS_UPDATE_REQUIRED",
+          message: "Billing unavailable")
       let gate = value.billingGate
       let requested = value.billingRequested
       let cancelled = value.billingCancelled

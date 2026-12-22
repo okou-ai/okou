@@ -260,6 +260,20 @@ write_json \
 expect_failure "$REPO" \
   "Release Please manifest contains unconfigured packages: native/guest-control-tests"
 
+setup_repo "desktop-browser-extension-versions"
+extension_path=turbo/apps/desktop-browser-extension
+mkdir -p "$REPO/$extension_path"
+printf '%s\n' '{"name":"desktop-browser-extension","version":"0.2.0"}' > "$REPO/$extension_path/package.json"
+printf '%s\n' '{"version":"0.2.0"}' > "$REPO/$extension_path/manifest.json"
+write_json "$REPO/release-please-config.json" '.packages["turbo/apps/desktop-browser-extension"] = {"release-type":"node"}'
+write_json "$REPO/.release-please-manifest.json" '.["turbo/apps/desktop-browser-extension"] = "0.2.0"'
+expect_success "$REPO"
+for file in package.json manifest.json; do
+  write_json "$REPO/$extension_path/$file" '.version = "0.2.1"'
+  expect_failure "$REPO" "$file must match the Release Please manifest"
+  write_json "$REPO/$extension_path/$file" '.version = "0.2.0"'
+done
+
 setup_repo "standalone-native-versions"
 mkdir -p "$REPO/ios/Config" "$REPO/desktop" "$REPO/android"
 printf '0.1.0\n' > "$REPO/ios/version.txt"

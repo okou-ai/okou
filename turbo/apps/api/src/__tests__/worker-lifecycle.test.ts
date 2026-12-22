@@ -190,6 +190,46 @@ test("worker-lifecycle-009 persists the terminal chat event when the Guest disco
   ).toHaveLength(1);
 });
 
+test("worker-lifecycle-010 concurrent completion retries return the same committed terminal event", async () => {
+  const { setupNativeRunMember } = createRunCompletionFixture(context);
+  const member = await setupNativeRunMember();
+  const run = await member.launchChatRun({ prompt: "Finish exactly once" });
+  const hosts = [workerHost(), workerHost()];
+  const responses = await Promise.all(
+    hosts.map(async (host) => {
+      const response = await host.request("/api/webhooks/run/complete", {
+        method: "POST",
+        headers: {
+          authorization: `Bearer ${run.execution.sandboxToken}`,
+          "content-type": "application/json",
+        },
+        body: JSON.stringify({ runId: run.runId, exitCode: 0, completion: {} }),
+      });
+      expect(response.status).toBe(200);
+      return await response.json();
+    }),
+  );
+  await Promise.all(
+    hosts.flatMap((host) => {
+      return host.background;
+    }),
+  );
+  run.trackedEntry.done = true;
+  const rows = await createChatFilesBddApi(context).listThreadEventRows(
+    member.actor,
+    run.threadId,
+  );
+  expect(responses).toStrictEqual([
+    { success: true, status: "completed" },
+    { success: true, status: "completed" },
+  ]);
+  expect(
+    rows.filter((row) => {
+      return row.runId === run.runId && row.eventType === "run.completed";
+    }),
+  ).toHaveLength(1);
+});
+
 test("worker-lifecycle-008 dispatches only due jobs and reports a failure without retrying its sibling", async () => {
   const host = workerHost();
   const paths: string[] = [];
@@ -251,6 +291,12 @@ test("the task RPC survives a lost wakeup and admits one monitor per UTC occurre
   // Drop the first host before consumption. A later Workflow can recover a
   // pending occurrence even when delivery of the original tick is replayed.
   const next = workerHost();
+  await expect(
+    next.tasks.admitMonitor(scheduledTime, true),
+  ).resolves.toStrictEqual({
+    outcome: "duplicate",
+    workflowProgress: true,
+  });
   await expect(next.tasks.admitMonitor(scheduledTime)).resolves.toBe(
     "duplicate",
   );

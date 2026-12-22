@@ -9,6 +9,7 @@ import process from "node:process";
 import { test } from "node:test";
 
 import { build } from "esbuild";
+import { createSHA256 } from "hash-wasm";
 import { SignJWT } from "jose";
 import { convertV4MiniflareOptions, Miniflare } from "miniflare";
 import { getResponse, http, HttpResponse } from "msw";
@@ -178,6 +179,158 @@ test("Worker SDK imports load each real module on first synchronous use", async 
   assert.deepEqual(await response.json(), ["function", "function", true]);
 });
 
+function workerModules(files) {
+  const scripts = [];
+  const wasm = [];
+  for (const { path, contents } of files) {
+    if (path.endsWith(".js")) {
+      scripts.push({ type: "ESModule", path, contents });
+    } else if (path.endsWith(".wasm")) {
+      wasm.push({ type: "CompiledWasm", path, contents });
+    }
+  }
+  // Miniflare treats the first module as the entry point.
+  return [...scripts, ...wasm];
+}
+
+async function startExportWorker(t, contents, options) {
+  const { outputFiles } = await build({
+    ...workerBuildOptions(apiRoot),
+    outfile: resolve(apiRoot, "dist-worker/worker.js"),
+    write: false,
+    stdin: { resolveDir: apiRoot, contents },
+  });
+  const runtime = new Miniflare(
+    convertV4MiniflareOptions({
+      name: "user-export",
+      compatibilityDate: "2026-09-02",
+      compatibilityFlags: ["nodejs_compat", "global_fetch_strictly_public"],
+      cf: false,
+      telemetry: { enabled: false },
+      modulesRoot: resolve(apiRoot, "dist-worker"),
+      modules: workerModules(outputFiles),
+      ...options,
+    }),
+  );
+  t.after(() => {
+    return runtime.dispose();
+  });
+  return runtime;
+}
+
+test("Worker resumes user export SHA-256 checkpoints across runtimes", async (t) => {
+  const runtime = await startExportWorker(
+    t,
+    `
+      import { createSHA256 } from "hash-wasm";
+      import { Buffer } from "node:buffer";
+      export default {
+        async fetch(request) {
+          const hash = await createSHA256();
+          hash.load(Buffer.from(request.headers.get("checkpoint"), "base64"));
+          hash.update(new Uint8Array(await request.arrayBuffer()));
+          return Response.json({
+            checkpoint: Buffer.from(hash.save()).toString("base64"),
+            digest: hash.digest("hex"),
+          });
+        },
+      };
+    `,
+  );
+  const prefix = "first inventory page\n";
+  const original = (await createSHA256()).update(prefix);
+  const expected = createHash("sha256").update(prefix);
+  let checkpoint = Buffer.from(original.save()).toString("base64");
+  for (const body of [
+    Buffer.alloc(4 * 1024 * 1024, 0xab),
+    Buffer.from("end"),
+  ]) {
+    const response = await runtime.dispatchFetch("https://worker.test/", {
+      method: "POST",
+      headers: { checkpoint },
+      body,
+    });
+    assert.equal(
+      response.status,
+      200,
+      response.ok ? undefined : await response.text(),
+    );
+    const result = await response.json();
+    assert.equal(result.digest, expected.update(body).copy().digest("hex"));
+    checkpoint = result.checkpoint;
+  }
+  const restored = (await createSHA256()).load(
+    Buffer.from(checkpoint, "base64"),
+  );
+  assert.equal(restored.digest("hex"), expected.digest("hex"));
+});
+
+test(
+  "Worker returns the R2 ETag for a 2 MiB export part",
+  { timeout: 10_000 },
+  async (t) => {
+    // The S3 SDK starts requesting 100 Continue at exactly 2 MiB.
+    const bytes = Buffer.alloc(2 * 1024 * 1024, 0xab);
+    const runtime = await startExportWorker(
+      t,
+      `
+        import { createStore } from "ccstate";
+        import { withRequestRuntime } from "./src/lib/request-runtime";
+        import { uploadMultipartS3Part } from "./src/signals/external/s3";
+        export default {
+          async fetch(request, storage) {
+            const { signal } = request;
+            const body = new Uint8Array(await request.arrayBuffer());
+            return withRequestRuntime({ signal, storage }, async () => {
+              const part = await createStore().get(uploadMultipartS3Part({
+                bucket: "user", key: "exports/result.zip",
+                uploadId: "export", partNumber: 1, body,
+              }, signal));
+              return Response.json(part);
+            });
+          },
+        };
+      `,
+      {
+        bindings: {
+          API_VALIDATED_ENV: JSON.stringify({
+            ENV: "preview",
+            GIT_COMMIT_SHA: "worker-test",
+            R2_ACCOUNT_ID: "account",
+            R2_USER_STORAGES_BUCKET_NAME: "user",
+            R2_ACCESS_KEY_ID: "writer",
+            R2_SECRET_ACCESS_KEY: "writer-secret",
+          }),
+        },
+        async outboundService(request) {
+          const url = new globalThis.URL(request.url);
+          assert.equal(request.method, "PUT");
+          assert.equal(
+            url.origin,
+            "https://user.account.r2.cloudflarestorage.com",
+          );
+          assert.equal(url.pathname, "/exports/result.zip");
+          assert.equal(url.searchParams.get("uploadId"), "export");
+          assert.equal(url.searchParams.get("partNumber"), "1");
+          assert.deepEqual(Buffer.from(await request.arrayBuffer()), bytes);
+          return new globalThis.Response(null, {
+            headers: { ETag: '"part-1"' },
+          });
+        },
+      },
+    );
+    const response = await runtime.dispatchFetch("https://api.test/upload", {
+      method: "POST",
+      body: bytes,
+    });
+    assert.equal(response.status, 200);
+    assert.deepEqual(await response.json(), {
+      partNumber: 1,
+      etag: '"part-1"',
+    });
+  },
+);
+
 test("Worker authenticates Google Pub/Sub pushes with the configured audience", async (t) => {
   const { outputFiles } = await bundleWorker(apiRoot, [workerSchemas]);
   const { privateKey, publicKey } = generateKeyPairSync("rsa", {
@@ -201,17 +354,7 @@ test("Worker authenticates Google Pub/Sub pushes with the configured audience", 
       cf: false,
       telemetry: { enabled: false },
       modulesRoot: resolve(apiRoot, "dist-worker"),
-      modules: outputFiles
-        .filter((file) => {
-          return file.path.endsWith(".js");
-        })
-        .map((file) => {
-          return {
-            type: "ESModule",
-            path: file.path,
-            contents: file.text,
-          };
-        }),
+      modules: workerModules(outputFiles),
       bindings: {
         API_ENV_JSON_PARTS: "1",
         API_ENV_JSON_0: JSON.stringify({
@@ -845,13 +988,23 @@ test("a scheduled Workflow admits the UTC occurrence and bounds recovery work pe
           script: `
             import { WorkerEntrypoint } from "cloudflare:workers";
             let pending = 0;
+            let progress = 0;
+            export default { fetch() { return Response.json({ progress }); } };
             export class ApiTaskRunner extends WorkerEntrypoint {
-              admitMonitor(time) {
+              admitMonitor(time, capabilities) {
+                // A pre-upgrade API returns a scalar and has no progress RPC.
+                if (time === 1_800_000_060_000) return "duplicate";
                 if (time !== 1_800_000_000_000) throw new Error("Wrong occurrence");
+                if (!capabilities) throw new Error("Missing capability check");
                 pending += 5;
-                return "admitted";
+                return { outcome: "admitted", workflowProgress: true };
+              }
+              consumeWorkflowProgress() {
+                progress++;
+                return "completed";
               }
               consumeMonitor(time) {
+                if (time === 1_800_000_060_000 && pending === 0) return "idle";
                 if (pending === 5 && time !== 1_800_000_000_000) throw new Error("Expected current occurrence");
                 if (pending < 5 && time !== undefined) throw new Error("Expected backlog scan");
                 if (pending === 0) return "idle";
@@ -885,6 +1038,16 @@ test("a scheduled Workflow admits the UTC occurrence and bounds recovery work pe
     "completed",
     "completed",
   ]);
+  const api = await runtime.getWorker("api");
+  async function progressBatches() {
+    return (await api.fetch("https://fixture.test/")).json();
+  }
+  assert.deepEqual(await progressBatches(), { progress: 4 });
   assert.deepEqual(await run({}), ["completed"]);
   assert.deepEqual(await run({}), []);
+  assert.deepEqual(
+    await run({ schedule: { ...schedule, scheduledTime: 1_800_000_060_000 } }),
+    [],
+  );
+  assert.deepEqual(await progressBatches(), { progress: 4 });
 });

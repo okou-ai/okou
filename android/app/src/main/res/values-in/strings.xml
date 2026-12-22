@@ -84,6 +84,8 @@
     <string name="elicitation_cancel_request">Batalkan permintaan</string>
     <string name="elicitation_submit">Kirim</string>
     <string name="elicitation_skip_all">Lewati semua</string>
+    <string name="elicitation_write_in">Atau ketik jawaban sendiri</string>
+    <string name="elicitation_add_answer">Tambahkan jawaban lain</string>
     <string name="elicitation_submitted">Respons terkirim</string>
     <string name="elicitation_select">Pilih opsi</string>
     <string name="elicitation_write_failed">Tidak dapat mengirim respons Anda. Silakan coba lagi.</string>

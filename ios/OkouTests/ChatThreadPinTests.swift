@@ -127,12 +127,12 @@ private final class PinOrderFixture: Sendable {
             "title":"Pin \(index)","projectId":\(project),
             "createdAt":"2026-11-11T00:00:00Z","updatedAt":"2026-11-11T00:00:00Z",
             "sortAt":"2026-11-11T00:0\(index):00Z","pinnedAt":"2026-11-11T00:00:00Z",
-            "pinOrder":"a\(index > 3 ? index + 1 : index - 1)"}
+            "archived":false,"renamedAt":null,"pinOrder":"a\(index > 3 ? index + 1 : index - 1)"}
             """
         }
-        return ChatHTTPResponse(
-          body:
-            "{\"chatThreads\":[\(rows.joined(separator: ","))],\"latestEventId\":null,\"latestSeqId\":null}"
+        return ChatHTTPResponse.threadSnapshot(
+          archive:
+            "{\"chatThreads\":[\(rows.joined(separator: ","))]}"
         )
       case ("GET", "/api/chat-threads/events"):
         let since = try listEventsCursor(request, path: "/api/chat-threads/events")

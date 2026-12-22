@@ -4386,6 +4386,12 @@ describe("RUN-03: run lifecycle completion, cancellation, and runner authenticat
         }),
         [200],
       );
+      await expect(
+        setup.readRunOutcome(launched.threadId, launched.runId),
+      ).resolves.toMatchObject({
+        status: "failed",
+        failureReason: "unknown",
+      });
       await expect(ingest.completions(launched.runId)).resolves.toMatchObject([
         {
           status: "timeout",

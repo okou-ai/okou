@@ -131,15 +131,19 @@ public final class PermissionHTTPFixture: Sendable {
             return Self.memberPermissions(grants: value.grants)
           }
           if value.metadataStatus != 200 {
-            return Self.error(value.metadataStatus, "Permission metadata failed")
+            return try ChatHTTPResponse.accessFailure(
+              value.metadataStatus, message: "Permission metadata failed")
           }
-          if value.missingMetadata { return Self.error(404, "Metadata unavailable") }
+          if value.missingMetadata {
+            return ChatHTTPResponse(
+              status: 404, errorCode: "NOT_FOUND", message: "Metadata unavailable")
+          }
           return ChatHTTPResponse(
             body: """
               {"permissions":{"connectorSlug":"gmail","label":"Gmail","permissions":[{"name":"\(value.permission)","description":"Send email from your account"}],"defaultPolicy":{"permissionDefault":"\(value.defaultPolicy)","unknownPolicy":"ask"}}}
               """)
         }
-        if let grant { return Self.apply(grant, to: &value) }
+        if let grant { return try Self.apply(grant, to: &value) }
         if request.httpMethod == "GET", path == threadPath + "/event-snapshot" {
           return ChatHTTPResponse(
             status: 404,
@@ -151,23 +155,29 @@ public final class PermissionHTTPFixture: Sendable {
           return ChatHTTPResponse(body: "{\"lastReadAt\":null}")
         }
         if let continuation {
-          if try !value.events.contains(where: {
-            try fixtureEventID(in: $0) == continuation.eventID
-          }) {
-            value.events.append(
-              Self.row(
-                id: continuation.eventID, sequence: value.events.count + 2, type: "input.prompt",
-                payload: ["userMessage": continuation.message]))
-          }
-          if value.loseResumeResponseOnce {
-            value.loseResumeResponseOnce = false
-            return Self.error(503, "Continuation response lost")
-          }
-          return ChatHTTPResponse(body: "{\"threadId\":\"\(Self.threadID)\"}")
+          return try Self.continueChat(continuation, state: &value)
         }
         throw URLError(.unsupportedURL)
       }
     }
+  }
+
+  private static func continueChat(
+    _ continuation: (eventID: String, message: [String: Any]), state value: inout State
+  ) throws -> ChatHTTPResponse {
+    if try !value.events.contains(where: {
+      try fixtureEventID(in: $0) == continuation.eventID
+    }) {
+      value.events.append(
+        Self.row(
+          id: continuation.eventID, sequence: value.events.count + 2, type: "input.prompt",
+          payload: ["userMessage": continuation.message]))
+    }
+    if value.loseResumeResponseOnce {
+      value.loseResumeResponseOnce = false
+      throw URLError(.networkConnectionLost)
+    }
+    return try ChatHTTPResponse(status: 201, json: ["threadId": Self.threadID])
   }
 
   private static func activitySummaryResponse(_ request: URLRequest) throws -> ChatHTTPResponse {
@@ -205,10 +215,10 @@ public final class PermissionHTTPFixture: Sendable {
     return Grant(permission: permission, action: action, expiresIn: grant["expiresIn"])
   }
 
-  private static func apply(_ grant: Grant, to value: inout State) -> ChatHTTPResponse {
+  private static func apply(_ grant: Grant, to value: inout State) throws -> ChatHTTPResponse {
     if value.failApplyOnce {
       value.failApplyOnce = false
-      return Self.error(503, "Please retry permission")
+      throw URLError(.cannotConnectToHost)
     }
     value.grants = Self.grant(
       action: grant.action, permission: grant.permission,
@@ -216,7 +226,7 @@ public final class PermissionHTTPFixture: Sendable {
         ? nil : "2099-01-01T00:00:00Z")
     if value.loseApplyResponseOnce {
       value.loseApplyResponseOnce = false
-      return Self.error(503, "Permission response lost")
+      throw URLError(.networkConnectionLost)
     }
     return Self.memberPermissions(grants: value.grants)
   }
@@ -230,10 +240,6 @@ public final class PermissionHTTPFixture: Sendable {
     action: String = "allow", permission: String = "mail.send", expiration: String? = nil
   ) -> String {
     "[{\"permission\":\"\(permission)\",\"action\":\"\(action)\",\"expiresAt\":\(expiration.map { "\"\($0)\"" } ?? "null")}]"
-  }
-
-  private static func error(_ status: Int, _ message: String) -> ChatHTTPResponse {
-    ChatHTTPResponse(status: status, body: "{\"error\":{\"message\":\"\(message)\"}}")
   }
 
   private static func row(

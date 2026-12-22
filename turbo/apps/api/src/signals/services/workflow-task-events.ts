@@ -1,3 +1,4 @@
+import { apiTasks } from "@okouai/db/schema/api-task";
 import { getStartedTaskFacts } from "@okouai/db/schema/get-started-task";
 import { backgroundJobs } from "@okouai/db/schema/background-job";
 import { workflows } from "@okouai/db/schema/workflow";
@@ -105,7 +106,17 @@ function linkedFactInsert(
   return sql`INSERT INTO ${getStartedTaskFacts} (id, user_id, org_id, input)
     SELECT ${id}::uuid, previous.input->>'creatorUserId', ${args.orgId},
       previous.input || ${JSON.stringify(changes)}::jsonb
-    FROM (
+    ${linkedSource(args)}
+      AND ${accepted} RETURNING ${getStartedTaskFacts.id}`;
+}
+
+function linkedSource(
+  args: WorkflowSourceOwner & {
+    readonly stage: "run" | "completed";
+    readonly sourceId: string;
+  },
+) {
+  return sql`FROM (
       SELECT ${getStartedTaskFacts.input} AS input FROM ${getStartedTaskFacts}
       WHERE ${and(eq(getStartedTaskFacts.id, args.sourceId), eq(getStartedTaskFacts.orgId, args.orgId))}
       UNION ALL
@@ -118,6 +129,24 @@ function linkedFactInsert(
       AND previous.input->>'orgId' = ${args.orgId}
       AND previous.input->>'id' = ${args.sourceId}
       AND previous.input->>'version' = '4'
-      AND previous.input->>'type' = ${args.stage === "run" ? "workflow.input-queued" : "workflow.run-created"}
-      AND ${accepted} RETURNING ${getStartedTaskFacts.id}`;
+      AND previous.input->>'type' = ${args.stage === "run" ? "workflow.input-queued" : "workflow.run-created"}`;
+}
+
+export const workflowProgressKind = "refresh-workflow-progress";
+
+/** Only linked Workflow Runs have a creator to notify. A failure refreshes
+ * the original creation fact without manufacturing a completion fact. */
+export function workflowProgressInsert(
+  args: WorkflowSourceOwner & { readonly runId: string },
+  completed: boolean,
+) {
+  const sourceId = workflowTaskSourceEventId("run", args.runId);
+  const source = completed
+    ? sql`SELECT id FROM completion_workflow_source`
+    : sql`SELECT ${sourceId}::uuid AS id
+        ${linkedSource({ ...args, stage: "completed", sourceId })}
+        AND EXISTS (SELECT 1 FROM completion_terminal_runs)`;
+  return sql`INSERT INTO ${apiTasks} (kind, task_key)
+    SELECT ${workflowProgressKind}, source.id::text FROM (${source}) AS source
+    ON CONFLICT (kind, task_key) DO NOTHING`;
 }

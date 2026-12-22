@@ -169,8 +169,8 @@ public struct ChatUserMessage: Decodable, Equatable, Sendable {
           continue
         }
         if type == "artifact" {
-          let values = try item.singleValueContainer().decode([String: MessageJSON].self)
-          guard Set(values.keys) == ["type", "artifactId", "titleSnapshot"] else {
+          let value = try item.singleValueContainer().decode(MessageJSON.self)
+          guard isArtifactMention(value) else {
             throw ChatError.invalidContract("Invalid structured artifact mention fields.")
           }
         }
@@ -230,6 +230,13 @@ public struct ChatUserMessage: Decodable, Equatable, Sendable {
       case "feedback": "\n" + (quote ?? "") + "\n" + (note ?? []).map(\.displayText).joined() + "\n"
       default: ""
       }
+    }
+
+    static func isArtifactMention(_ value: MessageJSON) -> Bool {
+      guard case .object(let fields) = value else { return false }
+      return fields.count == 3 && fields["type"]?.string == "artifact"
+        && fields["titleSnapshot"]?.string?.isEmpty == false
+        && isArtifactIdentity(fields["artifactId"]?.string)
     }
 
     private static func isArtifactIdentity(_ value: String?) -> Bool {

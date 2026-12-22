@@ -309,6 +309,9 @@ describe("getFeatureSwitchMetadata", () => {
     expect(metadata[FeatureSwitchKey.IosComposerComputers].rolloutStage).toBe(
       "beta",
     );
+    expect(metadata[FeatureSwitchKey.MarkdownHtmlPreview].rolloutStage).toBe(
+      "released",
+    );
   });
 });
 

@@ -84,6 +84,8 @@
     <string name="elicitation_cancel_request">요청 취소</string>
     <string name="elicitation_submit">제출</string>
     <string name="elicitation_skip_all">모두 건너뛰기</string>
+    <string name="elicitation_write_in">또는 직접 답변 입력</string>
+    <string name="elicitation_add_answer">다른 답변 추가</string>
     <string name="elicitation_submitted">응답을 제출했습니다</string>
     <string name="elicitation_select">옵션 선택</string>
     <string name="elicitation_write_failed">응답을 제출할 수 없습니다. 다시 시도해 주세요.</string>

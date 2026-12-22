@@ -67,20 +67,44 @@ internal fun initialElicitationDraft(schema: McpElicitationSchema): Map<String, 
         }
     }
 
+internal val ElicitationFieldKind.choiceOptions: List<McpElicitationOption>?
+    get() =
+        when (this) {
+            is ElicitationFieldKind.SingleChoice -> options
+            is ElicitationFieldKind.MultipleChoice -> options
+            else -> null
+        }
+
+internal fun ElicitationFieldKind.answerLabel(raw: String): String =
+    choiceOptions?.firstOrNull { it.value == raw }?.label ?: raw
+
 internal fun validateElicitationDraft(
     schema: McpElicitationSchema,
     draft: Map<String, JsonElement>,
+    writeIns: Map<String, String> = emptyMap(),
 ): ElicitationValidation {
     val issues = mutableMapOf<String, ElicitationIssue>()
     val content = mutableMapOf<String, JsonElement>()
     for ((key, field) in schema.fields) {
         val required = key in schema.required
-        val raw = draft[key]
+        val kind = field.kind
+        val typed = writeIns[key]?.trimElicitation()?.takeIf { it.isNotEmpty() }
+        val extra = typed?.let { answer ->
+            kind.choiceOptions?.firstOrNull { it.label == answer }?.value ?: answer
+        }
+        var raw = draft[key]
+        if (extra != null) {
+            val choice = JsonPrimitive(extra)
+            if (kind is ElicitationFieldKind.SingleChoice) raw = choice
+            if (kind is ElicitationFieldKind.MultipleChoice) {
+                if (raw == null) raw = JsonArray(listOf(choice))
+                else if (raw is JsonArray && choice !in raw) raw = JsonArray(raw + choice)
+            }
+        }
         if (raw == null) {
             if (required) issues[key] = ElicitationIssue(ElicitationIssueCode.Required)
             continue
         }
-        val kind = field.kind
         val text = (raw as? JsonPrimitive)?.takeIf { it.isString }?.content
         val number = if (kind is ElicitationFieldKind.Number) parseElicitationNumber(raw) else null
         if (kind is ElicitationFieldKind.Number && text?.trimElicitation() == "") {
@@ -93,7 +117,7 @@ internal fun validateElicitationDraft(
                     when {
                         text == null -> ElicitationIssue(ElicitationIssueCode.InvalidText)
                         text.isEmpty() && !required -> continue
-                        kind.options.none { it.value == text } ->
+                        text != extra && kind.options.none { it.value == text } ->
                             ElicitationIssue(
                                 ElicitationIssueCode.InvalidOption,
                                 required = required,
@@ -102,7 +126,7 @@ internal fun validateElicitationDraft(
                     }
                 is ElicitationFieldKind.MultipleChoice -> {
                     if (!required && raw is JsonArray && raw.isEmpty()) continue
-                    validateOptions(kind, raw, required)
+                    validateOptions(kind, raw, required, extra)
                 }
                 ElicitationFieldKind.BooleanValue ->
                     if (raw != JsonPrimitive(true) && raw != JsonPrimitive(false))
@@ -127,6 +151,7 @@ private fun validateOptions(
     kind: ElicitationFieldKind.MultipleChoice,
     raw: JsonElement,
     required: Boolean,
+    extra: String?,
 ): ElicitationIssue? {
     if (raw !is JsonArray || raw.any { it !is JsonPrimitive || !it.isString })
         return ElicitationIssue(ElicitationIssueCode.InvalidOptionList)
@@ -134,7 +159,7 @@ private fun validateOptions(
     return when {
         values.distinct().size < values.size ->
             ElicitationIssue(ElicitationIssueCode.DuplicateOptions)
-        values.any { value -> kind.options.none { it.value == value } } ->
+        values.any { value -> value != extra && kind.options.none { it.value == value } } ->
             ElicitationIssue(ElicitationIssueCode.InvalidOption, required = required)
         kind.minItems != null && values.size < kind.minItems ->
             ElicitationIssue(ElicitationIssueCode.TooFewOptions, limit = kind.minItems.toString())
@@ -409,14 +434,6 @@ private fun collapseElicitationText(value: String) =
     value.replace(elicitationWhitespace, " ").trim(' ')
 
 private fun summarizeField(kind: ElicitationFieldKind, value: JsonElement): String =
-    when (kind) {
-        is ElicitationFieldKind.SingleChoice -> {
-            val selected = (value as JsonPrimitive).content
-            kind.options.first { it.value == selected }.label
-        }
-        is ElicitationFieldKind.MultipleChoice ->
-            (value as JsonArray).joinToString(", ") { selection ->
-                kind.options.first { it.value == (selection as JsonPrimitive).content }.label
-            }
-        else -> (value as JsonPrimitive).content
-    }
+    if (value is JsonArray)
+        value.joinToString(", ") { kind.answerLabel((it as JsonPrimitive).content) }
+    else kind.answerLabel((value as JsonPrimitive).content)

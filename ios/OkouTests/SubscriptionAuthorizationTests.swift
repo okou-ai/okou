@@ -14,7 +14,8 @@ final class SubscriptionAuthorizationTests: XCTestCase {
     for failure in Failure.allCases {
       let keys = Mutex<[String]>([])
       let stale = Mutex(false)
-      let unavailable = ChatHTTPResponse(status: 503, body: #"{"error":{"message":"Unavailable"}}"#)
+      let unavailable = ChatHTTPResponse(
+        status: 500, errorCode: "INTERNAL_SERVER_ERROR", message: "Unavailable")
       let fixture = ChatHTTPFixture.api { request in
         let path =
           "/api/me/model-provider-accounts/\(ModelHTTPFixtures.accountID)/subscription-reset"

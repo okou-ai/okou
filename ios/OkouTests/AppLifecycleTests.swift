@@ -114,16 +114,20 @@ final class AppLifecycleTests: XCTestCase {
       })
     let lifecycle = try lifecycle(authentication, fixture)
     let root = Task { await lifecycle.run() }
+    defer {
+      root.cancel()
+      let closing = lifecycle.close()
+      gate.open()
+      await root.value
+      await closing.value
+    }
     lifecycle.setPhase(.active)
     await lifecycle.updateScope()
     let workspace = try XCTUnwrap(lifecycle.workspace)
     let startup = Task { await workspace.start() }
-    addTeardownBlock { @MainActor in
-      root.cancel()
-      lifecycle.close()
+    defer {
       startup.cancel()
       gate.open()
-      await root.value
       await startup.value
     }
     await fulfillment(of: [held], timeout: 3)
@@ -337,7 +341,7 @@ private final class LifecycleHTTPFixture: Sendable {
         case "/api/ios-notifications/reconcile" where request.httpMethod == "POST":
           return ChatHTTPResponse(body: #"{"unreadCount":0,"badgeCount":0,"removeIdentifiers":[]}"#)
         case "/api/realtime/token" where request.httpMethod == "GET":
-          return ChatHTTPResponse(status: 503, body: #"{"error":{"message":"Fixture offline"}}"#)
+          throw URLError(.notConnectedToInternet)
         default: throw URLError(.unsupportedURL)
         }
       })

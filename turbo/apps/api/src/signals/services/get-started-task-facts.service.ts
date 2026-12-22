@@ -44,8 +44,7 @@ export const archiveGetStartedTaskHistory$ = command(
     signal.throwIfAborted();
   },
 );
-/** Product commits are already durable. Refresh the owning App clients directly. */
-export const refreshGetStartedTask$ = command(
+const loadTaskRefresh$ = command(
   async ({ set }, eventId: string, signal: AbortSignal) => {
     const [row] = parseRawRows(
       object({ input: getStartedTaskSourceEventSchema }),
@@ -60,21 +59,38 @@ export const refreshGetStartedTask$ = command(
     }
     const event = row.input;
     const orgReward = event.type === "slack.oauth-authorized";
-    await settle(
-      set(
-        publishGetStartedProgressChanged$,
-        {
-          orgId: event.orgId,
-          rewardTarget: orgReward ? "org" : "user",
-          beneficiaryUserId: orgReward
-            ? null
-            : "creatorUserId" in event
-              ? event.creatorUserId
-              : event.userId,
-        },
+    return {
+      orgId: event.orgId,
+      rewardTarget: orgReward ? ("org" as const) : ("user" as const),
+      beneficiaryUserId: orgReward
+        ? null
+        : "creatorUserId" in event
+          ? event.creatorUserId
+          : event.userId,
+    };
+  },
+);
+
+/** An invalidation can be replayed. A rejected publish cannot be receipted. */
+export const publishGetStartedTaskRefresh$ = command(
+  async ({ set }, eventId: string, signal: AbortSignal) => {
+    const target = await set(loadTaskRefresh$, eventId, signal);
+    if (target) {
+      await set(publishGetStartedProgressChanged$, target, signal);
+      signal.throwIfAborted();
+    }
+  },
+);
+
+/** Other callers still deliver their refresh on a best-effort basis. */
+export const refreshGetStartedTask$ = command(
+  async ({ set }, eventId: string, signal: AbortSignal) => {
+    const target = await set(loadTaskRefresh$, eventId, signal);
+    if (target) {
+      await settle(
+        set(publishGetStartedProgressChanged$, target, signal),
         signal,
-      ),
-      signal,
-    );
+      );
+    }
   },
 );

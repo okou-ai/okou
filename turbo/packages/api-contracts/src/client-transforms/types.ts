@@ -13,6 +13,11 @@ export interface ClientResponseTransform {
    * shape, which is the version just before that PR's release.
    */
   readonly maxVersion: string | null;
+  /** A reader can explicitly accept this route's current shape before a version cutoff is safe. */
+  readonly readerCapability?: {
+    readonly header: string;
+    readonly value: string;
+  };
   /** The PR that introduced the transform, e.g. "#38750". */
   readonly since: string;
   /** Renders the current contract body as the shape clients up to maxVersion expect. */
