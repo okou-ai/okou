@@ -406,7 +406,7 @@ class ConversationTurnFeedbackTest {
         assertFailureCopy(
             "future_reason",
             "This run couldn’t finish",
-            "Open the chat on the Okou website for details.",
+            "Send “continue” here to ask Okou to pick up where it left off.",
         )
         assertFailureCopy(
             "provider_image_too_large",
