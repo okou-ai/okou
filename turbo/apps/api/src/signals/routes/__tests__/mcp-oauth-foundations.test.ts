@@ -1,6 +1,6 @@
 import { Buffer } from "node:buffer";
 import { randomUUID } from "node:crypto";
-import { gzipSync } from "node:zlib";
+import { brotliCompressSync, deflateSync, gzipSync } from "node:zlib";
 import { createBddApi } from "./helpers/api-bdd";
 import { setupApp } from "../../../__tests__/test-helpers";
 import { http, HttpResponse } from "msw";
@@ -830,28 +830,29 @@ describe("MCP OAuth foundations", () => {
     expect(streamOpened).toBeTruthy();
   });
 
-  it("handles empty and gzip-encoded OAuth discovery responses", async () => {
+  function installCompressedDiscovery(
+    encoding: string,
+    compress: (body: Buffer) => Buffer,
+    decodedSize: number,
+  ) {
     const provider = installProvider({
       registration: "cimd",
       authentication: "oauth",
     });
     const prmUrl = new URL("/oauth-resource", provider.endpoint).href;
-    const compressed = gzipSync(
-      Buffer.from(
-        JSON.stringify({
-          resource: provider.endpoint,
-          authorization_servers: [provider.issuer],
-          scopes_supported: ["read", "write"],
-        }),
-      ),
-    );
+    const metadata = JSON.stringify({
+      resource: provider.endpoint,
+      authorization_servers: [provider.issuer],
+      scopes_supported: ["read", "write"],
+    }).padEnd(decodedSize);
+    const compressed = compress(Buffer.from(metadata));
     server.use(
       http.post(provider.endpoint, () => {
         return new HttpResponse(null, {
           status: 401,
           headers: {
             "www-authenticate": `Bearer resource_metadata="${prmUrl}", scope="read write"`,
-            "content-encoding": "gzip",
+            "content-encoding": encoding,
           },
         });
       }),
@@ -860,24 +861,61 @@ describe("MCP OAuth foundations", () => {
           status: 200,
           headers: {
             "content-type": "application/json",
-            "content-encoding": "gzip",
+            "content-encoding": encoding,
           },
         });
       }),
     );
 
+    return provider;
+  }
+
+  it.each([
+    { encoding: "gzip", compress: gzipSync },
+    { encoding: "deflate", compress: deflateSync },
+    { encoding: "br", compress: brotliCompressSync },
+  ])(
+    "accepts an empty challenge and 64 KiB of decoded $encoding OAuth metadata",
+    async ({ encoding, compress }) => {
+      const provider = installCompressedDiscovery(
+        encoding,
+        compress,
+        64 * 1024,
+      );
+      const admin = bdd.user();
+      const connector = await createAutomaticConnector(
+        admin,
+        provider.endpoint,
+      );
+      const authorizationUrl = await connectors.startCustomConnectorOAuth2(
+        admin,
+        connector.id,
+      );
+      const completed =
+        await connectors.completeCustomConnectorOAuth2CallbackResult({
+          state: stateOf(authorizationUrl),
+          code: `code-${randomUUID()}`,
+          iss: provider.issuer,
+        });
+      expect(completed.body.status).toBe("success");
+    },
+  );
+
+  it("rejects OAuth metadata one byte over the decoded limit even when the wire body fits", async () => {
+    const provider = installCompressedDiscovery(
+      "gzip",
+      gzipSync,
+      64 * 1024 + 1,
+    );
     const admin = bdd.user();
     const connector = await createAutomaticConnector(admin, provider.endpoint);
-    const authorizationUrl = await connectors.startCustomConnectorOAuth2(
+    const result = await connectors.requestStartCustomConnectorOAuth2(
       admin,
       connector.id,
+      [400],
     );
-    const completed =
-      await connectors.completeCustomConnectorOAuth2CallbackResult({
-        state: stateOf(authorizationUrl),
-        code: `code-${randomUUID()}`,
-        iss: provider.issuer,
-      });
-    expect(completed.body.status).toBe("success");
+    expect(result.body).toMatchObject({
+      error: { code: "MCP_OAUTH_DISCOVERY_INVALID" },
+    });
   });
 });

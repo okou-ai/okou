@@ -140,12 +140,15 @@ describe("owned PPTX inspection through by-url", () => {
     },
   );
 
-  it("finds notes beyond a note-free cover without treating transitions as element animations", async () => {
+  it("reads large compressed notes beyond a note-free cover without treating transitions as element animations", async () => {
     owner();
     const file = await upload(
       presentationFixture([
         { transition: true },
-        { notes: notePlaceholder("body", noteText), transition: true },
+        {
+          notes: notePlaceholder("body", noteText.repeat(1500)),
+          transition: true,
+        },
       ]),
     );
     expect((await detail(file.url)).presentationInspection).toStrictEqual({
@@ -257,6 +260,17 @@ describe("owned PPTX inspection through by-url", () => {
       },
     },
     { name: "encrypted", bytes: encryptedPresentationFixture },
+    {
+      name: "invalid compressed relationships",
+      bytes: () => {
+        const file = presentationFixture([{}]);
+        // The first local ZIP entry holds the package relationships. Mark
+        // its first DEFLATE block invalid while keeping the ZIP readable.
+        const start = 30 + file.readUInt16LE(26) + file.readUInt16LE(28);
+        file[start] = 0x07;
+        return file;
+      },
+    },
     {
       name: "expanded XML over limit",
       bytes: () => {

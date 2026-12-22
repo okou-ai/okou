@@ -1,4 +1,8 @@
-import { userTemplatesContract } from "@okouai/api-contracts/contracts/user-templates";
+import { gzipSync } from "node:zlib";
+import {
+  MAX_USER_TEMPLATE_PACKAGE_BYTES,
+  userTemplatesContract,
+} from "@okouai/api-contracts/contracts/user-templates";
 import { describe, expect, it } from "vitest";
 
 import { setupApp } from "../../../__tests__/test-helpers";
@@ -67,7 +71,7 @@ function upload(
 async function uploadDeck(
   actor: ApiTestUser,
   fixture: Fixture,
-  packageFiles: PackageFiles = DECK_PACKAGE,
+  archive = tarGz(DECK_PACKAGE),
 ) {
   const sourceFileId = await upload(
     actor,
@@ -85,7 +89,7 @@ async function uploadDeck(
     fixture,
     "package.tar.gz",
     GZIP,
-    tarGz(packageFiles),
+    archive,
   );
   return {
     kind: "presentation" as const,
@@ -540,12 +544,34 @@ describe("POST /api/user-templates", () => {
     });
   });
 
-  it("user-template-publish-022 rejects a deck package that is missing its design-system guidance", async () => {
+  it.each([
+    {
+      name: "user-template-publish-022 rejects a deck package that is missing its design-system guidance",
+      archive: () => {
+        return tarGz([{ path: "SKILL.md", content: "# Brand system" }]);
+      },
+      reason: "design-system.md",
+    },
+    {
+      name: "user-template-publish-026 reports the expanded size limit for an oversized archive",
+      archive: () => {
+        return gzipSync(Buffer.alloc(MAX_USER_TEMPLATE_PACKAGE_BYTES + 1), {
+          level: 1,
+        });
+      },
+      reason: "must unpack to",
+    },
+    {
+      name: "user-template-publish-027 reports an unreadable archive for invalid gzip",
+      archive: () => {
+        return Buffer.from("not gzip");
+      },
+      reason: "could not be read",
+    },
+  ])("$name", async ({ archive, reason }) => {
     const fixture = installS3Fixture(context);
     const admin = bdd.user();
-    const inputs = await uploadDeck(admin, fixture, [
-      { path: "SKILL.md", content: "# Brand system" },
-    ]);
+    const inputs = await uploadDeck(admin, fixture, archive());
 
     const refused = await accept(
       templatesApi().publish({
@@ -555,7 +581,7 @@ describe("POST /api/user-templates", () => {
       [400],
     );
 
-    expect(refused.body.error.message).toContain("design-system.md");
+    expect(refused.body.error.message).toContain(reason);
   });
 
   it("user-template-publish-023 keeps a private template out of a colleague's catalog", async () => {
