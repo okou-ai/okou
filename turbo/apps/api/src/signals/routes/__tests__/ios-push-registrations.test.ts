@@ -5,6 +5,7 @@ import { setupApp, setupRawAppRequest } from "../../../__tests__/test-helpers";
 import { accept, testContext } from "../../../__tests__/test-context";
 import { flushWaitUntilForTest } from "../../context/wait-until";
 import { iosPushRegistrationsRoutes } from "../ios-push-registrations";
+import { captureAblyPublications } from "./helpers/ably-publications";
 import { createBddApi } from "./helpers/api-bdd";
 import { createChatFilesBddApi } from "./helpers/api-bdd-chat-files";
 import { ClerkTransportTestError } from "./helpers/clerk-transport-error";
@@ -203,7 +204,7 @@ describe("native iOS push registration", () => {
 
   it("ios-push-registrations-005 keeps sending badges after transport, provider and unverified failures until Apple rejects the device", async () => {
     const apns = createApnsFixture(context, "sandbox");
-    context.mocks.ably.publish.mockResolvedValue(undefined);
+    const publications = captureAblyPublications(context);
     const user = bdd.user();
     if (!user.orgId) {
       throw new Error("Expected a user with an organization");
@@ -236,8 +237,13 @@ describe("native iOS push registration", () => {
       expect(request.payload).toStrictEqual({ aps: { badge: 0 } });
     }
 
+    const beforeArchive = publications.length;
     await chat.requestSetThreadArchived(actor, thread.id, true, [204]);
     await flushWaitUntilForTest();
     expect(apns.requests).toHaveLength(6);
+    expect(publications.slice(beforeArchive)).toContainEqual({
+      channel: `user-org:${actor.userId}:${actor.orgId}`,
+      name: "threadListChanged",
+    });
   });
 });
