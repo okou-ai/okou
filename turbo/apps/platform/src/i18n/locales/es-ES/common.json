@@ -5237,6 +5237,9 @@
     "denied": "Permite el acceso en Dispositivos remotos e inténtalo de nuevo.",
     "disconnect": "Desconectar",
     "disconnected": "Conexión cerrada. Comprueba el acceso antes de volver a conectarte.",
+    "displayNumber": "Pantalla {{number}}",
+    "displayRemoved": "Pantalla desconectada. Elige otra pantalla.",
+    "displays": "Pantallas",
     "download": "Descarga",
     "expired": "La sesión ha caducado. Comprueba el acceso y vuelve a conectarte.",
     "frames": "Actualizaciones de pantalla",
@@ -5249,6 +5252,7 @@
     "options": "Opciones del escritorio",
     "pathRelay": "Relé de la ruta activa",
     "popout": "Abrir en otra pestaña",
+    "primaryDisplay": "Principal",
     "received": "Recibido",
     "release": "Soltar control",
     "resolution": "Resolución de captura",
@@ -5264,6 +5268,7 @@
     "upload": "Subida",
     "video": "Vídeo",
     "visibility": "Cualquier persona con acceso a este equipo puede ver este escritorio.",
+    "waitingForDisplay": "Esperando una pantalla…",
     "watching": "Solo ver"
   },
   "remoteDevices": {

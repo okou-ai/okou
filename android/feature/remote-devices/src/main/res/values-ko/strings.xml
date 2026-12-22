@@ -143,6 +143,11 @@
     <string name="computer_viewer_end_body">이 터미널을 사용하는 모든 사용자의 실행 중인 명령이 중지됩니다.</string>
     <string name="computer_viewer_shell">터미널 %1$d</string>
     <string name="computer_viewer_missing">이 터미널을 사용할 수 없습니다.</string>
+    <string name="computer_viewer_displays">디스플레이</string>
+    <string name="computer_viewer_display">디스플레이 %1$d\n%2$d × %3$d</string>
+    <string name="computer_viewer_display_primary">디스플레이 %1$d · 기본\n%2$d × %3$d</string>
+    <string name="computer_viewer_display_removed">디스플레이 연결이 끊어졌습니다. 다른 디스플레이를 선택하세요.</string>
+    <string name="computer_viewer_display_waiting">디스플레이 연결 대기 중…</string>
     <string name="computer_viewer_fullscreen">전체 화면</string>
     <string name="computer_viewer_exit_fullscreen">전체 화면 종료</string>
     <string name="computer_viewer_fit">화면에 맞추기</string>

@@ -12,7 +12,8 @@ struct ComputerTunnel: Sendable {
   enum Viewer: Sendable {
     case desktop(
       display: @Sendable (DesktopFormat, Data, Bool) async throws -> Void,
-      connected: @Sendable (DesktopFormat, ComputerChannel) async throws -> Void)
+      connected: @Sendable (DesktopFormat, ComputerChannel) async throws -> ComputerDesktopInput,
+      configure: @Sendable (ComputerDisplays) async throws -> ComputerDesktopInput.DisplayChange)
     case terminal(@Sendable (ComputerChannel) async throws -> Void)
 
     var operation: ComputerChannel.Operation {
@@ -71,24 +72,54 @@ struct ComputerTunnel: Sendable {
     try Task.checkCancellation()
     let grant = try await authorize(welcome.sessionId)
     try Task.checkCancellation()
+    let switching = welcome.screenFeatures?.contains("displaySwitch") == true
     let channel = try await handshake(abort: close) {
       let channel = try await ComputerChannel(connection.openBi())
-      try await channel.open(grant, operation: viewer.operation)
+      try await channel.open(grant, operation: viewer.operation, displaySwitch: switching)
       return channel
     }
     switch viewer {
     case .terminal(let connected):
       try await connected(channel)
-    case .desktop(let display, let connected):
-      let format = try await startVideo(channel, welcome: welcome, close: close, display: display)
-      try await connected(format, channel)
+    case .desktop(let display, let connected, let configure):
+      let format = try await startVideo(channel, welcome: welcome, close: close)
+      let desktop = try await connected(format, channel)
+      var needsCatalog = switching
+      var first = true
+      while true {
+        let read: @Sendable () async throws -> ComputerDisplays? = { [first, needsCatalog] in
+          try await channel.receivePicture(
+            first: first, displaySwitch: switching,
+            display: { bytes, key in
+              guard !needsCatalog else { throw ComputerConnectionFailure.invalidVideo }
+              try await display(format, bytes, key)
+            },
+            acknowledge: { await desktop.acknowledge() })
+        }
+        // Bound setup and the first picture. A missing monitor can stay paused indefinitely.
+        let next: ComputerDisplays?
+        if first {
+          next = try await handshake(abort: close, perform: read)
+        } else {
+          next = try await read()
+        }
+        if let next {
+          needsCatalog = false
+          switch try await configure(next) {
+          case .unchanged: break
+          case .paused: first = false
+          case .start: first = true
+          }
+        } else {
+          first = false
+        }
+      }
     }
   }
 
   private func startVideo(
     _ channel: ComputerChannel, welcome: ComputerChannel.Welcome,
-    close: @escaping @Sendable () -> Void,
-    display: @escaping @Sendable (DesktopFormat, Data, Bool) async throws -> Void
+    close: @escaping @Sendable () -> Void
   ) async throws -> DesktopFormat {
     // Linux can show a system screen-sharing consent dialog during capture setup.
     let format: DesktopFormat
@@ -96,12 +127,6 @@ struct ComputerTunnel: Sendable {
       format = try await handshake(seconds: 90, abort: close) {
         try await channel.negotiate(
           pixelScroll: welcome.screenFeatures?.contains("pixelScroll") == true)
-      }
-      try await handshake(abort: close) {
-        try await channel.receivePicture(
-          first: true,
-          display: { try await display(format, $0, $1) },
-          acknowledge: { try await channel.write(Data([0])) })
       }
     } catch {
       try Task.checkCancellation()

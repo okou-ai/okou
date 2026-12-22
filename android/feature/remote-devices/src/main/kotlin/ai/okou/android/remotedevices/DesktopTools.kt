@@ -20,6 +20,7 @@ import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -34,6 +35,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 private enum class DesktopTool(@StringRes val label: Int) {
+    Displays(R.string.computer_viewer_displays),
     Resolution(R.string.computer_resolution),
     Statistics(R.string.computer_stats),
     Clipboard(R.string.computer_clipboard),
@@ -45,10 +47,12 @@ internal fun ViewerMenu(
     session: DesktopSession?,
     onResolution: (CaptureLimit) -> Unit,
 ) {
-    val input = session?.input?.collectAsStateWithLifecycle()?.value
+    val target = session?.targets?.state?.collectAsStateWithLifecycle()?.value
+    val input = target?.input
     val owner = input?.control?.collectAsStateWithLifecycle()?.value
     val clipboard = session?.clipboard?.exchange?.collectAsStateWithLifecycle()?.value
-    val available = input != null
+    val displays = target?.takeIf { it.catalog?.showChoices == true }
+    val available = input != null || displays != null
     if (switch == null && !available) return
     var panel by remember(session) { mutableStateOf<DesktopTool?>(null) }
     Box {
@@ -57,6 +61,8 @@ internal fun ViewerMenu(
                 val items = buildList {
                     if (available) {
                         for (tool in DesktopTool.entries) {
+                            if (tool == DesktopTool.Displays && displays == null) continue
+                            if (tool != DesktopTool.Displays && input == null) continue
                             if (
                                 tool == DesktopTool.Clipboard &&
                                     (clipboard == null || owner == null)
@@ -91,10 +97,16 @@ internal fun ViewerMenu(
             )
         }
     }
-    if (session == null || input == null) return
+    if (session == null) return
     val tool = panel ?: return
     val dismiss: () -> Unit = { panel = null }
     when (tool) {
+        DesktopTool.Displays ->
+            if (displays != null) {
+                DisplaySheet(displays, session.targets, dismiss)
+            } else {
+                SideEffect(dismiss)
+            }
         DesktopTool.Resolution -> {
             val supported by session.supported.collectAsStateWithLifecycle()
             ResolutionSheet(session.limit, supported, dismiss) { limit ->
@@ -122,6 +134,40 @@ internal fun ViewerMenu(
                         session.clipboard.exchange.value === clipboard
                 }
             }
+    }
+}
+
+@Composable
+internal fun FullscreenDisplays(target: DesktopTarget, targets: DesktopTargets) {
+    var open by remember { mutableStateOf(false) }
+    ViewerIcon(R.drawable.ic_desktop_windows, R.string.computer_viewer_displays, { open = true })
+    if (open) DisplaySheet(target, targets) { open = false }
+}
+
+@Composable
+private fun DisplaySheet(target: DesktopTarget, targets: DesktopTargets, dismiss: () -> Unit) {
+    SettingsSheet(
+        title = stringResource(R.string.computer_viewer_displays),
+        onDismiss = dismiss,
+        secure = true,
+        actions = { MetricActions(dismiss) },
+    ) {
+        Column(Modifier.selectableGroup()) {
+            for (display in target.catalog?.displays.orEmpty()) {
+                val label =
+                    stringResource(
+                        if (display.primary) R.string.computer_viewer_display_primary
+                        else R.string.computer_viewer_display,
+                        display.id,
+                        display.width,
+                        display.height,
+                    )
+                OkouFieldRadio(label, display.id == target.selected, true) {
+                    dismiss()
+                    targets.select(display.id)
+                }
+            }
+        }
     }
 }
 

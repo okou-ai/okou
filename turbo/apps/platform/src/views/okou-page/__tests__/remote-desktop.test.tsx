@@ -17,7 +17,11 @@ import {
 } from "@okouai/core/node-tunnel/__tests__/test-node";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { expect, test, vi } from "vitest";
-import { click, setupPage } from "../../../__tests__/page-helper.ts";
+import {
+  click,
+  queryAllByRoleFast,
+  setupPage,
+} from "../../../__tests__/page-helper.ts";
 import { mockMonotonicNow, mockNow, now } from "../../../lib/time.ts";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
 
@@ -314,6 +318,246 @@ test("an authorized desktop keeps the browser cursor visible and takes keyboard 
   expect(display).not.toHaveFocus();
 });
 
+async function switchingDesktop(shared: boolean) {
+  context.mocks.browser.secureContext();
+  const connectionId = crypto.randomUUID();
+  mockDevice(connectionId, shared);
+  const connection =
+    context.mocks.deferred<Awaited<ReturnType<typeof quicPeer>>>();
+  arrangeDesktop(
+    undefined,
+    async (stream) => {
+      const peer = await quicPeer(stream);
+      if (!connection.settled()) {
+        connection.resolve(peer);
+      }
+      return undefined;
+    },
+    ["displaySwitch"],
+  );
+  await setupPage({
+    context,
+    path: `/connectors?scope=remote-control&desktop=${connectionId}`,
+  });
+  const { send, receive } = await connection.promise;
+  await send(Buffer.from("OKS2"));
+  await expect(receive()).resolves.toStrictEqual(Buffer.of(33));
+  await send(Buffer.of(0, 8, 0, 8, 1, 0));
+  await expect(receive()).resolves.toStrictEqual(Buffer.alloc(4));
+  async function catalog(
+    epoch: number,
+    selection: number,
+    active: number,
+    two: boolean,
+  ) {
+    const primary = [0, 0, 0, 1, 0, 8, 0, 8, 1];
+    const other = [0, 0, 0, 2, 0, 16, 0, 8, 0];
+    await send(
+      Buffer.of(
+        4,
+        0,
+        0,
+        0,
+        two ? 34 : 25,
+        0,
+        0,
+        0,
+        epoch,
+        0,
+        0,
+        0,
+        selection,
+        0,
+        0,
+        0,
+        active,
+        0,
+        active * 8,
+        0,
+        active ? 8 : 0,
+        ...primary,
+        ...(two ? other : []),
+      ),
+    );
+  }
+  async function ready(epoch: number) {
+    await expect(receive()).resolves.toStrictEqual(
+      Buffer.of(6, 0, 0, 0, epoch),
+    );
+  }
+  async function paint() {
+    await send(Buffer.of(1, 0, 0, 0, 4, 0, 0, 1, 101));
+    await expect(receive()).resolves.toStrictEqual(Buffer.of(0));
+  }
+  async function draw(epoch: number) {
+    await ready(epoch);
+    await paint();
+  }
+  return { receive, send, catalog, ready, paint, draw };
+}
+
+async function controlledCanvas() {
+  const display = await screen.findByRole("application");
+  await waitFor(() => {
+    expect(display).toHaveAttribute("tabindex", "0");
+  });
+  mockPointerTarget(display);
+  return display;
+}
+
+function mockPointerTarget(display: HTMLElement) {
+  vi.spyOn(display, "getBoundingClientRect").mockReturnValue(
+    new DOMRect(0, 0, 8, 8),
+  );
+  Object.defineProperty(display, "setPointerCapture", {
+    value: vi.fn<(id: number) => void>(),
+    configurable: true,
+  });
+}
+
+test("the latest display stays selected and waits for paint before accepting input", async () => {
+  const { receive, send, catalog, ready, paint, draw } =
+    await switchingDesktop(false);
+  await catalog(1, 0, 1, true);
+  await draw(1);
+  await controlledCanvas();
+
+  const picker = () => {
+    click(screen.getByLabelText("Capture resolution"));
+    return screen.findByRole("menu");
+  };
+  click(within(await picker()).getByText("Display 2"));
+  await expect(receive()).resolves.toStrictEqual(Buffer.of(4, 0, 0, 0, 2));
+  click(within(await picker()).getByText("Display 2"));
+  click(within(await picker()).getByText("Display 1"));
+  await expect(receive()).resolves.toStrictEqual(Buffer.of(4, 0, 0, 0, 1));
+
+  await catalog(2, 1, 2, true);
+  // A probe on the same stream confirms that the intermediate reply was processed.
+  await send(Buffer.alloc(5));
+  await expect(receive()).resolves.toStrictEqual(Buffer.of(0));
+  const menu = await picker();
+  const first = queryAllByRoleFast("menuitemradio", menu).find((row) => {
+    return row.textContent.includes("Display 1");
+  });
+  expect(first).toBeChecked();
+  fireEvent.keyDown(menu, { key: "Escape" });
+  await catalog(3, 2, 1, true);
+  await ready(3);
+  const canvas = await screen.findByRole("application");
+  expect(screen.getByText("Connecting to the desktop…")).toBeVisible();
+  expect(canvas).not.toHaveAttribute("tabindex", "0");
+  mockPointerTarget(canvas);
+  fireEvent.pointerDown(canvas, {
+    isPrimary: true,
+    pointerId: 1,
+    pointerType: "mouse",
+    buttons: 1,
+    clientX: 2,
+    clientY: 3,
+  });
+  // The next packet must be the picture ACK, without a preceding pointer command.
+  await paint();
+  await expect(controlledCanvas()).resolves.toBe(canvas);
+  expect(screen.queryByText("Connecting to the desktop…")).toBeNull();
+});
+
+test("moving a display releases held input and ignores the old drag and key repeats", async () => {
+  const { receive, catalog, draw } = await switchingDesktop(false);
+  await catalog(1, 0, 1, true);
+  await draw(1);
+  const first = await controlledCanvas();
+  const pointer = {
+    isPrimary: true,
+    pointerId: 1,
+    pointerType: "mouse",
+    clientX: 2,
+    clientY: 3,
+  };
+  const key = { code: "KeyX", key: "x" };
+  fireEvent.pointerDown(first, { ...pointer, buttons: 1 });
+  fireEvent.keyDown(first, key);
+  await expect(receive()).resolves.toStrictEqual(Buffer.of(3, 1, 0, 2, 0, 3));
+  await expect(receive()).resolves.toStrictEqual(Buffer.of(2, 1, 0, 0, 0, 120));
+
+  // The host changed the mapping while the physical button and key stayed down.
+  await catalog(2, 0, 1, true);
+  await expect(receive()).resolves.toStrictEqual(Buffer.of(2, 0, 0, 0, 0, 120));
+  await expect(receive()).resolves.toStrictEqual(Buffer.of(3, 0, 0, 2, 0, 3));
+  await draw(2);
+  const next = await controlledCanvas();
+  expect(next).not.toBe(first);
+  fireEvent.pointerMove(next, { ...pointer, clientX: 4, buttons: 1 });
+  fireEvent.keyDown(next, { ...key, repeat: true });
+  fireEvent.pointerUp(next, { ...pointer, clientX: 4, buttons: 0 });
+  fireEvent.keyUp(next, key);
+
+  // Only a fresh press may reach the replacement capture.
+  fireEvent.pointerDown(next, { ...pointer, clientX: 6, buttons: 1 });
+  fireEvent.pointerUp(next, { ...pointer, clientX: 6, buttons: 0 });
+  fireEvent.keyDown(next, key);
+  fireEvent.keyDown(next, { ...key, repeat: true });
+  fireEvent.keyUp(next, key);
+  await expect(receive()).resolves.toStrictEqual(Buffer.of(3, 1, 0, 6, 0, 3));
+  await expect(receive()).resolves.toStrictEqual(Buffer.of(3, 0, 0, 6, 0, 3));
+  await expect(receive()).resolves.toStrictEqual(Buffer.of(2, 1, 0, 0, 0, 120));
+  await expect(receive()).resolves.toStrictEqual(Buffer.of(2, 1, 0, 0, 0, 120));
+  await expect(receive()).resolves.toStrictEqual(Buffer.of(2, 0, 0, 0, 0, 120));
+});
+
+test.each([false, true])(
+  "a desktop can hotplug, switch and recover without restoring control or reconnecting (shared %s)",
+  async (shared) => {
+    const { receive, catalog, draw } = await switchingDesktop(shared);
+    click(await screen.findByLabelText("Remote input"));
+    await catalog(1, 0, 1, false);
+    await draw(1);
+    const initial = await screen.findByRole("application");
+    click(screen.getByLabelText("Capture resolution"));
+    const choices = within(await screen.findByRole("menu"));
+    expect(choices.queryByText("Displays")).toBeNull();
+    await catalog(1, 0, 1, true);
+    click(await choices.findByText("Display 2"));
+    await expect(receive()).resolves.toStrictEqual(Buffer.of(4, 0, 0, 0, 2));
+    expect(initial).not.toBeInTheDocument();
+    await catalog(2, 1, 2, true);
+    await draw(2);
+    await expect(screen.findByRole("application")).resolves.toHaveAttribute(
+      "width",
+      "16",
+    );
+    // Ask for the previous display, then change our mind before it arrives.
+    // Only the latest mapping may receive READY, even when returning to display 2.
+    click(screen.getByLabelText("Capture resolution"));
+    click(await screen.findByText("Display 1"));
+    await expect(receive()).resolves.toStrictEqual(Buffer.of(4, 0, 0, 0, 1));
+    click(screen.getByLabelText("Capture resolution"));
+    click(await screen.findByText("Display 2"));
+    await expect(receive()).resolves.toStrictEqual(Buffer.of(4, 0, 0, 0, 2));
+    await catalog(3, 2, 1, true);
+    await catalog(4, 3, 2, true);
+    await draw(4);
+    await catalog(5, 3, 0, false);
+    await expect(
+      screen.findByText("Display disconnected. Choose another display."),
+    ).resolves.toBeVisible();
+    expect(screen.queryByRole("application")).toBeNull();
+    click(screen.getByLabelText("Capture resolution"));
+    click(await screen.findByText("Display 1"));
+    await expect(receive()).resolves.toStrictEqual(Buffer.of(4, 0, 0, 0, 1));
+    await catalog(6, 4, 1, false);
+    await draw(6);
+    await expect(screen.findByRole("application")).resolves.toHaveAttribute(
+      "width",
+      "8",
+    );
+    expect(screen.getByLabelText("Remote input")).toHaveAttribute(
+      "aria-pressed",
+      "false",
+    );
+  },
+);
+
 test("changing the capture limit opens a new desktop without taking control", async () => {
   const requests: number[] = [];
   context.mocks.browser.secureContext();
@@ -459,9 +703,7 @@ async function inputPeer(features: string[]) {
     path: `/connectors?scope=remote-control&desktop=${crypto.randomUUID()}`,
   });
   const display = await screen.findByRole("application");
-  vi.spyOn(display, "getBoundingClientRect").mockReturnValue(
-    new DOMRect(0, 0, 8, 8),
-  );
+  mockPointerTarget(display);
   await waitFor(() => {
     expect(feedback).toHaveLength(3);
   });
@@ -471,10 +713,6 @@ async function inputPeer(features: string[]) {
 
 test("queued motion keeps the newest point on each side of clicks and keys", async () => {
   const { display, feedback } = await inputPeer([]);
-  Object.defineProperty(display, "setPointerCapture", {
-    value: vi.fn<(id: number) => void>(),
-    configurable: true,
-  });
   const options = {
     isPrimary: true,
     pointerId: 1,
@@ -903,7 +1141,7 @@ test("opening the active desktop from the folder again preserves watch-only mode
   );
 });
 
-function mockDevice(connectionId: string) {
+function mockDevice(connectionId: string, shared = false) {
   context.mocks.api(remoteDevicesContract.list, ({ respond }) => {
     return respond(200, {
       devices: [
@@ -911,6 +1149,7 @@ function mockDevice(connectionId: string) {
           id: connectionId,
           displayName: "Build Mac",
           ownerAccess: true,
+          sharedWithMe: shared,
           serviceSessions: true,
           supportsTunnelV3: true,
           accessAllowed: false,

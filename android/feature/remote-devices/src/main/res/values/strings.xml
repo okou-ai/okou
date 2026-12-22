@@ -151,6 +151,11 @@
     <string name="computer_viewer_end_body">Running commands will stop for everyone who uses this terminal.</string>
     <string name="computer_viewer_shell">Terminal %1$d</string>
     <string name="computer_viewer_missing">This terminal is unavailable.</string>
+    <string name="computer_viewer_displays">Displays</string>
+    <string name="computer_viewer_display">Display %1$d\n%2$d × %3$d</string>
+    <string name="computer_viewer_display_primary">Display %1$d · Primary\n%2$d × %3$d</string>
+    <string name="computer_viewer_display_removed">Display disconnected. Choose another display.</string>
+    <string name="computer_viewer_display_waiting">Waiting for a display…</string>
     <string name="computer_viewer_fullscreen">Fullscreen</string>
     <string name="computer_viewer_exit_fullscreen">Exit fullscreen</string>
     <string name="computer_viewer_fit">Fit to screen</string>

@@ -24,12 +24,13 @@ internal data class DisplaySpec(val width: Int, val height: Int, val codec: Int)
 internal suspend fun ComputerStream.negotiateDesktop(
     codecs: Int,
     limit: CaptureLimit = CaptureLimit.FullHd,
+    displaySwitch: Boolean = false,
 ): DisplaySpec {
     handshake {
         if (codecs == 0 || !read(4).contentEquals("OKS2".encodeToByteArray())) {
             throw SessionException(ViewerFailure.Unsupported)
         }
-        write(byteArrayOf((codecs or limit.bits).toByte()))
+        write(byteArrayOf((codecs or limit.bits or (if (displaySwitch) 32 else 0)).toByte()))
     }
     // The host allows 90 seconds for capture setup, including the Wayland consent dialog.
     val header = ByteBuffer.wrap(handshake(timeoutMillis = 90_000) { read(6) })
@@ -42,9 +43,57 @@ internal suspend fun ComputerStream.negotiateDesktop(
     return DisplaySpec(width, height, codec)
 }
 
-internal class VideoFrame(val key: Boolean, val bytes: ByteArray)
+internal sealed interface DesktopPacket
 
-internal suspend fun ComputerStream.readVideoFrame(acknowledge: suspend () -> Unit): VideoFrame {
+internal class VideoFrame(val key: Boolean, val bytes: ByteArray) : DesktopPacket
+
+internal data class RemoteDisplay(
+    val id: Int,
+    val width: Int,
+    val height: Int,
+    val primary: Boolean,
+)
+
+internal data class DisplayCatalog(
+    val epoch: Int,
+    val selection: Int,
+    val active: Int,
+    val width: Int,
+    val height: Int,
+    val displays: List<RemoteDisplay>,
+) : DesktopPacket {
+    val showChoices: Boolean
+        get() = displays.size > 1 || (active == 0 && displays.isNotEmpty())
+}
+
+private fun ByteBuffer.dimension() = short.toInt() and 0xffff
+
+private fun readDisplays(bytes: ByteArray): DisplayCatalog =
+    with(ByteBuffer.wrap(bytes)) {
+        val epoch = int
+        val selection = int
+        val active = int
+        val width = dimension()
+        val height = dimension()
+        val displays =
+            List(remaining() / 9) {
+                val id = int
+                val w = dimension()
+                val h = dimension()
+                val primary = get().toInt()
+                require(id > 0 && w > 0 && h > 0 && primary in 0..1)
+                RemoteDisplay(id, w, h, primary == 1)
+            }
+        require(epoch > 0 && selection >= 0 && displays.distinctBy { it.id }.size == displays.size)
+        if (active == 0) require(width == 0 && height == 0)
+        else require(width in 1..3840 && height in 1..2160 && displays.any { it.id == active })
+        DisplayCatalog(epoch, selection, active, width, height, displays)
+    }
+
+internal suspend fun ComputerStream.readDesktopPacket(
+    displaySwitch: Boolean,
+    acknowledge: suspend () -> Unit,
+): DesktopPacket {
     while (true) {
         val header = ByteBuffer.wrap(read(5))
         val kind = header.get().toInt()
@@ -52,6 +101,8 @@ internal suspend fun ComputerStream.readVideoFrame(acknowledge: suspend () -> Un
         when {
             kind == 0 && length == 0 -> acknowledge()
             kind == 3 && length in 1..65536 -> read(length)
+            kind == 4 && displaySwitch && length in 16..(16 + 64 * 9) && (length - 16) % 9 == 0 ->
+                return readDisplays(read(length))
             (kind == 1 || kind == 2) && length in 1..(16 * 1024 * 1024) ->
                 return VideoFrame(kind == 1, read(length))
             else -> throw SessionException(ViewerFailure.Unsupported)
@@ -62,8 +113,28 @@ internal suspend fun ComputerStream.readVideoFrame(acknowledge: suspend () -> Un
 /**
  * Transitions (clicks, keystrokes) are complete units. Video acknowledgements bypass input gating.
  */
-internal class DesktopInput(private val display: DisplaySpec, private val pixelScroll: Boolean) {
-    private class Packet(var bytes: ByteArray, val control: Any?) {
+internal class DesktopInput
+private constructor(
+    private val display: DisplaySpec,
+    private val pixelScroll: Boolean,
+    private val outgoing: Outgoing,
+) {
+    constructor(
+        display: DisplaySpec,
+        pixelScroll: Boolean,
+    ) : this(display, pixelScroll, Outgoing())
+
+    // The writer and all per-display input handlers share the motion slot.
+    private class Outgoing {
+        val packets = Channel<Packet>(128)
+        var lastMotion: Packet? = null
+    }
+
+    private class Packet(
+        var bytes: ByteArray,
+        val control: Any?,
+        val source: DesktopInput? = null,
+    ) {
         // Only adjacent unsent moves or pixel scrolls can share a packet. Keep
         // the latest position, and split scrolls if either sum exceeds i16.
         fun mergeMotion(next: ByteArray): Boolean {
@@ -85,21 +156,43 @@ internal class DesktopInput(private val display: DisplaySpec, private val pixelS
         }
     }
 
-    private val outgoing = Channel<Packet>(128)
-    private var lastMotion: Packet? = null
+    private var retired = false
     // A new control period must never authorize input queued by its predecessor.
     private val mutableControl = MutableStateFlow<Any?>(Any())
     val control = mutableControl.asStateFlow()
     private var x = display.width / 2
     private var y = display.height / 2
 
+    // Keep a single ordered stream writer across decoder changes. Old gestures
+    // and queued packets retain the retired input and can never target its successor.
+    @Synchronized
+    fun retire() {
+        retired = true
+        mutableControl.value = null
+    }
+
+    fun forDisplay(spec: DisplaySpec, controlling: Boolean): DesktopInput =
+        DesktopInput(spec, pixelScroll, outgoing).also { it.setControl(controlling) }
+
+    fun selectDisplay(id: Int) {
+        val packet = Packet(ByteBuffer.allocate(5).put(4).putInt(id).array(), null)
+        if (!offer(packet)) outgoing.packets.close(SessionException(ViewerFailure.Disconnected))
+    }
+
+    suspend fun ready(epoch: Int) {
+        val packet = Packet(ByteBuffer.allocate(5).put(6).putInt(epoch).array(), null)
+        if (!offer(packet)) outgoing.packets.send(packet)
+    }
+
+    @Synchronized
     fun setControl(enabled: Boolean) {
+        if (retired) return
         mutableControl.value = if (enabled) control.value ?: Any() else null
     }
 
     private fun offer(packet: Packet, motion: Boolean = false): Boolean =
         synchronized(outgoing) {
-            val last = lastMotion
+            val last = outgoing.lastMotion
             if (
                 motion &&
                     last != null &&
@@ -108,29 +201,30 @@ internal class DesktopInput(private val display: DisplaySpec, private val pixelS
             ) {
                 return true
             }
-            lastMotion = if (motion) packet else null
-            outgoing.trySend(packet).isSuccess
+            outgoing.lastMotion = if (motion) packet else null
+            outgoing.packets.trySend(packet).isSuccess
         }
 
     private fun submit(data: ByteArray, motion: Boolean = false) {
         val owner = control.value ?: return
-        if (!offer(Packet(data, owner), motion)) {
-            outgoing.close(SessionException(ViewerFailure.Disconnected))
+        if (!offer(Packet(data, owner, this), motion)) {
+            outgoing.packets.close(SessionException(ViewerFailure.Disconnected))
         }
     }
 
     suspend fun acknowledge() {
         val ack = Packet(byteArrayOf(0), null)
-        if (!offer(ack)) outgoing.send(ack)
+        if (!offer(ack)) outgoing.packets.send(ack)
     }
 
     suspend fun writeNext(stream: ComputerStream) {
-        val packet = outgoing.receive()
+        val packet = outgoing.packets.receive()
         // Freeze the bytes before handing them to the suspending writer.
         synchronized(outgoing) {
-            if (lastMotion === packet) lastMotion = null
+            if (outgoing.lastMotion === packet) outgoing.lastMotion = null
         }
-        if (packet.control == null || packet.control === control.value) stream.write(packet.bytes)
+        if (packet.control == null || packet.control === packet.source?.control?.value)
+            stream.write(packet.bytes)
     }
 
     private fun position(px: Int, py: Int) {

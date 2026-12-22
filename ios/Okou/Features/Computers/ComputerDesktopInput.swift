@@ -1,11 +1,17 @@
 import Foundation
+import Observation
 
 /// Main-actor input events and frame acknowledgements share one ordered writer.
 /// Only adjacent unsent motion may be combined across a slow network write.
-@MainActor
+@MainActor @Observable
 final class ComputerDesktopInput {
+  enum DisplayChange: Sendable {
+    case unchanged, paused, start
+  }
+
   private enum Packet {
     case acknowledgement
+    case command(Data)
     case release(Data)
     case input(Data)
     case move(Data)
@@ -14,7 +20,7 @@ final class ComputerDesktopInput {
     var bytes: Data {
       switch self {
       case .acknowledgement: return Data([0])
-      case .release(let data), .input(let data), .move(let data): return data
+      case .command(let data), .release(let data), .input(let data), .move(let data): return data
       case .scroll(let position, let dx, let dy):
         var result = Data([5]) + position
         result.appendInteger(Int16(dx))
@@ -24,16 +30,25 @@ final class ComputerDesktopInput {
     }
   }
 
-  private let format: DesktopFormat
+  private var format: DesktopFormat
+  private(set) var displays: ComputerDisplays?
+  private var pending: (id: Int, selection: Int)?
+  private(set) var hasVideo = false
+  var awaitingSelection: Bool { pending != nil }
+  var selected: ComputerDisplays.Monitor? {
+    guard let pending else { return displays?.current }
+    return displays?.displays.first { $0.id == pending.id }
+  }
+
   private let write: @Sendable (Data) async throws -> Void
   private let disconnected: () -> Void
-  private var queue: [Packet] = []
-  private var sending: Task<Void, Never>?
+  @ObservationIgnored private var queue: [Packet] = []
+  @ObservationIgnored private var sending: Task<Void, Never>?
   private var closed = false
-  private var dragging = false
-  private var remainder = CGSize.zero
+  @ObservationIgnored private var dragging = false
+  @ObservationIgnored private var remainder = CGSize.zero
   private(set) var controlling: Bool
-  private(set) var position = CGPoint(x: 0.5, y: 0.5)
+  @ObservationIgnored private(set) var position = CGPoint(x: 0.5, y: 0.5)
 
   init(
     format: DesktopFormat, watching: Bool,
@@ -47,18 +62,67 @@ final class ComputerDesktopInput {
 
   func control(_ enabled: Bool) {
     guard !closed, enabled != controlling else { return }
+    if enabled && displays != nil && !hasVideo { return }
     controlling = enabled
     if !enabled {
       // Never replay input from an earlier control period, even on a quick resume.
       queue.removeAll {
         switch $0 {
-        case .acknowledgement, .release: false
+        case .acknowledgement, .release, .command: false
         default: true
         }
       }
       endDrag()
       remainder = .zero
     }
+  }
+
+  private func command(_ kind: UInt8, _ value: Int) {
+    var bytes = Data([kind])
+    bytes.appendInteger(UInt32(value))
+    enqueue(.command(bytes))
+  }
+
+  func select(_ id: Int) -> Bool {
+    guard let displays, id != selected?.id, displays.displays.contains(where: { $0.id == id })
+    else { return false }
+    control(false)
+    hasVideo = false
+    pending = (id, (pending?.selection ?? displays.selection) + 1)
+    command(4, id)
+    return true
+  }
+
+  /// The menu follows the latest request. Only its reply can replace the capture.
+  func configure(_ next: ComputerDisplays) throws -> DisplayChange {
+    let selection = pending?.selection ?? displays?.selection ?? 0
+    guard next.selection <= selection else { throw ComputerConnectionFailure.invalidVideo }
+    if next.selection < selection { return .unchanged }
+    if let old = displays, old.epoch == next.epoch {
+      guard old.active == next.active, old.width == next.width, old.height == next.height,
+        old.selection == next.selection
+      else { throw ComputerConnectionFailure.invalidVideo }
+      displays = next
+      return .unchanged
+    }
+    control(false)
+    hasVideo = false
+    pending = nil
+    displays = next
+    guard next.active != 0 else { return .paused }
+    position = CGPoint(x: 0.5, y: 0.5)
+    format = DesktopFormat(
+      width: next.width, height: next.height, codec: format.codec,
+      pixelScroll: format.pixelScroll)
+    command(6, next.epoch)
+    return .start
+  }
+
+  func present(control enabled: Bool) -> Bool {
+    guard !closed, !hasVideo, pending == nil, displays?.active != 0 else { return false }
+    hasVideo = true
+    control(enabled)
+    return true
   }
 
   func close() {

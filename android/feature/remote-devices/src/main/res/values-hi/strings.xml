@@ -146,6 +146,11 @@
     <string name="computer_viewer_end_body">इस टर्मिनल के सभी उपयोगकर्ताओं के लिए चल रहे कमांड रुक जाएंगे।</string>
     <string name="computer_viewer_shell">टर्मिनल %1$d</string>
     <string name="computer_viewer_missing">यह टर्मिनल उपलब्ध नहीं है।</string>
+    <string name="computer_viewer_displays">डिस्प्ले</string>
+    <string name="computer_viewer_display">डिस्प्ले %1$d\n%2$d × %3$d</string>
+    <string name="computer_viewer_display_primary">डिस्प्ले %1$d · मुख्य\n%2$d × %3$d</string>
+    <string name="computer_viewer_display_removed">डिस्प्ले डिसकनेक्ट हो गया है। कोई दूसरा डिस्प्ले चुनें।</string>
+    <string name="computer_viewer_display_waiting">डिस्प्ले कनेक्ट होने की प्रतीक्षा है…</string>
     <string name="computer_viewer_fullscreen">फ़ुल स्क्रीन</string>
     <string name="computer_viewer_exit_fullscreen">फ़ुल स्क्रीन से बाहर निकलें</string>
     <string name="computer_viewer_fit">स्क्रीन के हिसाब से फ़िट करें</string>

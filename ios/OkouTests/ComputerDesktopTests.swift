@@ -83,7 +83,8 @@ final class ComputerDesktopTests: XCTestCase {
     let peer = DesktopPeer(response(#"{"type":"opened"}"#) + response(first))
     let channel = peer.channel
     try await channel.open(
-      Data("{\"id\":\"\(UUID())\",\"ticket\":\"terminal-only\"}".utf8), operation: .terminal)
+      Data("{\"id\":\"\(UUID())\",\"ticket\":\"terminal-only\"}".utf8), operation: .terminal,
+      displaySwitch: true)
     let message = try await channel.message()
     XCTAssertEqual(message, Data(first.utf8))
     let sent = await peer.received
@@ -112,6 +113,86 @@ final class ComputerDesktopTests: XCTestCase {
     XCTAssertEqual(request["target"] as? String, "svc:control")
     XCTAssertEqual(request["authorization"] as? [String: String], ["ticket": "one-use"])
     XCTAssertEqual(Data(sent.dropFirst(4 + length)), Data([11, 0, 0, 0, 0]))
+  }
+
+  private func displays(epoch: UInt8, selection: UInt8, active: UInt8) -> Data {
+    let size: [UInt8] = active == 0 ? [0, 0, 0, 0] : [1, 64, 0, 180]
+    let primary: [UInt8] = [0, 0, 0, 1, 1, 64, 0, 180, 1]
+    let secondary: [UInt8] = [0, 0, 0, 2, 0, 180, 1, 64, 0]
+    let header: [UInt8] = [0, 0, 0, epoch, 0, 0, 0, selection, 0, 0, 0, active]
+    return Data(header + size + primary + (active == 0 ? [] : secondary))
+  }
+
+  func testNegotiatedDisplayPacketsAreBoundedAndNeverConsumeFrameCredits() async throws {
+    let catalog = displays(epoch: 1, selection: 0, active: 1)
+    let packet = Data([4, 0, 0, 0, UInt8(catalog.count)]) + catalog
+    let peer = DesktopPeer(response(#"{"type":"opened"}"#) + Data("OKS2".utf8) + packet)
+    let channel = peer.channel
+    try await channel.open(
+      Data("{\"id\":\"\(UUID())\",\"ticket\":\"one-use\"}".utf8), operation: .desktop,
+      displaySwitch: true)
+    let sent = await peer.received
+    XCTAssertEqual(sent.last, 0x2b)
+    let parsed = try await channel.receivePicture(
+      first: true, displaySwitch: true,
+      display: { _, _ in XCTFail("Unexpected frame") },
+      acknowledge: { XCTFail("Unexpected picture acknowledgement") })
+    XCTAssertEqual(parsed?.current?.id, 1)
+    XCTAssertEqual(parsed?.displays.count, 2)
+    XCTAssertThrowsError(try ComputerDisplays(displays(epoch: 2, selection: 0, active: 3)))
+    XCTAssertThrowsError(try ComputerDisplays(catalog.dropLast()))
+    do {
+      try await DesktopPeer(packet).channel.receivePicture(
+        first: true, display: { _, _ in }, acknowledge: {})
+      XCTFail("A legacy connection must reject display packets")
+    } catch ComputerConnectionFailure.invalidVideo {}
+  }
+
+  func testSwitchingFlushesInputAndWaitsForTheLastChoiceAfterUnplug() async throws {
+    let peer = DesktopPeer()
+    let desktop = input(peer)
+    let initial = try ComputerDisplays(displays(epoch: 1, selection: 0, active: 1))
+    XCTAssertEqual(try desktop.configure(initial), .start)
+    XCTAssertTrue(desktop.present(control: true))
+    XCTAssertEqual(try desktop.configure(initial), .unchanged)
+    XCTAssertTrue(desktop.controlling)
+    desktop.key("Enter")
+    XCTAssertTrue(desktop.select(2))
+    XCTAssertEqual(desktop.selected?.id, 2)
+    XCTAssertFalse(desktop.select(2))
+    XCTAssertTrue(desktop.select(1))
+    XCTAssertEqual(
+      try desktop.configure(ComputerDisplays(displays(epoch: 2, selection: 1, active: 2))),
+      .unchanged)
+    XCTAssertEqual(desktop.selected?.id, 1)
+    XCTAssertFalse(desktop.present(control: true))
+    let paused = try ComputerDisplays(displays(epoch: 3, selection: 2, active: 0))
+    XCTAssertTrue(paused.showChoices)
+    XCTAssertEqual(try desktop.configure(paused), .paused)
+    XCTAssertNil(desktop.selected)
+    XCTAssertFalse(desktop.present(control: true))
+    XCTAssertFalse(desktop.select(2))
+    XCTAssertTrue(desktop.select(1))
+    XCTAssertEqual(desktop.selected?.id, 1)
+    XCTAssertEqual(
+      try desktop.configure(ComputerDisplays(displays(epoch: 4, selection: 3, active: 1))), .start)
+    XCTAssertFalse(desktop.hasVideo)
+    desktop.control(true)
+    XCTAssertFalse(desktop.controlling)
+    desktop.click(secondary: false)
+    XCTAssertTrue(desktop.present(control: false))
+    XCTAssertTrue(desktop.hasVideo)
+    XCTAssertFalse(desktop.controlling)
+    desktop.control(true)
+    desktop.move(to: CGPoint(x: 1, y: 1))
+    await desktop.flush()
+    let received = await peer.received
+    XCTAssertEqual(
+      received,
+      Data([
+        6, 0, 0, 0, 1, 4, 0, 0, 0, 2, 4, 0, 0, 0, 1, 4, 0, 0, 0, 1, 6, 0, 0, 0, 4,
+        3, 0, 1, 63, 0, 179
+      ]))
   }
 
   func testProbeIsAcknowledgedBeforeDisplayAndOnlyDecodedPicturesAreAcknowledged() async throws {

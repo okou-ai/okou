@@ -1,4 +1,5 @@
 import ChatData
+import CoreVideo
 import SwiftUI
 
 extension EnvironmentValues {
@@ -127,9 +128,11 @@ final class ComputerStream: Identifiable {
   private(set) weak var resources: RemoteDeviceResources?
   private(set) var frame = ComputerFrame()
   private(set) var viewport: ComputerViewport?
-  private(set) var hasVideo = false
+  var hasVideo: Bool { desktop?.hasVideo == true }
+  var displays: ComputerDisplays? { desktop?.displays }
+  var selectedDisplay: ComputerDisplays.Monitor? { desktop?.selected }
   var zoomed = false
-  private let decoder = ComputerVideoDecoder()
+  private var decoder = ComputerVideoDecoder()
   private let resume: String
   private let watching: Bool
   private var terminal: ComputerTerminal?
@@ -262,8 +265,9 @@ final class ComputerStream: Identifiable {
         try await self.display(format, data: data, key: key)
       },
       connected: { format, channel in
-        try await self.receive(format, channel: channel)
-      })
+        try await self.enable(format, write: channel.write)
+      },
+      configure: { try await self.configure($0) })
   }
 
   private func display(_ format: DesktopFormat, data: Data, key: Bool) async throws {
@@ -272,7 +276,21 @@ final class ComputerStream: Identifiable {
     guard !closed, let viewport, resources?.viewer.current === self else {
       throw CancellationError()
     }
+    guard desktop?.awaitingSelection != true else { return }
+    if let displays {
+      guard displays.active != 0, CVPixelBufferGetWidth(picture.image) == displays.width,
+        CVPixelBufferGetHeight(picture.image) == displays.height
+      else { throw ComputerConnectionFailure.invalidVideo }
+    }
     try viewport.display(picture, paused: pip.paused)
+  }
+
+  func didEnqueuePicture() {
+    guard !hasVideo, let desktop, let viewport else { return }
+    let control = frame.phase == "connecting" ? !watching : frame.canType
+    guard desktop.present(control: control) else { return }
+    viewport.input = desktop
+    update(ComputerFrame(phase: control ? "controlling" : "watching"))
   }
 
   private func enable(
@@ -281,23 +299,27 @@ final class ComputerStream: Identifiable {
     try Task.checkCancellation()
     guard let viewport, isActive(viewport) else { throw CancellationError() }
     let desktop = ComputerDesktopInput(
-      format: format, watching: watching, write: write,
+      format: format, watching: true, write: write,
       disconnected: { [weak self] in self?.update(ComputerFrame(phase: "disconnected")) })
     self.desktop = desktop
-    viewport.input = desktop
-    hasVideo = true
-    update(ComputerFrame(phase: watching ? "watching" : "controlling"))
     return desktop
   }
 
-  private func receive(_ format: DesktopFormat, channel: ComputerChannel) async throws {
-    let desktop = try enable(format, write: channel.write)
-    while !closed {
-      try await channel.receivePicture(
-        first: false,
-        display: { data, key in try await self.display(format, data: data, key: key) },
-        acknowledge: { await desktop.acknowledge() })
+  func selectDisplay(_ id: Int) {
+    guard !closed, let viewport, isActive(viewport), !pip.starting, !pip.retainsViewer,
+      desktop?.select(id) == true
+    else { return }
+    viewport.resetDisplay()
+  }
+
+  private func configure(_ next: ComputerDisplays) throws -> ComputerDesktopInput.DisplayChange {
+    guard !closed, let desktop else { throw CancellationError() }
+    let change = try desktop.configure(next)
+    if change != .unchanged {
+      viewport?.resetDisplay()
+      decoder = ComputerVideoDecoder()
     }
+    return change
   }
 
   #if DEBUG || STAGING
@@ -309,8 +331,8 @@ final class ComputerStream: Identifiable {
           guard let bytes = Data(base64Encoded: frame) else {
             throw ComputerConnectionFailure.invalidVideo
           }
-          try await display(format, data: bytes, key: true)
           if desktop == nil { _ = try enable(format, write: { _ in }) }
+          try await display(format, data: bytes, key: true)
           try await Task.sleep(for: .milliseconds(700))
         }
       }
@@ -333,7 +355,7 @@ final class ComputerStream: Identifiable {
       terminal.send(action, value)
       return
     }
-    guard let desktop else { return }
+    guard hasVideo, let desktop else { return }
     switch action {
     case "control":
       desktop.control(!desktop.controlling)

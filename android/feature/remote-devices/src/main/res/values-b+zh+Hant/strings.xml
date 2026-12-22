@@ -143,6 +143,11 @@
     <string name="computer_viewer_end_body">此終端機中執行的指令將停止，所有使用者都會受到影響。</string>
     <string name="computer_viewer_shell">終端機 %1$d</string>
     <string name="computer_viewer_missing">此終端機無法使用。</string>
+    <string name="computer_viewer_displays">顯示器</string>
+    <string name="computer_viewer_display">顯示器 %1$d\n%2$d × %3$d</string>
+    <string name="computer_viewer_display_primary">顯示器 %1$d · 主螢幕\n%2$d × %3$d</string>
+    <string name="computer_viewer_display_removed">顯示器已中斷連線，請選擇其他顯示器。</string>
+    <string name="computer_viewer_display_waiting">正在等待顯示器連線…</string>
     <string name="computer_viewer_fullscreen">全螢幕</string>
     <string name="computer_viewer_exit_fullscreen">退出全螢幕</string>
     <string name="computer_viewer_fit">符合螢幕大小</string>

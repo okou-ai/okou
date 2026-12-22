@@ -5157,6 +5157,9 @@
     "denied": "원격 기기에서 접근을 허용한 후 다시 시도하세요.",
     "disconnect": "연결 끊기",
     "disconnected": "연결이 끊어졌습니다. 기기 접근 권한을 확인하고 다시 연결하세요.",
+    "displayNumber": "디스플레이 {{number}}",
+    "displayRemoved": "디스플레이 연결이 끊어졌습니다. 다른 디스플레이를 선택하세요.",
+    "displays": "디스플레이",
     "download": "다운로드",
     "expired": "세션이 만료되었습니다. 접근 권한을 확인하고 다시 연결하세요.",
     "frames": "화면 업데이트",
@@ -5169,6 +5172,7 @@
     "options": "데스크톱 옵션",
     "pathRelay": "현재 경로 릴레이",
     "popout": "새 탭에서 열기",
+    "primaryDisplay": "기본",
     "received": "수신량",
     "release": "제어 중지",
     "resolution": "캡처 해상도",
@@ -5184,6 +5188,7 @@
     "upload": "업로드",
     "video": "동영상",
     "visibility": "이 컴퓨터에 액세스할 수 있는 사람은 누구나 이 데스크톱의 내용을 볼 수 있습니다.",
+    "waitingForDisplay": "디스플레이 연결 대기 중…",
     "watching": "보기 전용"
   },
   "remoteDevices": {
