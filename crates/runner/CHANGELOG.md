@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.282.6](https://github.com/okou-ai/okou/compare/runner-rs-v0.282.5...runner-rs-v0.282.6) (2026-12-22)
+
+
+### Bug Fixes
+
+* **billing:** settle data router usage by signed request receipt ([#58562](https://github.com/okou-ai/okou/issues/58562)) ([bc54c77](https://github.com/okou-ai/okou/commit/bc54c776f29d9ca6687498e5654cd36034a64cae))
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
 ## [0.282.5](https://github.com/okou-ai/okou/compare/runner-rs-v0.282.4...runner-rs-v0.282.5) (2026-12-22)
 
 ### Release Dependencies

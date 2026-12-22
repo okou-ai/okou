@@ -1,5 +1,28 @@
 # Changelog
 
+## [0.197.0](https://github.com/okou-ai/okou/compare/android-v0.196.4...android-v0.197.0) (2026-12-22)
+
+
+### Features
+
+* **android:** support markdown footnotes in replies and document previews ([#58496](https://github.com/okou-ai/okou/issues/58496)) ([976b39c](https://github.com/okou-ai/okou/commit/976b39c58b578377cc888c21d99a270739ac9e57))
+* **android:** support write-in answers for chat choice questions ([#58594](https://github.com/okou-ai/okou/issues/58594)) ([ef2b0cf](https://github.com/okou-ai/okou/commit/ef2b0cfb0a259adb8ce99f9d8a45b469d667d1d2))
+
+
+### Bug Fixes
+
+* **android:** open the native clerk profile from account and security ([#58537](https://github.com/okou-ai/okou/issues/58537)) ([de25aab](https://github.com/okou-ai/okou/commit/de25aaba14c7599a4b94aa0083cc0abb401bf4a2))
+* **android:** use bundled webpki roots for iroh relay connections ([#58588](https://github.com/okou-ai/okou/issues/58588)) ([13d866a](https://github.com/okou-ai/okou/commit/13d866a0b05e6fd21a139054c1a5f5861dfc311e))
+
+
+### Performance Improvements
+
+* **android:** share per-entry gradle build cache via r2 ([#58528](https://github.com/okou-ai/okou/issues/58528)) ([16b9495](https://github.com/okou-ai/okou/commit/16b949552002d6c92732a969378f25700e4e276b))
+
+### Release Dependencies
+
+* Release of `crates/okou-node-android`
+
 ## [0.196.4](https://github.com/okou-ai/okou/compare/android-v0.196.3...android-v0.196.4) (2026-12-22)
 
 
