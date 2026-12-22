@@ -146,7 +146,7 @@ final class WorkspaceStore {
     client: client, webURL: webURL, resources: resources, readRetrySleep: readRetrySleep,
     didFail: { [weak self] in self?.handle($0) })
   lazy var composerWorkflows = ComposerWorkflowSource(
-    client: client, storage: draftStorage, didFail: { [weak self] in self?.handle($0) })
+    client: client, didFail: { [weak self] in self?.handle($0) })
   lazy var newModelSelection = ChatModelSelectionStore(
     models: modelStore, lifecycleTasks: lifecycleTasks)
   lazy var search = ChatSearchStore(
