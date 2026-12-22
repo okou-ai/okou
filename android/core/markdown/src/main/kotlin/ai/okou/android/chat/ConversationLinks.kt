@@ -460,7 +460,7 @@ private fun ConversationFormattedText(
                             ),
                         ) {
                             if (latestInteractive && link == null) {
-                                navigation?.selected = range.item.substringBefore('/').toInt()
+                                navigation?.selected = range.item.substringBeforeLast('/')
                             } else if (latestInteractive && link != null) {
                                 latestActions.value
                                     ?.takeIf { it.canOpen(link) }

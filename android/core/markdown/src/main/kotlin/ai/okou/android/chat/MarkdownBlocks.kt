@@ -400,9 +400,7 @@ private fun MarkdownBlockColumn(
                                     htmlBlockScope = htmlBlockScope,
                                 )
                             }
-                            if (item.footnoteReferences > 0) {
-                                FootnoteReturnActions(itemIndex + 1, item.footnoteReferences)
-                            }
+                            item.footnote?.let { FootnoteReturnActions(it) }
                         }
                     }
                 is MarkdownBlock.Paragraph -> {

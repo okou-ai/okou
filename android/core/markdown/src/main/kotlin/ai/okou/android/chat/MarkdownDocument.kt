@@ -287,11 +287,13 @@ data class MarkdownCell(
     val alignment: TextAlign,
 )
 
+data class MarkdownFootnote(val label: String, val references: Int)
+
 data class MarkdownListItem(
     val marker: String,
     val blocks: List<MarkdownBlock>,
     val taskChecked: Boolean? = null,
-    val footnoteReferences: Int = 0,
+    val footnote: MarkdownFootnote? = null,
 ) {
     val startsWithCard = blocks.firstOrNull()?.startsWithCard == true
     val endsWithCard = blocks.lastOrNull()?.endsWithCard == true
@@ -795,7 +797,10 @@ private fun Node.markdownBlock(
                                 }
                                 .toList(),
                             taskChecked = taskChecked,
-                            footnoteReferences = (item as? MarkdownFootnoteItem)?.references ?: 0,
+                            footnote =
+                                (item as? MarkdownFootnoteItem)?.let {
+                                    MarkdownFootnote(it.label, it.references)
+                                },
                         )
                     }
                     .toList(),
@@ -1072,7 +1077,7 @@ private fun renderMarkdownNode(
                         if (interactiveLinks) {
                             addStringAnnotation(
                                 MarkdownFootnoteAnnotation,
-                                footnoteKey(node.number, node.occurrence),
+                                footnoteKey(node.label, node.occurrence),
                                 start,
                                 length,
                             )
@@ -1091,7 +1096,12 @@ private fun renderMarkdownNode(
                     is MarkdownTimeNode -> {
                         val formatted =
                             node.epochMillis?.let { timeFormatter?.value?.formatMarkdownTime(it) }
-                        if (formatted == null) visitChildren(node) else append(formatted)
+                        if (formatted == null) visitChildren(node)
+                        else {
+                            append(formatted)
+                            // Localizing a timestamp replaces its label, not the reference targets.
+                            node.footnoteReferences().forEach { it.accept(this) }
+                        }
                     }
                     is Strikethrough -> {
                         pushStyle(SpanStyle(textDecoration = TextDecoration.LineThrough))

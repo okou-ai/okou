@@ -17,11 +17,16 @@ import org.commonmark.node.ThematicBreak
 
 internal const val MarkdownFootnoteAnnotation = "markdown-footnote"
 
-internal fun footnoteKey(number: Int, occurrence: Int) = "$number/$occurrence"
+internal fun footnoteKey(label: String, occurrence: Int) = "$label/$occurrence"
 
-internal class MarkdownFootnoteReference(val number: Int, val occurrence: Int) : CustomNode()
+internal class MarkdownFootnoteReference(val label: String, val number: Int, val occurrence: Int) :
+    CustomNode()
 
-internal class MarkdownFootnoteItem(val number: Int) : ListItem() {
+internal fun Node.footnoteReferences(): Sequence<MarkdownFootnoteReference> =
+    if (this is MarkdownFootnoteReference) sequenceOf(this)
+    else generateSequence(firstChild) { it.next }.flatMap { it.footnoteReferences() }
+
+internal class MarkdownFootnoteItem(val label: String, val number: Int) : ListItem() {
     var references = 0
 }
 
@@ -65,7 +70,7 @@ internal fun Node.resolveFootnotes() {
                     } else {
                         val item =
                             items.getOrPut(definition) {
-                                MarkdownFootnoteItem(items.size + 1).apply {
+                                MarkdownFootnoteItem(definition.label, items.size + 1).apply {
                                     sourceSpans = definition.sourceSpans
                                     while (definition.firstChild != null) {
                                         appendChild(definition.firstChild as Block)
@@ -73,7 +78,7 @@ internal fun Node.resolveFootnotes() {
                                     notes.appendChild(this)
                                 }
                             }
-                        MarkdownFootnoteReference(item.number, ++item.references)
+                        MarkdownFootnoteReference(item.label, item.number, ++item.references)
                     }
                 replacement.sourceSpans = node.sourceSpans
                 node.insertBefore(replacement)

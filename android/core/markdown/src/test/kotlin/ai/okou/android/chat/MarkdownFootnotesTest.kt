@@ -1,6 +1,7 @@
 package ai.okou.android.chat
 
 import androidx.compose.ui.text.style.BaselineShift
+import java.util.Locale
 import org.commonmark.ext.gfm.tables.TableBlock
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -8,6 +9,27 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class MarkdownFootnotesTest {
+    @Test
+    fun resolvedNotesEndBareUrlsAndSurviveTimestampFormatting() {
+        val source =
+            "Read https://example.org/q[1][^n] at " +
+                "<time datetime=\"2026-04-10T16:15:10Z\">Now[^n]</time>.\n\n[^n]: Source"
+        val blocks =
+            markdownBlocks(
+                source,
+                interactiveLinks = true,
+                timeFormat = MarkdownTimeFormat(Locale.US, "UTC", "HH:mm"),
+            )
+        val text = (blocks.first() as MarkdownBlock.Paragraph).text
+        assertEquals("Read https://example.org/q[1][1] at 16:15[1].", text.text)
+        assertEquals("https://example.org/q[1]", text.inlineLinks("body").single().range.item)
+        assertEquals(2, text.getStringAnnotations(MarkdownFootnoteAnnotation, 0, text.length).size)
+        assertEquals(
+            2,
+            (blocks.last() as MarkdownBlock.ListItems).items.single().footnote?.references,
+        )
+    }
+
     @Test
     fun numbersByFirstUseWithSeparateOccurrenceTargetsAndRichEndnotes() {
         val source =
@@ -30,7 +52,7 @@ class MarkdownFootnotesTest {
             (text.inlineLinks("body").single().link as ConversationLink.Web).url.toString(),
         )
         assertEquals(
-            listOf("1/1", "2/1", "1/2"),
+            listOf("b/1", "a/1", "b/2"),
             text.getStringAnnotations(MarkdownFootnoteAnnotation, 0, text.length).map { it.item },
         )
         assertEquals(
@@ -39,7 +61,7 @@ class MarkdownFootnotesTest {
         )
         assertEquals(MarkdownBlock.Divider, blocks[1])
         val items = (blocks.last() as MarkdownBlock.ListItems).items
-        assertEquals(listOf(2, 1), items.map { it.footnoteReferences })
+        assertEquals(listOf(2, 1), items.map { it.footnote?.references })
         assertEquals(2, items.last().blocks.size)
         assertEquals("已排除缺失数据。 Second note More detail.", blocks.markdownFindPassages().last().text)
         val copy = parseHistoryMarkdownDocument(source).markdownForCopy(MarkdownCopyHooks("Image"))
@@ -99,7 +121,7 @@ class MarkdownFootnotesTest {
     fun followsReferencesInsideNotesOnceEvenForACycle() {
         val source = "Read[^a]\n\n[^a]: See [^b].\n[^b]: Also [^a]."
         val notes = markdownBlocks(source).last() as MarkdownBlock.ListItems
-        assertEquals(listOf(2, 1), notes.items.map { it.footnoteReferences })
+        assertEquals(listOf(2, 1), notes.items.map { it.footnote?.references })
         assertEquals("See [2]. Also [1].", listOf(notes).markdownFindPassages().single().text)
     }
 }

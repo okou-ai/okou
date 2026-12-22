@@ -6,6 +6,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -33,9 +35,11 @@ class MarkdownFootnoteReaderTest {
 
     @Test
     fun opensOnlyTheSelectedNoteFromANativeInlineLink() {
-        render("First[^b] and [site](https://example.org) next[^a]\n\n[^a]: Other\n[^b]: Detail")
-        compose.onNodeWithText("First[1] and site next[2]").performFirstLinkClick()
+        val stream = render("First[^a] next[^b] and [site](https://example.org)\n\n[^b]: Detail")
+        compose.onNodeWithText("First[^a] next[1] and site").performFirstLinkClick()
         compose.onNodeWithText("Footnote 1").assertIsDisplayed()
+        compose.runOnIdle { stream.value += "\n[^a]: Other" }
+        compose.onNodeWithText("Footnote 2").assertIsDisplayed()
         assertEquals(2, compose.onAllNodesWithText("Detail").fetchSemanticsNodes().size)
         assertEquals(1, compose.onAllNodesWithText("Other").fetchSemanticsNodes().size)
     }
@@ -66,11 +70,14 @@ class MarkdownFootnoteReaderTest {
         compose.onNodeWithText("Back to reference").assertDoesNotExist()
     }
 
-    private fun render(source: String, interactive: Boolean = true) {
+    private fun render(source: String, interactive: Boolean = true): MutableState<String> {
+        val current = mutableStateOf(source)
         compose.setContent {
             OkouTheme {
                 MarkdownBlocks(
-                    remember { markdownBlocks(source, interactiveLinks = interactive) },
+                    remember(current.value) {
+                        markdownBlocks(current.value, interactiveLinks = interactive)
+                    },
                     MaterialTheme.typography.bodyLarge,
                     "reply",
                     Modifier.width(300.dp).height(180.dp).verticalScroll(rememberScrollState()),
@@ -85,5 +92,6 @@ class MarkdownFootnoteReaderTest {
                 )
             }
         }
+        return current
     }
 }

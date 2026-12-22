@@ -26,7 +26,8 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 
 internal class MarkdownFootnoteNavigation {
-    var selected by mutableStateOf<Int?>(null)
+    // A streaming definition can renumber earlier references while the sheet is open.
+    var selected by mutableStateOf<String?>(null)
     var returnTo by mutableStateOf<String?>(null)
 }
 
@@ -39,7 +40,7 @@ internal fun MarkdownFootnoteHost(
     interactive: Boolean,
     content: @Composable () -> Unit,
 ) {
-    if (!interactive || items.isNullOrEmpty() || items.first().footnoteReferences == 0) {
+    if (!interactive || items.isNullOrEmpty() || items.first().footnote == null) {
         content()
         return
     }
@@ -47,12 +48,14 @@ internal fun MarkdownFootnoteHost(
         remember(scope, LocalDestinationInteractive.current) { MarkdownFootnoteNavigation() }
     CompositionLocalProvider(LocalMarkdownFootnotes provides navigation, content = content)
 
-    val number = navigation.selected ?: return
-    val note = items.getOrNull(number - 1) ?: return
+    val label = navigation.selected ?: return
+    val index = items.indexOfFirst { it.footnote?.label == label }
+    val note = items.getOrNull(index) ?: return
     val inputMode = LocalInputModeManager.current
     val titleFocus = remember { FocusRequester() }
     SettingsSheet(
-        title = stringResource(R.string.markdown_footnote, number),
+        title = stringResource(R.string.markdown_footnote, index + 1),
+        contentKey = label,
         onDismiss = { navigation.selected = null },
         titleFocus = titleFocus,
         keyboardReadingBody = true,
@@ -69,7 +72,7 @@ internal fun MarkdownFootnoteHost(
                 MarkdownBlocks(
                     note.blocks,
                     MaterialTheme.typography.bodyMedium,
-                    "$scope/footnote/$number",
+                    "$scope/footnote/$label",
                 )
             }
         }
@@ -77,16 +80,16 @@ internal fun MarkdownFootnoteHost(
 }
 
 @Composable
-internal fun FootnoteReturnActions(number: Int, references: Int) {
+internal fun FootnoteReturnActions(note: MarkdownFootnote) {
     val navigation = LocalMarkdownFootnotes.current ?: return
     DisableSelection {
         FlowRow(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-            for (occurrence in 1..references) {
+            for (occurrence in 1..note.references) {
                 val label =
-                    if (references == 1) stringResource(R.string.markdown_footnote_back)
+                    if (note.references == 1) stringResource(R.string.markdown_footnote_back)
                     else stringResource(R.string.markdown_footnote_back_number, occurrence)
                 ConversationTextAction(
-                    onClick = { navigation.returnTo = footnoteKey(number, occurrence) },
+                    onClick = { navigation.returnTo = footnoteKey(note.label, occurrence) },
                     modifier = Modifier,
                     enabled = LocalDestinationInteractive.current,
                     role = Role.Button,
