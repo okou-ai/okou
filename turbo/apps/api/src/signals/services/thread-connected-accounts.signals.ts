@@ -258,7 +258,9 @@ function createConnectorInputSignals(
     connectorInput$,
     connectorScope$,
     connectorCatalog$,
-    customConnectorDefinitions$: execution.customConnectorDefinitions$,
+    customConnectorDefinitions$: computed((get) => {
+      return get(execution.customConnectorDefinitions$);
+    }),
     effectiveAccounts$,
   };
 }
