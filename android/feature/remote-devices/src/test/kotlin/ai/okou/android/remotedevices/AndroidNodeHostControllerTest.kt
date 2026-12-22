@@ -25,6 +25,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonObject
@@ -574,9 +575,13 @@ class AndroidNodeHostControllerTest {
 
     @Test
     fun cancellingPauseCallerStillCompletesTeardownAndTransitionsToPaused() = runTest {
+        val unregisterStarted = CompletableDeferred<Unit>()
         val unregisterGate = CompletableDeferred<Unit>()
         val api = FakeHostApi()
-        api.unregisterHandler = { _, _ -> unregisterGate.await() }
+        api.unregisterHandler = { _, _ ->
+            unregisterStarted.complete(Unit)
+            unregisterGate.await()
+        }
         val (controller, _, engine) = newController(api = api)
 
         controller.start()
@@ -585,13 +590,14 @@ class AndroidNodeHostControllerTest {
         advanceUntilIdle()
 
         val pauseJob = launch { controller.pause() }
-        advanceUntilIdle()
+        unregisterStarted.await()
         assertEquals(AndroidNodeHostStatus.Stopping, controller.state.value.status)
         assertEquals(1, engine.closedHandles.size)
 
         // Cancelling the caller while bestEffortUnregister is in flight must still settle on
         // Paused rather than stranding state in Stopping.
         pauseJob.cancel()
+        runCurrent()
         unregisterGate.complete(Unit)
         advanceUntilIdle()
 
