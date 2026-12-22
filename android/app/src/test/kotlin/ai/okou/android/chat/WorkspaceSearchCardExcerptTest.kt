@@ -36,6 +36,19 @@ class WorkspaceSearchCardExcerptTest {
     }
 
     @Test
+    fun aButtonOrRepeatedLabelCannotSupplyOffsetsForAnotherChoice() {
+        val escaped = card.replace("\"label\":\"Brief\"", "\"label\":\"\\u0046ast\"")
+        for (source in listOf(escaped.replace("Use it", "Fast"), escaped.replace("Long", "Fast"))) {
+            val message = "$source\n\nFast delivery."
+            val matches = Regex("Fast").findAll(message).map { it.range }.toList()
+            assertEquals(
+                SearchMessageExcerpt("Fast delivery.", listOf(0..3), matches.last()),
+                workspaceSearchMessageExcerpt(message, matches),
+            )
+        }
+    }
+
+    @Test
     fun workflowStepsKeepTheirSourceOffsetsAndHiddenFieldsOnlyProvideContext() {
         val range = recap.match("changes")
         val excerpt = workspaceSearchMessageExcerpt(recap, listOf(range))

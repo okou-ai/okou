@@ -30,19 +30,27 @@ internal fun workspaceSearchMessageExcerpt(
     return workspaceSearchMarkdownExcerpt(source, ranges, document)
 }
 
+private data class SearchField(val key: String?, val text: String)
+
 private fun ChatOptionsPayload.searchFields() = buildList {
-    add("title" to title)
+    add(SearchField("title", title))
     // Search has no selection snapshot. Only a multi-choice card exposes a picker.
-    if (options.size > 1) for (option in options) add("label" to option.label)
-    if (note != null) add("note" to note)
+    if (options.size > 1) {
+        for (option in options) {
+            // Buttons use the same JSON key. A matching button cannot locate the choice.
+            val key = "label".takeUnless { actions.any { it.label == option.label } }
+            add(SearchField(key, option.label))
+        }
+    }
+    if (note != null) add(SearchField("note", note))
 }
 
 private fun HistoryWorkflowRecap.searchFields() = buildList {
-    add((if (subtitle == null) "name" else "displayName") to title)
-    subtitle?.let { add("name" to it) }
+    add(SearchField(if (subtitle == null) "name" else "displayName", title))
+    subtitle?.let { add(SearchField("name", it)) }
     for (step in steps) {
-        add("title" to step.title)
-        step.description?.let { add("description" to it) }
+        add(SearchField("title", step.title))
+        step.description?.let { add(SearchField("description", it)) }
     }
 }
 
@@ -52,16 +60,16 @@ private val literalField = Regex(""""(\w+)"\s*:\s*"([^"\\]*)"""")
 
 private fun FencedCodeBlock.searchParagraph(
     source: String,
-    fields: List<Pair<String, String>>,
+    fields: List<SearchField>,
 ): Paragraph {
-    val positions = mutableMapOf<Pair<String, String>, SourceSpan?>()
+    val positions = mutableMapOf<SearchField, SourceSpan?>()
     for (span in sourceSpans) {
         val line = source.substring(span.inputIndex, span.inputIndex + span.length)
         for (match in literalField.findAll(line)) {
             val value = checkNotNull(match.groups[2])
             val label = value.value.trimJsWhitespace()
-            val field = match.groupValues[1] to label
-            if (field !in fields) continue
+            val field = SearchField(match.groupValues[1], label)
+            if (fields.count { it == field } != 1) continue
             val start = value.range.first + value.value.indexOf(label)
             positions[field] =
                 if (field in positions) null else span.subSpan(start, start + label.length)
@@ -71,7 +79,7 @@ private fun FencedCodeBlock.searchParagraph(
     paragraph.sourceSpans = sourceSpans
     for (field in fields) {
         if (paragraph.firstChild != null) paragraph.appendChild(SoftLineBreak())
-        val text = Text(field.second)
+        val text = Text(field.text)
         positions[field]?.let { text.addSourceSpan(it) }
         paragraph.appendChild(text)
     }
