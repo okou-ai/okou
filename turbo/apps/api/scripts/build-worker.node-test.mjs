@@ -268,6 +268,65 @@ test("Worker authenticates Google Pub/Sub pushes with the configured audience", 
   assert.deepEqual(await rejected.json(), { error: "Unauthorized" });
 });
 
+test("Worker decrypts a WeChat attachment from the provider stream", async (t) => {
+  const { createCipheriv } = await import("node:crypto");
+  const key = Buffer.alloc(16, 7);
+  const text = "Verify the full WeChat attachment, including its last block.";
+  const cipher = createCipheriv("aes-128-ecb", key, null);
+  const encrypted = Buffer.concat([cipher.update(text), cipher.final()]);
+  const { outputFiles } = await build({
+    ...workerBuildOptions(apiRoot),
+    write: false,
+    stdin: {
+      resolveDir: apiRoot,
+      contents: `
+        import { downloadWechatInputMedia } from "./src/signals/external/wechat-input-media";
+        export default {
+          async fetch({ signal }) {
+            return await downloadWechatInputMedia({
+              type: 4,
+              file_item: {
+                media: { encrypt_query_param: "fixture", aes_key: "${key.toString("base64")}", encrypt_type: 1 },
+                file_name: "notes.txt", len: "${Buffer.byteLength(text)}",
+              },
+            }, signal);
+          },
+        };
+      `,
+    },
+  });
+  const runtime = new Miniflare(
+    convertV4MiniflareOptions({
+      name: "wechat-inbound",
+      compatibilityDate: "2026-09-02",
+      compatibilityFlags: ["nodejs_compat", "global_fetch_strictly_public"],
+      cf: false,
+      telemetry: { enabled: false },
+      modules: true,
+      script: outputFiles[0].text,
+      bindings: {
+        API_VALIDATED_ENV: JSON.stringify({
+          ENV: "preview",
+          GIT_COMMIT_SHA: "worker-test",
+        }),
+      },
+      outboundService(request) {
+        assert.equal(
+          new globalThis.URL(request.url).hostname,
+          "novac2c.cdn.weixin.qq.com",
+        );
+        return new globalThis.Response(encrypted);
+      },
+    }),
+  );
+  t.after(() => {
+    return runtime.dispose();
+  });
+  const response = await runtime.dispatchFetch("https://api.test/wechat-input");
+  assert.equal(response.status, 200);
+  assert.equal(await response.text(), text);
+});
+
 test("Worker sends the signed content length on streamed prefill PUTs", async (t) => {
   const bytes = Buffer.from("prefill attachment");
   const digest = createHash("sha256").update(bytes).digest();

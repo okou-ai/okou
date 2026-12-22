@@ -138,6 +138,11 @@ internal fun assistantRunFailureCopy(reason: String?): AssistantRunFailureCopy =
                 R.string.run_failure_guest_memory_oom_killed_title,
                 R.string.run_failure_guest_memory_oom_killed_description,
             )
+        KnownRunFailureReason.SANDBOX_DNS_READINESS_FAILED ->
+            AssistantRunFailureCopy(
+                R.string.run_failure_unknown_title,
+                R.string.run_failure_codex_access_program_unavailable_description,
+            )
         KnownRunFailureReason.INSUFFICIENT_CREDITS ->
             AssistantRunFailureCopy(
                 R.string.run_failure_insufficient_credits_title,

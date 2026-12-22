@@ -46,6 +46,4 @@ interface ChatListService : ConversationHistoryService, ChatMetadataReader, Proj
     suspend fun historyCatchUp(cursors: Map<String, HistoryCursor>): HistoryBatch
 
     suspend fun indicators(): Indicators
-
-    suspend fun draftThreadIds(): List<String>
 }

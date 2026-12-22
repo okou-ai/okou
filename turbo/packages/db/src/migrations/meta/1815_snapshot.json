@@ -1,5 +1,5 @@
 {
-  "id": "81fe15df-2bca-42b8-8deb-da2f2e1351a8",
+  "id": "903dae68-0e5f-4f20-baab-f4bf9f50ed58",
   "prevId": "e4e47acd-5402-4ca1-8c93-4ad01fcbc588",
   "version": "7",
   "dialect": "postgresql",
@@ -7882,6 +7882,12 @@
           "primaryKey": false,
           "notNull": false
         },
+        "has_draft": {
+          "name": "has_draft",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": false
+        },
         "hidden": {
           "name": "hidden",
           "type": "boolean",
@@ -8490,6 +8496,13 @@
         },
         "muted": {
           "name": "muted",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
+        "has_draft": {
+          "name": "has_draft",
           "type": "boolean",
           "primaryKey": false,
           "notNull": true,
@@ -34939,18 +34952,6 @@
         "last_run_id": {
           "name": "last_run_id",
           "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "last_cron_input_id": {
-          "name": "last_cron_input_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "last_credit_skip_at": {
-          "name": "last_credit_skip_at",
-          "type": "timestamp",
           "primaryKey": false,
           "notNull": false
         },

@@ -89,12 +89,12 @@ internal enum class RuleSource(
     Chat(R.string.workflow_chat, UiR.drawable.okou_ic_chat_bubble),
     Gmail(R.string.workflow_gmail, UiR.drawable.okou_ic_mail, "gmail"),
     // The enable endpoint validates the workspace's GitHub App installation.
-    Github(R.string.workflow_github, R.drawable.ic_bolt),
+    Github(R.string.workflow_github, UiR.drawable.okou_ic_bolt),
     Calendar(R.string.workflow_calendar, UiR.drawable.okou_ic_event, "google-calendar"),
-    Forms(R.string.workflow_forms, R.drawable.ic_bolt, "google-forms"),
-    Meet(R.string.workflow_meet, R.drawable.ic_bolt, "google-meet"),
-    Notion(R.string.workflow_notion, R.drawable.ic_bolt, "notion"),
-    Webhook(R.string.workflow_webhook, R.drawable.ic_bolt);
+    Forms(R.string.workflow_forms, UiR.drawable.okou_ic_bolt, "google-forms"),
+    Meet(R.string.workflow_meet, UiR.drawable.okou_ic_bolt, "google-meet"),
+    Notion(R.string.workflow_notion, UiR.drawable.okou_ic_bolt, "notion"),
+    Webhook(R.string.workflow_webhook, UiR.drawable.okou_ic_bolt);
 
     fun needsConnection(connected: Set<String>?): Boolean =
         connector != null && connected != null && connector !in connected

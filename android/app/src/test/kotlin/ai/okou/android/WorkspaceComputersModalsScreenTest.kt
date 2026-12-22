@@ -6,7 +6,6 @@ import ai.okou.android.api.generated.Indicators
 import ai.okou.android.api.generated.IndicatorsThreadsValue
 import ai.okou.android.api.generated.ReadState
 import ai.okou.android.api.generated.ThreadDetail
-import ai.okou.android.auth.WorkspaceFeatureSwitches
 import ai.okou.android.auth.WorkspaceIdentity
 import ai.okou.android.chat.ChatCacheStore
 import ai.okou.android.chat.ChatComposerModel
@@ -78,7 +77,6 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.serialization.json.Json
 import org.junit.Rule
 import org.junit.Test
@@ -146,15 +144,10 @@ class WorkspaceComputersModalsScreenTest {
         override suspend fun updateDevice(deviceId: String, currentVersion: String) = Unit
     }
 
-    private fun buildModel(
-        service: RemoteDeviceDirectoryService,
-        enabled: Set<String> = emptySet(),
-    ) =
+    private fun buildModel(service: RemoteDeviceDirectoryService) =
         RemoteDeviceDirectoryModel(
             service = service,
-            featureSwitches = WorkspaceFeatureSwitches(readEnabled = { enabled }),
             authorized = { true },
-            realtimeInvalidations = emptyFlow(),
             onSessionFailure = {},
         )
 
@@ -163,7 +156,7 @@ class WorkspaceComputersModalsScreenTest {
         action: String,
         largeText: Boolean = false,
     ) {
-        val model = buildModel(service, setOf("computers"))
+        val model = buildModel(service)
         compose.setContent {
             val density = LocalDensity.current
             CompositionLocalProvider(
@@ -186,7 +179,7 @@ class WorkspaceComputersModalsScreenTest {
     @Test
     fun recreatingTheActivityKeepsTheLinuxSelectionAndTheOriginalConnectionBaseline() {
         var devices = emptyList<RemoteDeviceItem>()
-        val model = buildModel(FakeDirectoryService(listHandler = { devices }), setOf("computers"))
+        val model = buildModel(FakeDirectoryService(listHandler = { devices }))
         fun attach() =
             compose.activityRule.scenario.onActivity { activity ->
                 activity.setContent {
@@ -217,10 +210,7 @@ class WorkspaceComputersModalsScreenTest {
     fun offlineComputerCanSeedAChatButCannotStartLiveMonitoring() {
         val device = ownedDevice().copy(supportsResources = true, supportsTunnelV3 = true)
         val model =
-            buildModel(
-                FakeDirectoryService(listOf(device), RemoteDeviceHostLiveState.Offline),
-                setOf("computers"),
-            )
+            buildModel(FakeDirectoryService(listOf(device), RemoteDeviceHostLiveState.Offline))
         var selected: Pair<String, String>? = null
         compose.setContent {
             OkouTheme(false) {
@@ -566,7 +556,7 @@ class WorkspaceComputersModalsScreenTest {
                         fallbackFocus = fallbackFocus,
                         filterFocus = filterFocus,
                         rowStillPresent = { true },
-                        waitingForWorkspace = false,
+                        workspaceReady = true,
                         onClearQuery = {},
                         onScope = {},
                         onSelectDevice = {},

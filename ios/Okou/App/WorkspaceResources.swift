@@ -29,14 +29,11 @@ final class WorkspaceResources {
   private let projectBootstrap: WorkspaceReadBootstrap?
   let projectList: Computed<Task<[ChatProject], Error>>
   let reloadProjects: Command<Void, Void>
-  let sidebarDraftThreadIDs: Computed<Task<Set<String>, Error>>
-  let reloadSidebarDrafts: Command<Void, Void>
   private let userModels: WorkspaceRead<UserModelsResponse>
   let featureSnapshot: WorkspaceFeatureSwitches
   let remoteDevices: RemoteDeviceResources
   private let features: WorkspaceRead<SidebarFeatureSwitches>
   private let projects: WorkspaceRead<[ChatProject]>
-  private let sidebarDrafts: WorkspaceRead<Set<String>>
   private let feedSummary: WorkspaceRead<Bool>
   private let feedItems: WorkspaceRead<[ForYouCard]>
   var forYouSummary: Computed<Task<Bool, Error>> { feedSummary.value }
@@ -98,12 +95,6 @@ final class WorkspaceResources {
     self.projects = projects
     projectList = projects.value
     reloadProjects = projects.reload
-    let sidebarDrafts = WorkspaceRead(
-      "sidebar drafts", sleep: sleep, lifetime: lifetime, lifecycleTasks: lifecycleTasks,
-      read: ChatDraftRepository(client: client).threadIDs)
-    self.sidebarDrafts = sidebarDrafts
-    sidebarDraftThreadIDs = sidebarDrafts.value
-    reloadSidebarDrafts = sidebarDrafts.reload
     let userModelsValue = userModels.value
     invalidateReads = Self.makeInvalidation(
       lifetime: lifetime, modelBootstrap: modelBootstrap, userModels: userModels,
@@ -165,10 +156,6 @@ final class WorkspaceResources {
     try store.set(invalidateReads, changes)
   }
 
-  func retrySidebarDrafts() throws {
-    try sidebarDrafts.retryFailed(in: store)
-  }
-
   func retryProjects() throws {
     try projects.retryFailed(in: store)
   }
@@ -187,7 +174,6 @@ final class WorkspaceResources {
     remoteDevices.close()
     featureSnapshot.close()
     projects.close()
-    sidebarDrafts.close()
     do { try store.set(lifetime, false) } catch {
       Logger(subsystem: "ai.okou.ios", category: "WorkspaceResources")
         .error(

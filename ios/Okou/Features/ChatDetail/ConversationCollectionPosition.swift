@@ -30,6 +30,7 @@ final class ConversationCollectionPosition<Content: View> {
   var pendingScroll: ConversationScrollRequest?
   var sharingTrailingSpace: CGFloat = 0
   var animatesScroll = false
+  var presentedReadEventID: String?
   private var lastMetrics: ConversationCollectionMetrics?
   private var publishesMetrics = false
   private var publishesViewport = false
@@ -199,7 +200,8 @@ final class ConversationCollectionPosition<Content: View> {
         height: collection.contentSize.height, offset: collection.contentOffset.y,
         isNearTop: collection.contentOffset.y + insets.top < 100,
         isAwayFromBottom: collection.contentSize.height + insets.bottom - collection.bounds.maxY
-          > 20)
+          > 20,
+        readEventID: isScrolling ? nil : presentedReadEventID)
       guard metrics != lastMetrics else { return }
       lastMetrics = metrics
       source.metricsChanged(metrics)

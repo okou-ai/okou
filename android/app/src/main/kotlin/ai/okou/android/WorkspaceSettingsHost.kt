@@ -9,6 +9,7 @@ import ai.okou.android.chat.ConversationHistoryModel
 import ai.okou.android.chat.LocalConversationActionCards
 import ai.okou.android.chat.LocalConversationMermaidRenderer
 import ai.okou.android.chat.LocalMarkdownHtmlPreview
+import ai.okou.android.chat.LocalWorkflowRecapCatalog
 import ai.okou.android.chat.MarkdownHtmlPreviewHost
 import ai.okou.android.chat.deleteWorkspaceProject
 import ai.okou.android.chat.observeComposerWorkflowOutsidePress
@@ -302,6 +303,7 @@ internal fun WorkspaceScaffoldHost(
     CompositionLocalProvider(
         LocalConversationMermaidRenderer provides models.mermaidRenderer,
         LocalMarkdownHtmlPreview provides markdownHtmlPreview,
+        LocalWorkflowRecapCatalog provides models.connectors?.uiState,
     ) {
         Scaffold(
             modifier = Modifier.fillMaxSize().observeComposerWorkflowOutsidePress(workflowOverlay),

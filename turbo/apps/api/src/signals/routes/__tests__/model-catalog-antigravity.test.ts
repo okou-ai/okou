@@ -87,11 +87,21 @@ describe("Antigravity model catalog", () => {
         ...chatThreadCreateRoutes,
         ...chatThreadGetRoutes,
         ...runModelsRoutes,
+        ...modelCatalogRoutes,
       ],
     });
-    const attempts = PILOT_MODELS.map((model) => {
-      return { model, clientThreadId: randomUUID() };
-    });
+    const catalog = await accept(
+      app(modelCatalogContract).get({ headers }),
+      [200],
+    );
+    const attempts = catalog.body.routes
+      .filter((route) => {
+        return route.subscriptionType === "antigravity";
+      })
+      .map(({ model }) => {
+        return { model, clientThreadId: randomUUID() };
+      });
+    expect(attempts.length).toBeGreaterThan(0);
     const [available, ...rejections] = await Promise.all([
       accept(app(runModelsMainContract).list({ headers }), [200]),
       ...attempts.map((body) => {

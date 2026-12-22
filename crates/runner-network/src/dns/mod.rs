@@ -1,6 +1,8 @@
 //! DNS proxy for runner sandboxes using dnsmasq.
 //!
-//! Spawns a dnsmasq process that serves as the DNS resolver for all sandboxes.
+//! One foreground dnsmasq serves all sandboxes. It forks a worker per TCP
+//! connection so persistent clients cannot stall UDP readiness probes. A private
+//! PID namespace (util-linux `unshare`) keeps the workers tied to Runner's lifetime.
 //! DNS queries are intercepted via iptables REDIRECT (PREROUTING chain)
 //! and forwarded to upstream resolvers (8.8.8.8, 8.8.4.4).
 //!

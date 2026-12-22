@@ -224,11 +224,10 @@ class UiFocusAndTintConformanceTest {
             colorScheme = scheme,
             state = {
                 ChatListUiState(
-                    threads = listOf(thread),
+                    threads = listOf(thread.copy(hasDraft = true)),
                     listPhase = ChatReadPhase.Ready,
                     confirmedAt = 1L,
                     source = ChatListSource.Network,
-                    draftThreadIds = setOf(threadId),
                 )
             },
             selectedChatId = { selectedId.value },

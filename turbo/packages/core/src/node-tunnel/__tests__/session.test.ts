@@ -314,6 +314,52 @@ describe("node tunnel session", () => {
     },
   );
 
+  it("opens multiple loopback ports with one Sandbox network grant", async () => {
+    const link = fakeNode(
+      (stream) => {
+        return stream.accept();
+      },
+      {
+        ...WELCOME,
+        kind: "sandbox",
+        services: ["svc:network"],
+      },
+    );
+    const session = await start(link);
+    await session.openStream("tcp://127.0.0.1:3000");
+    await session.reauth("renewed");
+    await session.openStream("tcp://127.0.0.1:8080");
+    await expect(session.openStream("svc:agent")).rejects.toMatchObject({
+      code: "policy_denied",
+    });
+    expect(link.opens).toEqual([
+      { target: "svc:network", operation: "tcp", address: "127.0.0.1:3000" },
+      { target: "svc:network", operation: "tcp", address: "127.0.0.1:8080" },
+    ]);
+  });
+
+  it.each(["svc:agent", "svc:agent:context", "tcp://127.0.0.1:3000"])(
+    "keeps Sandbox %s streams pinned",
+    async (target) => {
+      const link = fakeNode(
+        (stream) => {
+          return stream.accept();
+        },
+        {
+          ...WELCOME,
+          kind: "sandbox",
+          services: [target],
+        },
+      );
+      const session = await start(link);
+      await session.openStream(target);
+      await expect(
+        session.openStream("tcp://127.0.0.1:8080"),
+      ).rejects.toMatchObject({ code: "policy_denied" });
+      expect(link.opens).toEqual([{ target }]);
+    },
+  );
+
   it("labels OPEN with the stream's reason and thread for the activity log", async () => {
     const link = fakeNode(
       (stream) => {

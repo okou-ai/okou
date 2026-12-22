@@ -45,10 +45,13 @@ class ChatMetadataReplayTest {
                         extra =
                             ",\"modelSettingsPatch\":{\"model\":\"claude-code/test\",\"effort\":\"extra\"}",
                     ),
+                    event(10, "sort_touched", extra = ",\"hasDraft\":true")
+                        .replace("00:00:00.000Z", "00:02:00.000Z"),
                     event(12, "sort_touched"),
                 )
                 .single()
 
+        assertEquals(true, row.hasDraft)
         assertEquals(true, row.muted)
         assertEquals("2026-11-13T00:00:00.000Z", row.sortAt)
         assertEquals(setOf("codex/test", "claude-code/test"), row.modelSettings?.keys)

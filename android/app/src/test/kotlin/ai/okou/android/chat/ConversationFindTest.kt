@@ -2,6 +2,7 @@ package ai.okou.android.chat
 
 import ai.okou.android.historyEventWire
 import androidx.compose.runtime.snapshots.Snapshot
+import androidx.compose.ui.input.InputMode
 import java.time.Instant
 import java.util.Locale
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -148,6 +149,128 @@ class ConversationFindTest {
 
         commitAndRun(visit, "inline batch")
         assertEquals(2, visit.results?.single()?.passage?.index)
+    }
+
+    @Test
+    fun cachedReplyShowsOnlyProseInCopyAndFindUntilTheCardModelIsAvailable() = runTest {
+        val row = HistoryEvent.decode(historyEventWire(seq = 1))
+        val messages = listOf(textMessage(row, "Choose\n\n$PlanOptionsFence\n\nAfter"))
+        val model: OptionsActionModel? = null
+        val pending = model.textFor(row.threadId, enabled = true)
+        suspend fun find(keyword: String) =
+            conversationFindResults(
+                messages,
+                listOf(row),
+                false,
+                emptyMap(),
+                keyword,
+                optionsText = pending,
+            )
+        assertEquals("Choose\n\nAfter", messages.copyText("Image", null, null, pending))
+        assertTrue(find("First preview").isEmpty())
+        assertEquals(2, find("After").single().passage?.index)
+    }
+
+    @Test
+    fun inlineOptionsCopyAndFindKeepLinkLabelsAndVisibleUrls() = runTest {
+        val row = HistoryEvent.decode(historyEventWire(seq = 1))
+        val fence =
+            PlanOptionsFence.replace(
+                "First **preview**",
+                "[Read more](https://example.org/hidden-target) or https://example.org/visible",
+            )
+        val messages = listOf(textMessage(row, fence))
+        val options = OptionsText(row.threadId)
+        val visible = "Read more or https://example.org/visible"
+        assertEquals("Plan\nBrief\n$visible", messages.copyText("Image", null, null, options))
+        suspend fun find(keyword: String) =
+            conversationFindResults(
+                messages,
+                listOf(row),
+                false,
+                emptyMap(),
+                keyword,
+                optionsText = options,
+            )
+        assertTrue(find("hidden-target").isEmpty())
+        assertEquals("Plan Brief $visible", find("Read more").single().text)
+    }
+
+    @Test
+    fun inlineOptionsIndexOnlyVisibleTextAndKeepTheOriginalBlockPosition() = runTest {
+        val row = HistoryEvent.decode(historyEventWire(seq = 1))
+        val body = "Choose\n\n$PlanOptionsFence\n\nAfter"
+        suspend fun find(keyword: String, source: String = body, enabled: Boolean = true) =
+            conversationFindResults(
+                listOf(textMessage(row, source, streaming = true)),
+                listOf(row),
+                false,
+                emptyMap(),
+                keyword,
+                actionContext = ConversationActionContext(row.threadId),
+                optionsText = if (enabled) OptionsText(row.threadId) else null,
+            )
+
+        assertTrue(find("Hidden detail").isEmpty())
+        assertTrue(find("actions").isEmpty())
+        assertTrue(find("Brief", body.substringBeforeLast("```")).isEmpty())
+        val hit = find("First preview").single()
+        assertEquals("Plan Brief First preview", hit.text)
+        assertEquals(row.id, hit.id)
+        assertEquals(1, hit.passage?.index)
+        assertEquals(2, find("After").single().passage?.index)
+        assertEquals(1, find("Hidden detail", enabled = false).size)
+        assertEquals(1, find("Hidden detail", PlanOptionsFence.prependIndent("> ")).size)
+        assertEquals(1, find("Hidden detail", body.replace("confirm", "bad")).size)
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun returningToFindRechecksTheSelectedPreviewInTheHydratedSnapshot() = runTest {
+        val row = HistoryEvent.decode(historyEventWire(seq = 1))
+        val message = textMessage(row, "Choose\n\n$PlanOptionsFence")
+        val transcript =
+            projectHistory(
+                    HistoryCheckpoint(row.threadId, listOf(row), HistoryCursor(row.id, row.seqId)),
+                )
+                .copy(messages = listOf(message))
+        val visit =
+            ConversationFindVisit(
+                null,
+                emptyList(),
+                false,
+                false,
+                threadId = row.threadId,
+                awaitingSnapshot = true,
+                initialQuery = "Hidden detail",
+            )
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val request =
+            checkNotNull(parseOptionsFence(PlanOptionsJson, row.threadId, "${row.id}/0", 0))
+        var selection = OptionsText(row.threadId)
+        val first =
+            backgroundScope.launch(dispatcher) {
+                visit.search(dispatcher = dispatcher) { selection }
+            }
+        runCurrent()
+        selection = OptionsText(row.threadId, mapOf(request.requestId to "two"))
+        Snapshot.withMutableSnapshot { visit.hydrateSnapshot(transcript, listOf(row), false, null) }
+        runCurrent()
+        assertEquals("Plan Long Hidden detail", visit.results?.single()?.text)
+        visit.open(checkNotNull(visit.results).single())
+        assertEquals(row.id, visit.target?.id)
+        assertEquals("1", visit.target?.markdownBlockPath)
+        first.cancel()
+
+        selection = OptionsText(row.threadId)
+        visit.returnToResults(InputMode.Touch)
+        backgroundScope.launch(dispatcher) {
+            visit.search(dispatcher = dispatcher) { selection }
+        }
+        runCurrent()
+        assertEquals(emptyList<FindResult>(), visit.results)
+        commitAndRun(visit, "First preview")
+        assertEquals("Plan Brief First preview", visit.results?.single()?.text)
     }
 
     @Test

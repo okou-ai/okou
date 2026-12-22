@@ -1702,7 +1702,7 @@
       "emptyPromptCompact": "무엇을 도와드릴까요?",
       "followupAcceptLabel": "적용",
       "followupTabLabel": "Tab",
-      "followupTouchLabel": "OK",
+      "followupTouchLabel": "사용",
       "mentionArtifactHint": "채팅, 프로젝트, 아티팩트 검색…",
       "mentionComputersHint": "채팅, 프로젝트 및 컴퓨터 검색…",
       "message": "메시지",

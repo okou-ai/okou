@@ -22,6 +22,9 @@ struct ConversationRowProjection {
     var previousImage: ChatMessage?
     let previews = models?.snapshot.switches?.isEnabled("markdownHtmlPreview") == true
     for var row in rows {
+      if case .footer = row.content, window.readEventID == history.readBoundary?.eventID {
+        row.readEventID = window.readEventID
+      }
       if previews, let message = row.message, message.role == .assistant {
         row.htmlPreviewEnabled = message.text.contains("html-preview")
       }

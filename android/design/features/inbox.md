@@ -177,9 +177,15 @@ every frame, no center dot, distinct from the solid `8dp` unread dot):
 
 ## New chat action and list bottom
 
-Use Material 3 `ExtendedFloatingActionButton` (`edit_square` + `New chat`,
-native elevation and motion; disabled state uses `12%` `OnSurface` container,
-`38%` `OnSurface` content, `0dp` shadow). Align to the logical end of the
+Tap `New chat` to start a chat outside Projects. Long press to open the same
+`New Project` form as the Filter menu, with platform long-press haptics.
+Releasing after a long press leaves the form open. Expose `New Project` as
+the accessible long-click action when available. A disabled button accepts
+neither gesture.
+
+Match the Material 3 extended FAB (`edit_square` + `New chat`) with a single
+target for both gestures. The disabled state uses a `12%` `OnSurface` container,
+`38%` `OnSurface` content and `0dp` shadow. Align to the logical end of the
 `720dp`-capped list column (`16dp` inset `< 600dp`, `24dp` wider single pane,
 `12dp` two-pane):
 
@@ -258,6 +264,9 @@ with one pane Snackbar.
 
 - Verify Home toolbar slot stability with and without an available update,
   filter headers, bulk read, and FAB regular vs. short-height placement.
+- In both placements, verify that a tap opens a chat and a long press opens
+  only `New Project`. Cancel and check that the list stays in place. Check
+  the accessible action label and disabled behavior.
 - Verify chat/Project row priority indicators (muted > running > unread),
   running pulse contrast and reduced-motion static rings, and LTR/RTL swipe
   thresholds, haptics, and Undo rollback.

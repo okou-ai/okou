@@ -130,10 +130,12 @@ Agent, Context and exact-port tickets name the authorized target directly.
 
 For a new dial, native agents and verified loopback adapters can use registered
 direct addresses if the relay directory is unavailable. Browser WASM needs a
-current relay grant. Renew on the same connection with the original service
-and `renewEndpoint=<endpoint ID>`. The API verifies current access and the
-endpoint again and returns a ticket without fetching new routes or relay
-credentials.
+current relay grant. Device clients renew on the same connection with the
+original service and `renewEndpoint=<endpoint ID>`. The API verifies current
+access and the endpoint again and returns a ticket without fetching new
+routes or relay credentials. Thread clients repeat the original Sandbox dial
+request on demand and check the Thread, Run and endpoint before sending
+`reauth` on the existing connection.
 
 | Service       | Operations                                                                            | Example stream header                                                   |
 | ------------- | ------------------------------------------------------------------------------------- | ----------------------------------------------------------------------- |
@@ -820,8 +822,9 @@ device, replacing the installation ID in the signed message with
 `thread:<threadId>:<runId>:<runnerId>:<heartbeatGeneration>` from the signed
 Run claims. The API checks those claims against the currently running,
 attached Run. `POST /api/node-tunnel/v3/state` accepts the same signed body
-and updates only a currently registered endpoint. A repeated `register` can
-also refresh hints for the same endpoint. Withdraw an
+and updates only a currently registered endpoint. Use it for address and
+relay credential changes. Older Guests can still repeat `register` to
+refresh hints for the same endpoint. Withdraw an
 endpoint by sending its `endpointId` to `POST /api/node-tunnel/v3/unregister`
 before registering a replacement. Reassignment clears the binding.
 
@@ -865,7 +868,8 @@ data after reconnect and never receives any port inventory.
 In the target Run, keep `okou remote publish --port 3000 --json` running.
 In the calling Run, use the returned Thread ID in
 `okou remote pipe 4000 --thread-id <thread-id> --remote-port 3000 --reason "Preview"`.
-New TCP connections share the session. A new stream near ticket expiry
+The CLI requests `svc:network` once and sends the destination port only
+when opening a stream. New TCP connections share the session. A new stream near ticket expiry
 requests a fresh ticket on demand. A different Run or endpoint requires
 a new pipe. With `--thread-id`, `--service svc:agent` addresses only a
 custom agent port. `--service svc:agent:context` selects the built-in

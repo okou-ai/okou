@@ -15,7 +15,6 @@ final class WorkspaceConversations {
   private let isProtected: @MainActor (String) -> Bool
   private let canWarm: @MainActor () -> Bool
   private let generation: @MainActor () -> UUID?
-  private let didRelease: @MainActor (String, Bool) -> Void
   private let handle: @MainActor (Error) -> Void
   private var conversations: [String: ConversationStore] = [:]
   private var lastUse: [String: UInt64] = [:]
@@ -32,7 +31,6 @@ final class WorkspaceConversations {
     threads: @escaping @MainActor () -> [ChatThread],
     isProtected: @escaping @MainActor (String) -> Bool,
     canWarm: @escaping @MainActor () -> Bool, generation: @escaping @MainActor () -> UUID?,
-    didRelease: @escaping @MainActor (String, Bool) -> Void,
     didFail: @escaping @MainActor (Error) -> Void
   ) {
     self.sync = sync
@@ -44,7 +42,6 @@ final class WorkspaceConversations {
     self.isProtected = isProtected
     self.canWarm = canWarm
     self.generation = generation
-    self.didRelease = didRelease
     handle = didFail
   }
 
@@ -141,7 +138,6 @@ final class WorkspaceConversations {
       guard await sync.releaseHistory(threadID: id), !closed, !isProtected(id),
         conversation.canRelease, conversations[id] === conversation
       else { continue }
-      didRelease(id, conversation.composer.hasContent)
       conversation.close()
       conversations[id] = nil
       lastUse[id] = nil

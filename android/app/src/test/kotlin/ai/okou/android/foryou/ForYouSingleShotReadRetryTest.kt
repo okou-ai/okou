@@ -213,8 +213,6 @@ class ForYouSingleShotReadRetryTest {
                     )
 
                 override suspend fun indicators(): Indicators = Indicators(emptyMap(), emptyMap())
-
-                override suspend fun draftThreadIds(): List<String> = emptyList()
             }
         val composerService =
             object : ChatComposerService by TestChatComposerService() {

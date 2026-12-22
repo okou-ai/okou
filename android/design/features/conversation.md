@@ -294,6 +294,7 @@ secondary is `OutlinedButton` (`8dp` wrapping gaps).
 | ------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
 | Execution timeout / Reply length limit                  | Explain limit; keep produced content and offer `Continue`.                                                                  |
 | Run storage full / Run out of memory                    | Explain interruption; keep content and offer `Retry`.                                                                       |
+| Sandbox DNS readiness failed                            | Offer `Retry` in the same chat. Keep the selected model.                                                                    |
 | Codex temporarily unavailable                           | Explain temporary issue; `Retry` in the same chat.                                                                          |
 | Model rate limit, timeout, provider error, interrupted  | Explain condition; offer `Retry` or `Change model`.                                                                         |
 | Selected model unavailable or restricted                | Offer `Change model`; expose `Retry` once an eligible replacement saves.                                                    |
@@ -346,10 +347,12 @@ Only conversation-wide Share selection hides the whole row for sharing.
   [External links](../shared/layout-and-navigation.md#external-links), updating
   immediately when debug visibility toggles in
   [Developer options](developer-options.md).
-- **Copy reply:** Copies full rendered reply text (including tables and image
-  descriptions/permitted links; cancels superseded copy requests across reply,
-  table, and code). Shows `Reply copied` on Android 12L and earlier (system
-  feedback on Android 13+), or `Couldn’t copy reply.` on clipboard failure.
+- **Copy reply** copies the rendered reply, including tables, image
+  descriptions, permitted links and
+  [inline Options text](conversation-cards.md#options-preview-and-confirmation).
+  A new copy request supersedes any pending reply, table or code copy.
+  Show `Reply copied` on Android 12L and earlier (system feedback on Android
+  13+), or `Couldn’t copy reply.` on clipboard failure.
 - **Share reply:** Opens the fixed-selection
   [Share preview](sharing.md#conversation-sharing) with the persisted reply and
   its preceding shareable prompt.

@@ -131,7 +131,7 @@ internal class ChatListSwipeMotionTest : ChatListInteractionFixture() {
         val child = chat(MENU_CHAT_A, "Draft", projectId = MENU_PROJECT)
         val destinations = mutableListOf<String?>()
         showProjectList(
-            projectList(child, chat(MENU_CHAT_B, "Next")).copy(draftThreadIds = setOf(child.id)),
+            projectList(child.copy(hasDraft = true), chat(MENU_CHAT_B, "Next")),
             fontScale = 2f,
             newChat = { destinations += it },
         )

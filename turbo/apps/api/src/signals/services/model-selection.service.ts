@@ -30,7 +30,7 @@ import type {
 } from "./model-bootstrap.service";
 import {
   catalogDisplayName,
-  isAntigravityModel,
+  catalogSubscriptionUpstreamModel,
   loadModelCatalog$,
   resolveCatalogModel,
   resolveCatalogRunModel,
@@ -256,8 +256,12 @@ export const resolveModelSelectionPin$ = command(
     if (
       params.purpose === "configure" &&
       !personal &&
-      isAntigravityModel(requestedModel) &&
-      facts.catalog.byModel.has(requestedModel)
+      selectedModel !== null &&
+      catalogSubscriptionUpstreamModel(
+        facts.catalog,
+        selectedModel,
+        "antigravity",
+      ) !== null
     ) {
       return badRequestMessage(
         "This model requires a connected personal Google AI subscription.",

@@ -221,16 +221,21 @@ public actor ChatCommands {
   }
 
   @discardableResult
-  public func markRead(threadID: String) async throws -> Date? {
+  public func markRead(threadID: String, through boundary: ChatHistory.ReadBoundary? = nil)
+    async throws -> Date?
+  {
     await acquireReadState()
     defer { releaseReadState() }
     try Task.checkCancellation()
     await sync.changeReadState(.invalidated)
     do {
+      let query = boundary.map { [URLQueryItem(name: "throughEventId", value: $0.eventID)] } ?? []
       let state: ThreadReadState = try await client.request(
-        "/api/chat-threads/\(threadID)/mark-read", method: "POST")
-      await sync.changeReadState(.read(threadID: threadID, through: state.lastReadAt))
-      return state.lastReadAt
+        "/api/chat-threads/\(threadID)/mark-read", method: "POST", query: query)
+      // Never let a wider receipt clear an unseen delivery in the shared cache or sidebar.
+      let watermark = state.lastReadAt.map { min($0, boundary?.watermark ?? $0) }
+      await sync.changeReadState(.read(threadID: threadID, through: watermark))
+      return watermark
     } catch {
       await sync.changeReadState(.invalidated)
       throw error
