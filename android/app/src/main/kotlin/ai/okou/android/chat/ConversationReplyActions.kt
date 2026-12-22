@@ -294,6 +294,15 @@ internal fun ConversationReplyActions(
                 ) {
                     copyJob.launch(scope) {
                         val text = copy.copyText(imageLabel, artifacts, timeFormat, optionsText())
+                        if (text.isEmpty()) {
+                            currentOnCopyFeedback(
+                                CopyFeedbackNotice(
+                                    R.string.conversation_reply_copy_failed,
+                                    isError = true,
+                                ),
+                            )
+                            return@launch
+                        }
                         clipboard
                             .copyPlainTextWithFeedback(
                                 text,
@@ -439,14 +448,18 @@ internal suspend fun List<HistoryMessage>.copyText(
                         HistoryBlockKind.WorkflowRecap -> block.text
                         HistoryBlockKind.Text ->
                             conversationMarkdownForCopy(
-                                block.text,
-                                imageLabel,
-                                authorized,
-                                timeFormat?.takeIf { block.text.mayContainMarkdownTime() },
-                                messageKey = optionsText?.let { "${message.id}/$index" },
-                                optionsText =
-                                    optionsText.takeIf { message.role == HistoryRole.Assistant },
-                            )
+                                    block.text,
+                                    imageLabel,
+                                    authorized,
+                                    timeFormat?.takeIf { block.text.mayContainMarkdownTime() },
+                                    messageKey = optionsText?.let { "${message.id}/$index" },
+                                    optionsText =
+                                        optionsText.takeIf {
+                                            message.role == HistoryRole.Assistant
+                                        },
+                                    streaming = message.streaming,
+                                )
+                                .takeIf { it.isNotEmpty() }
                         else -> null
                     }
                 }

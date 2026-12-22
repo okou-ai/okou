@@ -1024,6 +1024,7 @@ internal fun conversationMarkdownForCopy(
     timeFormat: MarkdownTimeFormat? = null,
     messageKey: String? = null,
     optionsText: OptionsText? = null,
+    streaming: Boolean = false,
 ): String {
     val document =
         if (mayContainUrlCandidate(source)) parseConversationMarkdownWithLinks(source)
@@ -1032,6 +1033,7 @@ internal fun conversationMarkdownForCopy(
         ReplyCopy(imageLabel, authorizedImages).toMarkdownCopyHooks(),
         timeFormat,
         conversationParseHooks(null, messageKey, optionsText),
+        streaming = streaming,
     )
 }
 

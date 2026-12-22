@@ -918,12 +918,14 @@ fun Node.markdownForCopy(
     copyHooks: MarkdownCopyHooks,
     timeFormat: MarkdownTimeFormat? = null,
     parseHooks: MarkdownParseHooks? = null,
+    streaming: Boolean = false,
 ): String {
     val tracker = MarkdownCopyTracker(copyHooks)
     val text =
         renderMarkdownNode(
                 this,
                 copyTracker = tracker,
+                requireUrlTerminator = streaming,
                 parseHooks = parseHooks,
                 timeFormat = timeFormat,
             )
@@ -1160,20 +1162,19 @@ private fun renderMarkdownNode(
 
             override fun visit(node: FencedCodeBlock) {
                 val optionsFence = parseHooks?.optionsFence
-                if (
-                    copyTracker != null &&
-                        optionsFence != null &&
-                        node.isOptionsFence() &&
-                        node.closingFenceLength != null
-                ) {
-                    val content = optionsFence(node.literal, optionsIndex++)
-                    if (content != null) {
-                        append(content.text.text)
-                        append("\n\n")
-                        return
-                    }
+                if (copyTracker == null || optionsFence == null || !node.isOptionsFence()) {
+                    return code(node.literal)
                 }
-                code(node.literal)
+                if (node.closingFenceLength == null) {
+                    if (!requireUrlTerminator) code(node.literal)
+                    return
+                }
+                val content =
+                    optionsFence(node.literal, optionsIndex++) ?: return code(node.literal)
+                if (content.text.isNotEmpty()) {
+                    append(content.text.text)
+                    append("\n\n")
+                }
             }
 
             override fun visit(node: IndentedCodeBlock) {
