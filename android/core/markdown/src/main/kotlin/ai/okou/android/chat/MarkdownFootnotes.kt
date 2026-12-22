@@ -1,0 +1,95 @@
+package ai.okou.android.chat
+
+import org.commonmark.ext.footnotes.FootnoteDefinition
+import org.commonmark.ext.footnotes.FootnoteReference
+import org.commonmark.node.AbstractVisitor
+import org.commonmark.node.Block
+import org.commonmark.node.CustomBlock
+import org.commonmark.node.CustomNode
+import org.commonmark.node.DefinitionMap
+import org.commonmark.node.Image
+import org.commonmark.node.Link
+import org.commonmark.node.ListItem
+import org.commonmark.node.Node
+import org.commonmark.node.OrderedList
+import org.commonmark.node.Text
+import org.commonmark.node.ThematicBreak
+
+internal const val MarkdownFootnoteAnnotation = "markdown-footnote"
+
+internal fun footnoteKey(number: Int, occurrence: Int) = "$number/$occurrence"
+
+internal class MarkdownFootnoteReference(val number: Int, val occurrence: Int) : CustomNode()
+
+internal class MarkdownFootnoteItem(val number: Int) : ListItem() {
+    var references = 0
+}
+
+internal class MarkdownFootnoteList : OrderedList() {
+    init {
+        markerStartNumber = 1
+        markerDelimiter = "."
+    }
+}
+
+/** Use the same block tree for rendering, Copy, Find and source-based table/code lookup. */
+internal fun Node.resolveFootnotes() {
+    val definitions = DefinitionMap(FootnoteDefinition::class.java)
+    accept(
+        object : AbstractVisitor() {
+            override fun visit(node: CustomBlock) {
+                visitChildren(node)
+                if (node is FootnoteDefinition) {
+                    if (node.firstChild != null) definitions.putIfAbsent(node.label, node)
+                    node.unlink()
+                }
+            }
+        },
+    )
+
+    val notes = MarkdownFootnoteList()
+    val items = mutableMapOf<FootnoteDefinition, MarkdownFootnoteItem>()
+    val references =
+        object : AbstractVisitor() {
+            override fun visit(node: CustomNode) {
+                if (node !is FootnoteReference) return visitChildren(node)
+                val definition = definitions[node.label]
+                val replacement =
+                    if (
+                        definition == null ||
+                            generateSequence(node.parent) { it.parent }
+                                .any { it is Link || it is Image }
+                    ) {
+                        // Do not place another interactive target inside a link or an image label.
+                        Text("[^${node.label}]")
+                    } else {
+                        val item =
+                            items.getOrPut(definition) {
+                                MarkdownFootnoteItem(items.size + 1).apply {
+                                    sourceSpans = definition.sourceSpans
+                                    while (definition.firstChild != null) {
+                                        appendChild(definition.firstChild as Block)
+                                    }
+                                    notes.appendChild(this)
+                                }
+                            }
+                        MarkdownFootnoteReference(item.number, ++item.references)
+                    }
+                replacement.sourceSpans = node.sourceSpans
+                node.insertBefore(replacement)
+                node.unlink()
+            }
+        }
+    accept(references)
+    if (items.isEmpty()) return
+
+    // Follow references in the notes after the body. Each definition joins the list only once,
+    // even if two notes refer to one another.
+    var item = notes.firstChild
+    while (item != null) {
+        item.accept(references)
+        item = item.next
+    }
+    appendChild(ThematicBreak())
+    appendChild(notes)
+}

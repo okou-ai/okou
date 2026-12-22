@@ -1,0 +1,105 @@
+package ai.okou.android.chat
+
+import androidx.compose.ui.text.style.BaselineShift
+import org.commonmark.ext.gfm.tables.TableBlock
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class MarkdownFootnotesTest {
+    @Test
+    fun numbersByFirstUseWithSeparateOccurrenceTargetsAndRichEndnotes() {
+        val source =
+            """
+            甲[^B]、乙[^a][^b]，另见 [来源](https://example.org)。
+
+            [^a]: **Second** note
+
+                More detail.
+
+            [^b]: 已排除缺失数据。
+            [^unused]: Hidden
+            """
+                .trimIndent()
+        val blocks = markdownBlocks(source, interactiveLinks = true)
+        val text = (blocks.first() as MarkdownBlock.Paragraph).content.text
+        assertEquals("甲[1]、乙[2][1]，另见 来源。", text.text)
+        assertEquals(
+            "https://example.org/",
+            (text.inlineLinks("body").single().link as ConversationLink.Web).url.toString(),
+        )
+        assertEquals(
+            listOf("1/1", "2/1", "1/2"),
+            text.getStringAnnotations(MarkdownFootnoteAnnotation, 0, text.length).map { it.item },
+        )
+        assertEquals(
+            3,
+            text.spanStyles.count { it.item.baselineShift == BaselineShift.Superscript },
+        )
+        assertEquals(MarkdownBlock.Divider, blocks[1])
+        val items = (blocks.last() as MarkdownBlock.ListItems).items
+        assertEquals(listOf(2, 1), items.map { it.footnoteReferences })
+        assertEquals(2, items.last().blocks.size)
+        assertEquals("已排除缺失数据。 Second note More detail.", blocks.markdownFindPassages().last().text)
+        val copy = parseHistoryMarkdownDocument(source).markdownForCopy(MarkdownCopyHooks("Image"))
+        assertTrue(copy.contains("甲[1]、乙[2][1]"))
+        assertTrue(copy.contains("1. 已排除缺失数据。\n2. Second note\nMore detail."))
+        assertFalse(copy.contains("Hidden"))
+    }
+
+    @Test
+    fun readOnlyCopyAndSeparateDocumentsKeepLiteralContent() {
+        val source = "A[^a] `[^a]` \\[^a] [^missing]\n\n[^a]: 详情。"
+        val blocks = markdownBlocks(source)
+        val text = (blocks.first() as MarkdownBlock.Paragraph).content.text
+        assertEquals("A[1] [^a] [^a] [^missing]", text.text)
+        assertTrue(text.getStringAnnotations(MarkdownFootnoteAnnotation, 0, text.length).isEmpty())
+        assertEquals("详情。", blocks.markdownFindPassages().last().text)
+        for (unresolved in listOf("A[^a]", "A[^a]\n\n[^a]:")) {
+            val plain =
+                markdownBlocks(unresolved, interactiveLinks = true).single()
+                    as MarkdownBlock.Paragraph
+            assertEquals("A[^a]", plain.content.text.text)
+        }
+        val code = "```md\nA[^a]\n[^a]: literal\n```"
+        assertEquals(
+            "A[^a]\n[^a]: literal",
+            parseHistoryMarkdownDocument(code).markdownForCopy(MarkdownCopyHooks("Image")),
+        )
+    }
+
+    @Test
+    fun sourceLookupsFollowReorderedDefinitionsAndTablePaths() {
+        val source =
+            """
+            First[^b] and next[^a].
+
+            [^a]: Alpha
+
+            Between
+
+            [^b]: | Name |
+                | --- |
+                | Beta |
+            """
+                .trimIndent()
+        val search = parseWorkspaceSearchMarkdownDocument(source)
+        fun path(word: String): String? {
+            val start = source.indexOf(word)
+            return search.workspaceSearchReadingBlock(start until start + word.length)?.first
+        }
+        assertEquals("1", path("Between"))
+        assertEquals("3/1/0", path("Alpha"))
+        assertEquals("3/0/0/1/0", path("Beta"))
+        assertTrue(parseCodeMarkdownDocument(source).markdownBlockAt("3/0/0") is TableBlock)
+    }
+
+    @Test
+    fun followsReferencesInsideNotesOnceEvenForACycle() {
+        val source = "Read[^a]\n\n[^a]: See [^b].\n[^b]: Also [^a]."
+        val notes = markdownBlocks(source).last() as MarkdownBlock.ListItems
+        assertEquals(listOf(2, 1), notes.items.map { it.footnoteReferences })
+        assertEquals("See [2]. Also [1].", listOf(notes).markdownFindPassages().single().text)
+    }
+}

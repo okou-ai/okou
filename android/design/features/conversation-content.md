@@ -55,6 +55,23 @@ keeping quota and model status in their own UI.
   readable while streaming, malformed, or unavailable, expose LaTeX source to
   TalkBack/Copy/search, and preserve reading position when formulas resolve.
 
+### Footnotes
+
+In replies and Markdown documents, pair `[^label]` with `[^label]: …` within
+the same document. Number notes by first reference, reusing the number on
+subsequent mentions. Keep unmatched markers, escaped syntax and code literal.
+
+- Show a raised `[1]` using the existing superscript style and native inline
+  link treatment. Open just that note in the [shared adaptive panel](../shared/components.md#menus-panels-and-confirmation-dialogs)
+  with a `Footnote 1` title and selectable, scrollable `bodyMedium` content.
+  Dismiss back to the same reading position. Keep actions in the document.
+- After a divider, show the referenced notes as an ordered list with normal
+  Markdown formatting. Provide a `Back to reference` text action for each
+  occurrence, numbering the actions for repeated references. Bring the
+  originating link into view and restore focus for keyboard or D-pad users.
+- Include references and notes in rendered Copy and Find. Keep Share rows
+  read-only, without return actions. File export retains the original source.
+
 ## Tables
 
 Render Markdown tables inside a horizontally scrollable rounded card (`12dp`
@@ -168,6 +185,9 @@ syntax-highlighted across common languages at `>= 4.5:1` contrast).
 
 ## Verification
 
+- Verify repeated references, long formatted notes, dismissal and return to
+  the correct occurrence in replies and files, including narrow screens,
+  dark mode, large type, keyboard navigation and read-only Share.
 - Verify GFM strikethrough, task lists, CJK flanking, blockquotes, `<br>`/safe
   inline HTML, locale-updating `<time>`, hex color swatches, and inline/display
   LaTeX across light/dark, RTL, Find highlights, Copy, and `200%` font scale.

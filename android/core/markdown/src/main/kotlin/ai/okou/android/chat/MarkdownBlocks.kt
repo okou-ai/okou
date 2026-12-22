@@ -141,10 +141,43 @@ fun MarkdownBlocks(
     highlights: MarkdownHighlightSlots = MarkdownHighlightSlots(),
     links: ConversationLinkActions? = null,
     compactReply: Boolean = false,
-    path: String = "",
     code: ConversationCodeBody? = null,
     parentHighlighted: Boolean = false,
     htmlBlockScope: String = focusPrefix,
+) {
+    val notes = (blocks.lastOrNull() as? MarkdownBlock.ListItems)?.items
+    MarkdownFootnoteHost(notes, htmlBlockScope, links != null) {
+        MarkdownBlockColumn(
+            blocks,
+            style,
+            focusPrefix,
+            modifier,
+            embeds,
+            highlights,
+            links,
+            compactReply,
+            path = "",
+            code,
+            parentHighlighted,
+            htmlBlockScope,
+        )
+    }
+}
+
+@Composable
+private fun MarkdownBlockColumn(
+    blocks: List<MarkdownBlock>,
+    style: TextStyle,
+    focusPrefix: String,
+    modifier: Modifier = Modifier,
+    embeds: MarkdownEmbedSlots,
+    highlights: MarkdownHighlightSlots,
+    links: ConversationLinkActions?,
+    compactReply: Boolean,
+    path: String,
+    code: ConversationCodeBody?,
+    parentHighlighted: Boolean,
+    htmlBlockScope: String,
 ) {
     val showCards = embeds.renderCard != null && !compactReply
     val showInlineImages = embeds.renderImage != null
@@ -208,7 +241,7 @@ fun MarkdownBlocks(
                     }
                 is MarkdownBlock.Quote ->
                     if (block.isStandaloneCardOnly(showCards, showInlineImages)) {
-                        MarkdownBlocks(
+                        MarkdownBlockColumn(
                             block.blocks,
                             contentStyle,
                             "$focusPrefix/$index",
@@ -246,7 +279,7 @@ fun MarkdownBlocks(
                                     }
                                     .padding(start = 12.dp),
                             ) {
-                                MarkdownBlocks(
+                                MarkdownBlockColumn(
                                     block.blocks,
                                     quoteStyle,
                                     "$focusPrefix/$index",
@@ -352,7 +385,7 @@ fun MarkdownBlocks(
                                         )
                                     }
                                 }
-                                MarkdownBlocks(
+                                MarkdownBlockColumn(
                                     item.blocks,
                                     contentStyle,
                                     "$focusPrefix/$index/$itemIndex",
@@ -366,6 +399,9 @@ fun MarkdownBlocks(
                                     parentHighlighted = blockHighlighted,
                                     htmlBlockScope = htmlBlockScope,
                                 )
+                            }
+                            if (item.footnoteReferences > 0) {
+                                FootnoteReturnActions(itemIndex + 1, item.footnoteReferences)
                             }
                         }
                     }

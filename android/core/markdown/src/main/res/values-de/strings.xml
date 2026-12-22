@@ -1,5 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="markdown_footnote">Fußnote %1$d</string>
+    <string name="markdown_footnote_back">Zurück zum Verweis</string>
+    <string name="markdown_footnote_back_number">Zurück zu Verweis %1$d</string>
     <string name="conversation_code_generic">Code</string>
     <string name="conversation_mermaid_show_source">Quellcode anzeigen</string>
     <string name="conversation_mermaid_hide_source">Quellcode ausblenden</string>

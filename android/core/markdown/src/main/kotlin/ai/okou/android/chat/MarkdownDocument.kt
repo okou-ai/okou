@@ -291,6 +291,7 @@ data class MarkdownListItem(
     val marker: String,
     val blocks: List<MarkdownBlock>,
     val taskChecked: Boolean? = null,
+    val footnoteReferences: Int = 0,
 ) {
     val startsWithCard = blocks.firstOrNull()?.startsWithCard == true
     val endsWithCard = blocks.lastOrNull()?.endsWithCard == true
@@ -572,6 +573,10 @@ fun Sequence<Node>.containingMatch(
     escapes: List<Int> = emptyList(),
 ): IndexedValue<Node>? =
     withIndex().firstOrNull { (_, node) ->
+        // Definitions can be interleaved with prose and appear in any source order.
+        if (node is MarkdownFootnoteList) {
+            return@firstOrNull node.children().containingMatch(range, escapes) != null
+        }
         val spans = node.sourceSpans
         val first = spans.firstOrNull() ?: return@firstOrNull false
         val last = spans.last()
@@ -790,6 +795,7 @@ private fun Node.markdownBlock(
                                 }
                                 .toList(),
                             taskChecked = taskChecked,
+                            footnoteReferences = (item as? MarkdownFootnoteItem)?.references ?: 0,
                         )
                     }
                     .toList(),
@@ -1058,6 +1064,20 @@ private fun renderMarkdownNode(
             override fun visit(node: org.commonmark.node.CustomNode) {
                 when (node) {
                     is BareConversationLink -> visitBareLink(node)
+                    is MarkdownFootnoteReference -> {
+                        val start = length
+                        pushStyle(SafeHtmlKind.Superscript.spanStyle())
+                        append("[${node.number}]")
+                        pop()
+                        if (interactiveLinks) {
+                            addStringAnnotation(
+                                MarkdownFootnoteAnnotation,
+                                footnoteKey(node.number, node.occurrence),
+                                start,
+                                length,
+                            )
+                        }
+                    }
                     is MarkdownMathInline ->
                         appendMath(
                             node.formula,

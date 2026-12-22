@@ -2,6 +2,7 @@ package ai.okou.android.chat
 
 import java.util.IdentityHashMap
 import org.commonmark.Extension
+import org.commonmark.ext.footnotes.FootnotesExtension
 import org.commonmark.ext.gfm.strikethrough.Strikethrough
 import org.commonmark.ext.gfm.strikethrough.StrikethroughExtension
 import org.commonmark.ext.gfm.tables.TablesExtension
@@ -37,6 +38,8 @@ internal val conversationMarkdownExtensions: List<Extension> =
         conversationMarkdownStrikethroughExtension,
         conversationMarkdownTaskListExtension,
     )
+
+private val readingExtensions = conversationMarkdownExtensions + FootnotesExtension.create()
 
 private val cjkEmphasisInlineParserFactory =
     CjkDelimiterInlineParserFactory(includeStrikethrough = false)
@@ -98,13 +101,14 @@ internal class CachedCjkMarkdownParsers(
         }
         if (mathTableEscapes) restoreMathTableSource(document, source)
         if (normalizeInlineHtml && '<' in source) normalizeSafeInlineHtml(document)
+        if (extensions === readingExtensions && "[^" in source) document.resolveFootnotes()
         return document
     }
 }
 
 private val historyMarkdownParsers =
     CachedCjkMarkdownParsers(
-        conversationMarkdownExtensions,
+        readingExtensions,
         IncludeSourceSpans.NONE,
         normalizeInlineHtml = true,
         supportMath = true,
@@ -112,7 +116,7 @@ private val historyMarkdownParsers =
 
 private val codeMarkdownParsers =
     CachedCjkMarkdownParsers(
-        conversationMarkdownExtensions,
+        readingExtensions,
         IncludeSourceSpans.BLOCKS,
         normalizeInlineHtml = true,
         supportMath = true,
@@ -120,7 +124,7 @@ private val codeMarkdownParsers =
 
 private val workspaceSearchMarkdownParsers =
     CachedCjkMarkdownParsers(
-        conversationMarkdownExtensions,
+        readingExtensions,
         IncludeSourceSpans.BLOCKS_AND_INLINES,
         normalizeInlineHtml = true,
         supportMath = true,
@@ -154,7 +158,9 @@ fun parseConversationMarkdownDocumentWithLinks(
     val parseMath = source.mayContainMarkdownMath()
     val builder =
         Parser.builder()
-            .extensions(conversationMarkdownExtensions)
+            .extensions(
+                if (normalizeInlineHtml) readingExtensions else conversationMarkdownExtensions,
+            )
             .includeSourceSpans(IncludeSourceSpans.BLOCKS_AND_INLINES)
             .apply {
                 if (normalizeInlineHtml) customBlockParserFactory(ConversationLineBreakBlockFactory)
@@ -170,6 +176,7 @@ fun parseConversationMarkdownDocumentWithLinks(
     val document = fixTaskListSourceSpans(builder.build().parse(source), source)
     if (parseMath && "\\|" in source) restoreMathTableSource(document, source)
     if (normalizeInlineHtml && '<' in source) normalizeSafeInlineHtml(document)
+    if (normalizeInlineHtml && "[^" in source) document.resolveFootnotes()
     return document
 }
 
