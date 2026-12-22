@@ -751,17 +751,13 @@ internal constructor(
         if (!authorized()) return
         summaryDirty = false
         deckDirty = false
-        if (summary !== callerJob) {
-            summary?.cancel()
-            summary = null
-        }
-        if (deck !== callerJob) {
-            deck?.cancel()
-            deck = null
-        }
-        actionJob?.cancel()
+        val retiringSummary = summary?.takeIf { it !== callerJob }
+        if (retiringSummary != null) summary = null
+        val retiringDeck = deck?.takeIf { it !== callerJob }
+        if (retiringDeck != null) deck = null
+        val retiringAction = actionJob
         actionJob = null
-        sourceReads.values.toList().forEach(Job::cancel)
+        val retiringSources = sourceReads.values.toList()
         sourceReads.clear()
         mutable.value =
             pruneForDeck(emptyList())
@@ -775,6 +771,10 @@ internal constructor(
                     openChat = null,
                     initialReadStartedAt = null,
                 )
+        retiringSummary?.cancel()
+        retiringDeck?.cancel()
+        retiringAction?.cancel()
+        retiringSources.forEach(Job::cancel)
         report(error)
     }
 
