@@ -47,13 +47,14 @@ async function fixture(
   // fixture-only deadline exercises failure without waiting 30 seconds.
   page.setDefaultNavigationTimeout(2_000);
   const diagnosticPath = join(directory, "sign-in", "runner.json");
-  const signIn = () =>
+  const signIn = (redirectUrl?: string) =>
     signInRunnerWithDiagnostics(
       page,
       "email-secret+clerk_test@example.com",
       appUrl,
       {
         activeOrganizationId: "org_fixture",
+        redirectUrl,
         diagnosticPath,
         expectedAppBuildSha,
       },
@@ -77,9 +78,21 @@ function networkRequests(report: string): Record<string, unknown>[] {
 }
 
 test("sign-in timeout retains an outstanding document before any commit", async (context) => {
-  const { diagnosticPath, signIn } = await fixture(context, () => {});
-  await assert.rejects(signIn, errors.TimeoutError);
+  let requestedUrl: string | undefined;
+  const { appUrl, diagnosticPath, signIn } = await fixture(
+    context,
+    (request) => {
+      requestedUrl = request.url;
+    },
+  );
+  const redirectUrl = `${appUrl}/connectors/permissions`;
+  await assert.rejects(signIn(redirectUrl), errors.TimeoutError);
+  assert.equal(
+    requestedUrl,
+    `/sign-in?redirect_url=${encodeURIComponent(redirectUrl)}`,
+  );
   const report = await readFile(diagnosticPath, "utf8");
+  assert.doesNotMatch(report, /redirect_url|permissions/u);
   assert.match(report, /"resourceType": "document"/u);
   assert.match(report, /"outcome": "pending"/u);
   assert.match(report, /"milestones": \[\]/u);
