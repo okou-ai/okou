@@ -2,6 +2,8 @@ package ai.okou.android.chat
 
 import org.commonmark.ext.footnotes.FootnoteDefinition
 import org.commonmark.ext.footnotes.FootnoteReference
+import org.commonmark.ext.footnotes.internal.FootnoteBlockParser
+import org.commonmark.internal.BlockStartImpl
 import org.commonmark.internal.InlineParserImpl
 import org.commonmark.node.AbstractVisitor
 import org.commonmark.node.Block
@@ -27,8 +29,37 @@ import org.commonmark.parser.beta.LinkProcessor
 import org.commonmark.parser.beta.LinkResult
 import org.commonmark.parser.beta.Position
 import org.commonmark.parser.beta.Scanner
+import org.commonmark.parser.block.BlockContinue
+import org.commonmark.parser.block.BlockParser
+import org.commonmark.parser.block.BlockParserFactory
+import org.commonmark.parser.block.BlockStart
+import org.commonmark.parser.block.MatchedBlockParser
+import org.commonmark.parser.block.ParserState
 
 internal const val MarkdownFootnoteAnnotation = "markdown-footnote"
+internal const val FootnoteIndent = 4
+
+// CommonMark 0.33.0 continues a note at absolute column 4, even when a quote or
+// list has already consumed that prefix. Keep its grammar and definition map,
+// but measure continuation indentation from the enclosing container.
+internal object NestedFootnoteFactory : BlockParserFactory {
+    private val definitions = FootnoteBlockParser.Factory()
+
+    override fun tryStart(state: ParserState, matched: MatchedBlockParser): BlockStart? {
+        if (state.column == 0) return BlockStart.none()
+        val start =
+            definitions.tryStart(state, matched) as? BlockStartImpl ?: return BlockStart.none()
+        val note = start.blockParsers.single()
+        val nested =
+            object : BlockParser by note {
+                override fun tryContinue(state: ParserState): BlockContinue? =
+                    if (state.indent >= FootnoteIndent)
+                        BlockContinue.atColumn(state.column + FootnoteIndent)
+                    else note.tryContinue(state)
+            }
+        return BlockStart.of(nested).atIndex(start.newIndex)
+    }
+}
 
 internal fun footnoteKey(label: String, occurrence: Int) = "$label/$occurrence"
 
@@ -146,7 +177,7 @@ private fun Node.hasReadableBlocks(): Boolean =
             }
         }
 
-private fun FootnoteDefinition.detachFromBody() {
+private fun Node.detachDefinition() {
     var root: Node = this
     while (true) {
         val parent = root.parent
@@ -167,13 +198,21 @@ internal fun Node.resolveFootnotes() {
     val definitions = DefinitionMap(FootnoteDefinition::class.java)
     accept(
         object : AbstractVisitor() {
+            override fun visit(node: LinkReferenceDefinition) {
+                // Links already have their destinations. Don't move invisible definitions
+                // or the wrappers they empty into the note's rendered block list.
+                if (generateSequence(node.parent) { it.parent }.any { it is FootnoteDefinition }) {
+                    node.detachDefinition()
+                }
+            }
+
             override fun visit(node: CustomBlock) {
                 visitChildren(node)
                 if (node is FootnoteDefinition) {
                     if (node.hasReadableBlocks()) {
                         definitions.putIfAbsent(node.label, node)
                     }
-                    node.detachFromBody()
+                    node.detachDefinition()
                 }
             }
         },

@@ -73,11 +73,13 @@ subsequent mentions. Keep unmatched markers, escaped syntax and code literal.
   Preserve the position of scrollable content, such as a wide table, when
   the first definition arrives in a streaming reply.
 - After a divider, show the referenced notes as an ordered list with normal
-  Markdown formatting. Keep multiline formulas within their note, even
-  while streaming. Moving definitions must not leave empty bullets, numbers
-  or quote borders in the body or in Copy. Link definitions alone provide
-  no readable content, even inside a list or quote. Keep a reference literal
-  if its definition has no readable content. Provide a `Back to reference`
+  Markdown formatting. In lists and quotes, measure the four columns of
+  continuation indentation from the enclosing content. Keep multiline
+  formulas within their note, even while streaming. Moving definitions must
+  not leave empty bullets, numbers or quote borders in the body or in Copy.
+  A list item or quote containing only link definitions has no readable
+  content, including inside a note. Keep a reference literal if its definition
+  has no readable content. Provide a `Back to reference`
   text action for each occurrence, numbering the actions for repeated
   references. Bring the originating link into view and restore focus for
   keyboard or D-pad users.

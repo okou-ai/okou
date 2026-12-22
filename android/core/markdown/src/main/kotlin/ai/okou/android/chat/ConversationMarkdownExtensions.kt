@@ -39,7 +39,10 @@ internal val conversationMarkdownExtensions: List<Extension> =
         conversationMarkdownTaskListExtension,
     )
 
-private val readingExtensions = conversationMarkdownExtensions + FootnotesExtension.create()
+private val readingExtensions =
+    conversationMarkdownExtensions +
+        Parser.ParserExtension { it.customBlockParserFactory(NestedFootnoteFactory) } +
+        FootnotesExtension.create()
 
 private val cjkEmphasisInlineParserFactory =
     CjkDelimiterInlineParserFactory(includeStrikethrough = false)

@@ -101,6 +101,56 @@ class MarkdownFootnotesTest {
     }
 
     @Test
+    fun nestedNotesMeasureContinuationIndentFromTheEnclosingContainer() {
+        for ((marker, prefix) in listOf("10. " to "    ", "> - " to ">   ", "> > " to "> > ")) {
+            val indent = prefix + "    "
+            val source =
+                "Read[^a]\n\n${marker}[^a]: Formula\n$prefix\n" +
+                    "${indent}$$\n${indent}x = 1\n${indent}$$\n$prefix\n" +
+                    "${indent}~~~kt\n${indent}val answer = 42\n${indent}~~~\n\nAfter"
+            val blocks = markdownBlocks(source, interactiveLinks = true, showCode = true)
+            val note = (blocks.last() as MarkdownBlock.ListItems).items.single()
+            assertEquals("x = 1", (note.blocks[1] as MarkdownBlock.Math).formula.source)
+            val start = source.indexOf("val answer")
+            val path =
+                parseSearchMarkdown(source).workspaceSearchReadingBlock(start until start + 3)
+            val code = conversationMarkdownCode(source, checkNotNull(path).first)
+            assertEquals("kt", code?.language)
+            assertEquals("val answer = 42\n", code?.text)
+            assertEquals("After", (blocks[1] as MarkdownBlock.Paragraph).text.text)
+        }
+    }
+
+    @Test
+    fun nestedIndentedCodeRetainsOnlyTheContentIndentAndOriginalLineEndings() {
+        val source =
+            "Read[^n]\r\n\r\n10. [^n]: Example\r\n\r\n" + "\t\t\t  hello\r\n\t\t\tworld\r\n\r\nDone"
+        val start = source.indexOf("world")
+        val path = parseSearchMarkdown(source).workspaceSearchReadingBlock(start until start + 5)
+        val code = conversationMarkdownCode(source, checkNotNull(path).first)
+        assertEquals("  hello\r\nworld\r\n", code?.text)
+    }
+
+    @Test
+    fun linkDefinitionsInMixedNotesLeaveOnlyReadableBlocks() {
+        val source =
+            "Read[^a] and [site]\n\n[^a]: Detail\n\n    > [site]: https://example.org\n\n" +
+                "    - [source]: https://example.net\n    - See [source]"
+        val expected =
+            "Read[1] and site (https://example.org)\n\n────────\n" +
+                "1. Detail\n• See source (https://example.net)"
+        assertEquals(
+            expected,
+            parseHistoryMarkdownDocument(source).markdownForCopy(MarkdownCopyHooks("Image")),
+        )
+        val blocks = markdownBlocks(source, interactiveLinks = true)
+        assertEquals("Detail See source", blocks.markdownFindPassages().last().text)
+        val start = source.indexOf("See")
+        val path = parseSearchMarkdown(source).workspaceSearchReadingBlock(start until start + 3)
+        assertEquals("2/0/1/0/0", path?.first)
+    }
+
+    @Test
     fun multilineMathStopsAtTheFootnoteBoundary() {
         for ((opening, closing) in listOf("$$" to "$$", "\\[" to "\\]")) {
             val source =

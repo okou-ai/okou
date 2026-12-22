@@ -186,9 +186,9 @@ private fun mathContainerContent(line: String, containers: List<Node>): MathLine
                 }
                 is ListItem,
                 is FootnoteDefinition -> {
-                    // Footnote continuation lines have a fixed four-column indent.
                     val indent =
-                        if (container is ListItem) container.contentIndent ?: return null else 4
+                        if (container is ListItem) container.contentIndent ?: return null
+                        else FootnoteIndent
                     if (nonSpace.index == line.length) nonSpace
                     else if (nonSpace.column - cursor.column >= indent)
                         cursor.advanceTo(cursor.column + indent)
