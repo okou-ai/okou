@@ -1,20 +1,8 @@
-import { bytesToBase64 } from "./common.js";
+import { bytesToBase64, webOrigin } from "./common.js";
+import { documentAction } from "./pages.js";
 
 // Chrome's debugger is privileged. Reconstruct every request locally. In
 // particular, never evaluate script supplied by the agent or the native host.
-export function webOrigin(url) {
-  if (!URL.canParse(url)) return null;
-  const parsed = new URL(url);
-  if (
-    ["http:", "https:"].includes(parsed.protocol) &&
-    !parsed.username &&
-    !parsed.password
-  ) {
-    return parsed.origin;
-  }
-  return null;
-}
-
 const scalar = (value) => ({ result: { type: typeof value, value } });
 const normalize = (code) =>
   typeof code === "string" ? code.replace(/\s+/g, " ").trim() : "";
@@ -71,31 +59,6 @@ function hitTest(x, y) {
   };
 }
 
-function clickWithoutFocus(x, y) {
-  const hit = this.ownerDocument.elementFromPoint(x, y);
-  if (
-    !this.isConnected ||
-    !hit ||
-    !(hit === this || this.contains(hit) || hit.control === this) ||
-    this.matches(":disabled,[aria-disabled=true]") ||
-    typeof this.click !== "function"
-  )
-    return false;
-  // Preserve a live editor. Hidden tabs can also acknowledge Input without delivery.
-  // Choose a single strategy up front. Never replay a possibly delivered click.
-  let delivered = false;
-  const receive = () => {
-    delivered = true;
-  };
-  this.addEventListener("click", receive, { capture: true, once: true });
-  try {
-    this.click();
-    return delivered;
-  } finally {
-    this.removeEventListener("click", receive, true);
-  }
-}
-
 function frameTree(frame) {
   return {
     frame: {
@@ -135,7 +98,7 @@ function pageNode(node) {
   };
 }
 
-export function controller(tabId, current, show) {
+export function controller(tabId, current, show, openBackground) {
   let documentVersion = 0;
   const nodes = new Set();
   const objects = new Set();
@@ -383,15 +346,18 @@ export function controller(tabId, current, show) {
           .value;
         if (hit.blocker || hit.reason) break;
         show?.({ kind: "click", x: p.x, y: p.y });
-        if (!tab.active || hit.preserveFocus) {
-          const outcome = await call(
-            target.objectId,
-            clickWithoutFocus,
-            target.coords,
-          );
-          if (!outcome.result.value) throw new Error("Click not confirmed");
+        const outcome = (
+          await call(target.objectId, documentAction, [
+            "driver.click",
+            { x: p.x, y: p.y, background: !tab.active || hit.preserveFocus },
+          ])
+        ).result.value;
+        if (outcome?.backgroundUrl) {
+          await openBackground(outcome.backgroundUrl, check);
           return {};
         }
+        if (outcome?.dispatched) return {};
+        if (!outcome?.native || !tab.active) break;
         const coords = { x: p.x, y: p.y, button: "left", clickCount: 1 };
         await send(method, { ...coords, type: "mousePressed", buttons: 1 });
         return send(method, { ...coords, type: "mouseReleased", buttons: 0 });
