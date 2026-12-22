@@ -108,6 +108,7 @@ import * as orgMembersSchema from "./runtime/org-members-metadata";
 import * as orgMembersCacheSchema from "./schema/org-members-cache";
 import * as userCacheSchema from "./schema/user-cache";
 import * as exportJobSchema from "./schema/export-job";
+import * as apiTaskSchema from "./schema/api-task";
 import * as backgroundJobSchema from "./schema/background-job";
 import * as userExportEntrySchema from "./schema/user-export-entry";
 import * as emailSuppressionSchema from "./schema/email-suppression";
@@ -275,6 +276,7 @@ export const schema = {
   ...orgMembersCacheSchema,
   ...userCacheSchema,
   ...exportJobSchema,
+  ...apiTaskSchema,
   ...backgroundJobSchema,
   ...userExportEntrySchema,
   ...emailSuppressionSchema,

@@ -269,6 +269,26 @@ function deploymentFixture(t, environment = {}, production = false) {
   const databaseHost = "ep-shared.example.neon.tech";
   const databaseUser = "preview";
   const mutations = [];
+  const taskEnv = production ? "production" : previewRef;
+  const taskScript = "okou-api-tasks-" + taskEnv;
+  server.use(
+    http.get(cfBase + "/workers/scripts/" + taskScript + "/subdomain", () =>
+      HttpResponse.json({
+        success: true,
+        result: { enabled: false, previews_enabled: false },
+      }),
+    ),
+    http.get(cfBase + "/workflows/okou-api-monitor-" + taskEnv, () =>
+      HttpResponse.json({
+        success: true,
+        result: {
+          script_name: taskScript,
+          class_name: "ApiTaskWorkflow",
+          schedules: [{ cron: "* * * * *" }],
+        },
+      }),
+    ),
+  );
   server.use(
     http.get(`${cfBase}/workers/scripts/${hyperdrive.name}/settings`, () =>
       HttpResponse.json({
@@ -406,6 +426,11 @@ const apnsConfig = path.resolve(
 );
 const apnsService = `${cfBase}/workers/scripts/okou-apns-transport-v1`;
 
+function taskConfigPath(args) {
+  const file = args[args.indexOf("--config") + 1];
+  return file && path.basename(file) === "tasks.json" ? file : undefined;
+}
+
 function failUploads(t, failures) {
   t.mock.method(timers, "setTimeout", async () => {});
   const calls = { builds: 0, uploads: 0 };
@@ -420,6 +445,8 @@ function failUploads(t, failures) {
       assert.ok(!args.includes("--secrets-file"));
     } else if (args.includes("build")) {
       calls.builds++;
+    } else if (taskConfigPath(args)) {
+      assert.ok(!args.includes("--secrets-file"));
     } else {
       assert.ok(args.includes("deploy"));
       if (++calls.uploads <= failures)
@@ -483,6 +510,39 @@ async function captureDeployment(t, mode) {
       assert.ok(args.includes("deploy"));
       assert.ok(!args.includes("--secrets-file"));
       commands.push("apns");
+    } else if (taskConfigPath(args)) {
+      assert.equal(commands.at(-1), "upload");
+      assert.ok(args.includes("deploy"));
+      assert.ok(!args.includes("--secrets-file"));
+      assert.equal(
+        args[args.indexOf("--tag") + 1],
+        upload.runtime.GIT_COMMIT_SHA,
+      );
+      const taskConfig = JSON.parse(
+        fs.readFileSync(taskConfigPath(args), "utf8"),
+      );
+      const target = mode === "deploy-production" ? "production" : "staging";
+      assert.equal(taskConfig.name, "okou-api-tasks-" + target);
+      assert.equal(taskConfig.workers_dev, false);
+      assert.equal(taskConfig.preview_urls, false);
+      assert.deepEqual(taskConfig.routes, []);
+      assert.equal(taskConfig.hyperdrive, undefined);
+      assert.deepEqual(taskConfig.services, [
+        {
+          binding: "TASKS",
+          service: upload.config.name,
+          entrypoint: "ApiTaskRunner",
+        },
+      ]);
+      assert.deepEqual(taskConfig.workflows, [
+        {
+          binding: "MONITOR",
+          name: "okou-api-monitor-" + target,
+          class_name: "ApiTaskWorkflow",
+          schedules: ["* * * * *"],
+        },
+      ]);
+      commands.push("tasks");
     } else {
       assert.ok(args.includes("deploy"));
       configPath = args[args.indexOf("--config") + 1];
@@ -509,8 +569,10 @@ async function captureDeployment(t, mode) {
   assert.deepEqual(
     commands,
     mode === "deploy-production"
-      ? ["validate", "apns", "upload"]
-      : ["validate", "build", "upload"],
+      ? ["validate", "apns", "upload", "tasks"]
+      : process.env.JOB_REF === "staging"
+        ? ["validate", "build", "upload", "tasks"]
+        : ["validate", "build", "upload"],
   );
   assert.equal(fs.existsSync(configPath), false);
   assert.equal(fs.existsSync(path.dirname(secretsPath)), false);
@@ -732,6 +794,11 @@ const versionsUrl = `${cfBase}/workers/scripts/okou-api-production/versions`;
 test("production retries the prebuilt Worker upload without changing Hyperdrive", async (t) => {
   const { mutations, outputFile, releaseRuntime } = productionFixture(t);
   server.use(
+    http.get(
+      cfBase + "/workflows/okou-api-monitor-production",
+      () => new HttpResponse(null, { status: 404 }),
+      { once: true },
+    ),
     http.get(versionsUrl, () =>
       HttpResponse.json({ success: true, result: { items: [] } }),
     ),
@@ -772,6 +839,48 @@ test("production stops before upload when its Hyperdrive enables caching", async
     mutations,
     /caching disabled/,
   );
+});
+
+test("a conflicting Workflow owner stops production before publishing any Worker", async (t) => {
+  const { outputFile } = productionFixture(t);
+  server.use(
+    http.get(cfBase + "/workflows/okou-api-monitor-production", () =>
+      HttpResponse.json({
+        success: true,
+        result: { script_name: "other-service", class_name: "ApiTaskWorkflow" },
+      }),
+    ),
+  );
+  const calls = failUploads(t, 0);
+  await assert.rejects(
+    main("deploy-production"),
+    /Unexpected API task Workflow owner/,
+  );
+  assert.equal(calls.uploads, 0);
+  assert.equal(fs.existsSync(outputFile), false);
+});
+
+test("production withholds success if the monitor schedule was not installed", async (t) => {
+  const { outputFile } = productionFixture(t);
+  server.use(
+    http.get(cfBase + "/workflows/okou-api-monitor-production", () =>
+      HttpResponse.json({
+        success: true,
+        result: {
+          script_name: "okou-api-tasks-production",
+          class_name: "ApiTaskWorkflow",
+          schedules: [],
+        },
+      }),
+    ),
+  );
+  const calls = failUploads(t, 0);
+  await assert.rejects(
+    main("deploy-production"),
+    /did not confirm the private API task Workflow/,
+  );
+  assert.equal(calls.uploads, 1);
+  assert.equal(fs.existsSync(outputFile), false);
 });
 
 test("missing production Cron Triggers fail verification without repeating the upload", async (t) => {

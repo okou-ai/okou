@@ -11,7 +11,7 @@ import type { SignedApnsNotification } from "../lib/apns-transport";
 import { env } from "../lib/env";
 import type { RequestRuntime } from "../lib/request-runtime";
 import { server } from "../mocks/server";
-import worker from "../worker";
+import worker, { ApiTaskRunner } from "../worker";
 
 /** A span of the Workers tracing SDK that records nothing. */
 class UntracedSpan implements Span {
@@ -103,6 +103,7 @@ export function workerHost(options?: {
   };
   return {
     background,
+    tasks: new ApiTaskRunner(executionContext, bindings),
     async request(path: string, init: RequestInit): Promise<Response> {
       return await worker.fetch(
         new Request(`http://api.test${path}`, init),

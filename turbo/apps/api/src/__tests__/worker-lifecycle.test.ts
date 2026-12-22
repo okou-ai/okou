@@ -240,3 +240,39 @@ test("worker-lifecycle-008 dispatches only due jobs and reports a failure withou
   });
   expect(retry).toBeFalsy();
 });
+
+test("the task RPC survives a lost wakeup and admits one monitor per UTC occurrence", async () => {
+  const scheduledTime = now();
+  const producer = workerHost();
+  await expect(producer.tasks.admitMonitor(scheduledTime)).resolves.toBe(
+    "admitted",
+  );
+
+  // Drop the first host before consumption. A later Workflow can recover a
+  // pending occurrence even when delivery of the original tick is replayed.
+  const next = workerHost();
+  await expect(next.tasks.admitMonitor(scheduledTime)).resolves.toBe(
+    "duplicate",
+  );
+  const consumers = await Promise.all([
+    next.tasks.consumeMonitor(scheduledTime),
+    workerHost().tasks.consumeMonitor(scheduledTime),
+  ]);
+  expect(consumers.sort()).toStrictEqual(["completed", "idle"]);
+  const replay = workerHost();
+  await expect(replay.tasks.admitMonitor(scheduledTime)).resolves.toBe(
+    "duplicate",
+  );
+  await expect(replay.tasks.consumeMonitor(scheduledTime)).resolves.toBe(
+    "idle",
+  );
+  await expect(replay.tasks.admitMonitor(scheduledTime + 60_000)).resolves.toBe(
+    "admitted",
+  );
+  await expect(
+    replay.tasks.consumeMonitor(scheduledTime + 60_000),
+  ).resolves.toBe("completed");
+  expect(producer.background).toHaveLength(0);
+  expect(next.background).toHaveLength(0);
+  expect(replay.background).toHaveLength(0);
+});
