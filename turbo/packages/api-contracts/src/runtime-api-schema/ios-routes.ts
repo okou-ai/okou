@@ -72,6 +72,7 @@ import {
 import { desktopShellAuthorizationContract } from "../contracts/desktop-shell-authorization";
 import { mailContract } from "../contracts/mail";
 import { mcpConnectorsContract } from "../contracts/mcp-connectors";
+import { mcpElicitationConsumedSchema } from "../contracts/mcp-elicitation-schemas";
 import { sharedThreadVisibilityContract } from "../contracts/shared-thread-visibility";
 import { sshAuthorizationContract } from "../contracts/ssh-authorization";
 import { featureSwitchesContract } from "../contracts/feature-switches";
@@ -455,7 +456,13 @@ export const iosClientContracts: readonly {
   },
   {
     id: "ios.mcpConnectorsContract.answerToolForm",
-    route: mcpConnectorsContract.answerToolForm,
+    route: {
+      ...mcpConnectorsContract.answerToolForm,
+      // Native fields submit only validated scalars and string lists.
+      body: mcpConnectorsContract.answerToolForm.body.extend({
+        answer: mcpElicitationConsumedSchema.shape.answer,
+      }),
+    },
   },
   {
     id: "ios.connectorCatalogContract.discovery",

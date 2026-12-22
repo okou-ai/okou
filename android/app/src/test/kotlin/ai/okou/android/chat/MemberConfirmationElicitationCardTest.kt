@@ -65,24 +65,75 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
-@RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35], application = TestOkouApplication::class, qualifiers = "en-rUS-w412dp-h892dp")
-class MemberConfirmationElicitationCardTest {
+internal abstract class ConversationActionCardTestFixture {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
 
     private val store = ViewModelStore()
-    private val composer = RecordingChatComposerService()
-    private val backend = FakeMemberConfirmationBackend()
-    private val request = memberConfirmationFixtureRequest()
-    private val inCard = hasAnyAncestor(hasTestTag("elicitation-action-card"))
-    private val inSheet = hasAnyAncestor(hasTestTag("elicitation-action-sheet"))
-    private val politeLiveRegion =
-        SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite)
+    protected val composer = RecordingChatComposerService()
+    protected val backend = FakeMemberConfirmationBackend()
 
     @After
     fun dispose() {
         compose.runOnUiThread { store.clear() }
     }
+
+    protected fun render(
+        history: MutableStateFlow<ConversationUiState> = MutableStateFlow(ConversationUiState()),
+        fontScale: Float = 1f,
+        onFollowup: ((String) -> Unit)? = null,
+        switches: MutableStateFlow<FeatureSwitchSnapshot> =
+            MutableStateFlow(FeatureSwitchSnapshot()),
+        content: @Composable () -> Unit,
+    ) {
+        val cards = ConversationActionCards.forTesting { scope ->
+            ConversationActionCardStores(
+                elicitationActions =
+                    ElicitationActionModel(
+                        composer = composer,
+                        history = history,
+                        onAccepted = {},
+                        onSessionFailure = { throw it },
+                        scope = scope,
+                        memberConfirmations = backend.service(),
+                        featureSwitches = switches,
+                    ),
+                optionsActions =
+                    OptionsActionModel(
+                        composer = composer,
+                        history = history,
+                        onAccepted = {},
+                        onSessionFailure = { throw it },
+                        scope = scope,
+                    ),
+            )
+        }
+        store.put("cards", cards)
+        compose.setContent {
+            val baseDensity = LocalDensity.current
+            CompositionLocalProvider(
+                LocalDensity provides Density(baseDensity.density, fontScale),
+                LocalConversationActionCards provides cards,
+                LocalConversationFollowup provides onFollowup,
+            ) {
+                OkouTheme(dark = false) {
+                    content()
+                    ConversationCardOverlayHost(cards)
+                }
+            }
+        }
+    }
+
+    protected fun await(label: String) {
+        compose.waitUntilAtLeastOneExists(hasText(label), 5_000)
+    }
+}
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35], application = TestOkouApplication::class, qualifiers = "en-rUS-w412dp-h892dp")
+internal class MemberConfirmationElicitationCardTest : ConversationActionCardTestFixture() {
+    private val request = memberConfirmationFixtureRequest()
+    private val inCard = hasAnyAncestor(hasTestTag("elicitation-action-card"))
+    private val inSheet = hasAnyAncestor(hasTestTag("elicitation-action-sheet"))
 
     @Test
     fun grantShowsItsScopeWhileWaitingForTheVerifiedFormAndOnlySubmitsOnTap() {
@@ -466,6 +517,13 @@ class MemberConfirmationElicitationCardTest {
             compose.onNodeWithTag("elicitation-action-sheet").assertDoesNotExist()
             compose.onNodeWithText("Send saved approval to chat").assertIsFocused()
         }
+}
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35], application = TestOkouApplication::class, qualifiers = "en-rUS-w412dp-h892dp")
+internal class ConversationOptionsCardTest : ConversationActionCardTestFixture() {
+    private val politeLiveRegion =
+        SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite)
 
     @Test
     fun switcherSheetDisplaysDescriptionsSwitchesPreviewAndPrefillsComposer() {
@@ -702,55 +760,5 @@ class MemberConfirmationElicitationCardTest {
                 confirmBounds.top < prefillBounds.bottom &&
                 prefillBounds.top < confirmBounds.bottom,
         )
-    }
-
-    private fun render(
-        history: MutableStateFlow<ConversationUiState> = MutableStateFlow(ConversationUiState()),
-        fontScale: Float = 1f,
-        onFollowup: ((String) -> Unit)? = null,
-        switches: MutableStateFlow<FeatureSwitchSnapshot> =
-            MutableStateFlow(FeatureSwitchSnapshot()),
-        content: @Composable () -> Unit,
-    ) {
-        val cards = ConversationActionCards.forTesting { scope ->
-            ConversationActionCardStores(
-                elicitationActions =
-                    ElicitationActionModel(
-                        composer = composer,
-                        history = history,
-                        onAccepted = {},
-                        onSessionFailure = { throw it },
-                        scope = scope,
-                        memberConfirmations = backend.service(),
-                        featureSwitches = switches,
-                    ),
-                optionsActions =
-                    OptionsActionModel(
-                        composer = composer,
-                        history = history,
-                        onAccepted = {},
-                        onSessionFailure = { throw it },
-                        scope = scope,
-                    ),
-            )
-        }
-        store.put("cards", cards)
-        compose.setContent {
-            val baseDensity = LocalDensity.current
-            CompositionLocalProvider(
-                LocalDensity provides Density(baseDensity.density, fontScale),
-                LocalConversationActionCards provides cards,
-                LocalConversationFollowup provides onFollowup,
-            ) {
-                OkouTheme(dark = false) {
-                    content()
-                    ConversationCardOverlayHost(cards)
-                }
-            }
-        }
-    }
-
-    private fun await(label: String) {
-        compose.waitUntilAtLeastOneExists(hasText(label), 5_000)
     }
 }
