@@ -1,6 +1,7 @@
 package ai.okou.android.chat
 
 import ai.okou.android.api.generated.SendRequestVariant1UserMessagePartsItemVariant3Template as GenerationTemplate
+import java.net.URI
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
@@ -9,6 +10,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.decodeFromJsonElement
 import kotlinx.serialization.json.encodeToJsonElement
 import kotlinx.serialization.json.jsonObject
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
 @Serializable
 sealed interface ComposerMentionTarget {
@@ -149,6 +151,23 @@ internal fun ComposerMentionTarget.isValidMention(): Boolean =
             titleSnapshot.isNotEmpty() && template.isValidTemplate()
     }
 
+private val avatarVoiceId = Regex("[A-Za-z0-9._:-]{1,200}")
+
+// The generated model checks types but does not express the URL and avatar constraints.
+private fun JsonObject.hasValidPreview(): Boolean {
+    val value = stringField("previewUrl")?.trimWebWhitespace() ?: return true
+    return when (value.substringBefore(':').lowercase()) {
+        "http",
+        "https" -> value.toHttpUrlOrNull() != null
+        else -> URI.create(value).isAbsolute
+    }
+}
+
+private fun JsonObject.hasValidAvatarOptions(): Boolean =
+    stringField("titleSnapshot")?.isBlankWebDraft() != true &&
+        stringField("voiceId")?.trimWebWhitespace()?.matches(avatarVoiceId) != false &&
+        hasValidPreview()
+
 // Use the generated template union to check required fields, enums and unknown keys.
 // Keep the selection in the journal exactly as supplied, including presentation settings.
 private fun JsonObject.isValidTemplate(): Boolean {
@@ -158,9 +177,14 @@ private fun JsonObject.isValidTemplate(): Boolean {
     val selection = get("selection") as? JsonObject ?: return false
     return when (stringField("type")) {
         "custom" -> isStrictUuid(selection.stringField("userTemplateId"))
-        "video" -> !selection.stringField("stylePresetId").isNullOrEmpty()
+        "video" ->
+            !selection.stringField("stylePresetId").isNullOrEmpty() &&
+                selection.hasValidAvatarOptions() &&
+                (selection["avatarOptions"] as? JsonObject)?.hasValidAvatarOptions() != false
         else ->
-            selection.values.all { it is JsonPrimitive && it.isString && it.content.isNotEmpty() }
+            selection.values.all {
+                it is JsonPrimitive && it.isString && it.content.isNotEmpty()
+            } && selection.hasValidPreview()
     }
 }
 

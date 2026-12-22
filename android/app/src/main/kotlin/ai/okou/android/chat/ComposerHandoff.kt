@@ -3,6 +3,9 @@ package ai.okou.android.chat
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 
+// These parts always have a native binding. Invalid ones must never become hidden context.
+private val resourceTypes = setOf("artifact", "workspace_file", "workspace_skill", "template")
+
 /** Prefer native editors. Only handoffs with hidden parts need a separate layout. */
 internal fun handoffDraftContent(
     parts: List<JsonObject>,
@@ -24,7 +27,11 @@ internal fun handoffDraftContent(
         return null
     // A handoff can keep references that the plain editor cannot represent. Ensure they can
     // still be sent through the canonical serializer before installing the draft.
-    wireMessage(parts)
+    try {
+        wireMessage(parts)
+    } catch (_: IllegalArgumentException) {
+        return null
+    }
     val mentions = mutableListOf<ComposerInlineMention>()
     var cursor = 0
     val clips = mutableListOf<ChatAttachmentReference>()
@@ -45,12 +52,17 @@ internal fun handoffDraftContent(
                 val note = part["note"] as? JsonArray ?: return null
                 val retained = note.filterNot {
                     val item = it as? JsonObject ?: return null
-                    item.stringField("type") == "template" && item.mentionTarget()?.retired == true
+                    item.stringField("type") in resourceTypes &&
+                        (item.mentionTarget() ?: return null).retired
                 }
                 return@mapNotNull JsonObject(part + ("note" to JsonArray(retained)))
             }
         }
-        val target = part.mentionTarget() ?: return@mapNotNull part
+        val target = part.mentionTarget()
+        if (target == null) {
+            if (part.stringField("type") in resourceTypes) return null
+            return@mapNotNull part
+        }
         if (target.retired) return@mapNotNull null
         val label = target.displayToken()
         mentions.add(ComposerInlineMention(cursor, cursor + label.length, target))

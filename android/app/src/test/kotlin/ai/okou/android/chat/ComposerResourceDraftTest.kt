@@ -302,7 +302,11 @@ internal class ComposerResourceDraftTest {
 
     @Test
     fun retiredSelectionsDisappearFromTheBodyAndNotesWithoutDroppingNeighbors() {
-        val video = template("video", """{"stylePresetId":"avatar"}""")
+        val video =
+            template(
+                "video",
+                """{"stylePresetId":"avatar","voiceId":"old:1","avatarOptions":{"voiceId":"new-2","previewUrl":"https://example.org/设计 1"}}""",
+            )
         val intro = template("intro-video", "{}")
         val original =
             document("""$video,$artifact,{"type":"feedback","quote":"Q","note":[$intro,$deck]}""")
@@ -313,7 +317,25 @@ internal class ComposerResourceDraftTest {
     }
 
     @Test
+    fun attachmentMetadataMustRoundTripAlongsideReferences() {
+        val upload =
+            """{"type":"file","fileId":"f","filenameSnapshot":"Notes","contentType":"text/plain"}"""
+        fun snapshot(size: String) =
+            Json.parseToJsonElement(
+                    """{"draftUserMessage":{"version":1,"parts":[$skill,$upload]},"draftAttachments":[
+                    {"id":"f","url":"/notes","filename":"Notes","contentType":"text/plain","size":$size}]}""",
+                )
+                .jsonObject
+        val valid = snapshot("8")
+        assertEquals(valid, valid.restore().draftDocument())
+        val invalid = snapshot("\"8\"")
+        assertNull(invalid.editableContent())
+        assertNull(invalid.structuredContent())
+    }
+
+    @Test
     fun invalidOrUnrecognizedPartsKeepTheEntireRemoteDraftProtected() {
+        val context = """{"type":"additional_info","text":"Suggestion"}"""
         for (part in
             listOf(
                 artifact.replace(id, "invalid"),
@@ -326,14 +348,21 @@ internal class ComposerResourceDraftTest {
                 template("future", "{}"),
                 deck.replace("pptx", "pdf"),
                 deck.replace("previewUrl", "future"),
+                deck.replace("https://example.org/cover", "not a URL"),
+                template("video", """{"stylePresetId":"avatar","voiceId":"bad voice"}"""),
+                template("video", """{"stylePresetId":"avatar","avatarOptions":{"voiceId":"!"}}"""),
+                template(
+                    "video",
+                    """{"stylePresetId":"avatar","avatarOptions":{"previewUrl":"relative"}}""",
+                ),
+                template("video", """{"stylePresetId":"avatar","titleSnapshot":" "}"""),
                 """{"type":"future"}""",
             )) {
-            assertNull(part, document("$artifact,$part").editableContent())
-            assertNull(
-                part,
-                document("""$file,{"type":"feedback","quote":"Q","note":[$deck,$part]}""")
-                    .editableContent(),
-            )
+            val note = """{"type":"feedback","quote":"Q","note":[$deck,$part]}"""
+            for (parts in listOf("$artifact,$part", "$file,$note")) {
+                assertNull(part, document(parts).editableContent())
+                assertNull(part, document("$context,$parts").structuredContent())
+            }
         }
     }
 }

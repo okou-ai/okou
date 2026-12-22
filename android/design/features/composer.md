@@ -137,9 +137,10 @@ Back, and returns.
 - **Indicators & sync:** Update list draft indicators on meaningful local edits
   (pending/queued sends do not count as drafts). Persist locally and sync
   text, inline references, editable quotes, uploaded files, and voice clips
-  silently with bounded retry. Leave server drafts
-  containing unsupported parts untouched and pause sync for that draft while
-  uneditable on Android.
+  silently with bounded retry. Pause sync and leave the server draft untouched
+  if Android cannot edit any part of it, including unknown attachment details
+  or malformed references in the body or quote notes. Adding a For You
+  suggestion must also leave such drafts intact.
 
 ### References from another device
 

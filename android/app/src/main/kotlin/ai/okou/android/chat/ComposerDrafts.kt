@@ -197,11 +197,15 @@ internal fun ComposerDraft.attachmentReferences(): List<ChatAttachmentReference>
         val list = rawAttachments as? JsonArray ?: return null
         list.map {
             val fields = it as? JsonObject ?: return null
+            // A save replaces the entire attachment row. Only accept the fields we write.
+            if (fields.size != 5) return null
             val id = fields.stringField("id") ?: return null
             val filename = fields.stringField("filename") ?: return null
             val type = fields.stringField("contentType") ?: return null
             val url = fields.stringField("url") ?: return null
-            val size = (fields["size"] as? JsonPrimitive)?.longOrNull ?: return null
+            val size =
+                (fields["size"] as? JsonPrimitive)?.takeUnless { it.isString }?.longOrNull
+                    ?: return null
             ChatAttachmentReference(id, filename, type, size, url)
         }
     }

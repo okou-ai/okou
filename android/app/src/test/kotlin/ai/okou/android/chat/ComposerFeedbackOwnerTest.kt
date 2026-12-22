@@ -225,6 +225,28 @@ internal class ComposerFeedbackOwnerTest : ChatComposerModelTestFixture() {
         }
 
     @Test
+    fun editingLocallyLeavesAnUnsupportedAttachmentAndItsReferencesOnTheServer() =
+        check { service, _, create ->
+            val original =
+                Json.parseToJsonElement(
+                        """{"draftUserMessage":{"version":1,"parts":[
+                            {"type":"artifact","artifactId":"$CHAT_EVENT","titleSnapshot":"Report"},
+                            {"type":"file","fileId":"f","filenameSnapshot":"Notes","contentType":"text/plain"}
+                        ]},"draftAttachments":[
+                            {"id":"f","url":"/notes","filename":"Notes","contentType":"text/plain","size":8,"future":true}
+                        ]}""",
+                    )
+                    .jsonObject
+            service.drafts[serverTarget] = original
+            val model = openIdle(create)
+            assertEquals(ComposerSync.Unsupported, model.sync())
+            model.edit(existing, "Local draft")
+            advanceUntilIdle()
+            assertEquals("Local draft", model.entry().text)
+            assertEquals(original, service.drafts[serverTarget])
+        }
+
+    @Test
     fun removingLastQuoteReturnsToPlainDraftAndRequestsPlainFocus() = check { service, _, create ->
         val model = openIdle(create)
         model.edit(existing, "Before")
