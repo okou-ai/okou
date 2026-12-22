@@ -326,25 +326,23 @@ internal fun List<JsonObject>.draftText(): String = buildString {
         append(checkNotNull(part.stringField("text")))
 }
 
-internal fun List<JsonObject>.replaceDraftText(edited: String): List<JsonObject> {
-    val original = draftText()
+internal fun List<JsonObject>.replaceDraftText(edited: String) =
+    replaceDraftRange(0, draftText(), edited)
+
+// Compose can report the entire field as replaced. Keep unchanged text on its side of
+// hidden parts, but compare only inside the edit so matching labels outside cannot move.
+internal fun List<JsonObject>.replaceDraftRange(
+    from: Int,
+    original: String,
+    edited: String,
+): List<JsonObject> {
     if (original == edited) return this
     val prefix = original.commonPrefixWith(edited).length
     val suffix = original.drop(prefix).commonSuffixWith(edited.drop(prefix)).length
-    return replaceDraftRange(
-        prefix,
-        original.length - suffix,
-        edited.substring(prefix, edited.length - suffix),
-    )
-}
-
-// A handoff can have a quote or forwarded chat between identical labels. Apply the
-// editor's range to the text runs so the remaining reference stays on its own side.
-internal fun List<JsonObject>.replaceDraftRange(
-    start: Int,
-    end: Int,
-    insertion: String,
-): List<JsonObject> {
+    val start = from + prefix
+    val end = from + original.length - suffix
+    val insertion = edited.substring(prefix, edited.length - suffix)
+    val extendsSelection = prefix > 0 && prefix == original.length
     val lastText = indexOfLast { it.stringField("type") == "text" }
     var inserted = false
     var offset = 0
@@ -357,7 +355,9 @@ internal fun List<JsonObject>.replaceDraftRange(
             val previous = checkNotNull(part.stringField("text"))
             val runStart = offset
             offset += previous.length
-            val insertHere = !inserted && (start < offset || index == lastText)
+            val insertHere =
+                !inserted &&
+                    (start < offset || extendsSelection && start == offset || index == lastText)
             val before = previous.take((start - runStart).coerceIn(0, previous.length))
             val after = previous.drop((end - runStart).coerceIn(0, previous.length))
             val updated = if (insertHere) before + insertion + after else before + after

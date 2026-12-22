@@ -184,6 +184,24 @@ internal class ComposerResourceDraftTest {
     }
 
     @Test
+    fun replacingHandoffTextPreservesUnchangedRunsOnBothSidesOfAQuote() {
+        val context = """{"type":"additional_info","text":"Suggestion context"}"""
+        val quote = """{"type":"feedback","quote":"Review","note":[$skill]}"""
+        fun snapshot(before: String, after: String) =
+            document(
+                """$context,{"type":"text","text":"$before"},$quote,{"type":"text","text":"$after"}""",
+            )
+
+        val original = snapshot("Step", " next")
+        val draft =
+            EditableComposerDraft().refreshed(checkNotNull(original.structuredContent()), null)
+        val revised = draft.inlineContent.replaceRange(0, draft.text.length, "New step next")
+        assertEquals(snapshot("New step", " next"), draft.editedText(revised).draftDocument())
+        val extended = draft.inlineContent.replaceRange(0, "Step".length, "Step two")
+        assertEquals(snapshot("Step two", " next"), draft.editedText(extended).draftDocument())
+    }
+
+    @Test
     fun deletingOneOfTwoIdenticalTitlesKeepsOnlyTheOtherCatalogId() {
         val other = artifact.replace(id, workspace)
         val draft = document("$artifact,$other").restore()

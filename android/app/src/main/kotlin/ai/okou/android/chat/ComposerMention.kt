@@ -195,7 +195,7 @@ internal data class ComposerInlineContent(
         ComposerInlineContent(
             text.replaceRange(start, end, replacement),
             mentions.afterTextEdit(start, end, replacement.length),
-            structuredParts?.replaceDraftRange(start, end, replacement),
+            structuredParts?.replaceDraftRange(start, text.substring(start, end), replacement),
         )
 
     fun startsWithCommand(command: String): Boolean {

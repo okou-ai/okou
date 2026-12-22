@@ -156,7 +156,7 @@ internal fun applyComposerInputTransform(
         parts =
             parts?.replaceDraftRange(
                 originalRange.min,
-                originalRange.max,
+                buffer.originalText.substring(originalRange.min, originalRange.max),
                 text.substring(newRange.min, newRange.max),
             )
     }
