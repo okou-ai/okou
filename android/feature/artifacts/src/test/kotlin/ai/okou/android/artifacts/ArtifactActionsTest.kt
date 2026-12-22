@@ -492,6 +492,45 @@ class ArtifactActionsTest {
         }
 
     @Test
+    fun removingAnEarlierSearchResultKeepsTheActiveFindQuery() {
+        val first = ArtifactItem(id, "Notes", ArtifactKind.File, 0L)
+        val second = ArtifactItem(otherId, "Report", ArtifactKind.File, 0L)
+        val visit = checkNotNull(listOf(first, second).artifactVisit(otherId))
+        val find = PreviewFindStore()
+        fun current() = find.controllerFor(visit to visit.pageKey(visit.selectedIndex))
+
+        current().commitQuery("release")
+        visit.retire(setOf(id))
+
+        assertEquals(otherId, visit.entries[visit.selectedIndex].source)
+        assertEquals("release", current().committedQuery)
+    }
+
+    @Test
+    fun repeatedChatLinksKeepTheirOwnPageAndInitialPlaybackAcrossRemovals() {
+        val first = ArtifactItem("video.mp4", "First", ArtifactKind.Video, 0L).previewEntry()
+        val second = first.copy(description = "Second")
+        val entries =
+            listOf(
+                ArtifactPreviewEntry(id, "Notes"),
+                first,
+                ArtifactPreviewEntry(otherId, "Report"),
+                second,
+            )
+        val visit = ArtifactPreviewVisit("thread", entries, start = 3, autoPlayInitial = true)
+        val key = visit.pageKey(3)
+
+        visit.retire(setOf(id))
+        visit.retire(setOf(otherId))
+
+        assertEquals(second, visit.entries[visit.selectedIndex])
+        assertEquals(key, visit.pageKey(visit.selectedIndex))
+        assertFalse(visit.consumeInitialAutoPlay(0))
+        assertTrue(visit.consumeInitialAutoPlay(visit.selectedIndex))
+        assertFalse(visit.consumeInitialAutoPlay(visit.selectedIndex))
+    }
+
+    @Test
     fun confirmedDeleteRedactsRetainedFavoritesAndPreservesTheOtherPreview() =
         withArtifactCatalogModel { api, model, _ ->
             api.onPath("/api/artifact-favorites") {

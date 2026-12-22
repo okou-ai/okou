@@ -263,8 +263,11 @@ conversation's [composer draft](composer.md#quoted-passages).
   deletion and verify that the pending dialog and retry survive. Open a file
   from chat, delete it from the directory, then reopen the chat file. Verify
   its content is still readable for the owner and the old share link is gone.
-  In two panes, delete an earlier row and verify that the open preview keeps its reading
-  position and active Find query. Verify stable rows and reachable actions at
+  In two panes, delete an earlier directory row and verify that the preview
+  keeps its reading position and active Find query. Check the same behavior
+  when an earlier search result becomes unavailable. In a chat
+  gallery with a repeated link, check that the same occurrence stays selected
+  when another item disappears. Verify stable rows and reachable actions at
   narrow widths, large text and in both themes.
 - Verify Artifact catalog date grouping, type filter, pagination, and phone vs.
   wide two-pane preview framing (`fullscreen` / `fullscreen_exit`).

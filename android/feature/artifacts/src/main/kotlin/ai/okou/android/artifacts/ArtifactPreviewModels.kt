@@ -121,8 +121,6 @@ class ArtifactPreviewVisit(
     autoPlayInitial: Boolean = false,
     @param:StringRes val scopeTitleRes: Int? = null,
 ) {
-    private val initialIndex = start
-    private var pendingAutoPlay = autoPlayInitial
     private val mediaStates = mutableMapOf<String, ArtifactPreviewMediaState>()
     private val webScrollStates = mutableMapOf<String, MutableIntState>()
     val initialLink = entries[start].source
@@ -132,20 +130,28 @@ class ArtifactPreviewVisit(
     var entries by mutableStateOf(entries)
         private set
 
+    // Fixed galleries can repeat a URL. Keep each occurrence's opening index across removals.
+    private var originalIndices: List<Int>? = null
+    private var autoPlayKey = if (autoPlayInitial) pageKey(start) else null
+
+    internal fun pageKey(index: Int): Any =
+        if (query == null) originalIndices?.get(index) ?: index else entries[index].source
+
     private val retired = mutableSetOf<String>()
     internal var removals by mutableStateOf(0)
         private set
 
     internal fun retire(ids: Set<String>) {
         retired.addAll(ids)
-        val selected = entries[selectedIndex].source
-        if (selected in ids) {
+        if (entries[selectedIndex].source in ids) {
             denyAccess()
             return
         }
         if (entries.none { it.source in ids }) return
-        entries = entries.filterNot { it.source in ids }
-        selectedIndex = entries.indexOfFirst { it.source == selected }
+        val kept = entries.indices.filter { entries[it].source !in ids }
+        if (query == null) originalIndices = kept.map { originalIndices?.get(it) ?: it }
+        selectedIndex = kept.indexOf(selectedIndex)
+        entries = kept.map(entries::get)
         removals++
     }
 
@@ -171,8 +177,8 @@ class ArtifactPreviewVisit(
         webScrollStates.getOrPut(source) { mutableIntStateOf(0) }
 
     fun consumeInitialAutoPlay(index: Int): Boolean {
-        if (!pendingAutoPlay || index != initialIndex) return false
-        pendingAutoPlay = false
+        if (autoPlayKey == null || pageKey(index) != autoPlayKey) return false
+        autoPlayKey = null
         return true
     }
 

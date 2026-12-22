@@ -98,10 +98,7 @@ internal fun ArtifactPreviewPages(
     val settledPage = settlement.settledPage
     val paging = !settlement.isSettled
     // Read the same live entries as pageCount, including appends before recomposition.
-    // Catalog IDs survive removals. Inline sequences can repeat the same link.
-    val pageKey: (Int) -> Any = { index ->
-        if (visit.query == null) index else visit.entries[index].source
-    }
+    val pageKey = visit::pageKey
     val selectedEntry = visit.entries[settledPage]
     val selected = selectedEntry.source
     if (isStandalone && model.previewStore.removedSelection == selected) {
@@ -421,7 +418,9 @@ internal fun ArtifactPreviewPages(
                                 } else null
                             val initialAutoPlay =
                                 if (entryMode == ArtifactPreviewMode.Video) {
-                                    remember(visit, index) { visit.consumeInitialAutoPlay(index) }
+                                    remember(visit, pageKey(index)) {
+                                        visit.consumeInitialAutoPlay(index)
+                                    }
                                 } else false
                             val mediaState =
                                 if (!isStandalone && entryMode == ArtifactPreviewMode.Video) {
