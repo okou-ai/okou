@@ -233,6 +233,12 @@ internal fun ConversationRoute(
                 )
             }
             val sharing = shareVisit?.state?.collectAsStateWithLifecycle()?.value
+            val shareOptionsText =
+                remember(shareVisit, actionCards, chatFormsEnabled) {
+                    shareVisit?.let {
+                        actionCards?.optionsActions.textFor(it.threadId, chatFormsEnabled)
+                    }
+                }
             val output = controls?.output ?: model.output.state.collectAsStateWithLifecycle().value
             val input =
                 if (controls == null) composer?.uiState?.collectAsStateWithLifecycle() else null
@@ -1098,6 +1104,9 @@ internal fun ConversationRoute(
                     { actions, topGap ->
                         ConversationReplyActions(
                             actions = actions,
+                            optionsText = {
+                                actionCards?.optionsActions.textFor(threadId, chatFormsEnabled)
+                            },
                             artifacts = visibleArtifacts,
                             onCopyFeedback = copyActions.feedback,
                             canInvoke = canInvokeReplyAction,
@@ -1402,6 +1411,7 @@ internal fun ConversationRoute(
                                                 ) {
                                                     ConversationShareChoice(
                                                         message,
+                                                        optionsText = shareOptionsText,
                                                         selected = message.id in sharing.selected,
                                                         onClick = { shareVisit.toggle(message.id) },
                                                         modifier =

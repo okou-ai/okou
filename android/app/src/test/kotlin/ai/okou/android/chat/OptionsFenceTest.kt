@@ -4,6 +4,11 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
 
+internal const val PlanOptionsJson =
+    """{"title":"Plan","options":[{"id":"one","label":"Brief","preview":"First **preview**"},{"id":"two","label":"Long","preview":"Hidden detail"}],"actions":[{"type":"confirm","label":"Use it"}]}"""
+
+internal const val PlanOptionsFence = "```okou-options\n$PlanOptionsJson\n```"
+
 class OptionsFenceTest {
     private val thread = "b0000000-0000-4000-a000-000000000801"
     private val spec =

@@ -182,6 +182,30 @@ class ConversationShareMessageTest {
     }
 
     @Test
+    fun inlineOptionsInShareUseTheOriginalBlockSelectionWithoutCardControls() {
+        val reply =
+            shareMessage(
+                "reply",
+                HistoryRole.Assistant,
+                textBlock("Choose"),
+                textBlock(PlanOptionsFence),
+            )
+        val card = checkNotNull(parseOptionsFence(PlanOptionsJson, CHAT_PERSONAL, "reply/1", 0))
+        val text = OptionsText(CHAT_PERSONAL, mapOf(card.requestId to "two"))
+        compose.setContent {
+            OkouTheme(dark = false) { ConversationShareMessage(reply, optionsText = text) }
+        }
+        compose.onNodeWithText("Choose").assertIsDisplayed()
+        compose
+            .onNodeWithText("Plan\nLong\nHidden detail")
+            .assertIsDisplayed()
+            .assertHasNoClickAction()
+        compose.onNodeWithText("Brief", substring = true).assertDoesNotExist()
+        compose.onNodeWithText("confirm", substring = true).assertDoesNotExist()
+        compose.onNodeWithTag("options-action-card").assertDoesNotExist()
+    }
+
+    @Test
     fun assistantMultiBlockMessageRendersDistinctBlocksAttachmentsAndReferenceFallback() {
         val message =
             shareMessage(

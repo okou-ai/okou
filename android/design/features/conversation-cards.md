@@ -326,6 +326,18 @@ Ordinary and provider forms use these controls.
 
 ## Options preview and confirmation
 
+With ChatForms enabled, a valid top-level `okou-options` fenced block in an
+assistant reply uses the same Options card. Keep an unfinished block hidden
+while streaming, including in conversation Find. Disabled, malformed and
+nested examples retain ordinary code behavior.
+
+For these inline cards, Copy reply, conversation Find and the local Share
+preview use the title, visible choice label, active preview text and optional
+note in reading order. Omit JSON, internal identifiers, inactive previews and
+content replaced by an unavailable card. Each occurrence keeps its own
+selection. Returning to Find after changing a choice refreshes the matches.
+Share remains read-only and these text operations never activate a card.
+
 Show trusted current-chat `/options/<requestId>` payloads in an
 [action card](#conversation-action-cards) (rendering malformed, oversized,
 or cross-chat links outside tables as `Action unavailable`, while keeping valid

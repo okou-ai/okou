@@ -100,6 +100,15 @@ class MarkdownEmbedSlots(
     val copyTable: (suspend (MarkdownSource, path: String) -> String?)? = null,
 )
 
+fun optionsPreviewBlocks(source: String, interactiveLinks: Boolean = false): List<MarkdownBlock> =
+    markdownBlocks(
+        source = source,
+        interactiveLinks = interactiveLinks,
+        showCode = true,
+        disableRawHtml = true,
+        templateVariables = true,
+    )
+
 @Composable
 fun OptionsPreviewMarkdown(
     source: String,
@@ -110,16 +119,7 @@ fun OptionsPreviewMarkdown(
     val interactiveLinks = links != null
     val blocks =
         remember(source, interactiveLinks) {
-            markdownBlocks(
-                source = source,
-                artifactCards = false,
-                interactiveLinks = interactiveLinks,
-                inlineImages = false,
-                showCode = true,
-                htmlPreview = false,
-                disableRawHtml = true,
-                templateVariables = true,
-            )
+            optionsPreviewBlocks(source, interactiveLinks)
         }
     MarkdownBlocks(
         blocks = blocks,
