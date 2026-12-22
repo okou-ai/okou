@@ -14,7 +14,6 @@ fn build_claude_args_for_test(
     let _system_log_state_guard = crate::lock_system_log_test_state();
     disable_system_log();
     build_claude_args(ClaudeArgsConfig {
-        model: "",
         effort: None,
         resume_id,
         append_system_prompt_file: (!append_system_prompt.is_empty())
@@ -34,25 +33,12 @@ fn build_claude_command_for_test(use_mock: bool) -> Vec<String> {
             ""
         },
         ClaudeArgsConfig {
-            model: "",
             effort: None,
             resume_id: "",
             append_system_prompt_file: None,
             disallowed_tools: "",
         },
     )
-}
-
-fn build_claude_args_for_model_test(model: &str) -> Vec<String> {
-    let _system_log_state_guard = crate::lock_system_log_test_state();
-    disable_system_log();
-    build_claude_args(ClaudeArgsConfig {
-        model,
-        effort: None,
-        resume_id: "",
-        append_system_prompt_file: None,
-        disallowed_tools: "",
-    })
 }
 
 fn assert_claude_prompt_is_not_positional(args: &[String], prompt: &str) {
@@ -89,7 +75,6 @@ fn build_claude_args_resume_log_omits_resume_id() {
     guest_telemetry::log::set_system_log_file(system_log_path.to_string_lossy().as_ref());
 
     let args = build_claude_args(ClaudeArgsConfig {
-        model: "",
         effort: None,
         resume_id: "sess-secret-123",
         append_system_prompt_file: None,
@@ -127,17 +112,6 @@ fn build_claude_args_with_disallowed_tools() {
     assert_eq!(args[dt_idx + 2], "CronDelete");
     assert_eq!(args[dt_idx + 3], "CronList");
     assert_claude_prompt_is_not_positional(&args, "hello");
-}
-
-#[test]
-fn build_claude_args_other_models_omit_effort() {
-    for model in ["", "claude-sonnet-5-5", "claude-sonnet-5", "claude-opus-5"] {
-        let args = build_claude_args_for_model_test(model);
-        assert!(
-            !args.iter().any(|arg| arg == "--effort"),
-            "unexpected effort default for model {model:?}: {args:?}"
-        );
-    }
 }
 
 #[test]

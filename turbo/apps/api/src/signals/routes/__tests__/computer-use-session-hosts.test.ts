@@ -1911,7 +1911,7 @@ describe("Native Computer Use session authentication", () => {
         "node.service.v1",
         "node.resources.v1",
         "node.screen.v2",
-        "node.chrome.v1",
+        "node.chrome.v2",
       ],
     });
     const connectionId = connection.hostId;
@@ -1976,6 +1976,7 @@ describe("Native Computer Use session authentication", () => {
     ).toMatchObject({
       scope: ["svc:control"],
       operations: ["chrome"],
+      chrome_run: execution.runId,
       access_exp: expect.any(Number),
     });
     const ticket = await accept(control(), [200]);

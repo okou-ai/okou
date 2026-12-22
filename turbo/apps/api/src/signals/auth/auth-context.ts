@@ -159,7 +159,10 @@ const cliAuth$ = command(
       return null;
     }
 
-    waitUntil(set(updateCliTokenLastUsedAt$, cliAuth.tokenId, signal));
+    waitUntil(
+      "update_cli_token_last_used",
+      set(updateCliTokenLastUsedAt$, cliAuth.tokenId, signal),
+    );
 
     const membership = await set(
       getMemberRoleAndUpdateCache$,
@@ -247,12 +250,6 @@ const agentAuth$ = command(
         ? { nodeAssignment: agentAuth.nodeAssignment }
         : {}),
       capabilities: [...agentAuth.capabilities],
-      ...(agentAuth.customConnectorSourceIds
-        ? { customConnectorSourceIds: agentAuth.customConnectorSourceIds }
-        : {}),
-      ...(agentAuth.builtinConnectorSourceIds
-        ? { builtinConnectorSourceIds: agentAuth.builtinConnectorSourceIds }
-        : {}),
     };
 
     const membership = await set(

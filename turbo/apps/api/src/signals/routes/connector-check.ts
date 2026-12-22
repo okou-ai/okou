@@ -48,7 +48,6 @@ const checkInner$ = command(async ({ get, set }, signal: AbortSignal) => {
       request: bodyResult.data,
       includeRunAccount:
         auth.tokenType === "agent" &&
-        auth.capabilities.includes("connector-account:switch") &&
         get(queryOf(connectorCheckContract.check)).includeRunAccount === "true",
       orgId: auth.orgId,
       userId: auth.userId,

@@ -129,7 +129,7 @@ function setupGoogleFcmMocks() {
   const fcmRequests: FcmMessageRequest[] = [];
   const tokenResponses = new Map<string, FcmMockResponse[]>();
   const pendingReplies: (() => void)[] = [];
-  const arrivalResolvers = new Map<string, () => void>();
+  const arrivalResolvers = new Map<string, (signal: AbortSignal) => void>();
 
   onTestFinished(() => {
     for (const release of pendingReplies.splice(0)) {
@@ -180,7 +180,7 @@ function setupGoogleFcmMocks() {
         const onArrived = arrivalResolvers.get(body.message.token);
         if (onArrived) {
           arrivalResolvers.delete(body.message.token);
-          onArrived();
+          onArrived(request.signal);
         }
         if (next.pause) {
           const deferred = createDeferredPromise<void>(context.signal);
@@ -207,11 +207,9 @@ function setupGoogleFcmMocks() {
       existing.push(response);
       tokenResponses.set(token, existing);
     },
-    waitForToken(token: string): Promise<void> {
-      const deferred = createDeferredPromise<void>(context.signal);
-      arrivalResolvers.set(token, () => {
-        deferred.resolve();
-      });
+    waitForToken(token: string): Promise<AbortSignal> {
+      const deferred = createDeferredPromise<AbortSignal>(context.signal);
+      arrivalResolvers.set(token, deferred.resolve);
       return deferred.promise;
     },
     releasePaused() {
@@ -586,8 +584,14 @@ describe("Android FCM background push delivery", () => {
       const first = await launchRun("Run 1 error classification");
       const tokenAArrived = fcm.waitForToken(deviceA.fcmToken);
       authenticateAndroidSession(actor.userId, actor.orgId);
-      const completeFirst = requestCompletion(first, { exitCode: 0 });
-      await tokenAArrived;
+      // The Guest must receive the full acknowledgement while FCM is still pending.
+      const firstResponse = await requestCompletion(first, { exitCode: 0 });
+      await expect(firstResponse.json()).resolves.toMatchObject({
+        success: true,
+        status: "completed",
+      });
+      const delivery = await tokenAArrived;
+      expect(delivery.aborted).toBeFalsy();
       const tokenARev2 = "token-a-rev-2";
       await registerAndroidDevice(actor, {
         installationId: deviceA.installationId,
@@ -595,8 +599,6 @@ describe("Android FCM background push delivery", () => {
         fcmToken: tokenARev2,
       });
       fcm.releasePaused();
-      const firstResponse = await completeFirst;
-      await firstResponse.text();
       await flushWaitUntilForTest();
 
       // Run 2:

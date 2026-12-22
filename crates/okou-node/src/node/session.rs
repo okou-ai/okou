@@ -632,7 +632,14 @@ async fn serve_stream(
                 return write_json(&mut stream, &ctx.chrome.profiles()).await;
             }
             if let Some(expiry) = policy.chrome_expiry() {
-                super::chrome::serve(&ctx, &mut stream, expiry, open.thread_id.as_deref()).await?;
+                super::chrome::serve(
+                    &ctx,
+                    &mut stream,
+                    expiry,
+                    open.thread_id.as_deref(),
+                    policy.claims().chrome_run,
+                )
+                .await?;
             }
         }
         Target::Service(scope) => {

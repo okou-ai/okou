@@ -1,8 +1,9 @@
 use std::sync::Arc;
+use std::time::Duration;
 
 use runner_browser::{
     AllowAllPolicy, ExtensionFailureReason, ExtensionStartupDiagnostic, ExtensionStartupStage,
-    ProxyExitReason, ProxyLimits, ProxyStartupError,
+    ProxyExitReason, ProxyLimits, ProxyStartupError, WindowProxy,
 };
 use serde_json::json;
 use tokio_util::sync::CancellationToken;
@@ -95,6 +96,117 @@ async fn cancelled_startup_retires_a_pending_browser_attachment() {
     let (proxy, ()) = tokio::join!(startup, cancel);
     assert!(matches!(proxy, Err(ProxyStartupError::Cancelled)));
     provider.join().await;
+}
+
+fn assert_attach_failure(
+    startup: Result<WindowProxy, ProxyStartupError>,
+    detail: &str,
+    code: Option<i64>,
+) {
+    let error = startup.err().expect("browser attachment should fail");
+    let ProxyStartupError::ExtensionUnavailable(diagnostic) = error else {
+        panic!("unexpected startup error: {error}");
+    };
+    assert_eq!(diagnostic.stage, ExtensionStartupStage::AttachBrowser);
+    assert_eq!(diagnostic.reason.as_str(), detail);
+    assert_eq!(diagnostic.reason.cdp_code(), code);
+    assert!(!format!("{error:?} {error}").contains("private"));
+}
+
+#[tokio::test(start_paused = true)]
+async fn browser_attach_timeout_releases_the_connection_and_allows_a_fresh_attach() {
+    let (provider, connector) = Harness::provider();
+    let mut held = provider.hold("Target.attachToBrowserTarget", None).await;
+    let failed = Harness::start(
+        &connector,
+        Arc::new(AllowAllPolicy),
+        ProxyLimits {
+            control_request_timeout: Duration::from_secs(1),
+            ..ProxyLimits::default()
+        },
+        CancellationToken::new(),
+    )
+    .await;
+    held.observed().await;
+    assert_attach_failure(failed, "cdp-request-timeout", None);
+
+    let recovered = Harness::recover_with(provider, |browser| {
+        assert_eq!(browser.calls.len(), 1);
+    })
+    .await;
+    let mut client = recovered.client().await;
+    let targets = client.result("Target.getTargets", json!({}), None).await;
+    assert!(targets["targetInfos"].is_array());
+    recovered.finish().await;
+}
+
+#[tokio::test]
+async fn browser_attach_distinguishes_invalid_replies_from_provider_rejections() {
+    for (reply, detail, code) in [
+        (
+            json!({"error":{"message":"private provider response"}}),
+            "cdp-invalid-response",
+            None,
+        ),
+        (
+            json!({"result":{"sessionId":""}}),
+            "cdp-invalid-response",
+            None,
+        ),
+        (
+            json!({"error":{"code":-32000,"message":"wss://private.invalid","data":"private payload"}}),
+            "cdp-request-failed",
+            Some(-32000),
+        ),
+    ] {
+        let (provider, connector) = Harness::provider();
+        let mut held = provider.hold("Target.attachToBrowserTarget", None).await;
+        let startup = Harness::start(
+            &connector,
+            Arc::new(AllowAllPolicy),
+            ProxyLimits::default(),
+            CancellationToken::new(),
+        );
+        let respond = async {
+            held.observed().await;
+            held.reply_and_close(&provider, reply).await;
+        };
+        let (failed, ()) = tokio::join!(startup, respond);
+        assert_attach_failure(failed, detail, code);
+        provider.join().await;
+    }
+}
+
+#[tokio::test]
+async fn browser_attach_reports_the_upstream_transport_failure() {
+    for (close, detail) in [
+        (true, "cdp-connection-closed"),
+        (false, "cdp-transport-error"),
+    ] {
+        let (provider, connector) = Harness::provider();
+        let mut held = provider.hold("Target.attachToBrowserTarget", None).await;
+        let startup = Harness::start(
+            &connector,
+            Arc::new(AllowAllPolicy),
+            ProxyLimits::default(),
+            CancellationToken::new(),
+        );
+        let disconnect = async {
+            held.observed().await;
+            provider
+                .edit(move |browser| {
+                    if close {
+                        browser.close(1011);
+                    } else {
+                        browser.send_binary();
+                    }
+                })
+                .await;
+        };
+        let (failed, ()) = tokio::join!(startup, disconnect);
+        assert_attach_failure(failed, detail, None);
+        provider.join().await;
+    }
 }
 
 #[tokio::test]

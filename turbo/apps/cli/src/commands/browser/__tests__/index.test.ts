@@ -172,6 +172,7 @@ describe("okou browser command", () => {
       "use",
       "profiles",
       "tabs",
+      "action",
       "__chrome",
       "restart",
       "lease",
@@ -412,6 +413,43 @@ describe("okou browser command", () => {
     }
     expect(sessions.size).toBe(2);
     expect(external.replies).toHaveLength(1);
+  });
+
+  it("rejects a file operation without an explicit path before connecting", async () => {
+    await expect(
+      browserCommand.parseAsync([
+        "node",
+        "cli",
+        "action",
+        "uploads.attach",
+        "--connection-id",
+        CONNECTION_ID,
+        "--profile-id",
+        THREAD_ID,
+        "--args",
+        JSON.stringify({ field: "chosen-file", file: { name: "untrusted" } }),
+      ]),
+    ).rejects.toThrow("process.exit called");
+    expect(consoleError.mock.calls.flat().join("\n")).toContain("--file");
+    expect(spawnSyncMock).not.toHaveBeenCalled();
+    expect(external.children).toHaveLength(0);
+  });
+
+  it("requires explicit output for a Chrome screenshot", async () => {
+    await expect(
+      browserCommand.parseAsync([
+        "node",
+        "cli",
+        "action",
+        "page.screenshot",
+        "--connection-id",
+        CONNECTION_ID,
+        "--profile-id",
+        THREAD_ID,
+      ]),
+    ).rejects.toThrow("process.exit called");
+    expect(consoleError.mock.calls.flat().join("\n")).toContain("--out");
+    expect(spawnSyncMock).not.toHaveBeenCalled();
   });
 
   it("rejects an incomplete Chrome selection without opening Cloud Browser", async () => {

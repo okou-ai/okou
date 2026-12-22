@@ -84,7 +84,7 @@ describe("node tunnel routes", () => {
       hostName: "Mac",
       supportedCapabilities: serviceCapabilities(
         "node.screen.v2",
-        "node.chrome.v1",
+        "node.chrome.v2",
       ),
       irohTransport: identity.transport,
     });
@@ -137,6 +137,7 @@ describe("node tunnel routes", () => {
       access_exp: expect.any(Number),
     });
     expect(payload).not.toHaveProperty("owner");
+    expect(payload).not.toHaveProperty("chrome_run");
     expect(allowed.body.ticketExp).toBeLessThanOrEqual(
       Math.floor(now() / 1000) + 90,
     );

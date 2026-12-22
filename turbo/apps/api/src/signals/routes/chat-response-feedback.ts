@@ -56,6 +56,7 @@ const upsert$ = command(async ({ get, set }, signal: AbortSignal) => {
   }
   if (feedback.rating === "down") {
     waitUntil(
+      "capture_chat_downvote",
       set(
         captureChatResponseDownvote$,
         {

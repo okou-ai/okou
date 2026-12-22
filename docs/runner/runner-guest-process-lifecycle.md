@@ -219,9 +219,11 @@ distinct from an observed child signal 9.
 For a naturally SIGKILLed CLI or Codex child, Guest combines the observed exit
 with its existing trusted main-domain OOM capture before publishing the first
 completion. Proven kills carry `guest_memory_oom_killed` in the public failure
-reason; Runner's resource-diagnostic fallback emits the same token. Aggregate
-workload counters or an ordinary numeric exit 137 alone do not establish this
-cause. Existing selected causes, initiated termination and heartbeat failures
+reason. Runner's resource-diagnostic fallback emits the same token. For a
+deferred Guest completion, Runner can fill in a proven agent OOM only when
+Guest explicitly reported `unknown` and both exits have the same nonzero code.
+Aggregate workload counters or an ordinary numeric exit 137 alone do not
+establish this cause. Existing selected causes, initiated termination and heartbeat failures
 retain precedence, and a successful run with a contained tool OOM stays successful.
 
 When a failed control heartbeat wins termination, Guest reports

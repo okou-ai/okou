@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.120.0](https://github.com/okou-ai/okou/compare/ios-v0.119.0...ios-v0.120.0) (2026-12-22)
+
+
+### Features
+
+* **ios:** add a switch for opening computers from the chat attachment menu ([#58406](https://github.com/okou-ai/okou/issues/58406)) ([ec4cde9](https://github.com/okou-ai/okou/commit/ec4cde9e02b4bdf2a6707a0fdfb9d34642c26278))
+
+
+### Bug Fixes
+
+* **ios:** keep terminal controls aligned during keyboard transitions ([#58400](https://github.com/okou-ai/okou/issues/58400)) ([e3bb6f5](https://github.com/okou-ai/okou/commit/e3bb6f553d7656c9c7ebacd671456d1523508a37))
+
 ## [0.119.0](https://github.com/okou-ai/okou/compare/ios-v0.118.0...ios-v0.119.0) (2026-12-22)
 
 

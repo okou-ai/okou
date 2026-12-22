@@ -573,6 +573,7 @@ const prepareAndCreateWorkflow$ = command(
     // Refresh the member even if the request is cancelled during commit.
     if (args.importSource) {
       waitUntil(
+        "publish_skill_import",
         (async () => {
           const result = await settleIncludingAbort(pendingPublication);
           if (result.ok && result.value.kind === "created") {

@@ -619,6 +619,7 @@ const deliverQueuedAdmissionFailureToChannel$ = command(
     signal.throwIfAborted();
     if (channel.kind === "Wechat") {
       waitUntil(
+        "reconcile_wechat_typing",
         set(
           reconcileWechatThreadTyping$,
           { chatThreadId: channel.chatThreadId, target: channel.target },
@@ -669,6 +670,7 @@ export const recordQueuedPromptRunLaunch$ = command(
     set(writeDb$);
     const { threadId, userId, channel } = args;
     waitUntil(
+      "generate_thread_title",
       set(
         generateAndPersistChatThreadTitle$,
         {
@@ -682,6 +684,7 @@ export const recordQueuedPromptRunLaunch$ = command(
       ),
     );
     waitUntil(
+      "estimate_launched_run",
       set(
         estimateLaunchedRun$,
         {
@@ -704,6 +707,7 @@ export const recordQueuedPromptRunLaunch$ = command(
     }
     if (channel?.kind === "Wechat") {
       waitUntil(
+        "reconcile_wechat_typing",
         set(
           reconcileWechatThreadTyping$,
           { chatThreadId: threadId, target: channel.target },
@@ -1103,6 +1107,7 @@ const finishTerminalChatCallbackAfterProjection$ = command(
       // must neither hold the completion ACK nor be cancelled with its request.
       // The thread's queue is woken by whoever releases the run's active slot.
       waitUntil(
+        "clear_integration_status",
         set(
           clearTerminalIntegrationStatus$,
           args.deliveryChannel,
@@ -1123,6 +1128,7 @@ const finishTerminalChatCallbackAfterProjection$ = command(
     // Use this Run's source context type, not delivery success.
     // Channel failures must not fall back to Web push.
     waitUntil(
+      "push_run_notification",
       set(
         runTerminalChatCallbackSideEffects$,
         {

@@ -14,6 +14,28 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [0.1340.1](https://github.com/okou-ai/okou/compare/app-v0.1340.0...app-v0.1340.1) (2026-12-22)
+
+
+### Bug Fixes
+
+* **app:** clarify gmail send permissions and avoid duplicate draft previews ([#58426](https://github.com/okou-ai/okou/issues/58426)) ([62ca97c](https://github.com/okou-ai/okou/commit/62ca97cc91c2c42fe63cd82594495cb727376c1b))
+* **platform:** use fibonacci backoff for chat attachment uploads ([#58425](https://github.com/okou-ai/okou/issues/58425)) ([fb73213](https://github.com/okou-ai/okou/commit/fb73213a8d57a50db8567a3fb38e2d16ce93a2cf)) [#58387](https://github.com/okou-ai/okou/issues/58387)
+
+
+### Performance Improvements
+
+* **app:** share one tooltip root across standard chat controls ([#58277](https://github.com/okou-ai/okou/issues/58277)) ([8618ade](https://github.com/okou-ai/okou/commit/8618ade598880a0d528b5a05e72f6b3799e165fe))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.94.0
+    * @okouai/core bumped to 8.1018.0
+    * @okouai/ui bumped to 1.33.11
+
 ## [0.1340.0](https://github.com/okou-ai/okou/compare/app-v0.1339.0...app-v0.1340.0) (2026-12-22)
 
 

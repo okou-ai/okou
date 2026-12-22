@@ -297,6 +297,38 @@ only when original export is authorized (omitting export guidance when
   falling back to wrapped raw selectable text when blank or exceeding total
   character, line, or `4,096`-character single-line budgets.
 
+### Document structure
+
+- For complete JSON (including HAR and GeoJSON), YAML, XML and TOML, place
+  equal-width Material 3 `Source` and `Structure` tabs inside the code card.
+  Start on Source. Keep the language and full-code copy action in both modes.
+  Keep Wrap lines, selection and Quote in Source. Leave the existing preview
+  unchanged for truncated files, invalid syntax, scalar roots, empty documents,
+  unsupported constructs and documents beyond 64 levels or 4,000 nodes.
+- In Structure, show ordered, LTR monospace keys, values and child counts.
+  Cap indentation on phones. Give branches a disclosure chevron, a localized
+  state and a minimum 48dp target. Tap a branch to toggle it. Offer Expand all
+  and Collapse all. Bound the rows composed in the scrolling reading frame
+  with previous and next controls for long lists.
+- Tap a value or long-press a branch to inspect the full path and value.
+  Provide a keyboard-accessible action for branches. Use the shared adaptive
+  panel for Copy path, Copy node and View in source. Use zero-based array
+  indices, quote ambiguous keys and number repeated XML elements from one.
+  Copy the selected value or subtree. YAML node copies may reformat text
+  and omit comments. Preserve list boundaries, scalar values including
+  significant line breaks, and alias references. A key-value pair copied
+  from an inline YAML list includes its own braces. Use full-code copy to
+  keep the original YAML formatting and comments. TOML node copies normalize
+  spelling and omit comments to keep inline tables compatible with TOML 1.0.
+  Full-code copy preserves the original TOML.
+  View in source closes Find and brings the corresponding source into view.
+  Clear that highlight when Find opens or the page becomes inactive. Closing
+  Find or returning to the page must not repeat the earlier jump.
+- Find searches all keys and values, including collapsed and off-page
+  descendants. Reveal the active match and its ancestors without changing
+  manual expansion. Restore the user's choices when Find closes. Keep
+  controls, counts and paths out of matches.
+
 ### Diff and patch files
 
 - Open complete unified diffs (`.diff` and `.patch`) in the code card. Keep
@@ -573,6 +605,9 @@ presentation).
 - Check details for oriented photos with full and partial metadata, still
   and animated images, preview-only and unavailable originals. Verify
   dismissal, focus and page isolation with large text and reduced motion.
+- Check structure tabs with JSON arrays, YAML tasks, XML siblings and TOML
+  tables. Test hidden matches, returning to source, node copy, truncated and
+  invalid input, narrow screens, large fonts, dark mode and keyboard access.
 - Check multi-file diff and patch navigation, accurate counts, wrapped edit
   bands, header-like content, Find, exact source copy and incomplete patches
   on narrow and wide layouts, in both themes and at large font scales.

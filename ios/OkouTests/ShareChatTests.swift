@@ -10,6 +10,98 @@ import XCTest
 
 @MainActor
 final class ShareChatTests: XCTestCase {
+  func testSharedLinkAcceptsTypingOnTheNextLineAndSendsOnceWithoutUploading() async throws {
+    let fixture = ShareChatFixture()
+    let link = "https://example.invalid/a%20page?lang=zh&part=2#results"
+    let provider = NSItemProvider(object: link as NSString)
+    provider.registerObject(try XCTUnwrap(URL(string: link)) as NSURL, visibility: .all)
+    let caption = NSItemProvider()
+    caption.registerDataRepresentation(
+      forTypeIdentifier: UTType.plainText.identifier, visibility: .all
+    ) { completion in
+      completion(Data("Page title".utf8), nil)
+      return nil
+    }
+    let draft = ShareChatStore(
+      client: fixture.http.client,
+      selection: try await ShareAttachmentSelection.load([caption, provider]),
+      allowsSharing: { true })
+    defer { draft.close() }
+    let window = try await mountShare(draft)
+    defer { unmount(window) }
+    let input = try XCTUnwrap(mentionInputs(in: window).first)
+    try await focusMentionInput(input)
+    XCTAssertEqual(input.text, link + "\n")
+    input.insertText("帮我总结一下")
+
+    let sent = await draft.send()
+    XCTAssertTrue(sent)
+    let result = fixture.state.value.withLock { $0 }
+    let expected = link + "\n帮我总结一下"
+    XCTAssertEqual(result.creations.count, 1)
+    XCTAssertEqual(result.messages.map(\.prompt), [expected])
+    XCTAssertEqual(
+      result.accepted.first?.userMessage.parts,
+      [
+        .object(["type": .string("text"), "text": .string(expected)])
+      ])
+    XCTAssertTrue(result.preparations.isEmpty && result.uploadBytes.isEmpty)
+  }
+
+  func testLinkAloneCanBeSentWithoutTheEditingNewline() async throws {
+    let fixture = ShareChatFixture()
+    let link = try XCTUnwrap(URL(string: "http://example.invalid/article"))
+    let draft = ShareChatStore(
+      client: fixture.http.client, selection: try await selectLink(link),
+      allowsSharing: { true })
+    defer { draft.close() }
+    let sent = await draft.send()
+    XCTAssertTrue(sent)
+    let result = fixture.state.value.withLock { $0 }
+    XCTAssertEqual(result.accepted.map(\.prompt), [link.absoluteString])
+    XCTAssertEqual(result.accepted.first?.userMessage.text, link.absoluteString)
+    XCTAssertTrue(result.preparations.isEmpty && result.uploadBytes.isEmpty)
+  }
+
+  func testRemovingDecliningAndCancellingASharedLinkSendNothing() async throws {
+    let fixture = ShareChatFixture()
+    let original = try XCTUnwrap(URL(string: "https://example.invalid/private"))
+    let draft = ShareChatStore(
+      client: fixture.http.client, selection: try await selectLink(original),
+      allowsSharing: { false })
+    draft.edit("")
+    XCTAssertFalse(draft.snapshot.canSend)
+    let replacement = "https://example.invalid/edited"
+    draft.edit(replacement)
+    let declined = await draft.send()
+    XCTAssertFalse(declined)
+    XCTAssertEqual(draft.snapshot.text, replacement)
+    draft.close()
+    XCTAssertTrue(
+      fixture.state.value.withLock {
+        $0.preparations.isEmpty && $0.uploadBytes.isEmpty
+          && $0.creations.isEmpty && $0.messages.isEmpty
+      })
+  }
+
+  func testRejectsNonWebLinksEmbeddedCredentialsAndMultipleLinks() async throws {
+    for value in ["okou://chats/new", "https://name@example.invalid/article"] {
+      let url = try XCTUnwrap(URL(string: value))
+      do {
+        _ = try await selectLink(url)
+        XCTFail("Unexpectedly accepted a non-web or credential-bearing URL")
+      } catch ShareAttachmentSelection.SelectionError.unsupported {}
+    }
+    let first = try XCTUnwrap(URL(string: "https://example.invalid/one"))
+    let second = try XCTUnwrap(URL(string: "https://example.invalid/two"))
+    do {
+      _ = try await ShareAttachmentSelection.load([
+        NSItemProvider(object: first as NSURL), NSItemProvider(object: second as NSURL)
+      ])
+      XCTFail("Unexpectedly accepted two links")
+    } catch ShareAttachmentSelection.SelectionError.unsupported {}
+  }
+
   func testDecliningAISharingKeepsTheDraftAndSendsNothingUntilAllowed() async throws {
     let fixture = ShareChatFixture()
     var allowed = false
@@ -75,17 +167,9 @@ final class ShareChatTests: XCTestCase {
       client: fixture.http.client, selection: try await selectFiles(["notes"]),
       allowsSharing: { true })
     defer { draft.close() }
-    let host = UIHostingController(
-      rootView: StoreProvider(draft.graph) {
-        ShareChatView(draft: draft, cancel: {}, finish: {})
-          .transaction {
-            $0.animation = nil
-            $0.disablesAnimations = true
-          }
-      })
-    let window = try await mountMentionHost(host)
+    let window = try await mountShare(draft)
     defer { unmount(window) }
-    let input = try XCTUnwrap(mentionInputs(in: host.view).first)
+    let input = try XCTUnwrap(mentionInputs(in: window).first)
     try await focusMentionInput(input)
     let directory = CacheTestDirectory(owner: self)
     try FileManager.default.createDirectory(at: directory.url, withIntermediateDirectories: true)
@@ -264,6 +348,22 @@ final class ShareChatTests: XCTestCase {
     XCTAssertNil(current.error)
     XCTAssertFalse(current.canSend)
     XCTAssertTrue(fixture.state.value.withLock { $0.creations.isEmpty && $0.messages.isEmpty })
+  }
+
+  private func mountShare(_ draft: ShareChatStore) async throws -> UIWindow {
+    let host = UIHostingController(
+      rootView: StoreProvider(draft.graph) {
+        ShareChatView(draft: draft, cancel: {}, finish: {})
+          .transaction {
+            $0.animation = nil
+            $0.disablesAnimations = true
+          }
+      })
+    return try await mountMentionHost(host)
+  }
+
+  private func selectLink(_ url: URL) async throws -> ShareAttachmentSelection {
+    try await ShareAttachmentSelection.load([NSItemProvider(object: url as NSURL)])
   }
 
   private func selectFiles(_ contents: [String]) async throws -> ShareAttachmentSelection {

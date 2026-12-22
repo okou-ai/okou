@@ -397,6 +397,7 @@ const completeTeamsWorkspaceIdentity$ = command(
       signal,
     );
     waitUntil(
+      "notify_teams_connect",
       set(
         notifyPendingTeamsConnectWelcomes$,
         {

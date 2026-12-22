@@ -839,7 +839,6 @@ interface StoredConnectorRuntimeRow {
   readonly access: BuiltinConnectorCredentialAccess;
   readonly connectorSlug: ConnectorSlug;
   readonly runtimeMethod: ConnectorRuntimeMethod;
-  readonly isMcp: boolean;
   readonly mcpOnly: boolean;
   readonly needsReconnect: boolean;
   readonly tokenExpiresAt: Date | null;
@@ -867,7 +866,6 @@ export interface ConnectorEnvBindingSet extends BuiltinRuntimeConfiguration {
   readonly connectorSlug: ConnectorSlug;
   readonly account: SelectedStoredConnectorAccount;
   readonly secretNames: readonly string[];
-  readonly isMcp: boolean;
   readonly mcpOnly: boolean;
 }
 
@@ -906,7 +904,6 @@ function allowedStoredConnectorRows(
         connectorSlug: access.runtimeMethod.connectorSlug,
         automaticAuthType: row.automaticAuthType,
         runtimeMethod: access.runtimeMethod,
-        isMcp: connector?.isMcp === true,
         mcpOnly: connector?.mcpOnly === true,
         needsReconnect: row.needsReconnect,
         tokenExpiresAt: row.tokenExpiresAt,
@@ -970,7 +967,6 @@ function materializeStoredConnectorSnapshotRows(
           });
         }),
         connectorSlug: runtime.connectorSlug,
-        isMcp: runtime.isMcp,
         mcpOnly: runtime.mcpOnly,
       });
     }

@@ -86,7 +86,6 @@ internal class ComputerWireTest : RemoteDeviceDirectoryFixture() {
         h.service.listDevicesHandler = { listOf(device) }
         h.model.setOpen(true)
         h.model.select(device.id)
-        h.model.refreshSessionSwitches()
         runCurrent()
 
         MockWebServer().use { server ->

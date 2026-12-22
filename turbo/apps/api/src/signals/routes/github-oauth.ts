@@ -972,6 +972,7 @@ const completeGithubAppInstallationCallback$ = command(
     );
     if (connection.ok && connection.getStartedTaskEventId) {
       waitUntil(
+        "refresh_get_started_task",
         set(refreshGetStartedTask$, connection.getStartedTaskEventId, signal),
       );
     }

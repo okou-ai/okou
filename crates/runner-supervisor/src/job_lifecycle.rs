@@ -73,6 +73,9 @@ pub fn completion_failure_reason(
                     .then_some(RequestFailureReason::FinalizationFailed)
             })
             .or(Some(RequestFailureReason::Unknown)),
+        ExecutionFailureKind::SandboxDnsReadinessFailed => {
+            Some(RequestFailureReason::SandboxDnsReadinessFailed)
+        }
         ExecutionFailureKind::RunnerJobTimeout { .. } => {
             Some(RequestFailureReason::ExecutionTimeout)
         }
@@ -395,14 +398,25 @@ impl CompletionPayload {
             sandbox_id,
             completion_auth,
         } = self;
-        // A full Home can prevent writing the failure diagnostic. Late host
-        // cleanup errors must not replace the outcome the Guest already handed off.
+        // Keep the staged Guest outcome across late cleanup errors. Runner can
+        // confirm an agent OOM after the Guest handed off an unknown failure.
         let (exit_code, failure_reason, guest) = match deferred_completion {
             Some(DeferredCompletion::Guest {
-                exit_code,
-                failure_reason,
+                exit_code: guest_exit,
+                failure_reason: guest_reason,
                 outputs,
-            }) => (exit_code, failure_reason, Some(outputs)),
+            }) => {
+                let reason = if guest_exit != 0
+                    && guest_exit == exit_code
+                    && guest_reason == Some(RequestFailureReason::Unknown)
+                    && failure_reason == Some(RequestFailureReason::GuestMemoryOomKilled)
+                {
+                    failure_reason
+                } else {
+                    guest_reason
+                };
+                (guest_exit, reason, Some(outputs))
+            }
             Some(DeferredCompletion::Runner) | None => (exit_code, failure_reason, None),
         };
         let provider_completion_started = Instant::now();
