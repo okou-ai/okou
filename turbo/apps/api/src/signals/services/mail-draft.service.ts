@@ -411,6 +411,7 @@ interface MailAccess {
   readonly kind: "ok";
   readonly accessToken: string;
   readonly connection: MailConnection;
+  readonly legacyGmailReadConnectionId?: string;
 }
 
 interface MailAccessFailure {
@@ -1384,10 +1385,16 @@ async function gmailFetchResponse(
   },
   signal?: AbortSignal,
 ): Promise<Response> {
-  // Keep the origin of the credential all the way to the HTTP boundary.
+  // Only pre-existing attachment and bounce reads can keep the pinned
+  // credential when remediation is off. Writes always require Gmail OAuth.
+  const { connection, legacyGmailReadConnectionId } = args.access;
+  const boundRead =
+    (args.method ?? "GET") === "GET" &&
+    connection.connectorSlug === "google-gmail-mcp" &&
+    connection.connectorId === legacyGmailReadConnectionId;
   if (
-    args.access.connection.connectorSlug !== "gmail" ||
-    args.access.connection.runtimeMethod.authMethodId !== "oauth"
+    (connection.connectorSlug !== "gmail" && !boundRead) ||
+    connection.runtimeMethod.authMethodId !== "oauth"
   ) {
     throw new Error("Gmail REST requires a Gmail OAuth connection");
   }
@@ -1872,7 +1879,7 @@ function gmailReconnect(connection: MailConnection) {
 
 type GmailReadPurpose = "message" | "draft" | "bounce";
 
-// A Gmail MCP connection identifies the mailbox but grants no REST access.
+// Under remediation the MCP connection identifies the mailbox only.
 // Match Google's OIDC subject within this membership, never the sender,
 // a mutable email address, or a different default Gmail account.
 const gmailRestAccount$ = command(
@@ -1976,13 +1983,18 @@ const accessForRow$ = command(
     if (!connection) {
       return reconnectMailError(args.row.provider);
     }
-    if (args.gmailRead && args.row.provider === "gmail") {
+    const purpose = args.row.provider === "gmail" ? args.gmailRead : undefined;
+    const policy = purpose
+      ? await set(gmailReviewPolicy$, args, signal)
+      : undefined;
+    signal.throwIfAborted();
+    if (purpose && policy?.reviewed) {
       const rest = await set(
         gmailRestAccount$,
         {
           ...args,
           source: connection,
-          purpose: args.gmailRead,
+          purpose,
         },
         signal,
       );
@@ -2007,13 +2019,21 @@ const accessForRow$ = command(
       },
       signal,
     );
-    return access.kind === "ok"
-      ? { ...access, connection }
-      : {
-          kind: "conflict",
-          message: access.message,
-          reconnectConnectionId: connection.connectorId,
-        };
+    if (access.kind !== "ok") {
+      return {
+        kind: "conflict",
+        message: access.message,
+        reconnectConnectionId: connection.connectorId,
+      };
+    }
+    if (policy?.reviewed === false && args.row.connectorId) {
+      return {
+        ...access,
+        connection,
+        legacyGmailReadConnectionId: args.row.connectorId,
+      };
+    }
+    return { ...access, connection };
   },
 );
 

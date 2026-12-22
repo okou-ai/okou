@@ -216,6 +216,7 @@ async function cleanup() {
 test("an inactive handoff or a different user cannot stage a file", async () => {
   const { actor, body, calls, storage, params, headers, runId, original } =
     await requestFiles({ enabled: false });
+  await accept(files.gmailAttachmentAccess({ headers, params }), [404]);
   await accept(
     files.continueWithGmailAttachments({
       headers,
