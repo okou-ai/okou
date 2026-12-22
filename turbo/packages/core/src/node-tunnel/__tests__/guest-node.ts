@@ -1,3 +1,6 @@
+import { decode, encode } from "@ably/msgpack-js";
+import { WebSocketServer } from "ws";
+import { number, object } from "zod";
 import { spawn } from "node:child_process";
 import { generateKeyPairSync, randomUUID } from "node:crypto";
 import { once } from "node:events";
@@ -13,8 +16,7 @@ const binary = fileURLToPath(
   new URL("../../../../../../crates/target/debug/okou-node", import.meta.url),
 );
 
-// Give the native Guest a dispatch and hold the realtime token at the API
-// boundary. Outbound dials and local publishers work before presence attaches.
+// A local API and Ably peer drive the native host through real admission.
 export async function startGuest(runId: string) {
   const threadId = randomUUID();
   const assignment = {
@@ -27,6 +29,7 @@ export async function startGuest(runId: string) {
   const payload = Buffer.from(JSON.stringify(assignment)).toString("base64url");
   let state: IrohHostTransport | undefined;
   const { publicKey, privateKey } = generateKeyPairSync("ed25519");
+  const channel = "thread-node:" + runId;
   const endpoints = new Set<string>();
   const withdrawn: string[] = [];
   const api = createServer((request, response) => {
@@ -64,7 +67,7 @@ export async function startGuest(runId: string) {
               runId,
               nodeId: threadId,
               subject: "org:user",
-              v3Channel: "thread-node:" + runId,
+              v3Channel: channel,
               irohRelays: ["https://127.0.0.1:1"],
               irohRelayToken: "local-test",
             }),
@@ -72,6 +75,25 @@ export async function startGuest(runId: string) {
           return;
         }
         case threadNodeContract.realtimeToken.path:
+          response.end(
+            JSON.stringify({
+              keyName: "test",
+              timestamp: Date.now(),
+              nonce: runId,
+              mac: "test",
+              capability: "{}",
+            }),
+          );
+          return;
+        case "/keys/test/requestToken":
+          response.end(
+            JSON.stringify({
+              token: "fixture",
+              clientId: assignment.userId,
+              issued: Date.now(),
+              expires: Date.now() + 3600000,
+            }),
+          );
           return;
         case threadNodeContract.unregister.path:
           withdrawn.push(
@@ -81,6 +103,30 @@ export async function startGuest(runId: string) {
           return;
         default:
           response.writeHead(404).end();
+      }
+    });
+  });
+  const realtime = new WebSocketServer({ server: api });
+  let entered = false;
+  realtime.on("connection", (peer) => {
+    peer.send(encode({ action: 4, connectionId: runId }));
+    peer.on("message", (frame) => {
+      if (!Buffer.isBuffer(frame)) throw new Error("Expected MessagePack");
+      const { action, msgSerial } = object({
+        action: number(),
+        msgSerial: number().nullish(),
+      }).parse(decode(frame));
+      switch (action) {
+        case 10: // ATTACH
+          peer.send(encode({ action: 11, channel }));
+          break;
+        case 14: // PRESENCE
+          entered = true;
+          peer.send(encode({ action: 1, msgSerial, count: 1 }));
+          break;
+        case 7: // CLOSE
+          peer.send(encode({ action: 8 }));
+          break;
       }
     });
   });
@@ -106,6 +152,8 @@ export async function startGuest(runId: string) {
   };
   onTestFinished(async () => {
     await stop();
+    for (const peer of realtime.clients) peer.terminate();
+    realtime.close();
     api.close();
     api.closeAllConnections();
   });
@@ -122,7 +170,7 @@ export async function startGuest(runId: string) {
     stop,
     privateKey,
     get state() {
-      return state;
+      return entered ? state : undefined;
     },
   };
 }

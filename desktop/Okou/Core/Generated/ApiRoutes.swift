@@ -17,7 +17,7 @@ public struct ApiRoute: Equatable, Sendable {
 
 /// Routes the Desktop app calls. Path parameters are percent-encoded as single segments.
 public enum ApiRoutes {
-  /// Register a computer-use host bound to the current Clerk session
+  /// Register a device host
   public static let nodeV3Register = ApiRoute(method: "POST", path: "/api/node-tunnel/v3/register")
 
   /// Synchronize changed computer-use host state
@@ -28,12 +28,12 @@ public enum ApiRoutes {
     method: "POST", path: "/api/node-tunnel/v3/realtime-token"
   )
 
-  /// Stop the current session's computer-use host connection
+  /// Withdraw the current device connection
   public static let nodeV3Unregister = ApiRoute(
     method: "POST", path: "/api/node-tunnel/v3/unregister"
   )
 
-  /// Register a computer-use host bound to the current Clerk session
+  /// Register a device host
   public static let computerUseHostRegister = ApiRoute(
     method: "POST", path: "/api/computer-use/hosts/register"
   )
@@ -59,7 +59,7 @@ public enum ApiRoutes {
       path: "/api/computer-use/hosts/\(pathSegment(hostId))/realtime-token")
   }
 
-  /// Stop the current session's computer-use host connection
+  /// Withdraw the current device connection
   public static func computerUseHostStop(hostId: String) -> ApiRoute {
     ApiRoute(
       method: "POST",

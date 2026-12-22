@@ -572,6 +572,14 @@ export function purchaseDiscounts(id: string | undefined) {
   return id ? { discounts: [{ promotion_code: id }] } : {};
 }
 
+export function purchaseDiscountAmount(invoice: StripeInvoice) {
+  return (
+    invoice.total_discount_amounts?.reduce((total, discount) => {
+      return total + discount.amount;
+    }, 0) ?? 0
+  );
+}
+
 export function discountExpansion() {
   return { expand: ["total_discount_amounts.discount.source.coupon"] };
 }

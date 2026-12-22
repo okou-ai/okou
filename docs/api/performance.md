@@ -44,8 +44,8 @@ unavailable, state which conclusion it limits and continue with other evidence.
    for `okou-api-production` once each. Exclude console messages, lifecycle
    events and scheduled invocations. Verify the exported event schema before
    querying `okou-cf-logs-prod`. For older revisions, select the logical
-   `vm0-request-log-prod` stream from the Worker or check the separate
-   legacy dataset. Keep sources separate across the cutover.
+   `vm0-request-log-prod` stream from the Worker. Keep sources separate
+   across the cutover.
 3. Group by method and status. Report missing statuses and separate failures
    from successes. For per-route timing, use the matched `api.request` spans
    or analyze `request_lifecycle` by `path_template` and `api_commit_sha`.
@@ -67,8 +67,7 @@ filter `resource.faas.name` to `okou-api-production`. Match the
 `http.request.method`, `http.route` and the custom `okou.api.commit_sha`.
 Use the trace ID to find related spans, then check parentage and timing
 before assigning work to a single request. Leave ambiguous matches
-unattributed. Inspect legacy `vm0-traces-prod` server and database spans
-separately.
+unattributed.
 
 - Order spans by start time and normalize units (Worker trace durations are
   nanoseconds). Follow the actual awaits from route to service to dependency.

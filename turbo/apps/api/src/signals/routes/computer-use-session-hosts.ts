@@ -327,12 +327,20 @@ function generationHandlers<TBody, TResult>(
   v3Body$: Computed<Promise<BodyResult<TBody & { hostId: string }>>>,
   run: (
     ctx: { readonly get: Getter; readonly set: Setter },
-    input: { auth: HostRouteAuth; params: { hostId: string }; body: TBody },
+    input: { auth: HostRouteAuth; body: TBody & { hostId: string } },
     signal: AbortSignal,
   ) => Promise<TResult>,
 ) {
   return {
-    installed: hostRoute(hostBodyHandler(params$, body$, run)),
+    installed: hostRoute(
+      hostBodyHandler(params$, body$, (ctx, { auth, params, body }, signal) => {
+        return run(
+          ctx,
+          { auth, body: { ...body, hostId: params.hostId } },
+          signal,
+        );
+      }),
+    ),
     v3: hostRoute(
       command(async (ctx, auth: HostRouteAuth, signal: AbortSignal) => {
         const body = await ctx.get(v3Body$);
@@ -344,7 +352,7 @@ function generationHandlers<TBody, TResult>(
         if (nodeHostMismatch(auth, hostId)) {
           return forbiddenHost;
         }
-        return run(ctx, { auth, params: { hostId }, body: body.data }, signal);
+        return run(ctx, { auth, body: body.data }, signal);
       }),
     ),
   };
@@ -425,6 +433,8 @@ const hostRelay$ = command(
   },
 );
 
+// The v3 entry point already enforces its strict, disjoint device and Run
+// schemas. Installed clients may include extra fields on registration.
 const registerBody$ = bodyResultOf(contract.register);
 const register$ = command(
   async ({ get, set }, auth: HostRouteAuth, signal: AbortSignal) => {
@@ -481,7 +491,6 @@ const register$ = command(
       body: {
         hostId: result.hostId,
         connectionGeneration: result.connectionGeneration,
-        // Required by installed Desktop registration decoders.
         rendezvous: false as const,
         v3Channel: computerUseHostChannelName(
           auth.identity.userId,
@@ -499,10 +508,10 @@ const stateHandlers = generationHandlers(
   pathParamsOf(contract.state),
   bodyResultOf(contract.state),
   bodyResultOf(deviceNodeContract.state),
-  async ({ set }, { auth, params, body }, signal) => {
+  async ({ set }, { auth, body }, signal) => {
     const result = await set(
       syncComputerUseHostState$,
-      { ...params, ...body, ...auth.identity },
+      { ...body, ...auth.identity },
       signal,
     );
     signal.throwIfAborted();
@@ -568,8 +577,8 @@ const realtimeTokenHandlers = generationHandlers(
   pathParamsOf(contract.realtimeToken),
   bodyResultOf(contract.realtimeToken),
   bodyResultOf(deviceNodeContract.realtimeToken),
-  async ({ set }, { auth, params, body }, signal) => {
-    const authority = { ...params, ...body, ...auth.identity };
+  async ({ set }, { auth, body }, signal) => {
+    const authority = { ...body, ...auth.identity };
     const host = await set(resolveComputerUseHost$, authority, signal);
     if (!host) {
       return invalidConnection;
@@ -591,14 +600,14 @@ const realtimeTokenHandlers = generationHandlers(
   },
 );
 
-const stopHandlers = generationHandlers(
+const unregisterHandlers = generationHandlers(
   pathParamsOf(contract.stop),
   bodyResultOf(contract.stop),
   bodyResultOf(deviceNodeContract.unregister),
-  async ({ set }, { auth, params, body }, signal) => {
+  async ({ set }, { auth, body }, signal) => {
     const result = await set(
       stopComputerUseHost$,
-      { ...params, ...body, ...auth.identity },
+      { ...body, ...auth.identity },
       signal,
     );
     signal.throwIfAborted();
@@ -734,7 +743,7 @@ export const deviceHostHandlers: Readonly<
   register: hostRoute(register$),
   state: stateHandlers.v3,
   realtimeToken: realtimeTokenHandlers.v3,
-  unregister: stopHandlers.v3,
+  unregister: unregisterHandlers.v3,
 };
 
 export const computerUseSessionHostRoutes: readonly RouteEntry[] = [
@@ -743,7 +752,7 @@ export const computerUseSessionHostRoutes: readonly RouteEntry[] = [
   { route: contract.state, handler: stateHandlers.installed },
   { route: contract.v3Access, handler: hostRoute(v3Access$) },
   { route: contract.realtimeToken, handler: realtimeTokenHandlers.installed },
-  { route: contract.stop, handler: stopHandlers.installed },
+  { route: contract.stop, handler: unregisterHandlers.installed },
   { route: contract.revoke, handler: hostRoute(revoke$) },
   { route: contract.workspaces, handler: hostRoute(hostWorkspaces$) },
   {

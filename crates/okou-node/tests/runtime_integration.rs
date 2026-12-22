@@ -36,6 +36,21 @@ async fn shutdown_before_discovery_skips_registration() {
 #[cfg(all(feature = "dev-relay", target_os = "linux"))]
 #[tokio::test]
 async fn standalone_advertises_a_new_standby_while_the_home_relay_stays_online() {
+    assert_eq!(
+        stop_after_standby_update(403).await,
+        okou_node::api::ApiError::Forbidden.to_string()
+    );
+}
+
+#[cfg(all(feature = "dev-relay", target_os = "linux"))]
+#[tokio::test]
+async fn unavailable_state_api_withdraws_the_registered_generation() {
+    assert!(stop_after_standby_update(503).await.starts_with("HTTP 503"));
+}
+
+#[cfg(test)]
+#[cfg(all(feature = "dev-relay", target_os = "linux"))]
+async fn stop_after_standby_update(status: u16) -> String {
     use okou_node::node::iroh::identity::IrohTransportRegistration;
     use okou_node::node::iroh::relay_server::LocalIrohRelay;
     use okou_node::runtime::{NodeRuntimeOptions, run_node_service};
@@ -100,15 +115,14 @@ async fn standalone_advertises_a_new_standby_while_the_home_relay_stays_online()
             }));
         })
         .await;
-    // The API adds a standby without changing the home relay. Reject the
-    // next publication to end the run through the normal authority path.
+    // Reject the next publication after adding a standby without changing the home relay.
     let changed = api
         .mock_async(|when, then| {
             when.method(POST)
                 .path(state)
                 .json_body_includes(generation.to_string())
                 .is_true(advertises(vec![relay.url(), standby.url()]));
-            then.status(403);
+            then.status(status);
         })
         .await;
     let options = NodeRuntimeOptions {
@@ -130,10 +144,7 @@ async fn standalone_advertises_a_new_standby_while_the_home_relay_stays_online()
     changed.assert_async().await;
     assert!(presence.calls_async().await > 0);
     withdraw.assert_async().await;
-    assert_eq!(
-        result.unwrap().unwrap_err(),
-        okou_node::api::ApiError::Forbidden.to_string()
-    );
+    result.unwrap().unwrap_err()
 }
 
 #[tokio::test]

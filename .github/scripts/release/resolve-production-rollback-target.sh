@@ -167,6 +167,8 @@ readonly COMPUTER_USE_COMMAND_NOTIFICATIONS_PATH=.github/rollback-floors/compute
 readonly THREAD_NODES_GA_API_PATH=.github/rollback-floors/thread-nodes-ga-api
 readonly SANDBOX_LEASE_INDEPENDENT_API_PATH=.github/rollback-floors/sandbox-lease-independent-api
 readonly THREAD_NODES_RUNNER_PATH=.github/rollback-floors/thread-nodes-runner
+readonly SANDBOX_NETWORK_API_PATH=.github/rollback-floors/sandbox-network-api
+readonly NODE_V3_CALLERS_RUNNER_PATH=.github/rollback-floors/node-v3-callers-runner
 readonly NODE_V3_HOSTS_PATH=.github/rollback-floors/node-v3-hosts
 readonly NODE_TUNNEL_V2_PATH=.github/rollback-floors/node-tunnel-v2
 readonly COMPUTER_USE_HOST_SESSION_ONLY_PATH=turbo/packages/db/src/runtime/computer-use-host.ts
@@ -1838,6 +1840,17 @@ if ! git merge-base --is-ancestor "$node_v3_hosts_floor" "$TARGET_COMMIT"; then
   fail "Rollback API target predates v3 host support: ${node_v3_hosts_floor}."
 fi
 
+# Outgoing Guests can still publish epoch-only presence after Runner rolls back.
+sandbox_network_api=$(git log --reverse --first-parent --diff-filter=A --format=%H \
+  origin/main -- "$SANDBOX_NETWORK_API_PATH" | sed -n '1p')
+if [[ ! "$sandbox_network_api" =~ ^[0-9a-f]{40}$ ]] ||
+  ! git merge-base --is-ancestor "$sandbox_network_api" origin/main; then
+  fail "Cannot resolve the Sandbox network API floor on main."
+fi
+if ! git merge-base --is-ancestor "$sandbox_network_api" "$TARGET_COMMIT"; then
+  fail "Rollback API requires a Sandbox network capability flag: ${sandbox_network_api}."
+fi
+
 # The App and outgoing CLIs require v2 even during rollback. Require
 # Yamux enabled by default (#55814) on the API and the paired Runner
 # release. The relay no longer accepts the old direct-pipe mode.
@@ -2068,6 +2081,16 @@ fi
 # Runner can roll back first. Check the actual tag, even on a newer API release.
 if ! git merge-base --is-ancestor "$node_v3_hosts_floor" "$runner_tag_commit"; then
   fail "Runner release ${runner_tag} predates v3 host support: ${node_v3_hosts_floor}."
+fi
+# The serving API requires the bundled CLI to dial by service and the Guest
+# to refresh via state. Runner may be promoted before the API changes.
+if ! node_v3_callers=$(git show "origin/main:${NODE_V3_CALLERS_RUNNER_PATH}") ||
+  [[ ! "$node_v3_callers" =~ ^[0-9a-f]{40}$ ]] ||
+  ! git merge-base --is-ancestor "$node_v3_callers" origin/main; then
+  fail "Cannot resolve the v3 caller Runner floor on main."
+fi
+if ! git merge-base --is-ancestor "$node_v3_callers" "$runner_tag_commit"; then
+  fail "Runner release ${runner_tag} predates v3 callers: ${node_v3_callers}."
 fi
 # Its Node must also start without the retired dispatch selector.
 if ! thread_nodes_runner_floor=$(git show "origin/main:${THREAD_NODES_RUNNER_PATH}") ||

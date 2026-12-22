@@ -109,6 +109,7 @@ import * as userCacheSchema from "./schema/user-cache";
 import * as providerResponseCacheSchema from "./schema/provider-response-cache";
 import * as workflowOwnerProfileCacheSchema from "./schema/workflow-owner-profile-cache";
 import * as exportJobSchema from "./schema/export-job";
+import * as apiTaskSchema from "./schema/api-task";
 import * as backgroundJobSchema from "./schema/background-job";
 import * as userExportEntrySchema from "./schema/user-export-entry";
 import * as emailSuppressionSchema from "./schema/email-suppression";
@@ -277,6 +278,7 @@ export const schema = {
   ...providerResponseCacheSchema,
   ...workflowOwnerProfileCacheSchema,
   ...exportJobSchema,
+  ...apiTaskSchema,
   ...backgroundJobSchema,
   ...userExportEntrySchema,
   ...emailSuppressionSchema,

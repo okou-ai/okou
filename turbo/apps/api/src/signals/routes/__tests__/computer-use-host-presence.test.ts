@@ -1,14 +1,14 @@
 import { publicPlanLifecycle } from "./helpers/public-plan-lifecycle";
 import { randomUUID } from "node:crypto";
 
-import { computerUseSessionHostsContract } from "@okouai/api-contracts/contracts/computer-use";
+import { deviceNodeContract } from "@okouai/api-contracts/contracts/computer-use";
 import { expect, test } from "vitest";
 
 import { accept, testContext } from "../../../__tests__/test-context";
 
 import { setupApp } from "../../../__tests__/test-helpers";
 import { mockNow, now } from "../../../lib/time";
-import { computerUseRoutes } from "../computer-use";
+import { nodeTunnelRoutes } from "../node-tunnel";
 import { createBddApi, type ApiTestUser } from "./helpers/api-bdd";
 import { createComputerUseBddApi } from "./helpers/api-bdd-computer-use";
 
@@ -23,10 +23,8 @@ interface PresenceHost {
   readonly installationId: string;
 }
 
-function sessionHosts() {
-  return setupApp({ context, routes: computerUseRoutes })(
-    computerUseSessionHostsContract,
-  );
+function deviceHost() {
+  return setupApp({ context, routes: nodeTunnelRoutes })(deviceNodeContract);
 }
 
 function desktopSession(actor: ApiTestUser, status = "active") {
@@ -130,7 +128,7 @@ async function registerPresenceHost(
   desktopSession(actor);
   const installationId = options.installationId ?? randomUUID();
   const response = await accept(
-    sessionHosts().register({
+    deviceHost().register({
       headers: sessionHeaders,
       body: {
         ...runtimeBody(),
@@ -159,12 +157,14 @@ async function liveHost(host: PresenceHost) {
   return await computerUse.readComputerUseHost(host.actor, host.hostId);
 }
 
-function hostPath(host: PresenceHost) {
+function hostRequest(host: PresenceHost) {
   desktopSession(host.actor);
   return {
     headers: sessionHeaders,
-    params: { hostId: host.hostId },
-    body: { connectionGeneration: host.connectionGeneration },
+    body: {
+      hostId: host.hostId,
+      connectionGeneration: host.connectionGeneration,
+    },
   };
 }
 
@@ -255,12 +255,13 @@ test("computer-use-host-presence-008 syncs changed capabilities and keeps stop a
     "node.resources.v1",
   ];
 
+  const { headers, body } = hostRequest(host);
   await accept(
-    sessionHosts().state({
-      ...hostPath(host),
+    deviceHost().state({
+      headers,
       body: {
         ...runtimeBody("Updated Mac", capabilities),
-        connectionGeneration: host.connectionGeneration,
+        ...body,
       },
     }),
     [200],
@@ -271,11 +272,11 @@ test("computer-use-host-presence-008 syncs changed capabilities and keeps stop a
     status: "online",
   });
 
-  await accept(sessionHosts().stop(hostPath(host)), [200]);
+  await accept(deviceHost().unregister(hostRequest(host)), [200]);
   await expect(liveHost(host)).resolves.toMatchObject({
     status: "offline",
   });
-  await accept(sessionHosts().realtimeToken(hostPath(host)), [409]);
+  await accept(deviceHost().realtimeToken(hostRequest(host)), [409]);
 });
 
 test("computer-use-host-presence-006 removes a revoked host session despite retained presence", async () => {
@@ -296,7 +297,7 @@ test("computer-use-host-presence-006 removes a revoked host session despite reta
       return { ...host.actor, sessionId: `sess_${host.actor.userId}` };
     },
   });
-  await accept(sessionHosts().realtimeToken(hostPath(host)), [409]);
+  await accept(deviceHost().realtimeToken(hostRequest(host)), [409]);
 });
 
 test("computer-use-host-presence-002 issues current-generation realtime capabilities and rejects a replaced connection", async () => {
@@ -306,7 +307,7 @@ test("computer-use-host-presence-002 issues current-generation realtime capabili
   mockNow(issuedAt);
 
   const token = await accept(
-    sessionHosts().realtimeToken(hostPath(host)),
+    deviceHost().realtimeToken(hostRequest(host)),
     [200],
   );
   expect(requested).toHaveLength(1);
@@ -334,7 +335,7 @@ test("computer-use-host-presence-002 issues current-generation realtime capabili
   await registerPresenceHost(host.actor, {
     installationId: host.installationId,
   });
-  await accept(sessionHosts().realtimeToken(hostPath(host)), [409]);
+  await accept(deviceHost().realtimeToken(hostRequest(host)), [409]);
 
   mockNow(now() + 120_000);
   await expect(liveHost(host)).resolves.toMatchObject({

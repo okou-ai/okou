@@ -50,7 +50,6 @@ extension ChatConnectorTarget {
 public struct ChatComputerHost: Decodable, Identifiable, Sendable {
   public let id: String
   public let displayName: String
-  public let status: String
 }
 
 public struct ChatRemotesOverview: Decodable, Sendable {

@@ -1,5 +1,5 @@
 {
-  "id": "1ac2ff61-2afe-45f5-92d5-a943d3a82208",
+  "id": "1c069fc7-d3ec-4252-9573-6dd28638de21",
   "prevId": "30149cd4-5966-49cd-9b70-69b6211d9ae3",
   "version": "7",
   "dialect": "postgresql",
@@ -1410,6 +1410,110 @@
         "android_push_registrations_application_id_check": {
           "name": "android_push_registrations_application_id_check",
           "value": "\"android_push_registrations\".\"application_id\" IN ('ai.okou.android', 'ai.okou.android.debug')"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.api_tasks": {
+      "name": "api_tasks",
+      "schema": "",
+      "columns": {
+        "kind": {
+          "name": "kind",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "task_key": {
+          "name": "task_key",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "available_at": {
+          "name": "available_at",
+          "type": "timestamp",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "attempt": {
+          "name": "attempt",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "completed_at": {
+          "name": "completed_at",
+          "type": "timestamp",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "failed_at": {
+          "name": "failed_at",
+          "type": "timestamp",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {
+        "idx_api_tasks_due": {
+          "name": "idx_api_tasks_due",
+          "columns": [
+            {
+              "expression": "kind",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "available_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "task_key",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"api_tasks\".\"completed_at\" IS NULL AND \"api_tasks\".\"failed_at\" IS NULL",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {},
+      "compositePrimaryKeys": {
+        "api_tasks_kind_task_key_pk": {
+          "name": "api_tasks_kind_task_key_pk",
+          "columns": [
+            "kind",
+            "task_key"
+          ]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "api_tasks_attempt_check": {
+          "name": "api_tasks_attempt_check",
+          "value": "\"api_tasks\".\"attempt\" >= 0"
+        },
+        "api_tasks_outcome_check": {
+          "name": "api_tasks_outcome_check",
+          "value": "(\"api_tasks\".\"completed_at\" IS NULL AND \"api_tasks\".\"failed_at\" IS NULL)\n          OR (\"api_tasks\".\"attempt\" > 0 AND num_nonnulls(\"api_tasks\".\"completed_at\", \"api_tasks\".\"failed_at\") = 1)"
         }
       },
       "isRLSEnabled": false
@@ -20861,6 +20965,119 @@
           "with": {}
         }
       },
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.marketing_content_grants": {
+      "name": "marketing_content_grants",
+      "schema": "",
+      "columns": {
+        "resource_type": {
+          "name": "resource_type",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "resource_hash": {
+          "name": "resource_hash",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "subject": {
+          "name": "subject",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "expires_at": {
+          "name": "expires_at",
+          "type": "timestamp",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "verified_manifest_bucket": {
+          "name": "verified_manifest_bucket",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {
+        "marketing_content_grants_resource_type_resource_hash_subject_pk": {
+          "name": "marketing_content_grants_resource_type_resource_hash_subject_pk",
+          "columns": [
+            "resource_type",
+            "resource_hash",
+            "subject"
+          ]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "marketing_content_grant_type": {
+          "name": "marketing_content_grant_type",
+          "value": "\"marketing_content_grants\".\"resource_type\" IN ('manifest', 'file')"
+        },
+        "marketing_content_grant_hash": {
+          "name": "marketing_content_grant_hash",
+          "value": "\"marketing_content_grants\".\"resource_hash\" ~ '^[a-f0-9]{64}$'"
+        },
+        "marketing_content_grant_subject": {
+          "name": "marketing_content_grant_subject",
+          "value": "\"marketing_content_grants\".\"subject\" = 'public' OR \"marketing_content_grants\".\"subject\" LIKE 'user:%' OR \"marketing_content_grants\".\"subject\" LIKE 'session:%'"
+        },
+        "marketing_content_grant_manifest_bucket": {
+          "name": "marketing_content_grant_manifest_bucket",
+          "value": "\"marketing_content_grants\".\"verified_manifest_bucket\" IS NULL OR (\"marketing_content_grants\".\"resource_type\" = 'manifest' AND length(\"marketing_content_grants\".\"verified_manifest_bucket\") > 0)"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.marketing_handoff_limits": {
+      "name": "marketing_handoff_limits",
+      "schema": "",
+      "columns": {
+        "subject": {
+          "name": "subject",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "window_start": {
+          "name": "window_start",
+          "type": "timestamp",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "requests": {
+          "name": "requests",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "bytes": {
+          "name": "bytes",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {},
       "foreignKeys": {},
       "compositePrimaryKeys": {},
       "uniqueConstraints": {},

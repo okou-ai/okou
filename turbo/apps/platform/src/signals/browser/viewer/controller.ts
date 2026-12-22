@@ -649,6 +649,7 @@ interface ControllerLinks {
 function createControllerAtoms(canvas: HTMLCanvasElement) {
   const resetOwner$ = resetSignal();
   const resetSelection$ = resetSignal();
+  const resetReloadReceipt$ = resetSignal();
   const resetCreate$ = resetSignal();
   const sink = createCanvasRenderer(canvas);
   const clientState$ = state<CdpClient | null>(null);
@@ -678,11 +679,16 @@ function createControllerAtoms(canvas: HTMLCanvasElement) {
   const extensionRevision$ = state(0);
   const readinessFailure$ = state<unknown>(null);
   const authorityRevoked$ = state(false);
-  const closingTargets$ = state<ReadonlySet<string>>(new Set());
+  // Keep the original left neighbors until either destruction or the close
+  // reply removes the tab from discovery.
+  const closingTargets$ = state<ReadonlyMap<string, ReadonlySet<string>>>(
+    new Map(),
+  );
   const creationOwner$ = state<object | null>(null);
   return {
     resetOwner$,
     resetSelection$,
+    resetReloadReceipt$,
     resetCreate$,
     sink,
     clientState$,
@@ -774,9 +780,14 @@ function createControllerState(
   canvas: HTMLCanvasElement,
   owner: ControllerOwner,
 ) {
-  const { authority$, nativeHost, preferredTargetId, selectionChanged$ } =
-    owner;
+  const { authority$, nativeHost, preferredTargetId } = owner;
   const atoms = createControllerAtoms(canvas);
+  // A sent reload belongs to the selected tab across temporary loss of visibility
+  // or authority. A new selection must release it before recovering another tab.
+  const selectionChanged$ = command(({ set }) => {
+    set(atoms.resetReloadReceipt$);
+    set(owner.selectionChanged$);
+  });
   const {
     clientState$,
     connectedState$,
@@ -983,7 +994,11 @@ function createDiscoveryInvalidation(
       if (!get(context.connected$)) {
         return;
       }
-      if (!retainAttached || !get(context.attachedState$)) {
+      // A tab opening or closing invalidates an unfinished attachment. A
+      // crashed selection has already retired and Reload checks membership itself.
+      const attaching =
+        get(context.selectedOwner$) && !get(context.attachedState$);
+      if (!retainAttached || attaching) {
         set(get(links$).retireCurrent$, "target-replaced", true, true);
       } else {
         // Retain resources, not authority: discovery gates input and frame admission
@@ -1051,6 +1066,17 @@ function createDiscoveryReadmission(links$: DiscoveryDependencies) {
   });
 }
 
+function successorAfterClose(
+  targets: readonly ViewerTarget[],
+  preceding: ReadonlySet<string>,
+) {
+  return (
+    targets.find((target) => {
+      return !preceding.has(target.id);
+    }) ?? targets.at(-1)
+  );
+}
+
 function createDiscoveryGraph(
   context: DiscoveryContext,
   links$: DiscoveryDependencies,
@@ -1069,8 +1095,18 @@ function createDiscoveryGraph(
     directory$,
     nativeHost,
   } = context;
-  const hasSelectionRecovery$ = computed((get) => {
-    return get(model.imageRecovery$) !== null || get(context.crashed$) !== null;
+  const canAttach$ = computed((get) => {
+    if (!get(available$) || get(context.creationOwner$)) {
+      return false;
+    }
+    if (!get(model.selectedTabId$)) {
+      return !get(chosenOnce$) && !get(bootstrapping$);
+    }
+    return (
+      !get(context.selectedOwner$) &&
+      !get(model.imageRecovery$) &&
+      !get(context.crashed$)
+    );
   });
   const readmitted$ = createDiscoveryReadmission(links$);
   const discoveryFailed$ = createDiscoveryFailure(context, links$);
@@ -1082,56 +1118,43 @@ function createDiscoveryGraph(
       set(context.readinessFailure$, (error) => {
         return isRecoverableReadFailure(error) ? null : error;
       });
-      const snapshot = get(model.snapshot$);
-      let selected = snapshot.selectedTargetId;
+      const { inventory, selectedTargetId } = get(model.snapshot$);
+      const { targets } = inventory;
       if (
-        selected &&
-        !snapshot.inventory.targets.some((target) => {
-          return target.id === selected;
-        }) &&
-        !get(closingTargets$).has(selected)
+        selectedTargetId &&
+        !targets.some((target) => {
+          return target.id === selectedTargetId;
+        })
       ) {
+        const preceding = get(closingTargets$).get(selectedTargetId);
+        const next = preceding && successorAfterClose(targets, preceding);
         set(context.selectionChanged$);
-        set(get(links$).retireCurrent$, "target-replaced", false, true);
-        // Successor selection or discovery owns any final failure after this loss.
-        set(model.transition$, {
-          type: "target-lost",
-          error: null,
-        });
-        // Resume the existing initial-selection path after losing this selection.
+        // An explicit close supersedes a pending new tab. Passive loss lets it finish.
+        set(get(links$).retireCurrent$, "target-replaced", false, !preceding);
+        // Remember the neighbor even when visibility or authority delays attachment.
+        set(
+          model.transition$,
+          next
+            ? {
+                type: "select",
+                targetId: next.id,
+                paused: get(model.intent$).paused,
+              }
+            : { type: "target-lost", error: null },
+        );
         set(chosenOnce$, false);
-        selected = null;
       }
-      if (
-        selected &&
-        !get(context.selectedOwner$) &&
-        !get(hasSelectionRecovery$) &&
-        !get(context.creationOwner$) &&
-        get(available$)
-      ) {
+      const selected = get(model.selectedTabId$);
+      const targetId = selected ?? targets[0]?.id;
+      if (targetId && get(canAttach$)) {
         detachBrowser(
-          set(get(links$).selectTab$, selected, signal),
+          set(get(links$).selectTab$, targetId, signal),
           Reason.DomCallback,
-          "browser revalidated selection",
+          selected
+            ? "browser revalidated selection"
+            : "browser discovered selection",
         );
-      } else if (
-        !selected &&
-        !get(context.creationOwner$) &&
-        !get(chosenOnce$) &&
-        !get(bootstrapping$) &&
-        snapshot.inventory.targets[0] &&
-        get(available$)
-      ) {
-        detachBrowser(
-          set(get(links$).selectTab$, snapshot.inventory.targets[0].id, signal),
-          Reason.DomCallback,
-          "browser discovered selection",
-        );
-      } else if (
-        !selected &&
-        !snapshot.inventory.targets.length &&
-        !get(context.creationOwner$)
-      ) {
+      } else if (!selected && !targets.length && !get(context.creationOwner$)) {
         set(model.transition$, { type: "target-lost", error: null });
       }
       set(readmitted$);
@@ -4037,9 +4060,7 @@ function createTabClosingGraph(
     | "canRetryDiscovery$"
     | "discovery$"
     | "discoveryChanged$"
-    | "retireCurrent$"
     | "retryDiscovery$"
-    | "selectTab$"
   >,
 ) {
   const {
@@ -4058,7 +4079,6 @@ function createTabClosingGraph(
       signal: AbortSignal,
     ): Promise<void> => {
       set(assertAvailable$, signal);
-      const selectionIntent = get(model.intent$).selection;
       // Input can be ready before the inventory is complete. Revalidate a failed
       // read or join the current scan before counting survivors for a close.
       if (get(get(links$).canRetryDiscovery$)) {
@@ -4081,13 +4101,21 @@ function createTabClosingGraph(
       const client = get(clientState$)!;
       const directory = get(directory$)!;
       const discovery = get(get(links$).discovery$)!;
-      set(closingTargets$, new Set(get(closingTargets$)).add(targetId));
+      const preceding = new Set(
+        snapshot.inventory.targets.slice(0, index).map((target) => {
+          return target.id;
+        }),
+      );
+      set(
+        closingTargets$,
+        new Map(get(closingTargets$)).set(targetId, preceding),
+      );
       using _closing = {
         [Symbol.dispose]: () => {
-          const closing = new Set(get(closingTargets$));
+          set(get(links$).discoveryChanged$, client.signal);
+          const closing = new Map(get(closingTargets$));
           closing.delete(targetId);
           set(closingTargets$, closing);
-          set(get(links$).discoveryChanged$, client.signal);
         },
       };
       // Reserve the replacement before awaiting: other pending closes cannot
@@ -4116,37 +4144,12 @@ function createTabClosingGraph(
       if (!receipt.success) {
         throw new CdpFault("tab", "The browser did not close the tab.");
       }
-      set(assertAvailable$, signal);
-      set(model.inventoryUpdate$, { type: "retired", id: targetId });
+      // Like targetDestroyed, a confirmed close updates discovery even while paused.
       set(targetRevision$, (value) => {
         return value + 1;
       });
-      if (
-        get(model.selectedTabId$) === targetId &&
-        get(model.intent$).selection === selectionIntent
-      ) {
-        const preceding = new Set(
-          snapshot.inventory.targets.slice(0, index).map((target) => {
-            return target.id;
-          }),
-        );
-        const targets = get(model.snapshot$).inventory.targets;
-        const next =
-          targets.find((target) => {
-            return !preceding.has(target.id);
-          }) ?? targets.at(-1);
-        if (next) {
-          detachBrowser(
-            set(get(links$).selectTab$, next.id, client.signal),
-            Reason.DomCallback,
-            "browser close successor",
-          );
-        } else {
-          set(get(links$).retireCurrent$, "target-replaced", false);
-          set(model.transition$, { type: "target-lost", error: null });
-        }
-      }
       set(discovery.removed$, targetId, client.signal);
+      set(assertAvailable$, signal);
       if (
         get(model.snapshot$).inventory.targets.some((target) => {
           return target.id === targetId;
@@ -4162,14 +4165,21 @@ function createTabClosingGraph(
   return { closeTab$ };
 }
 
+type NavigationContext = ControllerContext<
+  | "assertAvailable$"
+  | "available$"
+  | "clientState$"
+  | "connected$"
+  | "crashed$"
+  | "crashedSelection$"
+  | "directory$"
+  | "resetReloadReceipt$"
+  | "resetSelection$"
+  | "selectionChanged$"
+>;
+
 function createCrashedPageReload(
-  context: ControllerContext<
-    | "assertAvailable$"
-    | "clientState$"
-    | "crashed$"
-    | "directory$"
-    | "resetSelection$"
-  >,
+  context: NavigationContext,
   links$: ControllerDependencies<"selectTab$" | "waitRetirement$">,
 ) {
   const {
@@ -4183,9 +4193,10 @@ function createCrashedPageReload(
     async (
       { get, set },
       crash: PageCrash,
-      signal: AbortSignal,
+      receipt: AbortSignal,
     ): Promise<void> => {
-      set(assertAvailable$, signal);
+      // Preparation can be cancelled until Page.reload is sent.
+      const signal = set(resetSelection$, receipt);
       const targetId = crash.owner.targetId;
       const client = get(clientState$)!;
       const directory = get(directory$)!;
@@ -4199,16 +4210,9 @@ function createCrashedPageReload(
       // Never use a crash or a reload to erase unconfirmed original input effects.
       await set(get(links$).waitRetirement$, targetId, signal);
       current();
-      await set(directory.assertMember$, targetId, signal);
+      const membership = { targetId, onChange: "recheck" } as const;
+      await set(directory.assertMember$, membership, signal);
       current();
-      let sessionId: string | null = null;
-      using _attachment = {
-        [Symbol.dispose]: () => {
-          if (sessionId) {
-            client.notify("Target.detachFromTarget", { sessionId });
-          }
-        },
-      };
       const attached: unknown = await client.request(
         "Target.attachToTarget",
         { targetId, flatten: true },
@@ -4220,12 +4224,17 @@ function createCrashedPageReload(
         },
         signal,
       );
-      sessionId = attachmentSessionId(
+      const sessionId = attachmentSessionId(
         attached,
         "The browser returned an invalid recovery session.",
       );
+      using _attachment = {
+        [Symbol.dispose]: () => {
+          client.notify("Target.detachFromTarget", { sessionId });
+        },
+      };
       current();
-      await set(directory.assertMember$, targetId, signal);
+      await set(directory.assertMember$, membership, signal);
       current();
       // This is the user's explicit Reload, issued once. Reattachment alone
       // cannot revive a retained crashed renderer, and must not replay navigation.
@@ -4234,11 +4243,8 @@ function createCrashedPageReload(
         undefined,
         sessionId,
         undefined,
-        signal,
+        receipt,
       );
-      current();
-      client.notify("Target.detachFromTarget", { sessionId });
-      sessionId = null;
     },
   );
   return command(
@@ -4248,30 +4254,31 @@ function createCrashedPageReload(
       if (!crash) {
         throw cancelled();
       }
-      const operation = set(resetSelection$, get(clientState$)!.signal, signal);
-      await set(reload$, crash, operation);
+      const receipt = set(
+        context.resetReloadReceipt$,
+        get(clientState$)!.signal,
+        signal,
+      );
+      await set(reload$, crash, receipt);
       signal.throwIfAborted();
-      operation.throwIfAborted();
-      if (get(crashed$) !== crash) {
+      receipt.throwIfAborted();
+      if (!get(context.connected$) || get(crashed$) !== crash) {
         throw cancelled();
       }
-      // Normal selection replaces the recovery lifetime. It inherits the caller,
-      // so retiring recovery cannot cancel its own fresh page attachment.
-      await set(get(links$).selectTab$, crash.owner.targetId, signal);
+      // Consume the acknowledgement once. If admission is suspended, the usual
+      // resume or authority refresh will reattach without replaying Page.reload.
+      set(context.selectionChanged$);
+      set(context.crashedSelection$, null);
+      if (get(context.available$)) {
+        await set(get(links$).selectTab$, crash.owner.targetId, signal);
+      }
       return { kind: "ack" };
     },
   );
 }
 
 function createNavigationGraph(
-  context: ControllerContext<
-    | "assertAvailable$"
-    | "available$"
-    | "clientState$"
-    | "crashed$"
-    | "directory$"
-    | "resetSelection$"
-  >,
+  context: NavigationContext,
   links$: ControllerDependencies<
     "input$" | "selectTab$" | "selectedSession$" | "waitRetirement$"
   >,
@@ -5133,6 +5140,16 @@ export function createBrowserController(
   };
   return {
     connected$: context.connected$,
+    canReload$: computed((get) => {
+      const crash = get(context.crashed$);
+      // Reload can wait for pending cleanup. Only a failed cleanup leaves
+      // receipts in the map and prevents reattaching on this connection.
+      return (
+        crash !== null &&
+        get(model.controls$).canReload &&
+        !get(context.retirements$).get(crash.owner.targetId)?.receipts
+      );
+    }),
     canRetryDiscovery$: graph.canRetryDiscovery$,
     start$: graph.start$,
     waitForReady$: graph.waitForReady$,

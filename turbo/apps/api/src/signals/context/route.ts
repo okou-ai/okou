@@ -21,6 +21,17 @@ import { safeSync } from "../utils";
 
 export type SignalRouteHandler<T> = Computed<T> | Command<T, [AbortSignal]>;
 
+/** Each private service request owns a fresh graph without an HTTP context. */
+export function rpcSignalHandler<Args extends unknown[], Result>(
+  handler$: Command<Promise<Result>, [...Args, AbortSignal]>,
+) {
+  return (signal: AbortSignal, ...args: Args) => {
+    const store = createStore();
+    store.set(setRootSignal$, signal);
+    return store.set(handler$, ...args, signal);
+  };
+}
+
 const L = logger("SignalRoute");
 
 export interface JsonResponseObservation {

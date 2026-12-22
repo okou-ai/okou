@@ -47,13 +47,36 @@ logs and traces disabled because automatic HTTP spans include the token path.
 The service has no signing keys. The API never falls back to direct delivery
 in production. Preview deployments omit the service and APNs credentials.
 
-The API build emits both Workers. Production deploys the transport before
+The API build emits the transport alongside the API. Production deploys the transport before
 binding the API. Keep the v1 RPC contract compatible with earlier API releases.
 Use a new service name for a breaking change so the prior API can roll back.
 
 After release, check `apns_accepted` for alerts and badge updates and inspect
 the bounded `phase` and `errorType` on failures. Apple acceptance alone does
 not confirm device receipt. Verify receipt separately on a registered device.
+
+## Scheduled queue monitor
+
+The private `okou-api-tasks-{staging,production}` Worker hosts a Cloudflare
+Workflow. Each environment binds only its own API's `ApiTaskRunner` service
+entrypoint. PR previews install no schedule. The deploy identity needs Workers
+and Workflows read and write access and a plan supporting scheduled Workflows.
+The deploy script checks the existing owner before uploading the API and
+verifies the Workflow, schedule and private origin after publishing it.
+
+The legacy Cron remains authoritative. The Workflow repeats only the read-only
+queue scan. Inspect `api.task` spans, Workflow outcomes and `api_tasks` receipts
+by scheduled UTC time. When a committed occurrence outlives its worker, a
+subsequent tick can claim it after 60 seconds. An on-demand instance drains
+due work without admitting a new occurrence. Investigate a failed receipt
+after three attempts. Replaying that tick preserves the original receipt.
+
+API rollback alone does not roll back the private Worker or its schedule.
+Before targeting a release without the RPC, suspend the monitor schedule,
+verify that its instances have drained and detach its service binding.
+Keep the table and all receipts. Restore the binding and schedule only after
+a compatible API serves traffic. Verify the next scheduled receipt and compare
+it with the existing Cron before relying on the monitor.
 
 ## FCM authentication on Workers
 

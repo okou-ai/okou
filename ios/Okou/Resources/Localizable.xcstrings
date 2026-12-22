@@ -829,43 +829,6 @@
         }
       }
     },
-    "Search chats…": {
-      "localizations": {
-        "de": {
-          "stringUnit": { "state": "translated", "value": "Chats suchen…" }
-        },
-        "es": {
-          "stringUnit": { "state": "translated", "value": "Buscar chats…" }
-        },
-        "fr": {
-          "stringUnit": { "state": "translated", "value": "Rechercher des chats…" }
-        },
-        "hi": {
-          "stringUnit": { "state": "translated", "value": "चैट खोजें…" }
-        },
-        "id": {
-          "stringUnit": { "state": "translated", "value": "Cari chat…" }
-        },
-        "it": {
-          "stringUnit": { "state": "translated", "value": "Cerca chat…" }
-        },
-        "ja": {
-          "stringUnit": { "state": "translated", "value": "チャットを検索…" }
-        },
-        "ko": {
-          "stringUnit": { "state": "translated", "value": "채팅 검색…" }
-        },
-        "pt-BR": {
-          "stringUnit": { "state": "translated", "value": "Buscar conversas…" }
-        },
-        "zh-Hans": {
-          "stringUnit": { "state": "translated", "value": "搜索聊天…" }
-        },
-        "zh-Hant": {
-          "stringUnit": { "state": "translated", "value": "搜尋聊天…" }
-        }
-      }
-    },
     "Add connection on Web": {
       "localizations": {
         "de": {

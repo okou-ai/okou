@@ -1,0 +1,388 @@
+// Runs in Chrome's isolated world in the top document of a bound tab. Keep
+// labels local: the overlay never needs selectors, page text or field values.
+export function installActivity(key) {
+  if (globalThis.okouActivity?.key === key) return;
+  globalThis.okouActivity?.stop();
+  const channel = chrome.runtime.connect({ name: key });
+  const events = new AbortController();
+  const { signal } = events;
+  const motion = matchMedia("(prefers-reduced-motion: reduce)");
+  const host = document.createElement("div");
+  host.setAttribute("aria-hidden", "true");
+  host.inert = true;
+  const root = host.attachShadow({ mode: "closed" });
+  const sheet = new CSSStyleSheet();
+  sheet.replaceSync(`
+    :host {
+      all: initial !important;
+      position: fixed !important; inset: 0 !important; z-index: 2147483647 !important;
+      overflow: hidden !important; pointer-events: none !important;
+      user-select: none !important; contain: strict !important;
+      direction: ltr !important; color-scheme: normal !important;
+      font: 500 13px/1 system-ui, sans-serif !important;
+    }
+    :host::before, :host::after { content: none !important }
+    * { position: absolute; box-sizing: border-box; pointer-events: none }
+    .layer, canvas { inset: 0; width: 100%; height: 100% }
+    .cursor, .target, .pulse { top: 0; left: 0; opacity: 0 }
+    .cursor { transition: transform .26s cubic-bezier(.22,.7,.28,1), opacity .18s }
+    .cursor svg { left: -1px; top: -2px; width: 24px; height: 27px;
+      transform: rotate(4deg); filter: drop-shadow(0 1px 1px #37319850) }
+    .name { left: 17px; top: 19px; color: white; font: 600 12px/1 system-ui,sans-serif;
+      padding: 6px 11px; border: 1px solid #ffffff9c; border-radius: 3px 12px 12px;
+      background: linear-gradient(122deg,#5142dc,#6950e7); box-shadow: 0 1px 2px #30308722 }
+    .left .name { left: auto; right: 3px; border-radius: 12px 4px 12px 12px }
+    .above .name { top: -29px }
+    .target { border: 1.5px solid #7761ff90; background: #6c64ff08;
+      border-radius: 7px; box-shadow: 0 0 0 3px #8071fb14; transition: opacity .22s }
+    .pulse { width: 24px; height: 24px; margin: -12px; border-radius: 50%;
+      border: 1.5px solid #745cfc; background: #7a71fc29 }
+    .status { left: 50%; bottom: 25px; transform: translateX(-50%); display: flex;
+      align-items: center; gap: 9px; width: max-content; max-width: calc(100% - 44px);
+      height: 44px; padding: 0 17px; border-radius: 24px; color: white;
+      background: #24242bf5; border: 1px solid #ffffff19; box-shadow: 0 3px 12px #13123114 }
+    .status * { position: static }
+    .status span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
+    .status svg { width: 19px; height: 19px }
+    .meter { display: flex; align-items: center; border-left: 1px solid #ffffff40; padding-left: 11px; gap: 2px }
+    .meter i { width: 2px; height: 12px; border-radius: 2px; background: #8ed8ff;
+      animation: beat 1.1s ease-in-out infinite alternate }
+    .meter i:nth-child(2) { height: 17px; background: #91b7ff; animation-delay: -.55s }
+    .meter i:nth-child(3) { height: 14px; background: #b4a2ff; animation-delay: -1.2s }
+    .meter i:nth-child(4) { background: #cca3ff; animation-delay: -.75s }
+    .meter i:nth-child(5) { height: 9px; background: #d3b6ff; animation-delay: -.35s }
+    @keyframes beat { from { transform: scaleY(.35) } to { transform: scaleY(1) } }
+    @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important } }
+    @media print { :host { display: none !important } }
+  `);
+  root.adoptedStyleSheets = [sheet];
+  function add(parent, tag, name) {
+    const node = document.createElement(tag);
+    if (name) node.className = name;
+    parent.append(node);
+    return node;
+  }
+  function icon(parent, box, path, color, outline = false) {
+    const ns = "http://www.w3.org/2000/svg";
+    const svg = document.createElementNS(ns, "svg");
+    svg.setAttribute("viewBox", box);
+    const shape = document.createElementNS(ns, "path");
+    shape.setAttribute("d", path);
+    shape.setAttribute("fill", color);
+    shape.setAttribute("fill-rule", "evenodd");
+    if (outline) {
+      shape.setAttribute("stroke", "white");
+      shape.setAttribute("stroke-width", "1.9");
+      shape.setAttribute("stroke-linejoin", "round");
+    }
+    svg.append(shape);
+    parent.append(svg);
+  }
+  const layer = add(root, "div", "layer");
+  const canvas = add(layer, "canvas");
+  const target = add(layer, "div", "target");
+  const pulses = [add(layer, "i", "pulse"), add(layer, "i", "pulse")];
+  const cursor = add(layer, "div", "cursor");
+  icon(
+    cursor,
+    "0 0 28 30",
+    "M3 2.5Q1 1.5 1.7 4l4.2 21.5c.4 2.2 1.7 2.4 2.8.7l5.1-8a3 3 0 0 1 1.7-1.2l9-2.2c2-.5 2-1.8.5-2.6Z",
+    "#5742e3",
+    true,
+  );
+  add(cursor, "span", "name").textContent = "Okou";
+  const status = add(layer, "div", "status");
+  icon(
+    status,
+    "0 0 800 803",
+    "M603.905 167.457C589.107 72.5824 507.091 0 408.052 0H391.948C292.909 0 210.893 72.5824 196.095 167.457C84.6763 187.186 0 284.43 0 401.5C0 518.57 84.6763 615.814 196.095 635.543C210.893 730.418 292.909 803 391.948 803H408.052C507.091 803 589.107 730.418 603.905 635.543C715.324 615.814 800 518.57 800 401.5C800 284.43 715.324 187.186 603.905 167.457ZM533.446 462.622C489.972 557.593 394.947 607.255 321.248 573.551C247.549 539.798 223.031 435.446 266.554 340.475C310.028 245.504 405.054 195.842 478.752 229.546C552.451 263.299 576.969 367.651 533.446 462.622Z",
+    "#ffa000",
+  );
+  const message = add(status, "span");
+  const meter = add(status, "div", "meter");
+  for (let i = 0; i < 5; i++) add(meter, "i");
+  document.documentElement.append(host);
+
+  const labels = chrome.i18n.getUILanguage().startsWith("zh")
+    ? {
+        active: "Okou 正在使用此页面",
+        read: "Okou 正在阅读",
+        move: "Okou 正在移动指针",
+        click: "Okou 正在点击",
+        type: "Okou 正在填写",
+        scroll: "Okou 正在滚动页面",
+        skip: "Okou 已保留你的修改",
+      }
+    : {
+        active: "Okou is using this page",
+        read: "Okou is reading",
+        move: "Okou is pointing",
+        click: "Okou is clicking",
+        type: "Okou is typing",
+        scroll: "Okou is scrolling",
+        skip: "Okou left your edit unchanged",
+      };
+  let idle;
+  let lastClick = -Infinity;
+  function reset() {
+    clearTimeout(idle);
+    cursor.style.opacity = target.style.opacity = "0";
+    message.textContent = labels.active;
+    status.style.visibility = "";
+  }
+  function show({ kind, x, y, rect }) {
+    // A follow-up snapshot should not erase a click before it is visible.
+    if (kind === "read" && cursor.style.opacity === "1") return;
+    reset();
+    message.textContent = labels[kind];
+    idle = setTimeout(reset, 2200);
+    if (!(x >= 0 && y >= 0 && x < innerWidth && y < innerHeight)) return;
+    if (y > innerHeight - 110 && Math.abs(x - innerWidth / 2) < 180)
+      status.style.visibility = "hidden";
+    cursor.classList.toggle("left", x > innerWidth - 85);
+    cursor.classList.toggle("above", y > innerHeight - 55);
+    cursor.style.transform = `translate(${x}px,${y}px)`;
+    cursor.style.opacity = "1";
+    if (kind === "type" && rect) {
+      Object.assign(target.style, {
+        left: rect.x - 2 + "px",
+        top: rect.y - 2 + "px",
+        width: rect.width + 4 + "px",
+        height: rect.height + 4 + "px",
+        opacity: "1",
+      });
+    }
+    if (kind !== "click" || motion.matches) return;
+    lastClick = performance.now();
+    pulses.forEach((ring, i) => {
+      ring.style.left = x + "px";
+      ring.style.top = y + "px";
+      for (const effect of ring.getAnimations()) effect.cancel();
+      ring.animate(
+        [
+          { opacity: 1, transform: "scale(.15)" },
+          { opacity: 0, transform: "scale(2.6)" },
+        ],
+        {
+          delay: 150 + i * 160,
+          duration: 1150,
+          easing: "cubic-bezier(.19,.66,.3,1)",
+        },
+      );
+    });
+  }
+
+  // Cache the distance from the rounded edge and the position along it once
+  // per resize. Only paint four narrow bands, even on a large Retina display.
+  const ink = canvas.getContext("2d");
+  const steps = 640;
+  const depth = 64;
+  const texture = new Uint32Array(steps * depth);
+  const falloff = Float32Array.from({ length: 401 }, (_, i) =>
+    Math.exp(-i / 40),
+  );
+  const colors = [
+    [60, 187],
+    [57, 131],
+    [78, 82],
+    [132, 77],
+    [181, 100],
+    [113, 81],
+    [54, 112],
+    [66, 203],
+    [55, 162],
+    [72, 91],
+    [137, 78],
+    [170, 97],
+    [94, 92],
+    [54, 140],
+    [67, 206],
+  ];
+  const bands = [];
+  function fit() {
+    bands.length = 0;
+    const w = innerWidth,
+      h = innerHeight;
+    if (!ink || !w || !h || document.hidden) return;
+    // The diffuse edge needs one sample per CSS pixel. Keep the DOM pointer
+    // and text at native resolution without scaling the glow by device DPI.
+    const scale = Math.min(1, 1600 / Math.max(w, h));
+    const width = (canvas.width = Math.round(w * scale));
+    const height = (canvas.height = Math.round(h * scale));
+    const size = Math.min(Math.ceil(depth * scale), width >> 1, height >> 1);
+    const radius = w < 600 ? 16 : 20;
+    const perimeter = 2 * (w + h);
+    function band(left, top, cols, rows) {
+      if (!cols || !rows) return;
+      const img = ink.createImageData(cols, rows);
+      const map = new Uint16Array(rows * cols);
+      for (let i = 0; i < map.length; i++) {
+        const x = (left + (i % cols) + 0.5) / scale;
+        const y = (top + Math.floor(i / cols) + 0.5) / scale;
+        const u = Math.min(x, w - x),
+          v = Math.min(y, h - y);
+        const d = Math.min(u, v);
+        const inset =
+          u < radius && v < radius
+            ? radius - Math.hypot(radius - u, radius - v)
+            : d;
+        const along =
+          u >= v
+            ? ((x - d) / Math.max(1, w - 2 * d)) * w
+            : ((y - d) / Math.max(1, h - 2 * d)) * h;
+        const pos =
+          u >= v
+            ? y < h / 2
+              ? along
+              : 2 * w + h - along
+            : x > w / 2
+              ? w + along
+              : perimeter - along;
+        const index = Math.round((pos * steps) / perimeter) % steps;
+        map[i] =
+          index * depth + Math.min(depth - 1, Math.max(0, Math.floor(inset)));
+      }
+      bands.push({
+        left,
+        top,
+        img,
+        map,
+        pixels: new Uint32Array(img.data.buffer),
+      });
+    }
+    band(0, 0, width, size);
+    band(0, height - size, width, size);
+    band(0, size, size, height - size * 2);
+    band(width - size, size, size, height - size * 2);
+  }
+
+  function paint(now) {
+    const t = now / 1000;
+    const pulse = motion.matches
+      ? 0
+      : Math.max(0, 1 - (now - lastClick) / 1080);
+    const compact = innerWidth < 600;
+    for (let i = 0; i < steps; i++) {
+      const a = (i / steps) * Math.PI * 2;
+      const phase =
+        i / steps -
+        t * 0.016 +
+        0.019 * Math.sin(a * 3 + t * 0.63) +
+        0.011 * Math.cos(a * 4 - t * 0.64);
+      const p = (phase - Math.floor(phase)) * colors.length;
+      const from = colors[Math.floor(p)],
+        to = colors[(Math.floor(p) + 1) % colors.length];
+      const r = from[0] + (to[0] - from[0]) * (p % 1);
+      const g = from[1] + (to[1] - from[1]) * (p % 1);
+      const spin = Math.cos(a * 3 - t * 0.71);
+      const breath =
+        0.54 +
+        0.19 * Math.sin(a * 7 - t * 0.84) +
+        0.2 * Math.sin(a * 4 + t * 0.59) +
+        0.09 * Math.sin(a * 12 - t * 1.05) +
+        0.08 * Math.sin(t * 1.9) +
+        0.18 * pulse;
+      const flare = (0.5 + 0.5 * Math.cos(a * 7 - t * 0.88 + 1.25 * spin)) ** 5;
+      const crest = (0.5 + 0.5 * Math.sin(a * 10 + t * 0.72)) ** 3;
+      const width =
+        (compact ? 2.9 : 4.4) *
+        (0.62 + 0.36 * breath + 0.28 * flare + 0.11 * spin + 0.12 * pulse);
+      const softness =
+        (compact ? 58 : 40) / (6.5 + 10.8 * breath + 2 * spin + 2 * crest);
+      const glow = (0.52 + 0.22 * breath + 0.09 * flare) * 1.13;
+      const rim = 0.92 + 0.068 * flare;
+      const white = 0.09 + 0.58 * flare + 0.23 * crest;
+      for (let j = 0; j < depth; j++) {
+        const d = j + 0.5 - width;
+        const light = Math.max(0, 1 - Math.abs(d + 0.35) / 1.68) * white;
+        const fade =
+          glow *
+          falloff[Math.max(0, Math.min(400, Math.round(d * softness)))] *
+          Math.min(1, (depth - 1 - j) / 18);
+        const alpha =
+          d < -1 ? rim : d > 1 ? fade : rim + (fade - rim) * (0.5 + d * 0.5);
+        texture[i * depth + j] =
+          (r + (255 - r) * light) |
+          ((g + (255 - g) * light) << 8) |
+          (255 << 16) |
+          (Math.min(255, Math.round(alpha * 255)) << 24);
+      }
+    }
+    for (const { left, top, img, map, pixels } of bands) {
+      for (let i = 0; i < pixels.length; i++) pixels[i] = texture[map[i]];
+      ink.putImageData(img, left, top);
+    }
+  }
+
+  let frame;
+  let last = 0;
+  function draw(now) {
+    if (document.hidden || signal.aborted || !host.isConnected) return;
+    if (now - last >= 33) {
+      paint(now);
+      last = now;
+    }
+    if (!motion.matches) frame = requestAnimationFrame(draw);
+  }
+  function restart() {
+    cancelAnimationFrame(frame);
+    fit();
+    if (!bands.length) return;
+    last = -Infinity;
+    draw(motion.matches ? 0 : performance.now());
+  }
+  function stop() {
+    if (signal.aborted) return;
+    events.abort();
+    clearTimeout(idle);
+    cancelAnimationFrame(frame);
+    delete globalThis.okouActivity;
+    channel.disconnect();
+    if (motion.matches || document.hidden) host.remove();
+    else {
+      layer.animate([{ opacity: 1 }, { opacity: 0 }], {
+        duration: 450,
+        fill: "forwards",
+      });
+      setTimeout(() => host.remove(), 460);
+    }
+  }
+  const edited = new WeakSet();
+  function remember({ isTrusted, target, type }) {
+    if (!isTrusted || !(target instanceof Element)) return;
+    // A scripted checkbox click also generates trusted input/change events.
+    // Only the originating click distinguishes a person's toggle from ours.
+    const toggle = target.matches("input[type=checkbox],input[type=radio]");
+    if (toggle ? type === "click" : type !== "click") edited.add(target);
+  }
+  let captures = 0;
+  function capture(hide) {
+    captures = Math.max(0, captures + (hide ? 1 : -1));
+    layer.hidden = captures > 0;
+  }
+  globalThis.okouActivity = { key, stop, show, edited, capture, host };
+  channel.onMessage.addListener(show);
+  channel.onDisconnect.addListener(stop);
+  for (const type of [
+    "beforeinput",
+    "input",
+    "change",
+    "compositionstart",
+    "click",
+  ])
+    window.addEventListener(type, remember, { capture: true, signal });
+  window.addEventListener("pagehide", stop, { signal });
+  window.addEventListener("resize", restart, { signal });
+  document.addEventListener("visibilitychange", restart, { signal });
+  window.addEventListener(
+    "scroll",
+    () => {
+      if (cursor.style.opacity === "1") reset();
+    },
+    { signal, capture: true, passive: true },
+  );
+  motion.addEventListener("change", restart, { signal });
+  reset();
+  if (!motion.matches) layer.animate([{ opacity: 0 }, { opacity: 1 }], 360);
+  restart();
+}

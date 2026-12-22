@@ -8,6 +8,7 @@ import { randomUUID } from "node:crypto";
 import {
   computerUseHostsContract,
   computerUseSessionHostsContract,
+  deviceNodeContract,
   type ComputerUseHost,
   type ComputerUseHostListResponse,
 } from "@okouai/api-contracts/contracts/computer-use";
@@ -133,8 +134,10 @@ export function createComputerUseBddApi(
   function hostRequest(connection: ComputerUseTestConnection | null) {
     return {
       headers: authenticateHost(connection?.actor ?? null),
-      params: { hostId: connection?.hostId ?? randomUUID() },
-      body: { connectionGeneration: connection?.connectionGeneration ?? 1 },
+      body: {
+        hostId: connection?.hostId ?? randomUUID(),
+        connectionGeneration: connection?.connectionGeneration ?? 1,
+      },
     };
   }
 
@@ -144,9 +147,9 @@ export function createComputerUseBddApi(
     );
   }
 
-  function sessionHostsClient(signal?: AbortSignal) {
-    return setupApp({ context, routes: computerUseRoutes, signal })(
-      computerUseSessionHostsContract,
+  function deviceClient(signal?: AbortSignal) {
+    return setupApp({ context, routes: nodeTunnelRoutes, signal })(
+      deviceNodeContract,
     );
   }
 
@@ -169,7 +172,13 @@ export function createComputerUseBddApi(
     v3Access(connection: ComputerUseTestConnection) {
       return run(() => {
         return accept(
-          sessionHostsClient().v3Access(hostRequest(connection)),
+          setupApp({ context, routes: computerUseRoutes })(
+            computerUseSessionHostsContract,
+          ).v3Access({
+            headers: authenticateHost(connection.actor),
+            params: { hostId: connection.hostId },
+            body: { connectionGeneration: connection.connectionGeneration },
+          }),
           [200],
         );
       });
@@ -180,7 +189,7 @@ export function createComputerUseBddApi(
     ) {
       return await run(async () => {
         return await accept(
-          sessionHostsClient().register({
+          deviceClient().register({
             headers: authenticateHost(actor),
             body: hostRuntimeBody(options),
           }),
@@ -194,7 +203,7 @@ export function createComputerUseBddApi(
     ) {
       return await run(async () => {
         const response = await accept(
-          sessionHostsClient().register({
+          deviceClient().register({
             headers: authenticateHost(actor),
             ...(options.headers ? { extraHeaders: options.headers } : {}),
             body: hostRuntimeBody(options),
@@ -213,7 +222,7 @@ export function createComputerUseBddApi(
     ) {
       return await run(async () => {
         const response = await accept(
-          sessionHostsClient(signal).register({
+          deviceClient(signal).register({
             headers: authenticateHost(actor),
             body: hostRuntimeBody(options),
           }),
@@ -302,12 +311,12 @@ export function createComputerUseBddApi(
       return await run(async () => {
         const baseRequest = hostRequest(connection);
         const response = await accept(
-          sessionHostsClient().state({
-            ...baseRequest,
+          deviceClient().state({
+            headers: baseRequest.headers,
             ...(options.headers ? { extraHeaders: options.headers } : {}),
             body: {
               ...hostRuntimeBody(options),
-              connectionGeneration: connection.connectionGeneration,
+              ...baseRequest.body,
             },
           }),
           [200],
@@ -321,13 +330,11 @@ export function createComputerUseBddApi(
       statuses: readonly (200 | 401 | 409)[],
     ) {
       return await run(async () => {
+        const { headers, body } = hostRequest(connection);
         return await accept(
-          sessionHostsClient().state({
-            ...hostRequest(connection),
-            body: {
-              ...hostRuntimeBody(),
-              connectionGeneration: connection?.connectionGeneration ?? 1,
-            },
+          deviceClient().state({
+            headers,
+            body: { ...hostRuntimeBody(), ...body },
           }),
           statuses,
         );
@@ -339,9 +346,7 @@ export function createComputerUseBddApi(
     ): Promise<{ readonly ok: true; readonly hostId: string }> {
       return await run(async () => {
         const response = await accept(
-          sessionHostsClient().stop({
-            ...hostRequest(connection),
-          }),
+          deviceClient().unregister(hostRequest(connection)),
           [200],
         );
         return response.body;
@@ -354,9 +359,7 @@ export function createComputerUseBddApi(
     ) {
       return await run(async () => {
         return await accept(
-          sessionHostsClient().stop({
-            ...hostRequest(connection),
-          }),
+          deviceClient().unregister(hostRequest(connection)),
           statuses,
         );
       });

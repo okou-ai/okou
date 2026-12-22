@@ -37,11 +37,17 @@ export type TargetResolution =
       readonly error: unknown;
     };
 
+type MembershipCheck =
+  string | { readonly targetId: string; readonly onChange: "recheck" };
+
 export interface TargetDirectory {
   readonly invalidate$: Command<void, []>;
   readonly assertWindow$: Command<Promise<void>, [AbortSignal]>;
   readonly contains$: Command<Promise<boolean>, [string, AbortSignal]>;
-  readonly assertMember$: Command<Promise<void>, [string, AbortSignal]>;
+  readonly assertMember$: Command<
+    Promise<void>,
+    [MembershipCheck, AbortSignal]
+  >;
   readonly read$: Command<Promise<readonly ViewerTarget[]>, [AbortSignal]>;
   readonly resolve$: Command<Promise<TargetResolution>, [string, AbortSignal]>;
 }
@@ -174,29 +180,43 @@ export function createTargetDirectory(
   );
   const lookup$ = createWindowLookup(client);
   const contains$ = command(
-    async ({ get, set }, targetId: string, signal: AbortSignal) => {
+    async (
+      { get, set },
+      target: MembershipCheck,
+      signal: AbortSignal,
+    ): Promise<boolean> => {
       set(assertNative$, signal);
+      const { targetId, onChange } =
+        typeof target === "string"
+          ? { targetId: target, onChange: "fail" }
+          : target;
       const revision = get(revision$);
       const result = await set(lookup$, targetId, signal);
       set(assertNative$, signal);
-      if (revision !== get(revision$)) {
-        throw new CdpFault(
-          "scope",
-          "Window membership changed during verification.",
-        );
-      }
       if (!isRecord(result) || !Number.isSafeInteger(result.windowId)) {
         throw new CdpFault(
           "scope",
           "The browser returned invalid window membership.",
         );
       }
-      return result.windowId === windowId;
+      const member = result.windowId === windowId;
+      if (revision === get(revision$)) {
+        return member;
+      }
+      // An unrelated tab can invalidate a positive read. Renew only the
+      // read, once, while the original operation still owns the selection.
+      if (member && onChange === "recheck") {
+        return await set(contains$, targetId, signal);
+      }
+      throw new CdpFault(
+        "scope",
+        "Window membership changed during verification.",
+      );
     },
   );
   const assertMember$ = command(
-    async ({ set }, targetId: string, signal: AbortSignal) => {
-      if (!(await set(contains$, targetId, signal))) {
+    async ({ set }, target: MembershipCheck, signal: AbortSignal) => {
+      if (!(await set(contains$, target, signal))) {
         throw new CdpFault(
           "scope",
           "This target is outside the selected window.",

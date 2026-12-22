@@ -140,7 +140,9 @@ export function signNodeTicket(
         readonly service?: never;
         readonly runId: string;
         readonly epoch: string;
-        readonly scope: readonly [ThreadNodeConnectRequest["target"]];
+        readonly scope: readonly [
+          Exclude<ThreadNodeConnectRequest["target"], "svc:network">,
+        ];
       }
   ),
   iat = Math.floor(now() / 1000),
