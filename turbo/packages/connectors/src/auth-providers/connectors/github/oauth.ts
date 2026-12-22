@@ -10,6 +10,13 @@ const GITHUB_AUTHORIZATION_URL = "https://github.com/login/oauth/authorize";
 
 const GITHUB_API_BASE = "https://api.github.com";
 
+// GitHub requires a User-Agent, and Workers do not supply one by default.
+export const GITHUB_REST_HEADERS = Object.freeze({
+  Accept: "application/vnd.github+json",
+  "User-Agent": "Okou",
+  "X-GitHub-Api-Version": "2022-11-28",
+});
+
 interface GitHubUserInfo {
   id: string;
   username: string;
@@ -103,9 +110,8 @@ export async function fetchGitHubUserInfo(
   try {
     response = await fetch(`${GITHUB_API_BASE}/user`, {
       headers: {
+        ...GITHUB_REST_HEADERS,
         Authorization: `Bearer ${accessToken}`,
-        Accept: "application/vnd.github+json",
-        "X-GitHub-Api-Version": "2022-11-28",
       },
     });
 
@@ -144,10 +150,9 @@ export async function revokeGitHubGrant(
     {
       method: "DELETE",
       headers: {
+        ...GITHUB_REST_HEADERS,
         Authorization: `Basic ${btoa(`${clientId}:${clientSecret}`)}`,
-        Accept: "application/vnd.github+json",
         "Content-Type": "application/json",
-        "X-GitHub-Api-Version": "2022-11-28",
       },
       body: JSON.stringify({ access_token: accessToken }),
     },
