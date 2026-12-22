@@ -12,7 +12,7 @@ import { chatThreads } from "@okouai/db/runtime/chat-thread";
 import { and, eq, isNotNull, sql, type SQL } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 
-import { publishChatThreadReadCursorUpdatedSafely } from "../external/realtime";
+import { publishChatThreadReadCursorUpdatedSafely$ } from "../external/realtime";
 import { nowDate } from "../../lib/time";
 import { assistantEventIdForRunEvent } from "./assistant-event-id";
 import { chatEventsInsertSql } from "./chat-event.service";
@@ -204,7 +204,8 @@ export const touchChatThreadLastMessageAtIndependently$ = command(
     );
     signal.throwIfAborted();
     if (thread && !thread.hidden && thread.lastReadAt && thread.hadUnread) {
-      await publishChatThreadReadCursorUpdatedSafely(
+      await set(
+        publishChatThreadReadCursorUpdatedSafely$,
         { userId: thread.userId, orgId: thread.orgId },
         { threadId, lastReadAt: thread.lastReadAt.toISOString() },
       );

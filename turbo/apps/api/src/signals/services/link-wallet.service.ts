@@ -36,7 +36,7 @@ import { array, object, string, uuid, type infer as zInfer } from "zod";
 
 import { now, nowDate } from "../../lib/time";
 import { parseRawRows } from "../../lib/db-raw-rows";
-import { publishMemberSignal } from "../external/realtime";
+import { publishMemberSignal$ } from "../external/realtime";
 import { onRejection } from "../utils";
 import { isLinkApprovalConfigured } from "./link-approval-config.service";
 import {
@@ -524,11 +524,13 @@ export const completeWalletOAuth$ = command(
   },
 );
 
-async function publishWalletChanged(owner: WalletOwner): Promise<void> {
-  await publishMemberSignal(owner, "wallet:changed", {
-    orgId: owner.orgId,
-  } satisfies WalletChangedPayload);
-}
+const publishWalletChanged$ = command(
+  async ({ set }, owner: WalletOwner): Promise<void> => {
+    await set(publishMemberSignal$, owner, "wallet:changed", {
+      orgId: owner.orgId,
+    } satisfies WalletChangedPayload);
+  },
+);
 
 /** A received grant must be revoked even after its initiating owner stops. */
 async function revokeWalletToken(refreshToken: string): Promise<void> {
@@ -550,7 +552,7 @@ const failWalletOAuth$ = command(
         ),
       );
     if (failed.rowCount) {
-      await publishWalletChanged(attempt);
+      await set(publishWalletChanged$, attempt);
     }
   },
 );
@@ -602,7 +604,7 @@ const publishWalletOAuth$ = command(
         "Wallet authorization was canceled or expired; connect again",
       );
     }
-    await publishWalletChanged(attempt);
+    await set(publishWalletChanged$, attempt);
     return { status: "success" as const, username: null };
   },
 );
@@ -658,7 +660,7 @@ const refreshWalletConnection$ = command(
               ),
             );
         }
-        return publishWalletChanged(owner);
+        return set(publishWalletChanged$, owner);
       },
     );
     await rejectPaymentScopeForReadOnly(
@@ -797,7 +799,7 @@ const revokeWalletConnection$ = command(
         "Wallet authorization changed during revocation; check status before continuing",
       );
     }
-    await publishWalletChanged(connection);
+    await set(publishWalletChanged$, connection);
   },
 );
 
@@ -826,7 +828,7 @@ export const disconnectWallet$ = command(
       )
       .returning();
     signal.throwIfAborted();
-    await publishWalletChanged(owner);
+    await set(publishWalletChanged$, owner);
     signal.throwIfAborted();
     for (const connection of connections) {
       if (connection.revocationConfirmedAt) {
@@ -968,7 +970,7 @@ const saveProviderSpend$ = command(
       (saved.status !== row.status ||
         saved.actionResolution !== row.actionResolution)
     ) {
-      await publishWalletChanged(saved);
+      await set(publishWalletChanged$, saved);
     }
     return saved;
   },

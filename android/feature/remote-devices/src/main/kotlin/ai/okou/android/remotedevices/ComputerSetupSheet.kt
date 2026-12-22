@@ -193,9 +193,7 @@ private fun SetupActions(
                     stringResource(status),
                     Modifier.padding(top = 8.dp).semantics { liveRegion = LiveRegionMode.Polite },
                     style = MaterialTheme.typography.bodyMedium,
-                    color =
-                        if (failed) MaterialTheme.colorScheme.error
-                        else MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
         },

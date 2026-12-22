@@ -488,7 +488,10 @@ test(
       realtime: { channelName },
     });
     expect(context.mocks.ably.createTokenRequest).toHaveBeenCalledWith(
-      expect.objectContaining({ capability: { [channelName]: ["subscribe"] } }),
+      expect.objectContaining({
+        capability: { [channelName]: ["subscribe"] },
+        timestamp: expect.any(Number),
+      }),
     );
     await image.cancelRun();
     const afterCancel = await accept(image.submit(), [403]);

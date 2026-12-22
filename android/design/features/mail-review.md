@@ -56,13 +56,14 @@ Gmail times out while reading a single draft:
 
 ## Reviewed Gmail sends
 
-With `_googleOAuthRemediation` enabled, confirm each selected draft in order
-when the selection includes Gmail. Keep the normal Send footer while submitting.
-For a Google approval, replace the actions in that same pinned footer with the
-message, title and description, plus the sender, recipients and subject for a
-batch. Keep the text scrollable. Use the returned labels for a text denial, a
-primary one-time approval and a More actions menu only for the persistent
-scopes Google offers. Keep the buttons in place and disabled while answering.
+When reviewed Gmail sending is enabled for the workspace, confirm each selected
+draft in order when the selection includes Gmail. Keep the normal Send footer
+while submitting. For a Google approval, replace the actions in that same
+pinned footer with the message, title and description, plus the sender,
+recipients and subject for a batch. Keep the text scrollable. Use the returned
+labels for a text denial, a primary one-time approval and a More actions menu
+only for the persistent scopes Google offers. Keep the buttons in place and
+disabled while answering.
 
 A decline leaves the draft editable. A new prompt requires a fresh decision.
 Closing the review stops further dispatch. On return within ten minutes, restore
@@ -162,7 +163,7 @@ visible; Back returns to the batch at the same scroll position and row focus
   `Select all` and third-party text-processing actions—closing review into the
   focused composer note with mail quote metadata. Open HTTP(S) links via
   [External links](../shared/layout-and-navigation.md#external-links) (routing
-  first-party `WEB_ORIGIN` URLs to the authenticated WebView when supported),
+  first-party Okou web URLs to the authenticated WebView when supported),
   `mailto:` in email, `tel:` in dialer (keeping embedded-credential or
   other-scheme links plain text; reporting launch failures in the panel
   Snackbar).
@@ -172,7 +173,7 @@ visible; Back returns to the batch at the same scroll position and row focus
   and reloading Gmail inline images/previews whenever Gmail replaces the draft
   message. Open previewable attachments (images, PDFs, video, audio, and
   UTF-8 text/Markdown/JSON/CSV/TSV/log files up to `256 KiB`) in the full-screen
-  local viewer above the modal ([Image details](artifacts-and-viewers.md#image-viewer)
+  local viewer above the modal ([Image details](media-viewers.md#image-viewer)
   for images, `Open with`, `Share file`/`Share image`, and
   `Save file`/`Save image` once ready); keep unpreviewable or oversized files in
   the adaptive panel (`Save` and `Open with`, reserving `Preview unavailable`

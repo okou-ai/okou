@@ -6,11 +6,13 @@ import {
   type DesktopUpdatePlatform,
 } from "@okouai/api-contracts/contracts/desktop-updates";
 import { DESKTOP_PRODUCT_OKOU } from "@okouai/api-contracts/contracts/client-headers";
+import { command } from "ccstate";
 import { delay } from "signal-timers";
 import {
   array,
   iso,
   literal,
+  number,
   object,
   record,
   string,
@@ -18,10 +20,14 @@ import {
   type infer as zInfer,
 } from "zod";
 
+import { env } from "../../lib/env";
 import { logger } from "../../lib/log";
 import { desktopVersionIsSupported } from "../../lib/desktop-version";
-import { testOverride } from "../../lib/singleton";
 import { now } from "../../lib/time";
+import {
+  readProviderResponse$,
+  storeProviderResponse$,
+} from "../external/provider-response-cache";
 import { settle } from "../utils";
 
 const L = logger("DesktopUpdates");
@@ -42,8 +48,8 @@ const DESKTOP_RELEASE_DOWNLOAD_URL_PREFIX =
   "https://github.com/okou-ai/okou/releases/download";
 const DESKTOP_RELEASE_PAGE_URL_PREFIX =
   "https://github.com/okou-ai/okou/releases/tag";
-const DESKTOP_UPDATE_MANIFEST_URL =
-  "https://static.okou.io/desktop-updates/okou/manifest.json";
+const DESKTOP_CDN_RELEASES_URL =
+  "https://static.okou.io/desktop-updates/okou/releases/";
 // 0.50.0 is the first Native release, independent of Computer Use admission.
 const MIN_NATIVE_DESKTOP_VERSION = "0.50.0";
 
@@ -168,22 +174,12 @@ interface DesktopUpdateFeedRequest {
 }
 
 /**
- * `freshUntil` and `staleUntil` are both derived from `fetchedAt` when the
- * entry is written, and an entry is only ever written after a successful
- * fetch. A failed fetch therefore cannot extend either deadline, and neither
- * can a stale hit.
+ * Written only after a successful fetch, and stored until its stale deadline.
+ * A failed fetch or a stale hit cannot extend either deadline.
  */
-interface DesktopUpdateManifestCacheEntry {
-  readonly fetchedAt: number;
-  readonly freshUntil: number;
-  readonly staleUntil: number;
-  readonly manifest: DesktopUpdateManifest;
-}
-
-const desktopUpdateManifestCache = testOverride<
-  Partial<Record<ResolvableDesktopUpdateLine, DesktopUpdateManifestCacheEntry>>
->(() => {
-  return {};
+const storedManifestSchema = object({
+  fetchedAt: number(),
+  manifest: desktopUpdateManifestSchema,
 });
 
 function compareDesktopVersions(left: string, right: string): number {
@@ -255,7 +251,7 @@ function desktopDmgDownloadUrl(
 ): string {
   const base = `${DESKTOP_ARTIFACT_NAME}-${request.platform}-${request.arch}-${version}`;
   // Only releases published as a verified pair have a DMG on the CDN.
-  const cdn = new URL(`releases/${base}`, DESKTOP_UPDATE_MANIFEST_URL);
+  const cdn = new URL(base, DESKTOP_CDN_RELEASES_URL);
   if (zipUrl === `${cdn.href}.zip`) {
     return `${cdn.href}.dmg`;
   }
@@ -334,7 +330,7 @@ async function fetchDesktopUpdateManifestOnce(
     (async () => {
       const acceptedResponse = await settle(
         accept(
-          fetch(DESKTOP_UPDATE_MANIFEST_URL, {
+          fetch(env("DESKTOP_UPDATE_MANIFEST_URL"), {
             headers: { accept: "application/json" },
           }),
           [200],
@@ -414,93 +410,116 @@ async function fetchDesktopUpdateManifest(
   }
 }
 
-async function loadDesktopUpdateManifest(
-  line: ResolvableDesktopUpdateLine,
-  signal: AbortSignal,
-): Promise<DesktopUpdateManifest> {
-  const cache = desktopUpdateManifestCache.get();
-  const cacheEntry = cache[line];
-  const nowMs = now();
-  if (cacheEntry && cacheEntry.freshUntil > nowMs) {
-    return cacheEntry.manifest;
-  }
-
-  const fetched = await settle(
-    fetchDesktopUpdateManifest(line, signal),
-    signal,
-  );
-  if (!fetched.ok) {
-    const unavailable = desktopUpdateManifestUnavailable(fetched.error);
-    // The bounded retries themselves take time. Re-read the clock after they
-    // finish so a cache entry cannot cross the stale deadline while the
-    // upstream attempts are in flight and still be served.
-    const staleNowMs = now();
-    // A missing or invalid manifest is not covered here on purpose: only an
-    // unreadable host may be answered from an older copy, so a broken release
-    // still surfaces instead of being papered over by the last good manifest.
-    if (!unavailable || !cacheEntry || cacheEntry.staleUntil <= staleNowMs) {
-      throw fetched.error;
+const desktopUpdateManifest$ = command(
+  async (
+    { set },
+    line: ResolvableDesktopUpdateLine,
+    signal: AbortSignal,
+  ): Promise<DesktopUpdateManifest> => {
+    const cacheKey = `desktop-update-manifest:${env("DESKTOP_UPDATE_MANIFEST_URL")}`;
+    const cacheEntry = storedManifestSchema.safeParse(
+      await set(readProviderResponse$, cacheKey, signal),
+    ).data;
+    if (
+      cacheEntry &&
+      cacheEntry.fetchedAt + DESKTOP_UPDATE_MANIFEST_CACHE_TTL_MS > now()
+    ) {
+      return cacheEntry.manifest;
     }
 
-    L.debug("Served a stale desktop update manifest", {
-      type: DESKTOP_UPDATE_MANIFEST_LOG_TYPE,
-      outcome: "served_stale",
-      provider: DESKTOP_UPDATE_MANIFEST_PROVIDER,
-      ...(unavailable.providerStatus === null
-        ? {}
-        : { provider_status: unavailable.providerStatus }),
-      failure_class: "transient_read",
-      attempts: unavailable.attempts,
-      stale_age_ms: staleNowMs - cacheEntry.fetchedAt,
-      line,
-    });
-    return cacheEntry.manifest;
-  }
+    const fetched = await settle(
+      fetchDesktopUpdateManifest(line, signal),
+      signal,
+    );
+    if (!fetched.ok) {
+      const unavailable = desktopUpdateManifestUnavailable(fetched.error);
+      // The bounded retries themselves take time. Re-read the clock after they
+      // finish so a cache entry cannot cross the stale deadline while the
+      // upstream attempts are in flight and still be served.
+      const staleNowMs = now();
+      // A missing or invalid manifest is not covered here on purpose: only an
+      // unreadable host may be answered from an older copy, so a broken release
+      // still surfaces instead of being papered over by the last good manifest.
+      if (
+        !unavailable ||
+        !cacheEntry ||
+        cacheEntry.fetchedAt + DESKTOP_UPDATE_MANIFEST_STALE_MAX_AGE_MS <=
+          staleNowMs
+      ) {
+        throw fetched.error;
+      }
 
-  const fetchedAt = now();
-  desktopUpdateManifestCache.set({
-    ...cache,
-    [line]: {
-      fetchedAt,
-      freshUntil: fetchedAt + DESKTOP_UPDATE_MANIFEST_CACHE_TTL_MS,
-      staleUntil: fetchedAt + DESKTOP_UPDATE_MANIFEST_STALE_MAX_AGE_MS,
-      manifest: fetched.value,
-    },
-  });
-  return fetched.value;
-}
+      L.debug("Served a stale desktop update manifest", {
+        type: DESKTOP_UPDATE_MANIFEST_LOG_TYPE,
+        outcome: "served_stale",
+        provider: DESKTOP_UPDATE_MANIFEST_PROVIDER,
+        ...(unavailable.providerStatus === null
+          ? {}
+          : { provider_status: unavailable.providerStatus }),
+        failure_class: "transient_read",
+        attempts: unavailable.attempts,
+        stale_age_ms: staleNowMs - cacheEntry.fetchedAt,
+        line,
+      });
+      return cacheEntry.manifest;
+    }
 
-export async function loadDesktopUpdateRelease(
-  request: DesktopUpdateFeedRequest,
-  signal: AbortSignal,
-): Promise<DesktopUpdateRelease | null> {
-  const manifest = await loadDesktopUpdateManifest(request.line, signal);
-  const selected = selectDesktopRelease(manifest, request);
-  return selected
-    ? desktopUpdateRelease(selected.release, selected.asset)
-    : null;
-}
+    const fetchedAt = now();
+    await set(
+      storeProviderResponse$,
+      {
+        key: cacheKey,
+        value: { fetchedAt, manifest: fetched.value },
+        expiresAt: new Date(
+          fetchedAt + DESKTOP_UPDATE_MANIFEST_STALE_MAX_AGE_MS,
+        ),
+      },
+      signal,
+    );
+    return fetched.value;
+  },
+);
 
-export async function loadDesktopReleasePageUrl(
-  request: DesktopUpdateFeedRequest,
-  signal: AbortSignal,
-): Promise<string | null> {
-  const manifest = await loadDesktopUpdateManifest(request.line, signal);
-  const selected = selectDesktopRelease(manifest, request);
-  return selected ? desktopReleasePageUrl(selected.release) : null;
-}
+export const loadDesktopUpdateRelease$ = command(
+  async (
+    { set },
+    request: DesktopUpdateFeedRequest,
+    signal: AbortSignal,
+  ): Promise<DesktopUpdateRelease | null> => {
+    const manifest = await set(desktopUpdateManifest$, request.line, signal);
+    const selected = selectDesktopRelease(manifest, request);
+    return selected
+      ? desktopUpdateRelease(selected.release, selected.asset)
+      : null;
+  },
+);
 
-export async function loadDesktopDmgDownloadUrl(
-  request: DesktopUpdateFeedRequest,
-  signal: AbortSignal,
-): Promise<string | null> {
-  const manifest = await loadDesktopUpdateManifest(request.line, signal);
-  const selected = selectDesktopRelease(manifest, request);
-  return selected
-    ? desktopDmgDownloadUrl(
-        selected.release.version,
-        selected.asset.url,
-        request,
-      )
-    : null;
-}
+export const loadDesktopReleasePageUrl$ = command(
+  async (
+    { set },
+    request: DesktopUpdateFeedRequest,
+    signal: AbortSignal,
+  ): Promise<string | null> => {
+    const manifest = await set(desktopUpdateManifest$, request.line, signal);
+    const selected = selectDesktopRelease(manifest, request);
+    return selected ? desktopReleasePageUrl(selected.release) : null;
+  },
+);
+
+export const loadDesktopDmgDownloadUrl$ = command(
+  async (
+    { set },
+    request: DesktopUpdateFeedRequest,
+    signal: AbortSignal,
+  ): Promise<string | null> => {
+    const manifest = await set(desktopUpdateManifest$, request.line, signal);
+    const selected = selectDesktopRelease(manifest, request);
+    return selected
+      ? desktopDmgDownloadUrl(
+          selected.release.version,
+          selected.asset.url,
+          request,
+        )
+      : null;
+  },
+);

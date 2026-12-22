@@ -3,8 +3,8 @@ package ai.okou.android.chat
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.boundedTransportRetryDelayMillis
 import ai.okou.android.api.imageVersion
-import ai.okou.android.api.isAccessDeniedFailure
 import ai.okou.android.api.isAllowedTransportUrl
+import ai.okou.android.api.isAuthorizationLostFailure
 import ai.okou.android.api.isWorkspaceSessionFailure
 import ai.okou.android.api.readWithBoundedRetry
 import ai.okou.android.api.retryBoundedRead
@@ -215,7 +215,7 @@ class BrowserSessionModel(
             } catch (error: ApiFailure) {
                 ensureActive()
                 val sessionFailure = error.isWorkspaceSessionFailure()
-                val clearCached = sessionFailure || error.isAccessDeniedFailure()
+                val clearCached = error.isAuthorizationLostFailure()
                 if (clearCached) cancelScreenshot(threadId)
                 mutable.update {
                     it +

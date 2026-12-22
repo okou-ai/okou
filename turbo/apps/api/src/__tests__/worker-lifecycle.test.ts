@@ -149,7 +149,7 @@ test("the API Worker signs badge pushes through its private APNs binding and ret
       algorithms: ["ES256"],
       issuer: "TESTTEAM01",
     });
-    expect(protectedHeader.kid).toBe("TESTKEY001");
+    expect(protectedHeader.kid).toBe(apns.keyId);
   }
   await changeArchive("unarchive");
   expect(apns.requests).toHaveLength(4);

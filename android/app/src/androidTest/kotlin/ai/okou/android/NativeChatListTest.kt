@@ -1,7 +1,5 @@
 package ai.okou.android
 
-import ai.okou.android.auth.OpeningWorkspace
-import ai.okou.android.auth.SessionModel
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.feature.settings.R as SettingsR
 import android.graphics.Bitmap
@@ -9,9 +7,6 @@ import android.graphics.Color
 import android.os.SystemClock
 import android.util.Log
 import android.view.KeyEvent
-import androidx.lifecycle.ViewModelProvider
-import androidx.lifecycle.viewModelScope
-import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.takeScreenshot
 import androidx.test.core.graphics.writeToTestStorage
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -25,16 +20,12 @@ import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.withTimeout
 import okhttp3.mockwebserver.MockResponse
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
-import org.junit.runners.model.MultipleFailureException
 
 @RunWith(AndroidJUnit4::class)
 class NativeChatListTest {
@@ -42,14 +33,11 @@ class NativeChatListTest {
     fun emptyProjectKeepsItsOwnActionAndFilteredEmptyReturnsToInbox() =
         runNativeCase("android-list-empty-failure") {
             val auth = preserveAuth()
-            val previousService = app.chatService
-            onCleanup { app.chatService = previousService }
             preserveAppState()
-            val fixture = ChatListApiFixture()
-            onCleanup { fixture.close() }
+            val fixture = autoClose(ChatListApiFixture())
             fixture.events = { jsonResponse("""{"events":[],"hasMore":false}""") }
             fixture.indicators = { jsonResponse("""{"threads":{},"unreadAt":{}}""") }
-            app.chatService = fixture.service
+            replace(app::chatService, fixture.service)
             auth.state.value = testAuthenticationState(user = "empty-list-${UUID.randomUUID()}")
 
             launchMainAndTrackReadyJobs()
@@ -170,11 +158,8 @@ class NativeChatListTest {
 
     private fun withCachedHome(name: String, verify: CachedHome.() -> Unit) =
         runNativeCase("native-cached-$name-failure.png") {
-            val previous = app.chatService
-            onCleanup { app.chatService = previous }
             preserveAppState()
-            val fixture = ChatListApiFixture()
-            onCleanup { fixture.close() }
+            val fixture = autoClose(ChatListApiFixture())
             val release = CountDownLatch(1)
             val directory = app.noBackupFilesDir.resolve("chat-list")
             fun unreadFiles() =
@@ -183,62 +168,13 @@ class NativeChatListTest {
                     .orEmpty()
                     .associate { it.name to it.readText() }
             val originalUnread = unreadFiles()
-            app.chatService = fixture.service
+            replace(app::chatService, fixture.service)
 
             // Warm cache in an initial launch and drain its viewModelScope before running verify().
-            val warmupJobs = LinkedHashSet<Job>()
-            var warmupClosed = false
-            fun captureWarmup(scenario: ActivityScenario<MainActivity>) {
-                scenario.onActivity { activity ->
-                    val state = ViewModelProvider(activity)[SessionModel::class.java].uiState.value
-                    state.ready?.chats?.viewModelScope?.coroutineContext?.get(Job)?.let {
-                        warmupJobs += it
-                    }
-                    when (val opening = state.opening) {
-                        is OpeningWorkspace.Authorized ->
-                            opening.chats.viewModelScope.coroutineContext[Job]?.let {
-                                warmupJobs += it
-                            }
-                        is OpeningWorkspace.Cached ->
-                            opening.chats.viewModelScope.coroutineContext[Job]?.let {
-                                warmupJobs += it
-                            }
-                        else -> Unit
-                    }
-                }
+            withTrackedMain {
+                text("Research")
+                assertTrue(device.waitCondition { unreadFiles() != originalUnread })
             }
-            onCleanup {
-                if (!warmupClosed) {
-                    runBlocking { withTimeout(NATIVE_WAIT_MS) { warmupJobs.forEach { it.join() } } }
-                }
-            }
-            val warmup = ActivityScenario.launch(MainActivity::class.java)
-            onCleanup { if (!warmupClosed) warmup.close() }
-            onCleanup {
-                if (!warmupClosed) {
-                    try {
-                        captureWarmup(warmup)
-                    } catch (_: Throwable) {}
-                }
-            }
-            device.awaitChatList(app)
-            captureWarmup(warmup)
-            text("Research")
-            assertTrue(device.waitCondition { unreadFiles() != originalUnread })
-            captureWarmup(warmup)
-            warmupClosed = true
-            val warmupFailures = mutableListOf<Throwable>()
-            try {
-                warmup.close()
-            } catch (t: Throwable) {
-                warmupFailures += t
-            }
-            try {
-                runBlocking { withTimeout(NATIVE_WAIT_MS) { warmupJobs.forEach { it.join() } } }
-            } catch (t: Throwable) {
-                warmupFailures += t
-            }
-            MultipleFailureException.assertEmpty(warmupFailures)
 
             CachedHome(this, fixture, release) {
                     launchMainAndTrackReadyJobs(releaseBeforeClose = release::countDown)
@@ -251,19 +187,8 @@ class NativeChatListTest {
         runNativeCase("native-chat-list-failure.png") {
             onCleanup { instrumentation.resetInTouchMode() }
             val auth = preserveAuth()
-            val previous = app.chatService
-            val previousWorkflows = app.workflows
-            val previousConnectors = app.connectorService
-            val previousSearch = app.searchService
-            onCleanup {
-                app.chatService = previous
-                app.workflows = previousWorkflows
-                app.connectorService = previousConnectors
-                app.searchService = previousSearch
-            }
             preserveAppState()
-            val fixture = ChatListApiFixture()
-            onCleanup { fixture.close() }
+            val fixture = autoClose(ChatListApiFixture())
             val searchRequests = ConcurrentLinkedQueue<String>()
             val rowEvents = fixture.rowEventTail()
             fixture.commandResponse = { request ->
@@ -291,10 +216,10 @@ class NativeChatListTest {
             }
             val gate = CountDownLatch(1)
             fixture.beforeResponse = { gate.await() }
-            app.chatService = fixture.service
-            app.workflows = fixture.service.workflowService
-            app.connectorService = fixture.service.connectors
-            app.searchService = fixture.service
+            replace(app::chatService, fixture.service)
+            replace(app::workflows, fixture.service.workflowService)
+            replace(app::connectorService, fixture.service.connectors)
+            replace(app::searchService, fixture.service)
             auth.state.value = testAuthenticationState(user = "project-list-${UUID.randomUUID()}")
             val firstHistory = CountDownLatch(1)
             val firstSnapshotResponse = fixture.historySnapshot
@@ -495,15 +420,7 @@ class NativeChatListTest {
             }
 
             // Resize the actual emulator display around the open destination.
-            val size = device.executeShellCommand("wm size")
-            val density = device.executeShellCommand("wm density")
-            check(size.contains("Physical size:") && density.contains("Physical density:"))
-            val originalSize = Regex("Override size: (\\d+x\\d+)").find(size)?.groupValues?.get(1)
-            val originalDensity =
-                Regex("Override density: (\\d+)").find(density)?.groupValues?.get(1)
-            try {
-                device.executeShellCommand("wm size 1000x1000")
-                device.executeShellCommand("wm density 160")
+            withDisplayOverrides(size = "1000x1000", density = 160) {
                 val listTitle = device.awaitChatList(app)
                 val conversation = text("Native history reply")
                 assertTrue(listTitle.visibleBounds.right < conversation.visibleBounds.left)
@@ -548,9 +465,6 @@ class NativeChatListTest {
                 assertTrue(device.pressKeyCode(KeyEvent.KEYCODE_BACK))
                 device.awaitChatList(app)
                 text("Native history reply")
-            } finally {
-                device.executeShellCommand("wm size ${originalSize ?: "reset"}")
-                device.executeShellCommand("wm density ${originalDensity ?: "reset"}")
             }
             assertTrue(device.waitGone(chatListRegion(app)))
             text("Native history reply")
@@ -589,11 +503,7 @@ class NativeChatListTest {
             awaitUndoLayout(stacked = false)
             assertTrue("Archived chat stayed in Inbox", device.waitGone(personalChat))
             takeScreenshot().writeToTestStorage("android-chat-list-undo")
-            val fontScale = device.executeShellCommand("settings get system font_scale").trim()
-            try {
-                device.executeShellCommand("wm size 320x800")
-                device.executeShellCommand("wm density 160")
-                device.executeShellCommand("settings put system font_scale 2.0")
+            withDisplayOverrides(size = "320x800", density = 160, fontScale = "2.0") {
                 device.awaitChatList(app)
                 awaitUndoLayout(stacked = true)
                 scenario.onActivity { activity ->
@@ -609,12 +519,6 @@ class NativeChatListTest {
                     device.findObject(By.desc(app.getString(R.string.chat_search_workspace))),
                 )
                 takeScreenshot().writeToTestStorage("android-list-home-large-text")
-            } finally {
-                if (fontScale.toFloatOrNull() == null)
-                    device.executeShellCommand("settings delete system font_scale")
-                else device.executeShellCommand("settings put system font_scale $fontScale")
-                device.executeShellCommand("wm size ${originalSize ?: "reset"}")
-                device.executeShellCommand("wm density ${originalDensity ?: "reset"}")
             }
         }
 }

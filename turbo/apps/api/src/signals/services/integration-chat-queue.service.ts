@@ -31,7 +31,7 @@ import type { AnyPgColumn, PgTable } from "drizzle-orm/pg-core";
 import { parseRawRows } from "../../lib/db-raw-rows";
 import { nowDate } from "../../lib/time";
 import { waitUntil } from "../context/wait-until";
-import { publishThreadListChanged } from "../external/realtime";
+import { publishThreadListChanged$ } from "../external/realtime";
 import { settle } from "../utils";
 import { publishCommittedChatThreadEvents$ } from "./chat-event-publication.service";
 import { chatQueueWaitNotice } from "./chat-queue-wait-notice";
@@ -421,7 +421,7 @@ export const publishCommittedChannelChatThread$ = command(
       signal,
     );
     const owner = { userId: args.userId, orgId: args.orgId };
-    await publishThreadListChanged(owner);
+    await set(publishThreadListChanged$, owner);
     signal.throwIfAborted();
     await set(
       publishCommittedChatThreadEvents$,

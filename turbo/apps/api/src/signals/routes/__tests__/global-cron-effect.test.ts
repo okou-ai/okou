@@ -1120,7 +1120,7 @@ describe("connector catalog preparation", () => {
   }
 
   it(
-    "cron-connector-catalog-011 preserves connector policies across warm reuse, partial expansion, and catalog rotation",
+    "cron-connector-catalog-011 preserves connector policies across repeated Runs, partial expansion, and catalog rotation",
     { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const [app] = await joinAll([
@@ -1184,7 +1184,7 @@ describe("connector catalog preparation", () => {
           return slug === "figma" || slug === "reap" || slug === "runtime";
         },
       );
-      const initialDigest = catalogStorage.registerRelease({
+      catalogStorage.registerRelease({
         ...API_TEST_CONNECTOR_CATALOG,
         catalogVersion: `20261205-${randomUUID().slice(0, 8)}`,
         connectors: rotationConnectors.filter(({ slug }) => {
@@ -1201,28 +1201,6 @@ describe("connector catalog preparation", () => {
       );
       expect(initialSync.body.outcome).toBe("accepted");
       await flushWaitUntilForTest();
-      expect(catalogStorage.snapshotUploads).toStrictEqual([
-        {
-          hash: initialDigest,
-          contentType: "application/gzip",
-          ifNoneMatch: "*",
-        },
-      ]);
-      expect(catalogStorage.readUploadedSnapshot(initialDigest)).toMatchObject({
-        schemaVersion: SUPPORTED_CONNECTOR_CATALOG_SCHEMA_VERSION,
-        hash: initialDigest,
-        absentSlugs: ["runtime"],
-        entries: [
-          {
-            entry: {
-              slug: "figma",
-              firewall: { kind: "http" },
-              skillSourceVersionId: null,
-            },
-            skillPublication: { bundle: null, sourceVersionId: null },
-          },
-        ],
-      });
 
       const firstExecution = await launchAndComplete(
         runnerGroup,
@@ -1285,7 +1263,7 @@ describe("connector catalog preparation", () => {
 
       const thirdExecution = await launchRun(
         runnerGroup,
-        "Run 3 warm reuse on the same generation",
+        "Run 3 on the same generation",
       );
       expect(thirdExecution.networkPolicies?.figma).toStrictEqual(
         secondExecution.networkPolicies?.figma,
@@ -1294,14 +1272,10 @@ describe("connector catalog preparation", () => {
         secondExecution.networkPolicies?.reap,
       );
       await flushWaitUntilForTest();
-      expect(catalogStorage.snapshotReads).toStrictEqual([initialDigest]);
 
       const rotatedVersion = `20261206-${randomUUID().slice(0, 8)}`;
       const rotatedFigmaSkillVersionId = createHash("sha256")
         .update(`figma-skill-${rotatedVersion}`)
-        .digest("hex");
-      const rotatedFigmaBundleSha = createHash("sha256")
-        .update(`bundle-figma-${rotatedVersion}`)
         .digest("hex");
       const rotatedArtifact = {
         ...API_TEST_CONNECTOR_CATALOG,
@@ -1347,7 +1321,7 @@ describe("connector catalog preparation", () => {
           };
         }),
       };
-      const rotatedDigest = catalogStorage.registerRelease(rotatedArtifact);
+      catalogStorage.registerRelease(rotatedArtifact);
       const rotatedSync = await accept(
         cron.sync({ headers: cronHeaders }),
         [200],
@@ -1381,47 +1355,12 @@ describe("connector catalog preparation", () => {
       ]);
       expect(ablyBatches[0]?.messages).toHaveLength(2);
       await completeRun(thirdExecution);
-      expect(catalogStorage.snapshotUploads).toStrictEqual([
-        {
-          hash: initialDigest,
-          contentType: "application/gzip",
-          ifNoneMatch: "*",
-        },
-        {
-          hash: rotatedDigest,
-          contentType: "application/gzip",
-          ifNoneMatch: "*",
-        },
-      ]);
-      expect(catalogStorage.readUploadedSnapshot(rotatedDigest)).toMatchObject({
-        schemaVersion: SUPPORTED_CONNECTOR_CATALOG_SCHEMA_VERSION,
-        hash: rotatedDigest,
-        entries: expect.arrayContaining([
-          {
-            entry: expect.objectContaining({
-              slug: "figma",
-              skillSourceVersionId: rotatedFigmaSkillVersionId,
-            }),
-            skillPublication: {
-              sourceVersionId: rotatedFigmaSkillVersionId,
-              bundle: { sha256: rotatedFigmaBundleSha, archiveBytes: 256 },
-            },
-          },
-          expect.objectContaining({
-            entry: expect.objectContaining({ slug: "reap" }),
-          }),
-        ]),
-      });
 
       const fourthExecution = await launchAndComplete(
         runnerGroup,
         "Run 4 immediately after catalog generation rotation",
       );
       await flushWaitUntilForTest();
-      expect(catalogStorage.snapshotReads).toStrictEqual([
-        initialDigest,
-        rotatedDigest,
-      ]);
       expect(fourthExecution.secretConnectorMap?.RUNTIME_API_KEY).toBe(
         "runtime",
       );
@@ -1517,24 +1456,6 @@ describe("connector catalog preparation", () => {
       expect(initialSync.body.outcome).toBe("accepted");
       expect(ablyBatches).toStrictEqual([]);
       await flushWaitUntilForTest();
-      const initialKey = `connectors/v5/run-snapshots/v1/${catalog.baselineHash}.json.gz`;
-      const rotatedKey = `connectors/v5/run-snapshots/v1/${catalog.catalogHash}.json.gz`;
-      expect(catalog.snapshotUploads).toStrictEqual([
-        {
-          Key: initialKey,
-          ContentType: "application/gzip",
-          IfNoneMatch: "*",
-        },
-      ]);
-      expect(catalog.runSnapshot(catalog.baselineHash)).toStrictEqual({
-        schemaVersion: SUPPORTED_CONNECTOR_CATALOG_SCHEMA_VERSION,
-        hash: catalog.baselineHash,
-        entries: [
-          expect.objectContaining({
-            entry: expect.objectContaining({ slug: "reap" }),
-          }),
-        ],
-      });
 
       const firstExecution = await launchAndComplete(
         runnerGroup,
@@ -1566,7 +1487,6 @@ describe("connector catalog preparation", () => {
           ?.deny,
       ).toContain("chat:write");
       await flushWaitUntilForTest();
-      expect(catalog.snapshotReads).toStrictEqual([initialKey]);
 
       const diagnostics = setupApp({ context, routes: connectorCheckRoutes })(
         connectorCheckContract,
@@ -1599,24 +1519,6 @@ describe("connector catalog preparation", () => {
         failureCode: null,
       });
 
-      expect(catalog.snapshotUploads).toStrictEqual([
-        {
-          Key: initialKey,
-          ContentType: "application/gzip",
-          IfNoneMatch: "*",
-        },
-        {
-          Key: rotatedKey,
-          ContentType: "application/gzip",
-          IfNoneMatch: "*",
-        },
-      ]);
-      expect(catalog.runSnapshot(catalog.catalogHash)).toMatchObject({
-        hash: catalog.catalogHash,
-        entries: [],
-        absentSlugs: ["reap"],
-      });
-
       await expect(checkReapBinding()).resolves.toStrictEqual({
         outcome: "unknown-environment",
       });
@@ -1625,7 +1527,6 @@ describe("connector catalog preparation", () => {
         "Run 2 after delisting Reap on rotated generation",
       );
       await flushWaitUntilForTest();
-      expect(catalog.snapshotReads).toStrictEqual([initialKey, rotatedKey]);
       expect(secondExecution.connectorRuntimeTargets).toStrictEqual([
         expect.objectContaining({
           kind: "custom",
@@ -1639,10 +1540,9 @@ describe("connector catalog preparation", () => {
 
       const thirdExecution = await launchAndComplete(
         runnerGroup,
-        "Run 3 warm reuse with delisted Reap cached as absent",
+        "Run 3 with Reap still delisted",
       );
       await flushWaitUntilForTest();
-      expect(catalog.snapshotReads).toStrictEqual([initialKey, rotatedKey]);
       expect(thirdExecution.connectorRuntimeTargets).toStrictEqual(
         secondExecution.connectorRuntimeTargets,
       );
@@ -1983,29 +1883,6 @@ describe("Connector tool catalog promotion", () => {
       "https://mcp.notion.com/mcp",
       undefined,
     ]);
-    expect(setup.runSnapshot()).toMatchObject({
-      schemaVersion: SUPPORTED_CONNECTOR_CATALOG_SCHEMA_VERSION,
-      entries: expect.arrayContaining([
-        {
-          entry: expect.objectContaining({
-            slug: "gmail",
-            mcp: expect.objectContaining({
-              servers: [
-                expect.objectContaining({
-                  id: "gmail",
-                  toolPermissions: expect.objectContaining({
-                    search_threads: "allow",
-                    trash_message: "deny",
-                  }),
-                }),
-              ],
-            }),
-            firewall: expect.objectContaining({ kind: "http" }),
-          }),
-          skillPublication: expect.any(Object),
-        },
-      ]),
-    });
     const [preview, calendar, currentGrants, beforeReset] = await Promise.all([
       accept(
         catalog.permissions({

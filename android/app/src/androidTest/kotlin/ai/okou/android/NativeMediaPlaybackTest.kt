@@ -28,15 +28,8 @@ class NativeMediaPlaybackTest {
     fun exoPlayerStreamsVideoCachesAcrossSignatureRotationAndPlaysAudioOnApi35() =
         runNativeCase("native-media-playback-failure.png") {
             val auth = preserveAuth()
-            val oldChats = app.chatService
-            val oldPlayerFactory = app.mediaPlayerFactory
-            onCleanup {
-                app.chatService = oldChats
-                app.mediaPlayerFactory = oldPlayerFactory
-            }
             preserveAppState()
-            val chatFixture = ChatListApiFixture()
-            onCleanup { chatFixture.close() }
+            val chatFixture = autoClose(ChatListApiFixture())
 
             val videoBytes =
                 instrumentation.context.assets.open("media/landscape.mp4").use { it.readBytes() }
@@ -101,8 +94,8 @@ class NativeMediaPlaybackTest {
                 }
             }
 
-            app.mediaPlayerFactory = null
-            app.chatService = chatFixture.service
+            replace(app::mediaPlayerFactory, null)
+            replace(app::chatService, chatFixture.service)
             auth.state.value = testAuthenticationState()
             launchMainAndTrackReadyJobs(
                 readyJobs = { ready ->
@@ -119,11 +112,7 @@ class NativeMediaPlaybackTest {
                 }
             }
 
-            desc(R.string.chat_search_workspace).click()
-            text(R.string.chat_search_artifacts).click()
-            desc(ArtifactsR.string.artifact_type_filter).click()
-            text(ArtifactsR.string.artifact_filter_files).click()
-            text(artifacts.video.title).click()
+            openArtifactFile(artifacts.video.title)
 
             desc(MediaR.string.artifact_play)
             assertEquals(0, videoByteReads.get())

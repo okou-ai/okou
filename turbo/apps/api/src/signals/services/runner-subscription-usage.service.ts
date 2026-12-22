@@ -19,7 +19,6 @@ import {
   parseAntigravityQuotaSummaryJson,
 } from "./antigravity-usage.service";
 import { parseClaudeCodeUsageResponseJson } from "./claude-code-usage.service";
-import { invalidateCodexResetCreditExpiry } from "./codex-reset-credit-expiry.service";
 import { parseCodexUsageResponseJson } from "./codex-usage.service";
 import {
   activeUsageBackoff,
@@ -119,7 +118,6 @@ type ParsedUsageObservation =
       readonly effectiveObservedAtMs: number;
       readonly freshnessScope: FreshnessScope;
       readonly observed: ObservedSubscription;
-      readonly invalidateResetCreditExpiryOnZero?: boolean;
     }
   | {
       readonly kind: "rate_limited";
@@ -239,7 +237,6 @@ function parsePublishedWebhook(
           usage: parsed.subscriptionUsage,
           startedAtMs: effectiveObservedAtMs,
         },
-        invalidateResetCreditExpiryOnZero: true,
       };
     }
     case "antigravity_load_code_assist": {
@@ -446,30 +443,16 @@ function notifyPersistedUsageObservation(args: {
   readonly scope: EligibleRunScope;
   readonly parsed: ParsedUsageObservation;
   readonly accountId: string;
-  readonly updated: AccountRow;
 }): void {
-  const { scope, parsed, accountId, updated } = args;
-  if (parsed.kind === "auth_rejected") {
-    if (parsed.warnLog) {
-      L.warn(parsed.warnLog.message, {
-        ...parsed.warnLog.fields,
-        modelProviderAccountId: accountId,
-        orgId: scope.orgId,
-        providerType: scope.providerType,
-        userId: scope.userId,
-      });
-    }
-    return;
-  }
-  if (
-    parsed.kind === "published" &&
-    parsed.invalidateResetCreditExpiryOnZero &&
-    (updated.subscriptionUsageCache?.subscriptionResetCredits ?? 0) <= 0
-  ) {
-    invalidateCodexResetCreditExpiry(
-      { orgId: scope.orgId, userId: scope.userId },
-      { binding: accountId },
-    );
+  const { scope, parsed, accountId } = args;
+  if (parsed.kind === "auth_rejected" && parsed.warnLog) {
+    L.warn(parsed.warnLog.message, {
+      ...parsed.warnLog.fields,
+      modelProviderAccountId: accountId,
+      orgId: scope.orgId,
+      providerType: scope.providerType,
+      userId: scope.userId,
+    });
   }
 }
 
@@ -557,7 +540,6 @@ const persistUsageObservation$ = command(
         scope,
         parsed,
         accountId: account.id,
-        updated,
       });
       return {
         status: parsed.kind === "auth_rejected" ? "auth_rejected" : "published",

@@ -1,5 +1,5 @@
 import { threadActivityChangedEvent } from "@okouai/api-contracts/validators/realtime";
-import { publishChatDatabaseSignal } from "../external/realtime";
+import { publishChatDatabaseSignal$ } from "../external/realtime";
 import { chatThreads } from "@okouai/db/runtime/chat-thread";
 import type { UserMessageDocument } from "@okouai/api-contracts/contracts/chat-threads";
 import { openRouterKey$ } from "./openrouter-key";
@@ -137,7 +137,8 @@ export const updateActivity$ = command(
     const [changed] = await write;
     signal.throwIfAborted();
     if (changed && !row.hidden) {
-      await publishChatDatabaseSignal(
+      await set(
+        publishChatDatabaseSignal$,
         { userId, orgId },
         threadActivityChangedEvent(threadId),
       );

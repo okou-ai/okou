@@ -4,7 +4,7 @@ import { and, eq, isNotNull } from "drizzle-orm";
 
 import { logger } from "../../lib/log";
 import { db$ } from "../external/db";
-import { publishBrowserInvalidationToRunnerGroup } from "../external/realtime";
+import { publishBrowserInvalidationToRunnerGroup$ } from "../external/realtime";
 import { joinAll, settle } from "../utils";
 
 const L = logger("RemoteRuntimeWakeup");
@@ -15,39 +15,45 @@ type Recipient = {
   readonly runnerGroup: string | null;
 };
 
-export async function publishBrowserInvalidationsForRuns(
-  recipients: readonly Recipient[],
-  instanceId: string | null,
-  signal: AbortSignal,
-): Promise<void> {
-  signal.throwIfAborted();
-  const targets = recipients.filter(
-    (run): run is { readonly runId: string; readonly runnerGroup: string } => {
-      return Boolean(run.runnerGroup);
-    },
-  );
-  for (let offset = 0; offset < targets.length; offset += BATCH_SIZE) {
-    await joinAll(
-      targets.slice(offset, offset + BATCH_SIZE).map(async (run) => {
-        const notification = { runId: run.runId, instanceId };
-        const published = await settle(
-          publishBrowserInvalidationToRunnerGroup(
-            run.runnerGroup,
-            notification,
-          ),
-          signal,
-        );
-        if (!published.ok) {
-          L.warn("Failed to publish Browser invalidation", {
-            ...notification,
-            error: published.error,
-          });
-        }
-      }),
-    );
+export const publishBrowserInvalidationsForRuns$ = command(
+  async (
+    { set },
+    recipients: readonly Recipient[],
+    instanceId: string | null,
+    signal: AbortSignal,
+  ): Promise<void> => {
     signal.throwIfAborted();
-  }
-}
+    const targets = recipients.filter(
+      (
+        run,
+      ): run is { readonly runId: string; readonly runnerGroup: string } => {
+        return Boolean(run.runnerGroup);
+      },
+    );
+    for (let offset = 0; offset < targets.length; offset += BATCH_SIZE) {
+      await joinAll(
+        targets.slice(offset, offset + BATCH_SIZE).map(async (run) => {
+          const notification = { runId: run.runId, instanceId };
+          const published = await settle(
+            set(
+              publishBrowserInvalidationToRunnerGroup$,
+              run.runnerGroup,
+              notification,
+            ),
+            signal,
+          );
+          if (!published.ok) {
+            L.warn("Failed to publish Browser invalidation", {
+              ...notification,
+              error: published.error,
+            });
+          }
+        }),
+      );
+      signal.throwIfAborted();
+    }
+  },
+);
 
 interface BrowserInvalidationScope {
   readonly orgId: string;
@@ -58,7 +64,11 @@ interface BrowserInvalidationScope {
 
 /** Discover live Runs after the exact Browser binding or instance is retired. */
 export const publishBrowserRunnerInvalidation$ = command(
-  async ({ get }, scope: BrowserInvalidationScope, signal: AbortSignal) => {
+  async (
+    { get, set },
+    scope: BrowserInvalidationScope,
+    signal: AbortSignal,
+  ) => {
     signal.throwIfAborted();
     const discovery = await settle(
       get(db$)
@@ -87,7 +97,8 @@ export const publishBrowserRunnerInvalidation$ = command(
       });
       return;
     }
-    await publishBrowserInvalidationsForRuns(
+    await set(
+      publishBrowserInvalidationsForRuns$,
       discovery.value,
       scope.instanceId,
       signal,

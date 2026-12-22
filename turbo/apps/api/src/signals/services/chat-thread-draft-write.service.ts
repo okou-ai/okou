@@ -13,7 +13,7 @@ import { command } from "ccstate";
 import { boolean, object } from "zod";
 import { parseRawRows } from "../../lib/db-raw-rows";
 import { chatThreadMutation } from "@okouai/db/operations/chat-thread-mutation";
-import { publishThreadListChanged } from "../external/realtime";
+import { publishThreadListChanged$ } from "../external/realtime";
 import { writeDb$ } from "../external/db";
 import { repairUserMessageText } from "./chat-user-message.service";
 
@@ -84,7 +84,7 @@ export const persistChatThreadDraft$ = command(
       );
       signal.throwIfAborted();
       if (saved?.published) {
-        await publishThreadListChanged({
+        await set(publishThreadListChanged$, {
           userId: draft.userId,
           orgId: draft.orgId,
         });

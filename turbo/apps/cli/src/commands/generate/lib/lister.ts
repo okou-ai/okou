@@ -403,7 +403,9 @@ async function loadGenerationCatalog(
   if (!connectorGenerationType) {
     return { kind: "none", connectors: [] };
   }
-  const { connectors } = await listConnectorCatalog();
+  const { connectors } = await listConnectorCatalog({
+    generation: connectorGenerationType,
+  });
   return { kind: runBound ? "run" : "current", connectors };
 }
 

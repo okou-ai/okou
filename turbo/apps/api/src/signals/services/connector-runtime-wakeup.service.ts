@@ -8,7 +8,7 @@ import { and, eq, isNotNull, type SQL } from "drizzle-orm";
 
 import { logger } from "../../lib/log";
 import { db$, writeDb$ } from "../external/db";
-import { publishConnectorRuntimeSyncBatch } from "../external/realtime";
+import { publishConnectorRuntimeSyncBatch$ } from "../external/realtime";
 import {
   connectorRuntimeWakeupBatches,
   type ConnectorRuntimeWakeup,
@@ -49,91 +49,98 @@ function connectorRuntimeWakeupCondition(scope: ConnectorRuntimeWakeupScope) {
   return and(...conditions);
 }
 
-async function publishConnectorRuntimeWakeupRows(
-  args: ConnectorRuntimeWakeupBusinessArgs & {
-    readonly rows: readonly {
-      readonly runId: string;
-      readonly runnerGroup: string | null;
-    }[];
-  },
-): Promise<void> {
-  const { rows, targets } = args;
-  const wakeups: ConnectorRuntimeWakeup[] = [];
-  const wakeupKeys = new Set<string>();
-  for (const row of rows) {
-    if (!row.runnerGroup) {
-      continue;
-    }
-    for (const target of targets) {
-      const targetKey = connectorRuntimeTargetKey(target);
-      const wakeupKey = `${row.runId}:${targetKey}`;
-      if (wakeupKeys.has(wakeupKey)) {
+const publishConnectorRuntimeWakeupRows$ = command(
+  async (
+    { set },
+    args: ConnectorRuntimeWakeupBusinessArgs & {
+      readonly rows: readonly {
+        readonly runId: string;
+        readonly runnerGroup: string | null;
+      }[];
+    },
+  ): Promise<void> => {
+    const { rows, targets } = args;
+    const wakeups: ConnectorRuntimeWakeup[] = [];
+    const wakeupKeys = new Set<string>();
+    for (const row of rows) {
+      if (!row.runnerGroup) {
         continue;
       }
-      wakeupKeys.add(wakeupKey);
-      wakeups.push({
-        runId: row.runId,
-        runnerGroup: row.runnerGroup,
-        target,
-      });
+      for (const target of targets) {
+        const targetKey = connectorRuntimeTargetKey(target);
+        const wakeupKey = `${row.runId}:${targetKey}`;
+        if (wakeupKeys.has(wakeupKey)) {
+          continue;
+        }
+        wakeupKeys.add(wakeupKey);
+        wakeups.push({
+          runId: row.runId,
+          runnerGroup: row.runnerGroup,
+          target,
+        });
+      }
     }
-  }
 
-  const batches = connectorRuntimeWakeupBatches(wakeups);
-  const pending = batches.values();
-  let failedBatchCount = 0;
-  let failedWakeupCount = 0;
-  let firstFailure:
-    | { readonly wakeup: ConnectorRuntimeWakeup; readonly error: unknown }
-    | undefined;
-  async function publishBatches(): Promise<void> {
-    for (const batch of pending) {
-      const outcome = await settle(
-        publishConnectorRuntimeSyncBatch(batch.runnerGroup, batch.messages),
-      );
-      if (!outcome.ok) {
-        failedBatchCount += 1;
-        failedWakeupCount += batch.wakeups.length;
-        const [wakeup] = batch.wakeups;
-        if (wakeup) {
-          firstFailure ??= { wakeup, error: outcome.error };
+    const batches = connectorRuntimeWakeupBatches(wakeups);
+    const pending = batches.values();
+    let failedBatchCount = 0;
+    let failedWakeupCount = 0;
+    let firstFailure:
+      | { readonly wakeup: ConnectorRuntimeWakeup; readonly error: unknown }
+      | undefined;
+    async function publishBatches(): Promise<void> {
+      for (const batch of pending) {
+        const outcome = await settle(
+          set(
+            publishConnectorRuntimeSyncBatch$,
+            batch.runnerGroup,
+            batch.messages,
+          ),
+        );
+        if (!outcome.ok) {
+          failedBatchCount += 1;
+          failedWakeupCount += batch.wakeups.length;
+          const [wakeup] = batch.wakeups;
+          if (wakeup) {
+            firstFailure ??= { wakeup, error: outcome.error };
+          }
         }
       }
     }
-  }
-  // Bound request concurrency per mutation; this is not a cross-instance rate limiter.
-  await Promise.all(
-    Array.from({ length: Math.min(4, batches.length) }, publishBatches),
-  );
+    // Bound request concurrency per mutation; this is not a cross-instance rate limiter.
+    await Promise.all(
+      Array.from({ length: Math.min(4, batches.length) }, publishBatches),
+    );
 
-  if (firstFailure) {
-    L.warn("Failed to publish connector runtime sync wakeups", {
+    if (firstFailure) {
+      L.warn("Failed to publish connector runtime sync wakeups", {
+        orgId: args.scope.orgId,
+        scopedToUser: args.scope.userId !== undefined,
+        targetCount: targets.length,
+        examinedRunCount: rows.length,
+        batchCount: batches.length,
+        failedBatchCount,
+        failedWakeupCount,
+        firstFailedRunId: firstFailure.wakeup.runId,
+        firstFailedRunnerGroup: firstFailure.wakeup.runnerGroup,
+        firstFailedTarget: firstFailure.wakeup.target,
+        error: firstFailure.error,
+      });
+    }
+    L.debug("Published connector runtime sync wakeups", {
       orgId: args.scope.orgId,
       scopedToUser: args.scope.userId !== undefined,
       targetCount: targets.length,
       examinedRunCount: rows.length,
-      batchCount: batches.length,
-      failedBatchCount,
+      matchedWakeupCount: wakeups.length,
+      publishedWakeupCount: wakeups.length - failedWakeupCount,
       failedWakeupCount,
-      firstFailedRunId: firstFailure.wakeup.runId,
-      firstFailedRunnerGroup: firstFailure.wakeup.runnerGroup,
-      firstFailedTarget: firstFailure.wakeup.target,
-      error: firstFailure.error,
+      batchCount: batches.length,
+      publishedBatchCount: batches.length - failedBatchCount,
+      failedBatchCount,
     });
-  }
-  L.debug("Published connector runtime sync wakeups", {
-    orgId: args.scope.orgId,
-    scopedToUser: args.scope.userId !== undefined,
-    targetCount: targets.length,
-    examinedRunCount: rows.length,
-    matchedWakeupCount: wakeups.length,
-    publishedWakeupCount: wakeups.length - failedWakeupCount,
-    failedWakeupCount,
-    batchCount: batches.length,
-    publishedBatchCount: batches.length - failedBatchCount,
-    failedBatchCount,
-  });
-}
+  },
+);
 
 /** Post-commit notification owns its read and never receives a database handle. */
 export const publishConnectorRuntimeSyncWakeups$ = command(
@@ -175,7 +182,7 @@ export const publishBestEffortConnectorRuntimeWakeups$ = command(
     );
     const result = read.ok
       ? await settle(
-          publishConnectorRuntimeWakeupRows({
+          set(publishConnectorRuntimeWakeupRows$, {
             scope: args.scope,
             targets,
             rows: read.value,

@@ -17,7 +17,7 @@ import {
 import { authRoute } from "../auth/auth-route";
 import { bodyResultOf } from "../context/request";
 
-import { publishThreadListChanged } from "../external/realtime";
+import { publishThreadListChanged$ } from "../external/realtime";
 import { badRequestMessage, notFound } from "../../lib/error";
 import {
   type CreatedChatThread,
@@ -261,7 +261,10 @@ const createInner$ = command(
 
     // The thread list invalidation is idempotent, so a replay also repairs a
     // realtime notification the original delivery may have lost.
-    await publishThreadListChanged({ userId: auth.userId, orgId: auth.orgId });
+    await set(publishThreadListChanged$, {
+      userId: auth.userId,
+      orgId: auth.orgId,
+    });
     signal.throwIfAborted();
 
     return chatThreadCreateResponse(thread, {

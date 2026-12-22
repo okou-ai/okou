@@ -24,12 +24,12 @@ slots (`4dp` apart):
 
 ## Filters and bulk read
 
-| Filter     | Content                                                                                 |
-| ---------- | --------------------------------------------------------------------------------------- |
-| `Inbox`    | Default. Unarchived chats and active Projects.                                          |
-| `Unread`   | Unmuted unread chats, including individually archived chats. Running chats are omitted. |
-| `Archived` | Archived chats and Projects.                                                            |
-| `Muted`    | Muted chats, including individually archived ones.                                      |
+| Filter     | Icon                | Content                                                                                 |
+| ---------- | ------------------- | --------------------------------------------------------------------------------------- |
+| `Inbox`    | `inbox`             | Default. Unarchived chats and active Projects.                                          |
+| `Unread`   | `mail`              | Unmuted unread chats, including individually archived chats. Running chats are omitted. |
+| `Archived` | `archive`           | Archived chats and Projects.                                                            |
+| `Muted`    | `notifications_off` | Muted chats, including individually archived ones.                                      |
 
 Filters affect the list pane only, preserving each filter's scroll position.
 `Inbox` omits a filter header; other filters display a list header matching
@@ -38,14 +38,16 @@ one-line `ListItem` height (`>= 56dp` beneath a `4dp` top gap, applying
 `Inbox` and filtered views preserves header height at standard and single-line
 scaled text sizes—`18dp` matching icon sharing the chat/Project leading icon
 size, `8dp` gap, `bodyLarge` `OnSurfaceVariant`, and a trailing `Back to Inbox`
-`TextButton` with `bodyLarge` label text, a deliberate typography override over
-`TextButton`'s default `labelLarge` so the filter header matches adjacent chat
-and Project rows, wrapping on narrow/large text). Returning to `Inbox` restores
+`TextButton` with `bodyLarge` label text (registered in
+[Foundations](../shared/foundations.md#registered-typography-exceptions) so the
+filter header matches adjacent chat and Project rows, wrapping on narrow/large
+text). Returning to `Inbox` restores
 its scroll position and, for keyboard navigation, list focus.
 
 Open the shared anchored `DropdownMenu` from Filter (or Filter submenu under
-More): `Mark all as read` → divider → the four filters (with `24dp` icons and
-trailing check on active filter) → divider → `New Project`. During workspace
+More): `Mark all as read` (`done_all`) → divider → the four filters (with `24dp`
+icons and trailing check on active filter) → divider → `New Project`
+(`create_new_folder`). During workspace
 preparation, allow opening the menu when `New Project` is ready while keeping
 filter items disabled until list readiness. Enable `Mark all as read` whenever
 any eligible unread chat exists (including inside collapsed Projects), disable
@@ -109,11 +111,13 @@ every frame, no center dot, distinct from the solid `8dp` unread dot):
 - **Tap / context menu:** Tap opens a chat or toggles a Project. Long press
   (native timing/haptics), right-click, or keyboard context key opens the
   anchored `DropdownMenu` directly on the first action.
-  - *Chat actions:* Keep pin/unpin, pin order, read/unread, mute/unmute and
-    archive/restore directly available when eligible. End with
+  - *Chat actions:* Keep pin/unpin (`keep` / `keep_off`), pin order,
+    read/unread (`mark_chat_read` / `mark_chat_unread`), mute/unmute
+    (`notifications_off` / `notifications`), and archive/restore
+    (`archive` / `unarchive`) directly available when eligible. End with
     [`Manage chat`](#manage-chat) for the other actions.
   - *Project actions:* New chat inside (active Projects only), rename,
-    archive/restore, move up/down, delete.
+    archive/restore (`archive` / `unarchive`), move up/down, delete.
 - **Horizontal row swipes (mirrored in RTL):**
   - *Chat:* Swipe right for read/unread (when unmuted); swipe left for
     archive/restore.
