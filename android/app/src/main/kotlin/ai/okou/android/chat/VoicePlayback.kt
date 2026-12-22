@@ -226,7 +226,7 @@ internal fun rememberVoicePlayer(
         controller = media,
         toggle = {
             if (active) stop()
-            else if (interactive && available && playback != null && !playback.recording) {
+            else if (interactive && available && !playback.recording) {
                 failed = false
                 playback.active = owner
             }
