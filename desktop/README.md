@@ -150,7 +150,9 @@ verification rejects a missing DSN so error reporting cannot silently disappear.
 distribution. Omitting `--package` still builds and verifies the app and symbols.
 
 Ordinary CI runs native checks and app construction on separate macOS runners.
-Unrelated merge groups run the App, ZIP and symbol tests without DMG fixtures.
+Merge groups confined to `ios/` and Markdown in `docs/ios/` skip both jobs
+unless they touch the shared `ios/scripts/build-cache.py` helper. Other
+unrelated groups run the App, ZIP and symbol tests without DMG fixtures.
 Desktop or packaging changes, path-filtered builds and release candidates run
 the full symbol suite with real DMGs.
 Production configuration is built and validated without distribution archives.
