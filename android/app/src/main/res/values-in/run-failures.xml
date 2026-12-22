@@ -43,7 +43,7 @@
     <string name="run_failure_usage_limit_title">Batas penyedia model tercapai</string>
     <string name="run_failure_usage_limit_description">Anda dapat melanjutkan saat batas penggunaan direset, atau ganti model sekarang.</string>
     <string name="run_failure_unknown_title">Proses ini tidak dapat diselesaikan</string>
-    <string name="run_failure_unknown_description">Buka chat di situs web Okou untuk melihat detailnya.</string>
+    <string name="run_failure_unknown_description">Kirim “lanjut” di sini untuk meminta Okou meneruskan tugasnya.</string>
     <string name="run_failure_guest_memory_oom_killed_title">Proses ini kehabisan memori</string>
     <string name="run_failure_guest_memory_oom_killed_description">Konten yang sudah dibuat masih tersedia.</string>
     <string name="run_failure_provider_image_too_large_title">Gambar terlalu besar</string>

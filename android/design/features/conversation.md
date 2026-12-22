@@ -305,7 +305,7 @@ secondary is `OutlinedButton` (`8dp` wrapping gaps).
 | Conversation/context length limit                       | Explain limit and offer `New chat`.                                                                                         |
 | Oversized input or image / Safety refusal               | Explain constraint; keep composer available for revision.                                                                   |
 | Claude or Google account verification required          | Explain required provider verification (Google instructs opening Antigravity with the same account; no automatic retry).    |
-| Internal auth failure or unknown cause                  | Generic run-incomplete explanation.                                                                                         |
+| Generic failure, including internal auth errors         | `This run couldn’t finish` — `Send “continue” here to ask Okou to pick up where it left off.` No recovery button.           |
 
 `Retry` and `Continue` send one continuation through ordinary send/queue while
 preserving the user's draft. `Reset usage and continue` confirms account and
