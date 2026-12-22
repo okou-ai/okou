@@ -267,6 +267,19 @@ describe("node tunnel session", () => {
       code: "going_away",
     });
   });
+  it.each([undefined, true])(
+    "negotiates Chrome group titles with Desktop (%s)",
+    async (chromeTabGroupTitle) => {
+      const session = await start(
+        fakeNode(undefined, { ...WELCOME, chromeTabGroupTitle }),
+      );
+      expect(session.welcome.chromeTabGroupTitle).toBe(
+        chromeTabGroupTitle === true,
+      );
+      session.close("done");
+    },
+  );
+
   it("re-authenticates and updates the ticket expiry", async () => {
     const link = fakeNode();
     const session = await start(link);
