@@ -1306,9 +1306,18 @@ else:
     apk_dir.mkdir()
     apk_path = apk_dir / 'okou-android-0.2.0.apk'
     map_uuid = 'e1ae3b30-0b1d-3184-a915-040836dd85bd'
-    with zipfile.ZipFile(apk_path, 'w') as apk:
-        apk.writestr('classes.dex', '~~R8{"version":"fixture","pg-map-id":"fixture-map"}')
-        apk.writestr('assets/sentry-debug-meta.properties', f'io.sentry.ProguardUuids={map_uuid}\n')
+
+    def write_apk(*dex_files):
+        with zipfile.ZipFile(apk_path, 'w') as apk:
+            for index, contents in enumerate(dex_files, 1):
+                apk.writestr('classes.dex' if index == 1 else f'classes{index}.dex', contents)
+            apk.writestr('assets/sentry-debug-meta.properties', f'io.sentry.ProguardUuids={map_uuid}\n')
+
+    def marker(backend, version='fixture', map_id='fixture-map'):
+        return '~~R8' + json.dumps({'backend': backend, 'version': version, 'pg-map-id': map_id}) + '\0'
+
+    app_marker = marker('dex')
+    write_apk(marker('cf', 'library', 'library-map') + app_marker, app_marker)
     map_body = b'fixture-r8-mapping'
     mapping = (f'# compiler_version: fixture\n# pg_map_id: fixture-map\n'
                f'# pg_map_hash: SHA-256 {hashlib.sha256(map_body).hexdigest()}\n').encode() + map_body
@@ -1656,11 +1665,14 @@ else:
 
     # Reuse the real upload-sentry-mapping.py + stubbed sentry-cli boundary on the manual step.
     (work / 'archived-map').write_bytes((apk_dir / 'okou-android-0.2.0-mapping.txt.gz').read_bytes())
-    manual_sentry_ok = subprocess.run(['bash', '-ec', manual_sentry_upload['run']], cwd=source,
-                                      env=env, text=True, capture_output=True)
+
+    def run_manual_upload(**overrides):
+        return subprocess.run(['bash', '-ec', manual_sentry_upload['run']], cwd=source,
+                              env=env | overrides, text=True, capture_output=True)
+
+    manual_sentry_ok = run_manual_upload()
     assert manual_sentry_ok.returncode == 0, manual_sentry_ok.stderr
-    manual_sentry_fail = subprocess.run(['bash', '-ec', manual_sentry_upload['run']], cwd=source,
-                                        env=env | {'FAIL_SENTRY_UPLOAD': 'true'}, text=True, capture_output=True)
+    manual_sentry_fail = run_manual_upload(FAIL_SENTRY_UPLOAD='true')
     assert manual_sentry_fail.returncode != 0, manual_sentry_fail.stderr
     assert 'exit status 37' in manual_sentry_fail.stderr, manual_sentry_fail.stderr
 
@@ -1684,6 +1696,22 @@ else:
     assert '0.2.0' in summary_text and '`42`' in summary_text
     assert '[Download `okou-android-0.2.0.apk`](https://github.com/okou-ai/okou/actions/runs/1/artifacts/2)' in summary_text
     assert '[Download `okou-android-0.2.0-mapping.txt.gz`](https://github.com/okou-ai/okou/actions/runs/1/artifacts/3)' in summary_text
+
+    # A class-file marker alone cannot identify the APK. All DEX markers must agree.
+    for dex_files in [
+        (marker('cf'),),
+        (app_marker, marker('dex', map_id='other')),
+        (app_marker, marker('dex', version='other')),
+        (app_marker, marker('unknown')),
+    ]:
+        write_apk(*dex_files)
+        rejected = run_manual_upload()
+        assert rejected.returncode != 0 and 'identities do not match' in rejected.stderr, (dex_files, rejected.stderr)
+
+    write_apk(app_marker)
+    (apk_dir / 'okou-android-0.2.0-mapping.txt.gz').write_bytes(gzip.compress(mapping + b'corrupt'))
+    rejected = run_manual_upload()
+    assert rejected.returncode != 0 and 'SHA-256 hash' in rejected.stderr, rejected.stderr
 
 print('Android release selection, publication and failure propagation: ok')
 PY
