@@ -1,3 +1,4 @@
+import type { ProviderResponseCacheValue } from "@okouai/db/jsonb-contracts/provider-response-cache";
 import { providerResponseCache } from "@okouai/db/schema/provider-response-cache";
 import { command } from "ccstate";
 import { and, eq, gt, lt } from "drizzle-orm";
@@ -33,7 +34,7 @@ export const storeProviderResponse$ = command(
     { set },
     entry: {
       readonly key: string;
-      readonly value: unknown;
+      readonly value: ProviderResponseCacheValue;
       readonly expiresAt: Date;
     },
     signal: AbortSignal,
