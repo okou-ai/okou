@@ -1217,7 +1217,7 @@ function useBrowserRecovery(signals: BrowserSignals) {
   const [reloadOperation, navigate] = useLoadableSet(signals.navigate$);
   const recovering = recoveryOperation.state === "loading";
   const pending =
-    recoveryOperation.state === "loading" ||
+    recovering ||
     retryOperation.state === "loading" ||
     reloadOperation.state === "loading" ||
     reconnectOperation.state === "loading";
@@ -1233,17 +1233,10 @@ function useBrowserRecovery(signals: BrowserSignals) {
       isCurrentNavigationFailure(reloadOperation.error, navigationScope) &&
       reloadOperation,
   ];
-  const recoveryError =
-    recoveryOperation.state === "hasData" &&
-    recoveryOperation.data &&
-    recoveryOperation.data.status !== "restored"
-      ? recoveryOperation.data.error
-      : null;
   return {
     pending,
     failures,
     recovering,
-    recoveryError,
     retryImage,
     reconnect,
     navigate,
@@ -1399,11 +1392,9 @@ function BrowserStatus({
 }) {
   const presentation = useGet(signals.presentation$);
   const recovery = useBrowserRecovery(signals);
-  const { failures, recovering, recoveryError } = recovery;
+  const { failures, recovering } = recovery;
   const text = useBrowserStatusText(signals, recovering);
-  const error = presentation.error
-    ? (recoveryError ?? presentation.error)
-    : null;
+  const { error } = presentation;
   const showStatus =
     !contentVisible && !(recovering && presentation.retainedFrame);
   return (

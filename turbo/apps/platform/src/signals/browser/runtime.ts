@@ -52,7 +52,6 @@ import {
 import type {
   NavigationReceipt,
   ViewerCaptureOptions,
-  ViewerError,
   ViewerTransport,
   WindowSizeSync,
 } from "./viewer/types.ts";
@@ -197,26 +196,21 @@ function createRecoveryIntent(model: ReturnType<typeof createViewerSignals>) {
   const recoveryTarget$ = state<RecoveryTarget | null>(null);
   // Bootstrap's own selections must not renew a spent recovery episode.
   const recoveryIntent$ = state<RecoveryIntent>({ retiredFailure: null });
-  const replaceIntent$ = command(({ get, set }, error: ViewerError | null) => {
+  const cancelAutomatic$ = command(({ get, set }) => {
     // Intent replacement and old-fault retirement are one publication.
     set(recoveryIntent$, {
-      retiredFailure: get(model.imageRecovery$)?.owner ?? error,
+      retiredFailure:
+        get(model.imageRecovery$)?.owner ?? get(model.snapshot$).error,
     });
     set(resetAutomatic$);
     set(recoveryTarget$, null);
   });
-  const cancelAutomatic$ = command(({ get, set }) => {
-    // A tab close can cancel backoff before recovery reports a crash.
-    // Keep a retained crash visible to the per-acquisition check.
-    const error = get(model.snapshot$).error;
-    set(replaceIntent$, error?.kind === "target-crashed" ? null : error);
-  });
   // A visibility retry or an endpoint refresh can rebuild the viewer without
   // a new tab selection, explicit reload or transport change.
   const acquisition$ = state<object>({});
-  const beginAcquisition$ = command(({ get, set }) => {
+  const beginAcquisition$ = command(({ set }) => {
     set(acquisition$, {});
-    set(replaceIntent$, get(model.snapshot$).error);
+    set(cancelAutomatic$);
   });
   return {
     resetAutomatic$,
@@ -1753,10 +1747,7 @@ function createRuntimeRecovery(
       nodes: get(graph.nodes$),
       binding: get(context.liveConnection$),
       intent: get(context.recoveryIntent$),
-      crashAttempt:
-        snapshot.error?.kind === "target-crashed"
-          ? get(context.acquisition$)
-          : null,
+      acquisition: get(context.acquisition$),
       targetId: intent.targetId,
       authorized,
       connected: lease !== null && get(lease.controller.connected$),
