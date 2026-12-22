@@ -733,7 +733,14 @@ test("publishes only the choices in the Android Options share preview", async ()
     "Example\n\n````markdown\n" +
     card.replaceAll("Hidden detail", "Literal example") +
     "\n````\n\n```okou-options\n{}\n```";
-  const source = ["Choose", card, "Then", card, example].join("\n");
+  // CommonMark allows trailing tabs on closing fences and decodes the info string.
+  const source = [
+    "Choose",
+    card + "\t",
+    "Then",
+    card.replaceAll("okou-options", "okou-options&#32;"),
+    example,
+  ].join("\n");
   const turn = await turnWithDelayedConfirmation(source);
   await turn.finish();
   installSharedThreadStorage(context);

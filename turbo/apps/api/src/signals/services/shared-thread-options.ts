@@ -30,6 +30,9 @@ function visibleText(token: Token): string {
       .map(visibleText)
       .join(token.type === "blockquote" ? " " : "");
   }
+  if (token.type === "text") {
+    return decodeHTMLStrict(token.text);
+  }
   return "text" in token && typeof token.text === "string" ? token.text : "";
 }
 
@@ -39,7 +42,7 @@ function readOptionsFence(token: Token) {
   if (
     token.type !== "code" ||
     typeof token.lang !== "string" ||
-    decodeHTMLStrict(token.lang) !== "okou-options" ||
+    decodeHTMLStrict(token.lang).trim() !== "okou-options" ||
     typeof token.text !== "string" ||
     token.text.length >= 64 * 1024 ||
     !/\n {0,3}(?:`{3,}|~{3,})[ \t]*\n?$/u.test(token.raw)
@@ -57,12 +60,25 @@ export function projectSharedOptions(
   if (!source.includes("options") && !source.includes("&#")) {
     return optionIds?.length ? null : source;
   }
+  // Marked normalizes line endings and accepts only spaces after closing
+  // fences. CommonMark also accepts tabs. Keep offsets stable so ordinary
+  // code (including examples of fences) retains its original whitespace.
+  const original = source.replaceAll(/\r\n?/gu, "\n");
+  const markdown = original.replaceAll(
+    /^ {0,3}(?:`{3,}|~{3,})[ \t]+$/gmu,
+    (line) => {
+      return line.replaceAll("\t", " ");
+    },
+  );
+  let offset = 0;
   let index = 0;
   const parts: string[] = [];
-  for (const token of Lexer.lex(source)) {
+  for (const token of Lexer.lex(markdown)) {
+    const start = offset;
+    offset += token.raw.length;
     const spec = readOptionsFence(token);
     if (!spec) {
-      parts.push(token.raw);
+      parts.push(original.slice(start, offset));
       continue;
     }
     const id = optionIds?.[index];

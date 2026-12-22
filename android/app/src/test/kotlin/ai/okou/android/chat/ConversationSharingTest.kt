@@ -29,7 +29,8 @@ class ConversationSharingTest {
         val card = "```okou-options\n$json\n```"
         val example =
             "Example\n\n````markdown\n${card.replace("Hidden detail", "Literal example")}\n````\n\n```okou-options\n{}\n```"
-        val text = "Choose\n$card\nThen\n$card\n$example"
+        val other = card.replace("okou-options", "okou-options&#32;")
+        val text = "Choose\n$card\t\nThen\n$other\n$example"
         val reply =
             message(2, HistoryRole.Assistant)
                 .copy(blocks = listOf(HistoryBlock(HistoryBlockKind.Text, text)))
