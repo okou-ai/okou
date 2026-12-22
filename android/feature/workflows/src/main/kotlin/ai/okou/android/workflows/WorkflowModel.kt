@@ -16,7 +16,6 @@ import ai.okou.android.api.generated.workflows.WorkflowDetail
 import ai.okou.android.api.generated.workflows.WorkflowDetailFileContentsItem
 import ai.okou.android.api.generated.workflows.WorkflowDetailShadowedBy
 import ai.okou.android.api.generated.workflows.WorkflowDetailVisibility
-import ai.okou.android.api.generated.workflows.WorkspaceWorkflowAutomations
 import ai.okou.android.api.isAccessDeniedFailure
 import ai.okou.android.api.isUnauthenticatedFailure
 import ai.okou.android.api.isWorkspaceSessionFailure
@@ -340,7 +339,6 @@ class WorkflowModel(
     private var foreground = false
     private var selected: String? = null
     private var tab = WorkflowTab.Instructions
-    private var readSequence = 0L
     val repository =
         WorkflowRepository(
             service.composer,
@@ -526,7 +524,9 @@ class WorkflowModel(
                         failure = chat.value.failure.whileReading(chat.value.rules != null),
                     )
                 retryReads({ chat.value = chat.value.copy(failure = it, startedAt = null) }) {
-                    val result = read { readRules { operations.chatAutomations(threadId) } }
+                    val result = read {
+                        ruleStore.readRules { operations.chatAutomations(threadId) }
+                    }
                     if (!authorized() || chat.value.threadId != threadId) return@retryReads null
                     val error = result.exceptionOrNull()
                     when {
@@ -536,8 +536,8 @@ class WorkflowModel(
                         }
                         error != null -> return@retryReads error
                         else -> {
-                            val (rules, catalog) = result.getOrThrow()
-                            ruleStore.replaceChat(threadId, rules, catalog)
+                            val (rules, owners) = result.getOrThrow()
+                            ruleStore.replaceChat(threadId, rules, owners)
                             publishRules(chatReceived = true)
                             if (chat.value.rules.orEmpty().any { it.source.connector != null })
                                 loadConnections()
@@ -833,24 +833,13 @@ class WorkflowModel(
         )
     }
 
-    // A catalog confirmed during a rule read also covers owners that have never been cached.
-    private suspend fun <T> readRules(
-        fetch: suspend () -> T,
-    ): Pair<T, Map<String, WorkflowCatalogItem>?> {
-        val before = catalogRead.receipt
-        val rules = fetch()
-        val catalog =
-            if (catalogRead.receipt === before) null
-            else mutable.value.catalog?.associateBy(WorkflowCatalogItem::id)
-        return rules to catalog
-    }
-
     private fun loadDirectoryRules() {
         refreshRange(
             rulesRead,
-            fetch = { readRules(operations::workflowAutomations) },
-            receive = { (directory, catalog), updates ->
-                publishDirectoryRules(directory, catalog, updates)
+            fetch = { ruleStore.readRules(operations::workflowAutomations) },
+            receive = { (directory, owners), updates ->
+                ruleStore.replaceDirectory(directory, owners, updates.keys)
+                publishRules(mutable.value.copy(rulesFailure = null), directoryLoaded = true)
             },
             denied = {
                 publishRules(
@@ -903,7 +892,7 @@ class WorkflowModel(
                         range.pendingRefresh = false
                         retryReads({ if (!range.pendingRefresh) failure(it) }) {
                             range.pendingRefresh = false
-                            val attempt = WorkflowRangeAttempt(++readSequence)
+                            val attempt = WorkflowRangeAttempt(repository.nextSequence())
                             range.pending = attempt
                             val result =
                                 try {
@@ -996,15 +985,6 @@ class WorkflowModel(
                 current.detail?.canManage != detail?.canManage
         )
             loadMissingAccess()
-    }
-
-    private fun publishDirectoryRules(
-        response: WorkspaceWorkflowAutomations,
-        catalog: Map<String, WorkflowCatalogItem>?,
-        updates: Map<String, WorkflowDirectoryUpdate?>,
-    ) {
-        ruleStore.replaceDirectory(response, catalog, updates.keys)
-        publishRules(mutable.value.copy(rulesFailure = null), directoryLoaded = true)
     }
 
     private fun cancelWriteUnlessCaller(caller: Job? = null) {
@@ -1112,7 +1092,7 @@ class WorkflowModel(
         }
         retryReads({ if (!detailPendingRefresh) publishDetailFailure(it) }) {
             detailPendingRefresh = false
-            val sequence = ++readSequence
+            val sequence = repository.nextSequence()
             val response = read {
                 operations.workflow(id).also {
                     if (it.id != id) throw ApiFailure.IncompatibleResponse()
@@ -1156,7 +1136,7 @@ class WorkflowModel(
 
     private suspend fun readCurrentAccess(id: String): Throwable? {
         do {
-            val sequence = ++readSequence
+            val sequence = repository.nextSequence()
             val result = read { operations.workflowAccess(id) }
             val detail = mutable.value.detail
             if (!authorized() || selected != id || detail?.id != id) return null
@@ -1202,7 +1182,7 @@ class WorkflowModel(
             details.updateValues { key, cached ->
                 if (key == id) cached.withAccess(access) else cached
             }
-            repository.update(id, update)
+            repository.update(id, update, sequence)
         }
         val catalog = repository.catalog
         publishRules(
@@ -1215,7 +1195,7 @@ class WorkflowModel(
         ruleStore.removeWorkflow(id)
         details.remove(id)
         val current = mutable.value
-        repository.update(id, null)
+        repository.update(id, null, repository.nextSequence())
         val catalog = repository.catalog
         publishRules(
             if (selected == id) {
@@ -1252,7 +1232,7 @@ class WorkflowModel(
         attempt: suspend () -> Throwable?,
     ) {
         retryBoundedRead(canRead = authorized, attempt = attempt) ?: return
-        publishFailure(WorkflowReadFailure.Failed(++readSequence))
+        publishFailure(WorkflowReadFailure.Failed(repository.nextSequence()))
     }
 
     fun clearEdit() = edit(null)
@@ -1402,7 +1382,7 @@ class WorkflowModel(
             currentCoroutineContext().ensureActive()
             if (!authorized()) return@mutate
             val latest = mutable.value.detail?.takeIf { it.id == id } ?: before
-            publishAccess(latest, access, ++readSequence)
+            publishAccess(latest, access, repository.nextSequence())
             readsAfterWrite.add(WorkflowReadScope.Catalog)
         }
     }
@@ -1452,7 +1432,7 @@ class WorkflowModel(
         if (id == null) {
             mutate(creating = true) { detail ->
                 val added = operations.createAutomation(detail.id, editor.value.createRequest())
-                publishRule(detail.chatOwner(), added, restoreFocus = true)
+                publishRule(detail, added, restoreFocus = true)
             }
         } else {
             changeRule(id, restoreRuleFocus = true) {
@@ -1471,7 +1451,7 @@ class WorkflowModel(
             val confirmed = change()
             if (confirmed.id != id || toggleTo != null && confirmed.enabled != toggleTo)
                 throw ApiFailure.IncompatibleResponse()
-            publishRule(detail.chatOwner(), confirmed, restoreRuleFocus)
+            publishRule(detail, confirmed, restoreRuleFocus)
         }
 
     private fun mutate(
@@ -1622,7 +1602,7 @@ class WorkflowModel(
 
     private suspend fun publishDetail(
         response: WorkflowDetail,
-        sequence: Long = ++readSequence,
+        sequence: Long = repository.nextSequence(),
     ) {
         currentCoroutineContext().ensureActive()
         val id = response.id
@@ -1636,6 +1616,9 @@ class WorkflowModel(
         if (catalogRead.isNewerThan(sequence)) {
             repository.catalog?.firstOrNull { it.id == id }?.let { detail = detail.withSummary(it) }
         }
+        val commands = repository.commandsAfter(sequence)
+        val command = commands?.commandFor(id)
+        detail = detail.withCommand(command)
         if (!rulesRead.isNewerThan(sequence)) {
             ruleStore.replaceWorkflow(detail.chatOwner(), response.automations)
         }
@@ -1654,19 +1637,23 @@ class WorkflowModel(
                     .toMap()
             } else current.toggles
         val update = WorkflowDirectoryUpdate(detail)
-        details.retainEntries { key, snapshot ->
-            val cached = snapshot.value
-            if (key == id || cached.name != detail.name) return@retainEntries snapshot
-            val sibling = update.applyTo(cached.toCatalogItem())
-            if (sibling == null) {
-                ruleStore.removeWorkflow(key)
-                recordDetailUpdate(key, null, sequence)
-                null
-            } else snapshot.copy(value = cached.withSummary(sibling))
+        // An older detail still supplies content and access. It cannot reclaim a command
+        // or evict the workflow that now owns the name.
+        if (commands == null || command != null) {
+            details.retainEntries { key, snapshot ->
+                val cached = snapshot.value
+                if (key == id || cached.name != detail.name) return@retainEntries snapshot
+                val sibling = update.applyTo(cached.toCatalogItem())
+                if (sibling == null) {
+                    ruleStore.removeWorkflow(key)
+                    recordDetailUpdate(key, null, sequence)
+                    null
+                } else snapshot.copy(value = cached.withSummary(sibling))
+            }
+            repository.update(id, update, sequence)
         }
         // The directory read may complete after the user has left this detail.
         recordDetailUpdate(id, update, sequence)
-        repository.update(id, update)
         val catalog = repository.catalog
         publishRules(
             if (selectedMatches) {
@@ -1681,13 +1668,15 @@ class WorkflowModel(
     }
 
     private suspend fun publishRule(
-        owner: ChatWorkflow,
+        detail: WorkflowDetail,
         rule: WorkflowAutomation,
         restoreFocus: Boolean,
     ) {
         currentCoroutineContext().ensureActive()
         if (!authorized()) return
-        ruleStore.confirm(owner, rule)
+        // A first rule can create its chat group after the user has left the detail.
+        val owner = repository.state.value.snapshot?.commandFor(detail.id) ?: detail.toCommand()
+        ruleStore.confirm(owner.chatOwner(), rule)
         val current = mutable.value
         publishRules(
             if (restoreFocus && selected == owner.id) current.copy(savedRuleId = rule.id)
@@ -1852,6 +1841,7 @@ private fun WorkflowDetail.withCommand(command: ComposerWorkflow?) =
             name = command.name,
             displayName = command.displayName,
             description = command.description,
+            shadowedBy = null,
         )
 
 private fun WorkflowDetail.withSummary(summary: WorkflowCatalogItem): WorkflowDetail =

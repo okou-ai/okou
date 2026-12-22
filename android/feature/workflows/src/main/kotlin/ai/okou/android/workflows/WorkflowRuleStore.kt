@@ -6,6 +6,18 @@ import ai.okou.android.api.generated.workflows.WorkflowAutomation
 import ai.okou.android.api.generated.workflows.WorkspaceWorkflowAutomations
 import kotlin.time.TimeSource
 
+// Only a full catalog can exclude a rule owner. A command read can refresh its labels.
+internal class WorkflowRuleOwners {
+    var catalog: Map<String, WorkflowCatalogItem>? = null
+    var commands: Map<String, ComposerWorkflow>? = null
+
+    fun resolve(owner: ChatWorkflow): ChatWorkflow? {
+        val row = catalog?.get(owner.id)
+        if (catalog != null && row == null) return null
+        return commands?.get(owner.id)?.chatOwner() ?: row?.chatOwner() ?: owner
+    }
+}
+
 /** One member's confirmed rules. Only a list response can replace a workflow's rules. */
 internal class WorkflowRuleStore(capacity: Int, clock: TimeSource) {
     // All of a member's rules for a workflow share one delivery chat. A list confirms
@@ -33,6 +45,19 @@ internal class WorkflowRuleStore(capacity: Int, clock: TimeSource) {
 
     private val groups = linkedMapOf<String, Group>()
     private val chats = TimedLruSnapshots<String, Unit>(capacity, clock)
+    private val pendingReads = mutableSetOf<WorkflowRuleOwners>()
+
+    // Keep the actual full response for overlapping reads. The visible catalog can become a
+    // subset after a command refresh, which cannot prove that a shadowed owner disappeared.
+    suspend fun <T> readRules(fetch: suspend () -> T): Pair<T, WorkflowRuleOwners> {
+        val owners = WorkflowRuleOwners()
+        pendingReads.add(owners)
+        try {
+            return fetch() to owners
+        } finally {
+            pendingReads.remove(owners)
+        }
+    }
 
     fun forWorkflow(id: String) = groups[id]?.rows.orEmpty()
 
@@ -53,16 +78,14 @@ internal class WorkflowRuleStore(capacity: Int, clock: TimeSource) {
     fun replaceChat(
         threadId: String,
         rules: List<WorkflowAutomation>,
-        catalog: Map<String, WorkflowCatalogItem>?,
+        owners: WorkflowRuleOwners,
     ) {
         // For each workflow returned, this is the member's full list. The server binds
         // all their rules for that workflow to one delivery chat.
         for (group in groups.values) group.detach(threadId)
         for ((owner, rows) in rules.groupBy { checkNotNull(it.workflow) }) {
             val group = Group(owner, rows)
-            if (!group.system && catalog != null) {
-                group.owner = catalog[owner.id]?.chatOwner() ?: continue
-            }
+            if (!group.system) group.owner = owners.resolve(owner) ?: continue
             // Reinsert in the chat response's order, retaining other chats' relative order.
             groups.remove(owner.id)
             groups[owner.id] = group
@@ -72,7 +95,7 @@ internal class WorkflowRuleStore(capacity: Int, clock: TimeSource) {
 
     fun replaceDirectory(
         response: WorkspaceWorkflowAutomations,
-        catalog: Map<String, WorkflowCatalogItem>?,
+        owners: WorkflowRuleOwners,
         newerDetails: Set<String>,
     ) {
         val directory = response.groupBy { it.workflow.id }
@@ -81,10 +104,9 @@ internal class WorkflowRuleStore(capacity: Int, clock: TimeSource) {
         }
         for ((id, rows) in directory) {
             if (id in newerDetails) continue
-            val summary =
-                if (catalog == null) rows.first().workflow.toCatalogItem()
-                else catalog[id] ?: continue
-            groups[id] = Group(summary.chatOwner(), rows.map { it.automation })
+            val owner =
+                owners.resolve(rows.first().workflow.toCatalogItem().chatOwner()) ?: continue
+            groups[id] = Group(owner, rows.map { it.automation })
         }
     }
 
@@ -105,6 +127,7 @@ internal class WorkflowRuleStore(capacity: Int, clock: TimeSource) {
     }
 
     fun updateCommands(byId: Map<String, ComposerWorkflow>) {
+        for (read in pendingReads) read.commands = byId
         for ((id, group) in groups) {
             if (group.system) continue
             val command = byId[id] ?: continue
@@ -113,6 +136,10 @@ internal class WorkflowRuleStore(capacity: Int, clock: TimeSource) {
     }
 
     fun updateCatalog(catalog: Map<String, WorkflowCatalogItem>, newerDetails: Set<String>) {
+        for (read in pendingReads) {
+            read.catalog = catalog
+            read.commands = null
+        }
         val entries = groups.iterator()
         for ((id, group) in entries) {
             if (group.system || id in newerDetails) continue
@@ -155,4 +182,4 @@ internal class WorkflowRuleStore(capacity: Int, clock: TimeSource) {
 
 private fun WorkflowCatalogItem.chatOwner() = command.chatOwner()
 
-private fun ComposerWorkflow.chatOwner() = ChatWorkflow(id, name, displayName, description)
+internal fun ComposerWorkflow.chatOwner() = ChatWorkflow(id, name, displayName, description)

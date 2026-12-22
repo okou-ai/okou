@@ -22,9 +22,15 @@ Apply refreshed labels by workflow ID to known catalog rows, details and chat
 automation headings, even when other commands appear or disappear. A sharing
 receipt updates access while preserving those labels. Wait for management
 data before showing a new ID in the catalog. Refreshing one detail must keep
-unrelated commands. Command reads cannot establish management permissions or
-extend the lifetime of cached details or rules. Keep only command fields and
-confirmed recent IDs on disk.
+unrelated commands. When a detail and a command read overlap, use the labels
+and command IDs from the request started later, whichever finishes first.
+An earlier detail still supplies instructions and access. Keep confirmed
+headings when older rules arrive or a new rule creates a chat group.
+When a full catalog arrives during a rule read, use that catalog to check
+which workflows are still visible. A command can hide a shared workflow of
+the same name without removing its rules. Command reads cannot establish
+management permissions or extend the lifetime of cached details or rules.
+Keep only command fields and confirmed recent IDs on disk.
 
 Apply confirmed labels to the next query even if the detail was closed before
 the response arrived. Retire a deleted or inaccessible workflow immediately.

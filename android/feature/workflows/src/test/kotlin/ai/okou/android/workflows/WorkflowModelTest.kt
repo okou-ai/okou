@@ -1414,6 +1414,173 @@ internal class WorkflowCommandDirectoryTest : WorkflowModelTestFixture() {
     }
 
     @Test
+    fun acceptedCommandsKeepTheNewOwnerWhenAnEarlierDetailFinishesInEitherOrder() {
+        for (commandsFirst in listOf(false, true)) {
+            workflowTest {
+                val mine = catalogList.single().command
+                val shared =
+                    service.summary.copy(
+                        id = "shared",
+                        displayName = "Team review",
+                        visibility = WorkflowSummaryVisibility.PUBLIC,
+                        canManage = false,
+                    )
+                service.catalogRead = { listOf(shared) }
+                service.detail =
+                    service.detail.copy(
+                        id = shared.id,
+                        displayName = shared.displayName,
+                        visibility = WorkflowDetailVisibility.PUBLIC,
+                        canManage = false,
+                    )
+                showDirectory()
+                val detail = service.holdDetail()
+                selectAndRun(shared.id)
+                val extra = mine.copy(id = "extra", name = "deploy")
+                val response = CompletableDeferred<List<ComposerWorkflow>>()
+                service.commandRead = { response.await() }
+                model.repository.recordUse(setOf(mine.name, extra.name))
+                runCurrent()
+
+                val current = listOf(mine, extra)
+                if (commandsFirst) completeAndRun(response, current)
+                completeAndRun(detail, service.detail)
+                if (!commandsFirst) completeAndRun(response, current)
+
+                assertEquals(current, commands)
+                assertEquals(listOf(listOf(mine.id, extra.id)), service.usageWrites)
+                assertNull(model.useTarget(shared.toCatalogItem().command))
+                assertEquals(shared.id, ui.detail?.id)
+                assertFalse(checkNotNull(ui.detail).canManage)
+                assertEquals(1, service.commandReads)
+            }
+        }
+    }
+
+    @Test
+    fun earlierDetailSuppliesInstructionsWithoutRollingBackNewerCommandLabels() {
+        for (commandsFirst in listOf(false, true)) {
+            workflowTest {
+                showDirectory()
+                val detail = service.holdDetail()
+                selectAndRun()
+                val response = CompletableDeferred<List<ComposerWorkflow>>()
+                service.commandRead = { response.await() }
+                model.repository.refresh()
+                runCurrent()
+                val latest =
+                    catalogList
+                        .single()
+                        .command
+                        .copy(displayName = "Current", description = "Updated")
+                if (commandsFirst) completeAndRun(response, listOf(latest))
+                completeAndRun(detail, service.detail.copy(instruction = "Body"))
+                if (!commandsFirst) completeAndRun(response, listOf(latest))
+
+                assertEquals(latest, ui.detail?.toCommand())
+                assertEquals("Body", ui.detail?.instruction)
+                assertEquals(latest, ui.catalog?.single()?.command)
+                assertEquals(listOf(latest), commands)
+            }
+        }
+    }
+
+    @Test
+    fun onlyTheFullCatalogCanFilterAPendingRuleList() {
+        for (visible in listOf(false, true)) {
+            workflowTest {
+                val shared =
+                    service.summary.copy(
+                        id = "shared",
+                        displayName = "Team review",
+                        visibility = WorkflowSummaryVisibility.PUBLIC,
+                        canManage = false,
+                    )
+                val other = service.summary.copy(id = "other", name = "deploy")
+                val catalog = service.holdCatalog()
+                val rules = service.holdRules()
+                showDirectory()
+                completeAndRun(catalog, if (visible) listOf(shared, other) else emptyList())
+
+                // A same-name private command does not tell us if the team workflow still exists.
+                val mine = catalogList.single().command
+                service.commandRead = { listOf(mine, other.toCatalogItem().command) }
+                model.repository.refresh()
+                runCurrent()
+                val rule = service.weeklyRule()
+                completeAndRun(rules, listOf(service.automationItem(rule, shared)))
+
+                assertEquals(if (visible) listOf(rule) else null, ui.rules?.get(shared.id))
+                assertEquals(1, service.catalogReads)
+                assertEquals(1, service.commandReads)
+            }
+        }
+    }
+
+    @Test
+    fun creatingTheFirstChatRuleUsesTheNameConfirmedDuringTheWrite() = workflowTest {
+        service.chatRead = { emptyList() }
+        showChat("one")
+        showChat(null)
+        openWorkflow(tab = WorkflowTab.Automations)
+        val saved = CompletableDeferred<WorkflowAutomation>()
+        service.createRule = { _, _ -> saved.await() }
+        editAndSave(WorkflowEdit.Rule(id = null, original = RuleFields(ScheduleFields("UTC"))))
+        assertTrue(ui.writing)
+        selectAndRun(null)
+        showDirectory(false)
+
+        val current = catalogList.single().command.copy(displayName = "Current")
+        service.commandRead = { listOf(current) }
+        model.repository.refresh()
+        runCurrent()
+        val rule = service.weeklyRule().paused().copy(chatThreadId = "one")
+        completeAndRun(saved, rule)
+
+        service.chatRead = { throw networkError() }
+        showChat("one")
+        val groups = checkNotNull(model.chatAutomations.value.groups)
+        assertEquals(current.displayName, groups.keys.single().displayName)
+        assertEquals(rule, groups.values.single().single())
+    }
+
+    @Test
+    fun earlierRuleReadsUpdateRulesWithoutRollingBackChatHeadings() {
+        for (inChat in listOf(true, false)) {
+            workflowTest {
+                val rule = service.boundRule()
+                service.chatRead = { listOf(rule) }
+                showChat("one")
+                showChat(null)
+                val chat = CompletableDeferred<List<WorkflowAutomation>>()
+                service.chatRead = { chat.await() }
+                val directory = service.holdRules()
+                if (inChat) showChat("one") else showDirectory()
+
+                val latest = catalogList.single().command.copy(displayName = "Current")
+                service.commandRead = { listOf(latest) }
+                model.repository.refresh()
+                runCurrent()
+                val changed = rule.copy(enabled = !rule.enabled)
+                if (inChat) {
+                    completeAndRun(chat, listOf(changed))
+                } else {
+                    completeAndRun(
+                        directory,
+                        listOf(service.automationItem(changed.copy(workflow = null))),
+                    )
+                    showDirectory(false)
+                    showChat("one")
+                }
+
+                val groups = checkNotNull(model.chatAutomations.value.groups)
+                assertEquals(changed.enabled, groups.values.single().single().enabled)
+                assertEquals(latest.displayName, groups.keys.single().displayName)
+            }
+        }
+    }
+
+    @Test
     fun aNewCommandKeepsKnownRowsAndSurvivesDetailRefreshWhenTheCatalogFails() = workflowTest {
         openWorkflow()
         showDirectory(false)
@@ -3298,7 +3465,7 @@ internal class WorkflowToggleModelTest : WorkflowModelTestFixture() {
         assertEquals(listOf(chatRule.copy(workflow = null)), model.chatAutomations.value.rules)
 
         val store = WorkflowRuleStore(8, monotonicTimeSource { currentTime })
-        store.replaceChat("cached-chat", listOf(chatRule), null)
+        store.replaceChat("cached-chat", listOf(chatRule), WorkflowRuleOwners())
         store.replaceDirectory(
             listOf(
                 service.automationItem(openRule, openSummary),
@@ -3306,7 +3473,7 @@ internal class WorkflowToggleModelTest : WorkflowModelTestFixture() {
                 service.automationItem(directoryOnlyRule, directoryOnlySummary),
                 service.automationItem(chatRule.copy(workflow = null), chatSummary),
             ),
-            null,
+            WorkflowRuleOwners(),
             emptySet(),
         )
         store.prune(directoryLoaded = false) { id ->

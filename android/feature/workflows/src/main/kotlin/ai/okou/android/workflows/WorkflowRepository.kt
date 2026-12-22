@@ -82,7 +82,9 @@ class WorkflowRepository(
     private val cacheUpdates = Mutex()
     private val recentUpdates = Mutex()
     private var commandRead: Job? = null
-    private var commandUpdates: MutableMap<String, WorkflowDirectoryUpdate?>? = null
+    private var pendingCommands: WorkflowRangeAttempt? = null
+    private var sequence = 0L
+    private var commandSequence = 0L
     internal val catalogRead = WorkflowRangeRead()
     internal val catalog
         get() = state.value.catalog
@@ -91,6 +93,12 @@ class WorkflowRepository(
     private var hydrated = false
     private var confirmedRecent = emptyList<String>()
     private val recentGeneration = AtomicLong(0L)
+
+    // Order overlapping reads by dispatch, including command lookups after an accepted send.
+    internal fun nextSequence() = ++sequence
+
+    internal fun commandsAfter(start: Long) =
+        state.value.snapshot?.takeIf { commandSequence > start }
 
     internal fun catalogOnEntry(): List<WorkflowCatalogItem>? {
         if (!catalogRead.isFresh && catalog != null) {
@@ -117,9 +125,9 @@ class WorkflowRepository(
         return rows
     }
 
-    internal fun update(id: String, update: WorkflowDirectoryUpdate?) {
+    internal fun update(id: String, update: WorkflowDirectoryUpdate?, fromSequence: Long) {
         // A single detail can correct a pending command list, but cannot satisfy its waiters.
-        if (update?.includesMetadata != false) commandUpdates?.set(id, update)
+        if (update?.includesMetadata != false) pendingCommands?.record(id, update, fromSequence)
         val previous = state.value.snapshot?.workflows ?: return
         val rows = catalog?.updated(id, update)
         // A command refresh can discover IDs whose management fields have not arrived yet.
@@ -165,16 +173,17 @@ class WorkflowRepository(
     }
 
     private suspend fun readCommands(): List<ComposerWorkflow> {
-        val updates = mutableMapOf<String, WorkflowDirectoryUpdate?>()
-        commandUpdates = updates
+        val attempt = WorkflowRangeAttempt(nextSequence())
+        pendingCommands = attempt
         try {
             val commands = service.composerWorkflows()
             currentCoroutineContext().ensureActive()
-            return updates.entries.fold(commands) { current, (id, update) ->
+            commandSequence = attempt.sequence
+            return attempt.updates.entries.fold(commands) { current, (id, update) ->
                 current.updatedCommands(id, update)
             }
         } finally {
-            if (commandUpdates === updates) commandUpdates = null
+            if (pendingCommands === attempt) pendingCommands = null
         }
     }
 
