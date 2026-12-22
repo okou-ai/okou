@@ -1,6 +1,5 @@
 import { publishReflections } from "./proactive-reflection";
 import { chatThreadMutation } from "@okouai/db/operations/chat-thread-mutation";
-import { chatThreads } from "@okouai/db/runtime/chat-thread";
 import { revokeStaleProactiveInputs$ } from "./proactive-queued-input.service";
 import { activeAgentRuns } from "@okouai/db/schema/active-agent-run";
 import {
@@ -57,13 +56,6 @@ const titles = {
   learning: "Proactive Learning",
 } satisfies Record<Exclude<ProactiveTask, "reflection">, string>;
 type Schedule = typeof proactiveSchedules.$inferSelect;
-interface DueSchedule {
-  readonly schedule: Schedule;
-  readonly visibleThread: {
-    readonly id: string;
-    readonly lastMessageAt: Date;
-  } | null;
-}
 const currentMember = sql`EXISTS (SELECT 1 FROM org_members_cache m WHERE m.org_id=${proactiveSchedules.orgId} AND m.user_id=${proactiveSchedules.userId})`;
 // Old schedules remain readable for rollback but must never be picked or resumed.
 const scheduledTask = ne(proactiveSchedules.task, "reflection");
@@ -118,42 +110,15 @@ const proactiveOwnerServed$ = command(
 const proactiveThread$ = command(
   async (
     { set },
-    candidate: DueSchedule,
+    row: Schedule,
     title: string,
     anchor: Date,
     signal: AbortSignal,
   ) => {
-    const { schedule: row, visibleThread } = candidate;
-    const db = set(writeDb$);
     if (row.chatThreadId) {
-      if (visibleThread) {
-        // An older installation can still have a visible conversation. Keep its history and publish the visibility change.
-        const mutation = chatThreadMutation({
-          kind: "update",
-          name: "changed",
-          set: { hidden: true, updatedAt: nowDate() },
-          where: sql`${and(
-            eq(chatThreads.id, visibleThread.id),
-            eq(chatThreads.orgId, row.orgId),
-            eq(chatThreads.userId, row.userId),
-            eq(chatThreads.hidden, false),
-            sql`EXISTS (SELECT 1 FROM proactive_schedules WHERE ${observedSlot(row, anchor)} AND chat_thread_id=${visibleThread.id}::uuid)`,
-          )}`,
-          events: [
-            {
-              kind: "sort_touched",
-              hidden: true,
-              createdAt: sql`t.last_message_at`,
-            },
-          ],
-        });
-        await db.execute(
-          sql`WITH ${mutation.sql} SELECT id FROM thread_published`,
-        );
-        signal.throwIfAborted();
-      }
       return row.chatThreadId;
     }
+    const db = set(writeDb$);
     const threadId = randomUUID();
     const binding = db
       .update(proactiveSchedules)
@@ -173,7 +138,7 @@ const proactiveThread$ = command(
         hidden: true,
       },
       source: sql`FROM bound`,
-      events: [{ kind: "created", hidden: true, createdAt: nowDate() }],
+      events: [{ kind: "created", createdAt: nowDate() }],
     });
     const result = parseRawRows(
       insertedId,
@@ -187,8 +152,7 @@ const proactiveThread$ = command(
 );
 
 const dispatchSlot$ = command(
-  async ({ set }, candidate: DueSchedule, at: Date, signal: AbortSignal) => {
-    const row = candidate.schedule;
+  async ({ set }, row: Schedule, at: Date, signal: AbortSignal) => {
     const started = monotonicNow();
     const anchor = row.nextRunAt;
     if (!anchor || row.task === "reflection") {
@@ -220,7 +184,7 @@ const dispatchSlot$ = command(
     const title = titles[row.task];
     const chatThreadId = await set(
       proactiveThread$,
-      candidate,
+      row,
       title,
       anchor,
       signal,
@@ -508,23 +472,8 @@ export const dispatchProactiveSchedules$ = command(
     signal.throwIfAborted();
     const db = set(writeDb$);
     const due = await db
-      .select({
-        schedule: proactiveSchedules,
-        visibleThread: {
-          id: chatThreads.id,
-          lastMessageAt: chatThreads.lastMessageAt,
-        },
-      })
+      .select()
       .from(proactiveSchedules)
-      .leftJoin(
-        chatThreads,
-        and(
-          eq(chatThreads.id, proactiveSchedules.chatThreadId),
-          eq(chatThreads.orgId, proactiveSchedules.orgId),
-          eq(chatThreads.userId, proactiveSchedules.userId),
-          eq(chatThreads.hidden, false),
-        ),
-      )
       .where(
         and(
           eq(proactiveSchedules.enabled, true),
