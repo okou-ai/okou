@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.123.2](https://github.com/okou-ai/okou/compare/ios-v0.123.1...ios-v0.123.2) (2026-12-22)
+
+
+### Bug Fixes
+
+* **chat:** keep mobile mcp approvals native and clarify permissions across clients ([#58395](https://github.com/okou-ai/okou/issues/58395)) ([019611e](https://github.com/okou-ai/okou/commit/019611e86ec3101ca42bf472e12e0c017e4b4c0a))
+
 ## [0.123.1](https://github.com/okou-ai/okou/compare/ios-v0.123.0...ios-v0.123.1) (2026-12-22)
 
 

@@ -1,5 +1,5 @@
 {
-  "id": "deb8a8d6-82a4-4049-a5a6-0d62f5db1c5f",
+  "id": "30149cd4-5966-49cd-9b70-69b6211d9ae3",
   "prevId": "b40d9df3-e235-47e2-ac86-b06b24df121e",
   "version": "7",
   "dialect": "postgresql",
@@ -16780,92 +16780,6 @@
           "onUpdate": "no action"
         }
       },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
-    "public.gmail_run_attachments": {
-      "name": "gmail_run_attachments",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true
-        },
-        "org_id": {
-          "name": "org_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "user_id": {
-          "name": "user_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "chat_thread_id": {
-          "name": "chat_thread_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "input_event_id": {
-          "name": "input_event_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "filename": {
-          "name": "filename",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "expires_at": {
-          "name": "expires_at",
-          "type": "timestamp",
-          "primaryKey": false,
-          "notNull": true
-        }
-      },
-      "indexes": {
-        "gmail_run_attachments_input_idx": {
-          "name": "gmail_run_attachments_input_idx",
-          "columns": [
-            {
-              "expression": "input_event_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "gmail_run_attachments_expiry_idx": {
-          "name": "gmail_run_attachments_expiry_idx",
-          "columns": [
-            {
-              "expression": "expires_at",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {},
       "compositePrimaryKeys": {},
       "uniqueConstraints": {},
       "policies": {},
@@ -35136,6 +35050,18 @@
         "last_run_id": {
           "name": "last_run_id",
           "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "last_cron_input_id": {
+          "name": "last_cron_input_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "last_credit_skip_at": {
+          "name": "last_credit_skip_at",
+          "type": "timestamp",
           "primaryKey": false,
           "notNull": false
         },
