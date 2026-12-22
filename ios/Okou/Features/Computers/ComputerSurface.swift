@@ -125,9 +125,9 @@ struct ComputerSurface: UIViewRepresentable {
 /// change its position. The terminal ends at the same row, including during dismissal.
 private final class ComputerTerminalContainer: UIView {
   private let terminal: ComputerTerminal
-  private let unobscured = UILayoutGuide()
   private let tools = UIStackView()
   private let keyboard = UIButton(type: .system)
+  private lazy var restingEdge = tools.bottomAnchor.constraint(equalTo: bottomAnchor)
 
   init(terminal: ComputerTerminal, input: ComputerInput) {
     self.terminal = terminal
@@ -140,16 +140,25 @@ private final class ComputerTerminalContainer: UIView {
     tools.addArrangedSubview(UIView())
     tools.addArrangedSubview(keyboard)
     tools.spacing = OkouSpace.sm
+    terminal.translatesAutoresizingMaskIntoConstraints = false
+    tools.translatesAutoresizingMaskIntoConstraints = false
     addSubview(terminal)
     addSubview(tools)
-    addLayoutGuide(unobscured)
-    keyboardLayoutGuide.usesBottomSafeArea = false
+    let keyboardEdge = tools.bottomAnchor.constraint(equalTo: keyboardLayoutGuide.topAnchor)
+    keyboardEdge.priority = .defaultHigh
     NSLayoutConstraint.activate([
-      unobscured.topAnchor.constraint(equalTo: topAnchor),
-      unobscured.leadingAnchor.constraint(equalTo: leadingAnchor),
-      unobscured.trailingAnchor.constraint(equalTo: trailingAnchor),
-      unobscured.bottomAnchor.constraint(equalTo: keyboardLayoutGuide.topAnchor)
+      terminal.topAnchor.constraint(equalTo: topAnchor),
+      terminal.leadingAnchor.constraint(equalTo: leadingAnchor),
+      terminal.trailingAnchor.constraint(equalTo: trailingAnchor),
+      terminal.bottomAnchor.constraint(equalTo: tools.topAnchor, constant: -OkouSpace.sm),
+      tools.leadingAnchor.constraint(equalTo: leadingAnchor, constant: OkouSpace.lg),
+      tools.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -OkouSpace.lg),
+      tools.heightAnchor.constraint(greaterThanOrEqualToConstant: OkouControl.minimumTarget),
+      keyboardEdge, restingEdge
     ])
+    NotificationCenter.default.addObserver(
+      self, selector: #selector(keyboardWillChangeFrame(_:)),
+      name: UIResponder.keyboardWillChangeFrameNotification, object: nil)
   }
 
   @available(*, unavailable)
@@ -158,27 +167,24 @@ private final class ComputerTerminalContainer: UIView {
   func update(_ frame: ComputerFrame) {
     tools.isHidden = frame.phase != "ready"
     keyboard.isHidden = !frame.canType
-    setNeedsLayout()
   }
 
-  override func layoutSubviews() {
-    super.layoutSubviews()
-    // The guide can still reserve the accessory after resignation. Use the full
-    // safe-area container for the dismissal animation and its resting position.
-    let area = terminal.hasKeyboardFocus ? unobscured.layoutFrame : bounds
-    guard !tools.isHidden else {
-      terminal.frame = area
-      return
+  @objc private func keyboardWillChangeFrame(_ notification: Notification) {
+    // On dismissal the guide can still reserve the input accessory, even after the
+    // keys disappear. Return to the safe-area edge in the same keyboard animation.
+    let resting = !terminal.hasKeyboardFocus
+    guard window != nil, restingEdge.isActive != resting else { return }
+    restingEdge.isActive = resting
+    guard
+      let duration = notification.userInfo?[UIResponder.keyboardAnimationDurationUserInfoKey]
+        as? Double,
+      let curve = notification.userInfo?[UIResponder.keyboardAnimationCurveUserInfoKey] as? UInt
+    else { return }
+    let options = UIView.AnimationOptions(rawValue: curve << 16)
+      .union([.beginFromCurrentState, .allowUserInteraction])
+    UIView.animate(withDuration: duration, delay: 0, options: options) {
+      self.layoutIfNeeded()
     }
-    let width = area.width - 2 * OkouSpace.lg
-    guard width > 0, area.height > 0 else { return }
-    let size = tools.systemLayoutSizeFitting(
-      CGSize(width: width, height: 0), withHorizontalFittingPriority: .required,
-      verticalFittingPriority: .fittingSizeLevel)
-    let height = max(OkouControl.minimumTarget, size.height)
-    let (row, screen) = area.divided(atDistance: height, from: .maxYEdge)
-    tools.frame = row.insetBy(dx: OkouSpace.lg, dy: 0)
-    terminal.frame = screen.divided(atDistance: OkouSpace.sm, from: .maxYEdge).remainder
   }
 
   private func configure(_ button: UIButton, title: String, action: @escaping () -> Void) {
