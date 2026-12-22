@@ -455,6 +455,8 @@ internal constructor(
     }
 
     private fun completeFollowup(id: String, entry: Entry, receipt: FollowupState? = null) {
+        // A refresh can hold the same exclusive job slot when authorization succeeds.
+        book.cancelRead(id)
         val prompt = entry.request.prompt
         if (prompt == null) {
             book.put(id, entry.copy(phase = Phase.Applied))

@@ -554,6 +554,41 @@ class ConversationActionCardsTest {
         }
 
     @Test
+    fun verifiedAuthorizationSendsOneFollowupDuringACardRefresh() =
+        runCardsWithFixture(::ConnectorApiFixture) { fixture, harness ->
+            val connector = harness.connectorModel("shared", fixture)
+            val overlay = harness.connectorAuthorization(connector)
+            val composer = RecordingChatComposerService()
+            val model = harness.connectorAuthStore(fixture, overlay, composer = composer)
+            val id = "30000000-0000-4000-8000-000000000024"
+            val request =
+                ConnectorConversationRequest(
+                    threadId,
+                    "Continue",
+                    ConnectorConversationAction.Authorize("gmail", null),
+                )
+            model.activate(id, request)
+            val ready = model.entries.awaitConnectorPhase(id, ConnectorCardPhase.Ready)
+            assertTrue(model.openAuthorization(id, ready.account))
+            val refresh = CountDownLatch(1)
+            try {
+                connector.startAndHoldGmailVerification(fixture) {
+                    fixture.detailReplyGate = refresh
+                    model.onChatChanges(ChatChanges(resync = true))
+                    assertEquals(ConnectorCardPhase.Reading, model.currentEntry(id)?.phase)
+                }
+                model.authorizing.first { it == null }
+            } finally {
+                refresh.countDown()
+            }
+            model.entries.awaitConnectorFollowup(id, FollowupState.Sent)
+            model.retryFollowup(id)
+            runCurrent()
+            assertEquals(id, composer.writes.single().clientEventId)
+            assertNull(overlay.owner.value)
+        }
+
+    @Test
     fun hiddenAuthorizationKeepsTheOriginalChatsRevocationAfterNavigation() =
         runCardsWithFixture(::ConnectorApiFixture) { fixture, harness ->
             val connector = harness.connectorModel("shared", fixture)
@@ -990,6 +1025,7 @@ class ConversationActionCardsTest {
             fixture: ConnectorApiFixture,
             overlay: ConversationConnectorAuthorization,
             history: MutableStateFlow<ConversationUiState>? = null,
+            composer: TestChatComposerService = TestChatComposerService(),
         ): ConnectorAuthorizationCardStore =
             checkNotNull(
                 cards(key = "connector", overlays = connectorOverlays) { scope ->
@@ -997,7 +1033,7 @@ class ConversationActionCardsTest {
                             connectors =
                                 ConnectorCardStores(
                                     fixture.service,
-                                    ChatActionContinuation(TestChatComposerService(), history),
+                                    ChatActionContinuation(composer, history),
                                     overlay,
                                     {},
                                     { throw it },
