@@ -23,7 +23,6 @@ import ai.okou.android.chat.SearchRecentChatsStore
 import ai.okou.android.chat.WorkspaceNamePresentation
 import ai.okou.android.chat.WorkspaceSearchModel
 import ai.okou.android.connectors.ConnectorModel
-import ai.okou.android.connectors.ConnectorPermissionInvalidation
 import ai.okou.android.connectors.ConnectorRealtimeInvalidation
 import ai.okou.android.connectors.ConnectorTarget
 import ai.okou.android.entry.AppEntryAction
@@ -143,6 +142,7 @@ internal constructor(
     val search: WorkspaceSearchModel,
     val workflows: WorkflowModel?,
     val connectors: ConnectorModel?,
+    internal val connectorPermissions: WorkspaceConnectorPermissions,
     val computers: RemoteDeviceDirectoryModel?,
     val settings: WorkspaceSettingsModel,
     val instructions: PersonalInstructionsModel,
@@ -1134,6 +1134,8 @@ class SessionModel(
                         chats = chats,
                         featureSwitches = featureSwitches,
                         connectorAuthorization = connectorAuthorization,
+                        permissionInvalidations = entries.connectorPermissions.invalidations,
+                        onPermissionsChanged = entries.connectorPermissions::cardApplied,
                         onSessionFailure = { workspaceFailure(ticket, snapshot, it) },
                         onPlanChanged = {
                             recovery.refresh()
@@ -1737,13 +1739,16 @@ class SessionModel(
                     )
                 }
             }
+        val connectorPermissions = workspaceModel {
+            WorkspaceConnectorPermissions(chats.chatChanges) { current(ticket, snapshot) }
+        }
         val connectors =
             owner.connectors?.let { service ->
                 workspaceModel {
                     ConnectorModel(
                         service,
                         authorized = { current(ticket, snapshot) },
-                        permissionInvalidations = chats.connectorPermissionInvalidations,
+                        permissionInvalidations = connectorPermissions.invalidations,
                         realtimeInvalidations =
                             chats.chatChanges.mapNotNull { changes ->
                                 val targets =
@@ -1764,11 +1769,7 @@ class SessionModel(
                                     )
                                 }
                             },
-                        onPermissionsSaved = {
-                            chats.notifyConnectorPermissionsChanged(
-                                ConnectorPermissionInvalidation.EditorSaved,
-                            )
-                        },
+                        onPermissionsSaved = connectorPermissions::editorSaved,
                         sessionFailure = { error -> workspaceFailure(ticket, snapshot, error) },
                     )
                 }
@@ -1816,6 +1817,7 @@ class SessionModel(
             search,
             workflows,
             connectors,
+            connectorPermissions,
             computers,
             settings,
             instructions,

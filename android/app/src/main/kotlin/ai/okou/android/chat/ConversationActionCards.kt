@@ -536,6 +536,8 @@ private constructor(
             chats: ChatListModel,
             featureSwitches: WorkspaceFeatureSwitches,
             connectorAuthorization: ConnectorModel?,
+            permissionInvalidations: Flow<ConnectorPermissionInvalidation>,
+            onPermissionsChanged: (String) -> Unit,
             onSessionFailure: (ApiFailure) -> Unit,
             onPlanChanged: () -> Unit,
             onConnectorChanged: (ConnectorTarget, String?) -> Unit,
@@ -574,12 +576,8 @@ private constructor(
                                 onSessionFailure,
                                 scope = scope,
                                 history = history,
-                                permissionInvalidations = chats.connectorPermissionInvalidations,
-                                onPermissionsChanged = { cardId ->
-                                    chats.notifyConnectorPermissionsChanged(
-                                        ConnectorPermissionInvalidation.CardApplied(cardId),
-                                    )
-                                },
+                                permissionInvalidations = permissionInvalidations,
+                                onPermissionsChanged = onPermissionsChanged,
                                 onConnectorChanged = onConnectorChanged,
                             )
                         },

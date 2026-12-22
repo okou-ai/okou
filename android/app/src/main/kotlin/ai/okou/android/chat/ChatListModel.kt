@@ -11,7 +11,6 @@ import ai.okou.android.api.isWorkspaceSessionFailure
 import ai.okou.android.api.nextContinuousRetryIndex
 import ai.okou.android.api.retryAfterSeconds
 import ai.okou.android.auth.WorkspaceIdentity
-import ai.okou.android.connectors.ConnectorPermissionInvalidation
 import ai.okou.android.contentReadCacheIsStale
 import ai.okou.android.markContentReadStart
 import ai.okou.android.monotonicTimeSource
@@ -417,21 +416,9 @@ class ChatListModel(
     internal val forYouChanges = feedChanges.asSharedFlow()
     private val mutableChatChanges = MutableSharedFlow<ChatChanges>(extraBufferCapacity = 16)
     internal val chatChanges = mutableChatChanges.asSharedFlow()
-    private val connectorPermissionChanges =
-        MutableSharedFlow<ConnectorPermissionInvalidation>(extraBufferCapacity = 1)
-    internal val connectorPermissionInvalidations = connectorPermissionChanges.asSharedFlow()
 
     internal fun isCacheStale(confirmedAt: Long): Boolean =
         contentReadCacheIsStale(confirmedAt, wallMillis())
-
-    internal fun notifyConnectorPermissionsChanged(
-        change: ConnectorPermissionInvalidation = ConnectorPermissionInvalidation.Refresh,
-    ) {
-        if (!current()) return
-        if (!connectorPermissionChanges.tryEmit(change)) {
-            viewModelScope.launch { connectorPermissionChanges.emit(change) }
-        }
-    }
 
     private val readMutations =
         ChatReadMutationOwner(
@@ -689,8 +676,6 @@ class ChatListModel(
                 if (!mutableChatChanges.tryEmit(changes)) {
                     viewModelScope.launch { mutableChatChanges.emit(changes) }
                 }
-                if (changes.resync || changes.connectorPermissions)
-                    notifyConnectorPermissionsChanged()
                 if (changes.resync || changes.list) {
                     refreshList()
                     projectOwner.invalidate()
