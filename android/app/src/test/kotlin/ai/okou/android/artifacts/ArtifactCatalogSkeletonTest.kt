@@ -98,6 +98,7 @@ class ArtifactCatalogSkeletonTest {
                             saveLauncher = saveLauncher,
                             onBack = {},
                             backLabel = UiR.string.okou_back,
+                            actions = rememberArtifactPreviewActions(),
                         )
                     }
                 }
@@ -185,19 +186,19 @@ class ArtifactCatalogSkeletonTest {
                     }
                 }
                 OkouTheme(dark = false) {
-                    ChatArtifactResources(
+                    ChatResourcesScreen(
                         model = model,
                         threadId = CHAT_PERSONAL,
                         wide = false,
                         onClose = {},
-                        history = ConversationUiState(phase = HistoryPhase.Ready),
+                        history =
+                            ConversationUiState(phase = HistoryPhase.Ready)
+                                .resourceHistory(onOpenWorkflow = null),
                         resourceFocusKey = null,
                         availableRelatedChats = emptyMap(),
-                        threads = emptyList(),
-                        onSource = {},
+                        actions = rememberArtifactPreviewActions(onSource = {}),
                         onResourceFocusTaken = {},
                         onOpenLink = { _, _ -> },
-                        onOpenWorkflow = null,
                     )
                 }
             }

@@ -4,6 +4,10 @@
     <string name="chat_resources">對話資料</string>
     <string name="chat_resources_back">返回對話資料</string>
     <string name="artifact_title">成果</string>
+    <string name="artifact_return_list">返回成果列表</string>
+    <string name="artifact_select_prompt">選擇成果查看詳情</string>
+    <string name="chat_search_preview_scope">搜尋結果</string>
+    <string name="chat_search_close_artifact_preview">關閉成果預覽</string>
     <string name="chat_resources_syncing">正在同步對話資料</string>
     <string name="chat_resources_related">關聯聊天</string>
     <string name="chat_resources_related_access_lost">關聯聊天已無法使用</string>

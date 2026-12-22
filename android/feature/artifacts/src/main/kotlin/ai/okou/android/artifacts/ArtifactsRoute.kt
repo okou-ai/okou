@@ -2,10 +2,8 @@ package ai.okou.android.artifacts
 
 import ai.okou.android.LaunchedWhenInteractive
 import ai.okou.android.LocalDestinationInteractive
-import ai.okou.android.R
 import ai.okou.android.WorkspaceDetailEmptyPlaceholder
-import ai.okou.android.chat.ConfirmedChat
-import ai.okou.android.feature.artifacts.R as ArtifactsR
+import ai.okou.android.feature.artifacts.R
 import ai.okou.android.rememberContentPresentationSkeleton
 import ai.okou.android.retainLivePageContent
 import ai.okou.android.state.ArtifactPageState
@@ -28,7 +26,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 @Composable
-internal fun ArtifactDetailPane(
+fun ArtifactDetailPane(
     model: ArtifactCatalogModel?,
     page: ArtifactPageState,
     selectedId: String?,
@@ -36,13 +34,10 @@ internal fun ArtifactDetailPane(
     openingMode: ArtifactPreviewMode,
     wide: Boolean,
     saveLauncher: ActivityResultLauncher<Intent>?,
-    threads: List<ConfirmedChat>,
+    actions: ArtifactPreviewActions,
     onBack: () -> Unit,
-    onSource: (ArtifactChatSourceRequest) -> Unit,
     modifier: Modifier = Modifier,
     startupRecovery: (@Composable () -> Unit)? = null,
-    chatReturn: ArtifactChatReturnChannel? = null,
-    quoteHandler: ArtifactQuoteHandler? = null,
 ) {
     val openingFullViewport = openingMode.isFullViewport
     val previewStartedDuringStartup = remember(selectedId) { selectedId != null && model == null }
@@ -105,7 +100,7 @@ internal fun ArtifactDetailPane(
                 stringResource(
                     when {
                         fromAllSearch -> R.string.chat_search_preview_scope
-                        openingFilter == ArtifactFilter.All -> ArtifactsR.string.artifact_title
+                        openingFilter == ArtifactFilter.All -> R.string.artifact_title
                         else -> openingFilter.label()
                     },
                 )
@@ -118,14 +113,11 @@ internal fun ArtifactDetailPane(
                     saveLauncher,
                     onBack = onBack,
                     backLabel = backLabel,
-                    threads = threads,
-                    onSource = onSource,
+                    actions = actions,
                     scopeTitle = scopeTitle,
                     startupLoading = startupPreviewLoading,
                     startupBackFocus = startupBackFocus,
                     openingMode = openingMode,
-                    chatReturn = chatReturn,
-                    quoteHandler = quoteHandler,
                 )
             } else {
                 ImageViewerToolbar(
@@ -190,7 +182,7 @@ private fun ArtifactContent?.awaitsViewerPresentation(): Boolean =
     }
 
 @Composable
-internal fun ArtifactSelectionPreview(
+fun ArtifactSelectionPreview(
     model: ArtifactCatalogModel,
     page: ArtifactPageState,
     selectedId: String,
@@ -198,16 +190,12 @@ internal fun ArtifactSelectionPreview(
     saveLauncher: ActivityResultLauncher<Intent>,
     onBack: () -> Unit,
     @StringRes backLabel: Int,
-    threads: List<ConfirmedChat> = emptyList(),
-    onSource: ((ArtifactChatSourceRequest) -> Unit)? = null,
+    actions: ArtifactPreviewActions,
     scopeTitle: String? = null,
     startupLoading: Boolean? = null,
     startupBackFocus: ArtifactPreviewBackFocus? = null,
     openingMode: ArtifactPreviewMode = ArtifactPreviewMode.Standard,
-    chatReturn: ArtifactChatReturnChannel? = null,
     retainedPreviewVisit: ArtifactPreviewVisit? = null,
-    quoteHandler: ArtifactQuoteHandler? = null,
-    forwardQuoteToDocumentOverlay: Boolean = false,
 ) {
     // Back clears the shared selection before the outgoing preview finishes drawing.
     val interactive = LocalDestinationInteractive.current
@@ -218,7 +206,7 @@ internal fun ArtifactSelectionPreview(
         }
     if (gallery != null) {
         key(gallery) {
-            ArtifactPreviewSequence(
+            ArtifactDocumentHost(
                 model = model,
                 visit = gallery,
                 wide = wide,
@@ -226,12 +214,8 @@ internal fun ArtifactSelectionPreview(
                 backLabel = backLabel,
                 page = page,
                 saveLauncher = saveLauncher,
-                threads = threads,
-                onSource = onSource,
+                actions = actions,
                 scopeTitle = scopeTitle.takeIf { gallery.scopeTitleRes == null },
-                chatReturn = chatReturn,
-                quoteHandler = quoteHandler,
-                forwardQuoteToDocumentOverlay = forwardQuoteToDocumentOverlay,
             )
         }
         return
@@ -245,7 +229,7 @@ internal fun ArtifactSelectionPreview(
                     start = 0,
                 )
             }
-        ArtifactPreviewSequence(
+        ArtifactDocumentHost(
             model = model,
             visit = visit,
             wide = wide,
@@ -253,18 +237,14 @@ internal fun ArtifactSelectionPreview(
             backLabel = backLabel,
             page = page,
             saveLauncher = saveLauncher,
-            threads = threads,
-            onSource = onSource,
+            actions = actions,
             scopeTitle = scopeTitle,
-            chatReturn = chatReturn,
             standalone =
                 StandalonePreviewOptions(
                     fallbackMode = openingMode,
                     startupLoading = startupLoading,
                     startupBackFocus = startupBackFocus,
                 ),
-            quoteHandler = quoteHandler,
-            forwardQuoteToDocumentOverlay = forwardQuoteToDocumentOverlay,
         )
     }
 }

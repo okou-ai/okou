@@ -874,7 +874,7 @@ internal class OkouLiveTransitionTest : OkouLiveTransitionFixture() {
                             rememberLauncherForActivityResult(
                                 ActivityResultContracts.StartActivityForResult(),
                             ) {}
-                        ArtifactPreviewSequence(
+                        ArtifactDocumentHost(
                             model,
                             visit,
                             false,
@@ -882,8 +882,7 @@ internal class OkouLiveTransitionTest : OkouLiveTransitionFixture() {
                             UiR.string.okou_back,
                             page,
                             saveLauncher,
-                            threads = emptyList(),
-                            onSource = {},
+                            actions = rememberArtifactPreviewActions(onSource = {}),
                         )
                     }
                     compose.waitUntil(5_000) {

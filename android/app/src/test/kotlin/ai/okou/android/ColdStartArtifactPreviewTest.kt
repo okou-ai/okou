@@ -6,6 +6,7 @@ import ai.okou.android.artifacts.ArtifactDetailPane
 import ai.okou.android.artifacts.ArtifactFilter
 import ai.okou.android.artifacts.ArtifactPreviewMode
 import ai.okou.android.artifacts.ArtifactQuery
+import ai.okou.android.artifacts.rememberArtifactPreviewActions
 import ai.okou.android.artifacts.rememberArtifactSaveLauncher
 import ai.okou.android.chat.ConversationFind
 import ai.okou.android.chat.ConversationFindVisit
@@ -762,10 +763,9 @@ class ColdStartArtifactPreviewTest {
             openingMode = openingMode,
             wide = false,
             saveLauncher = saveLauncher,
-            threads = emptyList(),
             onBack = onClose,
-            onSource = {},
             startupRecovery = startupRecovery,
+            actions = rememberArtifactPreviewActions(onSource = {}),
         )
     }
 
