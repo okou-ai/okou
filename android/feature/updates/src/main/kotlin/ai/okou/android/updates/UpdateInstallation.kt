@@ -116,7 +116,6 @@ internal constructor(
                 val status =
                     installer.install(
                         file,
-                        targetVersion = release.version,
                         awaitForeground = {
                             val staged = Staged(release)
                             attempt = staged
