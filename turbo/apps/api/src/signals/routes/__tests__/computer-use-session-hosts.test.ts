@@ -891,6 +891,7 @@ describe("Native Computer Use session authentication", () => {
   function androidBody(installationId = randomUUID()) {
     return {
       installationId,
+      hostKind: "android" as const,
       hostName: "Pixel",
       appVersion: "0.191.0",
       osVersion: "Android 17",
@@ -898,7 +899,6 @@ describe("Native Computer Use session authentication", () => {
         "node.tunnel.v3",
         "node.v3.presence.v1",
         "node.service.v1",
-        "node.android.v1",
       ],
       permissions: { accessibility: false, screenRecording: false },
       irohTransport: {
@@ -921,6 +921,16 @@ describe("Native Computer Use session authentication", () => {
     const headers = sessionHeaders;
     await accept(host.enroll({ headers: oauthHeaders, body }), [403]);
     await accept(
+      host.enroll({
+        headers: oauthHeaders,
+        body: {
+          ...runtimeBody({ appVersion: supportedNodeVersion }),
+          hostKind: "desktop",
+        },
+      }),
+      [403],
+    );
+    await accept(
       deviceHost().register({ headers, body: { ...body, appVersion: "bad" } }),
       [403],
     );
@@ -936,7 +946,9 @@ describe("Native Computer Use session authentication", () => {
       minimumSupportedVersion: "0.191.0",
     });
     for (const supportedCapabilities of [
-      ["node.android.v1"],
+      [],
+      ["node.tunnel.v3"],
+      [...body.supportedCapabilities, "node.android.v1"],
       [...body.supportedCapabilities, "node.resources.v1"],
       [...body.supportedCapabilities, "node.team.v1"],
     ]) {
@@ -975,13 +987,39 @@ describe("Native Computer Use session authentication", () => {
       }),
       [200],
     );
-    await accept(
+    const nodeHeaders = {
+      authorization: "Bearer " + node.body.hostCredential,
+    };
+    for (const hostKind of ["android", "desktop"] as const) {
+      await accept(
+        deviceHost().register({
+          headers: nodeHeaders,
+          body: { ...body, hostKind },
+        }),
+        [403],
+      );
+    }
+    const startedNode = await accept(
       deviceHost().register({
-        headers: { authorization: "Bearer " + node.body.hostCredential },
-        body,
+        headers: nodeHeaders,
+        body: runtimeBody({ appVersion: supportedNodeVersion }),
       }),
-      [403],
+      [200],
     );
+    for (const hostKind of ["android", "desktop"] as const) {
+      await accept(
+        deviceHost().state({
+          headers: nodeHeaders,
+          body: {
+            hostId: startedNode.body.hostId,
+            connectionGeneration: startedNode.body.connectionGeneration,
+            ...runtimeBody({ appVersion: supportedNodeVersion }),
+            hostKind,
+          },
+        }),
+        [403],
+      );
+    }
   });
 
   it("preserves phone identity and quota across reconnects until unlink", async () => {
@@ -1100,12 +1138,38 @@ describe("Native Computer Use session authentication", () => {
       devices.delete({ headers, params: { deviceId: hostId } }),
       [204],
     );
-    await accept(v3.register({ headers, body: desktop }), [200]);
-    const rejected = await accept(
-      v3.register({ headers, body: { ...body, appVersion: "0.192.0" } }),
+    const desktopReg = await accept(
+      v3.register({ headers, body: desktop }),
+      [200],
+    );
+    for (const rejected of [
+      await accept(
+        v3.register({ headers, body: { ...body, appVersion: "0.192.0" } }),
+        [403],
+      ),
+      await accept(
+        host.enroll({
+          headers: oauthHeaders,
+          body: { ...desktop, appVersion: supportedNodeVersion },
+        }),
+        [403],
+      ),
+    ]) {
+      expect(rejected.body.error.code).toBe("INVALID_HOST_PROFILE");
+    }
+    const rejectedState = await accept(
+      v3.state({
+        headers,
+        body: {
+          hostId: desktopReg.body.hostId,
+          connectionGeneration: desktopReg.body.connectionGeneration,
+          ...body,
+          appVersion: "0.192.0",
+        },
+      }),
       [403],
     );
-    expect(rejected.body.error.code).toBe("INVALID_HOST_PROFILE");
+    expect(rejectedState.body.error.code).toBe("INVALID_HOST_PROFILE");
   });
 
   it("rejects a phone as a local project folder target even by connection ID", async () => {

@@ -8,7 +8,6 @@ import { mayUseSharedHost$ } from "./remote-sharing";
 import type { RemoteServiceChange } from "@okouai/api-contracts/contracts/remote-devices";
 import { isNodeHostSessionId } from "./computer-use-host-auth.service";
 import {
-  isAndroidHost,
   NODE_SCREEN_CAPABILITY,
   NODE_RESOURCES_CAPABILITY,
   NODE_TUNNEL_V3_CAPABILITY,
@@ -276,6 +275,7 @@ export const changeRemoteService$ = command(
     const [host] = await get(db$)
       .select({
         userId: hosts.userId,
+        hostKind: hosts.hostKind,
         capabilities: hosts.supportedCapabilities,
         sessionId: hosts.sessionId,
         generation: hosts.connectionGeneration,
@@ -293,7 +293,7 @@ export const changeRemoteService$ = command(
       return undefined;
     }
     const node = isNodeHostSessionId(host.sessionId);
-    const mac = !node && !isAndroidHost(host.capabilities);
+    const mac = !node && host.hostKind !== "android";
     const change =
       requested.service === "ios-connection" && mac
         ? { ...requested, service: "mac" as const }

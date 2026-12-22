@@ -6,6 +6,7 @@ import {
   timestamp,
   uuid,
 } from "drizzle-orm/pg-core";
+import type { ComputerUseHostKind } from "@okouai/api-contracts/validators/computer-use";
 import type {
   ComputerUseHostPersonalSkills,
   ComputerUseIrohTransport,
@@ -22,6 +23,10 @@ export function computerUseHostColumns() {
     installationId: uuid("installation_id"),
     // Existing installations and older API versions have no assigned plan slot.
     planSlot: integer("plan_slot"),
+    hostKind: text("host_kind")
+      .$type<ComputerUseHostKind>()
+      .default("desktop")
+      .notNull(),
     displayName: text("display_name").notNull(),
     nameCustomized: boolean("name_customized").default(false).notNull(),
     accessAllowed: boolean("access_allowed").default(false).notNull(),

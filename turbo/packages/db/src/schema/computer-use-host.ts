@@ -1,5 +1,6 @@
 import { sql } from "drizzle-orm";
 import {
+  check,
   index,
   integer,
   pgTable,
@@ -20,6 +21,10 @@ export const computerUseHosts = pgTable(
   },
   (table) => {
     return [
+      check(
+        "computer_use_hosts_host_kind_check",
+        sql`${table.hostKind} IN ('desktop', 'standalone', 'android')`,
+      ),
       uniqueIndex("idx_computer_use_hosts_active_installation")
         .on(table.orgId, table.userId, table.installationId)
         .where(sql`installation_id IS NOT NULL AND revoked_at IS NULL`),

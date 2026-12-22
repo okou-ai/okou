@@ -520,9 +520,19 @@ export const clientContractImportManifest = [
     ],
     bindings: [
       {
+        name: "computerUseHostKindSchema",
+        source: "validators/computer-use",
+        imported: "computerUseHostKindSchema",
+      },
+      {
         name: "computerUseHostStatusSchema",
         source: "validators/computer-use",
         imported: "computerUseHostStatusSchema",
+      },
+      {
+        name: "computerUseSessionHostKindSchema",
+        source: "validators/computer-use",
+        imported: "computerUseSessionHostKindSchema",
       },
     ],
   },

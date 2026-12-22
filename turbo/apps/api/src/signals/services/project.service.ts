@@ -1,12 +1,22 @@
 import { chatThreadMutation } from "@okouai/db/operations/chat-thread-mutation";
 import { computerUseHosts } from "@okouai/db/runtime/computer-use-host";
-import { androidHostCondition } from "./android-node-host";
 import { sharedConnection } from "./remote-audience";
 import { mayUseSharedHost$ } from "./remote-sharing";
 import { db$, rawSqlReadDb$, writeDb$ } from "../external/db";
 import { settle } from "../utils";
 import { command, computed } from "ccstate";
-import { and, asc, eq, gt, isNull, lt, or, sql, type SQL } from "drizzle-orm";
+import {
+  and,
+  asc,
+  eq,
+  gt,
+  isNull,
+  lt,
+  ne,
+  or,
+  sql,
+  type SQL,
+} from "drizzle-orm";
 import { array, boolean, number, object, uuid } from "zod";
 import { randomUUID } from "node:crypto";
 import { chatThreads } from "@okouai/db/schema/chat-thread";
@@ -331,7 +341,7 @@ function projectMutationGates(
             WHERE ${computerUseHosts.id}=${input.connectionId}::uuid
             AND ${computerUseHosts.orgId}=${owner.orgId}
             AND ${computerUseHosts.revokedAt} IS NULL
-            AND NOT (${androidHostCondition()})
+            AND ${ne(computerUseHosts.hostKind, "android")}
             AND ${shared ? sharedConnection(owner) : eq(computerUseHosts.userId, owner.userId)})`
         : sql`true`,
   };

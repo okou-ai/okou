@@ -22,8 +22,8 @@ import {
   computerUseHostAvailability$,
   hostAvailabilityFields,
 } from "./computer-use.service";
+import type { ComputerUseHostKind } from "@okouai/api-contracts/contracts/computer-use";
 import {
-  isAndroidHost,
   NODE_SCREEN_CAPABILITY,
   NODE_RESOURCES_CAPABILITY,
   NODE_TERMINAL_CAPABILITY,
@@ -125,7 +125,7 @@ const sharedDevices$ = command(
           id: host.id,
           displayName: host.displayName,
           sharedWithMe: true,
-          ...sessionFeatures(host.capabilities),
+          ...sessionFeatures(host.capabilities, "standalone"),
           ...(!runActive ? softwareFields(host.appVersion, true, false) : {}),
           ...(!runActive ? browserFeatures(host.capabilities) : {}),
           managed: true,
@@ -156,10 +156,13 @@ const sharedDevices$ = command(
   },
 );
 
-function sessionFeatures(capabilities: readonly string[]) {
+function sessionFeatures(
+  capabilities: readonly string[],
+  hostKind: ComputerUseHostKind,
+) {
   return {
     supportsTunnelV3: supportsTunnelV3(capabilities),
-    serviceSessions: supportsV3ServiceSessions(capabilities),
+    serviceSessions: supportsV3ServiceSessions(capabilities, hostKind),
   };
 }
 
@@ -233,7 +236,7 @@ function softwareFields(
 function directoryDevice(
   row: Pick<
     typeof computerUseHosts.$inferSelect,
-    "id" | "displayName" | "accessAllowed" | "accessExpiresAt"
+    "id" | "displayName" | "accessAllowed" | "accessExpiresAt" | "hostKind"
   > & {
     sessionId: string | null;
     appVersion: string;
@@ -261,7 +264,7 @@ function directoryDevice(
     lastSeenAt: lastSeenAt.toISOString(),
     sshDependencyIds: [],
   };
-  if (isAndroidHost(row.capabilities)) {
+  if (row.hostKind === "android") {
     const services = servicePolicies(
       false,
       saved ?? [],
@@ -271,7 +274,7 @@ function directoryDevice(
     return {
       id: row.id,
       displayName: row.displayName,
-      ...sessionFeatures(row.capabilities),
+      ...sessionFeatures(row.capabilities, row.hostKind),
       ...directoryAccess(services, false),
       connections: [{ ...connection, hostKind: "android" }],
     };
@@ -291,7 +294,7 @@ function directoryDevice(
   return {
     id: row.id,
     displayName: row.displayName,
-    ...sessionFeatures(row.capabilities),
+    ...sessionFeatures(row.capabilities, row.hostKind),
     ...(!runActive ? features : {}),
     ...(includeDetails && includeSoftware
       ? softwareFields(
@@ -319,6 +322,7 @@ function directoryDevice(
 function directoryFields(includeStatus: boolean) {
   return {
     ...connectionFields(),
+    hostKind: computerUseHosts.hostKind,
     lastSeenAt: computerUseHosts.lastSeenAt,
     sessionId: computerUseHosts.sessionId,
     appVersion: computerUseHosts.appVersion,

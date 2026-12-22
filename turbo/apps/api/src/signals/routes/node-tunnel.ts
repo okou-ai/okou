@@ -1,7 +1,6 @@
 import type { NodeAccessVersion } from "../services/node-access-versions";
 import { checkReverification$ } from "../auth/reverification";
-import { and, eq, isNull, sql } from "drizzle-orm";
-import { androidHostCondition } from "../services/android-node-host";
+import { and, eq, isNull, ne, sql } from "drizzle-orm";
 import { computerUseHosts } from "@okouai/db/runtime/computer-use-host";
 import { db$, writeDb$ } from "../external/db";
 import { auditDetailsSql, auditEventSql } from "../services/audit-event-sql";
@@ -307,7 +306,7 @@ const verifiedBridgeNonce$ = computed(async (get) => {
     .where(
       and(
         eq(computerUseHosts.id, bridge.hostId),
-        sql`NOT (${androidHostCondition()})`,
+        ne(computerUseHosts.hostKind, "android"),
         eq(computerUseHosts.orgId, auth.orgId),
         eq(computerUseHosts.userId, auth.userId),
         isNull(computerUseHosts.revokedAt),

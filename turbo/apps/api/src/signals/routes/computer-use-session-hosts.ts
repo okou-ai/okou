@@ -1,7 +1,6 @@
 import { nodeMemberVersions$ } from "../services/node-access-versions";
 import {
   type IrohHostTransport,
-  isAndroidHost,
   NODE_V3_PRESENCE,
   NODE_TUNNEL_V3_CAPABILITY,
 } from "@okouai/api-contracts/contracts/node-tunnel";
@@ -698,7 +697,7 @@ function createSyncSkillsHandler(kind: "personal" | "workspace") {
         signal,
       );
       signal.throwIfAborted();
-      if (!host || isAndroidHost(host.supportedCapabilities)) {
+      if (!host || host.hostKind === "android") {
         return invalidConnection;
       }
       const result = await set(
