@@ -302,6 +302,14 @@ class ConnectorPolicyApprovalStoreTest {
             assertReverted(expired, calendar)
             assertEquals(policy.currentEntry(id), expired)
             assertNull(expired.chosenDuration)
+
+            // Reopen Review while the original inline card is still visible.
+            policy.activate(id, request)
+            policy.chooseAndAssert(id, Dur.Day)
+            runCurrent()
+            assertEquals(Dur.Day, visible.value?.chosenDuration)
+            policy.clearAndAssert(id)
+            policy.deactivate(id)
             assertEquals(1, fixture.firewallReads.size)
             assertEquals(1, fixture.firewallWrites.size)
             assertTrue(continuation.accepted.isEmpty())

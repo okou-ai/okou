@@ -220,7 +220,7 @@ internal constructor(
     }
 
     internal fun selectDuration(id: String, duration: PermissionDuration) {
-        val current = entries.value[id] ?: return
+        val current = currentEntry(id) ?: return
         if (
             current.phase == Phase.Applying ||
                 current.phase == Phase.Reading ||
