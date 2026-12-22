@@ -109,8 +109,9 @@ private struct ElicitationReview: View {
           status
         }
       } else if let approval = state.googleApproval {
-        WorkspaceApprovalCard(form: form, approval: approval, state: state, pending: pending) {
-          choice in
+        WorkspaceApprovalCard(
+          form: form, approval: approval, state: state, pending: pending
+        ) { choice in
           respond(.accept, choice: choice)
         } status: {
           status
