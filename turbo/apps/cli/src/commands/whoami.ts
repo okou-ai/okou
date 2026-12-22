@@ -101,9 +101,7 @@ async function printWorkspace(): Promise<void> {
   try {
     const org = await getOrg();
     console.log(`Workspace:  ${org.name}`);
-    if (org.tier) {
-      console.log(`Tier:       ${org.tier}`);
-    }
+    console.log(`Tier:       ${org.tier}`);
   } catch {
     // Silently skip — workspace info is supplementary
   }

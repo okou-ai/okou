@@ -96,9 +96,11 @@ final class GeneratedBindingsTests: XCTestCase {
     XCTAssertNil(user.orgId)
     XCTAssertNil(user.sessionId)
     let workspace = try decode(
-      CurrentOrganization.self, #"{"id":"org_1","name":"Okou","role":"owner"}"#)
+      CurrentOrganization.self,
+      #"{"id":"org_1","name":"Okou","role":"owner","tier":"pro","computerLimit":5}"#)
     XCTAssertEqual(workspace.role, CurrentOrganization.Role(rawValue: "owner"))
-    XCTAssertNil(workspace.tier)
+    XCTAssertEqual(workspace.tier, "pro")
+    XCTAssertEqual(workspace.computerLimit, 5)
     let switches = try decode(
       FeatureSwitches.self, #"{"switches":{},"effectiveSwitches":{"_debug":true}}"#)
     XCTAssertEqual(switches.effectiveSwitches["_debug"], true)

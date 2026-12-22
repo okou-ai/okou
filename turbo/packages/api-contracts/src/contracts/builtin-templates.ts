@@ -91,10 +91,7 @@ export const builtinTemplatesResponseSchema = object({
   illustrations: array(builtinIllustrationTemplateItemSchema),
   posters: array(builtinIllustrationTemplateItemSchema),
   technicalImages: array(builtinIllustrationTemplateItemSchema),
-  // Additive rollout field; require after pre-change APIs and 300s caches drain.
-  productMaterialImages: array(
-    builtinIllustrationTemplateItemSchema,
-  ).optional(),
+  productMaterialImages: array(builtinIllustrationTemplateItemSchema),
   websites: array(builtinWebsiteTemplateItemSchema),
   workflows: array(builtinWorkflowTemplateItemSchema),
 });

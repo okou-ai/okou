@@ -65,8 +65,7 @@ export function createBuiltinTemplateCatalog(
     illustrations: response.illustrations,
     posters: response.posters,
     technicalImages: response.technicalImages,
-    // Remove the default once pre-product-material catalogs have drained from the API, rollback targets and client caches.
-    productMaterialImages: response.productMaterialImages ?? [],
+    productMaterialImages: response.productMaterialImages,
     websites: response.websites,
     workflows: response.workflows,
     findPresentationByTemplateId(templateId) {

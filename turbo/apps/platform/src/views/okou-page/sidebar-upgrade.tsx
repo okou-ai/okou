@@ -109,7 +109,7 @@ export function SidebarUpgradeCard({
   const org = orgLoadable.state === "hasData" ? orgLoadable.data : null;
   const openBillingPlansDialog = useSet(openSettingsBillingPlansDialog$);
 
-  if (org?.role !== "admin" || !org.tier) {
+  if (org?.role !== "admin") {
     return null;
   }
   const next = nextTierInfo(org.tier);

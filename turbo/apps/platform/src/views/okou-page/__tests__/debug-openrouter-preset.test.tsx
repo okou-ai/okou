@@ -10,7 +10,7 @@ const context = testContext();
 async function openDebug(role: "member" | "admin") {
   const org = { id: "org_test", name: "Debug workshop" };
   context.mocks.api(orgContract.get, ({ respond }) => {
-    return respond(200, { ...org, role });
+    return respond(200, { ...org, role, tier: "pro", computerLimit: 5 });
   });
   await setupPage({
     context,
