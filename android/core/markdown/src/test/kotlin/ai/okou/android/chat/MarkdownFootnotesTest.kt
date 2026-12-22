@@ -176,9 +176,16 @@ class MarkdownFootnotesTest {
 
     @Test
     fun linkDefinitionsDoNotKeepEmptyContainersOrNotesAlive() {
-        for (prefix in
-            listOf("- [site]: https://example.org\n  ", "> [site]: https://example.org\n> ")) {
-            val source = "Read[^a] and [site]\n\n" + prefix + "[^a]: Detail"
+        val site = "[site]: https://example.org"
+        val note = "[^a]: Detail"
+        for (definitions in
+            listOf(
+                "- $site\n  $note",
+                "> $site\n> $note",
+                "> - $note\n> - $site",
+                "> - $site\n> - $note",
+            )) {
+            val source = "Read[^a] and [site]\n\n$definitions"
             assertEquals(
                 "Read[1] and site (https://example.org)\n\n────────\n1. Detail",
                 parseHistoryMarkdownDocument(source).markdownForCopy(MarkdownCopyHooks("Image")),
@@ -360,6 +367,15 @@ class MarkdownFootnotesTest {
         assertEquals(
             "3/1/0",
             parseSearchMarkdown(source).workspaceSearchReadingBlock(index until index + 4)?.first,
+        )
+
+        val siblings = "Read[^a]\n\n- [^a]: Detail\n-\n- [site]: https://example.org\n- Last"
+        val list = markdownBlocks(siblings)[1] as MarkdownBlock.ListItems
+        assertEquals(listOf("•", "•"), list.items.map { it.marker })
+        val last = siblings.indexOf("Last")
+        assertEquals(
+            "1/1/0",
+            parseSearchMarkdown(siblings).workspaceSearchReadingBlock(last until last + 4)?.first,
         )
     }
 

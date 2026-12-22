@@ -11,6 +11,7 @@ import org.commonmark.node.BlockQuote
 import org.commonmark.node.CustomBlock
 import org.commonmark.node.CustomNode
 import org.commonmark.node.DefinitionMap
+import org.commonmark.node.Document
 import org.commonmark.node.Image
 import org.commonmark.node.Link
 import org.commonmark.node.LinkReferenceDefinition
@@ -164,12 +165,11 @@ internal class FootnoteInlineParser(private val context: InlineParserContext) : 
     }
 }
 
-// A link definition supplies a destination but contributes no visible content.
+// A note containing only empty lists or quotes has nothing to display.
 private fun Node.hasReadableBlocks(): Boolean =
     generateSequence(firstChild) { it.next }
         .any {
             when (it) {
-                is LinkReferenceDefinition -> false
                 is BlockQuote,
                 is ListBlock,
                 is ListItem -> it.hasReadableBlocks()
@@ -182,13 +182,9 @@ private fun Node.detachDefinition() {
     while (true) {
         val parent = root.parent
         root.unlink()
-        when (parent) {
-            // Other list items, including deliberately empty ones, keep their markers.
-            is ListBlock -> if (parent.firstChild != null) return
-            is BlockQuote,
-            is ListItem -> if (parent.hasReadableBlocks()) return
-            else -> return
-        }
+        if (parent !is ListBlock && parent !is BlockQuote && parent !is ListItem) return
+        // Only remove wrappers emptied by this definition. Keep authored empty siblings.
+        if (parent.firstChild != null) return
         root = parent
     }
 }
@@ -199,11 +195,9 @@ internal fun Node.resolveFootnotes() {
     accept(
         object : AbstractVisitor() {
             override fun visit(node: LinkReferenceDefinition) {
-                // Links already have their destinations. Don't move invisible definitions
-                // or the wrappers they empty into the note's rendered block list.
-                if (generateSequence(node.parent) { it.parent }.any { it is FootnoteDefinition }) {
-                    node.detachDefinition()
-                }
+                // Links already have their destinations. Drop nested declarations in both
+                // the body and the notes, keeping top-level block indices stable.
+                if (node.parent !is Document) node.detachDefinition()
             }
 
             override fun visit(node: CustomBlock) {
