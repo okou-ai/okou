@@ -1,3 +1,4 @@
+import { discardRetiredTaskLink$ } from "../prompt-page/retired-task-link.ts";
 import { OnboardingCapabilitiesPage } from "../../views/onboarding-sources-first/onboarding-capabilities-page.tsx";
 import { startOnboardingCapabilitiesDiscovery$ } from "./onboarding-capabilities.ts";
 import { command, type Command } from "ccstate";
@@ -70,17 +71,6 @@ interface SourcesFirstPageConfig {
   readonly enter?: Command<Promise<void>, [AbortSignal]>;
 }
 
-/** Preserve a hash handoff's task for every member; legacy prompt links keep their admin-only flow. */
-function hasPromptHandoff(
-  searchParams: URLSearchParams,
-  status: { readonly isAdmin: boolean },
-): boolean {
-  return (
-    Boolean(searchParams.get("handoff")) ||
-    (Boolean(searchParams.get("prompt")?.trim()) && status.isAdmin)
-  );
-}
-
 /** Preserve the prefilled task as the visitor moves between onboarding steps. */
 const redirectTo$ = command(({ get, set }, path: RoutePath) => {
   set(detachedNavigateTo$, path, {
@@ -93,6 +83,7 @@ function createSourcesFirstPageSetup(
   config: SourcesFirstPageConfig,
 ): Command<Promise<void>, [AbortSignal]> {
   return command(async ({ get, set }, signal: AbortSignal) => {
+    set(discardRetiredTaskLink$);
     const status = await get(onboardingStatus$);
     signal.throwIfAborted();
     let resumeStep: SourcesFirstStep | null = null;
@@ -114,7 +105,7 @@ function createSourcesFirstPageSetup(
     if (await set(trySkipOnboarding$, signal)) {
       return;
     }
-    if (hasPromptHandoff(get(searchParams$), status)) {
+    if (status.isAdmin && get(searchParams$).get("prompt")?.trim()) {
       // A later step opened with a prompt, for example a shared
       // `/onboarding/sources?prompt=…`: the entry hands it to the prompt page.
       set(redirectTo$, ROUTES.onboarding);
@@ -202,10 +193,11 @@ export const setupOnboardingEntryPage$ = command(
       await set(setupOnboardingPrefillPage$, signal);
       return;
     }
-    if (searchParams.get("handoff") || searchParams.get("prompt")?.trim()) {
+    set(discardRetiredTaskLink$);
+    if (get(searchParams$).get("prompt")?.trim()) {
       const status = await get(onboardingStatus$);
       signal.throwIfAborted();
-      if (hasPromptHandoff(searchParams, status)) {
+      if (status.isAdmin) {
         await set(setupOnboardingPromptPage$, signal);
         return;
       }

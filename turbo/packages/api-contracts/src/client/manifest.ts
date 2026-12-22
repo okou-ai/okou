@@ -530,10 +530,6 @@ export const clientDescriptorManifest = [
     contracts: ["mailContract"],
   },
   {
-    module: "marketing-handoffs",
-    contracts: ["marketingHandoffsContract"],
-  },
-  {
     module: "mcp-chat-search",
     contracts: ["mcpProjectChatSearchContract"],
   },

@@ -21,7 +21,7 @@ import {
   s3ObjectHead$,
 } from "../external/s3";
 import type { RouteEntry } from "../route-entry";
-import { importMarketingFiles$ } from "../services/marketing-handoff.service";
+import { importPrefillFiles$ } from "../services/marketing-handoff.service";
 import { rejectSuspendedOrg$ } from "../services/org-suspension.service";
 import { safeJsonParse, settle } from "../utils";
 
@@ -45,7 +45,6 @@ const readPrefill$ = command(
     }
     if (
       [
-        env("R2_MARKETING_HANDOFF_BUCKET_NAME"),
         env("R2_PRIVATE_ARTIFACTS_BUCKET_NAME"),
         env("R2_USER_ARTIFACTS_BUCKET_NAME"),
         env("R2_STATIC_BUCKET_NAME"),
@@ -167,10 +166,10 @@ const importFiles$ = command(async ({ get, set }, signal: AbortSignal) => {
     files.push(entry);
   }
   const imported = await set(
-    importMarketingFiles$,
+    importPrefillFiles$,
     {
       bucket: result.bucket,
-      hash: id.toLowerCase(),
+      prefillId: id.toLowerCase(),
       intentId,
       files,
       orgId,

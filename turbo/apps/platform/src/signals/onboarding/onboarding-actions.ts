@@ -1,9 +1,3 @@
-import {
-  loadMarketingHandoff$,
-  legacyPrompt$,
-  importSelectedLegacyPromptFiles$,
-  finishLegacyPrompt$,
-} from "../prompt-page/marketing-handoff.ts";
 import { modelsV2Contract } from "@okouai/api-contracts/client/models";
 import { onboardingCompleteContract } from "@okouai/api-contracts/client/onboarding";
 import { orgContract } from "@okouai/api-contracts/client/org-routes";
@@ -64,7 +58,7 @@ import {
   onboardingOutputSuffix,
   type StartingPromptOutput,
 } from "./onboarding-output-format.ts";
-import { MARKETING_HANDOFF_PROMPT_MAX_CHARS } from "@okouai/api-contracts/validators/marketing-handoffs";
+import { PREFILL_PROMPT_MAX_CHARS } from "@okouai/api-contracts/validators/prefill-limits";
 
 const ONBOARDING_TRANSIENT_PARAMS = [
   "choice",
@@ -126,8 +120,7 @@ export const completeOnboarding$ = command(
 
 export const continueToPromptOrHome$ = command(
   ({ set }, searchParams: URLSearchParams) => {
-    const prompt =
-      searchParams.get("handoff") || searchParams.get("prompt")?.trim();
+    const prompt = searchParams.get("prompt")?.trim();
     set(detachedNavigateTo$, prompt ? ROUTES.prompt : ROUTES.home, {
       searchParams: prompt
         ? promptHandoffParams(searchParams)
@@ -194,7 +187,6 @@ export const skipPreviewOnboarding$ = command(
 const restoreOnboardingRequestDraft$ = command(
   async (
     { get, set },
-    hash: string | null,
     files: readonly OnboardingFile[],
     signal: AbortSignal,
   ) => {
@@ -205,38 +197,8 @@ const restoreOnboardingRequestDraft$ = command(
         throw new DOMException("Session changed", "AbortError");
       }
     };
-    const handoff = hash
-      ? (get(legacyPrompt$) ?? (await set(loadMarketingHandoff$, signal)))
-      : null;
     checkOwner();
-    if (hash && !handoff) {
-      throw new Error("Marketing handoff has not been loaded");
-    }
     const attachments: PersistedAttachment[] = [];
-    const selected = files.filter((file) => {
-      return "hash" in file;
-    });
-    if (handoff && selected.length > 0) {
-      const indices = handoff.manifest.files.flatMap((original, index) => {
-        return selected.some((file) => {
-          return (
-            file.hash === original.hash && file.filename === original.filename
-          );
-        })
-          ? [index]
-          : [];
-      });
-      const imported = await set(
-        importSelectedLegacyPromptFiles$,
-        indices,
-        signal,
-      );
-      checkOwner();
-      if (imported.length !== selected.length) {
-        throw new Error("The handoff attachments could not be restored");
-      }
-      attachments.push(...imported);
-    }
     attachments.push(
       ...files.filter((file) => {
         return "id" in file;
@@ -253,7 +215,7 @@ const restoreOnboardingRequestDraft$ = command(
         }),
       );
     }
-    return { draft, attachments, handoff };
+    return { draft, attachments };
   },
 );
 
@@ -297,7 +259,7 @@ const runOnboardingRequest$ = command(
     const prompt = request + outputs.map(onboardingOutputSuffix).join("");
     // Guard the command as well as the controls, before resolving, saving or
     // completing anything. Output instructions count toward the wire limit.
-    if (prompt.length > MARKETING_HANDOFF_PROMPT_MAX_CHARS) {
+    if (prompt.length > PREFILL_PROMPT_MAX_CHARS) {
       throw new Error(
         i18n.t(($) => {
           return $.onboarding.sourcesFirst.prompt.tooLong;
@@ -309,11 +271,8 @@ const runOnboardingRequest$ = command(
     }
     const searchParams = get(searchParams$);
     const handoffParams = promptHandoffParams(searchParams);
-    const files =
-      searchParams.has("handoff") || searchParams.has("prompt")
-        ? get(onboardingDraft$).files
-        : [];
-    if (!searchParams.get("handoff") && files.length === 0) {
+    const files = searchParams.has("prompt") ? get(onboardingDraft$).files : [];
+    if (files.length === 0) {
       handoffParams.set("prompt", prompt);
       if (template) {
         handoffParams.set("template", template);
@@ -335,9 +294,8 @@ const runOnboardingRequest$ = command(
         throw new DOMException("Session changed", "AbortError");
       }
     };
-    const { draft, attachments, handoff } = await set(
+    const { draft, attachments } = await set(
       restoreOnboardingRequestDraft$,
-      searchParams.get("handoff"),
       files,
       signal,
     );
@@ -348,14 +306,14 @@ const runOnboardingRequest$ = command(
       signal,
     );
     checkOwner();
-    const model = handoff?.manifest.options.model ?? searchParams.get("model");
+    const model = searchParams.get("model");
     if (!template || resolvedTemplate) {
       await set(validateOnboardingModel$, model, signal);
       checkOwner();
     }
     await set(completeOnboarding$, signal);
     checkOwner();
-    for (const key of ["prompt", "handoff", "model", "template", "connector"]) {
+    for (const key of ["prompt", "model", "template", "connector"]) {
       handoffParams.delete(key);
     }
     if (template && !resolvedTemplate) {
@@ -394,13 +352,6 @@ const runOnboardingRequest$ = command(
         generationTemplate: resolvedTemplate?.template,
         generationTemplateTitleSnapshot: resolvedTemplate?.titleSnapshot,
         routeSearchParams: handoffParams,
-        ...(handoff
-          ? {
-              onOptimisticSend: () => {
-                return set(finishLegacyPrompt$, handoff);
-              },
-            }
-          : {}),
       },
       get(rootSignal$),
     );
@@ -502,9 +453,7 @@ export const runPromptOnboarding$ = command(
     }
     const { prompt } = get(onboardingDraft$);
     const output = get(onboardingPromptOutputs$);
-    const template = get(searchParams$).get("handoff")
-      ? (get(legacyPrompt$)?.manifest.options.template ?? null)
-      : get(searchParams$).get("template")?.trim() || null;
+    const template = get(searchParams$).get("template")?.trim() || null;
     await set(runOnboardingRequest$, prompt, template, output, signal);
   },
 );
