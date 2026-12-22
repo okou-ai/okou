@@ -2,9 +2,9 @@
 // Keep the extension and browser real. Substitute only the Desktop native port
 // in a temporary extension copy and serve synthetic documents on loopback.
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { once } from "node:events";
-import { cp, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -231,8 +231,8 @@ test(
     t.after(() => server.close());
     const base = "http://127.0.0.1:" + server.address().port;
     const dir = join(root, "extension");
-    await cp(new URL("../ChromeExtension/", import.meta.url), dir, {
-      recursive: true,
+    execFileSync("python3", ["scripts/build.py", "--unpacked", dir], {
+      cwd: new URL("../", import.meta.url),
     });
     await writeFile(
       join(dir, "test-host.js"),
@@ -242,11 +242,7 @@ test(
       join(dir, "entry.js"),
       'import "./test-host.js";import "./worker.js";',
     );
-    const manifest = (
-      await import("../ChromeExtension/manifest.json", {
-        with: { type: "json" },
-      })
-    ).default;
+    const manifest = JSON.parse(await readFile(join(dir, "manifest.json")));
     manifest.background.service_worker = "entry.js";
     await writeFile(join(dir, "manifest.json"), JSON.stringify(manifest));
     const bin =
