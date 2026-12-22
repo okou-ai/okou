@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.37.0](https://github.com/okou-ai/okou/compare/runner-supervisor-v0.36.4...runner-supervisor-v0.37.0) (2026-12-22)
+
+
+### Features
+
+* **runner:** stage sessions on home eviction and upload asynchronously ([#58075](https://github.com/okou-ai/okou/issues/58075)) ([85d4f8e](https://github.com/okou-ai/okou/commit/85d4f8e115b47114932850e4ea211bda32da9349))
+
 ## [0.36.4](https://github.com/okou-ai/okou/compare/runner-supervisor-v0.36.3...runner-supervisor-v0.36.4) (2026-12-22)
 
 
