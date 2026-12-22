@@ -3,7 +3,7 @@ import { synchronizeUserPushBadge$ } from "../services/push-notifications.servic
 import { organizationAuthContext$ } from "../auth/auth-context";
 import { writeDb$ } from "../external/db";
 import { chatThreadOrganizationPredicate } from "../services/chat-thread-organization.service";
-import { waitUntil } from "../context/wait-until";
+import { requestIO } from "../context/wait-until";
 import { command } from "ccstate";
 import { and, eq, sql } from "drizzle-orm";
 import { chatThreadMarkUnreadContract } from "@okouai/api-contracts/contracts/chat-threads";
@@ -37,8 +37,7 @@ const markUnreadInner$ = command(async ({ get, set }, signal: AbortSignal) => {
   if (!rowCount) {
     return notFound("Chat thread not found");
   }
-  waitUntil(
-    "sync_push_badge",
+  requestIO().hint(
     set(synchronizeUserPushBadge$, auth.userId, new AbortController().signal),
   );
   await set(

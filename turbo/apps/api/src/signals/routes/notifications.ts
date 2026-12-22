@@ -4,7 +4,6 @@ import { resourceUnavailable } from "../../lib/error";
 import { organizationAuthContext$ } from "../auth/auth-context";
 import { authRoute } from "../auth/auth-route";
 import { bodyResultOf, pathParamsOf } from "../context/request";
-import { waitUntil } from "../context/wait-until";
 import type { RouteEntry } from "../route-entry";
 import { sendEmail$ } from "../services/email-common.service";
 import {
@@ -32,7 +31,7 @@ const mail$ = command(async ({ get, set }, signal: AbortSignal) => {
   );
   signal.throwIfAborted();
   if (outbound) {
-    waitUntil("send_notification_email", set(sendEmail$, outbound, signal));
+    await set(sendEmail$, outbound, signal);
   }
   return response;
 });

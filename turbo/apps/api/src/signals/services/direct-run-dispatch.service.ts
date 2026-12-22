@@ -16,7 +16,7 @@ import { API_INVOCATION_MAX_DURATION_SECONDS } from "../../lib/invocation-budget
 import { monotonicNow, now, nowDate } from "../../lib/time";
 import { bindNodeAssignment } from "../auth/tokens";
 import { apiStartTime$ } from "../context/hono";
-import { waitUntil } from "../context/wait-until";
+import { requestIO } from "../context/wait-until";
 import {
   gzipRunnerDispatchBody,
   postRunnerDispatch,
@@ -295,7 +295,7 @@ function startPreCommitOffer(
         settled = encoded;
         return encoded;
       })();
-      waitUntil("encode_dispatch_body", wire);
+      requestIO().prefetch(wire);
       return {
         target,
         isFirstRun: args.optimisticIsFirstRun,
@@ -316,7 +316,7 @@ function startPreCommitOffer(
     });
     return outcome.ok ? outcome.value : null;
   })();
-  waitUntil("prepare_direct_dispatch", prepared);
+  requestIO().prefetch(prepared);
   return { prepared };
 }
 
@@ -833,8 +833,7 @@ function firstOwnerSnapshotScheduler({ contextSnapshot }: PreparedRunDelivery) {
       return;
     }
     pendingRecordedAt = undefined;
-    waitUntil(
-      "record_run_context_snapshot",
+    requestIO().telemetry(
       (async () => {
         // Let the transport advance before building the diagnostic payload.
         await setImmediate();

@@ -28,8 +28,7 @@ import {
   readWallet$,
   type WalletOwner,
 } from "../services/link-wallet.service";
-import { settle, tapError } from "../utils";
-import { waitUntil } from "../context/wait-until";
+import { bestEffort, settle, tapError } from "../utils";
 import { logger } from "../../lib/log";
 import { startLinkApprovalWorkflow } from "../services/link-approval-config.service";
 import type { LinkWalletReadRequest } from "../external/link-wallet-client";
@@ -241,8 +240,7 @@ const createSpend$ = walletRoute(
         spend.autoContinue &&
         ["wait_for_user", "retrieve_credentials"].includes(spend.nextAction)
       ) {
-        waitUntil(
-          "start_link_approval_workflow",
+        await bestEffort(
           tapError(
             startLinkApprovalWorkflow(
               {

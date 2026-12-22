@@ -1,4 +1,4 @@
-import { settle, tapError } from "../utils";
+import { bestEffort, settle, tapError } from "../utils";
 import { isUniqueViolation } from "../../lib/pg-errors";
 import { randomUUID } from "node:crypto";
 import { command } from "ccstate";
@@ -12,7 +12,6 @@ import {
 import { organizationAuthContext$ } from "../auth/auth-context";
 import { authRoute } from "../auth/auth-route";
 import { bodyResultOf, queryOf } from "../context/request";
-import { waitUntil } from "../context/wait-until";
 import { writeDb$ } from "../external/db";
 import {
   createWechatQr,
@@ -68,8 +67,7 @@ const activateWechatConnection$ = command(
   ) => {
     await startWechatPoller(connectionId, generation, signal);
     // The binding succeeds independently of this one best-effort delivery.
-    waitUntil(
-      "send_wechat_welcome",
+    await bestEffort(
       tapError(
         set(sendWechatWelcome$, connectionId, generation, signal),
         (error) => {

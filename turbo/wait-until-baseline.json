@@ -1,79 +1,15 @@
 {
   "version": 1,
   "sites": {
-    "src/app-factory-core.ts": [
-      "createAppWithRoutes | flush_logs | 24aacfaed1b2a97e"
-    ],
-    "src/signals/auth/auth-context.ts": [
-      "cliAuth$ | update_cli_token_last_used | 3105557fd67e8fe5"
-    ],
     "src/signals/context/wait-until.ts": [
       "registerWaitUntil | waitUntil | 973784fe932068e8"
     ],
-    "src/signals/external/axiom.ts": [
-      "ingestToAxiom | write_private_snapshots | f2e9d3eb04ded11c"
-    ],
-    "src/signals/external/realtime.ts": [
-      "publishChannelEventSafely$ | publish_realtime_event | a828ab9e221503c4",
-      "scheduleSignal$ | publish_realtime_signal | 0ab054fba878d2c5",
-      "publishOrgSignalSafely$ | publish_org_signal | 6aaa7af1fbf7f0c5"
-    ],
-    "src/signals/external/sandbox-op-log.ts": [
-      "recordOperationTimings | record_sandbox_operation | 70cb0579dccd18ab"
-    ],
-    "src/signals/routes/artifact-access.ts": [
-      "addShare$ | send_artifact_access_email | fcad63b36af47da9",
-      "addShare$ | send_artifact_invitation | bbd74f47c7c4f2fd"
-    ],
-    "src/signals/routes/chat-events.ts": [
-      "sendValidatedChatEvent$ | read_chat_suggestion | 99d5bce6847b381f"
-    ],
-    "src/signals/routes/chat-response-feedback.ts": [
-      "upsert$ | capture_chat_downvote | a13d16b9dc05e05c"
-    ],
-    "src/signals/routes/chat-threads-archive-and-mute.ts": [
-      "chatThreadArchiveAndMuteRoutes/update$ | sync_push_badge | f73bafc7430d9a92"
-    ],
     "src/signals/routes/chat-threads-delete.ts": [
-      "deleteAndCleanUp$ | sync_push_badge | 7bc1e9909b8b6820",
       "deleteAndCleanUp$ | dispatch_cancel_side_effects | db3e81461f3665c5",
       "deleteInner$ | delete_thread_and_clean_up | 46ddf071609ee497"
     ],
-    "src/signals/routes/chat-threads-mark-all-read.ts": [
-      "markAllReadInner$ | sync_push_badge | f73bafc7430d9a92"
-    ],
-    "src/signals/routes/chat-threads-mark-read.ts": [
-      "markReadInner$ | sync_push_badge | f73bafc7430d9a92"
-    ],
-    "src/signals/routes/chat-threads-mark-unread.ts": [
-      "markUnreadInner$ | sync_push_badge | 9eeebec52996fe99"
-    ],
-    "src/signals/routes/feishu-oauth.ts": [
-      "finishFeishuOAuthConnection$ | notify_feishu_connect | dc21c38cdeb78d6b"
-    ],
     "src/signals/routes/integrations-agentphone.ts": [
       "webhook$ | handle_agentphone_message | 0bc83583084f4fe3"
-    ],
-    "src/signals/routes/integrations-email-session.ts": [
-      "switchWorkspace$ | send_session_confirmation | cbe9f3473f2efa1f",
-      "logout$ | send_session_confirmation | cbe9f3473f2efa1f"
-    ],
-    "src/signals/routes/integrations-email-upload-complete.ts": [
-      "complete$ | send_upload_confirmation | 22b59d37610253b2"
-    ],
-    "src/signals/routes/integrations-heartbeat.ts": [
-      "refreshIntegrationHeartbeat$ | send_telegram_typing | 35d742c5d9ba405b",
-      "refreshIntegrationHeartbeat$ | send_agentphone_typing | c778ffbd834b1ae6",
-      "refreshIntegrationHeartbeat$ | reconcile_wechat_typing | 5a249bd30b6dd9d0"
-    ],
-    "src/signals/routes/integrations-telegram-link.ts": [
-      "completeTelegramConnection | send_telegram_welcome | 31d8fdcc4a698da0"
-    ],
-    "src/signals/routes/integrations-wechat.ts": [
-      "activateWechatConnection$ | send_wechat_welcome | e6d197d6a5dc55d8"
-    ],
-    "src/signals/routes/notifications.ts": [
-      "mail$ | send_notification_email | 3ffa1f0e12d7b402"
     ],
     "src/signals/routes/onboarding-recommendations.ts": [
       "start$ | execute_onboarding_recommendations | b64d93385c6e120d"
@@ -86,27 +22,11 @@
       "handleTeamsBot$ | dispatch_teams_message | e2e38d9c223046ce",
       "handleTeamsBot$ | send_teams_install_welcome | 668405571ecb11d0"
     ],
-    "src/signals/routes/teams-oauth.ts": [
-      "completeTeamsWorkspaceIdentity$ | notify_teams_connect | 46f98e1aa5d618f1"
-    ],
-    "src/signals/routes/uploads-complete.ts": [
-      "completeInner$ | artifact_upload_format | 3e60994d85df8cef"
-    ],
-    "src/signals/routes/uploads-multipart.ts": [
-      "completeMultipartInner$ | artifact_upload_format | 5f2f1c3db4ced6d8"
-    ],
-    "src/signals/routes/wallet.ts": [
-      "createSpend$ | start_link_approval_workflow | 5216694ead35472c"
-    ],
     "src/signals/routes/webhooks-agent-complete.ts": [
       "completeAgentRunRoute$ | complete_run | bd68e4007a78f330",
       "dispatchCompletion$ | dispatch_complete_side_effects | d96087bd34806241",
       "dispatchCompletion$ | warm_memory_peers | 1f12ca1f28ca5b9c",
-      "dispatchCompletion$ | dispatch_complete_side_effects | c896c9359b3eb7b0",
-      "activityRoute$ | update_run_activity | cdd6c57d554dfe78"
-    ],
-    "src/signals/routes/webhooks-agent-health-usage.ts": [
-      "heartbeat$ | steer_run_time_budget | 039049879b458e81"
+      "dispatchCompletion$ | dispatch_complete_side_effects | c896c9359b3eb7b0"
     ],
     "src/signals/routes/webhooks-clerk.ts": [
       "enqueueWelcomeThreadDelivery | deliver_welcome_thread | 68738f136623fc8e",
@@ -117,35 +37,10 @@
       "postGithubInstallationWebhook$ | handle_github_installation | b6de6aabd3a60f99",
       "postGithubWebhook$ | dispatch_github_automations | 2b3574a865832ccf"
     ],
-    "src/signals/routes/workflows.ts": [
-      "prepareAndCreateWorkflow$ | publish_skill_import | 1f296d0ca3ee826b"
-    ],
-    "src/signals/services/active-input-delivery.service.ts": [
-      "declareSteeredInput$/consumed | capture_template_usage | 792bb00d94716e09"
-    ],
-    "src/signals/services/agent-run-context.signals.ts": [
-      "preloadAgentRunContext$ | read_model_facts | 5c61220647113a2f",
-      "preloadAgentRunContext$ | waitUntil | 818c1116e0950f43"
-    ],
-    "src/signals/services/agentphone.service.ts": [
-      "handleAgentPhoneMessage$ | send_agentphone_typing | cd6fd0928f15b2b9"
-    ],
     "src/signals/services/chat-events.command.ts": [
       "publishEnqueuedNormalSend$ | notify_pending_input | 11772aefb8646914",
-      "startNormalSendAttachmentPreparation$ | authorize_chat_send | 500207a2ae809504",
-      "startNormalSendAttachmentPreparation$ | read_attachment_records | 58c5b2decb4a6eba",
-      "startNormalSendAttachmentPreparation$ | cleanup_attachment_read | 44f77c8895bdf571",
-      "startNormalSendReads$ | read_model_facts | e71ab90d23b62ade",
-      "startNormalSendReads$ | read_member_metadata | 71a67844649196d8",
-      "startNormalSendReads$ | read_chat_run_source | 08717b3dee6ac7a3",
-      "prepareNormalSendContext$ | read_models | 52e23ce4a09a690e",
       "publishPreparedNormalSend$ | publish_enqueued_chat | a6a09b2706f0f344",
       "handleInterruptSend$ | dispatch_cancel_side_effects | 4cd69b7df2ebfcf3"
-    ],
-    "src/signals/services/direct-run-dispatch.service.ts": [
-      "startPreCommitOffer/prepared/outcome | encode_dispatch_body | 4b1c88ac7f5fe9ad",
-      "startPreCommitOffer | prepare_direct_dispatch | d0ff936e89c062d2",
-      "firstOwnerSnapshotScheduler/schedule | record_run_context_snapshot | 762cbdc97d34be2a"
     ],
     "src/signals/services/discord-gateway.service.ts": [
       "handleDiscordMessage$ | send_discord_admission_notice | c841bdf20f16886d",
@@ -154,12 +49,6 @@
     "src/signals/services/discord-interactions.service.ts": [
       "handleDiscordInteractions$ | edit_discord_interaction | 8171e4eee49f2d4e",
       "handleDiscordInteractions$ | finish_discord_interaction | fff5a09fb7beda1d"
-    ],
-    "src/signals/services/discord-run-typing.service.ts": [
-      "scheduleTyping | send_discord_typing | 91abe953251609c1"
-    ],
-    "src/signals/services/email-channel-delivery.service.ts": [
-      "sendEmailText$ | send_channel_email | cbf7935db3d29f24"
     ],
     "src/signals/services/email-channel.service.ts": [
       "processEmailChannelMessage$ | pick_enqueued_thread | 0ebe739d52c16aba",
@@ -179,33 +68,14 @@
       "saveAndContinueIntegrationModelChoice$ | continue_integration_recovery | a7cdcbb5f43e8cf2"
     ],
     "src/signals/services/internal-chat-run-callback.service.ts": [
-      "deliverQueuedAdmissionFailureToChannel$ | reconcile_wechat_typing | 01b8c2db0c3471c6",
       "recordQueuedPromptRunLaunch$ | generate_thread_title | c4b148a7310f631a",
       "recordQueuedPromptRunLaunch$ | estimate_launched_run | 7e2d4999ad673e26",
-      "recordQueuedPromptRunLaunch$ | reconcile_wechat_typing | 9bd69881ced19a81",
-      "prepareCompletedTerminalChatCallbackWork$ | record_last_event_to_complete | 27f1ece5f527adf5",
       "finishTerminalChatCallbackAfterProjection$ | clear_integration_status | ffffb0aa0c856790",
       "finishTerminalChatCallbackAfterProjection$ | push_run_notification | 62c512843cc3eb36"
     ],
     "src/signals/services/pick-chat-run.service.ts": [
-      "awaitPendingAdmission | read_memory | 99a4db3071910a57",
-      "awaitPendingAdmission | read_network_policy_inputs | 1550b1933dc41070",
-      "awaitPendingAdmission | prepare_early_dispatch | dc6709b9e6d498fd",
       "createPickObjects/scheduleThreadPick$ | pick_chat_run | be557c85981ab898",
-      "createPickObjects/deliverPickedRun$ | publish_direct_run_cache | ab3e3fbdd7e8e4fd",
-      "createPickObjects/pick$ | read_input_resources | d4d5005ab594eac8",
-      "createPickObjects/pick$ | read_bundle_urls | b804309cf589f01f",
-      "createPickObjects/pick$ | read_memory_archive | 6a0d0b27fed52e24",
-      "createPickObjects/pick$ | read_candidate_snapshot | ac8c00838dfef7a9",
       "scheduleReleasedSlotPicks$ | pick_queued_threads | b61d4f5e6925b665"
-    ],
-    "src/signals/services/run-context-snapshot.service.ts": [
-      "recordRunCompletionSnapshots | record_completion_snapshot | 7f344b3aab729b32"
-    ],
-    "src/signals/services/slack-connector-oauth.service.ts": [
-      "finishSlackAccountConnection$ | notify_slack_account_connected | 1657b035b4684e71",
-      "finishSlackAccountConnection$ | notify_slack_connect | cba52879acaba213",
-      "finishSlackConnectorOAuth$ | notify_slack_installation | e8ba434e2e37cfe5"
     ],
     "src/signals/services/slack-model-recovery.service.ts": [
       "handleSlackModelRecovery$ | populate_slack_model_recovery | 8bcc54f20b1d91ed"
@@ -224,19 +94,10 @@
     "src/signals/services/telegram-post.service.ts": [
       "telegramWebhook$ | process_telegram_webhook | 01efd1e440d896c9"
     ],
-    "src/signals/services/thread-claim-run.service.ts": [
-      "createThreadClaimRunObjects/createRun$ | capture_template_usage | 3b52efcf6efab2ed"
-    ],
-    "src/signals/services/voice-transcription.service.ts": [
-      "transcribeClips$ | transcribe_voice | e612e86996050242"
-    ],
     "src/signals/services/webhooks-stripe.service.ts": [
       "reconcilePaidStripeCheckoutSession$ | pick_queued_threads | 81da57fcc7ceafd0",
       "reconcilePaidStripeInvoice$ | pick_queued_threads | 9302ae4cd573e4b5",
       "handleStripeWebhookEvent$ | pick_queued_threads | 06e8af3d7e14c697"
-    ],
-    "src/signals/services/wechat-ingress.service.ts": [
-      "receiveWechatMessage$ | reconcile_wechat_typing | eb821dff9420e6ae"
     ],
     "src/signals/services/workflow-automation-run.service.ts": [
       "runWorkflowAutomationNow$ | publish_enqueued_workflow_input | ce895d3832ebc2ca",

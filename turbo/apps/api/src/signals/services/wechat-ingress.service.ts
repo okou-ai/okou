@@ -25,7 +25,7 @@ import {
   chatWechatContext,
   wechatMessages,
 } from "@okouai/db/schema/wechat";
-import { waitUntil } from "../context/wait-until";
+import { requestIO } from "../context/wait-until";
 import type { WechatMessage } from "@okouai/api-contracts/contracts/wechat-protocol";
 import { monotonicNow, nowDate } from "../../lib/time";
 import { recordWechatDeliveryPhase } from "./wechat-delivery-timing.service";
@@ -378,8 +378,7 @@ export const receiveWechatMessage$ = command(
         durationMs: monotonicNow() - receivedStartedAt,
         success: true,
       });
-      waitUntil(
-        "reconcile_wechat_typing",
+      requestIO().hint(
         set(
           reconcileWechatThreadTyping$,
           {

@@ -7,7 +7,7 @@ import { and, eq, inArray } from "drizzle-orm";
 import { logger } from "../../lib/log";
 import { authorization$ } from "../context/hono";
 import { bodyResultOf, pathParamsOf } from "../context/request";
-import { waitUntil } from "../context/wait-until";
+import { requestIO } from "../context/wait-until";
 import { db$ } from "../external/db";
 import { sendChatAction } from "../external/telegram-client";
 import {
@@ -71,8 +71,7 @@ const refreshIntegrationHeartbeat$ = command(
         const config = getOfficialTelegramBotConfig();
         if (config.botToken) {
           const botToken = config.botToken;
-          waitUntil(
-            "send_telegram_typing",
+          requestIO().hint(
             tapError(sendChatAction(botToken, target.chatId), (error) => {
               L.debug("Failed to refresh Telegram typing from heartbeat", {
                 runId: args.runId,
@@ -95,8 +94,7 @@ const refreshIntegrationHeartbeat$ = command(
         }
         const conversationId = target.conversationId;
         const backgroundSignal = new AbortController().signal;
-        waitUntil(
-          "send_agentphone_typing",
+        requestIO().hint(
           tapError(
             sendAgentPhoneRunTyping(
               {
@@ -122,8 +120,7 @@ const refreshIntegrationHeartbeat$ = command(
         if (!target) {
           return false;
         }
-        waitUntil(
-          "reconcile_wechat_typing",
+        requestIO().hint(
           set(
             reconcileWechatThreadTyping$,
             { chatThreadId: args.chatThreadId, target },

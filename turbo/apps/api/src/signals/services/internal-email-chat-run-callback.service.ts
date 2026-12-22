@@ -142,7 +142,7 @@ export const deliverEmailChatAdmissionFailure$ = command(
     if (!inserted.rowCount) {
       return;
     }
-    set(
+    await set(
       sendEmailText$,
       {
         id,

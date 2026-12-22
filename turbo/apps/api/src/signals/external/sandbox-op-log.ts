@@ -5,7 +5,7 @@ import { logger, writeNativeTelemetry } from "../../lib/log";
 import { currentRequestRuntime } from "../../lib/request-runtime";
 import { singleton } from "../../lib/singleton";
 import { nowDate } from "../../lib/time";
-import { waitUntil } from "../context/wait-until";
+import { requestIO } from "../context/wait-until";
 import { safeSync, tapError } from "../utils";
 
 interface AxiomIngestClient {
@@ -112,8 +112,7 @@ function recordOperationTimings(
     return;
   }
 
-  waitUntil(
-    "record_sandbox_operation",
+  requestIO().telemetry(
     tapError(Promise.resolve(ingestResult.ok), (error) => {
       L.warn("Failed to ingest sandbox operation log", { error });
     }),

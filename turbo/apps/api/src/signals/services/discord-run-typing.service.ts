@@ -6,7 +6,7 @@ import { discordChatThreadRoutes } from "@okouai/db/schema/discord-chat-thread-r
 
 import { logger } from "../../lib/log";
 import { now, nowDate } from "../../lib/time";
-import { waitUntil } from "../context/wait-until";
+import { requestIO } from "../context/wait-until";
 import { db$, writeDb$ } from "../external/db";
 import { discordClient } from "../external/discord-client";
 import { storeProviderResponse$ } from "../external/provider-response-cache";
@@ -191,8 +191,7 @@ function scheduleTyping(
 ): void {
   const startedAt = now();
   // Status is cosmetic: it must never delay or fail admission or delivery.
-  waitUntil(
-    "send_discord_typing",
+  requestIO().hint(
     tapError(work, (error) => {
       recordTypingOutcome(context, "failed", {
         channelId,

@@ -16,8 +16,7 @@ import {
   publishTeamsChanged$,
   notifyPendingTeamsConnectWelcomes$,
 } from "../services/teams-connect.service";
-import { waitUntil } from "../context/wait-until";
-import { safeJsonParse, tapError } from "../utils";
+import { bestEffort, safeJsonParse, tapError } from "../utils";
 import type { RouteEntry } from "../route-entry";
 import { getOAuthApiOrigin } from "../../lib/oauth-origin";
 import { requiredAuthContext$ } from "../auth/auth-context";
@@ -396,8 +395,7 @@ const completeTeamsWorkspaceIdentity$ = command(
       { orgId: auth.orgId, userIds: [auth.userId] },
       signal,
     );
-    waitUntil(
-      "notify_teams_connect",
+    await bestEffort(
       set(
         notifyPendingTeamsConnectWelcomes$,
         {
@@ -408,6 +406,7 @@ const completeTeamsWorkspaceIdentity$ = command(
         signal,
       ),
     );
+    signal.throwIfAborted();
     return settingsSuccessRedirect();
   },
 );

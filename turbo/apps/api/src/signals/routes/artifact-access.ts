@@ -6,7 +6,6 @@ import { organizationAuthContext$ } from "../auth/auth-context";
 import { authRoute } from "../auth/auth-route";
 import { setResHeader$ } from "../context/hono";
 import { bodyResultOf, pathParamsOf, queryOf } from "../context/request";
-import { waitUntil } from "../context/wait-until";
 import type { RouteEntry } from "../route-entry";
 import {
   addArtifactShare$,
@@ -239,10 +238,7 @@ const addShare$ = command(async ({ get, set }, signal: AbortSignal) => {
       return notFound("Artifact not found");
     }
     if (pending.email) {
-      waitUntil(
-        "send_artifact_access_email",
-        set(sendEmail$, pending.email, signal),
-      );
+      await set(sendEmail$, pending.email, signal);
     }
     return { status: 202 as const, body: { invitation: pending.invitation } };
   }
@@ -261,10 +257,7 @@ const addShare$ = command(async ({ get, set }, signal: AbortSignal) => {
     return notFound("Artifact not found");
   }
   if (result.invitation) {
-    waitUntil(
-      "send_artifact_invitation",
-      set(sendEmail$, result.invitation, signal),
-    );
+    await set(sendEmail$, result.invitation, signal);
   }
   return { status: 200 as const, body: { share: result.share } };
 });

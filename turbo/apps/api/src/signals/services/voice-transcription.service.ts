@@ -15,7 +15,6 @@ import {
 } from "../../lib/error";
 import { nowDate } from "../../lib/time";
 import { settle } from "../utils";
-import { waitUntil } from "../context/wait-until";
 import type { VoiceContentPart } from "../external/voice-completion-types";
 import { writeDb$ } from "../external/db";
 import {
@@ -255,8 +254,9 @@ export const transcribeClips$ = command(
       return { type: "audio", audio: clip };
     });
     signal.throwIfAborted();
-    // The claim owns the paid request and its checkpoint across client disconnects.
-    const completion = set(
+    // Acknowledge only after the receipt. An interrupted provider attempt
+    // leaves its claim in place for reconciliation, never automatic replay.
+    return await set(
       completeVoiceTranscription$,
       key,
       {
@@ -269,7 +269,5 @@ export const transcribeClips$ = command(
       content,
       AbortSignal.timeout(240_000),
     );
-    waitUntil("transcribe_voice", completion);
-    return await completion;
   },
 );

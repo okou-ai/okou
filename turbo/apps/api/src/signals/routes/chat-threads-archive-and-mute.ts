@@ -7,7 +7,7 @@ import {
 import { organizationAuthContext$ } from "../auth/auth-context";
 import { authRoute } from "../auth/auth-route";
 import { pathParamsOf, queryOf } from "../context/request";
-import { waitUntil } from "../context/wait-until";
+import { requestIO } from "../context/wait-until";
 import {
   publishChatIndicatorsChangedSafely$,
   publishThreadListChanged$,
@@ -51,8 +51,7 @@ export const chatThreadArchiveAndMuteRoutes: readonly RouteEntry[] =
         return notFound("Chat thread not found");
       }
 
-      waitUntil(
-        "sync_push_badge",
+      requestIO().hint(
         set(synchronizeUserPushBadge$, userId, new AbortController().signal),
       );
       await set(publishThreadListChanged$, { userId, orgId });

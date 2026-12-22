@@ -22,7 +22,6 @@ import { feishuOrgInstallations } from "@okouai/db/schema/feishu-org-installatio
 import { env } from "../../lib/env";
 import { logger } from "../../lib/log";
 import { queryOf } from "../context/request";
-import { waitUntil } from "../context/wait-until";
 import { db$, writeDb$ } from "../external/db";
 import {
   fetchFeishuUserInfo,
@@ -76,7 +75,7 @@ import {
   type CustomConnectorRow,
 } from "../services/custom-connector.service";
 import { notifyFeishuConnect$ } from "../services/feishu-welcome.service";
-import { tapError, settleIncludingAbort } from "../utils";
+import { bestEffort, tapError, settleIncludingAbort } from "../utils";
 
 const L = logger("FeishuOAuth");
 
@@ -518,8 +517,7 @@ const finishFeishuOAuthConnection$ = command(
     );
     if (connection.shouldNotify) {
       const backgroundSignal = new AbortController().signal;
-      waitUntil(
-        "notify_feishu_connect",
+      await bestEffort(
         tapError(
           set(
             notifyFeishuConnect$,

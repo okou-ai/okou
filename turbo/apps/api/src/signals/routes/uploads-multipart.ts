@@ -1,3 +1,4 @@
+import { bestEffort } from "../utils";
 import { command } from "ccstate";
 import { registerLegacyArtifactFile$ } from "../services/artifact-delivery.service";
 import { completePrivateArtifact$ } from "../services/private-artifact-storage.service";
@@ -8,7 +9,6 @@ import { authContext$ } from "../auth/auth-context";
 import { authRoute } from "../auth/auth-route";
 import { setArtifactUploadLog$ } from "../context/hono";
 import { bodyResultOf } from "../context/request";
-import { waitUntil } from "../context/wait-until";
 import {
   abortMultipartS3Upload,
   completeMultipartS3Upload,
@@ -95,8 +95,7 @@ const completeMultipartInner$ = command(
       );
       signal.throwIfAborted();
       if (createdArtifactId) {
-        waitUntil(
-          "artifact_upload_format",
+        await bestEffort(
           set(
             setArtifactUploadLog$,
             auth,

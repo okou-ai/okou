@@ -26,13 +26,8 @@ import type { BuiltInGenerationRealtimeSubscription } from "@okouai/api-contract
 import { env } from "../../lib/env";
 import { now } from "../../lib/time";
 import { logger } from "../../lib/log";
-import { waitUntil } from "../context/wait-until";
-import {
-  awaitWithSignal,
-  bestEffort,
-  settleIncludingAbort,
-  tapError,
-} from "../utils";
+import { requestIO } from "../context/wait-until";
+import { awaitWithSignal, settleIncludingAbort, tapError } from "../utils";
 
 const L = logger("Realtime");
 
@@ -52,9 +47,22 @@ const rewardProjectionClient$ = computed((): Ably.Rest => {
   });
 });
 
+// Disposable invalidations have a single bounded attempt. Interactive
+// presence reads and durable progress delivery keep their own budgets.
+const invalidationClient$ = computed(() => {
+  return new Ably.Rest({
+    key: env("ABLY_API_KEY"),
+    queryTime: false,
+    httpRequestTimeout: 1500,
+    httpMaxRetryCount: 0,
+  });
+});
+
 const publishSignalNow$ = command(
   async ({ get }, channelName: string, topic: string, payload: unknown) => {
-    await get(ablyClient$).channels.get(channelName).publish(topic, payload);
+    await get(invalidationClient$)
+      .channels.get(channelName)
+      .publish(topic, payload);
     L.debug(`Published "${topic}" to ${channelName}`);
   },
 );
@@ -425,8 +433,7 @@ const publishChannelEventSafely$ = command(
     payload: unknown,
     warningMessage: string,
   ): void => {
-    waitUntil(
-      "publish_realtime_event",
+    requestIO().hint(
       tapError(set(publishSignalNow$, channelName, event, payload), (error) => {
         L.warn(warningMessage, { error, channelName });
       }),
@@ -556,7 +563,7 @@ export const createRunnerGroupRealtimeToken$ = command(
   },
 );
 
-// Only register background work here. Provider latency must not delay the mutation.
+// Start invalidations in parallel. The request joins them after the mutation.
 const scheduleSignal$ = command(
   (
     { set },
@@ -564,10 +571,7 @@ const scheduleSignal$ = command(
     topic: string,
     payload: unknown,
   ): Promise<void> => {
-    waitUntil(
-      "publish_realtime_signal",
-      bestEffort(set(publishSignalNow$, channelName, topic, payload)),
-    );
+    requestIO().hint(set(publishSignalNow$, channelName, topic, payload));
     return Promise.resolve();
   },
 );
@@ -720,11 +724,7 @@ export const publishOnboardingRecommendationChangedSafely$ = command(
 
 const publishOrgSignalSafely$ = command(
   ({ set }, orgId: string, topic: string): Promise<void> => {
-    waitUntil(
-      "publish_org_signal",
-      bestEffort(set(publishOrgSignal$, orgId, topic)),
-    );
-    return Promise.resolve();
+    return set(scheduleSignal$, getOrgChannelName(orgId), topic, null);
   },
 );
 

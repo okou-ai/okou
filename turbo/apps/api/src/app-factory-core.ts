@@ -47,7 +47,6 @@ import { monotonicNow, now, nowDate } from "./lib/time";
 import { isSupportedWebClientVersion } from "./lib/web-client-compatibility";
 import {
   observeWaitUntilLifecycle,
-  waitUntil,
   type WaitUntilLifecycleResult,
 } from "./signals/context/wait-until";
 import { honoSignalHandler } from "./signals/context/route";
@@ -389,11 +388,14 @@ function recordRequestLifecycle(
         ...(!timing.handlerFailed &&
           context.res.ok &&
           context.get("artifactUpload")),
-        request_time_ms: timing.requestTimeMs,
+        request_time_ms: timing.requestTimeMs + lifecycle.joinTimeMs,
+        request_io_join_ms: lifecycle.joinTimeMs,
+        request_hint_failures: lifecycle.ioFailures.hints,
+        request_telemetry_failures: lifecycle.ioFailures.telemetry,
         lifecycle_time_ms: lifecycleTimeMs,
         background_time_ms: Math.max(
           0,
-          lifecycleTimeMs - timing.foregroundTimeMs,
+          lifecycleTimeMs - timing.foregroundTimeMs - lifecycle.joinTimeMs,
         ),
         wait_until_task_count: lifecycle.taskCount,
         ...(tasks.length ? { wait_until_tasks: tasks } : {}),
@@ -534,7 +536,7 @@ export function createAppWithRoutes({
   app.use("*", async (c, next) => {
     await next();
     if (!currentRequestRuntime()) {
-      waitUntil("flush_logs", flushLogs());
+      await settleIncludingAbort(flushLogs());
     }
   });
 

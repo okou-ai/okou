@@ -113,7 +113,7 @@ const signupAddressAllowed$ = command(
 );
 
 const signupReply$ = command(
-  (
+  async (
     { set },
     args: {
       readonly message: EmailMessage;
@@ -126,7 +126,7 @@ const signupReply$ = command(
   ) => {
     const { message, kind, text, signupRequestId, replyTo } = args;
     const id = uuidv5(`${kind}:${message.id}`, NAMESPACE);
-    set(
+    await set(
       sendEmailText$,
       {
         id,
@@ -146,7 +146,7 @@ const signupReply$ = command(
 
 const rejectSignupAddress$ = command(
   ({ set }, message: EmailMessage, signal: AbortSignal) => {
-    set(
+    return set(
       signupReply$,
       {
         message,
@@ -163,14 +163,14 @@ export const rejectUnsafeEmailSignup$ = command(
     if (await set(signupAddressAllowed$, message.sender, signal)) {
       return false;
     }
-    set(rejectSignupAddress$, message, signal);
+    await set(rejectSignupAddress$, message, signal);
     return true;
   },
 );
 
 export const sendEmailSignupConnectionConflict$ = command(
   ({ set }, message: EmailMessage, signal: AbortSignal) => {
-    set(
+    return set(
       signupReply$,
       {
         message,
@@ -240,7 +240,7 @@ export const sendEmailSignupConfirmation$ = command(
     if (!receipt.rowCount) {
       return;
     }
-    set(
+    return set(
       signupReply$,
       {
         message,
@@ -399,7 +399,7 @@ const resolveEmailSignupConfirmation$ = command(
       .limit(1);
     signal.throwIfAborted();
     if (!original) {
-      set(
+      await set(
         signupReply$,
         {
           message: confirmation,
@@ -438,7 +438,7 @@ export const confirmEmailSignup$ = command(
       return null;
     }
     if (!(await set(signupAddressAllowed$, confirmation.sender, signal))) {
-      set(rejectSignupAddress$, confirmation, signal);
+      await set(rejectSignupAddress$, confirmation, signal);
       return null;
     }
     const user = await set(
@@ -447,7 +447,7 @@ export const confirmEmailSignup$ = command(
       signal,
     );
     if (!user) {
-      set(rejectSignupAddress$, confirmation, signal);
+      await set(rejectSignupAddress$, confirmation, signal);
       return null;
     }
     // First-email execution may precede Clerk webhooks. Publish its authoritative

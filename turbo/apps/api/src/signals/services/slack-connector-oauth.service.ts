@@ -21,8 +21,7 @@ import {
   exchangeSlackOAuthCodeForConnector,
   fetchSlackConnectorUserInfo,
 } from "../external/slack-oauth-client";
-import { waitUntil } from "../context/wait-until";
-import { safeJsonParse, tapError } from "../utils";
+import { bestEffort, safeJsonParse, tapError } from "../utils";
 import { connectorActionResolver } from "./connector-action-resolver.service";
 import {
   connectorConnectionWriteFailureMessage,
@@ -556,8 +555,7 @@ const finishSlackAccountConnection$ = command(
       signal,
     );
     if (context.sourceWorkspaceId && context.channelId) {
-      waitUntil(
-        "notify_slack_account_connected",
+      await bestEffort(
         tapError(
           set(notifySlackAccountConnected$, context, signal),
           (error) => {
@@ -566,8 +564,7 @@ const finishSlackAccountConnection$ = command(
         ),
       );
     }
-    waitUntil(
-      "notify_slack_connect",
+    await bestEffort(
       set(
         notifyPendingSlackConnectWelcomes$,
         {
@@ -578,6 +575,7 @@ const finishSlackAccountConnection$ = command(
         signal,
       ),
     );
+    signal.throwIfAborted();
     return slackConnectionSuccess(context, oauth);
   },
 );
@@ -726,8 +724,7 @@ const finishSlackConnectorOAuth$ = command(
     if (connection instanceof Response) {
       return connection;
     }
-    waitUntil(
-      "notify_slack_installation",
+    await bestEffort(
       tapError(
         set(
           notifySlackInstallationConnect$,
@@ -748,6 +745,7 @@ const finishSlackConnectorOAuth$ = command(
         },
       ),
     );
+    signal.throwIfAborted();
     return slackConnectionSuccess(context, oauth);
   },
 );

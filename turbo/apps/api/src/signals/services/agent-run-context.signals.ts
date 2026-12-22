@@ -21,8 +21,7 @@ import {
   nullableDriverValueDecoder,
   zodDriverValueDecoder,
 } from "../../lib/db-structured-result";
-import { waitUntil } from "../context/wait-until";
-import { settle } from "../utils";
+import { requestIO } from "../context/wait-until";
 import {
   connectorSourceSnapshotsFromRows,
   type ConnectorSourceIdentity,
@@ -473,25 +472,25 @@ export const preloadAgentRunContext$ = command(
     // Start the execution snapshot before launch-only prefetches.
     // Normal sends have already captured the organization/member and Chat row.
     // All nodes start in this turn; the starter awaits none of them.
-    waitUntil("read_model_facts", settle(get(signals.modelFacts$)));
-    const nodes: readonly [string, Computed<Promise<unknown>>][] = [
-      ["read_catalog", signals.catalog$],
-      ["read_connectors", signals.connectors$],
-      ["read_org_rows", signals.orgRows$],
-      ["read_org_metadata", signals.orgMetadata$],
-      ["read_plan", signals.plan$],
-      ["read_concurrency_capacity", signals.concurrencyCapacity$],
-      ["read_credits", signals.credits$],
-      ["read_model_catalog", signals.modelCatalog$],
-      ["read_member_models", signals.memberModels$],
-      ["read_member_routes", signals.memberRoutes$],
-      ["read_member_metadata", signals.memberMetadata$],
-      ["read_feature_switches", signals.featureSwitches$],
-      ["read_disabled_paid_tools", signals.disabledPaidTools$],
-      ["read_managed_model_keys", signals.managedModelKeys$],
+    requestIO().prefetch(get(signals.modelFacts$));
+    const nodes: readonly Computed<Promise<unknown>>[] = [
+      signals.catalog$,
+      signals.connectors$,
+      signals.orgRows$,
+      signals.orgMetadata$,
+      signals.plan$,
+      signals.concurrencyCapacity$,
+      signals.credits$,
+      signals.modelCatalog$,
+      signals.memberModels$,
+      signals.memberRoutes$,
+      signals.memberMetadata$,
+      signals.featureSwitches$,
+      signals.disabledPaidTools$,
+      signals.managedModelKeys$,
     ];
-    for (const [name, node] of nodes) {
-      waitUntil(name, settle(get(node)));
+    for (const node of nodes) {
+      requestIO().prefetch(get(node));
     }
   },
 );

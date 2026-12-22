@@ -1,3 +1,4 @@
+import { bestEffort } from "../utils";
 import { chatResponseFeedbackContract } from "@okouai/api-contracts/contracts/chat-response-feedback";
 import { command, computed } from "ccstate";
 
@@ -6,7 +7,6 @@ import { organizationAuthContext$ } from "../auth/auth-context";
 import { authRoute } from "../auth/auth-route";
 import { setResHeader$ } from "../context/hono";
 import { bodyResultOf, pathParamsOf } from "../context/request";
-import { waitUntil } from "../context/wait-until";
 import type { RouteEntry } from "../route-entry";
 import {
   chatResponseFeedbackForThread,
@@ -55,8 +55,7 @@ const upsert$ = command(async ({ get, set }, signal: AbortSignal) => {
     return notFound("Run not found");
   }
   if (feedback.rating === "down") {
-    waitUntil(
-      "capture_chat_downvote",
+    await bestEffort(
       set(
         captureChatResponseDownvote$,
         {

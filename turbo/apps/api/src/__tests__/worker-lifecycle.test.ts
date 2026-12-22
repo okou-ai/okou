@@ -5,7 +5,6 @@ import { expect, test } from "vitest";
 
 import { now } from "../lib/time";
 import { server } from "../mocks/server";
-import { flushWaitUntilForTest } from "../signals/context/wait-until";
 import { captureAblyPublications } from "../signals/routes/__tests__/helpers/ably-publications";
 import { createBddApi } from "../signals/routes/__tests__/helpers/api-bdd";
 import { createChatFilesBddApi } from "../signals/routes/__tests__/helpers/api-bdd-chat-files";
@@ -109,7 +108,7 @@ test("the API Worker signs badge pushes through its private APNs binding and ret
       },
     );
     expect(response.status).toBe(204);
-    await flushWaitUntilForTest();
+    // The badge attempt is observable at response time, before any host drain.
   }
 
   // A missing binding must never fall back to a device URL in the API Worker.

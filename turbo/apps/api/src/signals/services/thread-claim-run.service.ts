@@ -14,7 +14,7 @@ import {
   revokeDeletedWorkflowAutomationInputs$,
 } from "./workflow-automation-queue-revocation.service";
 import type { LiveGenerationTemplate } from "../../lib/generation-template-prompt";
-import { waitUntil } from "../context/wait-until";
+import { requestIO } from "../context/wait-until";
 import { captureTemplateUsage$ } from "./template-usage-telemetry";
 import { writeDb$ } from "../external/db";
 import { dispatchCompleteSideEffects$ } from "./agent-run-lifecycle.service";
@@ -2343,8 +2343,7 @@ export function createThreadClaimRunObjects(
         set(internalCommittedRunId$, result.admittedLaunch.run.id);
         const record = context.launchRecord;
         if (record.kind === "prompt" && record.templates.length > 0) {
-          waitUntil(
-            "capture_template_usage",
+          requestIO().telemetry(
             set(
               captureTemplateUsage$,
               {
