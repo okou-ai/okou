@@ -66,6 +66,7 @@ test("the installed package declares the exact browser task permissions", async 
 test("only snapshot elements on the selected tab can reach the debugger", async (t) => {
   const calls = [];
   globalThis.chrome = {
+    runtime: { id: "okou" },
     debugger: {
       async sendCommand(target, method, params) {
         assert.deepEqual(target, { tabId: 8 });
@@ -75,6 +76,7 @@ test("only snapshot elements on the selected tab can reach the debugger", async 
             nodes: [
               {
                 nodeId: "10",
+                frameId: "top",
                 backendDOMNodeId: 12,
                 role: { value: "textbox" },
                 name: { value: "City" },
@@ -138,6 +140,32 @@ test("only snapshot elements on the selected tab can reach the debugger", async 
     }),
   );
   assert.equal(calls.length, 2);
+
+  await driver.execute("Accessibility.getFullAXTree");
+  const context = (id, origin, frameId) =>
+    driver.observe("Runtime.executionContextCreated", {
+      context: { id, origin, auxData: { type: "isolated", frameId } },
+    });
+  const resolve = () =>
+    driver.execute("DOM.resolveNode", {
+      backendNodeId: 12,
+      executionContextId: 42,
+    });
+  context(1, "chrome-extension://other", "top");
+  context(2, "chrome-extension://okou", "child");
+  await resolve();
+  assert.deepEqual(calls.at(-1).params, { backendNodeId: 12 });
+  context(3, "chrome-extension://okou", "top");
+  await resolve();
+  assert.deepEqual(calls.at(-1).params, {
+    backendNodeId: 12,
+    executionContextId: 3,
+  });
+  driver.observe("Runtime.executionContextDestroyed", {
+    executionContextId: 3,
+  });
+  await resolve();
+  assert.deepEqual(calls.at(-1).params, { backendNodeId: 12 });
 });
 
 test("a shared edit stays on its resolved node and is consumed even if the user starts typing", async (t) => {
@@ -156,6 +184,9 @@ test("a shared edit stays on its resolved node and is consumed even if the user 
     }
     getBoundingClientRect() {
       return { x: 20, y: 30, width: 80, height: 20 };
+    }
+    get value() {
+      return writes.at(-1) ?? "";
     }
     set value(text) {
       writes.push(text);
@@ -201,15 +232,16 @@ test("a shared edit stays on its resolved node and is consumed even if the user 
   );
   await execute("Accessibility.getFullAXTree");
   const { object } = await execute("DOM.resolveNode", { backendNodeId: 5 });
+  const call = (functionDeclaration) =>
+    execute("Runtime.callFunctionOn", {
+      objectId: object.objectId,
+      functionDeclaration,
+    });
+  const focus = () => call("function() { this.focus(); }");
+  const insert = (text) => execute("Input.insertText", { text });
   async function select() {
-    for (const functionDeclaration of [
-      "function() { this.focus(); }",
-      "function() { this.select && this.select(); this.value = ''; }",
-    ])
-      await execute("Runtime.callFunctionOn", {
-        objectId: object.objectId,
-        functionDeclaration,
-      });
+    await focus();
+    await call("function() { this.select && this.select(); this.value = ''; }");
   }
   await execute("Runtime.callFunctionOn", {
     objectId: object.objectId,
@@ -242,6 +274,23 @@ test("a shared edit stays on its resolved node and is consumed even if the user 
     y: 40,
     rect: { x: 20, y: 30, width: 80, height: 20 },
   });
+  await assert.rejects(insert("x"));
+  await focus();
+  for (const char of "你好🧪") await insert(char);
+  assert.deepEqual(writes, ["new", "new你", "new你好", "new你好🧪"]);
+  inUse = true;
+  await assert.rejects(insert("x"));
+  inUse = false;
+  await assert.rejects(insert("x"));
+  await focus();
+  await insert("!");
+  await execute("Runtime.evaluate", { expression: "1" });
+  await assert.rejects(insert("x"));
+  await focus();
+  await insert("?");
+  field.isConnected = false;
+  await assert.rejects(insert("x"));
+  assert.equal(field.value, "new你好🧪!?");
 });
 
 async function chromeId(variant) {

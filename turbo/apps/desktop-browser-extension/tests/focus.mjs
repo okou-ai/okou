@@ -12,6 +12,14 @@ import test from "node:test";
 
 const documents = {
   "/writer": "<textarea autofocus>unfinished draft</textarea>",
+  "/search": `
+    <form><label>Order<input name="q" value="10" required></label><button>Search</button></form>
+    <script>
+      document.onsubmit = (event) => {
+        event.preventDefault();
+        document.title += event.target.elements.q.value + "|";
+      };
+    </script>`,
   "/source": `
     <base target="_blank">
     <style>body{margin:0}a{display:block;height:40px}</style>
@@ -70,6 +78,56 @@ function connectHost(base) {
     while (response.next === "wait") response = await request("continue", id);
     return response.result;
   }
+  async function search(cdp) {
+    await cdp("Page.navigate", { url: base + "/search" });
+    const tab = (await request("tabs")).tabs.find((t) => t.busy).id;
+    const submit = () => action("element.click", { tab, selector: "button" });
+    const fill = (value) =>
+      action("element.fill", { tab, selector: "input", value });
+    const focus = async () => {
+      const { nodes } = await cdp("Accessibility.getFullAXTree");
+      const input = nodes.find((n) => n.role?.value === "textbox");
+      const { object } = await cdp("DOM.resolveNode", {
+        backendNodeId: input.backendDOMNodeId,
+      });
+      await cdp("Runtime.callFunctionOn", {
+        objectId: object.objectId,
+        functionDeclaration: "function() { this.focus(); }",
+      });
+    };
+    // agent-browser type appends one character at a time. Submit without
+    // navigating, then reuse this exact field through both entry points.
+    await focus();
+    for (const text of "01") await cdp("Input.insertText", { text });
+    await submit();
+    await fill("2002");
+    await submit();
+    await focus();
+    await cdp("Input.insertText", { text: "3" });
+    await submit();
+    if ((await action("page.read", { tab })).title !== "1001|2002|20023|")
+      throw Error("Repeated form edits lost input");
+
+    // A real browser edit must take precedence even after the field blurs.
+    const [source] = await chrome.tabs.query({ url: base + "/search" });
+    const target = { tabId: source.id };
+    await chrome.scripting.executeScript({
+      target,
+      func: () => document.querySelector("input").select(),
+    });
+    await chrome.debugger.sendCommand(target, "Input.insertText", {
+      text: "draft",
+    });
+    await chrome.scripting.executeScript({
+      target,
+      func: () => document.activeElement.blur(),
+    });
+    if ((await fill("4004")).skipped !== "user-edit")
+      throw Error("User edit was not protected");
+    await submit();
+    if (!(await action("page.read", { tab })).title.endsWith("|draft|"))
+      throw Error("User draft changed");
+  }
   async function exercise() {
     const editor = await chrome.tabs.create({
       active: true,
@@ -81,6 +139,8 @@ function connectHost(base) {
     await request("bind", binding, { newTab: true, title: "Research" });
     const cdp = async (method, params = {}) =>
       (await request("cdp", binding, { method, params })).result;
+    await cdp("Runtime.enable");
+    await search(cdp);
     await cdp("Page.navigate", { url: base + "/source" });
     const tab = (await request("tabs")).tabs.find((t) => t.busy).id;
     const source = (await chrome.tabs.query({ url: base + "/source" }))[0];
@@ -247,7 +307,7 @@ function connectHost(base) {
 }
 
 test(
-  "100 background links keep the editor focused and the results usable",
+  "repeated searches protect user edits and 100 background links keep the editor focused",
   { timeout: 90000 },
   async (t) => {
     const root = await mkdtemp(join(tmpdir(), "okou-focus-"));

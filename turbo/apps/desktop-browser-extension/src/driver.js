@@ -10,7 +10,7 @@ const normalize = (code) =>
 // The browser has only one focused control. Keep agent-browser's focus and
 // select steps virtual and commit the edit on the resolved node in one turn.
 // No intermediate clear, field contents or keystrokes go to the user's caret.
-function field(text, replace) {
+function field(isolated, text, replace) {
   if (
     !this.isConnected ||
     !this.matches("input,textarea") ||
@@ -20,7 +20,12 @@ function field(text, replace) {
   ) {
     throw new Error("Use native input");
   }
-  if (this.matches(":focus,:user-valid,:user-invalid")) return false;
+  const activity = isolated ? globalThis.okouActivity : undefined;
+  if (
+    activity?.editing(this, true) ??
+    this.matches(":focus,:user-valid,:user-invalid")
+  )
+    return false;
   if (text === undefined) return true;
   const { x, y, width, height } = this.getBoundingClientRect();
   const prototype = this.matches("textarea")
@@ -28,6 +33,7 @@ function field(text, replace) {
     : HTMLInputElement.prototype;
   const setter = Object.getOwnPropertyDescriptor(prototype, "value").set;
   setter.call(this, replace ? text : this.value + text);
+  activity?.written.add(this);
   this.dispatchEvent(
     new InputEvent("input", {
       bubbles: true,
@@ -101,10 +107,31 @@ function pageNode(node) {
 export function controller(tabId, current, show, openBackground) {
   let documentVersion = 0;
   const nodes = new Set();
-  const objects = new Set();
+  const objects = new Map();
+  const worlds = new Map();
+  let frameId;
   let candidate;
   let pressed;
   let editable;
+
+  // Share the isolated activity tracker with element.fill. Use only the
+  // extension context reported by Chrome for the snapshot's frame.
+  function observe(method, params) {
+    if (method === "Runtime.executionContextCreated") {
+      const { id, origin, auxData } = params.context;
+      if (
+        auxData?.type === "isolated" &&
+        auxData.frameId &&
+        origin === `chrome-extension://${chrome.runtime.id}`
+      )
+        worlds.set(auxData.frameId, id);
+    }
+    if (method === "Runtime.executionContextsCleared") worlds.clear();
+    if (method === "Runtime.executionContextDestroyed") {
+      for (const [frame, id] of worlds)
+        if (id === params.executionContextId) worlds.delete(frame);
+    }
+  }
 
   // Only an oversized, already filtered AX tree ever occupies this slot.
   let snapshot;
@@ -171,7 +198,10 @@ export function controller(tabId, current, show, openBackground) {
       if (response.exceptionDetails) throw new Error("Page rejected input");
       return response;
     };
+    const edit = (id, ...args) => call(id, field, [objects.get(id), ...args]);
     check();
+    const previous = editable;
+    editable = undefined;
     switch (method) {
       case "Page.enable":
       case "Runtime.enable":
@@ -187,6 +217,7 @@ export function controller(tabId, current, show, openBackground) {
         nodes.clear();
         objects.clear();
         candidate = pressed = editable = undefined;
+        frameId = result.nodes[0]?.frameId;
         for (const node of result.nodes) {
           if (node.backendDOMNodeId) nodes.add(node.backendDOMNodeId);
         }
@@ -231,12 +262,15 @@ export function controller(tabId, current, show, openBackground) {
       case "DOM.scrollIntoViewIfNeeded":
       case "DOM.resolveNode": {
         if (!nodes.has(p.backendNodeId)) break;
-        const result = await send(method, { backendNodeId: p.backendNodeId });
+        const params = { backendNodeId: p.backendNodeId };
+        if (method === "DOM.resolveNode" && worlds.has(frameId))
+          params.executionContextId = worlds.get(frameId);
+        const result = await send(method, params);
         check();
         if (method === "DOM.resolveNode") {
           const { objectId, type, subtype } = result.object;
           if (!objectId) break;
-          objects.add(objectId);
+          objects.set(objectId, params.executionContextId !== undefined);
           return { object: { objectId, type, subtype } };
         }
         return result;
@@ -275,8 +309,7 @@ export function controller(tabId, current, show, openBackground) {
             return this.innerText || "";
           });
         if (code === "function() { this.focus(); }") {
-          editable = undefined;
-          const result = await call(p.objectId, field);
+          const result = await edit(p.objectId);
           if (!result.result.value) {
             show?.({ kind: "skip" });
             break;
@@ -286,10 +319,11 @@ export function controller(tabId, current, show, openBackground) {
         }
         if (
           code.startsWith("function() { this.select && this.select();") &&
-          editable &&
-          editable.id === p.objectId
+          previous &&
+          previous.id === p.objectId &&
+          !previous.until
         ) {
-          editable.replace = true;
+          editable = { id: previous.id, replace: true };
           return { result: { type: "undefined" } };
         }
         if (
@@ -309,14 +343,19 @@ export function controller(tabId, current, show, openBackground) {
         break;
       }
       case "Input.insertText": {
-        if (!editable || typeof p.text !== "string") break;
-        const { id, replace } = editable;
-        editable = undefined;
-        const rect = (await call(id, field, [p.text, replace])).result.value;
+        if (!previous || typeof p.text !== "string") break;
+        const { id, replace, until } = previous;
+        const single = /^.$/su.test(p.text);
+        if (until && (!single || Date.now() > until)) break;
+        const rect = (await edit(id, p.text, replace)).result.value;
         if (!rect) {
           show?.({ kind: "skip" });
           break;
         }
+        // agent-browser type sends one Unicode character per insert, without
+        // an end marker. Only consecutive appends can reuse the same node.
+        if (!replace && single)
+          editable = { id, replace, until: Date.now() + 5000 };
         show?.({
           kind: "type",
           x: rect.x + rect.width / 2,
@@ -365,5 +404,5 @@ export function controller(tabId, current, show, openBackground) {
     }
     throw new Error("Unsupported action or expired element");
   }
-  return { invalidate, execute, startSnapshot, readSnapshotChunk };
+  return { invalidate, observe, execute, startSnapshot, readSnapshotChunk };
 }
