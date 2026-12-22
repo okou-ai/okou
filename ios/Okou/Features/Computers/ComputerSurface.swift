@@ -112,31 +112,63 @@ struct ComputerSurface: UIViewRepresentable {
     stream.attach(orientation: orientation)
   }
 
-  func updateUIView(_ view: UIView, context: Context) {}
+  func updateUIView(_ view: UIView, context: Context) {
+    (view as? ComputerTerminalContainer)?.update(stream.frame)
+  }
 
   static func dismantleUIView(_ view: UIView, coordinator: ComputerStream) {
     coordinator.detach(view)
   }
 }
 
-private struct ComputerTerminalTools: View {
-  let stream: ComputerStream
+/// Move the whole row with the keyboard so a button's press feedback cannot
+/// change its position. The terminal ends at the same row, including during dismissal.
+private final class ComputerTerminalContainer: UIView {
+  private let tools = UIStackView()
+  private let keyboard = UIButton(type: .system)
 
-  var body: some View {
-    if stream.frame.phase == "ready" {
-      HStack {
-        Button(computerText("New terminal")) { stream.input.send("create") }
-        Spacer()
-        if stream.frame.canType {
-          Button(computerText("Keyboard")) { stream.input.send("keyboard") }
-        }
-      }
-      .font(.okou(.subheadline).weight(.medium))
-      .foregroundStyle(OkouColor.foreground)
-      .frame(minHeight: OkouControl.minimumTarget)
-      .padding(.horizontal, OkouSpace.lg)
-      .padding(.top, OkouSpace.sm)
-    }
+  init(terminal: ComputerTerminal, input: ComputerInput) {
+    super.init(frame: .zero)
+    backgroundColor = UIColor(OkouColor.background)
+    let create = UIButton(type: .system)
+    configure(create, title: computerText("New terminal")) { input.send("create") }
+    configure(keyboard, title: computerText("Keyboard")) { input.send("keyboard") }
+    tools.addArrangedSubview(create)
+    tools.addArrangedSubview(UIView())
+    tools.addArrangedSubview(keyboard)
+    tools.spacing = OkouSpace.sm
+    terminal.translatesAutoresizingMaskIntoConstraints = false
+    tools.translatesAutoresizingMaskIntoConstraints = false
+    addSubview(terminal)
+    addSubview(tools)
+    NSLayoutConstraint.activate([
+      terminal.topAnchor.constraint(equalTo: topAnchor),
+      terminal.leadingAnchor.constraint(equalTo: leadingAnchor),
+      terminal.trailingAnchor.constraint(equalTo: trailingAnchor),
+      terminal.bottomAnchor.constraint(equalTo: tools.topAnchor, constant: -OkouSpace.sm),
+      tools.leadingAnchor.constraint(equalTo: leadingAnchor, constant: OkouSpace.lg),
+      tools.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -OkouSpace.lg),
+      tools.heightAnchor.constraint(greaterThanOrEqualToConstant: OkouControl.minimumTarget),
+      tools.bottomAnchor.constraint(equalTo: keyboardLayoutGuide.topAnchor)
+    ])
+  }
+
+  @available(*, unavailable)
+  required init?(coder: NSCoder) { nil }
+
+  func update(_ frame: ComputerFrame) {
+    tools.isHidden = frame.phase != "ready"
+    keyboard.isHidden = !frame.canType
+  }
+
+  private func configure(_ button: UIButton, title: String, action: @escaping () -> Void) {
+    button.setTitle(title, for: .normal)
+    button.tintColor = UIColor(OkouColor.foreground)
+    button.titleLabel?.font = UIFontMetrics(forTextStyle: .subheadline).scaledFont(
+      for: OkouTypography.font(ofSize: 15, weight: .medium))
+    button.titleLabel?.adjustsFontForContentSizeCategory = true
+    button.titleLabel?.numberOfLines = 0
+    button.addAction(UIAction { _ in action() }, for: .primaryActionTriggered)
   }
 }
 
@@ -175,48 +207,26 @@ final class ComputerStream: Identifiable {
   }
 
   func attach(orientation: ComputerOrientation?) -> UIView {
-    let container = UIView()
-    guard !closed, let resources else { return container }
+    guard !closed, let resources else { return UIView() }
     resources.viewer.mount(self)
     input.orientation = orientation
     input.stream = self
     switch mode {
     case .desktop:
+      let container = UIView()
       let surface = viewport ?? ComputerViewport(stream: self)
       viewport = surface
       input.view = surface
       surface.frame = container.bounds
       surface.autoresizingMask = [.flexibleWidth, .flexibleHeight]
       container.addSubview(surface)
+      return container
     case .terminal:
       let client = terminal ?? ComputerTerminal(stream: self, resume: resume)
       terminal = client
       input.view = client
-      mountTerminal(client, in: container)
+      return ComputerTerminalContainer(terminal: client, input: input)
     }
-    return container
-  }
-
-  private func mountTerminal(_ client: ComputerTerminal, in container: UIView) {
-    // Move both buttons as one view so the pressed button cannot animate its position
-    // independently. The same constraint sizes the terminal above the keyboard accessory.
-    let tools = UIHostingConfiguration { ComputerTerminalTools(stream: self) }
-      .margins(.all, 0)
-      .makeContentView()
-    container.backgroundColor = UIColor(OkouColor.background)
-    client.translatesAutoresizingMaskIntoConstraints = false
-    tools.translatesAutoresizingMaskIntoConstraints = false
-    container.addSubview(client)
-    container.addSubview(tools)
-    NSLayoutConstraint.activate([
-      client.topAnchor.constraint(equalTo: container.topAnchor),
-      client.leadingAnchor.constraint(equalTo: container.leadingAnchor),
-      client.trailingAnchor.constraint(equalTo: container.trailingAnchor),
-      client.bottomAnchor.constraint(equalTo: tools.topAnchor),
-      tools.leadingAnchor.constraint(equalTo: container.leadingAnchor),
-      tools.trailingAnchor.constraint(equalTo: container.trailingAnchor),
-      tools.bottomAnchor.constraint(equalTo: container.keyboardLayoutGuide.topAnchor)
-    ])
   }
 
   func detach(_ container: UIView) {
