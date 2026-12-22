@@ -2835,6 +2835,10 @@
       "categoryLabel": "Tujuan situs",
       "empty": "Tidak ada contoh yang cocok",
       "items": {
+        "beauty-mistgallery": {
+          "prompt": "Buat galeri interaktif untuk koleksi kosmetik saya dengan ruang bertema, cerita di balik setiap warna, dan detail produk.",
+          "title": "Koleksi riasan"
+        },
         "beauty-riot": {
           "prompt": "Buat situs untuk label fesyen independen, tempat pengunjung menjelajahi koleksi musiman, mengenal cerita merek, dan membeli koleksi edisi terbatas.",
           "title": "Label fesyen independen"
@@ -2855,9 +2859,25 @@
           "prompt": "Buat situs untuk merek minuman bersoda, tempat pelanggan menjelajahi tiga rasa, memilih ukuran kemasan, dan berlangganan pengiriman rutin.",
           "title": "Toko minuman"
         },
+        "consumer-limelight": {
+          "prompt": "Perkenalkan minuman bersoda baru saya dengan deretan kaleng 3D yang bisa diputar, panduan rasa, dan bahan utama.",
+          "title": "Minuman bersoda"
+        },
+        "creative-driftwall": {
+          "prompt": "Buat situs agensi fotografi saya dengan galeri foto yang bergerak, profil fotografer, dan pilihan proyek klien.",
+          "title": "Agensi fotografi"
+        },
         "creative-orbit": {
           "prompt": "Buat portofolio untuk studio kreatif dengan globe proyek interaktif, studi kasus yang lengkap, dan cara mudah bagi klien untuk memulai proyek.",
           "title": "Portofolio studio kreatif"
+        },
+        "creative-tearline": {
+          "prompt": "Tampilkan studio desain saya dengan galeri proyek yang bisa diperbesar, proses kreatif kami, dan paket layanan.",
+          "title": "Studio desain merek"
+        },
+        "creator-posterfield": {
+          "prompt": "Buat situs untuk podcast wawancara saya dengan poster episode yang bisa digeser, profil tamu, dan pemutar audio.",
+          "title": "Arsip podcast"
         },
         "creator-signature": {
           "prompt": "Buat situs untuk coach kepemimpinan, tempat pengunjung mengenal filosofi coaching, melihat program satu lawan satu, dan memesan panggilan perkenalan.",
@@ -2867,13 +2887,29 @@
           "prompt": "Buat situs museum sains interaktif yang memperkenalkan pameran dan memungkinkan pengunjung memesan tiket sesuai jam masuk.",
           "title": "Tiket museum"
         },
+        "culture-stillwater": {
+          "prompt": "Buat pameran 3D agar pengunjung bisa berjalan di antara lukisan saya, lengkap dengan ulasan karya dan katalog bergambar.",
+          "title": "Pameran seni virtual"
+        },
+        "culture-understory": {
+          "prompt": "Ubah laporan tahunan organisasi nirlaba kami menjadi cerita yang terungkap saat halaman digulir, lengkap dengan foto, suara warga, dan data utama.",
+          "title": "Laporan dampak sosial"
+        },
         "dot-matrix": {
           "prompt": "Buat situs studio merek yang memperkenalkan layanan kami dan mengajak calon klien menjadwalkan konsultasi.",
           "title": "Konsultasi studio merek"
         },
+        "events-bigtop": {
+          "prompt": "Buat situs festival dengan panggung interaktif, daftar penampil, jadwal harian, dan pilihan tiket.",
+          "title": "Festival musik"
+        },
         "events-cobalt": {
           "prompt": "Buat situs untuk konferensi bisnis, tempat peserta melihat pembicara, menyusun jadwal, membandingkan tiket, dan mendaftar secara online.",
           "title": "Pendaftaran konferensi"
+        },
+        "events-frieze": {
+          "prompt": "Rancang undangan liburan tim yang ceria dengan ilustrasi tempat tujuan, agenda harian, dan daftar barang bawaan.",
+          "title": "Liburan tim"
         },
         "frame-stack": {
           "prompt": "Buat situs yang memperkenalkan fitur utama produk langkah demi langkah dan menawarkan uji coba gratis.",
@@ -2895,6 +2931,10 @@
           "prompt": "Buat situs untuk klinik gigi butik yang menceritakan pendekatannya, memperkenalkan perawatan dan dokternya, serta menerima permintaan janji temu.",
           "title": "Klinik gigi butik"
         },
+        "health-nimbus": {
+          "prompt": "Buat situs klinik gigi saya dengan tampilan siang dan malam, pilihan perawatan, dan formulir permintaan konsultasi.",
+          "title": "Konsultasi gigi"
+        },
         "hotel-cumulus": {
           "prompt": "Buat situs untuk rumah liburan keluarga di tepi danau, tempat tamu melihat kamar, mengenal tuan rumah, dan memesan langsung.",
           "title": "Rumah liburan"
@@ -2903,9 +2943,17 @@
           "prompt": "Buat situs untuk enam apartemen desain di Ghent yang dikelola langsung oleh tuan rumah, tempat tamu melihat kamar, mengenal tuan rumah, dan mengajukan pemesanan langsung.",
           "title": "Apartemen desain"
         },
+        "professional-casefile": {
+          "prompt": "Perkenalkan kantor hukum pajak kami dengan bidang layanan, profil pengacara, dan artikel pilihan.",
+          "title": "Kantor hukum pajak"
+        },
         "professional-halftone": {
           "prompt": "Buat situs untuk konsultan strategi, tempat pengunjung membaca esai interaktif, mengenal para partner, dan memesan konsultasi awal.",
           "title": "Konsultan strategi"
+        },
+        "professional-tessera": {
+          "prompt": "Perkenalkan layanan konsultasi operasional kami dengan animasi suasana kantor, penilaian mandiri, dan formulir konsultasi.",
+          "title": "Konsultasi operasional"
         },
         "realestate-axon": {
           "prompt": "Buat situs untuk proyek apartemen tepi air, tempat calon pembeli menjelajahi gedung lantai demi lantai, membandingkan unit yang tersedia, dan meminta jadwal kunjungan.",
@@ -2914,6 +2962,10 @@
         "restaurant-roundel": {
           "prompt": "Buat situs untuk restoran keluarga di lingkungan sekitar, tempat tamu melihat menu spesial harian, memesan meja, dan memesan makanan untuk dibawa pulang.",
           "title": "Reservasi restoran"
+        },
+        "restaurant-stacker": {
+          "prompt": "Buat situs kedai bagel saya dengan animasi 3D pembuatan bagel isi, menu andalan, jam buka, dan informasi pengambilan pesanan.",
+          "title": "Kedai bagel"
         },
         "saas-glassline": {
           "prompt": "Buat situs untuk asisten rapat AI bagi tim kecil yang menunjukkan cara merekam, mentranskripsi, dan merangkum rapat, serta mengajak pengunjung mencoba gratis atau memesan demo.",

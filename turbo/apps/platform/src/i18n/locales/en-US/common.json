@@ -2856,6 +2856,10 @@
       "categoryLabel": "Website purpose",
       "empty": "No matching examples",
       "items": {
+        "beauty-mistgallery": {
+          "prompt": "Create an interactive gallery for my makeup line with themed rooms, shade stories and product details.",
+          "title": "Beauty collection"
+        },
         "beauty-riot": {
           "prompt": "Build a website for an independent fashion label where visitors can explore seasonal collections, discover the brand story and shop limited-edition pieces.",
           "title": "Independent fashion label"
@@ -2876,9 +2880,25 @@
           "prompt": "Build a website for a sparkling beverage brand where customers can explore three flavors, choose a case size and subscribe to recurring deliveries.",
           "title": "Sparkling beverage shop"
         },
+        "consumer-limelight": {
+          "prompt": "Launch my sparkling drinks with a rotating 3D lineup, a flavour guide and ingredient highlights.",
+          "title": "Sparkling drinks"
+        },
+        "creative-driftwall": {
+          "prompt": "Build a website for my photography agency with a flowing image wall, artist profiles and selected commissions.",
+          "title": "Photography agency"
+        },
         "creative-orbit": {
           "prompt": "Build a portfolio website for a creative studio with an interactive globe of projects, detailed case studies and a clear way for clients to start a project.",
           "title": "Creative studio portfolio"
+        },
+        "creative-tearline": {
+          "prompt": "Showcase my design studio with a zoomable project wall, our creative process and service packages.",
+          "title": "Brand design studio"
+        },
+        "creator-posterfield": {
+          "prompt": "Make a home for my interview podcast with draggable episode posters, guest profiles and a player.",
+          "title": "Podcast archive"
         },
         "creator-signature": {
           "prompt": "Build a website for a leadership coach where visitors can discover the coaching philosophy, explore one-on-one programs and book an introductory call.",
@@ -2888,13 +2908,29 @@
           "prompt": "Build a website for an interactive science museum where visitors can explore the exhibits and book timed-entry tickets.",
           "title": "Museum ticket booking"
         },
+        "culture-stillwater": {
+          "prompt": "Build a walkable 3D exhibition for my paintings with artwork notes and an illustrated index.",
+          "title": "Virtual art exhibition"
+        },
+        "culture-understory": {
+          "prompt": "Turn our nonprofit's annual report into a scrollable story with photos, community voices and key figures.",
+          "title": "Community impact report"
+        },
         "dot-matrix": {
           "prompt": "Build a brand studio website that introduces our services and invites potential clients to book a call.",
           "title": "Brand studio consulting"
         },
+        "events-bigtop": {
+          "prompt": "Create a festival site with an interactive stage, artist lineup, daily schedule and ticket options.",
+          "title": "Music festival"
+        },
         "events-cobalt": {
           "prompt": "Build a website for a business conference where attendees can explore speakers, plan their schedule, compare passes and register online.",
           "title": "Conference registration"
+        },
+        "events-frieze": {
+          "prompt": "Design a playful invitation to our team retreat with local illustrations, daily activities and a packing list.",
+          "title": "Team retreat"
         },
         "frame-stack": {
           "prompt": "Create a product site that walks visitors through the key features and leads them to a free trial.",
@@ -2916,6 +2952,10 @@
           "prompt": "Build a website for a boutique dental practice that shares its approach, presents its treatments and practitioners, and takes appointment requests.",
           "title": "Boutique dental practice"
         },
+        "health-nimbus": {
+          "prompt": "Create a site for my dental clinic with a day and night scene, treatment options and consultation requests.",
+          "title": "Dental consultations"
+        },
         "hotel-cumulus": {
           "prompt": "Build a website for a family-run lakeside holiday home where guests can explore the rooms, meet the hosts and book their stay directly.",
           "title": "Holiday home booking"
@@ -2924,9 +2964,17 @@
           "prompt": "Build a website for six host-run design apartments in Ghent where guests can explore the rooms, meet the host and request a direct booking.",
           "title": "Design apartment booking"
         },
+        "professional-casefile": {
+          "prompt": "Introduce our tax law firm with practice areas, attorney profiles and featured insights.",
+          "title": "Tax law firm"
+        },
         "professional-halftone": {
           "prompt": "Build a website for a strategy consultancy where visitors can explore an interactive essay, meet the partners and book an introductory consultation.",
           "title": "Strategy consulting firm"
+        },
+        "professional-tessera": {
+          "prompt": "Present our operations consultancy with an animated office story, a self-assessment and a consultation form.",
+          "title": "Operations consulting"
         },
         "realestate-axon": {
           "prompt": "Build a website for a waterfront apartment development where buyers can explore the building floor by floor, compare available homes and request a viewing.",
@@ -2935,6 +2983,10 @@
         "restaurant-roundel": {
           "prompt": "Build a website for a neighborhood family restaurant where guests can browse daily specials, book a table and order takeout.",
           "title": "Family restaurant booking"
+        },
+        "restaurant-stacker": {
+          "prompt": "Build a site for my bagel bar with a 3D sandwich assembly, signature flavours, opening hours and pickup details.",
+          "title": "Bagel bar"
         },
         "saas-glassline": {
           "prompt": "Build a website for an AI meeting assistant for small teams that shows how it records, transcribes and summarizes meetings, and invites visitors to start a trial or book a demo.",

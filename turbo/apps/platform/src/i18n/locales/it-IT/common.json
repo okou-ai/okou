@@ -2896,6 +2896,10 @@
       "categoryLabel": "Scopo del sito",
       "empty": "Nessun esempio corrispondente",
       "items": {
+        "beauty-mistgallery": {
+          "prompt": "Crea una galleria interattiva per la mia linea di make-up con sale a tema, la storia di ogni tonalità e schede dei prodotti.",
+          "title": "Collezione di make-up"
+        },
         "beauty-riot": {
           "prompt": "Crea un sito per un marchio di moda indipendente dove i visitatori scoprono le collezioni di stagione e la storia del brand e acquistano capi in edizione limitata.",
           "title": "Moda indipendente"
@@ -2916,9 +2920,25 @@
           "prompt": "Crea un sito per un marchio di bevande frizzanti dove i clienti scoprono tre gusti, scelgono il formato della confezione e si abbonano a consegne periodiche.",
           "title": "Shop di bevande"
         },
+        "consumer-limelight": {
+          "prompt": "Presenta le mie nuove bibite con lattine in 3D da ruotare, una guida ai gusti e gli ingredienti principali.",
+          "title": "Bibite frizzanti"
+        },
+        "creative-driftwall": {
+          "prompt": "Crea il sito della mia agenzia con una parete di foto in movimento, i profili dei fotografi e una selezione di lavori su commissione.",
+          "title": "Agenzia fotografica"
+        },
         "creative-orbit": {
           "prompt": "Crea un portfolio per uno studio creativo con un globo interattivo dei progetti, case study dettagliati e un modo semplice per i clienti di avviare un progetto.",
           "title": "Portfolio di studio"
+        },
+        "creative-tearline": {
+          "prompt": "Presenta il mio studio di design con una griglia di progetti da ingrandire, il nostro processo creativo e i pacchetti di servizi.",
+          "title": "Studio di design"
+        },
+        "creator-posterfield": {
+          "prompt": "Crea un sito per il mio podcast di interviste con locandine trascinabili, profili degli ospiti e un lettore audio.",
+          "title": "Archivio del podcast"
         },
         "creator-signature": {
           "prompt": "Crea un sito per un coach di leadership dove i visitatori scoprono il suo approccio, esplorano i percorsi individuali e prenotano una call conoscitiva.",
@@ -2928,13 +2948,29 @@
           "prompt": "Crea un sito per un museo della scienza interattivo che presenti le mostre e permetta ai visitatori di prenotare biglietti a orario.",
           "title": "Biglietti del museo"
         },
+        "culture-stillwater": {
+          "prompt": "Crea una mostra in 3D per passeggiare tra i miei dipinti, con note sulle opere e un catalogo illustrato.",
+          "title": "Mostra d’arte virtuale"
+        },
+        "culture-understory": {
+          "prompt": "Trasforma il rapporto annuale della nostra associazione in un racconto da scorrere con foto, testimonianze della comunità e dati chiave.",
+          "title": "Rapporto di impatto sociale"
+        },
         "dot-matrix": {
           "prompt": "Crea il sito di uno studio di branding che presenti i nostri servizi e inviti i potenziali clienti a prenotare una consulenza.",
           "title": "Consulenze di branding"
         },
+        "events-bigtop": {
+          "prompt": "Crea un sito per il festival con un palco interattivo, gli artisti in programma, gli orari di ogni giorno e le opzioni per i biglietti.",
+          "title": "Festival musicale"
+        },
         "events-cobalt": {
           "prompt": "Crea un sito per una conferenza business dove i partecipanti scoprono i relatori, pianificano il programma, confrontano i pass e si iscrivono online.",
           "title": "Iscrizioni alla conferenza"
+        },
+        "events-frieze": {
+          "prompt": "Prepara un invito divertente per il nostro viaggio aziendale con illustrazioni della città, programma giornaliero e una lista per la valigia.",
+          "title": "Viaggio di squadra"
         },
         "frame-stack": {
           "prompt": "Crea un sito che illustri le funzioni principali del prodotto e inviti a provarlo gratis.",
@@ -2956,6 +2992,10 @@
           "prompt": "Crea un sito per uno studio dentistico boutique che racconti il suo approccio, presenti trattamenti e professionisti e raccolga richieste di appuntamento.",
           "title": "Studio dentistico"
         },
+        "health-nimbus": {
+          "prompt": "Crea un sito per il mio studio dentistico con una scena che passa dal giorno alla notte, i trattamenti e un modulo per richiedere una visita.",
+          "title": "Prenotazione di una visita dentistica"
+        },
         "hotel-cumulus": {
           "prompt": "Crea un sito per una casa vacanze di famiglia sul lago, dove gli ospiti scoprono le camere, conoscono i padroni di casa e prenotano direttamente il soggiorno.",
           "title": "Casa vacanze"
@@ -2964,9 +3004,17 @@
           "prompt": "Crea un sito per sei appartamenti di design gestiti dall'host a Gand, dove gli ospiti scoprono le stanze, conoscono l'host e richiedono una prenotazione diretta.",
           "title": "Appartamenti di design"
         },
+        "professional-casefile": {
+          "prompt": "Presenta il nostro studio di diritto tributario con le aree di attività, i profili degli avvocati e una selezione di approfondimenti.",
+          "title": "Studio legale tributario"
+        },
         "professional-halftone": {
           "prompt": "Crea un sito per una società di consulenza strategica dove i visitatori leggono un saggio interattivo, conoscono i partner e prenotano una prima consulenza.",
           "title": "Consulenza strategica"
+        },
+        "professional-tessera": {
+          "prompt": "Presenta la nostra società di consulenza operativa con una scena animata in ufficio, un test di autovalutazione e un modulo di contatto.",
+          "title": "Consulenza operativa"
         },
         "realestate-axon": {
           "prompt": "Crea un sito per un complesso residenziale sull'acqua dove gli acquirenti esplorano l'edificio piano per piano, confrontano gli appartamenti disponibili e richiedono una visita.",
@@ -2975,6 +3023,10 @@
         "restaurant-roundel": {
           "prompt": "Crea un sito per un ristorante di famiglia di quartiere dove i clienti consultano i piatti del giorno, prenotano un tavolo e ordinano da asporto.",
           "title": "Prenotazioni ristorante"
+        },
+        "restaurant-stacker": {
+          "prompt": "Crea il sito del mio negozio con un’animazione in 3D della preparazione di un bagel, le specialità, gli orari e le istruzioni per il ritiro.",
+          "title": "Negozio di bagel"
         },
         "saas-glassline": {
           "prompt": "Crea un sito per un assistente di riunioni con IA per piccoli team che mostri come registra, trascrive e riassume le riunioni e inviti a iniziare una prova o prenotare una demo.",
