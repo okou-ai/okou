@@ -781,15 +781,29 @@ describe("CHAT-02: steering input prompts into a running run", () => {
         `[Template #1: ${invoiceItem.title} (document)]`,
       );
 
-      const ack = await accept(
-        runnersSteerApi.steered({
-          headers: sandboxHeaders,
-          params: { runId: activeRun.runId, eventId: invoiceEventId },
-          body: {},
-        }),
-        [200],
-      );
+      const declareInvoice = () => {
+        return accept(
+          runnersSteerApi.steered({
+            headers: sandboxHeaders,
+            params: { runId: activeRun.runId, eventId: invoiceEventId },
+            body: {},
+          }),
+          [200],
+        );
+      };
+      const ack = await declareInvoice();
+      const replay = await declareInvoice();
       expect(ack.body).toStrictEqual({ outcome: "steered" });
+      expect(replay.body).toStrictEqual(ack.body);
+      const events = await listThreadEvents(activeRun.threadId);
+      const replacements = events.filter((event) => {
+        return event.revokesEventId === invoiceEventId;
+      });
+      expect(replacements).toHaveLength(1);
+      expect(replacements[0]).toMatchObject({
+        eventType: "input.prompt",
+        runId: activeRun.runId,
+      });
 
       const secondPoll = await accept(
         runnersSteerApi.next({
