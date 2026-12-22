@@ -44,10 +44,12 @@ export type WorkflowQueueSourcePlan =
 
 export type AutomationRow = typeof workflowAutomations.$inferSelect;
 
-export type RunWorkflowAutomationResult = {
-  readonly kind: "enqueued";
-  readonly scheduleOccurrence?: "claimed" | "superseded";
-};
+export type RunWorkflowAutomationResult =
+  | { readonly kind: "skipped" }
+  | {
+      readonly kind: "enqueued";
+      readonly scheduleOccurrence?: "claimed" | "superseded";
+    };
 
 export interface RunWorkflowAutomationNowArgs {
   readonly automation: AutomationRow;

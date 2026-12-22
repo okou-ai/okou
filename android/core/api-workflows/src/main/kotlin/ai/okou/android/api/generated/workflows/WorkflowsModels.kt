@@ -334,6 +334,23 @@ object WorkflowAutomationVariant1ScheduleSerializer :
 }
 
 @Serializable
+enum class WorkflowAutomationVariant1LastOccurrenceStatus {
+    @SerialName("queued") QUEUED,
+    @SerialName("insufficient_credits") INSUFFICIENT_CREDITS,
+    @SerialName("rejected") REJECTED,
+    @SerialName("running") RUNNING,
+    @SerialName("completed") COMPLETED,
+    @SerialName("failed") FAILED,
+    @SerialName("cancelled") CANCELLED,
+}
+
+@Serializable
+data class WorkflowAutomationVariant1LastOccurrence(
+    val `triggeredAt`: String,
+    val `status`: WorkflowAutomationVariant1LastOccurrenceStatus,
+)
+
+@Serializable
 data class WorkflowAutomationVariant1(
     override val `id`: String,
     val `ownerUserId`: String,
@@ -345,6 +362,7 @@ data class WorkflowAutomationVariant1(
     val `kind`: WorkflowAutomationVariant1Kind,
     val `schedule`: WorkflowAutomationVariant1Schedule,
     val `scheduleSummary`: String,
+    val `lastOccurrence`: WorkflowAutomationVariant1LastOccurrence? = null,
     override val `workflow`: ChatWorkflow? = null,
 ) : WorkflowAutomation
 

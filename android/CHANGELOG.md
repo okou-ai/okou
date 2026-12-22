@@ -1,5 +1,24 @@
 # Changelog
 
+## [0.196.2](https://github.com/okou-ai/okou/compare/android-v0.196.1...android-v0.196.2) (2026-12-22)
+
+
+### Bug Fixes
+
+* **chat:** keep mobile mcp approvals native and clarify permissions across clients ([#58395](https://github.com/okou-ai/okou/issues/58395)) ([019611e](https://github.com/okou-ai/okou/commit/019611e86ec3101ca42bf472e12e0c017e4b4c0a))
+
+### Release Dependencies
+
+* Release of `crates/okou-node-android`
+
+## [0.196.1](https://github.com/okou-ai/okou/compare/android-v0.196.0...android-v0.196.1) (2026-12-22)
+
+
+### Bug Fixes
+
+* **android:** align design specs, read-failure code, and doc guardrails ([#58436](https://github.com/okou-ai/okou/issues/58436)) ([a8aea43](https://github.com/okou-ai/okou/commit/a8aea4321491982faf4e8bea4b70615095481994))
+* **android:** align for-you, workflow, instructions, and chat models on 403 eviction and coalescing ([#58456](https://github.com/okou-ai/okou/issues/58456)) ([1873ee9](https://github.com/okou-ai/okou/commit/1873ee978f009d0fa1b8266dce12450c0ce40ad2))
+
 ## [0.196.0](https://github.com/okou-ai/okou/compare/android-v0.195.0...android-v0.196.0) (2026-12-22)
 
 

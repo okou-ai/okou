@@ -1,4 +1,6 @@
 import { mcpConnectorsContract } from "@okouai/api-contracts/client/mcp-connectors";
+import type { UserMessageInputDocument } from "@okouai/api-contracts/contracts/chat-threads";
+import { isPresentationPreferenceContext } from "@okouai/api-contracts/contracts/presentation-preference-context";
 import type { ToolConfirmation } from "@okouai/api-contracts/contracts/mcp-connectors";
 import { chatInputStatusContract } from "@okouai/api-contracts/client/chat-input-status";
 import {
@@ -23,6 +25,7 @@ import { command, computed, state, type Command, type Computed } from "ccstate";
 import type { UserPermissionGrantExpiresIn } from "@okouai/api-contracts/validators/user-permission-grants";
 import { detach, Reason } from "../utils.ts";
 import { DEFAULT_USER_PERMISSION_GRANT_EXPIRES_IN } from "../permission-allow/permission-grant-expiration.ts";
+import { i18n } from "../../i18n/index.ts";
 import { accept } from "../../lib/accept.ts";
 import { reverify$ } from "../reverification.ts";
 import {
@@ -395,7 +398,35 @@ function createElicitationDraftSignals(
   };
 }
 
-function createElicitationCallbackSignals(descriptor: ElicitationForm) {
+// An accepted DENY_ONCE is a refusal. Both delivery and retry use the saved server decision.
+function memberNotification({
+  message,
+  refused,
+}: {
+  message: string;
+  refused: boolean;
+}) {
+  const text = refused
+    ? i18n.t(($) => {
+        return $.chat.elicitation.decisionDeclined;
+      })
+    : i18n.t(($) => {
+        return $.chat.elicitation.decisionApproved;
+      });
+  const userMessage: UserMessageInputDocument = {
+    version: 1,
+    parts: [
+      { type: "additional_info", text: message },
+      { type: "text", text },
+    ],
+  };
+  return { callbackPrompt: message, userMessage };
+}
+
+function createElicitationCallbackSignals(
+  descriptor: ElicitationForm,
+  chatQuestion: boolean,
+) {
   const { threadId, requestId, payload, confirmation: form } = descriptor;
   const callback$ = state(
     form && "callback" in form ? form.callback : undefined,
@@ -416,16 +447,23 @@ function createElicitationCallbackSignals(descriptor: ElicitationForm) {
       signal: AbortSignal,
     ) => {
       if (result === "notify") {
-        return get(callback$)?.message ?? null;
+        const callback = get(callback$);
+        return callback ? memberNotification(callback) : null;
       }
       if (!form) {
-        return formatElicitationIntentMessage({
+        const callbackPrompt = formatElicitationIntentMessage({
           elicitationId: requestId,
           title: payload.title,
           source: payload.source,
           ...result,
           requestedSchema: payload.requestedSchema,
         });
+        return {
+          callbackPrompt,
+          userMessage: chatQuestion
+            ? questionAnswerDocument(requestId, payload, result)
+            : undefined,
+        };
       }
       if ("callback" in form) {
         return null;
@@ -465,7 +503,7 @@ function createElicitationCallbackSignals(descriptor: ElicitationForm) {
         return null;
       }
       set(callback$, response.body);
-      return response.body.message;
+      return memberNotification(response.body);
     },
   );
 
@@ -770,7 +808,7 @@ function createElicitationFormSignals(
   const { setFieldValue$, ...draftSignals } = draft;
   const inFlightActionState$ = state<ElicitationInFlightAction>(null);
   const { savedDecision$, prepareCallback$, answerUnconfirmed$ } =
-    createElicitationCallbackSignals(descriptor);
+    createElicitationCallbackSignals(descriptor, chatQuestion);
   const submitted$ = state(false);
   const answered$ = computed((get) => {
     return get(submitted$) || get(answeredInTranscript$);
@@ -790,20 +828,16 @@ function createElicitationFormSignals(
     ): Promise<void> => {
       signal.throwIfAborted();
 
-      const callbackPrompt = await set(prepareCallback$, result, signal);
+      const callback = await set(prepareCallback$, result, signal);
       signal.throwIfAborted();
-      if (callbackPrompt === null) {
+      if (callback === null) {
         return;
       }
       await set(
         runChatActionCallback$,
         {
           threadId,
-          callbackPrompt,
-          userMessage:
-            result !== "notify" && chatQuestion
-              ? questionAnswerDocument(requestId, payload, result)
-              : undefined,
+          ...callback,
           callbackIds: {
             clientEventId: requestId,
             chatThreadSortEventId: requestId,
@@ -905,13 +939,28 @@ export function createElicitationActionCardSignalsRegistry(
       if (event.seqId === undefined || event.eventType !== "input.prompt") {
         continue;
       }
-      const [part] = event.userMessage.parts;
-      if (event.userMessage.parts.length === 1 && part?.type === "text") {
-        const requestId = event.id.toLowerCase();
-        const receipt = readToolCallback(part.text, requestId);
-        if (receipt) {
-          callbacks.set(requestId, receipt);
-        }
+      const { parts } = event.userMessage;
+      const [part, decision] = parts;
+      if (
+        part?.type !== "text" &&
+        !(part?.type === "additional_info" && decision?.type === "text")
+      ) {
+        continue;
+      }
+      // A claimed prompt replaces the queued input and keeps its original ID here.
+      const requestId = (event.revokesEventId ?? event.id).toLowerCase();
+      const receipt = readToolCallback(part.text, requestId);
+      if (!receipt) {
+        continue;
+      }
+      // Only the server's preference and model annotations may follow a receipt.
+      const metadata = parts.slice(part.type === "text" ? 1 : 2);
+      if (
+        metadata.every((item) => {
+          return item.type === "model" || isPresentationPreferenceContext(item);
+        })
+      ) {
+        callbacks.set(requestId, receipt);
       }
     }
     return callbacks;
