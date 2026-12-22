@@ -1334,16 +1334,15 @@ class ChatListModel(
             mutable.value = state.copy(rowActionFailures = state.rowActionFailures - failure)
     }
 
-    internal fun showOutgoingActivity(pending: PendingText) {
-        if (!current() || pending.create != null) return
-        val id = pending.send.chatThreadSortEventId ?: return
-        if (projection.showOutgoing(id, pending.threadId)) publishRows()
+    internal fun showOutgoingActivity(threadId: String, sortEventId: String) {
+        if (!current()) return
+        if (projection.showOutgoing(sortEventId, threadId)) publishRows()
     }
 
-    internal fun acknowledgeOutgoingActivity(pending: PendingText) {
+    internal fun acknowledgeOutgoingActivity(sortEventId: String?) {
         if (!current()) return
         // Send accepts the input before the server's list sort work finishes.
-        projection.completeOutgoing(pending.send.chatThreadSortEventId)
+        projection.completeOutgoing(sortEventId)
     }
 
     internal fun saveConversationModel(
@@ -1361,9 +1360,9 @@ class ChatListModel(
         if (current()) feedChanges.tryEmit(Unit)
     }
 
-    internal fun refreshAfterSendFailure(pending: PendingText, rejected: Boolean) {
+    internal fun refreshAfterSendFailure(sortEventId: String?, rejected: Boolean) {
         if (!current()) return
-        if (projection.completeOutgoing(pending.send.chatThreadSortEventId, rejected)) publishRows()
+        if (projection.completeOutgoing(sortEventId, rejected)) publishRows()
         refreshList()
     }
 

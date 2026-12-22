@@ -2195,10 +2195,16 @@ internal class ChatComposerOwner(
         }
     }
 
+    private fun showExistingChatActivity(op: Operation, pending: PendingText) {
+        if (pending.createsChat) return
+        val sortEventId = pending.send.chatThreadSortEventId ?: return
+        op.connection.chatList?.showOutgoingActivity(pending.threadId, sortEventId)
+    }
+
     private suspend fun deliverSuggestion(op: Operation, initial: PendingText, custom: Boolean) {
         op.inputMayHaveBeenSent = initial.stage == TextStage.Sending
         val service = op.connection.service
-        op.connection.chatList?.showOutgoingActivity(initial)
+        showExistingChatActivity(op, initial)
         retryDelivery(op) { pending ->
             val checking = op.inputMayHaveBeenSent
             var reading = checking
@@ -2407,7 +2413,7 @@ internal class ChatComposerOwner(
 
     private suspend fun deliverAutomatically(op: Operation) {
         val first = checkNotNull(mutable.value.journal?.entries?.get(op.key)?.pending)
-        op.connection.chatList?.showOutgoingActivity(first)
+        showExistingChatActivity(op, first)
         retryDelivery(op) { pending ->
             var posting = false
             try {
@@ -2695,9 +2701,9 @@ internal class ChatComposerOwner(
             else list?.invalidateProjectMetadata()
             if (pending.firstInput != null) list?.refreshAfterSend(pending.threadId)
         } else if (disposition == TextDisposition.Rejected) {
-            list?.refreshAfterSendFailure(pending, rejected = true)
+            list?.refreshAfterSendFailure(pending.send.chatThreadSortEventId, rejected = true)
         } else {
-            list?.acknowledgeOutgoingActivity(pending)
+            list?.acknowledgeOutgoingActivity(pending.send.chatThreadSortEventId)
         }
         val userInitiated = userInitiatedEventIds.remove(pending.eventId)
         op.connection.accepted(pending.threadId)
@@ -2720,6 +2726,7 @@ internal class ChatComposerOwner(
         disposition: TextDisposition,
     ) {
         val userInitiated = userInitiatedEventIds.remove(pending.eventId)
+        val list = op.connection.chatList
         if (disposition == TextDisposition.Rejected) {
             put(
                 op.key,
@@ -2733,7 +2740,7 @@ internal class ChatComposerOwner(
                         } ?: entry.createdThreadId,
                 ),
             )
-            op.connection.chatList?.refreshAfterSendFailure(pending, rejected = true)
+            list?.refreshAfterSendFailure(pending.send.chatThreadSortEventId, rejected = true)
             return
         }
         val receipt = TextReceipt(pending.threadId, pending.eventId, disposition)
@@ -2744,10 +2751,10 @@ internal class ChatComposerOwner(
         )
         val create = pending.create
         if (create != null)
-            op.connection.chatList?.retainAcceptedNewChats(
+            list?.retainAcceptedNewChats(
                 listOf(ProvisionalChat(pending.threadId, create.projectId)),
             )
-        else op.connection.chatList?.acknowledgeOutgoingActivity(pending)
+        else list?.acknowledgeOutgoingActivity(pending.send.chatThreadSortEventId)
         op.connection.accepted(pending.threadId)
         if (disposition == TextDisposition.Accepted) {
             op.connection.workflowCatalog?.accepted(pending.send.prompt)
@@ -2790,15 +2797,17 @@ internal class ChatComposerOwner(
             val entry = mutable.value.journal?.entries?.get(op.key)
             val pending = entry?.pending
             if (!op.checking && pending != null) {
+                val list = op.connection.chatList
+                val sortEventId = pending.send.chatThreadSortEventId
                 if (op.key.startsWith(SuggestionDraftPrefix)) {
                     if (!op.inputMayHaveBeenSent)
                         settleSuggestion(op, entry, pending, TextDisposition.Rejected)
-                    else op.connection.chatList?.refreshAfterSendFailure(pending, rejected = false)
+                    else list?.refreshAfterSendFailure(sortEventId, rejected = false)
                 } else {
                     val rejected =
                         !op.inputMayHaveBeenSent ||
                             error is ApiFailure.Http && error.status in setOf(400, 403, 404, 422)
-                    op.connection.chatList?.refreshAfterSendFailure(pending, rejected)
+                    list?.refreshAfterSendFailure(sortEventId, rejected)
                 }
             }
             report(op.connection, error)
