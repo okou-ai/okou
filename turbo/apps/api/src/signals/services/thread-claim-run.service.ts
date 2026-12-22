@@ -826,10 +826,12 @@ export function createThreadClaimRunObjects(
     pickedEvent$,
     chatThreadId,
   );
+  // Generated once per claim graph; read after authorization admits the head.
+  const runIds$ = threadContext.runIds$;
   const okouTokenInput$ = createOkouTokenInputSignals(
     bootstrap,
     pickedEvent$,
-    threadContext,
+    runIds$,
   );
   const slackContext$ = threadContext.slackContext$;
   const feishuContext$ = threadContext.feishuContext$;
@@ -855,8 +857,6 @@ export function createThreadClaimRunObjects(
       ? requestInput.requestReceivedAt
       : undefined;
   });
-  // Generated once per claim graph; read after authorization admits the head.
-  const runIds$ = threadContext.runIds$;
   const head$ = computed(async (get) => {
     const event = await get(pickedEvent$);
     if (!event) {

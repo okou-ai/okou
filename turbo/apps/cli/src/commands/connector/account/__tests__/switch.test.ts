@@ -60,10 +60,9 @@ const error = vi.spyOn(console, "error").mockImplementation(() => {});
 let selected: unknown[] = [];
 beforeEach(() => {
   vi.stubEnv("OKOU_API_BACKEND_URL", "http://localhost:3000");
-  vi.stubEnv("OKOU_TOKEN", capturedRunToken(["connector:read"]));
   vi.stubEnv(
     "OKOU_TOKEN",
-    `vm0_sandbox_e30.${Buffer.from(JSON.stringify({ scope: "okou", capabilities: ["connector-account:switch"] })).toString("base64url")}.signature`,
+    capturedRunToken(["connector:read", "connector:write"]),
   );
   transport.requests = [];
   transport.exit = 0;
@@ -188,7 +187,7 @@ describe("connector account switch", () => {
           {
             error: {
               code: "FORBIDDEN",
-              message: "Missing required capability: connector-account:switch",
+              message: "Missing required capability: connector:read",
             },
           },
           { status: 403 },

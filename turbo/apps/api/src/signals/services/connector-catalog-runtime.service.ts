@@ -84,7 +84,6 @@ export interface ConnectorRuntimeConnector<
   Detail extends ConnectorRuntimeCatalogDetail = PublicConnectorCatalogDetail,
 > extends ConnectorRuntimeCatalogConnector {
   readonly catalogConnector: Detail;
-  readonly isMcp: boolean;
   readonly skillSourceVersionId: string | null;
 }
 
@@ -600,7 +599,6 @@ export function runtimeConnector<Detail extends ConnectorRuntimeCatalogDetail>(
       catalogConnector.authMethods,
       filteredMethodKeys,
     ),
-    isMcp: connector.mcp !== null,
     mcpOnly: onlyServiceRoutes(connector.mcp),
     skillSourceVersionId: connector.skillSourceVersionId,
   };

@@ -1,6 +1,5 @@
 import { command } from "ccstate";
 import { artifactGoogleDriveContract } from "@okouai/api-contracts/contracts/artifact-google-drive";
-import { resourceUnavailable } from "../../lib/error";
 import {
   artifactChangedTopic,
   type ArtifactChangedPayload,
@@ -23,10 +22,6 @@ const uploadFromChatInner$ = command(
     if (!body.ok) {
       return body.response;
     }
-    const runAuth = auth.tokenType === "agent" ? auth : undefined;
-    if (runAuth && !runAuth.capabilities.includes("connector-account:switch")) {
-      return resourceUnavailable("Google Drive is unavailable for this Run");
-    }
     const result = await set(
       syncArtifactToGoogleDrive$,
       {
@@ -34,7 +29,7 @@ const uploadFromChatInner$ = command(
         userId: auth.userId,
         artifactId,
         ...body.data,
-        ...(runAuth ? { runId: runAuth.runId } : {}),
+        ...(auth.tokenType === "agent" ? { runId: auth.runId } : {}),
       },
       signal,
     );
