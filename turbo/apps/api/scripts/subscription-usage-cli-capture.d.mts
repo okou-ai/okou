@@ -46,6 +46,7 @@ export function readCliVersions(): Promise<{
 }>;
 
 export function captureShippedCliUsageRequests(signal: AbortSignal): Promise<{
+  readonly pinned: Awaited<ReturnType<typeof readCliVersions>>["pinned"];
   readonly codexCliRaw: readonly CapturedWireRequest[];
   readonly codexGuestRaw: readonly CapturedWireRequest[];
   readonly claudeCliRaw: readonly CapturedWireRequest[];

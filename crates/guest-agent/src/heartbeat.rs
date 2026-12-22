@@ -27,7 +27,7 @@ use tokio_util::task::AbortOnDropHandle;
 #[derive(Clone, Debug, Default)]
 pub struct HeartbeatOptions {
     integration_heartbeat: Option<IntegrationHeartbeatConfig>,
-    defer_initial_usage: bool,
+    framework: Option<Framework>,
 }
 
 impl HeartbeatOptions {
@@ -38,9 +38,7 @@ impl HeartbeatOptions {
     ) -> Self {
         Self {
             integration_heartbeat,
-            // AGY requests quota when it opens a session. Give the host a
-            // chance to report it before asking the API for a refresh slot.
-            defer_initial_usage: framework == Framework::Antigravity,
+            framework: Some(framework),
         }
     }
 }
@@ -200,7 +198,7 @@ pub async fn heartbeat_loop_for_run_with_options(
         heartbeat_url,
         &run_id,
         interval,
-        options.defer_initial_usage,
+        options.framework,
         subscription_usage::fetch,
     );
 
@@ -245,8 +243,8 @@ async fn control_heartbeat_loop<F: Future<Output = ()> + Send + 'static>(
     heartbeat_url: &str,
     run_id: &str,
     interval: Duration,
-    defer_initial_usage: bool,
-    fetch_usage: impl Fn(subscription_usage::Provider) -> F,
+    framework: Option<Framework>,
+    fetch_usage: impl Fn(Framework) -> F,
 ) -> Result<(), HeartbeatFailure> {
     let mut interval = tokio::time::interval(interval);
     // Drop timer debt after slow HTTP cycles and restore a full-period cadence.
@@ -256,15 +254,25 @@ async fn control_heartbeat_loop<F: Future<Output = ()> + Send + 'static>(
     let mut failed_cycles = Vec::new();
     // A probe belongs to this loop. Dropping the loop on shutdown, a terminal
     // heartbeat failure or CLI completion cancels any outstanding I/O.
-    let mut usage: Option<AbortOnDropHandle<()>> = None;
+    let mut usage: Option<(Instant, AbortOnDropHandle<()>)> = None;
 
     loop {
         let scheduled_at = interval.tick().await;
         let scheduled_lag_ms = scheduled_tick_lag_ms(scheduled_at);
-        let payload = json!({
-            "runId": run_id,
-            "supportsSubscriptionUsage": !is_first || !defer_initial_usage,
+        // AGY asks for quota at session startup. Give passive reporting one
+        // heartbeat before asking for a slot. Pi has no personal subscription.
+        let check = framework.filter(|&framework| {
+            framework != Framework::Pi
+                && (!is_first || framework != Framework::Antigravity)
+                && usage
+                    .as_ref()
+                    .is_none_or(|(next, task)| scheduled_at >= *next && task.is_finished())
         });
+        let payload = if check.is_some() {
+            json!({ "runId": run_id, "checkSubscriptionUsage": true })
+        } else {
+            json!({ "runId": run_id })
+        };
         let collector = HeartbeatAttemptCollector::default();
         let heartbeat_result = http
             .post_json_observed(
@@ -277,10 +285,18 @@ async fn control_heartbeat_loop<F: Future<Output = ()> + Send + 'static>(
         let attempts = collector.into_attempts();
         match heartbeat_result {
             Ok(response) => {
-                if let Some(provider) = response.as_ref().and_then(subscription_usage::requested)
-                    && usage.as_ref().is_none_or(AbortOnDropHandle::is_finished)
+                if let Some(framework) = check
+                    && response
+                        .as_ref()
+                        .and_then(|body| body.get("fetchSubscriptionUsage"))
+                        == Some(&Value::Bool(true))
                 {
-                    usage = Some(AbortOnDropHandle::new(tokio::spawn(fetch_usage(provider))));
+                    // A grant reserves the account even if the read fails.
+                    // Avoid another account query until that window expires.
+                    usage = Some((
+                        scheduled_at + subscription_usage::REFRESH_INTERVAL,
+                        AbortOnDropHandle::new(tokio::spawn(fetch_usage(framework))),
+                    ));
                 }
                 if is_first {
                     log_info!(LOG_TAG, "Heartbeat sent (initial)");

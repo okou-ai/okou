@@ -89,10 +89,13 @@ async function heartbeat(
     runId: string;
     execution: { sandboxToken: string };
   },
-  supportsSubscriptionUsage = true,
+  checkSubscriptionUsage = true,
 ) {
   const response = await webhooks.requestAgentHeartbeat(
-    { runId: run.runId, supportsSubscriptionUsage },
+    {
+      runId: run.runId,
+      ...(checkSubscriptionUsage && { checkSubscriptionUsage }),
+    },
     { authorization: `Bearer ${run.execution.sandboxToken}` },
     [200],
   );
@@ -327,19 +330,14 @@ describe("Passive MITM subscription usage webhook (Claude Code)", () => {
     return { actor, accountId: providerId, runId, execution, publish };
   }
 
-  it("reserves Claude usage only for capable Guests, then accepts their MITM reports", async () => {
+  it("only reserves Claude usage on request, then accepts the MITM report", async () => {
     const start = Date.UTC(2030, 6, 1);
     mockNow(start);
     const run = await startClaudeRun();
-    const legacy = await webhooks.requestAgentHeartbeat(
-      { runId: run.runId },
-      { authorization: `Bearer ${run.execution.sandboxToken}` },
-      [200],
-    );
-    expect(legacy.body).toStrictEqual({ ok: true });
+    await expect(heartbeat(run, false)).resolves.toStrictEqual({ ok: true });
     const instruction = {
       ok: true,
-      fetchSubscriptionUsage: "claude-code-oauth-token",
+      fetchSubscriptionUsage: true,
     };
     await expect(heartbeat(run)).resolves.toStrictEqual(instruction);
     mockNow(start + 60_000);
@@ -597,7 +595,7 @@ describe("Passive MITM subscription usage webhook (Codex)", () => {
     const results = await Promise.all([heartbeat(first), heartbeat(second)]);
     expect(results).toStrictEqual(
       expect.arrayContaining([
-        { ok: true, fetchSubscriptionUsage: "codex-oauth-token" },
+        { ok: true, fetchSubscriptionUsage: true },
         { ok: true },
       ]),
     );
@@ -631,7 +629,7 @@ describe("Passive MITM subscription usage webhook (Codex)", () => {
     expect(duringRead).toStrictEqual({ ok: true });
     await expect(heartbeat(second)).resolves.toStrictEqual({
       ok: true,
-      fetchSubscriptionUsage: "codex-oauth-token",
+      fetchSubscriptionUsage: true,
     });
   });
 
@@ -693,7 +691,7 @@ describe("Passive MITM subscription usage webhook (Codex)", () => {
       const onB = await launchCodexRun(actor, tokens, "Run on Codex Account B");
       const instruction = {
         ok: true,
-        fetchSubscriptionUsage: "codex-oauth-token",
+        fetchSubscriptionUsage: true,
       };
       await expect(heartbeat({ runId, execution })).resolves.toStrictEqual(
         instruction,
@@ -1400,7 +1398,7 @@ describe("Passive MITM subscription usage webhook (Antigravity)", () => {
     mockNow(start + 6 * 60_000);
     await expect(heartbeat(run)).resolves.toStrictEqual({
       ok: true,
-      fetchSubscriptionUsage: "antigravity",
+      fetchSubscriptionUsage: true,
     });
   });
 
@@ -1479,7 +1477,7 @@ describe("Passive MITM subscription usage webhook (Antigravity)", () => {
       mockNow(t);
       await expect(heartbeat(run1)).resolves.toStrictEqual({
         ok: true,
-        fetchSubscriptionUsage: "antigravity",
+        fetchSubscriptionUsage: true,
       });
 
       // Order A: load_code_assist arrives first (updates plan without marking quota fresh), then quota_summary.

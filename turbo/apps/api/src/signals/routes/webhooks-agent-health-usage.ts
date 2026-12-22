@@ -103,14 +103,14 @@ const heartbeat$ = command(async ({ get, set }, signal: AbortSignal) => {
   }
 
   if (
-    body.supportsSubscriptionUsage &&
+    body.checkSubscriptionUsage &&
     run.status === "running" &&
     run.orgId === auth.orgId &&
     run.modelProviderCredentialScope === "member" &&
     run.modelProviderId &&
     isPersonalSubscriptionProviderType(run.modelProvider)
   ) {
-    const provider = await tapError(
+    const claimed = await tapError(
       set(
         claimRunSubscriptionUsage$,
         {
@@ -130,10 +130,10 @@ const heartbeat$ = command(async ({ get, set }, signal: AbortSignal) => {
       },
     );
     signal.throwIfAborted();
-    if (provider) {
+    if (claimed) {
       return {
         status: 200 as const,
-        body: { ok: true, fetchSubscriptionUsage: provider },
+        body: { ok: true, fetchSubscriptionUsage: true },
       };
     }
   }

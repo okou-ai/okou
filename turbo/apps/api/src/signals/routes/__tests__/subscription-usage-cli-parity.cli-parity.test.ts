@@ -138,13 +138,23 @@ describe("subscription usage CLI wire parity", () => {
     "sends API route subscription usage requests matching shipped Codex, Claude Code, and Antigravity CLIs on the wire",
     { timeout: 60_000 },
     async () => {
-      const { codexCliRaw, codexGuestRaw, claudeCliRaw, agyCliRaw } =
+      const { pinned, codexCliRaw, codexGuestRaw, claudeCliRaw, agyCliRaw } =
         await captureShippedCliUsageRequests(context.signal);
 
       // The Guest HTTP test compares its loopback capture to the same four
       // records. Include every matching CLI request, even repeated AGY calls.
       const guestCliRecords = [...claudeCliRaw, ...codexGuestRaw, ...agyCliRaw];
-      for (const expected of guestRequests) {
+      for (const request of guestRequests) {
+        const expected = {
+          ...request,
+          headers: {
+            ...request.headers,
+            "user-agent": request.headers["user-agent"]
+              .replace("parity-claude-version", pinned.claudeCodeVersion)
+              .replace("parity-codex-version", pinned.codexCliVersion)
+              .replace("parity-agy-version", pinned.agyVersion),
+          },
+        };
         const matches = findCaptured(
           guestCliRecords,
           expected.method,

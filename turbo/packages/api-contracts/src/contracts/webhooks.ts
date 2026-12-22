@@ -555,16 +555,12 @@ export const webhookHeartbeatContract = c.router({
     headers: authHeadersSchema,
     body: object({
       runId: string().min(1, "runId is required"),
-      supportsSubscriptionUsage: boolean().optional(),
+      checkSubscriptionUsage: boolean().optional(),
     }),
     responses: {
       200: object({
         ok: boolean(),
-        fetchSubscriptionUsage: zEnum([
-          "claude-code-oauth-token",
-          "codex-oauth-token",
-          "antigravity",
-        ]).optional(),
+        fetchSubscriptionUsage: boolean().optional(),
       }),
       400: apiErrorSchema,
       401: apiErrorSchema,

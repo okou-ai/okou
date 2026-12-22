@@ -47,7 +47,7 @@ async fn heartbeat_first_success() {
     let mock = server.mock(|when, then| {
         when.method(POST)
             .path("/api/webhooks/run/heartbeat")
-            .json_body(json!({"runId": TEST_RUN_ID, "supportsSubscriptionUsage": true}));
+            .json_body(json!({"runId": TEST_RUN_ID, "checkSubscriptionUsage": true}));
         then.respond_with(move |_req| {
             observer_for_mock.record();
             http_status(200)
@@ -422,7 +422,7 @@ async fn integration_and_control_heartbeats_progress_while_the_other_request_is_
             assert_eq!(initial_control.request.path, CONTROL_PATH);
             assert_eq!(
                 serde_json::from_str::<serde_json::Value>(&initial_control.request.body).unwrap(),
-                json!({"runId": TEST_RUN_ID, "supportsSubscriptionUsage": false}),
+                json!({"runId": TEST_RUN_ID}),
             );
 
             advance_timer_phase(TYPING_INTERVAL).await;
@@ -437,7 +437,7 @@ async fn integration_and_control_heartbeats_progress_while_the_other_request_is_
             assert_eq!(next_control.request.path, CONTROL_PATH);
             assert_eq!(
                 serde_json::from_str::<serde_json::Value>(&next_control.request.body).unwrap(),
-                json!({"runId": TEST_RUN_ID, "supportsSubscriptionUsage": true}),
+                json!({"runId": TEST_RUN_ID, "checkSubscriptionUsage": true}),
             );
             (typing, next_control)
         } => requests,
@@ -469,7 +469,7 @@ async fn integration_heartbeat_uses_dedicated_endpoint_and_stops_when_inactive()
     let main_mock = server.mock(|when, then| {
         when.method(POST)
             .path("/api/webhooks/run/heartbeat")
-            .json_body(json!({"runId": TEST_RUN_ID, "supportsSubscriptionUsage": true}));
+            .json_body(json!({"runId": TEST_RUN_ID, "checkSubscriptionUsage": true}));
         then.respond_with(move |_req| {
             main_observer_for_mock.record();
             json_http_response(200, json!({"ok": true}))

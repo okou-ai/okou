@@ -823,7 +823,7 @@ export async function captureShippedCliUsageRequests(signal) {
       tlsMaterial,
       signal,
     );
-    return { codexCliRaw, codexGuestRaw, claudeCliRaw, agyCliRaw };
+    return { pinned, codexCliRaw, codexGuestRaw, claudeCliRaw, agyCliRaw };
   } finally {
     await proxy.close();
     await tlsMaterial.cleanup();

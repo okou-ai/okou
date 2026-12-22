@@ -105,7 +105,7 @@ export const claimRunSubscriptionUsage$ = command(
       .where(inArray(modelProviderAccounts.id, due))
       .returning({ id: modelProviderAccounts.id });
     signal.throwIfAborted();
-    return claimed ? scope.providerType : undefined;
+    return claimed !== undefined;
   },
 );
 

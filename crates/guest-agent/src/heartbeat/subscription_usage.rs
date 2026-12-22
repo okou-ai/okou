@@ -1,6 +1,7 @@
 //! Best-effort subscription reads. The transparent host proxy replaces the
 //! placeholders and reports the response. Only AGY's routing project is read here.
 
+use crate::env::Framework;
 use api_contracts::generated::constants::model_provider_env::placeholders;
 use bytes::Bytes;
 use guest_telemetry::log_warn;
@@ -12,6 +13,7 @@ use hyper_util::rt::TokioExecutor;
 use serde_json::{Map, Value, json};
 use std::time::Duration;
 
+pub(super) const REFRESH_INTERVAL: Duration = Duration::from_secs(5 * 60);
 const TIMEOUT: Duration = Duration::from_secs(8);
 const MAX_RESPONSE_BYTES: usize = 64 * 1024;
 const AGY_LOAD: &str = "https://daily-cloudcode-pa.googleapis.com/v1internal:loadCodeAssist";
@@ -20,23 +22,7 @@ const AGY_QUOTA: &str =
 
 type ProbeResult<T> = Result<T, Box<dyn std::error::Error + Send + Sync>>;
 
-#[derive(Clone, Copy, Debug)]
-pub(super) enum Provider {
-    Claude,
-    Codex,
-    Antigravity,
-}
-
-pub(super) fn requested(response: &Value) -> Option<Provider> {
-    match response.get("fetchSubscriptionUsage")?.as_str()? {
-        "claude-code-oauth-token" => Some(Provider::Claude),
-        "codex-oauth-token" => Some(Provider::Codex),
-        "antigravity" => Some(Provider::Antigravity),
-        _ => None,
-    }
-}
-
-pub(super) async fn fetch(provider: Provider) {
+pub(super) async fn fetch(framework: Framework) {
     // Hyper lets us omit Accept on AGY and never follows redirects. Use the
     // system trust store for the host MITM certificate, as on other Guest calls.
     let probe = async {
@@ -45,17 +31,17 @@ pub(super) async fn fetch(provider: Provider) {
             .https_only()
             .enable_http1()
             .build();
-        fetch_with_connector(provider, https).await
+        fetch_with_connector(framework, https).await
     };
     if !matches!(tokio::time::timeout(TIMEOUT, probe).await, Ok(Ok(()))) {
         log_warn!(
             super::LOG_TAG,
-            "Subscription usage read failed for {provider:?}"
+            "Subscription usage read failed for {framework:?}"
         );
     }
 }
 
-async fn fetch_with_connector<C>(provider: Provider, connector: C) -> ProbeResult<()>
+async fn fetch_with_connector<C>(framework: Framework, connector: C) -> ProbeResult<()>
 where
     C: Connect + Clone + Send + Sync + 'static,
 {
@@ -75,8 +61,9 @@ where
         Ok(body.to_bytes())
     };
 
-    let request = match provider {
-        Provider::Claude => Request::get("https://api.anthropic.com/api/oauth/usage")
+    let request = match framework {
+        Framework::Pi => return Ok(()),
+        Framework::ClaudeCode => Request::get("https://api.anthropic.com/api/oauth/usage")
             .header("accept", "application/json, text/plain, */*")
             .header("anthropic-beta", "oauth-2025-04-20")
             .header(
@@ -84,9 +71,16 @@ where
                 format!("Bearer {}", placeholders::CLAUDE_CODE_OAUTH_TOKEN),
             )
             .header("content-type", "application/json")
-            .header("user-agent", "claude-cli/2.1.353 (external, sdk-cli)")
+            .header(
+                "user-agent",
+                concat!(
+                    "claude-cli/",
+                    env!("CLAUDE_CODE_VERSION"),
+                    " (external, sdk-cli)"
+                ),
+            )
             .body(Full::default())?,
-        Provider::Codex => Request::get("https://chatgpt.com/backend-api/wham/usage")
+        Framework::Codex => Request::get("https://chatgpt.com/backend-api/wham/usage")
             .header("accept", "*/*")
             .header(
                 "authorization",
@@ -96,13 +90,14 @@ where
             .header(
                 "user-agent",
                 format!(
-                    "vm0-guest-agent/0.179.0 (Ubuntu 24.4.0; {}) unknown (vm0-guest-agent; {})",
+                    "vm0-guest-agent/{} (Ubuntu 24.4.0; {}) unknown (vm0-guest-agent; {})",
+                    env!("CODEX_CLI_VERSION"),
                     std::env::consts::ARCH,
                     env!("CARGO_PKG_VERSION")
                 ),
             )
             .body(Full::default())?,
-        Provider::Antigravity => {
+        Framework::Antigravity => {
             let load = agy_request(AGY_LOAD, json!({"metadata":{"ideType":"ANTIGRAVITY"}}))?;
             let response: Map<String, Value> = serde_json::from_slice(&send(load).await?)?;
             let body = match response.get("cloudaicompanionProject") {
@@ -127,7 +122,8 @@ fn agy_request(url: &'static str, body: Value) -> ProbeResult<Request<Full<Bytes
         .header("authorization", format!("Bearer {}", placeholders::ANTIGRAVITY_ACCESS_TOKEN))
         .header("content-type", "application/json")
         .header("user-agent", format!(
-            "antigravity/cli/1.6.1 (aidev_client; os_type=linux; arch={arch}; cl=1048171266; auth_method=consumer)"
+            "antigravity/cli/{} (aidev_client; os_type=linux; arch={arch}; cl=1048171266; auth_method=consumer)",
+            env!("AGY_VERSION")
         ))
         .body(Full::new(Bytes::from(serde_json::to_vec(&body)?)))?)
 }
