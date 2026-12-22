@@ -28,7 +28,6 @@ test("the installed package declares the exact browser task permissions", async 
   assert.deepEqual(manifest.permissions.slice().sort(), [
     "alarms",
     "bookmarks",
-    "contextMenus",
     "debugger",
     "declarativeNetRequestWithHostAccess",
     "downloads",
@@ -164,7 +163,7 @@ for (const [variant, host] of [
       {
         id: 1,
         url: "https://example.org/edit?draft=1",
-        active: false,
+        active: true,
         windowId: 2,
       },
       { id: 2, url: "https://example.org/", incognito: true },
@@ -213,7 +212,6 @@ for (const [variant, host] of [
         getAll: async () => ({ permissions: ["tabs"] }),
         contains: async () => siteAccess,
       },
-      contextMenus: { onClicked: event() },
       declarativeNetRequest: {
         getSessionRules: async () => [],
         updateSessionRules: async (options) => rules.push(options),
@@ -254,7 +252,8 @@ for (const [variant, host] of [
       },
       storage: { local: { get: async () => ({}), set: async () => {} } },
       tabs: {
-        query: async () => tabs,
+        query: async ({ active }) =>
+          active ? tabs.filter((tab) => tab.active) : tabs,
         get: async (id) => tabs.find((tab) => tab.id === id),
         update: async (id, args) =>
           Object.assign(
@@ -290,11 +289,23 @@ for (const [variant, host] of [
     });
     await import(`../ChromeExtension/worker.js?${variant}`);
     assert.equal((await ready.promise).protocol, 2);
+    const fromPage = (page, message) =>
+      new Promise((resolve) => {
+        chrome.runtime.onMessage.emit(
+          message,
+          { id: chrome.runtime.id, url: chrome.runtime.getURL(page) },
+          resolve,
+        );
+      });
+    assert.equal((await fromPage("popup.html", "pick")).picked, true);
+    tabs[0].active = false;
     const result = await send("tabs");
     assert.equal(result.tabs.length, 1);
     const tab = result.tabs[0].id;
     assert.equal(result.tabs[0].origin, "https://example.org");
+    assert.equal(result.tabs[0].picked, true);
     assert.equal((await send("bind", "a", { tab })).background, true);
+    assert.equal((await send("tabs")).tabs[0].picked, false);
     assert.ok((await send("bind", "b", { tab })).error);
     assert.deepEqual(detached, []);
     chrome.tabs.onActivated.emit({ tabId: 1 });
@@ -320,14 +331,7 @@ for (const [variant, host] of [
     const run = randomUUID();
     const action = (op, args = {}, binding = randomUUID(), owner = run) =>
       send("action", binding, { op, args, run: owner });
-    const panel = (message) =>
-      new Promise((resolve) => {
-        chrome.runtime.onMessage.emit(
-          message,
-          { id: chrome.runtime.id, url: chrome.runtime.getURL("panel.html") },
-          resolve,
-        );
-      });
+    const panel = (message) => fromPage("panel.html", message);
     const decide = (id, approve) => panel({ kind: "decision", id, approve });
     const capabilities = (await action("capabilities.get")).result;
     assert.equal(capabilities.protocol, 2);
