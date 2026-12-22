@@ -51,7 +51,6 @@ import androidx.core.view.SoftwareKeyboardControllerCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import computer.iroh.IrohAndroid
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -260,7 +259,7 @@ private fun ComputerViewer(
             viewer.connect(attempt) { acquired ->
                 model.withSession(device.id, mode, session) { host ->
                     acquired(host)
-                    withContext(Dispatchers.IO) { IrohAndroid.installAndroidContext(context) }
+                    withContext(Dispatchers.IO) { NodeTransport.install(context) }
                 }
             }
         }

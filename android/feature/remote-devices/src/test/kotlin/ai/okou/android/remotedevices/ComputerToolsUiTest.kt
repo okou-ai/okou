@@ -71,6 +71,25 @@ internal class ComputerToolsUiTest {
     }
 
     @Test
+    fun monitorCanRetryAfterTheNativeLibraryIsUnavailable() {
+        var attempts = 0
+        compose.setContent {
+            OkouTheme(false) {
+                ComputerUsageSheet(onDismiss = {}) { publish ->
+                    if (++attempts == 1) {
+                        // The host JVM has no Android shared library.
+                        NodeTransport.install(compose.activity)
+                    }
+                    publish(ComputerUsage(42.0, null, null, null, null))
+                }
+            }
+        }
+        compose.onNodeWithText("This device can’t open this type of session.").assertExists()
+        compose.onNodeWithText("Try again").performClick()
+        compose.onNodeWithText("42%").assertExists()
+    }
+
+    @Test
     fun monitorReleasesItsReaderOnPauseAndCloseAndStartsFreshOnResume() {
         val visible = mutableStateOf(true)
         val readers = mutableListOf<Job>()

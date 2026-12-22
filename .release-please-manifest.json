@@ -57,5 +57,6 @@
   "crates/linux-mountinfo": "0.2.0",
   "ios": "0.118.0",
   "crates/okou-node": "1.36.0",
+  "crates/okou-node-android": "0.0.0",
   "desktop": "1.38.0"
 }

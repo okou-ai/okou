@@ -16,6 +16,8 @@ dependencies = [
  "reqwest",
  "rmp-serde",
  "rmpv",
+ "rustls",
+ "rustls-platform-verifier",
  "serde",
  "serde_json",
  "sha2",
@@ -3736,6 +3738,20 @@ dependencies = [
  "vt100",
  "yamux",
  "zeroize",
+]
+
+[[package]]
+name = "okou-node-android"
+version = "0.0.0"
+dependencies = [
+ "iroh",
+ "jni 0.22.5",
+ "okou-node",
+ "rustls-platform-verifier",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tokio-util",
 ]
 
 [[package]]

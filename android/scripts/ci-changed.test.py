@@ -62,6 +62,12 @@ class ChangeSelectionTest(unittest.TestCase):
             commit()
             expect(current, "false")
             for path in ["android/core/database/src/main/kotlin/Db.kt",
+                         "rust-toolchain.toml",
+                         "crates/Cargo.lock",
+                         "crates/Cargo.toml",
+                         "crates/okou-node-android/src/lib.rs",
+                         "crates/okou-node/src/node/iroh/endpoint.rs",
+                         "crates/ably-subscriber/src/connection/transport.rs",
                          "turbo/packages/api-contracts/src/contracts/user-preferences.ts",
                          ".github/workflows/android-build-cache.yml",
                          ".github/workflows/android-release-apk.yml",

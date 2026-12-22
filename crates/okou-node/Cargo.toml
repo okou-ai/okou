@@ -23,12 +23,10 @@ http-body = { workspace = true }
 http-body-util = { workspace = true }
 hyper = { workspace = true, features = ["client", "server", "http1"] }
 hyper-util = { workspace = true, features = ["tokio"] }
-ignore = { workspace = true }
 iroh = { workspace = true, features = ["tls-aws-lc-rs", "fast-apple-datapath", "platform-verifier"] }
 iroh-relay = { workspace = true, optional = true, features = ["server"] }
 jsonwebtoken = { workspace = true, features = ["aws_lc_rs"] }
 libc = { workspace = true, features = ["std"] }
-nucleo-matcher = { workspace = true, features = ["unicode-casefold", "unicode-normalization"] }
 reqwest = { workspace = true, features = ["http2", "json", "rustls"] }
 rustix = { workspace = true, features = ["fs", "std"] }
 rustls = { workspace = true, features = ["aws_lc_rs"] }
@@ -49,6 +47,12 @@ url = { workspace = true, features = ["std"] }
 uuid = { workspace = true, features = ["v4", "serde", "std"] }
 yamux = { workspace = true }
 zeroize = { workspace = true }
+
+# Android file requests go through the embedded Files handler. The desktop
+# index and its MPL-2.0 matcher must stay out of the APK.
+[target.'cfg(not(target_os = "android"))'.dependencies]
+ignore = { workspace = true }
+nucleo-matcher = { workspace = true, features = ["unicode-casefold", "unicode-normalization"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 netlink-packet-core = { workspace = true }

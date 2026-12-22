@@ -29,7 +29,6 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
-import computer.iroh.IrohAndroid
 import java.text.NumberFormat
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -54,7 +53,7 @@ internal fun ComputerUsageAction(
     if (!open || host == null) return
     val context = LocalContext.current.applicationContext
     ComputerUsageSheet(onDismiss = { open = false }) { publish ->
-        withContext(Dispatchers.IO) { IrohAndroid.installAndroidContext(context) }
+        withContext(Dispatchers.IO) { NodeTransport.install(context) }
         model.observeResources(device.id, publish)
     }
 }

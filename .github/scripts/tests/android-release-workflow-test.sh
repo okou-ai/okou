@@ -61,6 +61,37 @@ with tempfile.TemporaryDirectory() as temp:
     assert git(source, 'rev-list', '--count', 'HEAD') == '2'
     assert git(source, 'for-each-ref', 'refs/remotes', 'refs/tags') == ''
 
+    # Publishing builds from source without the PR workflow's prepared JNI directory.
+    # A correctly versioned APK can still lack the library for one supported ABI.
+    app = source / 'android'
+    app.mkdir()
+    (app / 'scripts').symlink_to(root / 'android/scripts')
+    (app / 'version.txt').write_text('1.2.3')
+    (app / 'gradlew').symlink_to('/bin/true')
+    outputs = app / 'app/build/outputs'
+    mapping = outputs / 'mapping/release/mapping.txt'
+    mapping.parent.mkdir(parents=True)
+    mapping.write_text('fixture')
+    apk = outputs / 'apk/release/app-release.apk'
+    apk.parent.mkdir(parents=True)
+    with zipfile.ZipFile(apk, 'w') as archive:
+        archive.writestr('lib/arm64-v8a/libokou_node_android.so', b'arm64')
+    sdk = source / 'sdk'
+    tools = sdk / 'build-tools/37.0.0'
+    tools.mkdir(parents=True)
+    (tools / 'apksigner').symlink_to('/bin/false')
+    (tools / 'aapt').write_text(
+        "#!/bin/sh\necho \"package: name='ai.okou.android' versionCode='2' versionName='1.2.3' fixture\"\n")
+    (tools / 'zipalign').write_text('#!/bin/sh\nif [ "$1" = -f ]; then cp "$5" "$6"; fi\n')
+    for name in ('aapt', 'zipalign'):
+        (tools / name).chmod(0o755)
+    staging = source / 'staging'
+    result = subprocess.run(
+        ['bash', root / '.github/scripts/artifacts/build-okou-android-apk.sh', '1.2.3', staging],
+        cwd=source, env=dict(os.environ, ANDROID_HOME=str(sdk)), text=True, capture_output=True)
+    assert result.returncode != 0 and 'Unexpected native computer libraries' in result.stderr, result
+    assert not staging.exists()
+
 assert job['environment'] == 'production'
 assert job['permissions'] == {'contents': 'write'}
 assert not any('artifact' in step.get('uses', '') for step in job['steps'])
@@ -80,6 +111,13 @@ for output, suffix in [('android_version', 'version'), ('android_tag', 'tag_name
                        ('android_release_created', 'release_created')]:
     assert release['outputs'][output] == "${{ steps.release.outputs['android--" + suffix + "'] }}"
 assert 'publish-android' in jobs['update-rollback-dashboard']['needs']
+
+# A JNI-only fix has no android/ file for Release Please to match.
+config = json.loads((root / 'release-please-config.json').read_text())
+bridge = 'crates/okou-node-android'
+assert config['packages'][bridge]['release-type'] == 'rust'
+dependencies, = (p for p in config['plugins'] if p['type'] == 'release-dependencies')
+assert {'source': bridge, 'dependent': 'android', 'minimumBump': 'patch'} in dependencies['rules']
 
 # Execute the shared release action and Android's aggregate gate as Actions does.
 android_workflow = json.loads(subprocess.check_output(
@@ -671,8 +709,20 @@ assert 'if' not in history
 assert build_steps.index(shallow) < build_steps.index(history)
 assert 'detect' in android['ci-gate-android']['needs']
 assert android['ci-gate-android']['if'] == 'always()'
+assert android['node']['needs'] == 'detect'
+assert 'node' in android['ci-gate-android']['needs']
+assert set(android['node']['strategy']['matrix']['abi']) == {'arm64-v8a', 'armeabi-v7a', 'x86', 'x86_64'}
 for native in validation_jobs:
-    assert android[native]['needs'] == 'detect'
+    if native in ('instrumentation', 'release-smoke'):
+        assert android[native]['needs'] == ['detect', 'node']
+        steps = android[native]['steps']
+        fetch, = (s for s in steps if s.get('with', {}).get('pattern') == 'node-jni-*')
+        build, = (s for s in steps if 'ORG_GRADLE_PROJECT_okouNodeJniDir' in s.get('env', {}))
+        assert steps.index(fetch) < steps.index(build)
+        assert fetch['with']['merge-multiple'] is True
+        assert fetch['with']['path'] == build['env']['ORG_GRADLE_PROJECT_okouNodeJniDir']
+    else:
+        assert android[native]['needs'] == 'detect'
 for sharded in ['build-test', 'instrumentation']:
     assert android[sharded]['strategy'] == {'fail-fast': False, 'matrix': {'shard': [0, 1, 2]}}
 jvm_steps = android['build-test']['steps']
@@ -1175,9 +1225,10 @@ print(os.environ['QUEUED_BRANCH'])
     assert failed.returncode != 0, failed.stderr
 
     gate_env = dict(IS_RELEASE='false', DETECT='success',
-                    NEEDED='true', BUILD='success', LINT='success', JVM='success',
+                    NEEDED='true', BUILD='success', LINT='success', JVM='success', NODE='success',
                     INSTRUMENTATION='success', RELEASE_SMOKE='success')
-    skipped = dict(BUILD='skipped', LINT='skipped', JVM='skipped', INSTRUMENTATION='skipped', RELEASE_SMOKE='skipped')
+    skipped = dict(BUILD='skipped', LINT='skipped', JVM='skipped', NODE='skipped',
+                   INSTRUMENTATION='skipped', RELEASE_SMOKE='skipped')
     for values, passed in [
         ({}, True),
         (skipped | {'IS_RELEASE': 'true', 'NEEDED': ''}, True),
@@ -1189,6 +1240,8 @@ print(os.environ['QUEUED_BRANCH'])
         ({'BUILD': 'failure'}, False),
         ({'LINT': 'failure'}, False),
         ({'JVM': 'failure'}, False),
+        ({'NODE': 'failure'}, False),
+        ({'NODE': 'skipped'}, False),
         ({'INSTRUMENTATION': 'cancelled'}, False),
         ({'INSTRUMENTATION': 'skipped'}, False),
         ({'RELEASE_SMOKE': 'failure'}, False),

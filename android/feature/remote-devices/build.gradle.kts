@@ -19,11 +19,8 @@ dependencies {
     implementation(project(":core:api-remote-devices"))
     implementation(libs.core.ktx)
     implementation(libs.coroutines.android)
-    implementation(libs.iroh.android)
+    implementation(libs.rustls.platform.verifier)
     implementation(libs.termlib)
-    constraints {
-        implementation(libs.jna) { because("iroh needs a 16 KB aligned JNA AAR on x86_64") }
-    }
     debugImplementation(libs.compose.ui.test.manifest)
     testImplementation(testFixtures(project(":core:network")))
     testImplementation(libs.activity.compose)

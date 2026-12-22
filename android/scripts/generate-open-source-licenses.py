@@ -16,13 +16,6 @@ from pathlib import Path
 from zipfile import BadZipFile, ZipFile
 
 ANDROID_SDK = "Android-SDK"
-# These releases expressly offer Apache 2.0 as an alternative. Match both the
-# coordinate and the full declaration so changes still go through review.
-APACHE_ALTERNATIVES = {
-    "computer.iroh:iroh:1.2.0": {"Apache-2.0", "MIT"},
-    "computer.iroh:iroh-android:1.2.0": {"Apache-2.0", "MIT"},
-    "net.java.dev.jna:jna:5.19.1": {"Apache-2.0", "LGPL-2.1-or-later"},
-}
 LICENSE_NAMES = {
     "apache-2.0": "Apache-2.0",
     "apache 2.0": "Apache-2.0",
@@ -146,10 +139,12 @@ def module_metadata(module: Module, approved_sdk: set[str]) -> Metadata:
         return expand_pom_property(value, properties) if value is not None else None
 
     declared = next((pom.licenses for pom in module.poms if pom.licenses), [])
+    # The pinned verifier AAR has no POM license. The upstream Android
+    # support code ships under Apache-2.0 (see gradle/licenses/README.md).
+    if not declared and module.coordinate == "org.rustls:rustls-platform-verifier:0.2.0":
+        declared = ["Apache-2.0"]
     if not declared:
         raise ValueError(f"{module.coordinate} does not declare a Maven license")
-    if APACHE_ALTERNATIVES.get(module.coordinate) == set(declared):
-        declared = ["Apache-2.0"]
     ids = set()
     for declaration in declared:
         name = expand_pom_property(declaration, properties)
@@ -338,8 +333,7 @@ class LicenseCatalog:
         licensed = []
         upstream = self.upstream_licenses.get(module.coordinate)
         mermaid_native = module.coordinate.startswith("build.raft.mermaid:")
-        # JNA's archive contains a choice-of-license notice, not the Apache terms.
-        if len(ids) == 1 and archive_licenses and module.coordinate not in APACHE_ALTERNATIVES:
+        if len(ids) == 1 and archive_licenses:
             licensed.extend(
                 self.license_text(ids[0], text) for text in archive_licenses
             )
@@ -447,6 +441,34 @@ class LicenseCatalog:
                     authors=tuple(info.authors),
                 )
             )
+
+        # The JNI library bypasses Maven. Keep its direct third-party inputs
+        # searchable even though they share a single .so. Use the Apache
+        # option for the dual-licensed crates and retain iroh's BSD terms.
+        apache = self.license_text(
+            "Apache-2.0", read_text(self.bundled / "Material-Symbols-LICENSE.txt")
+        )
+        bsd = self.license_text("BSD-3-Clause", read_text(self.licenses / "iroh-BSD3.txt"))
+        tokio = self.license_text("MIT", read_text(self.licenses / "tokio.txt"))
+        for crate, version, terms in (
+            ("iroh", "1.7.0", (apache, bsd)),
+            ("jni", "0.22.5", (apache,)),
+            ("rustls-platform-verifier", "0.7.1", (apache,)),
+            ("serde", "1.0.230", (apache,)),
+            ("serde_json", "1.0.157", (apache,)),
+            ("tokio", "1.55.0", (tokio,)),
+            ("tokio-util", "0.7.20", (tokio,)),
+        ):
+            records.append(
+                Record(
+                    f"crate:{crate}",
+                    crate,
+                    Attribution(terms),
+                    f"https://crates.io/crates/{crate}/{version}",
+                    sources=(f"{crate} {version}",),
+                )
+            )
+
         for name, family, source, website, license_id, file in (
             (
                 "Geist",
