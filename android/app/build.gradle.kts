@@ -107,7 +107,7 @@ val gitCommitSha =
         }
 
 val releaseAbis = listOf("arm64-v8a")
-val debugAbis = releaseAbis + listOf("armeabi-v7a", "x86_64", "x86")
+val allAbis = releaseAbis + listOf("armeabi-v7a", "x86_64")
 
 android {
     namespace = "ai.okou.android"
@@ -143,10 +143,18 @@ android {
             )
     }
     buildTypes {
-        debug { applicationIdSuffix = ".debug" }
+        debug {
+            applicationIdSuffix = ".debug"
+            ndk { abiFilters += allAbis }
+        }
         release {
             optimization { enable = true }
             ndk { abiFilters += releaseAbis }
+        }
+        create("play") {
+            initWith(getByName("release"))
+            matchingFallbacks += listOf("release")
+            ndk { abiFilters += allAbis }
         }
     }
     testBuildType = "debug"
@@ -166,7 +174,7 @@ android {
         // fatal-only release lint during assembleRelease so PR and publishing builds stay fast
         // and identical.
         checkReleaseBuilds = false
-        // Direct-distribution Release APKs intentionally exclude x86/x86_64 ABIs.
+        // Only Debug and Play include x86_64. The website APK is arm64-only.
         informational += "ChromeOsAbiSupport"
     }
     testOptions {
@@ -497,14 +505,13 @@ androidComponents.onVariants { variant ->
     // The shared publishing builder consumes this unsigned APK filename.
     if (variant.buildType == "release") {
         variant.outputs.single().outputFileName.set("app-release.apk")
-        // Compress DEX and native libraries for direct-distribution APKs; leaves Debug
-        // uncompressed and keeps useLegacyPackagingFromBundle false for future AAB builds.
+        // Compress DEX and native libraries only for direct-distribution APKs.
         variant.packaging.dex.useLegacyPackaging.set(true)
         variant.packaging.jniLibs.useLegacyPackaging.set(true)
     }
     val variantName = variant.name.replaceFirstChar { it.uppercaseChar() }
     val jniLibs = checkNotNull(variant.sources.jniLibs)
-    val architectures = if (variant.debuggable) debugAbis else releaseAbis
+    val architectures = if (variant.buildType == "release") releaseAbis else allAbis
     val prepared = providers.gradleProperty("okouNodeJniDir").orNull
     if (prepared != null) {
         // The Android PR workflow builds once per ABI for all device shards.
@@ -542,7 +549,7 @@ androidComponents.onVariants { variant ->
             apiOrigin.set(appApiOrigin)
             webOrigin.set(appWebOrigin)
             clerkPublishableKey.set(appClerkPublishableKey)
-            sentryDsn.set(if (variant.buildType == "release") releaseSentryDsn else "")
+            sentryDsn.set(if (variant.debuggable) "" else releaseSentryDsn)
         }
     checkNotNull(variant.sources.kotlin).addGeneratedSourceDirectory(generateAppBuildConfig) {
         it.outputDirectory
@@ -593,7 +600,9 @@ androidComponents.onVariants { variant ->
                 },
             )
         }
-    tasks.matching { it.name == "assemble$variantName" }.configureEach { dependsOn(audit) }
+    tasks
+        .matching { it.name == "assemble$variantName" || it.name == "bundle$variantName" }
+        .configureEach { dependsOn(audit) }
     if (variant.buildType == "debug") {
         // Keep in-process K2 UAST lint analysis out of the heap window where Zipflinger allocates
         // humongous dex buffers during debug APK packaging; leave release-smoke parallel.

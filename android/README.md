@@ -391,7 +391,7 @@ the native build.
 
 The computer viewer and the restricted Node host use one
 `libokou_node_android.so` per ABI. Local Gradle builds compile only `arm64-v8a`
-for Release. Debug also builds `armeabi-v7a`, `x86_64` and `x86`.
+for Release. Debug and Play also build `armeabi-v7a` and `x86_64`.
 Keep the JVM verifier coordinate in
 `gradle/libs.versions.toml` aligned with `rustls-platform-verifier-android`
 in `crates/Cargo.lock` and pin the verifier's Maven archive in settings.
@@ -911,10 +911,10 @@ target. It consumes only native artifacts from its own run.
 Android CI, Android Capture, Release Please and manual APK builds call
 [the Android Node workflow](../.github/workflows/android-node.yml) with the
 same commit used for APK assembly. Its read-only matrix prepares `arm64-v8a`,
-`armeabi-v7a`, `x86_64` and `x86` in parallel. Each job uploads its library as
-a three-day artifact for the current run. Device shards, Release smoke,
+`armeabi-v7a` and `x86_64` in parallel. Each job uploads its library as
+a three-day artifact for the current run. Device shards, Release smoke, Play,
 captures and signed builds wait for the matrix and pass the merged directory to Gradle
-via `okouNodeJniDir`. Gradle checks all four libraries during variant
+via `okouNodeJniDir`. Gradle checks all three libraries during variant
 configuration. Only `arm64-v8a` libraries go into the Release APK.
 
 The four workflows cache each compressed library in the private R2 development
@@ -1015,7 +1015,7 @@ from the repository root with GNU tar and zstd for offline transfer tests.
 [Android](../.github/workflows/android.yml) and
 [Android Capture](../.github/workflows/android-capture.yml) share per-entry Gradle
 Build Cache artifacts across `build`, `lint`, `build-test`, `instrumentation`,
-`release-smoke`, and `capture` in the development R2 bucket at
+`release-smoke`, `play-bundle`, and `capture` in the development R2 bucket at
 `android-gradle-dependencies/gradle-cache-v1/<gradle-key>` under the existing
 14-day lifecycle prefix.
 
@@ -1060,6 +1060,24 @@ another valid version between runs and keep the same Gradle cache.
 Both app Kotlin compile tasks should report `FROM-CACHE` on the second run.
 Check the new `android:versionName` in both merged manifests under
 `app/build/intermediates/merged_manifest/`, then restore `version.txt`.
+
+## Distribution builds
+
+Run either command from `android/` with complete Git history.
+
+| Target | Command | Unsigned output |
+| --- | --- | --- |
+| Website APK | `./gradlew :app:assembleRelease` | `app/build/outputs/apk/release/app-release.apk` |
+| Google Play bundle | `./gradlew :app:bundlePlay` | `app/build/outputs/bundle/play/app-play.aab` |
+
+Play and Release share the application ID, version and R8 optimization.
+The bundle includes `arm64-v8a`, `armeabi-v7a` and `x86_64`. Google Play
+delivers the native libraries for the device's ABI. The Play mapping is
+`app/build/outputs/mapping/play/mapping.txt`.
+On changes that trigger shallow dependency discovery and on manual runs,
+Android CI runs `play-bundle` in parallel with `release-smoke` after the native
+libraries are ready. The bundle still includes the direct updater,
+installation permissions and receiver. Do not submit it to Play yet.
 
 ## GitHub Releases
 
@@ -1111,9 +1129,9 @@ locales plus matching third-party library region configs (`pt-rBR`, `zh-rCN`,
 `jniLibs` via the Release variant API. Compression reduces the download size.
 At install time Android extracts native libraries for the device ABI. To
 estimate their storage, sum the uncompressed sizes under `lib/<abi>/` in
-the APK. Debug builds keep all four ABIs uncompressed for
+the APK. Debug builds keep all three ABIs uncompressed for
 emulator and instrumentation tests. The build leaves
-`useLegacyPackagingFromBundle` false for future Google Play App Bundle builds.
+`useLegacyPackagingFromBundle` false for Google Play App Bundle builds.
 Debug stays unoptimized. Run
 `./gradlew :app:assembleRelease` to build the optimized APK. The matching
 `app/build/outputs/mapping/release/mapping.txt` is required to retrace obfuscated
