@@ -166,7 +166,7 @@ internal fun ConnectorPolicyApprovalCard(
             focusRequester = permissionsFocus?.requester,
             appliesInline = action is MemberApproval,
         ) {
-            if (phase == Phase.Applied && followup == FollowupState.Failed) {
+            if (entry?.canRetryFollowup == true) {
                 model.retryFollowup(id)
             } else {
                 when (action) {

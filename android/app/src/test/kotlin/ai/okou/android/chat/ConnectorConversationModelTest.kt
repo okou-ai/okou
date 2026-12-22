@@ -458,9 +458,10 @@ class ConnectorConversationModelTest {
             env.policy.deactivate(memberId)
             env.auth.activate(authId, authRequest)
             env.policy.activate(memberId, memberRequest)
-            runCurrent()
-            assertEquals(FollowupState.Failed, env.auth.entries.value[authId]?.followup)
-            assertEquals(FollowupState.Failed, env.policy.entries.value[memberId]?.followup)
+            val auth = env.auth.entries.awaitConnectorPhase(authId, Phase.Applied)
+            val policyEntry = env.policy.entries.awaitConnectorPhase(memberId, Phase.Applied)
+            assertEquals(FollowupState.Failed, auth.followup)
+            assertEquals(FollowupState.Failed, policyEntry.followup)
 
             failSends = false
             env.auth.retryFollowup(authId)
@@ -470,6 +471,49 @@ class ConnectorConversationModelTest {
             assertEquals(2, sent.count { it.clientEventId == authId })
             assertEquals(2, sent.count { it.clientEventId == memberId })
             assertEquals(listOf(policy), fixture.memberApprovals.toList())
+        }
+    }
+
+    @Test
+    fun removedDefaultAccountRequiresConnectionAfterFailedMessage() =
+        changedDefaultAfterFailure(null)
+
+    @Test
+    fun retryConfirmsAChangedDefaultEvenWithoutNotification() =
+        changedDefaultAfterFailure("00000000-0000-4000-8000-000000000079")
+
+    private fun changedDefaultAfterFailure(replacement: String?) {
+        val id = "00000000-0000-4000-8000-000000000078"
+        val (sent, composer) = recordingComposer { throw ApiFailure.Http(503, null, null, null) }
+        fixtureTest(
+            composer = composer,
+            configureFixture = {
+                it.authorizeGmail()
+                it.selectDefaultAccount(CONNECTOR_GMAIL_ACCOUNT)
+            },
+        ) { fixture, env ->
+            val auth = env.auth
+            val ready = auth.activateReady(id, authorizeRequest("gmail", "Continue"))
+            assertFalse(auth.openAuthorization(id, ready.account))
+            auth.entries.awaitConnectorFollowup(id, FollowupState.Failed)
+
+            if (replacement == null) {
+                fixture.removeAccount(CONNECTOR_GMAIL_ACCOUNT)
+                env.stores.onChatChanges(ChatChanges(connectorSlugs = setOf("gmail")))
+            } else {
+                fixture.addAccount("gmail", replacement)
+                fixture.selectDefaultAccount(replacement)
+                auth.retryFollowup(id)
+            }
+            val changed = auth.entries.awaitConnectorEntry(id) { it.phase != Phase.Reading }
+            assertEquals(Phase.Ready, changed.phase)
+            assertEquals(FollowupState.Idle, changed.followup)
+            assertEquals(replacement, changed.account?.id)
+            assertEquals(replacement != null, changed.reuseAccount)
+            auth.retryFollowup(id)
+            runCurrent()
+            assertNull(auth.authorizing.value)
+            assertEquals(listOf(id), sent.map { it.clientEventId })
         }
     }
 
@@ -648,6 +692,41 @@ class ConnectorConversationReceiptTest {
             assertEquals(FollowupState.Sent, model.currentEntry(id)?.followup)
             model.retryFollowup(id)
             runCurrent()
+            assertEquals(listOf(id), sent.map { it.clientEventId })
+        }
+    }
+
+    @Test
+    fun switchingChatsDuringRetryCheckRetainsAnObservedReceipt() {
+        val id = "30000000-0000-4000-8000-000000000030"
+        val history = chatHistory()
+        val (sent, composer) = recordingComposer { throw ApiFailure.Http(503, null, null, null) }
+        fixtureTest(composer = composer, history = history) { fixture, env ->
+            val request = memberApprovalRequest(id, CONNECTOR_CALENDAR_PRIMARY, "Continue")
+            val model = env.policy
+            model.confirmPolicy(id, model.activateReady(id, request))
+            model.entries.awaitConnectorFollowup(id, FollowupState.Failed)
+            val started = CompletableDeferred<Unit>()
+            val release = CompletableDeferred<Unit>()
+            fixture.onToken = {
+                started.complete(Unit)
+                release.await()
+            }
+            try {
+                model.retryFollowup(id)
+                started.await()
+                history.record(promptInput(id, "Continue"))
+                runCurrent()
+                history.value = ConversationUiState(thread = testConfirmedChat(CHAT_PERSONAL))
+                runCurrent()
+                model.deactivate(id)
+            } finally {
+                release.complete(Unit)
+            }
+            model.activate(id, request)
+            model.retryFollowup(id)
+            runCurrent()
+            assertEquals(FollowupState.Sent, model.currentEntry(id)?.followup)
             assertEquals(listOf(id), sent.map { it.clientEventId })
         }
     }

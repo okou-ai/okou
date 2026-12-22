@@ -21,26 +21,26 @@ import kotlinx.serialization.json.*
 import org.junit.Assert.*
 import org.junit.Test
 
+internal class ConnectorTestContinuation : ConversationActionContinuation {
+    val accepted = mutableListOf<String>()
+    var rejectSend = false
+
+    override fun recorded(threadId: String, actionId: String): FollowupDelivery? = null
+
+    override suspend fun send(
+        threadId: String,
+        actionId: String,
+        prompt: String,
+        sortEventId: String,
+    ): FollowupDelivery {
+        if (rejectSend) throw ApiFailure.Http(503, null, null, null)
+        accepted += actionId
+        return FollowupDelivery.Sent
+    }
+}
+
 class ConnectorPolicyApprovalStoreTest {
     private val threadId = "11111111-1111-4111-8111-111111111111"
-
-    private class TestContinuation : ConversationActionContinuation {
-        val accepted = mutableListOf<String>()
-        var rejectSend = false
-
-        override fun recorded(threadId: String, actionId: String): FollowupDelivery? = null
-
-        override suspend fun send(
-            threadId: String,
-            actionId: String,
-            prompt: String,
-            sortEventId: String,
-        ): FollowupDelivery {
-            if (rejectSend) throw ApiFailure.Http(503, null, null, null)
-            accepted += actionId
-            return FollowupDelivery.Sent
-        }
-    }
 
     private val calendar = Permission(CONNECTOR_CALENDAR, "读取日历与日程")
     private val gmail = Permission("gmail", "读取邮件")
@@ -71,7 +71,7 @@ class ConnectorPolicyApprovalStoreTest {
         block:
             suspend TestScope.(
                 ConnectorApiFixture,
-                TestContinuation,
+                ConnectorTestContinuation,
                 ConnectorPolicyApprovalStore,
                 C,
             ) -> Unit,
@@ -79,7 +79,7 @@ class ConnectorPolicyApprovalStoreTest {
         runTest(timeout = 5.seconds) {
             val clock = makeClock()
             ConnectorApiFixture().use { fixture ->
-                val continuation = TestContinuation()
+                val continuation = ConnectorTestContinuation()
                 val policy =
                     ConnectorPolicyApprovalStore(
                         fixture.service,
@@ -99,7 +99,7 @@ class ConnectorPolicyApprovalStoreTest {
         block:
             suspend TestScope.(
                 ConnectorApiFixture,
-                TestContinuation,
+                ConnectorTestContinuation,
                 ConnectorPolicyApprovalStore,
                 TestClock,
             ) -> Unit,
@@ -110,7 +110,7 @@ class ConnectorPolicyApprovalStoreTest {
         block:
             suspend TestScope.(
                 ConnectorApiFixture,
-                TestContinuation,
+                ConnectorTestContinuation,
                 ConnectorPolicyApprovalStore,
             ) -> Unit,
     ) =
@@ -573,7 +573,7 @@ class ConnectorPolicyApprovalStoreTest {
             val id = cardId(34)
             val book =
                 ConnectorCardBook<ConnectorPolicyApprovalStore.Entry>(
-                    continuation = TestContinuation(),
+                    continuation = ConnectorTestContinuation(),
                     onAccepted = {},
                     onSessionFailure = { throw it },
                     scope = backgroundScope,

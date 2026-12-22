@@ -251,14 +251,18 @@ the directory loads to keep card layout stable.
   policy refreshes, close to `Action unavailable` if a target connector
   disappears, and show `Request saved` for follow-up-free requests while all
   decisions still match (restoring `Review` if any timed grant expires).
-  After each save, use the latest decisions for all requested permissions on
-  that connector. If access changed during the save, recheck the batch before
-  the next group or follow-up. Skip grants that now match. Require a new review
-  if a grant was revoked or expired and access is needed again. A failed check
-  cannot send a message or repeat a write.
-  After a failed follow-up, keep `Continue` disabled while rechecking access
-  or if the check fails. Restore `Review` if a permission is needed again.
-  Otherwise, `Continue` retries only the message.
+  Apply only outstanding decisions from the confirmed review. Recheck changes
+  during verification, token lookup or a save before writing the next group
+  or continuing. Use all grants returned for the saved connector. Skip grants
+  that now match without changing their duration. Require a new review if a
+  previously satisfied permission is needed again.
+- **Retrying a connector message:** Check access again on explicit retry,
+  including after missed notifications. Keep `Continue` disabled during the
+  check or if it fails. A retry can only send the original message once.
+  If access has changed, restore the appropriate permission or connection
+  action. Show a changed default account for confirmation before continuing.
+  A targeted reconnect must still match its verified account. A recorded
+  message outcome prevents another send.
 
 ## Personal banking access
 

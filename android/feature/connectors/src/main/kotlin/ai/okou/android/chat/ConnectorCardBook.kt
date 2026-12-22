@@ -49,6 +49,11 @@ interface ConnectorCardEntry {
     val request: ConnectorConversationRequest
     val phase: Phase
     val followup: FollowupState
+    val canRetryFollowup: Boolean
+        get() = phase == Phase.Applied && followup == FollowupState.Failed
+
+    val followupPrompt: String?
+        get() = request.prompt
 }
 
 internal fun ApiFailure.isConnectorUnavailable(): Boolean =
@@ -83,7 +88,10 @@ internal class ConnectorCardBook<E : ConnectorCardEntry>(
     },
 ) {
     val cards = ConversationCardTracker<String>(scope)
-    private val preReadPhase = mutableMapOf<String, Phase>()
+
+    private data class Read(val previous: Phase, val receipt: ConnectorReceiptWatch?)
+
+    private val reads = mutableMapOf<String, Read>()
     private val mutable = MutableStateFlow<Map<String, E>>(emptyMap())
     val entries = mutable.asStateFlow()
 
@@ -124,37 +132,62 @@ internal class ConnectorCardBook<E : ConnectorCardEntry>(
     fun claim(id: String, request: ConnectorConversationRequest): Boolean =
         claims.claim(id, request)
 
-    fun launchRead(id: String, entry: E, load: suspend (E) -> E) {
+    fun retryFollowup(id: String, load: suspend (E) -> E) {
+        val raw = entries.value[id] ?: return
+        if (raw.followup != FollowupState.Failed) return
+        val entry = put(id, raw)
+        if (!entry.canRetryFollowup) return
+        val prompt = entry.followupPrompt ?: return
+        launchRead(id, entry, prompt, load)
+    }
+
+    fun launchRead(
+        id: String,
+        entry: E,
+        retryPrompt: String? = null,
+        load: suspend (E) -> E,
+    ) {
         cards.launchExclusive(
             key = id,
             onStarted = {
-                preReadPhase[id] = entry.phase
+                val receipt =
+                    if (entry.followup == FollowupState.Failed) watchReceipt(id, entry.request)
+                    else null
+                reads[id] = Read(entry.phase, receipt)
                 put(id, withOutcome(entry, Phase.Reading, entry.followup))
             },
             onFinally = {
-                restoreInterruptedRead(id)
+                finishRead(id)
                 drainRefresh(id, entry.request)
             },
         ) {
+            val watch = reads.getValue(id).receipt
             try {
-                val loaded =
-                    readWithBoundedRetry({ scope.isActive && cards.isVisible(id) }) {
-                        load(entry)
-                    }
-                ensureActive()
-                preReadPhase.remove(id)
+                var loaded: E
+                do {
+                    loaded =
+                        readWithBoundedRetry({ scope.isActive && cards.isVisible(id) }) {
+                            load(entry)
+                        }
+                    ensureActive()
+                    if (publishRecorded(id, loaded, watch?.outcome)) return@launchExclusive
+                } while (cards.takePending(id))
                 val current = entries.value[id] ?: return@launchExclusive
-                if (current.phase == Phase.Reading && current.followup.canSend) {
-                    if (!publishRecorded(id, loaded)) put(id, loaded)
+                if (current.phase != Phase.Reading || !current.followup.canSend)
+                    return@launchExclusive
+                val checked = reconcile(id, loaded)
+                if (retryPrompt != null && checked.canRetryFollowup) {
+                    sendFollowup(id, checked, retryPrompt, watch)
+                } else {
+                    put(id, checked)
                 }
             } catch (error: ApiFailure) {
                 ensureActive()
-                preReadPhase.remove(id)
                 val current = entries.value[id]
                 if (current?.phase != Phase.Reading || !current.followup.canSend) {
                     return@launchExclusive
                 }
-                if (!publishRecorded(id, current)) {
+                if (!publishRecorded(id, current, watch?.outcome)) {
                     val phase =
                         if (error.isConnectorUnavailable()) Phase.Unavailable else Phase.ReadFailed
                     put(id, withOutcome(current, phase, current.followup))
@@ -167,15 +200,17 @@ internal class ConnectorCardBook<E : ConnectorCardEntry>(
     fun cancelRead(id: String) {
         if (entries.value[id]?.phase != Phase.Reading) return
         cards.cancel(id)
-        restoreInterruptedRead(id)
+        finishRead(id)
     }
 
-    private fun restoreInterruptedRead(id: String) {
-        val previous = preReadPhase.remove(id) ?: return
-        mutable.update { current ->
-            val entry = current[id] ?: return@update current
-            if (entry.phase != Phase.Reading) current
-            else current + (id to withOutcome(entry, previous, entry.followup))
+    private fun finishRead(id: String) {
+        val read = reads.remove(id) ?: return
+        read.receipt?.close()
+        val entry = entries.value[id] ?: return
+        if (entry.phase != Phase.Reading) return
+        // A chat switch can cancel the check after the old transcript acknowledged the send.
+        if (!publishRecorded(id, entry, read.receipt?.outcome)) {
+            put(id, withOutcome(entry, read.previous, entry.followup))
         }
     }
 
@@ -210,6 +245,8 @@ internal class ConnectorCardBook<E : ConnectorCardEntry>(
     }
 
     suspend fun sendFollowup(id: String, entry: E, prompt: String, watch: ConnectorReceiptWatch?) {
+        if (publishRecorded(id, entry, watch?.outcome)) return
+        put(id, withOutcome(entry, Phase.Applied, FollowupState.Sending))
         try {
             val delivery = continuation.send(entry.request.threadId, id, prompt)
             val outcome = (watch?.outcome ?: entry.followup).reconcile(delivery)

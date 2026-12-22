@@ -2,6 +2,7 @@ package ai.okou.android.chat
 
 import ai.okou.android.*
 import ai.okou.android.VALID_CUSTOM_CONNECTOR_PNG_DATA_URL as VALID_ICON
+import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.generated.AcceptedInput
 import ai.okou.android.api.generated.SendRequestVariant1
 import ai.okou.android.chat.ConnectorCardPhase as Phase
@@ -405,6 +406,31 @@ class CustomConnectorConversationModelTest {
             assertEquals(connectionId, writeAccount.str("connectionId"))
             assertEquals("Resume reconnect", sent.single().prompt)
         }
+
+    @Test
+    fun retryUsesTheVerifiedReconnectTargetWithoutResubmittingValues() {
+        val attempts = mutableListOf<String>()
+        runCustomTest(
+            CustomConnectorTestApi(initialAccounts = unhealthyAccounts("Expired CRM")),
+            send = { request ->
+                attempts += checkNotNull(request.clientEventId)
+                if (attempts.size == 1) throw ApiFailure.Http(503, null, null, null)
+                AcceptedInput(threadId)
+            },
+        ) {
+            val id = "custom-reconnect-retry"
+            openCustomState(id, reconnectRequest("Continue"))
+            customAuth.submitValues(mapOf("api_token" to "new-secret"))
+            awaitFollowup(id, FollowupState.Failed)
+            api.defaultConnectionId = null
+            model.retryFollowup(id)
+            val confirmed = awaitFollowup(id, FollowupState.Sent)
+            assertEquals(connectionId, confirmed.customAccount?.id)
+            assertEquals(listOf(id, id), attempts)
+            assertEquals(1, api.valuesWriteBodies.size)
+            assertNull(model.authorizing.value)
+        }
+    }
 
     @Test
     fun integrationManagedReconnectIsUnavailableAndConnectUsesManagedStatusOnly() =

@@ -167,7 +167,7 @@ internal fun ConnectorAuthorizationCard(
             enabled = reuseAccount || card.canOpenAuthorization,
             focusRequester = authFocus.requester,
         ) {
-            if (phase == Phase.Applied && followup == FollowupState.Failed) {
+            if (entry?.canRetryFollowup == true) {
                 model.retryFollowup(id)
             } else {
                 val open = {
