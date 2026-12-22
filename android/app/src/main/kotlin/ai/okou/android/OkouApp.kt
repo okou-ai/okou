@@ -230,6 +230,7 @@ internal fun OkouApp(
                         models.composer.workspaceStorageKey,
                         authorized = models.composer::isVoiceAuthorized,
                         onSessionFailure = models.composer::reportVoiceFailure,
+                        sentVoiceSeconds = models.composer::sentVoiceSeconds,
                     )
                 }
             else null
