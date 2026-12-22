@@ -12,6 +12,14 @@ internal const val MaxVoiceBytes = 25L * 1024 * 1024
 internal fun voiceReference(id: String) =
     ChatAttachmentReference(id, "voice.wav", "audio/wav", voice = true)
 
+internal val DraftChatAttachment.voiceDurationSeconds: Int?
+    get() =
+        size
+            ?.takeIf { voice && it > VoiceHeaderBytes }
+            ?.let {
+                ((it - VoiceHeaderBytes + VoiceBytesPerSecond - 1) / VoiceBytesPerSecond).toInt()
+            }
+
 internal fun JsonObject.voiceClipIds(): List<String>? {
     if (keys != setOf("type", "clips") || stringField("type") != "voice") return null
     val clips = this["clips"] as? JsonArray ?: return null

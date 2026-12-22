@@ -108,10 +108,24 @@ creates no transcript notice.
   (wrapping without ellipsis). Keep reference-only messages visible; render
   unsupported or malformed parts as `bodySmall` `OnSurfaceVariant` fallback
   placeholders.
-- **Voice message parts:** Render inline Material 3 play/pause controls
-  (`>= 48dp` target), resolving private audio only on play, advancing in
-  document order, pausing on background/departure or when voice recording
-  starts, and never displaying clip IDs or signed URLs.
+- **Voice message parts:** Make a voice-only bubble one play/pause button
+  with one ripple and TalkBack action. The row owns the bubble padding
+  (`184dp` standard width, `48dp` minimum height). Keep the user bubble shape,
+  color and width limit. In a mixed message only the voice row plays audio.
+  - Place `play_arrow` / `pause` beside a fixed voice pattern and a tabular
+    `bodyMedium` time. Mark the played portion of the current clip in
+    `Primary` with a gap to the remaining bars. The pattern represents
+    playback progress and carries no recording amplitude data.
+  - Show the known duration (`0:05`) or `Voice` until available. Keep the
+    duration of recent locally sent recordings within the workspace session.
+    Show elapsed time during playback and pause, then restore the total at
+    completion. For multiple clips, display the current clip number and count
+    instead. Let the row grow with text and shorten the pattern first.
+  - Resolve private audio only on play. Follow the [media buffering
+    delay](artifacts-and-viewers.md#video-and-audio-playback) for the ring
+    around the icon. Show `Can’t play audio` in place on failure and let
+    the same action retry. Advance in document order, pause on background,
+    departure or recording, and never display clip IDs or signed URLs.
 - **Structured quote groups (feedback):** Group consecutive quoted items
   sharing a source inside the user bubble beneath a `bodySmall`
   `OnSurfaceVariant` heading:
@@ -508,6 +522,11 @@ state when no rules deliver here.
 - System-managed rules are read-only.
 
 ## Verification
+
+- Check sent voice playback from the time and icon, pause, resume, delayed
+  buffering, failure, clip advancement and replay. Verify mixed text stays
+  selectable, sharing stays read-only and the row fits in both themes at
+  `320dp` with `200%` text.
 
 - Verify rating placement through live replies and additional instructions,
   cancellation, replacement, removal, failed saves, and share selection.

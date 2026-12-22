@@ -2,6 +2,9 @@
 <resources>
     <string name="voice_record">Record voice</string>
     <string name="voice_message">Voice message</string>
+    <string name="voice_short">Voice</string>
+    <string name="voice_loading">Loading</string>
+    <string name="voice_clip_position">%1$d / %2$d</string>
     <string name="voice_recording">Recording</string>
     <string name="voice_time">%1$02d / %2$d s</string>
     <string name="voice_seconds">%1$02d s</string>

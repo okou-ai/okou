@@ -369,6 +369,7 @@ internal class VoiceInputTest : VoiceInputTestFixture() {
             )
         assertEquals(HistoryBlockKind.Voice, blocks.single().kind)
         assertTrue(isStrictUuid(blocks.single().voiceClipIds.single()))
+        assertEquals(1, model.sentVoiceSeconds(blocks.single().voiceClipIds.single()))
     }
 
     @Test

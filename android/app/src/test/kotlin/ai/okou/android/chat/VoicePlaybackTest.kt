@@ -11,13 +11,24 @@ import ai.okou.android.jsonResponse
 import androidx.activity.ComponentActivity
 import androidx.annotation.StringRes
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertHeightIsEqualTo
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertWidthIsEqualTo
+import androidx.compose.ui.test.click
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
 import java.io.File
 import java.util.concurrent.CopyOnWriteArrayList
@@ -64,6 +75,7 @@ internal class VoicePlaybackTest {
 
     private fun withMessage(
         ids: List<String>,
+        localSeconds: Int? = null,
         authorized: () -> Boolean = { true },
         onSessionFailure: (Exception) -> Unit = {},
         fileUrlResponse: ((String) -> MockResponse?)? = null,
@@ -92,12 +104,15 @@ internal class VoicePlaybackTest {
                     "test",
                     authorized = authorized,
                     onSessionFailure = onSessionFailure,
+                    sentVoiceSeconds = { if (it == first) localSeconds else null },
                 )
             app.mediaPlayerFactory = players.factory()
             try {
                 compose.setContent {
                     CompositionLocalProvider(LocalVoicePlayback provides playback) {
-                        OkouTheme { VoiceMessagePlayer(ids) }
+                        val block = HistoryBlock(HistoryBlockKind.Voice, "", voiceClipIds = ids)
+                        val message = HistoryMessage("voice", null, HistoryRole.User, listOf(block))
+                        OkouTheme { ConversationMessageRow(ConversationMessage(message)) }
                     }
                 }
                 play().assertIsEnabled()
@@ -117,6 +132,62 @@ internal class VoicePlaybackTest {
     }
 
     @Test
+    fun tappingTheTimePlaysAndPausesWithoutResizingTheBubble() {
+        players.defaultDurationMs = 5_000L
+        withMessage(listOf(first), localSeconds = 5) {
+            val bubble = compose.onNodeWithTag("message_body_voice")
+            val bounds =
+                bubble
+                    .assertWidthIsEqualTo(184.dp)
+                    .assertHeightIsEqualTo(48.dp)
+                    .getUnclippedBoundsInRoot()
+            assertEquals(bounds, play().getUnclippedBoundsInRoot())
+            compose.onNodeWithText("0:05").assertIsDisplayed()
+            bubble.performTouchInput { click(Offset(width * .85f, center.y)) }
+            awaitPlaying(first)
+            compose.runOnIdle { checkNotNull(players.current).seekTo(2_300L) }
+            compose.onNodeWithText("0:02").assertIsDisplayed()
+            assertEquals(bounds, desc(R.string.voice_pause).getUnclippedBoundsInRoot())
+            bubble.performTouchInput { click(center) }
+            play().assertIsEnabled()
+            compose.onNodeWithText("0:02").assertIsDisplayed()
+            play().performClick()
+            awaitPlaying(first)
+            compose.runOnIdle {
+                val player = checkNotNull(players.current)
+                assertEquals(2_300L, player.currentPosition)
+                player.emitEnded()
+            }
+            compose.onNodeWithText("0:05").assertIsDisplayed()
+            assertEquals(bounds, play().getUnclippedBoundsInRoot())
+        }
+    }
+
+    @Test
+    fun unknownDurationAndBufferingKeepTheSamePlaybackAction() {
+        players.autoReady = false
+        withMessage(listOf(first)) {
+            compose.onNodeWithText("Voice").assertIsDisplayed()
+            val bounds = play().getUnclippedBoundsInRoot()
+            play().performClick()
+            awaitPlaying(first)
+            compose.mainClock.advanceTimeBy(300)
+            val loading =
+                SemanticsMatcher.expectValue(
+                    SemanticsProperties.StateDescription,
+                    compose.activity.getString(R.string.voice_loading),
+                )
+            val pause = desc(R.string.voice_pause).assert(loading)
+            assertEquals(bounds, pause.getUnclippedBoundsInRoot())
+            compose.runOnIdle { checkNotNull(players.current).emitReady(5_000L) }
+            compose.onNode(loading).assertDoesNotExist()
+            compose.runOnIdle { checkNotNull(players.current).emitEnded() }
+            compose.onNodeWithText("0:05").assertIsDisplayed()
+            assertEquals(bounds, play().getUnclippedBoundsInRoot())
+        }
+    }
+
+    @Test
     fun immediateCompletionAdvancesOnceAndPauseRetainsTheSecondPosition() {
         players.defaultDurationMs = 150_000L
         players.onPrepare = { player ->
@@ -126,7 +197,15 @@ internal class VoicePlaybackTest {
             play().performClick()
             awaitPlaying(second)
             assertEquals(listOf(first, second), resolved)
-            compose.onNodeWithText("Clip 2 of 2").assertIsDisplayed()
+            compose
+                .onNodeWithText("2 / 2")
+                .assertIsDisplayed()
+                .assert(
+                    SemanticsMatcher.expectValue(
+                        SemanticsProperties.StateDescription,
+                        "Clip 2 of 2",
+                    ),
+                )
             compose.runOnIdle { checkNotNull(players.current).seekTo(83_500L) }
             desc(R.string.voice_pause).performClick()
             play().assertIsEnabled()
@@ -138,7 +217,15 @@ internal class VoicePlaybackTest {
                 assertEquals(83_500L, resumed.currentPosition)
                 resumed.emitEnded()
             }
-            compose.onNodeWithText("Clip 1 of 2").assertIsDisplayed()
+            compose
+                .onNodeWithText("1 / 2")
+                .assertIsDisplayed()
+                .assert(
+                    SemanticsMatcher.expectValue(
+                        SemanticsProperties.StateDescription,
+                        "Clip 1 of 2",
+                    ),
+                )
             play().assertIsEnabled()
             assertEquals(0, players.activeCount)
             assertEquals(1, players.maxActiveCount)
