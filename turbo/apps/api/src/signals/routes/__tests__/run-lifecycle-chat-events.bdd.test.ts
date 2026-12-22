@@ -740,7 +740,7 @@ describe("run-lifecycle-chat-events.bdd", () => {
     );
 
     it(
-      "run-lifecycle-chat-events.bdd-006 records a Codex agent message as the first real assistant output",
+      "run-lifecycle-chat-events.bdd-006 records and publishes the first Codex message once across concurrent deliveries",
       { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
       async () => {
         const actor = await prepareNativeCodexActor();
@@ -762,16 +762,17 @@ describe("run-lifecycle-chat-events.bdd", () => {
           expect(execution.cliAgentType).toBe("codex");
           expect(execution.apiStartTime).toBe(sendTime);
 
-          const publishedTopics: string[] = [];
+          const messageTopic = `chatThreadMessageCreated:${launched.threadId}`;
+          let messagePublications = 0;
           context.mocks.ably.publish.mockImplementation((topic: unknown) => {
-            if (typeof topic === "string") {
-              publishedTopics.push(topic);
+            if (topic === messageTopic) {
+              messagePublications++;
             }
             return Promise.resolve();
           });
 
-          await accept(
-            webhookEventsClient.send({
+          const sendBatch = () => {
+            return webhookEventsClient.send({
               headers: sandboxHeaders,
               body: {
                 runId: launched.runId,
@@ -808,9 +809,19 @@ describe("run-lifecycle-chat-events.bdd", () => {
                   },
                 ],
               },
-            }),
-            [200],
-          );
+            });
+          };
+          const deliveries = await Promise.all([
+            accept(sendBatch(), [200]),
+            accept(sendBatch(), [200]),
+          ]);
+          for (const delivery of deliveries) {
+            expect(delivery.body).toStrictEqual({
+              received: 3,
+              firstSequence: 1,
+              lastSequence: 3,
+            });
+          }
           await flushWaitUntilForTest();
 
           const outputs = eventBackedContents(
@@ -819,9 +830,7 @@ describe("run-lifecycle-chat-events.bdd", () => {
           );
           expect(outputs).toHaveLength(1);
           expect(outputs[0]?.content).toBe("First real Codex output");
-          expect(publishedTopics).toContain(
-            `chatThreadMessageCreated:${launched.threadId}`,
-          );
+          expect(messagePublications).toBe(1);
         });
       },
     );

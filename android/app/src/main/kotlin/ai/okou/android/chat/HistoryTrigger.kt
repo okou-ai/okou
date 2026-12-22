@@ -102,7 +102,7 @@ internal fun historyTrigger(
         source
             ?: HistoryTriggerOrigin.Workflow(
                 workflow?.stringField("workflowName"),
-                workflow?.resourceId("workflowId"),
+                workflow?.workflowId(),
                 template?.workflowKind ?: workflowTriggerKind(body),
             )
     return HistoryTrigger(origin, singleLine, template)

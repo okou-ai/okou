@@ -20,6 +20,19 @@ export function list(value, max = 16) {
   return value;
 }
 
+export function webOrigin(url) {
+  if (!URL.canParse(url)) return null;
+  const parsed = new URL(url);
+  if (
+    ["http:", "https:"].includes(parsed.protocol) &&
+    !parsed.username &&
+    !parsed.password
+  ) {
+    return parsed.origin;
+  }
+  return null;
+}
+
 export function safeName(name) {
   return (name ?? "")
     .replace(/[\x00-\x1f\x7f\u202a-\u202e\u2066-\u2069]/g, "")

@@ -750,41 +750,6 @@ export function connectorAccountsByIds(
   });
 }
 
-export const readConnectorAccountsByIds$ = command(
-  async (
-    { get },
-    args: ConnectorAccountBatchScope,
-    signal: AbortSignal,
-  ): Promise<readonly ConnectorAccountConnection[]> => {
-    if (args.connectionIds.length === 0) {
-      signal.throwIfAborted();
-      return [];
-    }
-    const db = get(db$);
-    const account = accountBatchSource(args);
-    const rows = await db
-      .select()
-      .from(account)
-      .orderBy(desc(account.createdAt), desc(account.id))
-      .limit(2_147_483_647);
-    signal.throwIfAborted();
-    const plan = accountCatalogPlan(rows);
-    if (!plan) {
-      return projectAccounts(rows, null);
-    }
-    const catalogRows = await db
-      .select(plan.columns)
-      .from(connectorCatalog)
-      .leftJoin(connectorCatalogEntries, plan.join)
-      .where(currentCatalogSchema);
-    signal.throwIfAborted();
-    return projectAccounts(
-      rows,
-      accountAuthLookupFromCatalogRows(catalogRows, plan.connectorSlugs),
-    );
-  },
-);
-
 export const renameConnectorAccount$ = command(
   async (
     { set },

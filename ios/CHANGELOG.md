@@ -1,5 +1,22 @@
 # Changelog
 
+## [0.124.0](https://github.com/okou-ai/okou/compare/ios-v0.123.2...ios-v0.124.0) (2026-12-22)
+
+
+### Features
+
+* **ios:** mention computers in chat and preserve device references in drafts ([#58519](https://github.com/okou-ai/okou/issues/58519)) ([01ea207](https://github.com/okou-ai/okou/commit/01ea207c0a44c89c317f29e7d935333ecd7123e6))
+
+
+### Bug Fixes
+
+* **ios:** put Esc and Tab first on the remote desktop keyboard ([#58556](https://github.com/okou-ai/okou/issues/58556)) ([bb8e8a2](https://github.com/okou-ai/okou/commit/bb8e8a25d42ed07013c0cbb5d75cdeb8dee30763))
+
+
+### Refactoring
+
+* **node:** share v3 host handlers and retire exact tcp grants ([#58516](https://github.com/okou-ai/okou/issues/58516)) ([ff793af](https://github.com/okou-ai/okou/commit/ff793af32b67b44b2054fcf2c6e203ce2fbd8f77))
+
 ## [0.123.2](https://github.com/okou-ai/okou/compare/ios-v0.123.1...ios-v0.123.2) (2026-12-22)
 
 

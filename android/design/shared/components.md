@@ -197,7 +197,8 @@ the aligned edge so resting text stays flush with surrounding prose or bubbles.
 - **Form actions:** Leave `16dp` before the form action group and `8dp` between
   actions. Measure the primary action slot from the longest localized label
   across resting, pending, and verification states so buttons stay fixed in
-  place.
+  place. In single-field rename panels, keyboard `Done` submits the same
+  change as `Save` and is subject to the same validation and pending state.
 
 ### Mixed form sheets
 
@@ -217,4 +218,5 @@ balances, usage summaries, image details, and recovery facts) use `16dp` inner
 padding, `8dp` row gaps, and `bodyMedium` labels and values in `OnSurface` with
 end-aligned tabular digits. Whenever the card is narrower than `312dp` or font
 scale exceeds `1.3×`, stack each value start-aligned directly beneath its
-label. Do not repeat decorative icons on individual technical rows.
+label. In a panel, use the available width inside the panel's side insets.
+Do not repeat decorative icons on individual technical rows.

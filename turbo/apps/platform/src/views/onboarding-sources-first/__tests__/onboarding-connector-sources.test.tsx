@@ -241,6 +241,11 @@ test("onboarding-source-outcome-001 switching industries replaces the Drive brie
   const brief = await screen.findByRole("figure", {
     name: /Creative brief prepared from Google Drive/i,
   });
+  expect(
+    screen.getByText(
+      /If suggestions are on, Okou can use the same sample for one card in For you/,
+    ),
+  ).toBeInTheDocument();
   expect(within(brief).getByText("Client brief")).toBeVisible();
   expect(within(brief).getByText("Refill skincare launch")).toBeVisible();
   expect(getAction("button", "Continue")).toBeDisabled();
@@ -276,7 +281,10 @@ test("onboarding-source-outcome-003 a phone opens the Drive example while the co
       hasAccount: false,
     }),
   ]);
-  await setupPage({ context, path: "/onboarding" });
+  await setupPage({
+    context,
+    path: "/onboarding",
+  });
   click(await screen.findByText(/Design & creative|^Design$/));
   click(await findAction("button", "Continue"));
   const toggle = await screen.findByText("See an example of what you can get");
@@ -289,5 +297,10 @@ test("onboarding-source-outcome-003 a phone opens the Drive example while the co
     }),
   ).resolves.toBeVisible();
   expect(getAction("button", "Continue")).toBeDisabled();
-  expect(screen.getByText("Permissions and privacy")).toBeVisible();
+  click(screen.getByText("Permissions and privacy"));
+  expect(
+    screen.getByText(
+      /If suggestions are on, Okou can use the same sample for one card in For you/,
+    ),
+  ).toBeVisible();
 });

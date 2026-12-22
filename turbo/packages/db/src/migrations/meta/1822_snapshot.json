@@ -1,5 +1,5 @@
 {
-  "id": "20dbb47f-4acb-4623-84af-5a36a9a90fc0",
+  "id": "23c57504-8508-4978-9a52-9232332d9a5e",
   "prevId": "1c069fc7-d3ec-4252-9573-6dd28638de21",
   "version": "7",
   "dialect": "postgresql",
@@ -20972,6 +20972,119 @@
       "checkConstraints": {},
       "isRLSEnabled": false
     },
+    "public.marketing_content_grants": {
+      "name": "marketing_content_grants",
+      "schema": "",
+      "columns": {
+        "resource_type": {
+          "name": "resource_type",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "resource_hash": {
+          "name": "resource_hash",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "subject": {
+          "name": "subject",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "expires_at": {
+          "name": "expires_at",
+          "type": "timestamp",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "verified_manifest_bucket": {
+          "name": "verified_manifest_bucket",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {
+        "marketing_content_grants_resource_type_resource_hash_subject_pk": {
+          "name": "marketing_content_grants_resource_type_resource_hash_subject_pk",
+          "columns": [
+            "resource_type",
+            "resource_hash",
+            "subject"
+          ]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "marketing_content_grant_type": {
+          "name": "marketing_content_grant_type",
+          "value": "\"marketing_content_grants\".\"resource_type\" IN ('manifest', 'file')"
+        },
+        "marketing_content_grant_hash": {
+          "name": "marketing_content_grant_hash",
+          "value": "\"marketing_content_grants\".\"resource_hash\" ~ '^[a-f0-9]{64}$'"
+        },
+        "marketing_content_grant_subject": {
+          "name": "marketing_content_grant_subject",
+          "value": "\"marketing_content_grants\".\"subject\" = 'public' OR \"marketing_content_grants\".\"subject\" LIKE 'user:%' OR \"marketing_content_grants\".\"subject\" LIKE 'session:%'"
+        },
+        "marketing_content_grant_manifest_bucket": {
+          "name": "marketing_content_grant_manifest_bucket",
+          "value": "\"marketing_content_grants\".\"verified_manifest_bucket\" IS NULL OR (\"marketing_content_grants\".\"resource_type\" = 'manifest' AND length(\"marketing_content_grants\".\"verified_manifest_bucket\") > 0)"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.marketing_handoff_limits": {
+      "name": "marketing_handoff_limits",
+      "schema": "",
+      "columns": {
+        "subject": {
+          "name": "subject",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "window_start": {
+          "name": "window_start",
+          "type": "timestamp",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "requests": {
+          "name": "requests",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "bytes": {
+          "name": "bytes",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
     "public.mcp_elicitations": {
       "name": "mcp_elicitations",
       "schema": "",
@@ -23392,6 +23505,69 @@
       },
       "indexes": {},
       "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.onboarding_suggestion_drafts": {
+      "name": "onboarding_suggestion_drafts",
+      "schema": "",
+      "columns": {
+        "job_id": {
+          "name": "job_id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "sources": {
+          "name": "sources",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "title": {
+          "name": "title",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "rationale": {
+          "name": "rationale",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "label": {
+          "name": "label",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "prompt": {
+          "name": "prompt",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "onboarding_suggestion_drafts_job_id_background_jobs_id_fk": {
+          "name": "onboarding_suggestion_drafts_job_id_background_jobs_id_fk",
+          "tableFrom": "onboarding_suggestion_drafts",
+          "tableTo": "background_jobs",
+          "columnsFrom": [
+            "job_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
       "compositePrimaryKeys": {},
       "uniqueConstraints": {},
       "policies": {},

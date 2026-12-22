@@ -695,6 +695,40 @@ describe("CHAT-01 run state and thread read cursors", () => {
   );
 
   it(
+    "keeps an active thread's previous unread timestamp only when requested",
+    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const owner = await publicChatActor(context);
+      const { actor } = owner;
+      const first = await launch(owner, "Summarize the report");
+      await complete(first);
+      const { threadId } = first;
+      const completed = await fixture.chat.listIndicators(actor);
+      const unreadAt = completed.unreadAt[threadId];
+      expect(unreadAt).toBeDefined();
+
+      await owner.sendChatRun(actor, { threadId, prompt: "Add a chart" });
+      await fixture.chat.markThreadUnread(actor, threadId);
+
+      await expect(fixture.chat.listIndicators(actor)).resolves.toStrictEqual({
+        threads: { [threadId]: "active" },
+        unreadAt: {},
+      });
+      const withUnread = await accept(
+        threads(actor).indicators({
+          headers,
+          query: { includeActiveUnread: "true" },
+        }),
+        [200],
+      );
+      expect(withUnread.body).toStrictEqual({
+        threads: { [threadId]: "active" },
+        unreadAt: { [threadId]: unreadAt },
+      });
+    },
+  );
+
+  it(
     "chat-threads.bdd-018 expires week-old unread state while an equally old Run stays active",
     { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {

@@ -237,7 +237,8 @@ final class NewChatAttachmentTests: XCTestCase {
       !store.newAttachmentDraft.items.isEmpty && store.newAttachmentDraft.isReady
     }
     await store.sendNewChat()
-    XCTAssertEqual(store.selectedThreadID, AttachmentFlowFixture.threadID)
+    XCTAssertEqual(
+      store.selectedThreadID, try XCTUnwrap(fixture.state.value.withLock { $0.firstThreadID }))
     XCTAssertFalse(store.newAttachmentDraft.hasAttachments)
     XCTAssertFalse(store.selectedConversation?.attachmentDraft.hasAttachments ?? true)
     let messages = try fixture.sentMessages()
@@ -325,6 +326,8 @@ final class NewChatAttachmentTests: XCTestCase {
       await closing.value
     }
     await store.prepareWorkspaceComposer()
+    // Project creation still admits another chat while its separate message POST is outstanding.
+    store.startNewChat(projectID: UUID().uuidString.lowercased())
     store.newChatDraft = "First conversation"
     let first = Task { await store.sendNewChat(sendTransition: ConversationSendTransition()) }
     addTeardownBlock { @MainActor in

@@ -29,7 +29,6 @@ public actor ChatSync {
   private func readCachedHistory(threadID: String) async -> CachedHistory? {
     await historyIO.readCachedHistory(threadID: threadID, memory: histories[threadID])
   }
-  private let threadEventRebaseThreshold = 100
   let cache: ChatCache?
   private var indicatorState = ChatIndicatorCacheState()
   private var histories: [String: CachedHistory] = [:]
@@ -154,24 +153,20 @@ extension ChatSync {
       state = try await fetchThreadSnapshot()
     }
     let previousIDs = state.projection().ids
+    // With a long cached tail, check the snapshot first so one incremental read
+    // also covers events published while the snapshot request was in flight.
+    let checkedEarly = state.needsRebase
+    let candidate = checkedEarly ? try await snapshotForRebase(reusing: state) : nil
     state = try await catchUpThreadEvents(state)
-    // A snapshot rebase can compact events observed during this catch-up.
+    // Observe deletions from the original cursor even when a new snapshot covers them.
     var eventIDs = Set(state.events.map(\.id))
     var deletedIDs = (cached?.deletedThreadIDs ?? []).union(state.deletedThreadIDs)
-    if !state.replaced && state.events.count > threadEventRebaseThreshold {
-      let rebased: ThreadListState?
-      do {
-        rebased = try await fetchThreadSnapshot()
-      } catch let error as APIClientError where error.statusCode == 401 || error.statusCode == 426 {
-        throw error
-      } catch {
-        Logger(subsystem: "ai.okou.ios", category: "ChatCache")
-          .debug(
-            "event=chat.cache.list.rebase.failed error_domain=\((error as NSError).domain, privacy: .public) error_code=\((error as NSError).code) error=\(error.localizedDescription, privacy: .private)"
-          )
-        rebased = nil
+    if state.needsRebase {
+      // A tail that just crossed the threshold still needs a read after the check.
+      let next = checkedEarly ? candidate : try await snapshotForRebase(reusing: state)
+      if let next, next.replaced || !checkedEarly {
+        state = try await catchUpThreadEvents(next)
       }
-      if let rebased { state = try await catchUpThreadEvents(rebased) }
     }
     eventIDs.formUnion(state.events.map(\.id))
     deletedIDs.formUnion(state.deletedThreadIDs)

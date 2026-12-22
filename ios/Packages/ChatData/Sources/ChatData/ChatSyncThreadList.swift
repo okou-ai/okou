@@ -5,6 +5,7 @@ import OSLog
 extension ChatSync {
   struct ThreadListState: Sendable {
     let snapshot: [ThreadProjection]
+    let snapshotObject: String?
     let source: CachedThreadList
     var events: [ThreadEvent] {
       didSet { cachedProjection = nil }
@@ -14,6 +15,8 @@ extension ChatSync {
     var replaced: Bool
     var cursorFromServerSnapshot: Bool
     var recoveredExpiredCursor = false
+
+    var needsRebase: Bool { !replaced && events.count > 100 }
 
     struct Projection {
       let threads: [ChatThread]
@@ -101,6 +104,7 @@ extension ChatSync {
   private struct CachedThreadSnapshot: Decodable {
     enum Format: String, Decodable { case projectEvents }
     let cacheFormat: Format
+    let snapshotObject: String?
     let chatThreads: [ThreadProjection]
   }
 
@@ -122,7 +126,7 @@ extension ChatSync {
       let decoder = APIClient.decoder()
       let snapshot = try decoder.decode(
         CachedThreadSnapshot.self, from: stored.snapshot
-      ).chatThreads
+      )
       let events = try stored.events.map { row in
         let event = try decoder.decode(ThreadEvent.self, from: row.data)
         guard event.id == row.id, event.seqId == row.seqID else {
@@ -138,7 +142,8 @@ extension ChatSync {
         previous = event.seqId
       }
       return ThreadListState(
-        snapshot: snapshot, source: stored, events: events, newEvents: [], cursor: cursor,
+        snapshot: snapshot.chatThreads, snapshotObject: snapshot.snapshotObject, source: stored,
+        events: events, newEvents: [], cursor: cursor,
         replaced: false, cursorFromServerSnapshot: false)
     } catch {
       Logger(subsystem: "ai.okou.ios", category: "ChatCache")
@@ -149,14 +154,35 @@ extension ChatSync {
     }
   }
 
-  func fetchThreadSnapshot() async throws -> ThreadListState {
+  func snapshotForRebase(reusing state: ThreadListState) async throws -> ThreadListState? {
+    do {
+      return try await fetchThreadSnapshot(reusing: state)
+    } catch let error as APIClientError where error.statusCode == 401 || error.statusCode == 426 {
+      throw error
+    } catch {
+      Logger(subsystem: "ai.okou.ios", category: "ChatCache")
+        .debug(
+          "event=chat.cache.list.rebase.failed error_domain=\((error as NSError).domain, privacy: .public) error_code=\((error as NSError).code) error=\(error.localizedDescription, privacy: .private)"
+        )
+      return nil
+    }
+  }
+
+  func fetchThreadSnapshot(reusing cached: ThreadListState? = nil) async throws -> ThreadListState {
     let response = try await client.data("/api/chat-threads/snapshot")
     let snapshot = try Self.decode(ThreadSnapshot.self, from: response.data)
+    let snapshotObject: String?
     let archiveData: Data
     let latestEventID: String?
     let latestSeqID: Int?
     switch snapshot {
-    case .inline(_, let eventID, let seqID):
+    case .inline(let rows, let eventID, let seqID):
+      snapshotObject = nil
+      if let cached, rows.isEmpty, eventID == nil, seqID == nil, cached.snapshot.isEmpty,
+        cached.source.snapshotCursor == ChatCacheCursor(eventID: nil, seqID: 0)
+      {
+        return cached
+      }
       // The inline response is an empty scope on current APIs. Keep the exact
       // projection JSON for a rollback-window response as well.
       guard let object = try JSONSerialization.jsonObject(with: response.data) as? [String: Any],
@@ -166,6 +192,14 @@ extension ChatSync {
       latestEventID = eventID
       latestSeqID = seqID
     case .remote(let url, let eventID, let seqID):
+      snapshotObject = Self.threadSnapshotObject(url)
+      // Repairs can publish a different object at the same event position.
+      if let cached, let snapshotObject, let eventID, let seqID,
+        cached.snapshotObject == snapshotObject,
+        cached.source.snapshotCursor == ChatCacheCursor(eventID: eventID, seqID: seqID)
+      {
+        return cached
+      }
       archiveData = try await client.downloadSnapshot(url)
       latestEventID = eventID
       latestSeqID = seqID
@@ -174,13 +208,26 @@ extension ChatSync {
     guard var cachedSnapshot = try JSONSerialization.jsonObject(with: archiveData) as? [String: Any]
     else { throw APIClientError.incompatibleData }
     cachedSnapshot["cacheFormat"] = CachedThreadSnapshot.Format.projectEvents.rawValue
+    cachedSnapshot["snapshotObject"] = snapshotObject
     let cachedData = try JSONSerialization.data(withJSONObject: cachedSnapshot)
     let cursor = ChatCacheCursor(eventID: latestEventID, seqID: latestSeqID ?? 0)
     return ThreadListState(
-      snapshot: projections,
+      snapshot: projections, snapshotObject: snapshotObject,
       source: CachedThreadList(snapshot: cachedData, snapshotCursor: cursor, events: []),
       events: [], newEvents: [], cursor: cursor, replaced: true,
       cursorFromServerSnapshot: true)
+  }
+
+  // Only the immutable, scoped object keys from chat-thread-snapshot-object.ts
+  // identify reusable archives. Never persist a signed URL or assume a stable redirect.
+  private static func threadSnapshotObject(_ url: URL) -> String? {
+    guard url.scheme == "https",
+      let match = url.path(percentEncoded: true).firstMatch(
+        of:
+          #//chat-thread-snapshots/v1/[0-9a-f]{64}/delta1-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.json\.gz\z/#
+      )
+    else { return nil }
+    return String(match.output)
   }
 
   func catchUpThreadEvents(_ initial: ThreadListState) async throws -> ThreadListState {

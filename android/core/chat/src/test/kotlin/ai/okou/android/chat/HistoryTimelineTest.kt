@@ -3,6 +3,7 @@ package ai.okou.android.chat
 import ai.okou.android.CHAT_DATE
 import ai.okou.android.CHAT_IN_PROJECT
 import ai.okou.android.CHAT_PERSONAL
+import ai.okou.android.HISTORY_LAST_EVENT
 import ai.okou.android.HISTORY_RUN
 import ai.okou.android.historyEventWire
 import org.junit.Assert.assertEquals
@@ -75,6 +76,55 @@ class HistoryTimelineTest {
         assertEquals(HistoryReadBoundary("older-done", 6, later), timeline.readBoundary)
         assertEquals("steer", timeline.followupKey)
         assertEquals(HistoryExecution.Queued, timeline.execution)
+    }
+
+    @Test
+    fun onlyTheFirstRunLaunchCanSupplyAValidForkOrigin() {
+        val fork =
+            """{"type":"chat_fork","threadId":"$CHAT_IN_PROJECT","runId":"$nextRun","eventId":"$HISTORY_LAST_EVENT"}"""
+        val invalid = fork.replace(HISTORY_LAST_EVENT, "invalid")
+        val launch = event(HISTORY_RUN, 1, "input.prompt", payload = message(invalid, fork))
+        assertEquals(
+            ChatResourceOrigin.Forwarded(CHAT_IN_PROJECT, nextRun, HISTORY_LAST_EVENT),
+            timeline(launch).resources.origin,
+        )
+        val steer = event("steer", 2, "input.prompt", payload = message(fork))
+        val later = event(nextRun, 3, "input.prompt", nextRun, payload = message(fork))
+        // A partial history can start with a run that has no visible launch.
+        val usage = event("usage", 1, "usage.recorded")
+        assertNull(timeline(usage, later).resources.origin)
+        assertNull(timeline(steer, later).resources.origin)
+    }
+
+    @Test
+    fun workflowIdsFollowServerOrderAcrossRunsAndIgnoreQueuedOrInvalidParts() {
+        fun workflow(id: String) = """{"type":"automation","workflowId":"$id"}"""
+        val first = message(workflow("invalid"), workflow(CHAT_IN_PROJECT))
+        val late = message(workflow(CHAT_PERSONAL), workflow(CHAT_IN_PROJECT))
+        val queued = message(workflow(HISTORY_LAST_EVENT))
+        val timeline =
+            timeline(
+                input(HISTORY_RUN, 1),
+                event(nextRun, 2, "input.automation", nextRun, payload = first),
+                event("late", 3, "input.automation", payload = late),
+                event("queued", 4, "input.automation", null, payload = queued),
+            )
+        assertEquals(listOf(HISTORY_RUN, "late", nextRun, "queued"), timeline.events.map { it.id })
+        assertEquals(
+            listOf(CHAT_IN_PROJECT, CHAT_PERSONAL),
+            timeline.resources.workflowIds.toList(),
+        )
+    }
+
+    @Test
+    fun anUnknownMessageVersionSuppliesNeitherOriginNorWorkflows() {
+        val payload =
+            """{"userMessage":{"version":2,"parts":[
+                {"type":"source","kind":"slack"},
+                {"type":"automation","workflowId":"$CHAT_IN_PROJECT"}
+            ]}}"""
+        val launch = event(HISTORY_RUN, 1, "input.automation", payload = payload)
+        assertEquals(ChatResourceReferences(null, emptySet()), timeline(launch).resources)
     }
 
     @Test
@@ -158,6 +208,9 @@ class HistoryTimelineTest {
     private fun input(id: String, seq: Long, run: String? = HISTORY_RUN) =
         event(id, seq, "input.prompt", run)
 
+    private fun message(vararg parts: String) =
+        """{"userMessage":{"version":1,"parts":[${parts.joinToString(",")}]}}"""
+
     private fun event(
         id: String,
         seq: Long,
@@ -165,6 +218,7 @@ class HistoryTimelineTest {
         run: String? = HISTORY_RUN,
         revoke: String? = null,
         at: String = CHAT_DATE,
+        payload: String = "null",
     ) =
         HistoryEvent.decode(
             historyEventWire(
@@ -172,7 +226,7 @@ class HistoryTimelineTest {
                 seq,
                 type = type,
                 run = run,
-                payload = "null",
+                payload = payload,
                 revoke = revoke,
                 createdAt = at,
             ),

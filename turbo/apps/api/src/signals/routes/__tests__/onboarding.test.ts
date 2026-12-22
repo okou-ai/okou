@@ -1,5 +1,8 @@
 import { randomUUID } from "node:crypto";
 import { createStore } from "ccstate";
+import { CONTENT_INDUSTRY_ID } from "@okouai/api-contracts/validators/onboarding";
+import { feedContract } from "@okouai/api-contracts/contracts/feed";
+import { userPreferencesContract } from "@okouai/api-contracts/contracts/user-preferences";
 import { billingStatusContract } from "@okouai/api-contracts/contracts/billing";
 import { chatThreadsContract } from "@okouai/api-contracts/contracts/chat-threads";
 import {
@@ -13,6 +16,10 @@ import { describe, expect, it } from "vitest";
 import { mockNow, now } from "../../../lib/time";
 import { setupApp } from "../../../__tests__/test-helpers";
 import { accept, testContext } from "../../../__tests__/test-context";
+import { feedRoutes } from "../feed";
+import { userPreferencesRoutes } from "../user-preferences";
+import { createChatEventsFixture } from "./helpers/chat-events-fixture";
+import { flushWaitUntilForTest } from "../../context/wait-until";
 import { billingStatusRoutes } from "../billing-status";
 import { chatThreadCreateRoutes } from "../chat-threads-create";
 import { onboardingCompleteRoutes } from "../onboarding-complete";
@@ -396,5 +403,130 @@ describe("POST /api/onboarding/complete", () => {
       onboardingComplete: true,
     });
     await expect(listRunModels()).resolves.toStrictEqual(["auto"]);
+  });
+});
+
+describe("First For You suggestion", () => {
+  const feed = setupApp({ context, routes: feedRoutes })(feedContract);
+
+  async function cards() {
+    return (await accept(feed.list({ headers, query: {} }), [200])).body.items;
+  }
+
+  it("delivers one localized industry suggestion across concurrent completion and never reissues it after expiry", async () => {
+    const { orgId, adminId } = newWorkspace();
+    signIn(adminId, orgId, "org:admin");
+    registerNewAccounts(adminId);
+    await accept(
+      setupApp({ context, routes: userPreferencesRoutes })(
+        userPreferencesContract,
+      ).update({
+        headers,
+        body: { locale: "zh-Hans", timezone: "Asia/Shanghai" },
+      }),
+      [200],
+    );
+
+    await Promise.all([
+      complete({ industry: "design" }),
+      complete({ industry: "design" }),
+    ]);
+    await expect(cards()).resolves.toMatchObject([
+      {
+        type: "suggestion",
+        content: {
+          title: "做一份设计稿交付前的自查清单",
+          options: [{ threadId: null }],
+        },
+        consumeToken: expect.any(String),
+      },
+    ]);
+    const unread = await accept(feed.summary({ headers }), [200]);
+    expect(unread.body.hasUnread).toBeTruthy();
+
+    mockNow(now() + 25 * 60 * 60 * 1000);
+    await complete({ industry: CONTENT_INDUSTRY_ID });
+    await expect(cards()).resolves.toHaveLength(0);
+  });
+
+  it("offers a starter to a member without borrowing the admin's field or cards", async () => {
+    const { orgId, adminId, memberId } = newWorkspace();
+    registerNewAccounts(adminId, memberId);
+    signIn(adminId, orgId, "org:admin");
+    await complete({ industry: CONTENT_INDUSTRY_ID });
+    const adminCards = await cards();
+    expect(adminCards).toMatchObject([
+      {
+        content: {
+          title: "Turn one customer question into three social posts",
+        },
+      },
+    ]);
+
+    signIn(memberId, orgId, "org:member");
+    await complete();
+    await expect(cards()).resolves.toMatchObject([
+      {
+        content: { title: "Turn a messy to-do list into a plan for today" },
+      },
+    ]);
+    signIn(adminId, orgId, "org:admin");
+    await expect(cards()).resolves.toStrictEqual(adminCards);
+  });
+
+  it.each(["proactive", "feed"])(
+    "respects a %s opt-out even after a later completion retry",
+    async (preference) => {
+      const { orgId, memberId } = newWorkspace();
+      registerNewAccounts(memberId);
+      signIn(memberId, orgId, "org:member");
+      if (preference === "feed") {
+        await accept(
+          feed.updateSources({ headers, body: { suggestions: false } }),
+          [200],
+        );
+      } else {
+        await accept(
+          suggestionsApi().update({ headers, body: { enabled: false } }),
+          [200],
+        );
+      }
+      await complete({ industry: CONTENT_INDUSTRY_ID });
+      await accept(
+        suggestionsApi().updateWithFeed({ headers, body: { enabled: true } }),
+        [200],
+      );
+      await complete();
+      await expect(cards()).resolves.toHaveLength(0);
+    },
+  );
+
+  it("continues a real first request in the original chat when no field or tool was chosen", async () => {
+    const chat = createChatEventsFixture(context);
+    const { actor } = await chat.entitledNativeChatActor();
+    const { runId, threadId } = await chat.sendChatRun(actor, {
+      prompt: "Plan my first workshop",
+    });
+    const { sandboxHeaders } = await chat.runExecution(runId);
+    await chat.completeChatRunOk(runId, sandboxHeaders);
+    await flushWaitUntilForTest();
+
+    createRouteMocks(context).clerk.session(
+      actor.userId,
+      actor.orgId,
+      "org:member",
+    );
+    registerNewAccounts(actor.userId);
+    await complete();
+    await expect(cards()).resolves.toMatchObject([
+      {
+        content: {
+          title:
+            "Turn the first request in this chat into a checklist for reviewing the result",
+          options: [{ threadId }],
+          customOption: { threadId },
+        },
+      },
+    ]);
   });
 });

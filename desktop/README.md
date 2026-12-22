@@ -42,11 +42,15 @@ Chrome debugging to disconnect a tab.
 Computer Control covers signed-in pages. Requested page content may reach
 the agent. Use temporary profiles and synthetic data for tests. The extension
 only runs with a connected bundled helper. It needs no remote debugging port.
-Hidden tabs use a DOM click. Check the resulting state and stop if the site
+Hidden tabs use a DOM click for ordinary controls. Check the result and stop if the site
 requires a trusted gesture or the outcome is ambiguous.
 
 Run the worker tests with `node --test desktop/scripts/chrome_extension_test.mjs`
-on Node 24+. Verify the signed helper path after moving or updating Desktop.
+on Node 24+. Run `node --test desktop/scripts/chrome_focus_test.mjs` with
+Chrome for Testing on macOS or set `CHROME_BIN` to its executable on another
+graphical host. The test opens a temporary browser profile with synthetic
+pages and a test native port. Verify the signed helper path after moving
+or updating Desktop.
 
 ### Browser actions
 
@@ -84,6 +88,16 @@ okou browser action changes.list "${profile_args[@]}"
   resulting state. Leave fields the user is editing alone and continue with
   other targets. If a trusted gesture is required, ask the user to do it
   directly on the same page. Use `tabs.release` or `task.finish` when done.
+- On a held tab, use `element.openBackground` with a link locator to open
+  its HTTP(S) address in the background in the source window and task group.
+  Plain new-tab links take this path on click too. This skips page click
+  handlers and may omit the original referrer. Check `ready` and use
+  `browser use --tab` with the returned `tab` to continue. For an
+  `agent-browser` click, `task.status` lists the latest verified result for
+  each held source in `opened`. Links with special navigation attributes,
+  recognized popup handlers and new-window form submissions can be blocked.
+  Arbitrary script-driven popups cannot be predicted. Inspect any uncertain
+  outcome before continuing and never replay it.
 - Use `--out` with screenshots, `content.export` (text or PDF),
   `assets.bundle` (JSON with base64 items) and `downloads.deliver`. Output
   files are created exclusively and limited to 32 MiB. Element screenshots
