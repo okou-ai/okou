@@ -1,8 +1,9 @@
 import { readFile } from "node:fs/promises";
 import { chromium } from "@playwright/test";
-import { expectClerkTestInstance, signInWithClerkEmailCode } from "./lib/auth";
+import { expectClerkTestInstance } from "./lib/auth";
 import { parseClerkTestEmail } from "./lib/clerk-api";
 import { seedPreviewBypassCookie } from "./lib/preview-bypass";
+import { signInRunnerWithDiagnostics } from "./lib/runner-sign-in";
 
 async function applyPostmarkPermission() {
   const action = process.argv[2];
@@ -41,13 +42,15 @@ async function applyPostmarkPermission() {
       "/connectors/permissions",
       credential.appUrl,
     );
-    const token = await signInWithClerkEmailCode(
+    const shardIndex = process.env.E2E_RUNNER_SHARD_INDEX;
+    const token = await signInRunnerWithDiagnostics(
       page,
       email,
       credential.appUrl,
       {
         activeOrganizationId: organizationId,
         redirectUrl: permissionPageUrl.toString(),
+        diagnosticPath: `results/runner-${shardIndex}/postmark-${action}-sign-in.json`,
       },
     );
     if (new URL(page.url()).pathname !== permissionPageUrl.pathname) {

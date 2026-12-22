@@ -1,17 +1,6 @@
 import Foundation
 import Observation
 
-enum DesktopModifier: UInt32, CaseIterable {
-  case command = 0xffeb
-  case shift = 0xffe1
-  case option = 0xffe9
-  case control = 0xffe3
-
-  enum Hold {
-    case once, locked
-  }
-}
-
 /// Main-actor input events and frame acknowledgements share one ordered writer.
 /// Only adjacent unsent motion may be combined across a slow network write.
 @MainActor @Observable
@@ -80,8 +69,8 @@ final class ComputerDesktopInput {
   @ObservationIgnored private var sending: Task<Void, Never>?
   private var closed = false
   @ObservationIgnored private var dragging = false
-  private(set) var modifiers: [DesktopModifier: DesktopModifier.Hold] = [:]
-  @ObservationIgnored private var lastTap: (key: DesktopModifier, time: ContinuousClock.Instant)?
+  private var modifierState = ComputerModifiers()
+  var modifiers: [DesktopModifier: DesktopModifier.Hold] { modifierState.values }
   @ObservationIgnored private var held: [DesktopModifier] = []
   @ObservationIgnored private var remainder = CGSize.zero
   private(set) var controlling: Bool
@@ -167,8 +156,7 @@ final class ComputerDesktopInput {
     closed = true
     controlling = false
     // The host releases held input when the stream ends.
-    modifiers.removeAll()
-    lastTap = nil
+    modifierState = ComputerModifiers()
     held.removeAll()
     queue.removeAll()
     sending?.cancel()
@@ -269,35 +257,20 @@ final class ComputerDesktopInput {
 
   func tap(_ key: DesktopModifier, at now: ContinuousClock.Instant = .now) {
     guard controlling else { return }
-    let previous = lastTap
-    lastTap = nil
-    switch modifiers[key] {
-    case nil:
-      modifiers[key] = .once
-      lastTap = (key, now)
-    case .once:
-      if let previous, previous.key == key, now - previous.time < .milliseconds(350) {
-        lock(key)
-      } else {
-        modifiers[key] = nil
-      }
-    case .locked:
-      modifiers[key] = nil
-      enqueue(.unlock(key))
-    }
+    let releasing = modifiers[key] == .locked
+    modifierState.tap(key, at: now)
+    if releasing { enqueue(.unlock(key)) }
   }
 
   func lock(_ key: DesktopModifier) {
     guard controlling else { return }
-    lastTap = nil
-    modifiers[key] = .locked
+    modifierState.lock(key)
   }
 
   func releaseModifiers() {
     guard !modifiers.isEmpty else { return }
     let locked = modifiers.values.contains(.locked)
-    modifiers.removeAll()
-    lastTap = nil
+    modifierState = ComputerModifiers()
     if locked { enqueue(.unlock(nil)) }
   }
 
@@ -307,8 +280,7 @@ final class ComputerDesktopInput {
       return
     }
     enqueue(.chord(action, modifiers))
-    modifiers = modifiers.filter { $0.value == .locked }
-    lastTap = nil
+    modifierState.consume()
   }
 
   func key(_ name: String) {
@@ -343,7 +315,7 @@ final class ComputerDesktopInput {
       }
     }
     guard let pair = Self.punctuation.first(where: { $0.1 == code }) else { return code }
-    if modifiers[.shift] == nil { modifiers[.shift] = .once }
+    if modifiers[.shift] == nil { modifierState.values[.shift] = .once }
     return pair.0
   }
 

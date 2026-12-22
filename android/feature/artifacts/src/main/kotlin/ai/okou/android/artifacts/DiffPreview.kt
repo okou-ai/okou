@@ -3,6 +3,8 @@ package ai.okou.android.artifacts
 import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.LocalOkouDarkMode
 import ai.okou.android.LocalPagerSettled
+import ai.okou.android.OkouActionSurface
+import ai.okou.android.OkouActionTreatment
 import ai.okou.android.SettingsChoiceRow
 import ai.okou.android.SettingsChoiceSheet
 import ai.okou.android.chat.CodeIconButton
@@ -24,7 +26,6 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.compositionLocalOf
@@ -125,7 +126,8 @@ private fun DiffNavigationBar(navigation: DiffNavigation, interactive: Boolean) 
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
-            TextButton(
+            OkouActionSurface(
+                treatment = OkouActionTreatment.Text,
                 onClick = { open = true },
                 enabled = interactive,
                 modifier =
@@ -187,7 +189,8 @@ private fun DiffNavigationBar(navigation: DiffNavigation, interactive: Boolean) 
                 )
             Column {
                 if (change.heading != null && changes.getOrNull(index - 1)?.file !== group) {
-                    TextButton(
+                    OkouActionSurface(
+                        treatment = OkouActionTreatment.Text,
                         onClick = {
                             dismiss()
                             navigation.select(index, group.start)

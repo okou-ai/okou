@@ -12,7 +12,8 @@ import type {
 export type WorkflowAdmissionSchedulePath =
   "non_schedule" | "unjournaled_schedule";
 
-export type WorkflowAdmissionOutcome = "inserted" | "superseded" | "failed";
+export type WorkflowAdmissionOutcome =
+  "inserted" | "superseded" | "credit_skipped" | "failed";
 
 type AdmissionTimingRecorder = Pick<
   ApiDispatchTimingCollector,

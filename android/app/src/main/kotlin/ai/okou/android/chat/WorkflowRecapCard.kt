@@ -4,6 +4,7 @@ import ai.okou.android.LaunchedWhenInteractive
 import ai.okou.android.connectors.ConnectorEntry
 import ai.okou.android.connectors.ConnectorUiState
 import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.restoreFocusIfKeyboard
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -25,7 +26,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontFamily
@@ -75,7 +75,7 @@ internal fun WorkflowRecapCard(
     if (links?.restoreKey == key) {
         val input = LocalInputModeManager.current
         LaunchedWhenInteractive(key) {
-            if (input.inputMode == InputMode.Touch || focus.requestFocus()) links.restored()
+            if (focus.restoreFocusIfKeyboard(input)) links.restored()
         }
     }
     ConversationResourceCard(

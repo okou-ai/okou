@@ -86,7 +86,8 @@ final class ComposerWorkflowResourceTests: XCTestCase {
     await reopened.prepareWorkspaceComposer()
     XCTAssertEqual(reopened.newChatDraft, text + " ")
     await reopened.sendNewChat()
-    XCTAssertEqual(reopened.selectedThreadID, AttachmentFlowFixture.threadID)
+    XCTAssertEqual(
+      reopened.selectedThreadID, try XCTUnwrap(fixture.state.value.withLock { $0.firstThreadID }))
     let messages = fixture.state.value.withLock { $0.messages }
     XCTAssertEqual(messages.count, 1)
     let body = try XCTUnwrap(messages.first)

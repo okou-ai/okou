@@ -41,7 +41,6 @@ import {
   isNotNull,
   isNull,
   notExists,
-  notInArray,
   or,
   sql,
   is,
@@ -50,7 +49,10 @@ import {
 import { alias, QueryBuilder } from "drizzle-orm/pg-core";
 
 import { settle } from "../utils";
-import { pgTextDecoder } from "../../lib/db-structured-result";
+import {
+  nullableDriverValueDecoder,
+  pgTextDecoder,
+} from "../../lib/db-structured-result";
 import {
   parseRawRows,
   pgTimestampWithoutTimezoneToDateSchema,
@@ -113,7 +115,7 @@ export function chatThreadDraft(args: {
   });
 }
 
-const INDICATOR_UNREAD_LIMIT = 50;
+const INDICATOR_LIMIT_PER_SOURCE = 50;
 /** Unread candidates read per request: the newest threads within the lookback. */
 export const INDICATOR_UNREAD_CANDIDATE_LIMIT = 128;
 export const INDICATOR_UNREAD_LOOKBACK_MS = 7 * 24 * 60 * 60 * 1000;
@@ -123,10 +125,8 @@ type IndicatorScope = {
   readonly orgId: string;
   readonly includeActiveUnread: boolean;
 };
-type IndicatorThreadRow = {
+type IndicatorRow = {
   readonly threadId: string;
-};
-type UnreadCandidateRow = IndicatorThreadRow & {
   readonly lastTerminalAt: Date | null;
 };
 
@@ -146,48 +146,38 @@ function activeRunWithoutTerminalPredicate() {
   );
 }
 
-function buildIndicatorsResult(args: {
-  readonly activeRows: readonly IndicatorThreadRow[];
-  readonly candidates: readonly UnreadCandidateRow[];
-}): Indicators {
+function buildIndicatorsResult(rows: readonly IndicatorRow[]): Indicators {
   const threads: Record<string, Indicator> = {};
   const unreadAt: Record<string, string> = {};
-  for (const row of args.activeRows) {
-    threads[row.threadId] = "active";
-  }
-  for (const candidate of args.candidates) {
-    if (candidate.lastTerminalAt === null) {
+  for (const { threadId, lastTerminalAt } of rows) {
+    if (lastTerminalAt === null) {
+      threads[threadId] = "active";
       continue;
     }
-    unreadAt[candidate.threadId] = candidate.lastTerminalAt.toISOString();
-    if (threads[candidate.threadId] !== "active") {
-      threads[candidate.threadId] = "unread";
-    }
+    unreadAt[threadId] = lastTerminalAt.toISOString();
+    threads[threadId] ??= "unread";
   }
   return { threads, unreadAt };
 }
 
 /**
- * Bounded, non-atomic presentation indicators, not per-Run lifecycle status.
- * Active reflects eligible active Runs; unread reflects unread terminal
- * markers, including failed and cancelled Runs, read directly from the
- * denormalized `chat_threads.last_terminal_at` column and its partial index.
- * Independent reads can observe different states during transitions. Missing
- * entries do not prove inactivity or completion, and exclusions do not promise
- * eventual appearance.
- *
- * Each indicator source returns at most 50 rows with sequential reads on one
- * pooled connection to avoid cold connection fan-out in serverless pools.
- * Active wins for a thread in the active window. Clients can request unread
- * watermarks independently from that window.
+ * Both indicator windows use one statement snapshot and independent limits.
+ * Missing entries do not prove inactivity or completion. A null timestamp
+ * marks an active row. An unread row always carries a terminal timestamp,
+ * which can coexist with an active indicator when requested.
  */
 export function chatIndicators(
   args: IndicatorScope,
 ): Computed<Promise<Indicators>> {
   return computed(async (get): Promise<Indicators> => {
     const db = get(db$);
-    const activeRows: readonly IndicatorThreadRow[] = await db
-      .select({ threadId: chatThreads.id })
+    const active = db
+      .select({
+        threadId: chatThreads.id,
+        lastTerminalAt: sql`null::timestamp`
+          .mapWith(nullableDriverValueDecoder(chatThreads.lastTerminalAt))
+          .as("last_terminal_at"),
+      })
       .from(activeAgentRuns)
       .innerJoin(chatThreads, eq(chatThreads.id, activeAgentRuns.chatThreadId))
       .where(
@@ -201,13 +191,10 @@ export function chatIndicators(
         ),
       )
       .orderBy(desc(activeAgentRuns.createdAt), desc(activeAgentRuns.runId))
-      .limit(INDICATOR_UNREAD_LIMIT);
+      .limit(INDICATOR_LIMIT_PER_SOURCE);
 
     const unreadCutoff = new Date(now() - INDICATOR_UNREAD_LOOKBACK_MS);
-    const activeRowIds = activeRows.map((row) => {
-      return row.threadId;
-    });
-    const candidates = await db
+    const unread = db
       .select({
         threadId: chatThreads.id,
         lastTerminalAt: chatThreads.lastTerminalAt,
@@ -225,9 +212,7 @@ export function chatIndicators(
             isNull(chatThreads.lastReadAt),
             gt(chatThreads.lastTerminalAt, chatThreads.lastReadAt),
           ),
-          args.includeActiveUnread || activeRowIds.length === 0
-            ? undefined
-            : notInArray(chatThreads.id, activeRowIds),
+          // Check all active runs, including those outside the active window.
           args.includeActiveUnread
             ? undefined
             : notExists(
@@ -244,9 +229,9 @@ export function chatIndicators(
         ),
       )
       .orderBy(desc(chatThreads.lastTerminalAt), desc(chatThreads.id))
-      .limit(INDICATOR_UNREAD_LIMIT);
+      .limit(INDICATOR_LIMIT_PER_SOURCE);
 
-    return buildIndicatorsResult({ activeRows, candidates });
+    return buildIndicatorsResult(await active.unionAll(unread));
   });
 }
 

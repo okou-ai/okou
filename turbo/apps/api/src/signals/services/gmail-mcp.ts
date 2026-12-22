@@ -54,7 +54,7 @@ export async function callGmailMcp(
   const version = "2026-07-28";
   const method = "tools/call";
   const response = await fetch(GMAIL_MCP_ENDPOINT, {
-    redirect: "error",
+    redirect: "manual",
     method: "POST",
     signal: AbortSignal.any([signal, AbortSignal.timeout(30_000)]),
     headers: {

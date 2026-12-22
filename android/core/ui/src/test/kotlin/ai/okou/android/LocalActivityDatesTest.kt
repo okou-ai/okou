@@ -18,6 +18,7 @@ import java.time.Instant
 import java.util.Locale
 import java.util.TimeZone
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -102,6 +103,10 @@ class LocalActivityDatesTest {
             val utc24 = formatShortDateTime(context, Locale.US, instant, utc)
             assertTrue("Expected 24h UTC time in $utc24", utc24.contains("18:30"))
             assertTrue("Expected year in $utc24", utc24.contains("2026"))
+            val completion =
+                formatShortDateTime(context, Locale.US, instant, utc, includeYear = false)
+            assertTrue(completion.contains("Feb 2") && completion.contains("18:30"))
+            assertFalse(completion.contains("2026"))
 
             Settings.System.putString(context.contentResolver, Settings.System.TIME_12_24, "12")
             val utc12 = formatClockTime(context, Locale.US, instant, utc)

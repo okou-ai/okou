@@ -165,12 +165,14 @@ class CustomConnectorManagementUiTest {
 
                 // Transient failure shows inline error and keeps draft selection for retry.
                 fixture.customShareStatus = 503
+                val restingSave = saveButton.getUnclippedBoundsInRoot()
                 saveButton.performClick()
                 compose.waitUntilAtLeastOneExists(
                     hasText("Couldn’t save access. Try again.") and onSheet,
                     10_000,
                 )
                 saveButton.assertIsEnabled()
+                assertEquals(restingSave, saveButton.getUnclippedBoundsInRoot())
 
                 // Retrying succeeds, closes sheet, updates access label, and restores More focus.
                 fixture.customShareStatus = null
@@ -777,8 +779,10 @@ class CustomConnectorManagementUiTest {
             replaceEditorField("custom-connector-injection-value-0", "Bearer {{secret}}")
             compose.waitGoneTag("custom-connector-injection-secret-error")
             fixture.customCreateStatus = 500
+            val restingCreate = createButton.getUnclippedBoundsInRoot()
             createButton.assertIsEnabled().performClick()
             compose.waitText("Couldn’t create this custom connector. Your draft is kept.")
+            assertEquals(restingCreate, createButton.getUnclippedBoundsInRoot())
 
             // Discard create draft and open OAuth edit to verify re-entry hint, toggle target, and
             // kept edit error copy.

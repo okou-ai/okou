@@ -22,6 +22,7 @@ describe("FeatureSwitchKey", () => {
 
 describe("isFeatureEnabled", () => {
   it.each([
+    FeatureSwitchKey.ChromeWebStoreOAuth,
     FeatureSwitchKey.GmailMcpConnector,
     FeatureSwitchKey.AuditPermissionSearch,
     FeatureSwitchKey.ChatForms,

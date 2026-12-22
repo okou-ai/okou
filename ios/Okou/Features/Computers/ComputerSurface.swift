@@ -127,6 +127,7 @@ private final class ComputerTerminalContainer: UIView {
   private let terminal: ComputerTerminal
   private let tools = UIStackView()
   private let keyboard = UIButton(type: .system)
+  private var canType = false
   private lazy var restingEdge = tools.bottomAnchor.constraint(equalTo: bottomAnchor)
 
   init(terminal: ComputerTerminal, input: ComputerInput) {
@@ -170,7 +171,8 @@ private final class ComputerTerminalContainer: UIView {
 
   func update(_ frame: ComputerFrame) {
     tools.isHidden = frame.phase != "ready"
-    keyboard.isHidden = !frame.canType
+    canType = frame.canType
+    keyboard.isHidden = !canType || !restingEdge.isActive
   }
 
   @objc private func keyboardWillChangeFrame(_ notification: Notification) {
@@ -179,6 +181,7 @@ private final class ComputerTerminalContainer: UIView {
     let resting = !terminal.hasKeyboardFocus
     guard window != nil, restingEdge.isActive != resting else { return }
     restingEdge.isActive = resting
+    keyboard.isHidden = !canType || !resting
     guard
       let duration = notification.userInfo?[UIResponder.keyboardAnimationDurationUserInfoKey]
         as? Double,

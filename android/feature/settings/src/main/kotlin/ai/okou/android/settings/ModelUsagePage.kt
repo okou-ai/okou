@@ -1,6 +1,7 @@
 package ai.okou.android.settings
 
 import ai.okou.android.LocalOkouDarkMode
+import ai.okou.android.OkouSkeletonBlock
 import ai.okou.android.SettingsGroup
 import ai.okou.android.SettingsSection
 import ai.okou.android.WorkspaceFilterRow
@@ -433,7 +434,6 @@ private fun ModelUsageModelRow(
 
 @Composable
 private fun ModelUsageSkeleton(visible: Boolean) {
-    val blockColor = MaterialTheme.colorScheme.surfaceContainerHigh
     val stacked = settingsDetailsStacked()
     val loadingLabel = stringResource(R.string.settings_refreshing_model_usage)
     val semantics =
@@ -451,13 +451,11 @@ private fun ModelUsageSkeleton(visible: Boolean) {
                     UsageMetricSkeletonBlock(
                         valueWidth = 104.dp,
                         supportingWidth = 132.dp,
-                        blockColor = blockColor,
                         modifier = Modifier.fillMaxWidth(),
                     )
                     UsageMetricSkeletonBlock(
                         valueWidth = 72.dp,
                         supportingWidth = 110.dp,
-                        blockColor = blockColor,
                         modifier = Modifier.fillMaxWidth(),
                     )
                 }
@@ -469,24 +467,18 @@ private fun ModelUsageSkeleton(visible: Boolean) {
                     UsageMetricSkeletonBlock(
                         valueWidth = 104.dp,
                         supportingWidth = 132.dp,
-                        blockColor = blockColor,
                         modifier = Modifier.weight(1f),
                     )
                     UsageMetricSkeletonBlock(
                         valueWidth = 72.dp,
                         supportingWidth = 110.dp,
-                        blockColor = blockColor,
                         modifier = Modifier.weight(1f),
                     )
                 }
             }
             HorizontalDivider()
             Box(Modifier.fillMaxWidth().padding(16.dp)) {
-                Box(
-                    Modifier.fillMaxWidth()
-                        .height(180.dp)
-                        .background(blockColor, RoundedCornerShape(12.dp)),
-                )
+                OkouSkeletonBlock(Modifier.fillMaxWidth().height(180.dp), cornerRadius = 12.dp)
             }
         }
         SettingsGroup {
@@ -494,16 +486,8 @@ private fun ModelUsageSkeleton(visible: Boolean) {
                 Modifier.fillMaxWidth().padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
-                Box(
-                    Modifier.width(148.dp)
-                        .height(14.dp)
-                        .background(blockColor, RoundedCornerShape(8.dp)),
-                )
-                Box(
-                    Modifier.width(184.dp)
-                        .height(12.dp)
-                        .background(blockColor, RoundedCornerShape(6.dp)),
-                )
+                OkouSkeletonBlock(Modifier.width(148.dp).height(14.dp))
+                OkouSkeletonBlock(Modifier.width(184.dp).height(12.dp), cornerRadius = 6.dp)
             }
         }
     }
@@ -513,22 +497,11 @@ private fun ModelUsageSkeleton(visible: Boolean) {
 private fun UsageMetricSkeletonBlock(
     valueWidth: Dp,
     supportingWidth: Dp,
-    blockColor: Color,
     modifier: Modifier = Modifier,
 ) {
     Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Box(
-            Modifier.width(84.dp).height(12.dp).background(blockColor, RoundedCornerShape(6.dp)),
-        )
-        Box(
-            Modifier.width(valueWidth)
-                .height(24.dp)
-                .background(blockColor, RoundedCornerShape(8.dp)),
-        )
-        Box(
-            Modifier.width(supportingWidth)
-                .height(12.dp)
-                .background(blockColor, RoundedCornerShape(6.dp)),
-        )
+        OkouSkeletonBlock(Modifier.width(84.dp).height(12.dp), cornerRadius = 6.dp)
+        OkouSkeletonBlock(Modifier.width(valueWidth).height(24.dp))
+        OkouSkeletonBlock(Modifier.width(supportingWidth).height(12.dp), cornerRadius = 6.dp)
     }
 }

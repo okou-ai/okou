@@ -1,4 +1,4 @@
-struct ThreadModelSelection: Sendable {
+struct ThreadModelSelection: Codable, Equatable, Sendable {
   let model: String?
   let serviceTier: String?
   let reasoningEffort: String?

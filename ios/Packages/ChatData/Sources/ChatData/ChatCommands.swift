@@ -49,15 +49,7 @@ public actor ChatCommands {
     projectID: String? = nil,
     clientThreadID: String = UUID().uuidString
   ) async throws -> ChatThread {
-    let selection: ThreadModelSelection
-    if let modelSelection {
-      selection = ThreadModelSelection(
-        model: modelSelection.model, serviceTier: modelSelection.serviceTier,
-        reasoningEffort: reasoningEffort)
-    } else {
-      let userModels: UserModelsResponse = try await client.request("/api/v2/models")
-      selection = resolveThreadModelSelection(userModels: userModels)
-    }
+    let selection = try await newThreadSelection(modelSelection, reasoningEffort: reasoningEffort)
     let body = CreateThreadBody(
       clientThreadId: clientThreadID,
       eventId: UUID().uuidString, model: selection.model,
@@ -74,6 +66,18 @@ public actor ChatCommands {
       modelSettings: selection.model.flatMap { model in
         selection.reasoningEffort.map { [model: ThreadModelSetting(effort: $0)] }
       } ?? [:], serviceTier: selection.serviceTier, indicator: nil)
+  }
+
+  func newThreadSelection(_ selection: ChatModelSelection?, reasoningEffort: String?)
+    async throws -> ThreadModelSelection
+  {
+    if let selection {
+      return ThreadModelSelection(
+        model: selection.model, serviceTier: selection.serviceTier, reasoningEffort: reasoningEffort
+      )
+    }
+    let models: UserModelsResponse = try await client.request("/api/v2/models")
+    return resolveThreadModelSelection(userModels: models)
   }
 
   public func validateAttachment(_ id: String) async throws {
@@ -141,14 +145,12 @@ public actor ChatCommands {
   )
     async throws -> SendReceipt
   {
-    let prompt = text.trimmingCharacters(in: .whitespacesAndNewlines)
-    let document = document?.trimmingWhitespace()
-    guard !prompt.isEmpty || !attachments.isEmpty || document?.parts.isEmpty == false else {
-      throw ChatError.invalidContract("Enter a message before sending.")
-    }
-    guard UUID(uuidString: clientEventID) != nil else {
-      throw ChatError.invalidContract("Invalid message identity.")
-    }
+    var body = try messageBody(
+      text: text, attachments: attachments, document: document,
+      clientEventID: clientEventID, computerAccess: computerAccess,
+      sortEventID: chatThreadSortEventID)
+    body.threadId = threadID
+    body.sourceRunId = sourceRunID
     guard sendingThreads.insert(threadID).inserted else {
       throw ChatError.operationInProgress
     }
@@ -162,30 +164,6 @@ public actor ChatCommands {
       }
     }
 
-    var message =
-      document
-      ?? ChatDraftDocument(
-        parts: prompt.isEmpty ? [] : [.object(["type": .string("text"), "text": .string(prompt)])])
-    let existingFiles = Set(
-      message.parts.compactMap { $0["type"]?.string == "file" ? $0["fileId"]?.string : nil })
-    message.parts += attachments.filter { !existingFiles.contains($0.id) }.map {
-      .object([
-        "type": .string("file"), "fileId": .string($0.id),
-        "filenameSnapshot": .string($0.filename), "contentType": .string($0.contentType)
-      ])
-    }
-    let body = SendBody(
-      threadId: threadID,
-      prompt: prompt.isEmpty
-        ? (document?.hasFeedback == true
-          ? "(see quoted passages)"
-          : (document?.hasTextContent == true ? "(see references)" : "(see attached files)"))
-        : prompt,
-      clientEventId: clientEventID, chatThreadSortEventId: chatThreadSortEventID,
-      userMessage: message,
-      hasTextContent: !prompt.isEmpty || document?.hasTextContent == true,
-      sourceRunId: sourceRunID,
-      computerAccess: computerAccess)
     do {
       let result: ChatSendResponse = try await client.request(
         "/api/chat/events", method: "POST", body: JSONEncoder().encode(body))
@@ -410,14 +388,51 @@ public actor ChatCommands {
       try container.encodeIfPresent(projectId, forKey: .projectId)
     }
   }
-  private struct SendBody: Encodable {
-    let threadId: String
-    let prompt: String
-    let clientEventId: String
+  func messageBody(
+    text: String, attachments: [ChatAttachment], document: ChatDraftDocument?,
+    clientEventID: String, computerAccess: ChatComputerAccess?,
+    sortEventID: String = UUID().uuidString.lowercased()
+  ) throws -> SendBody {
+    let prompt = text.trimmingCharacters(in: .whitespacesAndNewlines)
+    let document = document?.trimmingWhitespace()
+    guard !prompt.isEmpty || !attachments.isEmpty || document?.parts.isEmpty == false else {
+      throw ChatError.invalidContract("Enter a message before sending.")
+    }
+    guard UUID(uuidString: clientEventID) != nil else {
+      throw ChatError.invalidContract("Invalid message identity.")
+    }
+    var message =
+      document
+      ?? ChatDraftDocument(
+        parts: prompt.isEmpty ? [] : [.object(["type": .string("text"), "text": .string(prompt)])])
+    let existingFiles = Set(
+      message.parts.compactMap { $0["type"]?.string == "file" ? $0["fileId"]?.string : nil })
+    message.parts += attachments.filter { !existingFiles.contains($0.id) }.map {
+      .object([
+        "type": .string("file"), "fileId": .string($0.id),
+        "filenameSnapshot": .string($0.filename), "contentType": .string($0.contentType)
+      ])
+    }
+    return SendBody(
+      chatThreadSortEventId: sortEventID, clientEventId: clientEventID,
+      prompt: prompt.isEmpty
+        ? (document?.hasFeedback == true
+          ? "(see quoted passages)"
+          : (document?.hasTextContent == true ? "(see references)" : "(see attached files)"))
+        : prompt,
+      userMessage: message,
+      hasTextContent: !prompt.isEmpty || document?.hasTextContent == true,
+      computerAccess: computerAccess)
+  }
+
+  struct SendBody: Encodable {
+    var threadId: String?
     let chatThreadSortEventId: String
+    var sourceRunId: String?
+    let clientEventId: String
+    let prompt: String
     let userMessage: ChatDraftDocument
     let hasTextContent: Bool
-    let sourceRunId: String?
     let computerAccess: ChatComputerAccess?
     enum Keys: String, CodingKey {
       case threadId, prompt, clientEventId, chatThreadSortEventId, userMessage
@@ -425,7 +440,7 @@ public actor ChatCommands {
     }
     func encode(to encoder: Encoder) throws {
       var container = encoder.container(keyedBy: Keys.self)
-      try container.encode(threadId, forKey: .threadId)
+      try container.encodeIfPresent(threadId, forKey: .threadId)
       try container.encode(prompt, forKey: .prompt)
       try container.encode(clientEventId, forKey: .clientEventId)
       try container.encode(chatThreadSortEventId, forKey: .chatThreadSortEventId)

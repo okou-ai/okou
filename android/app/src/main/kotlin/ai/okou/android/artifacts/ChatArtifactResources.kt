@@ -5,6 +5,7 @@ import ai.okou.android.chat.ChatResourceOrigin
 import ai.okou.android.chat.ConversationUiState
 import ai.okou.android.chat.HistoryPhase
 import ai.okou.android.chat.displayName
+import ai.okou.android.chat.link
 import ai.okou.android.chat.sourceLink
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.feature.workflows.R as WorkflowsR

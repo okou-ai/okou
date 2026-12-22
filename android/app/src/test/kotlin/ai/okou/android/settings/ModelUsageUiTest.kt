@@ -15,6 +15,7 @@ import ai.okou.android.openChatListSettings
 import ai.okou.android.preferences.MemberPreferences
 import ai.okou.android.testPreferences
 import ai.okou.android.withKeyboardInput
+import android.content.Intent
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsDisplayed
@@ -45,6 +46,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows
 import org.robolectric.annotation.Config
 
 class ModelUsageApplication : TestOkouApplication() {
@@ -307,11 +309,15 @@ class ModelUsageUiTest {
         awaitText("860", substring = true)
         awaitText("2,400", substring = true)
         awaitText("Member balances")
+        assertSingleTimeFormatReceiver()
 
         text("Member balances").performScrollTo().performClick()
         awaitText("Alex Chen", substring = true)
         text("Sam Patel", substring = true).performScrollTo().assertIsDisplayed()
         text("No active usage pack credits").performScrollTo().assertIsDisplayed()
+        text("Credit additions (1)").performScrollTo().performClick()
+        text("+800", substring = true).performScrollTo().assertIsDisplayed()
+        assertSingleTimeFormatReceiver()
 
         // Back from Member balances returns to Credit balance.
         back()
@@ -326,6 +332,16 @@ class ModelUsageUiTest {
         back()
         awaitText("Credit balance")
         text("Credit usage").assertIsDisplayed()
+    }
+
+    private fun assertSingleTimeFormatReceiver() {
+        compose.runOnIdle {
+            val timeReceivers =
+                Shadows.shadowOf(app).registeredReceivers.count {
+                    it.intentFilter.hasAction(Intent.ACTION_TIMEZONE_CHANGED)
+                }
+            assertEquals(1, timeReceivers)
+        }
     }
 
     @Test

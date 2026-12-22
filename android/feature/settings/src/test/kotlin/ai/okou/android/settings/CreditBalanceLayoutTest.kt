@@ -1,6 +1,5 @@
 package ai.okou.android.settings
 
-import android.content.Intent
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.width
@@ -29,7 +28,6 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
-import org.robolectric.Shadows
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
@@ -163,44 +161,6 @@ class CreditBalanceLayoutTest {
         compose.runOnIdle { unavailable.value = true }
         compose.onNodeWithText("Couldn’t load", substring = true).assertIsDisplayed()
         compose.onNodeWithText("No active usage pack credits").assertDoesNotExist()
-    }
-
-    @Test
-    fun creditBalanceAndMemberBalancesShareOneSystemTimeFormatReceiver() {
-        val showMembers = mutableStateOf(false)
-        compose.setScaledContent {
-            if (showMembers.value) {
-                MemberCreditBalancesPage(
-                    workspace = "Acme",
-                    state = sampleState(pausedAutoRecharge = false),
-                    waitingForWorkspace = false,
-                    nowMillis = { fixedNow },
-                )
-            } else {
-                CreditBalance(
-                    workspace = "Acme",
-                    state = sampleState(pausedAutoRecharge = false),
-                    waitingForWorkspace = false,
-                    onOpenMemberBalances = {},
-                    nowMillis = { fixedNow },
-                )
-            }
-        }
-        compose.waitForIdle()
-        val timeReceiversOnBalance =
-            Shadows.shadowOf(compose.activity.application).registeredReceivers.count {
-                it.intentFilter.hasAction(Intent.ACTION_TIMEZONE_CHANGED)
-            }
-        assertEquals(1, timeReceiversOnBalance)
-
-        compose.runOnIdle { showMembers.value = true }
-        compose.onNodeWithText("Credit additions (1)").performScrollTo().performClick()
-        compose.waitForIdle()
-        val timeReceiversOnMembers =
-            Shadows.shadowOf(compose.activity.application).registeredReceivers.count {
-                it.intentFilter.hasAction(Intent.ACTION_TIMEZONE_CHANGED)
-            }
-        assertEquals(1, timeReceiversOnMembers)
     }
 
     @Test

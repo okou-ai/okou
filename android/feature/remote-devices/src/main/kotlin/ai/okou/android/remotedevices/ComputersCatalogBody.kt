@@ -9,9 +9,11 @@ import ai.okou.android.DirectoryReturnFocus.RowPosition
 import ai.okou.android.FeedbackReceipt
 import ai.okou.android.LocalActivityDates
 import ai.okou.android.OkouActionButton
+import ai.okou.android.OkouActionSurface
 import ai.okou.android.OkouActionTreatment
 import ai.okou.android.OkouSegmentedItem
 import ai.okou.android.OkouSkeletonBlock
+import ai.okou.android.OkouStatusBadge
 import ai.okou.android.PaneFeedbackError
 import ai.okou.android.PaneFeedbackFailure
 import ai.okou.android.PaneReadAnnouncements
@@ -30,6 +32,7 @@ import ai.okou.android.rememberDestinationResumed
 import ai.okou.android.rememberExpiryClock
 import ai.okou.android.rememberLocalActivityDates
 import ai.okou.android.restoreDirectoryFocus
+import ai.okou.android.restoreFocusIfKeyboard
 import ai.okou.android.retainSearchResultsWhileComposing
 import ai.okou.android.state.ComputersDirectoryScope
 import ai.okou.android.workspaceHubListBottomPadding
@@ -58,14 +61,10 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.InlineTextContent
-import androidx.compose.foundation.text.appendInlineContent
 import androidx.compose.material3.Icon
-import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
@@ -89,10 +88,6 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.Placeholder
-import androidx.compose.ui.text.PlaceholderVerticalAlign
-import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.style.TextOverflow
@@ -494,7 +489,7 @@ fun ComputersCatalogBody(
                                         action = R.string.computers_show_all,
                                         onAction = {
                                             onScope(ComputersDirectoryScope.All)
-                                            filterFocus.requestFocus()
+                                            filterFocus.restoreFocusIfKeyboard(input)
                                         },
                                     )
                                 else ->
@@ -698,7 +693,8 @@ private fun CloudComputersCard(
                         )
                     }
                     if (showManageLimit) {
-                        TextButton(
+                        OkouActionSurface(
+                            treatment = OkouActionTreatment.Text,
                             onClick = onManageLimit,
                             modifier =
                                 Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp)
@@ -1103,7 +1099,7 @@ internal fun ComputerDirectoryRow(
                 {
                     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         if (summary.isNotEmpty()) {
-                            RemoteDeviceStatusText(
+                            OkouStatusBadge(
                                 text = summary,
                                 dotColor = dotColor,
                                 maxLines = 2,
@@ -1205,65 +1201,5 @@ private fun ComputersDirectoryEmpty(
         modifier = Modifier.padding(horizontal = 16.dp),
         illustrationLayout = layout,
         action = recovery,
-    )
-}
-
-@Composable
-internal fun RemoteDeviceStatusText(
-    text: String,
-    dotColor: Color?,
-    modifier: Modifier = Modifier,
-    style: TextStyle = LocalTextStyle.current,
-    color: Color = Color.Unspecified,
-    maxLines: Int = Int.MAX_VALUE,
-    overflow: TextOverflow = TextOverflow.Clip,
-) {
-    if (dotColor == null) {
-        Text(
-            text = text,
-            modifier = modifier,
-            style = style,
-            color = color,
-            maxLines = maxLines,
-            overflow = overflow,
-        )
-        return
-    }
-    val density = LocalDensity.current
-    val dotId = "status-dot"
-    val annotated =
-        remember(text) {
-            buildAnnotatedString {
-                appendInlineContent(dotId, "\u2060")
-                append(text)
-            }
-        }
-    val inlineContent =
-        remember(dotColor, density) {
-            val dotWidth = with(density) { 12.dp.toSp() }
-            val dotHeight = with(density) { 7.dp.toSp() }
-            mapOf(
-                dotId to
-                    InlineTextContent(
-                        Placeholder(
-                            width = dotWidth,
-                            height = dotHeight,
-                            placeholderVerticalAlign = PlaceholderVerticalAlign.TextCenter,
-                        ),
-                    ) {
-                        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.CenterStart) {
-                            Box(Modifier.size(7.dp).background(dotColor, CircleShape))
-                        }
-                    },
-            )
-        }
-    Text(
-        text = annotated,
-        inlineContent = inlineContent,
-        modifier = modifier,
-        style = style,
-        color = color,
-        maxLines = maxLines,
-        overflow = overflow,
     )
 }

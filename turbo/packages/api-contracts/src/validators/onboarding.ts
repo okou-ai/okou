@@ -9,6 +9,8 @@ import {
 } from "zod";
 import { userLocaleSchema } from "./user-preferences";
 
+export const CONTENT_INDUSTRY_ID = "marketing";
+
 /**
  * The fields the source-first onboarding flow offers as its first question.
  *
@@ -18,7 +20,7 @@ import { userLocaleSchema } from "./user-preferences";
  * round.
  */
 export const ONBOARDING_INDUSTRY_IDS = [
-  "marketing",
+  CONTENT_INDUSTRY_ID,
   "design",
   "consulting",
   "coaching",

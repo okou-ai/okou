@@ -53,6 +53,7 @@ import ai.okou.android.preferences.toUiThemeMode
 import ai.okou.android.push.NotificationTapInbox
 import ai.okou.android.push.WorkspaceNotificationTap
 import ai.okou.android.rememberSystemTimeFormatRevision
+import ai.okou.android.restoreFocusIfKeyboard
 import ai.okou.android.settings.BuiltInToolsPage
 import ai.okou.android.settings.ConversationDebugVisibility
 import ai.okou.android.settings.CreditUsagePage
@@ -124,6 +125,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -728,20 +730,23 @@ private fun WorkspaceSettingsContent(
             SettingsDestination.FeatureSwitches -> settings != null
             else -> true
         }
+    val inputMode = LocalInputModeManager.current
     // Back can reactivate the same settings page before its exit finishes.
     LaunchedWhileInteractive(destination) {
         if (destination == SettingsDestination.DeveloperOptions && returnFocus.featureSwitches) {
-            rowFocus.getValue(SettingsDestination.FeatureSwitches).requestFocus()
+            rowFocus.getValue(SettingsDestination.FeatureSwitches).restoreFocusIfKeyboard(inputMode)
             returnFocus.featureSwitches = false
         }
         if (destination == SettingsDestination.CreditBalance && returnFocus.memberBalances) {
             if (creditState?.usagePack?.value != null && creditState.showMemberCreditBalances) {
-                rowFocus.getValue(SettingsDestination.MemberCreditBalances).requestFocus()
+                rowFocus
+                    .getValue(SettingsDestination.MemberCreditBalances)
+                    .restoreFocusIfKeyboard(inputMode)
             }
             returnFocus.memberBalances = false
         }
         if (destination == SettingsDestination.Overview) {
-            if (returnFocus.email) emailFocus.requestFocus()
+            if (returnFocus.email) emailFocus.restoreFocusIfKeyboard(inputMode)
             else
                 returnFocus.page?.let { page ->
                     val rowAvailable =
@@ -752,7 +757,7 @@ private fun WorkspaceSettingsContent(
                             else -> true
                         }
                     if (rowAvailable) {
-                        rowFocus.getValue(page).requestFocus()
+                        rowFocus.getValue(page).restoreFocusIfKeyboard(inputMode)
                     }
                 }
             returnFocus.email = false
@@ -1097,13 +1102,14 @@ private fun InstructionsSetting(
     enabled: Boolean,
     openInstructions: () -> Unit,
 ) {
+    val inputMode = LocalInputModeManager.current
     val instructionsFocus = remember { FocusRequester() }
     var focused by remember { mutableStateOf(false) }
     var restoreFocus by rememberSettingsFlag()
     LaunchedWhenInteractive(instructionsOpen, enabled, restoreFocus) {
         if (!instructionsOpen && restoreFocus && enabled) {
             restoreFocus = false
-            instructionsFocus.requestFocus()
+            instructionsFocus.restoreFocusIfKeyboard(inputMode)
         }
     }
     SettingsRow(
@@ -1186,6 +1192,7 @@ private fun WorkspaceAvatar(
     val size = workspaceSearchControlHeight()
     val enabled = !state.signingOut
     val label = stringResource(R.string.auth_switch_workspace)
+    val inputMode = LocalInputModeManager.current
     val destinationFocus = remember { FocusRequester() }
     SettingsTrigger(
         enabled = enabled,
@@ -1229,7 +1236,7 @@ private fun WorkspaceAvatar(
     }
     LaunchedWhenInteractive(restoreFocus, enabled) {
         if (restoreFocus && enabled) {
-            destinationFocus.requestFocus()
+            destinationFocus.restoreFocusIfKeyboard(inputMode)
             onRestored()
         }
     }

@@ -13,6 +13,9 @@ final class AttachmentFlowFixture: Sendable {
   static let threadID = "42000000-0000-4000-8000-000000000003"
   struct State: Sendable {
     var uploads = 0
+    var firstThreadID: String?
+    var statusReads = 0
+    var creations = 0
     var preparations: [Data] = []
     var messages: [Data] = []
     var accepted: [(message: PersistedMessage, body: Data)] = []
@@ -40,11 +43,16 @@ final class AttachmentFlowFixture: Sendable {
     let state = self.state
     http = ChatHTTPFixture.api { request in
       let path = request.url?.path ?? ""
+      let id = state.value.withLock { $0.firstThreadID } ?? Self.threadID
+      if request.httpMethod == "GET", path.hasPrefix("/api/chat-threads/\(id)/inputs/") {
+        return try Self.statusResponse(request, state: state, id: id)
+      }
       if path == "/api/chat-drafts/composer" {
         return try Self.composerDraftResponse(request, path: path, state: state)
       }
       if request.httpMethod == "GET",
-        let response = try await Self.supportResponse(request, computerDirectory: computerDirectory)
+        let response = try await Self.supportResponse(
+          request, id: id, computerDirectory: computerDirectory)
       {
         return response
       }
@@ -58,7 +66,7 @@ final class AttachmentFlowFixture: Sendable {
       case "/api/workflows/for-composer" where request.httpMethod == "GET":
         guard request.url?.query == nil, let workflows else { throw URLError(.unsupportedURL) }
         return try await workflows(request)
-      case "/api/chat-threads/\(Self.threadID)/composer-draft":
+      case "/api/chat-threads/\(id)/composer-draft":
         return try await Self.threadDraftResponse(request, state: state, draftRead: draftRead)
       case "/api/web/file-url":
         let id =
@@ -73,6 +81,7 @@ final class AttachmentFlowFixture: Sendable {
         return try await Self.uploadResponse(
           request, attachment: attachment, state: state, failUpload: failUpload, storage: storage)
       case "/api/chat-threads" where request.httpMethod == "POST":
+        state.value.withLock { $0.creations += 1 }
         if let creationResponse { return try await creationResponse(request) }
         guard await creation() else {
           return ChatHTTPResponse(
@@ -80,17 +89,17 @@ final class AttachmentFlowFixture: Sendable {
         }
         return ChatHTTPResponse(
           status: 201, body: "{\"id\":\"\(Self.threadID)\",\"createdAt\":\"2026-10-19T10:00:00Z\"}")
-      case "/api/chat-threads/\(Self.threadID)/event-snapshot"
+      case "/api/chat-threads/\(id)/event-snapshot"
       where request.httpMethod == "GET" && request.url?.query == nil:
         return missingHistorySnapshot()
-      case "/api/chat-threads/\(Self.threadID)/event-rows":
+      case "/api/chat-threads/\(id)/event-rows":
         return try Self.historyResponse(request, state: state)
-      case "/api/chat-threads/\(Self.threadID)" where request.httpMethod == "GET":
+      case "/api/chat-threads/\(id)" where request.httpMethod == "GET":
         return ChatHTTPResponse(body: "{\"lastReadAt\":null}")
       case "/api/chat/events":
         return try await Self.sendResponse(
           request, state: state, failSend: failSend,
-          acceptBeforeFailure: acceptBeforeFailure, sending: sending)
+          acceptBeforeFailure: acceptBeforeFailure, sending: sending, creation: creation)
       default:
         guard path.hasPrefix("/api/feed/"), let feed else { throw URLError(.unsupportedURL) }
         return try await feed(request)
@@ -158,7 +167,7 @@ final class AttachmentFlowFixture: Sendable {
 
   /// Shared navigation/metadata responses, independent of uploads, drafts and delivery.
   private static func supportResponse(
-    _ request: URLRequest, computerDirectory: ChatHTTPFixture.Handler?
+    _ request: URLRequest, id: String, computerDirectory: ChatHTTPFixture.Handler?
   ) async throws -> ChatHTTPResponse? {
     switch request.url?.path {
     case "/api/feature-switches/enabled" where computerDirectory != nil:
@@ -172,10 +181,10 @@ final class AttachmentFlowFixture: Sendable {
       )
     case "/api/feature-switches/enabled": return ChatHTTPResponse(body: #"{"enabled":[]}"#)
     case "/api/v2/models": return userModelsResponse()
-    case "/api/chat-threads/\(Self.threadID)/metadata":
+    case "/api/chat-threads/\(id)/metadata":
       return ChatHTTPResponse(
         body:
-          "{\"id\":\"\(Self.threadID)\",\"computerUseHostId\":null,\"cloudBrowserEnabled\":false}"
+          "{\"id\":\"\(id)\",\"computerUseHostId\":null,\"cloudBrowserEnabled\":false}"
       )
     default: return nil
     }
@@ -210,10 +219,37 @@ final class AttachmentFlowFixture: Sendable {
       json: draft)
   }
 
+  private static func statusResponse(
+    _ request: URLRequest, state: AttachmentFlowState, id: String
+  ) throws -> ChatHTTPResponse {
+    let body = try XCTUnwrap(state.value.withLock { $0.messages.first })
+    let message = try JSONDecoder().decode(PersistedMessage.self, from: body)
+    let event = message.clientEventId.uuidString.lowercased()
+    guard
+      matchesChatRequest(
+        request, method: "GET", path: "/api/chat-threads/\(id)/inputs/\(event)/status"),
+      message.clientThreadId == id
+    else { throw URLError(.unsupportedURL) }
+    let accepted = state.value.withLock {
+      $0.statusReads += 1
+      return $0.accepted.contains { $0.message.clientEventId == message.clientEventId }
+    }
+    guard accepted else {
+      return ChatHTTPResponse(status: 404, body: #"{"error":{"message":"Not found"}}"#)
+    }
+    return ChatHTTPResponse(
+      body: """
+        {"threadId":"\(id)","eventId":"\(event)","status":"queued","input":{"eventId":"\(event)","seqId":1,"createdAt":"2026-10-19T10:00:00Z"},"replacement":null,"runId":null,"terminal":null}
+        """)
+  }
+
   private static func historyResponse(
     _ request: URLRequest, state: AttachmentFlowState
   ) throws -> ChatHTTPResponse {
-    let messages = state.value.withLock { $0.accepted.map(\.message) }
+    let threadID = state.value.withLock { $0.firstThreadID } ?? Self.threadID
+    let messages = state.value.withLock {
+      $0.accepted.map(\.message).filter { ($0.threadId ?? $0.clientThreadId) == threadID }
+    }
     let (after, limit) = try requireChatEventRowsRequest(request, threadID: threadID) { sequence in
       guard messages.indices.contains(sequence - 1) else { return nil }
       return messages[sequence - 1].clientEventId.uuidString
@@ -236,13 +272,24 @@ final class AttachmentFlowFixture: Sendable {
 
   private static func sendResponse(
     _ request: URLRequest, state: AttachmentFlowState, failSend: Bool,
-    acceptBeforeFailure: Bool, sending: @Sendable () async -> Void
+    acceptBeforeFailure: Bool, sending: @Sendable () async -> Void,
+    creation: @Sendable () async -> Bool = { true }
   ) async throws -> ChatHTTPResponse {
     let body = chatRequestBody(request)
     guard matchesChatRequest(request, method: "POST", path: "/api/chat/events"),
       let message = try? JSONDecoder().decode(PersistedMessage.self, from: body),
-      message.threadId == threadID
+      let id = message.threadId ?? message.clientThreadId,
+      message.clientThreadId != nil || id == (state.value.withLock { $0.firstThreadID } ?? threadID)
     else { throw URLError(.unsupportedURL) }
+    if let first = message.clientThreadId {
+      guard message.threadId == nil, message.destination?["kind"] == "outside",
+        UUID(uuidString: first) != nil
+      else { throw URLError(.unsupportedURL) }
+      guard await creation() else {
+        return ChatHTTPResponse(status: 503, body: #"{"error":{"message":"Creation failed"}}"#)
+      }
+      state.value.withLock { $0.firstThreadID = first }
+    }
     await sending()
     let failed = state.value.withLock { value in
       value.messages.append(body)
@@ -258,7 +305,7 @@ final class AttachmentFlowFixture: Sendable {
       status: failed ? 503 : 201,
       body: failed
         ? "{\"error\":{\"message\":\"Unknown delivery\"}}"
-        : "{\"threadId\":\"\(Self.threadID)\"}")
+        : "{\"threadId\":\"\(id)\",\"createdAt\":\"2026-10-19T10:00:00Z\"}")
   }
 
   @MainActor func conversation(
@@ -280,7 +327,9 @@ final class AttachmentFlowFixture: Sendable {
   }
 
   struct PersistedMessage: Decodable, Sendable {
-    let threadId: String
+    let threadId: String?
+    let clientThreadId: String?
+    let destination: [String: String]?
     let clientEventId: UUID
     let userMessage: ChatDraftDocument
   }

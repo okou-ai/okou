@@ -1,0 +1,115 @@
+import CCState
+import ChatData
+import Foundation
+
+/// A directory evaluation owns the checks for that exact membership. Only
+/// consumers of the computer screen (or a session) need to resolve presence.
+@MainActor
+final class ComputerDirectoryRead {
+  let directory: ChatComputerDirectory
+  let mine: [ComputerRead]
+  let shared: [ComputerRead]
+
+  init(devices: [ChatRemoteDevice], service: ChatRemoteDevices, tasks: LifecycleTasks) {
+    let directory = ChatComputerDirectory(devices: devices)
+    self.directory = directory
+    let queue = ComputerCheckQueue(service: service, tasks: tasks)
+    mine = directory.mine.map { ComputerRead(computer: $0, queue: queue) }
+    shared = directory.shared.map { ComputerRead(computer: $0, queue: queue) }
+  }
+
+  func entry(_ id: UUID) -> ComputerRead? {
+    mine.first { $0.id == id } ?? shared.first { $0.id == id }
+  }
+}
+
+@MainActor
+final class ComputerRead: Identifiable {
+  nonisolated let computer: ChatComputer
+  nonisolated var id: UUID { computer.id }
+  let value: Computed<Task<ChatComputer, Error>>
+  let retry: Command<Void, Void>
+  private let revision = CCState.State(0)
+  private let queue: ComputerCheckQueue
+
+  fileprivate init(computer: ChatComputer, queue: ComputerCheckQueue) {
+    self.computer = computer
+    self.queue = queue
+    let revision = revision
+    retry = Command { context in
+      try context.set(revision, update: { $0 + 1 })
+    }
+    value = Computed { get, options in
+      let attempt = try get(revision)
+      let signal = options.signal
+      let task = Task.immediate { @MainActor in
+        try signal.checkCancellation()
+        let result = try await queue.check(computer, first: attempt > 0)
+        try Task.checkCancellation()
+        try signal.checkCancellation()
+        return result
+      }
+      signal.onCancel { task.cancel() }
+      queue.tasks.track(task)
+      return task
+    }
+  }
+
+  func prioritize() {
+    queue.prioritize(id)
+  }
+}
+
+/// Four requests at most. A tap promotes a queued check without restarting
+/// one that already owns a slot. A cancelled waiter never takes a new slot.
+@MainActor
+private final class ComputerCheckQueue {
+  private final class Waiter {
+    let id: UUID
+    let ready = AsyncStream<Void>.makeStream()
+    init(id: UUID) { self.id = id }
+  }
+
+  let tasks: LifecycleTasks
+  private let service: ChatRemoteDevices
+  private var available = 4
+  private var waiting: [Waiter] = []
+
+  init(service: ChatRemoteDevices, tasks: LifecycleTasks) {
+    self.service = service
+    self.tasks = tasks
+  }
+
+  func prioritize(_ id: UUID) {
+    guard let index = waiting.firstIndex(where: { $0.id == id }) else { return }
+    let next = waiting.remove(at: index)
+    waiting.insert(next, at: 0)
+  }
+
+  func check(_ computer: ChatComputer, first: Bool) async throws -> ChatComputer {
+    try Task.checkCancellation()
+    guard !computer.shared, computer.connection != nil else { return computer }
+    if available > 0 {
+      available -= 1
+    } else {
+      let waiter = Waiter(id: computer.id)
+      if first { waiting.insert(waiter, at: 0) } else { waiting.append(waiter) }
+      for await _ in waiter.ready.stream { break }
+      // A handoff removes the waiter before waking it. If still queued,
+      // cancellation woke us and there is no permit to return.
+      if let index = waiting.firstIndex(where: { $0 === waiter }) {
+        waiting.remove(at: index)
+        throw CancellationError()
+      }
+    }
+    defer {
+      if waiting.isEmpty {
+        available += 1
+      } else {
+        waiting.removeFirst().ready.continuation.finish()
+      }
+    }
+    try Task.checkCancellation()
+    return try await service.checkComputer(computer)
+  }
+}

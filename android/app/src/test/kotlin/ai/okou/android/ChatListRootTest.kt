@@ -67,6 +67,7 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performFirstLinkClick
+import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performMouseInput
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToIndex
@@ -341,7 +342,7 @@ internal class ChatRenameFormRootTest : ChatListRootTestFixture() {
             editor.performTextReplacement("   Personal chat  ")
             save.assertIsNotEnabled()
             editor.replaceAndSelect(proposed, TextRange(2, 6)).assertIsFocused()
-            save.performClick()
+            editor.performImeAction()
             waitText(SAVE_FAILED)
             editor.assertTextContains(proposed).assertIsFocused()
             assertEquals(TextRange(2, 6), editor.selectionRange())
@@ -4898,7 +4899,8 @@ internal class ChatListProjectsRootTest : ChatListRootTestFixture() {
             val editor = desc("Project name")
             editor.performTextReplacement("Submitted name")
             editor.assertTextContains("Submitted name")
-            text("Save").assertIsEnabled().performClick()
+            text("Save").assertIsEnabled()
+            editor.performImeAction()
             waitText("Newer name")
 
             assertMissing(editor, text("Project name saved"))

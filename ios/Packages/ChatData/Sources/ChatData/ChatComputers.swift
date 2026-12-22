@@ -13,6 +13,16 @@ public struct ChatComputer: Sendable, Identifiable, Equatable {
     public let permissions: Permissions
   }
 
+  public init(device: ChatRemoteDevice) {
+    self.device = device
+    host = nil
+  }
+
+  fileprivate init(device: ChatRemoteDevice, host: Host) {
+    self.device = device
+    self.host = host
+  }
+
   public let device: ChatRemoteDevice
   public let host: Host?
   public var id: UUID { device.id }
@@ -25,18 +35,24 @@ public struct ChatComputer: Sendable, Identifiable, Equatable {
     device.supportsTunnelV3 == false || device.serviceSessions == false
   }
 
-  private var supportsControl: Bool {
-    reachable && device.supportsTunnelV3 == true && device.serviceSessions == true
+  /// The directory can describe an action before presence is known. Only
+  /// session(_:) can turn that capability into an authorization target.
+  public func supports(_ mode: Mode) -> Bool {
+    guard device.supportsTunnelV3 == true, device.serviceSessions == true,
+      let connection, !isAndroid
+    else { return false }
+    return mode == .desktop
+      ? connection.supportsRemoteDesktop == true : connection.supportsTerminal == true
   }
 
   /// Shared hosts do not expose the owner's presence endpoint. The session
   /// endpoint checks live presence and membership when opening the connection.
   public var reachable: Bool { shared || host?.status == "online" }
   public var canOpenDesktop: Bool {
-    supportsControl && connection?.supportsRemoteDesktop == true
+    reachable && supports(.desktop)
   }
   public var canOpenTerminal: Bool {
-    supportsControl && connection?.supportsTerminal == true
+    reachable && supports(.terminal)
   }
 
   public enum Access: Sendable, Equatable {
@@ -60,10 +76,12 @@ public struct ChatComputer: Sendable, Identifiable, Equatable {
   }
 
   public struct Session: Sendable, Equatable {
+    public let deviceID: UUID
     public let connectionID: UUID
     public let mode: Mode
 
-    fileprivate init(connectionID: UUID, mode: Mode) {
+    fileprivate init(deviceID: UUID, connectionID: UUID, mode: Mode) {
+      self.deviceID = deviceID
       self.connectionID = connectionID
       self.mode = mode
     }
@@ -71,48 +89,36 @@ public struct ChatComputer: Sendable, Identifiable, Equatable {
 
   public func session(_ mode: Mode) -> Session? {
     guard let connection, mode == .desktop ? canOpenDesktop : canOpenTerminal else { return nil }
-    return Session(connectionID: connection.id, mode: mode)
+    return Session(deviceID: id, connectionID: connection.id, mode: mode)
   }
 }
 
 public struct ChatComputerDirectory: Sendable, Equatable {
   public let computers: [ChatComputer]
-  public let limit: Int?
+  public init(devices: [ChatRemoteDevice]) {
+    computers = devices.map { ChatComputer(device: $0) }
+  }
+
   public var mine: [ChatComputer] { computers.filter { !$0.shared } }
   public var shared: [ChatComputer] { computers.filter(\.shared) }
   public var used: Int { mine.filter { $0.connection != nil }.count }
-  public var full: Bool { limit.map { used >= $0 } ?? false }
+  public func full(limit: Int?) -> Bool { limit.map { used >= $0 } ?? false }
 }
 
 extension ChatRemoteDevices {
   private struct Allowance: Decodable, Sendable { let computerLimit: Int }
 
-  /// Individual host lookups can fail independently of directory membership.
-  /// Bound fan-out and retain the directory order even on slow connections.
-  public func computers(for devices: [ChatRemoteDevice]) async throws -> ChatComputerDirectory {
-    async let allowance = try? client.request("/api/org", as: Allowance.self)
-    let computers = try await withThrowingTaskGroup(of: ChatComputer.self) { group in
-      var entries: [UUID: ChatComputer] = [:]
-      for (index, device) in devices.enumerated() {
-        try Task.checkCancellation()
-        if index >= 4, let entry = try await group.next() { entries[entry.id] = entry }
-        group.addTask {
-          guard device.sharedWithMe != true, let connection = device.connections.first else {
-            return ChatComputer(device: device, host: nil)
-          }
-          let host = try? await client.request(
-            "/api/computer-use/hosts/\(connection.id.uuidString.lowercased())",
-            as: ChatComputer.Host.self)
-          try Task.checkCancellation()
-          return ChatComputer(device: device, host: host)
-        }
-      }
-      for try await entry in group { entries[entry.id] = entry }
-      return devices.compactMap { entries[$0.id] }
-    }
-    let limit = await allowance?.computerLimit
+  public func computerLimit() async throws -> Int {
+    try await client.request("/api/org", as: Allowance.self).computerLimit
+  }
+
+  public func checkComputer(_ computer: ChatComputer) async throws -> ChatComputer {
+    guard !computer.shared, let connection = computer.connection else { return computer }
+    let host = try await client.request(
+      "/api/computer-use/hosts/\(connection.id.uuidString.lowercased())",
+      as: ChatComputer.Host.self)
     try Task.checkCancellation()
-    return ChatComputerDirectory(computers: computers, limit: limit)
+    return ChatComputer(device: computer.device, host: host)
   }
 
   /// The renderer receives only the selected host's short-lived Control ticket.

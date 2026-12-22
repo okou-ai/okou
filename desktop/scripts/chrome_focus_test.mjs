@@ -1,0 +1,278 @@
+// Run with Node 24+ and Chrome for Testing (set CHROME_BIN outside macOS).
+// Keep the extension and browser real. Substitute only the Desktop native port
+// in a temporary extension copy and serve synthetic documents on loopback.
+import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
+import { once } from "node:events";
+import { cp, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { createServer } from "node:http";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import test from "node:test";
+
+const documents = {
+  "/writer": "<textarea autofocus>unfinished draft</textarea>",
+  "/source": `
+    <base target="_blank">
+    <style>body{margin:0}a{display:block;height:40px}</style>
+    <a href="/result?private=1" target="_blank"><span>Result</span></a>
+    <a href="/result?private=1" target="">Inherited</a>
+    <a href="/result" class="download" download>File</a>
+    <a href="/result" class="named" target="report">Named</a>
+    <a href="/result" class="opener" rel="opener">Opener</a>
+    <button onclick="window.open('/unexpected')">Popup</button>
+    <form method="post" target="_self"><button formtarget="_blank">Submit</button></form>
+    <script>document.onclick = () => document.title = "clicked";</script>`,
+  "/result?private=1":
+    "<button onclick=\"document.body.textContent='Continued'\">Continue</button>",
+};
+
+// This runs in the extension service worker before the production entry point.
+function connectHost(base) {
+  const replies = new Map();
+  const run = crypto.randomUUID();
+  const group = crypto.randomUUID();
+  let receive;
+  chrome.runtime.connectNative = () => ({
+    onDisconnect: { addListener() {} },
+    onMessage: {
+      addListener(listener) {
+        receive = listener;
+      },
+    },
+    postMessage(message) {
+      if (message.id) replies.get(message.id)(message.body);
+      if (message.profileId) {
+        exercise().then(
+          () => fetch(base + "/pass", { method: "POST" }),
+          (error) =>
+            fetch(base + "/fail", { method: "POST", body: error.stack }),
+        );
+      }
+    },
+  });
+  async function request(kind, binding, params = {}) {
+    const id = crypto.randomUUID();
+    const response = new Promise((resolve) => replies.set(id, resolve));
+    receive({ id, kind, binding, run, group, ...params });
+    const body = await response;
+    replies.delete(id);
+    if (body?.error) throw Error(kind + " " + body.error);
+    return body;
+  }
+  async function action(op, args = {}) {
+    const id = crypto.randomUUID();
+    let response = await request("action", id, { op, args });
+    while (response.next === "wait") response = await request("continue", id);
+    return response.result;
+  }
+  async function exercise() {
+    const editor = await chrome.tabs.create({
+      active: true,
+      url: base + "/writer",
+    });
+    while ((await chrome.tabs.get(editor.id)).status !== "complete")
+      await new Promise((resolve) => setTimeout(resolve, 30));
+    const binding = crypto.randomUUID();
+    await request("bind", binding, { newTab: true, title: "Research" });
+    const cdp = async (method, params = {}) =>
+      (await request("cdp", binding, { method, params })).result;
+    await cdp("Page.navigate", { url: base + "/source" });
+    const tab = (await request("tabs")).tabs.find((t) => t.busy).id;
+    const source = (await chrome.tabs.query({ url: base + "/source" }))[0];
+    const inEditor = async (func) =>
+      (
+        await chrome.scripting.executeScript({
+          target: { tabId: editor.id },
+          func,
+        })
+      )[0].result;
+    await inEditor(() => {
+      const field = document.querySelector("textarea");
+      field.focus();
+      field.setSelectionRange(4, 4);
+      window.addEventListener("blur", () => (document.title = "lost"), true);
+      document.addEventListener(
+        "visibilitychange",
+        () => (document.title = "lost"),
+      );
+    });
+    const verify = () =>
+      inEditor(() => {
+        const field = document.querySelector("textarea");
+        return (
+          !document.title &&
+          !document.hidden &&
+          document.hasFocus() &&
+          document.activeElement === field &&
+          field.selectionStart === 4 &&
+          field.selectionEnd === 4 &&
+          field.value === "unfinished draft"
+        );
+      });
+    if (!(await verify())) throw Error("Editor did not acquire focus");
+    const activations = [];
+    chrome.tabs.onActivated.addListener((e) => activations.push(e.tabId));
+    const created = [];
+    chrome.tabs.onCreated.addListener((t) => created.push(t.id));
+    for (const selector of [
+      "button",
+      "form button",
+      ".download",
+      ".named",
+      ".opener",
+    ]) {
+      const r = await action("element.click", { tab, selector, index: 0 });
+      if (r.skipped !== "unsafe-navigation")
+        throw Error("Expected a blocked navigation for " + selector);
+    }
+    for (let i = 0; i < 100; i++) {
+      let result;
+      if (i % 4 === 0) {
+        const node = (await cdp("Accessibility.getFullAXTree")).nodes.find(
+          (n) => n.role?.value === "link",
+        );
+        const { object } = await cdp("DOM.resolveNode", {
+          backendNodeId: node.backendDOMNodeId,
+        });
+        await cdp("Runtime.callFunctionOn", {
+          objectId: object.objectId,
+          functionDeclaration:
+            "function(x, y) { let topDoc = this.ownerDocument; }",
+          arguments: [{ value: 10 }, { value: 10 }],
+        });
+        for (const type of ["mousePressed", "mouseReleased"])
+          await cdp("Input.dispatchMouseEvent", {
+            type,
+            x: 10,
+            y: 10,
+            button: "left",
+            clickCount: 1,
+          });
+        result = (await action("task.status")).opened.find(
+          (o) => o.source === tab,
+        );
+      } else if (i % 4 === 1)
+        result = await action("element.openBackground", {
+          tab,
+          selector: "span",
+        });
+      else if (i % 4 === 2)
+        result = await action("element.click", {
+          tab,
+          role: "link",
+          text: "Inherited",
+        });
+      else result = await action("input.click", { tab, x: 10, y: 10 });
+      if (
+        !result?.tab ||
+        JSON.stringify(result).includes("private") ||
+        created.length !== 1
+      )
+        throw Error("Expected one result with a private tab handle at " + i);
+      const child = await chrome.tabs.get(created.pop());
+      if (
+        child.active ||
+        child.windowId !== source.windowId ||
+        child.groupId < 0 ||
+        child.groupId !== source.groupId
+      )
+        throw Error("Expected an inactive result in the source task group");
+      const follow = crypto.randomUUID();
+      await request("bind", follow, { tab: result.tab });
+      await action("element.click", { tab: result.tab, selector: "button" });
+      if ((await action("page.read", { tab: result.tab })).text !== "Continued")
+        throw Error("Could not continue on the result");
+      await request("release", follow);
+      await chrome.tabs.remove(child.id);
+      if (
+        !(await verify()) ||
+        activations.length ||
+        (await chrome.tabs.get(source.id)).title === "clicked"
+      )
+        throw Error("Focus changed or source received a click at " + i);
+    }
+  }
+}
+
+test(
+  "100 background links keep the editor focused and the results usable",
+  { timeout: 90000 },
+  async (t) => {
+    const root = await mkdtemp(join(tmpdir(), "okou-focus-"));
+    let browser;
+    let exited;
+    t.after(async () => {
+      if (browser?.pid && browser.exitCode === null) {
+        browser.kill();
+        await exited;
+      }
+      await rm(root, { recursive: true, force: true });
+    });
+    const outcome = Promise.withResolvers();
+    const server = createServer(async (request, response) => {
+      if (
+        request.method === "POST" &&
+        ["/pass", "/fail"].includes(request.url)
+      ) {
+        let message = "";
+        for await (const part of request) message += part;
+        outcome.resolve(
+          request.url === "/pass" ? "" : message || "Browser test failed",
+        );
+        response.end();
+        return;
+      }
+      response.writeHead(200, { "content-type": "text/html" });
+      response.end(documents[request.url] ?? "");
+    });
+    server.listen(0, "127.0.0.1");
+    await once(server, "listening");
+    t.after(() => server.close());
+    const base = "http://127.0.0.1:" + server.address().port;
+    const dir = join(root, "extension");
+    await cp(new URL("../ChromeExtension/", import.meta.url), dir, {
+      recursive: true,
+    });
+    await writeFile(
+      join(dir, "test-host.js"),
+      "(" + connectHost.toString() + ")(" + JSON.stringify(base) + ");",
+    );
+    await writeFile(
+      join(dir, "entry.js"),
+      'import "./test-host.js";import "./worker.js";',
+    );
+    const manifest = (
+      await import("../ChromeExtension/manifest.json", {
+        with: { type: "json" },
+      })
+    ).default;
+    manifest.background.service_worker = "entry.js";
+    await writeFile(join(dir, "manifest.json"), JSON.stringify(manifest));
+    const bin =
+      process.env.CHROME_BIN ??
+      "/Applications/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing";
+    browser = spawn(
+      bin,
+      [
+        "--user-data-dir=" + join(root, "profile"),
+        "--no-first-run",
+        "--no-default-browser-check",
+        "--disable-background-networking",
+        "--no-proxy-server",
+        "--disable-extensions-except=" + dir,
+        "--load-extension=" + dir,
+        "about:blank",
+      ],
+      { stdio: "ignore" },
+    );
+    exited = once(browser, "exit");
+    assert.equal(
+      await Promise.race([
+        outcome.promise,
+        exited.then(() => "Chrome quit before completing the test"),
+      ]),
+      "",
+    );
+  },
+);

@@ -46,7 +46,7 @@ final class WorkspaceStore {
   private let projectBootstrap: WorkspaceReadBootstrap?
   private let indicatorsBootstrap: WorkspaceReadBootstrap?
   private let createRealtime: RealtimeService.ClientFactory?
-  private let commands: ChatCommands
+  let commands: ChatCommands
   private let conversationLimit: Int
   private let readRetrySleep: @Sendable (Duration) async throws -> Void
   /// The account's answer about sharing with AI services, kept in the session graph. Tests and
@@ -103,6 +103,7 @@ final class WorkspaceStore {
     }
   }
   private let draftStorage: ChatDraftStorage?
+  private var restoredFirstInput = false
   private let voiceCapture: (@MainActor (ChatDraftTarget) -> any VoiceAudioCapture)?
   private let measurementScope: ChatCacheScope?
   private let draftRepository: ChatDraftRepository?
@@ -354,7 +355,13 @@ final class WorkspaceStore {
       $0.newComposer = composer
     }
     composer.setScenePhase(synchronization.scenePhase)
-    composerSyncTask = Task { await composer.synchronize() }
+    composerSyncTask = Task { [weak self] in
+      if let self, restoreFirstInput(), shell.firstInput != nil {
+        await checkFirstInput(retry: false)
+      }
+      guard !Task.isCancelled else { return }
+      await composer.synchronize()
+    }
     if let composerSyncTask { lifecycleTasks.track(composerSyncTask) }
   }
 
@@ -404,7 +411,9 @@ final class WorkspaceStore {
   func createChat(composerOptions: ChatComposerOptions? = nil) async
     -> ChatThread?
   {
-    guard creationTask == nil, !needsUpgrade, !closed, !Task.isCancelled else { return nil }
+    guard creationTask == nil, !isCreating, !needsUpgrade, !closed, !Task.isCancelled else {
+      return nil
+    }
     guard newModelSelection.canSend else { return nil }
     let selection = modelStore.configuration.map { _ in
       newModelSelection.captureNewChatSelection()
@@ -442,14 +451,16 @@ final class WorkspaceStore {
     creationTask = task
     return await task.value
   }
+}
 
+extension WorkspaceStore {
   func sendNewChat(
     sendTransition: ConversationSendTransition? = nil, reduceMotion: Bool = false
   ) async {
     let sourceComposer = newComposer
     defer {
       if sourceComposer !== newComposer {
-        if !closed, sourceComposer.hasContent {
+        if !closed, sourceComposer.hasContent, !newComposer.hasContent {
           sourceComposer.move(to: newComposer)
           newComposer.requestSync()
         }
@@ -459,7 +470,7 @@ final class WorkspaceStore {
     let wasAwaitingComposer = !workspaceComposerReady
     guard sourceComposer.hasContent, sourceComposer.canSend, newAttachmentDraft.isReady,
       selectedThreadID == nil, !isCreating, !needsUpgrade, !closed, !Task.isCancelled,
-      newModelSelection.canSend
+      newModelSelection.canSend, restoreFirstInput(), shell.firstInput == nil
     else {
       return
     }
@@ -489,6 +500,11 @@ final class WorkspaceStore {
     defer {
       if newChatSubmission?.message.id == submission.message.id { newChatSubmission = nil }
       submission.close()
+    }
+    if newChatProjectID == nil {
+      await submitFirstInput(submission.message, from: sourceComposer, options: options)
+      if sendTransition != nil { await submission.waitUntilPresented() }
+      return
     }
     guard let created = await createChat(composerOptions: options),
       !closed,
@@ -563,6 +579,7 @@ extension WorkspaceStore {
     var isComposerReady = false
     var isCreating = false
     var newChatSubmission: NewChatSubmission?
+    var firstInput: FirstInputAttempt?
     var newChatProjectID: String?
     var error: String?
     var newComposer: ComposerDraftStore
@@ -571,6 +588,7 @@ extension WorkspaceStore {
       lhs.needsUpgrade == rhs.needsUpgrade && lhs.hasRestoredSidebar == rhs.hasRestoredSidebar
         && lhs.isComposerReady == rhs.isComposerReady && lhs.isCreating == rhs.isCreating
         && lhs.newChatSubmission === rhs.newChatSubmission
+        && lhs.firstInput == rhs.firstInput
         && lhs.newChatProjectID == rhs.newChatProjectID && lhs.error == rhs.error
         && lhs.newComposer === rhs.newComposer
     }
@@ -609,7 +627,7 @@ extension WorkspaceStore {
     set { updateShell { $0.hasRestoredSidebar = newValue } }
   }
   private var workspaceComposerReady: Bool { shell.isComposerReady }
-  private(set) var isCreating: Bool {
+  var isCreating: Bool {
     get { shell.isCreating }
     set { updateShell { $0.isCreating = newValue } }
   }
@@ -633,6 +651,28 @@ extension WorkspaceStore {
   /// Whether a system entry can open a new chat, given the workspace status a view resolved.
   func canOpenNewChatFromSystem(_ shell: Shell) -> Bool {
     isForeground && shell.isComposerReady && !shell.isCreating && !shell.needsUpgrade && !closed
+  }
+
+  // A send can race workspace draft hydration. Both entry points share this read.
+  @discardableResult
+  private func restoreFirstInput() -> Bool {
+    guard !restoredFirstInput else { return true }
+    do {
+      let record = try draftStorage?.load(
+        ChatDraftTarget.workspace.pendingKey, as: FirstInputRecord.self)
+      updateShell { $0.firstInput = record?.attempt }
+      restoredFirstInput = true
+      return true
+    } catch {
+      self.error = error.localizedDescription
+      return false
+    }
+  }
+
+  func saveFirstInput(_ attempt: FirstInputAttempt?) throws {
+    try draftStorage?.save(
+      FirstInputRecord(attempt: attempt), key: ChatDraftTarget.workspace.pendingKey)
+    updateShell { $0.firstInput = attempt }
   }
 
   private func updateShell(_ change: (inout Shell) -> Void) {

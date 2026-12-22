@@ -318,12 +318,13 @@ export function createChatCallbacksApi(context: TestContext) {
     mockOpenRouterCompletions(
       handler: (
         body: OpenRouterCompletionBody,
+        headers: Headers,
       ) => OpenRouterCompletionResult | Promise<OpenRouterCompletionResult>,
     ): void {
       server.use(
         http.post(OPENROUTER_URL, async ({ request }) => {
           const body = openRouterTextRequest(await request.json());
-          const result = await handler(body);
+          const result = await handler(body, request.headers);
           if (result instanceof Response) {
             return result;
           }

@@ -45,13 +45,17 @@ private let allowance = ChatHTTPResponse(
   let service = ChatRemoteDevices(client: fixture.client)
   let shared = try computerDevice(
     id: hostID, connection: targetID, options: #","sharedWithMe":true"#)
-  let directory = try await service.computers(for: [shared, computerDevice()])
+  let directory = ChatComputerDirectory(devices: [shared, try computerDevice()])
+  let limit = try await service.computerLimit()
   #expect(directory.used == 1)
-  #expect(directory.full)
+  #expect(directory.full(limit: limit))
   #expect(directory.shared.first?.device == shared)
-  #expect(
-    directory.shared.first?.session(.terminal)?.connectionID.uuidString.lowercased() == targetID)
-  let owned = try #require(directory.mine.first)
+  let guest = try await service.checkComputer(#require(directory.shared.first))
+  #expect(guest.session(.terminal)?.connectionID.uuidString.lowercased() == targetID)
+  let entry = try #require(directory.mine.first)
+  #expect(entry.supports(.desktop))
+  #expect(entry.session(.desktop) == nil)
+  let owned = try await service.checkComputer(entry)
   #expect(owned.host?.status == "offline")
   #expect(owned.session(.desktop) == nil)
   #expect(owned.session(.terminal) == nil)
@@ -95,8 +99,7 @@ private let allowance = ChatHTTPResponse(
   let service = ChatRemoteDevices(client: fixture.client)
   let device = try computerDevice(
     options: #","services":[{"service":"exec","action":"deny","expiresAt":null}]"#)
-  let snapshot = try await service.computers(for: [device])
-  let computer = try #require(snapshot.mine.first)
+  let computer = try await service.checkComputer(ChatComputer(device: device))
   #expect(computer.access(at: .now) == .denied)
   for mode in [ChatComputer.Mode.desktop, .terminal] {
     let session = try #require(computer.session(mode))
@@ -125,7 +128,7 @@ private let allowance = ChatHTTPResponse(
   }
   let service = ChatRemoteDevices(client: fixture.client)
   let device = try computerDevice(options: #","sharedWithMe":true"#)
-  let snapshot = try await service.computers(for: [device])
+  let snapshot = ChatComputerDirectory(devices: [device])
   let session = try #require(snapshot.shared.first?.session(.desktop))
   do {
     _ = try await service.authorizeStream(session, sessionID: UUID())
@@ -151,8 +154,8 @@ private let allowance = ChatHTTPResponse(
   ] {
     let device = try computerDevice(
       capabilities: capabilities, options: #","sharedWithMe":true"#)
-    let directory = try await service.computers(for: [device])
-    let computer = try #require(directory.shared.first)
+    let directory = ChatComputerDirectory(devices: [device])
+    let computer = try await service.checkComputer(#require(directory.shared.first))
     #expect(computer.session(.desktop) == nil)
     #expect(computer.session(.terminal) == nil)
     #expect(computer.needsUpdate == needsUpdate)
@@ -170,7 +173,7 @@ private let allowance = ChatHTTPResponse(
   }
   let service = ChatRemoteDevices(client: fixture.client)
   let device = try computerDevice(options: #","sharedWithMe":true"#)
-  let directory = try await service.computers(for: [device])
+  let directory = ChatComputerDirectory(devices: [device])
   let session = try #require(directory.shared.first?.session(.terminal))
   do {
     _ = try await service.open(session)
@@ -197,8 +200,10 @@ private let allowance = ChatHTTPResponse(
     baseURL: fixture.baseURL, clientVersion: fixture.clientVersion, session: fixture.session,
     reverify: { throw CancellationError() }, bearerToken: { "local-test-session" })
   let service = ChatRemoteDevices(client: client)
+  let limit = try await service.computerLimit()
+  #expect(limit == 1)
   let device = try computerDevice(options: #","sharedWithMe":true"#)
-  let snapshot = try await service.computers(for: [device])
+  let snapshot = ChatComputerDirectory(devices: [device])
   let session = try #require(snapshot.shared.first?.session(.desktop))
   await #expect(throws: CancellationError.self) {
     _ = try await service.open(session)
@@ -224,7 +229,7 @@ private let allowance = ChatHTTPResponse(
       "services":[{"service":"exec","action":"allow","expiresAt":"2026-11-01T10:00:00.000Z"},
       {"service":"forward","action":"allow","expiresAt":"2026-11-01T11:00:00.000Z"}]
       """)
-  let snapshot = try await service.computers(for: [device])
+  let snapshot = ChatComputerDirectory(devices: [device])
   let computer = try #require(snapshot.shared.first)
   let expires = try #require(device.control.first?.expiresAt)
   #expect(computer.access(at: expires.addingTimeInterval(-1)) == .allowed(until: expires))

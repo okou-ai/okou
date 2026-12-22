@@ -9,6 +9,7 @@ import ai.okou.android.OkouActionButton
 import ai.okou.android.OkouActionTreatment
 import ai.okou.android.OkouCircularProgressIndicator
 import ai.okou.android.OkouConfirmationDialog
+import ai.okou.android.OkouSkeletonBlock
 import ai.okou.android.PackagedBuildCommit
 import ai.okou.android.PaneFeedback
 import ai.okou.android.PaneFeedbackError
@@ -28,6 +29,7 @@ import ai.okou.android.preferences.memberPreferenceSaveError
 import ai.okou.android.rememberContentPresentationSkeleton
 import ai.okou.android.rememberDestinationResumed
 import ai.okou.android.rememberSystemTimeFormatRevision
+import ai.okou.android.restoreFocusIfKeyboard
 import ai.okou.android.settingsDetailsStacked
 import ai.okou.android.settingsRowRipple
 import ai.okou.android.showFeedbackFailure
@@ -38,7 +40,6 @@ import android.icu.util.Calendar
 import android.icu.util.TimeZone as IcuTimeZone
 import androidx.activity.compose.LocalActivity
 import androidx.annotation.StringRes
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -79,6 +80,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -125,18 +127,22 @@ fun WorkspaceSettingsProgress(
     }
     if (destination == SettingsDestination.ModelUsage) {
         val state by model.modelUsage.state.collectAsStateWithLifecycle()
-        ContentReadProgress(
-            R.string.settings_refreshing_model_usage,
-            visible = state.data.refreshing,
-        )
+        key(model, destination) {
+            ContentReadProgress(
+                R.string.settings_refreshing_model_usage,
+                visible = state.data.refreshing,
+            )
+        }
         return
     }
     if (destination == SettingsDestination.CreditUsage) {
         val state by model.creditUsage.state.collectAsStateWithLifecycle()
-        ContentReadProgress(
-            R.string.settings_refreshing_credit_usage,
-            visible = state.activeRefreshing,
-        )
+        key(model, destination) {
+            ContentReadProgress(
+                R.string.settings_refreshing_credit_usage,
+                visible = state.activeRefreshing,
+            )
+        }
         return
     }
     if (
@@ -585,14 +591,7 @@ fun SettingsPlaceholder(
                 }
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     for (width in listOf(144.dp, 94.dp)) {
-                        Box(
-                            Modifier.width(width)
-                                .height(14.dp)
-                                .background(
-                                    MaterialTheme.colorScheme.surfaceContainerHigh,
-                                    RoundedCornerShape(8.dp),
-                                ),
-                        )
+                        OkouSkeletonBlock(Modifier.width(width).height(14.dp))
                     }
                 }
             }
@@ -809,6 +808,7 @@ private fun ModelAccountRow(
     val showReset = resetCredits != null
     val rowFocus = remember { FocusRequester() }
     val reconnectFocus = remember { FocusRequester() }
+    val inputMode = LocalInputModeManager.current
     val resetButtonFocus = remember { FocusRequester() }
     var resetFocused by remember { mutableStateOf(false) }
     // Capture focus before Compose detaches a hidden reset button.
@@ -824,16 +824,14 @@ private fun ModelAccountRow(
         if (restoreFocusAfterReset) {
             if (resetDialogOpen || resetting) return@LaunchedWhenInteractive
             onResetFocusRestored()
-            if (!showReset || !resetButtonFocus.requestFocus()) {
-                if (!rowFocus.requestFocus() && account.needsReconnect) {
-                    reconnectFocus.requestFocus()
-                }
+            if (showReset && resetButtonFocus.restoreFocusIfKeyboard(inputMode)) {
+                return@LaunchedWhenInteractive
             }
         } else if (restoreHiddenResetFocus) {
             resetFocused = false
-            if (!rowFocus.requestFocus() && account.needsReconnect) {
-                reconnectFocus.requestFocus()
-            }
+        } else return@LaunchedWhenInteractive
+        if (!rowFocus.restoreFocusIfKeyboard(inputMode) && account.needsReconnect) {
+            reconnectFocus.restoreFocusIfKeyboard(inputMode)
         }
     }
     CompositionLocalProvider(LocalContentColor provides foreground) {

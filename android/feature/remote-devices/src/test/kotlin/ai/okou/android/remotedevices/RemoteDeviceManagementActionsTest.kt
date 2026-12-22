@@ -17,6 +17,27 @@ import org.junit.Test
 @OptIn(ExperimentalCoroutinesApi::class)
 internal class RemoteDeviceManagementActionsTest : RemoteDeviceDirectoryFixture() {
     @Test
+    fun changingComputerOrLosingManagementAccessRetiresTheOpenEditor() = runHarness { h ->
+        val first = ownedDevice(id = "first")
+        val second = ownedDevice(id = "second")
+        openWith(h, first, second)
+        h.model.select(first.id)
+        val initial = ComputerEditor.Rename(first.id, first.displayName)
+        h.model.openEditor(initial)
+        assertEquals(initial, h.model.editor)
+        h.model.select(second.id)
+        assertNull(h.model.editor)
+        val current = ComputerEditor.Rename(second.id, second.displayName)
+        h.model.openEditor(current)
+        h.model.closeEditor(initial)
+        assertEquals(current, h.model.editor)
+        h.service.listDevicesHandler = { listOf(first, sharedDevice(id = second.id)) }
+        h.model.onExternalChange()
+        runCurrent()
+        assertNull(h.model.editor)
+    }
+
+    @Test
     fun renameDeviceTrimsValidatesUpdatesOptimisticallyAndRefreshes() = runHarness { h ->
         val device = ownedDevice(displayName = "Old Mac")
         h.service.renameHandler = { _, name ->

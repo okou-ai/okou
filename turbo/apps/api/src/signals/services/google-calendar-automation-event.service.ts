@@ -438,7 +438,7 @@ const startGoogleCalendarAutomationRun$ = command(
       readonly apiStartTime: number;
     },
     signal: AbortSignal,
-  ): Promise<"ok" | "superseded"> => {
+  ): Promise<"dispatched" | "skipped" | "superseded"> => {
     const runInput = await args.timing.measure(
       "api_dispatch_pre_create_agent_automation_event_build_run_input",
       () => {
@@ -486,7 +486,7 @@ const startGoogleCalendarAutomationRun$ = command(
       }
       throw started.error;
     }
-    return "ok";
+    return started.value.kind === "skipped" ? "skipped" : "dispatched";
   },
 );
 
@@ -503,7 +503,7 @@ const dispatchGoogleCalendarAutomationEvent$ = command(
       readonly apiStartTime: number;
     },
     signal: AbortSignal,
-  ): Promise<"dispatched" | "duplicate" | "superseded"> => {
+  ): Promise<"dispatched" | "duplicate" | "skipped" | "superseded"> => {
     const db = set(writeDb$);
     const processedId = await args.timing.measure(
       "api_dispatch_pre_create_agent_automation_event_record_processed_event",
@@ -549,9 +549,8 @@ const dispatchGoogleCalendarAutomationEvent$ = command(
         .delete(googleCalendarProcessedEvents)
         .where(eq(googleCalendarProcessedEvents.id, processedId));
       signal.throwIfAborted();
-      return "superseded";
     }
-    return "dispatched";
+    return result;
   },
 );
 
