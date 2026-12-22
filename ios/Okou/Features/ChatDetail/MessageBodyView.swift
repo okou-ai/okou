@@ -8,11 +8,16 @@ struct MessageActionContext: Hashable, Sendable {
   let threadID: String
   let isStreaming: Bool
   let htmlPreviewEnabled: Bool
+  let separatesQuestions: Bool
 
-  init(threadID: String, isStreaming: Bool = false, htmlPreviewEnabled: Bool = false) {
+  init(
+    threadID: String, isStreaming: Bool = false, htmlPreviewEnabled: Bool = false,
+    separatesQuestions: Bool = false
+  ) {
     self.threadID = threadID
     self.isStreaming = isStreaming
     self.htmlPreviewEnabled = htmlPreviewEnabled
+    self.separatesQuestions = separatesQuestions
   }
 }
 

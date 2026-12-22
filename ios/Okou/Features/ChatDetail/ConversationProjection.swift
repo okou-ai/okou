@@ -18,6 +18,7 @@ final class ConversationProjection {
 
   private struct Input {
     var history: ChatHistory?
+    var questions = ConversationQuestions()
     var stops: [ChatStopEvent.Target: Stop] = [:]
 
     var presentedHistory: ChatHistory? {
@@ -44,6 +45,8 @@ final class ConversationProjection {
     let canRetryStop: Bool
     let pending: [ConversationStore.PendingMessage]
     let items: [ConversationItem]
+    let chatFormsEnabled: Bool
+    let pendingQuestion: ChatElicitation?
     let streamed: [ConversationStore.StreamedOutput]
 
     /// Sending a new message retires the previous run's completion and follow-up key together.
@@ -67,7 +70,7 @@ final class ConversationProjection {
   let persistedEventIDs: Computed<Set<String>>
   private let write: Command<Void, (inout Input) -> Void>
 
-  init(store: CCState.Store) {
+  init(store: CCState.Store, featureSwitches: Computed<WorkspaceFeatureSwitches.Confirmed>? = nil) {
     self.store = store
     let input = input
     pendingMessages = Computed { get in try get(input).pending }
@@ -80,10 +83,15 @@ final class ConversationProjection {
         + value.pending.filter { !persisted.contains($0.id) }.map(\.message)
     }
     messagesValue = messages
+    let chatFormsEnabled = Computed { get in
+      guard let featureSwitches else { return false }
+      return try get(featureSwitches).switches?.isEnabled("chatForms") == true
+    }
     let items = Computed<[ConversationItem]> { get in
       let value = try get(input)
       return Self.items(
-        messages: try get(messages), history: value.presentedHistory, expanded: value.expanded)
+        messages: try get(messages), history: value.presentedHistory, expanded: value.expanded,
+        standalone: try get(chatFormsEnabled) ? value.questions.standalone : [])
     }
     itemsValue = items
     // Only a live run needs the fallback IDs. Keep stream changes out of this dependency.
@@ -104,12 +112,16 @@ final class ConversationProjection {
     streamedValue = streamed
     value = Computed { get in
       let current = try get(input)
+      let enabled = try get(chatFormsEnabled)
       return Value(
         history: current.presentedHistory,
         stopIssue: current.stops.values.contains { $0.status != .pending }
           ? String(localized: "Stopping has not been confirmed.") : nil,
         canRetryStop: current.stops.values.contains { $0.status == .rejected },
         pending: current.pending, items: try get(items),
+        chatFormsEnabled: enabled,
+        pendingQuestion: enabled && current.pending.isEmpty
+          ? current.questions.pending(in: current.history) : nil,
         streamed: try get(streamed))
     }
     replaceStream = Command { context, value in try context.set(streamedInput, value) }
@@ -129,6 +141,7 @@ final class ConversationProjection {
   /// The synchronous value of `value`, for a render whose graph read has not resolved.
   var currentValue: Value { read(value) }
   var history: ChatHistory? { snapshot.history }
+  var questions: ConversationQuestions { snapshot.questions }
   var pending: [ConversationStore.PendingMessage] { snapshot.pending }
   var messages: [ChatMessage] { read(messagesValue) }
   var items: [ConversationItem] { read(itemsValue) }
@@ -139,10 +152,11 @@ final class ConversationProjection {
       || read(durableMessageIDs).contains(eventID)
   }
 
-  func confirmHistory(_ history: ChatHistory?) {
+  func confirmHistory(_ history: ChatHistory?, questions: ConversationQuestions = .init()) {
     guard history != snapshot.history else { return }
     update {
       $0.history = history
+      $0.questions = questions
       if let history, !$0.stops.isEmpty {
         let targets = Set(ChatStopEvent.targets(in: history))
         let persisted = Set(history.persistedEventIDs.map { $0.lowercased() })
@@ -224,9 +238,9 @@ final class ConversationProjection {
   }
 
   private static func items(
-    messages: [ChatMessage], history: ChatHistory?, expanded: Set<String>
+    messages: [ChatMessage], history: ChatHistory?, expanded: Set<String>, standalone: Set<String>
   ) -> [ConversationItem] {
-    let sections = history?.workSections ?? []
+    let sections = history?.workSections(excludingOutputs: standalone) ?? []
     var retiredFailures = history?.retiredFailureIDs ?? []
     var usageAnchors = history?.runUsageAnchors ?? [:]
     if let history, messages.count > history.messages.count {
@@ -256,7 +270,7 @@ final class ConversationProjection {
       if let section = hiddenSections[message.id] {
         if section.isCollapsible && !expanded.contains(section.id) { continue }
         items.append(.message(message, isWorkHistory: true))
-      } else {
+      } else if !standalone.contains(message.id) {
         items.append(
           .message(
             message, collapsedWorkSources: collapsedSourcesByAnchor[message.id] ?? []))

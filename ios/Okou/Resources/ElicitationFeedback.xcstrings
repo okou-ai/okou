@@ -1,6 +1,80 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    "Skip": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": { "state": "translated", "value": "Überspringen" }
+        },
+        "zh-Hant": {
+          "stringUnit": { "state": "translated", "value": "Omitir" }
+        },
+        "de": {
+          "stringUnit": { "state": "translated", "value": "Passer" }
+        },
+        "es": {
+          "stringUnit": { "state": "translated", "value": "छोड़ें" }
+        },
+        "fr": {
+          "stringUnit": { "state": "translated", "value": "Lewati" }
+        },
+        "hi": {
+          "stringUnit": { "state": "translated", "value": "Salta" }
+        },
+        "id": {
+          "stringUnit": { "state": "translated", "value": "スキップ" }
+        },
+        "it": {
+          "stringUnit": { "state": "translated", "value": "건너뛰기" }
+        },
+        "ja": {
+          "stringUnit": { "state": "translated", "value": "Pular" }
+        },
+        "ko": {
+          "stringUnit": { "state": "translated", "value": "跳过" }
+        },
+        "pt-BR": {
+          "stringUnit": { "state": "translated", "value": "略過" }
+        }
+      }
+    },
+    "Skipped": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": { "state": "translated", "value": "Übersprungen" }
+        },
+        "zh-Hant": {
+          "stringUnit": { "state": "translated", "value": "Omitido" }
+        },
+        "de": {
+          "stringUnit": { "state": "translated", "value": "Ignoré" }
+        },
+        "es": {
+          "stringUnit": { "state": "translated", "value": "छोड़ दिया गया" }
+        },
+        "fr": {
+          "stringUnit": { "state": "translated", "value": "Dilewati" }
+        },
+        "hi": {
+          "stringUnit": { "state": "translated", "value": "Saltato" }
+        },
+        "id": {
+          "stringUnit": { "state": "translated", "value": "スキップ済み" }
+        },
+        "it": {
+          "stringUnit": { "state": "translated", "value": "건너뜀" }
+        },
+        "ja": {
+          "stringUnit": { "state": "translated", "value": "Pulado" }
+        },
+        "ko": {
+          "stringUnit": { "state": "translated", "value": "已跳过" }
+        },
+        "pt-BR": {
+          "stringUnit": { "state": "translated", "value": "已略過" }
+        }
+      }
+    },
     "Allow and continue": {
       "localizations": {
         "de": {

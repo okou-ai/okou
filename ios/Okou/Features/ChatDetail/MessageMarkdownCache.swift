@@ -99,6 +99,16 @@ final class MessageMarkdownCache {
     return Task.isCancelled ? nil : plan
   }
 
+  func prepareTranscript(
+    _ history: ChatHistory, threadID: String, previous: ChatHistory? = nil,
+    questions: ConversationQuestions = .init()
+  ) async -> ConversationQuestions {
+    await prepareLatest(history.messages)
+    guard !Task.isCancelled else { return .init() }
+    return await worker.questions(
+      in: history, threadID: threadID, previous: previous, questions: questions)
+  }
+
   func prepareLatest(_ messages: [ChatMessage]) async {
     // Prepare the landing viewport before publication; older rows are prepared on demand.
     let currentGeneration = generation
@@ -131,6 +141,27 @@ private actor MarkdownWorker {
     _ content: AttributedString, source: String, context: MessageRenderPlan.Context
   ) -> MessageRenderPlan {
     MessageRenderPlan(content: content, source: source, context: context)
+  }
+
+  func questions(
+    in history: ChatHistory, threadID: String, previous: ChatHistory?,
+    questions: ConversationQuestions
+  ) -> ConversationQuestions {
+    // Ordinary progress appends events. Rebuild on replacement or revocation.
+    let old = previous?.messages ?? []
+    let extending = history.messages.starts(with: old)
+    var result = extending ? questions : ConversationQuestions()
+    var runID = extending ? old.last?.runID : nil
+    for message in history.messages.dropFirst(extending ? old.count : 0) {
+      if Task.isCancelled { return .init() }
+      if message.role != .assistant || message.runID != runID { result.retire() }
+      runID = message.runID
+      guard message.role == .assistant, message.text.contains("/elicitation/") else { continue }
+      let blocks = MessageActionBody.blocks(
+        parse(message.text), webURL: baseURL, threadID: threadID, permissionMember: nil)
+      result.include(message, blocks: blocks)
+    }
+    return result
   }
 
   func parse(_ text: String) -> AttributedString {

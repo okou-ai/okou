@@ -241,7 +241,7 @@ final class ElicitationStore {
 
   func respond(
     _ action: ChatElicitation.Action, member: ChatMemberConfirmation.Pending? = nil,
-    choice: ChatElicitation.Option? = nil
+    choice: ChatElicitation.Option? = nil, isQuestion: Bool = false
   ) async {
     guard canRespond, !isWorking, !Task.isCancelled,
       form.requiresMemberConfirmation == (member != nil), member == current.pending
@@ -263,7 +263,13 @@ final class ElicitationStore {
         try await store.answer(member, action: action, values: values)
       } else {
         let prompt = try store.form.response(action, values: values)
-        try await store.deliver(prompt, checkingReceipt: true)
+        let document =
+          isQuestion
+          ? try store.form.questionAnswer(
+            action, values: values, yes: String(localized: "Yes"), no: String(localized: "No"),
+            skipped: String(localized: "Skipped", table: "ElicitationFeedback"))
+          : nil
+        try await store.deliver(prompt, checkingReceipt: true, document: document)
       }
     }
   }

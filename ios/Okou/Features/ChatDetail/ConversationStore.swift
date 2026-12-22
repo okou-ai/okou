@@ -32,7 +32,7 @@ final class ConversationStore {
     reads: readResources, lifecycleTasks: lifecycleTasks, liveOutput: liveOutput,
     isClosed: { [weak self] in self?.closed != false }, isVisible: isVisible,
     didMarkRead: didMarkRead, didSettle: didSettle,
-    confirmHistory: { [weak self] in self?.history = $0 },
+    confirmHistory: { [weak self] in self?.confirmHistory($0, questions: $1) },
     replacePending: { [weak self] in self?.pending = $0 },
     reconcileProjection: { [weak self] in self?.reconcileProjection() },
     cancelRecoverySend: { [weak self] in self?.sendTask?.cancel() },
@@ -78,14 +78,18 @@ final class ConversationStore {
   var currentTranscript: ConversationProjection.Value { projection.currentValue }
   /// The workspace session's Store, which keeps this conversation's graph values.
   var graph: CCState.Store { projection.store }
-  private(set) var history: ChatHistory? {
-    get { projection.history }
-    set {
-      projection.confirmHistory(newValue)
-      approvals.reconcileElicitationDrafts()
-      reconcileActivitySummary()
-      reconcileRecommendedFollowup()
-    }
+  var history: ChatHistory? { projection.history }
+
+  private func confirmHistory(_ history: ChatHistory, questions: ConversationQuestions) {
+    projection.confirmHistory(history, questions: questions)
+    approvals.reconcileElicitationDrafts()
+    reconcileActivitySummary()
+    reconcileRecommendedFollowup()
+  }
+
+  func reconcileQuestionLayout() {
+    guard !closed else { return }
+    reading.reconcileWindow()
   }
 
   var streamedOutputs: [StreamedOutput] { projection.streamed }
@@ -222,7 +226,8 @@ final class ConversationStore {
   ) {
     let lifecycleTasks = lifecycleTasks ?? LifecycleTasks()
     self.lifecycleTasks = lifecycleTasks
-    projection = ConversationProjection(store: graph)
+    projection = ConversationProjection(
+      store: graph, featureSwitches: modelSelection?.models.featureSwitches)
     let deliveryState = deliveryState
     delivery = Computed { get in try get(deliveryState) }
     self.modelSelection = modelSelection
