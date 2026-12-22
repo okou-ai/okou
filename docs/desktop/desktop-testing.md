@@ -48,6 +48,9 @@ Use the actual packaged app for these cases:
   the same window open. Check the toolbar wordmark, section headers, permission
   labels, footnotes and enabled buttons against their backgrounds. Repeat with
   the workspace sheet open and confirm the selected workspace stays visible.
+- In both appearances, resize the Logs window with several commands visible.
+  Check that each separator spans the bottom of its row and that long commands
+  remain clear of vertical lines as the table width changes.
 - In both appearances, check Status and select a Logs row with output. Switch
   detail tabs and change appearance again. The selection must persist and
   command text, output, errors and selection highlights must remain legible.
