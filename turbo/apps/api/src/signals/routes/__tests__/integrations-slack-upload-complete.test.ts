@@ -109,7 +109,7 @@ describe("POST /api/integrations/slack/upload-file/complete", () => {
     expect(response.body.error.code).toBe("UNAUTHORIZED");
   });
   it(
-    "integrations-slack-upload-complete-030 refuses a sandbox token without slack:write",
+    "integrations-slack-upload-complete-030 refuses a sandbox token",
     { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const actor = createBddApi(context).user({ orgRole: "org:admin" });
@@ -123,7 +123,9 @@ describe("POST /api/integrations/slack/upload-file/complete", () => {
         [403],
       );
 
-      expect(response.body.error.message).toContain("slack:write");
+      expect(response.body.error.message).toContain(
+        "not available for sandbox tokens",
+      );
     },
   );
 

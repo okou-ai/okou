@@ -262,27 +262,17 @@ it("limits Thread pipes to loopback TCP and separately authorized agent services
   });
   for (const [capabilities, args] of [
     [[], []],
-    [["sandbox-node:publish"], ["--service", "svc:agent"]],
-    [["chat-event:write"], ["--service", "svc:agent"]],
+    [[], ["--service", "svc:agent"]],
     [["sandbox-node:publish"], ["--remote-host", "example.com"]],
     [
-      ["sandbox-node:publish", "chat-event:write"],
+      ["sandbox-node:publish"],
       ["--service", "svc:agent", "--remote-port", "3000"],
     ],
     [["sandbox-node:publish"], ["--connection-id", desktopConnectionId]],
     [["sandbox-node:publish"], ["--remote-port", "3000"]],
-    [
-      ["sandbox-node:publish", "chat-event:write"],
-      ["--service", "svc:network"],
-    ],
-    [
-      ["sandbox-node:publish", "chat-event:write"],
-      ["--service", "svc:agent:context"],
-    ],
-    [
-      ["sandbox-node:publish", "chat-event:write"],
-      ["--service", "svc:agent"],
-    ],
+    [["sandbox-node:publish"], ["--service", "svc:network"]],
+    [["sandbox-node:publish"], ["--service", "svc:agent:context"]],
+    [["sandbox-node:publish"], ["--service", "svc:agent"]],
   ] as const) {
     const payload = Buffer.from(
       JSON.stringify({ runId: chatThreadId, scope: "okou", capabilities }),

@@ -154,7 +154,7 @@ export async function admitted(
   const inspections: unknown[] = [];
   const inventories: string[] = [];
   const selections = { target: owner, connectionId: selected };
-  vi.stubEnv("OKOU_TOKEN", capturedRunToken(["connector:read"]));
+  vi.stubEnv("OKOU_TOKEN", capturedRunToken());
   if (state !== "legacy") {
     const file = join(await cli.directory(), "selection.json");
     await writeFile(

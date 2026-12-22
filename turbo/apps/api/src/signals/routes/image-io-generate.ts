@@ -405,7 +405,7 @@ const postImageInner$ = command(async ({ get, set }, signal: AbortSignal) => {
 
 const imageWriteAuth = {
   requireOrganization: true,
-  requiredCapability: "file:write",
+  agentAccess: true,
 } as const;
 
 export const imageIoGenerateRoutes: readonly RouteEntry[] = [

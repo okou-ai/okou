@@ -600,7 +600,7 @@ const completeUpload$ = command(async ({ get, set }, signal: AbortSignal) => {
 const feishuWriteAuth = {
   requireOrganization: true,
   missingOrganizationStatus: 401,
-  requiredCapability: "feishu:write",
+  agentAccess: true,
 } as const;
 
 export const integrationsFeishuFileRoutes: readonly RouteEntry[] = [
@@ -619,21 +619,21 @@ export const integrationsFeishuFileRoutes: readonly RouteEntry[] = [
   {
     route: integrationsLarkDownloadFileContract.download,
     handler: authRoute(
-      { ...feishuWriteAuth, requiredCapability: "lark:write" },
+      { ...feishuWriteAuth, agentAccess: "lark:write" },
       download$,
     ),
   },
   {
     route: integrationsLarkUploadInitContract.init,
     handler: authRoute(
-      { ...feishuWriteAuth, requiredCapability: "lark:write" },
+      { ...feishuWriteAuth, agentAccess: "lark:write" },
       initUpload$,
     ),
   },
   {
     route: integrationsLarkUploadCompleteContract.complete,
     handler: authRoute(
-      { ...feishuWriteAuth, requiredCapability: "lark:write" },
+      { ...feishuWriteAuth, agentAccess: "lark:write" },
       completeUpload$,
     ),
   },

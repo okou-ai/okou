@@ -105,7 +105,7 @@ const agentPhoneAuthOptions = {
 } as const;
 const agentPhoneGroupHistoryAuthOptions = {
   ...agentPhoneAuthOptions,
-  requiredCapability: "phone:read",
+  agentAccess: true,
 } as const;
 
 const VERIFICATION_SEND_COOLDOWN_MS = 60_000;

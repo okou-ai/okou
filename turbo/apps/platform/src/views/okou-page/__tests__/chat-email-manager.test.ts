@@ -417,6 +417,74 @@ test("thread-mail-013 A pending send survives navigation and retry sends only th
     }
   }
 });
+test("an unconfirmed Gmail trash stays visible without being selectable for a new write", async () => {
+  await mount();
+  context.mocks.api(mailContract.listThreadMail, ({ respond }) => {
+    return respond(200, {
+      mails: [1, 2].map((n) => {
+        return {
+          mailDraftId: id(n),
+          subject: "Proposal " + n,
+          from: "studio@example.invalid",
+          createdAt: stamp,
+          status: "draft" as const,
+          gmailMessageId: "message-" + n,
+          gmailReview: n === 1 ? ("trashing" as const) : undefined,
+        };
+      }),
+    });
+  });
+  await manage();
+  await within(list()).findByText("Outcome unknown");
+  expect(
+    within(list()).queryByRole("checkbox", {
+      name: "Select email: Proposal 1",
+    }),
+  ).toBeNull();
+  expect(
+    within(list()).getByRole("checkbox", { name: "Select email: Proposal 2" }),
+  ).toBeEnabled();
+});
+
+test("a Gmail trash selection cannot become a direct delete when review mode changes", async () => {
+  await mount();
+  const deleted: string[] = [];
+  context.mocks.api(mailContract.listThreadMail, ({ respond }) => {
+    return respond(200, {
+      mails: [
+        {
+          mailDraftId: id(1),
+          subject: "Proposal 1",
+          from: "studio@example.invalid",
+          createdAt: stamp,
+          status: "draft",
+          gmailMessageId: "message-1",
+        },
+      ],
+    });
+  });
+  // The detail read has the same revision, but no longer advertises MCP review.
+  context.mocks.api(mailContract.deleteDraft, ({ params, respond }) => {
+    deleted.push(params.mailDraftId);
+    return respond(204);
+  });
+  await manage();
+  const select = await within(list()).findByRole("checkbox", {
+    name: "Select email: Proposal 1",
+  });
+  click(select);
+  await press("Move to Trash", list());
+  const dialog = await screen.findByRole("dialog", { name: "Move to Trash" });
+  await press("Move to Trash", dialog);
+  await waitFor(() => {
+    expect(dialog).not.toBeInTheDocument();
+  });
+  await expect(
+    within(list()).findByText("Proposal 1"),
+  ).resolves.toBeInTheDocument();
+  expect(deleted).toStrictEqual([]);
+});
+
 test("Recipient-less registered drafts remain deletable in Manage emails", async () => {
   const mail = mailbox();
   const deleted: string[] = [];

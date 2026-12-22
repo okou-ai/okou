@@ -50,7 +50,7 @@ export const notificationsRoutes: readonly RouteEntry[] = [
       {
         accept: ["agent"],
         requireOrganization: true,
-        requiredCapability: "notify:write",
+        agentAccess: true,
       },
       mail$,
     ),
@@ -61,7 +61,7 @@ export const notificationsRoutes: readonly RouteEntry[] = [
       {
         accept: ["agent", "session", "pat"],
         requireOrganization: true,
-        requiredCapability: "notify:write",
+        agentAccess: true,
       },
       get$,
     ),

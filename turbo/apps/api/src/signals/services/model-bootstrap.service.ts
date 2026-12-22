@@ -1,5 +1,8 @@
 import { memberModelRouteContextFromAccounts } from "./effective-model-route.service";
-import { modelCatalogForOrg, type ModelCatalog } from "./model-catalog.service";
+import {
+  modelCatalogWithAutoPreset,
+  type ModelCatalog,
+} from "./model-catalog.service";
 import type { memberModelSourcesFromRows } from "./model-source-context.service";
 import type { ExecutionOrgPlan } from "./execution-org-context.service";
 
@@ -41,6 +44,9 @@ export function modelFactsFromSnapshot(
   org: RunOrgMetadata | null,
   globalCatalog: ModelCatalog,
 ) {
-  const catalog = modelCatalogForOrg(globalCatalog, org?.openrouterPreset);
+  const catalog = modelCatalogWithAutoPreset(
+    globalCatalog,
+    org?.openrouterPreset,
+  );
   return { orgId, org, capabilities, catalog };
 }

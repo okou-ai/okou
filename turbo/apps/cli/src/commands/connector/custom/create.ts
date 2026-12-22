@@ -7,7 +7,6 @@ import chalk from "chalk";
 import { Command } from "commander";
 
 import { createCustomConnector } from "../../../lib/api/domains/connectors";
-import { decodeSandboxTokenPayload } from "../../../lib/api/sandbox-token";
 import { withErrorHandler } from "../../../lib/command/with-error-handler";
 import {
   CALLBACK_PROMPT_GUIDANCE,
@@ -26,13 +25,6 @@ interface CreateOptions {
   readonly icon?: string;
   readonly json?: boolean;
   readonly callbackPrompt?: string;
-}
-
-function requireCustomConnectorWriteCapability(): void {
-  const payload = decodeSandboxTokenPayload();
-  if (payload && !payload.capabilities.includes("connector:write")) {
-    throw new Error("Custom connector creation is not enabled for this Run");
-  }
 }
 
 function printCreateResult(
@@ -255,7 +247,6 @@ Notes
   )
   .action(
     withErrorHandler(async (options: CreateOptions) => {
-      requireCustomConnectorWriteCapability();
       const definition = await readManagementInput(
         options.file,
         createCustomConnectorDefinitionFileSchema,

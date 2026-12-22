@@ -20,7 +20,7 @@ async function skillFiles(slug: string): Promise<readonly ContentBundleFile[]> {
       !(error instanceof ApiRequestError) ||
       error.status !== 404 ||
       error.code !== "NOT_FOUND" ||
-      !decodeSandboxTokenPayload()?.capabilities.includes("connector:read")
+      !decodeSandboxTokenPayload()
     ) {
       throw error;
     }

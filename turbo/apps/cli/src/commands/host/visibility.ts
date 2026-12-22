@@ -46,7 +46,7 @@ Examples:
   Public access:       okou host visibility my-report public
 
 Notes:
-  - Requires OKOU_TOKEN with host:write; only the owner can change the audience
+  - Requires OKOU_TOKEN. Only the owner can change the audience.
   - Email visibility keeps general access private and requires at least one full email
   - External recipients can sign in or register with their verified invited email; workspace membership is not required
   - Changing the general audience preserves existing email invitations and grants

@@ -138,7 +138,7 @@ const transactionsInner$ = command(
 const bankingAuth = {
   requireOrganization: true,
   missingOrganizationStatus: 401,
-  requiredCapability: "banking:read",
+  agentAccess: "banking:read",
   accept: ["agent"],
 } as const;
 

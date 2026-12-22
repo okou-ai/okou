@@ -26,6 +26,13 @@
     <plurals name="mail_review_bounce_more">
         <item quantity="other">另外 %d 個地址退信</item>
     </plurals>
+    <string name="mail_review_gmail_attachments">請在 Gmail 中查看或下載附件。</string>
+    <string name="mail_review_gmail_read">查看授權要求</string>
+    <string name="mail_review_gmail_read_required">Google 需要你的授權才能顯示這封郵件。</string>
+    <string name="mail_review_gmail_trash">移至垃圾桶</string>
+    <string name="mail_review_gmail_trash_description">每封 Gmail 草稿移至垃圾桶前，Google 都會要求確認。其他選取的草稿將被刪除。</string>
+    <string name="mail_review_gmail_trash_unknown">請前往 Gmail 確認這封草稿是否已移至垃圾桶。請勿重試。</string>
+    <string name="mail_review_gmail_trashed">已移至垃圾桶</string>
     <string name="mail_review_deleted">已刪除</string>
     <string name="mail_review_unavailable">郵件草稿無法使用</string>
     <string name="mail_review_read_failed">無法載入這封草稿。</string>

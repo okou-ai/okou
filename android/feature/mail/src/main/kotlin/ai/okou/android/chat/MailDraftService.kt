@@ -62,6 +62,13 @@ enum class MailDraftStatus {
     DELETED,
 }
 
+enum class GmailReviewState {
+    READY,
+    APPROVAL,
+    TRASHING,
+    TRASHED,
+}
+
 enum class MailDraftAccessStatus {
     READY,
     RECONNECT,
@@ -116,6 +123,8 @@ data class MailDraft(
     val gmailMessageId: String? = null,
     val provider: MailDraftProvider,
     val outlookWebLink: String? = null,
+    val gmailReview: GmailReviewState? = null,
+    val gmailAttachmentNames: List<String> = emptyList(),
 )
 
 data class MailDraftBatchMember(
@@ -140,6 +149,8 @@ data class MailReviewDraft(
     val status: MailDraftStatus,
     val detailAvailable: Boolean,
     val bounces: List<MailDraftBounce>? = null,
+    val gmailReview: GmailReviewState? = null,
+    val gmailMessageId: String? = null,
 )
 
 data class MailReviewItem(
@@ -242,6 +253,8 @@ fun MailDraft.toReviewDraft(): MailReviewDraft =
         status = status,
         detailAvailable = detailAvailable,
         bounces = bounces?.takeIf { it.isNotEmpty() },
+        gmailReview = gmailReview,
+        gmailMessageId = gmailMessageId.takeIf { gmailReview != null },
     )
 
 val MailDraftProvider.connectorSlug: String
@@ -282,7 +295,12 @@ interface MailDraftService {
 
     suspend fun send(id: String): MailDraft
 
-    suspend fun sendReviewed(id: String, messageId: String, answer: GmailAnswer?): GmailSendResult
+    suspend fun reviewGmail(
+        id: String,
+        messageId: String,
+        answer: GmailAnswer?,
+        action: GmailAction,
+    ): GmailSendResult
 
     suspend fun sendBatch(ids: List<String>): MailDraftBatchSendResponse
 
@@ -313,10 +331,11 @@ class CanonicalMailDraftService(private val transport: ApiTransport) : MailDraft
     override suspend fun send(id: String): MailDraft =
         transport.write(service) { sendMailDraft(it, id) }.draftFor(id)
 
-    override suspend fun sendReviewed(
+    override suspend fun reviewGmail(
         id: String,
         messageId: String,
         answer: GmailAnswer?,
+        action: GmailAction,
     ): GmailSendResult =
         transport.write(service) { token ->
             val request =
@@ -326,7 +345,12 @@ class CanonicalMailDraftService(private val transport: ApiTransport) : MailDraft
                 )
             // Decode inside the non-retrying write boundary so malformed responses remain
             // uncertain.
-            val response = sendReviewedDraft(token, id, request)
+            val response =
+                when (action) {
+                    GmailAction.Send -> sendReviewedDraft(token, id, request)
+                    GmailAction.Read -> readReviewedDraft(token, id, request)
+                    GmailAction.Trash -> trashReviewedDraft(token, id, request)
+                }
             val result =
                 when (response.code()) {
                     200 -> {
@@ -334,7 +358,16 @@ class CanonicalMailDraftService(private val transport: ApiTransport) : MailDraft
                         val draft =
                             OkouJson.decodeFromJsonElement(WireMailDraftResponse.serializer(), body)
                                 .draftFor(id)
-                        if (draft.provider != MailDraftProvider.GMAIL)
+                        if (
+                            draft.provider != MailDraftProvider.GMAIL ||
+                                action == GmailAction.Trash &&
+                                    (draft.status != MailDraftStatus.DELETED ||
+                                        draft.gmailReview != GmailReviewState.TRASHED) ||
+                                action == GmailAction.Read &&
+                                    (!draft.detailAvailable ||
+                                        draft.gmailMessageId.isNullOrBlank() ||
+                                        draft.gmailReview != GmailReviewState.READY)
+                        )
                             throw ApiFailure.IncompatibleResponse()
                         GmailSendResult.Updated(draft)
                     }
@@ -535,6 +568,8 @@ private fun WireMailReviewDraft.toDomain() =
         status = status.toDomain(),
         detailAvailable = detailAvailable,
         bounces = bounces?.map(WireReviewBounce::toDomain),
+        gmailReview = gmailReview?.let { GmailReviewState.valueOf(it.name) },
+        gmailMessageId = gmailMessageId,
     )
 
 private fun WireReviewProvider.toDomain() =
@@ -585,13 +620,17 @@ private fun WireMailDraft.toDomain() =
         subject = subject,
         body = body,
         bodyHtml = bodyHtml,
-        inlineImages = inlineImages?.map(WireMailImage::toDomain),
+        inlineImages = inlineImages?.takeIf { gmailReview == null }?.map(WireMailImage::toDomain),
         accessStatus = accessStatus?.toDomain(),
         reconnectConnectionId = reconnectConnectionId,
         status = status.toDomain(),
         detailAvailable = detailAvailable,
         bounces = bounces?.map(WireDraftBounce::toDomain),
-        attachments = attachments.map(WireMailAttachment::toDomain),
+        attachments =
+            if (gmailReview == null) attachments.map(WireMailAttachment::toDomain) else emptyList(),
+        gmailReview = gmailReview?.let { GmailReviewState.valueOf(it.name) },
+        gmailAttachmentNames =
+            gmailAttachmentMetadata.orEmpty().mapNotNull { it.filename ?: it.mimeType },
         gmailDraftId = gmailDraftId,
         gmailThreadId = gmailThreadId,
         gmailMessageId = gmailMessageId,

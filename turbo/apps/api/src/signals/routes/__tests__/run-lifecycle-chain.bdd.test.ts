@@ -35,7 +35,7 @@ import { workflowsCollectionContract } from "@okouai/api-contracts/contracts/wor
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { http, HttpResponse } from "msw";
 import { describe, expect, it, onTestFinished } from "vitest";
-import { array, literal, object, string, type infer as zInfer } from "zod";
+import type { infer as zInfer } from "zod";
 
 import {
   apiTestS3PresignedUrl,
@@ -107,11 +107,6 @@ const CODEX_MODEL = "gpt-6-astra";
 const DEFAULT_PROFILE = "vm0/default";
 const UUID_PATTERN =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu;
-
-const okouTokenClaimsSchema = object({
-  scope: literal("okou"),
-  capabilities: array(string()),
-});
 
 const context = testContext();
 const bdd = createBddApi(context);
@@ -267,23 +262,6 @@ function heartbeatPayload(args: {
     mode: "running",
     ingressServiceActive: true,
   };
-}
-
-function readOkouTokenCapabilities(
-  token: string | undefined,
-): readonly string[] {
-  if (!token?.startsWith("vm0_sandbox_")) {
-    throw new Error("Expected a real vm0_sandbox_ Okou token");
-  }
-  const jwt = token.slice("vm0_sandbox_".length);
-  const payload = jwt.split(".")[1];
-  if (!payload) {
-    throw new Error("Expected JWT payload segment in Okou token");
-  }
-  const decoded: unknown = JSON.parse(
-    Buffer.from(payload, "base64url").toString("utf8"),
-  );
-  return okouTokenClaimsSchema.parse(decoded).capabilities;
 }
 
 function createRunTracker() {
@@ -937,7 +915,7 @@ describe("CHAIN-RUN: entitled run lifecycle through runner and sandbox webhooks"
   );
 
   it(
-    "run-lifecycle-chain.bdd-006 advertises current Run usage and grants its Run capability",
+    "run-lifecycle-chain.bdd-006 advertises current Run usage",
     { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const setup = await setupNativeRunMember();
@@ -947,12 +925,8 @@ describe("CHAIN-RUN: entitled run lifecycle through runner and sandbox webhooks"
         model: CLAUDE_MODEL,
       });
       const prompt = launched.execution.appendSystemPrompt ?? "";
-      const capabilities = readOkouTokenCapabilities(
-        launched.execution.platformEnvironment.OKOU_TOKEN,
-      );
 
       expect(prompt).toContain("okou run usage --json");
-      expect(capabilities).toContain("run-usage:read");
     },
   );
 

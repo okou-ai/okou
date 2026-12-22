@@ -106,7 +106,7 @@ const fileUrl$ = command(({ get }) => {
 const githubReadAuth = {
   requireOrganization: true,
   missingOrganizationStatus: 401,
-  requiredCapability: "github:read",
+  agentAccess: true,
 } as const;
 
 export const integrationsGithubDownloadFileRoutes: readonly RouteEntry[] = [

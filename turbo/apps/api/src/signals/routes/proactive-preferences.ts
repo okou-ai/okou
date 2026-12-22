@@ -63,11 +63,11 @@ const update$ = command(async ({ set }, signal: AbortSignal) => {
 const readAuth = {
   accept: ["session", "agent"],
   requireOrganization: true,
-  requiredCapability: "suggestion:read",
+  agentAccess: true,
 } as const;
 const writeAuth = {
   ...readAuth,
-  requiredCapability: "suggestion:write",
+  agentAccess: true,
 } as const;
 export const proactiveSuggestionsRoutes: readonly RouteEntry[] = [
   {

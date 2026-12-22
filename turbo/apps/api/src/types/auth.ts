@@ -115,7 +115,6 @@ export interface AgentAuth {
   readonly chatThreadId?: string;
   readonly nodeAssignment?: NodeAssignment;
   readonly capabilities: readonly Capability[];
-  readonly cloudBrowserEnabled?: true;
 }
 
 export interface CliAuth {

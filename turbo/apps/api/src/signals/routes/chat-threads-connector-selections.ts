@@ -30,29 +30,23 @@ const retiredSelectionWrite$ = command(({ set }) => {
   );
 });
 
-const readAuth = {
+const selectionAuth = {
   requireOrganization: true,
   missingOrganizationStatus: 401,
-  requiredCapability: "chat-thread:read",
-} as const;
-
-const writeAuth = {
-  requireOrganization: true,
-  missingOrganizationStatus: 401,
-  requiredCapability: "chat-thread:write",
+  agentAccess: true,
 } as const;
 
 export const chatThreadConnectorSelectionRoutes: readonly RouteEntry[] = [
   {
     route: chatThreadConnectorSelectionContract.get,
-    handler: authRoute(readAuth, getSelectionsInner$),
+    handler: authRoute(selectionAuth, getSelectionsInner$),
   },
   {
     route: chatThreadConnectorSelectionContract.update,
-    handler: authRoute(writeAuth, retiredSelectionWrite$),
+    handler: authRoute(selectionAuth, retiredSelectionWrite$),
   },
   {
     route: chatThreadConnectorSelectionContract.clear,
-    handler: authRoute(writeAuth, retiredSelectionWrite$),
+    handler: authRoute(selectionAuth, retiredSelectionWrite$),
   },
 ];

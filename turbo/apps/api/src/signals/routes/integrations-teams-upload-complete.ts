@@ -40,7 +40,7 @@ export const integrationsTeamsUploadCompleteRoutes: readonly RouteEntry[] = [
       {
         requireOrganization: true,
         missingOrganizationStatus: 401,
-        requiredCapability: "teams:write",
+        agentAccess: true,
       },
       complete$,
     ),

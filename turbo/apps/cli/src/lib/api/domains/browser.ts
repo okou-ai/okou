@@ -1,7 +1,5 @@
 import {
-  browserAuthorizationRequestsContract,
   browserContract,
-  type BrowserAuthorizationRequestCreateResponse,
   type BrowserSession,
 } from "@okouai/api-contracts/contracts/browser";
 import {
@@ -25,28 +23,11 @@ async function client() {
   });
 }
 
-async function authorizationClient() {
-  return initClient(
-    browserAuthorizationRequestsContract,
-    await getClientConfig(),
-  );
-}
-
 async function userActionClient() {
   return initClient(browserUserActionsContract, {
     ...(await getClientConfig()),
     validateResponse: true,
   });
-}
-
-export async function createBrowserAuthorizationRequest(): Promise<BrowserAuthorizationRequestCreateResponse> {
-  const result = await (
-    await authorizationClient()
-  ).create({ headers: {}, body: {} });
-  if (result.status === 200) {
-    return result.body;
-  }
-  handleError(result, "Failed to create cloud browser authorization request");
 }
 
 export async function leaseBrowser(): Promise<BrowserSession> {

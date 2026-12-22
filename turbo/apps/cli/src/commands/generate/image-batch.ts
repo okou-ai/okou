@@ -38,7 +38,6 @@ import {
 import {
   applyArtifactVisibility,
   createArtifactVisibilityOption,
-  prepareArtifactVisibility,
   type ArtifactVisibility,
 } from "../shared/artifact-visibility";
 
@@ -222,9 +221,6 @@ async function runBatch(
   options: ImageBatchGenerationOptions,
 ): Promise<void> {
   const jobs = await readManifest(manifestPath);
-  const requirePrivateArtifact = await prepareArtifactVisibility(
-    options.visibility,
-  );
   const results: Array<ImageBatchArtifact | undefined> = Array.from({
     length: jobs.length,
   });
@@ -240,7 +236,10 @@ async function runBatch(
         throw new Error(`Image batch job ${index} is missing`);
       }
       try {
-        const generated = await generateOne(job, requirePrivateArtifact);
+        const generated = await generateOne(
+          job,
+          options.visibility ? true : undefined,
+        );
         const result = await applyArtifactVisibility(
           generated,
           { kind: "file", id: generated.id },
@@ -367,7 +366,6 @@ async function startBatch(
     );
   }
 
-  await prepareArtifactVisibility(options.visibility);
   await mkdir(stateDirectory, { recursive: false });
   const copiedManifest = join(stateDirectory, "manifest.tsv");
   let logHandle: FileHandle | undefined;
