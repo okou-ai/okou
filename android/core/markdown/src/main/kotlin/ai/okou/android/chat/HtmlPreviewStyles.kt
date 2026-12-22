@@ -147,8 +147,9 @@ private fun Element.setBlockBoundary(block: Boolean) {
     tag(local)
 }
 
-internal fun Document.applyPreviewStyles() {
-    if (selectFirst("style, [style], svg") == null) return
+// SVG descendants inherit visibility from each use, so keep their overrides until traversal.
+internal fun Document.applyPreviewStyles(): Map<Element, Boolean> {
+    if (selectFirst("style, [style], svg") == null) return emptyMap()
     val body = body()
     val html = checkNotNull(body.parent())
     // staticChatDocument embeds only the body contents inside its own main element.
@@ -159,6 +160,7 @@ internal fun Document.applyPreviewStyles() {
     val elements = html.allElements
     val styles = previewStyles(elements)
     val invisible = mutableSetOf<Element>()
+    val svgVisibility = mutableMapOf<Element, Boolean>()
     val itemContainers = mutableSetOf<Element>()
     for (element in elements) {
         fun value(name: String) =
@@ -170,7 +172,7 @@ internal fun Document.applyPreviewStyles() {
         val display = value("display")
         if (display == "none" && (element == html || element == body)) {
             body.empty()
-            return
+            return emptyMap()
         }
         // Author display overrides the HTML hidden default. Keep the tree intact until
         // the original summary of each disclosure has been identified.
@@ -186,19 +188,19 @@ internal fun Document.applyPreviewStyles() {
             display in inlineLayouts -> element.setBlockBoundary(false)
         }
         // Visibility is inherited, but a descendant can opt back in.
-        val hidden =
+        val visible =
             when (value("visibility")) {
                 "hidden",
-                "collapse" -> true
+                "collapse" -> false
                 "visible",
-                "initial" -> false
-                else -> element.parent() in invisible
+                "initial" -> true
+                else -> if (element.parent() in invisible) false else continue
             }
-        if (hidden) {
+        if (element.tag().namespace() == Parser.NamespaceSvg) svgVisibility[element] = visible
+        else if (!visible) {
             invisible.add(element)
             element.textNodes().forEach { it.remove() }
-            // An SVG use renders its label by reference, without a child text node.
-            if (element.normalName() == "use") element.attr("hidden", true)
         }
     }
+    return svgVisibility
 }

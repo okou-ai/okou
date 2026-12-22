@@ -258,6 +258,53 @@ class HtmlPreviewLayoutTest {
     }
 
     @Test
+    fun visibleChartsUseTheFirstMatchingLabelEvenInAHiddenSheet() {
+        assertPreviewCopyAndFind(
+            "Sales Tax 2026 2026",
+            """
+            <svg style="display:none">
+              <symbol id="metric"><text y="20">Sales</text><text display="none">Old</text></symbol>
+              <text id="draft" display="none">Draft</text>
+            </svg>
+            <svg><use href="#metric"/><use href="#draft"/><text y="42">Tax</text></svg>
+            <svg><defs><text id="year" y="20">2026</text></defs><use href="#year"/></svg>
+            <svg><defs><text id="year" y="20">2027</text></defs><use href="#year"/></svg>
+            """
+                .trimIndent(),
+        )
+    }
+
+    @Test
+    fun chartLabelsInheritVisibilityFromTheUseAndCanOverrideIt() {
+        assertPreviewCopyAndFind(
+            "Sales 42% 42%",
+            """
+            <style>.off { visibility:hidden } .on { visibility:visible }</style>
+            <svg class="off">
+              <defs>
+                <g id="row">
+                  <text y="20">Sales</text>
+                  <text y="40"><tspan class="on">42%</tspan><tspan class="off">Old</tspan></text>
+                </g>
+              </defs>
+            </svg>
+            <svg><use href="#row"/><use class="off" href="#row" x="100"/></svg>
+            """
+                .trimIndent(),
+        )
+    }
+
+    @Test
+    fun repeatedChartLabelsKeepTheWholeAmountAndCurrency() {
+        val amount = "<tspan>1,</tspan><tspan>234,506</tspan><tspan>.00 USD</tspan>"
+        val copies = """<use href="#a"/>""".repeat(38)
+        val html = """<svg><defs><text id="a">$amount</text></defs>$copies<text>End</text></svg>"""
+        val text = copy("~~~html-preview\n$html\n~~~")
+        assertTrue(text.matches(Regex("""(1,234,506\.00 USD )+End""")))
+        assertPreviewCopyAndFind(text, html)
+    }
+
+    @Test
     fun chartReferencesCanShareLabelsWithoutExpandingCyclesOrDroppingLaterText() {
         val label = "Sales".repeat(100)
         val html =

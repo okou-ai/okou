@@ -190,8 +190,10 @@ syntax-highlighted across common languages at `>= 4.5:1` contrast).
   input suggestions, unopened popovers and closed dialogs. Closed details
   contribute only their first summary, and only when that summary is visible.
   - Read SVG labels at their position in the chart, including local `use`
-    references to text, groups and symbols. Ignore metadata, masks, clipping
-    paths, unused definitions and cycles. Limit repeated references to the
+    references to text, groups and symbols. A visible reference can use
+    a label from a hidden chart. Resolve the first matching ID in the
+    document and inherit visibility at the point of use. Ignore metadata,
+    masks, clipping paths, unused definitions and cycles. Limit repeats to the
     size of the preview source so later distinct labels and prose are kept.
   - Apply common `display` and `visibility` values from inline styles and
     unconditional style rules with type, class, ID, child and descendant

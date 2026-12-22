@@ -3,6 +3,8 @@ package ai.okou.android.chat
 import org.jsoup.Jsoup
 import org.jsoup.nodes.Document
 import org.jsoup.nodes.Element
+import org.jsoup.nodes.TextNode
+import org.jsoup.parser.Parser
 
 internal fun parseStaticChatHtml(source: String): Document {
     val parsed = Jsoup.parse(source)
@@ -20,7 +22,8 @@ internal fun htmlPreviewText(source: String): String? {
     val parsed = parseStaticChatHtml(source)
     val body = parsed.body()
     if (body.childrenSize() == 0 && body.html().isBlank()) return null
-    parsed.applyPreviewStyles()
+    val svgVisibility = parsed.applyPreviewStyles()
+    val targets = body.svgTargets()
     // Only the first summary is outside a closed disclosure, even when that summary is hidden.
     for (details in body.select("details")) {
         val summary = details.selectFirst("> summary")
@@ -31,48 +34,75 @@ internal fun htmlPreviewText(source: String): String? {
         }
     }
     body.select("title, style, datalist, [hidden], [popover], dialog:not([open])").remove()
-    body.replaceChartsWithLabels(source.length)
+    body.replaceChartsWithLabels(source.length, targets, svgVisibility)
     return body.text()
 }
 
-private fun Element.replaceChartsWithLabels(sourceLength: Int) {
-    val charts = select("svg")
+// The first ID in the document wins, even if its definition lives inside a hidden sheet.
+private fun Element.svgTargets(): Map<String, Element> {
+    if (selectFirst("svg use") == null) return emptyMap()
+    val supported = setOf("text", "g", "symbol")
+    return select("[id]")
+        .asReversed()
+        .associateBy { "#${it.id()}" }
+        .filterValues {
+            it.tag().namespace() == Parser.NamespaceSvg && it.normalName() in supported
+        }
+}
+
+private data class SvgVisit(val node: Element, val visible: Boolean, val inText: Boolean)
+
+private fun Element.replaceChartsWithLabels(
+    sourceLength: Int,
+    targets: Map<String, Element>,
+    visibility: Map<Element, Boolean>,
+) {
+    val charts = select("svg:not(svg svg)")
     if (charts.isEmpty()) return
-    charts.select("desc, metadata, clipPath, mask, marker, pattern").remove()
-    // Index local targets before detaching the definitions. A use can reference another chart.
-    val targets = charts.select("text[id], g[id], symbol[id]").associateBy { "#${it.id()}" }
-    charts.select("defs, symbol").remove()
+    val containers = setOf("svg", "a", "g", "switch", "use", "text", "tspan", "textpath")
 
     // Reserve one copy of each original label. Charge only repeated visits against the
     // input size, so a reused group cannot grow a small card into a huge Find entry.
     var remaining = sourceLength
-    val seen = mutableSetOf<Element>()
+    val seen = mutableSetOf<SvgVisit>()
     val active = mutableSetOf<Element>()
     val labels = StringBuilder()
+    fun visit(node: Element, inherited: Boolean, inText: Boolean = false) =
+        SvgVisit(node, visibility[node] ?: inherited, inText || node.normalName() == "text")
+
     val read =
-        DeepRecursiveFunction<Element, Unit> { node ->
-            val repeated = !seen.add(node)
-            if (repeated && remaining <= 0) return@DeepRecursiveFunction
-            val label = if (node.normalName() == "text") node.text() else null
+        DeepRecursiveFunction<SvgVisit, Unit> { current ->
+            val (node, visible, inText) = current
+            val repeated = !seen.add(current)
             if (repeated) {
-                remaining -= (label?.length ?: 0) + 1
+                remaining -= 1 + node.childNodeSize()
                 if (remaining < 0) return@DeepRecursiveFunction
             }
-            if (label != null) labels.append(label).append(' ')
-            else if (active.add(node)) {
-                for (child in node.selectStream("text, use").iterator()) {
-                    if (child.normalName() == "text") callRecursive(child)
-                    else {
-                        val href = child.attr("href").ifEmpty { child.attr("xlink:href") }
-                        callRecursive(targets[href] ?: continue)
+            if (node.hasAttr("hidden") || !active.add(node)) return@DeepRecursiveFunction
+            if (node.normalName() == "use") {
+                val href = node.attr("href").ifEmpty { node.attr("xlink:href") }
+                targets[href]?.let { callRecursive(visit(it, visible)) }
+            } else {
+                val start = labels.length
+                for (child in node.childNodes()) {
+                    if (repeated && remaining < 0) break
+                    if (child is Element && child.normalName() in containers) {
+                        callRecursive(visit(child, visible, inText))
+                    } else if (child is TextNode && inText && visible) {
+                        labels.append(child.wholeText)
                     }
                 }
-                active.remove(node)
+                if (node.normalName() == "text") {
+                    // A number and its unit can span several tspans. Keep the label whole.
+                    if (repeated) remaining -= labels.length - start
+                    if (repeated && remaining < 0) labels.setLength(start) else labels.append(' ')
+                }
             }
+            active.remove(node)
         }
     for (svg in charts) {
         labels.clear()
-        read(svg)
+        read(visit(svg, true))
         svg.text(labels.toString().trimEnd())
     }
 }
