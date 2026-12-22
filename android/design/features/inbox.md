@@ -167,7 +167,7 @@ the heading. Start at the top even when the originating menu was scrolled.
   `Move chat` and `Delete chat` rows in order. Separate delete with a divider
   and require the [shared confirmation dialog](../shared/components.md#menus-panels-and-confirmation-dialogs).
 - When sync adds or removes actions, keep keyboard focus on the same
-  available action, including when its label changes from mute to unmute.
+  available action even if its label changes or the group switches layouts.
 - Rename, status and move use [nested pages](../shared/motion.md#adaptive-panel-transitions)
   in this panel. Back steps out to management. Back at the root, outside
   dismissal or a downward dismissal gesture closes the panel without

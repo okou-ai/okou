@@ -224,36 +224,69 @@ private fun ManagementActions(
         maxLines = 1,
         overflow = TextOverflow.Ellipsis,
     )
-    SettingsChoiceFocus(
-        focused,
-        initialKey = keys.firstOrNull(),
-        isAvailable = { it in keys || (it == "status" && hasStatus) },
-    ) { position ->
-        if (quick.isNotEmpty()) {
-            QuickChatActions(quick, position, activate)
-            if (edits.isNotEmpty()) ManagementDivider()
+    val labels = quick.map { stringResource(it.label()) }
+    ManagementActionLayout(labels) { horizontal ->
+        SettingsChoiceFocus(
+            focused,
+            initialKey = keys.firstOrNull(),
+            isAvailable = { it in keys || (it == "status" && hasStatus) },
+        ) { position ->
+            if (horizontal) QuickActionRow(quick, labels, position, activate)
+            else ManagementRows(quick, position, activate)
+            if (quick.isNotEmpty() && edits.isNotEmpty()) ManagementDivider()
+            ManagementRows(edits, position, activate, status.takeIf { hasStatus })
         }
-        for (action in edits) {
-            val actionKey = action.menuItemKey()
-            key(actionKey) {
-                if (action == ChatRowAction.Delete && edits.size > 1) ManagementDivider()
-                ManagementRow(action, position(actionKey)) { activate(action) }
-                if (action == ChatRowAction.Rename && hasStatus) {
-                    SettingsChoiceRow(
-                        stringResource(R.string.chat_status),
-                        selected = false,
-                        enabled = true,
-                        onClick = status,
-                        modifier = position("status"),
-                        leading = {
-                            Icon(
-                                painterResource(R.drawable.ic_check_circle),
-                                contentDescription = null,
-                            )
-                        },
-                        selectable = false,
-                    )
-                }
+    }
+}
+
+@Composable
+private fun ManagementActionLayout(
+    labels: List<String>,
+    content: @Composable (horizontal: Boolean) -> Unit,
+) {
+    if (labels.isEmpty()) {
+        content(false)
+        return
+    }
+    val style = MaterialTheme.typography.labelMedium
+    val measurer = rememberTextMeasurer()
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val cellWidth = constraints.maxWidth / labels.size
+        val fits =
+            cellWidth >= with(LocalDensity.current) { 56.dp.roundToPx() } &&
+                labels.all { measurer.measure(it, style, softWrap = false).size.width <= cellWidth }
+        // Switching between rows and columns replaces the focus targets. Restore the same action.
+        key(fits) { Column { content(fits) } }
+    }
+}
+
+@Composable
+private fun ManagementRows(
+    actions: List<ChatRowAction>,
+    position: (String) -> Modifier,
+    activate: (ChatRowAction) -> Unit,
+    status: (() -> Unit)? = null,
+) {
+    for (action in actions) {
+        val actionKey = action.menuItemKey()
+        key(actionKey) {
+            if (action == ChatRowAction.Delete && actions.size > 1) ManagementDivider()
+            ManagementRow(action, position(actionKey)) { activate(action) }
+            if (action == ChatRowAction.Rename && status != null) {
+                SettingsChoiceRow(
+                    stringResource(R.string.chat_status),
+                    selected = false,
+                    enabled = true,
+                    onClick = status,
+                    modifier = position("status"),
+                    leading = {
+                        Icon(
+                            painterResource(R.drawable.ic_check_circle),
+                            contentDescription = null,
+                        )
+                    },
+                    selectable = false,
+                )
             }
         }
     }
@@ -279,54 +312,35 @@ private fun ManagementRow(action: ChatRowAction, modifier: Modifier, activate: (
 }
 
 @Composable
-private fun QuickChatActions(
+private fun QuickActionRow(
     actions: List<ChatRowAction>,
+    labels: List<String>,
     position: (String) -> Modifier,
     activate: (ChatRowAction) -> Unit,
 ) {
-    val labels = actions.map { stringResource(it.label()) }
-    val style = MaterialTheme.typography.labelMedium
-    val measurer = rememberTextMeasurer()
-    BoxWithConstraints(Modifier.fillMaxWidth()) {
-        val cellWidth = constraints.maxWidth / actions.size
-        val fits =
-            cellWidth >= with(LocalDensity.current) { 56.dp.roundToPx() } &&
-                labels.all { measurer.measure(it, style, softWrap = false).size.width <= cellWidth }
-        if (fits) {
-            Row(Modifier.fillMaxWidth()) {
-                actions.forEachIndexed { index, action ->
-                    val actionKey = action.menuItemKey()
-                    key(actionKey) {
-                        Column(
-                            Modifier.weight(1f)
-                                .then(position(actionKey))
-                                .settingsRowClickable(enabled = true) { activate(action) }
-                                .padding(vertical = 8.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(6.dp),
-                        ) {
-                            Box(
-                                Modifier.size(56.dp, 40.dp)
-                                    .background(
-                                        MaterialTheme.colorScheme.surfaceContainerHigh,
-                                        CircleShape,
-                                    ),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Icon(painterResource(action.icon()), contentDescription = null)
-                            }
-                            Text(labels[index], style = style)
-                        }
+    Row(Modifier.fillMaxWidth()) {
+        actions.forEachIndexed { index, action ->
+            val actionKey = action.menuItemKey()
+            key(actionKey) {
+                Column(
+                    Modifier.weight(1f)
+                        .then(position(actionKey))
+                        .settingsRowClickable(enabled = true) { activate(action) }
+                        .padding(vertical = 8.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Box(
+                        Modifier.size(56.dp, 40.dp)
+                            .background(
+                                MaterialTheme.colorScheme.surfaceContainerHigh,
+                                CircleShape,
+                            ),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(painterResource(action.icon()), contentDescription = null)
                     }
-                }
-            }
-        } else {
-            Column {
-                actions.forEach { action ->
-                    val actionKey = action.menuItemKey()
-                    key(actionKey) {
-                        ManagementRow(action, position(actionKey)) { activate(action) }
-                    }
+                    Text(labels[index], style = MaterialTheme.typography.labelMedium)
                 }
             }
         }

@@ -1815,6 +1815,40 @@ internal class ChatListDraftRootTest : ChatListRootTestFixture() {
 @Config(sdk = [35], qualifiers = "en-rUS-w400dp-h800dp", application = ChatListApplication::class)
 internal class ChatListRootTest : ChatListRootTestFixture() {
     @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun conversationManagementKeepsMuteFocusedWhenSyncRemovesTheReadAction() = withKeyboardMode {
+        assertMuteFocusAfterSync(startsStacked = false)
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun conversationManagementRestoresMuteFocusWhenSyncReflowsLargeLabels() =
+        withKeyboardMode(recreate = false) {
+            withLargeText(1.8f) { assertMuteFocusAfterSync(startsStacked = true) }
+        }
+
+    private fun assertMuteFocusAfterSync(startsStacked: Boolean) {
+        val events = chatApp.fixture.rowEventTail()
+        startList()
+        chatRow().performClick()
+        waitText("Hello history")
+        desc("Chat actions").focusAndPress(Key.Enter)
+        text("Manage chat").focusAndPress(Key.Enter)
+        text("Mark as unread").assertIsDisplayed()
+        val mute = text("Mute chat").requestFocusAndAssert()
+        val archive = text("Archive chat")
+        if (startsStacked) assertTrue(mute.bounds().bottom <= archive.bounds().top)
+        else assertEquals(mute.bounds().top, archive.bounds().top)
+
+        events += 24L to ChatReplayFixture.event(24, "sort_touched", extra = ",\"muted\":true")
+        refreshWorkspaceChats()
+        waitText("Unmute chat")
+        val unmute = text("Unmute chat").assertIsFocused()
+        assertEquals(unmute.bounds().top, archive.bounds().top)
+        text("Mark as unread").assertDoesNotExist()
+    }
+
+    @Test
     fun inPlaceRowMenuActionReturnsFocusToItsKeyboardTrigger() = withKeyboardMode {
         startList()
         scrollListTo(hasChatRow())
@@ -3845,25 +3879,6 @@ internal class ChatSearchRootTest : ChatListRootTestFixture() {
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "en-rUS-w400dp-h800dp", application = ChatListApplication::class)
 internal class ChatListRowActionsRootTest : ChatListRootTestFixture() {
-    @Test
-    @GraphicsMode(GraphicsMode.Mode.NATIVE)
-    fun conversationManagementKeepsMuteFocusedWhenSyncRemovesTheReadAction() = withKeyboardMode {
-        val events = chatApp.fixture.rowEventTail()
-        startList()
-        chatRow().performClick()
-        waitText("Hello history")
-        desc("Chat actions").focusAndPress(Key.Enter)
-        text("Manage chat").focusAndPress(Key.Enter)
-        text("Mark as unread").assertIsDisplayed()
-        text("Mute chat").requestFocusAndAssert()
-
-        events += 24L to ChatReplayFixture.event(24, "sort_touched", extra = ",\"muted\":true")
-        refreshWorkspaceChats()
-        waitText("Unmute chat")
-        text("Unmute chat").assertIsFocused()
-        text("Mark as unread").assertDoesNotExist()
-    }
-
     @Test
     @Config(qualifiers = "en-rUS")
     fun chatRowReadActionsReconcileAndSurfaceFailedWrites() {
