@@ -1,5 +1,5 @@
 import { useLoadableSet } from "ccstate-react/experimental";
-import { useGet, useLoadable, useSet } from "ccstate-react";
+import { useGet, useLastResolved, useLoadable, useSet } from "ccstate-react";
 import { useTranslation } from "react-i18next";
 import { Button, cn } from "@okouai/ui";
 import { Check, Paperclip } from "lucide-react";
@@ -18,7 +18,7 @@ function useAttachmentApproval(signals: GmailAttachmentSignals) {
   const cancel = useSet(signals.cancel$);
   const [operation, approve] = useLoadableSet(signals.approve$);
   const access = useLoadable(signals.access$);
-  const account = access.state === "hasData" ? access.data : null;
+  const account = useLastResolved(signals.access$);
   const busy = status === "busy" || operation.state === "loading";
   const submitted =
     status === "submitted" ||
@@ -51,6 +51,54 @@ function useAttachmentApproval(signals: GmailAttachmentSignals) {
   };
 }
 
+function GmailAttachmentNotice({
+  approval,
+}: {
+  approval: ReturnType<typeof useAttachmentApproval>;
+}) {
+  const { t } = useTranslation();
+  const { done, failed, connecting, unavailable } = approval;
+  const showConnection = !done && !failed && connecting;
+  return (
+    <div className="grid min-w-0 text-sm leading-5">
+      <p
+        className={cn(
+          "col-start-1 row-start-1 text-muted-foreground",
+          (failed || showConnection) && "invisible",
+        )}
+      >
+        {t(($) => {
+          return $.chat.gmailAttachment.review;
+        })}
+      </p>
+      {connecting && (
+        <p
+          className={cn(
+            "col-start-1 row-start-1 min-w-0 break-words text-muted-foreground",
+            !showConnection && "invisible",
+          )}
+        >
+          {t(
+            ($) => {
+              return $.chat.gmailAttachment.connect;
+            },
+            { email: connecting },
+          )}
+        </p>
+      )}
+      {failed && (
+        <p className="col-start-1 row-start-1 text-destructive" role="alert">
+          {t(($) => {
+            return unavailable
+              ? $.chat.gmailAttachment.unavailable
+              : $.chat.gmailAttachment.failed;
+          })}
+        </p>
+      )}
+    </div>
+  );
+}
+
 export function GmailAttachmentCard({
   signals,
 }: {
@@ -58,7 +106,7 @@ export function GmailAttachmentCard({
 }) {
   const { t } = useTranslation();
   const approval = useAttachmentApproval(signals);
-  const { busy, done, submitted, failed } = approval;
+  const { busy, done, submitted } = approval;
   return (
     <ChatCard className="flex w-full min-w-0 flex-col gap-3 p-4 text-left">
       <div className="flex items-center gap-3">
@@ -98,34 +146,7 @@ export function GmailAttachmentCard({
           );
         })}
       </ul>
-      <div className="grid text-sm leading-5">
-        <p
-          className={cn(
-            "col-start-1 row-start-1 break-words text-muted-foreground",
-            failed && "invisible",
-          )}
-        >
-          {!done && approval.connecting
-            ? t(
-                ($) => {
-                  return $.chat.gmailAttachment.connect;
-                },
-                { email: approval.connecting },
-              )
-            : t(($) => {
-                return $.chat.gmailAttachment.review;
-              })}
-        </p>
-        {failed && (
-          <p className="col-start-1 row-start-1 text-destructive" role="alert">
-            {t(($) => {
-              return approval.unavailable
-                ? $.chat.gmailAttachment.unavailable
-                : $.chat.gmailAttachment.failed;
-            })}
-          </p>
-        )}
-      </div>
+      <GmailAttachmentNotice approval={approval} />
       <div className="grid items-center">
         <div
           inert={done}
