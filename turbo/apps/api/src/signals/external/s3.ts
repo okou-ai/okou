@@ -1920,6 +1920,12 @@ async function verifyExistingAttachment(
   }
 }
 
+// Workers derives Content-Length from the body, ignoring the signed header.
+// The SDK's checksum stream can lose the source stream's known length.
+declare const FixedLengthStream: new (
+  size: number,
+) => TransformStream<Uint8Array, Uint8Array>;
+
 export const streamPrivateAttachment$ = command(
   async ({ get }, args: AttachmentTransfer, signal: AbortSignal) => {
     const { sourceBucket, sourceKey, destination } = args;
@@ -1958,13 +1964,18 @@ export const streamPrivateAttachment$ = command(
       closeS3Body(source.Body);
       throw new Error("Source attachment size mismatch");
     }
+    const body =
+      typeof FixedLengthStream !== "undefined" &&
+      source.Body instanceof ReadableStream
+        ? source.Body.pipeThrough(new FixedLengthStream(args.size))
+        : source.Body;
     // R2 validates the signed checksum before committing this single PUT.
     const written = await settle(
       writer.send(
         new PutObjectCommand({
           Bucket: destination.bucket,
           Key: destination.key,
-          Body: source.Body,
+          Body: body,
           ContentLength: args.size,
           ChecksumSHA256: Buffer.from(args.sha256, "hex").toString("base64"),
           IfNoneMatch: "*",
@@ -1978,8 +1989,8 @@ export const streamPrivateAttachment$ = command(
     );
     if (!written.ok) {
       // Fetch owns a locked request stream and cancels it on transport failure.
-      if (!("locked" in source.Body && source.Body.locked)) {
-        closeS3Body(source.Body);
+      if (!("locked" in body && body.locked)) {
+        closeS3Body(body);
       }
       if (!isS3PreconditionFailedError(written.error)) {
         throw written.error;
