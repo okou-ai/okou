@@ -18,7 +18,7 @@ internal fun ComposerInlineContent.insertWorkflow(
 ): ComposerTextEdit {
     val range = token?.range ?: TextRange(selection.max)
     val separator =
-        if (token == null && text.getOrNull(range.min - 1)?.isWhitespace() == false) " " else ""
+        if (token == null && range.min > 0 && plainWhitespaceAt(range.min - 1) == null) " " else ""
     return insertToken(range, "$separator/$name")
 }
 
@@ -27,13 +27,16 @@ internal fun ComposerInlineContent.insertMention(
     target: ComposerMentionTarget,
 ): ComposerTextEdit = insertToken(token.range, target.displayToken(), target)
 
+private fun ComposerInlineContent.plainWhitespaceAt(index: Int) =
+    text.getOrNull(index)?.takeIf { it.isWhitespace() && !mentions.overlaps(index, index + 1) }
+
 private fun ComposerInlineContent.insertToken(
     range: TextRange,
     token: String,
     target: ComposerMentionTarget? = null,
 ): ComposerTextEdit {
-    val next = text.getOrNull(range.max)
-    val replacement = if (next?.isWhitespace() == true) token else "$token "
+    val next = plainWhitespaceAt(range.max)
+    val replacement = if (next == null) "$token " else token
     val edited = replaceRange(range.min, range.max, replacement)
     val content =
         if (target == null) edited

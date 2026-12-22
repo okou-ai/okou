@@ -14,23 +14,40 @@ internal fun TextFieldState.activeMentionToken(
     mentions: List<ComposerInlineMention>,
 ): MentionToken? = activeMentionToken(text, selection, mentions)
 
+/** Both suggestion menus match only the plain text around the caret. */
+internal fun plainQueryRange(
+    text: CharSequence,
+    selection: TextRange,
+    mentions: List<ComposerInlineMention>,
+): TextRange? {
+    if (!selection.collapsed) return null
+    val caret = selection.start
+    val previous = mentions.indexOfLast { it.start < caret }
+    val start = mentions.getOrNull(previous)?.end ?: 0
+    if (caret <= start) return null
+    // Refreshed bindings can arrive before the editor adopts the new text.
+    val end = mentions.getOrNull(previous + 1)?.start ?: text.length
+    return TextRange(start, minOf(end, text.length))
+}
+
+internal fun TextRange.hasQueryTrigger(text: CharSequence, offset: Int, trigger: Char) =
+    offset >= start &&
+        text[offset] == trigger &&
+        (offset == 0 || offset > start && text[offset - 1].isWhitespace())
+
 internal fun activeMentionToken(
     text: CharSequence,
     selection: TextRange,
     mentions: List<ComposerInlineMention>,
 ): MentionToken? {
-    if (!selection.collapsed) return null
+    val plain = plainQueryRange(text, selection, mentions) ?: return null
     val caret = selection.start
-    val previous = mentions.lastOrNull { it.start < caret }
-    if (previous != null && caret <= previous.end) return null
-    val floor = previous?.end ?: 0
     var start = caret
-    while (start > floor && !text[start - 1].isWhitespace() && text[start - 1] != '@') start--
+    while (start > plain.start && !text[start - 1].isWhitespace() && text[start - 1] != '@') start--
     val at = start - 1
-    if (at < floor || text[at] != '@' || at > 0 && !text[at - 1].isWhitespace()) return null
-    val limit = mentions.firstOrNull { it.start >= caret }?.start ?: text.length
+    if (!plain.hasQueryTrigger(text, at, '@')) return null
     var end = caret
-    while (end < limit && !text[end].isWhitespace() && text[end] != '@') end++
+    while (end < plain.end && !text[end].isWhitespace() && text[end] != '@') end++
     return MentionToken(TextRange(at, end), text.subSequence(start, caret).toString())
 }
 

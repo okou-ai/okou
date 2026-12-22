@@ -12,30 +12,30 @@ private val fuzzyParts = Regex("[0-9]+|[^0-9]")
 
 internal fun TextFieldState.activeWorkflowToken(
     mentions: List<ComposerInlineMention>,
-): WorkflowToken? =
-    activeWorkflowToken(text, selection)?.takeUnless {
-        mentions.overlaps(it.range.min, it.range.max)
-    }
+): WorkflowToken? = activeWorkflowToken(text, selection, mentions)
 
-internal fun activeWorkflowToken(text: CharSequence, selection: TextRange): WorkflowToken? {
-    if (!selection.collapsed) return null
+internal fun activeWorkflowToken(
+    text: CharSequence,
+    selection: TextRange,
+    mentions: List<ComposerInlineMention> = emptyList(),
+): WorkflowToken? {
+    val plain = plainQueryRange(text, selection, mentions) ?: return null
     val cursor = selection.start
     var start = cursor
-    while (start > 0) {
+    while (start > plain.start) {
         val codePoint = Character.codePointBefore(text, start)
         if (!codePoint.isWorkflowCharacter()) break
         start -= Character.charCount(codePoint)
     }
     val slash = start - 1
-    if (text.getOrNull(slash) != '/' || slash > 0 && !text[slash - 1].isWhitespace()) return null
+    if (!plain.hasQueryTrigger(text, slash, '/')) return null
     var end = cursor
-    while (end < text.length) {
+    while (end < plain.end) {
         val codePoint = Character.codePointAt(text, end)
         if (!codePoint.isWorkflowCharacter()) break
         end += Character.charCount(codePoint)
     }
-    val after = text.getOrNull(end)
-    if (after == '/' || after == '.') return null
+    if (end < plain.end && (text[end] == '/' || text[end] == '.')) return null
     return WorkflowToken(TextRange(slash, end), text.subSequence(start, cursor).toString())
 }
 

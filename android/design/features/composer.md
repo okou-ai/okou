@@ -143,7 +143,10 @@ Restore references in place in the message and in each quote note. Show
 artifacts and templates by their saved title, workspace files and folders as
 `@path`, and skills as `/name`. Use the [inline mention](#at-sign-mention-suggestions)
 highlight, selection and deletion behavior. A bound skill does not open workflow
-suggestions. When inserting a workflow command or follow-up, only matching
+suggestions. A `/` or `@` query immediately before a reference stops at the
+reference. Choosing a suggestion inserts a space before the reference and
+leaves the caret there, even if the saved title starts with a space.
+When inserting a workflow command or follow-up, only matching
 plain text counts as already inserted. Keep any same-label reference intact.
 Typing the same label as ordinary text does not select a resource. If a
 refresh binds that text to a reference without changing the visible text,
@@ -373,8 +376,9 @@ hides inline Stop optimistically (`Couldn’t stop the task.` on failure).
   Bind text in the focused note to a same-label skill on the other device,
   then continue typing without refocusing or breaking the reference. Repeat
   with the full-screen picker open in a short window, including an `@` path.
-  Edit around same-title references, remove one in a quote note, and verify
-  the remaining selections after concurrent attachment removal, reopening,
-  and sending a reference alone.
+  Complete a slash command directly before an artifact and continue typing
+  without changing the artifact. Edit around same-title references, remove
+  one in a quote note, and verify the remaining selections after concurrent
+  attachment removal, reopening, and sending a reference alone.
 - Verify paste/drop/camera/picker attachment staging, skip-failed confirmation,
   pending bubble retry/reconciliation, and Queue skip / Stop error recovery.

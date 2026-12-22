@@ -218,6 +218,57 @@ internal class ComposerMentionMatchingTest {
     }
 
     @Test
+    fun aWorkflowQueryStopsAtTheNextReferenceEvenWhenItLooksLikePartOfTheCommandOrPath() {
+        for (title in listOf("Report", "报告", ".txt", "/review")) {
+            val text = "/draft$title"
+            val artifact = ComposerMentionTarget.Artifact(CHAT_PROJECT, title)
+            val span = ComposerInlineMention(6, text.length, artifact)
+            val field = TextFieldState(text, TextRange(3))
+            val token = checkNotNull(field.activeWorkflowToken(listOf(span)))
+            assertEquals(WorkflowToken(TextRange(0, 6), "dr"), token)
+            val edit =
+                ComposerInlineContent(text, listOf(span))
+                    .insertWorkflow(field.selection, "run", token)
+            assertEquals("/run $title", edit.content.text)
+            assertEquals(TextRange(5), edit.selection)
+            assertEquals(listOf(span.shiftedBy(-1)), edit.content.mentions)
+        }
+    }
+
+    @Test
+    fun completingAMentionKeepsTheCaretOutsideWhitespaceInAnArtifactTitle() {
+        val artifact = ComposerMentionTarget.Artifact(CHAT_PROJECT, " Budget")
+        val text = "@re Budget"
+        val span = ComposerInlineMention(3, text.length, artifact)
+        val content = ComposerInlineContent(text, listOf(span))
+        val token = checkNotNull(activeMentionToken(text, TextRange(3), content.mentions))
+        val edit = content.insertMention(token, project)
+        assertEquals("@Research  Budget", edit.content.text)
+        assertEquals(TextRange(10), edit.selection)
+        assertEquals(
+            listOf(project.messagePart(), textDraftPart(" "), artifact.messagePart()),
+            edit.content.parts(),
+        )
+    }
+
+    @Test
+    fun choosingAWorkflowBetweenTwoReferencesAddsItsOwnSpaces() {
+        val left = ComposerMentionTarget.Artifact(CHAT_PERSONAL, "Left ")
+        val right = ComposerMentionTarget.Artifact(CHAT_PROJECT, " Right")
+        val content =
+            ComposerInlineContent(
+                "Left  Right",
+                listOf(ComposerInlineMention(0, 5, left), ComposerInlineMention(5, 11, right)),
+            )
+        val edit = content.insertWorkflow(TextRange(5), "run", null)
+        assertEquals(TextRange(11), edit.selection)
+        assertEquals(
+            listOf(left.messagePart(), textDraftPart(" /run "), right.messagePart()),
+            edit.content.parts(),
+        )
+    }
+
+    @Test
     fun insertsTheWholeCommandAndKeepsTheTailAndWhitespace() {
         val draftText = "run /drftp now"
         val draftSelection = TextRange(7)
