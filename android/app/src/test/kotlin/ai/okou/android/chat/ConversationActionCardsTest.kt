@@ -499,8 +499,7 @@ class ConversationActionCardsTest {
         runCardsWithFixture(::ConnectorApiFixture) { fixture, harness ->
             val sharedConnector = harness.connectorModel("shared", fixture)
             val directory = harness.connectorModel("directory", fixture)
-            val overlay =
-                ConversationConnectorAuthorization(sharedConnector, ConversationCardOverlaySlot())
+            val overlay = harness.connectorAuthorization(sharedConnector)
             val connectorModel = harness.connectorAuthStore(fixture, overlay)
             val draft = reconnectDraft()
             val mailModel = harness.mailModel(draft, overlay)
@@ -558,8 +557,7 @@ class ConversationActionCardsTest {
     fun hiddenNonDismissibleMailReconnectBlocksConnectorCardUntilReleased() =
         runCardsWithFixture(::ConnectorApiFixture) { fixture, harness ->
             val sharedConnector = harness.connectorModel("shared", fixture)
-            val overlay =
-                ConversationConnectorAuthorization(sharedConnector, ConversationCardOverlaySlot())
+            val overlay = harness.connectorAuthorization(sharedConnector)
             val connectorModel = harness.connectorAuthStore(fixture, overlay)
             val draft = reconnectDraft()
             val mailModel = harness.mailModel(draft, overlay)
@@ -612,7 +610,7 @@ class ConversationActionCardsTest {
         runCardsWithFixture(::ConnectorApiFixture) { fixture, harness ->
             val auth = harness.connectorModel("auth", fixture)
             val history = MutableStateFlow(ConversationUiState())
-            val overlay = ConversationConnectorAuthorization(auth, ConversationCardOverlaySlot())
+            val overlay = harness.connectorAuthorization(auth)
             val model = harness.connectorAuthStore(fixture, overlay, history = history)
             val cardA = "30000000-0000-4000-8000-000000000031"
             val cardB = "30000000-0000-4000-8000-000000000032"
@@ -829,7 +827,7 @@ class ConversationActionCardsTest {
         fixture.accountsReplyGate = verifyGate
         try {
             checkAuthorization()
-            uiState.first { it.action?.canDismissConversationPanel == false }
+            uiState.first { it.action?.busy == true }
             duringVerification()
             fixture.authorizeGmail()
         } finally {
@@ -950,13 +948,18 @@ class ConversationActionCardsTest {
                 ),
             )
 
+        private val connectorOverlays = ConversationCardOverlaySlot()
+
+        fun connectorAuthorization(connector: ConnectorModel) =
+            ConversationConnectorAuthorization(connector, connectorOverlays)
+
         fun connectorAuthStore(
             fixture: ConnectorApiFixture,
             overlay: ConversationConnectorAuthorization,
             history: MutableStateFlow<ConversationUiState>? = null,
         ): ConnectorAuthorizationCardStore =
             checkNotNull(
-                cards(key = "connector", overlays = overlay.overlays) { scope ->
+                cards(key = "connector", overlays = connectorOverlays) { scope ->
                         ConversationActionCardStores(
                             connectors =
                                 ConnectorCardStores(
@@ -979,7 +982,7 @@ class ConversationActionCardsTest {
         ): MailDraftModel {
             val switches = switches()
             return checkNotNull(
-                cards(key = "mail", overlays = overlay.overlays) { scope ->
+                cards(key = "mail", overlays = connectorOverlays) { scope ->
                         ConversationActionCardStores(
                             mailDrafts =
                                 mailDraftModel(
