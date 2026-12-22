@@ -156,13 +156,17 @@ const purchasePromotionSchema = object({
   months: number().int().positive().nullable(),
 });
 
+const purchaseDiscountFields = {
+  promotionCodesEnabled: literal(true).optional(),
+  promotion: purchasePromotionSchema.optional(),
+  appliedDiscounts: array(appliedDiscountSchema).optional(),
+  subtotalCents: number().int().optional(),
+};
+
 const usagePackPurchasePreviewResponseSchema =
   subscriptionPurchasePreviewBaseSchema.extend({
     purchaseType: literal("usage_pack"),
-    promotionCodesEnabled: literal(true).optional(),
-    promotion: purchasePromotionSchema.optional(),
-    appliedDiscounts: array(appliedDiscountSchema).optional(),
-    subtotalCents: number().int().optional(),
+    ...purchaseDiscountFields,
   });
 
 const billingPurchaseConfirmResponseSchema = discriminatedUnion("status", [
@@ -541,6 +545,7 @@ const concurrencySubscriptionRestoreResponseSchema = object({
 const creditCheckoutRequestSchema = object({
   credits: number().int().min(1000).max(10_000_000),
   customAmount: boolean().optional(),
+  promotionCode: string().trim().min(1).max(100).optional(),
   previewExistingBilling: boolean().optional(),
   supportsInAppPreview: boolean().optional(),
   successUrl: stripeRedirectUrlSchema,
@@ -575,6 +580,7 @@ const portalRequestSchema = object({
 
 const creditPurchasePreviewResponseSchema = object({
   status: literal("preview"),
+  ...purchaseDiscountFields,
   credits: number().int().positive(),
   amountCents: number().int().nonnegative(),
   currency: string().length(3),

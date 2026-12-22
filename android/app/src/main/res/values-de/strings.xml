@@ -84,6 +84,7 @@
     <string name="elicitation_decline_answer">Antwort verweigern</string>
     <string name="elicitation_cancel_request">Anfrage abbrechen</string>
     <string name="elicitation_submit">Absenden</string>
+    <string name="elicitation_skip_all">Alle überspringen</string>
     <string name="elicitation_submitted">Antwort gesendet</string>
     <string name="elicitation_select">Option auswählen</string>
     <string name="elicitation_write_failed">Ihre Antwort konnte nicht gesendet werden. Bitte versuchen Sie es erneut.</string>

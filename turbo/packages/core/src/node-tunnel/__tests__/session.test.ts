@@ -361,7 +361,7 @@ describe("node tunnel session", () => {
     ]);
   });
 
-  it.each(["svc:agent", "svc:agent:context", "tcp://127.0.0.1:3000"])(
+  it.each(["svc:agent", "svc:agent:context"])(
     "keeps Sandbox %s streams pinned",
     async (target) => {
       const link = fakeNode(

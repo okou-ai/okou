@@ -85,6 +85,7 @@
     <string name="elicitation_decline_answer">Rifiuta di rispondere</string>
     <string name="elicitation_cancel_request">Annulla richiesta</string>
     <string name="elicitation_submit">Invia</string>
+    <string name="elicitation_skip_all">Salta tutto</string>
     <string name="elicitation_submitted">Risposta inviata</string>
     <string name="elicitation_select">Seleziona un\'opzione</string>
     <string name="elicitation_write_failed">Impossibile inviare la risposta. Riprova.</string>

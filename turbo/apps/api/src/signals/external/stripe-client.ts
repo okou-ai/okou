@@ -559,7 +559,7 @@ export interface StripeInvoicesApi {
       automatic_tax?: StripeInvoiceAutomaticTaxParam;
       default_payment_method?: string;
       default_source?: string;
-      discounts?: "" | { readonly coupon: string }[];
+      discounts?: "" | StripeSchedulePhaseDiscountParam[];
       metadata?: StripeMetadataParam;
     },
     options?: StripeRequestOptions,

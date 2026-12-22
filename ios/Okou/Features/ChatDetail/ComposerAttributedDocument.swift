@@ -32,7 +32,7 @@ enum ComposerAttributedDocument {
   }
 
   static func isInline(_ part: MessageJSON) -> Bool {
-    ["text", "chat_thread", "template"].contains(part["type"]?.string ?? "")
+    ChatDraftDocument.isInline(part)
   }
 
   static func attributed(
@@ -136,6 +136,7 @@ enum ComposerAttributedDocument {
         .replacingOccurrences(of: "[", with: "\\[").replacingOccurrences(of: "]", with: "\\]")
       switch part["type"]?.string {
       case "chat_thread": return "[\(escaped)](/chats/\(part["threadId"]?.string ?? ""))"
+      case "remote_device": return "@" + name
       case "text": return part["text"]?.string ?? ""
       default: return name
       }
@@ -172,11 +173,14 @@ final class ComposerReferenceAttachment: NSTextAttachment {
 
   var referenceFont = ComposerAttributedDocument.font
   var title: String {
-    part["nameSnapshot"]?.string ?? part["titleSnapshot"]?.string ?? ""
+    let name = part["nameSnapshot"]?.string ?? part["titleSnapshot"]?.string ?? ""
+    guard case .array(let profiles) = part["chromeProfiles"] else { return name }
+    return ([name] + profiles.compactMap { $0["name"]?.string }).joined(separator: " · ")
   }
   var symbol: String {
     switch part["type"]?.string {
     case "chat_thread": "message-circle"
+    case "remote_device": "monitor"
     default: "file"
     }
   }
@@ -189,6 +193,9 @@ final class ComposerReferenceAttachment: NSTextAttachment {
 
   override var accessibilityLabel: String? {
     get {
+      if part["type"]?.string == "remote_device" {
+        return String(localized: "Computer: \(title)", table: "Computers")
+      }
       let kind = part["type"]?.string == "chat_thread" ? "Chat" : "Template"
       return kind + ": " + title
     }

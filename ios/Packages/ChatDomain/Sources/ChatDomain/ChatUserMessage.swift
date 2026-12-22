@@ -26,7 +26,7 @@ public struct ChatUserMessage: Decodable, Equatable, Sendable {
   public var bodyParts: [Part] {
     let visible = parts.filter {
       !$0.isForwardedChat
-        && ["text", "chat_thread", "project", "artifact", "template", "feedback"].contains($0.type)
+        && (Part.noteTypes.contains($0.type) || $0.type == "feedback")
     }
     if annotation?.type == "automation",
       visible.map(\.displayText).joined()
@@ -106,6 +106,7 @@ public struct ChatUserMessage: Decodable, Equatable, Sendable {
     public let href: String?
     public let clientName: String?
     public let threadId: String?
+    public let deviceId: String?
     public let projectId: String?
     public let artifactId: String?
     public var isForwardedChat: Bool { type == "chat_thread" && runId != nil }
@@ -136,14 +137,15 @@ public struct ChatUserMessage: Decodable, Equatable, Sendable {
 
     private enum CodingKeys: String, CodingKey {
       case type, text, clips, titleSnapshot, nameSnapshot, fileId, contentType, filenameSnapshot
-      case workflowName, kind, href, clientName, threadId, projectId, artifactId, runId, workflowId
+      case workflowName, kind, href, clientName, threadId, deviceId, projectId, artifactId, runId,
+        workflowId
       case automationBrief, eventId, range, quote, source, selectedModel, serviceTier,
         annotatedFileId
       case storedNote = "note"
     }
 
     fileprivate static let noteTypes: Set<String> = [
-      "text", "chat_thread", "project", "artifact", "template"
+      "text", "chat_thread", "project", "artifact", "template", "remote_device"
     ]
     fileprivate static let messageTypes = noteTypes.union([
       "additional_info", "automation", "feedback", "file", "voice", "model", "source"
@@ -182,7 +184,8 @@ public struct ChatUserMessage: Decodable, Equatable, Sendable {
       nameSnapshot: String? = nil, fileId: String? = nil, contentType: String? = nil,
       filenameSnapshot: String? = nil, workflowName: String? = nil,
       kind: String? = nil, href: String? = nil, clientName: String? = nil,
-      threadId: String? = nil, projectId: String? = nil, artifactId: String? = nil,
+      threadId: String? = nil, deviceId: String? = nil, projectId: String? = nil,
+      artifactId: String? = nil,
       runId: String? = nil,
       workflowId: String? = nil, automationBrief: String? = nil,
       quote: String? = nil, note: [Part]? = nil, source: FeedbackSource? = nil,
@@ -202,6 +205,7 @@ public struct ChatUserMessage: Decodable, Equatable, Sendable {
       self.href = href
       self.clientName = clientName
       self.threadId = threadId
+      self.deviceId = deviceId
       self.projectId = projectId
       self.artifactId = artifactId
       self.runId = runId
@@ -222,6 +226,7 @@ public struct ChatUserMessage: Decodable, Equatable, Sendable {
       case "text": text ?? ""
       case "chat_thread", "artifact", "template": titleSnapshot ?? ""
       case "project": nameSnapshot ?? ""
+      case "remote_device": "@" + (nameSnapshot ?? "")
       case "feedback": "\n" + (quote ?? "") + "\n" + (note ?? []).map(\.displayText).joined() + "\n"
       default: ""
       }
@@ -246,6 +251,7 @@ public struct ChatUserMessage: Decodable, Equatable, Sendable {
       case "text": valid = present(text)
       case "chat_thread":
         valid = present(titleSnapshot) && identity(threadId) && (runId == nil || identity(runId))
+      case "remote_device": valid = present(nameSnapshot) && identity(deviceId)
       case "project": valid = present(nameSnapshot) && identity(projectId)
       case "artifact": valid = present(titleSnapshot) && Self.isArtifactIdentity(artifactId)
       case "template": valid = present(titleSnapshot)

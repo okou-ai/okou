@@ -508,7 +508,7 @@ export async function performCatalog(ctx, op, a) {
         ctx.check();
         await new Promise((resolve) => setTimeout(resolve, 100));
         tab = await chrome.tabs.get(tab.id);
-        check(tab && !tab.active, "Tab taken over. Check it manually.");
+        check(tab, "Tab closed. Check the new tab before continuing.");
       }
       const frame = await chrome.webNavigation.getFrame({
         tabId: tab.id,
