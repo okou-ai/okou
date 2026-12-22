@@ -114,10 +114,12 @@ const interactiveStream = object({
 
 const pairingKeySchema = string().regex(/^[A-Za-z0-9_-]{43}$/);
 
-/** Canonical, exact targets only. A TCP wildcard is never a sandbox grant. */
+// Exact TCP targets remain available through the installed CLI and Runner
+// drain and rollback window (#58366).
 const sandboxTargetSchema = union([
   literal("svc:agent:context"),
   literal("svc:agent"),
+  literal("svc:network"),
   string()
     .regex(/^tcp:\/\/127\.0\.0\.1:[1-9][0-9]{0,4}$/)
     .refine((target) => {
@@ -131,7 +133,7 @@ export const threadNodeRegistrationSchema = object({
   irohTransport: irohHostTransportSchema,
 }).strict();
 
-// A Thread dial names one exact target. It cannot carry device operations,
+// A Thread dial names one service. It cannot carry device operations,
 // a caller-selected Run, a bridge challenge or a replacement endpoint.
 export const threadNodeConnectSchema = object({
   threadId: uuid(),
@@ -266,6 +268,14 @@ export const threadNodeContract = initContract().router({
     responses: { 200: threadNodeRegistrationResponseSchema, ...threadErrors },
     summary: "Register the current Run's endpoint for its Thread",
   },
+  state: {
+    method: "POST",
+    path: "/api/node-tunnel/v3/state",
+    headers: authHeadersSchema,
+    body: threadNodeRegistrationSchema,
+    responses: { 200: threadNodeRegistrationResponseSchema, ...threadErrors },
+    summary: "Refresh this Run's registered endpoint and relay credentials",
+  },
   unregister: {
     method: "POST",
     path: "/api/node-tunnel/v3/unregister",
@@ -287,6 +297,6 @@ export const threadNodeContract = initContract().router({
     query: object({ service: literal("sandbox") }).strict(),
     body: threadNodeConnectSchema,
     responses: { 200: threadNodeConnectResponseSchema, ...threadErrors },
-    summary: "Authorize one exact target on a Thread's current Run",
+    summary: "Authorize one service on a Thread's current Run",
   },
 });

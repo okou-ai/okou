@@ -73,7 +73,8 @@ pub struct BridgeGrant {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TicketClaims {
-    pub thread: Option<ThreadBinding>,
+    pub run_id: Option<uuid::Uuid>,
+    pub epoch: Option<uuid::Uuid>,
     pub service: Option<Service>,
     pub owner: bool,
     pub sub: String,
@@ -133,12 +134,6 @@ impl TicketError {
             Self::WrongAudience => "wrong_audience",
         }
     }
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ThreadBinding {
-    pub run_id: uuid::Uuid,
-    pub epoch: uuid::Uuid,
 }
 
 #[derive(Debug, Deserialize)]
@@ -270,25 +265,26 @@ fn check_claims(payload: Payload, node_id: &str, now: u64) -> Result<TicketClaim
     if payload.link.is_some() || payload.jti.is_empty() {
         return Err(TicketError::Invalid);
     }
-    let thread = match (payload.run_id, payload.epoch) {
-        (None, None) => None,
-        (Some(run_id), Some(epoch))
-            if payload.operations.is_none()
-                && payload.bridge.is_none()
-                && payload.access_version.is_none()
-                && payload.access_exp.is_none()
-                && payload
-                    .iat
-                    .is_some_and(|start| start < payload.exp && payload.exp - start <= 60) =>
-        {
-            Some(ThreadBinding { run_id, epoch })
-        }
-        _ => return Err(TicketError::Invalid),
-    };
+    // Exact Thread grants retain the publication fence during the client rollout.
+    // Network grants bind the Run instead and resolve a publisher per stream.
+    if payload.epoch.is_some() != (payload.run_id.is_some() && payload.operations.is_none()) {
+        return Err(TicketError::Invalid);
+    }
+    if payload.run_id.is_some()
+        && (payload.owner
+            || payload.bridge.is_some()
+            || payload.access_version.is_some()
+            || payload.access_exp.is_some()
+            || !payload
+                .iat
+                .is_some_and(|start| start < payload.exp && payload.exp - start <= 60))
+    {
+        return Err(TicketError::Invalid);
+    }
     let (service, scope) = match (payload.scope.as_slice(), payload.operations) {
         ([name], Some(operations)) if !operations.is_empty() => {
             let group = match name.as_str() {
-                "svc:control" => Service::Control,
+                "svc:control" if payload.run_id.is_none() => Service::Control,
                 "svc:network" if !payload.owner => Service::Network,
                 _ => return Err(TicketError::Invalid),
             };
@@ -308,7 +304,7 @@ fn check_claims(payload: Payload, node_id: &str, now: u64) -> Result<TicketClaim
         }
         ([target], None)
             if !payload.owner
-                && thread.is_some()
+                && payload.run_id.is_some()
                 && (target == "svc:agent"
                     || target == "svc:agent:context"
                     || super::sandbox::published_port(target).is_some()) =>
@@ -318,7 +314,8 @@ fn check_claims(payload: Payload, node_id: &str, now: u64) -> Result<TicketClaim
         _ => return Err(TicketError::Invalid),
     };
     Ok(TicketClaims {
-        thread,
+        run_id: payload.run_id,
+        epoch: payload.epoch,
         service,
         owner: payload.owner,
         sub: payload.sub,

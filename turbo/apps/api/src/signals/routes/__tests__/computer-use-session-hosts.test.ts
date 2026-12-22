@@ -16,7 +16,10 @@ import { publicChatActor } from "./helpers/public-chat-actor";
 import { TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE } from "../../../__tests__/test-timeouts";
 import { generateKeyPairSync, randomUUID, sign } from "node:crypto";
 
-import { computerUseSessionHostsContract } from "@okouai/api-contracts/contracts/computer-use";
+import {
+  computerUseSessionHostsContract,
+  deviceNodeContract,
+} from "@okouai/api-contracts/contracts/computer-use";
 import { authContract } from "@okouai/api-contracts/contracts/auth";
 import { chatThreadsContract } from "@okouai/api-contracts/contracts/chat-threads";
 import { computerUseAccessChangedEvent } from "@okouai/api-contracts/contracts/realtime";
@@ -753,6 +756,85 @@ describe("Native Computer Use session authentication", () => {
       oauthHeaders,
     };
   }
+
+  it("uses one host generation across v3 and installed Desktop routes", async () => {
+    const desktop = createBddApi(context).user();
+    signInDesktop(desktop);
+    const v3 = setupApp({ context, routes: nodeTunnelRoutes })(
+      deviceNodeContract,
+    );
+    const headers = sessionHeaders;
+    const body = runtimeBody();
+    const first = await accept(v3.register({ headers, body }), [200]);
+    const { hostId, connectionGeneration } = first.body;
+    expect(first.body.rendezvous).toBeFalsy();
+    await accept(
+      sessionHosts().state({
+        headers,
+        params: { hostId },
+        body: { ...body, connectionGeneration },
+      }),
+      [200],
+    );
+    const next = await accept(
+      sessionHosts().register({ headers, body }),
+      [200],
+    );
+    expect(next.body.hostId).toBe(hostId);
+    await accept(
+      v3.unregister({ headers, body: { hostId, connectionGeneration } }),
+      [409],
+    );
+    await accept(
+      v3.state({
+        headers,
+        body: {
+          ...body,
+          hostId,
+          connectionGeneration: next.body.connectionGeneration,
+        },
+      }),
+      [200],
+    );
+  });
+
+  it("binds v3 presence, state and withdrawal to the enrolled Node", async () => {
+    const { owner, oauthHeaders } = standaloneOwner();
+    const v3 = setupApp({ context, routes: nodeTunnelRoutes })(
+      deviceNodeContract,
+    );
+    const body = runtimeBody({ appVersion: supportedNodeVersion });
+    const enrolled = await accept(
+      sessionHosts().enroll({ headers: oauthHeaders, body }),
+      [200],
+    );
+    const headers = { authorization: "Bearer " + enrolled.body.hostCredential };
+    const started = await accept(v3.register({ headers, body }), [200]);
+    const { hostId, connectionGeneration, v3Channel } = started.body;
+    const grant = { hostId, connectionGeneration };
+    await accept(
+      v3.state({ headers, body: { ...body, ...grant, hostId: randomUUID() } }),
+      [403],
+    );
+    await accept(v3.state({ headers, body: { ...body, ...grant } }), [200]);
+    context.mocks.ably.createTokenRequest.mockResolvedValueOnce({
+      keyName: "test.key",
+      timestamp: nowDate().getTime(),
+      capability: "{}",
+      clientId: owner.userId,
+      nonce: randomUUID(),
+      mac: randomUUID(),
+    });
+    await accept(v3.realtimeToken({ headers, body: grant }), [200]);
+    expect(context.mocks.ably.createTokenRequest).toHaveBeenCalledWith(
+      expect.objectContaining({
+        capability: { [v3Channel]: ["subscribe", "presence"] },
+        clientId: owner.userId,
+      }),
+    );
+    await accept(v3.unregister({ headers, body: grant }), [200]);
+    await accept(v3.realtimeToken({ headers, body: grant }), [409]);
+  });
 
   it("shares the free computer limit across Desktop and Node and releases it on revocation", async () => {
     const { owner, oauthHeaders } = standaloneOwner();

@@ -46,22 +46,21 @@ fn validate_hello(
 /// Returns whether `claims` are authorized to run on `link`.
 pub fn link_accepts(link: &LinkKind, claims: &TicketClaims) -> bool {
     match link {
-        LinkKind::Sandbox(publication) => {
-            claims.service.is_none()
-                && claims
-                    .thread
-                    .as_ref()
-                    .is_some_and(|binding| binding.run_id == publication.run_id())
-                && claims.endpoint_id.is_some()
-                && claims.sub == publication.subject()
-                && publication.endpoint_id() == claims.endpoint_id.as_deref()
-                && matches!(
-                    claims.scope.as_slice(),
-                    [target] if publication.allows_target(target)
-                )
+        LinkKind::Sandbox {
+            run_id,
+            subject,
+            endpoint_id,
+            ..
+        } => {
+            matches!(claims.service, None | Some(Service::Network))
+                && claims.run_id == Some(*run_id)
+                && claims.sub == *subject
+                && claims.endpoint_id.as_deref() == Some(endpoint_id.as_str())
         }
         LinkKind::Iroh { endpoint_id, .. } => {
-            claims.service.is_some() && claims.endpoint_id.as_deref() == Some(endpoint_id.as_str())
+            claims.run_id.is_none()
+                && claims.service.is_some()
+                && claims.endpoint_id.as_deref() == Some(endpoint_id.as_str())
         }
     }
 }
@@ -240,7 +239,8 @@ mod tests {
 
     fn claims(owner: bool, sub: &str, scope: &[&str]) -> TicketClaims {
         TicketClaims {
-            thread: None,
+            run_id: None,
+            epoch: None,
             service: Some(Service::Control),
             owner,
             sub: sub.into(),
