@@ -780,6 +780,7 @@ internal fun WorkspaceConversationSubpageHost(
             Box(Modifier.fillMaxSize().imePadding()) {
                 ConversationFind(
                     visit,
+                    chatFormsEnabled = models.chatFormsEnabled,
                     history =
                         retainLivePageContent(
                             interactive,
@@ -976,6 +977,7 @@ internal fun ColumnScope.WorkspaceMainDetailHost(
             ConversationShareSheet(
                 pageReplyShare,
                 models.workspaceName,
+                chatFormsEnabled = models.chatFormsEnabled,
                 onDone = state.actions::finishShare,
             )
         }
@@ -1396,7 +1398,12 @@ private fun WorkspaceConversationBottomBar(
         if (sharing) {
             val visit = retainLivePageContent(pageShareVisit != null, pageShareVisit)
             if (visit != null) {
-                ConversationShareActions(visit, models.workspaceName, onDone = actions::finishShare)
+                ConversationShareActions(
+                    visit,
+                    models.workspaceName,
+                    chatFormsEnabled = models.chatFormsEnabled,
+                    onDone = actions::finishShare,
+                )
             }
         } else if (pageContext.hasComposer && composer != null && composerTarget != null) {
             val composerId = chatTarget?.id ?: composerTarget.key

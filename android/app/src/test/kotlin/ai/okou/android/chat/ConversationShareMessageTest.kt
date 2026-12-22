@@ -182,6 +182,32 @@ class ConversationShareMessageTest {
     }
 
     @Test
+    fun inlineOptionsInShareUseTheOriginalBlockSelectionWithoutCardControls() {
+        val json =
+            PlanOptionsJson.replace("Hidden detail", "[Hidden detail](/chats/$CHAT_PERSONAL)")
+        val reply =
+            shareMessage(
+                "reply",
+                HistoryRole.Assistant,
+                textBlock("Choose"),
+                textBlock("```okou-options\n$json\n```"),
+            )
+        val card = checkNotNull(parseOptionsFence(json, CHAT_PERSONAL, "reply/1", 0))
+        val text = OptionsText(CHAT_PERSONAL, mapOf(card.requestId to "two"))
+        compose.setContent {
+            OkouTheme(dark = false) { ConversationShareMessage(reply, optionsText = text) }
+        }
+        compose.onNodeWithText("Choose").assertIsDisplayed()
+        compose
+            .onNodeWithText("Plan\nLong\nHidden detail")
+            .assertIsDisplayed()
+            .assertHasNoClickAction()
+        compose.onNodeWithText("Brief", substring = true).assertDoesNotExist()
+        compose.onNodeWithText("confirm", substring = true).assertDoesNotExist()
+        compose.onNodeWithTag("options-action-card").assertDoesNotExist()
+    }
+
+    @Test
     fun assistantMultiBlockMessageRendersDistinctBlocksAttachmentsAndReferenceFallback() {
         val message =
             shareMessage(
