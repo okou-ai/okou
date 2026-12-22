@@ -90,6 +90,7 @@ import { validateBrowserOwnerDdlReplay } from "./test-browser-owner-ddl-replay";
 import { validateProactiveSchedulePreparation } from "./test-proactive-schedule-preparation";
 import { validateHostedDomainVerificationInvalidation } from "./test-hosted-domain-verification-invalidation";
 import { validateConnectionGrantRetention } from "./test-connection-grant-retention";
+import { validateTaskLinkRetirement } from "./test-task-link-retirement";
 import { validatePhoneUseRetirement } from "./test-phone-use-retirement";
 import {
   validateLegacyRemoteAuthRetirement,
@@ -2829,6 +2830,10 @@ async function main(): Promise<void> {
     await validatePhoneUseRetirement(
       dbUrl1,
       await migrationTimestamp("1789_retire_phone_use"),
+    );
+    await validateTaskLinkRetirement(
+      dbUrl1,
+      await migrationTimestamp("1824_retire_task_link_storage"),
     );
     await runMigrations(dbUrl1);
     console.log("   ✅ Migrations applied successfully\n");
