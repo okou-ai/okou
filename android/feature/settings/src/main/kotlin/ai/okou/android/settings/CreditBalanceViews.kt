@@ -351,7 +351,6 @@ private fun MemberCreditBalanceCard(
     onToggleExpanded: () -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
-    val reducedMotion = rememberReducedMotion()
     val purchasedColor = usagePackCategoryColor(UsagePackGrantType.PURCHASED, dark)
     val bonusColor = usagePackCategoryColor(UsagePackGrantType.BONUS, dark)
     val segments = buildList {
@@ -473,10 +472,7 @@ private fun MemberCreditBalanceCard(
                 Icon(
                     painterResource(UiR.drawable.okou_ic_expand_more),
                     contentDescription = null,
-                    modifier =
-                        Modifier.rotate(
-                            if (reducedMotion) (if (expanded) 180f else 0f) else chevronRotation,
-                        ),
+                    modifier = Modifier.rotate(chevronRotation),
                     tint = colors.onSurfaceVariant,
                 )
             }
