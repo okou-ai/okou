@@ -19,6 +19,7 @@ import {
 } from "./automation-disabled-feed-event.service";
 import { settleMorningBriefSchedulePreRunFailure$ } from "./legacy-morning-brief-settlement.service";
 import { calculateNextRun } from "./time-automation";
+import { advanceRecurringWorkflowSchedule$ } from "./workflow-automation-run-callback.service";
 import { scheduleFailurePauseValues } from "./workflow-schedule-failure-policy";
 import type {
   AutomationRow,
@@ -313,6 +314,20 @@ export const settleRejectedAutomationInput$ = command(
           automationId: target.automation.id,
           claimId: target.claimId,
           isCreditError: failure.isCreditError,
+        },
+        signal,
+      );
+    } else if (
+      target.automation.officialBlueprintKey === null &&
+      (target.automation.scheduleType === "cron" ||
+        target.automation.scheduleType === "loop")
+    ) {
+      await set(
+        advanceRecurringWorkflowSchedule$,
+        {
+          automation: target.automation,
+          scheduleEventId: args.queueEventId,
+          outcome: failure.isCreditError ? "skipped" : "failed",
         },
         signal,
       );
