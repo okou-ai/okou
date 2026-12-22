@@ -193,8 +193,8 @@ call `waitUntil` itself, and merge errors with `AggregateError`. That inverts
 ownership: the module ends up scheduling work for every integration, and the
 order is hidden in the module.
 
-The module exposes commands. Each entry writes the sequence linearly inside its
-own `waitUntil`:
+The module exposes commands. The entry point awaits them in order and passes
+its signal through the sequence.
 
 ```ts
 const picked = await settle(
@@ -206,10 +206,24 @@ await publishChatThreadMessageCreatedSafely({ userId, orgId, threadId });
 const noticed = await settle(sendWaitNoticeIfNeeded(/* ... */));
 ```
 
-Work that is independent of the sequence keeps its own `waitUntil`. On the
-enqueue path, notifying a running run of pending input is one such task. When
-you move orchestration into entries, check every entry for these independent
-tasks.
+#### waitUntil lint
+
+`api/no-wait-until` rejects new `waitUntil` calls in production API code,
+including the shared helper and Worker runtime methods. Await work that belongs
+to the request. For work that must survive the response, persist an idempotent
+task in PostgreSQL (`api_tasks`) and let `ApiTaskWorkflow` drive bounded retries.
+Preserve ordering and check for independent work, such as notifying a running
+run of pending input. Do not detach promises or wrap `waitUntil` in a new helper.
+
+`turbo/wait-until-baseline.json` records each legacy call by file, enclosing
+function, task label and call tokens. Line numbers, whitespace and comments
+can change. When migrating a call, remove its entry in the same PR. Remove
+the file key when its last entry is gone. Never add, edit or reuse entries.
+
+From `turbo/`, run `pnpm lint:wait-until "$(git rev-parse origin/main)"`.
+CI checks the complete API against the baseline without inline suppressions
+and allows only deletions relative to the PR or merge group base. Keep the
+ESLint ban in place when the last exemption is removed.
 
 #### Run startup I/O
 

@@ -12,6 +12,8 @@ export const createRule = ESLintUtils.RuleCreator<RuleDocs>((name) => {
       return "https://github.com/okou-ai/okou/blob/main/docs/api/database.md#chat-thread-writes";
     case "no-db-transaction":
       return "https://github.com/okou-ai/okou/blob/main/docs/api/database.md#transaction-lint";
+    case "no-wait-until":
+      return "https://github.com/okou-ai/okou/blob/main/docs/api/api-ccstate.md#waituntil-lint";
     case "no-database-trigger":
       return "https://github.com/okou-ai/okou/blob/main/docs/api/database.md#database-triggers";
     case "no-test-vi-mocks":
