@@ -522,23 +522,29 @@ function clerkCoreScript(html) {
   return script;
 }
 
-function assertBootstrapWordmark(html) {
+function assertBootstrapMark(html) {
   assert.match(
     html,
-    /--app-skeleton-wordmark:\s*url\("\.\/scripts\/app-skeleton-assets\/wordmark-sprite\.webp\?inline"\)/u,
+    /--app-skeleton-mark:\s*url\("\.\/scripts\/app-skeleton-assets\/mark\.svg\?inline"\)/u,
   );
   assert.match(
     html,
-    /<div\b[^>]*class="app-bootstrap-skeleton__wordmark"[^>]*aria-hidden="true"[^>]*>/iu,
+    /--app-skeleton-mark-texture:\s*url\("\.\/scripts\/app-skeleton-assets\/mark-texture\.webp\?inline"\)/u,
+  );
+  assert.match(
+    html,
+    /<span\b[^>]*class="app-bootstrap-skeleton__mark"[^>]*aria-hidden="true"[^>]*>/iu,
   );
   assert.equal(
-    [...html.matchAll(/class="app-bootstrap-skeleton__letter"/gu)].length,
-    4,
+    [...html.matchAll(/class="app-bootstrap-skeleton__texture"/gu)].length,
+    1,
   );
   assert.equal(
-    [...html.matchAll(/class="app-bootstrap-skeleton__glyph"/gu)].length,
-    4,
+    [...html.matchAll(/class="app-bootstrap-skeleton__sweep"/gu)].length,
+    1,
   );
+  assert.doesNotMatch(html, /app-bootstrap-skeleton__letter/u);
+  assert.doesNotMatch(html, /wordmark-sprite/u);
   assert.doesNotMatch(html, /app-bootstrap-skeleton__avatar/u);
   assert.doesNotMatch(html, /assets\/avatar-svg\//u);
 }
@@ -956,7 +962,7 @@ assert.equal(
   }),
   false,
 );
-assertBootstrapWordmark(okouPage.html);
+assertBootstrapMark(okouPage.html);
 assert.equal(clerkCoreScript(okouPage.html), expectedClerkCoreScript);
 assert.equal(clerkBootstrap(okouPage.html), expectedClerkBootstrap);
 
