@@ -42,25 +42,9 @@ internal fun scheduleZone(id: String): ZoneId? =
 
 // Each frequency starts with its own defaults until the first confirmed value arrives.
 internal class ScheduleDraft(val baseline: ScheduleFields, input: ScheduleFields = baseline) {
-    val input: ScheduleFields
-
-    init {
-        // Returning to a picker row can produce a different ID (UTC -> Etc/UTC).
-        // Use the confirmed spelling on both local edits and incoming confirmations.
-        val aligned =
-            if (input.timezone != baseline.timezone && input.matchesZone(baseline))
-                input.copy(timezone = baseline.timezone)
-            else input
-        this.input =
-            if (aligned.frequency == RuleFrequency.Once && aligned.sameEditorInput(baseline))
-                baseline
-            else aligned
-    }
-
-    private fun ScheduleFields.matchesZone(other: ScheduleFields): Boolean {
-        val option = timezoneOptionId(scheduleZone(timezone)?.id ?: timezone) ?: return false
-        return option == timezoneOptionId(scheduleZone(other.timezone)?.id ?: other.timezone)
-    }
+    val input =
+        if (input.frequency == RuleFrequency.Once && input.sameEditorInput(baseline)) baseline
+        else input
 
     fun edit(next: ScheduleFields): ScheduleDraft {
         if (next.frequency != RuleFrequency.Once) return ScheduleDraft(baseline, next)
@@ -94,6 +78,20 @@ internal data class ScheduleFields(
     val valid
         get() = request != null && (once == null || once.instant?.isAfter(Instant.now()) == true)
 
+    private fun zoneOption() = timezoneOptionId(scheduleZone(timezone)?.id ?: timezone)
+
+    // Reselecting the same picker row can return another ID (UTC -> Etc/UTC).
+    private fun sameZone(other: ScheduleFields): Boolean {
+        if (timezone == other.timezone) return true
+        val option = zoneOption() ?: return false
+        return option == other.zoneOption()
+    }
+
+    fun withConfirmedZone(confirmed: ScheduleFields): ScheduleFields =
+        if (timezone != confirmed.timezone && sameZone(confirmed))
+            copy(timezone = confirmed.timezone)
+        else this
+
     // A preset may generate a different spelling from the cron stored by the service.
     // Custom cron can submit either spelling without changing the confirmed schedule.
     fun matchesDraft(draft: ScheduleFields): Boolean =
@@ -116,7 +114,7 @@ internal data class ScheduleFields(
                 RuleFrequency.Once ->
                     date == other.date &&
                         time == other.time &&
-                        timezone == other.timezone &&
+                        sameZone(other) &&
                         (once?.offsets?.size == 1 || offset == other.offset)
                 else -> sameSchedule(other)
             }
@@ -128,7 +126,7 @@ internal data class ScheduleFields(
         next: ScheduleFields,
         composing: Boolean,
     ): ScheduleFields {
-        val zone = if (timezone == before.timezone) next.timezone else timezone
+        val zone = if (sameZone(before)) next.timezone else timezone
         return when (frequency) {
             RuleFrequency.Interval -> if (!composing && sameEditorInput(before)) next else this
             RuleFrequency.Once -> if (sameEditorInput(before)) next else this

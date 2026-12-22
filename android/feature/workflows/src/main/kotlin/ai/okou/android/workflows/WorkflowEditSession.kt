@@ -157,7 +157,14 @@ internal sealed class WorkflowEditSession {
                     when (fields.trigger) {
                         EditableTrigger.Schedule ->
                             fields.copy(
-                                schedule = schedules.getValue(frequency).input.withEditorText(),
+                                // The submitted zone belongs to the rule, even when the selected
+                                // frequency started with a different zone.
+                                schedule =
+                                    schedules
+                                        .getValue(frequency)
+                                        .input
+                                        .withConfirmedZone(options.original.schedule)
+                                        .withEditorText(),
                             )
                         EditableTrigger.Calendar,
                         EditableTrigger.CalendarUpdated,

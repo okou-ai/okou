@@ -18,6 +18,9 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
 
 internal class WorkflowRuleRefreshTest : WorkflowModelTestFixture() {
     @Test
@@ -483,6 +486,58 @@ internal class WorkflowRuleRefreshTest : WorkflowModelTestFixture() {
         reforeground()
         assertTrue(editing.draft.value.allMail)
         assertEquals("", editing.subject.text.toString())
+        assertTrue(editing.draft.canSave)
+    }
+}
+
+// The picker resolves zone aliases with Android ICU.
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35])
+internal class WorkflowZoneRefreshTest : WorkflowModelTestFixture() {
+    @Test
+    fun customCronUsesTheConfirmedZoneEvenWhenItStartedInAnotherZone() = workflowTest {
+        val stored = cronSchedule("00 09 * * 1")
+        val rule = openRule(service.weeklyRule().copy(schedule = stored))
+        model.edit(checkNotNull(rule.editableRule("UTC")))
+        val editing = ui.editing as WorkflowEditSession.Rule
+        editing.editSchedule { it.copy(timezone = "Asia/Tokyo") }
+        editing.selectFrequency(RuleFrequency.Custom)
+        editing.expression.edit { replace(0, length, stored.cronExpression) }
+        assertTrue(editing.draft.canSave)
+        editing.editSchedule { it.copy(timezone = "Etc/UTC") }
+        assertFalse(editing.draft.changed)
+        editing.expression.edit { replace(0, length, "0 9 * * 1") }
+        assertFalse(editing.draft.canSave)
+
+        val expected = cronSchedule("*/17 * * * *")
+        editing.expression.edit { replace(0, length, expected.cronExpression) }
+        service.updateRule = { _, request ->
+            assertEquals(
+                Json.encodeToJsonElement(expected),
+                Json.encodeToJsonElement(request).jsonObject["schedule"],
+            )
+            rule.copy(schedule = expected)
+        }
+        saveAndRun(editing.draft)
+        assertNull(ui.editor)
+    }
+
+    @Test
+    fun customCronAdoptsAConfirmedAliasFromARefreshedPreset() = workflowTest {
+        val stored = cronSchedule("0 9 * * *")
+        val rule =
+            openRule(service.weeklyRule().copy(schedule = stored.copy(timezone = "Asia/Tokyo")))
+        model.edit(checkNotNull(rule.editableRule("UTC")))
+        val editing = ui.editing as WorkflowEditSession.Rule
+        editing.selectFrequency(RuleFrequency.Custom)
+        editing.expression.edit { replace(0, length, stored.cronExpression) }
+        editing.editSchedule { it.copy(timezone = "Etc/UTC") }
+        assertTrue(editing.draft.canSave)
+
+        service.setSingleRule(rule.copy(schedule = stored))
+        reforeground()
+        assertFalse(editing.draft.canSave)
+        editing.editSchedule { it.copy(timezone = "Africa/Dakar") }
         assertTrue(editing.draft.canSave)
     }
 }

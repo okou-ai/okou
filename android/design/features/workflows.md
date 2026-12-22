@@ -123,9 +123,9 @@ system-managed rules stay read-only).
     Once zone and offset in the action label and deletion confirmation so
     the two occurrences of a repeated hour are distinguishable. Resolve
     zone IDs case-insensitively for both the row and the picker. Preserve
-    the stored spelling when the user confirms the same zone, including
-    after switching away and back. Match the picker's location, including
-    aliases. Distinct locations can have the same offset.
+    the latest confirmed rule's spelling when the user returns to the same
+    zone, even after changing frequencies. Match the picker's location,
+    including aliases. Distinct locations can have the same offset.
   - *Chat run finished:* Full watched chat ID, matching run outcomes
     (completed/failed/canceled by default), and optional output pattern
     (distinct from rule enabled/paused status).
