@@ -61,6 +61,7 @@ struct WorkspaceApprovalCard<Status: View>: View {
       choose(choice)
     } label: {
       Text(verbatim: choice.label)
+        .multilineTextAlignment(.center)
         .fixedSize(horizontal: false, vertical: true)
         .frame(maxWidth: .infinity)
         .opacity(state.submittingChoice == choice ? 0 : 1)
