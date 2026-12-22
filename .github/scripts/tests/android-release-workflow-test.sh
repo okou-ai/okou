@@ -723,6 +723,8 @@ for native in validation_jobs:
         assert android[native]['needs'] == 'detect'
 for sharded in ['build-test', 'instrumentation']:
     assert android[sharded]['strategy'] == {'fail-fast': False, 'matrix': {'shard': [0, 1, 2]}}
+assert android['lint']['strategy'] == {'fail-fast': False, 'matrix': {'shard': ['app-core', 'feature']}}
+assert android['lint']['env'] == {'LINT_SHARD': '${{ matrix.shard }}'}
 jvm_steps = android['build-test']['steps']
 jvm_step, = (step for step in jvm_steps if step.get('name') == 'Run Debug JVM test shard')
 assert all(step.get('name') != shallow['name'] for step in jvm_steps)
@@ -730,7 +732,7 @@ assert 'continue-on-error' not in jvm_step
 assert set(validation_jobs) <= set(android['ci-gate-android']['needs'])
 build_step, = (step for step in build_steps if step.get('name') == 'Run source checks and module tests')
 lint_steps = android['lint']['steps']
-lint_step, = (step for step in lint_steps if step.get('name') == 'Run Debug lint')
+lint_step, = (step for step in lint_steps if step.get('name') == 'Run Debug lint shard')
 assert lint_steps.index(history) < lint_steps.index(lint_step)
 for step in (build_step, lint_step):
     assert step['working-directory'] == 'android'
@@ -1148,21 +1150,50 @@ fi
         ':feature:settings:testDebugUnitTest', ':feature:updates:testDebugUnitTest',
         ':feature:workflows:testDebugUnitTest',
     ]
-    module_lint = [
+    core_lint = [
         ':core:auth:lintDebug', ':core:database:lintDebug', ':core:markdown:lintDebug',
         ':core:media:lintDebug', ':core:push:lintDebug', ':core:realtime:lintDebug', ':core:ui:lintDebug',
+    ]
+    feature_lint = [
         ':feature:artifacts:lintDebug', ':feature:banking:lintDebug', ':feature:browser:lintDebug',
         ':feature:connectors:lintDebug', ':feature:mail:lintDebug', ':feature:remote-devices:lintDebug',
         ':feature:settings:lintDebug', ':feature:updates:lintDebug', ':feature:workflows:lintDebug',
     ]
+    module_lint = [*core_lint, *feature_lint]
     ci_env = env | android_env | dict(GITHUB_EVENT_NAME='push', GITHUB_REF='refs/heads/main', GRADLE_EXIT='7')
-    for step, expected in [
-        (build_step, [*script_checks, *build_tasks]),
-        (lint_step, [':app:lintDebug', *module_lint]),
+    for step, extra_env, expected in [
+        (build_step, {}, [*script_checks, *build_tasks]),
+        (lint_step, {}, [':app:lintDebug', *module_lint]),
+        (lint_step, {'LINT_SHARD': 'app-core'}, [':app:lintDebug', *core_lint]),
+        (lint_step, {'LINT_SHARD': 'feature'}, feature_lint),
     ]:
-        result = subprocess.run(['bash', '-c', step['run']], cwd=work, env=ci_env, text=True, capture_output=True)
+        result = subprocess.run(['bash', '-c', step['run']], cwd=work, env=ci_env | extra_env,
+                                text=True, capture_output=True)
         assert result.returncode == 7, result.stderr
         assert result.stdout.splitlines() == [*expected, '--no-daemon', '--stacktrace'], result.stdout
+    sharded_lint_tasks = []
+    for lint_shard in android['lint']['strategy']['matrix']['shard']:
+        result = subprocess.run(['bash', '-c', lint_step['run']], cwd=work,
+                                env=ci_env | {'LINT_SHARD': lint_shard}, text=True, capture_output=True)
+        assert result.returncode == 7, result.stderr
+        lines = result.stdout.splitlines()
+        assert lines[-2:] == ['--no-daemon', '--stacktrace'], lines
+        tasks = lines[:-2]
+        assert tasks, lint_shard
+        sharded_lint_tasks.extend(tasks)
+    assert len(sharded_lint_tasks) == len(set(sharded_lint_tasks)), sharded_lint_tasks
+    assert set(sharded_lint_tasks) == {':app:lintDebug', *module_lint}, sharded_lint_tasks
+    android_modules = {
+        ':' + ':'.join(p.parent.relative_to(root / 'android').parts) + ':lintDebug'
+        for p in (root / 'android').rglob('build.gradle.kts')
+        if p.parent != root / 'android'
+        and 'build' not in p.relative_to(root / 'android').parts
+        and (
+            'libs.plugins.android.application' in p.read_text()
+            or 'libs.plugins.android.library' in p.read_text()
+        )
+    }
+    assert set(sharded_lint_tasks) == android_modules, (set(sharded_lint_tasks) ^ android_modules)
     local = subprocess.check_output(['bash', 'scripts/check.sh'], cwd=work, env=env, text=True).splitlines()
     assert local[:2] == script_checks, local
     assert local[2] in {
@@ -1280,11 +1311,21 @@ fi
 
     for p in invoked_dir.iterdir():
         p.unlink()
-    lint_res = subprocess.run(['bash', 'scripts/check.sh', '--ci-lint', '--no-daemon'],
-                              cwd=work, env=parallel_env, text=True, capture_output=True)
-    assert lint_res.returncode == 0, lint_res.stderr
-    assert list(invoked_dir.iterdir()) == [], 'ci-lint must not run Python checks'
-    assert list(check_tmp.iterdir()) == [], list(check_tmp.iterdir())
+    for extra_env in ({}, {'LINT_SHARD': 'app-core'}, {'LINT_SHARD': 'feature'}):
+        lint_res = subprocess.run(['bash', 'scripts/check.sh', '--ci-lint', '--no-daemon'],
+                                  cwd=work, env=parallel_env | extra_env, text=True, capture_output=True)
+        assert lint_res.returncode == 0, lint_res.stderr
+        assert list(invoked_dir.iterdir()) == [], 'ci-lint must not run Python checks'
+        assert list(check_tmp.iterdir()) == [], list(check_tmp.iterdir())
+    for bad_shard in ('', 'unknown'):
+        if gradle_marker.exists():
+            gradle_marker.unlink()
+        bad_res = subprocess.run(['bash', 'scripts/check.sh', '--ci-lint', '--no-daemon'],
+                                 cwd=work, env=parallel_env | {'LINT_SHARD': bad_shard},
+                                 text=True, capture_output=True)
+        assert bad_res.returncode == 2, (bad_shard, bad_res.returncode, bad_res.stderr)
+        assert 'Unknown Android lint shard' in bad_res.stderr, bad_res.stderr
+        assert not gradle_marker.exists(), 'gradlew must not run on invalid LINT_SHARD'
 
 with tempfile.TemporaryDirectory() as temp:
     work = Path(temp)

@@ -261,6 +261,12 @@ jobs:
     if: needs.detect.outputs.needed == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [app-core, feature]
+    env:
+      LINT_SHARD: ${{ matrix.shard }}
     steps:
       - *android-checkout
       - *android-java
@@ -270,7 +276,7 @@ jobs:
       - *restore-android-r2
       - *android-complete-history
       - *android-sdk
-      - name: Run Debug lint
+      - name: Run Debug lint shard
         working-directory: android
         run: bash scripts/check.sh --ci-lint --no-daemon --stacktrace
 

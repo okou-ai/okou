@@ -4,16 +4,29 @@ root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 cd "$root"
 export ANDROID_HOME=${ANDROID_HOME:-${XDG_DATA_HOME:-$HOME/.local/share}/android-sdk}
 
-module_lint=(
+core_lint=(
   :core:auth:lintDebug :core:database:lintDebug :core:markdown:lintDebug :core:media:lintDebug
-  :core:push:lintDebug :core:realtime:lintDebug :core:ui:lintDebug :feature:artifacts:lintDebug
-  :feature:banking:lintDebug :feature:browser:lintDebug :feature:connectors:lintDebug
-  :feature:mail:lintDebug :feature:remote-devices:lintDebug :feature:settings:lintDebug
-  :feature:updates:lintDebug :feature:workflows:lintDebug
+  :core:push:lintDebug :core:realtime:lintDebug :core:ui:lintDebug
 )
+feature_lint=(
+  :feature:artifacts:lintDebug :feature:banking:lintDebug :feature:browser:lintDebug
+  :feature:connectors:lintDebug :feature:mail:lintDebug :feature:remote-devices:lintDebug
+  :feature:settings:lintDebug :feature:updates:lintDebug :feature:workflows:lintDebug
+)
+module_lint=("${core_lint[@]}" "${feature_lint[@]}")
 if [[ ${1:-} == --ci-lint ]]; then
   shift
-  exec bash scripts/gradle.sh :app:lintDebug "${module_lint[@]}" "$@"
+  lint_shard=${LINT_SHARD-all}
+  case "$lint_shard" in
+    all) lint_tasks=(:app:lintDebug "${module_lint[@]}") ;;
+    app-core) lint_tasks=(:app:lintDebug "${core_lint[@]}") ;;
+    feature) lint_tasks=("${feature_lint[@]}") ;;
+    *)
+      printf 'Unknown Android lint shard: %s\n' "$lint_shard" >&2
+      exit 2
+      ;;
+  esac
+  exec bash scripts/gradle.sh "${lint_tasks[@]}" "$@"
 fi
 
 check_logs=""
