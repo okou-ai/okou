@@ -1,5 +1,31 @@
 # Changelog
 
+## [11.54.0](https://github.com/okou-ai/okou/compare/cli-v11.53.1...cli-v11.54.0) (2026-12-22)
+
+
+### Features
+
+* **desktop:** control selected chrome profiles through okou desktop ([#58272](https://github.com/okou-ai/okou/issues/58272)) ([7f1b4ce](https://github.com/okou-ai/okou/commit/7f1b4ce7da156d72b1eede6aa092b63bb0b9ed7e))
+
+
+### Refactoring
+
+* remove mail batch send and bounce status feature switches ([#58094](https://github.com/okou-ai/okou/issues/58094)) ([11d16d6](https://github.com/okou-ai/okou/commit/11d16d6c1055b23c762a57ff08b96cee2a68a7d7))
+
+
+### Performance Improvements
+
+* **cli:** reduce round trips for connector checks ([#58328](https://github.com/okou-ai/okou/issues/58328)) ([f0e07c0](https://github.com/okou-ai/okou/commit/f0e07c014ca8a3b9850ba89417f687fcfdb8211f))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @okouai/api-contracts bumped to 3.92.0
+    * @okouai/core bumped to 8.1017.0
+    * @okouai/pi-agent-runtime bumped to 1.59.23
+
 ## [11.53.1](https://github.com/okou-ai/okou/compare/cli-v11.53.0...cli-v11.53.1) (2026-12-21)
 
 

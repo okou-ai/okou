@@ -1,5 +1,22 @@
 # Changelog
 
+## [0.280.0](https://github.com/okou-ai/okou/compare/runner-rs-v0.279.1...runner-rs-v0.280.0) (2026-12-22)
+
+
+### Features
+
+* passively report claude code oauth usage through the runner ([#58261](https://github.com/okou-ai/okou/issues/58261)) ([3d4f23d](https://github.com/okou-ai/okou/commit/3d4f23d785390f2e664781aaef4dff15a509e022))
+
+
+### Bug Fixes
+
+* **runner:** skip inference parsing for codex wham quota responses ([#58345](https://github.com/okou-ai/okou/issues/58345)) ([14c6532](https://github.com/okou-ai/okou/commit/14c65329af8e23093aef51c107212d8f90f4f442))
+* **runner:** upgrade claude code to 2.1.354 for opus and sonnet 5.6 ([#58361](https://github.com/okou-ai/okou/issues/58361)) ([3a15a3e](https://github.com/okou-ai/okou/commit/3a15a3e303cd690c4b3a7a9f5e48ec99b34696ca))
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
 ## [0.279.1](https://github.com/okou-ai/okou/compare/runner-rs-v0.279.0...runner-rs-v0.279.1) (2026-12-21)
 
 ### Release Dependencies

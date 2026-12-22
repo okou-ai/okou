@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.22.7](https://github.com/okou-ai/okou/compare/runner-lifecycle-v0.22.6...runner-lifecycle-v0.22.7) (2026-12-22)
+
+
+### Bug Fixes
+
+* **runner:** raise home cache gc watermarks to protect fresh allocations ([#58341](https://github.com/okou-ai/okou/issues/58341)) ([a5f02a5](https://github.com/okou-ai/okou/commit/a5f02a51683c7ebf0a154b9c583a7b3a200a38c5))
+* **runner:** summarize missing storage fingerprints once per home cache scan ([#58293](https://github.com/okou-ai/okou/issues/58293)) ([6606815](https://github.com/okou-ai/okou/commit/66068157302a814eaecce15e6b67800bb0783221))
+
 ## [0.22.6](https://github.com/okou-ai/okou/compare/runner-lifecycle-v0.22.5...runner-lifecycle-v0.22.6) (2026-12-21)
 
 ## [0.22.5](https://github.com/okou-ai/okou/compare/runner-lifecycle-v0.22.4...runner-lifecycle-v0.22.5) (2026-12-21)

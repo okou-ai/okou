@@ -1,5 +1,32 @@
 # Changelog
 
+## [0.191.0](https://github.com/okou-ai/okou/compare/android-v0.190.0...android-v0.191.0) (2026-12-22)
+
+
+### Features
+
+* **android:** block remote grants for confirmed offline desktops ([#58317](https://github.com/okou-ai/okou/issues/58317)) ([5de6af7](https://github.com/okou-ai/okou/commit/5de6af739c532935c30aac8fba2bc6be639f2bb9))
+* **android:** rate chat replies and explain downvotes ([#58208](https://github.com/okou-ai/okou/issues/58208)) ([522a1ad](https://github.com/okou-ai/okou/commit/522a1ad226b75976dc9e6f03346c9b42a2a0304d))
+* **desktop:** control selected chrome profiles through okou desktop ([#58272](https://github.com/okou-ai/okou/issues/58272)) ([7f1b4ce](https://github.com/okou-ai/okou/commit/7f1b4ce7da156d72b1eede6aa092b63bb0b9ed7e))
+
+
+### Bug Fixes
+
+* **android:** keep reply actions stable while opening panels ([#58310](https://github.com/okou-ai/okou/issues/58310)) ([103f256](https://github.com/okou-ai/okou/commit/103f25677776032ccbfab462337ca32b398f60a7))
+* **android:** restore animated image playback in the shared image loader ([#58282](https://github.com/okou-ai/okou/issues/58282)) ([7d8be28](https://github.com/okou-ai/okou/commit/7d8be28729d5d82db35d3d7531b7b8df1c149620))
+
+
+### Refactoring
+
+* **android:** add single-coroutine coalesced read primitive ([#58315](https://github.com/okou-ai/okou/issues/58315)) ([29764fe](https://github.com/okou-ai/okou/commit/29764fe179045a91a821126d0a49d73433062b6f))
+* **android:** move local file previews into the artifacts feature ([#58324](https://github.com/okou-ai/okou/issues/58324)) ([5ca72b6](https://github.com/okou-ai/okou/commit/5ca72b613531af47c557c3a46b6be55d04817643))
+* remove mail batch send and bounce status feature switches ([#58094](https://github.com/okou-ai/okou/issues/58094)) ([11d16d6](https://github.com/okou-ai/okou/commit/11d16d6c1055b23c762a57ff08b96cee2a68a7d7))
+
+
+### Performance Improvements
+
+* **android:** parallel-install emulator and reuse r2 snapshot for instrumentation ([#58309](https://github.com/okou-ai/okou/issues/58309)) ([31ea418](https://github.com/okou-ai/okou/commit/31ea41878c37f1650b0813682c694eaf8dec3551))
+
 ## [0.190.0](https://github.com/okou-ai/okou/compare/android-v0.189.0...android-v0.190.0) (2026-12-21)
 
 
