@@ -74,9 +74,7 @@ okou browser action changes.list "${profile_args[@]}"
   request. A preview expires after one use. Inspect the actual destination
   and group members after a change. Never replay a write after a disconnect.
 - Reference IDs are local to this run and profile. They expire after ten
-  minutes or on disconnect. Relist tabs after navigation. The page context
-  menu stores a selection locally for five minutes. Only the user starts a
-  chat from the panel. The chat link excludes page text, selection and URL.
+  minutes or on disconnect. Relist tabs after navigation.
 - Use `browser use --tab` to claim a tab for interaction. For `element.*`,
   select by role and text or a simple tag, class or ID selector. Use
   `page.frames` to select a subframe. Synthetic events require checking the
