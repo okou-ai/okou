@@ -7,14 +7,18 @@ import ai.okou.android.chat.ChatAttachmentService
 import ai.okou.android.chat.ChatComposerField
 import ai.okou.android.chat.ChatComposerModel
 import ai.okou.android.chat.ChatComposerService
+import ai.okou.android.chat.ComposerInlineContent
 import ai.okou.android.chat.ComposerInlineMention
 import ai.okou.android.chat.ComposerJournalStore
 import ai.okou.android.chat.ComposerMentionTarget
 import ai.okou.android.chat.ComposerTarget
 import ai.okou.android.chat.ComposerTextController
 import ai.okou.android.chat.DraftChatAttachment
+import ai.okou.android.chat.MentionToken
 import ai.okou.android.chat.ServerDraftTarget
 import ai.okou.android.chat.StubContentProvider
+import ai.okou.android.chat.insertMention
+import ai.okou.android.chat.replaceSelection
 import ai.okou.android.entry.PendingComposerEntry
 import ai.okou.android.entry.PendingComposerEntryKind
 import ai.okou.android.state.JournalEditor
@@ -601,7 +605,7 @@ internal class ComposerTextControllerTest {
             ComposerInlineMention(0, 9, ComposerMentionTarget.Project("proj-1", "Research"))
 
         withOpenedComposer(target) { model ->
-            model.edit(target, "@Local hi", listOf(localMention))
+            model.edit(target, ComposerInlineContent("@Local hi", listOf(localMention)))
             val editor = JournalEditor(TextFieldState())
             editor.hydrate("@Local hi", null, TextRange(9))
             val controller = ComposerTextController(editor, model, target)
@@ -614,7 +618,7 @@ internal class ComposerTextControllerTest {
             assertEquals(listOf(localMention), controller.liveMentions(listOf(localMention)))
 
             // Simulate external draft replacement arriving before synchronize() runs.
-            model.edit(target, "@Research remote", listOf(remoteMention))
+            model.edit(target, ComposerInlineContent("@Research remote", listOf(remoteMention)))
             editor.adoptExternal("@Research remote", TextRange(16))
 
             assertEquals(listOf(remoteMention), controller.liveMentions(listOf(remoteMention)))
@@ -641,7 +645,7 @@ internal class ComposerTextControllerTest {
         val shiftedMention = ComposerInlineMention(1, 7, topic)
 
         withOpenedComposer(target) { model ->
-            model.edit(target, "@Topic", listOf(initialMention))
+            model.edit(target, ComposerInlineContent("@Topic", listOf(initialMention)))
             val editor = JournalEditor(TextFieldState())
             editor.hydrate("@Topic", null, TextRange(6))
             val controller = ComposerTextController(editor, model, target)
@@ -684,10 +688,37 @@ internal class ComposerTextControllerTest {
 
             // Programmatic mention insertion updates liveMentions immediately before
             // recomposition.
-            editor.replace("@Topic ", TextRange(7))
-            model.edit(target, "@Topic ", listOf(initialMention))
-            controller.recordProgrammaticEdit("@Topic ")
+            controller.applyEdit(
+                ComposerInlineContent(editor.text)
+                    .insertMention(MentionToken(TextRange(0, 6), "Topic"), topic),
+            )
+            assertEquals("@Topic ", editor.text)
+            assertEquals(TextRange(7), editor.selection)
             assertEquals(listOf(initialMention), controller.liveMentions(emptyList()))
+        }
+    }
+
+    @Test
+    fun selectingAndRetypingTheSameLabelChangesOnlyItsBinding() {
+        val target = ComposerTarget()
+        val text = "@Topic "
+        val topic = ComposerMentionTarget.Chat("chat-topic", "Topic")
+        withOpenedComposer(target) { model ->
+            model.edit(target, text)
+            val editor = JournalEditor(TextFieldState())
+            editor.hydrate(text, null, TextRange(6))
+            val controller = ComposerTextController(editor, model, target)
+            val token = MentionToken(TextRange(0, 6), "Topic")
+            controller.applyEdit(ComposerInlineContent(text).insertMention(token, topic))
+            assertEquals(text, editor.text)
+            assertEquals(TextRange(7), editor.selection)
+            val bound = model.uiState.value.inlineContent(target)
+            assertEquals(listOf(ComposerInlineMention(0, 6, topic)), bound.mentions)
+
+            controller.applyEdit(bound.replaceSelection(TextRange(6, 0), "@Topic"))
+            assertEquals(text, editor.text)
+            assertEquals(TextRange(6), editor.selection)
+            assertEquals(ComposerInlineContent(text), model.uiState.value.inlineContent(target))
         }
     }
 

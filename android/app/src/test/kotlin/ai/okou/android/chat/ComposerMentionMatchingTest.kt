@@ -142,15 +142,14 @@ internal class ComposerMentionMatchingTest {
     fun insertionKeepsTextAndStepsPastAnExistingSpace() {
         val text = "Read @resXX next"
         val result =
-            insertMention(
-                text,
-                emptyList(),
-                checkNotNull(activeMentionToken(text, TextRange(9), emptyList())),
-                project,
-            )
-        assertEquals("Read @Research next", result.text)
+            ComposerInlineContent(text)
+                .insertMention(
+                    checkNotNull(activeMentionToken(text, TextRange(9), emptyList())),
+                    project,
+                )
+        assertEquals("Read @Research next", result.content.text)
         assertEquals(TextRange(15), result.selection)
-        assertEquals(listOf(ComposerInlineMention(5, 14, project)), result.mentions)
+        assertEquals(listOf(ComposerInlineMention(5, 14, project)), result.content.mentions)
     }
 
     @Test
@@ -158,17 +157,16 @@ internal class ComposerMentionMatchingTest {
         val text = "@re\n@Personal chat"
         val original = listOf(ComposerInlineMention(4, text.length, chat))
         val result =
-            insertMention(
-                text,
-                original,
-                checkNotNull(activeMentionToken(text, TextRange(3), original)),
-                project,
-            )
-        assertEquals("@Research\n@Personal chat", result.text)
+            ComposerInlineContent(text, original)
+                .insertMention(
+                    checkNotNull(activeMentionToken(text, TextRange(3), original)),
+                    project,
+                )
+        assertEquals("@Research\n@Personal chat", result.content.text)
         assertEquals(TextRange(9), result.selection)
         assertEquals(
             listOf(ComposerInlineMention(0, 9, project), original.single().shiftedBy(6)),
-            result.mentions,
+            result.content.mentions,
         )
     }
 
@@ -224,28 +222,28 @@ internal class ComposerMentionMatchingTest {
         val draftText = "run /drftp now"
         val draftSelection = TextRange(7)
         val replacement =
-            insertWorkflow(
-                draftText,
-                draftSelection,
-                "draft",
-                activeWorkflowToken(draftText, draftSelection),
-            )
-        assertEquals("run /draft now", replacement.text)
+            ComposerInlineContent(draftText)
+                .insertWorkflow(
+                    draftSelection,
+                    "draft",
+                    activeWorkflowToken(draftText, draftSelection),
+                )
+        assertEquals("run /draft now", replacement.content.text)
         assertEquals(TextRange(11), replacement.selection)
         val newlineText = "/dr\nnext"
         val newlineSelection = TextRange(3)
         assertEquals(
-            ComposerDraftText("/draft\nnext", TextRange(6)),
-            insertWorkflow(
-                newlineText,
-                newlineSelection,
-                "draft",
-                activeWorkflowToken(newlineText, newlineSelection),
-            ),
+            ComposerTextEdit(ComposerInlineContent("/draft\nnext"), TextRange(6)),
+            ComposerInlineContent(newlineText)
+                .insertWorkflow(
+                    newlineSelection,
+                    "draft",
+                    activeWorkflowToken(newlineText, newlineSelection),
+                ),
         )
         assertEquals(
-            ComposerDraftText("run /draft ", TextRange(11)),
-            insertWorkflow("run ", TextRange(3), "draft", null),
+            ComposerTextEdit(ComposerInlineContent("run /draft "), TextRange(11)),
+            ComposerInlineContent("run ").insertWorkflow(TextRange(3), "draft", null),
         )
     }
 

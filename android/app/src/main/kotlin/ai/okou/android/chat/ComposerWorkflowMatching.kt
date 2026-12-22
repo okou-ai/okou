@@ -8,8 +8,6 @@ import androidx.compose.ui.text.TextRange
 
 internal data class WorkflowToken(val range: TextRange, val query: String)
 
-internal data class ComposerDraftText(val text: String, val selection: TextRange)
-
 private val fuzzyParts = Regex("[0-9]+|[^0-9]")
 
 internal fun TextFieldState.activeWorkflowToken(
@@ -52,22 +50,6 @@ private fun Int.isWorkflowCharacter(): Boolean =
             Character.OTHER_NUMBER.toInt() -> true
             else -> false
         }
-
-internal fun insertWorkflow(
-    text: String,
-    selection: TextRange,
-    name: String,
-    token: WorkflowToken?,
-): ComposerDraftText {
-    val range = token?.range ?: TextRange(selection.max)
-    val prefix = text.substring(0, range.min)
-    val suffix = text.substring(range.max)
-    val separator = if (token == null && prefix.lastOrNull()?.isWhitespace() == false) " " else ""
-    val padding = if (suffix.firstOrNull()?.isWhitespace() == true) "" else " "
-    val command = "$separator/$name$padding"
-    val cursor = prefix.length + command.length + if (suffix.startsWith(' ')) 1 else 0
-    return ComposerDraftText(prefix + command + suffix, TextRange(cursor))
-}
 
 internal fun WorkflowRepository.accepted(text: String) = recordUse(sentWorkflowNames(text))
 

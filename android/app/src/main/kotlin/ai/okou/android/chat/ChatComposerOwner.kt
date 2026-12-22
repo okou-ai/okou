@@ -379,10 +379,15 @@ internal class ChatComposerOwner(
                     when (action) {
                         is OpeningComposerAction.Edit -> {
                             val key = action.target.draftKey(value)
-                            if (value.drafts[key]?.hasFeedback == true) value
+                            val draft = value.drafts[key] ?: EditableComposerDraft()
+                            if (draft.hasFeedback) value
                             else {
                                 serverTarget(key)?.threadId?.let(openingThreadDrafts::add)
-                                value.editDraft(key, action.target.key, action.content)
+                                value.withEditedDraft(
+                                    key,
+                                    action.target.key,
+                                    draft.editedText(action.content),
+                                )
                             }
                         }
                         is OpeningComposerAction.AddFeedback -> {
@@ -391,13 +396,12 @@ internal class ChatComposerOwner(
                             if (existing?.structuredParts != null) value
                             else {
                                 serverTarget(key)?.threadId?.let(openingThreadDrafts::add)
-                                if (key == "new:") value.followUp?.editedFrom(action.target.key)
                                 val (updated, _) =
                                     (existing ?: EditableComposerDraft()).withAppendedFeedback(
                                         action.selection,
                                         action.blockId,
                                     )
-                                value.copy(drafts = value.drafts + (key to updated))
+                                value.withEditedDraft(key, action.target.key, updated)
                             }
                         }
                         is OpeningComposerAction.BeginNew -> value.beginNew(action.target.key)
@@ -543,13 +547,9 @@ internal class ChatComposerOwner(
                 }
             } else content.startsWithCommand(prefix.trimEnd())
         if (!alreadyPrefilled) {
-            val updated = buildList {
-                if (computer != null)
-                    add(ComposerInlineMention(0, computer.displayToken().length, computer))
-                content.mentions.mapTo(this) { it.shiftedBy(prefix.length) }
-            }
-            if (gap != null) editBlock(connection, target, gap.id, prefix + content.text, updated)
-            else edit(connection, target, prefix + content.text, updated)
+            val binding = computer?.let { ComposerInlineMention(0, it.displayToken().length, it) }
+            val leading = ComposerInlineContent(prefix, listOfNotNull(binding))
+            edit(connection, target, leading.append(content, ""), gap?.id)
         }
         return ComposerPrefillResult.Ready
     }
@@ -860,29 +860,27 @@ internal class ChatComposerOwner(
     fun edit(
         connection: Connection,
         target: ComposerTarget,
-        text: String,
-        mentions: List<ComposerInlineMention> = emptyList(),
+        content: ComposerInlineContent,
+        blockId: String? = null,
     ) {
         if (!connection.current()) return
-        val content = ComposerInlineContent(text, normalizeMentions(text, mentions))
+        val edited = content.normalized()
         val journal = mutable.value.journal
         if (journal == null) {
-            queueOpening(OpeningComposerAction.Edit(target, content))
+            if (blockId == null) queueOpening(OpeningComposerAction.Edit(target, edited))
             return
         }
         val key = target.draftKey(journal)
         val previous = journal.drafts[key]
-        if (previous?.hasFeedback == true) return
         if (target.fork != null && (previous == null || journal.entries[key]?.pending != null))
             return
-        if ((previous?.inlineContent ?: ComposerInlineContent()) == content) return
-        val updated = journal.editDraft(key, target.key, content)
-        if (target.fork != null) {
-            mutable.value = mutable.value.copy(journal = updated)
-            return
-        }
-        replace(updated, debounce = true)
-        synchronizeServerDraft(connection, key)
+        val draft = previous ?: EditableComposerDraft()
+        val updated =
+            if (blockId == null) {
+                if (draft.hasFeedback || draft.inlineContent == edited) return
+                draft.editedText(edited)
+            } else draft.withEditedBlock(blockId, edited) ?: return
+        journal.commitDraftEdit(connection, target, key, updated, debounce = true)
     }
 
     data class FeedbackRemovalResult(val nextFocusBlockId: String?)
@@ -903,41 +901,10 @@ internal class ChatComposerOwner(
             return blockId
         }
         val key = target.draftKey(journal)
-        val previous = journal.drafts[key]
-        if (key == "new:") journal.followUp?.editedFrom(target.key)
-        val (updatedDraft, blockId) =
-            (previous ?: EditableComposerDraft()).withAppendedFeedback(selection)
-        val updated = journal.copy(drafts = journal.drafts + (key to updatedDraft))
-        if (target.fork != null) {
-            mutable.value = state.copy(journal = updated)
-            return blockId
-        }
-        replace(updated)
-        synchronizeServerDraft(connection, key)
+        val draft = journal.drafts[key] ?: EditableComposerDraft()
+        val (updated, blockId) = draft.withAppendedFeedback(selection)
+        journal.commitDraftEdit(connection, target, key, updated)
         return blockId
-    }
-
-    fun editBlock(
-        connection: Connection,
-        target: ComposerTarget,
-        blockId: String,
-        text: String,
-        mentions: List<ComposerInlineMention> = emptyList(),
-    ) {
-        if (!connection.current()) return
-        val journal = mutable.value.journal ?: return
-        val key = target.draftKey(journal)
-        val previous = journal.drafts[key] ?: return
-        if (target.fork != null && journal.entries[key]?.pending != null) return
-        val updatedDraft = previous.withEditedBlock(blockId, text, mentions) ?: return
-        if (key == "new:") journal.followUp?.editedFrom(target.key)
-        val updated = journal.copy(drafts = journal.drafts + (key to updatedDraft))
-        if (target.fork != null) {
-            mutable.value = mutable.value.copy(journal = updated)
-            return
-        }
-        replace(updated, debounce = true)
-        synchronizeServerDraft(connection, key)
     }
 
     fun removeFeedback(
@@ -953,14 +920,7 @@ internal class ChatComposerOwner(
         if (target.fork != null && journal.entries[key]?.pending != null) return null
         val (updatedDraft, nextFocus) =
             previous.withRemovedFeedback(blockId, focusedBlockId) ?: return null
-        if (key == "new:") journal.followUp?.editedFrom(target.key)
-        val updated = journal.copy(drafts = journal.drafts + (key to updatedDraft))
-        if (target.fork != null) {
-            mutable.value = mutable.value.copy(journal = updated)
-            return FeedbackRemovalResult(nextFocus)
-        }
-        replace(updated)
-        synchronizeServerDraft(connection, key)
+        journal.commitDraftEdit(connection, target, key, updatedDraft)
         return FeedbackRemovalResult(nextFocus)
     }
 
@@ -985,14 +945,29 @@ internal class ChatComposerOwner(
         openingThreadDrafts.clear()
     }
 
-    private fun ComposerJournal.editDraft(
+    private fun ComposerJournal.withEditedDraft(
         key: String,
         source: String,
-        content: ComposerInlineContent,
+        draft: EditableComposerDraft,
     ): ComposerJournal {
-        val draft = drafts[key] ?: EditableComposerDraft()
         if (key == "new:") followUp?.editedFrom(source)
-        return copy(drafts = drafts + (key to draft.editedText(content)))
+        return copy(drafts = drafts + (key to draft))
+    }
+
+    private fun ComposerJournal.commitDraftEdit(
+        connection: Connection,
+        target: ComposerTarget,
+        key: String,
+        draft: EditableComposerDraft,
+        debounce: Boolean = false,
+    ) {
+        val updated = withEditedDraft(key, target.key, draft)
+        if (target.fork != null) {
+            mutable.value = mutable.value.copy(journal = updated)
+            return
+        }
+        replace(updated, debounce = debounce)
+        synchronizeServerDraft(connection, key)
     }
 
     fun receiveShare(connection: Connection, text: String, uris: List<Uri>) {

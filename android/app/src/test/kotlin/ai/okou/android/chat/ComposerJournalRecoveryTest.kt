@@ -443,7 +443,7 @@ class ComposerJournalRecoveryTest {
         assertEquals("Spec", draft.textGaps.first().text)
         val block = draft.feedbackBlocks.single()
         assertEquals("/review it", block.noteText)
-        model.editBlock(target, block.id, block.noteText + "!", block.noteMentions)
+        model.edit(target, block.note.copy(text = block.noteText + "!"), block.id)
         model.awaitSync(durable = true)
         val expected = snapshot(" it!", leadingFile = false)
         val put = f.api.requests.single { it.method == "PUT" }.jsonBody()

@@ -30,7 +30,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
@@ -43,7 +42,6 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.input.key.KeyEvent
 import androidx.compose.ui.input.key.onPreviewKeyEvent
@@ -53,9 +51,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
@@ -88,15 +84,13 @@ internal fun ChatComposerFeedbackBlocks(
     maxHeight: Dp,
     gapPlaceholder: String,
     editorDescription: String,
-    mentionBgState: State<Color>,
-    mentionFgState: State<Color>,
     receiveContentActive: Boolean,
     receiveContentListener: ReceiveContentListener,
     onPreviewKeyEvent: (ComposerTextController, KeyEvent) -> Boolean,
 ) {
     val visibleBlocks =
         remember(blocks, focusedBlockId) {
-            blocks.filter { it.isFeedback || it.hasContent || it.id == focusedBlockId }
+            blocks.filter { it.isVisible(focusedBlockId) }
         }
     val scrollState = rememberScrollState()
     val colors = MaterialTheme.colorScheme
@@ -114,7 +108,7 @@ internal fun ChatComposerFeedbackBlocks(
     ) {
         for (block in visibleBlocks) {
             key(block.id) {
-                val editor = rememberJournalEditor(block.text, editorKey to block.id)
+                val editor = rememberJournalEditor(block.content.text, editorKey to block.id)
                 val controller =
                     remember(editor, model, target, block.id) {
                         ComposerTextController(editor, model, target, block.id)
@@ -142,7 +136,7 @@ internal fun ChatComposerFeedbackBlocks(
                         }
                     }
                 }
-                val latestMentions = rememberUpdatedState(block.mentions)
+                val latestMentions = rememberUpdatedState(block.content.mentions)
                 LaunchedEffect(controller) {
                     controller.observeEdits(latestMentions) { position ->
                         latestOnPositionChanged(block.id, position)
@@ -151,22 +145,7 @@ internal fun ChatComposerFeedbackBlocks(
                 val inputTransformation =
                     remember(controller) { controller.inputTransformationFor(false) }
                 val outputTransformation =
-                    remember(block.id, controller) {
-                        OutputTransformation {
-                            val currentMentions = controller.liveMentions(latestMentions.value)
-                            if (currentMentions.isEmpty()) return@OutputTransformation
-                            val rawText = asCharSequence().toString()
-                            val style =
-                                SpanStyle(
-                                    color = mentionFgState.value,
-                                    background = mentionBgState.value,
-                                    fontWeight = FontWeight.Medium,
-                                )
-                            for (mention in normalizeMentions(rawText, currentMentions)) {
-                                addStyle(style, mention.start, mention.end)
-                            }
-                        }
-                    }
+                    rememberComposerDisplay(block.id, controller, latestMentions)
                 if (block.isFeedback) {
                     val sourceLabel = feedbackSourceLabel(block.source)
                     Column(

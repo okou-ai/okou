@@ -77,14 +77,15 @@ internal data class ComposerBlockFocusRequest(
 
 internal data class ComposerEditorBlock(
     val id: String,
-    val isFeedback: Boolean,
+    val content: ComposerInlineContent,
     val quote: String? = null,
     val source: ComposerFeedbackSource? = null,
-    val text: String = "",
-    val mentions: List<ComposerInlineMention> = emptyList(),
 ) {
-    val hasContent: Boolean
-        get() = text.isNotEmpty() || mentions.isNotEmpty()
+    val isFeedback: Boolean
+        get() = quote != null
+
+    fun isVisible(focusedId: String?) =
+        isFeedback || content.text.isNotEmpty() || content.mentions.isNotEmpty() || id == focusedId
 }
 
 internal fun newComposerBlockId(): String = UUID.randomUUID().toString()
@@ -280,39 +281,13 @@ internal fun EditableComposerDraft.normalizedTextGaps(): List<ComposerTextGap> {
 
 internal fun EditableComposerDraft.editorBlocks(): List<ComposerEditorBlock> {
     if (feedbackBlocks.isEmpty()) return emptyList()
-    val gaps = normalizedTextGaps()
     return buildList(feedbackBlocks.size * 2 + 1) {
-        for (index in feedbackBlocks.indices) {
-            val gap = gaps[index]
-            add(
-                ComposerEditorBlock(
-                    id = gap.id,
-                    isFeedback = false,
-                    text = gap.text,
-                    mentions = gap.mentions,
-                ),
-            )
-            val block = feedbackBlocks[index]
-            add(
-                ComposerEditorBlock(
-                    id = block.id,
-                    isFeedback = true,
-                    quote = block.quote,
-                    source = block.source,
-                    text = block.noteText,
-                    mentions = block.noteMentions,
-                ),
-            )
+        for ((index, gap) in normalizedTextGaps().withIndex()) {
+            add(ComposerEditorBlock(gap.id, gap.inlineContent))
+            feedbackBlocks.getOrNull(index)?.let { block ->
+                add(ComposerEditorBlock(block.id, block.note, block.quote, block.source))
+            }
         }
-        val trailing = gaps[feedbackBlocks.size]
-        add(
-            ComposerEditorBlock(
-                id = trailing.id,
-                isFeedback = false,
-                text = trailing.text,
-                mentions = trailing.mentions,
-            ),
-        )
     }
 }
 
@@ -367,11 +342,9 @@ internal fun EditableComposerDraft.withAppendedFeedback(
 
 internal fun EditableComposerDraft.withEditedBlock(
     blockId: String,
-    text: String,
-    mentions: List<ComposerInlineMention>,
+    edited: ComposerInlineContent,
 ): EditableComposerDraft? {
     if (feedbackBlocks.isEmpty()) return null
-    val edited = ComposerInlineContent(text, normalizeMentions(text, mentions))
     val feedbackIndex = feedbackBlocks.indexOfFirst { it.id == blockId }
     if (feedbackIndex >= 0) {
         val current = feedbackBlocks[feedbackIndex]

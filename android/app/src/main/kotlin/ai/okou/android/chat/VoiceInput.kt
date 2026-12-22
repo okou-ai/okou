@@ -60,9 +60,8 @@ internal class VoiceCapture(val holding: Boolean, val mode: VoiceMode = VoiceMod
 
 private data class VoiceEditorSnapshot(
     val blockId: String?,
-    val text: String,
+    val content: ComposerInlineContent,
     val selection: TextRange,
-    val mentions: List<ComposerInlineMention>,
     val destination: DraftSendDestination?,
     val voiceKey: String,
 )
@@ -121,9 +120,8 @@ internal class VoiceInput(
         val voiceKey = entry.voiceKey(state.draftKey(target))
         return VoiceEditorSnapshot(
             currentEditor.blockId,
-            currentEditor.editor.text,
+            ComposerInlineContent(currentEditor.editor.text, mentions),
             snapMentionSelection(currentEditor.editor.selection, null, mentions),
-            mentions,
             entry.sendDestination.takeIf { voiceKey == "new:" },
             voiceKey,
         )
@@ -231,8 +229,8 @@ internal class VoiceInput(
                     sending = false
                     if (
                         state.pendingClip()?.reference != null &&
-                            input.text.isEmpty() &&
-                            input.mentions.isEmpty() &&
+                            input.content.text.isEmpty() &&
+                            input.content.mentions.isEmpty() &&
                             snapshot() == input &&
                             state.canSend(target)
                     ) {
@@ -278,7 +276,7 @@ internal class VoiceInput(
                 return
             }
             val range = input.selection
-            val transcript = voiceService.dictate(wav, input.text, range.min, range.max)
+            val transcript = voiceService.dictate(wav, input.content.text, range.min, range.max)
             if (!model.isVoiceAuthorized()) {
                 settled = true
                 return
@@ -295,19 +293,14 @@ internal class VoiceInput(
                 !currentEditor.editingEnabled ||
                     destination == null ||
                     currentEditor.blockId != input.blockId ||
-                    currentEditor.committedContent(current, destination) !=
-                        ComposerInlineContent(input.text, input.mentions) ||
+                    currentEditor.committedContent(current, destination) != input.content ||
                     snapshot(destination) != input ||
                     (clip != null && current.attachments(destination).none { it.key == clip.key })
             ) {
                 error = if (dictationOnly) R.string.dictation_changed else R.string.voice_changed
                 return
             }
-            val text = input.text.replaceRange(range.min, range.max, transcript)
-            val mentions = input.mentions.afterTextEdit(range.min, range.max, transcript.length)
-            currentEditor.editor.replace(text, TextRange(range.min + transcript.length))
-            currentEditor.commitEdit(text, mentions, destination)
-            currentEditor.recordProgrammaticEdit(text)
+            currentEditor.applyEdit(input.content.replaceSelection(range, transcript), destination)
             if (clip != null) model.removeAttachment(clip.key, destination.key)
             insertions++
             settled = true

@@ -81,7 +81,7 @@ internal class ComposerFeedbackOwnerTest : ChatComposerModelTestFixture() {
 
         val noteText = "Check ${chat.displayToken()}"
         val mention = ComposerInlineMention(6, 6 + chat.displayToken().length, chat)
-        model.editBlock(existing, firstId, noteText, listOf(mention))
+        model.edit(existing, ComposerInlineContent(noteText, listOf(mention)), firstId)
 
         val mailSource = ComposerFeedbackSource.Mail("mail-1", ComposerFeedbackMailStatus.DRAFT)
         assertTrue(model.addFeedback(existing, sel("Email excerpt", mailSource)))
@@ -123,8 +123,8 @@ internal class ComposerFeedbackOwnerTest : ChatComposerModelTestFixture() {
         val mail =
             ComposerFeedbackSource.Mail("mail-42", ComposerFeedbackMailStatus.SENT, "sent-42")
         val blockId = first.addFeedbackId(sel("Email line", mail))
-        first.editBlock(existing, first.draft().textGaps.first().id, "Intro")
-        first.editBlock(existing, blockId, "Please revise")
+        first.edit(existing, ComposerInlineContent("Intro"), first.draft().textGaps.first().id)
+        first.edit(existing, ComposerInlineContent("Please revise"), blockId)
         advanceUntilIdle()
 
         val persisted = checkNotNull(store.journal().drafts[existing.key])
@@ -157,7 +157,7 @@ internal class ComposerFeedbackOwnerTest : ChatComposerModelTestFixture() {
             assertEquals(fork.key, model.blockFocusRequest?.targetKey)
             assertEquals(blockId, model.blockFocusRequest?.blockId)
 
-            model.editBlock(fork, blockId, "Explore alternative")
+            model.edit(fork, ComposerInlineContent("Explore alternative"), blockId)
             assertTrue(model.canSend(fork))
             model.send(fork)
             advanceUntilIdle()
@@ -186,7 +186,11 @@ internal class ComposerFeedbackOwnerTest : ChatComposerModelTestFixture() {
         runCurrent()
         assertTrue(model.startFork(thread, reply, sel("Original assistant")))
         val fork = checkNotNull(model.replyFork)
-        model.editBlock(fork, model.draft(fork).feedbackBlocks.single().id, "Branch note")
+        model.edit(
+            fork,
+            ComposerInlineContent("Branch note"),
+            model.draft(fork).feedbackBlocks.single().id,
+        )
 
         service.firstWrite = { throw httpError(422) }
         model.send(fork)
@@ -333,7 +337,7 @@ internal class ComposerFeedbackOwnerTest : ChatComposerModelTestFixture() {
         val model = openIdle(create)
         val mail = ComposerFeedbackSource.Mail("m-7", ComposerFeedbackMailStatus.DRAFT)
         val blockId = model.addFeedbackId(sel("Draft mail line", mail))
-        model.editBlock(existing, blockId, "Change tone")
+        model.edit(existing, ComposerInlineContent("Change tone"), blockId)
         model.send(existing)
         runCurrent()
 
@@ -386,7 +390,11 @@ internal class ComposerFeedbackOwnerTest : ChatComposerModelTestFixture() {
         check { _, _, create ->
             val model = openIdle(create)
             assertTrue(model.addFeedback(existing, sel("Quoted point")))
-            model.editBlock(existing, model.draft().textGaps.last().id, "After quote")
+            model.edit(
+                existing,
+                ComposerInlineContent("After quote"),
+                model.draft().textGaps.last().id,
+            )
             advanceUntilIdle()
 
             model.prependSuggestion(

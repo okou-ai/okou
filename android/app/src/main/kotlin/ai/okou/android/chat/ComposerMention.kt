@@ -184,6 +184,17 @@ internal data class ComposerInlineContent(
     val hasContent: Boolean
         get() = mentions.isNotEmpty() || !text.isBlankWebDraft()
 
+    fun normalized(): ComposerInlineContent {
+        if (mentions.isEmpty()) return this
+        return copy(mentions = normalizeMentions(text, mentions))
+    }
+
+    fun replaceRange(start: Int, end: Int, replacement: String) =
+        ComposerInlineContent(
+            text.replaceRange(start, end, replacement),
+            mentions.afterTextEdit(start, end, replacement.length),
+        )
+
     fun startsWithCommand(command: String): Boolean {
         val existing = text.trimStart()
         val start = text.length - existing.length

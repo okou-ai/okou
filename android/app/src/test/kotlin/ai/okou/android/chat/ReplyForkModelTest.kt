@@ -277,7 +277,7 @@ internal class ReplyForkModelTest : ChatComposerModelTestFixture() {
         val target = ComposerTarget()
         val remote = ServerDraftTarget()
         val model = openModel(create, target)
-        model.edit(target, mentionChat.displayToken(), listOf(chatSpan))
+        model.edit(target, ComposerInlineContent(mentionChat.displayToken(), listOf(chatSpan)))
         model.receiveShare("Shared text", emptyList())
         advanceUntilIdle()
         val state = model.uiState.value
@@ -300,12 +300,12 @@ internal class ReplyForkModelTest : ChatComposerModelTestFixture() {
 
             val sameTitle = ComposerMentionTarget.Project(CHAT_PROJECT, mentionChat.title)
             val rebound = chatSpan.copy(target = sameTitle)
-            model.edit(existing, mentionChat.displayToken(), listOf(rebound))
+            model.edit(existing, ComposerInlineContent(mentionChat.displayToken(), listOf(rebound)))
             advanceUntilIdle()
             assertTrue(service.saves.isEmpty())
             assertEquals(listOf(rebound), service.drafts[serverTarget]?.editableContent()?.mentions)
 
-            model.edit(existing, mentionChat.displayToken(), emptyList())
+            model.edit(existing, mentionChat.displayToken())
             advanceUntilIdle()
             assertEquals(listOf(serverTarget to mentionChat.displayToken()), service.saves)
             assertTrue(service.drafts.getValue(serverTarget).editableContent()!!.mentions.isEmpty())
@@ -315,7 +315,10 @@ internal class ReplyForkModelTest : ChatComposerModelTestFixture() {
     fun firstInputSendsProjectReferenceWithoutPlainText() = check { service, _, create ->
         val target = ComposerTarget()
         val model = openModel(create, target)
-        model.edit(target, mentionProject.displayToken(), listOf(projectSpan))
+        model.edit(
+            target,
+            ComposerInlineContent(mentionProject.displayToken(), listOf(projectSpan)),
+        )
         assertTrue(model.uiState.value.canSend(target))
         model.send(target)
         advanceUntilIdle()
@@ -335,7 +338,7 @@ internal class ReplyForkModelTest : ChatComposerModelTestFixture() {
         val model = openModel(create)
         val text = "Read ${mentionChat.displayToken()} before starting"
         val spans = listOf(chatSpan.shiftedBy(5))
-        model.edit(existing, text, spans)
+        model.edit(existing, ComposerInlineContent(text, spans))
         model.send(existing)
         advanceUntilIdle()
 
@@ -355,10 +358,13 @@ internal class ReplyForkModelTest : ChatComposerModelTestFixture() {
                 throw ApiFailure.Http(404, "NOT_FOUND", null, null)
             }
             val model = openModel(create, target)
-            model.edit(target, mentionProject.displayToken(), listOf(projectSpan))
+            model.edit(
+                target,
+                ComposerInlineContent(mentionProject.displayToken(), listOf(projectSpan)),
+            )
             model.send(target)
             runCurrent()
-            model.edit(target, mentionChat.displayToken(), listOf(chatSpan))
+            model.edit(target, ComposerInlineContent(mentionChat.displayToken(), listOf(chatSpan)))
             release.complete(Unit)
             advanceUntilIdle()
 
@@ -387,7 +393,7 @@ internal class ReplyForkModelTest : ChatComposerModelTestFixture() {
             model.edit(target, "First message")
             model.send(target)
             runCurrent()
-            model.edit(target, mentionChat.displayToken(), listOf(chatSpan))
+            model.edit(target, ComposerInlineContent(mentionChat.displayToken(), listOf(chatSpan)))
             release.complete(Unit)
             advanceUntilIdle()
 

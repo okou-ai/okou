@@ -2,6 +2,7 @@ package ai.okou.android.chat
 
 import ai.okou.android.api.generated.SaveThreadDraft
 import ai.okou.android.api.generated.SaveWorkspaceDraft
+import androidx.compose.ui.text.TextRange
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.decodeFromJsonElement
@@ -56,13 +57,7 @@ internal class ComposerResourceDraftTest {
         val original = document(refs).restore()
         assertEquals("Report🚀 @src/main.kt @docs/设计 notes /review Style", original.text)
         val prefix = "看看 "
-        val draft =
-            original.editedText(
-                ComposerInlineContent(
-                    prefix + original.text,
-                    original.mentions.afterTextEdit(0, 0, prefix.length),
-                ),
-            )
+        val draft = original.editedText(original.inlineContent.replaceRange(0, 0, prefix))
         val expected = document("""{"type":"text","text":"$prefix"},$refs""")
         val saved = draft.draftDocument()
         assertEquals(expected, saved)
@@ -116,8 +111,7 @@ internal class ComposerResourceDraftTest {
             checkNotNull(
                 draft.withEditedBlock(
                     block.id,
-                    block.noteText.removeRange(removed.start, removed.end),
-                    block.noteMentions.afterTextEdit(removed.start, removed.end, 0),
+                    block.note.replaceRange(removed.start, removed.end, ""),
                 ),
             )
         assertEquals(
@@ -152,13 +146,7 @@ internal class ComposerResourceDraftTest {
                     mentions = content.mentions,
                     structuredParts = content.structuredParts,
                 )
-            val edited =
-                draft.editedText(
-                    ComposerInlineContent(
-                        draft.text.drop(3),
-                        draft.mentions.afterTextEdit(0, 3, 0),
-                    ),
-                )
+            val edited = draft.editedText(draft.inlineContent.replaceRange(0, 3, ""))
             val expected = document("$context,$ref")
             assertEquals(expected, edited.draftDocument())
             assertEquals(
@@ -177,17 +165,52 @@ internal class ComposerResourceDraftTest {
         val other = artifact.replace(id, workspace)
         val draft = document("$artifact,$other").restore()
         val first = draft.mentions.first()
-        val edited =
-            draft.editedText(
-                ComposerInlineContent(
-                    draft.text.drop(first.end),
-                    draft.mentions.afterTextEdit(0, first.end, 0),
-                ),
-            )
+        val edited = draft.editedText(draft.inlineContent.replaceRange(0, first.end, ""))
         assertEquals(document(other), edited.draftDocument())
         assertEquals(
             document("""{"type":"text","text":"Report🚀"}"""),
             edited.editedText(ComposerInlineContent(edited.text)).draftDocument(),
+        )
+    }
+
+    @Test
+    fun removingEitherCopyOfAReferenceKeepsTheOtherOnItsSideOfTheText() {
+        val middle = """{"type":"text","text":"与"}"""
+        for (ref in listOf(artifact, file, directory, skill, deck)) {
+            val draft = document("$ref,$middle,$ref").restore()
+            val expected = listOf("$middle,$ref", "$ref,$middle")
+            for ((index, item) in draft.mentions.withIndex()) {
+                val edited =
+                    draft.editedText(draft.inlineContent.replaceRange(item.start, item.end, ""))
+                val saved = edited.draftDocument()
+                assertEquals(document(expected[index]), saved)
+                assertEquals(
+                    saved["draftUserMessage"],
+                    Json.encodeToJsonElement(wireMessage(saved.restore().sendMessageParts())),
+                )
+            }
+        }
+    }
+
+    @Test
+    fun insertingAWorkflowAndDictatingInANoteKeepTheMatchingSkillBound() {
+        fun note(text: String) =
+            document(
+                """$file,{"type":"feedback","quote":"Review","note":[{"type":"text","text":"$text"},$skill]},$deck""",
+            )
+        val draft = note("/re ").restore()
+        val block = draft.feedbackBlocks.single()
+        val command =
+            block.note.insertWorkflow(TextRange(3), "review", WorkflowToken(TextRange(0, 3), "re"))
+        assertEquals("/review /review", command.content.text)
+        assertEquals(TextRange(8), command.selection)
+        val dictated = command.content.replaceSelection(command.selection, "再看 ")
+        val edited = checkNotNull(draft.withEditedBlock(block.id, dictated.content))
+        val expected = note("/review 再看 ")
+        assertEquals(expected, edited.draftDocument())
+        assertEquals(
+            expected["draftUserMessage"],
+            Json.encodeToJsonElement(wireMessage(edited.sendMessageParts())),
         )
     }
 

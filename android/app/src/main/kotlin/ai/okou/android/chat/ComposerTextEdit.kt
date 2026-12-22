@@ -1,0 +1,56 @@
+package ai.okou.android.chat
+
+import androidx.compose.ui.text.TextRange
+
+/** A programmatic edit updates the text, bindings and selection together. */
+internal data class ComposerTextEdit(val content: ComposerInlineContent, val selection: TextRange)
+
+internal fun ComposerInlineContent.replaceSelection(range: TextRange, replacement: String) =
+    ComposerTextEdit(
+        replaceRange(range.min, range.max, replacement),
+        TextRange(range.min + replacement.length),
+    )
+
+internal fun ComposerInlineContent.insertWorkflow(
+    selection: TextRange,
+    name: String,
+    token: WorkflowToken?,
+): ComposerTextEdit {
+    val range = token?.range ?: TextRange(selection.max)
+    val separator =
+        if (token == null && text.getOrNull(range.min - 1)?.isWhitespace() == false) " " else ""
+    return insertToken(range, "$separator/$name")
+}
+
+internal fun ComposerInlineContent.insertMention(
+    token: MentionToken,
+    target: ComposerMentionTarget,
+): ComposerTextEdit = insertToken(token.range, target.displayToken(), target)
+
+private fun ComposerInlineContent.insertToken(
+    range: TextRange,
+    token: String,
+    target: ComposerMentionTarget? = null,
+): ComposerTextEdit {
+    val next = text.getOrNull(range.max)
+    val replacement = if (next?.isWhitespace() == true) token else "$token "
+    val edited = replaceRange(range.min, range.max, replacement)
+    val content =
+        if (target == null) edited
+        else {
+            val span = ComposerInlineMention(range.min, range.min + token.length, target)
+            edited.copy(mentions = (edited.mentions + span).sortedBy { it.start })
+        }
+    // Step past a space already in the draft, but leave a following newline intact.
+    val cursor = range.min + replacement.length + if (next == ' ') 1 else 0
+    return ComposerTextEdit(content, TextRange(cursor))
+}
+
+internal fun ComposerInlineContent.insertConversationFollowup(prompt: String): ComposerTextEdit {
+    plainLineStart(prompt)?.let { start ->
+        return ComposerTextEdit(this, TextRange(start, start + prompt.length))
+    }
+    val separator = if (text.isEmpty() || text.endsWith('\n')) "" else "\n"
+    val result = copy(text = text + separator + prompt)
+    return ComposerTextEdit(result, TextRange(result.text.length))
+}

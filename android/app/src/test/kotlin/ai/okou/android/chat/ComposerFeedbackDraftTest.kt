@@ -234,8 +234,7 @@ internal class ComposerFeedbackDraftTest {
             checkNotNull(
                 withFirst.withEditedBlock(
                     withFirst.textGaps[1].id,
-                    "Mid ${project.displayToken()}",
-                    listOf(midMention),
+                    ComposerInlineContent("Mid ${project.displayToken()}", listOf(midMention)),
                 ),
             )
         val (withSecond, secondId) = withMid.withAppendedFeedback(sel("Quote two"))

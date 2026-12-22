@@ -165,7 +165,7 @@ internal class VoiceInputTest : VoiceInputTestFixture() {
             assertEquals(mentions, state.mentions(home))
             assertEquals(attachments, state.attachments(home).map { it.reference })
 
-            model.edit(home, "See @Chat!", mentions)
+            model.edit(home, ComposerInlineContent("See @Chat!", mentions))
             advanceUntilIdle()
             val saved = service.drafts.getValue(remote)
             assertEquals(plainDraftDocument("See @Chat!", attachments, mentions = mentions), saved)
@@ -318,7 +318,7 @@ internal class VoiceInputTest : VoiceInputTestFixture() {
             runCurrent()
             assertTrue(voice.converting)
             editor.replace("$text!", TextRange(0, 3))
-            model.edit(existing, editor.text, listOf(mention))
+            model.edit(existing, ComposerInlineContent(editor.text, listOf(mention)))
             result.complete("Updated")
             advanceUntilIdle()
             assertEquals("$text!", editor.text)

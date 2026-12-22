@@ -100,33 +100,6 @@ private fun List<ComposerMentionTarget.Suggestion>.rankMentions(
     return prefix + inner.take(limit - prefix.size)
 }
 
-internal data class ComposerMentionInsert(
-    val text: String,
-    val selection: TextRange,
-    val mentions: List<ComposerInlineMention>,
-)
-
-internal fun insertMention(
-    text: String,
-    mentions: List<ComposerInlineMention>,
-    token: MentionToken,
-    target: ComposerMentionTarget,
-): ComposerMentionInsert {
-    val start = token.range.min
-    val end = token.range.max
-    val label = target.displayToken()
-    val padding = if (text.getOrNull(end)?.isWhitespace() == true) "" else " "
-    val replacement = label + padding
-    val caret = start + replacement.length + if (text.getOrNull(end) == ' ') 1 else 0
-    return ComposerMentionInsert(
-        text.replaceRange(start, end, replacement),
-        TextRange(caret),
-        (mentions.afterTextEdit(start, end, replacement.length) +
-                ComposerInlineMention(start, start + label.length, target))
-            .sortedBy { it.start },
-    )
-}
-
 @OptIn(ExperimentalFoundationApi::class)
 internal fun applyMentionInputTransform(
     buffer: TextFieldBuffer,
