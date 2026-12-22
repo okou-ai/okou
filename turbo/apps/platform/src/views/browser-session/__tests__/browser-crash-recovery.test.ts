@@ -221,6 +221,65 @@ test("browser-page-crash-016 A second crash during Reload has its own report and
   await expectStreamingAt(crashedTabUrl);
   expect(reports).toMatchObject([crashReport, crashReport]);
 });
+async function reloadWithPendingInput() {
+  const { reports } = context.mocks.sentry();
+  const cdp = await twoTabs();
+  const receipt = cdp.holdNext("Input.insertText", first);
+  const field = tabCrashAddressInput();
+  field.focus();
+  fireEvent.input(field, {
+    target: { value: "draft" },
+    data: "draft",
+    inputType: "insertText",
+  });
+  await receipt.received;
+  cdp.crash(first, "session");
+  await screen.findByText("Browser view unavailable");
+  click(reload());
+  expect(reload()).toBeDisabled();
+  const reloads = () => {
+    return cdp.requests.filter((request) => {
+      return request.method === "Page.reload";
+    });
+  };
+  expect(reloads()).toHaveLength(0);
+  return { cdp, receipt, reports, reloads };
+}
+test("browser-page-crash-018 A failed input receipt requires Reconnect before an explicit Reload can recover the tab", async () => {
+  const { cdp, receipt, reports, reloads } = await reloadWithPendingInput();
+  await receipt.reject("Text delivery was not acknowledged");
+  const reconnect = await screen.findByText("Reconnect", {
+    selector: "button",
+  });
+  await waitFor(() => {
+    expect(reconnect).toBeEnabled();
+  });
+  expect(screen.queryByText("Reload", { selector: "button" })).toBeNull();
+  expect(reports).toMatchObject([crashReport]);
+
+  click(reconnect);
+  await waitFor(() => {
+    expect(reload()).toBeEnabled();
+  });
+  expect(reloads()).toHaveLength(0);
+  click(reload());
+  await expectStreamingAt(crashedTabUrl);
+  expect(reloads()).toHaveLength(1);
+  expect(
+    cdp.requests.filter((request) => {
+      return request.method === "Input.insertText";
+    }),
+  ).toHaveLength(1);
+  expect(reports).toMatchObject([crashReport, crashReport]);
+});
+test("browser-page-crash-019 Reload waits for the original input receipt and continues on the same connection", async () => {
+  const { cdp, receipt, reports, reloads } = await reloadWithPendingInput();
+  await receipt.release();
+  await expectStreamingAt(crashedTabUrl);
+  expect(cdp.connections()).toBe(1);
+  expect(reloads()).toHaveLength(1);
+  expect(reports).toMatchObject([crashReport]);
+});
 test("browser-page-crash-012 The failed Reload belongs to the crashed tab and the sibling can recover independently", async () => {
   const cdp = await twoTabs();
   const opened = cdp.connections();

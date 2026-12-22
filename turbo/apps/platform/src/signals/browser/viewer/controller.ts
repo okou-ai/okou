@@ -5132,6 +5132,16 @@ export function createBrowserController(
   };
   return {
     connected$: context.connected$,
+    canReload$: computed((get) => {
+      const crash = get(context.crashed$);
+      // Reload can wait for pending cleanup. Only a failed cleanup leaves
+      // receipts in the map and prevents reattaching on this connection.
+      return (
+        crash !== null &&
+        get(model.controls$).canReload &&
+        !get(context.retirements$).get(crash.owner.targetId)?.receipts
+      );
+    }),
     canRetryDiscovery$: graph.canRetryDiscovery$,
     start$: graph.start$,
     waitForReady$: graph.waitForReady$,
