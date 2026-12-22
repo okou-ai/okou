@@ -979,13 +979,14 @@ describe("POST /api/connectors/:connectorSlug/oauth/start", () => {
 
   it("connectors-oauth-start-035 propagates the direct Okou App callback through the Vercel token exchange", async () => {
     configureClient("VERCEL", "vercel-test-client-id");
+    mockOptionalEnv("VERCEL_INTEGRATION_SLUG", "app-integration");
     const requests = mockVercel();
     signIn();
 
     const started = await connectThroughApp("vercel");
 
     expect(`${started.url.origin}${started.url.pathname}`).toBe(
-      "https://vercel.com/integrations/okou-test-integration/new",
+      "https://vercel.com/integrations/app-integration/new",
     );
     expect(started.url.searchParams.has("redirect_uri")).toBeFalsy();
     expect(started.state).toMatch(STATE);
@@ -1358,13 +1359,13 @@ describe("POST /api/connectors/:connectorSlug/oauth/start for launch-gated conne
     expect(requests[0]?.body.has("code_verifier")).toBeFalsy();
   });
 
-  it("connectors-oauth-start-061 uses the direct Okou App callback for Mercury and reuses its exact redirect URI", async () => {
+  it("connectors-oauth-start-061 uses the Mercury sandbox throughout the direct Okou App callback", async () => {
     configureClient("MERCURY", "mercury-test-client-id");
     const requests = mockTokenEndpoint(
-      "https://oauth2.mercury.com/oauth2/token",
+      "https://oauth2-sandbox.mercury.com/oauth2/token",
       tokens,
     );
-    mockJson("get", "https://api.mercury.com/api/v1/organization", {
+    mockJson("get", "https://api-sandbox.mercury.com/api/v1/organization", {
       organization: { id: "mercury-org-1", legalBusinessName: "Mercury Org" },
     });
     signIn();
@@ -1372,7 +1373,7 @@ describe("POST /api/connectors/:connectorSlug/oauth/start for launch-gated conne
     const started = await connectThroughApp("mercury");
 
     expectAppAuthorization(started, {
-      authorizeUrl: "https://oauth2.mercury.com/oauth2/auth",
+      authorizeUrl: "https://oauth2-sandbox.mercury.com/oauth2/auth",
       clientId: "mercury-test-client-id",
       connectorSlug: "mercury",
     });

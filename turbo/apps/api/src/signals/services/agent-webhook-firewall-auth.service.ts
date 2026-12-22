@@ -58,6 +58,7 @@ import { isGoogleOAuthConnectorSlug } from "@okouai/connectors/auth-providers/oa
 import {
   isProviderHttpError,
   isProviderResponseError,
+  ProviderConfigurationError,
 } from "@okouai/connectors/auth-providers/provider-error";
 import {
   connectorAuthMethodAccessMetadata,
@@ -103,6 +104,7 @@ import { and, eq, inArray, sql } from "drizzle-orm";
 
 import { command } from "ccstate";
 import { pgTextDecoder } from "../../lib/db-structured-result";
+import { connectorOAuthSettings } from "../../lib/connector-oauth-settings";
 import { env, optionalEnv } from "../../lib/env";
 import { badRequestMessage, insufficientCredits } from "../../lib/error";
 import { logger } from "../../lib/log";
@@ -1622,6 +1624,7 @@ function refreshPreparedConnectorAccessToken(
 ) {
   return refreshConnectorAuthProviderAccessTokenWithMethod(
     {
+      oauthSettings: connectorOAuthSettings(),
       connectorSlug: args.prepared.connectorSlug,
       authMethodId: args.prepared.authMethodId,
       method: args.prepared.runtimeMethod.method,
@@ -1888,6 +1891,9 @@ const refreshPreparedStoredAccessToken$ = command(
         refreshSignal,
       );
     if (!refreshResult.ok) {
+      if (refreshResult.error instanceof ProviderConfigurationError) {
+        return { ok: false, sourceMissing: true };
+      }
       const failure = refreshFailureUpdate(refreshArgs, {
         error: refreshResult.error,
         attempted: retryAttempted,

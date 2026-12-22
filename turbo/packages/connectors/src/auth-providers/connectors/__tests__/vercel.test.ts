@@ -9,6 +9,7 @@ import {
 import type { ConnectorAuthMethodRuntimeConfig } from "../../../connector-config";
 import { server } from "../../__tests__/test-server";
 import {
+  buildConnectorAuthCodeAuthorizationUrlWithMethod,
   exchangeConnectorAuthCodeWithMethod,
   refreshConnectorAuthProviderAccessTokenWithMethod,
 } from "../../connector-auth";
@@ -95,6 +96,17 @@ function renew() {
 }
 
 describe("Vercel OAuth provider", () => {
+  it("requires an integration slug to start authorization", async () => {
+    await expect(
+      buildConnectorAuthCodeAuthorizationUrlWithMethod({
+        ...installationSelection,
+        authClient,
+        redirectUri: "https://app.okou.ai/api/connectors/vercel/callback",
+        state: "test-state",
+      }),
+    ).rejects.toThrow("VERCEL_INTEGRATION_SLUG is not configured");
+  });
+
   it("accepts the catalog with a single OAuth method", () => {
     expect(
       evaluateConnectorCatalogCompatibility({

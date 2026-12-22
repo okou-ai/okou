@@ -35,7 +35,7 @@ import {
   type OAuthDeviceAuthPollResultBase,
   type OAuthDeviceAuthStartResult,
 } from "./provider-flow-types";
-import type { ProviderEnv } from "./provider-env";
+import type { ConnectorOAuthSettings, ProviderEnv } from "./provider-env";
 import { authorizationScopesFromUrl } from "./oauth/scope";
 import {
   CONNECTOR_AUTH_PROVIDER_METHOD_REGISTRATIONS,
@@ -1105,6 +1105,7 @@ export function getConnectorAuthProviderRegistrationCapabilities(): readonly Con
 }
 
 interface RuntimeAuthCodeAuthorizeArgs {
+  readonly oauthSettings?: ConnectorOAuthSettings;
   readonly authClient: ConnectorAuthClientIdentity;
   readonly authCodeGrant: ConnectorAuthCodeGrantConfig;
   readonly redirectUri: string;
@@ -1112,6 +1113,7 @@ interface RuntimeAuthCodeAuthorizeArgs {
 }
 
 interface RuntimeAuthCodeExchangeArgs {
+  readonly oauthSettings?: ConnectorOAuthSettings;
   readonly authClient: ConnectorAuthClient;
   readonly authCodeGrant: ConnectorAuthCodeGrantConfig;
   readonly code: string;
@@ -1159,6 +1161,7 @@ interface RuntimeDeviceAuthorizationPollArgs {
 }
 
 interface RuntimeRefreshTokenAccessArgs {
+  readonly oauthSettings?: ConnectorOAuthSettings;
   readonly authClient?: ConnectorAuthClient;
   readonly inputs: Readonly<Record<string, string>>;
 }
@@ -1216,6 +1219,7 @@ function assertOptionalConnectorAuthClientMatchesMethod(args: {
 
 export async function buildConnectorAuthCodeAuthorizationUrlWithMethod(
   args: ConnectorAuthProviderMethodSelection & {
+    readonly oauthSettings?: ConnectorOAuthSettings;
     readonly authClient: ConnectorAuthClient;
     readonly redirectUri: string;
     readonly state: string;
@@ -1235,6 +1239,7 @@ export async function buildConnectorAuthCodeAuthorizationUrlWithMethod(
     RuntimeAuthCodeAuthorizeArgs,
     string | AuthUrlResult | Promise<string | AuthUrlResult>
   >(provider.buildAuthUrl, {
+    oauthSettings: args.oauthSettings,
     authClient: connectorAuthClientIdentity(args.authClient),
     authCodeGrant: args.method.grant,
     redirectUri: args.redirectUri,
@@ -1267,6 +1272,7 @@ export async function buildConnectorOpenIdAuthAuthorizationUrlWithMethod(
 
 export async function exchangeConnectorAuthCodeWithMethod(
   args: ConnectorAuthProviderMethodSelection & {
+    readonly oauthSettings?: ConnectorOAuthSettings;
     readonly authClient: ConnectorAuthClient;
     readonly authorizationUrl: string | null;
     readonly code: string;
@@ -1290,6 +1296,7 @@ export async function exchangeConnectorAuthCodeWithMethod(
     RuntimeAuthCodeExchangeArgs,
     Promise<ConnectorAuthProviderGrantResult>
   >(provider.exchangeCode, {
+    oauthSettings: args.oauthSettings,
     authClient: args.authClient,
     authCodeGrant: {
       ...args.method.grant,
@@ -1472,6 +1479,7 @@ export async function pollConnectorDeviceAuthorizationWithMethod(
 
 export async function refreshConnectorAuthProviderAccessTokenWithMethod(
   args: ConnectorAuthProviderMethodSelection & {
+    readonly oauthSettings?: ConnectorOAuthSettings;
     readonly authClient?: ConnectorAuthClient;
     readonly inputs: Readonly<Record<string, string>>;
   },
@@ -1500,6 +1508,7 @@ export async function refreshConnectorAuthProviderAccessTokenWithMethod(
   >(
     access.refresh,
     {
+      oauthSettings: args.oauthSettings,
       ...(args.authClient === undefined ? {} : { authClient: args.authClient }),
       inputs: args.inputs,
     },

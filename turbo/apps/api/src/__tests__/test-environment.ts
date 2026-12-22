@@ -59,6 +59,9 @@ export const apiTestEnvironment = {
   OKOU_PRICE_USAGE_PACK_PLAN_PRO: "price_test_usage_pack_plan_pro",
   OKOU_PRICE_USAGE_PACK_PLAN_TEAM: "price_test_usage_pack_plan_team",
   ABLY_API_KEY: "test.key:test-ably-secret",
-  VERCEL_INTEGRATION_SLUG: "okou-test-integration",
+  // Exercise OAuth routes with the same split configuration as the API Worker.
+  API_ENV_JSON_PARTS: "2",
+  API_ENV_JSON_0: '{"VERCEL_INTEGRATION_SLUG":"okou-test-integration",',
+  API_ENV_JSON_1: '"MERCURY_OAUTH_ENVIRONMENT":"sandbox"}',
   VITEST: "true",
 } as const;

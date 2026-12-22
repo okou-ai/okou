@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 import { HttpResponse, http } from "msw";
 import {
   buildMercuryAuthorizationUrl,
@@ -19,10 +19,6 @@ function authCodeGrant() {
   return authCodeGrantFixture(["read", "offline_access"]);
 }
 
-function useSandboxEnvironment(): void {
-  vi.stubEnv("MERCURY_OAUTH_ENVIRONMENT", "sandbox");
-}
-
 /**
  * RFC 7636 S256 transform, so the test proves the verifier replayed at token
  * exchange is the one behind the challenge sent at authorization.
@@ -35,14 +31,11 @@ async function s256Challenge(codeVerifier: string): Promise<string> {
   return Buffer.from(hash).toString("base64url");
 }
 
-afterEach(() => {
-  vi.unstubAllEnvs();
-});
-
 describe("connector/providers/mercury", () => {
   describe("buildMercuryAuthorizationUrl", () => {
     it("builds a production URL requesting every configured scope with a PKCE challenge", async () => {
       const url = await buildMercuryAuthorizationUrl(
+        undefined,
         authCodeGrant(),
         "test-client-id",
         "https://example.com/callback",
@@ -65,9 +58,8 @@ describe("connector/providers/mercury", () => {
     });
 
     it("builds a sandbox URL when MERCURY_OAUTH_ENVIRONMENT is sandbox", async () => {
-      useSandboxEnvironment();
-
       const url = await buildMercuryAuthorizationUrl(
+        "sandbox",
         authCodeGrant(),
         "test-client-id",
         "https://example.com/callback",
@@ -80,10 +72,9 @@ describe("connector/providers/mercury", () => {
     });
 
     it("fails when MERCURY_OAUTH_ENVIRONMENT is not a known environment", async () => {
-      vi.stubEnv("MERCURY_OAUTH_ENVIRONMENT", "snadbox");
-
       await expect(
         buildMercuryAuthorizationUrl(
+          "snadbox",
           authCodeGrant(),
           "test-client-id",
           "https://example.com/callback",
@@ -125,6 +116,7 @@ describe("connector/providers/mercury", () => {
       );
       server.use(tokenHandler, organizationHandler);
       const authorizationUrl = await buildMercuryAuthorizationUrl(
+        "production",
         authCodeGrant(),
         "client-id",
         "https://example.com/callback",
@@ -132,6 +124,7 @@ describe("connector/providers/mercury", () => {
       );
 
       const result = await exchangeMercuryCode(
+        "production",
         authCodeGrant(),
         "client-id",
         "client-secret",
@@ -162,7 +155,6 @@ describe("connector/providers/mercury", () => {
     });
 
     it("uses the sandbox token and organization endpoints in sandbox mode", async () => {
-      useSandboxEnvironment();
       const tokenHandler = http.post(
         "https://oauth2-sandbox.mercury.com/oauth2/token",
         () => {
@@ -186,6 +178,7 @@ describe("connector/providers/mercury", () => {
       server.use(tokenHandler, organizationHandler);
 
       const result = await exchangeMercuryCode(
+        "sandbox",
         authCodeGrant(),
         "client-id",
         "client-secret",
@@ -212,6 +205,7 @@ describe("connector/providers/mercury", () => {
 
       await expect(
         exchangeMercuryCode(
+          undefined,
           authCodeGrant(),
           "client-id",
           "client-secret",
@@ -242,6 +236,7 @@ describe("connector/providers/mercury", () => {
       server.use(handler);
 
       const result = await refreshMercuryToken(
+        "",
         "client-id",
         "client-secret",
         "old-refresh-token",

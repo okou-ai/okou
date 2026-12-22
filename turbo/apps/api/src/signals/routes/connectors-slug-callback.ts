@@ -34,6 +34,7 @@ import { setResHeader$ } from "../context/hono";
 import { pathParamsOf, queryOf } from "../context/request";
 import { db$, writeDb$ } from "../external/db";
 import { publishMemberSignal$ } from "../external/realtime";
+import { connectorOAuthSettings } from "../../lib/connector-oauth-settings";
 import { env, optionalEnv } from "../../lib/env";
 import { logger } from "../../lib/log";
 import {
@@ -197,6 +198,7 @@ async function exchangeTokenForConnector(args: {
   }
 
   return await exchangeConnectorAuthCodeWithMethod({
+    oauthSettings: connectorOAuthSettings(),
     connectorSlug: args.resolvedMethod.connectorSlug,
     authMethodId: args.resolvedMethod.authMethodId,
     method: args.resolvedMethod.method,

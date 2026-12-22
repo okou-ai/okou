@@ -4,6 +4,7 @@ import type { ConnectorAuthCodeGrantConfig } from "@okouai/connectors/connector-
 import { requireConnectorGrantUserId } from "../../grant-result";
 import { throwOAuthError } from "../../oauth/error";
 import { effectiveOAuthScopes, reportedOAuthScopes } from "../../oauth/scope";
+import { ProviderConfigurationError } from "../../provider-error";
 
 const MERCURY_ENDPOINTS = {
   production: {
@@ -39,18 +40,14 @@ interface MercuryEndpoints {
  * misconfiguration and fails instead of silently using production.
  * Ref: https://docs.mercury.com/docs/using-mercury-sandbox
  */
-function mercuryEndpoints(): MercuryEndpoints {
-  const environment = process.env.MERCURY_OAUTH_ENVIRONMENT;
-  if (environment === undefined || environment === "") {
-    return MERCURY_ENDPOINTS.production;
-  }
-  if (environment === "production") {
+function mercuryEndpoints(environment: string | undefined): MercuryEndpoints {
+  if (!environment || environment === "production") {
     return MERCURY_ENDPOINTS.production;
   }
   if (environment === "sandbox") {
     return MERCURY_ENDPOINTS.sandbox;
   }
-  throw new Error(
+  throw new ProviderConfigurationError(
     'MERCURY_OAUTH_ENVIRONMENT must be "sandbox" or "production"',
   );
 }
@@ -130,11 +127,13 @@ interface MercuryRefreshResult {
  * Ref: https://docs.mercury.com/docs/integrations-with-oauth2
  */
 export async function buildMercuryAuthorizationUrl(
+  environment: string | undefined,
   authCodeGrant: ConnectorAuthCodeGrantConfig,
   clientId: string,
   redirectUri: string,
   state: string,
 ): Promise<string> {
+  const { oauthBaseUrl } = mercuryEndpoints(environment);
   const codeVerifier = await deriveCodeVerifier(state);
   const codeChallenge = await computeCodeChallenge(codeVerifier);
 
@@ -148,7 +147,7 @@ export async function buildMercuryAuthorizationUrl(
     code_challenge_method: "S256",
   });
 
-  return `${mercuryEndpoints().oauthBaseUrl}/oauth2/auth?${params.toString()}`;
+  return `${oauthBaseUrl}/oauth2/auth?${params.toString()}`;
 }
 
 /**
@@ -156,6 +155,7 @@ export async function buildMercuryAuthorizationUrl(
  * Replays the PKCE code_verifier derived from the same OAuth state.
  */
 export async function exchangeMercuryCode(
+  environment: string | undefined,
   authCodeGrant: ConnectorAuthCodeGrantConfig,
   clientId: string,
   clientSecret: string,
@@ -163,23 +163,21 @@ export async function exchangeMercuryCode(
   redirectUri: string,
   state: string,
 ): Promise<MercuryTokenResult> {
+  const { oauthBaseUrl, apiBaseUrl } = mercuryEndpoints(environment);
   const codeVerifier = await deriveCodeVerifier(state);
-  const response = await fetch(
-    `${mercuryEndpoints().oauthBaseUrl}/oauth2/token`,
-    {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/x-www-form-urlencoded",
-        Authorization: mercuryClientAuthHeader(clientId, clientSecret),
-      },
-      body: new URLSearchParams({
-        code,
-        code_verifier: codeVerifier,
-        redirect_uri: redirectUri,
-        grant_type: "authorization_code",
-      }),
+  const response = await fetch(`${oauthBaseUrl}/oauth2/token`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/x-www-form-urlencoded",
+      Authorization: mercuryClientAuthHeader(clientId, clientSecret),
     },
-  );
+    body: new URLSearchParams({
+      code,
+      code_verifier: codeVerifier,
+      redirect_uri: redirectUri,
+      grant_type: "authorization_code",
+    }),
+  });
 
   if (!response.ok) {
     await throwOAuthError("Mercury", "exchange", response);
@@ -202,7 +200,7 @@ export async function exchangeMercuryCode(
     throw new Error("No access token in Mercury response");
   }
 
-  const userInfo = await fetchMercuryUserInfo(data.access_token);
+  const userInfo = await fetchMercuryUserInfo(apiBaseUrl, data.access_token);
 
   return {
     accessToken: data.access_token,
@@ -220,27 +218,26 @@ export async function exchangeMercuryCode(
  * Access token expires_in: 3600s (1 hour). Ref: https://docs.mercury.com/reference/obtain-the-tokens
  */
 export async function refreshMercuryToken(
+  environment: string | undefined,
   clientId: string,
   clientSecret: string,
   refreshToken: string,
   signal: AbortSignal,
 ): Promise<MercuryRefreshResult> {
-  const response = await fetch(
-    `${mercuryEndpoints().oauthBaseUrl}/oauth2/token`,
-    {
-      signal,
-      method: "POST",
-      headers: {
-        "Content-Type": "application/x-www-form-urlencoded",
-        Authorization: mercuryClientAuthHeader(clientId, clientSecret),
-      },
-      body: new URLSearchParams({
-        grant_type: "refresh_token",
-        refresh_token: refreshToken,
-        scope: MERCURY_OAUTH_SCOPES.join(" "),
-      }),
+  const { oauthBaseUrl } = mercuryEndpoints(environment);
+  const response = await fetch(`${oauthBaseUrl}/oauth2/token`, {
+    signal,
+    method: "POST",
+    headers: {
+      "Content-Type": "application/x-www-form-urlencoded",
+      Authorization: mercuryClientAuthHeader(clientId, clientSecret),
     },
-  );
+    body: new URLSearchParams({
+      grant_type: "refresh_token",
+      refresh_token: refreshToken,
+      scope: MERCURY_OAUTH_SCOPES.join(" "),
+    }),
+  });
 
   if (!response.ok) {
     await throwOAuthError("Mercury", "refresh", response);
@@ -275,18 +272,16 @@ export async function refreshMercuryToken(
  * Fetch the Mercury organization represented by the OAuth grant.
  */
 async function fetchMercuryUserInfo(
+  apiBaseUrl: string,
   accessToken: string,
 ): Promise<MercuryUserInfo> {
-  const response = await fetch(
-    `${mercuryEndpoints().apiBaseUrl}/api/v1/organization`,
-    {
-      method: "GET",
-      headers: {
-        Authorization: `Bearer ${accessToken}`,
-        Accept: "application/json",
-      },
+  const response = await fetch(`${apiBaseUrl}/api/v1/organization`, {
+    method: "GET",
+    headers: {
+      Authorization: `Bearer ${accessToken}`,
+      Accept: "application/json",
     },
-  );
+  });
 
   if (!response.ok) {
     throw new Error(`Mercury organization fetch failed: ${response.status}`);

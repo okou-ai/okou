@@ -5,6 +5,7 @@ import {
   TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
   TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
 } from "../../../__tests__/test-timeouts";
+import { mockOptionalEnv } from "../../../lib/env";
 import { server } from "../../../mocks/server";
 import { createDeferredPromise, settleIncludingAbort } from "../../utils";
 import { createConnectorBddApi } from "./helpers/api-bdd-connectors";
@@ -21,11 +22,15 @@ function settleRetryDelaysImmediately() {
   });
 }
 
-function googleFirewallAuthRequest(
-  slug: "google-ads" | "gmail",
+function oauthFirewallAuthRequest(
+  slug: "google-ads" | "gmail" | "mercury",
   accountId: string,
 ) {
-  const secretName = slug === "google-ads" ? "GOOGLE_ADS_TOKEN" : "GMAIL_TOKEN";
+  const secretName = {
+    "google-ads": "GOOGLE_ADS_TOKEN",
+    gmail: "GMAIL_TOKEN",
+    mercury: "MERCURY_TOKEN",
+  }[slug];
   return {
     authHeaders: {
       Authorization: `Bearer ${secretTemplate(secretName)}`,
@@ -157,6 +162,76 @@ async function verifyRefreshWinner(lateOutcome: "success" | "invalid_grant") {
   return outcome.value;
 }
 
+async function expiredMercuryConnection() {
+  const connections = createPublicFirewallConnections(context);
+  onTestFinished(() => {
+    return connections.cleanup();
+  });
+  const { actor, headers } = await connections.run();
+  const connectors = createConnectorBddApi(context);
+  const firewall = createFirewallApi(context);
+  server.use(
+    http.post(
+      "https://oauth2-sandbox.mercury.com/oauth2/token",
+      async ({ request }) => {
+        const form = new URLSearchParams(await request.text());
+        if (form.get("grant_type") === "authorization_code") {
+          return firewall.oauthTokenResponse({
+            accessToken: "expired",
+            refreshToken: "sandbox-refresh",
+            expiresIn: -60,
+          });
+        }
+        expect(form.get("grant_type")).toBe("refresh_token");
+        expect(form.get("refresh_token")).toBe("sandbox-refresh");
+        return firewall.oauthTokenResponse({
+          accessToken: "sandbox-access",
+          refreshToken: "rotated",
+          expiresIn: 3600,
+        });
+      },
+    ),
+    http.get("https://api-sandbox.mercury.com/api/v1/organization", () => {
+      return HttpResponse.json({ organization: { id: "sandbox-org" } });
+    }),
+  );
+  await connections.completeOAuth(actor, "mercury");
+  const account = await connectors.readDefaultBuiltinAccount(actor, "mercury");
+  const request = oauthFirewallAuthRequest("mercury", account.id);
+  return { connectors, actor, account, firewall, headers, request };
+}
+
+test("keeps expired Mercury credentials on the configured sandbox during refresh", async () => {
+  const { firewall, headers, request } = await expiredMercuryConnection();
+  const result = await firewall.requestFirewallAuth(headers, request, [200]);
+  expect(result.body).toMatchObject({
+    headers: { Authorization: "Bearer sandbox-access" },
+    refreshedConnectors: ["mercury"],
+  });
+});
+
+test("keeps a Mercury connection usable after correcting a mistyped sandbox setting", async () => {
+  const { connectors, actor, account, firewall, headers, request } =
+    await expiredMercuryConnection();
+  mockOptionalEnv("MERCURY_OAUTH_ENVIRONMENT", "sandbx");
+  const failed = await firewall.requestFirewallAuth(headers, request, [424]);
+  expect(failed.body).toMatchObject({
+    error: { code: "CONNECTOR_NOT_CONFIGURED" },
+  });
+  await expect(
+    connectors.readBuiltinConnectorAccount(actor, "mercury", account.id),
+  ).resolves.toMatchObject({
+    connectionStatus: "connected",
+    reconnectReason: null,
+  });
+
+  mockOptionalEnv("MERCURY_OAUTH_ENVIRONMENT", "sandbox");
+  const result = await firewall.requestFirewallAuth(headers, request, [200]);
+  expect(result.body).toMatchObject({
+    headers: { Authorization: "Bearer sandbox-access" },
+  });
+});
+
 test(
   "pf-289 keeps the current Run credential when an earlier OAuth refresh succeeds late",
   { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
@@ -232,7 +307,7 @@ test(
     const firewall = createFirewallApi(context);
     const adsResponse = await firewall.requestFirewallAuth(
       headers,
-      googleFirewallAuthRequest("google-ads", adsAccount.id),
+      oauthFirewallAuthRequest("google-ads", adsAccount.id),
       [200],
     );
     expect(adsResponse.body).toMatchObject({
@@ -242,7 +317,7 @@ test(
 
     const gmailResponse = await firewall.requestFirewallAuth(
       headers,
-      googleFirewallAuthRequest("gmail", gmailAccount.id),
+      oauthFirewallAuthRequest("gmail", gmailAccount.id),
       [200],
     );
     expect(gmailResponse.body).toMatchObject({
@@ -274,7 +349,7 @@ test(
       actor,
       "google-ads",
     );
-    const request = googleFirewallAuthRequest("google-ads", account.id);
+    const request = oauthFirewallAuthRequest("google-ads", account.id);
 
     settleRetryDelaysImmediately();
 
@@ -347,7 +422,7 @@ test(
       actor,
       "google-ads",
     );
-    const request = googleFirewallAuthRequest("google-ads", account.id);
+    const request = oauthFirewallAuthRequest("google-ads", account.id);
     const firewall = createFirewallApi(context);
 
     settleRetryDelaysImmediately();
@@ -454,7 +529,7 @@ test(
       actor,
       "google-ads",
     );
-    const request = googleFirewallAuthRequest("google-ads", account.id);
+    const request = oauthFirewallAuthRequest("google-ads", account.id);
     const getAttempts = mockGoogleRefreshResponses(() => {
       return HttpResponse.json({ error: "server_error" }, { status: 503 });
     });

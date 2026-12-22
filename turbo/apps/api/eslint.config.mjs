@@ -47,6 +47,7 @@ const gatewayBoundaryOptions = {
 // request, user or provider data here: store that in the database.
 const crossRequestStateOwners = {
   "src/lib/audit-context.ts": ["context"],
+  "src/lib/connector-oauth-settings.ts": ["connectorOAuthSettings"],
   "src/lib/db-instrumentation.ts": [
     "scopedRuntimePoolQuerySpan",
     "scopedPgPoolAcquisitionCapture",

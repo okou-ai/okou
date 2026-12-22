@@ -1,3 +1,6 @@
+/** Invalid deployment settings do not invalidate a user's stored grant. */
+export class ProviderConfigurationError extends Error {}
+
 export class ProviderHttpError extends Error {
   readonly status: number;
 
