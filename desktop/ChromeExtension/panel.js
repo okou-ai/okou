@@ -117,14 +117,6 @@ function request(item, card) {
 }
 function task(item, card) {
   const actions = row();
-  if (item.paused)
-    actions.append(
-      button(
-        "Resume",
-        () => send({ kind: "resume", run: item.run }),
-        "primary",
-      ),
-    );
   if (item.group)
     actions.append(
       button("Continue chat", () =>
@@ -139,11 +131,7 @@ function task(item, card) {
     el(
       "p",
       [
-        item.paused
-          ? "Waiting for you"
-          : item.held === 1
-            ? "1 controlled tab"
-            : item.held + " controlled tabs",
+        item.held === 1 ? "1 tab in use" : item.held + " tabs in use",
         item.changes
           ? item.changes + (item.changes === 1 ? " change" : " changes")
           : null,
