@@ -9,7 +9,7 @@ from pathlib import Path
 
 SOURCE = Path(__file__).resolve().parents[1] / "ChromeExtension"
 ASSETS = (
-    "worker.js", "driver.js", "popup.html", "popup.js", "icon.png",
+    "worker.js", "driver.js", "activity.js", "popup.html", "popup.js", "icon.png",
     "actions.js", "catalog.js", "pages.js", "files.js", "common.js",
     "panel.html", "panel.css", "panel.js", "offscreen.html", "offscreen.js",
 )

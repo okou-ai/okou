@@ -80,14 +80,28 @@ final class ComposerEditor {
   @ObservationIgnored private var mentionRange: NSRange?
   @ObservationIgnored private var dismissedMention: String?
 
-  /// The chats the menu shows for the active query, from the source its composer renders.
-  func mentionSuggestions(from source: ComposerMentionSource?) -> [ComposerMentionSuggestion] {
-    mentionQuery.map { source?.suggestions(for: $0) ?? [] } ?? []
+  // Chats are available synchronously, even before UIKit lays out the keyboard.
+  // Once the table is mounted, use exactly its rows, including computer matches.
+  @ObservationIgnored private weak var rowsOwner: AnyObject?
+  private var displayedMentions: [ComposerMentionSuggestion]?
+
+  var mentionSuggestions: [ComposerMentionSuggestion] {
+    guard let mentionQuery else { return [] }
+    return displayedMentions ?? mentionView?.mentionSource?.suggestions(for: mentionQuery) ?? []
   }
 
-  /// Keyboard activation reads the source the mentioning input was last rendered with.
-  var mentionSuggestions: [ComposerMentionSuggestion] {
-    mentionSuggestions(from: mentionView?.mentionSource)
+  func registerMentions(
+    _ owner: AnyObject, query: String, suggestions: [ComposerMentionSuggestion]
+  ) {
+    guard query == mentionQuery else { return }
+    rowsOwner = owner
+    if suggestions != displayedMentions { displayedMentions = suggestions }
+  }
+
+  func unregisterMentions(_ owner: AnyObject) {
+    guard rowsOwner === owner else { return }
+    rowsOwner = nil
+    displayedMentions = nil
   }
 
   func updateMention(in view: ComposerTextView, textChanged: Bool = false) {
@@ -105,6 +119,8 @@ final class ComposerEditor {
     let key = "\(ObjectIdentifier(view))-\(range.location)-\(range.length)-\(query)"
     guard key != dismissedMention else { return }
     if mentionQuery != query || mentionView !== view || mentionRange != range {
+      rowsOwner = nil
+      displayedMentions = nil
       selectedMentionIndex = query.isEmpty ? -1 : 0
     }
     mentionView = view
@@ -133,6 +149,8 @@ final class ComposerEditor {
   }
 
   private func clearMention() {
+    rowsOwner = nil
+    displayedMentions = nil
     mentionView = nil
     mentionRange = nil
     mentionQuery = nil

@@ -34,6 +34,19 @@ const EXPECTED_WEBSITE_TEMPLATE_IDS = [
   "website-template:creator-signature",
   "website-template:consumer-ember",
   "website-template:saas-glassline",
+  "website-template:beauty-mistgallery",
+  "website-template:consumer-limelight",
+  "website-template:creative-driftwall",
+  "website-template:creative-tearline",
+  "website-template:creator-posterfield",
+  "website-template:culture-stillwater",
+  "website-template:culture-understory",
+  "website-template:events-bigtop",
+  "website-template:events-frieze",
+  "website-template:health-nimbus",
+  "website-template:professional-casefile",
+  "website-template:professional-tessera",
+  "website-template:restaurant-stacker",
 ] as const;
 
 const EXPECTED_OPEN_DESIGN_WEBSITE_TEMPLATE_IDS = [
@@ -106,6 +119,32 @@ const EXPECTED_WEBSITE_TEMPLATE_SHA256: Record<string, string> = {
     "2e7540e0a365b679edd9b7ed5524f369ebb15feec6b5eaaddd5183d4cf3be99c",
   "saas-glassline":
     "76ce445dd74ecf8b2d09b41919c0fcb723b65582705f02bd4e767a532b70544f",
+  "beauty-mistgallery":
+    "37accaebf4a4116fe076baffa74e8d61ee66ca446f4de4624c961eab4795a159",
+  "consumer-limelight":
+    "42e1361c7484165acb64240d8cbabc7f443de6c3111966d4b1e19e287e7d61ff",
+  "creative-driftwall":
+    "84c7bb7770b44b130273aa9a57022c3432547c3e523317379195002427798806",
+  "creative-tearline":
+    "9699756d34e4d258784b0f6630b3eea80346ad3ab0577b77c015f6476e340345",
+  "creator-posterfield":
+    "32597279e2fc900b3c7be26fd70a206a55f39a5573c131e7dfde2a323f6e2c93",
+  "culture-stillwater":
+    "c53cdecfec129dfd2e27fb5116e2d7777fb431a75e0ec6a85cb891875d9999a1",
+  "culture-understory":
+    "ac26381fce54b869140453a95b3d5953dcfd6592fe97af679b3430c8e8ac5793",
+  "events-bigtop":
+    "3010559e907a590fd5782667625ebec53d1c3bc2ef2462cea23cd25b8e959d32",
+  "events-frieze":
+    "053b862b95fde5db01e78e821ab269ab902f6187ecb9e6951e202c7f210346a8",
+  "health-nimbus":
+    "d3d55222356b08db5f8898a29c91749e1d4f847141553b848c08ff36a5b5ad76",
+  "professional-casefile":
+    "02aa9d86d3ec4a446cac3e0eb605f6438730bf84c8ce4b3589823b37070f3398",
+  "professional-tessera":
+    "8b6ee4017822aea43b5ecd4eda06b36f715fc7ccfe9b5a70c2703217e5e4fad5",
+  "restaurant-stacker":
+    "dd225c56ff917321005cc643a1977cacb0b65eb5a23d63128ebf30c6f81c5920",
 };
 
 const EXPECTED_WEBSITE_TEMPLATE_V2_SHA256: Record<string, string> = {

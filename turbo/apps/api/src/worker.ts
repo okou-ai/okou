@@ -1,8 +1,9 @@
-import { tracing } from "cloudflare:workers";
+import { tracing, WorkerEntrypoint } from "cloudflare:workers";
 import type {
   ExecutionContext,
   Hyperdrive,
   ScheduledController,
+  Span,
 } from "@cloudflare/workers-types";
 import { trace } from "@opentelemetry/api";
 import { drizzle } from "drizzle-orm/node-postgres";
@@ -22,8 +23,13 @@ import {
 } from "./lib/request-runtime";
 import { nowDate } from "./lib/time";
 import { createProductionApp } from "./production-bootstrap";
+import { rpcSignalHandler } from "./signals/context/route";
 import { observeWaitUntilTask } from "./signals/context/wait-until";
 import { getDatasetName } from "./signals/external/axiom";
+import {
+  admitQueueMonitor$,
+  runQueueMonitor$,
+} from "./signals/services/api-task.service";
 import { settleIncludingAbort } from "./signals/utils";
 
 interface WorkerBindings extends StorageBindings {
@@ -70,6 +76,104 @@ const app = createProductionApp(() => {
   return runtime.signal;
 });
 
+function workerRuntime(
+  bindings: WorkerBindings,
+  requestSpan: Span,
+  signal: AbortSignal,
+  waitUntil: RequestRuntime["waitUntil"],
+): RequestRuntime {
+  let database: ApiDb | undefined;
+  return {
+    signal,
+    apns: bindings.APNS,
+    gcpMtls: bindings.GCP_MTLS,
+    storage: bindings,
+    database() {
+      if (!database) {
+        // Hyperdrive cleans up these client connections when the invocation ends.
+        const pool = instrumentPgPool(
+          new Pool({
+            connectionString: bindings.HYPERDRIVE.connectionString,
+            min: 0,
+            max: Math.min(4, env("DB_POOL_MAX")),
+            connectionTimeoutMillis: env("DB_POOL_CONNECT_TIMEOUT_MS"),
+            idleTimeoutMillis: env("DB_POOL_IDLE_TIMEOUT_MS"),
+          }),
+          trace.getTracer("vm0-api/pg"),
+        );
+        pool.on("error", activeClientError);
+        pool.on("acquire", (client) => {
+          client.on("error", activeClientError);
+        });
+        pool.on("release", (_error, client) => {
+          client.removeListener("error", activeClientError);
+        });
+        database = drizzle(pool);
+      }
+      return database;
+    },
+    waitUntil,
+    traceQuery: traceWorkerQuery,
+    observeHttp(method, route, status) {
+      requestSpan.setAttributes({
+        "http.request.method": method,
+        ...("path_template" in route
+          ? { "http.route": route.path_template }
+          : { "okou.request_kind": route.request_kind }),
+        "http.response.status_code": status,
+        "okou.runtime": "cloudflare-workers",
+        "okou.outcome": status >= 500 ? "error" : "success",
+      });
+    },
+  };
+  function activeClientError(error: Error): void {
+    requestSpan.setAttribute("okou.db.connection_error", error.name);
+  }
+}
+
+const admitMonitor = rpcSignalHandler(admitQueueMonitor$);
+const consumeMonitor = rpcSignalHandler(runQueueMonitor$);
+
+// Only the private Workflow service binding reaches this named entrypoint.
+// Every RPC owns its own graph, signal and Hyperdrive clients. No work or
+// connection may escape into a later Workflow step.
+export class ApiTaskRunner extends WorkerEntrypoint<WorkerBindings> {
+  #invoke<T extends string>(operation: (signal: AbortSignal) => Promise<T>) {
+    return tracing.enterSpan("api.task", (span) => {
+      span.setAttribute("okou.api.commit_sha", env("GIT_COMMIT_SHA"));
+      const signal = AbortSignal.timeout(40_000);
+      const runtime = workerRuntime(this.env, span, signal, () => {
+        throw new Error("Background work cannot escape an API task");
+      });
+      return withRequestRuntime(runtime, async () => {
+        // A failed RPC can become a persisted Workflow error. Keep SQL and
+        // driver diagnostics out of Workflow history.
+        const result = await settleIncludingAbort(() => {
+          return operation(signal);
+        });
+        if (!result.ok) {
+          span.setAttribute("okou.task.outcome", "error");
+          throw new Error("Queue monitor RPC failed");
+        }
+        span.setAttribute("okou.task.outcome", result.value);
+        return result.value;
+      });
+    });
+  }
+
+  admitMonitor(scheduledTime: number) {
+    return this.#invoke((signal) => {
+      return admitMonitor(signal, scheduledTime);
+    });
+  }
+
+  consumeMonitor(scheduledTime?: number) {
+    return this.#invoke((signal) => {
+      return consumeMonitor(signal, scheduledTime);
+    });
+  }
+}
+
 function workerFetch(
   request: Request,
   bindings: WorkerBindings,
@@ -80,55 +184,14 @@ function workerFetch(
       "server.address": new URL(request.url).hostname,
       "okou.api.commit_sha": env("GIT_COMMIT_SHA"),
     });
-    let database: ApiDb | undefined;
-    const runtime: RequestRuntime = {
-      signal: new AbortController().signal,
-      apns: bindings.APNS,
-      gcpMtls: bindings.GCP_MTLS,
-      storage: bindings,
-      database() {
-        if (!database) {
-          // Hyperdrive cleans up these client connections when the invocation ends.
-          const pool = instrumentPgPool(
-            new Pool({
-              connectionString: bindings.HYPERDRIVE.connectionString,
-              min: 0,
-              max: Math.min(4, env("DB_POOL_MAX")),
-              connectionTimeoutMillis: env("DB_POOL_CONNECT_TIMEOUT_MS"),
-              idleTimeoutMillis: env("DB_POOL_IDLE_TIMEOUT_MS"),
-            }),
-            trace.getTracer("vm0-api/pg"),
-          );
-          pool.on("error", activeClientError);
-          pool.on("acquire", (client) => {
-            client.on("error", activeClientError);
-          });
-          pool.on("release", (_error, client) => {
-            client.removeListener("error", activeClientError);
-          });
-          database = drizzle(pool);
-        }
-        return database;
-      },
-      waitUntil(work) {
+    const runtime = workerRuntime(
+      bindings,
+      requestSpan,
+      new AbortController().signal,
+      (work) => {
         context.waitUntil(work);
       },
-      traceQuery: traceWorkerQuery,
-      observeHttp(method, route, status) {
-        requestSpan.setAttributes({
-          "http.request.method": method,
-          ...("path_template" in route
-            ? { "http.route": route.path_template }
-            : { "okou.request_kind": route.request_kind }),
-          "http.response.status_code": status,
-          "okou.runtime": "cloudflare-workers",
-          "okou.outcome": status >= 500 ? "error" : "success",
-        });
-      },
-    };
-    function activeClientError(error: Error): void {
-      requestSpan.setAttribute("okou.db.connection_error", error.name);
-    }
+    );
     return withRequestRuntime(runtime, async () => {
       return await app.fetch(request, bindings, context);
     });

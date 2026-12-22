@@ -4626,19 +4626,22 @@ describe("proactive billing", () => {
 
       // Establish recent member activity so proactive dispatch considers the owner active
       const estimatePrompts = mockClassifier({ kind: "report" });
-      await accept(
-        chats.requestSendEvent(
-          actor,
-          {
-            prompt: "Check active workspace status",
-            clientEventId: randomUUID(),
-            model: "claude-fable-5-1",
-          },
+      async function sendManualMessage() {
+        await accept(
+          chats.requestSendEvent(
+            actor,
+            {
+              prompt: "Check active workspace status",
+              clientEventId: randomUUID(),
+              model: "claude-fable-5-1",
+            },
+            [201],
+          ),
           [201],
-        ),
-        [201],
-      );
-      await flushWaitUntilForTest();
+        );
+        await flushWaitUntilForTest();
+      }
+      await sendManualMessage();
       const activityRun = await runs.nextReceivedExecution(group);
       const telemetryApi = setupApp({
         context,
@@ -4678,26 +4681,25 @@ describe("proactive billing", () => {
         0,
       );
 
-      mockNow(Date.parse("2020-01-01T07:00:00Z"));
-      await runs.registerDirectRunner(group);
-      const cronRes = await accept(
-        cron.dispatch({
-          headers: { authorization: `Bearer ${env("CRON_SECRET")}` },
-        }),
-        [200],
-      );
-      expect(cronRes.body.enqueued).toBeGreaterThanOrEqual(1);
-      await accept(
-        setupApp({ context, routes: cronCleanupSandboxesRoutes })(
-          cronCleanupSandboxesContract,
-        ).cleanup({
-          headers: { authorization: `Bearer ${env("CRON_SECRET")}` },
-        }),
-        [200],
-      );
-      await flushWaitUntilForTest();
+      const cronHeaders = { authorization: `Bearer ${env("CRON_SECRET")}` };
+      async function dispatch() {
+        return (await accept(cron.dispatch({ headers: cronHeaders }), [200]))
+          .body;
+      }
+      async function takeProactiveRun() {
+        await runs.registerDirectRunner(group);
+        await accept(
+          setupApp({ context, routes: cronCleanupSandboxesRoutes })(
+            cronCleanupSandboxesContract,
+          ).cleanup({ headers: cronHeaders }),
+          [200],
+        );
+        return runs.nextReceivedExecution(group);
+      }
 
-      const claimed = await runs.nextReceivedExecution(group);
+      mockNow(Date.parse("2020-01-01T07:00:00Z"));
+      expect((await dispatch()).enqueued).toBeGreaterThanOrEqual(1);
+      const claimed = await takeProactiveRun();
 
       // Neither the personal subscription nor the built-in brief is an Auto request.
       expect(estimatePrompts).toStrictEqual([]);
@@ -4784,20 +4786,57 @@ describe("proactive billing", () => {
         }),
         [200],
       );
-      await callbacks.requestAgentComplete(
-        {
-          runId: claimed.runId,
-          exitCode: 0,
-          completion: {},
-        },
-        { authorization: `Bearer ${claimed.sandboxToken}` },
-        [200],
-      );
-      await flushWaitUntilForTest();
+      async function completeProactiveRun(run: typeof claimed) {
+        await callbacks.requestAgentComplete(
+          { runId: run.runId, exitCode: 0, completion: {} },
+          { authorization: `Bearer ${run.sandboxToken}` },
+          [200],
+        );
+        await flushWaitUntilForTest();
+      }
+      await completeProactiveRun(claimed);
 
       expect((await runs.readBillingStatus(actor)).credits).toBe(
         balanceBeforeProactive,
       );
+
+      // At zero credits, platform-paid Suggestions still follow the owner's activity.
+      await accept(
+        setupApp({ context, routes: proactiveSuggestionsRoutes })(
+          proactiveSuggestionsContract,
+        ).update({ headers, body: { enabled: true } }),
+        [200],
+      );
+      mockNow(Date.parse("2020-01-01T08:00:00Z"));
+      await expect(dispatch()).resolves.toMatchObject({ enqueued: 1 });
+      const first = await takeProactiveRun();
+      expect(first.prompt).toContain(
+        "Discovery window (UTC): from 2019-12-31T08:00:00.000Z inclusive to 2020-01-01T08:00:00.000Z exclusive",
+      );
+      await completeProactiveRun(first);
+
+      // The last manual message was at midnight. A background run must not restore hourly checks.
+      mockNow(Date.parse("2020-01-01T11:00:00Z"));
+      await expect(dispatch()).resolves.toMatchObject({
+        enqueued: 0,
+        inactive: 1,
+      });
+      mockNow(Date.parse("2020-01-01T12:00:00Z"));
+      await expect(dispatch()).resolves.toMatchObject({ enqueued: 1 });
+      const next = await takeProactiveRun();
+      expect(next.prompt).toContain(
+        "Discovery window (UTC): from 2020-01-01T07:45:00.000Z inclusive to 2020-01-01T12:00:00.000Z exclusive",
+      );
+      await completeProactiveRun(next);
+      expect((await runs.readBillingStatus(actor)).credits).toBe(
+        balanceBeforeProactive,
+      );
+
+      // A manual message restores hourly checks at the next slot.
+      mockNow(Date.parse("2020-01-01T12:05:00Z"));
+      await sendManualMessage();
+      mockNow(Date.parse("2020-01-01T13:00:00Z"));
+      await expect(dispatch()).resolves.toMatchObject({ enqueued: 1 });
     },
   );
 });
@@ -5292,10 +5331,12 @@ describe("Nightly Learning", () => {
         );
       }
       async function dispatch() {
-        await accept(
-          app(cronProactiveContract).dispatch({ headers: cronHeaders }),
-          [200],
-        );
+        return (
+          await accept(
+            app(cronProactiveContract).dispatch({ headers: cronHeaders }),
+            [200],
+          )
+        ).body;
       }
       async function readNote() {
         return (await accept(app(feedContract).reflection({ headers }), [200]))
@@ -5306,8 +5347,7 @@ describe("Nightly Learning", () => {
       await bdd.bootstrapLimitedFreeOnboarding(actor, { timezone: "UTC" });
       await enable(owner);
 
-      // Learning runs in the first half hour after 02:00 local time.
-      mockNow(Date.UTC(2025, 0, 1, 2, 30));
+      mockNow(Date.UTC(2025, 0, 1, 2, 29, 50));
       const group = await runs.configureRunnerGroup({ maxConcurrent: 3 });
 
       async function takeRun(threadId: string) {
@@ -5342,6 +5382,8 @@ describe("Nightly Learning", () => {
         [201],
       );
       const activity = await takeRun(clientThreadId);
+      // Learning runs in the first half hour after 02:00 local time.
+      mockNow(Date.UTC(2025, 0, 1, 2, 30));
       await dispatch();
       // Release this member's slot to pick up their queued work.
       await callbacks.requestAgentComplete(
@@ -5397,6 +5439,21 @@ describe("Nightly Learning", () => {
       );
       await flushWaitUntilForTest();
       await dispatch();
+      await expect(readNote()).resolves.toMatchObject({ content });
+
+      // Let the first Suggestions slot pass for every owner minute. Its outstanding
+      // occurrence leaves only Learning eligible on the following local dates.
+      mockNow(Date.UTC(2025, 0, 1, 2, 59, 55));
+      await dispatch();
+      for (const day of [2, 3]) {
+        mockNow(Date.UTC(2025, 0, day, 2, 30));
+        await expect(dispatch()).resolves.toMatchObject({
+          enqueued: 0,
+          inactive: 1,
+        });
+      }
+      mockNow(Date.UTC(2025, 0, 4, 2, 30));
+      await expect(dispatch()).resolves.toMatchObject({ enqueued: 1 });
       await expect(readNote()).resolves.toMatchObject({ content });
 
       for (const other of [

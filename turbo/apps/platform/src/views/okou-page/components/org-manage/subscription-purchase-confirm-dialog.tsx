@@ -15,11 +15,10 @@ import { useTranslation } from "react-i18next";
 import { i18n } from "../../../../i18n/index.ts";
 
 import {
+  billingPromotionStates,
   closeSubscriptionPurchasePreview$,
-  concurrencyConfirmDialog$,
   confirmSubscriptionPurchase$,
   editBillingPromotion$,
-  planChangePromotionEditor$,
   refreshBillingPromotion$,
   subscriptionPurchasePreview$,
   type BillingPromotionTarget,
@@ -54,21 +53,6 @@ function promotionEditorErrorMessage(
   return null;
 }
 
-function usePromotionEditorState(
-  target: BillingPromotionTarget,
-): PromotionEditorState | undefined {
-  const planEditor = useGet(planChangePromotionEditor$);
-  const subscription = useGet(subscriptionPurchasePreview$);
-  const dialog = useGet(concurrencyConfirmDialog$);
-  if (target === "planChange") {
-    return planEditor;
-  }
-  if (target === "concurrency") {
-    return dialog?.action === "purchase" ? dialog.editor : undefined;
-  }
-  return subscription?.editor;
-}
-
 export function PromotionControl({
   preview,
   target = "subscription",
@@ -77,15 +61,12 @@ export function PromotionControl({
   readonly target?: BillingPromotionTarget;
 }) {
   const { t } = useTranslation();
-  const editor = usePromotionEditorState(target);
+  const { editor } = useGet(billingPromotionStates[target]);
   const edit = useSet(editBillingPromotion$);
   const [loadable, refresh] = useLoadableSet(refreshBillingPromotion$);
   const signal = useGet(pageSignal$);
   const checking = loadable.state === "loading";
-  const promotion = preview.promotion;
-  const format = (amount: number) => {
-    return formatPurchaseAmount(amount, preview.currency);
-  };
+  const { promotion, currency } = preview;
   const label = t(($) => {
     return $.billing.plans.usagePacks.promotion.code;
   });
@@ -167,15 +148,20 @@ export function PromotionControl({
               return $.billing.plans.usagePacks.promotion.subtotal;
             })}
           </span>
-          <span>{format(promotion.subtotalCents)}</span>
+          <span>{formatPurchaseAmount(promotion.subtotalCents, currency)}</span>
         </div>
         <div className="flex items-center gap-3 border-t border-border py-2">
           <PromotionBadge label={promotion.code} remove={remove} />
           <span className="ml-auto shrink-0">
-            −{format(promotion.discountCents)}
+            −{formatPurchaseAmount(promotion.discountCents, currency)}
           </span>
         </div>
-        {target !== "subscription" && <DiscountDuration discount={promotion} />}
+        {target !== "subscription" && (
+          <DiscountDuration
+            discount={promotion}
+            oneTime={target === "credits"}
+          />
+        )}
       </>
     );
   }

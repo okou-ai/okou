@@ -9,7 +9,6 @@ import {
   isNotNull,
   isNull,
   ne,
-  or,
   sql,
 } from "drizzle-orm";
 import {
@@ -28,7 +27,7 @@ import { bodyResultOf } from "../context/request";
 import { db$, writeDb$ } from "../external/db";
 import {
   createNodePresenceToken$,
-  threadNodePresence$,
+  threadNodePresenceEpoch$,
 } from "../external/realtime";
 import type { RouteEntry } from "../route-entry";
 import {
@@ -141,8 +140,6 @@ function registration(operation: "register" | "state") {
     if (!relay) {
       return irohRelayUnavailable;
     }
-    // Refreshing the same endpoint is safe. A replacement requires an exact
-    // withdrawal or an assignment change, both of which clear the old binding.
     const [registered] = await set(writeDb$)
       .update(runs)
       .set({ irohTransport: transport })
@@ -151,10 +148,7 @@ function registration(operation: "register" | "state") {
           dispatch.predicate,
           operation === "state"
             ? matchesEndpoint(transport.endpointId)
-            : or(
-                isNull(runs.irohTransport),
-                matchesEndpoint(transport.endpointId),
-              ),
+            : isNull(runs.irohTransport),
         ),
       )
       .returning({ runId: runs.runId });
@@ -277,8 +271,8 @@ export const connectThreadNode$ = command(
       return missing;
     }
     const { endpointId, relayUrls, directAddrs } = node.transport;
-    const presence = await set(
-      threadNodePresence$,
+    const epoch = await set(
+      threadNodePresenceEpoch$,
       channel(node.runId, endpointId, {
         runnerId: node.runnerId,
         heartbeatGeneration: node.generation,
@@ -287,11 +281,7 @@ export const connectThreadNode$ = command(
       signal,
     );
     signal.throwIfAborted();
-    if (!presence) {
-      return missing;
-    }
-    const network = request.target === "svc:network";
-    if (network && !presence.network) {
+    if (!epoch) {
       return missing;
     }
     const { orgId, userId } = auth;
@@ -328,9 +318,9 @@ export const connectThreadNode$ = command(
       orgId,
       userId,
       endpointId,
-      ...(network
+      ...(request.target === "svc:network"
         ? ({ service: "network", scope: ["tcp"] } as const)
-        : ({ epoch: presence.epoch, scope: [request.target] } as const)),
+        : ({ epoch, scope: [request.target] } as const)),
       maxTtlSeconds: 60,
     });
     return {

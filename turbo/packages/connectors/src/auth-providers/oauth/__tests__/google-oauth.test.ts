@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { isGoogleOAuthConnectorSlug } from "../google";
 
 const EXPECTED_GOOGLE_OAUTH_SLUGS = [
+  "chrome-extension",
   "gmail",
   "google-ads",
   "google-analytics",

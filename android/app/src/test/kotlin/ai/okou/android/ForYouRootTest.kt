@@ -354,6 +354,9 @@ internal class ForYouChromeAndNavigationRootTest : ForYouRootFixture() {
             openFeed()
             val firstTitle = text(FIRST_SUGGESTION_TITLE)
             firstTitle.assertIsFocused()
+            // Focus can arrive before the test server receives the first read.
+            compose.waitUntil("first card read", 10_000) { feed.reads.isNotEmpty() }
+            assertEquals(listOf(FIRST_SUGGESTION), feed.reads)
 
             // Partial drag exposes card 1 alongside card 0; inactive card 1 stays hidden and
             // rejects focus entry even on its enabled buttons while card 0 remains active.
@@ -383,9 +386,8 @@ internal class ForYouChromeAndNavigationRootTest : ForYouRootFixture() {
                 up()
             }
             awaitText(NEXT_SUGGESTION_TITLE)
-            compose.waitUntil(10_000) {
-                feed.reads == listOf(FIRST_SUGGESTION, NEXT_SUGGESTION)
-            }
+            compose.waitUntil("second card read", 10_000) { feed.reads.size >= 2 }
+            assertEquals(listOf(FIRST_SUGGESTION, NEXT_SUGGESTION), feed.reads)
 
             text(NEXT_SUGGESTION_TITLE).assertIsFocused()
             firstTitle.assertDoesNotExist()

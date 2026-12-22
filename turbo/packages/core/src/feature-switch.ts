@@ -107,10 +107,16 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
       "Record versioned research, generation, and authenticated completion observations in Axiom.",
     enabled: true,
   },
+  [FeatureSwitchKey.IosComputerMentions]: {
+    maintainer: "lancy@okou.ai",
+    description: "Mention computers with @ in the iOS chat composer.",
+    enabled: true,
+  },
   [FeatureSwitchKey.IosComposerComputers]: {
     maintainer: "lancy@okou.ai",
     description: "Open Computers below Connectors in Add to chat on iOS.",
     enabled: false,
+    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
   [FeatureSwitchKey.OkouChromeExtension]: {
     maintainer: "lancy@okou.ai",
@@ -199,6 +205,12 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     maintainer: "lancy@okou.ai",
     description:
       "Manage Apple app listings, TestFlight builds, reviews and releases.",
+    enabled: false,
+    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
+  },
+  [FeatureSwitchKey.ChromeWebStoreOAuth]: {
+    maintainer: "lancy@okou.ai",
+    description: "Sign in with Google to manage Chrome Web Store extensions.",
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },

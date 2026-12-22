@@ -16,8 +16,6 @@ const operations = {
   "capabilities.get": "",
   "task.name": "name",
   "task.status": "",
-  "task.handoff": "",
-  "task.resume": "",
   "task.finish": "",
   "task.stop": "",
   "tabs.release": "tab",
@@ -126,9 +124,11 @@ async function perform(job) {
         },
         usage: [
           "Fields ending in ? are optional. Use browser use --tab to hold a tab for input, uploads, viewport, dialogs, logs and network.policy.",
+          "People can use a held tab alongside Okou. Leave fields they are editing alone and continue on other targets.",
           "Read access requires Chrome site access. Open extension settings to allow a site.",
           "Use tab IDs from tabs.search. Use ref for tabs.create and bookmarks.create. Use tabs arrays for tab edits.",
           "Use selector (tag, .class or #id), role, text and zero-based index for elements. For subframes use frame from page.frames.",
+          "Use element.openBackground on a held tab to open a plain HTTP(S) link without firing click handlers. Plain new-tab links also open in the background on click. After agent-browser click, task.status opened lists the last verified result per held source. Use browser use --tab on its tab ID. Inspect uncertain outcomes without replaying.",
           "Use --out for screenshots, content.export (text or pdf), downloads.deliver and assets.bundle (JSON). Pick a field with uploads.choose, then attach with --file.",
           "Use network.policy block with image, media or font. An empty array restores loading. Clipboard and logs are task-local.",
         ],
@@ -148,20 +148,13 @@ async function perform(job) {
     case "task.status":
       return {
         name: scope.name,
-        paused: !!scope.paused,
         held: ctx.held(),
+        opened: ctx.opened(),
         changes: scope.audit.length,
       };
     case "task.name":
       scope.name = safeName(text(a.name, 80));
       return { name: scope.name };
-    case "task.handoff":
-      scope.paused = true;
-      await ctx.detach();
-      return { paused: true };
-    case "task.resume":
-      check(!scope.paused, "Resume in the extension first.");
-      return { paused: false };
     case "task.stop":
     case "task.finish":
       await ctx.detach();
@@ -286,9 +279,6 @@ export function actionManager(worker) {
         stop(run);
     }
   }
-  function permitted(run) {
-    return !scopes.get(run)?.paused;
-  }
   function register(run, group) {
     prune();
     const scope = scopes.get(run) ?? newScope();
@@ -309,17 +299,6 @@ export function actionManager(worker) {
     const job = { binding, run, op, args, offset: 0, locked: true };
     const current = () => {
       check(jobs.get(binding) === job, "Request stopped.");
-      check(
-        permitted(run) ||
-          [
-            "task.status",
-            "task.stop",
-            "task.finish",
-            "task.resume",
-            "task.handoff",
-          ].includes(op),
-        "Task paused. Resume in Chrome.",
-      );
     };
     job.ctx = {
       ...worker.context(run, current, (owner) => {
@@ -424,8 +403,6 @@ export function actionManager(worker) {
       } else job.denied = true;
       refresh();
     }
-    if (m.kind === "resume" && scopes.has(m.run))
-      scopes.get(m.run).paused = false;
     if (m.kind === "stopTask" && scopes.has(m.run)) {
       stop(m.run);
       await worker.detach(m.run);
@@ -438,7 +415,6 @@ export function actionManager(worker) {
       for (const [id, job] of jobs) if (job.owner === owner) release(id);
     },
     stop,
-    permitted,
     register,
     panel,
     prune,
@@ -454,7 +430,6 @@ export function actionManager(worker) {
         run,
         group: s.group,
         name: s.name,
-        paused: !!s.paused,
         last: s.last,
         changes: s.audit.length,
         held: worker.held(run).length,

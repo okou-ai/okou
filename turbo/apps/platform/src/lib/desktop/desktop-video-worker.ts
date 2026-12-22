@@ -1,3 +1,13 @@
+import { createStore } from "ccstate";
+import { delay } from "signal-timers";
+import { monotonicNow } from "../time.ts";
+import {
+  detach,
+  Reason,
+  resetSignal,
+  waitLoopUntil,
+} from "../../signals/utils.ts";
+
 // Frames are replaceable only *after* decoding. Dropping a delta before then
 // would corrupt the desktop until the next key frame.
 type Request =
@@ -105,11 +115,11 @@ function fail() {
 }
 
 // Only watch outstanding decodes. A static desktop can be silent indefinitely.
-function playback({
-  surface,
-  codec,
-  feedback,
-}: Extract<Request, { surface: OffscreenCanvas }>) {
+function playback(
+  { surface, codec, feedback }: Extract<Request, { surface: OffscreenCanvas }>,
+  resetRecovery: () => AbortSignal,
+  signal: AbortSignal,
+) {
   const draw = renderer(surface);
   const config = {
     codec: codec === 2 ? "hvc1.1.6.L153.B0" : "avc1.42e02a",
@@ -119,29 +129,32 @@ function playback({
   let firstTimestamp = 0;
   let pending = 0;
   let deadline = 0;
-  let alarm: AbortSignal | undefined;
+  let watching = false;
   let waiting = false;
   let retrying = false;
 
   // At most one alarm per stall window, even at 120 fps.
-  function checkProgress() {
-    alarm = undefined;
-    if (!pending) {
-      return;
-    }
-    const remaining = Math.ceil(deadline - performance.now());
-    if (remaining <= 0) {
+  async function checkProgress() {
+    await waitLoopUntil(
+      () => {
+        const remaining = Math.ceil(deadline - monotonicNow());
+        return !pending || remaining <= 0 || { nextIntervalMs: remaining };
+      },
+      0,
+      signal,
+    );
+    signal.throwIfAborted();
+    watching = false;
+    if (pending) {
       recover();
-      return;
     }
-    alarm = AbortSignal.timeout(remaining);
-    alarm.addEventListener("abort", checkProgress, { once: true });
   }
 
   function watch() {
-    deadline = performance.now() + 750;
-    if (!alarm) {
-      checkProgress();
+    deadline = monotonicNow() + 750;
+    if (!watching) {
+      watching = true;
+      detach(checkProgress(), Reason.Daemon);
     }
   }
 
@@ -162,16 +175,13 @@ function playback({
       decoder.reset();
     }
     scope.postMessage("recover");
-    const request = firstTimestamp;
-    AbortSignal.timeout(10_000).addEventListener(
-      "abort",
-      () => {
-        if (retrying && request === firstTimestamp) {
-          fail();
-        }
-      },
-      { once: true },
-    );
+    detach(watchRecovery(resetRecovery()), Reason.Daemon);
+  }
+
+  async function watchRecovery(recovery: AbortSignal) {
+    await delay(10_000, { signal: recovery });
+    recovery.throwIfAborted();
+    fail();
   }
 
   function output(frame: VideoFrame) {
@@ -179,7 +189,10 @@ function playback({
       frame.close();
       return;
     }
-    retrying = false;
+    if (retrying) {
+      resetRecovery();
+      retrying = false;
+    }
     pending -= 1;
     if (feedback && pending > 0) {
       watch();
@@ -235,11 +248,22 @@ function playback({
 }
 
 function listen() {
+  // Each surface owns a dedicated worker. Terminating it ends all its timers.
+  const store = createStore();
+  const resetPlayback$ = resetSignal();
+  const resetRecovery$ = resetSignal();
   let decode: ReturnType<typeof playback> | undefined;
   globalThis.addEventListener("unhandledrejection", fail);
   scope.addEventListener("message", ({ data }) => {
     if ("surface" in data) {
-      decode = playback(data);
+      const signal = store.set(resetPlayback$);
+      decode = playback(
+        data,
+        () => {
+          return store.set(resetRecovery$, signal);
+        },
+        signal,
+      );
     } else {
       decode?.(data);
     }

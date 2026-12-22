@@ -81,8 +81,13 @@ async function setup(context: TestContext, enabled = true) {
       expect(method).toBe("tools/call");
       expect(request.headers.get("Mcp-Method")).toBe(method);
       expect(request.headers.get("Mcp-Name")).toBe(params.name);
+      // Workers reject "error" before dispatch. "follow" can replay the POST.
+      expect(request.redirect).toBe("manual");
       calls.push({ token: request.headers.get("Authorization"), params });
       const result = responses.shift();
+      if (result instanceof Response) {
+        return result;
+      }
       if (!result) {
         return HttpResponse.error();
       }
@@ -304,6 +309,7 @@ async function checkTerminalDecisions(context: TestContext) {
         "google.com/error": { details: [{ reason: "UserDeniedAction" }] },
       },
     },
+    HttpResponse.redirect(endpoint, 307),
   );
   await runs.withThreadRun(actor, threadId, async ({ headers }) => {
     const start = (messageId: string) => {
@@ -336,6 +342,8 @@ async function checkTerminalDecisions(context: TestContext) {
     expect((await accept(start("user-denied"), [200])).body).toStrictEqual({
       kind: "refused",
     });
+    await accept(start("redirected"), [409]);
+    await accept(start("redirected"), [409]);
     await accept(start("lost"), [409]);
     await accept(start("lost"), [409]);
     await accept(answer(expired.body.requestId, "ALLOW_ONCE"), [200]);
@@ -346,7 +354,7 @@ async function checkTerminalDecisions(context: TestContext) {
       [409],
     );
     clearMockNow();
-    expect(calls).toHaveLength(5);
+    expect(calls).toHaveLength(6);
   });
 }
 

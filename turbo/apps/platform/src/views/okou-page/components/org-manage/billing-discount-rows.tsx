@@ -61,13 +61,15 @@ export function formatDiscountDurationText(
 
 export function DiscountDuration({
   discount,
+  oneTime = false,
 }: {
+  readonly oneTime?: boolean;
   readonly discount: Pick<AppliedDiscount, "duration" | "percentOff"> & {
     readonly months?: number | null;
   };
 }) {
   const { t } = useTranslation();
-  const durationText = formatDiscountDurationText(discount);
+  const durationText = oneTime ? null : formatDiscountDurationText(discount);
   if (!durationText && !discount.percentOff) {
     return null;
   }
@@ -111,7 +113,9 @@ export function AppliedDiscountRows({
   subtotalCents,
   totalCents,
   currency = "usd",
+  oneTime = false,
 }: {
+  readonly oneTime?: boolean;
   readonly discounts?: readonly AppliedDiscount[];
   readonly subtotalCents?: number;
   readonly totalCents?: number;
@@ -158,7 +162,7 @@ export function AppliedDiscountRows({
                 −{formatPurchaseAmount(discount.amountCents, currency)}
               </span>
             </div>
-            <DiscountDuration discount={discount} />
+            <DiscountDuration discount={discount} oneTime={oneTime} />
           </div>
         );
       })}

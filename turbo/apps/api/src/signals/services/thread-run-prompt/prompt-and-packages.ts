@@ -93,6 +93,7 @@ function createIntegrationPrompts(
         userPromptVariables: {
           message: [
             instruction,
+            source.discoveryWindow,
             source.includeReflection ? buildReflectionInstruction(source) : "",
             `Scheduled occurrence (UTC): ${source.scheduledAt.toISOString()}`,
             permission,

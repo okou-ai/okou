@@ -268,7 +268,7 @@ fn check_claims(payload: Payload, node_id: &str, now: u64) -> Result<TicketClaim
     if payload.link.is_some() || payload.jti.is_empty() {
         return Err(TicketError::Invalid);
     }
-    // Exact Thread grants retain the publication fence during the client rollout.
+    // Agent and Context grants bind the publication epoch.
     // Network grants bind the Run instead and resolve a publisher per stream.
     if payload.epoch.is_some() != (payload.run_id.is_some() && payload.operations.is_none()) {
         return Err(TicketError::Invalid);
@@ -308,9 +308,7 @@ fn check_claims(payload: Payload, node_id: &str, now: u64) -> Result<TicketClaim
         ([target], None)
             if !payload.owner
                 && payload.run_id.is_some()
-                && (target == "svc:agent"
-                    || target == "svc:agent:context"
-                    || super::sandbox::published_port(target).is_some()) =>
+                && matches!(target.as_str(), "svc:agent" | "svc:agent:context") =>
         {
             (None, payload.scope)
         }

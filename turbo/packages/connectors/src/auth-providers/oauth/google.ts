@@ -5,6 +5,7 @@ import { throwOAuthError } from "./error";
 import { effectiveOAuthScopes, reportedOAuthScopes } from "./scope";
 
 const GOOGLE_OAUTH_CONNECTOR_SLUGS = [
+  "chrome-extension",
   "gmail",
   "google-ads",
   "google-analytics",

@@ -24,12 +24,13 @@ import { diagnostic } from "./viewer/diagnostic.ts";
 import type { ImageRecovery } from "./viewer/image-recovery.ts";
 import type { ViewerError, ViewerSnapshot } from "./viewer/types.ts";
 
+interface RecoveryFailure {
+  readonly status: "exhausted" | "terminal";
+  readonly error: ViewerError;
+}
+
 export type BrowserRecoveryResult =
-  | { readonly status: "restored" }
-  | {
-      readonly status: "exhausted" | "terminal";
-      readonly error: ViewerError;
-    };
+  { readonly status: "restored" } | RecoveryFailure;
 
 type RecoveryPhase =
   "acquisition" | "screencast-start" | "frame-receipt" | "accepted-image";
@@ -51,9 +52,7 @@ function recoveryPhase(error: ViewerError): RecoveryPhase {
   return "acquisition";
 }
 
-function reportFailure(
-  result: Exclude<BrowserRecoveryResult, { status: "restored" }>,
-) {
+function reportFailure(result: RecoveryFailure, phase: RecoveryPhase) {
   const { error } = result;
   captureSentryLogError("Browser", [
     "Browser viewer recovery stopped",
@@ -78,7 +77,7 @@ function reportFailure(
         },
         browser_recovery: {
           outcome: result.status,
-          phase: recoveryPhase(error),
+          phase,
         },
         ...(error.connection
           ? { browser_connection: { ...error.connection } }
@@ -92,28 +91,10 @@ function reportFailure(
   ]);
 }
 
-function finishRecovery(
-  completion: DeferredPromise<BrowserRecoveryResult>,
-  result: BrowserRecoveryResult,
-): void {
-  if (completion.settled()) {
-    return;
-  }
-  completion.resolve(result);
-  if (result.status !== "restored") {
-    reportFailure(result);
-  }
-}
-
 export interface RecoveryTarget {
   readonly owner: object;
   readonly binding: BrowserConnection;
   readonly targetId: string;
-}
-
-export interface RecoveryIntent {
-  /** Retained image owner or lifecycle error superseded by this user intent. */
-  readonly retiredFailure: object | null;
 }
 
 export interface RecoveryView {
@@ -122,7 +103,8 @@ export interface RecoveryView {
   readonly pending: boolean;
   readonly nodes: object | null;
   readonly binding: BrowserConnection | null;
-  readonly intent: RecoveryIntent;
+  readonly retiredFailure: object | null;
+  readonly acquisition: object;
   readonly targetId: string | null;
   readonly authorized: boolean;
   readonly connected: boolean;
@@ -134,7 +116,7 @@ export interface RecoveryView {
 interface RecoveryPorts {
   readonly view$: Computed<RecoveryView>;
   readonly reset$: ReturnType<typeof resetSignal>;
-  readonly notification$: State<(() => void) | null>;
+  readonly observer$: State<(() => void) | null>;
   readonly notify$: Command<void, []>;
   readonly restoration$: State<RecoveryTarget | null>;
   /** Attempt completion is not current readiness or window-absence proof. */
@@ -144,17 +126,20 @@ interface RecoveryPorts {
 
 type RecoveryMode = "connection" | "image";
 interface Failure {
-  readonly view: RecoveryView;
   readonly owner: object;
   readonly error: ViewerError;
   readonly mode: RecoveryMode | null;
 }
-type RecoveryFence = Pick<RecoveryView, "nodes" | "intent" | "binding">;
-interface RecoveryOperation {
-  readonly lifetime: object;
-  readonly intent: RecoveryIntent;
-  readonly nodes: object;
-  readonly binding: BrowserConnection | null;
+type RecoveryScope = Pick<RecoveryView, "nodes" | "binding" | "acquisition">;
+interface SpentRecovery extends RecoveryScope {
+  readonly result: RecoveryFailure;
+}
+interface RecoveryReports extends RecoveryScope {
+  readonly failures: ReadonlySet<string>;
+}
+interface RecoveryOperation extends RecoveryScope {
+  readonly observer: () => void;
+  readonly initialError: ViewerError | null;
   readonly completion: DeferredPromise<BrowserRecoveryResult>;
 }
 
@@ -183,7 +168,6 @@ function failure(view: RecoveryView): Failure | null {
   const image = view.image;
   if (
     !view.nodes ||
-    view.pending ||
     (image &&
       image.phase !== "settling" &&
       image.phase !== "ready" &&
@@ -196,7 +180,6 @@ function failure(view: RecoveryView): Failure | null {
     return null;
   }
   return {
-    view,
     owner: image?.owner ?? error,
     error,
     mode: !error.transient
@@ -219,6 +202,11 @@ type RecoveryProgress =
     };
 
 function recoveryProgress(view: RecoveryView): RecoveryProgress {
+  // An interrupted native attempt may still expose its original error until
+  // the replacement descriptor has been confirmed.
+  if (view.pending) {
+    return { status: "pending" };
+  }
   if (view.usable) {
     return { status: "ready" };
   }
@@ -226,9 +214,7 @@ function recoveryProgress(view: RecoveryView): RecoveryProgress {
   if (current) {
     return { status: "failed", error: current.error, mode: current.mode };
   }
-  // Runtime confirms a resolved missing descriptor separately from a pending
-  // revalidation. Native-attempt completion alone proves neither fact.
-  if (!view.pending && view.binding === null) {
+  if (view.binding === null) {
     return {
       status: "failed",
       error: diagnostic(
@@ -268,24 +254,72 @@ function attemptError(
     : diagnostic(result.reason);
 }
 
-function sameFailureOwner(
-  left: RecoveryFence | null,
-  right: RecoveryView,
-): boolean {
+function sameScope(scope: RecoveryScope, view: RecoveryView): boolean {
   return (
-    left?.nodes === right.nodes &&
-    left.intent === right.intent &&
-    compatibleBinding(left.binding, right.binding)
+    scope.nodes === view.nodes &&
+    scope.acquisition === view.acquisition &&
+    compatibleBinding(scope.binding, view.binding)
   );
 }
 
-function createRecoveryState() {
-  const lifetime$ = state<object | null>(null);
+function createRecoveryState(ports: RecoveryPorts) {
   const active$ = state<RecoveryOperation | null>(null);
-  const stopped$ = state<RecoveryFence | null>(null);
-  const result$ = state<Promise<BrowserRecoveryResult> | null>(null);
-  const progress$ = state<DeferredPromise<void> | null>(null);
-  return { lifetime$, active$, stopped$, result$, progress$ };
+  const spent$ = state<SpentRecovery | null>(null);
+  const reported$ = state<RecoveryReports | null>(null);
+  const wake$ = state<DeferredPromise<void> | null>(null);
+
+  // A terminal event stops further retries even when the pending attempt
+  // is still unwinding and the viewer has moved on to another error.
+  const progress$ = computed((get): RecoveryProgress => {
+    const stopped = get(spent$);
+    return stopped
+      ? { status: "failed", mode: null, error: stopped.result.error }
+      : recoveryProgress(get(ports.view$));
+  });
+  const stop$ = command(({ get, set }, result: RecoveryFailure) => {
+    const view = get(ports.view$);
+    const scope = {
+      nodes: view.nodes,
+      binding: get(active$)?.binding ?? view.binding,
+      acquisition: view.acquisition,
+    };
+    set(spent$, { ...scope, result });
+
+    const previous = get(reported$);
+    const reports = previous && sameScope(previous, view) ? previous : null;
+    const phase = recoveryPhase(result.error);
+    const key = `${result.error.kind}:${phase}:${view.targetId ?? ""}`;
+    if (result.status === "terminal" && reports?.failures.has(key)) {
+      return;
+    }
+    set(reported$, {
+      ...scope,
+      // A failed descriptor read must not erase the last confirmed window.
+      binding: scope.binding ?? reports?.binding ?? null,
+      failures: new Set(reports?.failures).add(key),
+    });
+    reportFailure(result, phase);
+  });
+  const finish$ = command(({ get, set }, outcome: BrowserRecoveryResult) => {
+    const active = get(active$);
+    if (!active || active.completion.settled()) {
+      return;
+    }
+    const stopped = get(spent$);
+    active.completion.resolve(stopped?.result ?? outcome);
+    if (!stopped && outcome.status !== "restored") {
+      set(stop$, outcome);
+    }
+  });
+  return {
+    active$,
+    spent$,
+    reported$,
+    progress$,
+    wake$,
+    stop$,
+    finish$,
+  };
 }
 type RecoveryState = ReturnType<typeof createRecoveryState>;
 
@@ -308,11 +342,9 @@ function createRecoveryAssertion(ports: RecoveryPorts, graph: RecoveryState) {
       const view = get(ports.view$);
       if (
         get(graph.active$) !== operation ||
-        get(graph.lifetime$) !== operation.lifetime ||
-        view.intent !== operation.intent ||
-        view.nodes !== operation.nodes ||
+        get(ports.observer$) !== operation.observer ||
         view.paused ||
-        !compatibleBinding(operation.binding, view.binding)
+        !sameScope(operation, view)
       ) {
         throw cancelled();
       }
@@ -320,26 +352,23 @@ function createRecoveryAssertion(ports: RecoveryPorts, graph: RecoveryState) {
   );
 }
 
-function createRecoveryProgressWait(
-  ports: RecoveryPorts,
-  graph: RecoveryState,
-) {
+function createRecoveryProgressWait(graph: RecoveryState) {
   return command(async ({ get, set }, signal: AbortSignal) => {
     signal.throwIfAborted();
     const notification = createDeferredPromise<void>(
       { rejection: "owner" },
       signal,
     );
-    set(graph.progress$, notification);
+    set(graph.wake$, notification);
     using _notification = {
       [Symbol.dispose]: () => {
-        if (get(graph.progress$) === notification) {
-          set(graph.progress$, null);
+        if (get(graph.wake$) === notification) {
+          set(graph.wake$, null);
         }
       },
     };
     // Registration precedes the read; the caller rechecks after every wake.
-    if (recoveryProgress(get(ports.view$)).status !== "pending") {
+    if (get(graph.progress$).status !== "pending") {
       notification.resolve();
     }
     await notification.promise;
@@ -359,32 +388,13 @@ function createRecoveryRelease(ports: RecoveryPorts, graph: RecoveryState) {
     if (get(ports.restoration$)?.owner === operation) {
       set(ports.restoration$, null);
     }
-    const view = get(ports.view$);
-    if (
-      get(graph.lifetime$) === operation.lifetime &&
-      view.intent === operation.intent &&
-      view.nodes === operation.nodes &&
-      compatibleBinding(operation.binding, view.binding)
-    ) {
-      // A pending descriptor or late timeout is still this spent owner.
-      set(
-        graph.stopped$,
-        view.usable
-          ? null
-          : {
-              nodes: operation.nodes,
-              intent: operation.intent,
-              binding: operation.binding ?? view.binding,
-            },
-      );
-    }
     set(ports.notify$);
   });
 }
 
 function createRecoveryExecution(ports: RecoveryPorts, graph: RecoveryState) {
   const assertCurrent$ = createRecoveryAssertion(ports, graph);
-  const waitForProgress$ = createRecoveryProgressWait(ports, graph);
+  const waitForProgress$ = createRecoveryProgressWait(graph);
   const release$ = createRecoveryRelease(ports, graph);
   return command(
     async (
@@ -396,7 +406,7 @@ function createRecoveryExecution(ports: RecoveryPorts, graph: RecoveryState) {
     ): Promise<void> => {
       const { completion } = operation;
       let lastError =
-        failure(get(ports.view$))?.error ??
+        operation.initialError ??
         diagnostic(
           new CdpFault("connection", "The browser could not recover."),
         );
@@ -414,7 +424,7 @@ function createRecoveryExecution(ports: RecoveryPorts, graph: RecoveryState) {
           if (monotonicNow() < deadline) {
             return false;
           }
-          finishRecovery(completion, { status: "exhausted", error: lastError });
+          set(graph.finish$, { status: "exhausted", error: lastError });
           set(ports.reset$);
           return true;
         },
@@ -429,14 +439,14 @@ function createRecoveryExecution(ports: RecoveryPorts, graph: RecoveryState) {
         }
         set(assertCurrent$, operation, signal);
         const manualMode = manualRecoveryMode(initialMode, automatic, index);
-        let progress = recoveryProgress(get(ports.view$));
+        let progress = get(graph.progress$);
         while (progress.status === "pending" && manualMode === null) {
           await set(waitForProgress$, signal);
           set(assertCurrent$, operation, signal);
-          progress = recoveryProgress(get(ports.view$));
+          progress = get(graph.progress$);
         }
         if (progress.status === "ready") {
-          finishRecovery(completion, { status: "restored" });
+          set(graph.finish$, { status: "restored" });
           return;
         }
         if (progress.status === "failed") {
@@ -444,7 +454,7 @@ function createRecoveryExecution(ports: RecoveryPorts, graph: RecoveryState) {
         }
         const mode = recoveryMode(progress, manualMode);
         if (!mode) {
-          finishRecovery(completion, { status: "terminal", error: lastError });
+          set(graph.finish$, { status: "terminal", error: lastError });
           return;
         }
         const [result] = await Promise.allSettled([
@@ -452,26 +462,26 @@ function createRecoveryExecution(ports: RecoveryPorts, graph: RecoveryState) {
         ]);
         signal.throwIfAborted();
         set(assertCurrent$, operation, signal);
-        let afterAttempt = recoveryProgress(get(ports.view$));
+        let afterAttempt = get(graph.progress$);
         const pendingAfterAttempt = afterAttempt.status === "pending";
         // Success or cancellation ends one native attempt, not a still-current
         // logical episode whose compatible resources are becoming ready.
         while (afterAttempt.status === "pending") {
           await set(waitForProgress$, signal);
           set(assertCurrent$, operation, signal);
-          afterAttempt = recoveryProgress(get(ports.view$));
+          afterAttempt = get(graph.progress$);
         }
         if (afterAttempt.status === "ready") {
-          finishRecovery(completion, { status: "restored" });
+          set(graph.finish$, { status: "restored" });
           return;
         }
         lastError = attemptError(result, afterAttempt, pendingAfterAttempt);
         if (!lastError.transient || afterAttempt.mode === null) {
-          finishRecovery(completion, { status: "terminal", error: lastError });
+          set(graph.finish$, { status: "terminal", error: lastError });
           return;
         }
       }
-      finishRecovery(completion, { status: "exhausted", error: lastError });
+      set(graph.finish$, { status: "exhausted", error: lastError });
     },
   );
 }
@@ -494,14 +504,15 @@ function createRecoveryStart(
         return active;
       }
       const view = get(ports.view$);
-      const lifetime = get(graph.lifetime$);
-      if (!lifetime || !view.nodes || view.paused) {
+      const observer = get(ports.observer$);
+      if (!observer || !view.nodes || view.paused) {
         throw cancelled();
       }
       const scope = set(ports.reset$, signal);
       const operation: RecoveryOperation = {
-        lifetime,
-        intent: view.intent,
+        observer,
+        initialError: failure(view)?.error ?? null,
+        acquisition: view.acquisition,
         nodes: view.nodes,
         binding: view.binding,
         completion: createDeferredPromise<BrowserRecoveryResult>(
@@ -510,7 +521,11 @@ function createRecoveryStart(
         ),
       };
       set(graph.active$, operation);
-      set(graph.result$, operation.completion.promise);
+      set(graph.spent$, null);
+      // An automatic reconnect can rediscover the same failed tab on resume.
+      if (!automatic) {
+        set(graph.reported$, null);
+      }
       if (view.binding && view.targetId) {
         set(ports.restoration$, {
           owner: operation,
@@ -572,120 +587,98 @@ function createRecoveryObservation(
   graph: RecoveryState,
   start$: ReturnType<typeof createRecoveryStart>,
 ) {
-  return command(
-    ({ get, set }, paused: boolean, signal: AbortSignal): boolean => {
-      signal.throwIfAborted();
-      const view = get(ports.view$);
-      const active = get(graph.active$);
-      if (
-        active &&
-        (view.paused ||
-          active.intent !== view.intent ||
-          active.nodes !== view.nodes ||
-          !compatibleBinding(active.binding, view.binding))
-      ) {
-        set(ports.reset$);
-      }
-      if (paused && !view.paused) {
-        set(graph.stopped$, null);
-      }
-      const current = failure(view);
-      if (!active && view.usable && get(graph.stopped$)) {
-        set(graph.stopped$, null);
-        set(graph.result$, Promise.resolve({ status: "restored" }));
-      }
-      if (
-        !active &&
-        !view.paused &&
-        current &&
-        current.owner !== view.intent.retiredFailure &&
-        !sameFailureOwner(get(graph.stopped$), current.view)
-      ) {
-        if (current.mode) {
-          set(start$, current.mode, true, signal);
-        } else {
-          set(graph.stopped$, current.view);
-          set(
-            graph.result$,
-            Promise.resolve({ status: "terminal", error: current.error }),
-          );
-          reportFailure({ status: "terminal", error: current.error });
-        }
-      }
-      return view.paused;
-    },
-  );
+  return command(({ get, set }, signal: AbortSignal) => {
+    signal.throwIfAborted();
+    const view = get(ports.view$);
+    const active = get(graph.active$);
+    if (view.paused) {
+      // Pausing releases the retry budget. The retained session can still fail.
+      set(graph.spent$, null);
+    }
+    if (active && !sameScope(active, view)) {
+      set(ports.reset$);
+      return;
+    }
+    if (view.usable) {
+      set(graph.spent$, null);
+      set(graph.reported$, null);
+      return;
+    }
+    const current = failure(view);
+    if (
+      !current ||
+      current.owner === view.retiredFailure ||
+      current.error === active?.initialError
+    ) {
+      return;
+    }
+    // Only retry transient errors once the viewer is active and confirmed.
+    if (current.error.transient && (view.paused || view.pending || active)) {
+      return;
+    }
+    if (!current.mode) {
+      // Record terminal evidence before a tab action can cancel a pending retry.
+      set(graph.stop$, { status: "terminal", error: current.error });
+      return;
+    }
+    const spent = get(graph.spent$);
+    if (spent && sameScope(spent, view)) {
+      return;
+    }
+    set(start$, current.mode, true, signal);
+  });
 }
 
-function createRecoveryWatch(
+function createRecoveryMount(
   ports: RecoveryPorts,
   graph: RecoveryState,
   start$: ReturnType<typeof createRecoveryStart>,
 ) {
   const observe$ = createRecoveryObservation(ports, graph, start$);
-  return command(async ({ get, set }, signal: AbortSignal) => {
+  return command(({ get, set }, signal: AbortSignal) => {
     signal.throwIfAborted();
-    const lifetime = {};
-    set(graph.lifetime$, lifetime);
+    const changed = () => {
+      if (signal.aborted) {
+        return;
+      }
+      // Publish the operation in the failure's own event, before React can
+      // show a final error. Only an in-flight retry needs an asynchronous wake.
+      set(observe$, signal);
+      const progress = get(graph.wake$);
+      if (progress && !progress.settled()) {
+        progress.resolve();
+      }
+    };
+    set(ports.observer$, () => {
+      return changed;
+    });
     signal.addEventListener(
       "abort",
       () => {
-        if (get(graph.lifetime$) === lifetime) {
-          set(graph.lifetime$, null);
+        if (get(ports.observer$) === changed) {
+          set(ports.observer$, null);
           set(ports.reset$);
           set(ports.restoration$, null);
+          set(graph.spent$, null);
+          set(graph.reported$, null);
         }
       },
       { once: true },
     );
-    let paused = get(ports.view$).paused;
-    while (!signal.aborted) {
-      const notification = createDeferredPromise<void>(
-        { rejection: "owner" },
-        signal,
-      );
-      const changed = () => {
-        if (signal.aborted) {
-          return;
-        }
-        // Publish the operation in the failure's own event, before React can
-        // show a final error. The existing watch still owns cancellation.
-        paused = set(observe$, paused, signal);
-        const progress = get(graph.progress$);
-        if (progress && !progress.settled()) {
-          progress.resolve();
-        }
-        if (!notification.settled()) {
-          notification.resolve();
-        }
-      };
-      set(ports.notification$, () => {
-        return changed;
-      });
-      using _notification = {
-        [Symbol.dispose]: () => {
-          if (get(ports.notification$) === changed) {
-            set(ports.notification$, null);
-          }
-        },
-      };
-      paused = set(observe$, paused, signal);
-      await notification.promise;
-      signal.throwIfAborted();
-    }
+    changed();
   });
 }
 
 /** One mounted owner serializes resource recovery; UI reads its actual operation. */
 export function createViewerRecovery(ports: RecoveryPorts) {
-  const graph = createRecoveryState();
+  const graph = createRecoveryState(ports);
   const execute$ = createRecoveryExecution(ports, graph);
   const start$ = createRecoveryStart(ports, graph, execute$);
   return {
     ...createManualRecovery(graph, start$),
-    watch$: createRecoveryWatch(ports, graph, start$),
+    mount$: createRecoveryMount(ports, graph, start$),
     operation$: computed((get) => {
-      return get(graph.result$);
+      return get(graph.active$)?.completion.promise ?? null;
     }),
   };
 }

@@ -11,6 +11,30 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [3.103.1](https://github.com/okou-ai/okou/compare/api-v3.103.0...api-v3.103.1) (2026-12-22)
+
+
+### Bug Fixes
+
+* **api:** diagnose openai image response validation failures during recovery ([#58558](https://github.com/okou-ai/okou/issues/58558)) ([a307de2](https://github.com/okou-ai/okou/commit/a307de2496d19589dccfb03d5198c13d270208d0))
+* **billing:** show discounts and accept promotion codes on credit purchases ([#58541](https://github.com/okou-ai/okou/issues/58541)) ([8d21437](https://github.com/okou-ai/okou/commit/8d21437526947d6c722415b8261c19108f982987))
+* skip unfunded auto cron slots and show the last trigger outcome ([#58493](https://github.com/okou-ai/okou/issues/58493)) ([5fac48d](https://github.com/okou-ai/okou/commit/5fac48dbff8f42e3136470cbcacc553f5adb5965))
+
+
+### Refactoring
+
+* **node:** share v3 host handlers and retire exact tcp grants ([#58516](https://github.com/okou-ai/okou/issues/58516)) ([ff793af](https://github.com/okou-ai/okou/commit/ff793af32b67b44b2054fcf2c6e203ce2fbd8f77))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.97.3
+    * @okouai/core bumped to 8.1021.0
+    * @okouai/db bumped to 3.50.3
+    * @okouai/pi-agent-runtime bumped to 1.59.31
+
 ## [3.103.0](https://github.com/okou-ai/okou/compare/api-v3.102.1...api-v3.103.0) (2026-12-22)
 
 

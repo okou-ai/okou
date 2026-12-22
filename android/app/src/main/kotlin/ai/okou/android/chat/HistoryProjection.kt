@@ -8,8 +8,6 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.contentOrNull
-import kotlinx.serialization.json.intOrNull
 
 enum class HistoryRole {
     User,
@@ -179,8 +177,6 @@ internal constructor(
 
 internal fun HistoryTranscript.hasSettledInput(eventId: String) =
     eventId in persistedIds && eventId !in pendingInputIds
-
-internal fun JsonObject.text(key: String): String? = (get(key) as? JsonPrimitive)?.contentOrNull
 
 /** Project confirmed event facts, without reinterpreting unknown JSON as a text-only bubble. */
 fun projectHistory(checkpoint: HistoryCheckpoint): HistoryTranscript {
@@ -381,7 +377,7 @@ fun projectHistory(checkpoint: HistoryCheckpoint): HistoryTranscript {
         pendingInputIds = timeline.pendingInputIds,
         queuedAutomationIds = queued,
         skippableAutomationIds = timeline.skippableAutomationIds,
-        resources = chatResourceReferences(checkpoint.rows),
+        resources = timeline.resources,
         readBoundary = timeline.readBoundary,
         followupKey = timeline.followupKey,
         inputReceipts = inputReceipts,
@@ -401,13 +397,6 @@ private fun JsonObject.optionsSelection(
     val candidates = listOfNotNull(row.id, row.revokesId, origin?.id)
     return candidates.firstNotNullOfOrNull { candidate ->
         parseChatOptionsSelectionMessage(text, candidate)
-    }
-}
-
-internal fun JsonElement?.messageParts(): JsonArray? {
-    val document = this as? JsonObject ?: return null
-    return (document["parts"] as? JsonArray)?.takeIf {
-        (document["version"] as? JsonPrimitive)?.intOrNull == 1
     }
 }
 

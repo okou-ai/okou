@@ -1,5 +1,4 @@
-import { webOrigin } from "./driver.js";
-import { check, decode, integer, list, text } from "./common.js";
+import { check, decode, integer, list, text, webOrigin } from "./common.js";
 
 const target = "tab frame?";
 const locator = target + " selector? role? text? index?";
@@ -15,6 +14,7 @@ export const pages = {
   "page.logs": "tab",
   "page.screenshot": "tab full?",
   "element.screenshot": "tab selector? text? role? index?",
+  "element.openBackground": locator,
   "element.click": locator,
   "element.dblclick": locator,
   "element.check": locator + " checked",
@@ -34,9 +34,120 @@ export const pages = {
   "network.policy": "tab block",
 };
 
-// This function is serialized by Chrome into the target document's isolated world.
-// It takes data only. Never return input values, HTML or arbitrary attributes.
-function documentAction(op, a) {
+// Chrome serializes this function for isolated actions and the driver's fixed
+// click on a snapshot node. A resolved URL stays inside the extension.
+export function documentAction(op, a) {
+  function navigation(el) {
+    const explicit = op === "element.openBackground";
+    const link = el.closest("a[href],area[href]");
+    const unsafe = { dispatched: false, skipped: "unsafe-navigation" };
+    const baseTarget = () =>
+      el.ownerDocument.querySelector("base[target]")?.getAttribute("target");
+    function opensWindow(target) {
+      return (
+        !!target && !["_self", "_top", "_parent"].includes(target.toLowerCase())
+      );
+    }
+    const handler = el.closest("[onclick],[onmousedown],[onmouseup]");
+    if (
+      handler &&
+      ["onclick", "onmousedown", "onmouseup"].some((name) =>
+        /\bopen\s*\(/.test(handler.getAttribute(name)),
+      )
+    )
+      return unsafe;
+    if (!link) {
+      if (explicit) return unsafe;
+      const control = el.closest("button,input,label,textarea");
+      const field = control?.control ?? control;
+      const form = field?.form;
+      if (!form) return;
+      const submit = ["submit", "image"].includes(field.type)
+        ? field
+        : a.key === "Enter" && field.localName === "input"
+          ? Array.from(form.elements).find((button) =>
+              ["submit", "image"].includes(button.type),
+            )
+          : null;
+      if (
+        (submit || a.key === "Enter") &&
+        opensWindow(
+          submit?.getAttribute("formtarget") ||
+            form.getAttribute("target") ||
+            baseTarget(),
+        )
+      )
+        return unsafe;
+      return;
+    }
+    // As in Blink, an empty anchor target inherits the document's base target.
+    const target = link.getAttribute("target") || baseTarget() || "";
+    if (
+      !(link instanceof HTMLAnchorElement || link instanceof HTMLAreaElement) ||
+      !["https:", "http:"].includes(link.protocol) ||
+      link.username ||
+      link.password ||
+      link.hasAttribute("download") ||
+      link.getAttribute("aria-disabled") === "true"
+    )
+      return unsafe;
+    if (!explicit && !opensWindow(target)) return;
+    if (
+      handler ||
+      (opensWindow(target) && target.toLowerCase() !== "_blank") ||
+      op === "element.dblclick" ||
+      op === "input.key" ||
+      op === "element.check" ||
+      window !== window.top ||
+      link.matches(
+        '[ping],[referrerpolicy],[attributionsrc],[rel~="opener" i],[windowfeatures]',
+      ) ||
+      !link.getAttribute("href")?.trim()
+    )
+      return unsafe;
+    return { backgroundUrl: link.href };
+  }
+
+  if (op === "driver.click") {
+    const hit = this.ownerDocument.elementFromPoint(a.x, a.y);
+    if (
+      !this.isConnected ||
+      !hit ||
+      !(hit === this || this.contains(hit) || hit.control === this) ||
+      this.matches(":disabled,[aria-disabled=true]")
+    )
+      return null;
+    const route = navigation(hit);
+    if (route) return route;
+    if (!a.background) return { native: true };
+    // Hidden renderers can acknowledge Input without delivering it. Pick one
+    // strategy and never replay a potentially delivered click.
+    let delivered = false;
+    const receive = () => {
+      delivered = true;
+    };
+    this.addEventListener("click", receive, { capture: true, once: true });
+    try {
+      this.click();
+      return { dispatched: delivered };
+    } finally {
+      this.removeEventListener("click", receive, true);
+    }
+  }
+  const activity = globalThis.okouActivity;
+  const visual = (kind, x, y, rect) => activity?.show({ kind, x, y, rect });
+  function editing(node) {
+    const field = node.closest("label")?.control ?? node;
+    return (
+      field.matches("input,textarea,select,[contenteditable=true]") &&
+      (field.matches(":focus,:user-valid,:user-invalid") ||
+        activity?.edited.has(field))
+    );
+  }
+  function skipEdit() {
+    visual("skip");
+    return { dispatched: false, skipped: "user-edit" };
+  }
   const result = (el) => {
     const rect = el.getBoundingClientRect();
     return {
@@ -64,6 +175,7 @@ function documentAction(op, a) {
     "input[type=password],input[type=file],input[autocomplete~=one-time-code],input[autocomplete~=current-password],input[autocomplete~=new-password]";
   const controls = "a,button,input:not([type=hidden]),textarea,select,[role]";
   if (op === "tabs.context" || op === "tabs.read" || op === "page.read") {
+    visual("read");
     return {
       title: document.title.slice(0, 512),
       selection: active?.matches("input,textarea")
@@ -76,13 +188,16 @@ function documentAction(op, a) {
           : document.body.innerText.slice(0, a.limit),
     };
   }
-  if (op === "page.snapshot")
+  if (op === "page.snapshot") {
+    visual("read");
     return {
       items: Array.from(document.querySelectorAll(controls))
         .slice(0, 200)
         .map(result),
     };
+  }
   if (op === "input.scroll") {
+    visual("scroll");
     scrollBy({ left: a.x, top: a.y, behavior: "instant" });
     return { x: scrollX, y: scrollY };
   }
@@ -90,6 +205,8 @@ function documentAction(op, a) {
     const el = document.elementFromPoint(a.x, a.y);
     if (!el || el.closest(sensitive + ",:disabled,[aria-disabled=true]"))
       return null;
+    if (op === "input.click" && editing(el)) return skipEdit();
+    visual(op === "input.move" ? "move" : "click", a.x, a.y);
     if (op === "input.move")
       el.dispatchEvent(
         new MouseEvent("mousemove", {
@@ -98,7 +215,11 @@ function documentAction(op, a) {
           clientY: a.y,
         }),
       );
-    else el.click();
+    else {
+      const route = navigation(el);
+      if (route) return route;
+      el.click();
+    }
     return { dispatched: true };
   }
   const roles = {
@@ -116,6 +237,7 @@ function documentAction(op, a) {
   );
   const matches = candidates.filter(
     (el) =>
+      el !== activity?.host &&
       (!a.role ||
         el.getAttribute("role") === a.role ||
         (Object.hasOwn(roles, a.role) && el.matches(roles[a.role]))) &&
@@ -152,11 +274,31 @@ function documentAction(op, a) {
       viewportHeight: innerHeight,
     };
   if (result(el).disabled) return null;
+  if (editing(el)) return skipEdit();
+  const point = (kind) =>
+    visual(kind, rect.left + rect.width / 2, rect.top + rect.height / 2, rect);
+  if (
+    [
+      "element.openBackground",
+      "element.click",
+      "element.dblclick",
+      "element.check",
+    ].includes(op) ||
+    (op === "input.key" && ["Enter", " "].includes(a.key))
+  ) {
+    const route = navigation(el);
+    if (route) {
+      point(route.backgroundUrl ? "click" : "skip");
+      return route;
+    }
+  }
   switch (op) {
     case "element.click":
+      point("click");
       el.click();
       break;
     case "element.dblclick":
+      point("click");
       el.click();
       el.click();
       el.dispatchEvent(
@@ -165,7 +307,10 @@ function documentAction(op, a) {
       break;
     case "element.check":
       if (!el.matches("input[type=checkbox],input[type=radio]")) return null;
-      if (el.checked !== a.checked) el.click();
+      if (el.checked !== a.checked) {
+        point("click");
+        el.click();
+      }
       return { checked: el.checked };
     case "element.select": {
       if (
@@ -180,6 +325,7 @@ function documentAction(op, a) {
         )
       )
         return null;
+      point("click");
       for (const opt of options) opt.selected = a.values.includes(opt.value);
       el.dispatchEvent(new Event("input", { bubbles: true }));
       el.dispatchEvent(new Event("change", { bubbles: true }));
@@ -187,11 +333,13 @@ function documentAction(op, a) {
     }
     case "element.fill":
       if (!el.matches("textarea,input") || el.readOnly) return null;
+      point("type");
       el.value = a.value;
       el.dispatchEvent(new Event("input", { bubbles: true }));
       el.dispatchEvent(new Event("change", { bubbles: true }));
       break;
     case "input.key":
+      point("type");
       for (const type of ["keydown", "keyup"])
         el.dispatchEvent(
           new KeyboardEvent(type, {
@@ -204,6 +352,8 @@ function documentAction(op, a) {
     case "element.drag": {
       const targets = document.querySelectorAll(a.to);
       if (targets.length !== 1 || !result(targets[0]).visible) return null;
+      if (editing(targets[0])) return skipEdit();
+      point("move");
       const dataTransfer = new DataTransfer();
       for (const type of [
         "dragstart",
@@ -535,7 +685,12 @@ export async function performPage(ctx, op, a) {
     } while (Date.now() < until);
     check(false, "Element wait timed out.");
   }
-  if (op.startsWith("input.") || op.startsWith("element."))
-    await ctx.bound(a.tab);
+  if (op.startsWith("input.") || op.startsWith("element.")) {
+    const owner = await ctx.bound(a.tab);
+    const result = await inject(ctx, a, documentAction, [op, a]);
+    if (Object.hasOwn(result, "backgroundUrl"))
+      return ctx.openBackground(owner, result.backgroundUrl, a.tab);
+    return result;
+  }
   return inject(ctx, a, documentAction, [op, a]);
 }

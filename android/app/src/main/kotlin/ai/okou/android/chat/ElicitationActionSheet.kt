@@ -39,9 +39,11 @@ internal fun ElicitationActionSheet(
         remember(request.resourceKey, schema.fields) {
             schema.fields.keys.associateWith { FocusRequester() }
         }
-    val issues =
-        if (editor.showValidation) validateElicitationDraft(schema, editor.currentDraft()).issues
-        else emptyMap()
+    val validation =
+        if (editor.showValidation) validateElicitationDraft(schema, editor.currentDraft()) else null
+    val issues = validation?.issues.orEmpty()
+    val skipLabel =
+        if (payload.isOptionalChatForm) stringResource(R.string.elicitation_skip_all) else null
     val locked = entry == FollowupState.Sending
     val submit = stringResource(R.string.elicitation_submit)
     val submitting = stringResource(UiR.string.okou_action_submitting)
@@ -60,14 +62,25 @@ internal fun ElicitationActionSheet(
                 statusLabels = elicitationFormStatusLabels,
                 status = { if (!locked) ElicitationStatus(entry) },
             ) {
+                val skipAll =
+                    skipLabel != null &&
+                        (validation ?: validateElicitationDraft(schema, editor.currentDraft()))
+                            .let {
+                                it.issues.isEmpty() && it.content.isEmpty()
+                            }
                 OkouFormActions(
                     cancelLabel = stringResource(UiR.string.settings_cancel),
-                    confirmLabel = if (locked) submitting else submit,
-                    confirm = { model.submit(request, labels = questionLabels) },
+                    confirmLabel =
+                        when {
+                            locked -> submitting
+                            skipAll -> skipLabel
+                            else -> submit
+                        },
+                    confirm = { model.submit(request, labels = questionLabels, skipAll = skipAll) },
                     cancel = onDismiss,
                     confirmEnabled = entry.canSend,
                     cancelEnabled = !locked,
-                    confirmLayoutLabels = listOf(submit, submitting),
+                    confirmLayoutLabels = listOfNotNull(submit, skipLabel, submitting),
                     confirmPending = locked,
                 )
             }

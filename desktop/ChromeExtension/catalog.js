@@ -1,5 +1,4 @@
-import { webOrigin } from "./driver.js";
-import { check, integer, list, safeName, text } from "./common.js";
+import { check, integer, list, safeName, text, webOrigin } from "./common.js";
 
 function resource(ctx, item) {
   const origin = webOrigin(item.url);
@@ -494,43 +493,7 @@ export async function performCatalog(ctx, op, a) {
         await chrome.windows.getAll({ windowTypes: ["normal"] })
       ).find((w) => !w.incognito);
       check(win, "No regular Chrome window.");
-      ctx.check();
-      let tab = await chrome.tabs.create({
-        active: false,
-        windowId: win.id,
-        url,
-      });
-      const deadline = Date.now() + 15000;
-      while (
-        (!ctx.eligible(tab) || tab.status !== "complete") &&
-        Date.now() < deadline
-      ) {
-        ctx.check();
-        await new Promise((resolve) => setTimeout(resolve, 100));
-        tab = await chrome.tabs.get(tab.id);
-        check(tab && !tab.active, "Tab taken over. Check it manually.");
-      }
-      const frame = await chrome.webNavigation.getFrame({
-        tabId: tab.id,
-        frameId: 0,
-      });
-      ctx.check();
-      const ready =
-        ctx.eligible(tab) &&
-        tab.status === "complete" &&
-        frame?.url === tab.url &&
-        !frame.errorOccurred;
-      return {
-        opened: true,
-        ready,
-        origin: webOrigin(tab.url),
-        tab: ready ? ctx.describe(tab).id : null,
-        ...(!ready
-          ? {
-              reason: "The new tab did not load. Inspect it before continuing.",
-            }
-          : {}),
-      };
+      return ctx.createTab(win.id, url);
     }
     case "tabs.mark":
       return ctx.mark(await ctx.tab(a.tab));

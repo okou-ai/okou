@@ -34,6 +34,9 @@ internal fun ChatResourceOrigin.External.displayName(): String? =
         else -> null
     }
 
+internal fun ChatResourceOrigin.Forwarded.link() =
+    ConversationLink.Chat(threadId, MessageLinkAnchor(eventId ?: runId, isRun = eventId == null))
+
 internal fun ChatResourceOrigin.External.sourceLink(): ConversationLink.Web? {
     val target = href ?: return null
     if (!target.startsWith("https://", ignoreCase = true)) return null

@@ -85,6 +85,32 @@ const CURRENT_WEBSITE_TEMPLATE_ARCHIVE_VERSION_IDS = {
     "4416d354cb79ce3f444a2e8f9e22ba381b9da6f3e45e80ba8666ca68bca4b9a5",
   "template:saas-glassline":
     "73f627409b81e036becb72f0a6ceaab70c6fd9d397dc2f1e437d6816d24d06f1",
+  "template:beauty-mistgallery":
+    "cc4bc5b9cf967b937d9caf3fd88410dd064e1f32cd10917ab7636a2cbd132de1",
+  "template:consumer-limelight":
+    "d73f03009217bd4572849e9b515f83e17e8c9ed37881355660b5d7fde7d13857",
+  "template:creative-driftwall":
+    "505daa9995b1f70303206b7d3a9cfd98d7ae4a92b987ee23d698add596fbe294",
+  "template:creative-tearline":
+    "e27ab1d338902d87379a17d6f8051fe687e74b31215f5ea819f74d5d7e1ce428",
+  "template:creator-posterfield":
+    "1ff334f81051f3f5d272c3aa1331f02fbbc63259e04939e4a44fe65a3656c29e",
+  "template:culture-stillwater":
+    "2c805bcf506f562ec69e5c2aa4ee664b01c0de732086c4c1d1c8bbe65e51c902",
+  "template:culture-understory":
+    "db1088a3ac0946d86ed6059c2988094c16b03f98b1ecdd27d7490526792f5267",
+  "template:events-bigtop":
+    "e1afeeec34c349746bc1fb9d36b900bafd3e79aaf038f8fe0a0cd4bf7f98bfe3",
+  "template:events-frieze":
+    "501d5b7fa68c9b5f82438c278f8395dbc46a98fc7ebf17ae98f562c84b65e402",
+  "template:health-nimbus":
+    "5e935eadc29ef4fc2ba2ac4479879bde5ad70edc4d9f755f0a5ea9f86d948a44",
+  "template:professional-casefile":
+    "1ad0f3e0dbb1e84f5afe42b0540a948906913ab29e5f513017a1a966c982b389",
+  "template:professional-tessera":
+    "ee9b547cce255e77ca19f4cdf597d1aa71b8a21d2145383e7a42aca9d2ecde2c",
+  "template:restaurant-stacker":
+    "33380f0fd02d46489c1255b7db3f619a63aef7e5884d4f85574211e1b43767fb",
   "template:warm-cards-v2":
     "f587c890c6db593a4cd102cb863f2484868277200d5630b40712ee8b2ded3153",
 } as const satisfies Record<string, string>;

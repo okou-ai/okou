@@ -328,6 +328,201 @@ export const WEBSITE_TEMPLATE_ITEMS: readonly WebsiteTemplateItem[] = [
       "https://static.vm0.io/vm0/artifact-templates/website/saas-glassline-081199064a/saas-glassline-preview-960x540.webp",
     packageWorkflow: "skill",
   },
+  {
+    id: "website-template:beauty-mistgallery",
+    slug: "beauty-mistgallery",
+    title: "Mist Gallery",
+    description:
+      "An immersive beauty collection with a liquid brush trail, a rotating room index and a 3D gallery of product stories.",
+    templateId: "template:beauty-mistgallery",
+    previewUrl:
+      "https://static.vm0.io/vm0/artifact-templates/website/beauty-mistgallery-7dc6065561/index.html",
+    previewVideoUrl:
+      "https://static.vm0.io/vm0/artifact-templates/website/motion/beauty-mistgallery-fef100c12a74.mp4",
+    previewImageUrl:
+      "https://static.vm0.io/vm0/artifact-templates/website/beauty-mistgallery-7dc6065561/beauty-mistgallery-preview-960x540.webp",
+    packageWorkflow: "skill",
+  },
+  {
+    id: "website-template:consumer-limelight",
+    slug: "consumer-limelight",
+    title: "Limelight",
+    description:
+      "A drink launch with a draggable 3D lineup, individual flavour palettes and a scroll through the ingredients.",
+    templateId: "template:consumer-limelight",
+    previewUrl:
+      "https://static.vm0.io/vm0/artifact-templates/website/consumer-limelight-e48bfcceb7/index.html",
+    previewVideoUrl:
+      "https://static.vm0.io/vm0/artifact-templates/website/motion/consumer-limelight-b6c8674f7a2c.mp4",
+    previewImageUrl:
+      "https://static.vm0.io/vm0/artifact-templates/website/consumer-limelight-e48bfcceb7/consumer-limelight-preview-960x540.webp",
+    packageWorkflow: "skill",
+  },
+  {
+    id: "website-template:creative-driftwall",
+    slug: "creative-driftwall",
+    title: "Driftwall",
+    description:
+      "A photography agency portfolio with a drifting image wall, an artist directory and commissioned work.",
+    templateId: "template:creative-driftwall",
+    previewUrl:
+      "https://static.vm0.io/vm0/artifact-templates/website/creative-driftwall-9665872b93/index.html",
+    previewVideoUrl:
+      "https://static.vm0.io/vm0/artifact-templates/website/motion/creative-driftwall-7545ccd986f5.mp4",
+    previewImageUrl:
+      "https://static.vm0.io/vm0/artifact-templates/website/creative-driftwall-9665872b93/creative-driftwall-preview-960x540.webp",
+    packageWorkflow: "skill",
+  },
+  {
+    id: "website-template:creative-tearline",
+    slug: "creative-tearline",
+    title: "Tearline",
+    description:
+      "A design studio site with a cut-paper opening, an expanding portfolio mosaic and an interactive pricing desk.",
+    templateId: "template:creative-tearline",
+    previewUrl:
+      "https://static.vm0.io/vm0/artifact-templates/website/creative-tearline-3823adc793/index.html",
+    previewVideoUrl:
+      "https://static.vm0.io/vm0/artifact-templates/website/motion/creative-tearline-d1d8b6ddc0f1.mp4",
+    previewImageUrl:
+      "https://static.vm0.io/vm0/artifact-templates/website/creative-tearline-3823adc793/creative-tearline-preview-960x540.webp",
+    packageWorkflow: "skill",
+  },
+  {
+    id: "website-template:creator-posterfield",
+    slug: "creator-posterfield",
+    title: "Posterfield",
+    description:
+      "A podcast home with floating badges, draggable episode posters, guest profiles and an audio player.",
+    templateId: "template:creator-posterfield",
+    previewUrl:
+      "https://static.vm0.io/vm0/artifact-templates/website/creator-posterfield-6b509f1236/index.html",
+    previewVideoUrl:
+      "https://static.vm0.io/vm0/artifact-templates/website/motion/creator-posterfield-254f3d259366.mp4",
+    previewImageUrl:
+      "https://static.vm0.io/vm0/artifact-templates/website/creator-posterfield-6b509f1236/creator-posterfield-preview-960x540.webp",
+    packageWorkflow: "skill",
+  },
+  {
+    id: "website-template:culture-stillwater",
+    slug: "culture-stillwater",
+    title: "Stillwater",
+    description:
+      "A virtual exhibition with a walk through a reflective 3D gallery, artwork notes and a collection index.",
+    templateId: "template:culture-stillwater",
+    previewUrl:
+      "https://static.vm0.io/vm0/artifact-templates/website/culture-stillwater-d40e7306fe/index.html",
+    previewVideoUrl:
+      "https://static.vm0.io/vm0/artifact-templates/website/motion/culture-stillwater-13181ef37731.mp4",
+    previewImageUrl:
+      "https://static.vm0.io/vm0/artifact-templates/website/culture-stillwater-d40e7306fe/culture-stillwater-preview-960x540.webp",
+    packageWorkflow: "skill",
+  },
+  {
+    id: "website-template:culture-understory",
+    slug: "culture-understory",
+    title: "Understory",
+    description:
+      "A nonprofit impact report with layered photography, chapter navigation and animated data stories.",
+    templateId: "template:culture-understory",
+    previewUrl:
+      "https://static.vm0.io/vm0/artifact-templates/website/culture-understory-a55fa5a3ec/index.html",
+    previewVideoUrl:
+      "https://static.vm0.io/vm0/artifact-templates/website/motion/culture-understory-6629767e5fe7.mp4",
+    previewImageUrl:
+      "https://static.vm0.io/vm0/artifact-templates/website/culture-understory-a55fa5a3ec/culture-understory-preview-960x540.webp",
+    packageWorkflow: "skill",
+  },
+  {
+    id: "website-template:events-bigtop",
+    slug: "events-bigtop",
+    title: "Bigtop",
+    description:
+      "A music festival guide with an interactive stage, a performing artist wall, schedules and ticket options.",
+    templateId: "template:events-bigtop",
+    previewUrl:
+      "https://static.vm0.io/vm0/artifact-templates/website/events-bigtop-764ea4a201/index.html",
+    previewVideoUrl:
+      "https://static.vm0.io/vm0/artifact-templates/website/motion/events-bigtop-99e43f40efd7.mp4",
+    previewImageUrl:
+      "https://static.vm0.io/vm0/artifact-templates/website/events-bigtop-764ea4a201/events-bigtop-preview-960x540.webp",
+    packageWorkflow: "skill",
+  },
+  {
+    id: "website-template:events-frieze",
+    slug: "events-frieze",
+    title: "Frieze",
+    description:
+      "A team retreat invitation with tactile felt lettering, city scenes, daily plans and travel details.",
+    templateId: "template:events-frieze",
+    previewUrl:
+      "https://static.vm0.io/vm0/artifact-templates/website/events-frieze-18f58434ff/index.html",
+    previewVideoUrl:
+      "https://static.vm0.io/vm0/artifact-templates/website/motion/events-frieze-24b020670554.mp4",
+    previewImageUrl:
+      "https://static.vm0.io/vm0/artifact-templates/website/events-frieze-18f58434ff/events-frieze-preview-960x540.webp",
+    packageWorkflow: "skill",
+  },
+  {
+    id: "website-template:health-nimbus",
+    slug: "health-nimbus",
+    title: "Nimbus",
+    description:
+      "A dental clinic site with a day-to-night 3D flight, treatment chapters and a consultation request.",
+    templateId: "template:health-nimbus",
+    previewUrl:
+      "https://static.vm0.io/vm0/artifact-templates/website/health-nimbus-55aa9bdacf/index.html",
+    previewVideoUrl:
+      "https://static.vm0.io/vm0/artifact-templates/website/motion/health-nimbus-dc0b54f40a34.mp4",
+    previewImageUrl:
+      "https://static.vm0.io/vm0/artifact-templates/website/health-nimbus-55aa9bdacf/health-nimbus-preview-960x540.webp",
+    packageWorkflow: "skill",
+  },
+  {
+    id: "website-template:professional-casefile",
+    slug: "professional-casefile",
+    title: "Casefile",
+    description:
+      "A law firm site with two-tone aerial imagery, a rising case folder, practice areas and legal insights.",
+    templateId: "template:professional-casefile",
+    previewUrl:
+      "https://static.vm0.io/vm0/artifact-templates/website/professional-casefile-2047582456/index.html",
+    previewVideoUrl:
+      "https://static.vm0.io/vm0/artifact-templates/website/motion/professional-casefile-25200dae73cf.mp4",
+    previewImageUrl:
+      "https://static.vm0.io/vm0/artifact-templates/website/professional-casefile-2047582456/professional-casefile-preview-960x540.webp",
+    packageWorkflow: "skill",
+  },
+  {
+    id: "website-template:professional-tessera",
+    slug: "professional-tessera",
+    title: "Tessera",
+    description:
+      "An operations consulting site with an animated office story, diagnostic questions and a two-step inquiry.",
+    templateId: "template:professional-tessera",
+    previewUrl:
+      "https://static.vm0.io/vm0/artifact-templates/website/professional-tessera-b45d0f9119/index.html",
+    previewVideoUrl:
+      "https://static.vm0.io/vm0/artifact-templates/website/motion/professional-tessera-da7ddeff573b.mp4",
+    previewImageUrl:
+      "https://static.vm0.io/vm0/artifact-templates/website/professional-tessera-b45d0f9119/professional-tessera-preview-960x540.webp",
+    packageWorkflow: "skill",
+  },
+  {
+    id: "website-template:restaurant-stacker",
+    slug: "restaurant-stacker",
+    title: "Stacker",
+    description:
+      "A bagel bar with a 3D sandwich that assembles on scroll, a photo gallery, opening hours and pickup details.",
+    templateId: "template:restaurant-stacker",
+    previewUrl:
+      "https://static.vm0.io/vm0/artifact-templates/website/restaurant-stacker-7dd52d1f2a/index.html",
+    previewVideoUrl:
+      "https://static.vm0.io/vm0/artifact-templates/website/motion/restaurant-stacker-e60f1afa96b4.mp4",
+    previewImageUrl:
+      "https://static.vm0.io/vm0/artifact-templates/website/restaurant-stacker-7dd52d1f2a/restaurant-stacker-preview-960x540.webp",
+    packageWorkflow: "skill",
+  },
 ];
 
 export function findWebsiteTemplateItem(

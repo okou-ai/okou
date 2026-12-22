@@ -384,17 +384,23 @@ describe("CLI Tunnel v3 native QUIC", () => {
   });
 
   it.each(["runId", "endpointId"] as const)(
-    "renews concurrent Thread opens once and rejects a changed %s",
+    "shares a scheduled Thread renewal with concurrent opens and rejects a changed %s",
     async (changed) => {
       vi.stubEnv("OKOU_TOKEN", makeSandboxToken(SOURCE_RUN_ID));
       const service = "svc:network";
       const calls: unknown[] = [];
+      const started = deferred<void>();
+      const release = deferred<void>();
       server.use(
         http.post(CONNECT_V3_URL, async ({ request }) => {
           calls.push([
             new URL(request.url).searchParams.get("service"),
             await request.json(),
           ]);
+          if (calls.length === 2) {
+            started.resolve();
+            await release.promise;
+          }
           return HttpResponse.json({
             ticket: "ticket-" + calls.length,
             ticketExp: Math.floor(Date.now() / 1000) + 60,
@@ -426,7 +432,10 @@ describe("CLI Tunnel v3 native QUIC", () => {
           expectedNodeId: NODE_ID,
         }),
       );
-      await Promise.all([tunnel.beforeOpen?.(), tunnel.beforeOpen?.()]);
+      await started.promise;
+      const opens = Promise.all([tunnel.beforeOpen?.(), tunnel.beforeOpen?.()]);
+      release.resolve();
+      await opens;
       expect(session.reauth).toHaveBeenCalledWith("ticket-2");
       await expect(tunnel.beforeOpen?.()).rejects.toThrow(
         "Thread node changed",

@@ -1,73 +1,57 @@
 import ChatData
 import ChatDomain
-import SwiftUI
+import Foundation
 
 /// Workspace chat references, independent of the sidebar's current filter.
 struct ComposerMentionSource: Equatable {
   let threads: [ChatThread]
 
-  func suggestions(for query: String) -> [ComposerMentionSuggestion] {
+  func suggestions(for query: String, devices: [ChatRemoteDevice] = [])
+    -> [ComposerMentionSuggestion]
+  {
     let query = query.lowercased()
+    func matches(_ title: String) -> Bool {
+      !title.isEmpty && (query.isEmpty || title.lowercased().contains(query))
+    }
     // The PWA reducer orders pinned chats first, then activity and ID; it does
     // not apply the sidebar's fractional pin ranking to mention suggestions.
-    return ChatThreadReplay.replay(snapshot: threads, events: []).filter {
-      !$0.title.isEmpty && (query.isEmpty || $0.title.lowercased().contains(query))
+    let chats = ChatThreadReplay.replay(snapshot: threads, events: []).filter {
+      matches($0.title)
     }.prefix(25).map { thread in
       ComposerMentionSuggestion(referenceID: thread.id, title: thread.title)
     }
+    let computers = devices.filter { device in
+      matches(device.displayName) && device.connections.contains { $0.kind == .desktop }
+        && !device.connections.contains { $0.hostKind == .android }
+    }.map { device in
+      ComposerMentionSuggestion(
+        referenceID: device.id.uuidString.lowercased(), title: device.displayName, isComputer: true)
+    }
+    guard !computers.isEmpty else { return chats }
+    // Show both sources on the first page without losing the rest of the native chat list.
+    var combined = chats
+    combined.insert(contentsOf: computers, at: min(3, chats.count))
+    guard !query.isEmpty else { return combined }
+    return combined.filter { $0.title.lowercased().hasPrefix(query) }
+      + combined.filter { !$0.title.lowercased().hasPrefix(query) }
   }
 }
 
 struct ComposerMentionSuggestion: Equatable, Identifiable {
   let referenceID: String
   let title: String
-  var id: String { "chat-\(referenceID)" }
+  var isComputer = false
+  var id: String { (isComputer ? "computer-" : "chat-") + referenceID }
   var part: MessageJSON {
-    .object([
+    if isComputer {
+      return .object([
+        "type": .string("remote_device"), "deviceId": .string(referenceID),
+        "nameSnapshot": .string(title)
+      ])
+    }
+    return .object([
       "type": .string("chat_thread"), "threadId": .string(referenceID),
       "titleSnapshot": .string(title)
     ])
-  }
-}
-
-struct ComposerMentionMenu: View {
-  let editor: ComposerEditor
-  let source: ComposerMentionSource?
-  let availableHeight: CGFloat
-
-  var body: some View {
-    let suggestions = editor.mentionSuggestions(from: source)
-    OkouSuggestionPanel(
-      title: editor.mentionQuery == "" ? "Search chats…" : "Chats",
-      availableHeight: availableHeight,
-      dismissLabel: "Dismiss chat suggestions", dismissIdentifier: "dismiss-mentions",
-      dismiss: editor.dismissMentions
-    ) { height in
-      if suggestions.isEmpty {
-        Text("No matching chats")
-          .font(.okou(.subheadline)).foregroundStyle(OkouColor.mutedForeground)
-          .padding(OkouSpace.lg)
-      } else {
-        ComposerSuggestionTable(
-          items: suggestions.map {
-            ComposerSuggestionItem(
-              id: "mention-" + $0.id, title: $0.title,
-              accessibilityLabel: String(localized: "Chat: \($0.title)"),
-              accessibilityHint: String(localized: "Inserts this chat into your message"))
-          },
-          selectedIndex: editor.selectedMentionIndex,
-          maximumHeight: min(OkouControl.suggestionListHeight, height),
-          accessibilityIdentifier: "mention-suggestions",
-          activate: { id in
-            guard let suggestion = suggestions.first(where: { "mention-" + $0.id == id }) else {
-              return
-            }
-            editor.insertMention(suggestion)
-          }
-        )
-        .id(editor.mentionQuery)
-      }
-    }
-    .accessibilityIdentifier("mention-menu")
   }
 }

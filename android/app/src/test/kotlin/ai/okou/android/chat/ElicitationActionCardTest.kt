@@ -7,6 +7,7 @@ import ai.okou.android.OkouTheme
 import ai.okou.android.RecordingChatComposerService
 import ai.okou.android.TestOkouApplication
 import ai.okou.android.api.ApiFailure
+import ai.okou.android.api.generated.SendRequestVariant1UserMessage
 import ai.okou.android.hasAny
 import ai.okou.android.node
 import ai.okou.android.resolvePalette
@@ -33,6 +34,7 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsFocused
@@ -49,12 +51,14 @@ import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.isNotFocusable
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performFirstLinkClick
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.unit.Density
@@ -63,6 +67,11 @@ import androidx.lifecycle.ViewModelStore
 import java.io.IOException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import org.junit.After
 import org.junit.Assert.*
 import org.junit.Rule
@@ -71,22 +80,80 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
-@RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35], application = TestOkouApplication::class, qualifiers = "en-rUS-w412dp-h892dp")
-internal class ElicitationActionCardTest : ComposeRuleFixture {
+internal abstract class ElicitationActionCardFixture : ComposeRuleFixture {
     @get:Rule override val compose = createAndroidComposeRule<ComponentActivity>()
 
     private val store = ViewModelStore()
-    private val api = RecordingChatComposerService()
-    private val inSheet = hasAnyAncestor(hasTestTag("elicitation-action-sheet"))
-    private val inCard = hasAnyAncestor(hasTestTag("elicitation-action-card"))
-    private val politeLiveRegion =
-        SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite)
+    protected val api = RecordingChatComposerService()
+    protected val inSheet = hasAnyAncestor(hasTestTag("elicitation-action-sheet"))
+    protected val inCard = hasAnyAncestor(hasTestTag("elicitation-action-card"))
 
     @After
     fun dispose() {
         compose.runOnUiThread { store.clear() }
     }
+
+    @Composable
+    protected fun RenderQaBlocks(blocks: List<HistoryBlock>) {
+        UserMessageBlocks(
+            blocks = blocks,
+            style = MaterialTheme.typography.bodyLarge,
+            foreground = MaterialTheme.colorScheme.onSurface,
+            mutedForeground = MaterialTheme.colorScheme.onSurfaceVariant,
+            quoteBorderColor = MaterialTheme.colorScheme.outlineVariant,
+            trigger = null,
+        )
+    }
+
+    protected fun openSheet() {
+        await("Answer")
+        text("Answer").performClick()
+        tag("elicitation-action-sheet").assertIsDisplayed()
+    }
+
+    protected fun render(
+        history: MutableStateFlow<ConversationUiState> = MutableStateFlow(ConversationUiState()),
+        fontScale: Float = 1f,
+        content: @Composable () -> Unit,
+    ): ConversationActionCards {
+        val cards = ConversationActionCards.forTesting { scope ->
+            ConversationActionCardStores(
+                elicitationActions =
+                    ElicitationActionModel(
+                        api,
+                        history,
+                        {},
+                        { throw it },
+                        scope,
+                    ),
+            )
+        }
+        store.put("cards", cards)
+        compose.setContent {
+            val density = LocalDensity.current
+            CompositionLocalProvider(
+                LocalDensity provides Density(density.density, fontScale),
+                LocalConversationActionCards provides cards,
+            ) {
+                OkouTheme(dark = false) {
+                    content()
+                    ConversationCardOverlayHost(cards)
+                }
+            }
+        }
+        return cards
+    }
+
+    protected fun await(label: String) {
+        compose.waitUntilAtLeastOneExists(hasText(label), 5_000)
+    }
+}
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35], application = TestOkouApplication::class, qualifiers = "en-rUS-w412dp-h892dp")
+internal class ElicitationActionCardTest : ElicitationActionCardFixture() {
+    private val politeLiveRegion =
+        SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite)
 
     @Test
     fun shortRequiredChoiceCanBeRevisedBeforeSubmittingTheOriginalValue() {
@@ -585,7 +652,7 @@ internal class ElicitationActionCardTest : ComposeRuleFixture {
         var renderShare by mutableStateOf(false)
         compose.setContent {
             if (!renderShare) {
-                OkouTheme(dark = true) { RenderQaBlocks(block) }
+                OkouTheme(dark = true) { RenderQaBlocks(listOf(block)) }
             } else {
                 OkouTheme(dark = false) { ConversationShareMessage(message = message) }
             }
@@ -614,7 +681,7 @@ internal class ElicitationActionCardTest : ComposeRuleFixture {
         render(fontScale = 2f) {
             Column {
                 ElicitationActionCard(envForm())
-                RenderQaBlocks(block)
+                RenderQaBlocks(listOf(block))
             }
         }
         await("Couldn’t check this request. You can still submit.")
@@ -644,62 +711,122 @@ internal class ElicitationActionCardTest : ComposeRuleFixture {
         )
     }
 
-    @Composable
-    private fun RenderQaBlocks(block: HistoryBlock) {
-        UserMessageBlocks(
-            blocks = listOf(block),
-            style = MaterialTheme.typography.bodyLarge,
-            foreground = MaterialTheme.colorScheme.onSurface,
-            mutedForeground = MaterialTheme.colorScheme.onSurfaceVariant,
-            quoteBorderColor = MaterialTheme.colorScheme.outlineVariant,
-            trigger = null,
-        )
-    }
-
     private fun singleWritePrompt(): String = compose.runOnIdle {
         api.writes.single().prompt.orEmpty()
     }
+}
 
-    private fun openSheet() {
-        await("Answer")
-        text("Answer").performClick()
-        tag("elicitation-action-sheet").assertIsDisplayed()
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35], application = TestOkouApplication::class, qualifiers = "en-rUS-w412dp-h892dp")
+internal class ElicitationOptionalQuestionTest : ElicitationActionCardFixture() {
+    @Test
+    fun clearingOptionalRadioPreservesLiveNotes() {
+        clearAudienceAndSubmitNotes(dropdown = false)
     }
 
-    private fun render(
-        history: MutableStateFlow<ConversationUiState> = MutableStateFlow(ConversationUiState()),
-        fontScale: Float = 1f,
-        content: @Composable () -> Unit,
-    ): ConversationActionCards {
-        val cards = ConversationActionCards.forTesting { scope ->
-            ConversationActionCardStores(
-                elicitationActions =
-                    ElicitationActionModel(
-                        api,
-                        history,
-                        {},
-                        { throw it },
-                        scope,
-                    ),
+    @Test
+    fun clearingOptionalDropdownPreservesLiveNotes() {
+        clearAudienceAndSubmitNotes(dropdown = true)
+    }
+
+    private fun clearAudienceAndSubmitNotes(dropdown: Boolean) {
+        val choices = if (dropdown) """["A","B","C","D","E"]""" else """["A","B"]"""
+        val form =
+            elicitationFixtureRequest(
+                """"audience":{"type":"string","title":"Audience","enum":$choices},
+                "notes":{"type":"string","title":"Notes"}""",
             )
+        renderQuestion(form)
+        openSheet()
+        node(hasSetTextAction()).performTextInput("Send tomorrow")
+        if (dropdown) {
+            text("Select an option").performScrollTo().performClick()
+            await("A")
         }
-        store.put("cards", cards)
-        compose.setContent {
-            val density = LocalDensity.current
-            CompositionLocalProvider(
-                LocalDensity provides Density(density.density, fontScale),
-                LocalConversationActionCards provides cards,
-            ) {
-                OkouTheme(dark = false) {
-                    content()
-                    ConversationCardOverlayHost(cards)
-                }
-            }
-        }
-        return cards
+        text("A").performClick()
+        compose
+            .onAllNodesWithText("Clear")
+            .assertCountEquals(2)
+            .onFirst()
+            .performScrollTo()
+            .performClick()
+        text("Send tomorrow").assertExists()
+        text("Submit").performClick()
+        checkQuestionReceipt("accept", """{"notes":"Send tomorrow"}""")
+        text("Audience").assertIsDisplayed()
+        text("Skipped").assertIsDisplayed()
+        text("Send tomorrow").assertIsDisplayed()
     }
 
-    private fun await(label: String) {
-        compose.waitUntilAtLeastOneExists(hasText(label), 5_000)
+    @Test
+    @Config(qualifiers = "en-rUS-w320dp-h640dp")
+    fun emptyOptionalQuestionsRequireExplicitSkipAndCancelSendsNothing() {
+        val form =
+            elicitationFixtureRequest(
+                """"audience":{"type":"string","title":"Audience","enum":["A","B"]},
+                "notes":{"type":"string","title":"Notes","minLength":2}""",
+            )
+        val cards = renderQuestion(form, fontScale = 2f)
+        openSheet()
+        text("Skip all").assertIsDisplayed()
+        text("Cancel").performClick()
+        compose.waitUntilAtLeastOneExists(hasText("Answer") and isEnabled(), 5_000)
+        compose.runOnIdle { assertTrue(api.writes.isEmpty()) }
+        openSheet()
+        text("A").performScrollTo().performClick()
+        text("Submit").assertIsDisplayed()
+        text("Clear").performScrollTo().performClick()
+        text("Skip all").assertIsDisplayed()
+        node(hasSetTextAction()).performScrollTo().performTextInput("x")
+        text("Submit").performClick()
+        compose.runOnIdle { assertTrue(api.writes.isEmpty()) }
+        node(hasSetTextAction()).performTextClearance()
+        val releaseSend = CompletableDeferred<Unit>()
+        api.send = { releaseSend.await() }
+        try {
+            text("Skip all").assertIsDisplayed().performClick()
+            compose.waitUntilAtLeastOneExists(hasText("Submitting…") and inSheet, 5_000)
+            node(hasText("Submitting…") and inSheet).assertIsNotEnabled()
+            node(hasText("Decline to answer") and inCard).assertIsNotEnabled()
+            compose.runOnIdle { cards.dismissOverlays() }
+            tag("elicitation-action-sheet").assertDoesNotExist()
+            node(hasText("Submitting…") and inCard).assertIsDisplayed()
+            node(hasText("Decline to answer") and inCard).assertIsNotEnabled()
+        } finally {
+            releaseSend.complete(Unit)
+        }
+        checkQuestionReceipt("decline", null)
+        compose.onAllNodesWithText("Skipped").assertCountEquals(2)
+    }
+
+    private var receipt by mutableStateOf<List<HistoryBlock>?>(null)
+
+    private fun renderQuestion(form: ElicitationActionRequest, fontScale: Float = 1f) =
+        render(fontScale = fontScale) {
+            val blocks = receipt
+            if (blocks == null) ElicitationActionCard(form) else RenderQaBlocks(blocks)
+        }
+
+    private fun checkQuestionReceipt(action: String, content: String?) {
+        await("Response submitted")
+        compose.runOnIdle {
+            val sent = api.writes.single()
+            val wire =
+                checkNotNull(sent.prompt).substringAfter("```json\n").substringBefore("\n```")
+            val document =
+                Json.encodeToJsonElement(
+                    SendRequestVariant1UserMessage.serializer(),
+                    sent.userMessage,
+                )
+            val parts = document.jsonObject.getValue("parts").jsonArray
+            val context = parts.first().jsonObject.getValue("text").jsonPrimitive.content
+            for (json in listOf(wire, context.removePrefix(QuestionAnswerContextPrefix))) {
+                val decision = Json.parseToJsonElement(json).jsonObject
+                assertEquals(JsonPrimitive(action), decision["action"])
+                assertEquals(content?.let { Json.parseToJsonElement(it) }, decision["content"])
+            }
+            receipt = projectUserMessageBlocks(document)
+        }
+        tag("user_question_answer").assertIsDisplayed()
     }
 }

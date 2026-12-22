@@ -859,8 +859,10 @@ and emulator diagnostics captured during the run.
 - `core:chat`: shared Kotlin/JVM logic for chat and project list synchronization
   and replay. Cache hydration and live refresh use the same validated checkpoints.
   The in-memory chat list projection reconciles local edits, acknowledged writes
-  and outgoing sends with replayed rows. The app owns the workspace session,
-  authorization, storage, write requests, retries and UI state.
+  and outgoing sends with replayed rows. The history timeline derives chat origin
+  and workflow IDs from confirmed events in server order before grouping by run
+  for display. The app owns navigation, the workspace session, authorization,
+  storage, write requests, retries and UI state.
 - `checks`: test source policies. The embedded Kotlin compiler stays on this
   module's test classpath.
 - `scripts`: SDK setup, verification, shared-token synchronization and CI selection.

@@ -61,6 +61,10 @@ import { okouTokenFromExecution } from "./helpers/chat-events-fixture";
 import { mockClerkUsers } from "./helpers/clerk-users";
 import { createRouteMocks } from "./helpers/route-test";
 import { createRunConnectorSelectionHelper } from "./helpers/run-connector-selection";
+import {
+  postCreditPurchaseInvoicePaid,
+  postTaskInvoicePaid,
+} from "./helpers/stripe-billing-webhook";
 
 const context = testContext();
 
@@ -1490,6 +1494,196 @@ describe("POST /api/webhooks/gmail", () => {
     await accept(pushGmail(mailbox.email, "102"), [200]);
     expect(gmail.historyReads).toStrictEqual(["100", "100", "101"]);
     expect(runner.acceptedOrder).toHaveLength(0);
+  });
+
+  async function setupGmailCreditAutomation(
+    periodEndUnix: number,
+    issuedAtMs = now(),
+  ) {
+    configureGmailPubSub();
+    const mailbox = gmailAccount("credit");
+    mockGmailApi(["100"]);
+    const admin = await workflowAdmin(mailbox);
+    const runner = createDirectRunnerForGmail();
+    const { customerId } = await runsApi.grantProEntitlement(
+      bdd.user(admin.actor),
+      {
+        periodEndUnix,
+        stripeTransport: "http",
+      },
+    );
+    await runner.registerRunner();
+    const { chatThreadId, id: automationId } =
+      await createNewMessageAutomation(admin);
+    if (!chatThreadId) {
+      throw new Error("Expected a Gmail automation thread");
+    }
+    const deliver = async (historyId: string) => {
+      const id = `mail-${historyId}`;
+      server.use(
+        http.get(
+          `${GMAIL_API}/history`,
+          () => {
+            return HttpResponse.json({
+              historyId,
+              history: [
+                {
+                  id: historyId,
+                  messagesAdded: [{ message: { id, labelIds: ["INBOX"] } }],
+                },
+              ],
+            });
+          },
+          { once: true },
+        ),
+        http.get(`${GMAIL_API}/messages/${id}`, () => {
+          return HttpResponse.json(
+            gmailFullMessagePayload({
+              id,
+              threadId: id,
+              from: "sender@example.com",
+              to: mailbox.email,
+              subject: `Order ${historyId}`,
+              bodyText: "Please check the order status.",
+            }),
+          );
+        }),
+      );
+      const result = await accept(
+        pushGmail(mailbox.email, historyId, issuedAtMs),
+        [200],
+      );
+      await flushWaitUntilForTest();
+      return result.body;
+    };
+    const read = () => {
+      return readProjectedChatEvents(context, {
+        threadId: chatThreadId,
+        headers: admin.authenticate(),
+      });
+    };
+    const runManually = async () => {
+      await accept(
+        automationsApi.run({
+          headers: admin.authenticate(),
+          params: { id: automationId },
+        }),
+        [201],
+      );
+      await flushWaitUntilForTest();
+    };
+    return { admin, runner, customerId, deliver, read, runManually };
+  }
+
+  it("resumes Gmail on the next new message after a member credit grant without replaying skipped mail", async () => {
+    const { admin, runner, customerId, deliver, read } =
+      await setupGmailCreditAutomation(Math.floor(now() / 1000) - 90 * 86_400);
+    await expect(deliver("101")).resolves.toMatchObject({ dispatched: 1 });
+    const first = await read();
+    expect(first).toContainEqual(
+      expect.objectContaining({
+        eventType: "output.error",
+        error: "insufficient_credits",
+      }),
+    );
+    await expect(deliver("102")).resolves.toMatchObject({
+      dispatched: 0,
+      duplicates: 0,
+    });
+    await expect(read()).resolves.toStrictEqual(first);
+    await postTaskInvoicePaid(context.signal, {
+      orgId: admin.actor.orgId,
+      userId: admin.actor.userId,
+      customerId,
+    });
+    await expect(deliver("102")).resolves.toMatchObject({
+      duplicates: 1,
+      dispatched: 0,
+    });
+    await expect(deliver("103")).resolves.toMatchObject({ dispatched: 1 });
+    expect(runner.acceptedOrder).toHaveLength(1);
+    const runId = runner.acceptedOrder[0];
+    if (!runId) {
+      throw new Error("Expected a funded Gmail run");
+    }
+    expect(runner.acceptedByRunId.get(runId)?.prompt).toContain("Order 103");
+    await runner.completeRun(runId);
+  });
+
+  it("notifies again after a funded Gmail run and leaves manual requests independent", async () => {
+    const start = now();
+    mockNow(start);
+    const { admin, runner, deliver, read, runManually } =
+      await setupGmailCreditAutomation(Math.floor(start / 1000) - 90 * 86_400);
+    await deliver("101");
+    await runManually();
+    const before = await read();
+    expect(
+      before.filter((event) => {
+        return event.eventType === "output.error";
+      }),
+    ).toMatchObject([
+      { error: "insufficient_credits" },
+      { error: "insufficient_credits" },
+    ]);
+    await expect(deliver("102")).resolves.toMatchObject({ dispatched: 0 });
+    await postCreditPurchaseInvoicePaid(context.signal, {
+      orgId: admin.actor.orgId,
+      credits: 1000,
+      expiresAt: new Date(start + 10_000),
+    });
+    await expect(deliver("103")).resolves.toMatchObject({ dispatched: 1 });
+    const [runId] = runner.acceptedOrder;
+    if (!runId) {
+      throw new Error("Expected the funded Gmail message to start");
+    }
+    await runner.completeRun(runId);
+    mockNow(start + 11_000);
+    await expect(deliver("104")).resolves.toMatchObject({ dispatched: 1 });
+    await expect(deliver("105")).resolves.toMatchObject({ dispatched: 0 });
+    const after = await read();
+    expect(
+      after.slice(before.length).filter((event) => {
+        return event.eventType === "output.error";
+      }),
+    ).toMatchObject([{ error: "insufficient_credits" }]);
+    expect(runner.acceptedOrder).toStrictEqual([runId]);
+  });
+
+  it("shows one notice when two queued Gmail messages lose funding behind an active run", async () => {
+    const issuedAtMs = now();
+    // Invoice credits expire one month after the billing period ends.
+    mockNow(Date.parse("2026-02-01T01:00:00Z"));
+    const { runner, deliver, read, runManually } =
+      await setupGmailCreditAutomation(
+        Date.parse("2026-01-01T01:00:05Z") / 1000,
+        issuedAtMs,
+      );
+    await deliver("101");
+    const [runId] = runner.acceptedOrder;
+    if (!runId) {
+      throw new Error("Expected the first Gmail run to start");
+    }
+    await deliver("102");
+    await deliver("103");
+    mockNow(Date.parse("2026-02-01T01:00:10Z"));
+    await runner.completeRun(runId);
+    // A manual request wakes the next pending message on the same thread.
+    await runManually();
+    const drained = await read();
+    expect(
+      drained.filter((event) => {
+        return event.eventType === "output.error";
+      }),
+    ).toMatchObject([{ error: "insufficient_credits" }]);
+    expect(
+      drained.filter((event) => {
+        return event.eventType === "control.revoke";
+      }),
+    ).toHaveLength(1);
+    await expect(deliver("104")).resolves.toMatchObject({ dispatched: 0 });
+    await expect(read()).resolves.toStrictEqual(drained);
+    expect(runner.acceptedOrder).toStrictEqual([runId]);
   });
 
   it("acknowledges a failed message read and keeps the cursor ahead of late notifications", async () => {

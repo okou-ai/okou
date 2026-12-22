@@ -7,8 +7,8 @@ import {
   maxFile,
   safeName,
   text,
+  webOrigin,
 } from "./common.js";
-import { webOrigin } from "./driver.js";
 import { documentTarget, inject, performPage } from "./pages.js";
 
 export const files = {

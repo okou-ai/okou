@@ -14,6 +14,23 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [0.1343.3](https://github.com/okou-ai/okou/compare/app-v0.1343.2...app-v0.1343.3) (2026-12-22)
+
+
+### Bug Fixes
+
+* **billing:** show discounts and accept promotion codes on credit purchases ([#58541](https://github.com/okou-ai/okou/issues/58541)) ([8d21437](https://github.com/okou-ai/okou/commit/8d21437526947d6c722415b8261c19108f982987))
+* skip unfunded auto cron slots and show the last trigger outcome ([#58493](https://github.com/okou-ai/okou/issues/58493)) ([5fac48d](https://github.com/okou-ai/okou/commit/5fac48dbff8f42e3136470cbcacc553f5adb5965))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.97.3
+    * @okouai/core bumped to 8.1021.0
+    * @okouai/ui bumped to 1.33.17
+
 ## [0.1343.2](https://github.com/okou-ai/okou/compare/app-v0.1343.1...app-v0.1343.2) (2026-12-22)
 
 

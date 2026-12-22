@@ -2,11 +2,15 @@ import { browserContract } from "@okouai/api-contracts/contracts/browser";
 import { act, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { expect, test, vi } from "vitest";
+import type { BrowserTarget } from "../../../__tests__/browser-cdp-fixture.ts";
+import { click } from "../../../__tests__/page-helper.ts";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
 import { mockMonotonicNow } from "../../../lib/time.ts";
 import {
   arrangeNativePage,
+  crashReport,
   expectStreamingAt,
+  terminalReport,
 } from "./browser-native-page-fixture.ts";
 
 const context = testContext();
@@ -50,12 +54,14 @@ function clock() {
     speed = rate;
   };
 }
-async function online() {
+async function online(
+  targets: readonly BrowserTarget[] = [primary, sibling, foreign],
+) {
   const time = clock();
   const errors = context.mocks.sentry();
   const session = arrangeNativePage(
     context,
-    { targets: [primary, sibling, foreign], endpointAliases: [endpoint] },
+    { targets, endpointAliases: [endpoint] },
     19,
   );
   await session.openPage();
@@ -400,6 +406,645 @@ test("browser-automatic-recovery-072 Retry live image restores the local stream 
   await write(live, "i");
   expect(live.cdp.connections()).toBe(1);
   expect(live.errors.reports).toStrictEqual(reported);
+});
+async function duringRetryDelay() {
+  const live = await online();
+  const { cdp } = live;
+  cdp.frame("!invalid", cdp.pageSession(primary.targetId));
+  await screen.findByText("Reconnecting…");
+  return live;
+}
+async function crashDuringRetryDelay() {
+  const live = await duringRetryDelay();
+  live.cdp.crash(primary.targetId, "session");
+  const reload = await screen.findByText("Reload", { selector: "button" });
+  expect(reload).toBeDisabled();
+  return live;
+}
+test("browser-automatic-recovery-085 Selecting Other cancels a pending frame retry without reporting failure", async () => {
+  const live = await duringRetryDelay();
+  click(pageTab(sibling.title));
+  await expectStreamingAt(sibling.url);
+  expect(live.errors.reports).toStrictEqual([]);
+});
+test("browser-automatic-recovery-086 Selecting Other during backoff preserves a confirmed crash on Ledger", async () => {
+  const live = await crashDuringRetryDelay();
+  click(pageTab(sibling.title));
+  await expectStreamingAt(sibling.url);
+  expect(live.errors.reports).toMatchObject([crashReport]);
+});
+async function closeOther() {
+  click(screen.getByLabelText("Close Other"));
+  await waitFor(() => {
+    expect(screen.queryByLabelText("Close Other")).toBeNull();
+  });
+}
+async function rejectLedgerClose(live: Live) {
+  live.cdp.failNext("Target.closeTarget", "Tab is busy");
+  click(screen.getByLabelText("Close Ledger"));
+  await screen.findByText(/The browser action could not be completed/);
+}
+test("browser-automatic-recovery-102 Closing Other during a retry delay lets Ledger recover automatically", async () => {
+  const live = await duringRetryDelay();
+  await closeOther();
+  expect(screen.getByText("Reconnecting…")).toBeVisible();
+  live.time(1000);
+  await expectStreamingAt(primary.url);
+  await write(live, "k");
+  expect(live.cdp.connections()).toBe(1);
+  expect(live.errors.reports).toStrictEqual([]);
+});
+test("browser-automatic-recovery-103 A rejected close keeps Ledger's manual image retry in progress", async () => {
+  const live = await online();
+  const reported = await exhaust(live);
+  const image = live.cdp.holdTargetFrames(primary.targetId);
+  click(screen.getByText("Retry live image", { selector: "button" }));
+  await image.received;
+  await rejectLedgerClose(live);
+  image.release();
+  await expectStreamingAt(primary.url);
+  await write(live, "m");
+  expect(live.cdp.connections()).toBe(1);
+  expect(live.errors.reports).toStrictEqual(reported);
+});
+test("browser-automatic-recovery-104 Closing Ledger after image retries run out makes Other usable before the close reply", async () => {
+  const live = await online();
+  const reported = await exhaust(live);
+  const reply = live.cdp.holdNext("Target.closeTarget", primary.targetId);
+  click(screen.getByLabelText("Close Ledger"));
+  await reply.received;
+  await expectStreamingAt(sibling.url);
+  expect(screen.queryByText("Retry live image")).toBeNull();
+  await reply.release();
+  await write(live, "r", sibling.targetId);
+  expect(live.errors.reports).toStrictEqual(reported);
+});
+const notes = Object.freeze({
+  targetId: "notes",
+  title: "Notes",
+  url: "https://notes.example",
+  windowId: primary.windowId,
+});
+async function closingCrashedTab(tab: BrowserTarget) {
+  const live = await online([primary, sibling, notes]);
+  click(pageTab(tab.title));
+  await expectStreamingAt(tab.url);
+  live.cdp.crash(primary.targetId, "none");
+  live.cdp.crash(tab.targetId, "both");
+  await screen.findByText("Reload", { selector: "button" });
+  const close = live.cdp.holdClose(tab.targetId);
+  click(screen.getByLabelText(`Close ${tab.title}`));
+  await close.received;
+  return { live, close };
+}
+async function expectSuccessor(live: Live, tab: BrowserTarget) {
+  await expectStreamingAt(tab.url);
+  expect(pageTab(tab.title)).toHaveAttribute("aria-selected", "true");
+  await write(live, "s", tab.targetId);
+  expect(live.cdp.requests).not.toContainEqual(
+    expect.objectContaining({ method: "Page.reload" }),
+  );
+  expect(live.errors.reports).toMatchObject([crashReport]);
+}
+test("browser-automatic-recovery-105 Closing Other while hidden resumes on Notes to its right", async () => {
+  const visibility = context.mocks.browser.visibilityState("visible");
+  const { live, close } = await closingCrashedTab(sibling);
+  visibility.changeTo("hidden");
+  await screen.findByText("Viewing paused");
+  await close.release();
+  await waitFor(() => {
+    expect(screen.queryByLabelText("Close Other")).toBeNull();
+  });
+  visibility.changeTo("visible");
+  await expectSuccessor(live, notes);
+});
+test("browser-automatic-recovery-106 Closing the last tab during revalidation keeps its left neighbor before destruction", async () => {
+  const { live, close } = await closingCrashedTab(notes);
+  const descriptor = refresh(live, "same");
+  await descriptor.arrived;
+  await screen.findByText("Connecting to browser…");
+  live.cdp.acknowledgeNextCloseBeforeDestruction();
+  await close.release();
+  await waitFor(() => {
+    expect(screen.queryByLabelText("Close Notes")).toBeNull();
+  });
+  await descriptor.release();
+  await expectStreamingAt(sibling.url);
+  live.cdp.event("Target.targetDestroyed", { targetId: notes.targetId });
+  await expectSuccessor(live, sibling);
+});
+async function pendingLedgerReload() {
+  const live = await online();
+  live.cdp.crash(primary.targetId, "both");
+  const reply = live.cdp.holdNext("Page.reload", primary.targetId);
+  click(await screen.findByText("Reload", { selector: "button" }));
+  await reply.received;
+  return { live, reply };
+}
+async function expectReloadedLedger(live: Live) {
+  await expectStreamingAt(primary.url);
+  await write(live, "r");
+  expect(
+    live.cdp.requests.filter((request) => {
+      return request.method === "Page.reload";
+    }),
+  ).toHaveLength(1);
+  expect(live.errors.reports).toMatchObject([crashReport]);
+}
+test("browser-automatic-recovery-109 A successful Reload while hidden restores Ledger on return", async () => {
+  const visibility = context.mocks.browser.visibilityState("visible");
+  const { live, reply } = await pendingLedgerReload();
+  visibility.changeTo("hidden");
+  await screen.findByText("Viewing paused");
+  const reload = live.cdp.requests.find((request) => {
+    return request.method === "Page.reload";
+  });
+  await reply.release();
+  await waitFor(() => {
+    expect(live.cdp.detached).toContain(reload?.sessionId);
+  });
+  expect(proxy()).toBeDisabled();
+  visibility.changeTo("visible");
+  await expectReloadedLedger(live);
+});
+test("browser-automatic-recovery-110 Confirming the same connection keeps Reload pending until the browser replies", async () => {
+  const { live, reply } = await pendingLedgerReload();
+  const descriptor = refresh(live, "same");
+  await descriptor.arrived;
+  await screen.findByText("Connecting to browser…");
+  await descriptor.release();
+  const reload = await screen.findByText("Reload", { selector: "button" });
+  expect(reload).toBeDisabled();
+  await reply.release();
+  await expectReloadedLedger(live);
+});
+test("browser-automatic-recovery-111 Other can recover before Ledger's delayed Reload reply", async () => {
+  const { live, reply } = await pendingLedgerReload();
+  click(pageTab(sibling.title));
+  await expectStreamingAt(sibling.url);
+  live.cdp.crash(sibling.targetId, "both");
+  const reload = await screen.findByText("Reload", { selector: "button" });
+  await waitFor(() => {
+    expect(reload).toBeEnabled();
+  });
+  click(reload);
+  await expectStreamingAt(sibling.url);
+  await reply.release();
+  await write(live, "s", sibling.targetId);
+  expect(live.errors.reports).toMatchObject([crashReport, crashReport]);
+});
+async function waitForReloadAfterDelay(live: Live) {
+  const reload = screen.getByText("Reload", { selector: "button" });
+  expect(reload).toBeDisabled();
+  live.time(1000);
+  await waitFor(() => {
+    expect(reload).toBeEnabled();
+  });
+  expect(live.errors.reports).toMatchObject([crashReport]);
+  return reload;
+}
+test("browser-automatic-recovery-083 Closing Other during a retry delay preserves one crash report for Ledger", async () => {
+  const live = await crashDuringRetryDelay();
+  await closeOther();
+  click(await waitForReloadAfterDelay(live));
+  await expectStreamingAt(primary.url);
+  expect(live.errors.reports).toMatchObject([crashReport]);
+});
+test("browser-automatic-recovery-084 A rejected close during a retry delay preserves one crash report for Ledger", async () => {
+  const live = await crashDuringRetryDelay();
+  await rejectLedgerClose(live);
+  click(await waitForReloadAfterDelay(live));
+  await expectStreamingAt(primary.url);
+  expect(live.errors.reports).toMatchObject([crashReport]);
+});
+test("browser-automatic-recovery-082 A tab crash during the final retry delay takes precedence over the earlier frame failure at the deadline", async () => {
+  const live = await online();
+  const image = await nextImage(live, 2);
+  live.time(179_000);
+  const stop = live.cdp.holdNext("Page.stopScreencast");
+  image.release("!invalid");
+  await act(async () => {
+    await stop.release();
+  });
+  live.cdp.crash(primary.targetId, "session");
+  const reload = await screen.findByText("Reload", { selector: "button" });
+  expect(reload).toBeDisabled();
+
+  live.time(180_001);
+  await waitFor(() => {
+    expect(reload).toBeEnabled();
+  });
+  expect(screen.getByRole("status")).not.toHaveTextContent(
+    "The browser frame could not be decoded.",
+  );
+  click(reload);
+  await expectStreamingAt(primary.url);
+  expect(live.errors.reports).toMatchObject([crashReport]);
+});
+test("browser-automatic-recovery-076 Releasing Retry live image after a crash leaves Reload waiting for a new click", async () => {
+  const live = await online();
+  const reported = await exhaust(live);
+  const user = userEvent.setup();
+  const retry = screen.getByText("Retry live image", { selector: "button" });
+  expect(retry).toBeEnabled();
+  const imageError = "The browser frame could not be decoded.";
+  expect(screen.getByRole("alert")).toHaveTextContent(imageError);
+  await user.pointer({ target: retry, keys: "[MouseLeft>]" });
+  live.cdp.crash(primary.targetId, "session");
+  await user.pointer({
+    target: await screen.findByText("Reload", { selector: "button" }),
+    keys: "[/MouseLeft]",
+  });
+  const reload = screen.getByText("Reload", { selector: "button" });
+  expect(reload).toBeEnabled();
+  expect(screen.getByRole("status")).not.toHaveTextContent(imageError);
+  expect(live.errors.reports).toMatchObject([...reported, crashReport]);
+  await user.click(reload);
+  await expectStreamingAt(primary.url);
+});
+test("browser-automatic-recovery-077 A crash survives a background endpoint change and switching connection mode starts a new attempt", async () => {
+  const visibility = context.mocks.browser.visibilityState("visible");
+  const live = await online();
+  live.cdp.crash(primary.targetId, "session");
+  await screen.findByText("Reload", { selector: "button" });
+  expect(live.errors.reports).toMatchObject([crashReport]);
+
+  const descriptor = refresh(live, "replacement");
+  await descriptor.arrived;
+  visibility.changeTo("hidden");
+  await screen.findByText("Viewing paused");
+  const refreshed = live.cdp.holdNext(
+    "Target.attachToTarget",
+    primary.targetId,
+  );
+  visibility.changeTo("visible");
+  await descriptor.release();
+  await refreshed.received;
+  await refreshed.release();
+  await screen.findByText("Reload", { selector: "button" });
+  expect(live.errors.reports).toMatchObject([crashReport]);
+
+  click(screen.getByLabelText("Browser settings"));
+  click(await screen.findByText("Connection mode"));
+  const attach = live.cdp.holdNext("Target.attachToTarget", primary.targetId);
+  click(await screen.findByText("Separate image connection"));
+  await attach.received;
+  await attach.release();
+  click(await screen.findByText("Reload", { selector: "button" }));
+  await expectStreamingAt(primary.url);
+  expect(live.errors.reports).toMatchObject([crashReport, crashReport]);
+});
+async function crashedSibling() {
+  const live = await online();
+  click(pageTab(sibling.title));
+  await expectStreamingAt(sibling.url);
+  live.cdp.crash(sibling.targetId, "session");
+  await screen.findByText("Reload", { selector: "button" });
+  expect(live.errors.reports).toMatchObject([crashReport]);
+  return live;
+}
+type Endpoint = "replacement" | "same";
+async function replaceEndpoint(
+  live: Live,
+  destination: Endpoint = "replacement",
+) {
+  const descriptor = refresh(live, destination);
+  await descriptor.arrived;
+  await waitFor(() => {
+    expect(screen.queryByText("Reconnect", { selector: "button" })).toBeNull();
+  });
+  await descriptor.release();
+}
+test("browser-automatic-recovery-078 A replacement endpoint that selects a different crashed tab reports each tab once", async () => {
+  const live = await crashedSibling();
+  live.cdp.crash(primary.targetId, "none");
+  await replaceEndpoint(live);
+  await waitFor(() => {
+    expect(pageTab(primary.title)).toHaveAttribute("aria-selected", "true");
+  });
+  click(await screen.findByText("Reload", { selector: "button" }));
+  await expectStreamingAt(primary.url);
+  expect(live.errors.reports).toMatchObject([crashReport, crashReport]);
+});
+async function reconnectButton(message: string) {
+  const reconnect = await screen.findByText("Reconnect", {
+    selector: "button",
+  });
+  expect(screen.getByRole("status")).toHaveTextContent(message);
+  expect(reconnect).toBeEnabled();
+  return reconnect;
+}
+async function reconnectFromError(message: string) {
+  click(await reconnectButton(message));
+  await expectStreamingAt(primary.url);
+}
+async function failCapability(live: Live, destination: Endpoint) {
+  live.cdp.failNext("Page.enable", "Unavailable page domain", -32_601);
+  await replaceEndpoint(live, destination);
+}
+async function failFirstFrame(live: Live, destination: Endpoint) {
+  const image = live.cdp.holdTargetFrames(primary.targetId);
+  await replaceEndpoint(live, destination);
+  await image.received;
+  image.release("!bad");
+}
+const unsupported = Object.freeze({
+  fail: failCapability,
+  message: "The browser does not support this operation.",
+  report: terminalReport("unsupported-capability", "acquisition"),
+});
+const undecodable = Object.freeze({
+  fail: failFirstFrame,
+  message: "The browser frame could not be decoded.",
+  report: terminalReport("frame", "accepted-image"),
+});
+test("browser-automatic-recovery-079 A crash on Other does not hide a missing browser capability on the new endpoint", async () => {
+  const live = await crashedSibling();
+  await failCapability(live, "replacement");
+  await reconnectFromError(unsupported.message);
+  expect(live.errors.reports).toMatchObject([crashReport, unsupported.report]);
+});
+test("browser-automatic-recovery-080 A failed first frame on Ledger replaces the crash on Other", async () => {
+  const live = await crashedSibling();
+  await failFirstFrame(live, "replacement");
+  await reconnectFromError(undecodable.message);
+  expect(live.errors.reports).toMatchObject([crashReport, undecodable.report]);
+});
+test("browser-automatic-recovery-087 A missing capability replaces an exhausted frame failure", async () => {
+  const live = await online();
+  const reported = await exhaust(live);
+  await failCapability(live, "replacement");
+  await reconnectFromError(unsupported.message);
+  expect(live.errors.reports).toMatchObject([...reported, unsupported.report]);
+});
+test.each([
+  { id: "088", first: unsupported, second: undecodable },
+  { id: "089", first: undecodable, second: unsupported },
+  {
+    id: "091",
+    first: unsupported,
+    second: {
+      fail: async (live: Live, destination: Endpoint) => {
+        live.cdp.failNext(
+          "Page.startScreencast",
+          "Unavailable screencast",
+          -32_601,
+        );
+        await replaceEndpoint(live, destination);
+      },
+      message: unsupported.message,
+      report: terminalReport("unsupported-capability", "screencast-start"),
+    },
+  },
+])(
+  "browser-automatic-recovery-$id Alternating endpoint failures show the latest error and report each kind and phase once",
+  async ({ first, second }) => {
+    const live = await crashedSibling();
+    await first.fail(live, "replacement");
+    await reconnectButton(first.message);
+    await second.fail(live, "same");
+    await reconnectButton(second.message);
+    await first.fail(live, "replacement");
+    await reconnectFromError(first.message);
+    expect(live.errors.reports).toMatchObject([
+      crashReport,
+      first.report,
+      second.report,
+    ]);
+  },
+);
+test("browser-automatic-recovery-092 Repeated capability failures count once across refreshes and again after manual Reconnect", async () => {
+  const live = await online();
+  await failCapability(live, "replacement");
+  await reconnectButton(unsupported.message);
+  await failCapability(live, "same");
+  const reconnect = await reconnectButton(unsupported.message);
+  expect(live.errors.reports).toMatchObject([unsupported.report]);
+
+  live.cdp.failNext("Page.enable", "Unavailable page domain", -32_601);
+  click(reconnect);
+  await waitFor(() => {
+    expect(live.errors.reports).toHaveLength(2);
+  });
+  await reconnectFromError(unsupported.message);
+  expect(live.errors.reports).toMatchObject([
+    unsupported.report,
+    unsupported.report,
+  ]);
+});
+
+const reclaimReport = terminalReport("protocol", "acquisition");
+async function crashBeforeReclaim() {
+  const live = await online();
+  live.cdp.crash(primary.targetId, "both");
+  await screen.findByText("Reload", { selector: "button" });
+  expect(live.errors.reports).toMatchObject([crashReport]);
+
+  context.mocks.api(browserContract.get, ({ respond }) => {
+    return respond(409, {
+      error: { code: "BROWSER_RECLAIMING", message: "Browser is reclaiming" },
+    });
+  });
+  context.mocks.ably.trigger("browserSessionChanged", {
+    threadId: live.viewer.browser.threadId,
+  });
+  await screen.findByText("Reconnect", { selector: "button" });
+  expect(live.errors.reports).toMatchObject([crashReport, reclaimReport]);
+  return live;
+}
+
+test.each([
+  { id: "107", instance: "same", reports: [crashReport, reclaimReport] },
+  {
+    id: "108",
+    instance: "new",
+    reports: [crashReport, reclaimReport, crashReport],
+  },
+])(
+  "browser-automatic-recovery-$id After a window conflict, Ledger reappears crashed on the $instance browser instance",
+  async ({ instance, reports }) => {
+    const { viewer, errors } = await crashBeforeReclaim();
+    const browser =
+      instance === "same"
+        ? viewer.browser
+        : {
+            ...viewer.browser,
+            window: {
+              instanceId: crypto.randomUUID(),
+              primaryWindowId: primary.windowId,
+            },
+          };
+    context.mocks.api(browserContract.get, ({ respond }) => {
+      return respond(200, { browser, viewer: { ...viewer, browser } });
+    });
+    context.mocks.api(browserContract.leaseByThread, ({ respond }) => {
+      return respond(200, { browser });
+    });
+    context.mocks.ably.trigger("browserSessionChanged", {
+      threadId: browser.threadId,
+    });
+    const reload = await screen.findByText("Reload", { selector: "button" });
+    expect(errors.reports).toMatchObject(reports);
+    click(reload);
+    await expectStreamingAt(primary.url);
+    expect(errors.reports).toMatchObject(reports);
+  },
+);
+
+test("browser-automatic-recovery-090 Disconnecting after exhaustion replaces the error without renewing retries", async () => {
+  const live = await online();
+  const reported = await exhaust(live);
+  live.time(20_000);
+  live.cdp.disconnect({ code: 1006 });
+  await screen.findByText("Browser disconnected");
+  expect(screen.getByRole("status")).not.toHaveTextContent(undecodable.message);
+  const reconnect = screen.getByText("Reconnect", { selector: "button" });
+  expect(reconnect).toBeEnabled();
+  click(reconnect);
+  await expectStreamingAt(primary.url);
+  expect(live.errors.reports).toStrictEqual(reported);
+});
+async function disconnectAfterCrash(live: Live) {
+  live.cdp.disconnect({ code: 1006 });
+  await reconnectCrashedTab(live);
+}
+async function reconnectCrashedTab(live: Live) {
+  await screen.findByText("Browser disconnected");
+  expect(live.cdp.connections()).toBe(1);
+  expect(screen.getByRole("status")).not.toHaveTextContent(
+    "Browser view unavailable",
+  );
+  const reconnect = screen.getByText("Reconnect", { selector: "button" });
+  expect(reconnect).toBeEnabled();
+  expect(live.errors.reports).toMatchObject([crashReport]);
+
+  click(reconnect);
+  click(await screen.findByText("Reload", { selector: "button" }));
+  await expectStreamingAt(primary.url);
+}
+test("browser-automatic-recovery-081 Disconnecting after a crash shows the current error and waits for manual reconnect", async () => {
+  const live = await online();
+  live.cdp.crash(primary.targetId, "session");
+  await screen.findByText("Reload", { selector: "button" });
+  await disconnectAfterCrash(live);
+  expect(live.errors.reports).toMatchObject([crashReport, crashReport]);
+});
+test("browser-automatic-recovery-093 A confirmed crash stops the pending retry even if the connection then drops", async () => {
+  const live = await crashDuringRetryDelay();
+  live.time(1000);
+  await disconnectAfterCrash(live);
+  expect(live.errors.reports).toMatchObject([crashReport, crashReport]);
+});
+test("browser-automatic-recovery-094 Closing another tab cannot renew retries for the crashed tab", async () => {
+  const live = await crashDuringRetryDelay();
+  await closeOther();
+  await waitForReloadAfterDelay(live);
+  await disconnectAfterCrash(live);
+  expect(live.errors.reports).toMatchObject([crashReport, crashReport]);
+});
+test("browser-automatic-recovery-095 A rejected close cannot renew retries for the crashed tab", async () => {
+  const live = await online();
+  live.cdp.crash(primary.targetId, "session");
+  await screen.findByText("Reload", { selector: "button" });
+  await rejectLedgerClose(live);
+  await disconnectAfterCrash(live);
+  expect(live.errors.reports).toMatchObject([crashReport, crashReport]);
+});
+async function refreshWhileStreaming(live: Live, destination: Endpoint) {
+  const descriptor = refresh(live, destination);
+  await descriptor.arrived;
+  await waitFor(() => {
+    expect(proxy()).toBeDisabled();
+  });
+  return descriptor;
+}
+test("browser-automatic-recovery-096 Disconnecting during revalidation preserves a confirmed crash without starting a retry", async () => {
+  const live = await online();
+  const descriptor = await refreshWhileStreaming(live, "same");
+  live.cdp.crash(primary.targetId, "session");
+  live.cdp.disconnect({ code: 1006 });
+  await descriptor.release();
+  await reconnectCrashedTab(live);
+  expect(live.errors.reports).toMatchObject([crashReport, crashReport]);
+});
+test("browser-automatic-recovery-097 A replacement endpoint selecting Ledger preserves Other's crash during revalidation", async () => {
+  const live = await online();
+  click(pageTab(sibling.title));
+  await expectStreamingAt(sibling.url);
+  const descriptor = await refreshWhileStreaming(live, "replacement");
+  live.cdp.crash(sibling.targetId, "session");
+  await descriptor.release();
+  await expectStreamingAt(primary.url);
+  expect(live.errors.reports).toMatchObject([crashReport]);
+});
+test("browser-automatic-recovery-098 Reconnecting on foreground return keeps one report for the retained crash", async () => {
+  const visibility = context.mocks.browser.visibilityState("visible");
+  const live = await online();
+  live.cdp.crash(primary.targetId, "session");
+  await screen.findByText("Reload", { selector: "button" });
+  visibility.changeTo("hidden");
+  await screen.findByText("Viewing paused");
+  live.cdp.disconnect({ code: 1006 });
+  visibility.changeTo("visible");
+  live.time(0, 16);
+  const reload = await screen.findByText("Reload", { selector: "button" });
+  await waitFor(() => {
+    expect(reload).toBeEnabled();
+  });
+  expect(live.cdp.connections()).toBe(2);
+  click(reload);
+  await expectStreamingAt(primary.url);
+  expect(live.errors.reports).toMatchObject([crashReport]);
+});
+test("browser-automatic-recovery-099 A transient disconnect during revalidation can retry after the same endpoint is confirmed", async () => {
+  const live = await online();
+  const descriptor = await refreshWhileStreaming(live, "same");
+  live.cdp.disconnect({ code: 1006 });
+  await descriptor.release();
+  await screen.findByText("Reconnecting…");
+  live.time(0, 16);
+  await expectStreamingAt(primary.url);
+  expect(live.cdp.connections()).toBe(2);
+  expect(live.errors.reports).toStrictEqual([]);
+});
+async function pendingCapabilityReconnect() {
+  const live = await online();
+  await failCapability(live, "replacement");
+  const reconnect = await reconnectButton(unsupported.message);
+  const requested = context.mocks.deferred<void>();
+  const reply = context.mocks.deferred<void>();
+  context.mocks.api(browserContract.get, async ({ respond }) => {
+    requested.resolve();
+    await reply.promise;
+    return respond(200, { browser: live.viewer.browser, viewer: live.viewer });
+  });
+  click(reconnect);
+  await requested.promise;
+  return { live, reply };
+}
+test("browser-automatic-recovery-100 A refresh superseding Reconnect leaves the original capability error reported once", async () => {
+  const { live, reply } = await pendingCapabilityReconnect();
+  await replaceEndpoint(live, "same");
+  reply.resolve();
+  await expectStreamingAt(primary.url);
+  expect(live.errors.reports).toMatchObject([unsupported.report]);
+});
+test("browser-automatic-recovery-101 Resuming a pending Reconnect reports a second capability failure only after it occurs", async () => {
+  const visibility = context.mocks.browser.visibilityState("visible");
+  const { live, reply } = await pendingCapabilityReconnect();
+  visibility.changeTo("hidden");
+  await screen.findByText("Viewing paused");
+  visibility.changeTo("visible");
+  await screen.findByText("Connecting to browser…");
+  expect(live.errors.reports).toMatchObject([unsupported.report]);
+
+  live.cdp.failNext("Page.enable", "Unavailable page domain", -32_601);
+  reply.resolve();
+  await reconnectButton(unsupported.message);
+  expect(live.errors.reports).toMatchObject([
+    unsupported.report,
+    unsupported.report,
+  ]);
 });
 test("browser-automatic-recovery-073 An empty reconnected window offers New tab and excludes Foreign", async () => {
   const live = await online();
