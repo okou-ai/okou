@@ -34,5 +34,9 @@ release of Desktop. Desktop-only changes leave the extension version alone.
 The release workflow builds the exact tagged commit and attaches
 `desktop-browser-extension-X.Y.Z.zip` to `desktop-browser-extension-vX.Y.Z`.
 A rerun verifies any existing asset byte for byte. Distribution to users
-continues through Desktop. After updating Desktop, reload the installed
-unpacked extension in `chrome://extensions`.
+continues through Desktop. On the existing cleanup and reconnect alarms,
+an idle unpacked extension checks its local manifest for a strictly newer
+version with the same key. Changes to permissions, the worker entry point,
+the manifest version or the minimum Chrome version require manual review
+and reload. See [installation](../../../desktop/README.md#okou-chrome-extension)
+for the first update from older copies and manual recovery.

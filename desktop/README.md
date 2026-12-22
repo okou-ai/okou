@@ -25,8 +25,13 @@ The bundled `okou-screen` helper uses VideoToolbox HEVC or H.264 and CGEvent inp
 4. Check for **Connected** in Desktop. To add another regular Chrome profile,
    choose **Connect Another Profile** and repeat the Chrome steps in that profile.
 
-After Desktop updates, click **Reload** on the extension in `chrome://extensions`
-to pick up changes. If you move Desktop, load the folder from the new location.
+Keep **Developer mode** on. After Desktop updates, the unpacked extension
+checks for a newer version while idle. It waits for tasks to finish or expire
+and for marked or controlled tabs to be released. Older copies need one manual
+**Reload** in `chrome://extensions` to pick up this behavior. If Chrome disables
+the extension or the version stays behind, turn on **Developer mode**, review
+the update and click **Reload**. If you move Desktop, load the folder from the
+new location.
 Okou and Okou Dev bundle separate extension IDs and connect to separate Native
 Messaging hosts (`ai.okou.chrome` and `ai.okou.chrome.dev`). Keep their public
 keys stable across builds so Chrome retains profile settings.
@@ -56,8 +61,8 @@ and browser tests. Verify the signed helper path after moving or updating Deskto
 
 ### Browser actions
 
-Chrome, Desktop and the bundled Node use protocol 2 together. Reload the
-unpacked extension after updating the app. When Chrome requests site access,
+Chrome, Desktop and the bundled Node use protocol 2 together.
+When Chrome requests site access,
 only enable the sites you want Okou to use. The public Chrome Web Store
 publication flow is separate from this developer installation.
 

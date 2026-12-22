@@ -54,6 +54,8 @@ let port;
 let name = "";
 let profileId;
 let connecting = false;
+let pending = 0;
+let checkingUpdate = false;
 
 function status() {
   port?.postMessage({
@@ -580,7 +582,14 @@ async function connect() {
       void stop();
       chrome.alarms.create("desktop", { delayInMinutes: 0.5 });
     });
-    source.onMessage.addListener((message) => void receive(source, message));
+    source.onMessage.addListener(async (message) => {
+      pending++;
+      try {
+        await receive(source, message);
+      } finally {
+        pending--;
+      }
+    });
     source.postMessage({
       profileId,
       name,
@@ -640,10 +649,81 @@ chrome.runtime.onMessage.addListener((m, sender, reply) => {
   );
   return true;
 });
+
+function idle() {
+  return (
+    !connecting &&
+    !pending &&
+    !bindings.size &&
+    !owned.size &&
+    !captures.size &&
+    actions.idle() &&
+    !(picked && [...handles.values()].some((tab) => tab.id === picked))
+  );
+}
+
+// The Desktop builder emits three unsigned 16-bit components.
+function versionNumber(version) {
+  if (
+    typeof version !== "string" ||
+    !/^(0|[1-9]\d{0,4})(\.(0|[1-9]\d{0,4})){2}$/.test(version)
+  )
+    return 0;
+  const parts = version.split(".").map(Number);
+  if (parts.some((part) => part > 65535)) return 0;
+  return parts.reduce((n, part) => n * 65536 + part, 0);
+}
+
+async function hasUpdate() {
+  try {
+    const self = await chrome.management.getSelf();
+    if (!self.enabled || self.installType !== "development") return false;
+    const current = chrome.runtime.getManifest();
+    const response = await fetch(chrome.runtime.getURL("manifest.json"), {
+      cache: "no-store",
+    });
+    if (!response.ok) return false;
+    const next = await response.json();
+    const version = versionNumber(current.version);
+    return (
+      !!current.key &&
+      current.key === next.key &&
+      current.manifest_version === next.manifest_version &&
+      current.background.service_worker === next.background?.service_worker &&
+      current.minimum_chrome_version === next.minimum_chrome_version &&
+      // Leave permission changes to a manual reload.
+      [
+        "permissions",
+        "host_permissions",
+        "optional_permissions",
+        "optional_host_permissions",
+      ].every(
+        (key) => JSON.stringify(current[key]) === JSON.stringify(next[key]),
+      ) &&
+      version > 0 &&
+      versionNumber(next.version) > version
+    );
+  } catch {
+    // Desktop may be replacing the bundle. Keep the existing worker online.
+    return false;
+  }
+}
+
 chrome.runtime.onInstalled.addListener(connect);
 chrome.runtime.onStartup.addListener(connect);
-chrome.alarms.onAlarm.addListener(() => {
+chrome.alarms.onAlarm.addListener(async () => {
   actions.prune();
-  void connect();
+  if (checkingUpdate || chrome.extension.inIncognitoContext) return;
+  if (idle()) {
+    checkingUpdate = true;
+    const update = await hasUpdate();
+    checkingUpdate = false;
+    // A request can arrive while the manifest is being read.
+    if (update && idle()) {
+      chrome.runtime.reload();
+      return;
+    }
+  }
+  await connect();
 });
 void connect();

@@ -4,7 +4,7 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
 import { once } from "node:events";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -55,10 +55,8 @@ function connectHost(base) {
     postMessage(message) {
       if (message.id) replies.get(message.id)(message.body);
       if (message.profileId) {
-        exercise().then(
-          () => fetch(base + "/pass", { method: "POST" }),
-          (error) =>
-            fetch(base + "/fail", { method: "POST", body: error.stack }),
+        exercise(message).catch((error) =>
+          fetch(base + "/fail", { method: "POST", body: error.stack }),
         );
       }
     },
@@ -128,7 +126,19 @@ function connectHost(base) {
     if (!(await action("page.read", { tab })).title.endsWith("|draft|"))
       throw Error("User draft changed");
   }
-  async function exercise() {
+  async function exercise(hello) {
+    const { before } = await chrome.storage.local.get("before");
+    if (before) {
+      if (hello.version !== "0.2.10" || hello.profileId !== before.profileId)
+        throw Error("Reload did not reconnect the updated profile");
+      const [active] = await chrome.tabs.query({
+        active: true,
+        currentWindow: true,
+      });
+      if (active.id !== before.editor || !(await verifyEditor(active.id)))
+        throw Error("Reload interrupted the editor");
+      return fetch(base + "/pass", { method: "POST" });
+    }
     const editor = await chrome.tabs.create({
       active: true,
       url: base + "/writer",
@@ -144,37 +154,22 @@ function connectHost(base) {
     await cdp("Page.navigate", { url: base + "/source" });
     const tab = (await request("tabs")).tabs.find((t) => t.busy).id;
     const source = (await chrome.tabs.query({ url: base + "/source" }))[0];
-    const inEditor = async (func) =>
-      (
-        await chrome.scripting.executeScript({
-          target: { tabId: editor.id },
-          func,
-        })
-      )[0].result;
-    await inEditor(() => {
-      const field = document.querySelector("textarea");
-      field.focus();
-      field.setSelectionRange(4, 4);
-      window.addEventListener("blur", () => (document.title = "lost"), true);
-      document.addEventListener(
-        "visibilitychange",
-        () => (document.title = "lost"),
-      );
-    });
-    const verify = () =>
-      inEditor(() => {
+    await chrome.scripting.executeScript({
+      target: { tabId: editor.id },
+      func: () => {
         const field = document.querySelector("textarea");
-        return (
-          !document.title &&
-          !document.hidden &&
-          document.hasFocus() &&
-          document.activeElement === field &&
-          field.selectionStart === 4 &&
-          field.selectionEnd === 4 &&
-          field.value === "unfinished draft"
+        field.focus();
+        field.value += "!";
+        field.setSelectionRange(4, 4);
+        window.addEventListener("blur", () => (document.title = "lost"), true);
+        document.addEventListener(
+          "visibilitychange",
+          () => (document.title = "lost"),
         );
-      });
-    if (!(await verify())) throw Error("Editor did not acquire focus");
+      },
+    });
+    if (!(await verifyEditor(editor.id)))
+      throw Error("Editor did not acquire focus");
     // Keep the panel closed throughout. A moved or relabeled field must
     // reject the in-flight upload even when name, id and accept still match.
     async function attach(change) {
@@ -297,12 +292,37 @@ function connectHost(base) {
       await request("release", follow);
       await chrome.tabs.remove(child.id);
       if (
-        !(await verify()) ||
+        !(await verifyEditor(editor.id)) ||
         activations.length ||
         (await chrome.tabs.get(source.id)).title === "clicked"
       )
         throw Error("Focus changed or source received a click at " + i);
     }
+    await action("task.finish");
+    await chrome.storage.local.set({
+      before: { editor: editor.id, profileId: hello.profileId },
+    });
+    await fetch(base + "/upgrade", { method: "POST" });
+    // Let the installed worker handle a real alarm and reload itself.
+    await chrome.alarms.create("cleanup", { when: Date.now() });
+  }
+  async function verifyEditor(tabId) {
+    const [check] = await chrome.scripting.executeScript({
+      target: { tabId },
+      func: () => {
+        const field = document.querySelector("textarea");
+        return (
+          !document.title &&
+          !document.hidden &&
+          document.hasFocus() &&
+          document.activeElement === field &&
+          field.selectionStart === 4 &&
+          field.selectionEnd === 4 &&
+          field.value === "unfinished draft!"
+        );
+      },
+    });
+    return check.result;
   }
 }
 
@@ -322,6 +342,14 @@ test(
     });
     const outcome = Promise.withResolvers();
     const server = createServer(async (request, response) => {
+      if (request.method === "POST" && request.url === "/upgrade") {
+        await writeFile(
+          join(dir, "manifest.json"),
+          JSON.stringify({ ...manifest, version: "0.2.10" }),
+        );
+        response.end();
+        return;
+      }
       if (
         request.method === "POST" &&
         ["/pass", "/fail"].includes(request.url)
@@ -355,7 +383,14 @@ test(
     );
     const manifest = JSON.parse(await readFile(join(dir, "manifest.json")));
     manifest.background.service_worker = "entry.js";
+    manifest.version = "0.2.9";
     await writeFile(join(dir, "manifest.json"), JSON.stringify(manifest));
+    const profile = join(root, "profile", "Default");
+    await mkdir(profile, { recursive: true });
+    await writeFile(
+      join(profile, "Preferences"),
+      JSON.stringify({ extensions: { ui: { developer_mode: true } } }),
+    );
     const bin =
       process.env.CHROME_BIN ??
       "/Applications/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing";
