@@ -178,6 +178,7 @@ internal constructor(
                         } catch (cancelled: CancellationException) {
                             throw cancelled
                         } catch (error: Exception) {
+                            currentCoroutineContext().ensureActive()
                             if (error.isAuthorizationLostFailure()) {
                                 evictAuthorizationLost(error, owner)
                             }
@@ -265,9 +266,11 @@ internal constructor(
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (error: Exception) {
+                    currentCoroutineContext().ensureActive()
                     error
                 }
             }
+        currentCoroutineContext().ensureActive()
         if (error != null) {
             if (error.isAuthorizationLostFailure()) {
                 evictAuthorizationLost(error, currentCoroutineContext()[Job])

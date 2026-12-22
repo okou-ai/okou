@@ -30,6 +30,7 @@ import androidx.test.core.app.ApplicationProvider
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
@@ -37,6 +38,7 @@ import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -568,4 +570,49 @@ class ForYouSingleShotReadRetryTest {
             assertEquals(0L, observedAtCallback.unreadCount)
         }
     }
+
+    @Test
+    fun cancelledDeckAndSummaryFailuresCannotEvictOrCancelReplacementReads() =
+        check { service, model ->
+            val staleDeck = CompletableDeferred<ForYouCards>()
+            val staleSummary = CompletableDeferred<Long>()
+            val liveDeck = CompletableDeferred<ForYouCards>()
+            val liveSummary = CompletableDeferred<Long>()
+            service.cardsRead = {
+                if (service.cardAttempts == 1) withContext(NonCancellable) { staleDeck.await() }
+                else liveDeck.await()
+            }
+            service.unreadRead = {
+                if (service.unreadAttempts == 1)
+                    withContext(NonCancellable) { staleSummary.await() }
+                else liveSummary.await()
+            }
+
+            model.foreground(true)
+            model.visible(true)
+            runCurrent()
+            assertEquals(1, service.cardAttempts)
+            assertEquals(1, service.unreadAttempts)
+
+            // Cancel first deck & summary via foreground(false), then start replacement reads.
+            model.foreground(false)
+            model.foreground(true)
+            runCurrent()
+            assertEquals(2, service.cardAttempts)
+            assertEquals(2, service.unreadAttempts)
+
+            // Late 403 failures from the cancelled deck and summary must be ignored.
+            val _ = staleDeck.completeExceptionally(ApiFailure.Http(403, null, null, null))
+            val _ = staleSummary.completeExceptionally(ApiFailure.Http(403, null, null, null))
+            runCurrent()
+            assertFalse(model.state.value.readFailed)
+
+            val _ = liveSummary.complete(4L)
+            val _ = liveDeck.complete(cards(suggestion("live")))
+            runCurrent()
+            assertEquals(4L, model.state.value.unreadCount)
+            assertEquals(listOf("live"), model.state.value.cards?.map { it.id })
+            assertFalse(model.state.value.readFailed)
+            assertNull(model.state.value.refreshFailure)
+        }
 }

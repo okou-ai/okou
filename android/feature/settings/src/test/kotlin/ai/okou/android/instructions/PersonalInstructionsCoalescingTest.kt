@@ -834,13 +834,30 @@ internal class PersonalInstructionsCoalescingTest : PersonalInstructionsModelTes
                     },
                 )[PersonalInstructionsModel::class.java]
 
-            // 1) Window B joins via open() only (no refresh()); detaching Window A hands off
+            // 1) Window B joins via open() only (and restoring = true) during an active read:
+            // normal completion issues zero duplicate reads; detaching Window A hands off
             // without Failed.
             val windowA = createIn(storeA)
             val windowB = createIn(storeB)
             collector.launch { windowB.uiState.collect { observed += it } }
+            val normalRead = service.holdRead()
+            service.reads = 0
+            windowA.open()
+            runCurrent()
+            windowB.open()
+            windowB.open(restoring = true)
+            val _ = normalRead.complete(service.saved)
+            runCurrent()
+            assertEquals(1, service.reads)
+            assertEquals(InstructionsRequest.None, windowB.state.request)
+            assertEquals(InstructionsPhase.Ready, windowB.state.phase)
+
+            windowA.closePanel()
+            windowB.closePanel()
+            testScheduler.advanceTimeBy(600_000)
             val coldA = CompletableDeferred<PersonalInstructions>()
             val coldB = CompletableDeferred<PersonalInstructions>()
+            service.reads = 0
             service.read = { if (service.reads == 1) coldA.await() else coldB.await() }
             windowA.open()
             runCurrent()
