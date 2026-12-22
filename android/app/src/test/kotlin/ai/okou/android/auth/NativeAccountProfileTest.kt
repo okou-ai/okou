@@ -2,6 +2,7 @@ package ai.okou.android.auth
 
 import ai.okou.android.OkouColorPalette
 import ai.okou.android.OkouTheme
+import ai.okou.android.TestOkouApplication
 import ai.okou.android.assertColorClose
 import ai.okou.android.resolvePalette
 import ai.okou.android.textLayoutResult
@@ -26,15 +27,14 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import org.robolectric.annotation.Implementation
 import org.robolectric.annotation.Implements
-import org.robolectric.shadow.api.Shadow
 
-// Keep the SDK composables, navigation and localized resources. Supply the client offline.
-@Implements(Clerk::class, isInAndroidSdk = false)
-class AccountClerkShadow {
+// The Clerk singleton survives between tests. Each Robolectric application owns a fresh client.
+class AccountProfileApplication : TestOkouApplication() {
     val profile =
         MutableStateFlow(
             User(
@@ -54,13 +54,20 @@ class AccountClerkShadow {
         MutableStateFlow(
             listOf(Session("one", expireAt = 1, lastActiveAt = 0, createdAt = 0, updatedAt = 0)),
         )
+}
+
+@Implements(Clerk::class, isInAndroidSdk = false)
+class AccountClerkShadow {
+    private val app
+        get() = RuntimeEnvironment.getApplication() as AccountProfileApplication
+
     private val multiSession = MutableStateFlow(true)
 
-    @Implementation fun getUserFlow(): StateFlow<User?> = profile
+    @Implementation fun getUserFlow(): StateFlow<User?> = app.profile
 
-    @Implementation fun getUser(): User = profile.value
+    @Implementation fun getUser(): User = app.profile.value
 
-    @Implementation fun getSessionsFlow(): StateFlow<List<Session>> = accounts
+    @Implementation fun getSessionsFlow(): StateFlow<List<Session>> = app.accounts
 
     @Implementation fun getMultiSessionModeIsEnabledFlow(): StateFlow<Boolean> = multiSession
 
@@ -70,12 +77,17 @@ class AccountClerkShadow {
 
     @Implementation
     suspend fun refreshClient(): ClerkResult<Client, ClerkErrorResponse> =
-        ClerkResult.success(Client(sessions = accounts.value))
+        ClerkResult.success(Client(sessions = app.accounts.value))
 }
 
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [35], qualifiers = "en-rUS-w360dp-h800dp", shadows = [AccountClerkShadow::class])
+@Config(
+    sdk = [35],
+    qualifiers = "en-rUS-w360dp-h800dp",
+    application = AccountProfileApplication::class,
+    shadows = [AccountClerkShadow::class],
+)
 class NativeAccountProfileTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
 
@@ -118,11 +130,11 @@ class NativeAccountProfileTest {
     @Config(qualifiers = "en-rUS-w320dp-h640dp")
     fun largeWrappedNameAndSecondAccountKeepAllSessionRowsReachable() {
         withTestFontScale(2f, recreate = { compose.activityRule.scenario.recreate() }) {
-            val clerk = Shadow.extract<AccountClerkShadow>(Clerk)
+            val app = compose.activity.application as AccountProfileApplication
             val name = "Taylor Morgan Cameron Walker"
-            clerk.profile.value = clerk.profile.value.copy(firstName = name, username = "taylor")
-            val first = clerk.accounts.value.first()
-            clerk.accounts.value = listOf(first, first.copy(id = "two"))
+            app.profile.value = app.profile.value.copy(firstName = name, username = "taylor")
+            val first = app.accounts.value.first()
+            app.accounts.value = listOf(first, first.copy(id = "two"))
             compose.setContent { OkouTheme { NativeAccountProfile {} } }
             assertTrue(compose.onNodeWithText(name).textLayoutResult().lineCount > 1)
             for (id in
