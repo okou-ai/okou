@@ -1,4 +1,5 @@
 import { accept, HttpStatusError } from "@okouai/connectors/accept";
+import { command } from "ccstate";
 import { delay } from "signal-timers";
 import {
   array,
@@ -14,6 +15,10 @@ import { envSingleton, optionalEnv } from "../../lib/env";
 import { logger } from "../../lib/log";
 import { currentRequestRuntime } from "../../lib/request-runtime";
 import { now } from "../../lib/time";
+import {
+  readProviderToken$,
+  storeProviderToken$,
+} from "./provider-response-cache";
 import {
   providerTransportReason,
   type ProviderTransportReason,
@@ -120,11 +125,6 @@ interface Credential {
   readonly accessToken: string;
   readonly expiresAt: number;
 }
-
-// Cache completed credentials only; each request owns its token exchange.
-const credentials = envSingleton((): Map<string, Credential> => {
-  return new Map();
-});
 
 const stsResponseSchema = object({
   access_token: string().trim().min(1),
@@ -319,21 +319,31 @@ async function refreshCredential(
   });
 }
 
-/** Reuse completed tokens without sharing request-owned authentication I/O. */
-export async function gcpAccessToken(
-  configuration: Configuration,
-  scope: string,
-  signal: AbortSignal,
-): Promise<string> {
-  signal.throwIfAborted();
-  const cacheKey = `${configuration.serviceAccount}\0${scope}`;
-  const cache = credentials();
-  const cached = cache.get(cacheKey);
-  if (cached && cached.expiresAt > now() + REFRESH_SKEW_MS) {
-    return cached.accessToken;
-  }
-  const credential = await refreshCredential(configuration, scope, signal);
-  signal.throwIfAborted();
-  cache.set(cacheKey, credential);
-  return credential.accessToken;
-}
+/** Reuse completed tokens; each request owns its own token exchange. */
+export const gcpAccessToken$ = command(
+  async (
+    { set },
+    configuration: Configuration,
+    scope: string,
+    signal: AbortSignal,
+  ): Promise<string> => {
+    signal.throwIfAborted();
+    const key = `gcp:${configuration.serviceAccount}:${scope}`;
+    const cached = await set(readProviderToken$, key, signal);
+    if (cached !== undefined) {
+      return cached;
+    }
+    const credential = await refreshCredential(configuration, scope, signal);
+    signal.throwIfAborted();
+    await set(
+      storeProviderToken$,
+      {
+        key,
+        token: credential.accessToken,
+        expiresAt: new Date(credential.expiresAt - REFRESH_SKEW_MS),
+      },
+      signal,
+    );
+    return credential.accessToken;
+  },
+);

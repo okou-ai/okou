@@ -74,7 +74,7 @@ export const morningBriefPreferenceContract = c.router({
     body: morningBriefPreferenceUpdateSchema,
     responses: {
       200: morningBriefPreferenceResponseSchema,
-      400: morningBriefPreferenceErrorSchema,
+      400: apiErrorSchema,
       401: apiErrorSchema,
       403: apiErrorSchema,
       409: morningBriefPreferenceErrorSchema,

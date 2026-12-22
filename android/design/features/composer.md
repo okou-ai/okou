@@ -98,7 +98,7 @@ New Chat, Project New Chat, conversation replies, reply forks, and For You
 
 When a draft includes one or more quoted passages (from assistant replies,
 reviewed mail drafts, or
-[eligible artifact previews](artifacts-and-viewers.md#text-selection-quoting-into-chat)),
+[eligible artifact previews](artifacts.md#text-selection-quoting-into-chat)),
 stack a bounded scrollable quote region above the bottom action row (`+`,
 optional compact attachment count, localized multi-quote count when `>= 2`
 quotes exist, and `Send`), keeping the shared composer card frame.
@@ -186,8 +186,9 @@ chevron.
 ## Chat options and references
 
 `+` opens the shared adaptive panel titled `Chat options`, grouped in order:
-**Attachments** (`Photos and videos`, `Take photo` when camera exists, `Files`,
-`Record voice`), **References** (`Workflows`), and **Chat settings**
+**Attachments** (`Photos and videos` `image`, `Take photo` `photo_camera` when
+camera exists, `Files` `folder`, `Record voice` `mic`), **References**
+(`Workflows`), and **Chat settings**
 (`Model`—hidden when `Okou` is the sole selectable choice and selected; omitted
 in For You).
 

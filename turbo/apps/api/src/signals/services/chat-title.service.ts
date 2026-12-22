@@ -29,7 +29,7 @@ import {
   OpenRouterTextError,
   type OpenRouterTextMessage,
 } from "../external/openrouter-text";
-import { publishThreadListChanged } from "../external/realtime";
+import { publishThreadListChanged$ } from "../external/realtime";
 import { db$, writeDb$ } from "../external/db";
 import { nowDate } from "../../lib/time";
 import { loadChatTitleMedia$ } from "./chat-title-media.service";
@@ -304,7 +304,7 @@ const persistChatThreadTitle$ = command(
       return;
     }
 
-    await publishThreadListChanged({ userId, orgId });
+    await set(publishThreadListChanged$, { userId, orgId });
     signal.throwIfAborted();
   },
 );

@@ -14,9 +14,8 @@ import type {
   NetworkFirewall,
   ConnectorCatalogPermissionSummary,
 } from "@okouai/connectors/connector-catalog/entry-columns";
-import type { ContentBundle } from "@okouai/api-contracts/contracts/content-bundle";
 import { asc, eq, sql } from "drizzle-orm";
-import { object, string, type infer as Infer } from "zod";
+import { array, object, string, type infer as Infer } from "zod";
 import {
   nullableDriverValueDecoder,
   pgTextDecoder,
@@ -99,28 +98,6 @@ export const connectorCatalogExecutionColumns = Object.freeze({
   skillSourceVersionId,
 });
 
-export const connectorCatalogSkillPublicationColumns = Object.freeze({
-  bundle: entry.skillContentBundle,
-  sourceVersionId: entry.skillContentBundleSourceVersionId,
-});
-
-export function hasPreparedConnectorCatalogSkill(
-  sourceVersionId: string | null,
-  publication: {
-    readonly bundle: ContentBundle | null;
-    readonly sourceVersionId: string | null;
-  } | null,
-): boolean {
-  // A bundled Skill can be backfilled at the same hash. Only cache the
-  // immutable reference after its publication is bound to that version.
-  return (
-    sourceVersionId === null ||
-    (publication !== null &&
-      publication.bundle !== null &&
-      publication.sourceVersionId === sourceVersionId)
-  );
-}
-
 export type ConnectorCatalogResolutionConnector = Omit<
   CatalogEntry,
   "skill" | "firewall"
@@ -140,11 +117,20 @@ const catalogRuntimeColumns = Object.freeze({
   firewall: httpFirewall,
 });
 
+const catalogRouteColumns = Object.freeze({
+  slug: entry.slug,
+  bases:
+    sql`jsonb_path_query_array(${connectorCatalogRuntimeColumns.firewall}, '$.config.apis[*].base')`
+      .mapWith(zodDriverValueDecoder(array(string())))
+      .as("bases"),
+});
+
 export function acceptedCatalogEntriesReadPlan(catalogDigest: string) {
   return {
     displayColumns: connectorCatalogDisplayColumns,
     searchColumns: catalogSearchColumns,
     runtimeColumns: catalogRuntimeColumns,
+    routeColumns: catalogRouteColumns,
     condition: eq(connectorCatalogEntries.hash, catalogDigest),
     orderBy: asc(connectorCatalogEntries.slug),
   };

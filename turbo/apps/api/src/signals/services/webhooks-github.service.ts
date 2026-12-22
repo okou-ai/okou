@@ -20,7 +20,7 @@ import {
 
 import { logger } from "../../lib/log";
 import { db$, writeDb$ } from "../external/db";
-import { publishMembersSignal } from "../external/realtime";
+import { publishMembersSignal$ } from "../external/realtime";
 
 const L = logger("WebhookGithub");
 
@@ -317,7 +317,12 @@ const cleanupDeletedGithubInstallation$ = command(
     signal.throwIfAborted();
 
     if (userIds.length > 0) {
-      await publishMembersSignal(installation.orgId, userIds, "github:changed");
+      await set(
+        publishMembersSignal$,
+        installation.orgId,
+        userIds,
+        "github:changed",
+      );
       signal.throwIfAborted();
     }
 

@@ -1042,10 +1042,7 @@ class ArtifactCatalogKeyedObservationTest {
     @Test
     fun outlivingSaveRevocationUpdatesInactiveMountedImageWithoutResurrectingBitmap() {
         val decoded = Bitmap.createBitmap(16, 16, Bitmap.Config.ARGB_8888)
-        val pngBytes =
-            ByteArrayOutputStream()
-                .also { decoded.compress(Bitmap.CompressFormat.PNG, 100, it) }
-                .toByteArray()
+        val pngBytes = samplePng()
         val memoryCache =
             ApplicationProvider.getApplicationContext<Context>().imageLoader.memoryCache
         val revokeMounted = AtomicBoolean(false)

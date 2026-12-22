@@ -281,16 +281,16 @@ class BrowserSessionModelTest {
         }
     }
 
-    @Test
-    fun workspaceSessionFailureClearsSummaryAndStopsPendingInvalidations() {
+    private fun assertFailureClearsSummary(
+        status: Int,
+        body: String,
+        assertFailures: (List<ApiFailure>) -> Unit,
+    ) {
         val changes = MutableSharedFlow<ChatChanges>()
         val failures = mutableListOf<ApiFailure>()
         val held =
             blockingDispatcher(holdAttempt = 2) { attempt ->
-                if (attempt == 2) {
-                    httpStatusResponse(401)
-                        .setBody("""{"error":{"code":"UNAUTHORIZED","message":"Expired"}}""")
-                } else sessionResponse()
+                if (attempt == 2) httpStatusResponse(status).setBody(body) else sessionResponse()
             }
         withModelServer(
             dispatcher = held.dispatcher,
@@ -307,13 +307,22 @@ class BrowserSessionModelTest {
             model.awaitEntry { it.failed }
             runCurrent()
             assertNull(model.state.value[BROWSER_TEST_THREAD]?.summary)
+            assertFailures(failures)
+            assertEquals(2, held.reads.get())
+        }
+    }
+
+    @Test
+    fun workspaceSessionFailureClearsSummaryAndStopsPendingInvalidations() =
+        assertFailureClearsSummary(
+            status = 401,
+            body = """{"error":{"code":"UNAUTHORIZED","message":"Expired"}}""",
+        ) { failures ->
             assertEquals(1, failures.size)
             assertTrue(
                 failures[0] is ApiFailure.Http && (failures[0] as ApiFailure.Http).status == 401,
             )
-            assertEquals(2, held.reads.get())
         }
-    }
 
     @Test
     fun observeIsolatesSiblingThreadUpdates() {
@@ -347,35 +356,13 @@ class BrowserSessionModelTest {
     }
 
     @Test
-    fun nonAuthorization403ClearsSummaryAndStopsPendingInvalidationsWithoutSessionFailure() {
-        val changes = MutableSharedFlow<ChatChanges>()
-        val failures = mutableListOf<ApiFailure>()
-        val held =
-            blockingDispatcher(holdAttempt = 2) { attempt ->
-                if (attempt == 2) {
-                    httpStatusResponse(403)
-                        .setBody("""{"error":{"code":"ACCESS_DENIED","message":"Forbidden"}}""")
-                } else sessionResponse()
-            }
-        withModelServer(
-            dispatcher = held.dispatcher,
-            changes = changes,
-            onSessionFailure = { failures.add(it) },
-            onFinally = held.release::countDown,
-        ) { _, model, _ ->
-            model.activate(BROWSER_TEST_THREAD)
-            model.awaitEntry { it.summary != null }
-            changes.emit(ChatChanges(browserSessionThreads = setOf(BROWSER_TEST_THREAD)))
-            held.entered.await()
-            changes.emit(ChatChanges(resync = true))
-            held.release.countDown()
-            model.awaitEntry { it.failed }
-            runCurrent()
-            assertNull(model.state.value[BROWSER_TEST_THREAD]?.summary)
+    fun nonAuthorization403ClearsSummaryAndStopsPendingInvalidationsWithoutSessionFailure() =
+        assertFailureClearsSummary(
+            status = 403,
+            body = """{"error":{"code":"ACCESS_DENIED","message":"Forbidden"}}""",
+        ) { failures ->
             assertTrue(failures.isEmpty())
-            assertEquals(2, held.reads.get())
         }
-    }
 
     private val targetThreadId = "01a24a49-3810-796a-a869-67ff8a19c3ee"
     private val browserId = "11111111-1111-4111-8111-111111111111"

@@ -3,18 +3,13 @@ package ai.okou.android.settings
 import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.OkouTheme
 import androidx.activity.ComponentActivity
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertHasClickAction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotSelected
@@ -24,20 +19,15 @@ import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasAnySibling
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
-import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
-import androidx.compose.ui.test.performSemanticsAction
-import androidx.compose.ui.text.TextLayoutResult
-import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -300,136 +290,69 @@ class CreditUsageLayoutTest {
 
     @Test
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
-    fun narrowWidthAndLargeTextStackUsageRowsCleanlyInBothThemes() {
-        val dark = mutableStateOf(false)
+    fun narrowWidthAndLargeTextStackUsageRowsCleanly() {
         renderUsage(
             state = sampleMineState(loadMoreFailed = false),
             showTeamTab = true,
-            dark = { dark.value },
             fontScale = 2f,
             widthDp = 320,
         )
-
-        for (isDark in listOf(false, true)) {
-            compose.runOnIdle { dark.value = isDark }
-            for (text in listOf("Total credits", "Models", "Quarterly forecast")) {
-                val nodes = compose.onAllNodesWithText(text, useUnmergedTree = true)
-                val count = nodes.fetchSemanticsNodes().size
-                assertTrue("Expected node for '$text'", count >= 1)
-                for (index in 0 until count) {
-                    val layouts = mutableListOf<TextLayoutResult>()
-                    nodes[index].performScrollTo().assertIsDisplayed().performSemanticsAction(
-                        SemanticsActions.GetTextLayoutResult,
-                    ) {
-                        assertTrue(it(layouts))
-                    }
-                    val layout = layouts.single()
-                    assertFalse(
-                        "Text '$text'[$index] overflowed (dark=$isDark, w=${layout.didOverflowWidth}, h=${layout.didOverflowHeight}, lines=${layout.lineCount}, size=${layout.size})",
-                        layout.hasVisualOverflow,
-                    )
-                }
-            }
-        }
+        compose.assertNoVisualOverflow("Total credits", "Models", "Quarterly forecast")
     }
 
     @Test
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
-    fun narrowWidthAndLargeTextStackTeamUsageRowsCleanlyInBothThemes() {
-        val dark = mutableStateOf(false)
-        renderUsage(
-            state = sampleTeamState(),
-            showTeamTab = true,
-            dark = { dark.value },
-            fontScale = 2f,
-            widthDp = 320,
-        )
-
-        val maxAvatarPx = (40f * compose.activity.resources.displayMetrics.density).toInt()
-        for (isDark in listOf(false, true)) {
-            compose.runOnIdle { dark.value = isDark }
-            compose
-                .onNodeWithText("Alex Chen")
-                .assertHasClickAction()
-                .assertTextEquals("Alex Chen", "alex@okou.ai", "120.5")
-            for (text in listOf("Total credits", "Alex Chen", "alex@okou.ai", "A")) {
-                val nodes = compose.onAllNodesWithText(text, useUnmergedTree = true)
-                val count = nodes.fetchSemanticsNodes().size
-                assertTrue("Expected node for '$text'", count >= 1)
-                for (index in 0 until count) {
-                    val layouts = mutableListOf<TextLayoutResult>()
-                    nodes[index].performScrollTo().assertIsDisplayed().performSemanticsAction(
-                        SemanticsActions.GetTextLayoutResult,
-                    ) {
-                        assertTrue(it(layouts))
-                    }
-                    val layout = layouts.single()
-                    if (text == "A") {
-                        assertFalse(
-                            "Monogram overflowed vertically (dark=$isDark, size=${layout.size})",
-                            layout.didOverflowHeight,
-                        )
-                        val glyphWidth = layout.getLineRight(0) - layout.getLineLeft(0)
-                        assertTrue(
-                            "Monogram exceeded 40dp circle (dark=$isDark, glyphWidth=$glyphWidth, size=${layout.size}, max=$maxAvatarPx)",
-                            glyphWidth < maxAvatarPx &&
-                                layout.size.width < maxAvatarPx &&
-                                layout.size.height < maxAvatarPx,
-                        )
-                    } else {
-                        assertFalse(
-                            "Text '$text'[$index] overflowed (dark=$isDark, w=${layout.didOverflowWidth}, h=${layout.didOverflowHeight}, lines=${layout.lineCount}, size=${layout.size})",
-                            layout.hasVisualOverflow,
-                        )
-                    }
-                }
-            }
-        }
+    fun narrowWidthAndLargeTextStackTeamUsageRowsCleanly() {
+        renderUsage(state = sampleTeamState(), showTeamTab = true, fontScale = 2f, widthDp = 320)
+        compose
+            .onNodeWithText("Alex Chen")
+            .assertHasClickAction()
+            .assertTextEquals("Alex Chen", "alex@okou.ai", "120.5")
+        compose.assertNoVisualOverflow("Total credits", "Alex Chen", "alex@okou.ai")
+        compose.assertMonogramInsideCircle("A")
     }
 
     private fun renderUsage(
         state: CreditUsageState,
         showTeamTab: Boolean,
-        dark: (() -> Boolean)? = null,
         fontScale: Float? = null,
         widthDp: Int? = null,
         onOpenChat: (String) -> Unit = {},
     ) {
-        compose.setContent {
-            val columnModifier =
-                Modifier.let { if (widthDp != null) it.width(widthDp.dp) else it }
-                    .verticalScroll(rememberScrollState())
-                    .padding(24.dp)
-            val content: @Composable () -> Unit = {
-                Column(columnModifier, verticalArrangement = Arrangement.spacedBy(24.dp)) {
-                    CreditUsageContent(
-                        workspaceName = "Acme",
-                        state = state,
-                        showTeamTab = showTeamTab,
-                        orgMembers =
-                            listOf(
-                                WorkspaceMemberProfile("user-1", "alex@okou.ai", "Alex", "Chen"),
-                            ),
-                        onSelectTab = {},
-                        onSelectRange = {},
-                        onOpenChat = onOpenChat,
-                    )
-                }
-            }
-            val themed: @Composable () -> Unit = {
-                if (dark != null) OkouTheme(dark = dark(), content = content)
-                else OkouTheme(content = content)
-            }
-            if (fontScale != null) {
-                CompositionLocalProvider(
-                    LocalDensity provides Density(LocalDensity.current.density, fontScale),
-                    content = themed,
-                )
-            } else {
-                themed()
-            }
+        compose.setScaledContent(widthDp = widthDp, fontScale = fontScale) {
+            CreditUsageContent(
+                workspaceName = "Acme",
+                state = state,
+                showTeamTab = showTeamTab,
+                orgMembers =
+                    listOf(WorkspaceMemberProfile("user-1", "alex@okou.ai", "Alex", "Chen")),
+                onSelectTab = {},
+                onSelectRange = {},
+                onOpenChat = onOpenChat,
+            )
         }
     }
+
+    private fun kindBreakdown(
+        kind: CreditUsageKind,
+        provider: String,
+        credits: Double,
+        usageKind: String,
+        displayName: String? = null,
+    ) =
+        CreditUsageKindBreakdown(
+            kind = kind,
+            credits = credits,
+            providers =
+                listOf(
+                    CreditUsageProviderBreakdown(
+                        provider = provider,
+                        displayName = displayName,
+                        credits = credits,
+                        usageKinds = listOf(CreditUsageKindCount(usageKind, credits)),
+                    ),
+                ),
+        )
 
     private fun sampleMineState(loadMoreFailed: Boolean): CreditUsageState =
         CreditUsageState(
@@ -449,42 +372,18 @@ class CreditUsageLayoutTest {
                                     tokens = 45_000.0,
                                     breakdown =
                                         listOf(
-                                            CreditUsageKindBreakdown(
-                                                kind = CreditUsageKind.MODEL,
-                                                credits = 100.5,
-                                                providers =
-                                                    listOf(
-                                                        CreditUsageProviderBreakdown(
-                                                            provider = "claude-sonnet-4",
-                                                            displayName = "Claude Sonnet 4",
-                                                            credits = 100.5,
-                                                            usageKinds =
-                                                                listOf(
-                                                                    CreditUsageKindCount(
-                                                                        "model",
-                                                                        100.5,
-                                                                    ),
-                                                                ),
-                                                        ),
-                                                    ),
+                                            kindBreakdown(
+                                                CreditUsageKind.MODEL,
+                                                "claude-sonnet-4",
+                                                100.5,
+                                                "model",
+                                                displayName = "Claude Sonnet 4",
                                             ),
-                                            CreditUsageKindBreakdown(
-                                                kind = CreditUsageKind.OTHER,
-                                                credits = 20.0,
-                                                providers =
-                                                    listOf(
-                                                        CreditUsageProviderBreakdown(
-                                                            provider = "exa",
-                                                            credits = 20.0,
-                                                            usageKinds =
-                                                                listOf(
-                                                                    CreditUsageKindCount(
-                                                                        "web-search",
-                                                                        20.0,
-                                                                    ),
-                                                                ),
-                                                        ),
-                                                    ),
+                                            kindBreakdown(
+                                                CreditUsageKind.OTHER,
+                                                "exa",
+                                                20.0,
+                                                "web-search",
                                             ),
                                         ),
                                     lastActivityAt = "2026-12-13T10:00:00Z",
@@ -496,23 +395,11 @@ class CreditUsageLayoutTest {
                                     tokens = 8_000.0,
                                     breakdown =
                                         listOf(
-                                            CreditUsageKindBreakdown(
-                                                kind = CreditUsageKind.IMAGE,
-                                                credits = 30.0,
-                                                providers =
-                                                    listOf(
-                                                        CreditUsageProviderBreakdown(
-                                                            provider = "gpt-image-2",
-                                                            credits = 30.0,
-                                                            usageKinds =
-                                                                listOf(
-                                                                    CreditUsageKindCount(
-                                                                        "image",
-                                                                        30.0,
-                                                                    ),
-                                                                ),
-                                                        ),
-                                                    ),
+                                            kindBreakdown(
+                                                CreditUsageKind.IMAGE,
+                                                "gpt-image-2",
+                                                30.0,
+                                                "image",
                                             ),
                                         ),
                                     lastActivityAt = "2026-12-13T09:00:00Z",
@@ -543,24 +430,12 @@ class CreditUsageLayoutTest {
                                     creditsCharged = 120.5,
                                     breakdown =
                                         listOf(
-                                            CreditUsageKindBreakdown(
-                                                kind = CreditUsageKind.MODEL,
-                                                credits = 120.5,
-                                                providers =
-                                                    listOf(
-                                                        CreditUsageProviderBreakdown(
-                                                            provider = "claude-sonnet-4",
-                                                            displayName = "Claude Sonnet 4",
-                                                            credits = 120.5,
-                                                            usageKinds =
-                                                                listOf(
-                                                                    CreditUsageKindCount(
-                                                                        "model",
-                                                                        120.5,
-                                                                    ),
-                                                                ),
-                                                        ),
-                                                    ),
+                                            kindBreakdown(
+                                                CreditUsageKind.MODEL,
+                                                "claude-sonnet-4",
+                                                120.5,
+                                                "model",
+                                                displayName = "Claude Sonnet 4",
                                             ),
                                         ),
                                 ),

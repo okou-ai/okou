@@ -2,6 +2,7 @@ package ai.okou.android.chat
 
 import ai.okou.android.CONNECTOR_CALENDAR
 import ai.okou.android.CONNECTOR_CALENDAR_PRIMARY
+import ai.okou.android.ComposeRuleFixture
 import ai.okou.android.ConnectorApiFixture
 import ai.okou.android.OkouColorPalette
 import ai.okou.android.OkouTheme
@@ -12,8 +13,13 @@ import ai.okou.android.api.generated.AcceptedInput
 import ai.okou.android.api.generated.SendRequestVariant1
 import ai.okou.android.connectors.ConnectorService
 import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.hasAny
+import ai.okou.android.node
 import ai.okou.android.releaseLatches
 import ai.okou.android.resolvePalette
+import ai.okou.android.text
+import ai.okou.android.waitAny
+import ai.okou.android.waitGone
 import ai.okou.android.withKeyboardInput
 import androidx.activity.ComponentActivity
 import androidx.annotation.StringRes
@@ -41,7 +47,6 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isNotFocusable
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
-import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextReplacement
@@ -51,6 +56,7 @@ import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import kotlinx.coroutines.flow.MutableSharedFlow
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -61,8 +67,8 @@ import org.robolectric.annotation.GraphicsMode
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], application = TestOkouApplication::class, qualifiers = "en-rUS-w412dp-h892dp")
-class CustomConnectorConversationCardTest {
-    @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
+internal class CustomConnectorConversationCardTest : ComposeRuleFixture {
+    @get:Rule override val compose = createAndroidComposeRule<ComponentActivity>()
 
     private val threadId = "01a24a49-3810-796a-a869-67ff8a19c3ee"
     private val customId = CUSTOM_TEST_CONNECTOR_ID
@@ -76,10 +82,6 @@ class CustomConnectorConversationCardTest {
         hasTestTag("connector-input") and
             hasContentDescription("API Token (required)") and
             hasSetTextAction()
-
-    private fun await(matcher: SemanticsMatcher) {
-        compose.waitUntilAtLeastOneExists(matcher, 10_000)
-    }
 
     private fun connectBlock(
         callbackPrompt: String? = null,
@@ -169,18 +171,18 @@ class CustomConnectorConversationCardTest {
                     actionContext = ConversationActionContext(threadId),
                 )
             }
-            await(connectButton)
-            await(hasTestTag("custom-connector-icon-image"))
-            compose.onNode(connectButton).performClick()
+            waitAny(connectButton)
+            waitAny(hasTestTag("custom-connector-icon-image"))
+            node(connectButton).performClick()
 
-            await(hasText("Connect account · Internal CRM") and onSheet)
-            compose.onNode(hasText("From your dashboard") and onSheet).assertIsDisplayed()
+            waitAny(hasText("Connect account · Internal CRM") and onSheet)
+            node(hasText("From your dashboard") and onSheet).assertIsDisplayed()
             val sheetSubmit = connectButton and onSheet
-            compose.onNode(sheetSubmit).assertIsNotEnabled()
+            node(sheetSubmit).assertIsNotEnabled()
 
-            compose.onNode(tokenInput).performTextReplacement("secret-value")
-            compose.onNode(sheetSubmit).assertIsEnabled().performClick()
-            await(hasText("Follow-up sent"))
+            node(tokenInput).performTextReplacement("secret-value")
+            node(sheetSubmit).assertIsEnabled().performClick()
+            waitAny(hasText("Follow-up sent"))
             assertEquals("Continue with CRM", sent.single().prompt)
         }
     }
@@ -206,17 +208,17 @@ class CustomConnectorConversationCardTest {
                 send = recordSends(sent),
             )
             val reauthorize = hasText("Reauthorize") and hasClickAction()
-            await(reauthorize)
-            compose.onNode(hasTestTag("custom-connector-icon-monogram")).assertIsDisplayed()
-            compose.onNodeWithText("Team CRM").assertIsDisplayed()
-            compose.onNode(reauthorize).performClick()
+            waitAny(reauthorize)
+            node(hasTestTag("custom-connector-icon-monogram")).assertIsDisplayed()
+            text("Team CRM").assertIsDisplayed()
+            node(reauthorize).performClick()
 
-            await(hasText("Configured · Service endpoint") and onSheet)
+            waitAny(hasText("Configured · Service endpoint") and onSheet)
             val sheetSubmit = reauthorize and onSheet
-            compose.onNode(sheetSubmit).assertIsNotEnabled()
-            compose.onNode(tokenInput).performTextReplacement("new-secret")
-            compose.onNode(sheetSubmit).assertIsEnabled().performClick()
-            await(hasText("Follow-up sent"))
+            node(sheetSubmit).assertIsNotEnabled()
+            node(tokenInput).performTextReplacement("new-secret")
+            node(sheetSubmit).assertIsEnabled().performClick()
+            waitAny(hasText("Follow-up sent"))
             assertEquals("Resume reconnect", sent.single().prompt)
         }
     }
@@ -226,19 +228,9 @@ class CustomConnectorConversationCardTest {
         withCustomServer(customApi(authMode = "manual", failListStatus = 500)) { service ->
             renderCard(service, reconnectBlock())
             val failedText = compose.activity.getString(UiR.string.conversation_action_check_failed)
-            await(hasText(failedText))
-            assertTrue(
-                compose
-                    .onAllNodes(hasText(customId, substring = true))
-                    .fetchSemanticsNodes()
-                    .isEmpty(),
-            )
-            assertTrue(
-                compose
-                    .onAllNodes(hasTestTag("custom-connector-icon-monogram"))
-                    .fetchSemanticsNodes()
-                    .isEmpty(),
-            )
+            waitAny(hasText(failedText))
+            assertFalse(hasAny(hasText(customId, substring = true)))
+            assertFalse(hasAny(hasTestTag("custom-connector-icon-monogram")))
         }
     }
 
@@ -246,13 +238,13 @@ class CustomConnectorConversationCardTest {
     fun noneAuthModeWithNoFieldsEnablesConnectImmediatelyAndSettlesConnected() {
         withCustomServer(customApi(authMode = "none", fieldsJson = "[]")) { service ->
             renderCard(service, connectBlock())
-            await(connectButton)
-            compose.onNode(connectButton).performClick()
+            waitAny(connectButton)
+            node(connectButton).performClick()
 
             val sheetSubmit = connectButton and onSheet
-            await(sheetSubmit)
-            compose.onNode(sheetSubmit).assertIsEnabled().performClick()
-            await(hasText("Connected"))
+            waitAny(sheetSubmit)
+            node(sheetSubmit).assertIsEnabled().performClick()
+            waitAny(hasText("Connected"))
         }
     }
 
@@ -267,18 +259,18 @@ class CustomConnectorConversationCardTest {
                 connectBlock("Continue OAuth", "Continue%20OAuth"),
                 send = recordSends(sent),
             )
-            await(connectButton)
-            compose.onNode(connectButton).performClick()
+            waitAny(connectButton)
+            node(connectButton).performClick()
 
             val continueToProvider = hasText("Continue to provider") and hasClickAction()
-            await(continueToProvider)
-            compose.onNode(continueToProvider).performClick()
+            waitAny(continueToProvider)
+            node(continueToProvider).performClick()
 
             val check = hasText("Check authorization") and hasClickAction()
-            await(check)
-            compose.onNodeWithText("Open provider page").assertIsDisplayed().assertIsEnabled()
-            compose.onNode(check).performClick()
-            await(hasText("Follow-up sent"))
+            waitAny(check)
+            text("Open provider page").assertIsDisplayed().assertIsEnabled()
+            node(check).performClick()
+            waitAny(hasText("Follow-up sent"))
             assertEquals("Continue OAuth", sent.single().prompt)
         }
     }
@@ -316,14 +308,14 @@ class CustomConnectorConversationCardTest {
                     ConnectorConversationCard(secondBlock, "msg-2", Modifier)
                 }
             }
-            await(hasTestTag("custom-connector-icon-image"))
-            await(hasTestTag("custom-connector-icon-monogram"))
-            compose.onNodeWithText("Internal CRM").assertIsDisplayed()
-            compose.onNodeWithText("Fallback CRM").assertIsDisplayed()
+            waitAny(hasTestTag("custom-connector-icon-image"))
+            waitAny(hasTestTag("custom-connector-icon-monogram"))
+            text("Internal CRM").assertIsDisplayed()
+            text("Fallback CRM").assertIsDisplayed()
 
-            compose.onNodeWithText("Allow for 1 hour").assertDoesNotExist()
+            text("Allow for 1 hour").assertDoesNotExist()
             compose.onAllNodes(hasText("Allow") and hasClickAction())[0].performClick()
-            await(hasText("Follow-up sent"))
+            waitAny(hasText("Follow-up sent"))
             assertTrue(
                 sent
                     .single()
@@ -340,7 +332,7 @@ class CustomConnectorConversationCardTest {
             customApi(authMode = "oauth", fieldsJson = "[]", providerAdapter = "feishu"),
         ) { service ->
             renderCard(service, reconnectBlock())
-            await(hasText("Action unavailable"))
+            waitAny(hasText("Action unavailable"))
         }
     }
 
@@ -348,20 +340,18 @@ class CustomConnectorConversationCardTest {
     fun cancellingManualSheetClearsSecretInputOnReopen() {
         withCustomServer(customApi(authMode = "manual")) { service ->
             renderCard(service, connectBlock())
-            await(connectButton)
-            compose.onNode(connectButton).performClick()
+            waitAny(connectButton)
+            node(connectButton).performClick()
 
-            await(tokenInput)
-            compose.onNode(tokenInput).performTextReplacement("temporary-secret")
-            compose.onNode(connectButton and onSheet).assertIsEnabled()
-            compose.onNode(hasText("Cancel") and onSheet).performClick()
-            compose.waitUntil(5_000) {
-                compose.onAllNodes(hasTestTag("connector-sheet")).fetchSemanticsNodes().isEmpty()
-            }
+            waitAny(tokenInput)
+            node(tokenInput).performTextReplacement("temporary-secret")
+            node(connectButton and onSheet).assertIsEnabled()
+            node(hasText("Cancel") and onSheet).performClick()
+            waitGone(hasTestTag("connector-sheet"), 5_000)
 
-            compose.onNode(connectButton).performClick()
-            await(tokenInput)
-            compose.onNode(connectButton and onSheet).assertIsNotEnabled()
+            node(connectButton).performClick()
+            waitAny(tokenInput)
+            node(connectButton and onSheet).assertIsNotEnabled()
         }
     }
 
@@ -370,13 +360,12 @@ class CustomConnectorConversationCardTest {
     fun narrowHighFontScaleDarkThemeKeepsCardAndSheetActionsReachable() {
         withCustomServer(customApi(authMode = "manual", iconDataUrl = VALID_ICON)) { service ->
             renderCard(service, connectBlock(), dark = true)
-            await(connectButton)
-            compose.onNode(connectButton).performClick()
+            waitAny(connectButton)
+            node(connectButton).performClick()
 
-            await(hasText("Cancel") and onSheet)
-            val cancelBounds =
-                compose.onNode(hasText("Cancel") and onSheet).getUnclippedBoundsInRoot()
-            val submitBounds = compose.onNode(connectButton and onSheet).getUnclippedBoundsInRoot()
+            waitAny(hasText("Cancel") and onSheet)
+            val cancelBounds = node(hasText("Cancel") and onSheet).getUnclippedBoundsInRoot()
+            val submitBounds = node(connectButton and onSheet).getUnclippedBoundsInRoot()
             assertTrue(cancelBounds.width.value > 0f && cancelBounds.height.value > 0f)
             assertTrue(submitBounds.width.value > 0f && submitBounds.height.value > 0f)
         }
@@ -393,18 +382,15 @@ class CustomConnectorConversationCardTest {
             ),
         ) { service ->
             renderCard(service, reconnectBlock())
-            await(hasText("Reauthorization required"))
-            compose.onNodeWithText("Team CRM").assertIsDisplayed()
-            compose.onNodeWithText("crm@example.com").assertIsDisplayed()
+            waitAny(hasText("Reauthorization required"))
+            text("Team CRM").assertIsDisplayed()
+            text("crm@example.com").assertIsDisplayed()
             val colors = resolvePalette(OkouColorPalette.DEFAULT, dark = false)
-            compose
-                .onNodeWithText("Reauthorization required")
-                .assertIsDisplayed()
-                .assertTextColor(colors.error)
+            text("Reauthorization required").assertIsDisplayed().assertTextColor(colors.error)
         }
     }
 
-    private fun button(label: String) = compose.onNode(hasText(label) and hasClickAction())
+    private fun button(label: String) = node(hasText(label) and hasClickAction())
 
     private fun withKeyboardFooter(
         id: String,
@@ -474,14 +460,14 @@ class CustomConnectorConversationCardTest {
                 1,
                 compose.onAllNodesWithText("Saving request…").fetchSemanticsNodes().size,
             )
-            compose.onNodeWithText("Allow").assertDoesNotExist()
+            text("Allow").assertDoesNotExist()
         }
 
     @Test
     fun sheetBackedFooterKeepsReviewButtonIdleAndShowsStatusNoteWhileApplying() =
         withKeyboardFooter("footer-review-applying", R.string.chat_connector_review) { phase, _ ->
             compose.runOnIdle { phase.value = ConnectorCardPhase.Applying }
-            compose.onNodeWithText("Saving request…").assertIsDisplayed()
+            text("Saving request…").assertIsDisplayed()
             button("Saving request…").assertDoesNotExist()
             button("Review").assertIsDisplayed().assertIsNotEnabled().assert(isNotFocusable())
         }
@@ -503,12 +489,11 @@ class CustomConnectorConversationCardTest {
                     ),
                 )
             compose.renderConnectorActionCard(fixture.service, block)
-            await(hasText("Reauthorization required"))
-            compose.onNodeWithText("工作日历").assertIsDisplayed()
-            compose.onNodeWithText("calendar@example.com").assertIsDisplayed()
+            waitAny(hasText("Reauthorization required"))
+            text("工作日历").assertIsDisplayed()
+            text("calendar@example.com").assertIsDisplayed()
             val colors = resolvePalette(OkouColorPalette.DEFAULT, dark = false)
-            compose
-                .onNodeWithText("Reauthorization required")
+            text("Reauthorization required")
                 .assertIsDisplayed()
                 .assert(
                     SemanticsMatcher.expectValue(
@@ -534,18 +519,18 @@ class CustomConnectorConversationCardTest {
                     ),
                 )
             compose.renderConnectorActionCard(fixture.service, block, invalidations = changes)
-            await(hasText("Connected"))
+            waitAny(hasText("Connected"))
             val gate = CountDownLatch(1)
             fixture.accountsReplyGate = gate
             releaseLatches(gate) {
                 compose.runOnIdle {
                     check(changes.tryEmit(ChatChanges(connectorSlugs = setOf(CONNECTOR_CALENDAR))))
                 }
-                await(hasText("Checking request…"))
-                compose.onNodeWithText("Connected").assertDoesNotExist()
+                waitAny(hasText("Checking request…"))
+                text("Connected").assertDoesNotExist()
                 gate.countDown()
-                await(hasText("Connected"))
-                compose.onNodeWithText("Checking request…").assertDoesNotExist()
+                waitAny(hasText("Connected"))
+                text("Checking request…").assertDoesNotExist()
             }
         }
     }

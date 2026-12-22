@@ -44,6 +44,28 @@ internal class RemoteDeviceServiceActionModelTest : RemoteDeviceActionFixture() 
         assertEquals(RemoteDeviceAccessTarget.FORWARD, fixture.serviceGrants.last().second)
     }
 
+    private fun Fixture.approveAndReconcileDirectory(
+        card: RemoteDeviceRequest,
+        expectedTarget: RemoteDeviceAccessTarget,
+        directory: () -> RemoteDeviceDirectorySnapshot,
+    ) {
+        val refreshGate = CompletableDeferred<Unit>()
+        beforeServiceGrant = {
+            readDirectory = {
+                refreshGate.await()
+                directory()
+            }
+        }
+        allow(card)
+        // Stays Approving until authoritative post-204 directory truth lands.
+        assertEquals(Status.Approving, status(card))
+        assertTrue(grants.isEmpty())
+        assertEquals(listOf(Triple(card.deviceId, expectedTarget, card.threadId)), serviceGrants)
+        refreshGate.complete(Unit)
+        run()
+        assertEquals(Status.Allowed, status(card))
+    }
+
     @Test
     fun perServiceApprovalCallsSetServiceAccessAndReconcilesAuthoritativeExpiry() =
         runFixture { fixture ->
@@ -60,47 +82,25 @@ internal class RemoteDeviceServiceActionModelTest : RemoteDeviceActionFixture() 
                     servicePolicy(RemoteWireService.EXEC, RemoteWireAction.ASK),
                 )
             val authoritativeExpiry = fixture.clock.now() + 20.seconds
-            val refreshGate = CompletableDeferred<Unit>()
-            fixture.beforeServiceGrant = {
-                fixture.readDirectory = {
-                    refreshGate.await()
-                    fixture.directory(
-                        "Build Mac",
-                        granted = true,
-                        services =
-                            listOf(
-                                servicePolicy(RemoteWireService.FS, RemoteWireAction.ALLOW),
-                                servicePolicy(
-                                    RemoteWireService.EXEC,
-                                    RemoteWireAction.ALLOW,
-                                    authoritativeExpiry.toString(),
-                                ),
-                            ),
-                    )
-                }
-            }
             fixture.activate(execRequest, fsRequest)
             assertEquals(Status.Ready, fixture.status(execRequest))
             assertEquals(Status.Allowed, fixture.status(fsRequest))
 
-            fixture.allow(execRequest)
-            // Stays Approving until authoritative post-204 directory truth lands.
-            assertEquals(Status.Approving, fixture.status(execRequest))
-            assertTrue(fixture.grants.isEmpty())
-            assertEquals(
-                listOf(
-                    Triple(
-                        execRequest.deviceId,
-                        RemoteDeviceAccessTarget.EXEC,
-                        execRequest.threadId,
-                    ),
-                ),
-                fixture.serviceGrants,
-            )
-
-            refreshGate.complete(Unit)
-            fixture.run()
-            assertEquals(Status.Allowed, fixture.status(execRequest))
+            fixture.approveAndReconcileDirectory(execRequest, RemoteDeviceAccessTarget.EXEC) {
+                fixture.directory(
+                    "Build Mac",
+                    granted = true,
+                    services =
+                        listOf(
+                            servicePolicy(RemoteWireService.FS, RemoteWireAction.ALLOW),
+                            servicePolicy(
+                                RemoteWireService.EXEC,
+                                RemoteWireAction.ALLOW,
+                                authoritativeExpiry.toString(),
+                            ),
+                        ),
+                )
+            }
             assertEquals(2, fixture.directoryReads)
 
             // Reconciled server expiry (20s) expires exec without touching sibling fs.
@@ -245,43 +245,22 @@ internal class RemoteDeviceServiceActionModelTest : RemoteDeviceActionFixture() 
             fixture.servicePolicies = execAllow
             fixture.resourcePolicy = resourcePolicy(RemoteWireAction.ASK)
             val authoritativeExpiry = fixture.clock.now() + 15.seconds
-            val refreshGate = CompletableDeferred<Unit>()
-            fixture.beforeServiceGrant = {
-                fixture.readDirectory = {
-                    refreshGate.await()
-                    fixture.directory(
-                        "Build Mac",
-                        granted = true,
-                        services = execAllow,
-                        resourcePolicy =
-                            resourcePolicy(
-                                RemoteWireAction.ALLOW,
-                                authoritativeExpiry.toString(),
-                            ),
-                    )
-                }
-            }
             fixture.activate(resourcesReq, execReq)
             assertEquals(Status.Ready, fixture.status(resourcesReq))
             assertEquals(Status.Allowed, fixture.status(execReq))
 
-            fixture.allow(resourcesReq)
-            assertEquals(Status.Approving, fixture.status(resourcesReq))
-            assertTrue(fixture.grants.isEmpty())
-            assertEquals(
-                listOf(
-                    Triple(
-                        resourcesReq.deviceId,
-                        RemoteDeviceAccessTarget.RESOURCES,
-                        resourcesReq.threadId,
-                    ),
-                ),
-                fixture.serviceGrants,
-            )
-
-            refreshGate.complete(Unit)
-            fixture.run()
-            assertEquals(Status.Allowed, fixture.status(resourcesReq))
+            fixture.approveAndReconcileDirectory(
+                resourcesReq,
+                RemoteDeviceAccessTarget.RESOURCES,
+            ) {
+                fixture.directory(
+                    "Build Mac",
+                    granted = true,
+                    services = execAllow,
+                    resourcePolicy =
+                        resourcePolicy(RemoteWireAction.ALLOW, authoritativeExpiry.toString()),
+                )
+            }
 
             fixture.advance(15_000)
             assertEquals(Status.Ready, fixture.status(resourcesReq))
@@ -389,40 +368,21 @@ internal class RemoteDeviceServiceActionModelTest : RemoteDeviceActionFixture() 
             fixture.enableUnified(resource = resourcePolicy(RemoteWireAction.ASK))
             val serviceExpiry = fixture.clock.now() + 30.seconds
             val resourceExpiry = fixture.clock.now() + 15.seconds
-            val refreshGate = CompletableDeferred<Unit>()
-            fixture.beforeServiceGrant = {
-                fixture.readDirectory = {
-                    refreshGate.await()
-                    fixture.directory(
-                        "Build Mac",
-                        granted = true,
-                        services =
-                            unifiedPolicies(RemoteWireAction.ALLOW, serviceExpiry.toString()),
-                        resourcePolicy =
-                            resourcePolicy(
-                                RemoteWireAction.ALLOW,
-                                resourceExpiry.toString(),
-                            ),
-                        unifiedAccess = true,
-                    )
-                }
-            }
             fixture.activate(macReq)
             val initial = fixture.state(macReq)
             assertEquals(Status.Ready, initial.status)
             assertTrue(initial.unifiedAccess)
 
-            fixture.allow(macReq)
-            assertEquals(Status.Approving, fixture.status(macReq))
-            assertTrue(fixture.grants.isEmpty())
-            assertEquals(
-                listOf(Triple(macReq.deviceId, RemoteDeviceAccessTarget.MAC, macReq.threadId)),
-                fixture.serviceGrants,
-            )
-
-            refreshGate.complete(Unit)
-            runCurrent()
-            assertEquals(Status.Allowed, fixture.status(macReq))
+            fixture.approveAndReconcileDirectory(macReq, RemoteDeviceAccessTarget.MAC) {
+                fixture.directory(
+                    "Build Mac",
+                    granted = true,
+                    services = unifiedPolicies(RemoteWireAction.ALLOW, serviceExpiry.toString()),
+                    resourcePolicy =
+                        resourcePolicy(RemoteWireAction.ALLOW, resourceExpiry.toString()),
+                    unifiedAccess = true,
+                )
+            }
 
             // Earliest effective policy expiry (15s on resourcePolicy) expires the unified grant.
             fixture.advance(14_999)

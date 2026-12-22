@@ -63,16 +63,6 @@ internal abstract class VoiceInputTestFixture : ChatComposerModelTestFixture() {
         action: VoiceAction = VoiceAction.Text,
     ): suspend (VoiceCapture) -> VoiceResult = { VoiceResult(wave, action) }
 
-    protected fun TestScope.openIdle(
-        create: (Boolean, WorkspaceIdentity) -> ChatComposerModel,
-        target: ComposerTarget = existing,
-        replace: Boolean = false,
-    ) =
-        create(replace, identity).also {
-            it.open(target)
-            advanceUntilIdle()
-        }
-
     protected fun TestScope.openAndRun(model: ChatComposerModel, target: ComposerTarget) {
         model.open(target)
         runCurrent()

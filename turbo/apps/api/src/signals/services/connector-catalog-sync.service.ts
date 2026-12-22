@@ -31,7 +31,7 @@ import {
   downloadS3BufferWithMaxBytes$,
   S3ObjectSizeLimitError,
 } from "../external/s3";
-import { settle, settleIncludingAbort } from "../utils";
+import { settle } from "../utils";
 import { prepareImmutableCatalogEntries$ } from "./connector-catalog-immutable.service";
 import { prepareConnectorCatalogSkillBundles$ } from "./connector-catalog-skill-bundles.service";
 import { acceptedConnectorCatalogRelease$ } from "./connector-catalog-release.service";
@@ -43,7 +43,6 @@ import {
 import { materializeConnectorRuntimeSnapshot } from "./connector-catalog-runtime.service";
 import { loadConnectorCatalogSnapshotByHash$ } from "./connector-catalog-external-reader.service";
 import { publishCatalogRuntimeWakeups$ } from "./connector-catalog-runtime-wakeup.service";
-import { publishRunCatalogSnapshot$ } from "./connector-catalog-run-snapshot.service";
 
 const log = logger("connector-catalog:sync");
 
@@ -243,25 +242,6 @@ const publishCandidate$ = command(
   },
 );
 
-const tryPublishRunCatalogSnapshot$ = command(
-  async ({ set }, hash: string, signal: AbortSignal) => {
-    const result = await settleIncludingAbort(() => {
-      return set(
-        publishRunCatalogSnapshot$,
-        { schemaVersion: SUPPORTED_CONNECTOR_CATALOG_SCHEMA_VERSION, hash },
-        AbortSignal.any([signal, AbortSignal.timeout(15_000)]),
-      );
-    });
-    signal.throwIfAborted();
-    if (!result.ok) {
-      log.warn("Failed to publish Run catalog snapshot", {
-        hash,
-        error: result.error,
-      });
-    }
-  },
-);
-
 const prepareUnchangedCatalog$ = command(
   async (
     { set },
@@ -293,7 +273,6 @@ const prepareUnchangedCatalog$ = command(
       sourceId: source.sourceId,
       catalogDigest: pointer.catalogDigest,
     });
-    await set(tryPublishRunCatalogSnapshot$, pointer.catalogDigest, signal);
     return { outcome: "unchanged", failureCode: null };
   },
 );
@@ -475,12 +454,6 @@ export const syncConnectorCatalog$ = command(
         : undefined,
       candidate,
     });
-    signal.throwIfAborted();
-    await set(
-      tryPublishRunCatalogSnapshot$,
-      candidate.pointer.catalogDigest,
-      signal,
-    );
     signal.throwIfAborted();
     return { outcome: "accepted", failureCode: null };
   },

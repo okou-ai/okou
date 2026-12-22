@@ -255,6 +255,47 @@ async function chromeId(variant) {
     .replace(/./g, (digit) => "abcdefghijklmnop"[parseInt(digit, 16)]);
 }
 
+async function verifyTabGroups(send) {
+  const tabs = new Map();
+  const groups = new Map();
+  chrome.windows.getAll = async () => [{ id: 2 }];
+  chrome.tabs.create = async (options) => {
+    const tab = { id: 10 + tabs.size, ...options };
+    tabs.set(tab.id, tab);
+    return tab;
+  };
+  chrome.tabs.get = async (id) => tabs.get(id);
+  chrome.tabs.group = async ({ tabIds, groupId = groups.size + 1 }) => {
+    for (const id of tabIds) tabs.get(id).groupId = groupId;
+    return groupId;
+  };
+  chrome.tabGroups.update = async (id, options) => groups.set(id, options);
+  chrome.debugger.attach = async ({ tabId }) => assert.ok(tabs.has(tabId));
+  chrome.debugger.sendCommand = async ({ tabId }) => assert.ok(tabs.has(tabId));
+
+  async function open(group, title) {
+    const binding = randomUUID();
+    const result = await send("bind", binding, { group, title });
+    assert.equal(result.background, true);
+    await send("release", binding);
+    return [...tabs.values()].at(-1).groupId;
+  }
+
+  const chat = randomUUID();
+  const id = await open(chat, "  机票\u202e比价  ");
+  assert.equal(groups.get(id).title, "Okou · 机票比价");
+  assert.equal(await open(chat, "Hotels"), id);
+  assert.equal(groups.get(id).title, "Okou · 机票比价");
+  groups.get(id).title = "My trip";
+  assert.equal(await open(chat, "Train tickets"), id);
+  assert.equal(groups.get(id).title, "My trip");
+  const other = await open(randomUUID(), "机票比价");
+  assert.notEqual(other, id);
+  assert.equal(groups.get(other).title, "Okou · 机票比价");
+  assert.equal(groups.get(await open(randomUUID())).title, "Okou");
+  assert.equal(groups.get(await open(randomUUID(), "   ")).title, "Okou");
+}
+
 async function verifySnapshotTransfer(send, tree) {
   const snapshot = (params) =>
     send("cdp", "a", { method: "Accessibility.getFullAXTree", params });
@@ -794,5 +835,9 @@ for (const [variant, host] of [
     assert.ok((await send("continue", "cancel")).error);
     assert.deepEqual((await action("clipboard.read")).result, { text: "" });
     assert.equal(historyCalls, 1);
+    await t.test(
+      "new background groups use task names and preserve existing titles",
+      () => verifyTabGroups(send),
+    );
   });
 }

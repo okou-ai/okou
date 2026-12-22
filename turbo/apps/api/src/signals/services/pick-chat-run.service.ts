@@ -27,7 +27,7 @@ import {
 import { queuedChatThreads } from "@okouai/db/schema/queued-chat-thread";
 import { db$, writeDb$ } from "../external/db";
 import { waitUntil } from "../context/wait-until";
-import { publishDesktopShellAuthorizationChangedSafely } from "../external/realtime";
+import { publishDesktopShellAuthorizationChangedSafely$ } from "../external/realtime";
 import { nowDate } from "../../lib/time";
 import type { EnqueuedChatInputFacts } from "./chat-run-preparation-facts";
 import type { ReleasedRunSlot } from "./agent-run-terminal-transition.service";
@@ -633,7 +633,7 @@ function createPickObjects() {
         return { result: { kind: "none" }, cursor };
       }
       const activation = (async () => {
-        await publishDesktopShellAuthorizationChangedSafely(pending.head);
+        await set(publishDesktopShellAuthorizationChangedSafely$, pending.head);
         signal.throwIfAborted();
         await set(claimed.publishPendingRun$, pending, signal);
       })();

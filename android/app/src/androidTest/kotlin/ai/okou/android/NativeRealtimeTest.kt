@@ -5,7 +5,6 @@ import ai.okou.android.auth.SessionModel
 import ai.okou.android.chat.ChatChanges
 import ai.okou.android.chat.ChatComposerModel
 import ai.okou.android.chat.ChatListModel
-import ai.okou.android.chat.ComposerJournalStore
 import ai.okou.android.chat.ComposerPersistence
 import ai.okou.android.chat.ComposerSync
 import ai.okou.android.chat.ComposerTarget
@@ -48,27 +47,10 @@ class NativeRealtimeTest {
     @Test
     fun foregroundReconnectRefreshesCanonicalConversationWithoutLosingNativeDraft() =
         runNativeCase("native-realtime-failure.png") {
-            val directory = tempCacheDir("realtime-native-")
             val authentication = preserveAuth()
-            val oldChats = app.chatService
-            val oldRealtime = app.realtimeService
-            val oldJournal = app.journalStore
-            val oldControlService = app.controlService
-            val oldComposerService = app.composerService
-            val oldRecoveryService = app.recoveryService
-            onCleanup {
-                app.chatService = oldChats
-                app.realtimeService = oldRealtime
-                app.journalStore = oldJournal
-                app.controlService = oldControlService
-                app.composerService = oldComposerService
-                app.recoveryService = oldRecoveryService
-            }
             preserveAppState()
-            val fixture = ChatListApiFixture()
-            onCleanup { fixture.close() }
-            val journal = ComposerJournalStore(app, directory)
-            onCleanup { runBlocking { journal.close() } }
+            val fixture = autoClose(ChatListApiFixture())
+            val journal = createJournal("realtime-native-")
             val followupPrompt = "Review the release."
             fixture.followup = { request ->
                 val key =
@@ -81,12 +63,12 @@ class NativeRealtimeTest {
             }
             val external = TestRealtimeService()
             external.snapshot.value = RealtimeSnapshot(RealtimePhase.Connecting)
-            app.chatService = fixture.service
-            app.realtimeService = external
-            app.journalStore = journal
-            app.controlService = fixture.service
-            app.composerService = fixture.service
-            app.recoveryService = fixture.service
+            replace(app::chatService, fixture.service)
+            replace(app::realtimeService, external)
+            replace(app::journalStore, journal)
+            replace(app::controlService, fixture.service)
+            replace(app::composerService, fixture.service)
+            replace(app::recoveryService, fixture.service)
             authentication.state.value = testAuthenticationState()
             var composerJob: Job? = null
             var chatJob: Job? = null
@@ -148,7 +130,6 @@ class NativeRealtimeTest {
             fun label(value: String) =
                 app.pkgSelector().text(Pattern.compile(Pattern.quote(value) + "\\n*"))
             fun text(value: String) = checkNotNull(device.waitObject(label(value)))
-            fun editText() = app.pkgSelector().clazz("android.widget.EditText")
             fun reveal(value: String) {
                 val target = label(value)
                 val scrollable = app.pkgSelector().scrollable(true)
@@ -218,7 +199,7 @@ class NativeRealtimeTest {
             val reply = app.pkgSelector().textContains("Native history")
             assertNotNull(device.waitObject(reply))
             assertFalse(device.hasObject(label(app.getString(UiR.string.okou_retry))))
-            val editor = checkNotNull(device.waitObject(editText().enabled(true)))
+            val editor = editor(enabled = true)
             editor.click()
             editor.text = "Keep this draft"
             ime(true)

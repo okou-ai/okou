@@ -1,6 +1,6 @@
 import { actionManager } from "./actions.js";
 import { installActivity } from "./activity.js";
-import { check } from "./common.js";
+import { check, safeName } from "./common.js";
 import { observeBindings, releasePolicy, resetRules } from "./pages.js";
 import { controller, webOrigin } from "./driver.js";
 
@@ -14,7 +14,7 @@ const captures = new Map();
 const handles = new Map();
 const groups = new Map();
 let grouping = Promise.resolve();
-async function groupTab(tab, thread, current) {
+async function groupTab(tab, thread, title, current) {
   if (!current()) return;
   const key = thread && tab.windowId + "/" + thread;
   const groupId = key && groups.get(key);
@@ -24,9 +24,9 @@ async function groupTab(tab, thread, current) {
   }
   const created = await chrome.tabs.group({ tabIds: [tab.id] });
   if (key) groups.set(key, created);
-  const title = thread ? "Okou · " + thread.slice(0, 6) : "Okou";
+  const task = safeName(title).trim();
   await chrome.tabGroups.update(created, {
-    title,
+    title: task ? "Okou · " + task : "Okou",
     color: "blue",
     collapsed: false,
   });
@@ -326,7 +326,7 @@ async function blankTab(id) {
     throw new Error("Tab changed");
   return tab;
 }
-async function bind({ binding: id, tab: reference, group, run }) {
+async function bind({ binding: id, tab: reference, group, run, title }) {
   if (bindings.has(id)) throw new Error("Already bound");
   if (run) actions.register(run, group);
   const b = { run };
@@ -352,7 +352,7 @@ async function bind({ binding: id, tab: reference, group, run }) {
       });
       tab = await blankTab(tab.id);
       if (current() && !tab.active) {
-        const next = grouping.then(() => groupTab(tab, group, current));
+        const next = grouping.then(() => groupTab(tab, group, title, current));
         grouping = next.catch(() => {});
         await next;
       }

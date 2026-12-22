@@ -32,7 +32,7 @@ import {
 import {
   accessibleTemplatePreviewAssets,
   deleteOwnedUserTemplate$,
-  publishTemplateCatalogChangedSafely,
+  publishTemplateCatalogChangedSafely$,
   resolveCatalogPreviewAssets$,
   templatePreviewAssetsForRow,
   templateAuth,
@@ -159,7 +159,11 @@ const userTemplateSummaryResponse$ = command(
     signal.throwIfAborted();
     const ownerDisplayName = await set(ownerDisplayNameFor$, args.row, signal);
     signal.throwIfAborted();
-    await publishTemplateCatalogChangedSafely(args.organizationVisible, auth);
+    await set(
+      publishTemplateCatalogChangedSafely$,
+      args.organizationVisible,
+      auth,
+    );
     signal.throwIfAborted();
     return {
       status: 200 as const,
@@ -436,7 +440,8 @@ const deleteInner$ = command(async ({ get, set }, signal: AbortSignal) => {
   if (!deleted) {
     return templateNotFound(params.templateId);
   }
-  await publishTemplateCatalogChangedSafely(
+  await set(
+    publishTemplateCatalogChangedSafely$,
     deleted.visibility === "organization",
     auth,
   );

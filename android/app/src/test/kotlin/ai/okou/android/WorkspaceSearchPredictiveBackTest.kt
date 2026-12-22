@@ -1,7 +1,5 @@
 package ai.okou.android
 
-import android.graphics.Insets
-import android.view.WindowInsets
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Transition
@@ -21,7 +19,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -36,10 +33,8 @@ import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.click
-import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
-import androidx.compose.ui.test.onAllNodesWithTag
-import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performTextInputSelection
 import androidx.compose.ui.test.performTextReplacement
@@ -65,14 +60,10 @@ import org.robolectric.annotation.GraphicsMode
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "en-rUS-w400dp-h800dp", application = TestOkouApplication::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-internal class WorkspaceSearchPredictiveBackTest {
-    private var reduced by mutableStateOf(false)
-    private val motion =
-        object : MotionDurationScale {
-            override val scaleFactor
-                get() = if (reduced) 0f else 1f
-        }
-    @get:Rule val compose = createAndroidComposeRule<ComponentActivity>(ComposeUiTestConfig(motion))
+internal class WorkspaceSearchPredictiveBackTest : ComposeRuleFixture {
+    private val motion = TestMotionDurationScale()
+    @get:Rule
+    override val compose = createAndroidComposeRule<ComponentActivity>(ComposeUiTestConfig(motion))
     private val input = DirectNavigationEventInput()
     private var searching by mutableStateOf(false)
     private var covered by mutableStateOf(false)
@@ -82,18 +73,18 @@ internal class WorkspaceSearchPredictiveBackTest {
     private var otherBacks = 0
     private var latestTransition: Transition<Boolean>? = null
     private val query
-        get() = compose.onNodeWithTag("query")
+        get() = tag("query")
 
     @Test
     fun cancelKeepsSelectionFocusAndScrollWhileHomeFadesInAsPixels() {
         render(open = false)
-        val collapsed = compose.onNodeWithTag("entry").getUnclippedBoundsInRoot()
+        val collapsed = tag("entry").bounds()
         open()
         query.performTextReplacement("launch agenda")
         query.performTextInputSelection(TextRange(2, 6))
-        compose.onNodeWithTag("results").performScrollToIndex(18)
-        val row = compose.onNodeWithTag("item-18")
-        val rowTop = row.getUnclippedBoundsInRoot().top
+        tag("results").performScrollToIndex(18)
+        val row = tag("item-18")
+        val rowTop = row.bounds().top
         val expanded = queryBounds()
         assertEquals(Color.Blue, bodyPixel())
 
@@ -106,13 +97,13 @@ internal class WorkspaceSearchPredictiveBackTest {
             )
             drag(0.55f, start = false)
             assertLiveHome()
-            compose.onNodeWithTag("home").assertDoesNotExist()
+            tag("home").assertDoesNotExist()
             assertQueryState("launch agenda", TextRange(2, 6))
 
             back { backCancelled() }
             step(320)
             assertEquals(expanded, queryBounds())
-            assertEquals(rowTop, row.getUnclippedBoundsInRoot().top)
+            assertEquals(rowTop, row.bounds().top)
             assertQueryState("launch agenda", TextRange(2, 6))
             assertEquals(0, closes)
         }
@@ -126,7 +117,7 @@ internal class WorkspaceSearchPredictiveBackTest {
             drag(0.26f)
             back { backCancelled() }
             step()
-            compose.onNodeWithTag("entry", useUnmergedTree = true).assertExists()
+            tag("entry", useUnmergedTree = true).assertExists()
             query.performTouchInput { click() }
         }
         query.assertIsFocused()
@@ -142,7 +133,7 @@ internal class WorkspaceSearchPredictiveBackTest {
             val home = awaitHomeAfterRelease()
             assertTrue("Release $release moved to $home", home.width <= release.width + 1.dp)
             assertEquals(1, closes)
-            compose.onNodeWithTag("entry").performTouchInput { click() }
+            tag("entry").performTouchInput { click() }
             compose.runOnIdle { assertEquals(1, homePresses) }
             step(280)
             assertEquals(Color.Red, bodyPixel())
@@ -159,7 +150,7 @@ internal class WorkspaceSearchPredictiveBackTest {
         drag(0.70f)
         assertLiveHome()
         assertTrue(queryBounds().width < expanded.width)
-        compose.onNodeWithTag("home").assertDoesNotExist()
+        tag("home").assertDoesNotExist()
         assertQueryState("restored query")
         back { backCompleted() }
         assertEquals(Color.Red, bodyPixel())
@@ -263,7 +254,7 @@ internal class WorkspaceSearchPredictiveBackTest {
 
     @Test
     fun zeroScaleClosesSearchOnlyWhenTheGestureCompletes() {
-        reduced = true
+        motion.scaleFactor = 0f
         render()
         drag(0.75f)
         assertEquals(Color.Blue, bodyPixel())
@@ -316,12 +307,11 @@ internal class WorkspaceSearchPredictiveBackTest {
     }
 
     private fun step(millis: Long? = null) {
-        if (millis == null) compose.mainClock.advanceTimeByFrame()
-        else compose.mainClock.advanceTimeBy(millis)
+        if (millis == null) advanceFrame() else advance(millis)
         compose.waitForIdle()
     }
 
-    private fun queryBounds() = query.getUnclippedBoundsInRoot()
+    private fun queryBounds() = query.bounds()
 
     private fun back(action: DirectNavigationEventInput.() -> Unit) = compose.runOnIdle {
         input.action()
@@ -329,7 +319,7 @@ internal class WorkspaceSearchPredictiveBackTest {
 
     private fun completeAndAssertClosed() {
         back { backCompleted() }
-        compose.onNodeWithTag("entry").assertIsDisplayed()
+        tag("entry").assertIsDisplayed()
         assertEquals(1, closes)
     }
 
@@ -351,10 +341,10 @@ internal class WorkspaceSearchPredictiveBackTest {
     }
 
     private fun dispatchImeVisibility(visible: Boolean) = compose.runOnIdle {
-        val ime = WindowInsets.Type.ime()
-        val insets = if (visible) Insets.of(0, 0, 0, 240) else Insets.NONE
-        compose.activity.window.decorView.dispatchApplyWindowInsets(
-            WindowInsets.Builder().setVisible(ime, visible).setInsets(ime, insets).build(),
+        dispatchImeInsets(
+            compose.activity.window.decorView,
+            if (visible) 240 else 0,
+            visible = visible,
         )
     }
 
@@ -444,21 +434,19 @@ internal class WorkspaceSearchPredictiveBackTest {
                 NavigationEvent(swipeEdge = NavigationEvent.EDGE_LEFT, progress = progress),
             )
         }
-        if (!compose.mainClock.autoAdvance) compose.mainClock.advanceTimeBy(48)
+        if (!compose.mainClock.autoAdvance) advance(48)
         compose.waitForIdle()
     }
 
     private fun bodyPixel(): Color {
-        val frame = compose.onNodeWithTag("pane").captureToImage().toPixelMap()
+        val frame = tag("pane").captureToImage().toPixelMap()
         return frame[frame.width / 2, frame.height * 3 / 4]
     }
 
     private fun awaitHomeAfterRelease(): DpRect {
         repeat(5) {
             step()
-            if (compose.onAllNodesWithTag("entry").fetchSemanticsNodes().isNotEmpty()) {
-                return compose.onNodeWithTag("entry").getUnclippedBoundsInRoot()
-            }
+            if (hasAny(hasTestTag("entry"))) return tag("entry").bounds()
         }
         error("Home did not become live after Back")
     }

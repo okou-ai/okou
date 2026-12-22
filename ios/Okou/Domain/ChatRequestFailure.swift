@@ -3,6 +3,12 @@ import Foundation
 
 /// Transport failures get user-facing copy; business rejections retain their specific reason.
 enum ChatRequestFailure {
+  /// A timeout or conflict can race a committed write. Reconcile those through history.
+  static func isRejected(_ error: Error) -> Bool {
+    guard let status = (error as? APIClientError)?.statusCode else { return false }
+    return (400..<500).contains(status) && ![408, 409].contains(status)
+  }
+
   static func isTransient(_ error: Error) -> Bool {
     if let api = error as? APIClientError {
       return [429, 500, 502, 503, 504].contains(api.statusCode ?? 0)

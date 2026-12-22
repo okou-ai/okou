@@ -21,8 +21,8 @@ import {
 import { db$, writeDb$ } from "../external/db";
 import { clerk$ } from "../external/clerk";
 import {
-  publishComputerUseAccessChangedSafely,
-  publishRemoteDevicesChangedSafely,
+  publishComputerUseAccessChangedSafely$,
+  publishRemoteDevicesChangedSafely$,
 } from "../external/realtime";
 import { sharedThreadMember$ } from "./shared-thread-access.service";
 import type { RemoteDeviceOwner } from "./remote-device-access";
@@ -265,8 +265,8 @@ export const shareConnection$ = command(
       }
     }
     signal.throwIfAborted();
-    publishComputerUseAccessChangedSafely({ ...owner, ...target });
-    await publishRemoteDevicesChangedSafely(owner);
+    set(publishComputerUseAccessChangedSafely$, { ...owner, ...target });
+    await set(publishRemoteDevicesChangedSafely$, owner);
     signal.throwIfAborted();
     return "saved";
   },
@@ -339,7 +339,7 @@ export const removeMemberRemoteAccess$ = command(
       );
     signal.throwIfAborted();
     for (const target of affected) {
-      publishComputerUseAccessChangedSafely(target);
+      set(publishComputerUseAccessChangedSafely$, target);
     }
   },
 );

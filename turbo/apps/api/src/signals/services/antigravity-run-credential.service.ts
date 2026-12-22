@@ -11,7 +11,7 @@ import { ANTIGRAVITY_FIREWALL_SECRET } from "../../lib/model-provider-firewalls"
 import { nowDate } from "../../lib/time";
 import { rootSignal$ } from "../context/root";
 import { db$ } from "../external/db";
-import { publishPersonalModelProvidersChangedSafely } from "../external/realtime";
+import { publishPersonalModelProvidersChangedSafely$ } from "../external/realtime";
 import { settle, settleIncludingAbort, throwIfAbort } from "../utils";
 import {
   ANTIGRAVITY_TOKEN_URL,
@@ -331,7 +331,7 @@ const handleRejectedAntigravityGrant$ = command(
       );
     }
     if (marked.disconnectedAt === null) {
-      await publishPersonalModelProvidersChangedSafely(args);
+      await set(publishPersonalModelProvidersChangedSafely$, args);
       signal.throwIfAborted();
     }
     return new AntigravityAccountUnavailable(

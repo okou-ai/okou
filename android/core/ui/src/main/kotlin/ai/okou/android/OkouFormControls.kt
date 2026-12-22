@@ -85,6 +85,7 @@ import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.style.LineBreak
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Density
@@ -492,6 +493,7 @@ fun OkouActionButton(
     announcePending: Boolean = pending,
     contentPadding: PaddingValues? = null,
     destructive: Boolean = false,
+    labelLineBreak: LineBreak = MaterialTheme.typography.labelLarge.lineBreak,
     leadingIcon: (@Composable () -> Unit)? = null,
 ) {
     val resolvedContentPadding =
@@ -503,7 +505,7 @@ fun OkouActionButton(
                 treatment == OkouActionTreatment.Text -> ButtonDefaults.TextButtonContentPadding
                 else -> ButtonDefaults.ContentPadding
             }
-    val style = MaterialTheme.typography.labelLarge
+    val style = MaterialTheme.typography.labelLarge.copy(lineBreak = labelLineBreak)
     val text: @Composable () -> Unit = {
         if (layoutLabels.isEmpty()) Text(label, style = style, textAlign = TextAlign.Center)
         else

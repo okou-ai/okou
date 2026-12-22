@@ -1291,6 +1291,21 @@ describe("RUN-01: agent runner context, queue promotion, and skills", () => {
         launched.execution.platformEnvironment.OKOU_TOKEN,
       );
       expect(capabilities).toContain("computer-use:write");
+      expect(prompt).not.toContain("--new-tab");
+
+      await setFeatureSwitches(setup.actor, {
+        [FeatureSwitchKey.OkouChromeExtension]: true,
+      });
+      const chrome = await setup.launchChatRun(setup.actor, {
+        prompt: "Compare flights in Chrome on my Mac",
+        model: CLAUDE_MODEL,
+      });
+      expect(chrome.execution.appendSystemPrompt).toContain(
+        '--title "<short task name>"',
+      );
+      expect(chrome.execution.appendSystemPrompt).toContain(
+        "--tab <id> without --title",
+      );
     },
   );
 

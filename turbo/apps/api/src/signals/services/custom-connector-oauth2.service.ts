@@ -114,7 +114,7 @@ import {
 import { userFeatureSwitchContext } from "./feature-switches.service";
 import { publishBestEffortConnectorRuntimeWakeups$ } from "./connector-runtime-wakeup.service";
 import {
-  publishCustomConnectorChanged,
+  publishCustomConnectorChanged$,
   type CapturedConnectorClientInvalidationAbort,
 } from "./connector-client-invalidation.service";
 import {
@@ -1184,7 +1184,7 @@ const commitAutomaticNoAuthConnection$ = command(
       return { changed: true as const };
     }
     await Promise.all([
-      publishCustomConnectorChanged(args, connector.id),
+      set(publishCustomConnectorChanged$, args, connector.id),
       set(publishBestEffortConnectorRuntimeWakeups$, {
         scope: { orgId: args.orgId, userId: args.userId },
         targets: [{ kind: "custom", customConnectorId: connector.id }],

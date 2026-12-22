@@ -7,7 +7,7 @@ import { organizationAuthContext$ } from "../auth/auth-context";
 import { authRoute } from "../auth/auth-route";
 import { setResHeader$ } from "../context/hono";
 import { bodyResultOf, pathParamsOf, queryOf } from "../context/request";
-import { publishConnectorAccountAccessChangedSafely } from "../external/realtime";
+import { publishConnectorAccountAccessChangedSafely$ } from "../external/realtime";
 import type { RouteEntry } from "../route-entry";
 
 import {
@@ -63,7 +63,7 @@ const approveAccountHandler$ = command(
     );
     signal.throwIfAborted();
     if (result) {
-      await publishConnectorAccountAccessChangedSafely(owner);
+      await set(publishConnectorAccountAccessChangedSafely$, owner);
       signal.throwIfAborted();
     }
     return result ? { status: 200 as const, body: result } : missing;
@@ -100,7 +100,7 @@ const updatePolicyHandler$ = command(
     );
     signal.throwIfAborted();
     if (result) {
-      await publishConnectorAccountAccessChangedSafely(owner);
+      await set(publishConnectorAccountAccessChangedSafely$, owner);
       signal.throwIfAborted();
     }
     return result ? { status: 200 as const, body: result } : missing;

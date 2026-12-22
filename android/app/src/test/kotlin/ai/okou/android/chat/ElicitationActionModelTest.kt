@@ -1,14 +1,13 @@
 package ai.okou.android.chat
 
-import ai.okou.android.RecordingChatComposerService
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.chat.FollowupState.*
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import java.io.IOException
-import kotlinx.coroutines.*
-import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.test.*
+import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Assert.*
@@ -23,107 +22,108 @@ class ElicitationActionModelTest {
             """"name"""",
         )
 
-    private inner class Env(
-        val scope: TestScope,
-        val api: RecordingChatComposerService,
-        val model: ElicitationActionModel,
-        val history: MutableStateFlow<ConversationUiState>,
-        val accepted: List<String>,
+    private fun ActionCardModelEnv<ElicitationActionModel>.activateReady(
+        r: ElicitationActionRequest,
     ) {
-        fun runCurrent() = scope.runCurrent()
+        model.activate(r)
+        runCurrent()
+    }
 
-        fun activateReady(r: ElicitationActionRequest) {
-            model.activate(r)
-            scope.runCurrent()
-        }
+    private fun ActionCardModelEnv<ElicitationActionModel>.openForm(
+        r: ElicitationActionRequest = form,
+    ) {
+        activateReady(r)
+        assertTrue(model.open(r))
+    }
 
-        fun openForm(r: ElicitationActionRequest = form) {
-            activateReady(r)
-            assertTrue(model.open(r))
-        }
+    private fun ActionCardModelEnv<ElicitationActionModel>.editName() =
+        model.edit(form, "name", JsonPrimitive("Ada"))
 
-        fun editName() = model.edit(form, "name", JsonPrimitive("Ada"))
+    private fun ActionCardModelEnv<ElicitationActionModel>.submit(
+        r: ElicitationActionRequest = form,
+    ) {
+        model.submit(r)
+        runCurrent()
+    }
 
-        fun submit(r: ElicitationActionRequest = form) {
-            model.submit(r)
-            scope.runCurrent()
-        }
+    private fun ActionCardModelEnv<ElicitationActionModel>.decline(
+        r: ElicitationActionRequest = confirmation,
+    ) {
+        model.decline(r)
+        runCurrent()
+    }
 
-        fun decline(r: ElicitationActionRequest = confirmation) {
-            model.decline(r)
-            scope.runCurrent()
-        }
-
-        fun holdSend(then: suspend () -> Unit = {}): CompletableDeferred<Unit> =
-            CompletableDeferred<Unit>().also { g ->
-                api.send = {
-                    g.await()
-                    then()
-                }
+    private fun ActionCardModelEnv<ElicitationActionModel>.holdSend(
+        then: suspend () -> Unit = {},
+    ): CompletableDeferred<Unit> =
+        CompletableDeferred<Unit>().also { g ->
+            api.send = {
+                g.await()
+                then()
             }
-
-        fun release(g: CompletableDeferred<Unit>) {
-            g.complete(Unit)
-            scope.runCurrent()
         }
 
-        suspend fun card(r: ElicitationActionRequest = form) = model.observe(r).first()
+    private fun ActionCardModelEnv<ElicitationActionModel>.release(g: CompletableDeferred<Unit>) {
+        g.complete(Unit)
+        runCurrent()
+    }
 
-        suspend fun entry(r: ElicitationActionRequest = form) = card(r).entry
+    private suspend fun ActionCardModelEnv<ElicitationActionModel>.card(
+        r: ElicitationActionRequest = form,
+    ) = model.observe(r).first()
 
-        suspend fun editor(r: ElicitationActionRequest = form) = card(r).editor
+    private suspend fun ActionCardModelEnv<ElicitationActionModel>.entry(
+        r: ElicitationActionRequest = form,
+    ) = card(r).entry
 
-        suspend fun nameInput() = checkNotNull(editor()?.textInputs?.get("name"))
+    private suspend fun ActionCardModelEnv<ElicitationActionModel>.editor(
+        r: ElicitationActionRequest = form,
+    ) = card(r).editor
 
-        fun assertPromptContains(sub: String, last: Boolean = false) =
-            assertTrue(
-                (if (last) api.writes.last() else api.writes.single())
-                    .prompt
-                    .orEmpty()
-                    .contains(sub),
-            )
+    private suspend fun ActionCardModelEnv<ElicitationActionModel>.nameInput() =
+        checkNotNull(editor()?.textInputs?.get("name"))
 
-        suspend fun assertEditorClosed(expected: FollowupState = Sent) {
-            val c = card()
-            assertEquals(expected, c.entry)
-            assertNull(c.editor)
-        }
+    private fun ActionCardModelEnv<ElicitationActionModel>.assertPromptContains(
+        sub: String,
+        last: Boolean = false,
+    ) =
+        assertTrue(
+            (if (last) api.writes.last() else api.writes.single()).prompt.orEmpty().contains(sub),
+        )
 
-        fun recordReceipt(
-            r: ElicitationActionRequest = confirmation,
-            delivery: FollowupDelivery = FollowupDelivery.Sent,
-            run: Boolean = true,
-        ) {
-            history.value = historyWithInput(r.threadId, r.requestId, delivery)
-            if (run) scope.runCurrent()
-        }
+    private suspend fun ActionCardModelEnv<ElicitationActionModel>.assertEditorClosed(
+        expected: FollowupState = Sent,
+    ) {
+        val c = card()
+        assertEquals(expected, c.entry)
+        assertNull(c.editor)
+    }
+
+    private fun ActionCardModelEnv<ElicitationActionModel>.recordReceipt(
+        r: ElicitationActionRequest = confirmation,
+        delivery: FollowupDelivery = FollowupDelivery.Sent,
+        run: Boolean = true,
+    ) {
+        history.value = historyWithInput(r.threadId, r.requestId, delivery)
+        if (run) runCurrent()
     }
 
     private fun runWithModel(
-        onSessionFailure: (ApiFailure) -> Unit = { throw it },
-        block: suspend Env.() -> Unit,
-    ) {
-        val api = RecordingChatComposerService()
-        val history = MutableStateFlow(ConversationUiState())
-        val accepted = mutableListOf<String>()
-        runActionCardModelTest(
+        onSessionFailure: ((ApiFailure) -> Unit)? = { throw it },
+        block: suspend ActionCardModelEnv<ElicitationActionModel>.() -> Unit,
+    ) =
+        runComposerActionCardModel(
             key = "elicitation",
-            build = { scope ->
+            onSessionFailure = onSessionFailure,
+            buildStores = { api, history, onAccepted, fail, scope ->
                 ConversationActionCardStores(
                     elicitationActions =
-                        ElicitationActionModel(
-                            api,
-                            history,
-                            { accepted += it },
-                            onSessionFailure,
-                            scope,
-                        ),
+                        ElicitationActionModel(api, history, onAccepted, fail, scope),
                 )
             },
-        ) { cards ->
-            Env(this, api, checkNotNull(cards.elicitationActions), history, accepted).block()
-        }
-    }
+            selectModel = { it.elicitationActions },
+            block = block,
+        )
 
     @Test
     fun deniedRefreshClosesAndClearsTheFormAndBlocksStaleActions() = runWithModel {
@@ -297,16 +297,14 @@ class ElicitationActionModelTest {
     }
 
     @Test
-    fun unauthorizedSendReportsSessionFailureAndRemainsRespondable() {
-        val failures = mutableListOf<ApiFailure>()
-        runWithModel({ failures += it }) {
+    fun unauthorizedSendReportsSessionFailureAndRemainsRespondable() =
+        runWithModel(onSessionFailure = null) {
             activateReady(confirmation)
             api.send = { throw ApiFailure.Http(401, null, null, null) }
             decline()
-            assertEquals(1, failures.size)
+            assertEquals(1, sessionFailures.size)
             assertTrue(entry(confirmation).canSend)
         }
-    }
 
     @Test
     fun atomicMultiSelectTogglePreservesRapidSelectionsWithoutDuplicates() = runWithModel {
@@ -357,9 +355,8 @@ class ElicitationActionModelTest {
     }
 
     @Test
-    fun failedWriteWithRecordedReceiptSettlesEditorReportsSessionFailureAndUnblocksOtherForms() {
-        val sessionFailures = mutableListOf<ApiFailure>()
-        runWithModel({ sessionFailures += it }) {
+    fun failedWriteWithRecordedReceiptSettlesEditorReportsSessionFailureAndUnblocksOtherForms() =
+        runWithModel(onSessionFailure = null) {
             val sendGate = holdSend { throw ApiFailure.Http(401, null, null, null) }
             openForm()
             editName()
@@ -380,7 +377,6 @@ class ElicitationActionModelTest {
             openForm(otherForm)
             assertEquals(otherForm, editor(otherForm)?.request)
         }
-    }
 
     @Test
     fun inlineChoicePersistsAcrossOffscreenScrollAndClearsOnReceipt() = runWithModel {

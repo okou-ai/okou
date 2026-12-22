@@ -10,17 +10,8 @@ import ai.okou.android.push.PushRegistrationOutcome
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ColumnScope
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.key.Key
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
@@ -40,12 +31,9 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.pressKey
-import androidx.compose.ui.text.TextLayoutResult
-import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import java.util.Locale
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -117,24 +105,7 @@ class ModelUsageLayoutTest {
         chart.performKeyInput { pressKey(Key.DirectionRight) }
         compose.onNodeWithText("09:00").performScrollTo().assertIsDisplayed()
 
-        for (text in listOf("Total tokens", "Cache hit rate", "09:00", longModel)) {
-            val nodes = compose.onAllNodesWithText(text, useUnmergedTree = true)
-            val count = nodes.fetchSemanticsNodes().size
-            assertTrue("Expected at least one node for '$text'", count >= 1)
-            for (index in 0 until count) {
-                val layouts = mutableListOf<TextLayoutResult>()
-                nodes[index].performScrollTo().assertIsDisplayed().performSemanticsAction(
-                    SemanticsActions.GetTextLayoutResult,
-                ) {
-                    assertTrue(it(layouts))
-                }
-                val layout = layouts.single()
-                assertFalse(
-                    "Text '$text'[$index] overflowed (w=${layout.didOverflowWidth}, h=${layout.didOverflowHeight}, lines=${layout.lineCount}, size=${layout.size})",
-                    layout.hasVisualOverflow,
-                )
-            }
-        }
+        compose.assertNoVisualOverflow("Total tokens", "Cache hit rate", "09:00", longModel)
     }
 
     private fun renderUsage(
@@ -142,35 +113,17 @@ class ModelUsageLayoutTest {
         fontScale: Float? = null,
         widthDp: Int? = null,
     ) {
-        compose.setContent {
-            val columnModifier =
-                Modifier.let { if (widthDp != null) it.width(widthDp.dp) else it }
-                    .verticalScroll(rememberScrollState())
-                    .padding(24.dp)
-            val content: @Composable () -> Unit = {
-                OkouTheme {
-                    Column(columnModifier, verticalArrangement = Arrangement.spacedBy(24.dp)) {
-                        ModelUsageContent(
-                            workspaceName = "Acme",
-                            state =
-                                ModelUsageState(
-                                    selectedRange = ModelUsageRange.Today,
-                                    timezone = "UTC",
-                                    data = SettingsRead(usage),
-                                ),
-                            onSelectRange = {},
-                        )
-                    }
-                }
-            }
-            if (fontScale != null) {
-                CompositionLocalProvider(
-                    LocalDensity provides Density(LocalDensity.current.density, fontScale),
-                    content = content,
-                )
-            } else {
-                content()
-            }
+        compose.setScaledContent(widthDp = widthDp, fontScale = fontScale) {
+            ModelUsageContent(
+                workspaceName = "Acme",
+                state =
+                    ModelUsageState(
+                        selectedRange = ModelUsageRange.Today,
+                        timezone = "UTC",
+                        data = SettingsRead(usage),
+                    ),
+                onSelectRange = {},
+            )
         }
     }
 
@@ -339,7 +292,7 @@ class ModelUsageLayoutTest {
                 compose.activity.resources.configuration.locales[0],
                 1_765_000_000_000L,
             )
-        setNarrowLargeTextContent {
+        compose.setScaledContent(widthDp = 320, fontScale = 2f) {
             PushDiagnosticsContent(
                 DevicePushStatus(true, false, R.string.settings_push_diagnostics_channel_missing),
                 PushDiagnosticSnapshot(
@@ -351,20 +304,18 @@ class ModelUsageLayoutTest {
                 ),
             )
         }
-        for (text in
-            listOf(
-                "Google Play services",
-                "Available",
-                "App notifications",
-                "Off",
-                "Chat runs channel",
-                "Not created",
-                "Push handling",
-                expectedTime,
-                "Skipped while workspace was in the foreground",
-            )) {
-            assertReadableWithoutOverflow(text)
-        }
+        compose.assertNoVisualOverflow(
+            "Google Play services",
+            "Available",
+            "App notifications",
+            "Off",
+            "Chat runs channel",
+            "Not created",
+            "Push handling",
+            expectedTime,
+            "Skipped while workspace was in the foreground",
+            checkExactText = true,
+        )
         compose.onNodeWithText("App notifications", useUnmergedTree = true).performScrollTo()
         val label =
             compose
@@ -422,47 +373,10 @@ class ModelUsageLayoutTest {
                     ),
                 ),
             )
-        setNarrowLargeTextContent {
+        compose.setScaledContent(widthDp = 320, fontScale = 2f) {
             FeatureSwitchContent(FeatureSwitchState(SettingsRead(catalog)), true, 700.dp) { _, _ ->
             }
         }
-        for (text in listOf(key, description)) {
-            assertReadableWithoutOverflow(text)
-        }
-    }
-
-    private fun setNarrowLargeTextContent(content: @Composable ColumnScope.() -> Unit) {
-        compose.setContent {
-            val base = LocalDensity.current
-            CompositionLocalProvider(LocalDensity provides Density(base.density, 2f)) {
-                OkouTheme {
-                    Column(
-                        Modifier.width(320.dp).verticalScroll(rememberScrollState()).padding(24.dp),
-                        verticalArrangement = Arrangement.spacedBy(24.dp),
-                        content = content,
-                    )
-                }
-            }
-        }
-    }
-
-    private fun assertReadableWithoutOverflow(text: String) {
-        val layouts = mutableListOf<TextLayoutResult>()
-        compose
-            .onNodeWithText(text, useUnmergedTree = true)
-            .performScrollTo()
-            .assertIsDisplayed()
-            .performSemanticsAction(SemanticsActions.GetTextLayoutResult) {
-                assertTrue(it(layouts))
-            }
-        val layout = layouts.single()
-        assertEquals(text, layout.layoutInput.text.text)
-        assertFalse(
-            "Complete text must remain readable: $text; " +
-                "size=${layout.size}, constraints=${layout.layoutInput.constraints}, " +
-                "lines=${layout.lineCount}, widthOverflow=${layout.didOverflowWidth}, " +
-                "heightOverflow=${layout.didOverflowHeight}",
-            layout.hasVisualOverflow,
-        )
+        compose.assertNoVisualOverflow(key, description, checkExactText = true)
     }
 }

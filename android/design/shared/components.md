@@ -105,8 +105,8 @@ or override is recorded here or in
   padding.
 - **Buttons and chips:** Use Material 3 filled `Button` (primary),
   `OutlinedButton` (secondary with boundary), and `TextButton` (tertiary) with
-  library defaults (except where a feature records a deliberate typography
-  override such as the chat-list `Back to Inbox` filter-header action).
+  library defaults (except registered overrides in
+  [Foundations](foundations.md#registered-typography-exceptions)).
   Trailing `View all` and `New` header `TextButton` controls align their label
   with the `16dp` outer edge. Conversation follow-up chips use outlined
   `SuggestionChip` with `4dp` vertical inner padding to fit one- and two-line
@@ -119,6 +119,15 @@ or override is recorded here or in
   for paused/completed, `Error` for actionable account errors. Use Material 3
   `PrimaryTabRow` for equal-width primary tabs with `Primary` indicator and
   default arrow-key navigation.
+
+### Inline text actions
+
+Shared compact text-action style for secondary inline navigation and expansion
+triggers (such as turn-summary expansion, navigable trigger sources, and
+artifact source-conversation links): transparent at rest with `OnSurfaceVariant`
+text and `16dp` icon (`8dp` gap), `12dp` ripple/hover clip, `2dp` focus outline
+inset `3dp`, `>= 48 × 48dp` target, extending its visual bounds `8dp` toward
+the aligned edge so resting text stays flush with surrounding prose or bubbles.
 
 ## Switches and single choices
 
@@ -162,10 +171,9 @@ or override is recorded here or in
     body and footer together, keeping the app bar fixed while at least one
     `48dp` target fits below it. Reply fork composers supply their own outer
     side insets across all three panel layouts.
-- **Shared confirmation dialog:** Centered Material 3 dialog for delete,
-  discard, disconnect, sign-out, usage reset, skipping unuploaded attachments,
-  opening Android app packages, install-source explanation, and bulk mail
-  confirmation: `SurfaceContainerHigh`,
+- **Shared confirmation dialog:** Centered Material 3 dialog used whenever an
+  action is destructive, irreversible, credit-consuming, discards unsaved work,
+  or hands off an unverified package or permission prompt: `SurfaceContainerHigh`,
   `28dp` corners, `360dp` max width, `>= 24dp` outer margin, `24dp` padding,
   `headlineSmall` title (`16dp` to scrollable `bodyMedium` `OnSurfaceVariant`
   body stating object and impact, `24dp` to `TextButton` actions with `8dp`
@@ -204,10 +212,9 @@ keep entered input on failure.
 
 ## Read-only detail cards
 
-Key-value detail cards (shared across Settings device checks, provider quotas,
-reset-credit summaries, credit breakdowns, model usage KPIs, and conversation
-recovery facts) use `16dp` inner padding, `8dp` row gaps, and `bodyMedium`
-labels and values in `OnSurface` with end-aligned tabular digits. Whenever the
-card is narrower than `312dp` or font scale exceeds `1.3×`, stack each value
-start-aligned directly beneath its label. Do not repeat decorative icons on
-individual technical rows.
+Key-value detail cards (used for read-only technical diagnostics, quotas,
+balances, usage summaries, image details, and recovery facts) use `16dp` inner
+padding, `8dp` row gaps, and `bodyMedium` labels and values in `OnSurface` with
+end-aligned tabular digits. Whenever the card is narrower than `312dp` or font
+scale exceeds `1.3×`, stack each value start-aligned directly beneath its
+label. Do not repeat decorative icons on individual technical rows.

@@ -3,10 +3,10 @@ import { and, eq } from "drizzle-orm";
 
 import { command } from "ccstate";
 import { db$ } from "../external/db";
-import { publishMembersSignal } from "../external/realtime";
+import { publishMembersSignal$ } from "../external/realtime";
 
 export const publishBillingChangedForOrg$ = command(
-  async ({ get }, orgId: string): Promise<void> => {
+  async ({ get, set }, orgId: string): Promise<void> => {
     const db = get(db$);
     const admins = await db
       .select({ userId: orgMembersCache.userId })
@@ -29,6 +29,6 @@ export const publishBillingChangedForOrg$ = command(
       return;
     }
 
-    await publishMembersSignal(orgId, userIds, "billing:changed");
+    await set(publishMembersSignal$, orgId, userIds, "billing:changed");
   },
 );
