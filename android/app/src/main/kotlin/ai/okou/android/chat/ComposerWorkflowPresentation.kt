@@ -10,11 +10,11 @@ internal class WorkflowSuggestionPresentation {
         current: WorkflowDirectoryState,
         hasPendingInput: Boolean = false,
     ): WorkflowDirectoryState {
-        val previous = retained
+        val latest = current.snapshot ?: return current
+        val previous =
+            retained?.takeIf { it.accessGeneration == current.accessGeneration }?.snapshot
         return when {
-            current.snapshot == null -> current
-            previous != null && current.canRetain(previous) ->
-                current.copy(snapshot = previous.snapshot)
+            previous != null -> current.copy(snapshot = previous.refreshTargets(latest))
             hasPendingInput -> current.copy(snapshot = null)
             else -> current
         }

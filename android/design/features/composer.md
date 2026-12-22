@@ -221,8 +221,10 @@ prefix → contiguous → fuzzy (`>= 3` chars) matches case-insensitively with
 recent use tie-breaking (bare `/` shows up to 3 recent uses, then remaining
 workflows, with private commands taking precedence over shared ones). Keep
 labels and order stable until the query changes or reopens. Retire a suggestion
-as soon as its command is renamed, removed or assigned to another ID. Clear
-the list on access loss. Recheck the name and ID on tap or Enter before
+as soon as its command is renamed, removed or assigned to another ID. During
+IME composition keep other matches for the last committed query visible and
+defer unrelated additions until the query changes or reopens. Clear the list
+on access loss. Recheck the name and ID on tap or Enter before
 inserting text. After an accepted send, record only complete, valid command
 tokens. A path such as `/tmp/build.log` must never trigger a lookup.
 

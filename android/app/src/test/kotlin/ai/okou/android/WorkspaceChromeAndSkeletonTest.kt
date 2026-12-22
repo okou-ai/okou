@@ -431,7 +431,8 @@ internal class WorkspaceChromeAndSkeletonTest : ComposeRuleFixture {
         val alpha = ComposerWorkflow("alpha", "deploy-alpha", "Alpha workflow", null)
         val beta = ComposerWorkflow("beta", "deploy-beta", "Beta workflow", null)
         val unrelated = ComposerWorkflow("other", "aaa-triage", "Other workflow", null)
-        val currentRows = AtomicReference(listOf(unrelated, alpha))
+        val obsolete = ComposerWorkflow("old", "deploy-old", null, null)
+        val currentRows = AtomicReference(listOf(unrelated, alpha, obsolete))
         val job = SupervisorJob()
         val scope = CoroutineScope(job + Dispatchers.Main.immediate)
         val ime = TestImeController()
@@ -484,17 +485,21 @@ internal class WorkspaceChromeAndSkeletonTest : ComposeRuleFixture {
 
             ime.runConnection { commitText("deploy", 1) }
             waitExists(hasText("/deploy-alpha"), 5_000)
+            text("/deploy-old").assertIsDisplayed()
             text("/aaa-triage").assertDoesNotExist()
 
             ime.runConnection { setComposingText("xyz", 1) }
             compose.waitForIdle()
             awaitCatalogIdle()
             compose.runOnIdle {
-                currentRows.set(listOf(unrelated, beta))
+                currentRows.set(listOf(unrelated, alpha, beta))
                 catalog.refresh()
             }
-            awaitCatalogIdle { catalog.state.value.snapshot?.workflows == listOf(unrelated, beta) }
+            awaitCatalogIdle {
+                catalog.state.value.snapshot?.workflows == listOf(unrelated, alpha, beta)
+            }
             text("/deploy-alpha").assertIsDisplayed()
+            text("/deploy-old").assertDoesNotExist()
             text("/deploy-beta").assertDoesNotExist()
 
             compose.runOnIdle { remountGeneration++ }
@@ -510,12 +515,13 @@ internal class WorkspaceChromeAndSkeletonTest : ComposeRuleFixture {
             compose.runOnIdle { assertTrue(remountedConnection.setComposingRegion(0, 6)) }
             awaitCatalogIdle()
             compose.runOnIdle {
-                currentRows.set(listOf(unrelated, gamma))
+                currentRows.set(listOf(unrelated, beta, gamma))
                 catalog.refresh()
             }
             awaitCatalogIdle {
-                catalog.state.value.snapshot?.workflows == listOf(unrelated, gamma)
+                catalog.state.value.snapshot?.workflows == listOf(unrelated, beta, gamma)
             }
+            text("/deploy-alpha").assertDoesNotExist()
             text("/deploy-beta").assertIsDisplayed()
             text("/deploy-gamma").assertDoesNotExist()
             compose.runOnIdle { assertTrue(remountedConnection.commitText("deploy-", 1)) }

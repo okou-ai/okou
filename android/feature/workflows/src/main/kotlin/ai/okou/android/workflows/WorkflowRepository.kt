@@ -44,8 +44,20 @@ data class ComposerWorkflowSnapshot(
     internal fun idsFor(names: Set<String>) =
         byName.values.mapNotNull { if (it.name in names) it.id else null }
 
-    internal fun stillCovers(previous: ComposerWorkflowSnapshot): Boolean =
-        workflows === previous.workflows || previous.workflows.all(::matches)
+    // A visible query keeps its labels and recent order. Refresh only names or IDs it showed.
+    fun refreshTargets(current: ComposerWorkflowSnapshot): ComposerWorkflowSnapshot {
+        if (workflows === current.workflows || workflows.all(current::matches)) return this
+        val updated =
+            current.workflows.mapNotNull { command ->
+                val shown = byId[command.id]
+                when {
+                    shown?.name == command.name -> shown
+                    shown != null || command.name in byName -> command
+                    else -> null
+                }
+            }
+        return copy(workflows = updated)
+    }
 }
 
 data class WorkflowDirectoryState(
@@ -54,12 +66,6 @@ data class WorkflowDirectoryState(
     // A stopped collector can miss the denial and see only a subsequent successful read.
     val accessGeneration: Long = 0,
 ) {
-    fun canRetain(previous: WorkflowDirectoryState): Boolean =
-        accessGeneration == previous.accessGeneration &&
-            snapshot != null &&
-            previous.snapshot != null &&
-            snapshot.stillCovers(previous.snapshot)
-
     internal fun commandFor(detail: WorkflowDetail): ComposerWorkflow? {
         // A direct link can load its detail before either list has ever been read.
         if (snapshot != null) return snapshot.commandFor(detail.id)
