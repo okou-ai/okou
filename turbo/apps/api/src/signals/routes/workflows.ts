@@ -65,7 +65,6 @@ import {
 import { bodyResultOf, pathParamsOf } from "../context/request";
 import { db$, writeDb$ } from "../external/db";
 import { publishMemberSignal } from "../external/realtime";
-import { publishSkillImportAfterCommit } from "../services/skill-import-telemetry";
 import { ApiDispatchTimingCollector } from "../services/api-dispatch-timing.service";
 import {
   autonomyBudgetExhausted,
@@ -105,7 +104,7 @@ import {
   mintWorkflowWebhookToken,
 } from "../services/workflow-webhook-automation-config.service";
 import { childAutonomyBudget } from "../services/autonomy-budget.service";
-import { settle } from "../utils";
+import { settle, settleIncludingAbort } from "../utils";
 import {
   loadVisibleWorkflowById$,
   type VisibleWorkflow,
@@ -571,15 +570,18 @@ const prepareAndCreateWorkflow$ = command(
       { ...args, workflowId, ...prepared, contentBundle },
       signal,
     );
-    // Import observation follows the committed outcome even after request abort.
+    // Refresh the member even if the request is cancelled during commit.
     if (args.importSource) {
       waitUntil(
-        publishSkillImportAfterCommit(pendingPublication, {
-          userId: args.member.userId,
-          orgId: args.orgId,
-          sessionId: args.importSessionId ?? null,
-          provider: args.importSource,
-        }),
+        (async () => {
+          const result = await settleIncludingAbort(pendingPublication);
+          if (result.ok && result.value.kind === "created") {
+            await publishMemberSignal(
+              { userId: args.member.userId, orgId: args.orgId },
+              "skillImportChanged",
+            );
+          }
+        })(),
       );
     }
     const publication = await settle(pendingPublication, signal);

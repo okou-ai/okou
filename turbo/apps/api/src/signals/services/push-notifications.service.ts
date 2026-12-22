@@ -1,5 +1,4 @@
 import { command } from "ccstate";
-import { recordIosNotificationFact } from "./ios-notification-telemetry";
 import { androidPushRegistrations } from "@okouai/db/schema/android-push-registration";
 import { iosPushRegistrations } from "@okouai/db/schema/ios-push-registration";
 import {
@@ -659,15 +658,6 @@ const deliverNativePushRegistration$ = command(
         durationMs,
       });
     } else {
-      if (isIos) {
-        recordIosNotificationFact({
-          event: "apns_accepted",
-          source: "api",
-          notificationId: args.notificationId,
-          runId: args.runId,
-          durationMs,
-        });
-      }
       log.debug(`${provider} accepted notification`, {
         notificationId: args.notificationId,
         runId: args.runId,

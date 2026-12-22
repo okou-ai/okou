@@ -85,8 +85,6 @@ import {
 } from "../../lib/error";
 import { logger } from "../../lib/log";
 import { safeSqlStateCode } from "../../lib/pg-errors";
-import type { TemplateUsageIdentity } from "../../lib/template-usage-identity";
-import { recordTemplateUsage } from "../../lib/template-usage-log";
 
 import { monotonicNow, now, nowDate, nowDateSql } from "../../lib/time";
 import {
@@ -624,7 +622,6 @@ type ClaimLaunchRecord =
   | {
       readonly kind: "prompt";
       readonly context: QueuedPromptLaunchContext;
-      readonly templateUsageIdentities: readonly TemplateUsageIdentity[];
     }
   | {
       readonly kind: "automation";
@@ -1137,7 +1134,6 @@ export function createThreadClaimRunObjects(
         rejection,
         launchRecord: {
           kind: "prompt",
-          templateUsageIdentities: templates.templateUsageIdentities,
           context: {
             userId: head.userId,
             orgId: args.orgId,
@@ -2474,23 +2470,6 @@ export function createThreadClaimRunObjects(
         );
         if (result.kind === "pending") {
           set(internalCommittedRunId$, result.admittedLaunch.run.id);
-          const launched = context.launchRecord;
-          if (launched.kind === "prompt") {
-            // Creation is durable even if cancellation or activation fails next.
-            recordTemplateUsage(
-              {
-                runId: result.admittedLaunch.run.id,
-                sourceEventId: context.head.id,
-                orgId: context.head.orgId,
-                userId: context.head.userId,
-                chatThreadId: context.head.chatThreadId,
-                dispatchPath: "queued-claim",
-                triggerSource: launched.context.triggerSource,
-                usedAt: new Date(result.publicationReturnedAt),
-              },
-              launched.templateUsageIdentities,
-            );
-          }
         }
         const transactionReturnedAt =
           result.kind === "pending" ? result.publicationReturnedAt : now();

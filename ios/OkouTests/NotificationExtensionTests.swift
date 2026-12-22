@@ -10,10 +10,7 @@ import XCTest
 @MainActor
 final class NotificationExtensionTests: XCTestCase {
   func testExtensionRestoresSessionAndHistoryBeforeDeliveringOriginalAlert() async throws {
-    let offline = Mutex(false)
-    let context = try await makeSession {
-      if offline.withLock({ $0 }) { throw URLError(.notConnectedToInternet) }
-    }
+    let context = try await makeSession()
     let fixture = context.history
     let user = context.user
     let directory = context.directory
@@ -29,26 +26,6 @@ final class NotificationExtensionTests: XCTestCase {
     XCTAssertEqual(history?.messages.count, 2)
     let threads = await sync.cachedThreads()
     XCTAssertEqual(threads?.first?.id, ConversationHistoryFixture.threadID)
-    let receipts = try await sync.pendingPrefetchReports()
-    XCTAssertEqual(receipts.count, 1)
-    XCTAssertEqual(receipts.first?.report.source, "extension")
-    XCTAssertEqual(receipts.first?.report.outcome, "saved")
-    let domain = "nse-reports-" + UUID().uuidString
-    let defaults = try XCTUnwrap(UserDefaults(suiteName: domain))
-    addTeardownBlock { defaults.removePersistentDomain(forName: domain) }
-    let notifications = NotificationService(system: NotificationSystemFixture(), defaults: defaults)
-    await notifications.update(
-      workspace: NotificationWorkspace(
-        scopeID: "session", userID: user,
-        workspaceID: "org_one", client: api, sync: sync))
-    offline.withLock { $0 = true }
-    await notifications.flushPrefetchReports()
-    let retained = try await sync.pendingPrefetchReports()
-    XCTAssertEqual(retained.count, 1)
-    offline.withLock { $0 = false }
-    await notifications.flushPrefetchReports()
-    let acknowledged = try await sync.pendingPrefetchReports()
-    XCTAssertTrue(acknowledged.isEmpty)
     XCTAssertFalse(fixture.requests.values.withLock { $0.contains { $0.contains("mark-read") } })
   }
 
@@ -121,13 +98,10 @@ final class NotificationExtensionTests: XCTestCase {
     let provider: AuthenticationHTTPFixture
   }
 
-  private func makeSession(beforeRequest: (@Sendable () throws -> Void)? = nil) async throws
-    -> SessionFixture
-  {
+  private func makeSession() async throws -> SessionFixture {
     let provider = try AuthenticationHTTPFixture()
     addTeardownBlock { await provider.close() }
-    let fixture = ConversationHistoryFixture(
-      count: 2, issuer: provider, beforeRequest: beforeRequest)
+    let fixture = ConversationHistoryFixture(count: 2, issuer: provider)
     let auth = try await provider.authentication(
       restoredAccessGroup: PushConfiguration.keychain().accessGroup)
     let directory = CacheTestDirectory(owner: self)
