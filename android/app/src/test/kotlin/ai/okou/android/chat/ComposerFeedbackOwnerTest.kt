@@ -12,6 +12,7 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.encodeToJsonElement
 import kotlinx.serialization.json.jsonObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -271,7 +272,7 @@ internal class ComposerFeedbackOwnerTest : ChatComposerModelTestFixture() {
             runCurrent()
             val sent = service.firstInputs.single()
             assertEquals("Select Brief custom template", sent.prompt)
-            assertEquals(wireMessage(checkNotNull(original.messageParts())), sent.userMessage)
+            assertEquals(original["draftUserMessage"], Json.encodeToJsonElement(sent.userMessage))
             model.edit(project, "Next")
             release.complete(Unit)
             advanceUntilIdle()
