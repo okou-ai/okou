@@ -146,10 +146,12 @@ immediately. During [workspace preparation](workspace.md#cold-start-entry-and-re
 show the shared delayed skeleton, or the shared read failure if preparation
 fails. Keep that loading or error state through access verification and
 preference loading. Show Clerk's native profile in place once the workspace
-is ready for edits and account switching. The profile uses
-the current theme and owns its toolbar, account details and security
-controls. Keep the profile scrollable in short windows and at large font
-sizes. Available actions depend on the account and provider
+is ready for edits and account switching. Clerk owns its toolbar, account
+details and security controls. Use the Settings page background behind the
+toolbar, avatar, actions and footer in both light and dark mode. Separate
+profile and session actions by a small gap (16dp). Leave extra room below
+the actions on tall screens. Keep the profile scrollable in short windows
+and at large font sizes. Available actions depend on the account and provider
 configuration. Back navigates within the profile first. Closing the profile
 returns to Settings and restores focus to the initiating row for keyboard users.
 The Settings overview's confirmed [Sign out](workspace.md#sign-out-and-reauthenticate)
@@ -185,6 +187,9 @@ ID is absent).
 
 - Verify profile entry and focus restoration from both account rows, including
   Back during entry. Check that the email belongs to the current user.
+- Check profile colors and section spacing on a tall phone. With a wrapping
+  name and multiple accounts, reach the last action in short landscape and at
+  320dp with 200% text. Check scrolling, the keyboard and Back in nested forms.
 - Verify all 8 palettes in light/dark modes, live language switching without
   losing drafts/routes, and optimistic preference rollback Snackbars.
 - Verify Proactive services partial-Suggestions panel, independent source

@@ -188,11 +188,11 @@ class SettingsFeedbackRootTest {
 
     @Test
     @Config(qualifiers = "en-rUS-w640dp-h360dp-land")
-    fun shortWindowCanReachProfileActionsAndDismissBackToSettings() {
+    fun shortWindowProfileDismissalReturnsToSettings() {
         openSettings()
         openSection("Account and security")
         await("Close profile")
-        text("Close profile").performScrollTo().assertIsDisplayed().performClick()
+        text("Close profile").assertIsDisplayed().performClick()
         text("Account and security").assertIsDisplayed()
     }
 
@@ -205,7 +205,7 @@ class SettingsFeedbackRootTest {
         row.performKeyInput { pressKey(Key.Enter) }
         awaitClick("Check your account email")
         await("Close profile")
-        text("Close profile").performScrollTo().performClick()
+        text("Close profile").assertIsDisplayed().performClick()
         row.assertIsFocused()
     }
 

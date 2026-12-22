@@ -25,18 +25,15 @@ import ai.okou.android.state.SettingsDestination
 import ai.okou.android.state.WorkspaceTarget
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.runtime.Composable
@@ -181,7 +178,8 @@ private fun AccountSettingsPage(state: WorkspaceState, onBack: () -> Unit) {
     // Clerk owns its toolbar and cannot disable editing or account switching during startup.
     val stage = state.sessionStage
     if (stage == SessionStage.Ready) {
-        AccountProfilePage {
+        val app = LocalContext.current.applicationContext as OkouApplication
+        app.accountProfile {
             if (state.navigation.settings == SettingsDestination.Account) onBack()
         }
         return
@@ -200,19 +198,6 @@ private fun AccountSettingsPage(state: WorkspaceState, onBack: () -> Unit) {
                     visible = rememberPreparationSkeleton(preparing = true),
                 )
             }
-        }
-    }
-}
-
-@Composable
-private fun AccountProfilePage(onDismiss: () -> Unit) {
-    val app = LocalContext.current.applicationContext as OkouApplication
-    BoxWithConstraints(Modifier.fillMaxSize()) {
-        // Clerk 1.5's profile root does not scroll. Allow room for its avatar, actions and
-        // scaled labels while keeping a finite viewport for the SDK's scrollable subpages.
-        val minimum = 440.dp + 200.dp * LocalDensity.current.fontScale
-        Box(Modifier.verticalScroll(rememberScrollState()).height(maxOf(maxHeight, minimum))) {
-            app.accountProfile(onDismiss)
         }
     }
 }

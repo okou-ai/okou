@@ -1,0 +1,149 @@
+package ai.okou.android.auth
+
+import ai.okou.android.OkouColorPalette
+import ai.okou.android.OkouTheme
+import ai.okou.android.assertColorClose
+import ai.okou.android.resolvePalette
+import ai.okou.android.textLayoutResult
+import ai.okou.android.withTestFontScale
+import androidx.activity.ComponentActivity
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.graphics.toPixelMap
+import androidx.compose.ui.test.*
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.unit.dp
+import com.clerk.api.Clerk
+import com.clerk.api.network.model.client.Client
+import com.clerk.api.network.model.error.ClerkErrorResponse
+import com.clerk.api.network.serialization.ClerkResult
+import com.clerk.api.session.Session
+import com.clerk.api.user.User
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+import org.robolectric.annotation.Implementation
+import org.robolectric.annotation.Implements
+import org.robolectric.shadow.api.Shadow
+
+// Keep the SDK composables, navigation and localized resources. Supply the client offline.
+@Implements(Clerk::class, isInAndroidSdk = false)
+class AccountClerkShadow {
+    val profile =
+        MutableStateFlow(
+            User(
+                id = "test",
+                firstName = "Taylor",
+                hasImage = false,
+                imageUrl = "",
+                passkeys = emptyList(),
+                passwordEnabled = false,
+                phoneNumbers = emptyList(),
+                totpEnabled = false,
+                twoFactorEnabled = false,
+                updatedAt = 0,
+            ),
+        )
+    val accounts =
+        MutableStateFlow(
+            listOf(Session("one", expireAt = 1, lastActiveAt = 0, createdAt = 0, updatedAt = 0)),
+        )
+    private val multiSession = MutableStateFlow(true)
+
+    @Implementation fun getUserFlow(): StateFlow<User?> = profile
+
+    @Implementation fun getUser(): User = profile.value
+
+    @Implementation fun getSessionsFlow(): StateFlow<List<Session>> = accounts
+
+    @Implementation fun getMultiSessionModeIsEnabledFlow(): StateFlow<Boolean> = multiSession
+
+    @Implementation fun isBranded() = false
+
+    @Implementation fun getTelemetryEnabled() = false
+
+    @Implementation
+    suspend fun refreshClient(): ClerkResult<Client, ClerkErrorResponse> =
+        ClerkResult.success(Client(sessions = accounts.value))
+}
+
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [35], qualifiers = "en-rUS-w360dp-h800dp", shadows = [AccountClerkShadow::class])
+class NativeAccountProfileTest {
+    @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
+
+    private fun row(action: String) = compose.onNodeWithTag("clerk.userProfile.row.$action")
+
+    @Test
+    fun tallProfileKeepsActionsTogetherOnTheSettingsBackground() {
+        val dark = mutableStateOf(true)
+        val palette = OkouColorPalette.DEEP_LAGOON
+        compose.setContent { OkouTheme(dark.value, palette) { NativeAccountProfile {} } }
+        for (mode in listOf(true, false)) {
+            compose.runOnIdle { dark.value = mode }
+            val security = row("security").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+            val add = row("addAccount").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+            val end = row("signOut").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+            val name = compose.onNodeWithText("Taylor").fetchSemanticsNode().boundsInRoot
+            val pixels = compose.onRoot().captureToImage().toPixelMap()
+            val background = resolvePalette(palette, mode).background
+            with(compose.density) {
+                // The gap includes a 1dp divider at each edge.
+                assertEquals(18.dp.toPx(), add.top - security.bottom, 3.dp.toPx())
+                for (y in
+                    listOf(
+                        name.center.y,
+                        security.center.y,
+                        (security.bottom + add.top) / 2,
+                        end.bottom + 12.dp.toPx(),
+                    )) {
+                    assertColorClose(
+                        pixels[8.dp.roundToPx(), y.toInt()],
+                        background,
+                        tolerance = 0.01f,
+                    )
+                }
+            }
+        }
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w320dp-h640dp")
+    fun largeWrappedNameAndSecondAccountKeepAllSessionRowsReachable() {
+        withTestFontScale(2f, recreate = { compose.activityRule.scenario.recreate() }) {
+            val clerk = Shadow.extract<AccountClerkShadow>(Clerk)
+            val name = "Taylor Morgan Cameron Walker"
+            clerk.profile.value = clerk.profile.value.copy(firstName = name, username = "taylor")
+            val first = clerk.accounts.value.first()
+            clerk.accounts.value = listOf(first, first.copy(id = "two"))
+            compose.setContent { OkouTheme { NativeAccountProfile {} } }
+            assertTrue(compose.onNodeWithText(name).textLayoutResult().lineCount > 1)
+            for (id in
+                listOf("manageAccount", "security", "switchAccount", "addAccount", "signOut")) {
+                row(id).performScrollTo().assertIsDisplayed().assertHeightIsAtLeast(48.dp)
+            }
+        }
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w640dp-h360dp-land")
+    fun shortProfileScrollsAndNestedBackReturnsToTheAccount() {
+        var dismissals = 0
+        compose.setContent { OkouTheme { NativeAccountProfile { dismissals++ } } }
+        row("signOut").performScrollTo().assertIsDisplayed().assertHeightIsAtLeast(48.dp)
+        row("manageAccount").performScrollTo().performClick()
+        compose.onNode(hasScrollToIndexAction()).assertExists()
+        compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
+        assertEquals(0, dismissals)
+        row("security").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithTag("clerk.dismissButton").performScrollTo().performClick()
+        compose.runOnIdle { assertEquals(1, dismissals) }
+    }
+}
