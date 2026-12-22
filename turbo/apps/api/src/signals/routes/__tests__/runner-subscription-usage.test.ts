@@ -1074,6 +1074,36 @@ describe("Passive MITM subscription usage webhook (Codex)", () => {
     },
   );
 
+  it("honors a Retry-After that arrives just after Codex token rotation", async () => {
+    const { start, accountId, run, refresh } = await setupCodexRotation(
+      24 * 3600 + 300,
+    );
+    mockNow(start + FIVE_MINUTES_MS);
+    await expect(refresh()).resolves.toBe(1);
+    mockNow(start + 2 * FIVE_MINUTES_MS);
+    const observedAtMs = now() - 1000;
+    await expect(refresh()).resolves.toBe(2);
+    await publishUsage(
+      run.execution.firewallToken,
+      {
+        accountId,
+        endpoint: "codex_reset_credits",
+        observedAtMs,
+        httpStatus: 429,
+      },
+      "1800",
+    );
+
+    await expect(heartbeat(run)).resolves.toStrictEqual({ ok: true });
+    mockNow(observedAtMs + 30 * 60_000 - 1);
+    await expect(heartbeat(run)).resolves.toStrictEqual({ ok: true });
+    mockNow(observedAtMs + 30 * 60_000);
+    await expect(heartbeat(run)).resolves.toStrictEqual({
+      ok: true,
+      fetchSubscriptionUsage: true,
+    });
+  });
+
   it("honors a host-observed Retry-After across heartbeats and snapshot reads", async () => {
     const start = Date.UTC(2030, 6, 2);
     mockNow(start);

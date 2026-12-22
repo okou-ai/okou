@@ -117,7 +117,6 @@ type ParsedUsageObservation =
     }
   | {
       readonly kind: "rate_limited";
-      readonly effectiveObservedAtMs: number;
       readonly retryAfterMs: number;
     }
   | {
@@ -301,7 +300,6 @@ function parseUsageWebhook(
   if (body.httpStatus === 429 && retryAfter) {
     return {
       kind: "rate_limited",
-      effectiveObservedAtMs,
       retryAfterMs: usageRateLimitRetryAfterMs(
         retryAfter,
         effectiveObservedAtMs,
@@ -405,17 +403,17 @@ function shouldIgnoreRunObservation(
   nowMs: number,
   backoff: ReturnType<typeof activeUsageBackoff>,
 ): boolean {
-  // Ignore observations captured before the latest account mutation
-  // (reconnect, token rotation, Reset Credit invalidation, disconnect).
+  // Retry-After belongs to the bound account. A reset or token rotation can
+  // invalidate older measurements and credentials while the 429 is in flight.
+  if (parsed.kind === "rate_limited") {
+    return parsed.retryAfterMs <= (backoff.usageRetryAfterMs ?? nowMs);
+  }
   if (parsed.effectiveObservedAtMs < account.updatedAt.getTime()) {
     return true;
   }
   if (parsed.kind === "published") {
     // Each part of a partial report competes only with its own observation.
     return false;
-  }
-  if (parsed.kind === "rate_limited") {
-    return parsed.retryAfterMs <= (backoff.usageRetryAfterMs ?? nowMs);
   }
   const lastSuccess = Math.max(
     account.subscriptionUsageCachedAt?.getTime() ?? 0,
