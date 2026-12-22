@@ -168,7 +168,8 @@ final class WorkspaceDraftStartupTests: XCTestCase {
       case "/api/indicators": return ChatHTTPResponse(body: #"{"unreadAt":{},"threads":{}}"#)
       case "/api/realtime/token" where request.url?.query == nil:
         return ChatHTTPResponse(
-          status: 401, body: #"{"error":{"code":"UNAUTHORIZED","message":"Authentication required"}}"#)
+          status: 401,
+          body: #"{"error":{"code":"UNAUTHORIZED","message":"Authentication required"}}"#)
       case "/api/chat-drafts/composer" where request.url?.query == nil:
         guard let remote else { throw URLError(.unsupportedURL) }
         return try ChatHTTPResponse(json: remote)

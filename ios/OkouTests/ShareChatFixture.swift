@@ -149,12 +149,12 @@ final class ShareChatFixture: Sendable {
     case ("GET", let path) where path.hasSuffix("/event-snapshot"):
       return missingHistorySnapshot()
     case ("GET", let path) where path.hasSuffix("/event-rows"):
+      let threadID = try XCTUnwrap(path.split(separator: "/").dropLast().last).description
       let messages = state.value.withLock {
         $0.historyReads += 1
-        return $0.accepted
+        return $0.accepted.filter { $0.threadId == threadID }
       }
-      let threadID = try XCTUnwrap(path.split(separator: "/").dropLast().last).description
-      let rows = try messages.filter { $0.threadId == threadID }.enumerated().map { index, message in
+      let rows = try messages.enumerated().map { index, message in
         let document = try JSONEncoder().encodeString(message.userMessage)
         return """
           {"id":"\(message.clientEventId)","chatThreadId":"\(message.threadId)","seqId":\(index + 1),

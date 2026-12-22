@@ -97,9 +97,9 @@ final class ChatSidebarTests: XCTestCase {
     XCTAssertEqual(reopened.threads.map(\.id), opened.threads.dropLast().map(\.id))
     let visible = try store.graph.get(store.sidebar.presentation)
     XCTAssertEqual(visible.chats.threads.map(\.id), initial.chats.threads.map(\.id) + [moved.id])
-    XCTAssertEqual(
-      visible.projects.first?.expandedSection(in: store.projects.currentPresentation)?.threads.map(\.id),
-      reopened.threads.map(\.id))
+    let project = try XCTUnwrap(visible.projects.first)
+    let section = try XCTUnwrap(project.expandedSection(in: store.projects.currentPresentation))
+    XCTAssertEqual(section.threads.map(\.id), reopened.threads.map(\.id))
   }
 }
 
