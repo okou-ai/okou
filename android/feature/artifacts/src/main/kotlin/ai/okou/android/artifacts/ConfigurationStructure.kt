@@ -1,10 +1,14 @@
 package ai.okou.android.artifacts
 
+import java.util.Optional
 import kotlinx.serialization.json.JsonPrimitive
+import org.snakeyaml.engine.v2.api.DumpSettings
 import org.snakeyaml.engine.v2.api.LoadSettings
 import org.snakeyaml.engine.v2.api.lowlevel.Parse
+import org.snakeyaml.engine.v2.api.lowlevel.Present
 import org.snakeyaml.engine.v2.common.Anchor
 import org.snakeyaml.engine.v2.events.AliasEvent
+import org.snakeyaml.engine.v2.events.CollectionEndEvent
 import org.snakeyaml.engine.v2.events.CollectionStartEvent
 import org.snakeyaml.engine.v2.events.DocumentEndEvent
 import org.snakeyaml.engine.v2.events.DocumentStartEvent
@@ -26,15 +30,17 @@ import org.tomlj.TomlTable
 // Read syntax events only. Never construct tagged objects or resolve aliases.
 internal fun StructureBuilder.yaml() {
     val settings = LoadSettings.builder().setCodePointLimit(source.length).build()
-    val events = Parse(settings).parseString(source).iterator()
+    val parser = Parse(settings).parseString(source).iterator()
+    require(parser.next() is StreamStartEvent && parser.next() is DocumentStartEvent)
     val anchors = mutableSetOf<Anchor>()
+    val events = mutableListOf<Event>()
     fun next(): Event {
-        val event = events.next()
+        val event = parser.next()
         if (event is AliasEvent) require(event.alias in anchors)
         else if (event is NodeEvent) event.anchor.ifPresent { anchors.add(it) }
+        events += event.forCopy()
         return event
     }
-    require(events.next() is StreamStartEvent && events.next() is DocumentStartEvent)
 
     // Marks count Unicode code points. Advance once in event order to map to UTF-16.
     var codePoint = 0
@@ -45,60 +51,31 @@ internal fun StructureBuilder.yaml() {
         return position
     }
 
-    fun CollectionStartEvent.blockIndent(): Int {
-        val end = endMark.get()
-        // For a sequence aligned with its key, the mark is just after the first dash.
-        if (
-            this is SequenceStartEvent &&
-                end.column > 0 &&
-                source[offset(end.line, end.column) - 1] == '-'
-        ) {
-            return end.column - 1
-        }
-        return end.column
-    }
-
-    fun children(parent: DocumentNode?, container: Event, implicitPair: Boolean = false) {
-        val array = container is SequenceStartEvent
+    fun children(parent: DocumentNode?, container: Event) {
         require(container is CollectionStartEvent)
+        val array = container is SequenceStartEvent
         var index = 0
         while (true) {
             val first = next()
-            if (first is MappingEndEvent || first is SequenceEndEvent) {
-                // Block end marks point past the following indentation. Keep the last
-                // token's end so block scalars retain their significant final newlines.
-                if (container.isFlow && !implicitPair) mark(first.endMark.get().index)
-                return
-            }
+            if (first is CollectionEndEvent) return
             require(array || first is ScalarEvent)
             val key = if (array) "[${index++}]" else (first as ScalarEvent).value
             val start = mark(first.startMark.get().index)
             val event = if (array) first else next()
-            val from = mark(event.startMark.get().index)
             val segment = if (array) key else keySegment(key)
-            var until = mark(event.endMark.get().index)
-            // In [x: 1, y: 2], the implicit mapping ends at the sequence's comma or bracket.
-            // Copy just the pair and supply its own braces so even ["x":1] stays a mapping.
-            val pair =
-                event is MappingStartEvent && event.isFlow && source.getOrNull(until - 1) != '{'
+            val from = mark(event.startMark.get().index)
+            val until = mark(event.endMark.get().index)
             val scalar =
                 when (event) {
                     is ScalarEvent ->
                         event.value.ifEmpty { source.substring(from, until).ifEmpty { "null" } }
-                    is AliasEvent -> source.substring(from, until)
+                    is AliasEvent -> "*${event.alias}"
                     else -> null
                 }
             // Empty block items have a zero-width mark just after the dash, even at EOF.
             val location = if (array && event is ScalarEvent && from == until) start - 1 else start
-            // Block collections start at their indentation after any anchor or tag. A literal
-            // or folded scalar's explicit indentation is relative to its enclosing block.
-            val indent =
-                when {
-                    event is CollectionStartEvent && !event.isFlow -> event.blockIndent()
-                    event is ScalarEvent && (event.isLiteral || event.isFolded) ->
-                        container.blockIndent()
-                    else -> 0
-                }
+            val begin = events.lastIndex
+            var end = events.size
             val node =
                 add(
                     parent,
@@ -107,23 +84,56 @@ internal fun StructureBuilder.yaml() {
                     location,
                     scalar,
                 ) {
-                    val raw = source.substring(from, until)
-                    when {
-                        raw.isEmpty() -> "null"
-                        pair -> "{$raw}"
-                        indent == 0 -> raw
-                        else -> raw.replace("\n" + " ".repeat(indent), "\n")
-                    }
+                    events.subList(begin, end).emitYaml()
                 }
-            if (scalar == null) {
-                children(node, event, pair)
-                until = position
+            if (event is CollectionStartEvent) {
+                children(node, event)
+                end = events.size
                 if (!node.isBranch) node.value = if (event is SequenceStartEvent) "[]" else "{}"
             }
         }
     }
     children(null, next())
-    require(events.next() is DocumentEndEvent && events.next() is StreamEndEvent)
+    require(parser.next() is DocumentEndEvent && parser.next() is StreamEndEvent)
+}
+
+// All nodes share one event list. Drop source marks, which retain the reader's input buffers.
+private fun Event.forCopy(): Event =
+    when (this) {
+        is ScalarEvent -> {
+            // In flow mappings the emitter otherwise writes omitted values as ! '' (a string).
+            val text = if (value.isEmpty() && implicit.canOmitTagInPlainScalar()) "null" else value
+            ScalarEvent(anchor, tag, implicit, text, scalarStyle)
+        }
+        is AliasEvent -> AliasEvent(anchor)
+        is MappingStartEvent -> MappingStartEvent(anchor, tag, isImplicit, flowStyle)
+        is SequenceStartEvent -> SequenceStartEvent(anchor, tag, isImplicit, flowStyle)
+        is MappingEndEvent -> MappingEndEvent()
+        is SequenceEndEvent -> SequenceEndEvent()
+        else -> error("Expected a YAML node")
+    }
+
+private fun List<Event>.emitYaml(): String {
+    // An empty string emitted as a document gets a leading "---" that would become
+    // part of the value when pasted after a key. Keep tags and anchors on named values.
+    val root = first()
+    if (
+        root is ScalarEvent && root.value.isEmpty() && !root.tag.isPresent && !root.anchor.isPresent
+    ) {
+        return "\"\""
+    }
+    val document =
+        sequenceOf(StreamStartEvent(), DocumentStartEvent(false, Optional.empty(), emptyMap())) +
+            this +
+            sequenceOf(DocumentEndEvent(false), StreamEndEvent())
+    val yaml =
+        Present(DumpSettings.builder().setSplitLines(false).build())
+            .emitToString(document.iterator())
+    // A block scalar can own the final line break normally added by the emitter.
+    val last = last { it is NodeEvent }
+    val keepBreak =
+        last is ScalarEvent && (last.isLiteral || last.isFolded) && last.value.endsWith('\n')
+    return if (keepBreak) yaml else yaml.removeSuffix("\n")
 }
 
 internal fun StructureBuilder.toml() {

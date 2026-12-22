@@ -5,6 +5,8 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.snakeyaml.engine.v2.api.Load
+import org.snakeyaml.engine.v2.api.LoadSettings
 
 class DocumentStructureTest {
     @Test
@@ -141,6 +143,21 @@ class DocumentStructureTest {
     }
 
     @Test
+    fun copyingYamlSubtreesKeepsMarkerLikeKeysAndLeavesSourceIntact() {
+        val raw =
+            "---\r\njob:\r\n  --- section: build # stage\r\n  ... rest: ship\r\nnext: done\r\n...\r\n"
+        val code = checkNotNull(prepareCodeForPreview(raw, "yaml"))
+        val tree = checkNotNull(code.structure)
+        val job = tree.nodes.single { it.label == "job" }
+        val pasted = checkNotNull(documentStructure("yaml", job.copy()))
+        assertEquals(listOf("--- section", "... rest"), pasted.nodes.map { it.label })
+        assertEquals(listOf("build", "ship"), pasted.nodes.map { it.value })
+        val rest = tree.nodes.single { it.label == "... rest" }
+        assertEquals(code.displayText.indexOf("... rest"), rest.sourceOffset)
+        assertEquals(raw, code.copyText)
+    }
+
+    @Test
     fun copiedYamlBlockScalarsKeepExplicitIndentationInMappingsAndSequences() {
         val raw =
             "job:\n  notes: |2-\n    title\n      nested\n  commands: &steps\n    - >2\n      build\n      now\n"
@@ -162,6 +179,20 @@ class DocumentStructureTest {
         assertEquals(listOf("alpha", "beta", "line\n  indented"), pasted.nodes.map { it.value })
         val last = checkNotNull(documentStructure("yaml", "value: " + tree.nodes.last().copy()))
         assertEquals("line\n  indented", last.nodes.single().value)
+    }
+
+    @Test
+    fun copiedYamlDistinguishesMissingValuesFromQuotedStrings() {
+        val source = """items: [missing: , empty: "", text: "null"]"""
+        val tree = checkNotNull(documentStructure("yaml", source))
+        val reader = Load(LoadSettings.builder().build())
+        val expected =
+            listOf(mapOf("missing" to null), mapOf("empty" to ""), mapOf("text" to "null"))
+        assertEquals(expected, reader.loadFromString(tree.nodes.first().copy()))
+        val pairs = tree.nodes.filter { it.depth == 1 }
+        assertEquals(expected, pairs.map { reader.loadFromString(it.copy()) })
+        val leaves = tree.nodes.filter { it.depth == 2 }
+        assertEquals(expected, leaves.map { reader.loadFromString("${it.label}: ${it.copy()}") })
     }
 
     @Test
