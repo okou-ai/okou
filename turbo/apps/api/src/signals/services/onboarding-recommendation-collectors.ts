@@ -114,6 +114,7 @@ async function providerJson(
   const response = await accept(
     fetch(args.url, {
       method: args.method ?? "GET",
+      signal,
       headers: {
         Authorization: `Bearer ${args.token}`,
         Accept: "application/json",
@@ -129,6 +130,7 @@ async function providerJson(
   const body = await readBoundedResponseText(
     response,
     PROVIDER_RESPONSE_MAX_BYTES,
+    signal,
   );
   signal.throwIfAborted();
   if (body.kind !== "text") {
