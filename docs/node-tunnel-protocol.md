@@ -193,6 +193,22 @@ the signed agent ticket for `svc:chrome`. Renewals must preserve this identity.
 The Node supplies it to the extension for both bindings and actions. A stream
 label or caller-provided thread ID cannot authorize access to task state.
 
+For a bound tab, the CLI may opt in to chunked snapshots by including
+`okouSnapshotChunks: true` in `Accessibility.getFullAXTree` parameters. The
+extension consumes the option locally. A complete native reply of at most
+1,000,000 UTF-8 bytes keeps the ordinary single-response format. An older
+extension ignores the option. Without opt-in, the size limit still applies.
+
+For larger replies, the extension retains one filtered `{nodes}` JSON value
+per binding (up to 16 MiB) and returns `{snapshotId, offset, total, chunk, done}`.
+Each `chunk` encodes 384 KiB of bytes as Base64, except for the shorter final
+block. The CLI requests the next block with `Okou.readSnapshotChunk` and
+`{snapshotId, offset}` on the same stream. Offsets and totals count decoded
+bytes. The CLI verifies the sequence and decodes UTF-8 only after receiving
+the entire snapshot. Completion, a new snapshot, navigation, release or a
+60-second expiry discards the retained bytes. A failed read never resumes
+against another document.
+
 An action begins with `{kind: "action", profileId, op, args}`. Node assigns
 a binding and pins it to this profile connection. The extension validates
 the operation and fields before dispatch. A reply ends with `result` or

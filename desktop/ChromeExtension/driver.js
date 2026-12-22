@@ -1,3 +1,5 @@
+import { bytesToBase64 } from "./common.js";
+
 // Chrome's debugger is privileged. Reconstruct every request locally. In
 // particular, never evaluate script supplied by the agent or the native host.
 export function webOrigin(url) {
@@ -129,8 +131,46 @@ export function controller(tabId, current) {
   let candidate;
   let pressed;
   let editable;
+
+  // Only an oversized, already filtered AX tree ever occupies this slot.
+  let snapshot;
+  function clearSnapshot() {
+    if (snapshot) clearTimeout(snapshot.timer);
+    snapshot = undefined;
+  }
+  function readSnapshotChunk({ snapshotId, offset } = {}) {
+    if (!current() || !snapshot || snapshot.id !== snapshotId)
+      return { error: "SNAPSHOT_EXPIRED" };
+    if (snapshot.offset !== offset) return { error: "SNAPSHOT_INVALID" };
+    const { bytes } = snapshot;
+    const block = bytes.subarray(offset, offset + 384 * 1024);
+    snapshot.offset += block.length;
+    const done = snapshot.offset === bytes.length;
+    if (done) clearSnapshot();
+    return {
+      snapshotId,
+      offset,
+      total: bytes.length,
+      chunk: bytesToBase64(block),
+      done,
+    };
+  }
+  function startSnapshot(result) {
+    const bytes = new TextEncoder().encode(JSON.stringify(result));
+    if (bytes.length > 16 * 1024 * 1024) return { error: "SNAPSHOT_TOO_LARGE" };
+    const id = crypto.randomUUID();
+    snapshot = {
+      id,
+      bytes,
+      offset: 0,
+      timer: setTimeout(clearSnapshot, 60000),
+    };
+    return readSnapshotChunk({ snapshotId: id, offset: 0 });
+  }
+
   function invalidate() {
     ++documentVersion;
+    clearSnapshot();
     nodes.clear();
     objects.clear();
     candidate = pressed = editable = undefined;
@@ -167,6 +207,7 @@ export function controller(tabId, current) {
       case "Page.getFrameTree":
         return { frameTree: frameTree((await send(method)).frameTree.frame) };
       case "Accessibility.getFullAXTree": {
+        clearSnapshot();
         const result = await send(method);
         check();
         nodes.clear();
@@ -335,5 +376,5 @@ export function controller(tabId, current) {
     }
     throw new Error("Unsupported action or expired element");
   }
-  return { invalidate, execute };
+  return { invalidate, execute, startSnapshot, readSnapshotChunk };
 }
