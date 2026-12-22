@@ -77,7 +77,7 @@ import ai.okou.android.chat.readHistoryNdjson
 import ai.okou.android.chat.saveComposerDraft
 import ai.okou.android.chat.toHistoryBatch
 import ai.okou.android.chat.toHistoryPage
-import ai.okou.android.chat.workspaceSearchMarkdownExcerpt
+import ai.okou.android.chat.workspaceSearchMessageExcerpt
 import ai.okou.android.connectors.ConnectorService
 import ai.okou.android.instructions.PersonalInstructionsService
 import ai.okou.android.preferences.MemberLocale
@@ -481,7 +481,7 @@ private constructor(
                         match.role ==
                             ChatMessageSearchResponseResultsItemMatchedMessageRole.ASSISTANT
                     )
-                        workspaceSearchMarkdownExcerpt(match.content, ranges)
+                        workspaceSearchMessageExcerpt(match.content, ranges)
                     else null
                 SearchMessageHit(
                     match.chatThreadId,

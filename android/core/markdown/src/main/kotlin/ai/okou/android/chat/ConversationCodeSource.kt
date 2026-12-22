@@ -19,7 +19,7 @@ data class ConversationCodeSource(
     val closed: Boolean = false,
 ) {
     val isMermaid: Boolean
-        get() = language.equals("mermaid", ignoreCase = true)
+        get() = language.isMermaidLanguage()
 
     val lineCount: Int
     val preview: String
@@ -44,6 +44,11 @@ private val codeLineEnding = Regex("\r\n|\r|\n")
 fun String.markdownLineEndings(): List<String> =
     codeLineEnding.findAll(this).map { it.value }.toList() + ""
 
+internal fun FencedCodeBlock.codeLanguage() =
+    info.orEmpty().takeWhile { !it.isWhitespace() }.takeIf(String::isNotEmpty)
+
+internal fun String?.isMermaidLanguage() = equals("mermaid", ignoreCase = true)
+
 fun Node.conversationCodeSource(lineEndings: List<String>): ConversationCodeSource? {
     val literal =
         when (this) {
@@ -52,7 +57,7 @@ fun Node.conversationCodeSource(lineEndings: List<String>): ConversationCodeSour
             else -> return null
         }
     val fence = this as? FencedCodeBlock
-    val language = fence?.info.orEmpty().takeWhile { !it.isWhitespace() }.takeIf(String::isNotEmpty)
+    val language = fence?.codeLanguage()
     if (literal.isEmpty() || language.equals("math", ignoreCase = true)) return null
     // CommonMark removes container indentation and normalizes the line endings, even adding
     // one at EOF. Recover the actual separators without re-parsing the Markdown containers.

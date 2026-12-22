@@ -100,6 +100,16 @@ with more pages show `N+` with lower-bound TalkBack wording).
 | Connector | Service name + account status, description, or custom protocol · target; opens [service detail](connectors.md#service-detail-and-accounts) (and [custom connector detail](custom-connectors.md#catalog-and-detail-presentation)) | Matches connected built-in and user-managed custom services (including saved account names/identities and custom endpoints/prefixes, excluding integration-managed connectors) above discovery matches; `Connectors` tab hosts full catalog. |
 | Computer  | Computer name + ownership/access summary; opens [computer detail](computers.md#computer-detail) | Matches owned and shared computer display names and connection names locally from the workspace remote-device directory; `Computers` tab hosts Cloud Computers concurrency and full device management. |
 
+- **Assistant message excerpts** use readable text even when only hidden
+  content matches. Show the title and picker labels for an inline
+  [Options card](conversation-cards.md#options-preview-and-confirmation)
+  without assuming a selection. Use the saved title and step text for a
+  [workflow recap](conversation-cards.md#workflow-recaps). For a closed
+  Mermaid diagram, show `Mermaid` or nearby prose. Keep card JSON, IDs,
+  previews and diagram source out of excerpts. Ordinary code stays searchable.
+  Highlight only the visible occurrence, preferring a later readable match
+  over a hidden one. A hidden-only hit opens the matching message without
+  emphasizing unrelated text.
 - **Cross-tab consistency & partial failures:** When the unfiltered `Artifacts`
   tab refreshes the same keyword, update `All` artifact hits and counts
   accordingly; an artifact catalog denial withdraws artifact hits across `All`,
@@ -136,6 +146,9 @@ with more pages show `N+` with lower-bound TalkBack wording).
   start-aligned segmented rows when needed.
 - Verify `Top match` ranking, chip counts (`N+`), partial-failure
   notices, and artifact catalog denial propagation across `All` and `Artifacts`.
+- Search for a picker label, a workflow step and a diagram node. Check the
+  excerpt and jump target when a word occurs only in card metadata and when
+  it also appears in a later paragraph or ordinary code block.
 - Verify wide-pane hub persistence, dirty workflow and custom connector editor
   discard guards, and focus restoration across phones and two-pane layouts at
   `200%` font scale.
