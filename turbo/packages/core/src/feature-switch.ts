@@ -178,6 +178,12 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
+  [FeatureSwitchKey.Christmas2026]: {
+    maintainer: "yuma@okou.ai",
+    description:
+      "Show the Christmas tree, enable gift claims and automatically apply the one-time Christmas discount at eligible checkouts.",
+    enabled: false,
+  },
   [FeatureSwitchKey.Dummy]: {
     maintainer: "ethan@okou.ai",
     description: "Test-only feature switch for flag system validation",

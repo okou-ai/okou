@@ -1,3 +1,4 @@
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { feedContract } from "@okouai/api-contracts/contracts/feed";
 import { createChatRunFixtures, RUN_PATH } from "./chat-run-test-fixtures.ts";
 import { screen, waitFor } from "@testing-library/react";
@@ -9,6 +10,9 @@ import { testContext } from "../../../signals/__tests__/test-helpers.ts";
 const context = testContext();
 const path = "/holiday/tree";
 const name = "Open Christmas tree";
+const featureSwitches = Object.freeze({
+  [FeatureSwitchKey.Christmas2026]: true,
+});
 
 test.each([
   "2026-12-19T08:00:00Z",
@@ -21,7 +25,7 @@ test.each([
   await setupPage({
     context,
     path: "/",
-    env: { VITE_CHRISTMAS_TREE_PATH: path },
+    featureSwitches,
   });
   expect(
     (await screen.findByRole("img", { name })).closest("a"),
@@ -33,18 +37,17 @@ test.each([
 });
 
 test.each([
-  ["2026-12-19T07:59:59Z", path],
-  ["2027-01-11T08:00:00Z", path],
-  ["2026-12-24T08:00:00Z", ""],
-  ["2026-12-24T08:00:00Z", "//example.org"],
-])(
-  "new chat hides the tree at %s with destination '%s'",
-  async (time, destination) => {
+  ["2026-12-19T07:59:59Z", true],
+  ["2027-01-11T08:00:00Z", true],
+  ["2026-12-24T08:00:00Z", false],
+] as const)(
+  "new chat hides the tree at %s with the switch set to %s",
+  async (time, enabled) => {
     mockNow(new Date(time), context.signal);
     await setupPage({
       context,
       path: "/",
-      env: { VITE_CHRISTMAS_TREE_PATH: destination },
+      featureSwitches: { [FeatureSwitchKey.Christmas2026]: enabled },
     });
     expect(screen.queryByRole("img", { name })).toBeNull();
   },
@@ -55,7 +58,7 @@ test("the tree follows the campaign boundaries when a sleeping tab resumes", asy
   await setupPage({
     context,
     path: "/",
-    env: { VITE_CHRISTMAS_TREE_PATH: path },
+    featureSwitches,
   });
   expect(screen.queryByRole("img", { name })).toBeNull();
   mockNow(new Date("2026-12-19T08:00:00Z"), context.signal);
@@ -74,7 +77,7 @@ test("a conversation has one tree even with a separate navigation rail", async (
   await setupPage({
     context,
     path: RUN_PATH,
-    env: { VITE_CHRISTMAS_TREE_PATH: path },
+    featureSwitches,
   });
   const image = await screen.findByRole("img", { name });
   expect(image.closest("a")).toHaveAttribute("href", path);
@@ -97,7 +100,7 @@ test.each([true, false])(
     await setupPage({
       context,
       path: "/for-you",
-      env: { VITE_CHRISTMAS_TREE_PATH: path },
+      featureSwitches,
     });
     expect(screen.queryByRole("img", { name })).toBeNull();
     expect(document.querySelector('a[href="/holiday/tree"]')).toBeNull();
@@ -112,7 +115,7 @@ test("the mobile new chat has exactly one holiday entry", async () => {
   await setupPage({
     context,
     path: "/?compose=1",
-    env: { VITE_CHRISTMAS_TREE_PATH: path },
+    featureSwitches,
   });
   const entry = await screen.findByRole("img", { name });
   expect(entry.closest("a")).toHaveAttribute("href", path);

@@ -1,5 +1,4 @@
 import { christmasOfferState, offerActive } from "./christmas-offer";
-import { optionalEnv } from "../../lib/env";
 import { nowDate } from "../../lib/time";
 import type { Db } from "../external/db";
 import {
@@ -21,8 +20,7 @@ interface Owner {
 }
 export function windowAt(at: Date) {
   const t = at.getTime();
-  const active =
-    optionalEnv("CHRISTMAS_2026_ENABLED") === "true" && t >= start && t < end;
+  const active = t >= start && t < end;
   return { active, bonus: offerActive(at) };
 }
 

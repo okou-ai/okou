@@ -624,6 +624,7 @@ type ClaimRejectionContext = Omit<ChatQueueHeadRejection, "error">;
 type ClaimLaunchRecord =
   | {
       readonly kind: "prompt";
+      readonly christmasEnabled: boolean;
       readonly context: QueuedPromptLaunchContext;
       readonly templateUsageIdentities: readonly TemplateUsageIdentity[];
     }
@@ -1138,6 +1139,10 @@ export function createThreadClaimRunObjects(
         rejection,
         launchRecord: {
           kind: "prompt",
+          christmasEnabled: isFeatureEnabled(
+            FeatureSwitchKey.Christmas2026,
+            features,
+          ),
           templateUsageIdentities: templates.templateUsageIdentities,
           context: {
             userId: head.userId,
@@ -2587,6 +2592,7 @@ export function createThreadClaimRunObjects(
       if (
         launched.kind === "prompt" &&
         dispatched.kind === "accepted" &&
+        launched.christmasEnabled &&
         windowAt(nowDate()).active
       ) {
         await recordChristmasStart(

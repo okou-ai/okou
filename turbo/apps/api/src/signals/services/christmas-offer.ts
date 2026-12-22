@@ -18,7 +18,6 @@ const opens = Date.parse("2026-12-25T08:00Z");
 const ends = Date.parse("2027-01-11T08:00Z");
 export function offerActive(at: Date) {
   return (
-    optionalEnv("CHRISTMAS_2026_ENABLED") === "true" &&
     !!optionalEnv("CHRISTMAS_2026_COUPON_ID") &&
     at.getTime() >= opens &&
     at.getTime() < ends
@@ -105,10 +104,7 @@ export async function eligibleOffer(
   category: Category,
   credits = 0,
 ): Promise<ChristmasOffer | undefined> {
-  if (
-    !offerActive(nowDate()) ||
-    (category === "topup" && Math.ceil(credits / 1000) < minimumSubtotalUsd)
-  ) {
+  if (category === "topup" && Math.ceil(credits / 1000) < minimumSubtotalUsd) {
     return undefined;
   }
   const { state, row } = await currentOffer(db, userId, orgId);

@@ -1,5 +1,5 @@
 import { platformStaticAssetUrl } from "../../lib/static-assets.ts";
-import { useGet, useSet } from "ccstate-react";
+import { useLoadable, useSet } from "ccstate-react";
 import { useTranslation } from "react-i18next";
 import {
   christmasTreeHref$,
@@ -15,7 +15,8 @@ export function ChristmasEntry({
   const { t } = useTranslation();
   const mount = useSet(mountChristmasEntry$);
   const play = useSet(showChristmasIntro$);
-  const href = useGet(christmasTreeHref$);
+  const link = useLoadable(christmasTreeHref$);
+  const href = link.state === "hasData" ? link.data : null;
   return (
     <div ref={mount} className={href ? "contents" : "hidden"}>
       {href && (

@@ -1,3 +1,4 @@
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import {
   findAction,
   queryAction,
@@ -16,7 +17,9 @@ import { mockNow } from "../../../lib/time.ts";
 
 const context = testContext();
 const path = "/holiday/tree";
-const env = Object.freeze({ VITE_CHRISTMAS_TREE_PATH: path });
+const featureSwitches = Object.freeze({
+  [FeatureSwitchKey.Christmas2026]: true,
+});
 const progress = Object.freeze({
   active: true,
   bonus: true,
@@ -43,11 +46,36 @@ function install() {
   });
   return { sent, reserved };
 }
+test("a disabled task link returns home without loading progress or starting a task", async () => {
+  const { sent, reserved } = install();
+  let reads = 0;
+  context.mocks.api(christmasContract.status, ({ respond }) => {
+    reads++;
+    return respond(200, progress);
+  });
+  await setupPage({
+    context,
+    path: path + "?christmasTask=3",
+    featureSwitches: { [FeatureSwitchKey.Christmas2026]: false },
+  });
+  await waitFor(() => {
+    expect(location.pathname).toBe("/");
+  });
+  expect(location.search).not.toContain("christmasTask");
+  expect(reads).toBe(0);
+  expect(sent).toHaveLength(0);
+  expect(reserved).toHaveLength(0);
+});
+
 test.each([1, 2, 3, 4, 5, 6])(
   "task %i opens as a draft and only an explicit click sends the edited text",
   async (task) => {
     const { sent, reserved } = install();
-    await setupPage({ context, path: path + "?christmasTask=" + task, env });
+    await setupPage({
+      context,
+      path: path + "?christmasTask=" + task,
+      featureSwitches,
+    });
     const input = await screen.findByRole("textbox", { name: "Task prompt" });
     expect(input).toHaveValue(tasks[task - 1]?.prompt);
     expect(sent).toHaveLength(0);
@@ -69,7 +97,7 @@ test("old onboarding links cannot auto-send arbitrary text", async () => {
   await setupPage({
     context,
     path: "/onboarding?christmasTask=5&prompt=example&skipOnboarding=true",
-    env,
+    featureSwitches,
   });
   await expect(screen.findByRole("textbox")).resolves.toHaveValue(
     tasks[4]?.prompt,
@@ -91,7 +119,11 @@ test("new members finish provisioning only on explicit confirmation", async () =
     });
     return respond(200, { needsOnboarding: false, onboardingComplete: true });
   });
-  await setupPage({ context, path: path + "?christmasTask=6", env });
+  await setupPage({
+    context,
+    path: path + "?christmasTask=6",
+    featureSwitches,
+  });
   await expect(screen.findByRole("textbox")).resolves.toHaveValue(
     tasks[5]?.prompt,
   );
@@ -107,7 +139,7 @@ test("protected task survives sign-in and only a same-origin, valid task can ret
     context,
     path: path + "?christmasTask=4",
     auth: null,
-    env,
+    featureSwitches,
   });
   await waitFor(() => {
     expect(location.pathname).toBe("/sign-in");
@@ -134,7 +166,7 @@ test("protected task survives sign-in and only a same-origin, valid task can ret
 });
 test("the single offer links to either billing view and all six tasks remain open", async () => {
   install();
-  await setupPage({ context, path, env });
+  await setupPage({ context, path, featureSwitches });
   fireEvent.click(await findAction("button", "Christmas offer · View offer"));
   expect(getAction("link", "Top up credits")).toHaveAttribute(
     "href",
@@ -154,7 +186,11 @@ test("a stale task deep link shows only the discount after December 27", async (
   context.mocks.api(christmasContract.status, ({ respond }) => {
     return respond(200, { ...progress, active: false });
   });
-  await setupPage({ context, path: path + "?christmasTask=2", env });
+  await setupPage({
+    context,
+    path: path + "?christmasTask=2",
+    featureSwitches,
+  });
   await screen.findByText("Task rewards ended December 27.");
   expect(screen.queryByRole("textbox")).toBeNull();
   expect(screen.queryByText("All gifts")).toBeNull();
@@ -164,7 +200,7 @@ test("both discount links disappear when one category has been used", async () =
   context.mocks.api(christmasContract.status, ({ respond }) => {
     return respond(200, { ...progress, active: false, offer: "used" });
   });
-  await setupPage({ context, path, env });
+  await setupPage({ context, path, featureSwitches });
   await screen.findByText(/used your Christmas discount/u);
   expect(queryAction("link", "View Pro")).toBeNull();
   expect(queryAction("link", "Top up credits")).toBeNull();
@@ -186,7 +222,7 @@ test("an accepted claim is pending until the invoice credits the member", async 
       ],
     });
   });
-  await setupPage({ context, path, env });
+  await setupPage({ context, path, featureSwitches });
   fireEvent.click(
     await findAction("button", tasks[0]?.task + " · Reward pending"),
   );
@@ -199,7 +235,7 @@ test("a coupon bound to another workspace cannot be claimed again", async () => 
   context.mocks.api(christmasContract.status, ({ respond }) => {
     return respond(200, { ...progress, active: false, offer: "assigned" });
   });
-  await setupPage({ context, path, env });
+  await setupPage({ context, path, featureSwitches });
   await expect(
     screen.findByText(/where it was issued/u),
   ).resolves.toBeVisible();

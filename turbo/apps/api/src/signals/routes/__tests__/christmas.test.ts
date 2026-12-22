@@ -1,3 +1,5 @@
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
+import { updateFeatureSwitchesForUser } from "./helpers/feature-switches";
 import { apiTestStripeCustomerId } from "../../../__tests__/mocks";
 import {
   grantInvoice,
@@ -39,12 +41,17 @@ const app = setupApp({
 });
 const client = app(christmasContract);
 const headers = Object.freeze({ authorization: "Bearer clerk-session" });
-function setup() {
-  mockOptionalEnv("CHRISTMAS_2026_ENABLED", "true");
+async function setup() {
   mockOptionalEnv("CHRISTMAS_2026_COUPON_ID", "coupon_30");
   mockNow(new Date("2026-12-19T08:00:00Z"));
-  const actor = bdd.user();
-  mocks.clerk.session(actor.userId, actor.orgId);
+  const user = bdd.user();
+  if (!user.orgId) {
+    throw new Error("Missing test workspace");
+  }
+  const actor = { ...user, orgId: user.orgId };
+  await updateFeatureSwitchesForUser(context, actor, {
+    [FeatureSwitchKey.Christmas2026]: true,
+  });
   return actor;
 }
 function claim(gift: number) {
@@ -87,8 +94,8 @@ async function launch(threadId: string, eventId: string, connected = true) {
   );
   await flushWaitUntilForTest();
 }
-test("an accepted task counts once and an ordinary chat with the same prompt does not", async () => {
-  const actor = setup();
+async function setupRunner() {
+  const actor = await setup();
   const fixture = createChatEventsFixture(context);
   fixture.chatCallbacks.acceptChatObjectStorage();
   fixture.api.acceptStorageDownloads();
@@ -103,6 +110,26 @@ test("an accepted task counts once and an ordinary chat with the same prompt doe
     secret: "claude-token-" + randomUUID(),
   });
   mocks.clerk.session(actor.userId, actor.orgId);
+  return actor;
+}
+
+test("a task reserved before opt-out cannot earn credit from a later chat", async () => {
+  const actor = await setupRunner();
+  const body = { eventId: randomUUID(), threadId: randomUUID(), task: 3 };
+  expect((await client.reserve({ headers, body })).status).toBe(200);
+  await updateFeatureSwitchesForUser(context, actor, {
+    [FeatureSwitchKey.Christmas2026]: false,
+  });
+  await launch(body.threadId, body.eventId);
+  await updateFeatureSwitchesForUser(context, actor, {
+    [FeatureSwitchKey.Christmas2026]: true,
+  });
+  expect((await status()).completed).toStrictEqual([]);
+  expect((await claim(3)).status).toBe(409);
+});
+
+test("an accepted task counts once and an ordinary chat with the same prompt does not", async () => {
+  const actor = await setupRunner();
   expect((await client.status({ headers: {} })).status).toBe(401);
   const normal = randomUUID();
   await launch(normal, randomUUID());
@@ -134,7 +161,7 @@ test("an accepted task counts once and an ordinary chat with the same prompt doe
     here: true,
   });
   expect((await status()).claims).toHaveLength(1);
-  if (!pending || !actor.orgId) {
+  if (!pending) {
     throw new Error("Missing workspace claim");
   }
   const customer = apiTestStripeCustomerId(actor.orgId);
@@ -151,9 +178,15 @@ test("an accepted task counts once and an ordinary chat with the same prompt doe
     taskSourceEventId: pending.requestId,
   });
   const paid = { type: "invoice.paid", data: { object: invoice } };
+  await updateFeatureSwitchesForUser(context, actor, {
+    [FeatureSwitchKey.Christmas2026]: false,
+  });
   await deliverSignedStripeEvent(context.signal, paid);
   await deliverSignedStripeEvent(context.signal, paid);
   await expect(balance()).resolves.toBe(200);
+  await updateFeatureSwitchesForUser(context, actor, {
+    [FeatureSwitchKey.Christmas2026]: true,
+  });
   expect((await status()).claims).toStrictEqual([
     { ...pending, credits: 200, expiresAt },
   ]);
@@ -163,7 +196,7 @@ test("an accepted task counts once and an ordinary chat with the same prompt doe
   await expect(balance()).resolves.toBe(0);
 });
 test("the offer is independent of the six claims and ends at Pacific midnight January 11", async () => {
-  setup();
+  await setup();
   for (const [time, active, bonus] of [
     ["2026-12-25T07:59:59.999Z", true, false],
     ["2026-12-25T08:00Z", true, true],
@@ -183,7 +216,27 @@ test("the offer is independent of the six claims and ends at Pacific midnight Ja
   }
   mockNow(new Date("2026-12-28T08:00Z"));
   expect((await claim(1)).status).toBe(409);
-  mockOptionalEnv("CHRISTMAS_2026_ENABLED", undefined);
+});
+test("without a configured Stripe coupon the six tasks are still available", async () => {
+  await setup();
+  mockNow(new Date("2026-12-25T08:00Z"));
+  mockOptionalEnv("CHRISTMAS_2026_COUPON_ID", undefined);
+  await expect(status()).resolves.toMatchObject({
+    active: true,
+    bonus: false,
+    offer: "closed",
+  });
+});
+
+test("disabling the campaign closes both windows and rejects reservations and claims", async () => {
+  const actor = await setup();
+  mockNow(new Date("2026-12-25T08:00Z"));
+  await updateFeatureSwitchesForUser(context, actor, {
+    [FeatureSwitchKey.Christmas2026]: false,
+  });
+  const body = { eventId: randomUUID(), threadId: randomUUID(), task: 1 };
+  expect((await client.reserve({ headers, body })).status).toBe(409);
+  expect((await claim(1)).status).toBe(409);
   await expect(status()).resolves.toMatchObject({
     active: false,
     bonus: false,
@@ -192,7 +245,7 @@ test("the offer is independent of the six claims and ends at Pacific midnight Ja
 });
 
 test("a send accepted into the queue without an admitted run cannot earn a gift", async () => {
-  setup();
+  await setup();
   const body = { eventId: randomUUID(), threadId: randomUUID(), task: 2 };
   expect((await client.reserve({ headers, body })).status).toBe(200);
   await launch(body.threadId, body.eventId, false);

@@ -620,7 +620,8 @@ production_api_vars='{
   "OKOU_PRICE_PLAN_GRANT_PRO": "price_fixture_grant_pro",
   "OKOU_PRICE_PLAN_GRANT_TEAM": "price_fixture_grant_team",
   "OKOU_PRICE_CREDIT_SINGLE": "price_fixture_credit_single",
-  "OKOU_REWARD_CATALOG_PRODUCT_ID": "prod_fixture_reward_catalog_v1"
+  "OKOU_REWARD_CATALOG_PRODUCT_ID": "prod_fixture_reward_catalog_v1",
+  "CHRISTMAS_2026_COUPON_ID": "coupon_fixture_christmas_2026"
 }'
 production_api_output="$(run_action "$production_api_doppler_json" "$production_api_dir" production "$production_api_vars" '{"PREVIEW_KMS_KEY_ID":null,"PREVIEW_KMS_ACCESS_KEY_ID":null,"PREVIEW_KMS_SECRET_ACCESS_KEY":null}' 2>&1)"
 production_api_env_file="$(awk -F= '$1 == "file" { sub(/^[^=]*=/, ""); print }' "${production_api_dir}/github-output")"
@@ -629,6 +630,7 @@ assert_env_value "$production_api_env_file" OKOU_PRICE_PLAN_GRANT_PRO "price_fix
 assert_env_value "$production_api_env_file" OKOU_PRICE_PLAN_GRANT_TEAM "price_fixture_grant_team"
 assert_env_value "$production_api_env_file" OKOU_PRICE_CREDIT_SINGLE "price_fixture_credit_single"
 assert_env_value "$production_api_env_file" OKOU_REWARD_CATALOG_PRODUCT_ID "prod_fixture_reward_catalog_v1"
+assert_env_value "$production_api_env_file" CHRISTMAS_2026_COUPON_ID "coupon_fixture_christmas_2026"
 assert_env_key_absent "$production_api_env_file" VERCEL_AUTOMATION_BYPASS_SECRET
 assert_env_value "$production_api_env_file" OKOU_RELAY_ENV "production"
 assert_env_value "$production_api_env_file" OKOU_RELAY_TOKEN_PRIVATE_KEY "relay-token-production-fixture"

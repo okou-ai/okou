@@ -1,3 +1,6 @@
+import { christmasEnabled$ } from "./christmas-entry.ts";
+import { detachedNavigateTo$ } from "./route.ts";
+import { ROUTES } from "./route-paths.ts";
 import { i18n } from "../i18n/index.ts";
 import { createElement } from "react";
 import { ChristmasPage } from "../views/okou-page/christmas-page.tsx";
@@ -8,7 +11,13 @@ import { command } from "ccstate";
 import { initializeChristmas$, watchChristmas$ } from "./christmas-page.ts";
 
 export const setupChristmasPage$ = command(
-  async ({ set }, signal: AbortSignal) => {
+  async ({ get, set }, signal: AbortSignal) => {
+    const enabled = await get(christmasEnabled$);
+    signal.throwIfAborted();
+    if (!enabled) {
+      set(detachedNavigateTo$, ROUTES.home, { replace: true });
+      return;
+    }
     set(initializeChristmas$);
     set(
       updateDocumentTitle$,

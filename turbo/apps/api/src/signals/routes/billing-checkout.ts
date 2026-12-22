@@ -1,4 +1,4 @@
-import { eligibleOffer } from "../services/christmas-offer";
+import { eligibleOffer$ } from "../services/christmas-campaign.service";
 import { command } from "ccstate";
 import {
   billingCheckoutCompletionContract,
@@ -30,7 +30,7 @@ import {
   createClerkReadContext,
   type ClerkClient,
 } from "../external/clerk";
-import { db$, writeDb$ } from "../external/db";
+import { db$ } from "../external/db";
 import {
   activeUsagePackPlanPriceId,
   activeUsagePackPriceId,
@@ -374,7 +374,6 @@ const rateLimitedBillingRoute = { rateLimitClerk: true } as const;
 const usagePackDiscount$ = command(
   async (
     { set },
-    auth: { userId: string; orgId: string },
     {
       tier,
       promotionCode,
@@ -391,7 +390,7 @@ const usagePackDiscount$ = command(
     }
     const offer =
       tier === "pro"
-        ? await eligibleOffer(set(writeDb$), auth.userId, auth.orgId, "pro")
+        ? await set(eligibleOffer$, { category: "pro" }, signal)
         : undefined;
     signal.throwIfAborted();
     if (offer && promotionCode) {
@@ -484,7 +483,6 @@ const usagePackCheckoutRoute = stripeBillingAdminJsonRoute(
 
     const discount = await set(
       usagePackDiscount$,
-      auth,
       { tier: body.tier, promotionCode: body.promotionCode, previewEnabled },
       signal,
     );

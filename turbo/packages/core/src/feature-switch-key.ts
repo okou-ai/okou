@@ -13,6 +13,7 @@ export enum FeatureSwitchKey {
   IosComposerComputers = "iosComposerComputers",
   OkouChromeExtension = "okouChromeExtension",
   OkouAnimatedAvatar = "okouAnimatedAvatar",
+  Christmas2026 = "christmas2026",
   Dummy = "_dummy",
   AppStoreConnect = "appStoreConnect",
   DocuSignConnector = "docusignConnector",

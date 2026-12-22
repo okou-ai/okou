@@ -1,3 +1,5 @@
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
+import { updateFeatureSwitchesForUser } from "./helpers/feature-switches";
 import { christmasContract } from "@okouai/api-contracts/contracts/christmas";
 import { christmasRoutes } from "../christmas";
 import { billingCreditCheckoutRoutes } from "../billing-credit-checkout";
@@ -1910,12 +1912,14 @@ describe("Plan checkout through POST /api/billing/usage-pack-checkout", () => {
   });
 });
 
-function holidayBilling() {
-  mockOptionalEnv("CHRISTMAS_2026_ENABLED", "true");
+async function holidayBilling(enabled = true) {
   mockOptionalEnv("CHRISTMAS_2026_COUPON_ID", "coupon_30");
   mockNow(new Date("2026-12-25T08:00Z"));
   mockEnv("OKOU_PRICE_CUSTOM_CREDIT_UNIT", "price_christmas_unit");
   const { admin, checkout, customerId } = setup();
+  await updateFeatureSwitchesForUser(context, admin, {
+    [FeatureSwitchKey.Christmas2026]: enabled,
+  });
   const topUp = setupApp({ context, routes: billingCreditCheckoutRoutes })(
     billingCreditCheckoutContract,
   );
@@ -1997,9 +2001,21 @@ function holidayBilling() {
 function metadataOfCheckout(s: TrackedSession) {
   return (s.params as { metadata: Record<string, string> }).metadata;
 }
+test("the disabled campaign leaves top-ups and Pro checkout unchanged", async () => {
+  const { buy, pro, sessions, stripe } = await holidayBilling(false);
+  await accept(buy(), [200]);
+  await accept(pro(), [200]);
+  expect(sessions).toHaveLength(2);
+  for (const session of sessions) {
+    expect(session.params).not.toHaveProperty("discounts");
+    expect(metadataOfCheckout(session)).not.toHaveProperty("christmasOffer");
+  }
+  expect(stripe.coupons.retrieve).not.toHaveBeenCalled();
+  expect(stripe.promotionCodes.create).not.toHaveBeenCalled();
+});
 test("one paid $20 top-up uses the entire offer and a smaller top-up does not", async () => {
   const { promotionId, buy, pro, paid, sessions, stripe, customerId } =
-    holidayBilling();
+    await holidayBilling();
   await accept(buy(19_000), [200]);
   expect(stripe.promotionCodes.create).not.toHaveBeenCalled();
   await accept(buy(), [200]);
@@ -2023,7 +2039,8 @@ test("one paid $20 top-up uses the entire offer and a smaller top-up does not", 
   expect(stripe.promotionCodes.create).toHaveBeenCalledTimes(1);
 });
 test("a paid Pro subscription consumes the same account offer and discounts only the plan", async () => {
-  const { buy, pro, paid, sessions, stripe, customerId } = holidayBilling();
+  const { buy, pro, paid, sessions, stripe, customerId } =
+    await holidayBilling();
   await accept(pro(), [200]);
   expect(stripe.promotionCodes.create).toHaveBeenCalledWith(
     expect.objectContaining({
@@ -2040,7 +2057,7 @@ test("a paid Pro subscription consumes the same account offer and discounts only
   expect(sessions[1]?.params).not.toHaveProperty("discounts");
 });
 test("changing category reuses the same promotion after retiring an unpaid checkout", async () => {
-  const { promotionId, buy, pro, sessions, stripe } = holidayBilling();
+  const { promotionId, buy, pro, sessions, stripe } = await holidayBilling();
   await accept(buy(), [200]);
   await accept(pro(), [200]);
   expect(stripe.promotionCodes.create).toHaveBeenCalledTimes(1);
@@ -2050,7 +2067,7 @@ test("changing category reuses the same promotion after retiring an unpaid check
   });
 });
 test("simultaneous top-up and Pro requests leave at most one open discounted checkout", async () => {
-  const { buy, pro, sessions } = holidayBilling();
+  const { buy, pro, sessions } = await holidayBilling();
   const results = await Promise.all([buy(), pro()]);
   expect(
     results.some((r) => {
@@ -2067,7 +2084,7 @@ test("simultaneous top-up and Pro requests leave at most one open discounted che
 });
 
 test("a pending payment blocks a second discounted session until settlement", async () => {
-  const { pro, buy, paid, settling, sessions, stripe } = holidayBilling();
+  const { pro, buy, paid, settling, sessions, stripe } = await holidayBilling();
   await accept(pro(), [200]);
   const sessionId = sessions[0]?.id ?? "";
   settling.add(sessionId);
@@ -2078,7 +2095,7 @@ test("a pending payment blocks a second discounted session until settlement", as
   expect(sessions[1]?.params).not.toHaveProperty("discounts");
 });
 test("switching from an unpaid Pro order to credits retires the Pro checkout", async () => {
-  const { promotionId, pro, buy, sessions } = holidayBilling();
+  const { promotionId, pro, buy, sessions } = await holidayBilling();
   await accept(pro(), [200]);
   await accept(buy(), [200]);
   expect(sessions[0]?.status).toBe("expired");
@@ -2087,7 +2104,7 @@ test("switching from an unpaid Pro order to credits retires the Pro checkout", a
   });
 });
 test("discounted checkout is available through January 10 Pacific time only", async () => {
-  const { promotionId, buy, sessions, stripe } = holidayBilling();
+  const { promotionId, buy, sessions, stripe } = await holidayBilling();
   mockNow(new Date("2026-12-25T07:59:59Z"));
   await accept(buy(), [200]);
   expect(stripe.promotionCodes.create).not.toHaveBeenCalled();
@@ -2103,7 +2120,7 @@ test("discounted checkout is available through January 10 Pacific time only", as
 });
 
 test("a verified failed delayed payment releases only the matching reservation", async () => {
-  const { buy, sessions, settling } = holidayBilling();
+  const { buy, sessions, settling } = await holidayBilling();
   const activity = setupApp({ context, routes: christmasRoutes })(
     christmasContract,
   );
@@ -2136,17 +2153,22 @@ test("a verified failed delayed payment releases only the matching reservation",
 });
 
 test("keeps an unused promotion in the issuing workspace and blocks duplicate issuance by another admin", async () => {
-  const { buy, admin, stripe } = holidayBilling();
+  const { buy, admin, stripe } = await holidayBilling();
   const activity = setupApp({ context, routes: christmasRoutes })(
     christmasContract,
   );
   await accept(buy(), [200]);
-  const session = createRouteMocks(context).clerk;
   for (const [userId, orgId] of [
     [admin.userId, "org_" + randomUUID()],
     ["user_" + randomUUID(), admin.orgId],
   ] as const) {
-    session.session(userId, orgId);
+    await updateFeatureSwitchesForUser(
+      context,
+      { userId, orgId },
+      {
+        [FeatureSwitchKey.Christmas2026]: true,
+      },
+    );
     if (orgId !== admin.orgId) {
       const id = "cus_" + randomUUID().slice(0, 8);
       stripe.customers.create.mockResolvedValue({ id });
@@ -2165,7 +2187,8 @@ test("keeps an unused promotion in the issuing workspace and blocks duplicate is
 });
 
 test("recovers the same customer promotion after a partial Stripe response", async () => {
-  const { buy, stripe, customerId, promotionId, sessions } = holidayBilling();
+  const { buy, stripe, customerId, promotionId, sessions } =
+    await holidayBilling();
   stripe.promotionCodes.create.mockResolvedValueOnce({
     id: promotionId,
     customer: null,

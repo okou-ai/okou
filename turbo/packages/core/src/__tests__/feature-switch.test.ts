@@ -46,6 +46,7 @@ describe("isFeatureEnabled", () => {
   });
 
   it.each([
+    [FeatureSwitchKey.Christmas2026, "christmas2026"],
     [FeatureSwitchKey.OkouChromeExtension, "okouChromeExtension"],
     [FeatureSwitchKey.IosComposerComputers, "iosComposerComputers"],
   ] as const)("requires opt-in for %s even for staff", (key, name) => {

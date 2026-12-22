@@ -1,5 +1,6 @@
 import { christmasContract as api } from "@okouai/api-contracts/contracts/christmas";
 import { command } from "ccstate";
+import { christmasEnabled$ } from "../services/christmas-campaign.service";
 import { conflict } from "../../lib/error";
 import { organizationAuthContext$ } from "../auth/auth-context";
 import { authRoute } from "../auth/auth-route";
@@ -15,10 +16,17 @@ import {
 
 const status$ = command(async ({ get, set }, signal: AbortSignal) => {
   set(setResHeader$, "Cache-Control", "private, no-store");
-  const body = await readChristmas(
-    set(writeDb$),
-    get(organizationAuthContext$),
-  );
+  const enabled = await get(christmasEnabled$);
+  signal.throwIfAborted();
+  const body = enabled
+    ? await readChristmas(set(writeDb$), get(organizationAuthContext$))
+    : {
+        active: false,
+        bonus: false,
+        offer: "closed" as const,
+        completed: [],
+        claims: [],
+      };
   signal.throwIfAborted();
   return { status: 200 as const, body };
 });
@@ -29,12 +37,15 @@ const reserve$ = command(async ({ get, set }, signal: AbortSignal) => {
   if (!body.ok) {
     return body.response;
   }
+  const enabled = await get(christmasEnabled$);
   signal.throwIfAborted();
-  const reserved = await reserveChristmas(
-    set(writeDb$),
-    get(organizationAuthContext$),
-    body.data,
-  );
+  const reserved =
+    enabled &&
+    (await reserveChristmas(
+      set(writeDb$),
+      get(organizationAuthContext$),
+      body.data,
+    ));
   signal.throwIfAborted();
   return reserved
     ? { status: 200 as const, body: { reserved } }
@@ -47,12 +58,16 @@ const claim$ = command(async ({ get, set }, signal: AbortSignal) => {
   if (!body.ok) {
     return body.response;
   }
-  const recorded = await claimChristmas(
-    set(writeDb$),
-    get(organizationAuthContext$),
-    body.data.gift,
-    signal,
-  );
+  const enabled = await get(christmasEnabled$);
+  signal.throwIfAborted();
+  const recorded =
+    enabled &&
+    (await claimChristmas(
+      set(writeDb$),
+      get(organizationAuthContext$),
+      body.data.gift,
+      signal,
+    ));
   signal.throwIfAborted();
   if (!recorded) {
     return conflict("Gift not available");

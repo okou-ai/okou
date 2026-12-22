@@ -490,6 +490,7 @@ runs:
         for key in OKOU_PRICE_PLAN_GRANT_PRO OKOU_PRICE_PLAN_GRANT_TEAM OKOU_PRICE_CREDIT_SINGLE OKOU_REWARD_CATALOG_PRODUCT_ID; do
           add_var "$key" "$key"
         done
+        add_var CHRISTMAS_2026_COUPON_ID CHRISTMAS_2026_COUPON_ID
         add_doppler_config AGENTPHONE_API_KEY
         add_doppler_config AGENTPHONE_API_BASE_URL
         add_doppler_config AGENTPHONE_AGENT_ID

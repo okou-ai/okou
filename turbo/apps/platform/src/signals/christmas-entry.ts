@@ -1,3 +1,6 @@
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
+import { featureSwitches$ } from "./external/feature-switch.ts";
+import { ROUTES } from "./route-paths.ts";
 import { localStorageSignals } from "./external/local-storage.ts";
 import { playTreeIntro } from "../lib/christmas-intro.ts";
 import { command, computed, state } from "ccstate";
@@ -10,28 +13,24 @@ const start = Date.parse("2026-12-19T00:00:00-08:00");
 const end = Date.parse("2027-01-11T00:00:00-08:00");
 const active$ = state(false);
 
-// The tree page is owned by the App. Until it is configured the entry is off.
-function treePath(): string | null {
-  const path: unknown = import.meta.env.VITE_CHRISTMAS_TREE_PATH;
-  if (path !== "/holiday/tree") {
-    return null;
-  }
-  return path;
-}
+export const christmasEnabled$ = computed(async (get) => {
+  const features = await get(featureSwitches$);
+  return features[FeatureSwitchKey.Christmas2026];
+});
 
-export const christmasTreeHref$ = computed((get) => {
+export const christmasTreeHref$ = computed(async (get) => {
   if (!get(active$)) {
     return null;
   }
   const route = get(activeRoute$);
-  return route === "home" || route === "chat" ? treePath() : null;
+  if (route !== "home" && route !== "chat") {
+    return null;
+  }
+  return (await get(christmasEnabled$)) ? ROUTES.christmas : null;
 });
 
 export const mountChristmasEntry$ = onRef(
   command(({ set }, element: HTMLElement, signal: AbortSignal) => {
-    if (!treePath()) {
-      return;
-    }
     function refresh() {
       const time = now();
       set(active$, time >= start && time < end);

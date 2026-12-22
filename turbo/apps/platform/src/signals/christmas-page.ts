@@ -57,9 +57,6 @@ const refresh$ = command(({ get, set }) => {
   set(status$, set(loadProgress$, get(pageSignal$)));
 });
 export const watchChristmas$ = command(({ set }, signal: AbortSignal) => {
-  if (import.meta.env.VITE_CHRISTMAS_TREE_PATH !== "/holiday/tree") {
-    return;
-  }
   const reload = () => {
     set(status$, set(loadProgress$, signal));
   };
