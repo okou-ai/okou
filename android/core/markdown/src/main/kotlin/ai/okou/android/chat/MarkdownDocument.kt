@@ -528,8 +528,8 @@ fun parseSearchMarkdown(source: String): Node =
 fun workspaceSearchMarkdownExcerpt(
     source: String,
     ranges: List<IntRange>,
+    document: Node = parseSearchMarkdown(source),
 ): SearchMessageExcerpt {
-    val document = parseSearchMarkdown(source)
     val orderedRanges = ranges.sortedBy { it.last }
     val first = orderedRanges.firstOrNull()
     val initial = first?.let { document.searchExcerptAt(source, orderedRanges, it) }
@@ -623,7 +623,7 @@ private fun Node.matchedReadingBlock(path: String, range: IntRange): Pair<String
 }
 
 // Only direct children of the reply count toward an Options receipt's occurrence index.
-private fun FencedCodeBlock.isOptionsFence() = parent is Document && info?.trim() == "okou-options"
+fun FencedCodeBlock.isOptionsFence() = parent is Document && info?.trim() == "okou-options"
 
 fun markdownBlocks(
     source: String,

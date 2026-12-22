@@ -81,7 +81,7 @@ private fun String.recapLabel(limit: Int = 120): String? =
     trim(Char::isWebWhitespace).takeIf { it.isNotEmpty() && it.hasAtMostCodePoints(limit) }
 
 // Mirror api-contracts/validators/workflow-recap.ts without rendering the diagram source.
-internal fun readWorkflowRecap(content: String): HistoryWorkflowRecap? {
+fun readWorkflowRecap(content: String): HistoryWorkflowRecap? {
     if (!content.startsWith(Opening) || content.length > 24000) return null
     val text = content.trimEnd(Char::isWebWhitespace)
     if (text.length <= Opening.length + Closing.length || !text.endsWith(Closing)) return null
