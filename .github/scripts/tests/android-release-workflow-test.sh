@@ -130,15 +130,13 @@ smoke_opts = smoke['env']['GRADLE_OPTS'].replace(
 ci_gradle_opts = shlex.split(android_workflow['env']['GRADLE_OPTS'])
 assert '-Dorg.gradle.parallel=true' in ci_gradle_opts
 assert '-Dorg.gradle.workers.max=4' in ci_gradle_opts
-release_gradle_opts = [
-    '-Dorg.gradle.workers.max=2' if opt == '-Dorg.gradle.workers.max=4' else opt
-    for opt in ci_gradle_opts
-]
-assert shlex.split(publisher['env']['GRADLE_OPTS']) == release_gradle_opts
+assert shlex.split(publisher['env']['GRADLE_OPTS']) == ci_gradle_opts
 assert shlex.split(smoke_opts) == [
-    *release_gradle_opts,
+    *ci_gradle_opts,
     '-Dorg.gradle.project.android.experimental.r8.enableR8ConfigurationAnalyzer=false',
 ]
+app_build_gradle = (root / 'android/app/build.gradle.kts').read_text().splitlines()
+assert 'checkReleaseBuilds = false' in (line.strip() for line in app_build_gradle)
 capture_workflow = json.loads(subprocess.check_output(
     ['yq', '-o=json', '.', str(root / '.github/workflows/android-capture.yml')], text=True))
 capture_job = capture_workflow['jobs']['capture']
@@ -149,7 +147,7 @@ manual_workflow = json.loads(subprocess.check_output(
     ['yq', '-o=json', '.', str(root / '.github/workflows/android-release-apk.yml')], text=True))
 manual_job = manual_workflow['jobs']['build-release-apk']
 manual_build = next(s for s in manual_job['steps'] if 'SENTRY_DSN_ANDROID' in s.get('env', {}))
-assert shlex.split(manual_build['env']['GRADLE_OPTS']) == release_gradle_opts
+assert shlex.split(manual_build['env']['GRADLE_OPTS']) == ci_gradle_opts
 local_gradle_props = (root / 'android/gradle.properties').read_text().splitlines()
 assert 'org.gradle.parallel=false' in local_gradle_props
 assert 'org.gradle.workers.max=2' in local_gradle_props

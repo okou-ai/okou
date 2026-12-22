@@ -14,8 +14,7 @@ permissions:
 env:
   npm_config_audit: false
   OKOU_ANDROID_CI_BUILD_CACHE: "true"
-  # Match the hosted Android publishing build's Gradle heap with 4 CI workers
-  # (release-smoke overrides workers.max to 2 to avoid oversubscribing R8).
+  # Match the hosted Android publishing build's Gradle heap and 4 CI workers.
   GRADLE_OPTS: >-
     -Dorg.gradle.jvmargs='-Xmx6g -Dfile.encoding=UTF-8'
     -Dorg.gradle.parallel=true
@@ -518,12 +517,10 @@ jobs:
           ORG_GRADLE_PROJECT_okouNodeJniDir: ${{ runner.temp }}/node-jni
           OKOU_AVD_ROOT: ${{ runner.temp }}/okou-release
           SENTRY_DSN_ANDROID: ${{ vars.SENTRY_DSN_ANDROID }}
-          # Match the hosted publishing build: cap Gradle at 2 workers so parallel lintVital
-          # tasks do not oversubscribe multi-threaded R8 on 4-vCPU runners.
+          # Match the hosted publishing build's 4 CI workers; checkReleaseBuilds = false removes
+          # parallel lintVital contention with multi-threaded R8.
           GRADLE_OPTS: >-
-            -Dorg.gradle.jvmargs='-Xmx6g -Dfile.encoding=UTF-8'
-            -Dorg.gradle.parallel=true
-            -Dorg.gradle.workers.max=2
+            ${{ env.GRADLE_OPTS }}
             -Dorg.gradle.project.android.experimental.r8.enableR8ConfigurationAnalyzer=false
         run: exec bash android/scripts/test-release.sh --install-emulator
       - name: Verify the Release artifact pair exists
