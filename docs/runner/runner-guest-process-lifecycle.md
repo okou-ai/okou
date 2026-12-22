@@ -259,7 +259,10 @@ Codex sends parallel GETs to `/backend-api/wham/usage` and
 five-second deadline. The host reports the responses independently. The
 API uses the first for quota and reset credit count and the second for the
 earliest future expiry among available credits. A missing detail response
-does not prevent an update to the count.
+does not prevent an update to the count. Spending a reset credit clears
+the stored measurements before and after the request, even if the outcome
+is unknown. The account keeps its five-minute interval and any active
+provider cooldown across both updates.
 The whole read has an eight-second deadline, including both Antigravity
 requests. All reads run in process. Failures leave the control heartbeat
 result unchanged. Dropping the loop cancels the task.

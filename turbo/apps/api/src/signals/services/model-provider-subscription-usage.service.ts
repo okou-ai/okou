@@ -1,7 +1,7 @@
 import { command } from "ccstate";
 import type { ModelProviderListResponse } from "@okouai/api-contracts/contracts/model-providers";
 import { modelProviderAccounts } from "@okouai/db/schema/model-provider-account";
-import { and, eq, isNull } from "drizzle-orm";
+import { and, eq, isNull, sql } from "drizzle-orm";
 
 import { notFound } from "../../lib/error";
 import { now, nowDate } from "../../lib/time";
@@ -119,7 +119,12 @@ export const consumePersonalCodexRateLimitResetCredit$ = command(
         .set({
           subscriptionResetPeriod: null,
           subscriptionNextResetAt: null,
-          subscriptionUsageCache: null,
+          // Retain automatic read limits from the current row across both updates.
+          subscriptionUsageCache: sql`(
+            SELECT jsonb_object_agg(key, value)
+            FROM jsonb_each(${modelProviderAccounts.subscriptionUsageCache})
+            WHERE key IN ('lastUsageRequestAtMs', 'usageRetryAfterMs', 'usageAuthRejected')
+          )`,
           subscriptionUsageCachedAt: null,
           updatedAt: nowDate(),
         })

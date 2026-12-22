@@ -740,18 +740,19 @@ describe("Passive MITM subscription usage webhook (Codex)", () => {
   });
 
   it.each(["account", "provider"])(
-    "invalidates the snapshot after an ambiguous %s reset",
+    "invalidates usage but keeps the shared request interval after an ambiguous %s reset",
     async (route) => {
+      const start = Date.UTC(2030, 6, 9);
+      mockNow(start);
       const { actor, tokens } = await setupSubscriptionRunEnvironment();
       const { providerId: accountId } = await createCodexAccount(
         actor,
         "ws-consume",
       );
-      const { execution } = await launchCodexRun(
-        actor,
-        tokens,
-        "Publish before reset",
-      );
+      const run = await launchCodexRun(actor, tokens, "Publish before reset");
+      const grant = { ok: true, fetchSubscriptionUsage: true };
+      await expect(heartbeat(run)).resolves.toStrictEqual(grant);
+      const { execution } = run;
       const expiry = new Date(now() + 3_600_000).toISOString();
       await publishUsage(execution.firewallToken, {
         accountId,
@@ -765,6 +766,7 @@ describe("Passive MITM subscription usage webhook (Codex)", () => {
         subscriptionResetCredits: 2,
         subscriptionResetCreditsNextExpiresAt: expiry,
       });
+      mockNow(start + 60_000);
       server.use(
         http.post(DIRECT_CONSUME_URL, () => {
           return new HttpResponse(null, { status: 503 });
@@ -794,8 +796,69 @@ describe("Passive MITM subscription usage webhook (Codex)", () => {
         subscriptionNextResetAt: null,
       });
       expect(invalidated?.subscriptionResetCredits).toBeUndefined();
+
+      const other = await launchCodexRun(actor, tokens, "Run after reset");
+      mockNow(start + FIVE_MINUTES_MS - 1);
+      await expect(heartbeat(other)).resolves.toStrictEqual({ ok: true });
+      mockNow(start + FIVE_MINUTES_MS);
+      await expect(heartbeat(other)).resolves.toStrictEqual(grant);
     },
   );
+
+  it("honors Retry-After for automatic reads after a successful Codex reset", async () => {
+    const start = Date.UTC(2030, 6, 10);
+    mockNow(start);
+    const { actor, tokens } = await setupSubscriptionRunEnvironment();
+    const { providerId: accountId } = await createCodexAccount(
+      actor,
+      "ws-limited-reset",
+    );
+    const run = await launchCodexRun(actor, tokens, "Limited credit details");
+    const token = run.execution.firewallToken;
+    await publishUsage(token, {
+      accountId,
+      endpoint: "codex_usage",
+      observedAtMs: start,
+      httpStatus: 200,
+      responseBody: makeChatgptUsageJson({ baseMs: start, fiveHourUsed: 100 }),
+    });
+    await publishUsage(
+      token,
+      {
+        accountId,
+        endpoint: "codex_reset_credits",
+        observedAtMs: start,
+        httpStatus: 429,
+      },
+      "1800",
+    );
+    mockNow(start + 60_000);
+    server.use(
+      http.post(DIRECT_CONSUME_URL, () => {
+        return HttpResponse.json({ code: "reset" });
+      }),
+    );
+    mocks.clerk.session(actor.userId, actor.orgId, "org:admin");
+    await accept(
+      app()(personalModelProviderAccountsByIdContract).resetSubscriptionUsage({
+        headers: userHeaders,
+        params: { id: accountId },
+        body: { idempotencyKey: randomUUID() },
+      }),
+      [200],
+    );
+    await expect(listSubscription(actor, accountId)).resolves.toMatchObject({
+      subscriptionUsage: null,
+      subscriptionUsageCachedAt: null,
+    });
+    mockNow(start + 30 * 60_000 - 1);
+    await expect(heartbeat(run)).resolves.toStrictEqual({ ok: true });
+    mockNow(start + 30 * 60_000);
+    await expect(heartbeat(run)).resolves.toStrictEqual({
+      ok: true,
+      fetchSubscriptionUsage: true,
+    });
+  });
 
   it("hands a host-observed 401 to scheduled token rotation and clears the cooldown only after recovery", async () => {
     mockEnv("CRON_SECRET", "codex-cron-secret");
