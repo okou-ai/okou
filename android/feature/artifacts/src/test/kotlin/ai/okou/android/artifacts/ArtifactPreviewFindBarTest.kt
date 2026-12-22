@@ -98,11 +98,7 @@ class ArtifactPreviewFindBarTest {
             CompositionLocalProvider(*locals.toTypedArray()) {
                 OkouTheme(dark = dark) {
                     controller = rememberPreviewFindController(pageKey = pageKey)
-                    val columnModifier =
-                        Modifier.fillMaxSize().then(modifier).let {
-                            if (scrollable) it.verticalScroll(rememberScrollState()) else it
-                        }
-                    Column(columnModifier) {
+                    Column(Modifier.fillMaxSize().then(modifier)) {
                         PreviewFindToolbarHost(
                             find = controller,
                             wide = false,
@@ -110,7 +106,13 @@ class ArtifactPreviewFindBarTest {
                             wideDetailInset = true,
                             toolbar = toolbar,
                         )
-                        body(controller)
+                        if (scrollable) {
+                            Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
+                                body(controller)
+                            }
+                        } else {
+                            body(controller)
+                        }
                     }
                 }
             }
@@ -271,7 +273,8 @@ class ArtifactPreviewFindBarTest {
     }
 
     @Test
-    fun singleRowAt412dp100PercentAndPrevNextNavigationControls() {
+    @Config(qualifiers = "en-rUS-w480dp-h892dp-mdpi")
+    fun singleRowAt480dp100PercentAndPrevNextNavigationControls() {
         val controller =
             renderTextFindPreview(
                 pageKey = "plain-1",
@@ -724,7 +727,32 @@ class ArtifactPreviewFindBarTest {
         val inputWidth =
             compose.onNodeWithTag("artifact_find_input").getUnclippedBoundsInRoot().width
         assertTrue("Expected search pill >= 136dp, got $inputWidth", inputWidth >= 136.dp)
-        assertFalse(textLayoutOf(compose.onNodeWithTag("artifact_find_count")).didOverflowWidth)
+        val countLayout = textLayoutOf(compose.onNodeWithTag("artifact_find_count"))
+        assertFalse(countLayout.isLineEllipsized(0) || countLayout.didOverflowHeight)
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w412dp-h892dp-mdpi")
+    fun narrow412dpReflowsProactivelyForFullCappedCounterBeforeTyping() {
+        val repeated = "needle ".repeat(1_010)
+        val controller = renderTextFindPreview(pageKey = "narrow-412-cap", text = repeated)
+
+        // At 412dp, "99 / 999" and "Searching…" would fit single-row, but reserving
+        // "1,000 / 1,000+" leaves less than 136dp for the pill and reflows proactively.
+        openFindAndType(controller, barTag = "artifact_find_bar_two_row")
+        compose.onNodeWithTag("artifact_find_input").performTextInput("needle")
+        awaitText("1 / 1,000+")
+        compose.onNodeWithTag("artifact_find_prev").performClick()
+        awaitText("1,000 / 1,000+")
+
+        val countLayout = textLayoutOf(compose.onNodeWithTag("artifact_find_count"))
+        assertFalse(countLayout.isLineEllipsized(0) || countLayout.didOverflowHeight)
+        listOf(
+                compose.onNodeWithContentDescription("Close find"),
+                compose.onNodeWithTag("artifact_find_prev"),
+                compose.onNodeWithTag("artifact_find_next"),
+            )
+            .forEach { it.assertTouchWidthIsEqualTo(48.dp).assertTouchHeightIsEqualTo(48.dp) }
     }
 
     @Test
@@ -744,7 +772,8 @@ class ArtifactPreviewFindBarTest {
         compose.runOnIdle { controller.updateStatus(PreviewFindStatus.Searching) }
         val searchingLabel = compose.activity.getString(R.string.artifact_find_searching)
         awaitText(searchingLabel)
-        assertFalse(textLayoutOf(compose.onNodeWithTag("artifact_find_count")).didOverflowWidth)
+        val searchingLayout = textLayoutOf(compose.onNodeWithTag("artifact_find_count"))
+        assertFalse(searchingLayout.isLineEllipsized(0) || searchingLayout.didOverflowHeight)
 
         val numberFormat = NumberFormat.getIntegerInstance(Locale.FRANCE)
         val maxFormatted = numberFormat.format(MAX_PREVIEW_TEXT_MATCHES)
@@ -764,7 +793,8 @@ class ArtifactPreviewFindBarTest {
             )
         }
         awaitText(cappedMax)
-        assertFalse(textLayoutOf(compose.onNodeWithTag("artifact_find_count")).didOverflowWidth)
+        val cappedLayout = textLayoutOf(compose.onNodeWithTag("artifact_find_count"))
+        assertFalse(cappedLayout.isLineEllipsized(0) || cappedLayout.didOverflowHeight)
 
         val closeLabel = compose.activity.getString(R.string.artifact_find_close)
         listOf(

@@ -589,6 +589,7 @@ internal fun rememberSingleTextFind(
         }
         val found =
             withContext(Dispatchers.Default) { findTextMatchesSuspend(searchText, findQuery) }
+        if (!activeFind.isOpen || activeFind.debouncedQuery != findQuery) return@LaunchedEffect
         findState = SingleTextFindState(searchText, findQuery, found)
         val activeIdx =
             if (found.ranges.isEmpty()) 0
