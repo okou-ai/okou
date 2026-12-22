@@ -153,7 +153,15 @@ workspace's protected actions, settings and realtime attachment. Ordinary prefer
 failures leave the authorized list visible and retry initialization in the same
 workspace. A change of identity, access loss or required update retires the owner.
 
-After the user confirms sign-out, the waiting screen hides workspace content
+Settings opens Clerk's native `UserProfileView` for profile and security
+changes. Its built-in sign-out goes directly to Clerk. The app observes
+session loss or replacement through the same authentication state as other
+provider changes. This retires the workspace and clears isolated Web data.
+Push and notification owners reconcile local bindings and tray entries with
+the current session. Only Okou's own sign-out action can attempt authenticated
+push unregistration before Clerk revokes the session.
+
+After the user confirms Okou's sign-out, the waiting screen hides workspace content
 during the Clerk request. A rejected request with the same authorization restores
 the originating page and shows localized feedback. Losing access retires the
 workspace immediately while the sign-out continues for the same Clerk session.

@@ -84,7 +84,7 @@ verify authorization outcomes against the original attempt on return.
 ### Authenticated first-party in-app WebView
 
 First-party Okou web destinations that rely on the signed-in Okou session (such
-as Cloud Browser sessions, Web account, billing, or computer management pages,
+as Cloud Browser sessions, billing pages, computer management pages,
 and shared conversation pages) open in a transient full-screen authenticated
 in-app web view above the workspace whenever the device's system WebView
 supports isolated profiles; otherwise they fall back directly to

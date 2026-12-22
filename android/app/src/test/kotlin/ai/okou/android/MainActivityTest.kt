@@ -43,16 +43,14 @@ class MainActivityTest {
         val auth = app.authentication as TestAuthentication
         compose.runOnIdle { auth.account.value = NativeAccount("other-user", "other@okou.test") }
         compose.openChatListSettings()
-        compose.onNodeWithText("Account and security").performScrollTo().performClick()
+        compose.onNodeWithText("Account and security").performScrollTo()
         compose.onNodeWithText("other@okou.test").assertDoesNotExist()
-        compose.onNodeWithText("Email").assertDoesNotExist()
         val email = "account@example.com"
         compose.runOnIdle { auth.account.value = NativeAccount("user-a", email) }
-        compose.onNodeWithText("Email").assertIsDisplayed()
         assertEquals(
             1,
             compose
-                .onNodeWithText(email)
+                .onNodeWithText(email, useUnmergedTree = true)
                 .performScrollTo()
                 .assertIsDisplayed()
                 .textLayoutResult()
@@ -64,14 +62,13 @@ class MainActivityTest {
         compose.onNodeWithText("Sign out?").assertIsDisplayed()
         compose.onNodeWithText("Cancel").performClick()
         signOut.assertIsFocused()
-        compose.onNodeWithContentDescription("Back").performClick()
         compose.onNodeWithText("Display mode").assertExists()
         compose.runOnIdle { assertTrue(auth.state.value.session?.active == true) }
     }
 
     @Test
     @Config(qualifiers = "en-rUS-w411dp-h731dp-notnight")
-    fun signOutWaitHidesWorkspaceAndFailureRestoresAccountAfterRecreation() {
+    fun signOutWaitHidesWorkspaceAndFailureRestoresSettingsAfterRecreation() {
         val app = compose.activity.application as TestOkouApplication
         val auth = app.authentication as TestAuthentication
         val response = CompletableDeferred<Unit>()
@@ -87,7 +84,6 @@ class MainActivityTest {
                 }
             }
             compose.openChatListSettings()
-            compose.onNodeWithText("Account and security").performScrollTo().performClick()
             compose.onNodeWithText("Sign out").performScrollTo().performClick()
             compose.onNode(hasText("Sign out") and hasAnyAncestor(isDialog())).performClick()
             compose.onNodeWithText(signingOut).assertIsDisplayed()
@@ -98,11 +94,10 @@ class MainActivityTest {
 
             response.complete(Unit)
             compose.waitUntilExactlyOneExists(hasText(failed), 5_000)
-            compose.onNodeWithText("Account and security").assertIsDisplayed()
+            compose.onNodeWithText(failed).performScrollTo().assertIsDisplayed()
+            compose.onNodeWithText("Account and security").performScrollTo().assertIsDisplayed()
             compose.onNodeWithText(email).assertIsDisplayed()
-            compose.onNodeWithText(failed).assertIsDisplayed()
             compose.onNodeWithText("Sign out?").assertDoesNotExist()
-            compose.onNodeWithContentDescription("Back").performClick()
             compose.onNodeWithText("Display mode").assertExists()
         } finally {
             response.complete(Unit)

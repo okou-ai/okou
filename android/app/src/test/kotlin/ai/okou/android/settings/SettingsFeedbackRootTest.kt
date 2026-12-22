@@ -7,6 +7,13 @@ import ai.okou.android.state.SettingsDestination
 import android.content.Intent
 import android.os.Looper
 import androidx.browser.customtabs.CustomTabsIntent
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.Button
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
@@ -16,7 +23,6 @@ import androidx.test.core.app.ApplicationProvider
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
-import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.mockwebserver.MockResponse
 import org.junit.*
 import org.junit.Assert.*
@@ -30,6 +36,12 @@ class SettingsFeedbackApplication : TestOkouApplication() {
     internal val settings = SettingsApiFixture(transport)
     internal val failAccounts = AtomicBoolean(false)
     internal val fixtureReady = CountDownLatch(1)
+
+    override val accountProfile: @Composable (onDismiss: () -> Unit) -> Unit = { onDismiss ->
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
+            Button(onClick = onDismiss) { Text("Close profile") }
+        }
+    }
 
     override fun onCreate() {
         // MainActivity can warm default history and read settings before the test method runs.
@@ -150,7 +162,7 @@ class SettingsFeedbackRootTest {
             compose.mainClock.autoAdvance = false
             row.performKeyInput { pressKey(Key.Enter) }
             compose.mainClock.advanceTimeBy(128)
-            text("Manage account on Web").assertExists()
+            text("Close profile").assertExists()
             pressBack()
             compose.mainClock.autoAdvance = true
             row.assertIsFocused()
@@ -172,20 +184,37 @@ class SettingsFeedbackRootTest {
     }
 
     @Test
-    fun accountSecurityUsesCustomTabsAndShowsBrowserFailureOnItsPage() {
+    @Config(qualifiers = "en-rUS-w640dp-h360dp-land")
+    fun shortWindowCanReachProfileActionsAndDismissBackToSettings() {
         openSettings()
         openSection("Account and security")
-        val action = "Manage account on Web"
-        await(action)
-        val url =
-            BuildConfig.WEB_ORIGIN.toHttpUrl()
-                .newBuilder()
-                .addQueryParameter("settings", "preference")
-                .build()
-                .toString()
-        assertCustomTabAndBrowserError(text(action).performScrollTo(), url)
-        clickBack()
-        absent("Couldn’t open a browser.")
+        text("Close profile").performScrollTo().assertIsDisplayed().performClick()
+        text("Account and security").assertIsDisplayed()
+    }
+
+    @Test
+    fun emailHelpOpensTheProfileAndRestoresKeyboardFocusOnDismissal() = compose.withKeyboardInput {
+        app.settings.emailDelivery = "no-email"
+        openSettings()
+        val row = text("Email updates").performScrollTo()
+        row.performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused()
+        row.performKeyInput { pressKey(Key.Enter) }
+        awaitClick("Check your account email")
+        text("Close profile").performScrollTo().performClick()
+        row.assertIsFocused()
+    }
+
+    @Test
+    fun switchingAccountsInTheProfileRetiresThePreviousWorkspace() {
+        openSettings()
+        openSection("Account and security")
+        shown("Close profile")
+        compose.runOnIdle {
+            val auth = app.authentication as TestAuthentication
+            auth.state.value = testAuthenticationState("user-b", "session-b", workspace = null)
+        }
+        awaitShown("Choose your workspace")
+        absent("Close profile", "Account and security")
     }
 
     @Test

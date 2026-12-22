@@ -27,8 +27,6 @@
     <string name="settings_appearance_group">Aspetto</string>
     <string name="settings_region">Area geografica</string>
     <string name="settings_account_security">Account e sicurezza</string>
-    <string name="settings_account_email">Email</string>
-    <string name="settings_account_web">Gestisci account sul Web</string>
     <string name="settings_model_accounts">Account dei modelli</string>
     <string name="settings_accounts_scope">Scegli gli account in abbonamento che usi in «%1$s».</string>
     <string name="settings_accounts_scope_empty">Account di modello in «%1$s»</string>

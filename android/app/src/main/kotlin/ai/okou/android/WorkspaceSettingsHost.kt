@@ -23,14 +23,17 @@ import ai.okou.android.state.SettingsDestination
 import ai.okou.android.state.WorkspaceTarget
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.runtime.Composable
@@ -39,6 +42,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.InputMode
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.Dp
@@ -113,6 +117,12 @@ internal fun WorkspaceSettingsScreenHost(
         ) -> Unit,
 ) {
     val onBack = { state.actions.back(backStep) }
+    if (destination == SettingsDestination.Account) {
+        AccountProfilePage {
+            if (state.navigation.settings == destination) onBack()
+        }
+        return
+    }
     val visit = retainLivePageContent(state.licensesVisit != null, state.licensesVisit)
     val selectedLicense = visit?.detail
     val scroll =
@@ -161,6 +171,19 @@ internal fun WorkspaceSettingsScreenHost(
                         state.actions::openUsageChat,
                     )
                 }
+        }
+    }
+}
+
+@Composable
+private fun AccountProfilePage(onDismiss: () -> Unit) {
+    val app = LocalContext.current.applicationContext as OkouApplication
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        // Clerk 1.5's profile root does not scroll. Allow room for its avatar, actions and
+        // scaled labels while keeping a finite viewport for the SDK's scrollable subpages.
+        val minimum = 440.dp + 200.dp * LocalDensity.current.fontScale
+        Box(Modifier.verticalScroll(rememberScrollState()).height(maxOf(maxHeight, minimum))) {
+            app.accountProfile(onDismiss)
         }
     }
 }

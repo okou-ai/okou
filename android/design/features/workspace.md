@@ -106,15 +106,22 @@ initiating controls to idle without stalling. Revocation stays available.
 
 ## Sign out and reauthenticate
 
-Confirm sign-out from Settings or workspace entry using the
+Confirm `Sign out` from the Settings overview or workspace entry using the
 [shared confirmation dialog](../shared/components.md#menus-panels-and-confirmation-dialogs).
 Cancel restores focus to the trigger. Confirming shows progress in the entry
 layout, blocks duplicates, and returns to sign-in once confirmed while keeping
 local drafts scoped to the original account. Failure returns to the initiating
 page with inline error feedback.
 
+Inside the [native account profile](settings.md#account-and-security), Clerk
+handles its own sign-out, account switching and deletion prompts. When the
+active session ends or changes, close the previous profile and workspace and
+show sign-in or the new account's workspace flow.
+
 ## Verification
 
+- Verify cancellation and failure recovery for the Settings sign-out action
+  and removal of the old workspace when the provider changes the session.
 - Verify first sign-in auto-creation (including concurrent race convergence),
   invitation-first picker routing, empty-access recovery, and ongoing backoff
   on membership failures.

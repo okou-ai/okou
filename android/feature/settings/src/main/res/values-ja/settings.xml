@@ -27,8 +27,6 @@
     <string name="settings_appearance_group">外観</string>
     <string name="settings_region">地域</string>
     <string name="settings_account_security">アカウントとセキュリティ</string>
-    <string name="settings_account_email">メールアドレス</string>
-    <string name="settings_account_web">Web でアカウントを管理</string>
     <string name="settings_model_accounts">モデルアカウント</string>
     <string name="settings_accounts_scope">「%1$s」で使用するサブスクリプションアカウントを選択します。</string>
     <string name="settings_accounts_scope_empty">「%1$s」のモデルアカウント</string>

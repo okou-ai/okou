@@ -1,6 +1,5 @@
 package ai.okou.android.auth
 
-import ai.okou.android.BuildConfig
 import ai.okou.android.ContentReadFailure
 import ai.okou.android.EntryBrand
 import ai.okou.android.EntryContentGutter
@@ -66,7 +65,6 @@ import ai.okou.android.settings.WorkspaceSettingsDataPage
 import ai.okou.android.settings.WorkspaceSettingsFeedback
 import ai.okou.android.settings.WorkspaceSettingsProgress
 import ai.okou.android.settings.WorkspaceSettingsVisibility
-import ai.okou.android.settings.settingsWebClick
 import ai.okou.android.share.IncomingShare
 import ai.okou.android.showFeedbackFailure
 import ai.okou.android.state.SettingsDestination
@@ -137,6 +135,7 @@ import com.clerk.api.ui.ClerkColors
 import com.clerk.api.ui.ClerkTheme
 import com.clerk.api.ui.ClerkTypography
 import com.clerk.ui.auth.AuthView
+import com.clerk.ui.userprofile.UserProfileView
 import kotlinx.coroutines.launch
 
 @Composable
@@ -527,6 +526,49 @@ internal fun SessionRoot(
 }
 
 @Composable
+internal fun NativeAccountProfile(onDismiss: () -> Unit) {
+    UserProfileView(clerkTheme = okouClerkTheme(), onDismiss = onDismiss)
+}
+
+@Composable
+private fun okouClerkTheme(): ClerkTheme {
+    val colors = MaterialTheme.colorScheme
+    val type = MaterialTheme.typography
+    return ClerkTheme(
+        colors =
+            ClerkColors(
+                primary = colors.primary,
+                primaryForeground = colors.onPrimary,
+                background = colors.background,
+                foreground = colors.onBackground,
+                input = colors.surface,
+                inputForeground = colors.onSurface,
+                muted = colors.surfaceVariant,
+                mutedForeground = colors.onSurfaceVariant,
+                border = colors.outline,
+                ring = colors.onSurface,
+                danger = colors.error,
+                secondaryButtonBackground = colors.surface,
+                secondaryButtonForeground = colors.onSurface,
+            ),
+        typography =
+            ClerkTypography(
+                displaySmall = type.displaySmall,
+                headlineLarge = type.headlineLarge,
+                headlineMedium = type.headlineMedium,
+                headlineSmall = type.headlineSmall,
+                titleMedium = type.titleMedium,
+                titleSmall = type.titleSmall,
+                bodyLarge = type.bodyLarge,
+                bodyMedium = type.bodyMedium,
+                bodySmall = type.bodySmall,
+                labelMedium = type.labelMedium,
+                labelSmall = type.labelSmall,
+            ),
+    )
+}
+
+@Composable
 private fun NativeAuthentication() {
     val windowHeight = currentWindowSizeDp().height
     val compact = isShortWindowHeight(windowHeight)
@@ -537,41 +579,6 @@ private fun NativeAuthentication() {
     val maxHostWidth = EntryContentWidth + EntryContentGutter * 2
     // Resolve the app-owned brand style above Clerk's theme, which has no titleLarge override.
     val brandNameStyle = entryBrandNameStyle(compact)
-    val colors = MaterialTheme.colorScheme
-    val type = MaterialTheme.typography
-    val theme =
-        ClerkTheme(
-            colors =
-                ClerkColors(
-                    primary = colors.primary,
-                    primaryForeground = colors.onPrimary,
-                    background = colors.background,
-                    foreground = colors.onBackground,
-                    input = colors.surface,
-                    inputForeground = colors.onSurface,
-                    muted = colors.surfaceVariant,
-                    mutedForeground = colors.onSurfaceVariant,
-                    border = colors.outline,
-                    ring = colors.onSurface,
-                    danger = colors.error,
-                    secondaryButtonBackground = colors.surface,
-                    secondaryButtonForeground = colors.onSurface,
-                ),
-            typography =
-                ClerkTypography(
-                    displaySmall = type.displaySmall,
-                    headlineLarge = type.headlineLarge,
-                    headlineMedium = type.headlineMedium,
-                    headlineSmall = type.headlineSmall,
-                    titleMedium = type.titleMedium,
-                    titleSmall = type.titleSmall,
-                    bodyLarge = type.bodyLarge,
-                    bodyMedium = type.bodyMedium,
-                    bodySmall = type.bodySmall,
-                    labelMedium = type.labelMedium,
-                    labelSmall = type.labelSmall,
-                ),
-        )
     Box(
         Modifier.fillMaxSize().safeDrawingPadding().padding(top = hostTop),
         contentAlignment = Alignment.TopCenter,
@@ -579,7 +586,7 @@ private fun NativeAuthentication() {
         // AuthView fills its incoming constraints before applying its modifier.
         Box(Modifier.widthIn(max = maxHostWidth).fillMaxSize()) {
             AuthView(
-                clerkTheme = theme,
+                clerkTheme = okouClerkTheme(),
                 logo = {
                     EntryBrand(
                         compact,
@@ -767,8 +774,9 @@ private fun WorkspaceSettingsContent(
         return
     }
     when (destination) {
+        SettingsDestination.Account,
         SettingsDestination.OpenSourceLicenses,
-        SettingsDestination.OpenSourceLicenseDetail -> Unit // The app shell owns the offline pages.
+        SettingsDestination.OpenSourceLicenseDetail -> Unit // The app shell owns these pages.
         SettingsDestination.ModelAccounts,
         SettingsDestination.CreditBalance,
         SettingsDestination.MemberCreditBalances ->
@@ -809,18 +817,6 @@ private fun WorkspaceSettingsContent(
                 )
             }
         }
-        SettingsDestination.Account ->
-            AccountSettings(
-                account,
-                state.entryFailure == SessionEntryFailure.SignOut,
-                settingsWebClick(
-                    BuildConfig.WEB_ORIGIN,
-                    "preference",
-                    snackbar,
-                    title = stringResource(SettingsR.string.settings_account_web),
-                ),
-                signOut,
-            )
         SettingsDestination.DeveloperOptions -> {
             if (showDeveloperOptions) {
                 DeveloperOptionsPage(
@@ -958,6 +954,7 @@ private fun WorkspaceSettingsContent(
                                 stringResource(SettingsR.string.settings_account_security),
                                 leading = { SettingsIcon(R.drawable.ic_verified_user) },
                                 modifier = focusFor(SettingsDestination.Account),
+                                supportingText = account?.email,
                                 onClick = { openPage(SettingsDestination.Account) },
                             )
                             HorizontalDivider()
@@ -971,6 +968,13 @@ private fun WorkspaceSettingsContent(
                                 returnFocus.email = restoreEmailFocus
                                 open(SettingsDestination.Account)
                             }
+                            HorizontalDivider()
+                            if (state.entryFailure == SessionEntryFailure.SignOut) {
+                                SignOutFailure(
+                                    Modifier.padding(start = 16.dp, top = 8.dp, end = 16.dp),
+                                )
+                            }
+                            SignOutSetting(signOut)
                         }
                     }
                 },
@@ -1120,43 +1124,16 @@ private fun InstructionsSetting(
 }
 
 @Composable
-private fun AccountSettings(
-    account: NativeAccount?,
-    signOutFailed: Boolean,
-    openOnWeb: () -> Unit,
-    signOut: () -> Unit,
-) {
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        SettingsGroup {
-            if (account != null) {
-                SettingsRow(
-                    stringResource(SettingsR.string.settings_account_email),
-                    leading = { SettingsIcon(UiR.drawable.okou_ic_mail) },
-                    value = account.email,
-                    valueMaxWidth = 192.dp,
-                )
-                HorizontalDivider()
-            }
-            SettingsRow(
-                stringResource(SettingsR.string.settings_account_web),
-                leading = { SettingsIcon(R.drawable.ic_verified_user) },
-                trailingIcon = UiR.drawable.okou_ic_open_in_new,
-                onClick = openOnWeb,
-            )
-            HorizontalDivider()
-            SettingsTrigger(content = { dismiss -> SignOutConfirmation(dismiss, signOut) }) {
-                modifier,
-                open ->
-                SettingsRow(
-                    stringResource(R.string.auth_sign_out),
-                    leading = { SettingsIcon(R.drawable.ic_logout) },
-                    modifier = modifier,
-                    onClick = open,
-                    showChevron = false,
-                )
-            }
-        }
-        if (signOutFailed) SignOutFailure(Modifier.padding(horizontal = 8.dp))
+private fun SignOutSetting(signOut: () -> Unit) {
+    SettingsTrigger(content = { dismiss -> SignOutConfirmation(dismiss, signOut) }) { modifier, open
+        ->
+        SettingsRow(
+            stringResource(R.string.auth_sign_out),
+            leading = { SettingsIcon(R.drawable.ic_logout) },
+            modifier = modifier,
+            onClick = open,
+            showChevron = false,
+        )
     }
 }
 
