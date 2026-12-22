@@ -181,7 +181,7 @@ function prepareBuiltinConnectorManifest(
   const environmentSecretPlaceholders: Record<string, string> = {};
   const billableFirewalls: string[] = [];
 
-  for (const { metadata, account, baseUrlVars, mcpOnly } of bindingSets) {
+  for (const { metadata, sourceId, baseUrlVars, mcpOnly } of bindingSets) {
     // Identity and environment-only connectors have no firewall target.
     if (!metadata) {
       continue;
@@ -189,7 +189,7 @@ function prepareBuiltinConnectorManifest(
     firewalls.push({
       kind: "builtin",
       name: metadata.connectorSlug,
-      sourceId: account.connectorId,
+      sourceId,
       ...(baseUrlVars === undefined ? {} : { baseUrlVars }),
     });
     if (!mcpOnly) {

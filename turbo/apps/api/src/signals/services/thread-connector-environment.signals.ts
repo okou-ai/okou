@@ -176,7 +176,7 @@ function storedConnectorEnvironmentFromSnapshot(
   const environmentSecretPlaceholders = { ...declaredPlaceholders };
 
   for (const {
-    account,
+    sourceId,
     vars: accountVars,
     secretNames,
     connectorSlug,
@@ -221,7 +221,7 @@ function storedConnectorEnvironmentFromSnapshot(
         secretConnectorMap[envName] = connectorSlug;
         secretConnectorMetadataMap[envName] = {
           sourceType: "connector",
-          sourceId: account.connectorId,
+          sourceId,
         };
       } else if (source.kind === "platform-secret") {
         secretConnectorMap[envName] = connectorSlug;
