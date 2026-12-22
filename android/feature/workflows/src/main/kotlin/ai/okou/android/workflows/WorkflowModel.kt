@@ -639,9 +639,11 @@ class WorkflowModel(
     private fun publishCommands(byId: Map<String, ComposerWorkflow>) {
         // A command response confirms labels for matching IDs without refreshing detail age.
         details.updateValues { id, cached -> cached.withCommand(byId[id]) }
+        ruleStore.updateCommands(byId)
+        publishChat()
         val current = mutable.value
         val detail = current.detail?.let { it.withCommand(byId[it.id]) }
-        val catalog = repository.catalog ?: current.catalog
+        val catalog = repository.catalog
         if (detail != current.detail || catalog != current.catalog) {
             mutable.value = current.copy(detail = detail, catalog = catalog).reconcileEditor()
         }
@@ -654,11 +656,7 @@ class WorkflowModel(
         return WorkflowUseTarget(current.id, current.name)
     }
 
-    private fun publishRules(
-        state: WorkflowState = mutable.value,
-        directoryLoaded: Boolean = state.rules != null,
-        chatReceived: Boolean = false,
-    ) {
+    private fun publishChat(chatReceived: Boolean = false) {
         val current = chat.value
         val threadId = current.threadId
         if (threadId != null && (chatReceived || current.groups != null)) {
@@ -669,6 +667,14 @@ class WorkflowModel(
                     startedAt = current.startedAt.takeUnless { chatReceived },
                 )
         }
+    }
+
+    private fun publishRules(
+        state: WorkflowState = mutable.value,
+        directoryLoaded: Boolean = state.rules != null,
+        chatReceived: Boolean = false,
+    ) {
+        publishChat(chatReceived)
         val detail = state.detail?.let { it.withRules(ruleStore.forWorkflow(it.id)) }
         mutable.value =
             state
@@ -1395,7 +1401,8 @@ class WorkflowModel(
             val access = operations.updateWorkflowAccess(id, request)
             currentCoroutineContext().ensureActive()
             if (!authorized()) return@mutate
-            publishAccess(before, access, ++readSequence)
+            val latest = mutable.value.detail?.takeIf { it.id == id } ?: before
+            publishAccess(latest, access, ++readSequence)
             readsAfterWrite.add(WorkflowReadScope.Catalog)
         }
     }

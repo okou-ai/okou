@@ -104,6 +104,14 @@ internal class WorkflowRuleStore(capacity: Int, clock: TimeSource) {
             )
     }
 
+    fun updateCommands(byId: Map<String, ComposerWorkflow>) {
+        for ((id, group) in groups) {
+            if (group.system) continue
+            val command = byId[id] ?: continue
+            group.owner = command.chatOwner()
+        }
+    }
+
     fun updateCatalog(catalog: Map<String, WorkflowCatalogItem>, newerDetails: Set<String>) {
         val entries = groups.iterator()
         for ((id, group) in entries) {
@@ -145,4 +153,6 @@ internal class WorkflowRuleStore(capacity: Int, clock: TimeSource) {
     }
 }
 
-private fun WorkflowCatalogItem.chatOwner() = ChatWorkflow(id, name, displayName, description)
+private fun WorkflowCatalogItem.chatOwner() = command.chatOwner()
+
+private fun ComposerWorkflow.chatOwner() = ChatWorkflow(id, name, displayName, description)

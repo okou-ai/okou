@@ -18,9 +18,13 @@ directory read while showing the authorized disk cache. After a send succeeds,
 record recent use only for complete slash commands with valid workflow names.
 Paths such as `/tmp/build.log` must not cause a command read. If search closes
 before returning IDs needed for an accepted send, use one command read.
-A command refresh cannot establish management permissions or
-extend the lifetime of cached details. Keep only command fields and confirmed
-recent IDs on disk.
+Apply refreshed labels by workflow ID to known catalog rows, details and chat
+automation headings, even when other commands appear or disappear. A sharing
+receipt updates access while preserving those labels. Wait for management
+data before showing a new ID in the catalog. Refreshing one detail must keep
+unrelated commands. Command reads cannot establish management permissions or
+extend the lifetime of cached details or rules. Keep only command fields and
+confirmed recent IDs on disk.
 
 Apply confirmed labels to the next query even if the detail was closed before
 the response arrived. Retire a deleted or inaccessible workflow immediately.

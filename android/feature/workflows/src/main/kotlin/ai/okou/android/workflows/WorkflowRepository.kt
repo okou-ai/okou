@@ -120,9 +120,10 @@ class WorkflowRepository(
     internal fun update(id: String, update: WorkflowDirectoryUpdate?) {
         // A single detail can correct a pending command list, but cannot satisfy its waiters.
         if (update?.includesMetadata != false) commandUpdates?.set(id, update)
+        val previous = state.value.snapshot?.workflows ?: return
         val rows = catalog?.updated(id, update)
-        val previous = state.value.snapshot?.workflows
-        val commands = rows?.commands() ?: previous?.updatedCommands(id, update) ?: return
+        // A command refresh can discover IDs whose management fields have not arrived yet.
+        val commands = previous.updatedCommands(id, update)
         // A detail can retire a command without supplying the replacement's full command.
         val removed = update == null || (update.item.shadowedBy != null && commands != previous)
         publish(rows, commands, removed)
@@ -178,21 +179,19 @@ class WorkflowRepository(
     }
 
     private fun receiveCommands(commands: List<ComposerWorkflow>) {
-        // Retain management metadata only when the server still offers the same commands.
-        // Never infer the new owner or visibility of a same-name replacement.
+        // Keep confirmed rows by ID. A new command cannot inherit a namesake's permissions.
         val byId = commands.associateBy { it.id }
-        val rows = catalog?.let { current ->
-            if (current.count { it.canUse } != byId.size) return@let null
-            current.map { row ->
-                if (row.canUse) {
-                    row.copy(command = byId[row.id] ?: return@let null)
-                } else {
-                    val shadow = checkNotNull(row.shadowedBy)
-                    val owner = byId[shadow.id] ?: return@let null
+        val rows =
+            catalog
+                ?.mapNotNull { row ->
+                    val command = byId[row.id]
+                    if (command != null)
+                        return@mapNotNull row.copy(command = command, shadowedBy = null)
+                    val owner = row.shadowedBy?.let { byId[it.id] } ?: return@mapNotNull null
+                    if (owner.name != row.name) return@mapNotNull null
                     row.copy(shadowedBy = WorkflowShadow(owner.id, owner.name, owner.displayName))
                 }
-            }
-        }
+                ?.takeIf { it.isNotEmpty() || commands.isEmpty() }
         publish(rows, commands, removed = false)
         onCommandsReceived(byId)
     }

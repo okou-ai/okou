@@ -10,6 +10,8 @@ import ai.okou.android.api.generated.workflows.CreateSkillImportSessionRequest
 import ai.okou.android.api.generated.workflows.CreateWorkflowAutomationRequest
 import ai.okou.android.api.generated.workflows.SkillImportSession
 import ai.okou.android.api.generated.workflows.UpdateWorkflowAccessRequest
+import ai.okou.android.api.generated.workflows.UpdateWorkflowAccessRequestOrganizationRole
+import ai.okou.android.api.generated.workflows.UpdateWorkflowAccessRequestVisibility
 import ai.okou.android.api.generated.workflows.UpdateWorkflowAutomationRequest
 import ai.okou.android.api.generated.workflows.UpdateWorkflowRequest
 import ai.okou.android.api.generated.workflows.WorkflowAccess
@@ -1409,6 +1411,85 @@ internal class WorkflowCommandDirectoryTest : WorkflowModelTestFixture() {
         val _ = service.holdDetail()
         showDirectory()
         return response
+    }
+
+    @Test
+    fun aNewCommandKeepsKnownRowsAndSurvivesDetailRefreshWhenTheCatalogFails() = workflowTest {
+        openWorkflow()
+        showDirectory(false)
+        val latest = service.detail.copy(displayName = "Renamed")
+        val added = latest.toCommand().copy(id = "added", name = "other")
+        val confirmed = listOf(latest.toCommand(), added)
+        service.commandRead = { confirmed }
+        model.repository.refresh()
+        runCurrent()
+
+        service.catalogRead = { throw networkError() }
+        val detail = service.holdDetail()
+        showDirectory()
+        val expected = listOf(service.summary.copy(displayName = latest.displayName))
+        assertCatalogState(expected, refreshing = true)
+        completeAndRun(detail, latest)
+        advance(7_000)
+
+        assertCatalogState(expected, refreshing = false, failed = true)
+        assertEquals(confirmed, commands)
+        assertEquals(1, service.commandReads)
+    }
+
+    @Test
+    fun aSharingReceiptPreservesLabelsReceivedWhileSaving() = workflowTest {
+        val response = reopenWithPendingCommands()
+        val saved = CompletableDeferred<WorkflowAccess>()
+        service.share = { saved.await() }
+        model.share(
+            workflowId,
+            UpdateWorkflowAccessRequest(
+                UpdateWorkflowAccessRequestVisibility.ORGANIZATION,
+                UpdateWorkflowAccessRequestOrganizationRole.EDITOR,
+            ),
+        )
+        runCurrent()
+        assertTrue(ui.writing)
+        val latest = service.detail.copy(displayName = "Renamed", description = "Updated")
+        completeAndRun(response, listOf(latest.toCommand()))
+        val access =
+            WorkflowAccess(
+                WorkflowAccessVisibility.ORGANIZATION,
+                WorkflowAccessOrganizationRole.EDITOR,
+                true,
+                true,
+            )
+        completeAndRun(saved, access)
+
+        assertEquals(access, ui.access)
+        assertEquals(WorkflowDetailVisibility.PUBLIC, ui.detail?.visibility)
+        assertEquals(latest.toCommand(), ui.detail?.toCommand())
+        assertEquals(latest.toCommand(), ui.catalog?.single()?.command)
+    }
+
+    @Test
+    fun aCommandRefreshUpdatesActiveAndCachedChatHeadingsWithoutReplacingRules() = workflowTest {
+        val rule = service.boundRule()
+        service.chatRead = { listOf(rule) }
+        showChat("one")
+        val renamed = catalogList.single().command.copy(displayName = "Renamed")
+        service.commandRead = { listOf(renamed) }
+        model.repository.refresh()
+        runCurrent()
+
+        fun assertGroup() {
+            val groups = checkNotNull(model.chatAutomations.value.groups)
+            assertEquals(renamed.displayName, groups.keys.single().displayName)
+            assertEquals(rule.id, groups.values.single().single().id)
+        }
+        assertGroup()
+        showChat(null)
+        service.chatRead = { throw networkError() }
+        showChat("one")
+        advance(7_000)
+        assertGroup()
+        assertEquals(0, service.catalogReads)
     }
 
     @Test
