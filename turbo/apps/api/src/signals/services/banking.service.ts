@@ -1,3 +1,5 @@
+import { createHash } from "node:crypto";
+
 import { accept, HttpStatusError } from "@okouai/connectors/accept";
 import {
   authorizeBankingAccess$,
@@ -169,7 +171,11 @@ const finicityAppToken$ = command(
     if ("status" in credentials) {
       return credentials;
     }
-    const cacheKey = `finicity:${credentials.partnerId}`;
+    // The copy outlives a deployment. A rotated key or secret needs its own token.
+    const credentialDigest = createHash("sha256")
+      .update(JSON.stringify([credentials.appKey, credentials.appSecret]))
+      .digest("hex");
+    const cacheKey = `finicity:${credentials.partnerId}:${credentialDigest}`;
     const cached = await set(readProviderToken$, cacheKey, signal);
     signal.throwIfAborted();
     if (cached !== undefined) {

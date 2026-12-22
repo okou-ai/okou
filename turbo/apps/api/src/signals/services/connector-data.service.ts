@@ -406,6 +406,39 @@ function throwCapturedAbort(error: unknown): void {
   }
 }
 
+/**
+ * Provider revocation is best-effort; local cleanup still owns visible state.
+ * Returns the abort it observed, or null, so clients can be notified first.
+ */
+async function revokePendingConnectorToken(
+  pending: PendingBuiltinConnectorTokenRevoke,
+  signal: AbortSignal,
+): Promise<unknown> {
+  const revoked = await settleIncludingAbort(
+    bestEffort(
+      revokeConnectorAuthMethodAccessTokenWithMethod(
+        {
+          connectorSlug: pending.runtimeMethod.connectorSlug,
+          authMethodId: pending.runtimeMethod.authMethodId,
+          method: pending.runtimeMethod.method,
+          readEnv: optionalEnv,
+          loadInputs: () => {
+            return decryptConnectorRevokeInputs({
+              encryptedInputs: pending.encryptedInputs,
+              featureSwitchContext: pending.featureSwitchContext,
+            });
+          },
+        },
+        signal,
+      ),
+    ),
+  );
+  if (!revoked.ok) {
+    return revoked.error;
+  }
+  return signal.aborted ? signal.reason : null;
+}
+
 const finalizeConnectorStateChangeAfterCommit$ = command(
   async (
     { set },
@@ -418,37 +451,10 @@ const finalizeConnectorStateChangeAfterCommit$ = command(
     },
     signal: AbortSignal,
   ): Promise<void> => {
-    let postCommitAbort = args.postCommitAbort;
-    if (args.pendingTokenRevoke) {
-      const pending = args.pendingTokenRevoke;
-      // Provider revocation is best-effort; local cleanup still owns visible state.
-      // eslint-disable-next-line api/signal-check-await -- Capture the abort and still notify clients about the committed change.
-      const revoked = await settleIncludingAbort(
-        bestEffort(
-          revokeConnectorAuthMethodAccessTokenWithMethod(
-            {
-              connectorSlug: pending.runtimeMethod.connectorSlug,
-              authMethodId: pending.runtimeMethod.authMethodId,
-              method: pending.runtimeMethod.method,
-              readEnv: optionalEnv,
-              loadInputs: () => {
-                return decryptConnectorRevokeInputs({
-                  encryptedInputs: pending.encryptedInputs,
-                  featureSwitchContext: pending.featureSwitchContext,
-                });
-              },
-            },
-            signal,
-          ),
-        ),
-      );
-      if (!revoked.ok) {
-        postCommitAbort ??= revoked.error;
-      }
-      if (signal.aborted) {
-        postCommitAbort ??= signal.reason;
-      }
-    }
+    const revokeAbort = args.pendingTokenRevoke
+      ? await revokePendingConnectorToken(args.pendingTokenRevoke, signal)
+      : null;
+    const postCommitAbort = args.postCommitAbort ?? revokeAbort;
 
     await set(
       publishBuiltinConnectorInvalidationAfterCommit$,

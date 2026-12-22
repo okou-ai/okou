@@ -317,8 +317,8 @@ const generateAndPersistFollowup$ = command(
  * Suggests one follow-up for the thread's latest completed user input. The
  * first request for a key generates it from the conversation through that
  * turn; later requests for the same key return the stored suggestion (or cached
- * intentional omission). Overlapping first
- * requests may each generate; the first stored suggestion wins.
+ * intentional omission). Overlapping first requests may each generate; the
+ * first stored suggestion wins.
  */
 export const requestChatThreadFollowup$ = command(
   async (

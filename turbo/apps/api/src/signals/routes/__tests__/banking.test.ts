@@ -20,7 +20,6 @@ const context = testContext();
 
 const FINICITY = "https://api.finicity.com";
 const APP_KEY = "finicity-app-key";
-const APP_TOKEN = "finicity-app-token";
 // A generated Finicity webhook secret, configured for the route below.
 const APP_SECRET = randomUUID();
 const PARTNER_ID = `finicity-partner-${randomUUID()}`;
@@ -51,12 +50,18 @@ const oldSavings: ProviderAccount = Object.freeze({
   aggregationStatusCode: 0,
 });
 
+/** Finicity accepts an app token only together with the key it was issued for. */
+function appTokenFor(appKey: string | null): string {
+  return `finicity-app-token-for-${appKey}`;
+}
+
 function finicityProvider(
   connectLink: (customerId: string) => string = (customerId) => {
     return `https://connect.example.test/${customerId}`;
   },
+  appKey = APP_KEY,
 ) {
-  mockEnv("FINICITY_APP_KEY", APP_KEY);
+  mockEnv("FINICITY_APP_KEY", appKey);
   mockEnv("FINICITY_APP_SECRET", APP_SECRET);
   mockEnv("FINICITY_PARTNER_ID", PARTNER_ID);
   const provider = {
@@ -65,9 +70,14 @@ function finicityProvider(
     customers: new Map<string, string>(),
   };
   server.use(
-    http.post(`${FINICITY}/aggregation/v2/partners/authentication`, () => {
-      return HttpResponse.json({ token: APP_TOKEN });
-    }),
+    http.post(
+      `${FINICITY}/aggregation/v2/partners/authentication`,
+      ({ request }) => {
+        return HttpResponse.json({
+          token: appTokenFor(request.headers.get("finicity-app-key")),
+        });
+      },
+    ),
     http.post(
       `${FINICITY}/aggregation/v2/customers/testing`,
       async ({ request }) => {
@@ -84,6 +94,12 @@ function finicityProvider(
       },
     ),
     http.post(`${FINICITY}/connect/v2/generate`, async ({ request }) => {
+      if (
+        request.headers.get("finicity-app-token") !==
+        appTokenFor(request.headers.get("finicity-app-key"))
+      ) {
+        return HttpResponse.json({ message: "Invalid token" }, { status: 401 });
+      }
       const body = (await request.json()) as Record<string, unknown>;
       provider.connectBodies.push(body);
       return HttpResponse.json({ link: connectLink(String(body.customerId)) });
@@ -244,6 +260,20 @@ describe("banking access request lifecycle", () => {
     expect(revoked.grant?.status).toBe("revoked");
     expect(revoked.connection?.status).toBe("active");
     await expect(owner.status()).resolves.toStrictEqual(revoked);
+  });
+
+  it("starts a connect session after the app key is rotated", async () => {
+    const before = await bankingOwner(finicityProvider());
+    await before.startSession();
+
+    // The replacement instance starts with the new key and the stored token.
+    const rotated = finicityProvider(undefined, `rotated-${randomUUID()}`);
+    const after = await bankingOwner(rotated);
+    const session = await after.startSession();
+
+    expect(session.url).toBe(
+      `https://connect.example.test/${[...rotated.customers.values()][0]}`,
+    );
   });
 
   it("banking-013 completes a connect session only after signed added and done webhooks", async () => {

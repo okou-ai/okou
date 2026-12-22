@@ -2,11 +2,7 @@ import { command } from "ccstate";
 import type { ConnectorSlug } from "@okouai/api-contracts/contracts/connector-identity";
 import type { ConnectorChangedPayload } from "@okouai/api-contracts/contracts/realtime";
 
-import { logger } from "../../lib/log";
 import { publishMemberSignal$ } from "../external/realtime";
-import { settleIncludingAbort } from "../utils";
-
-const L = logger("ConnectorClientInvalidation");
 
 /** A member's saved accounts changed. No account details belong in the notice. */
 export const publishCustomConnectorChanged$ = command(
@@ -26,8 +22,8 @@ export interface CapturedConnectorClientInvalidationAbort {
 }
 
 /**
- * Attempts the built-in connector notification after an authoritative mutation
- * commits, then surfaces any request abort observed across that boundary.
+ * Notifies clients after an authoritative mutation commits, then surfaces the
+ * request abort. One the caller captured earlier outranks the current signal.
  */
 export const publishBuiltinConnectorInvalidationAfterCommit$ = command(
   async (
@@ -40,28 +36,15 @@ export const publishBuiltinConnectorInvalidationAfterCommit$ = command(
     },
     signal: AbortSignal,
   ): Promise<void> => {
-    const capturedAbort =
-      args.previouslyCapturedAbort ??
-      (signal.aborted ? { reason: signal.reason } : undefined);
-    // eslint-disable-next-line api/signal-check-await -- An abort captured before this notice outranks the current signal.
-    const outcome = await settleIncludingAbort(
-      set(publishMemberSignal$, args, "connector:changed", {
-        connectorSlug: args.connectorSlug,
-      } satisfies ConnectorChangedPayload),
-    );
-    if (!outcome.ok) {
-      L.warn("Failed to publish connector client invalidation", {
-        kind: "builtin",
-        audience: "member",
-        userId: args.userId,
-        connectorSlug: args.connectorSlug,
-        recipientUserId: args.userId,
-        error: outcome.error,
-      });
-    }
-    if (capturedAbort) {
-      throw capturedAbort.reason;
+    // Registers background work, so clients hear about the committed change
+    // even when the request has already aborted.
+    const notified = set(publishMemberSignal$, args, "connector:changed", {
+      connectorSlug: args.connectorSlug,
+    } satisfies ConnectorChangedPayload);
+    if (args.previouslyCapturedAbort) {
+      throw args.previouslyCapturedAbort.reason;
     }
     signal.throwIfAborted();
+    await notified;
   },
 );

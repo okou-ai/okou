@@ -278,9 +278,9 @@ export const connectorCatalogContract = c.router({
     path: "/api/connector-catalog",
     headers: authHeadersSchema,
     /**
-     * Without a filter this returns the whole catalog, which older CLIs still
-     * request. An API that predates the filters also returns the whole catalog,
-     * so callers select from the response themselves.
+     * Without a filter this returns the whole catalog, for `okou connector list`
+     * and older CLIs. An API that predates the filters also returns the whole
+     * catalog, so callers select from the response themselves.
      */
     query: object({
       /** Comma-separated connector slugs. */
