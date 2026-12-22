@@ -7,6 +7,7 @@ import { accept, testContext } from "../../../__tests__/test-context";
 import { mockNow } from "../../../lib/time";
 import { flushWaitUntilForTest } from "../../context/wait-until";
 import { presentationTemplatesRoutes } from "../presentation-templates";
+import { captureAblyPublications } from "./helpers/ably-publications";
 import { createBddApi, type ApiTestUser } from "./helpers/api-bdd";
 import { channelsPublishedTo } from "./helpers/realtime-publications";
 import { createRouteMocks } from "./helpers/route-test";
@@ -345,6 +346,7 @@ describe("presentation template publish", () => {
 
   it("presentation-template-publish-005 renames a private template for its owner and hides it from another workspace", async () => {
     const fixture = installS3Fixture(context);
+    const publications = captureAblyPublications(context);
     const owner = bdd.user();
     const published = await publish(
       owner,
@@ -354,8 +356,8 @@ describe("presentation template publish", () => {
     const api = templatesApi();
     const params = { templateId: published.id };
     mockNow(Date.parse(published.updatedAt) + 60_000);
-    context.mocks.ably.channelGet.mockClear();
-    context.mocks.ably.publish.mockClear();
+    await flushWaitUntilForTest();
+    const beforeRename = publications.length;
 
     const renamed = await accept(
       api.update({
@@ -374,8 +376,11 @@ describe("presentation template publish", () => {
       Date.parse(published.updatedAt),
     );
     await flushWaitUntilForTest();
-    expect(channelsPublishedTo(context.mocks, CHANGED)).toStrictEqual([
-      `user-org:${owner.userId}:${owner.orgId}:member`,
+    expect(publications.slice(beforeRename)).toStrictEqual([
+      {
+        channel: `user-org:${owner.userId}:${owner.orgId}:member`,
+        name: CHANGED,
+      },
     ]);
 
     const elsewhere = bdd.user({ userId: owner.userId });
