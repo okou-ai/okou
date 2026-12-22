@@ -1171,7 +1171,6 @@ class SessionModel(
                         canCreateWorkspace = canCreateWorkspace(session),
                         opening = opened,
                         checkingWorkspace = false,
-                        entryFailure = null,
                     ),
                 )
                 forYouComposer.complete(composer)
@@ -2408,14 +2407,9 @@ class SessionModel(
         val previous = mutable.value
         if (previous.signingOut || previous.workspaceSwitch?.failed == false) return
         val session = observed?.session
-        // Keep the current workspace or scheduled entry retry available if sign-out fails.
+        // A rejected sign-out must leave the workspace (including access checks) able to progress.
         val readingEntry = previous.entryReadFailed && operation?.isActive == true
-        if (
-            !readingEntry &&
-                previous.ready == null &&
-                previous.opening !is OpeningWorkspace.Authorized &&
-                previous.opening !is OpeningWorkspace.Cached
-        ) {
+        if (!readingEntry && previous.ready == null && previous.opening == null) {
             retire()
         }
         val request =

@@ -110,8 +110,10 @@ Confirm `Sign out` from the Settings overview or workspace entry using the
 [shared confirmation dialog](../shared/components.md#menus-panels-and-confirmation-dialogs).
 Cancel restores focus to the trigger. Confirming shows progress in the entry
 layout, blocks duplicates, and returns to sign-in once confirmed while keeping
-local drafts scoped to the original account. Failure returns to the initiating
-page with inline error feedback.
+local drafts scoped to the original account. If sign-out fails and the session
+remains active, return to the initiating page with inline error feedback.
+Keep any pending workspace access check running so Settings becomes usable
+when verification completes.
 
 Inside the [native account profile](settings.md#account-and-security), Clerk
 handles its own sign-out, account switching and deletion prompts. When the

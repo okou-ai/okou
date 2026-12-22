@@ -23,7 +23,9 @@ import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.performClick
@@ -294,6 +296,26 @@ internal class ColdStartEntryRootTest : PendingWorkspaceStartupFixture() {
         loading.assertDoesNotExist()
         text("Close profile").assertIsDisplayed().performClick()
         assertDisplayed(text("Settings"), text(title))
+    }
+
+    @Test
+    @Config(application = UnscopedSettingsColdStartApplication::class)
+    fun rejectedSignOutDuringAccessCheckKeepsSettingsAndLetsTheProfileOpen() {
+        compose.runOnIdle {
+            (app.authentication as TestAuthentication).signOutAction = { error("Sign-out failed") }
+        }
+        desc("Settings").performClick()
+        val signOut = str(R.string.auth_sign_out)
+        text(signOut).performScrollTo().performClick()
+        node(hasText(signOut) and hasAnyAncestor(isDialog())).performClick()
+        val failure = str(R.string.auth_sign_out_failed)
+        waitExists(hasText(failure))
+        text(failure).performScrollTo().assertIsDisplayed()
+
+        completeWorkspace()
+        text(failure).performScrollTo().assertIsDisplayed()
+        text(str(SettingsR.string.settings_account_security)).performScrollTo().performClick()
+        text("Close profile").assertIsDisplayed()
     }
 
     @Test
