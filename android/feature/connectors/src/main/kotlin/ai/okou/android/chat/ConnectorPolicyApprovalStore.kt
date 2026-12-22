@@ -18,12 +18,15 @@ import kotlin.time.Clock
 import kotlin.time.Instant
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.transformLatest
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
@@ -177,13 +180,28 @@ internal constructor(
 
     fun currentEntry(id: String): Entry? = book.currentEntry(id)
 
-    fun observeEntry(id: String, request: ConnectorConversationRequest): Flow<Entry?> =
-        book.observeEntry(id, request)
+    @OptIn(ExperimentalCoroutinesApi::class)
+    fun observeEntry(id: String, request: ConnectorConversationRequest): Flow<Entry?> {
+        val updates = book.observeEntry(id, request)
+        if (request.action !is Permissions) return updates
+        return updates.transformLatest { entry ->
+            emit(entry)
+            // A visible card or open review can outlive a grant without any chat changes.
+            var current = entry
+            while (current != null && !current.followup.isReceipt) {
+                val expiry =
+                    current.permissions.mapNotNull { it.grant?.expiresAt }.minOrNull() ?: break
+                delay(expiry - clock.now())
+                current = current.withActivePermissions(clock.now())
+                emit(current)
+            }
+        }
+    }
 
     suspend fun awaitReviewInvalidation(id: String, request: ConnectorConversationRequest) {
         if (request.action !is Permissions) return
         var seenEntry = currentEntry(id) != null
-        observeEntry(id, request).first { entry ->
+        book.observeEntry(id, request).first { entry ->
             if (entry != null) seenEntry = true
             if (entry == null) seenEntry else !entry.isValidPermissionOverlay(request)
         }

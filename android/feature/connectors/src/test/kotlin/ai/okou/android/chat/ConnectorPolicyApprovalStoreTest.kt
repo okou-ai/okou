@@ -15,6 +15,7 @@ import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.test.*
 import kotlinx.serialization.json.*
 import org.junit.Assert.*
@@ -285,20 +286,55 @@ class ConnectorPolicyApprovalStoreTest {
     @Test
     fun selectDurationPersistsChoiceAndClearsOnCompletionAndExpiry() {
         val start = Clock.System.now()
-        withClockPolicy(start) { _, _, policy, _ ->
+        withClockPolicy(start) { fixture, continuation, policy, _ ->
             val id = cardId(31)
-            assertNull(policy.activateReady(id).chosenDuration)
+            val request = req()
+            assertNull(policy.activateReady(id, request).chosenDuration)
+            val visible = policy.observeEntry(id, request).stateIn(backgroundScope)
             policy.chooseAndAssert(id, Dur.Week)
             policy.confirmPolicy(id, policy.reqEntry(id), Dur.Week)
-            val applied = policy.awaitPhase(id, Phase.Applied)
+            val applied = checkNotNull(visible.first { it?.phase == Phase.Applied })
             assertNull(applied.chosenDuration)
             val expiry = checkNotNull(applied.permissions.single().grant?.expiresAt)
             advanceTimeBy(expiry - start + 1.seconds)
             runCurrent()
-            val expired = checkNotNull(policy.currentEntry(id))
-            assertEquals(Phase.Ready, expired.phase)
+            val expired = checkNotNull(visible.value)
+            assertReverted(expired, calendar)
+            assertEquals(policy.currentEntry(id), expired)
             assertNull(expired.chosenDuration)
-            assertNull(expired.selectedDuration)
+            assertEquals(1, fixture.firewallReads.size)
+            assertEquals(1, fixture.firewallWrites.size)
+            assertTrue(continuation.accepted.isEmpty())
+        }
+    }
+
+    @Test
+    fun openBatchReviewExpiresEachGrantWithoutPollingOrSending() {
+        withClockPolicy { fixture, continuation, policy, clock ->
+            val start = clock.now()
+            fixture.authorizeGmail()
+            fixture.setFirewallGrant(calendar.slug, calendar.name, "allow", start + 60.seconds)
+            fixture.setFirewallGrant(gmail.slug, gmail.name, "allow", start + 120.seconds)
+            val id = cardId(33)
+            val request = req(listOf(calendar, gmail), "Continue")
+            val ready = policy.activateReady(id, request)
+            val visible = policy.observeEntry(id, request).stateIn(backgroundScope)
+            assertFalse(ready.needsPolicyChange)
+
+            fun advanceMinute() {
+                advanceTimeBy(60.seconds)
+                runCurrent()
+            }
+
+            advanceMinute()
+            assertEquals(setOf(calendar), visible.value?.permissionsNeedingChange)
+            advanceMinute()
+            assertEquals(setOf(calendar, gmail), visible.value?.permissionsNeedingChange)
+            policy.confirmPolicy(id, ready)
+            runCurrent()
+            assertEquals(2, fixture.firewallReads.size)
+            assertTrue(fixture.firewallWrites.isEmpty())
+            assertTrue(continuation.accepted.isEmpty())
         }
     }
 
