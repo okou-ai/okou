@@ -86,6 +86,7 @@ internal abstract class WorkflowModelTestFixture {
         onSessionFailure: (Exception) -> Unit = { throw it },
         immediate: Boolean = false,
         afterClear: (Service) -> Unit = {},
+        onCatalogChanged: () -> Unit = {},
         action: suspend WorkflowTestScope.() -> Unit,
     ) = runTest {
         Dispatchers.setMain(
@@ -103,6 +104,7 @@ internal abstract class WorkflowModelTestFixture {
                             WorkflowService(service),
                             authorized,
                             onSessionFailure,
+                            onCatalogChanged = onCatalogChanged,
                         ) {
                             testScheduler.currentTime
                         }
@@ -1829,6 +1831,54 @@ internal class WorkflowModelTest : WorkflowModelTestFixture() {
 }
 
 internal class WorkflowWriteModelTest : WorkflowModelTestFixture() {
+    @Test
+    fun commandSuggestionsRefreshOnlyWhenTheConfirmedLabelChanges() {
+        var refreshes = 0
+        workflowTest(onCatalogChanged = { refreshes++ }) {
+            openWorkflow()
+            editAndSave(editableInstructions().withInstruction("New steps"))
+            assertEquals(0, refreshes)
+
+            val edit = editableInstructions()
+            editAndSave(edit.copy(value = edit.value.copy(purpose = "Check release notes")))
+            assertEquals(1, refreshes)
+
+            val save = service.holdSave()
+            val rename = editableInstructions()
+            editAndSave(rename.copy(value = rename.value.copy(title = "Renamed")))
+            selectAndRun(null)
+            assertEquals(1, refreshes)
+            completeAndRun(save, service.detail.copy(displayName = "Renamed"))
+            assertEquals(2, refreshes)
+        }
+    }
+
+    @Test
+    fun aLostSaveResponseRefreshesSuggestionsOnceWhenTheNewTitleArrives() {
+        for (catalogFirst in listOf(false, true)) {
+            var refreshes = 0
+            workflowTest(onCatalogChanged = { refreshes++ }) {
+                openWorkflow()
+                service.updateInstructions = { _, _ -> throw networkError() }
+                val edit = editableInstructions()
+                editAndSave(edit.copy(value = edit.value.copy(title = "Renamed")))
+                assertNotNull(ui.issue)
+                assertEquals(0, refreshes)
+
+                val detail = service.holdDetail()
+                val catalog = service.holdCatalog()
+                reforeground()
+                val renamed = listOf(service.summary.copy(displayName = "Renamed"))
+                if (catalogFirst) completeAndRun(catalog, renamed)
+                completeAndRun(detail, service.detail.copy(displayName = "Renamed"))
+                if (!catalogFirst) completeAndRun(catalog, renamed)
+                assertEquals("Renamed", ui.detail?.displayName)
+                assertNull(ui.issue)
+                assertEquals(1, refreshes)
+            }
+        }
+    }
+
     @Test
     fun successfulSaveRestartsCatalogWithoutRestartingAnIndependentConnectionRead() = workflowTest {
         var holdCatalog = true

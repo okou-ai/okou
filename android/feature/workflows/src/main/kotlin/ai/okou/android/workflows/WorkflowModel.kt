@@ -956,11 +956,23 @@ class WorkflowModel(
                 issue = current.issue.takeUnless { lostSelected },
             ),
         )
+        refreshCommandIfChanged(current.detail, detail)
         if (
             current.detail?.visibility != detail?.visibility ||
                 current.detail?.canManage != detail?.canManage
         )
             loadMissingAccess()
+    }
+
+    // The composer keeps the first rows shown for a query. A save or a later read can
+    // confirm new text for a command before that query opens.
+    private fun refreshCommandIfChanged(before: WorkflowDetail?, after: WorkflowDetail?) {
+        if (
+            before != null &&
+                after != null &&
+                (before.displayName != after.displayName || before.description != after.description)
+        )
+            onCatalogChanged()
     }
 
     private fun publishDirectoryRules(
@@ -1322,7 +1334,7 @@ class WorkflowModel(
                 changeFile(detail, editor.path, editor.original ?: replacing?.content, editor.text)
             }
             is WorkflowEdit.Instructions ->
-                mutate(contentWrite = true) { updateContent(it.id, editor.updateRequest()) }
+                mutate(contentWrite = true) { updateContent(it, editor.updateRequest()) }
             is WorkflowEdit.Rule -> saveRule(editor)
         }
     }
@@ -1387,14 +1399,15 @@ class WorkflowModel(
             val request =
                 withContext(Dispatchers.Default) { latest.fileUpdate(path, expected, replacement) }
             if (!authorized() || selected != detail.id) return@mutate
-            updateContent(detail.id, request)
+            updateContent(detail, request)
         }
     }
 
-    private suspend fun updateContent(id: String, request: UpdateWorkflowRequest) {
+    private suspend fun updateContent(before: WorkflowDetail, request: UpdateWorkflowRequest) {
+        val id = before.id
         val confirmed = operations.updateWorkflow(id, request)
         if (confirmed.id != id) throw ApiFailure.IncompatibleResponse()
-        publishDetail(confirmed)
+        publishDetail(confirmed, previous = before)
         // Paths and sizes cannot identify a version. Only a complete read supplies the text.
         if (selected == id && !confirmed.files.isNullOrEmpty() && confirmed.completeFiles() == null)
             readsAfterWrite.add(WorkflowReadScope.Detail)
@@ -1573,6 +1586,7 @@ class WorkflowModel(
     private suspend fun publishDetail(
         response: WorkflowDetail,
         sequence: Long = ++readSequence,
+        previous: WorkflowDetail? = mutable.value.detail,
     ) {
         currentCoroutineContext().ensureActive()
         val id = response.id
@@ -1620,6 +1634,7 @@ class WorkflowModel(
                 )
             } else current.copy(catalog = catalog),
         )
+        refreshCommandIfChanged(previous, detail)
     }
 
     private suspend fun publishRule(
