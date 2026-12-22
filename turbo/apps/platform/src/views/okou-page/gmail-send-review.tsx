@@ -1,3 +1,4 @@
+import type { WorkspaceApproval } from "../../signals/chat-page/workspace-approval.ts";
 import type { McpElicitationOption } from "@okouai/api-contracts/validators/mcp-elicitation";
 import type { Computed } from "ccstate";
 import { useGet } from "ccstate-react";
@@ -9,20 +10,17 @@ import {
   ProviderReviewDialog,
 } from "./components/permission-card.tsx";
 import { connectorCatalogIcon } from "./components/settings/connector-icons.tsx";
-import { ProviderApprovalSummary } from "./provider-approval-summary.tsx";
-import { detach, Reason } from "../../signals/utils.ts";
 import {
-  GoogleApprovalButtons,
-  type GoogleChoiceProps,
-  workspaceChoices,
-} from "./google-approval.tsx";
+  approvalPrompt,
+  ProviderApprovalSummary,
+  ProviderDetails,
+} from "./provider-approval-summary.tsx";
+import { detach, Reason } from "../../signals/utils.ts";
+import { GoogleApprovalActions } from "./google-approval.tsx";
 
 // A send review can also ask to read the draft. Translate only the standard
 // send question and known value/label pairs, leaving custom policy text intact.
-function sendReviewChoices(
-  choices: GoogleChoiceProps["choices"],
-  t: TFunction<"common">,
-) {
+function sendReviewChoices(choices: WorkspaceApproval, t: TFunction<"common">) {
   if (
     !choices.title ||
     !/^Allow Okou to use send_message(?: for (?:this recipient|these recipients))?\?$/u.test(
@@ -124,6 +122,43 @@ function repeatsDraft(message: string, { draft, bodyText }: VisibleDraft) {
   return normalizedText(message) === normalizedText(preview);
 }
 
+function DraftRecipients({ draft }: { readonly draft: GmailReview["draft"] }) {
+  const { t } = useTranslation();
+  return (
+    <div className="space-y-1 rounded-lg bg-muted/40 p-3 text-sm">
+      <p className="font-medium">{draft.subject}</p>
+      <p className="text-muted-foreground">
+        {t(
+          ($) => {
+            return $.chat.mail.recipientsLine;
+          },
+          { recipients: draft.to.join(", ") || "—" },
+        )}
+        {draft.cc.length > 0 && (
+          <>
+            {" "}
+            ·{" "}
+            {t(($) => {
+              return $.chat.mail.cc;
+            })}{" "}
+            {draft.cc.join(", ")}
+          </>
+        )}
+        {draft.bcc.length > 0 && (
+          <>
+            {" "}
+            ·{" "}
+            {t(($) => {
+              return $.chat.mail.bcc;
+            })}{" "}
+            {draft.bcc.join(", ")}
+          </>
+        )}
+      </p>
+    </div>
+  );
+}
+
 export function GmailSendReview({
   review$,
   visibleDraft,
@@ -137,7 +172,7 @@ export function GmailSendReview({
     return null;
   }
   const { approval, draft, choose } = review;
-  const options = workspaceChoices(approval.payload);
+  const options = review.workspaceApproval;
   if (!options) {
     return null;
   }
@@ -151,8 +186,9 @@ export function GmailSendReview({
       : approval.payload.message;
 
   const choices = sendReviewChoices(options, t);
+  const title = choices.title && approvalPrompt(choices.title);
   const actions = (
-    <GoogleApprovalButtons
+    <GoogleApprovalActions
       choices={choices}
       choose={(choice) => {
         detach(choose(choice), Reason.DomCallback);
@@ -166,9 +202,15 @@ export function GmailSendReview({
         className="@container w-full min-w-0 shrink-0 space-y-2 border-t border-border/60 px-4 py-3 text-sm wrap-anywhere"
         key={approval.requestId}
       >
-        {choices.title && <p className="font-medium">{choices.title}</p>}
-        {message && <p className="whitespace-pre-wrap">{message}</p>}
-        {choices.description && <p>{choices.description}</p>}
+        {title && <p className="font-medium">{title}</p>}
+        {(message || choices.description) && (
+          <ProviderDetails
+            provider={{ gmail: true, account: draft.from, title }}
+            message={message ?? ""}
+            description={choices.description}
+            showMessage
+          />
+        )}
         {actions}
       </div>
     );
@@ -187,7 +229,7 @@ export function GmailSendReview({
         busy={false}
         icon={icon}
         connectorName={name}
-        description={draft.subject || choices.title}
+        description={draft.subject || title}
         detail={
           <p className="truncate text-xs leading-5 text-muted-foreground">
             {draft.from}
@@ -197,47 +239,23 @@ export function GmailSendReview({
         {/* Send already started the review. Closing it leaves the pending choice untouched. */}
         <ProviderReviewDialog defaultOpen>
           <ProviderApprovalSummary
-            provider={{ gmail: true, name, icon, account: draft.from, title: choices.title }}
+            provider={{
+              gmail: true,
+              name,
+              icon,
+              account: draft.from,
+              title,
+            }}
             message={approval.payload.message}
           >
-            <div className="space-y-1 rounded-lg bg-muted/40 p-3 text-sm">
-              <p className="font-medium">{draft.subject}</p>
-              <p className="text-muted-foreground">
-                {t(
-                  ($) => {
-                    return $.chat.mail.recipientsLine;
-                  },
-                  { recipients: draft.to.join(", ") || "—" },
-                )}
-                {draft.cc.length > 0 && (
-                  <>
-                    {" "}
-                    ·{" "}
-                    {t(($) => {
-                      return $.chat.mail.cc;
-                    })}{" "}
-                    {draft.cc.join(", ")}
-                  </>
-                )}
-                {draft.bcc.length > 0 && (
-                  <>
-                    {" "}
-                    ·{" "}
-                    {t(($) => {
-                      return $.chat.mail.bcc;
-                    })}{" "}
-                    {draft.bcc.join(", ")}
-                  </>
-                )}
-              </p>
-            </div>
+            <DraftRecipients draft={draft} />
           </ProviderApprovalSummary>
           {choices.description && (
             <p className="text-sm text-muted-foreground wrap-anywhere">
-              {choices.description}
+              {approvalPrompt(choices.description)}
             </p>
           )}
-          {actions}
+          <div className="@container">{actions}</div>
         </ProviderReviewDialog>
       </PermissionCard>
     </div>

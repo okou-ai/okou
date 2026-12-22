@@ -2255,6 +2255,11 @@
     "permissions": {
       "actionDescription": "{{action}} {{permissionName}}",
       "allow": "Consenti",
+      "allowConversation": "Consenti sempre per questa conversazione",
+      "allowEmail": "Consenti sempre per questa email",
+      "allowFile": "Consenti sempre per questo file",
+      "allowRecipient": "Consenti sempre per questo destinatario",
+      "allowTool": "Consenti sempre questo strumento",
       "alreadyAllowed": "Già consentito",
       "alreadyDenied": "Già negato",
       "checking": "Verifica dello stato delle autorizzazioni...",
@@ -2271,7 +2276,9 @@
       "expiresInHours_other": "Scade tra {{count}} ore",
       "loadFailed": "Impossibile caricare lo stato dell'autorizzazione",
       "memberNotFound": "Membro dello spazio di lavoro non disponibile.",
+      "once": "Una volta",
       "otherEndpoints": "altri endpoint",
+      "scope": "Ambito dell’autorizzazione",
       "unknown": "Autorizzazione sconosciuta",
       "updated": "Autorizzazioni aggiornate",
       "updateFailed": "Impossibile aggiornare le autorizzazioni"

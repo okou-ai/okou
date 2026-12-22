@@ -2226,6 +2226,11 @@
     "permissions": {
       "actionDescription": "{{action}} {{permissionName}}",
       "allow": "Erlauben",
+      "allowConversation": "Für diese Unterhaltung immer erlauben",
+      "allowEmail": "Für diese E-Mail immer erlauben",
+      "allowFile": "Für diese Datei immer erlauben",
+      "allowRecipient": "Für diesen Empfänger immer erlauben",
+      "allowTool": "Dieses Tool immer erlauben",
       "alreadyAllowed": "Bereits erlaubt",
       "alreadyDenied": "Bereits abgelehnt",
       "checking": "Berechtigungsstatus wird überprüft...",
@@ -2240,7 +2245,9 @@
       "expiresInHours_other": "Läuft in {{count}} Stunden ab",
       "loadFailed": "Berechtigungsstatus konnte nicht geladen werden",
       "memberNotFound": "Workspace-Mitglied nicht verfügbar.",
+      "once": "Einmal",
       "otherEndpoints": "andere Endpunkte",
+      "scope": "Berechtigungsumfang",
       "unknown": "Unbekannte Berechtigung",
       "updated": "Berechtigungen aktualisiert",
       "updateFailed": "Berechtigungen konnten nicht aktualisiert werden"

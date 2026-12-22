@@ -11,7 +11,6 @@ import type {
 } from "../../signals/chat-page/elicitation-action-block.ts";
 import { PermissionIcon } from "./components/permission-card.tsx";
 import { connectorCatalogIcon } from "./components/settings/connector-icons.tsx";
-import { workspaceChoices } from "./google-approval.tsx";
 
 const GENERIC_POLICY_MESSAGE =
   "This agent needs your permission to read content from outside its approved list based on your organization's policy. Do you want to allow this?";
@@ -44,6 +43,12 @@ export function gmailToolTitle(tool: string) {
   }
 }
 
+// Brand the prompt only. A subject, recipient or quoted message can itself
+// contain the words "This agent" and must stay verbatim.
+export function approvalPrompt(text: string) {
+  return text.replace(/^This agent\b/iu, "Okou");
+}
+
 function requestTitle(gmail: boolean, tool?: string, prompt?: string) {
   if (!gmail || !tool) {
     return prompt;
@@ -74,11 +79,11 @@ function providerContext(
   const parts = form?.toolContext?.split(" · ");
   const tool = parts?.length === 4 ? parts[1] : recordedTool;
   const prompt = form
-    ? (workspaceChoices(form.payload)?.title ?? form.payload.title)
+    ? (form.workspaceApproval?.title ?? form.payload.title)
     : undefined;
   return {
     tool,
-    prompt,
+    prompt: prompt && approvalPrompt(prompt),
     account: parts?.length === 4 ? parts[3] : form?.toolContext,
     context: parts?.length === 4 ? form?.toolContext : undefined,
   };
@@ -163,6 +168,97 @@ function ProviderContext({ context }: { readonly context: string }) {
   );
 }
 
+function useExplanation(provider: ProviderSummary, message: string) {
+  const { t } = useTranslation();
+  return provider.gmail &&
+    message.replaceAll("’", "'") === GENERIC_POLICY_MESSAGE
+    ? t(($) => {
+        return $.chat.elicitation.gmail.policyReason;
+      })
+    : approvalPrompt(message);
+}
+
+// Retain the full prompt and authenticated tool context when the compact
+// transcript row truncates the target or account.
+export function ProviderDetails({
+  provider,
+  message,
+  description,
+  showMessage = false,
+}: {
+  readonly provider: ProviderSummary;
+  readonly message: string;
+  readonly description?: string;
+  readonly showMessage?: boolean;
+}) {
+  const { t } = useTranslation();
+  const explanation = useExplanation(provider, message);
+  return (
+    <Popover>
+      <PopoverTrigger
+        render={
+          <button
+            type="button"
+            className={
+              showMessage
+                ? "flex max-w-full items-start gap-1 rounded text-left text-sm text-muted-foreground hover:bg-state-hover hover:text-foreground"
+                : "flex h-5 max-w-full items-center gap-1 rounded text-xs text-muted-foreground hover:bg-state-hover hover:text-foreground"
+            }
+            aria-label={t(($) => {
+              return $.authorization.permissionBatch.details;
+            })}
+          >
+            {showMessage ? (
+              <span className="line-clamp-3 min-w-0 whitespace-pre-wrap wrap-anywhere">
+                {subjectLines(explanation)}
+                {description && (
+                  <span className="block">{approvalPrompt(description)}</span>
+                )}
+              </span>
+            ) : (
+              <span className="truncate">
+                {provider.account ?? provider.title}
+              </span>
+            )}
+            <Info size={13} className="h-5 shrink-0" aria-hidden />
+          </button>
+        }
+      />
+      <PopoverContent
+        align="start"
+        className="max-h-(--available-height) w-80 max-w-(--available-width) space-y-2 overflow-y-auto p-3 text-sm wrap-anywhere"
+      >
+        {provider.title && <p className="font-medium">{provider.title}</p>}
+        <p className="whitespace-pre-wrap text-muted-foreground">
+          {subjectLines(explanation)}
+        </p>
+        {description && <p>{approvalPrompt(description)}</p>}
+        <code className="block text-xs text-muted-foreground">
+          {provider.context ?? provider.account}
+        </code>
+      </PopoverContent>
+    </Popover>
+  );
+}
+
+export function approvalTarget(provider: ProviderSummary, message: string) {
+  const subject = /\*\*"([^"\n]+)"\*\*/u.exec(message)?.[1];
+  if (subject && provider.title) {
+    return (
+      <>
+        {provider.title} · {subject}
+      </>
+    );
+  }
+  if (
+    provider.gmail &&
+    message.replaceAll("’", "'") === GENERIC_POLICY_MESSAGE
+  ) {
+    return provider.title;
+  }
+  return subjectLines(approvalPrompt(message));
+}
+
 export function ProviderApprovalSummary({
   provider,
   message,
@@ -172,13 +268,7 @@ export function ProviderApprovalSummary({
   readonly message: string;
   readonly children?: ReactNode;
 }) {
-  const { t } = useTranslation();
-  const explanation =
-    provider.gmail && message.replaceAll("’", "'") === GENERIC_POLICY_MESSAGE
-      ? t(($) => {
-          return $.chat.elicitation.gmail.policyReason;
-        })
-      : message;
+  const explanation = useExplanation(provider, message);
   const { name, icon, account, title } = provider;
   return (
     <div className="grid min-w-0 gap-4 wrap-anywhere">

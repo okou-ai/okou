@@ -2226,6 +2226,11 @@
     "permissions": {
       "actionDescription": "{{action}} {{permissionName}}",
       "allow": "Allow",
+      "allowConversation": "Always allow for this conversation",
+      "allowEmail": "Always allow for this email",
+      "allowFile": "Always allow this file",
+      "allowRecipient": "Always allow for this recipient",
+      "allowTool": "Always allow this tool",
       "alreadyAllowed": "Already allowed",
       "alreadyDenied": "Already denied",
       "checking": "Checking permission status...",
@@ -2240,7 +2245,9 @@
       "expiresInHours_other": "Expires in {{count}} hours",
       "loadFailed": "Couldn't load permission status",
       "memberNotFound": "Workspace member unavailable.",
+      "once": "Just once",
       "otherEndpoints": "other endpoints",
+      "scope": "Permission scope",
       "unknown": "Unknown permission",
       "updated": "Permissions updated",
       "updateFailed": "Couldn't update permissions"

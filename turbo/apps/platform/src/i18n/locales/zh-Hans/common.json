@@ -2209,6 +2209,11 @@
     "permissions": {
       "actionDescription": "{{action}}{{permissionName}}",
       "allow": "允许",
+      "allowConversation": "始终允许访问此会话",
+      "allowEmail": "始终允许访问这封邮件",
+      "allowFile": "始终允许访问此文件",
+      "allowRecipient": "始终允许发给此收件人",
+      "allowTool": "始终允许使用此工具",
       "alreadyAllowed": "已允许",
       "alreadyDenied": "已拒绝",
       "checking": "正在检查权限状态…",
@@ -2223,7 +2228,9 @@
       "expiresInHours_other": "{{count}} 小时后过期",
       "loadFailed": "无法加载权限状态",
       "memberNotFound": "工作区成员不可用。",
+      "once": "仅本次",
       "otherEndpoints": "其他接口",
+      "scope": "授权范围",
       "unknown": "未知权限",
       "updated": "权限已更新",
       "updateFailed": "无法更新权限"

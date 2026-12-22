@@ -2209,6 +2209,11 @@
     "permissions": {
       "actionDescription": "{{action}} {{permissionName}}",
       "allow": "Izinkan",
+      "allowConversation": "Selalu izinkan untuk percakapan ini",
+      "allowEmail": "Selalu izinkan untuk email ini",
+      "allowFile": "Selalu izinkan untuk file ini",
+      "allowRecipient": "Selalu izinkan untuk penerima ini",
+      "allowTool": "Selalu izinkan alat ini",
       "alreadyAllowed": "Sudah diizinkan",
       "alreadyDenied": "Sudah ditolak",
       "checking": "Memeriksa status izin...",
@@ -2223,7 +2228,9 @@
       "expiresInHours_other": "Kedaluwarsa dalam {{count}} jam",
       "loadFailed": "Tidak dapat memuat status izin",
       "memberNotFound": "Anggota ruang kerja tidak tersedia.",
+      "once": "Sekali",
       "otherEndpoints": "endpoint lainnya",
+      "scope": "Cakupan izin",
       "unknown": "Izin tidak dikenal",
       "updated": "Izin diperbarui",
       "updateFailed": "Tidak dapat memperbarui izin"

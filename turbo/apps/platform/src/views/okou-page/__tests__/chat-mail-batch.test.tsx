@@ -1765,8 +1765,12 @@ function gmailApproval(id: string, message: string): GmailApproval {
           approval_choice: {
             type: "string",
             title: "Send this email?",
-            enum: ["ALLOW_ONCE", "DENY_ONCE"],
-            enumNames: ["Allow once", "Deny"],
+            enum: ["ALLOW_ONCE", "ALLOW_AUDIENCE_ALWAYS", "DENY_ONCE"],
+            enumNames: [
+              "Allow once",
+              "Always allow for this recipient",
+              "Deny",
+            ],
           },
         },
         required: ["approval_choice"],
@@ -1784,6 +1788,7 @@ test("Gmail pauses the batch on each Google approval and resumes only that draft
   ]);
   const followUpId = crypto.randomUUID();
   const answered = new Set<string>();
+  const choices: string[] = [];
 
   context.mocks.api(
     mailContract.sendReviewedDraft,
@@ -1802,6 +1807,7 @@ test("Gmail pauses the batch on each Google approval and resumes only that draft
         });
       }
       answered.add(body.answer.requestId);
+      choices.push(body.answer.choice);
       if (body.answer.choice === "DENY_ONCE") {
         return respond(204);
       }
@@ -1848,7 +1854,10 @@ test("Gmail pauses the batch on each Google approval and resumes only that draft
   await expect(
     within(firstReview).findByText("Review Proposal 1"),
   ).resolves.toBeInTheDocument();
-  const allow = await findMailButton("Allow once", firstReview);
+  click(within(firstReview).getByLabelText("Permission scope"));
+  click(await screen.findByText("Always allow for this recipient"));
+  expect(choices).toHaveLength(0);
+  const allow = await findMailButton("Allow and continue", firstReview);
   click(allow);
   click(allow);
   const recipientReview = await screen.findByRole("dialog", {
@@ -1860,7 +1869,10 @@ test("Gmail pauses the batch on each Google approval and resumes only that draft
   expect(
     within(panel).getByRole("progressbar", { hidden: true }),
   ).toHaveAttribute("aria-valuenow", "0");
-  click(await findMailButton("Allow once", recipientReview));
+  expect(
+    within(recipientReview).getByLabelText("Permission scope"),
+  ).toHaveTextContent("Just once");
+  click(await findMailButton("Allow and continue", recipientReview));
   const secondReview = await screen.findByRole("dialog", {
     name: "Review permissions",
   });
@@ -1874,6 +1886,11 @@ test("Gmail pauses the batch on each Google approval and resumes only that draft
   await expect(
     within(panel).findByText("1 completed · 0 failed"),
   ).resolves.toBeInTheDocument();
+  expect(choices).toStrictEqual([
+    "ALLOW_AUDIENCE_ALWAYS",
+    "ALLOW_ONCE",
+    "DENY_ONCE",
+  ]);
   await findBatchStatus(panel, first, "Sent");
   selectMail(panel, 2);
   await expect(

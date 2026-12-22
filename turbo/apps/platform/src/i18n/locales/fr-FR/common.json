@@ -2255,6 +2255,11 @@
     "permissions": {
       "actionDescription": "{{action}} {{permissionName}}",
       "allow": "Autoriser",
+      "allowConversation": "Toujours autoriser pour cette conversation",
+      "allowEmail": "Toujours autoriser pour cet e-mail",
+      "allowFile": "Toujours autoriser pour ce fichier",
+      "allowRecipient": "Toujours autoriser pour ce destinataire",
+      "allowTool": "Toujours autoriser cet outil",
       "alreadyAllowed": "Déjà autorisé",
       "alreadyDenied": "Déjà refusé",
       "checking": "Vérification du statut de la permission...",
@@ -2271,7 +2276,9 @@
       "expiresInHours_other": "Expire dans {{count}} heures",
       "loadFailed": "Impossible de charger le statut de la permission",
       "memberNotFound": "Membre de l’espace de travail indisponible.",
+      "once": "Une fois",
       "otherEndpoints": "autres points de terminaison",
+      "scope": "Portée de l’autorisation",
       "unknown": "Permission inconnue",
       "updated": "Permissions mises à jour",
       "updateFailed": "Impossible de mettre à jour les permissions"

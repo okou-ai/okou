@@ -25,6 +25,10 @@ import { detach, Reason } from "../utils.ts";
 import { DEFAULT_USER_PERMISSION_GRANT_EXPIRES_IN } from "../permission-allow/permission-grant-expiration.ts";
 import { accept } from "../../lib/accept.ts";
 import { reverify$ } from "../reverification.ts";
+import {
+  createWorkspaceApproval,
+  type WorkspaceApproval,
+} from "./workspace-approval.ts";
 import { apiClient$ } from "../api-client.ts";
 import {
   type CardInputReceipts,
@@ -73,6 +77,10 @@ interface GrantStatus {
   readonly approved: boolean;
   readonly verify: boolean;
 }
+
+export const idleGrantStatus$ = computed((): GrantStatus | null => {
+  return null;
+});
 
 function createGrant(
   target: ToolGrant,
@@ -141,6 +149,7 @@ export interface ElicitationFormSignals {
   readonly answeredInTranscript$: Computed<boolean>;
   readonly receipt$: Computed<Promise<ElicitationCardReceiptState>>;
   readonly grantStatus$: Computed<GrantStatus>;
+  readonly workspaceApproval: WorkspaceApproval | undefined;
   readonly savedDecision$: Computed<"approved" | "refused" | null>;
   readonly draft$: Computed<
     Readonly<Record<string, McpElicitationContentValue | undefined>>
@@ -855,6 +864,9 @@ function createElicitationFormSignals(
     toolContext: descriptor.confirmation?.payload.toolContext,
     answeredInTranscript$,
     receipt$,
+    workspaceApproval: descriptor.confirmation?.payload.toolContext
+      ? createWorkspaceApproval(payload)
+      : undefined,
     grantStatus$: computed((get): GrantStatus => {
       const locked = get(locked$);
       const decision = get(savedDecision$);

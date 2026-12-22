@@ -97,6 +97,68 @@ export function PermissionCard({
   );
 }
 
+export function PermissionDecisionButtons({
+  disabled,
+  pending,
+  deny,
+  allow,
+  allowLabel,
+  denyLabel,
+}: {
+  readonly disabled: boolean;
+  readonly pending?: "deny" | "allow";
+  readonly deny: () => void;
+  readonly allow: () => void;
+  readonly allowLabel?: string;
+  readonly denyLabel?: string;
+}) {
+  const { t } = useTranslation();
+  const label =
+    allowLabel ??
+    t(($) => {
+      return $.chat.elicitation.allowAndContinue;
+    });
+  return (
+    <div className="ml-auto flex shrink-0 items-center gap-2 @max-xs:gap-1">
+      <Button
+        type="button"
+        size="sm"
+        variant="quiet"
+        className="h-9 px-2"
+        disabled={disabled}
+        pending={pending === "deny"}
+        onClick={deny}
+      >
+        {denyLabel ??
+          t(($) => {
+            return $.chat.permissions.deny;
+          })}
+      </Button>
+      <Button
+        type="button"
+        size="sm"
+        variant="neutral"
+        aria-label={label}
+        className="h-9 min-w-0 px-3 @max-sm:px-2"
+        disabled={disabled}
+        pending={pending === "allow"}
+        onClick={allow}
+      >
+        {allowLabel ?? (
+          <>
+            <span className="hidden @sm:inline">{label}</span>
+            <span className="@sm:hidden">
+              {t(($) => {
+                return $.chat.permissions.allow;
+              })}
+            </span>
+          </>
+        )}
+      </Button>
+    </div>
+  );
+}
+
 export function PermissionResult({
   allowed,
   children,

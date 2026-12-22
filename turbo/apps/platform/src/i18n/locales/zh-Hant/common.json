@@ -2209,6 +2209,11 @@
     "permissions": {
       "actionDescription": "{{action}}{{permissionName}}",
       "allow": "允許",
+      "allowConversation": "一律允許存取此對話",
+      "allowEmail": "一律允許存取這封郵件",
+      "allowFile": "一律允許存取此檔案",
+      "allowRecipient": "一律允許寄給此收件人",
+      "allowTool": "一律允許使用此工具",
       "alreadyAllowed": "已允許",
       "alreadyDenied": "已拒絕",
       "checking": "正在檢查權限狀態…",
@@ -2223,7 +2228,9 @@
       "expiresInHours_other": "{{count}} 小時後過期",
       "loadFailed": "無法載入權限狀態",
       "memberNotFound": "工作區成員無法使用。",
+      "once": "僅這次",
       "otherEndpoints": "其他介面",
+      "scope": "授權範圍",
       "unknown": "未知權限",
       "updated": "權限已更新",
       "updateFailed": "無法更新權限"

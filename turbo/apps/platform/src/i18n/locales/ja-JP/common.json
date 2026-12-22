@@ -2209,6 +2209,11 @@
     "permissions": {
       "actionDescription": "{{action}} {{permissionName}}",
       "allow": "許可する",
+      "allowConversation": "この会話では常に許可",
+      "allowEmail": "このメールでは常に許可",
+      "allowFile": "このファイルでは常に許可",
+      "allowRecipient": "この宛先では常に許可",
+      "allowTool": "このツールを常に許可",
       "alreadyAllowed": "すでに許可されています",
       "alreadyDenied": "すでに拒否されています",
       "checking": "許可ステータスを確認しています...",
@@ -2223,7 +2228,9 @@
       "expiresInHours_other": "{{count}} 時間で期限切れになります",
       "loadFailed": "権限ステータスを読み込めませんでした",
       "memberNotFound": "ワークスペースのメンバーが見つかりません。",
+      "once": "今回のみ",
       "otherEndpoints": "その他のエンドポイント",
+      "scope": "許可の範囲",
       "unknown": "不明な権限",
       "updated": "権限が更新されました",
       "updateFailed": "権限を更新できませんでした"

@@ -2255,6 +2255,11 @@
     "permissions": {
       "actionDescription": "{{action}} {{permissionName}}",
       "allow": "Permitir",
+      "allowConversation": "Permitir siempre para esta conversación",
+      "allowEmail": "Permitir siempre para este correo",
+      "allowFile": "Permitir siempre para este archivo",
+      "allowRecipient": "Permitir siempre para este destinatario",
+      "allowTool": "Permitir siempre esta herramienta",
       "alreadyAllowed": "Ya está permitido",
       "alreadyDenied": "Ya denegado",
       "checking": "Comprobando el estado de los permisos...",
@@ -2271,7 +2276,9 @@
       "expiresInHours_other": "Caduca en {{count}} horas",
       "loadFailed": "No se pudo cargar el estado de los permisos",
       "memberNotFound": "El miembro del espacio de trabajo no está disponible.",
+      "once": "Una vez",
       "otherEndpoints": "otros endpoints",
+      "scope": "Alcance del permiso",
       "unknown": "Permiso desconocido",
       "updated": "Permisos actualizados",
       "updateFailed": "No se pudieron actualizar los permisos"

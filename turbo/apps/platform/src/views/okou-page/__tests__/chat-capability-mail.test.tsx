@@ -938,9 +938,19 @@ test.each([
         "Your organization requires approval for external mail.",
       ),
     ).toBeInTheDocument();
-    expect(action(`Always allow for ${audience} only`, panel)).toBeEnabled();
-    expect(action("Always allow for any recipient", panel)).toBeEnabled();
-    click(action(label, panel));
+    const scope = within(panel).getByLabelText("Permission scope");
+    expect(scope).toHaveTextContent("Just once");
+    click(scope);
+    const options = within(await screen.findByRole("listbox"));
+    expect(
+      options.getByText(`Always allow for ${audience} only`),
+    ).toBeInTheDocument();
+    expect(
+      options.getByText("Always allow for any recipient"),
+    ).toBeInTheDocument();
+    click(options.getByText(label));
+    expect(scope).toHaveTextContent(label);
+    click(labelledButton("Allow and continue", panel));
     await within(panel).findByText("Sent");
   },
 );
