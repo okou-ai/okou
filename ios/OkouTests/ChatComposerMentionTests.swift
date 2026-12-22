@@ -91,12 +91,17 @@ final class ChatComposerMentionTests: XCTestCase {
     workspace.newComposer.editBlock(block.id, document: draft)
     XCTAssertEqual(workspace.newComposer.document, draft)
     await workspace.sendNewChat()
-    let conversation = try XCTUnwrap(workspace.selectedConversation)
-    let pending = try XCTUnwrap(conversation.pending.first)
-    XCTAssertEqual(pending.document, expected)
-    XCTAssertTrue(pending.needsRetry)
+    XCTAssertNil(workspace.selectedConversation)
+    let attempt = try XCTUnwrap(workspace.shell.firstInput)
+    XCTAssertEqual(attempt.message.document, expected)
+    XCTAssertTrue(attempt.canRetry)
+    XCTAssertTrue(workspace.newComposer.hasContent)
+    await workspace.checkFirstInput(retry: true)
+    XCTAssertEqual(workspace.selectedConversation?.thread.id, attempt.request.threadID)
     XCTAssertFalse(workspace.newComposer.hasContent)
-    await conversation.retry(pending)
+    let bodies = fixture.state.value.withLock { $0.messages }
+    XCTAssertEqual(bodies.first, bodies.last)
+    XCTAssertEqual(fixture.state.value.withLock { $0.statusReads }, 1)
     let sends = try fixture.state.value.withLock { $0.messages }.map {
       try JSONDecoder().decode(MentionSend.self, from: $0)
     }

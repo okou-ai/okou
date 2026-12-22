@@ -604,28 +604,35 @@ private struct WorkspaceNewChatComposer: View {
 
   var body: some View {
     let shell = resolvedShell ?? store.shell
-    ChatComposerView(
-      isBusy: shell.isCreating,
-      showsProgress: shell.isCreating, canStop: false,
-      needsUpgrade: shell.needsUpgrade,
-      error: shell.error, attachmentURL: store.webURL,
-      draftState: shell.newComposer,
-      submit: {
-        await store.sendNewChat(
-          sendTransition: ConversationSendTransition(), reduceMotion: reduceMotion)
-        await notifications.requestAfterSend()
-      },
-      refresh: nil,
-      modelSelection: store.newModelSelection,
-      connectorSelection: store.newModelSelection.connectors,
-      mentionSource: ComposerMentionSource(threads: threads ?? store.list.threads),
-      workflowSource: store.composerWorkflows,
-      placeholder: String(localized: "What can I help with?"),
-      project: shell.newChatProjectID.flatMap { id in
-        (projects ?? store.projects.projects).first { $0.id == id }
-      },
-      removeProject: store.removeNewChatProject
-    )
+    VStack(spacing: 8) {
+      if let attempt = shell.firstInput, shell.newChatSubmission == nil {
+        FirstInputRecovery(store: store, attempt: attempt)
+          .disabled(shell.isCreating)
+      }
+      ChatComposerView(
+        isBusy: shell.isCreating,
+        showsProgress: shell.isCreating, canStop: false,
+        needsUpgrade: shell.needsUpgrade,
+        error: shell.firstInput == nil ? shell.error : nil, attachmentURL: store.webURL,
+        draftState: shell.newComposer,
+        submit: {
+          await store.sendNewChat(
+            sendTransition: ConversationSendTransition(), reduceMotion: reduceMotion)
+          await notifications.requestAfterSend()
+        },
+        refresh: nil,
+        modelSelection: store.newModelSelection,
+        connectorSelection: store.newModelSelection.connectors,
+        mentionSource: ComposerMentionSource(threads: threads ?? store.list.threads),
+        workflowSource: store.composerWorkflows,
+        placeholder: String(localized: "What can I help with?"),
+        project: shell.newChatProjectID.flatMap { id in
+          (projects ?? store.projects.projects).first { $0.id == id }
+        },
+        removeProject: store.removeNewChatProject
+      )
+      .disabled(shell.firstInput != nil)
+    }
     .frame(maxWidth: ConversationCollectionRow.readableWidth)
     .frame(maxWidth: .infinity)
   }
