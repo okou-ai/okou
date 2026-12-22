@@ -611,7 +611,7 @@ private fun ChatResourcesList(
                     ChatResourceRow(
                         item.title,
                         stringResource(
-                            UiR.string.artifact_metadata,
+                            UiR.string.okou_metadata,
                             stringResource(item.kind.label()),
                             dates.timestamp(checkNotNull(item.createdAt)),
                         ),

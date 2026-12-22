@@ -130,11 +130,11 @@ internal fun ArtifactsTestApi.onVisibility(id: String, handler: (RecordedRequest
 
 internal fun siteUrlResponse(
     siteId: String,
-    url: String = "https://fixture.okou.app/",
+    publicSlug: String = "fixture",
     effectiveUrl: String = "https://launch.example.com/",
 ) =
     artifactJsonResponse(
-        """{"siteId":"$siteId","publicSlug":"fixture","url":"$url","isActive":true,"effectiveUrl":"$effectiveUrl"}""",
+        """{"siteId":"$siteId","publicSlug":"$publicSlug","url":"https://$publicSlug.okou.app/","isActive":true,"effectiveUrl":"$effectiveUrl"}""",
     )
 
 internal fun filePolicy(

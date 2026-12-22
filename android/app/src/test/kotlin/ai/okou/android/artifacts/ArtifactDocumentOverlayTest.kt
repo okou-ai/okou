@@ -17,7 +17,6 @@ import ai.okou.android.chat.ConversationCodeTarget
 import ai.okou.android.chat.ConversationLink
 import ai.okou.android.core.media.R as MediaR
 import ai.okou.android.core.ui.R as UiR
-import ai.okou.android.feature.artifacts.R as ArtifactsR
 import ai.okou.android.httpStatusResponse
 import ai.okou.android.jsonResponse
 import ai.okou.android.markContentReadStart
@@ -272,7 +271,7 @@ class ArtifactDocumentOverlayTest {
                 actions.media.open("/artifacts/seconddoc1.md", "link:second")
                 assertSame(replaced, model.previewStore.documentOverlay)
                 assertEquals(
-                    CopyFeedbackNotice(ArtifactsR.string.artifact_link_unavailable, true),
+                    CopyFeedbackNotice(UiR.string.okou_link_unavailable, true),
                     feedback.last(),
                 )
             }
@@ -534,7 +533,7 @@ class ArtifactDocumentOverlayTest {
             waitForText("Published file body")
             compose
                 .onNodeWithText(
-                    compose.activity.getString(ArtifactsR.string.artifact_link_unavailable),
+                    compose.activity.getString(UiR.string.okou_link_unavailable),
                 )
                 .assertDoesNotExist()
         }

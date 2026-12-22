@@ -70,13 +70,13 @@ internal fun ColumnScope.TerminalViewer(
         }
     topBar(stringResource(status)) {
         ViewerIcon(
-            R.drawable.ic_keyboard,
+            R.drawable.okou_ic_keyboard,
             R.string.computer_viewer_keyboard,
             { keyboard = !keyboard },
             enabled = controlling,
         )
         ViewerIcon(
-            R.drawable.ic_terminal,
+            R.drawable.okou_ic_terminal,
             R.string.computer_viewer_sessions,
             { panel = true },
             enabled = shells != null && !state.pending,

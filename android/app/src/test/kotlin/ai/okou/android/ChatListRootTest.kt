@@ -404,7 +404,7 @@ internal class ChatRenameFormRootTest : ChatListRootTestFixture() {
         val saveBounds = save.bounds()
         text("Leading and trailing spaces are removed.").assertDoesNotExist()
         editor.performTextReplacement("")
-        val required = str(R.string.chat_rename_required)
+        val required = str(UiR.string.okou_name_required)
         text(required, useUnmergedTree = true).assertIsDisplayed()
         editor.assert(errorState(required))
         save.assertIsNotEnabled()
@@ -3509,8 +3509,8 @@ internal class ChatSearchRootTest : ChatListRootTestFixture() {
                 node.config.getOrNull(SemanticsProperties.StateDescription)?.endsWith(str(id)) ==
                     true
             }
-        val collapsed = disclosure(R.string.conversation_replies_collapsed)
-        val expanded = disclosure(R.string.conversation_replies_expanded)
+        val collapsed = disclosure(UiR.string.okou_collapsed)
+        val expanded = disclosure(UiR.string.okou_expanded)
         waitFor(5_000) {
             compose.onAllNodes(otherSummary, useUnmergedTree = true).fetchSemanticsNodes().size == 1
         }

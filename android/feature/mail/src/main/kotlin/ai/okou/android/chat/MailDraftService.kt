@@ -2,6 +2,7 @@ package ai.okou.android.chat
 
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.ApiTransport
+import ai.okou.android.api.OkouJson
 import ai.okou.android.api.ResponseLimitExceeded
 import ai.okou.android.api.bounded
 import ai.okou.android.api.generated.mail.GmailApproval as WireGmailApproval
@@ -32,6 +33,7 @@ import ai.okou.android.api.generated.mail.SendMailDraftsRequest as WireSendMailD
 import ai.okou.android.api.generated.mail.SendMailDraftsResponse as WireSendMailDraftsResponse
 import ai.okou.android.api.generated.mail.SendMailDraftsResponseResultsItem as WireBatchSendResult
 import ai.okou.android.api.generated.mail.SendMailDraftsResponseResultsItemOutcome as WireBatchSendOutcome
+import ai.okou.android.api.parseHttpsUrl
 import android.net.Uri
 import java.io.File
 import java.util.UUID
@@ -44,7 +46,6 @@ import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import okhttp3.HttpUrl
-import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.ResponseBody
 import retrofit2.Response
 
@@ -253,10 +254,7 @@ val MailDraftProvider.connectorSlug: String
 internal fun MailDraft.providerReviewUrl(status: MailDraftStatus): HttpUrl? {
     if (status == MailDraftStatus.DELETED) return null
     return when (provider) {
-        MailDraftProvider.OUTLOOK ->
-            outlookWebLink?.toHttpUrlOrNull()?.takeIf {
-                it.isHttps && it.encodedUsername.isEmpty() && it.encodedPassword.isEmpty()
-            }
+        MailDraftProvider.OUTLOOK -> outlookWebLink?.let(::parseHttpsUrl)
         MailDraftProvider.GMAIL -> {
             val fragment =
                 if (status == MailDraftStatus.DRAFT || status == MailDraftStatus.QUEUED) {
@@ -334,8 +332,7 @@ class CanonicalMailDraftService(private val transport: ApiTransport) : MailDraft
                     200 -> {
                         val body = response.body() ?: throw ApiFailure.IncompatibleResponse()
                         val draft =
-                            transport.json
-                                .decodeFromJsonElement(WireMailDraftResponse.serializer(), body)
+                            OkouJson.decodeFromJsonElement(WireMailDraftResponse.serializer(), body)
                                 .draftFor(id)
                         if (draft.provider != MailDraftProvider.GMAIL)
                             throw ApiFailure.IncompatibleResponse()
@@ -343,8 +340,7 @@ class CanonicalMailDraftService(private val transport: ApiTransport) : MailDraft
                     }
                     202 -> {
                         val body = response.body() ?: throw ApiFailure.IncompatibleResponse()
-                        transport.json
-                            .decodeFromJsonElement(WireGmailApproval.serializer(), body)
+                        OkouJson.decodeFromJsonElement(WireGmailApproval.serializer(), body)
                             .approval()
                     }
                     204 -> GmailSendResult.Declined
@@ -386,8 +382,7 @@ class CanonicalMailDraftService(private val transport: ApiTransport) : MailDraft
                                 val line = source.readUtf8Line() ?: break
                                 if (line.isBlank()) continue
                                 val item =
-                                    transport.json
-                                        .decodeFromString(WireMailReviewItem.serializer(), line)
+                                    OkouJson.decodeFromString(WireMailReviewItem.serializer(), line)
                                         .toDomain()
                                 if (items.trySendBlocking(item).isClosed) break
                             }

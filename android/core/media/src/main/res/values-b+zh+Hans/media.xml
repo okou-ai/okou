@@ -29,7 +29,6 @@
     <string name="artifact_open_package_message">%1$s 是 Android 应用安装包，可能会在你的设备上安装应用。请仅在信任该文件来源时打开。</string>
     <string name="artifact_open_package_title">打开应用安装包？</string>
     <string name="artifact_open_preparing">正在准备打开…</string>
-    <string name="artifact_open_website">在浏览器中打开</string>
     <string name="artifact_open_with">用其他应用打开</string>
     <string name="artifact_pause">暂停</string>
     <string name="artifact_pdf_loading">正在加载 PDF…</string>

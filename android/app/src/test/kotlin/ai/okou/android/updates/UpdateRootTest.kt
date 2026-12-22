@@ -6,7 +6,6 @@ import ai.okou.android.TestAuthentication
 import ai.okou.android.TestOkouApplication
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.RequiredUpdate
-import ai.okou.android.api.generated.AndroidUpdates
 import ai.okou.android.auth.Authentication
 import ai.okou.android.auth.AuthenticationState
 import ai.okou.android.core.ui.R as UiR
@@ -87,7 +86,7 @@ class UpdateRootApplication : TestOkouApplication() {
 
     internal val fixture =
         ControlledUpdates().apply {
-            response = AndroidUpdates(null, updateRelease("99.0.0"))
+            response = UpdateInfo(null, updateRelease("99.0.0"))
             heldCheck = CompletableDeferred()
         }
 
@@ -328,7 +327,7 @@ class UpdateRootTest {
     fun detailsKeepKeyboardFocusThroughProgressAndLeaveItOnCloseAfterMoving() =
         compose.withKeyboardInput {
             val release = updateRelease("99.0.0")
-            app.fixture.response = AndroidUpdates(null, release.copy(minimumSdk = 36))
+            app.fixture.response = UpdateInfo(null, release.copy(minimumSdk = 36))
             completeCheck()
             waitForState { it.available }
             openUpdateDetails()
@@ -336,7 +335,7 @@ class UpdateRootTest {
             val recheck = CompletableDeferred<Unit>()
             compose.runOnIdle {
                 app.fixture.heldCheck = recheck
-                app.fixture.response = AndroidUpdates(null, release)
+                app.fixture.response = UpdateInfo(null, release)
             }
             compose.onNodeWithText("Check versions").focusAndEnter()
             updateDetailText("Checking…").assertIsFocused().assertHasNoClickAction()
@@ -362,7 +361,7 @@ class UpdateRootTest {
         compose.runOnIdle {
             (app.authentication as TestAuthentication).state.value = testAuthenticationState()
             app.fixture.response =
-                AndroidUpdates(
+                UpdateInfo(
                     null,
                     updateRelease("99.0.0").copy(minimumSdk = Build.VERSION.SDK_INT + 1L),
                 )
@@ -491,8 +490,7 @@ class UpdateRootTest {
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun shortUpdateDetailsKeepTheCurrentVersionInViewOnFailure() {
         withFontScale(1.5f) {
-            app.fixture.response =
-                AndroidUpdates(null, updateRelease("99.0.0").copy(minimumSdk = 36))
+            app.fixture.response = UpdateInfo(null, updateRelease("99.0.0").copy(minimumSdk = 36))
             completeCheck()
             waitForState { it.available }
             openUpdateDetails()
@@ -527,7 +525,7 @@ class UpdateRootTest {
     fun shortUpdateDetailsRetainReadingPositionWhenDiscoveringAnUpdate() {
         withFontScale(1.5f) {
             val release = updateRelease("99.1234.5678").copy(size = 123_456_789)
-            compose.runOnIdle { app.fixture.response = AndroidUpdates(null, release) }
+            compose.runOnIdle { app.fixture.response = UpdateInfo(null, release) }
             openUpdateDetails()
             val heading = updateDetailsHeading()
             val close = updateDetailText("Close")
@@ -643,7 +641,7 @@ class UpdateRootTest {
             withFontScale(2f) {
                 val release = updateRelease("99.0.0").copy(minimumSdk = 36)
                 compose.runOnIdle {
-                    app.fixture.response = AndroidUpdates(null, release)
+                    app.fixture.response = UpdateInfo(null, release)
                     app.updates.requireUpdate(RequiredUpdate("99.0.0"))
                     completeCheck()
                 }
@@ -756,7 +754,7 @@ class UpdateRootTest {
             compose.activityRule.scenario.onActivity { locales.applicationLocales = applied }
             compose.activityRule.scenario.recreate()
             compose.onNodeWithText(compose.activity.getString(UiR.string.app_name)).assertExists()
-            app.fixture.response = AndroidUpdates("99.0.0", updateRelease("99.0.0"))
+            app.fixture.response = UpdateInfo("99.0.0", updateRelease("99.0.0"))
             gate.complete(Unit)
             waitForState { it.required }
             compose
@@ -884,7 +882,7 @@ class UpdateRootTest {
             compose.runOnIdle {
                 app.fixture.heldRecovery = null
                 app.fixture.transfer = CompletableDeferred()
-                app.fixture.response = AndroidUpdates(replacement.version, replacement)
+                app.fixture.response = UpdateInfo(replacement.version, replacement)
                 app.updates.requireUpdate(RequiredUpdate(replacement.version))
             }
             waitForState { it.candidate == replacement && it.canDownload }

@@ -1,5 +1,6 @@
 package ai.okou.android.artifacts
 
+import ai.okou.android.api.FALLBACK_BINARY_MIME_TYPE
 import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
@@ -55,4 +56,4 @@ fun ArtifactContent?.allowsExternalOpen(archive: Boolean = false): Boolean =
 
 /** Only apply to inspected files. A non-database header overrides even a database extension. */
 internal val ArtifactContent.FilePreview?.genericFileType: String?
-    get() = if (this == ArtifactContent.Unsupported) "application/octet-stream" else null
+    get() = if (this == ArtifactContent.Unsupported) FALLBACK_BINARY_MIME_TYPE else null

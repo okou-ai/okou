@@ -14,6 +14,7 @@ import ai.okou.android.chat.MarkdownHtmlPreviewHost
 import ai.okou.android.chat.deleteWorkspaceProject
 import ai.okou.android.chat.observeComposerWorkflowOutsidePress
 import ai.okou.android.chat.startChatWebView
+import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.feature.settings.R as SettingsR
 import ai.okou.android.settings.OpenSourceLicenseDetail
 import ai.okou.android.settings.OpenSourceLicensesList
@@ -55,7 +56,7 @@ internal fun settingsTitle(destination: SettingsDestination, licenseName: String
             stringResource(SettingsR.string.settings_credit_balance)
         SettingsDestination.MemberCreditBalances ->
             stringResource(SettingsR.string.settings_credit_member_balances)
-        SettingsDestination.CreditUsage -> stringResource(SettingsR.string.settings_credit_usage)
+        SettingsDestination.CreditUsage -> stringResource(UiR.string.okou_credit_usage)
         SettingsDestination.ProactiveServices ->
             stringResource(SettingsR.string.settings_proactive_services)
         SettingsDestination.BuiltInTools -> stringResource(SettingsR.string.settings_built_in_tools)

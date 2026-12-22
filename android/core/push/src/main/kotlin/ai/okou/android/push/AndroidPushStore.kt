@@ -1,5 +1,6 @@
 package ai.okou.android.push
 
+import ai.okou.android.api.OkouJson
 import androidx.datastore.core.DataStore
 import androidx.datastore.core.handlers.ReplaceFileCorruptionHandler
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
@@ -18,7 +19,6 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerializationException
-import kotlinx.serialization.json.Json
 
 @Serializable
 data class ConfirmedPushBinding(
@@ -51,7 +51,6 @@ internal constructor(
     private val generateInstallationId: () -> String = { UUID.randomUUID().toString() },
 ) {
     private val access = Mutex()
-    private val json = Json { ignoreUnknownKeys = true }
 
     companion object {
         private val INSTALLATION_ID = stringPreferencesKey("installation_id")
@@ -118,7 +117,7 @@ internal constructor(
                 prefs[INSTALLATION_ID] = currentId
                 prefs[REVISION] = nextRevision
                 if (attemptedSession != null) {
-                    prefs[ATTEMPTED] = json.encodeToString(attemptedSession)
+                    prefs[ATTEMPTED] = OkouJson.encodeToString(attemptedSession)
                 }
                 allocatedId = currentId
                 allocatedRevision = nextRevision
@@ -132,9 +131,9 @@ internal constructor(
                 preferences.edit { prefs ->
                     val currentRevision = prefs[REVISION] ?: 0L
                     if (binding.revision < currentRevision) return@edit
-                    prefs[CONFIRMED] = json.encodeToString(binding)
+                    prefs[CONFIRMED] = OkouJson.encodeToString(binding)
                     prefs[ATTEMPTED] =
-                        json.encodeToString(
+                        OkouJson.encodeToString(
                             AttemptedPushSession(
                                 binding.apiOrigin,
                                 binding.userId,
@@ -219,7 +218,7 @@ internal constructor(
         val confirmed =
             prefs[CONFIRMED]?.let { raw ->
                 try {
-                    json.decodeFromString<ConfirmedPushBinding>(raw)
+                    OkouJson.decodeFromString<ConfirmedPushBinding>(raw)
                 } catch (_: SerializationException) {
                     null
                 }
@@ -227,7 +226,7 @@ internal constructor(
         val attempted =
             prefs[ATTEMPTED]?.let { raw ->
                 try {
-                    json.decodeFromString<AttemptedPushSession>(raw)
+                    OkouJson.decodeFromString<AttemptedPushSession>(raw)
                 } catch (_: SerializationException) {
                     null
                 }

@@ -1683,10 +1683,8 @@ private fun ForYouRow(entry: ForYouEntry, modifier: Modifier) {
     val foreground =
         if (entry.selected) itemColors.selectedContentColor else itemColors.contentColor
     val locale = LocalConfiguration.current.locales[0]
-    val count =
-        remember(locale, entry.unread) {
-            NumberFormat.getIntegerInstance(locale).format(entry.unread)
-        }
+    val number = remember(locale) { NumberFormat.getIntegerInstance(locale) }
+    val count = remember(number, entry.unread) { number.format(entry.unread) }
     val unread =
         if (entry.unread > 0)
             pluralStringResource(

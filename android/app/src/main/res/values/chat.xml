@@ -88,7 +88,6 @@
     <string name="chat_project_delete_rejected">Couldn’t delete the Project.</string>
     <string name="chat_row_action_rejected_named">Couldn’t complete “%1$s”.</string>
     <string name="chat_row_action_offline_named">Couldn’t complete “%1$s”. Check your connection and try again.</string>
-    <string name="chat_rename_required">Enter a name.</string>
     <string name="inline_image_loading_short">Loading</string>
     <string name="inline_image_no_thumbnail">No thumbnail</string>
     <string name="inline_image_view_original">View original</string>

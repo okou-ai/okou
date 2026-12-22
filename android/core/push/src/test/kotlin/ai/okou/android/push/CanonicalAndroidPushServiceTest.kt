@@ -1,7 +1,7 @@
 package ai.okou.android.push
 
 import ai.okou.android.api.ApiFailure
-import ai.okou.android.api.ApiTransport
+import ai.okou.android.api.generated.ApiHeaders
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
@@ -106,7 +106,7 @@ class CanonicalAndroidPushServiceTest {
             val first = server.requireRequest()
             assertEquals("POST", first.method)
             assertEquals("/api/android-push-registrations", first.path)
-            assertEquals(TEST_PUSH_APP_VERSION, first.getHeader(ApiTransport.VERSION_HEADER))
+            assertEquals(TEST_PUSH_APP_VERSION, first.getHeader(ApiHeaders.VERSION_HEADER))
             assertEquals("Bearer stale-jwt", first.getHeader("Authorization"))
 
             val second = server.requireRequest()

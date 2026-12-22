@@ -1,6 +1,7 @@
 package ai.okou.android.settings
 
 import ai.okou.android.api.ApiTransport
+import ai.okou.android.api.OkouJson
 import ai.okou.android.api.awaitBytes
 import ai.okou.android.api.closeTransport
 import ai.okou.android.api.generated.settings.SettingsApi
@@ -128,7 +129,6 @@ private data class RouterFamilies(@SerialName("ai.okou/data") val data: RouterFa
 internal class DataToolCatalog(private val url: String) : AutoCloseable {
     private var transport: OkHttpClient? = null
     private var closed = false
-    private val json = Json { ignoreUnknownKeys = true }
 
     @Synchronized
     private fun client(): OkHttpClient {
@@ -178,8 +178,7 @@ internal class DataToolCatalog(private val url: String) : AutoCloseable {
                 .header("Mcp-Method", "tools/list")
                 .post(message.toString().toRequestBody("application/json".toMediaType()))
                 .build()
-        return json
-            .decodeFromString<RouterEnvelope>(
+        return OkouJson.decodeFromString<RouterEnvelope>(
                 client().newCall(request).awaitBytes(2L * 1024 * 1024).decodeToString(),
             )
             .result

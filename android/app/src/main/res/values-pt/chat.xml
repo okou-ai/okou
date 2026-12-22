@@ -87,7 +87,6 @@
     <string name="chat_project_delete_rejected">Não foi possível excluir o projeto.</string>
     <string name="chat_row_action_rejected_named">Não foi possível concluir “%1$s”.</string>
     <string name="chat_row_action_offline_named">Não foi possível concluir “%1$s”. Verifique sua conexão e tente novamente.</string>
-    <string name="chat_rename_required">Insira um nome.</string>
     <string name="inline_image_loading_short">Carregando</string>
     <string name="inline_image_no_thumbnail">Miniatura indisponível</string>
     <string name="inline_image_view_original">Ver original</string>

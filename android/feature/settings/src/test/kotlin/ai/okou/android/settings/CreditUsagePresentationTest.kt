@@ -1,5 +1,6 @@
 package ai.okou.android.settings
 
+import ai.okou.android.OkouCategoricalPalette
 import ai.okou.android.OkouColorPalette
 import ai.okou.android.resolvePalette
 import androidx.compose.ui.graphics.Color
@@ -313,7 +314,7 @@ class CreditUsagePresentationTest {
         assertEquals(listOf("m-1", "m-2", "m-3", "m-4"), breakdown.visible.map { it.modelKey })
         assertEquals("Model One", breakdown.visible[0].label)
         assertEquals("Model Three", breakdown.visible[2].label)
-        assertEquals(ModelUsageSeriesPalette.light[0], breakdown.visible[0].color)
+        assertEquals(OkouCategoricalPalette.light[0], breakdown.visible[0].color)
         assertEquals(2, breakdown.overflowCount)
         assertEquals(200.0, breakdown.overflowTokens, 0.001)
     }
@@ -383,8 +384,7 @@ class CreditUsagePresentationTest {
         for (palette in OkouColorPalette.entries) {
             for (dark in listOf(false, true)) {
                 val scheme = resolvePalette(palette, dark)
-                val series =
-                    if (dark) ModelUsageSeriesPalette.dark else ModelUsageSeriesPalette.light
+                val series = if (dark) OkouCategoricalPalette.dark else OkouCategoricalPalette.light
                 assertEquals(12, series.size)
                 for ((index, color) in series.withIndex()) {
                     val onCard = contrastRatio(color, scheme.surfaceContainerLow)
