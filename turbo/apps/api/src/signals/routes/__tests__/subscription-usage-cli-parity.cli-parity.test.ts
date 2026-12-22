@@ -9,6 +9,7 @@ import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { http, HttpResponse } from "msw";
 import { describe, expect, it } from "vitest";
 
+import guestRequests from "../../../../../../../crates/guest-agent/src/heartbeat/subscription_usage/requests.json";
 import {
   captureShippedCliUsageRequests,
   createCodexUsageBody,
@@ -137,8 +138,34 @@ describe("subscription usage CLI wire parity", () => {
     "sends API route subscription usage requests matching shipped Codex, Claude Code, and Antigravity CLIs on the wire",
     { timeout: 60_000 },
     async () => {
-      const { codexCliRaw, claudeCliRaw, agyCliRaw } =
+      const { pinned, codexCliRaw, codexGuestRaw, claudeCliRaw, agyCliRaw } =
         await captureShippedCliUsageRequests(context.signal);
+
+      // The Guest HTTP test compares its loopback capture to the same four
+      // records. Include every matching CLI request, even repeated AGY calls.
+      const guestCliRecords = [...claudeCliRaw, ...codexGuestRaw, ...agyCliRaw];
+      for (const request of guestRequests) {
+        const expected = {
+          ...request,
+          headers: {
+            ...request.headers,
+            "user-agent": request.headers["user-agent"]
+              .replace("parity-claude-version", pinned.claudeCodeVersion)
+              .replace("parity-codex-version", pinned.codexCliVersion)
+              .replace("parity-agy-version", pinned.agyVersion),
+          },
+        };
+        const matches = findCaptured(
+          guestCliRecords,
+          expected.method,
+          expected.url,
+          "Guest CLI",
+          expected.method === "POST",
+        );
+        for (const match of matches) {
+          expect(normalizeWireRequest(match)).toStrictEqual(expected);
+        }
+      }
 
       mockOptionalEnv("ANTIGRAVITY_OAUTH_CLIENT_ID", "parity-agy-client");
       mockOptionalEnv("ANTIGRAVITY_OAUTH_CLIENT_SECRET", "parity-agy-secret");

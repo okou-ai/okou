@@ -26,11 +26,11 @@ import {
 import { userFeatureSwitchContext } from "./feature-switches.service";
 import type { PersonalProviderAccountMetadata } from "./model-provider-account-identity";
 import { upsertPersonalModelProviderAccount$ } from "./model-provider-account.service";
-import { buildUsageCacheSnapshot } from "./model-provider-subscription-usage.service";
 import {
-  usageAuthRetryAfterMs,
-  usageRateLimitRetryAfterMs,
-} from "./subscription-usage-backoff";
+  buildUsageCacheSnapshot,
+  usageBackoffForError,
+} from "./model-provider-subscription-usage.service";
+import { usageAuthBackoff } from "./subscription-usage-backoff";
 
 const L = logger("antigravity-device-auth.service");
 
@@ -333,33 +333,16 @@ async function readInitialSubscriptionMetadata(
       orgId: args.orgId,
       userId: args.userId,
     });
-    const usageRetryAfterMs =
-      error instanceof AntigravityCloudCodeForbiddenError
-        ? usageAuthRetryAfterMs(now())
-        : error instanceof HttpStatusError && error.status === 429
-          ? usageRateLimitRetryAfterMs(
-              error.response.headers.get("retry-after"),
-              now(),
-            )
-          : undefined;
-    return usageRetryAfterMs !== undefined
-      ? {
-          subscriptionUsageCache: {
-            usageRetryAfterMs,
-          },
-        }
-      : {};
+    return {
+      subscriptionUsageCache: usageBackoffForError("antigravity", error, now()),
+    };
   }
   const metadata = result.value;
   if (!metadata) {
     return {};
   }
   if (metadata.ineligible) {
-    return {
-      subscriptionUsageCache: {
-        usageRetryAfterMs: usageAuthRetryAfterMs(now()),
-      },
-    };
+    return { subscriptionUsageCache: usageAuthBackoff(now()) };
   }
   const { subscriptionUsage, ...plan } = metadata;
   return {

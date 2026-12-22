@@ -803,7 +803,7 @@ describe("Google AI subscription usage", () => {
         throw new Error("The first refresh completed before requesting quota");
       }),
     ]);
-    const newerAt = start + 7 * 60_000;
+    const newerAt = start + 11 * 60_000;
     mockNow(newerAt);
     google.setTier({ id: "ultra", name: "Ultra" });
     const newer = await settleIncludingAbort(listGoogleAccount());
@@ -820,7 +820,7 @@ describe("Google AI subscription usage", () => {
     expect(superseded).toMatchObject(published);
 
     const cached = await listGoogleAccount();
-    mockNow(start + 13 * 60_000);
+    mockNow(newerAt + 6 * 60_000);
     google.setCloudCodeErrorStatus(503);
     const afterExpiry = await listGoogleAccount();
     expect(cached).toMatchObject(published);
@@ -920,6 +920,7 @@ describe("Google AI subscription usage", () => {
     });
 
     // Next successful usage refresh self-heals the stored plan_type and reset columns.
+    mockNow(baseTimeMs + 5 * 60_000);
     google.setCloudCodeErrorStatus(null);
     await expect(listGoogleAccount()).resolves.toMatchObject({
       planType: "pro",
@@ -928,7 +929,7 @@ describe("Google AI subscription usage", () => {
     });
 
     // After the 5-minute usage cache expires, a failed refresh retains the persisted plan_type.
-    mockNow(baseTimeMs + 6 * 60 * 1000);
+    mockNow(baseTimeMs + 10 * 60_000);
     google.setCloudCodeErrorStatus(503);
     await expect(listGoogleAccount()).resolves.toMatchObject({
       planType: "pro",
@@ -938,7 +939,7 @@ describe("Google AI subscription usage", () => {
     });
 
     // An unrecognized tier during refresh never overwrites the persisted plan_type with NULL.
-    mockNow(baseTimeMs + 12 * 60 * 1000);
+    mockNow(baseTimeMs + 15 * 60_000);
     google.setCloudCodeErrorStatus(null);
     google.setTier({ id: "mystery-tier", name: "Mystery" });
     await expect(listGoogleAccount()).resolves.toMatchObject({
@@ -946,14 +947,14 @@ describe("Google AI subscription usage", () => {
       subscriptionResetPeriod: "5-hour window",
       subscriptionNextResetAt: resetAt,
     });
-    mockNow(baseTimeMs + 18 * 60 * 1000);
+    mockNow(baseTimeMs + 20 * 60_000);
     google.setCloudCodeErrorStatus(500);
     await expect(listGoogleAccount()).resolves.toMatchObject({
       planType: "pro",
     });
 
     // A recognized tier change updates the persisted plan_type cleanly.
-    mockNow(baseTimeMs + 24 * 60 * 1000);
+    mockNow(baseTimeMs + 25 * 60_000);
     google.setCloudCodeErrorStatus(null);
     google.setTier({ id: "g1-ultra-tier", name: "Google AI Ultra" });
     await expect(listGoogleAccount()).resolves.toMatchObject({
@@ -1176,7 +1177,7 @@ describe("Google AI subscription usage", () => {
       expect(captured.get("content-type")).toBe("application/json");
     }
 
-    // 2. Runtime 429 on retrieveUserQuotaSummary without Retry-After applies 60s floor.
+    // 2. The automatic interval also covers a 429 without Retry-After.
     const tFloor = start + 180_000 + 6 * 60_000;
     mockNow(tFloor);
     quotaMode = { kind: "429" };
@@ -1184,13 +1185,13 @@ describe("Google AI subscription usage", () => {
     expect(loadHeaders).toHaveLength(3);
     expect(quotaHeaders).toHaveLength(2);
 
-    mockNow(tFloor + 59_000);
+    mockNow(tFloor + 5 * 60_000 - 1);
     await listGoogleAccount();
     expect(loadHeaders).toHaveLength(3);
     expect(quotaHeaders).toHaveLength(2);
 
     // 3. Runtime 429 on loadCodeAssist with Retry-After: 7200 clamps to 60m cap.
-    const tCap = tFloor + 60_000;
+    const tCap = tFloor + 5 * 60_000;
     mockNow(tCap);
     loadMode = { kind: "429", retryAfter: "7200" };
     await listGoogleAccount();
