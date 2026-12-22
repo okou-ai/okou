@@ -1011,6 +1011,34 @@ describe("Passive MITM subscription usage webhook (Codex)", () => {
     return { start, accountId, run, refresh };
   }
 
+  it("ignores a delayed Codex 401 after a newer profile-only usage response", async () => {
+    const { start, accountId, run, refresh } = await setupCodexRotation(WEEK);
+    const token = run.execution.firewallToken;
+    mockNow(start + 2000);
+    await expect(
+      publishUsage(token, {
+        accountId,
+        endpoint: "codex_usage",
+        observedAtMs: now(),
+        httpStatus: 200,
+        responseBody: JSON.stringify({ plan_type: "pro" }),
+      }),
+    ).resolves.toStrictEqual({ status: "published" });
+    const delayed = await publishUsage(token, {
+      accountId,
+      endpoint: "codex_usage",
+      observedAtMs: start + 1000,
+      httpStatus: 401,
+    });
+    mockNow(start + FIVE_MINUTES_MS);
+    await expect(refresh()).resolves.toBe(0);
+    await expect(heartbeat(run)).resolves.toStrictEqual({
+      ok: true,
+      fetchSubscriptionUsage: true,
+    });
+    expect(delayed.status).toBe("ignored");
+  });
+
   it("hands a host-observed 401 to scheduled token rotation and clears the cooldown only after recovery", async () => {
     const { start, accountId, run, refresh } = await setupCodexRotation(WEEK);
     await expect(refresh()).resolves.toBe(0);

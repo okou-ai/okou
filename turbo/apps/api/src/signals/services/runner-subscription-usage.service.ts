@@ -415,11 +415,12 @@ function shouldIgnoreRunObservation(
     // Each part of a partial report competes only with its own observation.
     return false;
   }
+  // A profile-only Codex usage response also confirms the credential worked.
+  const metadata = parsed.checkMetadata ? account.subscriptionUsageCache : null;
   const lastSuccess = Math.max(
     account.subscriptionUsageCachedAt?.getTime() ?? 0,
-    parsed.checkMetadata
-      ? (account.subscriptionUsageCache?.metadataObservedAtMs ?? 0)
-      : 0,
+    metadata?.metadataObservedAtMs ?? 0,
+    metadata?.profileObservedAtMs ?? 0,
   );
   return (
     backoff.usageAuthRetryAfterMs !== undefined ||
