@@ -194,7 +194,7 @@ final class ComposerReferenceAttachment: NSTextAttachment {
   override var accessibilityLabel: String? {
     get {
       if part["type"]?.string == "remote_device" {
-        return computerText("Computer: \(title)")
+        return String(localized: "Computer: \(title)", table: "Computers")
       }
       let kind = part["type"]?.string == "chat_thread" ? "Chat" : "Template"
       return kind + ": " + title
