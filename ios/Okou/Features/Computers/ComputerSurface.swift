@@ -119,6 +119,27 @@ struct ComputerSurface: UIViewRepresentable {
   }
 }
 
+private struct ComputerTerminalTools: View {
+  let stream: ComputerStream
+
+  var body: some View {
+    if stream.frame.phase == "ready" {
+      HStack {
+        Button(computerText("New terminal")) { stream.input.send("create") }
+        Spacer()
+        if stream.frame.canType {
+          Button(computerText("Keyboard")) { stream.input.send("keyboard") }
+        }
+      }
+      .font(.okou(.subheadline).weight(.medium))
+      .foregroundStyle(OkouColor.foreground)
+      .frame(minHeight: OkouControl.minimumTarget)
+      .padding(.horizontal, OkouSpace.lg)
+      .padding(.top, OkouSpace.sm)
+    }
+  }
+}
+
 @MainActor @Observable
 final class ComputerStream: Identifiable {
   let id = UUID()
@@ -159,22 +180,43 @@ final class ComputerStream: Identifiable {
     resources.viewer.mount(self)
     input.orientation = orientation
     input.stream = self
-    let view: UIView
     switch mode {
     case .desktop:
       let surface = viewport ?? ComputerViewport(stream: self)
       viewport = surface
-      view = surface
+      input.view = surface
+      surface.frame = container.bounds
+      surface.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+      container.addSubview(surface)
     case .terminal:
       let client = terminal ?? ComputerTerminal(stream: self, resume: resume)
       terminal = client
-      view = client
+      input.view = client
+      mountTerminal(client, in: container)
     }
-    input.view = view
-    view.frame = container.bounds
-    view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
-    container.addSubview(view)
     return container
+  }
+
+  private func mountTerminal(_ client: ComputerTerminal, in container: UIView) {
+    // Move both buttons as one view so the pressed button cannot animate its position
+    // independently. The same constraint sizes the terminal above the keyboard accessory.
+    let tools = UIHostingConfiguration { ComputerTerminalTools(stream: self) }
+      .margins(.all, 0)
+      .makeContentView()
+    container.backgroundColor = UIColor(OkouColor.background)
+    client.translatesAutoresizingMaskIntoConstraints = false
+    tools.translatesAutoresizingMaskIntoConstraints = false
+    container.addSubview(client)
+    container.addSubview(tools)
+    NSLayoutConstraint.activate([
+      client.topAnchor.constraint(equalTo: container.topAnchor),
+      client.leadingAnchor.constraint(equalTo: container.leadingAnchor),
+      client.trailingAnchor.constraint(equalTo: container.trailingAnchor),
+      client.bottomAnchor.constraint(equalTo: tools.topAnchor),
+      tools.leadingAnchor.constraint(equalTo: container.leadingAnchor),
+      tools.trailingAnchor.constraint(equalTo: container.trailingAnchor),
+      tools.bottomAnchor.constraint(equalTo: container.keyboardLayoutGuide.topAnchor)
+    ])
   }
 
   func detach(_ container: UIView) {
