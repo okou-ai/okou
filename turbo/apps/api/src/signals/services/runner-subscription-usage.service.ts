@@ -218,7 +218,10 @@ function parsePublishedWebhook(
       };
     }
     case "codex_reset_credits": {
-      const expiry = parseCodexResetCreditExpiry(responseBody, nowMs);
+      const expiry = parseCodexResetCreditExpiry(
+        responseBody,
+        effectiveObservedAtMs,
+      );
       if (expiry === undefined) {
         return null;
       }

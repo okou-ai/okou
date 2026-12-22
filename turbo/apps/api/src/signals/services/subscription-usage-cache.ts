@@ -313,6 +313,14 @@ function isPresent<T>(value: T | null | undefined): value is T {
   return value !== null && value !== undefined;
 }
 
+// A deadline only applies to counts observed before it, in either arrival order.
+function expiryForCount(
+  expiry: string | null | undefined,
+  countObservedAtMs: number,
+) {
+  return expiry && Date.parse(expiry) <= countObservedAtMs ? null : expiry;
+}
+
 function codexCredits(ctx: CacheUpdateContext) {
   const { observed, prior } = ctx;
   const count = observed.snapshot.subscriptionResetCredits ?? null;
@@ -322,12 +330,12 @@ function codexCredits(ctx: CacheUpdateContext) {
   const clearedByZero =
     count === 0 &&
     (prior?.resetCreditExpiryObservedAtMs ?? 0) <= observed.startedAtMs;
-  const expired = expiry && Date.parse(expiry) <= observed.startedAtMs;
   return {
     subscriptionCredits: observed.snapshot.subscriptionCredits ?? null,
     subscriptionResetCredits: count,
-    subscriptionResetCreditsNextExpiresAt:
-      clearedByZero || expired ? null : expiry,
+    subscriptionResetCreditsNextExpiresAt: clearedByZero
+      ? null
+      : expiryForCount(expiry, observed.startedAtMs),
     resetCreditExpiryObservedAtMs: clearedByZero
       ? observed.startedAtMs
       : prior?.resetCreditExpiryObservedAtMs,
@@ -349,9 +357,17 @@ function metadataOnlyCredits(ctx: CacheUpdateContext) {
   }
   const { snapshot } = observed;
   if (snapshot.resetCreditExpiryObservedAtMs !== undefined) {
-    // Replacing the old expiry must not make an expired count visible again.
+    const countObservedAtMs = Math.max(
+      account.subscriptionUsageCachedAt?.getTime() ?? 0,
+      ctx.prior?.metadataObservedAtMs ?? 0,
+    );
     return {
-      ...snapshot,
+      resetCreditExpiryObservedAtMs: snapshot.resetCreditExpiryObservedAtMs,
+      subscriptionResetCreditsNextExpiresAt: expiryForCount(
+        snapshot.subscriptionResetCreditsNextExpiresAt,
+        countObservedAtMs,
+      ),
+      // Replacing the old expiry must not make an expired count visible again.
       subscriptionResetCredits: liveResetCreditCount(ctx.prior, ctx.nowMs),
     };
   }

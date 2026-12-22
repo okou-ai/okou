@@ -11,11 +11,11 @@ const detailsSchema = object({
   ),
 });
 
-// Missing or malformed details leave the previous observation alone. A valid
-// list with no future expiry explicitly clears it.
+// A credit can expire in transit. Keep the first deadline that was still
+// ahead at capture so the cache can retire the corresponding count.
 export function parseCodexResetCreditExpiry(
   rawBody: string,
-  nowMs: number,
+  observedAtMs: number,
 ): string | null | undefined {
   const parsed = detailsSchema.safeParse(safeJsonParse(rawBody));
   if (!parsed.success) {
@@ -27,7 +27,10 @@ export function parseCodexResetCreditExpiry(
       continue;
     }
     const candidate = new Date(credit.expires_at);
-    if (candidate.getTime() > nowMs && (!earliest || candidate < earliest)) {
+    if (
+      candidate.getTime() > observedAtMs &&
+      (!earliest || candidate < earliest)
+    ) {
       earliest = candidate;
     }
   }

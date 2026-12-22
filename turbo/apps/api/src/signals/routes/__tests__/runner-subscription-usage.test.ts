@@ -677,6 +677,54 @@ describe("Passive MITM subscription usage webhook (Codex)", () => {
     });
   });
 
+  it("expires counts from before a credit deadline even when details arrive late", async () => {
+    const start = Date.UTC(2030, 6, 7);
+    mockNow(start);
+    const { actor, tokens } = await setupSubscriptionRunEnvironment();
+    const { providerId: accountId } = await createCodexAccount(
+      actor,
+      "ws-delayed-details",
+    );
+    const { execution } = await launchCodexRun(
+      actor,
+      tokens,
+      "Delayed details",
+    );
+    const token = execution.firewallToken;
+    const deadline = start + 1000;
+    const expiry = new Date(deadline).toISOString();
+    await publishUsage(token, {
+      accountId,
+      endpoint: "codex_usage",
+      observedAtMs: start,
+      httpStatus: 200,
+      responseBody: makeChatgptUsageJson({ baseMs: start, availableCount: 2 }),
+    });
+    mockNow(deadline);
+    await publishDetails(token, accountId, start, expiry);
+    const expired = await listSubscription(actor, accountId);
+    expect(expired?.subscriptionResetCredits).toBeUndefined();
+    expect(expired?.subscriptionResetCreditsNextExpiresAt).toBeNull();
+    expect(expired?.subscriptionUsage?.fiveHour?.usedPercent).toBe(45);
+
+    // A credits-only summary can renew the count without changing the quota time.
+    await publishUsage(token, {
+      accountId,
+      endpoint: "codex_usage",
+      observedAtMs: deadline,
+      httpStatus: 200,
+      responseBody: JSON.stringify({
+        rate_limit_reset_credits: { available_count: 1 },
+      }),
+    });
+    await publishDetails(token, accountId, start + 1, expiry);
+    await expect(listSubscription(actor, accountId)).resolves.toMatchObject({
+      subscriptionResetCredits: 1,
+      subscriptionResetCreditsNextExpiresAt: null,
+      subscriptionUsageCachedAt: new Date(start).toISOString(),
+    });
+  });
+
   it.each(["account", "provider"])(
     "invalidates the snapshot after an ambiguous %s reset",
     async (route) => {
