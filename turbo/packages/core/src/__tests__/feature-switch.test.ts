@@ -25,6 +25,7 @@ describe("isFeatureEnabled", () => {
     FeatureSwitchKey.AuditPermissionSearch,
     FeatureSwitchKey.ChatForms,
     FeatureSwitchKey.ChatRunActivity,
+    FeatureSwitchKey.UnarchiveIntegrationReplies,
     FeatureSwitchKey.ForYouReflection,
     FeatureSwitchKey.RealtimeDrafts,
     FeatureSwitchKey.RunEstimate,
