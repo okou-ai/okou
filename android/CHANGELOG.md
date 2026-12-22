@@ -1,5 +1,33 @@
 # Changelog
 
+## [0.192.0](https://github.com/okou-ai/okou/compare/android-v0.191.0...android-v0.192.0) (2026-12-22)
+
+
+### Features
+
+* **android:** share one iroh library between the viewer and embedded node ([#58331](https://github.com/okou-ai/okou/issues/58331)) ([4665a14](https://github.com/okou-ai/okou/commit/4665a1418f6df7444f8c0584050b9d2ffcb05f8e))
+* switch displays in live remote desktop sessions ([#58294](https://github.com/okou-ai/okou/issues/58294)) ([af57176](https://github.com/okou-ai/okou/commit/af571769e2510e3222a4be8b5cc419a45743a78c))
+
+
+### Bug Fixes
+
+* **android:** retry card status reads and lock options and questions on access loss ([#58359](https://github.com/okou-ai/okou/issues/58359)) ([467f092](https://github.com/okou-ai/okou/commit/467f092c6adb45cc1f92fc9ba6a47a119e4e30ef))
+
+
+### Refactoring
+
+* **android:** migrate settings read slots onto coalesced read ([#58351](https://github.com/okou-ai/okou/issues/58351)) ([6754f43](https://github.com/okou-ai/okou/commit/6754f43f7ce380a07012e9714bbb56307d7286a7))
+* **android:** move remote preview paging and rendering into the artifacts feature ([#58358](https://github.com/okou-ai/okou/issues/58358)) ([c46675f](https://github.com/okou-ai/okou/commit/c46675fc0541651235da1ea4d9420b87210521b3))
+
+
+### Performance Improvements
+
+* **android:** rebalance debug jvm unit test shard overrides ([#58350](https://github.com/okou-ai/okou/issues/58350)) ([8401d3c](https://github.com/okou-ai/okou/commit/8401d3c4c2f4041e2cceea54070c76a6c6987fc3))
+
+### Release Dependencies
+
+* Release of `crates/okou-node-android`
+
 ## [0.191.0](https://github.com/okou-ai/okou/compare/android-v0.190.0...android-v0.191.0) (2026-12-22)
 
 

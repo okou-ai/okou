@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.37.0](https://github.com/okou-ai/okou/compare/okou-node-v1.36.0...okou-node-v1.37.0) (2026-12-22)
+
+
+### Features
+
+* **android:** share one iroh library between the viewer and embedded node ([#58331](https://github.com/okou-ai/okou/issues/58331)) ([4665a14](https://github.com/okou-ai/okou/commit/4665a1418f6df7444f8c0584050b9d2ffcb05f8e))
+* switch displays in live remote desktop sessions ([#58294](https://github.com/okou-ai/okou/issues/58294)) ([af57176](https://github.com/okou-ai/okou/commit/af571769e2510e3222a4be8b5cc419a45743a78c))
+
 ## [1.36.0](https://github.com/okou-ai/okou/compare/okou-node-v1.35.0...okou-node-v1.36.0) (2026-12-22)
 
 

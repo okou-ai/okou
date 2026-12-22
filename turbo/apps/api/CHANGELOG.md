@@ -11,6 +11,28 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [3.98.0](https://github.com/okou-ai/okou/compare/api-v3.97.0...api-v3.98.0) (2026-12-22)
+
+
+### Features
+
+* **runner:** stage sessions on home eviction and upload asynchronously ([#58075](https://github.com/okou-ai/okou/issues/58075)) ([85d4f8e](https://github.com/okou-ai/okou/commit/85d4f8e115b47114932850e4ea211bda32da9349))
+
+
+### Bug Fixes
+
+* **api:** preserve signed content length on streamed prefill uploads ([#58363](https://github.com/okou-ai/okou/issues/58363)) ([e74cf0f](https://github.com/okou-ai/okou/commit/e74cf0f69bcac131e9b075faa814853bc7f386c7))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.93.0
+    * @okouai/core bumped to 8.1017.1
+    * @okouai/db bumped to 3.47.11
+    * @okouai/pi-agent-runtime bumped to 1.59.24
+
 ## [3.97.0](https://github.com/okou-ai/okou/compare/api-v3.96.1...api-v3.97.0) (2026-12-22)
 
 

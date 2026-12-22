@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.23.0](https://github.com/okou-ai/okou/compare/runner-lifecycle-v0.22.7...runner-lifecycle-v0.23.0) (2026-12-22)
+
+
+### Features
+
+* **runner:** stage sessions on home eviction and upload asynchronously ([#58075](https://github.com/okou-ai/okou/issues/58075)) ([85d4f8e](https://github.com/okou-ai/okou/commit/85d4f8e115b47114932850e4ea211bda32da9349))
+
 ## [0.22.7](https://github.com/okou-ai/okou/compare/runner-lifecycle-v0.22.6...runner-lifecycle-v0.22.7) (2026-12-22)
 
 
