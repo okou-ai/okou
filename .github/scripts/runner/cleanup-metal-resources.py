@@ -795,6 +795,12 @@ class Host:
         finished = threading.Event()
         last_seen = [time.monotonic()]
 
+        def cancel_session():
+            # Interrupt active commands. If SIGTERM arrives just before get()
+            # blocks, Python may defer its handler until the queue wakes up.
+            os.kill(os.getpid(), signal.SIGTERM)
+            messages.put(None)
+
         def receive():
             try:
                 for line in sys.stdin:
@@ -804,12 +810,12 @@ class Host:
                         messages.put(message)
             finally:
                 if not finished.is_set():
-                    os.kill(os.getpid(), signal.SIGTERM)
+                    cancel_session()
 
         def lease():
             while not finished.wait(1):
                 if time.monotonic() - last_seen[0] > 150:
-                    os.kill(os.getpid(), signal.SIGTERM)
+                    cancel_session()
                     return
 
         receiver = threading.Thread(target=receive, daemon=True)
@@ -839,6 +845,8 @@ class Host:
                 print(json.dumps({"ready": numbers}), flush=True)
                 while True:
                     message = messages.get()
+                    if message is None:
+                        raise SystemExit(128 + signal.SIGTERM)
                     if message["operation"] == "release":
                         finished.set()
                         break
