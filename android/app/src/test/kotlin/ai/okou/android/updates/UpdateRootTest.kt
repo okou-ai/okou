@@ -16,9 +16,11 @@ import ai.okou.android.withKeyboardInput
 import ai.okou.android.withTestFontScale
 import android.app.Activity
 import android.app.LocaleManager
+import android.content.ComponentName
 import android.content.Intent
 import android.content.IntentSender
 import android.content.pm.PackageInstaller
+import android.content.pm.PackageManager
 import android.os.Build
 import android.os.LocaleList
 import android.os.Looper
@@ -151,28 +153,71 @@ class UpdateSessionShadow : ShadowPackageInstaller.ShadowSession() {
 )
 class UpdateInstallLifetimeTest {
     @get:Rule val compose = createEmptyComposeRule()
+    private val app
+        get() = RuntimeEnvironment.getApplication() as UpdateRootApplication
+
+    private fun submitUpdateAndFinishActivity(): CommittedUpdate {
+        shadowOf(app.packageManager).setCanRequestPackageInstalls(true)
+        return ActivityScenario.launch(MainActivity::class.java).use {
+            compose.runOnIdle {
+                app.updates.requireUpdate(RequiredUpdate("99.0.0"))
+                app.fixture.heldCheck!!.complete(Unit)
+            }
+            compose.waitUntil(10_000) { app.updates.state.value.canDownload }
+            compose.onNodeWithText("Download update").performClick()
+            app.fixture.transfer.complete(
+                File(app.cacheDir, "verified.apk").apply { writeText("verified package") },
+            )
+            compose.waitUntil(10_000) { compose.runOnIdle { app.installs.isNotEmpty() } }
+            app.installs.remove()
+        }
+    }
+
+    @Test
+    fun committedSessionReopensTheUpdatedAppOnceAfterTheLastActivityFinishes() {
+        app.updates.use {
+            val submitted = submitUpdateAndFinishActivity()
+            shadowOf(app).clearNextStartedActivities()
+            val manager = app.packageManager
+            val installed =
+                manager.getPackageInfo(app.packageName, PackageManager.PackageInfoFlags.of(0L))
+            installed.versionName = "99.0.0"
+            shadowOf(manager).installPackage(installed)
+
+            submitted.status.sendIntent(
+                app,
+                0,
+                Intent()
+                    .putExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_SUCCESS)
+                    .putExtra(PackageInstaller.EXTRA_PACKAGE_NAME, app.packageName),
+                null,
+                null,
+            )
+            shadowOf(Looper.getMainLooper()).idle()
+
+            val launch = shadowOf(app).nextStartedActivity
+            assertEquals(ComponentName(app, MainActivity::class.java), launch.component)
+            assertEquals(Intent.ACTION_MAIN, launch.action)
+            assertTrue(launch.hasCategory(Intent.CATEGORY_LAUNCHER))
+            assertTrue(launch.flags and Intent.FLAG_ACTIVITY_NEW_TASK != 0)
+            assertNull(shadowOf(app).nextStartedActivity)
+        }
+    }
 
     @Test
     fun androidCanReportFailureAfterTheLastActivityFinishes() {
-        val app = RuntimeEnvironment.getApplication() as UpdateRootApplication
-        shadowOf(app.packageManager).setCanRequestPackageInstalls(true)
         app.updates.use { updates ->
-            val submitted =
-                ActivityScenario.launch(MainActivity::class.java).use {
-                    compose.runOnIdle {
-                        updates.requireUpdate(RequiredUpdate("99.0.0"))
-                        app.fixture.heldCheck!!.complete(Unit)
-                    }
-                    compose.waitUntil(10_000) { updates.state.value.canDownload }
-                    compose.onNodeWithText("Download update").performClick()
-                    app.fixture.transfer.complete(
-                        File(app.cacheDir, "verified.apk").apply {
-                            writeText("verified package")
-                        },
-                    )
-                    compose.waitUntil(10_000) { compose.runOnIdle { app.installs.isNotEmpty() } }
-                    app.installs.remove()
-                }
+            val submitted = submitUpdateAndFinishActivity()
+            // An older session finishing must not consume the current session's callback.
+            app.sendBroadcast(
+                Intent(updateResultAction(app.packageName))
+                    .setPackage(app.packageName)
+                    .putExtra(PackageInstaller.EXTRA_SESSION_ID, Int.MAX_VALUE)
+                    .putExtra(
+                        PackageInstaller.EXTRA_STATUS,
+                        PackageInstaller.STATUS_FAILURE_ABORTED,
+                    ),
+            )
             submitted.status.sendIntent(
                 app,
                 0,

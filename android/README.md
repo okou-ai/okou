@@ -1237,6 +1237,16 @@ or download, the new process releases uncommitted self-update sessions so
 their staged copies do not consume space needed for a replacement download.
 Android retains control of submitted sessions.
 
+Android normally kills the old process during a full APK replacement. The
+new build's private manifest receiver can still receive the installation
+session's result in the profile that submitted it. Only a successful result
+for Okou and the installed version requests a normal launcher start.
+Package replacement broadcasts reach other profiles with Okou installed,
+so they cannot identify which profile requested the update. The first update
+from a build using the old callback action still requires a manual launch.
+[Background activity restrictions](https://developer.android.com/guide/components/activities/background-starts)
+can keep Okou closed. The app does not retry a blocked start.
+
 After validating the release tag against the checked-out source,
 `publish-android-update.py` publishes the verified APK bytes and a conditional,
 monotonic manifest through the existing production static R2 configuration.

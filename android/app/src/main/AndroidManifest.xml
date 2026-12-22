@@ -118,6 +118,13 @@
             </intent-filter>
         </service>
         <receiver
+            android:name=".updates.UpdateRelaunchReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="${applicationId}.INSTALL_UPDATE" />
+            </intent-filter>
+        </receiver>
+        <receiver
             android:name=".widget.QuickCaptureWidgetProvider"
             android:exported="true"
             android:label="@string/widget_quick_capture_label">

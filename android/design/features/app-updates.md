@@ -99,8 +99,14 @@ the app or rotating the device must not open the prompt again automatically.
 
 Cancellation, denial, or failure returns to the user's prior task with
 `Continue installation` available. If Android evicted the package, offer a
-download when revalidation finds it missing. On first start after upgrade,
-clean up old APKs, show the new installed version, and start fresh check state.
+download when revalidation finds it missing.
+
+After a successful in-app update, Okou tries to reopen once in the Android
+profile that started the update, just as if the user tapped the app icon.
+Other profiles and external updates stay closed. Users can open Okou manually
+if Android blocks the launch or if the previous build did not request a return.
+On first start after upgrade, clean up old APKs, show the new installed
+version, and start fresh check state.
 
 ## Verification
 
@@ -111,6 +117,9 @@ clean up old APKs, show the new installed version, and start fresh check state.
 - Verify automatic installation after returning to the app, both with and
   without system confirmation. Dismiss the prompt without a result, rotate,
   and explicitly continue. Only one installation session should be submitted.
+- Install Okou in personal and work profiles. Check that a successful in-app
+  update requests a single return in the initiating profile only. Verify manual
+  launch after a system block and no automatic return after an external update.
 - Verify optional vs. required incompatible flows, install-source permission
   confirmation, continuation from a verified APK, and compact `< 480dp` +
   `200%` font layout in light and dark themes.
