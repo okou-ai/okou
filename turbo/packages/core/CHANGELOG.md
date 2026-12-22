@@ -17,6 +17,29 @@ Older releases are archived by month:
 - [2025-11](changelog/2025-11/CHANGELOG.md)
 - [2025-08](changelog/2025-08/CHANGELOG.md)
 
+## [8.1020.0](https://github.com/okou-ai/okou/compare/core-v8.1019.2...core-v8.1020.0) (2026-12-22)
+
+
+### Features
+
+* **desktop:** name new chrome tab groups after the task ([#58544](https://github.com/okou-ai/okou/issues/58544)) ([8bf6592](https://github.com/okou-ai/okou/commit/8bf6592b68ddb792d1b0c1b59321a9708e02c79a))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.97.2
+
+## [8.1019.2](https://github.com/okou-ai/okou/compare/core-v8.1019.1...core-v8.1019.2) (2026-12-22)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.97.1
+
 ## [8.1019.1](https://github.com/okou-ai/okou/compare/core-v8.1019.0...core-v8.1019.1) (2026-12-22)
 
 

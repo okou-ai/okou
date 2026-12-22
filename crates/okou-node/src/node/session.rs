@@ -331,6 +331,7 @@ async fn serve_session(
         } else {
             Vec::new()
         },
+        chrome_tab_group_title: policy.claims().allows(super::ticket::SCOPE_CHROME),
         services,
         session_http: true,
         stream_grants: policy.claims().owner && policy.claims().access_version.is_some(),

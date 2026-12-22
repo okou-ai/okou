@@ -234,13 +234,6 @@ private struct MessageRenderUnitView: View {
         ChatCardSummary(
           title: String(localized: "Loading request…"), icon: "file-text",
           subtitle: nil, status: nil, showsDisclosure: false)
-      } else if let form, let url = form.memberConfirmationURL, message.approvals != nil {
-        let title = form.title ?? String(localized: "Review and answer this form")
-        Link(destination: url) {
-          ChatCardSummary(
-            title: title, icon: "file-text",
-            subtitle: String(localized: "Open in browser"), status: nil, showsDisclosure: true)
-        }
       } else if let form, let store = message.approvals?.elicitation(form) {
         ElicitationCard(store: store, loadsState: message.loadsActions)
           .id(ObjectIdentifier(store))
