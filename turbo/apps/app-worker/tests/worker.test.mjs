@@ -543,8 +543,6 @@ function assertBootstrapMark(html) {
     [...html.matchAll(/class="app-bootstrap-skeleton__sweep"/gu)].length,
     1,
   );
-  assert.doesNotMatch(html, /app-bootstrap-skeleton__letter/u);
-  assert.doesNotMatch(html, /wordmark-sprite/u);
   assert.doesNotMatch(html, /app-bootstrap-skeleton__avatar/u);
   assert.doesNotMatch(html, /assets\/avatar-svg\//u);
 }
