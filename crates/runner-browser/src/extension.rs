@@ -185,7 +185,7 @@ impl ExtensionClient {
                 .lock()
                 .hello_failure
                 .take()
-                .unwrap_or_else(|| cdp_failure_reason(&error));
+                .unwrap_or_else(|| error.cdp_failure_reason());
             return Err(ExtensionStartupDiagnostic {
                 stage: ExtensionStartupStage::Hello,
                 reason,
@@ -218,9 +218,20 @@ impl ExtensionClient {
                 params,
                 parent,
                 Some(Box::new(move |reply| {
+                    let client = client.upgrade();
+                    if matches!(kind, Attach::Browser)
+                        && let Some(client) = &client
+                    {
+                        client.lifecycle.record_browser_attach(
+                            reply
+                                .as_ref()
+                                .map(|_| ())
+                                .map_err(ProtocolError::cdp_failure_reason),
+                        );
+                    }
                     let reply = reply?;
                     let id = session_id(&reply)?;
-                    if let Some(client) = client.upgrade() {
+                    if let Some(client) = client {
                         let mut state = client.lock();
                         match kind {
                             Attach::Browser => state.browser = Some(id.into()),
@@ -894,19 +905,13 @@ enum EventOutcome {
     Invalid(ExtensionFailureReason),
 }
 
-fn cdp_failure_reason(error: &ProtocolError) -> ExtensionFailureReason {
-    ExtensionFailureReason::CdpRequestFailed {
-        code: error.provider_code(),
-    }
-}
-
 fn cdp_diagnostic(
     stage: ExtensionStartupStage,
     error: &ProtocolError,
 ) -> ExtensionStartupDiagnostic {
     ExtensionStartupDiagnostic {
         stage,
-        reason: cdp_failure_reason(error),
+        reason: error.cdp_failure_reason(),
     }
 }
 

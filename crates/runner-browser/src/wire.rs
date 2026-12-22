@@ -104,8 +104,10 @@ impl ControlWire {
         self.tx
             .send(Command::Request(request, RequestMode::Direct(reply)))
             .await
-            .map_err(|_| ProtocolError::unconfirmed())?;
-        receipt.await.map_err(|_| ProtocolError::unconfirmed())?
+            .map_err(|_| ProtocolError::transport_error())?;
+        receipt
+            .await
+            .map_err(|_| ProtocolError::transport_error())?
     }
 
     async fn send_ordered(&self, request: Request, tag: u64) -> Result<(), ProtocolError> {
@@ -299,6 +301,19 @@ impl RequestMode {
 enum ReplyTarget {
     Direct(oneshot::Sender<Reply>),
     Ordered(u64),
+}
+
+// Run the check in wire order, including failures that can race transport shutdown.
+fn send_checked_reply(
+    reply: oneshot::Sender<Reply>,
+    check: Option<Check>,
+    result: Reply,
+) -> Result<(), Reply> {
+    let result = match check {
+        Some(check) if !reply.is_closed() => check(result),
+        _ => result,
+    };
+    reply.send(result)
 }
 
 struct Request {
@@ -625,16 +640,17 @@ impl Driver {
             peer,
             attachment,
             reply,
+            check,
             ..
         } = pending.kind
         {
             match reply {
                 ReplyTarget::Direct(reply) => {
-                    let _ = reply.send(Err(ProtocolError::unconfirmed()));
+                    let _ = send_checked_reply(reply, check, Err(ProtocolError::request_timeout()));
                 }
                 ReplyTarget::Ordered(tag) => {
                     if let Some(peer_id) = peer {
-                        self.deliver_ordered(peer_id, tag, Err(ProtocolError::unconfirmed()));
+                        self.deliver_ordered(peer_id, tag, Err(ProtocolError::request_timeout()));
                     }
                 }
             }
@@ -732,6 +748,11 @@ impl Driver {
                                 .and_then(Value::as_str)
                                 .filter(|id| !id.is_empty())
                             else {
+                                let _ = send_checked_reply(
+                                    reply,
+                                    check,
+                                    Err(ProtocolError::invalid_response()),
+                                );
                                 return Err(ProxyExitReason::ControlTransportRetired);
                             };
                             if reply.is_closed() {
@@ -744,12 +765,8 @@ impl Driver {
                                 self.record_session(session, peer_id, parent.clone())?;
                             }
                         }
-                        let result = match check {
-                            Some(check) if !reply.is_closed() => check(result),
-                            _ => result,
-                        };
                         // The receiver can disappear after the is_closed check.
-                        if let Err(Ok(late)) = reply.send(result)
+                        if let Err(Ok(late)) = send_checked_reply(reply, check, result)
                             && attachment
                             && let Some(session) = late.get("sessionId").and_then(Value::as_str)
                         {
@@ -1056,9 +1073,11 @@ impl Driver {
 
 fn decode_reply(mut value: Object) -> Reply {
     if let Some(error) = value.remove("error") {
-        return Err(serde_json::from_value(error).unwrap_or_else(|_| ProtocolError::unconfirmed()));
+        return Err(
+            serde_json::from_value(error).unwrap_or_else(|_| ProtocolError::invalid_response())
+        );
     }
     value
         .remove("result")
-        .ok_or_else(ProtocolError::unconfirmed)
+        .ok_or_else(ProtocolError::invalid_response)
 }
