@@ -191,6 +191,7 @@ for (const [variant, host] of [
     const largeImage = Buffer.alloc(1100000, 23);
     const rules = [];
     let siteAccess = true;
+    let navigationError = false;
     let historyCalls = 0;
     let uploadCalls = 0;
     globalThis.chrome = {
@@ -218,7 +219,11 @@ for (const [variant, host] of [
         updateSessionRules: async (options) => rules.push(options),
       },
       webNavigation: {
-        getFrame: async () => ({ url: tabs[0].url, documentId: "document" }),
+        getFrame: async () => ({
+          url: tabs[0].url,
+          documentId: "document",
+          errorOccurred: navigationError,
+        }),
       },
       scripting: {
         async executeScript({ target, world, func, args }) {
@@ -326,6 +331,35 @@ for (const [variant, host] of [
     const decide = (id, approve) => panel({ kind: "decision", id, approve });
     const capabilities = (await action("capabilities.get")).result;
     assert.equal(capabilities.protocol, 2);
+    for (const [category, names] of Object.entries({
+      bookmarks: [
+        "create",
+        "get",
+        "getChildren",
+        "getSubTree",
+        "getTree",
+        "move",
+        "remove",
+        "search",
+        "update",
+      ],
+      tabGroups: ["get", "move", "query", "update"],
+      tabs: ["get", "group", "move", "query", "remove", "ungroup", "update"],
+      windows: [
+        "create",
+        "get",
+        "getAll",
+        "getCurrent",
+        "getLastFocused",
+        "update",
+      ],
+    })) {
+      for (const name of names)
+        assert.equal(
+          typeof capabilities.operations[category + "." + name],
+          "string",
+        );
+    }
     assert.equal(capabilities.operations["tabs.readMany"], "tabs limit?");
     assert.equal(capabilities.operations["Runtime.evaluate"], undefined);
     assert.ok((await action("toString")).error);
@@ -371,6 +405,9 @@ for (const [variant, host] of [
     const batch = await action("tabs.readMany", { tabs: [fresh, "stale"] });
     assert.equal(batch.result.items[0].result.text, "A design document");
     assert.ok(batch.result.items[1].error);
+    navigationError = true;
+    assert.ok((await action("tabs.read", { tab: fresh })).error);
+    navigationError = false;
     siteAccess = false;
     assert.match(
       (await action("tabs.read", { tab: fresh })).error,
@@ -482,6 +519,20 @@ for (const [variant, host] of [
     await send("release", "lost");
     assert.ok(
       (await send("continue", "lost", { chunk: btoa("notes"), offset: 0 }))
+        .error,
+    );
+    assert.equal(uploadCalls, 1);
+    await action("uploads.attach", upload, "takeover");
+    await decide("takeover", true);
+    await send("continue", "takeover");
+    chrome.tabs.onActivated.emit({ tabId: 1 });
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.equal(
+      (await send("bind", "new-owner", { tab: live, run })).background,
+      true,
+    );
+    assert.ok(
+      (await send("continue", "takeover", { chunk: btoa("notes"), offset: 0 }))
         .error,
     );
     assert.equal(uploadCalls, 1);

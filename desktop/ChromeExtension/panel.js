@@ -41,10 +41,40 @@ async function decide(id, approve, data) {
   const result = await send({ kind: "decision", id, approve, data });
   if (result.error) throw new Error();
 }
+const labels = {
+  "context.share": "Share the selected text",
+  "history.search": "Search browsing history",
+  "sessions.recent": "Read recently closed tabs",
+  "topSites.list": "Read frequently visited sites",
+  "dialog.respond": "Respond to a page dialog",
+  "uploads.attach": "Attach a file to this page",
+  "downloads.deliver": "Send a file to your agent",
+  "downloads.save": "Save a file on this Mac",
+  "assets.bundle": "Send page resources to your agent",
+  "media.save": "Save media on this Mac",
+  "bookmarks.get": "Read a bookmark",
+  "bookmarks.getChildren": "Read a bookmark folder",
+  "bookmarks.getTree": "Read the bookmark tree",
+  "bookmarks.getSubTree": "Read a bookmark subtree",
+  "bookmarks.search": "Search bookmarks",
+  "bookmarks.create": "Create a bookmark or folder",
+  "bookmarks.move": "Move a bookmark or folder",
+  "bookmarks.remove": "Remove a bookmark or empty folder",
+  "bookmarks.update": "Edit a bookmark or folder",
+  "tabs.group": "Group selected tabs",
+  "tabs.move": "Move selected tabs",
+  "tabs.remove": "Close selected tabs",
+  "tabs.ungroup": "Ungroup selected tabs",
+  "tabs.update": "Change a pinned tab",
+  "tabGroups.update": "Edit a tab group",
+  "tabGroups.move": "Move a tab group",
+  "windows.create": "Open a new window",
+  "windows.update": "Change a window",
+};
 function request(item, card) {
   card.append(
-    el("h3", item.op),
-    el("small", "Task " + item.run.slice(0, 6)),
+    el("h3", labels[item.op] ?? item.op),
+    el("small", "Task " + item.run.slice(0, 6) + " · " + item.op),
     el("p", item.detail),
   );
   const deny = button("Decline", () => decide(item.id, false));
@@ -110,8 +140,15 @@ function task(item, card) {
     el(
       "p",
       [
-        item.paused ? "Waiting for you" : item.held + " controlled tabs",
-        item.last,
+        item.paused
+          ? "Waiting for you"
+          : item.held === 1
+            ? "1 controlled tab"
+            : item.held + " controlled tabs",
+        item.changes
+          ? item.changes + (item.changes === 1 ? " change" : " changes")
+          : null,
+        item.last ? "Last completed · " + item.last : null,
       ]
         .filter(Boolean)
         .join(" · "),

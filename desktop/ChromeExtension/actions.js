@@ -30,6 +30,7 @@ const operations = {
   ...catalog,
 };
 const reviews = [
+  "context.share",
   "history.search",
   "sessions.recent",
   "topSites.list",
@@ -74,6 +75,15 @@ async function review(job) {
         b.dialog.type +
         " · " +
         b.dialog.origin,
+    };
+  }
+  if (op === "context.share") {
+    const tab = await ctx.tab(a.tab);
+    return {
+      detail:
+        "Share the marked selection from " +
+        ctx.describe(tab).origin +
+        " with this task.",
     };
   }
   if (op === "history.search") {
@@ -292,6 +302,15 @@ export function actionManager(worker) {
   function permitted(run) {
     return !scopes.get(run)?.paused;
   }
+  function register(run, group) {
+    prune();
+    const scope = scopes.get(run) ?? newScope();
+    check(scopes.has(run) || scopes.size < 32, "Too many active tasks.");
+    scope.group = group;
+    scope.lastUse = Date.now();
+    scopes.set(run, scope);
+    return scope;
+  }
   function create(message) {
     const { binding, run, op, args, group } = message;
     validate(op, args);
@@ -299,13 +318,8 @@ export function actionManager(worker) {
       run && binding && !jobs.has(binding) && jobs.size < 16,
       "Missing task or too many actions.",
     );
-    prune();
-    const scope = scopes.get(run) ?? newScope();
-    check(scopes.has(run) || scopes.size < 32, "Too many active tasks.");
-    scope.group = group;
-    scope.lastUse = Date.now();
-    scopes.set(run, scope);
-    const job = { binding, run, op, args, offset: 0 };
+    const scope = register(run, group);
+    const job = { binding, run, op, args, offset: 0, locked: true };
     const current = () => {
       check(jobs.get(binding) === job, "Request stopped.");
       check(
@@ -321,7 +335,14 @@ export function actionManager(worker) {
       );
     };
     job.ctx = {
-      ...worker.context(run, current),
+      ...worker.context(run, current, (owner) => {
+        if (op === "tabs.release") return;
+        check(
+          !job.owner || job.owner === owner,
+          "Tab control changed. Review the target again.",
+        );
+        job.owner = owner;
+      }),
       scope,
       check: current,
       completed(id, name) {
@@ -380,7 +401,11 @@ export function actionManager(worker) {
           });
           if (scope.audit.length > 100) scope.audit.shift();
         }
-        scope.last = job.op;
+        if (
+          !job.op.startsWith("task.") &&
+          !["changes.list", "capabilities.get"].includes(job.op)
+        )
+          scope.last = job.op;
         release(binding);
         if (["task.stop", "task.finish"].includes(job.op)) stop(job.run);
       }
@@ -422,8 +447,12 @@ export function actionManager(worker) {
   return {
     request,
     release,
+    unpin(owner) {
+      for (const [id, job] of jobs) if (job.owner === owner) release(id);
+    },
     stop,
     permitted,
+    register,
     panel,
     prune,
     active: () => jobs.size,
@@ -440,6 +469,7 @@ export function actionManager(worker) {
         name: s.name,
         paused: !!s.paused,
         last: s.last,
+        changes: s.audit.length,
         held: worker.held(run).length,
       })),
       downloads: [...completed].map(([id, d]) => ({ id, name: d.name })),

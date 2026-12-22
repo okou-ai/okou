@@ -501,16 +501,35 @@ export async function performCatalog(ctx, op, a) {
         url,
       });
       const deadline = Date.now() + 15000;
-      while (!ctx.eligible(tab) && Date.now() < deadline) {
+      while (
+        (!ctx.eligible(tab) || tab.status !== "complete") &&
+        Date.now() < deadline
+      ) {
         ctx.check();
         await new Promise((resolve) => setTimeout(resolve, 100));
         tab = await chrome.tabs.get(tab.id);
         check(tab && !tab.active, "Tab taken over. Check it manually.");
       }
+      const frame = await chrome.webNavigation.getFrame({
+        tabId: tab.id,
+        frameId: 0,
+      });
+      ctx.check();
+      const ready =
+        ctx.eligible(tab) &&
+        tab.status === "complete" &&
+        frame?.url === tab.url &&
+        !frame.errorOccurred;
       return {
         opened: true,
+        ready,
         origin: webOrigin(tab.url),
-        tab: ctx.eligible(tab) ? ctx.describe(tab).id : null,
+        tab: ready ? ctx.describe(tab).id : null,
+        ...(!ready
+          ? {
+              reason: "The new tab did not load. Inspect it before continuing.",
+            }
+          : {}),
       };
     }
     case "tabs.mark":

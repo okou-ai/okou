@@ -9,6 +9,7 @@ const host =
     : "ai.okou.chrome";
 const bindings = new Map();
 const owned = new Map();
+const captures = new Map();
 const handles = new Map();
 const groups = new Map();
 let grouping = Promise.resolve();
@@ -81,7 +82,7 @@ function describe(tab) {
 function held(run) {
   return [...bindings.values()].filter((b) => b.run === run && b.attached);
 }
-function context(run, current) {
+function context(run, current, pin) {
   const belongs = (b) =>
     b && b.run === run && b.attached && bindings.get(owned.get(b.tabId)) === b;
   async function verify(tab, id) {
@@ -104,6 +105,7 @@ function context(run, current) {
     const target = await tab(id);
     const b = bindings.get(owned.get(target.id));
     check(belongs(b), "Claim this tab using browser use --tab first.");
+    pin(b);
     return b;
   }
   async function capture(id, doc, pdf, full) {
@@ -115,6 +117,10 @@ function context(run, current) {
     if (!existing) {
       check(!owned.has(tabId), "Tab busy.");
       owned.set(tabId, owner);
+      captures.set(owner, { cancelled: false });
+    } else {
+      check(belongs(existing), "Tab busy.");
+      pin(existing);
     }
     async function recheck() {
       const page = await chrome.webNavigation.getFrame({ tabId, frameId: 0 });
@@ -122,7 +128,9 @@ function context(run, current) {
       check(
         page?.documentId === doc &&
           handles.get(tabId)?.id === id &&
-          (existing ? belongs(existing) : owned.get(tabId) === owner),
+          (existing
+            ? belongs(existing)
+            : owned.get(tabId) === owner && !captures.get(owner)?.cancelled),
         "Target changed during capture.",
       );
     }
@@ -158,6 +166,7 @@ function context(run, current) {
         try {
           if (attached) await chrome.debugger.detach({ tabId });
         } finally {
+          captures.delete(owner);
           owned.delete(tabId);
         }
       }
@@ -209,8 +218,14 @@ const actions = actionManager({
 observeBindings(owned, bindings);
 void resetRules();
 async function release(id, detach = true) {
+  const capture = captures.get(id);
+  if (capture) {
+    capture.cancelled = true;
+    return;
+  }
   const b = bindings.get(id);
   if (!b) return actions.release(id);
+  actions.unpin(b);
   bindings.delete(id);
   b.driver?.invalidate();
   if (b.tabId != null && owned.get(b.tabId) === id) {
@@ -230,6 +245,7 @@ async function stop() {
   shared = undefined;
   picked = undefined;
   actions.stop();
+  for (const capture of captures.values()) capture.cancelled = true;
   await Promise.all([...bindings.keys()].map((id) => release(id)));
 }
 // tabs.create may resolve before the initial document has committed.
@@ -251,6 +267,7 @@ async function blankTab(id) {
 async function bind({ binding: id, tab: reference, group, run }) {
   if (bindings.has(id) || !actions.permitted(run))
     throw new Error("Already bound");
+  if (run) actions.register(run, group);
   const b = { run };
   bindings.set(id, b);
   const current = () => bindings.get(id) === b;
@@ -298,6 +315,7 @@ async function bind({ binding: id, tab: reference, group, run }) {
       throw new Error("Tab changed");
     b.driver = controller(tab.id, current);
     await chrome.debugger.sendCommand({ tabId: tab.id }, "Page.enable");
+    if (!current()) throw new Error("Tab released");
     await chrome.debugger.sendCommand({ tabId: tab.id }, "Log.enable");
     if (!current()) throw new Error("Tab released");
     status();
@@ -430,13 +448,15 @@ chrome.runtime.onMessage.addListener((m, sender, reply) => {
   )
     return;
   void (async () => {
-    await connect();
     const [tab] = await chrome.tabs.query({
       active: true,
       currentWindow: true,
     });
     if (m === "stop") await stop();
-    if (m === "pick" && tab && allowed(tab)) picked = handle(tab);
+    if (m === "pick" && tab && allowed(tab)) {
+      shared = undefined;
+      picked = handle(tab);
+    }
     if (
       typeof m === "object" &&
       sender.url === chrome.runtime.getURL("panel.html")

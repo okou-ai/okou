@@ -44,7 +44,7 @@ function documentAction(op, a) {
       role: el.getAttribute("role"),
       name: (
         el.getAttribute("aria-label") ||
-        el.innerText ||
+        (!el.matches("input,textarea") && el.innerText) ||
         el.title ||
         ""
       ).slice(0, 240),
@@ -230,7 +230,7 @@ function documentAction(op, a) {
   return { dispatched: true };
 }
 
-export function selector(s) {
+function selector(s) {
   // Restrict selectors to tag, class, id, descendant and child combinators.
   check(
     /^[a-zA-Z0-9_#.* >-]+$/.test(text(s, 180)),
@@ -249,6 +249,7 @@ export async function documentTarget(ctx, a) {
   const origin = webOrigin(doc?.url);
   check(
     origin &&
+      !doc.errorOccurred &&
       doc.documentId &&
       (!frame || doc.documentId === frame.doc) &&
       (frame || doc.url === tab.url),
@@ -449,7 +450,7 @@ export async function performPage(ctx, op, a) {
     await ctx.verify(tab, a.tab);
     return {
       items: frames
-        .filter((f) => webOrigin(f.url))
+        .filter((f) => !f.errorOccurred && webOrigin(f.url))
         .slice(0, 100)
         .map((f) => ({
           frame: ctx.scope.save("frame", {
@@ -469,8 +470,17 @@ export async function performPage(ctx, op, a) {
     do {
       ctx.check();
       const current = await chrome.tabs.get(tab.id);
-      if (ctx.eligible(current) && current.status === "complete")
+      if (ctx.eligible(current) && current.status === "complete") {
+        const frame = await chrome.webNavigation.getFrame({
+          tabId: tab.id,
+          frameId: 0,
+        });
+        check(
+          frame && !frame.errorOccurred && frame.url === current.url,
+          "The page could not load.",
+        );
         return ctx.describe(current);
+      }
       await pause();
     } while (Date.now() < until);
     check(false, "Page did not finish loading.");

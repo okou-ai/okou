@@ -295,10 +295,17 @@ export async function performFile(ctx, op, a, bytes) {
       const result = await inject(
         ctx,
         a,
-        () => document.body.innerText.slice(0, 8000000),
+        () => {
+          const content = document.body.innerText;
+          return content.length > 8000000 ? { tooLarge: true } : { content };
+        },
         [],
       );
-      return { bytes: new TextEncoder().encode(result), mime: "text/plain" };
+      check(!result.tooLarge, "Document exceeds the text export limit.");
+      return {
+        bytes: new TextEncoder().encode(result.content),
+        mime: "text/plain",
+      };
     }
     case "assets.list":
       return listAssets(ctx, a);
