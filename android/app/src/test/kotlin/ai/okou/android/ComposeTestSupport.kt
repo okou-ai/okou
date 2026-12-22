@@ -7,7 +7,6 @@ import ai.okou.android.auth.WorkspaceEntryModels
 import ai.okou.android.chat.ChatListScreen
 import ai.okou.android.chat.ChatListUiState
 import ai.okou.android.chat.ChatRowAction
-import ai.okou.android.chat.ComposerState
 import ai.okou.android.chat.ConfirmedChat
 import ai.okou.android.chat.ForYouEntry
 import ai.okou.android.chat.ProjectExpansionModel
@@ -34,7 +33,6 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.FloatState
 import androidx.compose.runtime.MutableFloatState
-import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
@@ -658,7 +656,6 @@ internal fun testConfirmedChat(
 @Composable
 internal fun TestChatListScreen(
     state: ChatListUiState,
-    composer: State<ComposerState>? = null,
     open: (ConfirmedChat) -> Unit = {},
     provisionalChats: List<ProvisionalChat> = state.acceptedNewChats,
     openProvisional: (ProvisionalChat) -> Unit = {},
@@ -693,7 +690,7 @@ internal fun TestChatListScreen(
 ) {
     ChatListScreen(
         state = state,
-        composer = composer,
+        draftIds = rememberChatDraftIds(state.threads, null, selectedChatId),
         open = open,
         provisionalChats = provisionalChats,
         openProvisional = openProvisional,

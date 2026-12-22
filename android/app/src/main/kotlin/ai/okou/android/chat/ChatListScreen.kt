@@ -168,7 +168,7 @@ internal fun chatRowShapes(): ListItemShapes =
 @Composable
 internal fun ChatListScreen(
     state: ChatListUiState,
-    composer: State<ComposerState>?,
+    draftIds: State<Set<String>>,
     open: (ConfirmedChat) -> Unit,
     provisionalChats: List<ProvisionalChat>,
     openProvisional: (ProvisionalChat) -> Unit,
@@ -202,25 +202,6 @@ internal fun ChatListScreen(
     expandProjects: Set<String> = emptySet(),
     feedback: @Composable () -> Unit,
 ) {
-    val confirmedDraftIds = remember(state.threads) { state.threads.confirmedDraftIds() }
-    val draftIds by
-        remember(composer, confirmedDraftIds, selectedChatId) {
-            derivedStateOf(structuralEqualityPolicy()) {
-                val local = composer?.value
-                val drafts = local?.journal?.drafts.orEmpty()
-                val ids = draftThreadIdsForList(confirmedDraftIds, drafts)
-                // A loaded composer can be ahead of the list event stream.
-                val key = "thread:$selectedChatId"
-                val opened = drafts[key]
-                if (
-                    selectedChatId != null &&
-                        opened != null &&
-                        local?.synchronization?.get(key) == ComposerSync.Saved
-                ) {
-                    if (opened.hasContent) ids + selectedChatId else ids - selectedChatId
-                } else ids
-            }
-        }
     var deletingId by remember { mutableStateOf<String?>(null) }
     deletingId?.let { id ->
         val thread = state.threads.firstOrNull { it.id == id && it.hidden != true }
@@ -1047,7 +1028,7 @@ internal fun ChatListScreen(
                                                 thread.muted == true,
                                                 unread,
                                             ),
-                                    hasDraft = thread != null && id in draftIds,
+                                    hasDraft = thread != null && id in draftIds.value,
                                     isSelected = id == selectedChatId,
                                     runningFrame = runningFrame,
                                     row = section.firstChatRow + index,

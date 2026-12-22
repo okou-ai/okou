@@ -9,6 +9,7 @@ import ai.okou.android.HISTORY_RUN
 import ai.okou.android.TestOkouApplication
 import ai.okou.android.api.generated.Indicators
 import ai.okou.android.api.generated.IndicatorsThreadsValue
+import ai.okou.android.rememberChatDraftIds
 import ai.okou.android.rememberWorkspaceChatNavigation
 import ai.okou.android.testConfirmedChat
 import ai.okou.android.text
@@ -225,6 +226,67 @@ internal class ChatRecompositionTest : ComposeRuleFixture {
         }
         text("Unread").assertIsDisplayed()
         compose.runOnIdle { assertEquals(before + 1, compositions) }
+    }
+
+    @Test
+    fun draftMarkersFollowTheSelectedSavedDraftAndStayStableWhileTyping() {
+        val marked = testConfirmedChat(id = CHAT_IN_PROJECT).copy(hasDraft = true)
+        val threads = listOf(chat, marked)
+        val selected = mutableStateOf<String?>(marked.id)
+        val composer = mutableStateOf(ComposerState())
+        lateinit var markers: Set<String>
+        compose.setContent {
+            val ids = rememberChatDraftIds(threads, composer, selected.value).value
+            SideEffect { markers = ids }
+        }
+        fun after(change: () -> Unit): Set<String> {
+            compose.runOnUiThread(change)
+            return compose.runOnIdle { markers }
+        }
+
+        val added = "thread:${chat.id}"
+        val cleared = "thread:${marked.id}"
+        val confirmed = setOf(marked.id)
+        val both = setOf(chat.id, marked.id)
+        val journal =
+            ComposerJournal(
+                format = 3,
+                drafts =
+                    mapOf(
+                        added to EditableComposerDraft("Saved elsewhere"),
+                        cleared to EditableComposerDraft(),
+                    ),
+            )
+        val saving =
+            ComposerState(
+                journal = journal,
+                synchronization = mapOf(cleared to ComposerSync.Saving),
+            )
+        val saved =
+            saving.copy(
+                synchronization = mapOf(added to ComposerSync.Saved, cleared to ComposerSync.Saved),
+            )
+        assertEquals(confirmed, compose.runOnIdle { markers })
+        assertEquals(confirmed, after { composer.value = saving })
+        assertTrue(after { composer.value = saved }.isEmpty())
+        assertEquals(both, after { selected.value = chat.id })
+        assertEquals(confirmed, after { selected.value = null })
+        assertEquals(
+            confirmed,
+            after {
+                selected.value = marked.id
+                composer.value = saved.copy(journal = ComposerJournal(format = 3))
+            },
+        )
+
+        fun edit(text: String) = after {
+            val draft = EditableComposerDraft(text, dirty = true)
+            composer.value = ComposerState(journal = journal.copy(drafts = mapOf(added to draft)))
+        }
+        val before = edit("First")
+        assertEquals(both, before)
+        assertSame(before, edit("First edit"))
+        assertEquals(confirmed, edit(""))
     }
 
     @Test

@@ -524,11 +524,12 @@ class ChatListSyncTest {
                 "thread:edited" to EditableComposerDraft("New edits", dirty = true),
                 "new:" to EditableComposerDraft("New chat draft", dirty = true),
             )
-        assertEquals(setOf(CHAT_PERSONAL, "edited"), draftThreadIdsForList(null, drafts))
+        val flags = threadDraftFlags(drafts)
+        assertEquals(setOf(CHAT_PERSONAL, "edited"), draftThreadIdsFromFlags(null, flags))
         assertEquals(
             setOf("remote-draft", "edited"),
-            draftThreadIdsForList(setOf(CHAT_IN_PROJECT, "remote-draft"), drafts),
+            draftThreadIdsFromFlags(setOf(CHAT_IN_PROJECT, "remote-draft"), flags),
         )
-        assertEquals(setOf("edited"), draftThreadIdsForList(emptySet(), drafts))
+        assertEquals(setOf("edited"), draftThreadIdsFromFlags(emptySet(), flags))
     }
 }

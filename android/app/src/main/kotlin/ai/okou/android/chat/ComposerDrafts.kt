@@ -369,12 +369,20 @@ internal fun JsonObject.isMessageSource(): Boolean =
 internal fun String.isBlankWebDraft() = all(Char::isWebWhitespace)
 
 internal data class ThreadDraftFlag(
-    val dirty: Boolean,
+    val overridesConfirmed: Boolean,
     val hasContent: Boolean,
 )
 
+internal fun ComposerState.listDraftFlags(selectedChatId: String?): Map<String, ThreadDraftFlag> {
+    // A saved draft in the open chat can be ahead of the list, including a saved clear.
+    val savedKey =
+        selectedChatId?.let { "thread:$it" }?.takeIf { synchronization[it] == ComposerSync.Saved }
+    return threadDraftFlags(journal?.drafts.orEmpty(), savedKey)
+}
+
 internal fun threadDraftFlags(
     localDrafts: Map<String, EditableComposerDraft>,
+    selectedSavedKey: String? = null,
 ): Map<String, ThreadDraftFlag> {
     if (localDrafts.isEmpty()) return emptyMap()
     return buildMap {
@@ -382,7 +390,10 @@ internal fun threadDraftFlags(
             if (!key.startsWith("thread:")) continue
             put(
                 key.removePrefix("thread:"),
-                ThreadDraftFlag(dirty = draft.dirty, hasContent = draft.hasContent),
+                ThreadDraftFlag(
+                    overridesConfirmed = draft.dirty || key == selectedSavedKey,
+                    hasContent = draft.hasContent,
+                ),
             )
         }
     }
@@ -397,15 +408,10 @@ internal fun draftThreadIdsFromFlags(
 ): Set<String> = buildSet {
     addAll(confirmedIds.orEmpty())
     for ((threadId, draft) in localThreadDrafts) {
-        if (!draft.dirty && confirmedIds != null) continue
+        if (!draft.overridesConfirmed && confirmedIds != null) continue
         if (draft.hasContent) add(threadId) else remove(threadId)
     }
 }
-
-internal fun draftThreadIdsForList(
-    confirmedIds: Set<String>?,
-    localDrafts: Map<String, EditableComposerDraft>,
-): Set<String> = draftThreadIdsFromFlags(confirmedIds, threadDraftFlags(localDrafts))
 
 internal fun plainDraftDocument(
     text: String,
