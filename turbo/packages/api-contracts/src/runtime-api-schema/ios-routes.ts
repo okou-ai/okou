@@ -71,6 +71,7 @@ import {
 } from "../contracts/custom-connectors";
 import { desktopShellAuthorizationContract } from "../contracts/desktop-shell-authorization";
 import { mailContract } from "../contracts/mail";
+import { mcpConnectorsContract } from "../contracts/mcp-connectors";
 import { sharedThreadVisibilityContract } from "../contracts/shared-thread-visibility";
 import { sshAuthorizationContract } from "../contracts/ssh-authorization";
 import { featureSwitchesContract } from "../contracts/feature-switches";
@@ -447,6 +448,14 @@ export const iosClientContracts: readonly {
   {
     id: "ios.connectorPermissionsContract.apply",
     route: connectorPermissionsContract.apply,
+  },
+  {
+    id: "ios.mcpConnectorsContract.toolForm",
+    route: mcpConnectorsContract.toolForm,
+  },
+  {
+    id: "ios.mcpConnectorsContract.answerToolForm",
+    route: mcpConnectorsContract.answerToolForm,
   },
   {
     id: "ios.connectorCatalogContract.discovery",

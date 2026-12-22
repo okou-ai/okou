@@ -243,7 +243,7 @@ final class ElicitationStore {
     _ action: ChatElicitation.Action, member: ChatMemberConfirmation.Pending? = nil,
     choice: ChatElicitation.Option? = nil
   ) async {
-    guard canRespond, operation == nil, !Task.isCancelled,
+    guard canRespond, !isWorking, !Task.isCancelled,
       form.requiresMemberConfirmation == (member != nil), member == current.pending
     else { return }
     var values = current.values
@@ -269,9 +269,7 @@ final class ElicitationStore {
   }
 
   func notify(_ callback: ChatMemberConfirmation.Callback) async {
-    guard canRespond, operation == nil, !Task.isCancelled,
-      current.confirmation == .saved(callback)
-    else { return }
+    guard current.confirmation == .saved(callback) else { return }
     await perform { store in
       try await store.deliver(callback.message, checkingReceipt: true)
     }
@@ -281,6 +279,7 @@ final class ElicitationStore {
     choice: ChatElicitation.Option? = nil,
     _ write: @escaping @MainActor (ElicitationStore) async throws -> Void
   ) async {
+    guard canRespond, operation == nil, !Task.isCancelled else { return }
     update {
       $0.working = true
       $0.submittingChoice = choice
