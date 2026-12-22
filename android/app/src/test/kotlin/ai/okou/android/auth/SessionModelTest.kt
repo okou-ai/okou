@@ -258,6 +258,7 @@ abstract class SessionModelTestFixture {
         pushForeground: PushForegroundTracker? = null,
         afterClear: () -> Unit = {},
         extraScopes: () -> Iterable<Job> = { emptyList() },
+        workspaceFactory: WorkspaceSessionFactory? = null,
         block: suspend TestScope.(SessionModel, MutableList<Resource>) -> Unit,
     ) = runTest {
         val dispatcher = StandardTestDispatcher(testScheduler)
@@ -311,7 +312,7 @@ abstract class SessionModelTestFixture {
                                         initializer {
                                             SessionModel(
                                                 auth,
-                                                factory,
+                                                workspaceFactory ?: factory,
                                                 "https://api.okou.ai/",
                                                 cache,
                                                 drafts,

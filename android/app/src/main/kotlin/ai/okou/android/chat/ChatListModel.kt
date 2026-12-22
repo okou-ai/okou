@@ -408,13 +408,12 @@ internal constructor(
     initiallyInForeground: Boolean = true,
     private val onNotificationsMayBeRead: ((Long) -> Unit)? = null,
     private val shareService: ConversationShareService? = null,
+    private val onShareCreated: (String) -> Unit = {},
     runUsageService: ConversationRunUsageService? = null,
 ) : ViewModel() {
     private val mutable = MutableStateFlow(ChatListUiState(filter = initialFilter))
     val uiState = mutable.asStateFlow()
     @Volatile private var retired = false
-    private val artifactChanges = MutableSharedFlow<ChatChanges>()
-    internal val artifactCatalogChanges = artifactChanges.asSharedFlow()
     private val feedChanges = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
     internal val forYouChanges = feedChanges.asSharedFlow()
     private val mutableChatChanges = MutableSharedFlow<ChatChanges>(extraBufferCapacity = 16)
@@ -496,11 +495,7 @@ internal constructor(
                 history = { shareHistory(threadId) },
                 authorized = { current() && remoteAccessVerified() },
                 onSessionFailure = onFailure,
-                onCreated = {
-                    viewModelScope.launch {
-                        artifactChanges.emit(ChatChanges(artifactThreads = setOf(threadId)))
-                    }
-                },
+                onCreated = { onShareCreated(threadId) },
                 replyId = replyId,
             )
         mutableShareVisit.value = visit
@@ -703,14 +698,6 @@ internal constructor(
                     changes.usageThreads.forEach { history.invalidateUsage(it) }
                 }
                 if (changes.resync || changes.messageThreads.isNotEmpty()) warming.invalidate()
-                if (
-                    changes.resync ||
-                        changes.list ||
-                        changes.messageThreads.isNotEmpty() ||
-                        changes.artifactThreads.isNotEmpty()
-                ) {
-                    viewModelScope.launch { artifactChanges.emit(changes) }
-                }
             }
         }
 

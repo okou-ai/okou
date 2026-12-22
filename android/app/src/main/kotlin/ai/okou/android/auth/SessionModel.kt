@@ -1290,6 +1290,8 @@ class SessionModel(
             .also { workspace = it }
     }
 
+    private fun ViewModelStore.artifactChanges() = workspaceModel { WorkspaceArtifactChanges() }
+
     private fun ViewModelStore.chatList(
         owner: WorkspaceSession,
         identity: WorkspaceIdentity,
@@ -1318,6 +1320,7 @@ class SessionModel(
             },
             initiallyInForeground = foreground.value,
             shareService = owner.conversationSharing,
+            onShareCreated = artifactChanges()::shareCreated,
             runUsageService = owner.conversationRunUsage,
             onNotificationsMayBeRead =
                 notificationReconciler?.let { reconciler ->
@@ -1682,7 +1685,7 @@ class SessionModel(
                 ArtifactCatalogModel(
                     owner.artifacts,
                     cache = cache,
-                    catalogChanges = chats.artifactCatalogChanges,
+                    catalogChanges = artifactChanges().forChatCatalog(chats.chatChanges),
                     unavailableThreads = chats.history.unavailableThreads,
                     onCatalogDenied = onCatalogDenied,
                     authorized = { current(ticket, snapshot) },
