@@ -44,6 +44,7 @@
     <string name="computer_search">Search computers</string>
     <string name="chat_search_directory_computers">Cloud &amp; devices</string>
     <string name="chat_search_computer_match">Computer</string>
+    <string name="chat_search_android_match" translatable="false">Android</string>
     <plurals name="chat_search_directory_computer_count">
         <item quantity="one">%d computer</item>
         <item quantity="other">%d computers</item>

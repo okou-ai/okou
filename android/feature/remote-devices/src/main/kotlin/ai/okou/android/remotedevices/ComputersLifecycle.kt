@@ -36,7 +36,7 @@ internal fun formatRemoteDeviceLastSeen(value: String?, dates: LocalActivityDate
     parseRemoteDeviceInstant(value)?.let { dates.timestamp(it.toEpochMilliseconds()) }
 
 @DrawableRes
-internal fun RemoteDeviceItem.iconResource(): Int =
+fun RemoteDeviceItem.iconResource(): Int =
     when {
         isAndroidHost -> UiR.drawable.okou_ic_smartphone
         sharedWithMe -> UiR.drawable.okou_ic_group
