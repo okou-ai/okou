@@ -9,7 +9,6 @@ import ai.okou.android.settings.ModelAvailability
 import ai.okou.android.settings.ModelCatalogItem
 import ai.okou.android.settings.ModelProvider
 import ai.okou.android.settings.WorkspaceBillingSummary
-import ai.okou.android.settings.isAutoDefaultModel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.CancellationException

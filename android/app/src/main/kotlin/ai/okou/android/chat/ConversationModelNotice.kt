@@ -5,7 +5,6 @@ import ai.okou.android.api.generated.ChatArchiveChatThreadsItemServiceTier
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.feature.settings.R as SettingsR
 import ai.okou.android.settings.DefaultModelOptions
-import ai.okou.android.settings.isAutoDefaultModel
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row

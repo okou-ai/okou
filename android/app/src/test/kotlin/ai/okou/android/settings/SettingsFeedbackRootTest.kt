@@ -2,6 +2,7 @@ package ai.okou.android.settings
 
 import ai.okou.android.*
 import ai.okou.android.auth.SessionModel
+import ai.okou.android.chat.isAutoDefaultModel
 import ai.okou.android.feature.settings.R as SettingsR
 import ai.okou.android.state.SettingsDestination
 import android.content.Intent

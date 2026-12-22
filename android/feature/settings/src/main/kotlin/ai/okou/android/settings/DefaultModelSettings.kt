@@ -10,6 +10,7 @@ import ai.okou.android.api.isAccessDeniedFailure
 import ai.okou.android.api.isUnauthenticatedFailure
 import ai.okou.android.api.retryBoundedRead
 import ai.okou.android.auth.WorkspaceIdentity
+import ai.okou.android.chat.isAutoDefaultModel
 import ai.okou.android.markContentReadStart
 import ai.okou.android.state.SettingsDestination
 import kotlin.time.TimeMark
@@ -25,8 +26,6 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
-
-fun isAutoDefaultModel(id: String?): Boolean = id == null || id == "auto" || id == "okou-1.0"
 
 data class DefaultModelChoice(
     val id: String,

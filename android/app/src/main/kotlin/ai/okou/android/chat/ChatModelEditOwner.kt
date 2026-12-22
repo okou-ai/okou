@@ -9,7 +9,6 @@ import ai.okou.android.api.generated.CanonicalOptional
 import ai.okou.android.api.generated.SetThreadModelRequest
 import ai.okou.android.api.generated.SetThreadModelRequestCodexServiceTier
 import ai.okou.android.api.generated.SetThreadModelRequestReasoningEffort
-import ai.okou.android.settings.ModelEffort
 import java.util.UUID
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -31,7 +30,7 @@ internal class ChatModelEditOwner(
     fun save(
         threadId: String,
         model: String?,
-        effort: ModelEffort?,
+        effort: SetThreadModelRequestReasoningEffort?,
         fast: Boolean?,
         selectingModel: Boolean = false,
     ) {
@@ -45,8 +44,7 @@ internal class ChatModelEditOwner(
         val request =
             SetThreadModelRequest(
                 model = model,
-                reasoningEffort =
-                    effort?.let { SetThreadModelRequestReasoningEffort.valueOf(it.name) },
+                reasoningEffort = effort,
                 codexServiceTier =
                     if (fast == null) CanonicalOptional.Absent
                     else

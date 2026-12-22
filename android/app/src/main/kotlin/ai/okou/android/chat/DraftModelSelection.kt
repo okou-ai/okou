@@ -8,7 +8,6 @@ import ai.okou.android.settings.DefaultModelChoice
 import ai.okou.android.settings.DefaultModelOptions
 import ai.okou.android.settings.DefaultModelState
 import ai.okou.android.settings.ModelEffort
-import ai.okou.android.settings.isAutoDefaultModel
 import kotlinx.serialization.Serializable
 
 /** A null selection inherits the server default. A selection with a null model pins Auto. */
