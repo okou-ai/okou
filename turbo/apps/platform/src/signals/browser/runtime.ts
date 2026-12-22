@@ -228,9 +228,9 @@ function createRuntimeState(
   const addressConnection$ = state<BrowserConnection | null>(null);
   const presentedFrame$ = state<PresentedFrame | null>(null);
   const retiring$ = state<ReadonlySet<NativeLease>>(new Set());
-  const recoveryNotification$ = state<(() => void) | null>(null);
+  const recoveryObserver$ = state<(() => void) | null>(null);
   const recoveryChanged$ = command(({ get }) => {
-    get(recoveryNotification$)?.();
+    get(recoveryObserver$)?.();
   });
   const remoteNavigation$ = computed((get) => {
     const lease = get(installed$);
@@ -313,7 +313,7 @@ function createRuntimeState(
     observer$,
     recovery$,
     resetRecovery$,
-    recoveryNotification$,
+    recoveryObserver$,
     recoveryChanged$,
     toolbarNotification$,
     ...createRecoveryIntent(model),
@@ -927,7 +927,7 @@ function createConnectionObservers(
   context: RuntimeState,
   graph: RuntimeGraph,
   lifecycle: NativeLifecycle,
-  watchRecovery$: Command<Promise<void>, [AbortSignal]>,
+  mountRecovery$: Command<void, [AbortSignal]>,
 ) {
   const {
     connection$,
@@ -1000,7 +1000,7 @@ function createConnectionObservers(
   );
   const attempt$ = createConnectionAttempt(context, graph, observeConnection$);
   return {
-    root$: createRootObservation(context, graph, attempt$, watchRecovery$),
+    root$: createRootObservation(context, graph, attempt$, mountRecovery$),
   };
 }
 
@@ -1138,7 +1138,7 @@ function createRootObservation(
   context: RuntimeState,
   graph: RuntimeGraph,
   observeConnection$: ConnectionObservation,
-  watchRecovery$: Command<Promise<void>, [AbortSignal]>,
+  mountRecovery$: Command<void, [AbortSignal]>,
 ) {
   const { installed$, observer$, connection$ } = context;
   const { nodes$, retireLease$ } = graph;
@@ -1217,11 +1217,7 @@ function createRootObservation(
           },
           { once: true },
         );
-        detachBrowser(
-          set(watchRecovery$, signal),
-          Reason.Daemon,
-          "browser recovery owner",
-        );
+        set(mountRecovery$, signal);
         // Only actual mount and semantic publishers wake reconciliation. Registration
         // precedes the snapshot so notifications cannot fall between read and wait.
         while (!signal.aborted) {
@@ -1767,7 +1763,7 @@ function createRuntimeRecovery(
   return createViewerRecovery({
     view$,
     reset$: context.resetAutomatic$,
-    notification$: context.recoveryNotification$,
+    observer$: context.recoveryObserver$,
     notify$: context.recoveryChanged$,
     restoration$: context.recoveryTarget$,
     reconnect$: actions.reconnect$,
@@ -1818,7 +1814,7 @@ export function createBrowserRuntime(
     context,
     graph,
     lifecycle,
-    recovery.watch$,
+    recovery.mount$,
   );
   const presentation = createPresentation(context, graph);
   const { model } = context;

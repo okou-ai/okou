@@ -737,13 +737,15 @@ test.each([
     },
   },
 ])(
-  "browser-automatic-recovery-$id Successive endpoint failures show and report the latest error",
+  "browser-automatic-recovery-$id Alternating endpoint failures show the latest error and report each kind and phase once",
   async ({ first, second }) => {
     const live = await crashedSibling();
     await first.fail(live, "replacement");
     await reconnectButton(first.message);
     await second.fail(live, "same");
-    await reconnectFromError(second.message);
+    await reconnectButton(second.message);
+    await first.fail(live, "replacement");
+    await reconnectFromError(first.message);
     expect(live.errors.reports).toMatchObject([
       crashReport,
       first.report,
@@ -770,6 +772,65 @@ test("browser-automatic-recovery-092 Repeated capability failures count once acr
     unsupported.report,
   ]);
 });
+
+const reclaimReport = terminalReport("protocol", "acquisition");
+async function crashBeforeReclaim() {
+  const live = await online();
+  live.cdp.crash(primary.targetId, "both");
+  await screen.findByText("Reload", { selector: "button" });
+  expect(live.errors.reports).toMatchObject([crashReport]);
+
+  context.mocks.api(browserContract.get, ({ respond }) => {
+    return respond(409, {
+      error: { code: "BROWSER_RECLAIMING", message: "Browser is reclaiming" },
+    });
+  });
+  context.mocks.ably.trigger("browserSessionChanged", {
+    threadId: live.viewer.browser.threadId,
+  });
+  await screen.findByText("Reconnect", { selector: "button" });
+  expect(live.errors.reports).toMatchObject([crashReport, reclaimReport]);
+  return live;
+}
+
+test.each([
+  { id: "107", instance: "same", reports: [crashReport, reclaimReport] },
+  {
+    id: "108",
+    instance: "new",
+    reports: [crashReport, reclaimReport, crashReport],
+  },
+])(
+  "browser-automatic-recovery-$id After a window conflict, Ledger reappears crashed on the $instance browser instance",
+  async ({ instance, reports }) => {
+    const { viewer, errors } = await crashBeforeReclaim();
+    const browser =
+      instance === "same"
+        ? viewer.browser
+        : {
+            ...viewer.browser,
+            window: {
+              instanceId: crypto.randomUUID(),
+              primaryWindowId: primary.windowId,
+            },
+          };
+    context.mocks.api(browserContract.get, ({ respond }) => {
+      return respond(200, { browser, viewer: { ...viewer, browser } });
+    });
+    context.mocks.api(browserContract.leaseByThread, ({ respond }) => {
+      return respond(200, { browser });
+    });
+    context.mocks.ably.trigger("browserSessionChanged", {
+      threadId: browser.threadId,
+    });
+    const reload = await screen.findByText("Reload", { selector: "button" });
+    expect(errors.reports).toMatchObject(reports);
+    click(reload);
+    await expectStreamingAt(primary.url);
+    expect(errors.reports).toMatchObject(reports);
+  },
+);
+
 test("browser-automatic-recovery-090 Disconnecting after exhaustion replaces the error without renewing retries", async () => {
   const live = await online();
   const reported = await exhaust(live);
