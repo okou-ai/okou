@@ -37,84 +37,6 @@ function row(...buttons) {
   result.append(...buttons);
   return result;
 }
-async function decide(id, approve, data) {
-  const result = await send({ kind: "decision", id, approve, data });
-  if (result.error) throw new Error();
-}
-const labels = {
-  "history.search": "Search browsing history",
-  "sessions.recent": "Read recently closed tabs",
-  "topSites.list": "Read frequently visited sites",
-  "dialog.respond": "Respond to a page dialog",
-  "uploads.attach": "Attach a file to this page",
-  "downloads.deliver": "Send a file to your agent",
-  "downloads.save": "Save a file on this Mac",
-  "assets.bundle": "Send page resources to your agent",
-  "media.save": "Save media on this Mac",
-  "bookmarks.get": "Read a bookmark",
-  "bookmarks.getChildren": "Read a bookmark folder",
-  "bookmarks.getTree": "Read the bookmark tree",
-  "bookmarks.getSubTree": "Read a bookmark subtree",
-  "bookmarks.search": "Search bookmarks",
-  "bookmarks.create": "Create a bookmark or folder",
-  "bookmarks.move": "Move a bookmark or folder",
-  "bookmarks.remove": "Remove a bookmark or empty folder",
-  "bookmarks.update": "Edit a bookmark or folder",
-  "tabs.group": "Group selected tabs",
-  "tabs.move": "Move selected tabs",
-  "tabs.remove": "Close selected tabs",
-  "tabs.ungroup": "Ungroup selected tabs",
-  "tabs.update": "Change a pinned tab",
-  "tabGroups.update": "Edit a tab group",
-  "tabGroups.move": "Move a tab group",
-  "windows.create": "Open a new window",
-  "windows.update": "Change a window",
-};
-function request(item, card) {
-  card.append(
-    el("h3", labels[item.op] ?? item.op),
-    el("small", "Task " + item.run.slice(0, 6) + " · " + item.op),
-    el("p", item.detail),
-  );
-  const deny = button("Decline", () => decide(item.id, false));
-  if (item.choose) {
-    const file = el("input");
-    file.type = "file";
-    const { name, size } = item.choose;
-    card.append(
-      el("p", name + " · " + size + " bytes"),
-      file,
-      row(
-        button(
-          "Share file",
-          async () => {
-            const selected = file.files[0];
-            if (!selected || selected.name !== name || selected.size !== size) {
-              message.textContent =
-                "Select the requested download with the matching name and size.";
-              return;
-            }
-            const data = await new Promise((resolve, reject) => {
-              const reader = new FileReader();
-              reader.onload = () => resolve(reader.result.split(",")[1]);
-              reader.onerror = reject;
-              reader.readAsDataURL(selected);
-            });
-            await decide(item.id, true, data);
-          },
-          "primary",
-        ),
-        deny,
-      ),
-    );
-  } else
-    card.append(
-      row(
-        button("Allow once", () => decide(item.id, true), "primary"),
-        deny,
-      ),
-    );
-}
 function task(item, card) {
   const actions = row();
   if (item.group)
@@ -177,7 +99,6 @@ async function refresh() {
   byId("status").textContent = state.online ? "Connected" : "Offline";
   byId("status").className = state.online ? "online" : "";
   byId("reconnect").hidden = state.online;
-  section("requests", "Review in Chrome", state.pending, request);
   section("tasks", "Recent tasks", state.tasks, task);
   section("downloads", "Downloads", state.downloads, download);
   byId("stop").hidden = !state.active && !state.tasks.length;

@@ -314,6 +314,9 @@ describe("okou browser command", () => {
     expect(help).toContain("okou browser restart --help");
     expect(help).not.toContain('"fieldKind":"password"');
 
+    expect(commandHelp(browserCommand, "action")).toContain(
+      "Desktop Computer Control grant",
+    );
     const attach = commandHelp(browserCommand, "use");
     expect(attach).toContain("Chats use a shared Browser profile");
     expect(attach).toContain("keep new pages in this chat automatically");

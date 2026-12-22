@@ -39,8 +39,11 @@ Switching tabs or windows, scrolling and typing keep the task connected.
 Stop a task from the side panel, stop the profile from the popup, or cancel
 Chrome debugging to disconnect a tab.
 
-Computer Control covers signed-in pages. Requested page content may reach
-the agent. Use temporary profiles and synthetic data for tests. The extension
+The Desktop Computer Control grant covers connected Chrome profiles, including
+signed-in pages, history, bookmarks, tab and window changes, dialog responses
+and file transfers. The extension uses the same expiration and revocation
+without asking for each action. Requested content may reach the agent.
+Use temporary profiles and synthetic data for tests. The extension
 only runs with a connected bundled helper. It needs no remote debugging port.
 Hidden tabs use a DOM click for ordinary controls. Check the result and stop if the site
 requires a trusted gesture or the outcome is ambiguous.
@@ -74,11 +77,10 @@ okou browser action changes.apply "${profile_args[@]}" --args '{"preview":"<prev
 okou browser action changes.list "${profile_args[@]}"
 ```
 
-- Open the extension side panel to inspect the selected profile and task.
-  Approve or decline history, bookmarks, recent and frequent sites, management
-  changes, file transfers and dialog responses there. Approval is for one
-  request. A preview expires after one use. Inspect the actual destination
-  and group members after a change. Never replay a write after a disconnect.
+- Open the extension side panel to inspect the selected profile, continue a
+  chat or stop a task. A change preview expires after one use. Inspect the
+  actual destination and group members after a change. Never replay a write
+  after a disconnect.
 - Reference IDs are local to this run and profile. They expire after ten
   minutes or on disconnect. Relist tabs after navigation.
 - Use `browser use --tab` to claim a tab for interaction. For `element.*`,
@@ -104,10 +106,11 @@ okou browser action changes.list "${profile_args[@]}"
   on the target browser.
 - `downloads.save` and `media.save` start a Chrome download from a listed
   resource. Use its download ID for status, waiting, cancellation and
-  delivery. Delivering a saved Mac file requires choosing it in Chrome.
-  Direct asset delivery reads a same-origin linked resource. Opening a
-  download requires a user click and optional Chrome permission. To attach a
-  file, select a field with `uploads.choose` and use `uploads.attach --file`.
+  delivery. For a completed download, the CLI reads the file through the same
+  Mac's Computer Control file service. Only the task that started the download
+  can resolve its ID. Direct asset delivery reads a same-origin linked resource.
+  Opening a download requires a user click and optional Chrome permission.
+  To attach a file, select a field with `uploads.choose` and use `uploads.attach --file`.
   An attachment may cause the website to upload immediately.
 - Clipboard text is local to the task. Developer logs contain event metadata.
   Temporary network rules can block images, media or fonts on the bound tab

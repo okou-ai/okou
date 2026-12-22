@@ -10,7 +10,7 @@ import {
 } from "./common.js";
 import { catalog, edits, describeChange, performCatalog } from "./catalog.js";
 import { pages, performPage } from "./pages.js";
-import { files, performFile, reviewFile } from "./files.js";
+import { files, performFile, validateUpload, savedDownload } from "./files.js";
 
 const operations = {
   "capabilities.get": "",
@@ -26,20 +26,6 @@ const operations = {
   ...files,
   ...catalog,
 };
-const reviews = [
-  "history.search",
-  "sessions.recent",
-  "topSites.list",
-  "dialog.respond",
-  "uploads.attach",
-  "downloads.deliver",
-  "downloads.save",
-  "assets.bundle",
-  "media.save",
-  "changes.apply",
-  ...Object.keys(catalog).filter((op) => op.startsWith("bookmarks.")),
-  ...Object.keys(edits),
-];
 function validate(op, args) {
   check(
     typeof op === "string" && Object.hasOwn(operations, op),
@@ -55,52 +41,14 @@ function validate(op, args) {
   );
 }
 
-async function review(job) {
-  const { ctx, op, args: a } = job;
-  if (Object.hasOwn(edits, op))
-    return { detail: await describeChange(ctx, op, a) };
-  if (Object.hasOwn(files, op)) return reviewFile(ctx, op, a);
-  if (op === "dialog.respond") {
-    const b = await ctx.bound(a.tab);
-    check(b.dialog && typeof a.accept === "boolean");
-    ctx.reviewedDialog = b.dialog;
-    return {
-      detail:
-        (a.accept ? "Accept" : "Dismiss") +
-        " " +
-        b.dialog.type +
-        " · " +
-        b.dialog.origin,
-    };
-  }
-  if (op === "history.search") {
-    return {
-      detail:
-        "Search history for “" +
-        safeName(text(a.query)) +
-        "”\n" +
-        (a.from ? text(a.from, 48) : "Previous 24 hours") +
-        " → " +
-        (a.until ? text(a.until, 48) : "now") +
-        " · Up to " +
-        (a.limit ?? 10) +
-        " results",
-    };
-  }
-  return {
-    detail: a.query
-      ? "Search for “" + safeName(text(a.query)) + "”"
-      : "Share the requested titles and sites with your agent.",
-  };
-}
-
 async function perform(job) {
   const { ctx, op, args: a, upload } = job;
   const scope = ctx.scope;
   if (Object.hasOwn(edits, op)) {
+    const detail = await describeChange(ctx, op, a);
     check(
-      job.review.detail === (await describeChange(ctx, op, a)),
-      "Targets changed. Review them again.",
+      job.preview === undefined || job.preview === detail,
+      "Preview expired. Inspect the targets again.",
     );
     ctx.check();
   }
@@ -111,7 +59,7 @@ async function perform(job) {
         protocol: 2,
         version: chrome.runtime.getManifest().version,
         operations,
-        reviewInPanel: [...new Set(reviews)],
+        reviewInPanel: [],
         granted,
         missing: chrome.runtime
           .getManifest()
@@ -125,7 +73,7 @@ async function perform(job) {
         usage: [
           "Fields ending in ? are optional. Use browser use --tab to hold a tab for input, uploads, viewport, dialogs, logs and network.policy.",
           "People can use a held tab alongside Okou. Leave fields they are editing alone and continue on other targets.",
-          "Read access requires Chrome site access. Open extension settings to allow a site.",
+          "Actions use Desktop Computer Control. Chrome site access is still required. Open extension settings to allow a site.",
           "Use tab IDs from tabs.search. Use ref for tabs.create and bookmarks.create. Use tabs arrays for tab edits.",
           "Use selector (tag, .class or #id), role, text and zero-based index for elements. For subframes use frame from page.frames.",
           "Use element.openBackground on a held tab to open a plain HTTP(S) link without firing click handlers. Plain new-tab links also open in the background on click. After agent-browser click, task.status opened lists the last verified result per held source. Use browser use --tab on its tab ID. Inspect uncertain outcomes without replaying.",
@@ -201,12 +149,27 @@ async function advance(job, message) {
   const { ctx, op, args } = job;
   ctx.check();
   if (job.file) return output(job, message.offset);
-  if (job.review) {
-    check(!job.denied, "Request declined in Chrome.");
-    if (!job.approved) return { next: "approve" };
+  if (op === "downloads.deliver" && args.download !== undefined) {
+    const download = await savedDownload(ctx, args);
+    ctx.check();
+    if (!job.download) {
+      job.download = download;
+      return { next: "download", download };
+    }
+    check(
+      message.offset === download.size &&
+        job.download.path === download.path &&
+        job.download.size === download.size,
+      "Download changed during transfer.",
+    );
+    return {
+      result: { size: download.size, mime: "application/octet-stream" },
+    };
   }
   if (op === "uploads.attach" && !job.running) {
     if (!job.upload) {
+      await validateUpload(ctx, args);
+      ctx.check();
       job.upload = new Uint8Array(args.file.size);
       return { next: "write", offset: 0 };
     }
@@ -252,18 +215,8 @@ export function actionManager(worker) {
   const jobs = new Map();
   const scopes = new Map();
   const completed = new Map();
-  function pending() {
-    return [...jobs.values()].filter(
-      (j) => j.review && !j.approved && !j.denied,
-    );
-  }
-  function refresh() {
-    const count = pending().length;
-    void chrome.action.setBadgeText({ text: count ? String(count) : "" });
-    worker.status();
-  }
   function release(id) {
-    if (jobs.delete(id)) refresh();
+    if (jobs.delete(id)) worker.status();
   }
   function stop(run) {
     for (const [id, job] of jobs) if (!run || run === job.run) jobs.delete(id);
@@ -271,7 +224,7 @@ export function actionManager(worker) {
       if (!run || run === item.run) completed.delete(id);
     if (run) scopes.delete(run);
     else scopes.clear();
-    refresh();
+    worker.status();
   }
   function prune() {
     for (const [run, scope] of scopes) {
@@ -323,24 +276,8 @@ export function actionManager(worker) {
       },
     };
     jobs.set(binding, job);
-    refresh();
+    worker.status();
     return job;
-  }
-  async function prepare(job) {
-    if (job.op === "changes.apply") {
-      const saved = job.ctx.scope.get("preview", job.args.preview, true);
-      check(
-        saved.detail === (await describeChange(job.ctx, saved.op, saved.args)),
-        "Preview expired. Inspect the targets again.",
-      );
-      job.op = saved.op;
-      job.args = saved.args;
-    }
-    if (reviews.includes(job.op)) {
-      job.review = await review(job);
-      job.ctx.check();
-      refresh();
-    }
   }
   async function request(message) {
     const { binding } = message;
@@ -348,7 +285,16 @@ export function actionManager(worker) {
     try {
       if (message.kind === "action") {
         job = create(message);
-        await prepare(job);
+        if (job.op === "changes.apply") {
+          const saved = job.ctx.scope.get("preview", job.args.preview, true);
+          job.op = saved.op;
+          job.args = saved.args;
+          job.preview = saved.detail;
+        }
+        if (job.op === "dialog.respond") {
+          const owner = await job.ctx.bound(job.args.tab);
+          job.ctx.dialog = owner.dialog;
+        }
       } else {
         job = jobs.get(binding);
         check(job && !job.locked, "Request expired or already complete.");
@@ -386,28 +332,6 @@ export function actionManager(worker) {
       };
     }
   }
-  async function panel(m) {
-    if (m.kind === "decision") {
-      const job = pending().find((j) => j.binding === m.id);
-      if (!job) return;
-      if (m.approve === true) {
-        if (job.review.choose) {
-          check(
-            typeof m.data === "string" &&
-              m.data.length <= Math.ceil(maxFile / 3) * 4,
-          );
-          job.upload = decode(m.data);
-          check(job.upload.length === job.review.choose.size);
-        }
-        job.approved = true;
-      } else job.denied = true;
-      refresh();
-    }
-    if (m.kind === "stopTask" && scopes.has(m.run)) {
-      stop(m.run);
-      await worker.detach(m.run);
-    }
-  }
   return {
     request,
     release,
@@ -416,16 +340,14 @@ export function actionManager(worker) {
     },
     stop,
     register,
-    panel,
+    async stopTask(run) {
+      if (!scopes.has(run)) return;
+      stop(run);
+      await worker.detach(run);
+    },
     prune,
     active: () => jobs.size,
     state: () => ({
-      pending: pending().map((j) => ({
-        id: j.binding,
-        op: j.op,
-        ...j.review,
-        run: j.run,
-      })),
       tasks: [...scopes].map(([run, s]) => ({
         run,
         group: s.group,

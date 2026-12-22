@@ -526,11 +526,10 @@ async function boundAction(ctx, op, a) {
       return { dialog: b.dialog ?? null };
     case "dialog.respond": {
       check(
-        b.dialog &&
-          typeof a.accept === "boolean" &&
-          b.dialog === ctx.reviewedDialog,
+        b.dialog && typeof a.accept === "boolean" && b.dialog === ctx.dialog,
         "Dialog has changed.",
       );
+      ctx.check();
       await send("Page.handleJavaScriptDialog", { accept: a.accept });
       return { dispatched: true };
     }

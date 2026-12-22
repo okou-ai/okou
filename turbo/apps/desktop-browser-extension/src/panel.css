@@ -62,8 +62,7 @@ p {
   margin-right: 5px;
 }
 #profile,
-footer p,
-small {
+footer p {
   font-size: 12px;
   color: var(--faint);
 }
@@ -81,9 +80,6 @@ article {
   border-radius: 13px;
   margin-bottom: 10px;
 }
-#requests article {
-  border-top: 3px solid var(--green);
-}
 button {
   cursor: pointer;
   background: transparent;
@@ -96,18 +92,6 @@ button {
 }
 button:hover {
   background: light-dark(#f1f3f6, #393c41);
-}
-.primary {
-  color: light-dark(white, #202428);
-  background: light-dark(#23272b, #ebedf0);
-  border-color: transparent;
-}
-.primary:hover {
-  background: light-dark(#43484f, #ccced1);
-}
-input {
-  max-width: 100%;
-  margin: 4px 0 14px;
 }
 .row {
   flex-wrap: wrap;

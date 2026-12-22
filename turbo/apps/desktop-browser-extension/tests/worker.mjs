@@ -526,6 +526,22 @@ for (const [variant, host] of [
     let navigationError = false;
     let historyCalls = 0;
     let uploadCalls = 0;
+    const replies = [];
+    const bookmark = { title: "Design", id: "4", url: tabs[0].url };
+    const asset = {
+      url: "https://example.org/report",
+      name: "Report",
+      tag: "a",
+    };
+    const saved = {
+      id: 10,
+      url: asset.url,
+      filename: "/Downloads/report.txt",
+      state: "complete",
+      exists: true,
+      fileSize: 5,
+      byExtensionId: await chromeId(variant),
+    };
     globalThis.chrome = {
       runtime: {
         id: await chromeId(variant),
@@ -541,7 +557,6 @@ for (const [variant, host] of [
         },
       },
       extension: { inIncognitoContext: false },
-      action: { setBadgeText() {} },
       permissions: {
         getAll: async () => ({ permissions: ["tabs"] }),
         contains: async () => siteAccess,
@@ -582,15 +597,38 @@ for (const [variant, host] of [
           if (func.name === "setCaptureMode") hidden = args[0];
           if (func.name === "documentAction")
             result = { text: "A design document" };
-          if (func.name === "fileFields")
+          if (func.name === "resources") result = [asset];
+          if (func.name === "readResource")
+            result = { data: btoa("notes"), type: "text/plain" };
+          if (func.name === "fileInputs" && !args.length)
             result = [{ label: "Attachment", index: 0 }];
-          if (func.name === "attachFile") {
+          if (func.name === "fileInputs" && args.length) {
             assert.equal(atob(args[2]), "notes");
             uploadCalls++;
             result = { attached: true };
           }
           return [{ documentId, result }];
         },
+      },
+      topSites: { get: async () => [tabs[0]] },
+      sessions: {
+        getRecentlyClosed: async () => [{ tab: tabs[0] }, { tab: tabs[1] }],
+      },
+      bookmarks: {
+        search: async () => [bookmark],
+        get: async () => [bookmark],
+        update: async (id, { title }) => {
+          assert.equal(id, bookmark.id);
+          bookmark.title = title;
+          return bookmark;
+        },
+      },
+      downloads: {
+        download: async ({ url }) => {
+          assert.equal(url, asset.url);
+          return saved.id;
+        },
+        search: async ({ id }) => (id === saved.id ? [saved] : []),
       },
       history: {
         async search(options) {
@@ -622,8 +660,12 @@ for (const [variant, host] of [
       debugger: {
         onDetach: event(),
         onEvent: event(),
-        async sendCommand({ tabId }, method) {
+        async sendCommand({ tabId }, method, params) {
           assert.equal(tabId, 1);
+          if (method === "Page.handleJavaScriptDialog") {
+            replies.push(params);
+            return {};
+          }
           if (method === "Accessibility.getFullAXTree") return tree;
           if (method === "Page.captureScreenshot") {
             assert.equal(hidden, true);
@@ -714,9 +756,9 @@ for (const [variant, host] of [
     const action = (op, args = {}, binding = randomUUID(), owner = run) =>
       send("action", binding, { op, args, run: owner });
     const panel = (message) => fromPage("panel.html", message);
-    const decide = (id, approve) => panel({ kind: "decision", id, approve });
     const capabilities = (await action("capabilities.get")).result;
     assert.equal(capabilities.protocol, 2);
+    assert.deepEqual(capabilities.reviewInPanel, []);
     for (const [category, names] of Object.entries({
       bookmarks: [
         "create",
@@ -753,24 +795,17 @@ for (const [variant, host] of [
     assert.ok((await action("page.read", { tab: "invented" })).error);
 
     const search = { query: "Design" };
-    assert.equal(
-      (await action("history.search", search, "query")).next,
-      "approve",
-    );
-    assert.equal((await panel("status")).pending.length, 1);
     chrome.runtime.onMessage.emit(
-      { kind: "decision", id: "query", approve: true },
+      { kind: "stopTask", run },
       { id: chrome.runtime.id, url: "https://example.org/" },
       () => assert.fail("Unauthorized UI message"),
     );
-    assert.equal((await send("continue", "query")).next, "approve");
+    assert.ok(
+      (await action("history.search", { ...search, limit: 101 })).error,
+    );
     assert.equal(historyCalls, 0);
-    await decide("query", false);
-    assert.match((await send("continue", "query")).error, /declined/);
-    assert.equal(historyCalls, 0);
-    await action("history.search", search, "query2");
-    await decide("query2", true);
-    const history = await send("continue", "query2");
+    const history = await action("history.search", search, "query2");
+    assert.equal((await panel("status")).active, 0);
     assert.equal(historyCalls, 1);
     assert.equal(history.result.items.length, 1);
     assert.equal(history.result.items[0].origin, "https://example.org");
@@ -782,6 +817,26 @@ for (const [variant, host] of [
     );
     assert.ok((await send("continue", "query2")).error);
     assert.equal(historyCalls, 1);
+    for (const op of ["sessions.recent", "topSites.list"]) {
+      const { result } = await action(op);
+      assert.equal(result.items.length, 1);
+      assert.equal(result.items[0].origin, "https://example.org");
+    }
+    const found = await action("bookmarks.search", search);
+    const update = { id: found.result.items[0].id, title: "Updated" };
+    assert.ok(
+      (await action("bookmarks.update", update, "other", randomUUID())).error,
+    );
+    assert.equal(bookmark.title, "Design");
+    assert.equal(
+      (await action("bookmarks.update", update)).result.items[0].title,
+      "Updated",
+    );
+    assert.equal(bookmark.title, "Updated");
+    assert.match(
+      (await action("bookmarks.remove", { id: update.id })).error,
+      /changed/,
+    );
     await action("clipboard.write", { text: "task draft" });
     assert.deepEqual(
       (await action("clipboard.read", {}, "second", randomUUID())).result,
@@ -804,32 +859,33 @@ for (const [variant, host] of [
       op: "tabs.update",
       args: { tabs: [fresh], pinned: true },
     });
-    assert.equal(
-      (
-        await action(
-          "changes.apply",
-          { preview: preview.result.preview },
-          "apply",
-        )
-      ).next,
-      "approve",
-    );
-    await decide("apply", true);
-    const edited = await send("continue", "apply");
+    assert.equal(tabs[0].pinned, undefined);
+    const edited = await action("changes.apply", {
+      preview: preview.result.preview,
+    });
     assert.equal(edited.result.items.length, 1);
     assert.equal(tabs[0].pinned, true);
-    assert.equal(
-      (await action("changes.list")).result.items[0].op,
-      "tabs.update",
+    assert.deepEqual(
+      (await action("changes.list")).result.items.map((entry) => entry.op),
+      ["bookmarks.update", "tabs.update"],
     );
     assert.ok(
       (await action("changes.apply", { preview: preview.result.preview }))
         .error,
     );
-    await action("tabs.remove", { tabs: [fresh] }, "close");
+    const close = await action("changes.preview", {
+      op: "tabs.remove",
+      args: { tabs: [fresh] },
+    });
     chrome.tabs.onUpdated.emit(1, { status: "loading" });
-    await decide("close", true);
-    assert.match((await send("continue", "close")).error, /expired/);
+    assert.match(
+      (await action("changes.apply", { preview: close.result.preview })).error,
+      /expired/,
+    );
+    assert.match(
+      (await action("tabs.remove", { tabs: [fresh] })).error,
+      /expired/,
+    );
     const live = (await send("tabs")).tabs[0].id;
     await send("bind", "held", { tab: live, run });
     assert.ok(
@@ -871,21 +927,124 @@ for (const [variant, host] of [
     assert.deepEqual(Buffer.concat(bytes), largeImage);
     await action("page.screenshot", { tab: live }, "bad-offset");
     assert.ok((await send("continue", "bad-offset", { offset: 1 })).error);
+    await t.test("responds only to a live dialog on the held tab", async () => {
+      const args = { tab: live, accept: false };
+      assert.ok((await action("dialog.respond", args)).error);
+      chrome.debugger.onEvent.emit(
+        { tabId: 1 },
+        "Page.javascriptDialogOpening",
+        {
+          type: "confirm",
+          url: tabs[0].url,
+        },
+      );
+      assert.ok(
+        (await action("dialog.respond", { ...args, accept: "false" })).error,
+      );
+      assert.deepEqual((await action("dialog.respond", args)).result, {
+        dispatched: true,
+      });
+      chrome.debugger.onEvent.emit(
+        { tabId: 1 },
+        "Page.javascriptDialogClosed",
+        {},
+      );
+      assert.ok((await action("dialog.respond", args)).error);
+      assert.deepEqual(replies, [{ accept: false }]);
+    });
+    await t.test(
+      "delivers assets and only this run's completed downloads without a panel",
+      async () => {
+        const listed = await action("assets.list", { tab: live });
+        const ref = listed.result.items[0].asset;
+        assert.equal(
+          (await action("downloads.deliver", { asset: ref })).chunk,
+          btoa("notes"),
+        );
+        const bundle = await action("assets.bundle", { assets: [ref] });
+        assert.equal(
+          JSON.parse(atob(bundle.chunk)).items[0].base64,
+          btoa("notes"),
+        );
+        assert.ok((await action("media.save", { asset: ref })).result.download);
+        const { download } = (await action("downloads.save", { asset: ref }))
+          .result;
+        const deliver = (id) => action("downloads.deliver", { download }, id);
+        assert.ok(
+          (
+            await action(
+              "downloads.deliver",
+              { download },
+              "other",
+              randomUUID(),
+            )
+          ).error,
+        );
+        assert.ok(
+          (await action("downloads.deliver", { download, asset: ref })).error,
+        );
+        assert.ok(
+          (
+            await action("downloads.deliver", {
+              download,
+              path: saved.filename,
+            })
+          ).error,
+        );
+        saved.exists = false;
+        assert.ok((await deliver()).error);
+        saved.exists = true;
+        saved.state = "in_progress";
+        assert.ok((await deliver()).error);
+        saved.state = "complete";
+        assert.deepEqual(await deliver("file"), {
+          next: "download",
+          download: { ref: download, path: saved.filename, size: 5 },
+        });
+        assert.deepEqual(
+          (await send("continue", "file", { offset: 5 })).result,
+          {
+            size: 5,
+            mime: "application/octet-stream",
+          },
+        );
+        assert.equal((await deliver("moved")).next, "download");
+        saved.filename = "/Downloads/other.txt";
+        assert.match(
+          (await send("continue", "moved", { offset: 5 })).error,
+          /changed/,
+        );
+        assert.equal((await deliver("cancelled")).next, "download");
+        await send("release", "cancelled");
+        assert.ok((await send("continue", "cancelled", { offset: 5 })).error);
+        asset.url = "https://other.example/file";
+        const cross = (await action("assets.list", { tab: live })).result
+          .items[0].asset;
+        assert.match(
+          (await action("downloads.deliver", { asset: cross })).error,
+          /cross-site/,
+        );
+        assert.ok((await action("assets.bundle", { assets: [cross] })).error);
+      },
+    );
     const fields = await action("uploads.choose", { tab: live });
     const upload = {
       field: fields.result.items[0].field,
       file: { name: "notes.txt", size: 5 },
     };
-    assert.equal(
-      (await action("uploads.attach", upload, "upload")).next,
-      "approve",
+    for (const file of [
+      { name: "../notes", size: 5 },
+      { name: "bad\\path", size: 5 },
+      { name: "notes", size: 0 },
+      { name: "notes", size: capabilities.limits.fileBytes + 1 },
+    ]) {
+      assert.ok((await action("uploads.attach", { ...upload, file })).error);
+    }
+    assert.ok(
+      (await action("uploads.attach", upload, "wrong", randomUUID())).error,
     );
-    await decide("upload", false);
-    assert.match((await send("continue", "upload")).error, /declined/);
     assert.equal(uploadCalls, 0);
-    await action("uploads.attach", upload, "upload2");
-    await decide("upload2", true);
-    assert.deepEqual(await send("continue", "upload2"), {
+    assert.deepEqual(await action("uploads.attach", upload, "upload2"), {
       next: "write",
       offset: 0,
     });
@@ -900,18 +1059,20 @@ for (const [variant, host] of [
       true,
     );
     assert.equal(uploadCalls, 1);
-    await action("uploads.attach", upload, "lost");
-    await decide("lost", true);
-    await send("continue", "lost");
+    assert.equal(
+      (await action("uploads.attach", upload, "lost")).next,
+      "write",
+    );
     await send("release", "lost");
     assert.ok(
       (await send("continue", "lost", { chunk: btoa("notes"), offset: 0 }))
         .error,
     );
     assert.equal(uploadCalls, 1);
-    await action("uploads.attach", upload, "shared");
-    await decide("shared", true);
-    await send("continue", "shared");
+    assert.equal(
+      (await action("uploads.attach", upload, "shared")).next,
+      "write",
+    );
     tabs[0].active = true;
     chrome.tabs.onActivated.emit({ tabId: 1 });
     chrome.windows.onFocusChanged.emit(2);
@@ -925,9 +1086,10 @@ for (const [variant, host] of [
       true,
     );
     assert.equal(uploadCalls, 2);
-    await action("uploads.attach", upload, "stopped");
-    await decide("stopped", true);
-    await send("continue", "stopped");
+    assert.equal(
+      (await action("uploads.attach", upload, "stopped")).next,
+      "write",
+    );
     assert.deepEqual((await action("tabs.release", { tab: live })).result, {
       released: true,
     });
@@ -949,9 +1111,18 @@ for (const [variant, host] of [
       (await action("tabs.read", { tab: live })).result.text,
       "A design document",
     );
-    await action("history.search", search, "cancel");
+    await send("bind", "final", { tab: live, run });
+    assert.equal(
+      (await action("page.screenshot", { tab: live }, "cancel")).next,
+      "read",
+    );
+    await panel({ kind: "stopTask", run });
+    assert.ok((await send("continue", "cancel", { offset: 384 * 1024 })).error);
+    assert.equal(
+      (await panel("status")).tasks.some((task) => task.run === run),
+      false,
+    );
     await panel("stop");
-    assert.ok((await send("continue", "cancel")).error);
     assert.deepEqual((await action("clipboard.read")).result, { text: "" });
     assert.equal(historyCalls, 1);
     await t.test(
