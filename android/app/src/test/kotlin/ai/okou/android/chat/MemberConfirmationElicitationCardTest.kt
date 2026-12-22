@@ -70,6 +70,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 
 internal abstract class ConversationActionCardTestFixture {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
@@ -240,6 +241,7 @@ internal class MemberConfirmationElicitationCardTest : ConversationActionCardTes
 
     @Test
     @Config(qualifiers = "en-rUS-w320dp-h568dp")
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun longGmailAccountWrapsAtLargeTextWithoutHidingActions() {
         val account = "project-updates-and-notifications@example.org"
         gmailRead(account)
@@ -250,8 +252,11 @@ internal class MemberConfirmationElicitationCardTest : ConversationActionCardTes
         }
         await("Read an email conversation")
         val address = compose.onNodeWithText("Gmail · $account").textLayoutResult()
-        assertTrue(address.lineCount > 1)
-        assertFalse(address.hasVisualOverflow)
+        assertTrue(
+            "Expected the Gmail account to wrap at ${address.size.width}px",
+            address.lineCount > 1,
+        )
+        assertFalse("Gmail account clipped at ${address.size}", address.hasVisualOverflow)
         compose.onNodeWithText("Check the latest reply?").performScrollTo().assertIsDisplayed()
         compose
             .onNodeWithText("Don't allow")
