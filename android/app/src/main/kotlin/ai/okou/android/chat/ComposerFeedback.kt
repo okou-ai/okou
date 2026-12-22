@@ -592,10 +592,12 @@ internal fun EditableComposerDraft.mergeRejectedWith(
 }
 
 internal fun List<JsonObject>.startsWithInlineBodyText(): Boolean {
-    val firstBody =
-        firstOrNull {
-            val type = it.stringField("type")
-            type == "text" || type == "feedback" || it.mentionTarget() != null
-        } ?: return false
-    return firstBody.stringField("type") == "text" || firstBody.mentionTarget() != null
+    for (part in this) {
+        when (part.stringField("type")) {
+            "text" -> return true
+            "feedback" -> return false
+            else -> if (part.mentionTarget()?.retired == false) return true
+        }
+    }
+    return false
 }

@@ -165,7 +165,8 @@ note stay in that note. Removing the quote also removes its note, even if
 another device was editing the note.
 Opening a draft does not request access to those items. As on Web, omit retired
 video and avatar selections from editable drafts while keeping the surrounding
-content and sent history intact.
+content and sent history intact. This also applies to quote notes when a For You
+suggestion adds context to an existing chat.
 
 ### System share into a new chat
 
@@ -380,5 +381,9 @@ hides inline Stop optimistically (`Couldn’t stop the task.` on failure).
   without changing the artifact. Edit around same-title references, remove
   one in a quote note, and verify the remaining selections after concurrent
   attachment removal, reopening, and sending a reference alone.
+- Add a For You suggestion with hidden context to a draft with retired video
+  templates before a quote and between two references in its note. Verify that
+  saving and sending keep the quote and both references without the retired
+  templates or extra blank lines.
 - Verify paste/drop/camera/picker attachment staging, skip-failed confirmation,
   pending bubble retry/reconciliation, and Queue skip / Stop error recovery.

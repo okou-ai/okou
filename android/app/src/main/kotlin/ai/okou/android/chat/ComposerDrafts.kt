@@ -123,8 +123,7 @@ internal fun StringBuilder.appendDraftInline(
         return true
     }
     val target = part.mentionTarget() ?: return false
-    // Web omits retired video selections when restoring an editable document.
-    if (target is ComposerMentionTarget.Template && target.retired) return true
+    if (target.retired) return true
     val start = length
     append(target.displayToken())
     mentions.add(ComposerInlineMention(start, length, target))
@@ -277,18 +276,29 @@ internal fun handoffDraftContent(
     var cursor = 0
     val clips = mutableListOf<ChatAttachmentReference>()
     val layout = parts.mapNotNull { part ->
-        if (part.stringField("type") == "voice") {
-            val ids = part.voiceClipIds() ?: return null
-            if (clips.size + ids.size > MaxVoiceClips) return null
-            clips.addAll(ids.map(::voiceReference))
-            return@mapNotNull null
-        }
-        if (part.stringField("type") == "text") {
-            cursor += checkNotNull(part.stringField("text")).length
-            return@mapNotNull part
+        when (part.stringField("type")) {
+            "voice" -> {
+                val ids = part.voiceClipIds() ?: return null
+                if (clips.size + ids.size > MaxVoiceClips) return null
+                clips.addAll(ids.map(::voiceReference))
+                return@mapNotNull null
+            }
+            "text" -> {
+                cursor += checkNotNull(part.stringField("text")).length
+                return@mapNotNull part
+            }
+            "feedback" -> {
+                // Keep opaque note parts intact, including references the editor cannot represent.
+                val note = part["note"] as? JsonArray ?: return null
+                val retained = note.filterNot {
+                    val item = it as? JsonObject ?: return null
+                    item.stringField("type") == "template" && item.mentionTarget()?.retired == true
+                }
+                return@mapNotNull JsonObject(part + ("note" to JsonArray(retained)))
+            }
         }
         val target = part.mentionTarget() ?: return@mapNotNull part
-        if (target is ComposerMentionTarget.Template && target.retired) return@mapNotNull null
+        if (target.retired) return@mapNotNull null
         val label = target.displayToken()
         mentions.add(ComposerInlineMention(cursor, cursor + label.length, target))
         cursor += label.length

@@ -386,6 +386,45 @@ internal class ComposerFeedbackOwnerTest : ChatComposerModelTestFixture() {
     }
 
     @Test
+    fun suggestionHandoffOmitsRetiredTemplatesFromQuoteNotesOnSaveAndSend() =
+        check { service, _, create ->
+            val context = """{"type":"additional_info","text":"Suggested action"}"""
+            val lead = """{"type":"text","text":"Compare"}"""
+            val video =
+                """{"type":"template","titleSnapshot":"Old","template":{"type":"video","selection":{"stylePresetId":"avatar"}}}"""
+            val artifact =
+                """{"type":"artifact","artifactId":"$CHAT_EVENT","titleSnapshot":"Notes"}"""
+            val document =
+                """{"type":"template","titleSnapshot":"Brief","template":{"type":"document","selection":{"documentTemplateId":"brief"}}}"""
+            fun quote(note: String) =
+                """{"type":"feedback","quote":"Review","note":[$note],"eventId":"$CHAT_EVENT","range":{"start":0,"end":6}}"""
+
+            val intro =
+                """{"type":"template","titleSnapshot":"Intro","template":{"type":"intro-video","selection":{}}}"""
+            val original = quote("$artifact,$video,$document")
+            service.drafts[serverTarget] = draftDoc("$intro,$original")
+            val model = create(false, identity)
+            model.prependSuggestion(
+                "card",
+                "preset",
+                CHAT_PERSONAL,
+                draftDoc("$context,$lead"),
+                syncDraft = true,
+            )
+            advanceUntilIdle()
+
+            val retained = quote("$artifact,$document")
+            val expected = draftDoc("$context,$lead,$retained")
+            assertEquals(expected, service.drafts[serverTarget])
+            model.send(existing)
+            advanceUntilIdle()
+            assertEquals(
+                expected["draftUserMessage"],
+                Json.encodeToJsonElement(service.requests.single().userMessage),
+            )
+        }
+
+    @Test
     fun prependSuggestionOntoQuotedDraftWithTrailingGapDoesNotInsertLeadingBlankLines() =
         check { _, _, create ->
             val model = openIdle(create)

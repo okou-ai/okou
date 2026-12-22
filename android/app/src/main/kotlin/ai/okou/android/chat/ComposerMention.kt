@@ -74,11 +74,12 @@ sealed interface ComposerMentionTarget {
 
         val kind: String
             get() = checkNotNull(template.stringField("type"))
-
-        val retired: Boolean
-            get() = kind == "video" || kind == "intro-video"
     }
 }
+
+// Web omits retired video selections when restoring an editable document.
+internal val ComposerMentionTarget.retired: Boolean
+    get() = this is ComposerMentionTarget.Template && (kind == "video" || kind == "intro-video")
 
 @Serializable
 data class ComposerInlineMention(val start: Int, val end: Int, val target: ComposerMentionTarget) {
