@@ -88,14 +88,6 @@ test("Mixed search identifies same-named chats and message matches by project an
   const incident = chatListThread(44, "Incident response", {
     projectId: operations.id,
   });
-  await projectEditor(context, [operations, coffee], {
-    threads: [
-      chatListThread(43, "Deployment notes", { projectId: operations.id }),
-      notes,
-      chatListThread(41, "Deployment notes"),
-      incident,
-    ],
-  });
   context.mocks.api(chatSearchContract.search, ({ query, respond }) => {
     return respond(200, {
       results:
@@ -117,7 +109,16 @@ test("Mixed search identifies same-named chats and message matches by project an
           : [],
     });
   });
-  click(await screen.findByLabelText("Search workspace"));
+  await projectEditor(context, [operations, coffee], {
+    threads: [
+      chatListThread(43, "Deployment notes", { projectId: operations.id }),
+      notes,
+      chatListThread(41, "Deployment notes"),
+      incident,
+    ],
+  });
+  const searchButton = await screen.findByLabelText("Search workspace");
+  click(searchButton);
   const dialog = await screen.findByRole("dialog");
   await fill(
     within(dialog).getByPlaceholderText("Search workspace..."),
