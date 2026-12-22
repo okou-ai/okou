@@ -20,7 +20,7 @@ import { parseRawRows } from "../../lib/db-raw-rows";
 import { nowDate } from "../../lib/time";
 import { writeDb$ } from "../external/db";
 import { runTimeBudgetEventIdForRun } from "./assistant-event-id";
-import { publishActiveInputToRunnerGroup } from "../external/realtime";
+import { publishActiveInputToRunnerGroup$ } from "../external/realtime";
 import {
   appendCanonicalChatEventsSql,
   chatEventCommandResultSchema,
@@ -175,7 +175,8 @@ export const steerRunsLowOnCredits$ = command(
       );
       signal.throwIfAborted();
       if (inserted && candidate.runnerGroup) {
-        await publishActiveInputToRunnerGroup(
+        await set(
+          publishActiveInputToRunnerGroup$,
           candidate.runnerGroup,
           candidate.runId,
         );

@@ -2,6 +2,7 @@ import ChatData
 import ChatDataTestSupport
 import ChatDomain
 import SwiftUI
+import Synchronization
 import UIKit
 import XCTest
 
@@ -130,9 +131,143 @@ final class ConversationProjectionTests: XCTestCase {
     XCTAssertEqual(conversation.currentTranscript.history?.canStop, false)
   }
 
+  func testRejectedRecallStillStopsOtherWorkAndRetriesOnlyTheRejectedInput() async throws {
+    let rejected = ConversationHistoryFixture.id(3)
+    let shouldReject = Mutex(true)
+    let fixture = ConversationHistoryFixture(
+      rows: [
+        try row(1, type: "input.prompt", text: "Running"),
+        try row(2, type: "input.prompt", text: "First", runID: nil),
+        try row(3, type: "input.prompt", text: "Second", runID: nil),
+        try row(4, type: "input.prompt", text: "Third", runID: nil)
+      ],
+      send: { request in
+        try requireChatEventTarget(request, threadID: ConversationHistoryFixture.threadID)
+        let body = try JSONDecoder().decode([String: String].self, from: chatRequestBody(request))
+        if body["revokesEventId"] == rejected, shouldReject.withLock({ $0 }) {
+          return ChatHTTPResponse(status: 400, body: #"{"error":{"message":"Recall rejected"}}"#)
+        }
+        return try ChatHTTPResponse(
+          status: 201, json: ["threadId": ConversationHistoryFixture.threadID])
+      })
+    let conversation = fixture.conversation()
+    defer { conversation.close() }
+    await conversation.refresh()
+    await conversation.stop()
+
+    let writes = try stopWrites(fixture)
+    XCTAssertEqual(
+      writes.compactMap { $0["revokesEventId"] }, [2, 3, 4].map(ConversationHistoryFixture.id))
+    XCTAssertEqual(writes.last?["interruptsRunId"], Self.runID)
+    XCTAssertEqual(conversation.currentTranscript.history?.queuedEventIDs, [rejected])
+    XCTAssertTrue(conversation.currentTranscript.canRetryStop)
+    XCTAssertNotNil(conversation.stopIssue)
+
+    // A later prompt is outside the user's original Stop, even while confirmations are delayed.
+    fixture.append(try row(5, type: "input.prompt", text: "New work", runID: nil))
+    await conversation.refresh()
+    shouldReject.withLock { $0 = false }
+    await conversation.stop(retrying: true)
+
+    let retry = try XCTUnwrap(writes.first { $0["revokesEventId"] == rejected })
+    XCTAssertNotNil(retry["clientEventId"])
+    XCTAssertEqual(try stopWrites(fixture), writes + [retry])
+    XCTAssertEqual(
+      conversation.currentTranscript.history?.queuedEventIDs, [ConversationHistoryFixture.id(5)])
+    XCTAssertNil(conversation.stopIssue)
+  }
+
+  func testRejectedInterruptRestoresStopWithoutReplayingAnUnconfirmedRecall() async throws {
+    let rejectInterrupt = Mutex(true)
+    let fixture = ConversationHistoryFixture(
+      rows: [
+        try row(1, type: "input.prompt", text: "Running"),
+        try row(2, type: "input.prompt", text: "Queued", runID: nil)
+      ],
+      send: { request in
+        try requireChatEventTarget(request, threadID: ConversationHistoryFixture.threadID)
+        let body = try JSONDecoder().decode([String: String].self, from: chatRequestBody(request))
+        if body["revokesEventId"] != nil {
+          return ChatHTTPResponse(status: 408, body: #"{"error":{"message":"Timeout"}}"#)
+        }
+        if rejectInterrupt.withLock({ $0 }) {
+          return ChatHTTPResponse(status: 400, body: #"{"error":{"message":"Stop rejected"}}"#)
+        }
+        return try ChatHTTPResponse(
+          status: 201, json: ["threadId": ConversationHistoryFixture.threadID])
+      })
+    let conversation = fixture.conversation()
+    defer { conversation.close() }
+    await conversation.refresh()
+    await conversation.stop()
+
+    let writes = try stopWrites(fixture)
+    XCTAssertEqual(writes.count, 2)
+    XCTAssertEqual(writes.first?["revokesEventId"], ConversationHistoryFixture.id(2))
+    let interrupt = try XCTUnwrap(writes.last)
+    XCTAssertEqual(interrupt["interruptsRunId"], Self.runID)
+    XCTAssertEqual(conversation.currentTranscript.history?.activeRunIDs, [Self.runID])
+    XCTAssertTrue(conversation.currentTranscript.canRetryStop)
+
+    rejectInterrupt.withLock { $0 = false }
+    await conversation.stop(retrying: true)
+    XCTAssertEqual(try stopWrites(fixture), writes + [interrupt])
+    XCTAssertEqual(conversation.currentTranscript.history?.canStop, false)
+    XCTAssertFalse(conversation.currentTranscript.canRetryStop)
+    XCTAssertNotNil(conversation.stopIssue)
+
+    let recallID = try XCTUnwrap(writes.first?["clientEventId"])
+    fixture.append(
+      try row(
+        3, type: "control.revoke", eventID: recallID, runID: nil,
+        revokesEventID: ConversationHistoryFixture.id(2)))
+    await conversation.refresh()
+    XCTAssertNil(conversation.stopIssue)
+    XCTAssertEqual(try stopWrites(fixture), writes + [interrupt])
+  }
+
+  func testExpiredSessionDefersUnsentWorkUntilManualRetry() async throws {
+    let expired = Mutex(true)
+    let fixture = ConversationHistoryFixture(
+      rows: [
+        try row(1, type: "input.prompt", text: "Running"),
+        try row(2, type: "input.prompt", text: "Queued", runID: nil)
+      ],
+      send: { request in
+        try requireChatEventTarget(request, threadID: ConversationHistoryFixture.threadID)
+        if expired.withLock({ $0 }) {
+          return ChatHTTPResponse(status: 401, body: #"{"error":{"message":"Sign in again"}}"#)
+        }
+        return try ChatHTTPResponse(
+          status: 201, json: ["threadId": ConversationHistoryFixture.threadID])
+      })
+    let conversation = fixture.conversation()
+    defer { conversation.close() }
+    await conversation.refresh()
+    await conversation.stop()
+    let first = try stopWrites(fixture)
+    XCTAssertEqual(first.count, 1)
+    XCTAssertEqual(first.first?["revokesEventId"], ConversationHistoryFixture.id(2))
+    XCTAssertTrue(conversation.currentTranscript.canRetryStop)
+
+    expired.withLock { $0 = false }
+    await conversation.stop(retrying: true)
+    let writes = try stopWrites(fixture)
+    XCTAssertEqual(Array(writes.dropLast()), first + first)
+    XCTAssertEqual(writes.last?["interruptsRunId"], Self.runID)
+    XCTAssertNil(conversation.stopIssue)
+  }
+
+  private func stopWrites(_ fixture: ConversationHistoryFixture) throws -> [[String: String]] {
+    try fixture.requests.sentMessages.withLock { requests in
+      try requests.map { try JSONDecoder().decode([String: String].self, from: $0) }
+    }
+  }
+
   private func row(
     _ index: Int, type: String = "output.message", text: String = "",
-    eventID: String? = nil, runID: String? = ConversationProjectionTests.runID
+    eventID: String? = nil, runID: String? = ConversationProjectionTests.runID,
+    revokesEventID: String? = nil
   ) throws -> String {
     let payload: [String: Any] =
       type == "input.prompt"
@@ -145,6 +280,7 @@ final class ConversationProjectionTests: XCTestCase {
       "payload": payload
     ]
     if let runID { row["runId"] = runID }
+    if let revokesEventID { row["revokesEventId"] = revokesEventID }
     return try JSONSerialization.string(withJSONObject: row)
   }
 }

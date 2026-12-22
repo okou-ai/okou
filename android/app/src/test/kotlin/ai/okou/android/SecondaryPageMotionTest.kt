@@ -1,11 +1,5 @@
 package ai.okou.android
 
-import android.graphics.Insets
-import android.view.WindowInsets
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.setValue
-import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ComposeUiTestConfig
@@ -14,10 +8,10 @@ import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.assertTextEquals
-import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onAllNodesWithContentDescription
@@ -42,10 +36,7 @@ import org.robolectric.annotation.GraphicsMode
 @Config(sdk = [35], qualifiers = "en-rUS-w1000dp-h800dp", application = ChatListApplication::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 internal class SecondaryPageMotionTest : ArtifactCatalogRootTestFixture() {
-    private val motion =
-        object : MotionDurationScale {
-            override var scaleFactor by mutableFloatStateOf(1f)
-        }
+    private val motion = TestMotionDurationScale()
     override val composeConfig = ComposeUiTestConfig(motion)
 
     @Test
@@ -58,8 +49,8 @@ internal class SecondaryPageMotionTest : ArtifactCatalogRootTestFixture() {
         val conversation = tag("conversation")
         val find = tag("conversation_find")
         val chatList = tag("chat_list")
-        val listBounds = chatList.getUnclippedBoundsInRoot()
-        val paneStart = conversation.getUnclippedBoundsInRoot().left
+        val listBounds = chatList.bounds()
+        val paneStart = conversation.bounds().left
 
         desc("Chat actions").performClick()
         val findAction = text("Find messages").assertIsDisplayed()
@@ -76,7 +67,7 @@ internal class SecondaryPageMotionTest : ArtifactCatalogRootTestFixture() {
         }
         val query = tag("conversation_find_query")
         query.performTextReplacement("checklist")
-        compose.waitUntilExactlyOneExists(hasFindMatchCount(1), 10_000)
+        waitExists(hasFindMatchCount(1))
         checkSlideOverInMotion(
             target = conversation,
             exitingTag = "conversation_find",
@@ -86,9 +77,7 @@ internal class SecondaryPageMotionTest : ArtifactCatalogRootTestFixture() {
             list = chatList,
             listBounds = listBounds,
         ) {
-            compose
-                .onNode(hasText("Launch checklist", substring = true) and hasClickAction())
-                .performClick()
+            node(hasText("Launch checklist", substring = true) and hasClickAction()).performClick()
         }
         checkSlideOverInMotion(
             target = find,
@@ -124,7 +113,7 @@ internal class SecondaryPageMotionTest : ArtifactCatalogRootTestFixture() {
         ) {
             desc("Back").performClick()
         }
-        assertEquals(listBounds, chatList.getUnclippedBoundsInRoot())
+        assertEquals(listBounds, chatList.bounds())
     }
 
     @Test
@@ -132,27 +121,27 @@ internal class SecondaryPageMotionTest : ArtifactCatalogRootTestFixture() {
         app.fixture.historyReply = "[Project update](/chats/$CHAT_IN_PROJECT)"
         openPersonalChat("Project update", partial = true)
         val chatList = tag("chat_list")
-        val listBounds = chatList.getUnclippedBoundsInRoot()
+        val listBounds = chatList.bounds()
         val conversation = tag("conversation")
-        val paneStart = conversation.getUnclippedBoundsInRoot().left
+        val paneStart = conversation.bounds().left
         val detailTitle = !hasAnyAncestor(hasTestTag("chat_list"))
 
         compose.runWithManualClock {
             text("Project update", substring = true).performFirstLinkClick()
-            compose.mainClock.advanceTimeBy(140)
-            val enteringLeft = conversation.getUnclippedBoundsInRoot().left
+            advance(140)
+            val enteringLeft = conversation.bounds().left
             assertTrue(
                 "Expected linked chat to slide from right of $paneStart, saw $enteringLeft",
                 enteringLeft > paneStart,
             )
-            assertEquals(listBounds, chatList.getUnclippedBoundsInRoot())
+            assertEquals(listBounds, chatList.bounds())
 
             desc("Back").performSemanticsAction(SemanticsActions.OnClick)
-            compose.mainClock.advanceTimeBy(250)
+            advance(250)
         }
-        compose.onNode(hasText("Personal chat") and detailTitle).assertIsDisplayed()
+        node(hasText("Personal chat") and detailTitle).assertIsDisplayed()
         awaitText("Project update", partial = true)
-        assertEquals(listBounds, chatList.getUnclippedBoundsInRoot())
+        assertEquals(listBounds, chatList.bounds())
     }
 
     @Test
@@ -177,15 +166,15 @@ internal class SecondaryPageMotionTest : ArtifactCatalogRootTestFixture() {
         )
         openPersonalChat("Open project chat", partial = true)
         val chatList = tag("chat_list")
-        val listBounds = chatList.getUnclippedBoundsInRoot()
+        val listBounds = chatList.bounds()
         val conversation = tag("conversation")
-        val paneStart = conversation.getUnclippedBoundsInRoot().left
+        val paneStart = conversation.bounds().left
 
         fun checkConversationSlide(push: Boolean, navigate: () -> Unit) {
             compose.runWithManualClock {
                 navigate()
-                compose.mainClock.advanceTimeBy(48)
-                val activeLeft = conversation.getUnclippedBoundsInRoot().left
+                advance(48)
+                val activeLeft = conversation.bounds().left
                 val allLefts =
                     compose
                         .onAllNodesWithTag("conversation", useUnmergedTree = true)
@@ -216,11 +205,11 @@ internal class SecondaryPageMotionTest : ArtifactCatalogRootTestFixture() {
                         exitingLeft > paneStart,
                     )
                 }
-                assertEquals(listBounds, chatList.getUnclippedBoundsInRoot())
-                compose.mainClock.advanceTimeBy(300)
+                assertEquals(listBounds, chatList.bounds())
+                advance(300)
             }
             conversation.assertIsDisplayed()
-            assertEquals(paneStart.value, conversation.getUnclippedBoundsInRoot().left.value, 1f)
+            assertEquals(paneStart.value, conversation.bounds().left.value, 1f)
         }
 
         checkConversationSlide(push = true) {
@@ -241,12 +230,10 @@ internal class SecondaryPageMotionTest : ArtifactCatalogRootTestFixture() {
         // clears onto the same thread without colliding in SaveableStateHolder.
         text("Return to personal", substring = true).performFirstLinkClick()
         awaitText("Open project chat", partial = true)
-        compose
-            .onNode(hasText("Personal chat") and hasAnyAncestor(hasTestTag("chat_list")))
-            .performClick()
+        node(hasText("Personal chat") and hasAnyAncestor(hasTestTag("chat_list"))).performClick()
         awaitText("Open project chat", partial = true)
         desc("Back").assertDoesNotExist()
-        assertEquals(listBounds, chatList.getUnclippedBoundsInRoot())
+        assertEquals(listBounds, chatList.bounds())
     }
 
     @Test
@@ -262,10 +249,7 @@ internal class SecondaryPageMotionTest : ArtifactCatalogRootTestFixture() {
         compose.runWithManualClock {
             findAction.performClick()
             compose.mainClock.advanceTimeUntil(timeoutMillis = 96) {
-                compose
-                    .onAllNodesWithTag("conversation_find_query")
-                    .fetchSemanticsNodes()
-                    .isNotEmpty()
+                hasAny(hasTestTag("conversation_find_query"))
             }
             tag("conversation_find_query").performTextReplacement("checklist")
             val match = hasText("Launch checklist", substring = true) and hasClickAction()
@@ -273,7 +257,7 @@ internal class SecondaryPageMotionTest : ArtifactCatalogRootTestFixture() {
             motion.scaleFactor = Float.MAX_VALUE
             try {
                 compose.waitUntil("clickable Find result", 5_000) {
-                    compose.mainClock.advanceTimeByFrame()
+                    advanceFrame()
                     compose.onAllNodes(match).fetchSemanticsNodes().size == 1
                 }
             } finally {
@@ -288,19 +272,16 @@ internal class SecondaryPageMotionTest : ArtifactCatalogRootTestFixture() {
                     .fetchSemanticsNodes()
                     .size,
             )
-            compose.onNode(match).performSemanticsAction(SemanticsActions.OnClick)
+            node(match).performSemanticsAction(SemanticsActions.OnClick)
             compose.mainClock.advanceTimeUntil(timeoutMillis = 96) {
-                compose
-                    .onAllNodesWithContentDescription("Chat actions")
-                    .fetchSemanticsNodes()
-                    .isNotEmpty()
+                hasAny(hasContentDescription("Chat actions"))
             }
             desc("Chat actions").performSemanticsAction(SemanticsActions.OnClick)
             compose.mainClock.advanceTimeUntil(timeoutMillis = 96) {
-                compose.onAllNodes(hasText("Chat resources")).fetchSemanticsNodes().isNotEmpty()
+                hasAny(hasText("Chat resources"))
             }
             text("Chat resources").performSemanticsAction(SemanticsActions.OnClick)
-            compose.mainClock.advanceTimeBy(300)
+            advance(300)
         }
         tag("chat_artifact_resources").assertIsDisplayed()
     }
@@ -337,7 +318,7 @@ internal class SecondaryPageMotionTest : ArtifactCatalogRootTestFixture() {
 
         duringExit(trigger = { desc("Back").performClick() }) {
             compose.runOnIdle { assertTrue(ready.chats.shareConversation(CHAT_PERSONAL)) }
-            compose.mainClock.advanceTimeByFrame()
+            advanceFrame()
             compose.waitForIdle()
             assertEquals(
                 1,
@@ -389,7 +370,7 @@ internal class SecondaryPageMotionTest : ArtifactCatalogRootTestFixture() {
         }
         awaitText("Section 1: launch readiness note", partial = true)
         val scroll =
-            compose.onNode(
+            node(
                 SemanticsMatcher.keyIsDefined(SemanticsProperties.VerticalScrollAxisRange) and
                     hasAnyDescendant(hasTestTag("artifact_preview_surface")),
             )
@@ -400,7 +381,7 @@ internal class SecondaryPageMotionTest : ArtifactCatalogRootTestFixture() {
         assertTrue("Expected artifact preview to scroll, saw $scrolledOffset", scrolledOffset > 0f)
 
         tag("artifact_source_conversation").performClick()
-        compose.waitUntilExactlyOneExists(hasTestTag("conversation"), 10_000)
+        waitTag("conversation")
         desc("Back to artifact preview").performClick()
         awaitText("Section 1: launch readiness note", partial = true)
         assertEquals(scrolledOffset, scrollOffset(), 1f)
@@ -435,9 +416,9 @@ internal class SecondaryPageMotionTest : ArtifactCatalogRootTestFixture() {
     private fun duringExit(trigger: () -> Unit, atMidExit: () -> Unit) =
         compose.runWithManualClock {
             trigger()
-            compose.mainClock.advanceTimeBy(80)
+            advance(80)
             atMidExit()
-            compose.mainClock.advanceTimeBy(250)
+            advance(250)
         }
 
     private fun checkSlideOverInMotion(
@@ -453,23 +434,16 @@ internal class SecondaryPageMotionTest : ArtifactCatalogRootTestFixture() {
     ) {
         compose.runWithManualClock {
             navigate()
-            compose.mainClock.advanceTimeBy(48)
+            advance(48)
             if (imeHeight != null) {
                 val height = with(compose.density) { imeHeight.roundToPx() }
                 compose.runOnIdle {
-                    val ime = WindowInsets.Type.ime()
-                    compose.activity.window.decorView.dispatchApplyWindowInsets(
-                        WindowInsets.Builder()
-                            .setInsets(ime, Insets.of(0, 0, 0, height))
-                            .setVisible(ime, height > 0)
-                            .build(),
-                    )
+                    dispatchImeInsets(compose.activity.window.decorView, height)
                 }
-                compose.mainClock.advanceTimeByFrame()
+                advanceFrame()
             }
-            val targetLeft = target.getUnclippedBoundsInRoot().left
-            val exitingLeft =
-                tag(exitingTag, useUnmergedTree = true).getUnclippedBoundsInRoot().left
+            val targetLeft = target.bounds().left
+            val exitingLeft = tag(exitingTag, useUnmergedTree = true).bounds().left
             if (push) {
                 assertTrue(
                     "Expected pushed page to enter right of $settledStart, saw $targetLeft",
@@ -491,14 +465,14 @@ internal class SecondaryPageMotionTest : ArtifactCatalogRootTestFixture() {
                     exitingLeft > settledStart,
                 )
             }
-            val currentList = list.getUnclippedBoundsInRoot()
+            val currentList = list.bounds()
             assertEquals(listBounds.left, currentList.left)
             assertEquals(listBounds.right, currentList.right)
             assertEquals(listBounds.top, currentList.top)
             onMidMotion()
-            compose.mainClock.advanceTimeBy(300)
+            advance(300)
         }
         target.assertIsDisplayed()
-        assertEquals(settledStart.value, target.getUnclippedBoundsInRoot().left.value, 1f)
+        assertEquals(settledStart.value, target.bounds().left.value, 1f)
     }
 }

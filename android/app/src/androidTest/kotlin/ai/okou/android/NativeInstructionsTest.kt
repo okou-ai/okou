@@ -41,15 +41,8 @@ class NativeInstructionsTest {
         runNativeCase("native-instructions-failure.png") {
             val directory = tempCacheDir("instructions-native-")
             val authentication = preserveAuth()
-            val originalService = app.instructionsService
-            val originalStore = app.instructionsStore
-            onCleanup {
-                app.instructionsService = originalService
-                app.instructionsStore = originalStore
-            }
             preserveAppState()
-            val fixture = InstructionsApiFixture()
-            onCleanup { fixture.close() }
+            val fixture = autoClose(InstructionsApiFixture())
             val drafts = PersonalInstructionsDraftStore(app, directory)
             onCleanup { runBlocking { drafts.close() } }
             val held = CountDownLatch(1)
@@ -60,8 +53,8 @@ class NativeInstructionsTest {
                 entered.countDown()
                 held.await()
             }
-            app.instructionsService = fixture.service
-            app.instructionsStore = drafts
+            replace(app::instructionsService, fixture.service)
+            replace(app::instructionsStore, drafts)
             authentication.state.value = testAuthenticationState()
             lateinit var model: PersonalInstructionsModel
             var editorJob: Job? = null
@@ -72,7 +65,6 @@ class NativeInstructionsTest {
             }
 
             val scenario = launchMain()
-            fun text(value: String) = checkNotNull(device.waitObject(app.pkgText(value)))
             fun reveal(value: String) {
                 val target = app.pkgText(value)
                 val scrollable = app.pkgSelector().scrollable(true)
@@ -94,17 +86,6 @@ class NativeInstructionsTest {
                 reveal(label)
                 checkNotNull(device.waitObject(app.pkgText(label).enabled(true))).click()
             }
-            fun editor(requireFocus: Boolean = false, expectedText: String? = null) =
-                checkNotNull(
-                    device.waitObject(
-                        app.pkgSelector().clazz("android.widget.EditText").apply {
-                            if (requireFocus) focused(true)
-                            if (expectedText != null) this.text(expectedText)
-                        },
-                    ),
-                ) {
-                    "Instructions editor did not match focus=$requireFocus and text=$expectedText"
-                }
             fun imeVisible() =
                 instrumentation.uiAutomation.windows.any {
                     it.type == AccessibilityWindowInfo.TYPE_INPUT_METHOD
@@ -236,14 +217,12 @@ private fun instructionsInputConnection(instrumentation: Instrumentation): Input
         if (onCheckIsTextEditor()) this
         else (this as? ViewGroup)?.children?.firstNotNullOfOrNull { it.activeEditor() }
 
-    var connection: InputConnection? = null
-    instrumentation.runOnMainSync {
-        connection =
-            WindowInspector.getGlobalWindowViews()
-                .asSequence()
-                .filter(View::hasWindowFocus)
-                .mapNotNull { it.activeEditor() }
-                .firstNotNullOfOrNull { it.onCreateInputConnection(EditorInfo()) }
+    val connection = instrumentation.onMain {
+        WindowInspector.getGlobalWindowViews()
+            .asSequence()
+            .filter(View::hasWindowFocus)
+            .mapNotNull { it.activeEditor() }
+            .firstNotNullOfOrNull { it.onCreateInputConnection(EditorInfo()) }
     }
     return checkNotNull(connection) { "The focused Instructions editor has no input connection" }
 }

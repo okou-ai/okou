@@ -1,3 +1,5 @@
+import { randomUUID } from "node:crypto";
+
 import { desktopUpdatesContract } from "@okouai/api-contracts/contracts/desktop-updates";
 import { HttpResponse, http } from "msw";
 
@@ -5,13 +7,12 @@ import { createApp } from "../../../../app-factory";
 import type { TestContext } from "../../../../__tests__/test-context";
 import { setupApp } from "../../../../__tests__/test-helpers";
 
+import { mockEnv } from "../../../../lib/env";
 import { server } from "../../../../mocks/server";
 import { desktopUpdateRoutes } from "../../desktop-updates";
 
 const TEST_APP_ROUTES = Object.freeze([...desktopUpdateRoutes]);
 
-const OKOU_DESKTOP_UPDATE_MANIFEST_URL =
-  "https://static.okou.io/desktop-updates/okou/manifest.json";
 const LEGACY_OKOU_DESKTOP_UPDATE_MANIFEST_URL =
   "https://github.com/okou-ai/okou/releases/download/okou-desktop-updates/okou-desktop-update-manifest.json";
 
@@ -34,6 +35,13 @@ interface DesktopUpdateManifest {
 }
 
 export function createDesktopUpdatePublicApi(context: TestContext) {
+  /** The stored manifest is keyed by URL, so each case reads its own. */
+  function caseManifestUrl(): string {
+    const manifestUrl = `https://static.okou.io/desktop-updates/${randomUUID()}/manifest.json`;
+    mockEnv("DESKTOP_UPDATE_MANIFEST_URL", manifestUrl);
+    return manifestUrl;
+  }
+
   function client() {
     return setupApp({ context, routes: desktopUpdateRoutes })(
       desktopUpdatesContract,
@@ -51,7 +59,7 @@ export function createDesktopUpdatePublicApi(context: TestContext) {
 
   function mockDesktopUpdateManifest(
     manifest: DesktopUpdateManifest,
-    manifestUrl = OKOU_DESKTOP_UPDATE_MANIFEST_URL,
+    manifestUrl = caseManifestUrl(),
   ): void {
     server.use(
       http.get(manifestUrl, () => {
@@ -98,32 +106,28 @@ export function createDesktopUpdatePublicApi(context: TestContext) {
       "/api/desktop/updates/ai-okou-desktop/stable/darwin/arm64/appcast.xml",
     );
   }
-  function countingManifestHandler(respond: (attempt: number) => Response): {
-    readonly attempts: () => number;
-  } {
-    let attempts = 0;
+  /** Serve one response per upstream read; the last one repeats. */
+  function serveManifestResponses(
+    responses: readonly [() => Response, ...(() => Response)[]],
+  ): void {
+    const remaining = [...responses];
     server.use(
-      http.get(OKOU_DESKTOP_UPDATE_MANIFEST_URL, () => {
-        attempts += 1;
-        return respond(attempts);
+      http.get(caseManifestUrl(), () => {
+        const next = remaining.length > 1 ? remaining.shift() : remaining[0];
+        return next?.() ?? HttpResponse.error();
       }),
     );
-    return {
-      attempts: () => {
-        return attempts;
-      },
-    };
   }
+
   return {
     client,
     appcastRequest,
-    countingManifestHandler,
+    serveManifestResponses,
     appRequest,
     mockDesktopUpdateManifest,
     stableManifest,
     darwinArm64Release,
     okouZipUrl,
-    OKOU_DESKTOP_UPDATE_MANIFEST_URL,
     LEGACY_OKOU_DESKTOP_UPDATE_MANIFEST_URL,
   };
 }

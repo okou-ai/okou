@@ -679,7 +679,7 @@ describe("okou connector account list command", () => {
     );
   });
 
-  it("reports unknown slugs with all available built-in and custom slugs", async () => {
+  it("reports unknown slugs with a way to find connectors", async () => {
     server.use(
       stubCustomConnectors([
         customConnector({
@@ -695,7 +695,9 @@ describe("okou connector account list command", () => {
 
     const error = mockConsoleError.mock.calls.flat().join("\n");
     expect(error).toContain("Unknown or unavailable connector: missing");
-    expect(error).toContain("Available connectors: _acme-search, github");
+    expect(error).toContain(
+      "Find connectors with: okou connector search <keyword>",
+    );
   });
 
   it("discards partial pages when the account inventory becomes unavailable", async () => {

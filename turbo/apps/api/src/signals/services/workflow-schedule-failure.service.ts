@@ -1,4 +1,4 @@
-import { publishAgentSuggestionsChangedSafely } from "../external/realtime";
+import { publishAgentSuggestionsChangedSafely$ } from "../external/realtime";
 import { MORNING_BRIEF_OFFICIAL_BLUEPRINT_KEY } from "../../lib/proactive-constants";
 import { chatAutomationContext } from "@okouai/db/schema/chat-automation-context";
 import { morningBriefScheduleClaims } from "@okouai/db/schema/morning-brief-schedule-claim";
@@ -158,7 +158,7 @@ const recordSelectedMorningBriefPreRunFailure$ = command(
           throw new StalePreRunFailure();
         }
         if (feedEvent && shouldDisable) {
-          await publishAgentSuggestionsChangedSafely(feedEvent);
+          await set(publishAgentSuggestionsChangedSafely$, feedEvent);
         }
         return preRunFailureOutcome(updated, failure);
       })(),
@@ -250,7 +250,7 @@ export const recordPreRunFailure$ = command(
       updated.consecutiveFailures >= MAX_CONSECUTIVE_FAILURES
     ) {
       if (feedEvent) {
-        await publishAgentSuggestionsChangedSafely(feedEvent);
+        await set(publishAgentSuggestionsChangedSafely$, feedEvent);
       }
       log.debug(
         "Workflow automation auto-disabled after consecutive failures",

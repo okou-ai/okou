@@ -5185,8 +5185,15 @@
     {
       "idx": 1819,
       "version": "7",
-      "when": 1797922699855,
-      "tag": "1819_workflow_cron_occurrence",
+      "when": 1797924017412,
+      "tag": "1819_smooth_ghost_rider",
+      "breakpoints": true
+    },
+    {
+      "idx": 1820,
+      "version": "7",
+      "when": 1797925833336,
+      "tag": "1820_workflow_cron_occurrence",
       "breakpoints": true
     }
   ]

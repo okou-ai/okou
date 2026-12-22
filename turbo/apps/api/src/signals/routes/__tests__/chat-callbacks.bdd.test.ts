@@ -1856,7 +1856,7 @@ describe("CHAT-02: native push envelope", () => {
       const [header, claims, signature] = jwt.split(".");
       expect(decodeJwtPart(header)).toMatchObject({
         alg: "ES256",
-        kid: "TESTKEY001",
+        kid: apns.keyId,
       });
       expect(decodeJwtPart(claims)).toMatchObject({ iss: "TESTTEAM01" });
       expect(

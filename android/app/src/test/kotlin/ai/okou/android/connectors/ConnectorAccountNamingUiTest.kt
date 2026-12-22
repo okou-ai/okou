@@ -129,8 +129,8 @@ class ConnectorAccountNamingUiTest {
             compose.onNodeWithTag("connector-name-preset-personal").performClick()
             save.assertIsEnabled().performClick()
 
-            waitGoneTag(NAMING_UI_SHEET_TAG)
-            waitText("Personal")
+            compose.waitGoneTag(NAMING_UI_SHEET_TAG)
+            compose.waitText("Personal")
             assertEquals(1, fixture.renameRequests.get())
         }
 
@@ -147,8 +147,8 @@ class ConnectorAccountNamingUiTest {
             namingInput().performTextReplacement("  Production  ")
             save.assertIsEnabled().performClick()
 
-            waitGoneTag(NAMING_UI_SHEET_TAG)
-            waitText("Production")
+            compose.waitGoneTag(NAMING_UI_SHEET_TAG)
+            compose.waitText("Production")
             assertEquals(1, fixture.renameRequests.get())
         }
 
@@ -159,7 +159,7 @@ class ConnectorAccountNamingUiTest {
                 connectGmailToNaming(fixture)
 
                 sheetButton("Skip").performClick()
-                waitGoneTag(NAMING_UI_SHEET_TAG)
+                compose.waitGoneTag(NAMING_UI_SHEET_TAG)
                 assertEquals(0, fixture.renameRequests.get())
                 compose
                     .onNodeWithTag("connector-account-$CONNECTOR_GMAIL_ACCOUNT")
@@ -174,7 +174,7 @@ class ConnectorAccountNamingUiTest {
                     )
 
                 namingInput().assertIsFocused().performKeyInput { pressKey(Key.Escape) }
-                waitGoneTag(NAMING_UI_SHEET_TAG)
+                compose.waitGoneTag(NAMING_UI_SHEET_TAG)
                 assertEquals(0, fixture.renameRequests.get())
                 compose
                     .onNodeWithTag("connector-account-$customAccountId")
@@ -189,11 +189,11 @@ class ConnectorAccountNamingUiTest {
             compose.withConnectorHub { fixture, _ ->
                 // Manual Account -> Rename stays free of preset chips and optional Skip framing.
                 openConnectorRow("connector-$CONNECTOR_CALENDAR")
-                waitText("工作日历")
+                compose.waitText("工作日历")
                 compose.onNodeWithText("工作日历").performClick()
-                waitText("Rename")
+                compose.waitText("Rename")
                 compose.onNodeWithText("Rename").performClick()
-                waitText("Rename account")
+                compose.waitText("Rename account")
                 compose.onNodeWithTag(NAMING_UI_PRESETS_TAG).assertDoesNotExist()
                 compose.onNodeWithText("Skip").assertDoesNotExist()
                 compose.onNodeWithText("Cancel").performClick()
@@ -203,14 +203,14 @@ class ConnectorAccountNamingUiTest {
                 compose
                     .onNodeWithTag("connector-account-$CONNECTOR_CALENDAR_SECONDARY")
                     .performClick()
-                waitText("Update permissions")
+                compose.waitText("Update permissions")
                 compose.onNodeWithText("Update permissions").performClick()
-                waitText("Continue to provider")
+                compose.waitText("Continue to provider")
                 compose.onNodeWithText("Continue to provider").performClick()
-                waitText("Check authorization")
+                compose.waitText("Check authorization")
                 fixture.reauthorizeCalendar()
                 compose.onNodeWithText("Check authorization").performClick()
-                waitText("Rename")
+                compose.waitText("Rename")
                 compose.onNodeWithTag(NAMING_UI_PRESETS_TAG).assertDoesNotExist()
                 compose.onNodeWithText("Skip").assertDoesNotExist()
 
@@ -218,16 +218,16 @@ class ConnectorAccountNamingUiTest {
                 dismissAccountSheet()
                 compose.onNodeWithContentDescription("Back").performClick()
                 openConnectorRow("connector-gmail")
-                waitText("Connect account")
+                compose.waitText("Connect account")
                 compose.onNodeWithText("Connect account").performScrollTo().performClick()
-                waitText("Continue to provider")
+                compose.waitText("Continue to provider")
                 compose.onNodeWithText("Continue to provider").performClick()
-                waitText("Check authorization")
+                compose.waitText("Check authorization")
                 fixture.authorizeGmail(displayName = "Saved Inbox")
                 compose.onNodeWithText("Check authorization").performClick()
 
-                waitGoneTag(NAMING_UI_SHEET_TAG)
-                waitText("Saved Inbox")
+                compose.waitGoneTag(NAMING_UI_SHEET_TAG)
+                compose.waitText("Saved Inbox")
                 compose.onNodeWithText("Name your Gmail account").assertDoesNotExist()
                 assertEquals(0, fixture.renameRequests.get())
             }
@@ -259,7 +259,7 @@ class ConnectorAccountNamingUiTest {
 
             fixture.rejectConnection = true
             save.performClick()
-            waitText(NAMING_UI_NET_FAIL)
+            compose.waitText(NAMING_UI_NET_FAIL)
             compose.onAllNodes(hasText(NAMING_UI_NET_FAIL)).assertCountEquals(1)
             workChip.assertIsSelected()
             input.assertTextContains("Work")
@@ -267,8 +267,8 @@ class ConnectorAccountNamingUiTest {
 
             fixture.rejectConnection = false
             save.performClick()
-            waitGoneTag(NAMING_UI_SHEET_TAG)
-            waitText("Work")
+            compose.waitGoneTag(NAMING_UI_SHEET_TAG)
+            compose.waitText("Work")
             assertEquals(1, fixture.renameRequests.get())
         }
 
@@ -278,9 +278,9 @@ class ConnectorAccountNamingUiTest {
             // Pristine prompt auto-closes silently when another client names the account.
             connectGmailToNaming(fixture)
             fixture.setAccountName(CONNECTOR_GMAIL_ACCOUNT, "Remote Inbox")
-            pauseAndResume(model)
-            waitGoneTag(NAMING_UI_SHEET_TAG)
-            waitText("Remote Inbox")
+            compose.pauseAndResume(model)
+            compose.waitGoneTag(NAMING_UI_SHEET_TAG)
+            compose.waitText("Remote Inbox")
             assertEquals(0, fixture.renameRequests.get())
 
             // Dirty prompt preserves user input and updates the Save comparison baseline.
@@ -295,13 +295,8 @@ class ConnectorAccountNamingUiTest {
             save.assertIsEnabled()
 
             fixture.setAccountName(customAccountId, "Remote Billing")
-            pauseAndResume(model)
-            compose.waitUntil(10_000) {
-                compose.runOnIdle {
-                    model.uiState.value.accounts.data?.singleOrNull()?.displayName ==
-                        "Remote Billing"
-                }
-            }
+            compose.pauseAndResume(model)
+            waitAccountDisplayName(model, "Remote Billing")
             sheetText("Name your Billing API account").assertIsDisplayed()
             input.assertTextContains("Work")
             save.assertIsEnabled()
@@ -312,8 +307,8 @@ class ConnectorAccountNamingUiTest {
             input.performTextReplacement("Team Billing")
             save.assertIsEnabled().performClick()
 
-            waitGoneTag(NAMING_UI_SHEET_TAG)
-            waitText("Team Billing")
+            compose.waitGoneTag(NAMING_UI_SHEET_TAG)
+            compose.waitText("Team Billing")
             assertEquals(1, fixture.renameRequests.get())
         }
 
@@ -323,9 +318,9 @@ class ConnectorAccountNamingUiTest {
             // Remote deletion detected on refresh closes naming without an unavailable error modal.
             connectGmailToNaming(fixture)
             fixture.removeAccount(CONNECTOR_GMAIL_ACCOUNT)
-            pauseAndResume(model)
-            waitGoneTag(NAMING_UI_SHEET_TAG)
-            waitText("Connect account")
+            compose.pauseAndResume(model)
+            compose.waitGoneTag(NAMING_UI_SHEET_TAG)
+            compose.waitText("Connect account")
             compose.onNodeWithText("This account is no longer available.").assertDoesNotExist()
 
             // Remote deletion returning HTTP 404 on Save closes naming with no leaked error banner.
@@ -337,8 +332,8 @@ class ConnectorAccountNamingUiTest {
             fixture.removeAccount(customAccountId)
             sheetButton("Save").performClick()
 
-            waitGoneTag(NAMING_UI_SHEET_TAG)
-            waitText("Connect account")
+            compose.waitGoneTag(NAMING_UI_SHEET_TAG)
+            compose.waitText("Connect account")
             compose.onNodeWithText("This account is no longer available.").assertDoesNotExist()
             compose
                 .onNodeWithText("Couldn’t complete this action. Check the account and try again.")
@@ -354,27 +349,20 @@ class ConnectorAccountNamingUiTest {
             compose.onNodeWithTag("connector-name-preset-customer").performClick()
             compose.onNodeWithTag("connector-name-preset-customer").assertIsSelected()
 
-            val restoreAccountsGate = CountDownLatch(1)
-            fixture.accountsReplyGate = restoreAccountsGate
-            try {
-                restoration.emulateSavedInstanceStateRestore()
-
-                waitText("Name your Gmail account")
+            restoreWithAccountsGate(restoration, fixture) {
+                compose.waitText("Name your Gmail account")
                 sheetText("gmail@example.com").assertIsDisplayed()
                 compose.onNodeWithTag("connector-name-preset-customer").assertIsSelected()
                 namingInput().assertTextContains("Customer")
                 sheetButton("Save").assertIsNotEnabled()
-            } finally {
-                fixture.accountsReplyGate = null
-                restoreAccountsGate.countDown()
             }
 
             val save = hasText("Save") and hasClickAction() and onSheet
             compose.waitUntilAtLeastOneExists(save and isEnabled(), 10_000)
             compose.onNode(save).performClick()
 
-            waitGoneTag(NAMING_UI_SHEET_TAG)
-            waitText("Customer")
+            compose.waitGoneTag(NAMING_UI_SHEET_TAG)
+            compose.waitText("Customer")
             assertEquals(1, fixture.renameRequests.get())
         }
     }
@@ -388,23 +376,16 @@ class ConnectorAccountNamingUiTest {
             sheetButton("Save").assertIsEnabled()
 
             fixture.setAccountName(CONNECTOR_GMAIL_ACCOUNT, "Remote Inbox")
-            pauseAndResume(model)
+            compose.pauseAndResume(model)
             waitAccountDisplayName(model, "Remote Inbox")
 
             namingInput().performTextReplacement("")
             sheetButton("Save").assertIsNotEnabled()
 
-            val restoreAccountsGate = CountDownLatch(1)
-            fixture.accountsReplyGate = restoreAccountsGate
-            try {
-                restoration.emulateSavedInstanceStateRestore()
-
-                waitText("Name your Gmail account")
+            restoreWithAccountsGate(restoration, fixture) {
+                compose.waitText("Name your Gmail account")
                 sheetText("gmail@example.com").assertIsDisplayed()
                 sheetButton("Save").assertIsNotEnabled()
-            } finally {
-                fixture.accountsReplyGate = null
-                restoreAccountsGate.countDown()
             }
 
             waitAccountDisplayName(model, "Remote Inbox")
@@ -417,8 +398,8 @@ class ConnectorAccountNamingUiTest {
             namingInput().performTextReplacement("Team Inbox")
             sheetButton("Save").assertIsEnabled().performClick()
 
-            waitGoneTag(NAMING_UI_SHEET_TAG)
-            waitText("Team Inbox")
+            compose.waitGoneTag(NAMING_UI_SHEET_TAG)
+            compose.waitText("Team Inbox")
             assertEquals(1, fixture.renameRequests.get())
         }
     }
@@ -426,50 +407,17 @@ class ConnectorAccountNamingUiTest {
     @Test
     @Config(qualifiers = "en-rUS-w320dp-h800dp")
     fun narrowScreenAtDoubleFontScaleKeepsNamingPromptAndPinnedActionsReachable() =
-        compose.withConnectorHub(fontScale = 2f) { fixture, _ ->
-            connectGmailToNaming(fixture)
-
-            sheetText("Name your Gmail account").assertIsDisplayed()
-            sheetButton("Skip").assertIsDisplayed().assertIsEnabled()
-            sheetButton("Save").assertIsDisplayed().assertIsNotEnabled()
-
+        assertCompactNamingFlow(presetKey = "primary", expectedName = "Primary", fontScale = 2f) {
             compose
                 .onNodeWithTag("connector-name-preset-company")
                 .performScrollTo()
                 .assertIsDisplayed()
-            compose
-                .onNodeWithTag("connector-name-preset-primary")
-                .performScrollTo()
-                .assertIsDisplayed()
-                .performClick()
-
-            sheetButton("Save").assertIsEnabled().performClick()
-            waitGoneTag(NAMING_UI_SHEET_TAG)
-            waitText("Primary")
-            assertEquals(1, fixture.renameRequests.get())
         }
 
     @Test
     @Config(qualifiers = "en-rUS-w820dp-h440dp")
     fun compactHeightWindowKeepsNamingSheetScrollableWithPinnedActions() =
-        compose.withConnectorHub { fixture, _ ->
-            connectGmailToNaming(fixture)
-
-            sheetText("Name your Gmail account").assertIsDisplayed()
-            sheetButton("Skip").assertIsDisplayed().assertIsEnabled()
-            sheetButton("Save").assertIsDisplayed().assertIsNotEnabled()
-
-            compose
-                .onNodeWithTag("connector-name-preset-work")
-                .performScrollTo()
-                .assertIsDisplayed()
-                .performClick()
-
-            sheetButton("Save").assertIsEnabled().performClick()
-            waitGoneTag(NAMING_UI_SHEET_TAG)
-            waitText("Work")
-            assertEquals(1, fixture.renameRequests.get())
-        }
+        assertCompactNamingFlow(presetKey = "work", expectedName = "Work")
 
     @Test
     fun serverConfirmedExpiryOverridesDeviceClock() {
@@ -543,7 +491,7 @@ class ConnectorAccountNamingUiTest {
             // Closing the account panel while the Snackbar is displayed must not replay it on
             // detail.
             dismissSheet()
-            waitGoneTag(NAMING_UI_SHEET_TAG)
+            compose.waitGoneTag(NAMING_UI_SHEET_TAG)
             compose.onNodeWithText(POLICY_ERROR).assertDoesNotExist()
         }
 
@@ -556,10 +504,10 @@ class ConnectorAccountNamingUiTest {
                 compose.waitUntil(10_000) { fixture.policyWriteReplyStarted.count == 0L }
                 policyNode("Deny").assertIsDisplayed()
                 dismissSheet()
-                waitGoneTag(NAMING_UI_SHEET_TAG)
+                compose.waitGoneTag(NAMING_UI_SHEET_TAG)
             }
 
-            waitText(POLICY_ERROR)
+            compose.waitText(POLICY_ERROR)
             compose.onNodeWithText(POLICY_ERROR).assertIsDisplayed()
             compose.onNodeWithText("工作日历").performClick()
             compose.waitUntilAtLeastOneExists(policyRow("Deny"), 10_000)
@@ -585,7 +533,7 @@ class ConnectorAccountNamingUiTest {
             // or drop it.
             fixture.accountRetryAfterSeconds = 0
             fixture.failAccountReads = true
-            pauseAndResume(model)
+            compose.pauseAndResume(model)
             compose.waitUntil(10_000) {
                 compose.runOnIdle { model.uiState.value.accounts.failureRound != null }
             }
@@ -613,14 +561,14 @@ class ConnectorAccountNamingUiTest {
             val targetTag = "connector-$targetSlug"
             var viewportHeight by mutableStateOf(800.dp)
             withDirectory(height = { viewportHeight }) { _, _ ->
-                waitText("Google Calendar")
+                compose.waitText("Google Calendar")
                 compose.onNodeWithTag("chat_search_query").performTextInput("Service")
-                waitText("Service 0–0")
+                compose.waitText("Service 0–0")
                 compose.onNodeWithTag("connector-directory").performScrollToKey(targetTag)
                 val row = compose.onNodeWithTag(targetTag).assertIsDisplayed()
                 row.performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused()
                 row.performKeyInput { pressKey(Key.Enter) }
-                waitTag("connector-detail")
+                compose.waitTag("connector-detail")
 
                 compose.runOnIdle { viewportHeight = 280.dp }
                 compose.onNodeWithContentDescription("Back").performClick()
@@ -634,13 +582,12 @@ class ConnectorAccountNamingUiTest {
     fun connectedDirectoryFallsBackToNearestVisibleConnectorWhenOpeningRowDisappears() =
         compose.withKeyboardInput {
             withDirectory { fixture, model ->
-                waitText("Google Calendar")
-                compose.onNodeWithTag("connector_filter").performClick()
-                compose.onNodeWithText("Connected only").performClick()
+                compose.waitText("Google Calendar")
+                compose.selectPopupOption("connector_filter", "Connected only")
                 val slack = compose.onNodeWithTag("connector-slack").assertIsDisplayed()
                 slack.performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused()
                 slack.performKeyInput { pressKey(Key.Enter) }
-                waitTag("connector-detail")
+                compose.waitTag("connector-detail")
                 compose.waitUntil(10_000) {
                     compose.runOnIdle { model.uiState.value.connected.startedAt == null }
                 }
@@ -649,13 +596,55 @@ class ConnectorAccountNamingUiTest {
                 compose.runOnIdle { model.resume() }
                 compose.onNodeWithContentDescription("Back").performClick()
 
-                waitGoneTag("connector-slack")
+                compose.waitGoneTag("connector-slack")
                 compose
                     .onNodeWithTag("connector-$CONNECTOR_CALENDAR")
                     .assertIsDisplayed()
                     .assertIsFocused()
             }
         }
+
+    private fun assertCompactNamingFlow(
+        presetKey: String,
+        expectedName: String,
+        fontScale: Float? = null,
+        verifyExtra: () -> Unit = {},
+    ) =
+        compose.withConnectorHub(fontScale = fontScale) { fixture, _ ->
+            connectGmailToNaming(fixture)
+
+            sheetText("Name your Gmail account").assertIsDisplayed()
+            sheetButton("Skip").assertIsDisplayed().assertIsEnabled()
+            sheetButton("Save").assertIsDisplayed().assertIsNotEnabled()
+
+            verifyExtra()
+            compose
+                .onNodeWithTag("connector-name-preset-$presetKey")
+                .performScrollTo()
+                .assertIsDisplayed()
+                .performClick()
+
+            sheetButton("Save").assertIsEnabled().performClick()
+            compose.waitGoneTag(NAMING_UI_SHEET_TAG)
+            compose.waitText(expectedName)
+            assertEquals(1, fixture.renameRequests.get())
+        }
+
+    private fun restoreWithAccountsGate(
+        restoration: StateRestorationTester,
+        fixture: ConnectorApiFixture,
+        whileGated: () -> Unit,
+    ) {
+        val gate = CountDownLatch(1)
+        fixture.accountsReplyGate = gate
+        try {
+            restoration.emulateSavedInstanceStateRestore()
+            whileGated()
+        } finally {
+            fixture.accountsReplyGate = null
+            gate.countDown()
+        }
+    }
 
     private fun seedUnnamedCustomConnector(fixture: ConnectorApiFixture) {
         fixture.defaultCustomAccountDisplayName = false
@@ -673,9 +662,9 @@ class ConnectorAccountNamingUiTest {
     }
 
     private fun openConnectorRow(rowKey: String) {
-        waitText("Google Calendar")
+        compose.waitText("Google Calendar")
         compose.onNodeWithTag("connector-directory").performScrollToKey(rowKey)
-        waitTag(rowKey)
+        compose.waitTag(rowKey)
         compose.onNodeWithTag(rowKey).performClick()
     }
 
@@ -684,24 +673,24 @@ class ConnectorAccountNamingUiTest {
             .onNode(hasText("Rename") and hasClickAction() and onSheet)
             .performSemanticsAction(SemanticsActions.RequestFocus)
             .performKeyInput { pressKey(Key.Escape) }
-        waitGoneTag(NAMING_UI_SHEET_TAG)
+        compose.waitGoneTag(NAMING_UI_SHEET_TAG)
     }
 
     private fun connectGmailToNaming(fixture: ConnectorApiFixture) {
         openConnectorRow("connector-gmail")
-        waitText("Connect account")
+        compose.waitText("Connect account")
         compose.onNodeWithText("Connect account").performScrollTo().performClick()
-        waitText("Continue to provider")
+        compose.waitText("Continue to provider")
         compose.onNodeWithText("Continue to provider").performClick()
-        waitText("Check authorization")
+        compose.waitText("Check authorization")
         fixture.authorizeGmail()
         compose.onNodeWithText("Check authorization").performClick()
-        waitText("Name your Gmail account")
+        compose.waitText("Name your Gmail account")
     }
 
     private fun connectCustomToNaming() {
         openConnectorRow(ConnectorTarget.Custom(NAMING_UI_CUSTOM_ID).rowKey)
-        waitText("Connect account")
+        compose.waitText("Connect account")
         compose.onNodeWithText("Connect account").performScrollTo().performClick()
         compose.waitUntilAtLeastOneExists(
             hasTestTag(NAMING_UI_INPUT_TAG) and hasSetTextAction(),
@@ -718,7 +707,7 @@ class ConnectorAccountNamingUiTest {
             )
             .assertIsEnabled()
             .performClick()
-        waitText("Name your Billing API account")
+        compose.waitText("Name your Billing API account")
     }
 
     private fun namingInput() = compose.onNode(hasTestTag(NAMING_UI_INPUT_TAG) and onSheet)
@@ -728,24 +717,11 @@ class ConnectorAccountNamingUiTest {
     private fun sheetButton(label: String) =
         compose.onNode(hasText(label) and hasClickAction() and onSheet)
 
-    private fun waitText(label: String) = compose.waitUntilAtLeastOneExists(hasText(label), 10_000)
-
-    private fun waitTag(tag: String) = compose.waitUntilAtLeastOneExists(hasTestTag(tag), 10_000)
-
-    private fun waitGoneTag(tag: String) = compose.waitUntilDoesNotExist(hasTestTag(tag), 10_000)
-
     private fun waitAccountDisplayName(model: ConnectorModel, expected: String) {
         compose.waitUntil(10_000) {
             compose.runOnIdle {
                 model.uiState.value.accounts.data?.singleOrNull()?.displayName == expected
             }
-        }
-    }
-
-    private fun pauseAndResume(model: ConnectorModel) {
-        compose.runOnIdle {
-            model.pause()
-            model.resume()
         }
     }
 
@@ -778,9 +754,9 @@ class ConnectorAccountNamingUiTest {
         exercise: (ConnectorApiFixture, ConnectorModel) -> Unit,
     ) =
         compose.withConnectorHub(allowSessionFailures = allowSessionFailures) { fixture, model ->
-            waitText("Google Calendar")
+            compose.waitText("Google Calendar")
             compose.onNodeWithTag("connector-$CONNECTOR_CALENDAR").performClick()
-            waitText("Permission update required")
+            compose.waitText("Permission update required")
             compose.onNodeWithText("工作日历").performClick()
             exercise(fixture, model)
         }

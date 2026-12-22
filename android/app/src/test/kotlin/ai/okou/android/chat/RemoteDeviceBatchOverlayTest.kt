@@ -1,26 +1,24 @@
 package ai.okou.android.chat
 
-import ai.okou.android.OkouTheme
+import ai.okou.android.ComposeRuleFixture
 import ai.okou.android.TestChatComposerService
 import ai.okou.android.TestOkouApplication
+import ai.okou.android.advance
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.generated.AcceptedInput
 import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.node
 import ai.okou.android.remotedevices.RemoteDeviceDuration
 import ai.okou.android.remotedevices.RemoteDeviceHostLiveState
+import ai.okou.android.tag
+import ai.okou.android.text
+import ai.okou.android.waitAny
 import ai.okou.android.withKeyboardInput
 import androidx.activity.ComponentActivity
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.semantics.SemanticsActions
-import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsFocused
@@ -30,21 +28,15 @@ import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
-import androidx.compose.ui.test.onAllNodesWithText
-import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.viewmodel.compose.viewModel
 import java.net.ConnectException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.emptyFlow
-import kotlinx.coroutines.flow.map
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -56,8 +48,8 @@ import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], application = TestOkouApplication::class, qualifiers = "en-rUS-w412dp-h892dp")
-class RemoteDeviceBatchOverlayTest {
-    @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
+internal class RemoteDeviceBatchOverlayTest : ComposeRuleFixture {
+    @get:Rule override val compose = createAndroidComposeRule<ComponentActivity>()
 
     private val threadId = "11111111-1111-4111-8111-111111111111"
     private val deviceId = "22222222-2222-4222-8222-222222222222"
@@ -79,18 +71,18 @@ class RemoteDeviceBatchOverlayTest {
 
             // Before directory resolves, stay blank until 250ms then show skeleton and withhold
             // Review.
-            compose.onNodeWithTag("remote_device_name_skeleton").assertDoesNotExist()
-            compose.onNodeWithText("Review").assertDoesNotExist()
-            compose.mainClock.advanceTimeBy(300)
-            compose.onNodeWithTag("remote_device_name_skeleton").assertIsDisplayed()
-            compose.onNodeWithText("Review").assertDoesNotExist()
+            tag("remote_device_name_skeleton").assertDoesNotExist()
+            text("Review").assertDoesNotExist()
+            advance(300)
+            tag("remote_device_name_skeleton").assertIsDisplayed()
+            text("Review").assertDoesNotExist()
 
             compose.runOnIdle {
                 directoryGate.complete(RemoteDeviceDirectorySnapshot(listOf(batchHost())))
             }
-            compose.onNodeWithText("Review").assertIsDisplayed().assertIsEnabled().performClick()
+            text("Review").assertIsDisplayed().assertIsEnabled().performClick()
 
-            compose.onNodeWithTag("remote_device_batch_sheet").assertIsDisplayed()
+            tag("remote_device_batch_sheet").assertIsDisplayed()
             listOf(
                     "Build Mac",
                     "Run commands",
@@ -109,13 +101,13 @@ class RemoteDeviceBatchOverlayTest {
             // Selecting a duration and dismissing overlays on chat switch closes the sheet and
             // resets choice.
             sheetText("1 hour").performClick()
-            compose.onNodeWithText("24 hours").performClick()
+            text("24 hours").performClick()
             sheetText("24 hours").assertIsDisplayed()
 
             compose.runOnIdle { cards.dismissOverlays() }
-            compose.onNodeWithTag("remote_device_batch_sheet").assertDoesNotExist()
+            tag("remote_device_batch_sheet").assertDoesNotExist()
 
-            compose.onNodeWithText("Review").performClick()
+            text("Review").performClick()
             sheetText("1 hour").assertIsDisplayed()
         } finally {
             directoryGate.cancel()
@@ -157,30 +149,26 @@ class RemoteDeviceBatchOverlayTest {
                     RemoteDeviceConversationCard(request)
                 }
 
-                compose
-                    .onNodeWithText("Review")
-                    .assertIsDisplayed()
-                    .assertIsEnabled()
-                    .focusAndClick()
+                text("Review").assertIsDisplayed().assertIsEnabled().focusAndClick()
 
                 sheetText("Cancel").performClick()
-                compose.onNodeWithTag("remote_device_batch_sheet").assertDoesNotExist()
-                compose.onNodeWithText("Review").assertIsFocused().performClick()
+                tag("remote_device_batch_sheet").assertDoesNotExist()
+                text("Review").assertIsFocused().performClick()
 
                 sheetText("1 hour").performClick()
-                compose.onNodeWithText("24 hours").performClick()
+                text("24 hours").performClick()
 
                 sheetText("Allow").focusAndClick()
                 sheetText("Allowing access…").assertIsNotEnabled().assertIsFocused()
                 sheetText("Cancel").assertIsNotEnabled()
 
                 approveGate.complete(Unit)
-                waitForText("Sending…")
+                waitAny(hasText("Sending…"), 5_000)
                 sheetText("Sending…").assertIsNotEnabled().assertIsFocused()
                 sheetText("Cancel").assertIsNotEnabled()
 
                 firstSendGate.complete(Unit)
-                waitForText("Continue")
+                waitAny(hasText("Continue"), 5_000)
                 val followupFailed =
                     compose.activity.getString(
                         UiR.string.conversation_action_access_followup_failed,
@@ -190,8 +178,8 @@ class RemoteDeviceBatchOverlayTest {
                 sheetText("Sending…").assertIsNotEnabled().assertIsFocused()
 
                 retrySendGate.complete(Unit)
-                waitForText("Follow-up sent")
-                compose.onNodeWithTag("remote_device_batch_sheet").assertDoesNotExist()
+                waitAny(hasText("Follow-up sent"), 5_000)
+                tag("remote_device_batch_sheet").assertDoesNotExist()
                 assertEquals(listOf(RemoteDeviceDuration.HOURS_24), recordedDurations)
             } finally {
                 approveGate.complete(Unit)
@@ -218,17 +206,17 @@ class RemoteDeviceBatchOverlayTest {
             RemoteDeviceConversationCard(request)
         }
 
-        compose.onNodeWithText("Review").performClick()
+        text("Review").performClick()
         sheetText("1 hour").performClick()
-        compose.onNodeWithText("24 hours").performClick()
+        text("24 hours").performClick()
         sheetText("Allow").assertIsEnabled()
 
-        emitChange(changes) { status = RemoteDeviceHostLiveState.Offline }
+        compose.emitUnitChange(changes) { status = RemoteDeviceHostLiveState.Offline }
         sheetText("Offline").assertIsDisplayed()
         sheetText("Allow").assertIsNotEnabled()
         sheetText("Cancel").assertIsEnabled()
 
-        emitChange(changes) { status = RemoteDeviceHostLiveState.Online }
+        compose.emitUnitChange(changes) { status = RemoteDeviceHostLiveState.Online }
         sheetText("24 hours").assertIsDisplayed()
         sheetText("Allow").assertIsEnabled()
         sheetText("Offline").assertDoesNotExist()
@@ -262,26 +250,26 @@ class RemoteDeviceBatchOverlayTest {
             if (mounted) RemoteDeviceConversationCard(request)
         }
 
-        compose.onNodeWithText("Access duration").assertIsDisplayed()
-        compose.onNodeWithText("1 hour").assertIsDisplayed().performClick()
-        compose.onNodeWithText("24 hours").performClick()
-        compose.onNodeWithText("Access duration").assertIsDisplayed()
-        compose.onNodeWithText("24 hours").assertIsDisplayed()
-        assertTrue(compose.onNodeWithText("Allow").getUnclippedBoundsInRoot().right <= 272.dp)
-        assertTrue(compose.onNodeWithText("Cancel").getUnclippedBoundsInRoot().right <= 272.dp)
+        text("Access duration").assertIsDisplayed()
+        text("1 hour").assertIsDisplayed().performClick()
+        text("24 hours").performClick()
+        text("Access duration").assertIsDisplayed()
+        text("24 hours").assertIsDisplayed()
+        assertTrue(text("Allow").getUnclippedBoundsInRoot().right <= 272.dp)
+        assertTrue(text("Cancel").getUnclippedBoundsInRoot().right <= 272.dp)
 
-        emitChange(changes) { status = RemoteDeviceHostLiveState.Offline }
-        compose.onNodeWithText("Offline").assertIsDisplayed().assertIsNotEnabled()
-        compose.onNodeWithText("24 hours").assertIsDisplayed()
-        emitChange(changes) { status = RemoteDeviceHostLiveState.Online }
-        compose.onNodeWithText("Allow").assertIsEnabled()
+        compose.emitUnitChange(changes) { status = RemoteDeviceHostLiveState.Offline }
+        text("Offline").assertIsDisplayed().assertIsNotEnabled()
+        text("24 hours").assertIsDisplayed()
+        compose.emitUnitChange(changes) { status = RemoteDeviceHostLiveState.Online }
+        text("Allow").assertIsEnabled()
 
         // Scrolling offscreen and remounting must preserve the chosen duration from the model.
         compose.runOnIdle { mounted = false }
-        compose.onNodeWithText("24 hours").assertDoesNotExist()
+        text("24 hours").assertDoesNotExist()
         compose.runOnIdle { mounted = true }
-        compose.onNodeWithText("Access duration").assertIsDisplayed()
-        compose.onNodeWithText("24 hours").assertIsDisplayed()
+        text("Access duration").assertIsDisplayed()
+        text("24 hours").assertIsDisplayed()
     }
 
     @Test
@@ -306,32 +294,32 @@ class RemoteDeviceBatchOverlayTest {
                 RemoteDeviceConversationCard(request)
             }
 
-            compose.onNodeWithText("Review").assertIsDisplayed().focusAndClick()
-            compose.onNodeWithTag("remote_device_batch_sheet").assertIsDisplayed()
+            text("Review").assertIsDisplayed().focusAndClick()
+            tag("remote_device_batch_sheet").assertIsDisplayed()
 
             // Directory refresh failure while sheet is open surfaces check-failed over Access
             // allowed.
-            emitChange(changes) { execAction = RemoteDevicePolicyAction.ALLOW }
+            compose.emitUnitChange(changes) { execAction = RemoteDevicePolicyAction.ALLOW }
             sheetText("Access allowed").assertIsDisplayed()
             sheetText("Continue").assertIsEnabled()
 
-            emitChange(changes) { failDirectory = true }
+            compose.emitUnitChange(changes) { failDirectory = true }
             val checkFailed =
                 compose.activity.getString(UiR.string.conversation_action_check_failed)
             sheetText(checkFailed).assertIsDisplayed()
             sheetText("Continue").assertIsNotEnabled()
 
             // Recover, approve with failing follow-up, then dismiss -> focus returns to Continue.
-            emitChange(changes) {
+            compose.emitUnitChange(changes) {
                 failDirectory = false
                 execAction = RemoteDevicePolicyAction.ASK
             }
             sheetText("Allow").assertIsEnabled().performClick()
-            waitForText("Continue")
+            waitAny(hasText("Continue"), 5_000)
 
             sheetText("Cancel").performClick()
-            compose.onNodeWithTag("remote_device_batch_sheet").assertDoesNotExist()
-            compose.onNodeWithText("Continue").assertIsDisplayed().assertIsFocused()
+            tag("remote_device_batch_sheet").assertDoesNotExist()
+            text("Continue").assertIsDisplayed().assertIsFocused()
         }
     }
 
@@ -347,36 +335,18 @@ class RemoteDeviceBatchOverlayTest {
                 )
             setHostedContent(service = service) { RemoteDeviceConversationCard(request) }
 
-            compose.onNodeWithText("Review").assertIsDisplayed().focusAndClick()
-            compose.onNodeWithTag("remote_device_batch_sheet").assertIsDisplayed()
+            text("Review").assertIsDisplayed().focusAndClick()
+            tag("remote_device_batch_sheet").assertIsDisplayed()
 
             sheetText("Allow").assertIsEnabled().performClick()
-            compose.onNodeWithTag("remote_device_batch_sheet").assertDoesNotExist()
-            compose.onNodeWithText("Access allowed").assertIsDisplayed()
-            compose.onNodeWithText("Review").assertDoesNotExist()
-            compose.onNodeWithText("Continue").assertDoesNotExist()
+            tag("remote_device_batch_sheet").assertDoesNotExist()
+            text("Access allowed").assertIsDisplayed()
+            text("Review").assertDoesNotExist()
+            text("Continue").assertDoesNotExist()
         }
     }
 
-    private fun sheetText(label: String) = compose.onNode(hasText(label) and inSheet)
-
-    private fun waitForText(label: String) {
-        compose.waitUntil(5_000) {
-            compose.onAllNodesWithText(label).fetchSemanticsNodes().isNotEmpty()
-        }
-    }
-
-    private fun emitChange(changes: MutableSharedFlow<Unit>, update: () -> Unit) {
-        compose.runOnIdle {
-            update()
-            check(changes.tryEmit(Unit))
-        }
-    }
-
-    private fun SemanticsNodeInteraction.focusAndClick() {
-        performSemanticsAction(SemanticsActions.RequestFocus) { assertTrue(it()) }
-        assertIsFocused().performClick()
-    }
+    private fun sheetText(label: String) = node(hasText(label) and inSheet)
 
     private fun batchRequest(followup: String? = null): RemoteDeviceRequest {
         val item =
@@ -433,35 +403,15 @@ class RemoteDeviceBatchOverlayTest {
         onCards: (ConversationActionCards) -> Unit = {},
         content: @Composable () -> Unit,
     ) {
-        compose.setContent {
-            val cards = viewModel {
-                ConversationActionCards.forTesting(
-                    changes.map { ChatChanges(remoteDevices = true) },
-                ) { scope ->
-                    ConversationActionCardStores(
-                        remoteDeviceActions =
-                            RemoteDeviceActionModel(
-                                service,
-                                ChatActionContinuation(composer),
-                                scope,
-                                {},
-                                {},
-                            ),
-                    )
-                }
-            }
-            onCards(cards)
-            val providers =
-                listOfNotNull(
-                    LocalConversationActionCards provides cards,
-                    density?.let { LocalDensity provides it },
-                )
-            CompositionLocalProvider(*providers.toTypedArray()) {
-                OkouTheme(dark = false) {
-                    if (width != null) Box(Modifier.width(width)) { content() } else content()
-                    ConversationCardOverlayHost(cards)
-                }
-            }
-        }
+        compose.setRemoteDeviceCardContent(
+            service = service,
+            composer = composer,
+            changes = changes,
+            density = density,
+            width = width,
+            includeOverlayHost = true,
+            onCards = onCards,
+            content = content,
+        )
     }
 }
