@@ -4,6 +4,7 @@ import json
 
 import guest_preparation_report as preparation
 import report
+from file_residency_report import fields, integer
 
 PHASES = preparation.PHASES
 LEASE = preparation.LEASE
@@ -34,6 +35,29 @@ class Payload:
     def finish(self):
         if self.offset != len(self.data):
             raise ValueError("final-exec original frame has trailing bytes")
+
+
+def validate_preparation_report(result):
+    """Check the original helper output before applying caller-specific requirements."""
+    expected = "before after home homeCleanupAttempted removedEntries"
+    if isinstance(result, dict) and "shmCleanup" in result:
+        expected += " shmCleanup"
+        shm = result["shmCleanup"]
+        fields(shm, "beforeUsedBytes afterUsedBytes removedEntries complete")
+        if type(shm["complete"]) is not bool:
+            raise ValueError("invalid shared memory cleanup flag")
+        integer(shm["removedEntries"])
+        for key in ("beforeUsedBytes", "afterUsedBytes"):
+            if shm[key] is not None:
+                integer(shm[key])
+    fields(result, expected)
+    if type(result["homeCleanupAttempted"]) is not bool:
+        raise ValueError("invalid Home cleanup flag")
+    integer(result["removedEntries"])
+    for key in ("before", "after", "home"):
+        fields(result[key], "availableBytes availableInodes")
+        for value in result[key].values():
+            integer(value)
 
 
 def wire(value, kind, sequence=None, unix_window=None, history=None):
@@ -70,16 +94,8 @@ def wire(value, kind, sequence=None, unix_window=None, history=None):
         if len(stdout)>65536 or len(stderr)>65536:
             raise ValueError("final-exec bounded output contract changed")
         result = json.loads(stdout, object_pairs_hook=report.unique_object)
-        if (not isinstance(result, dict)
-                or set(result) != {"before", "after", "home", "homeCleanupAttempted", "removedEntries"}
-                or type(result["homeCleanupAttempted"]) is not bool):
-            raise ValueError("original final preparation report is missing or malformed")
-        for capacity in (result["before"],result["after"],result["home"]):
-            if (not isinstance(capacity,dict) or set(capacity)!={"availableBytes","availableInodes"}
-                    or any(type(v) is not int or not 0<=v<=2**64-1 for v in capacity.values())):
-                raise ValueError("original final preparation capacity report changed")
-        if (type(result["removedEntries"]) is not int or not 0<=result["removedEntries"]<=2**64-1
-                or result["after"]["availableBytes"]<128*1024**2 or result["after"]["availableInodes"]<1024
+        validate_preparation_report(result)
+        if (result["after"]["availableBytes"]<128*1024**2 or result["after"]["availableInodes"]<1024
                 or result["home"]["availableBytes"]<64*1024**2 or result["home"]["availableInodes"]<128):
             raise ValueError("actual final preparation did not pass owner capacity requirements")
     else:

@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.2.3](https://github.com/okou-ai/okou/compare/runner-browser-v0.2.2...runner-browser-v0.2.3) (2026-12-22)
+
+
+### Bug Fixes
+
+* **runner-browser:** classify cdp failures during browser attachment ([#58421](https://github.com/okou-ai/okou/issues/58421)) ([cf18c4b](https://github.com/okou-ai/okou/commit/cf18c4bf1a293b00254c7652ae93e09e7499b1d9)) [#58372](https://github.com/okou-ai/okou/issues/58372)
+
 ## [0.2.2](https://github.com/okou-ai/okou/compare/runner-browser-v0.2.1...runner-browser-v0.2.2) (2026-12-18)
 
 

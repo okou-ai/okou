@@ -526,13 +526,24 @@ async fn prepare_for_reuse_rejects_missing_containment_capability() -> TestResul
     let (request, _runtime) = reusable_request()?;
     let containment = ContainmentFixture::new()?;
     std::fs::remove_file(containment.base.join("cgroup.kill"))?;
+    let home = tempfile::tempdir_in("/dev/shm")?;
+    let shm = home.path().join("dev/shm");
+    std::fs::create_dir_all(&shm)?;
+    std::fs::write(shm.join("active"), b"workload")?;
 
-    let output = run_helper_with_containment(&request, &containment).await?;
+    let output = run_helper_with_current_group_and_codex_home(
+        &request,
+        &containment,
+        "/vm0-exec/exec-current/workload",
+        &home.path().join(".codex"),
+    )
+    .await?;
 
     assert_eq!(
         output.status.code(),
         Some(REUSE_PREPARATION_EXIT_CONTAINMENT_FAILED)
     );
+    assert_eq!(std::fs::read(shm.join("active"))?, b"workload");
     Ok(())
 }
 
@@ -1387,6 +1398,7 @@ async fn run_helper_with_current_group_and_codex_home(
         .env("OKOU_TEST_PROCESS_CONTAINMENT_ROOT", &containment.root)
         .env("OKOU_TEST_PROCESS_CONTAINMENT_CURRENT_GROUP", current_group)
         .env("OKOU_TEST_CODEX_HOME_DIR", codex_home)
+        .env("OKOU_TEST_DISK_CLEANUP_ROOT", home_capacity_root)
         .env("OKOU_TEST_HOME_CAPACITY_ROOT", home_capacity_root)
         .arg("prepare-for-reuse");
     let request = serde_json::to_vec(request)?;
@@ -1415,6 +1427,7 @@ async fn run_helper_with_bind_mount(
             "/vm0-exec/exec-current/workload",
         )
         .env("OKOU_TEST_CODEX_HOME_DIR", home.path().join(".codex"))
+        .env("OKOU_TEST_DISK_CLEANUP_ROOT", home.path())
         .env("OKOU_TEST_HOME_CAPACITY_ROOT", home.path())
         .env("OKOU_MOUNT_SOURCE", mount_source)
         .env("OKOU_MOUNT_TARGET", mount_target)

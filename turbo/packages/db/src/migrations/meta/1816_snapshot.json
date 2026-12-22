@@ -1,5 +1,5 @@
 {
-  "id": "e72878be-6aea-4e4e-a64c-210b8ffb784b",
+  "id": "df6ba822-bb56-436b-a9ad-129ee69ccccf",
   "prevId": "903dae68-0e5f-4f20-baab-f4bf9f50ed58",
   "version": "7",
   "dialect": "postgresql",
@@ -19799,12 +19799,6 @@
           "primaryKey": false,
           "notNull": false
         },
-        "followup": {
-          "name": "followup",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": false
-        },
         "runner_group": {
           "name": "runner_group",
           "type": "varchar(255)",
@@ -34946,6 +34940,12 @@
         "deferred_reason": {
           "name": "deferred_reason",
           "type": "varchar(32)",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "pending_schedule_event_id": {
+          "name": "pending_schedule_event_id",
+          "type": "uuid",
           "primaryKey": false,
           "notNull": false
         },

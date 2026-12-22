@@ -117,7 +117,7 @@ final class AttachmentDraftStore {
     }
     uploads[item.id] = Task { [weak self] in
       guard let self else { return }
-      defer { uploads[item.id] = nil }
+      defer { finishAttachmentTask(item.id) }
       do {
         try await commands.validateAttachment(file.id)
         try Task.checkCancellation()
@@ -250,6 +250,11 @@ final class AttachmentDraftStore {
     startUploads()
   }
 
+  private func finishAttachmentTask(_ id: UUID) {
+    guard uploads.removeValue(forKey: id) != nil else { return }
+    startUploads()
+  }
+
   private func startUploads() {
     guard !closed else { return }
     for item in items where uploads.count < 3 {
@@ -259,10 +264,7 @@ final class AttachmentDraftStore {
       update(item.id, .uploading(0))
       uploads[item.id] = Task { [weak self] in
         guard let self else { return }
-        defer {
-          uploads[item.id] = nil
-          startUploads()
-        }
+        defer { finishAttachmentTask(item.id) }
         do {
           let uploaded = try await commands.uploadAttachment(
             file: item.file.url, filename: item.file.filename, contentType: item.file.contentType

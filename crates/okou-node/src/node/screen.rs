@@ -10,13 +10,14 @@ use std::time::Duration;
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 use tokio::process::Command;
 use tokio::sync::{mpsc, watch};
-use tokio::time::timeout;
+use tokio::time::{Instant, timeout};
 
 const MAX_PENDING: usize = 6;
 
 enum PendingFrame {
     Probe,
     Picture,
+    Timed(u32),
 }
 
 const AVC: u8 = 1;
@@ -25,23 +26,33 @@ const KEY: u8 = 1;
 const DELTA: u8 = 2;
 const CURSOR: u8 = 3;
 const DISPLAYS: u8 = 4;
+const TIMED_DELTA: u8 = 5;
+const PROBE_BYTES: u32 = 28 * 1024;
 const SWITCH: u8 = 0x20;
+const FEEDBACK: u8 = 0x40;
 const MAX_DISPLAY_PACKET: u32 = 16 + 64 * 9;
 type Size = (u16, u16);
 
 pub(super) fn features() -> Vec<String> {
-    vec![
+    let mut features = vec![
         "displaySwitch".into(),
         "resolution".into(),
         #[cfg(target_os = "macos")]
         "pixelScroll".into(),
         #[cfg(any(target_os = "macos", target_os = "linux"))]
         "clipboard".into(),
-    ]
+    ];
+    // The separately installed login helper cannot reselect its X root.
+    #[cfg(target_os = "linux")]
+    if greeter_socket().is_some() {
+        return features;
+    }
+    features.push("videoFeedback".into());
+    features
 }
 
 fn validate_flags(flags: u8) -> io::Result<()> {
-    if flags > 0x3f || flags & (AVC | HEVC) == 0 {
+    if flags > 0x7f || flags & (AVC | HEVC) == 0 || (flags & FEEDBACK != 0 && flags & SWITCH == 0) {
         return Err(invalid());
     }
     Ok(())
@@ -230,7 +241,8 @@ async fn serve_after_flags(
     stream.write_all(&[0; 5]).await?;
     stream.flush().await?;
     let (next_frame, requests) = mpsc::channel(4);
-    let feedback = IrohRate::new(connection, size);
+    let mut feedback = IrohRate::new(connection, size);
+    let probes = (flags & FEEDBACK != 0).then(|| feedback.enable_probes());
     let (geometry, current) = watch::channel((0, size));
     let switch = flags & SWITCH != 0;
     input.write_all(b"V\n").await?;
@@ -238,7 +250,7 @@ async fn serve_after_flags(
     tokio::select! {
         _ = clipboard(streams) => Ok(()),
         result = events(reader, input, size, pending, requests, feedback, switch.then_some(current)) => result,
-        result = frames(output, writer, sent, next_frame, switch.then_some(geometry)) => result,
+        result = frames(output, writer, sent, next_frame, switch.then_some(geometry), probes) => result,
     }
 }
 
@@ -265,12 +277,14 @@ async fn events(
             kind = reader.read_u8() => kind?,
         };
         let line = match kind {
-            0 => {
-                if matches!(
-                    pending.try_recv().map_err(|_| invalid())?,
-                    PendingFrame::Probe
-                ) {
-                    continue;
+            0 | 7 => {
+                match (kind, pending.try_recv().map_err(|_| invalid())?) {
+                    (0, PendingFrame::Probe) => continue,
+                    (0, PendingFrame::Picture) => {}
+                    (7, PendingFrame::Timed(bytes)) => {
+                        feedback.measured(bytes, reader.read_u32().await?);
+                    }
+                    _ => return Err(invalid()),
                 }
                 let Some(target) = feedback.decoded() else {
                     continue;
@@ -328,6 +342,7 @@ async fn frames(
     sent: mpsc::Sender<PendingFrame>,
     next_frame: mpsc::Sender<()>,
     geometry: Option<watch::Sender<(u32, Size)>>,
+    mut probes: Option<watch::Receiver<Instant>>,
 ) -> io::Result<()> {
     loop {
         let kind = output.read_u8().await?;
@@ -366,10 +381,32 @@ async fn frames(
                 .ok_or_else(invalid)?
                 .send_replace((epoch, (width, height)));
         }
+        // Use a moving desktop's next substantial delta. Never synthesize
+        // a picture on an idle screen or pad a frame already large enough.
+        let timed = kind == DELTA
+            && len >= 8192
+            && probes.as_mut().is_some_and(|due| {
+                if !due.has_changed().unwrap_or(false) || *due.borrow() > Instant::now() {
+                    return false;
+                }
+                due.borrow_and_update();
+                true
+            });
+        let size = if timed { len.max(PROBE_BYTES) } else { len };
         if let Some(slot) = slot {
-            slot.send(PendingFrame::Picture);
+            slot.send(if timed {
+                PendingFrame::Timed(size)
+            } else {
+                PendingFrame::Picture
+            });
         }
-        writer.write_u8(kind).await?;
+        if timed {
+            data.resize(size as usize, 0);
+            writer.write_u8(TIMED_DELTA).await?;
+            writer.write_u32(size + 4).await?;
+        } else {
+            writer.write_u8(kind).await?;
+        }
         writer.write_u32(len).await?;
         writer.write_all(&data).await?;
         writer.flush().await?;
@@ -456,15 +493,21 @@ mod tests {
         assert!(validate_flags(0x1f).is_ok());
         assert!(validate_flags(SWITCH | 0x1f).is_ok());
         assert!(validate_flags(SWITCH).is_err());
-        assert!(validate_flags(0x40 | AVC).is_err());
+        assert!(validate_flags(FEEDBACK | AVC).is_err());
+        assert!(validate_flags(FEEDBACK | SWITCH | AVC).is_ok());
+        assert!(validate_flags(0x80 | AVC).is_err());
     }
 
     #[tokio::test]
     async fn only_the_latest_geometry_retires_pending_pictures_and_remaps_input() {
         let (host, mut client) = duplex(64);
         let (input, mut helper) = duplex(64);
-        let (sent, pending) = mpsc::channel(1);
+        let (sent, pending) = mpsc::channel(2);
+        sent.try_send(PendingFrame::Timed(PROBE_BYTES)).unwrap();
         sent.try_send(PendingFrame::Picture).unwrap();
+        // A timed ACK retires only its own picture. READY retires the other one.
+        client.write_u8(7).await.unwrap();
+        client.write_u32(50_000).await.unwrap();
         let (_tx, current) = watch::channel((3, (24, 6)));
         client
             .write_all(&[
@@ -608,7 +651,7 @@ mod tests {
             .await
             .unwrap();
         let (next, requests) = mpsc::channel(1);
-        let send = frames(output, writer, sent, next, None);
+        let send = frames(output, writer, sent, next, None, None);
         let receive = events(
             reader,
             input,
@@ -643,15 +686,69 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_probe_uses_one_delta_and_only_pads_the_shortfall() {
+        let (mut helper, output) = duplex(64);
+        let (writer, mut viewer) = duplex(64);
+        let (sent, mut pending) = mpsc::channel(MAX_PENDING);
+        let (next, mut requests) = mpsc::channel(4);
+        let (schedule, probes) = watch::channel(Instant::now());
+        let send = frames(output, writer, sent, next, None, Some(probes));
+        let produce = async {
+            for len in [64, 8192, 8192, 32_768] {
+                helper.write_u8(DELTA).await.unwrap();
+                helper.write_u32(len).await.unwrap();
+                helper.write_all(&vec![42; len as usize]).await.unwrap();
+            }
+        };
+        let consume = async {
+            schedule.send_replace(Instant::now());
+            for (len, timed) in [(64, false), (8192, true), (8192, false), (32_768, true)] {
+                let size = if timed { len.max(PROBE_BYTES) } else { len };
+                if timed {
+                    assert_eq!(viewer.read_u8().await.unwrap(), TIMED_DELTA);
+                    assert_eq!(viewer.read_u32().await.unwrap(), size + 4);
+                    assert!(
+                        matches!(pending.recv().await, Some(PendingFrame::Timed(n)) if n == size)
+                    );
+                } else {
+                    assert_eq!(viewer.read_u8().await.unwrap(), DELTA);
+                    assert!(matches!(pending.recv().await, Some(PendingFrame::Picture)));
+                }
+                assert_eq!(viewer.read_u32().await.unwrap(), len);
+                if !timed && len == 8192 {
+                    schedule.send_replace(Instant::now());
+                }
+                let mut payload = vec![0; size as usize];
+                viewer.read_exact(&mut payload).await.unwrap();
+                let (video, padding) = payload.split_at(len as usize);
+                assert!(video.iter().all(|byte| *byte == 42));
+                assert!(padding.iter().all(|byte| *byte == 0));
+                requests.recv().await.unwrap();
+            }
+        };
+        tokio::select! {
+            result = send => panic!("unexpected end of stream: {result:?}"),
+            () = async {tokio::join!(produce, consume);} => {}
+        }
+    }
+
+    #[tokio::test]
     async fn rejects_oversized_packets_before_allocating() {
         let (output, mut helper) = duplex(64);
         let (writer, _client) = duplex(128);
         helper.write_all(&[KEY, 255, 255, 255, 255]).await.unwrap();
         assert_eq!(
-            frames(output, writer, mpsc::channel(1).0, mpsc::channel(1).0, None)
-                .await
-                .unwrap_err()
-                .kind(),
+            frames(
+                output,
+                writer,
+                mpsc::channel(1).0,
+                mpsc::channel(1).0,
+                None,
+                None
+            )
+            .await
+            .unwrap_err()
+            .kind(),
             io::ErrorKind::InvalidData
         );
     }

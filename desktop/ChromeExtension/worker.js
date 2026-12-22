@@ -67,7 +67,6 @@ async function tabs() {
     .filter(allowed)
     .map(describe);
 }
-let shared;
 function describe(tab) {
   const id = handle(tab);
   return {
@@ -194,16 +193,6 @@ function context(run, current, pin) {
       picked = handle(tab);
       return { picked };
     },
-    async shared(id) {
-      await tab(id);
-      check(
-        shared?.tab === id && shared.until > Date.now(),
-        "Share a tab from the Chrome menu first.",
-      );
-      const selection = shared.selection;
-      shared = undefined;
-      return { selection };
-    },
   };
 }
 const actions = actionManager({
@@ -242,7 +231,6 @@ async function release(id, detach = true) {
   status();
 }
 async function stop() {
-  shared = undefined;
   picked = undefined;
   actions.stop();
   for (const capture of captures.values()) capture.cancelled = true;
@@ -453,31 +441,19 @@ chrome.runtime.onMessage.addListener((m, sender, reply) => {
       currentWindow: true,
     });
     if (m === "stop") await stop();
-    if (m === "pick" && tab && allowed(tab)) {
-      shared = undefined;
-      picked = handle(tab);
-    }
+    if (m === "pick" && allowed(tab)) picked = handle(tab);
     if (
       typeof m === "object" &&
       sender.url === chrome.runtime.getURL("panel.html")
     )
       await actions.panel(m);
-    if (
-      shared &&
-      (shared.until < Date.now() || handles.get(shared.id)?.id !== shared.tab)
-    )
-      shared = undefined;
     reply({
       name,
-      profileId,
       code: profileId?.slice(0, 6),
       online: !!port,
       active: bindings.size + actions.active(),
       available: !!tab && !!allowed(tab),
       picked: !!tab && !!picked && handles.get(tab.id)?.id === picked,
-      share: shared
-        ? { origin: shared.origin, selection: !!shared.selection }
-        : undefined,
       ...actions.state(),
     });
   })().catch(() =>
@@ -485,32 +461,10 @@ chrome.runtime.onMessage.addListener((m, sender, reply) => {
   );
   return true;
 });
-chrome.contextMenus.onClicked.addListener((info, tab) => {
-  if (info.menuItemId !== "okou-share" || !tab || !allowed(tab) || !port)
-    return;
-  picked = handle(tab);
-  shared = {
-    id: tab.id,
-    tab: picked,
-    selection: info.selectionText?.slice(0, 16000),
-    origin: webOrigin(tab.url),
-    until: Date.now() + 300000,
-  };
-  void chrome.sidePanel.open({ windowId: tab.windowId });
-});
-chrome.runtime.onInstalled.addListener(() => {
-  chrome.contextMenus.create({
-    id: "okou-share",
-    title: "Ask Okou about this page or selection",
-    contexts: ["page", "selection"],
-    documentUrlPatterns: ["http://*/*", "https://*/*"],
-  });
-  void connect();
-});
+chrome.runtime.onInstalled.addListener(connect);
 chrome.runtime.onStartup.addListener(connect);
 chrome.alarms.onAlarm.addListener(() => {
   actions.prune();
-  if (shared?.until < Date.now()) shared = undefined;
   void connect();
 });
 void connect();

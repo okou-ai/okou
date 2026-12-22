@@ -7,6 +7,7 @@ import ai.okou.android.api.generated.remotedevices.ApproveRemoteConnectionReques
 import ai.okou.android.api.generated.remotedevices.RemoteDevice
 import ai.okou.android.api.generated.remotedevices.RemoteDeviceDirectory
 import ai.okou.android.api.generated.remotedevices.RemoteDeviceDirectoryDevicesItem
+import ai.okou.android.api.generated.remotedevices.RemoteDeviceDirectoryDevicesItemConnectionsItemHostKind
 import ai.okou.android.api.generated.remotedevices.RemoteDeviceDirectoryDevicesItemResourcePolicy
 import ai.okou.android.api.generated.remotedevices.RemoteDeviceDirectoryDevicesItemResourcePolicyAction
 import ai.okou.android.api.generated.remotedevices.RemoteDeviceDirectoryDevicesItemServicesItem
@@ -183,7 +184,17 @@ class CanonicalRemoteDeviceActionService(
 }
 
 private fun RemoteDeviceDirectory.toDomain(): RemoteDeviceDirectorySnapshot =
-    RemoteDeviceDirectorySnapshot(devices = devices.map(RemoteDeviceDirectoryDevicesItem::toDomain))
+    RemoteDeviceDirectorySnapshot(
+        devices =
+            devices
+                .filterNot { device ->
+                    device.connections.any {
+                        it.hostKind ==
+                            RemoteDeviceDirectoryDevicesItemConnectionsItemHostKind.ANDROID
+                    }
+                }
+                .map(RemoteDeviceDirectoryDevicesItem::toDomain),
+    )
 
 private fun RemoteDeviceDirectoryDevicesItem.toDomain(): RemoteDeviceDirectoryEntry =
     RemoteDeviceDirectoryEntry(

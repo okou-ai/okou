@@ -21,7 +21,6 @@ const operations = {
   "task.finish": "",
   "task.stop": "",
   "tabs.release": "tab",
-  "context.share": "tab",
   notify: "",
   "clipboard.write": "text",
   "clipboard.read": "",
@@ -30,7 +29,6 @@ const operations = {
   ...catalog,
 };
 const reviews = [
-  "context.share",
   "history.search",
   "sessions.recent",
   "topSites.list",
@@ -75,15 +73,6 @@ async function review(job) {
         b.dialog.type +
         " · " +
         b.dialog.origin,
-    };
-  }
-  if (op === "context.share") {
-    const tab = await ctx.tab(a.tab);
-    return {
-      detail:
-        "Share the marked selection from " +
-        ctx.describe(tab).origin +
-        " with this task.",
     };
   }
   if (op === "history.search") {
@@ -179,8 +168,6 @@ async function perform(job) {
       return { released: true };
     case "tabs.release":
       return ctx.releaseTab(a.tab);
-    case "context.share":
-      return ctx.shared(a.tab);
     case "notify":
       await chrome.notifications.create({
         type: "basic",

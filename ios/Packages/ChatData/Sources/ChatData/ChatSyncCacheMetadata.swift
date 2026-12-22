@@ -3,16 +3,6 @@ import Foundation
 import OSLog
 
 extension ChatSync {
-  public func pendingPrefetchReports() async throws -> [(
-    id: Int, report: NotificationPrefetchReport
-  )] {
-    try await cache?.prefetchReports() ?? []
-  }
-
-  public func acknowledgePrefetchReport(_ id: Int) async throws {
-    try await cache?.acknowledgePrefetchReport(id)
-  }
-
   public func cachedFeatureSwitches() async -> SidebarFeatureSwitches? {
     do { return try await cache?.loadFeatureSwitches() } catch {
       Logger(subsystem: "ai.okou.ios", category: "ChatCache")

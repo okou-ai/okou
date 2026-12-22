@@ -532,7 +532,7 @@ function assertExports(
   traceRate,
 ) {
   assert.equal(redact_query_string, true);
-  assert.equal(logs.invocation_logs, false);
+  assert.equal(logs.invocation_logs, true);
   assert.equal(logs.enabled, true);
   assert.equal(traces.enabled, true);
   assert.equal(logs.head_sampling_rate, 1);

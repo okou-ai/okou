@@ -38,6 +38,7 @@ import ai.okou.android.rememberDestinationResumed
 import ai.okou.android.rememberExpiryClock
 import ai.okou.android.rememberLocalActivityDates
 import ai.okou.android.rememberPaneReadFeedback
+import ai.okou.android.remotedevices.iconResource
 import ai.okou.android.remotedevices.remoteDeviceSummaryText
 import ai.okou.android.retainSearchResultsWhileComposing
 import ai.okou.android.searchClearAction
@@ -1369,12 +1370,13 @@ private fun SearchResults(
                             checkNotNull(segmentPositions[index]),
                             activeRestoreResultFocus,
                             highlightedSearchText(hit.displayName, keyword),
-                            icon =
-                                if (hit.sharedWithMe) UiR.drawable.okou_ic_group
-                                else UiR.drawable.okou_ic_computer,
+                            icon = hit.device.iconResource(),
                             badge =
-                                if (row in topMatches) R.string.chat_search_computer_match
-                                else null,
+                                when {
+                                    row !in topMatches -> null
+                                    hit.device.isAndroidHost -> R.string.chat_search_android_match
+                                    else -> R.string.chat_search_computer_match
+                                },
                             metadata = metadata,
                         ) {
                             guardResultNavigation {

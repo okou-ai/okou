@@ -333,8 +333,9 @@ private fun OutgoingMessageBubble(
             color = colors.surfaceContainerHigh,
             contentColor = colors.onSurface,
         ) {
+            val voiceOnly = message.blocks.singleOrNull()?.kind == HistoryBlockKind.Voice
             Column(
-                Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                if (voiceOnly) Modifier else Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 if (message.blocks.any { it.kind != HistoryBlockKind.Attachment })
@@ -868,7 +869,7 @@ internal fun UserMessageBlocks(
                         stringResource(R.string.voice_message),
                         color = mutedForeground,
                     )
-                else VoiceMessagePlayer(block.voiceClipIds)
+                else VoiceMessagePlayer(block.voiceClipIds, standalone = blocks.size == 1)
                 index += 1
             }
             block.kind == HistoryBlockKind.Feedback -> {

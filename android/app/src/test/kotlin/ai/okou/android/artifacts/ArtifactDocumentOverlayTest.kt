@@ -386,6 +386,7 @@ class ArtifactDocumentOverlayTest {
                             v,
                             wide = false,
                             onBack = { model.showArtifactVisit(null) },
+                            actions = rememberArtifactPreviewActions(),
                         )
                     }
                 }
@@ -416,7 +417,15 @@ class ArtifactDocumentOverlayTest {
             val clipboard = PendingClipboard()
             val v = visit(first, second)
             compose.runOnUiThread { model.showArtifactVisit(v) }
-            setVisitContent(clipboard) { ChatArtifactSequence(model, v, wide = false, onBack = {}) }
+            setVisitContent(clipboard) {
+                ChatArtifactSequence(
+                    model,
+                    v,
+                    wide = false,
+                    onBack = {},
+                    actions = rememberArtifactPreviewActions(),
+                )
+            }
             waitOnMain { model.observePreview(first.id).value?.linkSource != null }
             startOverflowCopy(clipboard)
 
@@ -708,6 +717,7 @@ class ArtifactDocumentOverlayTest {
                                         onBack = {},
                                         backLabel = UiR.string.okou_back,
                                         openingMode = ArtifactPreviewMode.Standard,
+                                        actions = rememberArtifactPreviewActions(),
                                     )
                                 }
                             }
@@ -925,7 +935,13 @@ class ArtifactDocumentOverlayTest {
         clipboard: Clipboard? = null,
     ) =
         setVisitContent(clipboard) {
-            ChatArtifactLinkPreview(model, link, wide = false, onClose = {})
+            ChatArtifactLinkPreview(
+                model,
+                link,
+                wide = false,
+                onClose = {},
+                actions = rememberArtifactPreviewActions(),
+            )
         }
 
     private fun showsText(text: String) =

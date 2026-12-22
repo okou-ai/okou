@@ -17,7 +17,6 @@ import {
 } from "./feature-switch-scope";
 import { userFeatureSwitches } from "@okouai/db/schema/user-feature-switches";
 import { Buffer } from "node:buffer";
-import { performance } from "node:perf_hooks";
 import { isDeepStrictEqual } from "node:util";
 import {
   SubscriptionCredentialDecryptionError,
@@ -110,8 +109,7 @@ import { logger } from "../../lib/log";
 import { nowDate } from "../../lib/time";
 import type { FirewallAuth } from "../../types/auth";
 import { db$, writeDb$, type ReadonlyDb } from "../external/db";
-import { recordSandboxOperations } from "../external/sandbox-op-log";
-import { safeSync, settle, settleIncludingAbort, throwIfAbort } from "../utils";
+import { settle, settleIncludingAbort, throwIfAbort } from "../utils";
 import {
   markConnectorCredentialNeedsReconnectAfterRefreshFailure$,
   persistConnectorRefresh$,
@@ -414,16 +412,6 @@ type ResolveFirewallAuthErrorResult =
     };
 
 type ResolveFirewallAuthResult = ResolveResult | ResolveFirewallAuthErrorResult;
-
-type FirewallAuthTimingActionType =
-  "firewall_auth_prepare" | "firewall_auth_resolve" | "firewall_auth_admit";
-const FIREWALL_AUTH_SANDBOX_TYPE = "runner";
-
-interface FirewallAuthTimingRecord {
-  readonly actionType: FirewallAuthTimingActionType;
-  readonly durationMs: number;
-  readonly success: boolean;
-}
 
 type PreparedFirewallAuthRequest =
   | {
@@ -820,49 +808,6 @@ const CONNECTOR_SECRET_REF_PREFIX = "$secrets.";
 const REFRESH_BUFFER_SECS = 60;
 const DEFAULT_ACCESS_TOKEN_EXPIRES_IN_SECS = 15 * 60;
 const TEMPLATE_RE = /\$\{\{\s*(secrets|vars)\.([a-zA-Z_][a-zA-Z0-9_]*)\s*\}\}/g;
-
-async function measureFirewallAuthStage<T>(
-  records: FirewallAuthTimingRecord[],
-  actionType: FirewallAuthTimingActionType,
-  operation: Promise<T>,
-  isSuccess: (result: T) => boolean,
-): Promise<T> {
-  const startedAt = performance.now();
-  let success = false;
-  return await (async () => {
-    const result = await operation;
-    success = isSuccess(result);
-    return result;
-  })().finally(() => {
-    records.push({
-      actionType,
-      durationMs: Math.max(0, performance.now() - startedAt),
-      success,
-    });
-  });
-}
-
-function recordFirewallAuthTimings(
-  runId: string,
-  records: readonly FirewallAuthTimingRecord[],
-): void {
-  const result = safeSync(() => {
-    recordSandboxOperations(
-      records.map((record) => {
-        return {
-          sandboxType: FIREWALL_AUTH_SANDBOX_TYPE,
-          actionType: record.actionType,
-          durationMs: record.durationMs,
-          success: record.success,
-          runId,
-        };
-      }),
-    );
-  });
-  if ("error" in result) {
-    L.warn("Failed to record firewall auth timings", { runId });
-  }
-}
 
 function inferAccessSourceType(accessSourceKey: string): AccessSecretSource {
   return modelProviderTypeForProviderKey(accessSourceKey)
@@ -2976,51 +2921,37 @@ export const admitPreparedFirewallAuthResponse$ = command(
       return response;
     }
     const db = set(writeDb$);
-    const timingRecords: FirewallAuthTimingRecord[] = [];
-    // The final owner/status check keeps its existing row-lock ordering. A
-    // single statement needs no larger application transaction boundary.
-    return await measureFirewallAuthStage(
-      timingRecords,
-      "firewall_auth_admit",
-      (async () => {
-        const [run] = await db
-          .select({ status: activeAgentRuns.status })
-          .from(activeAgentRuns)
-          .where(activeFirewallRunWhere(args.auth))
-          .for("update")
-          .limit(1);
-        signal.throwIfAborted();
-        if (!run || !firewallAuthRunIsActive(run.status)) {
-          return forbiddenTerminalRun();
-        }
-        const { mcpRequest, matchedFirewall } = args.body;
-        if (!mcpRequest) {
-          return response;
-        }
-        const allowed = await set(
-          admitMcpFirewallRequest$,
-          args.auth,
-          matchedFirewall,
-          mcpRequest,
-          signal,
-        );
-        if (!allowed) {
-          return firewallAuthError(403, {
-            code: "FORBIDDEN",
-            message: "MCP credential or confirmation is unavailable",
-          });
-        }
-        return {
-          status: 200 as const,
-          body: { ...response.body, mcpAdmitted: true as const },
-        };
-      })(),
-      (result) => {
-        return result.status === 200;
-      },
-    ).finally(() => {
-      recordFirewallAuthTimings(args.auth.runId, timingRecords);
-    });
+    const [run] = await db
+      .select({ status: activeAgentRuns.status })
+      .from(activeAgentRuns)
+      .where(activeFirewallRunWhere(args.auth))
+      .for("update")
+      .limit(1);
+    signal.throwIfAborted();
+    if (!run || !firewallAuthRunIsActive(run.status)) {
+      return forbiddenTerminalRun();
+    }
+    const { mcpRequest, matchedFirewall } = args.body;
+    if (!mcpRequest) {
+      return response;
+    }
+    const allowed = await set(
+      admitMcpFirewallRequest$,
+      args.auth,
+      matchedFirewall,
+      mcpRequest,
+      signal,
+    );
+    if (!allowed) {
+      return firewallAuthError(403, {
+        code: "FORBIDDEN",
+        message: "MCP credential or confirmation is unavailable",
+      });
+    }
+    return {
+      status: 200 as const,
+      body: { ...response.body, mcpAdmitted: true as const },
+    };
   },
 );
 
@@ -4673,47 +4604,37 @@ const prepareFirewallAuthRequest$ = command(
   },
 );
 
-const resolveFirewallAuthWithTimings$ = command(
+const resolveFirewallAuth$ = command(
   async (
     { set },
     args: {
       readonly auth: FirewallAuth;
       readonly body: FirewallAuthBody;
       readonly billableCacheExpiry: BillableFirewallCacheExpiry;
-      readonly timingRecords: FirewallAuthTimingRecord[];
     },
     signal: AbortSignal,
   ): Promise<ResolveFirewallAuthResult> => {
-    const { auth, body, billableCacheExpiry, timingRecords } = args;
+    const { auth, body, billableCacheExpiry } = args;
     const db = set(writeDb$);
-    const preparation = await measureFirewallAuthStage(
-      timingRecords,
-      "firewall_auth_prepare",
-      set(prepareFirewallAuthRequest$, auth, body, billableCacheExpiry),
-      (result) => {
-        return result.ok;
-      },
+    const preparation = await set(
+      prepareFirewallAuthRequest$,
+      auth,
+      body,
+      billableCacheExpiry,
     );
     signal.throwIfAborted();
     if (!preparation.ok) {
       return preparation.response;
     }
-    const resolution = await measureFirewallAuthStage(
-      timingRecords,
-      "firewall_auth_resolve",
-      set(
-        resolveFirewallAuthMaterial$,
-        {
-          auth,
-          body,
-          referenced: preparation.referenced,
-          prepared: preparation.prepared,
-        },
-        signal,
-      ),
-      (result) => {
-        return result.ok;
+    const resolution = await set(
+      resolveFirewallAuthMaterial$,
+      {
+        auth,
+        body,
+        referenced: preparation.referenced,
+        prepared: preparation.prepared,
       },
+      signal,
     );
     signal.throwIfAborted();
     if (!resolution.ok) {
@@ -4748,15 +4669,8 @@ export const prepareFirewallAuthResponse$ = command(
     billableCacheExpiry: BillableFirewallCacheExpiry,
     signal: AbortSignal,
   ): Promise<ResolveFirewallAuthResult> => {
-    const timingRecords: FirewallAuthTimingRecord[] = [];
     const resolved = await settle(
-      set(
-        resolveFirewallAuthWithTimings$,
-        { auth, body, billableCacheExpiry, timingRecords },
-        signal,
-      ).finally(() => {
-        recordFirewallAuthTimings(auth.runId, timingRecords);
-      }),
+      set(resolveFirewallAuth$, { auth, body, billableCacheExpiry }, signal),
     );
     signal.throwIfAborted();
     if (resolved.ok) {

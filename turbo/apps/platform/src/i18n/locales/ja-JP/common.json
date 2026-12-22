@@ -5145,7 +5145,6 @@
     "resourceUnavailable": "この設定は利用できないか、アクセス権がありません。"
   },
   "remoteDesktop": {
-    "automatic": "自動",
     "browserRelay": "ブラウザーのホームリレー",
     "clipCopy": "リモートからコピー",
     "clipDisconnected": "クリップボードの接続が切れました",
@@ -5185,7 +5184,7 @@
     "resolutionFailed": "選択した解像度で接続できませんでした。",
     "resolutionHint": "上限を変更するとデスクトップに再接続します。",
     "retry": "再接続",
-    "retryAutomatic": "自動解像度で再接続",
+    "retry1080p": "1080p で再接続",
     "sent": "送信済み",
     "stats": "接続統計",
     "title": "デスクトップ",
@@ -5206,6 +5205,7 @@
     "agentAccess": "エージェントの権限",
     "allowDuration": "{{duration}} 許可",
     "alwaysAllowed": "常に許可",
+    "androidPhone": "Android スマートフォン",
     "applyProfiles": "選択を適用",
     "approval": "リモートデバイスへのアクセス",
     "approvalReason": "アクセスの理由",

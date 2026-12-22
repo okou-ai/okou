@@ -5173,7 +5173,6 @@
     "resourceUnavailable": "यह कॉन्फ़िगरेशन उपलब्ध नहीं है या अब आपके पास इसकी पहुँच नहीं है।"
   },
   "remoteDesktop": {
-    "automatic": "अपने आप",
     "browserRelay": "ब्राउज़र का मुख्य रिले",
     "clipCopy": "रिमोट से कॉपी करें",
     "clipDisconnected": "क्लिपबोर्ड का कनेक्शन टूट गया",
@@ -5213,7 +5212,7 @@
     "resolutionFailed": "चुने गए रिज़ॉल्यूशन पर कनेक्ट नहीं हो सका।",
     "resolutionHint": "सीमा बदलने पर डेस्कटॉप फिर से कनेक्ट होगा।",
     "retry": "फिर कनेक्ट करें",
-    "retryAutomatic": "अपने आप चुने गए रिज़ॉल्यूशन पर फिर से कनेक्ट करें",
+    "retry1080p": "1080p पर फिर से कनेक्ट करें",
     "sent": "भेजा गया",
     "stats": "कनेक्शन के आँकड़े",
     "title": "डेस्कटॉप",
@@ -5234,6 +5233,7 @@
     "agentAccess": "एजेंट की अनुमतियाँ",
     "allowDuration": "{{duration}} अनुमति दें",
     "alwaysAllowed": "हमेशा अनुमति है",
+    "androidPhone": "Android फ़ोन",
     "applyProfiles": "चयन लागू करें",
     "approval": "रिमोट डिवाइस की पहुँच",
     "approvalReason": "ऐक्सेस का कारण",

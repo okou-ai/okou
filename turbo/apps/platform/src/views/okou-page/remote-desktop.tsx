@@ -56,10 +56,10 @@ function DesktopPrompt({
   const { t } = useTranslation();
   const phase = useGet(signals.phase$);
   const retry = useSet(signals.retry$);
-  const retryAutomatic = useSet(signals.retryAutomatic$);
-  const manual = useGet(signals.manualResolution$) === connectionId;
-  const offerAutomatic =
-    manual &&
+  const retry1080p = useSet(signals.retry1080p$);
+  const higherResolution = useGet(signals.higherResolution$) === connectionId;
+  const offer1080p =
+    higherResolution &&
     (phase === "nativeUnavailable" ||
       phase === "disconnected" ||
       phase === "connectionFailed");
@@ -71,19 +71,19 @@ function DesktopPrompt({
       <Monitor className="text-muted-foreground" size={26} aria-hidden />
       <p role="status" className="text-sm text-muted-foreground">
         {t(($) => {
-          return manual && phase === "nativeUnavailable"
+          return higherResolution && phase === "nativeUnavailable"
             ? $.remoteDesktop.resolutionFailed
             : $.remoteDesktop[phase];
         })}
       </p>
-      {offerAutomatic && (
+      {offer1080p && (
         <Button
           size="sm"
           className="h-auto min-h-8 whitespace-normal"
-          onClick={retryAutomatic}
+          onClick={retry1080p}
         >
           {t(($) => {
-            return $.remoteDesktop.retryAutomatic;
+            return $.remoteDesktop.retry1080p;
           })}
         </Button>
       )}
@@ -229,11 +229,8 @@ function CaptureResolution({
   const label = t(($) => {
     return $.remoteDesktop.resolution;
   });
-  const automatic = t(($) => {
-    return $.remoteDesktop.automatic;
-  });
   function format(height: number) {
-    return height === 0 ? automatic : height === 2160 ? "4K" : `${height}p`;
+    return height === 2160 ? "4K" : `${height}p`;
   }
   const choices = (
     <>

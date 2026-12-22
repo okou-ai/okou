@@ -74,10 +74,7 @@ export function ingestToAxiom(
       );
       return true;
     }
-    if (
-      dataset !== getDatasetName("web-logs") &&
-      dataset !== getDatasetName("request-log")
-    ) {
+    if (dataset !== getDatasetName("web-logs")) {
       throw new Error("Worker telemetry requires an explicit destination");
     }
     for (const event of events) {

@@ -6,7 +6,7 @@ import { and, asc, eq, inArray } from "drizzle-orm";
 import { array, object, string } from "zod";
 import { db$ } from "../external/db";
 import { OPENROUTER_TEXT_MODEL } from "../external/openrouter-models";
-import { generateOpenRouterTextWithUsage } from "../external/openrouter-text";
+import { generateOpenRouterText } from "../external/openrouter-text";
 import { safeJsonParse } from "../utils";
 import { generateAuxiliary } from "./auxiliary-generation.service";
 import { projectUserMessage } from "./chat-user-message.service";
@@ -103,8 +103,8 @@ export function createConnectorWhisper(owner$: Computed<RunOwner>) {
       {
         feature: "inner_voice_connectors",
         diagnosticContext: { runId: get(owner$).runId },
-        generate: async (key, record) => {
-          const result = await generateOpenRouterTextWithUsage(
+        generate: async (key) => {
+          const text = await generateOpenRouterText(
             { key, model: OPENROUTER_TEXT_MODEL },
             [
               { role: "system", content: instructions },
@@ -114,9 +114,8 @@ export function createConnectorWhisper(owner$: Computed<RunOwner>) {
             { temperature: 0, timeoutMs: 5000, responseJsonSchema },
             signal,
           );
-          record({ truncated: result.truncated, tokens: result.tokens });
-          const parsed = selectionSchema.safeParse(safeJsonParse(result.text));
-          return !result.truncated && parsed.success ? parsed.data : null;
+          const parsed = selectionSchema.safeParse(safeJsonParse(text));
+          return parsed.success ? parsed.data : null;
         },
         usable: (value) => {
           return value !== null;

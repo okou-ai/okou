@@ -4,9 +4,7 @@
     <string name="artifact_scope_message_attachments">메시지 첨부파일</string>
     <string name="artifact_scope_unsent_images">전송 전 이미지</string>
     <string name="artifact_search">결과물 검색</string>
-    <string name="artifact_return_list">결과물 목록으로 돌아가기</string>
     <string name="artifact_return_preview">결과물 미리보기로 돌아가기</string>
-    <string name="artifact_select_prompt">미리 볼 결과물을 선택하세요</string>
     <string name="chat_resources_wechat">WeChat</string>
     <string name="chat_resources_feishu">Feishu</string>
     <string name="chat_resources_messages">메시지</string>

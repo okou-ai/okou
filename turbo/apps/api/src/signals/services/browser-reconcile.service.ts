@@ -32,7 +32,6 @@ import { isForeignKeyViolation, safeSqlStateCode } from "../../lib/pg-errors";
 import { pgBooleanDecoder } from "../../lib/db-structured-result";
 import { logger } from "../../lib/log";
 import { nowDate } from "../../lib/time";
-import { recordBrowserLifecycleFact } from "./browser-lifecycle-telemetry";
 import {
   authorityStillCurrent,
   type BrowserPublicAuthority,
@@ -291,7 +290,6 @@ function needsWindowRetirement(
 type BrowserWindowObservation =
   | {
       readonly kind: "gone";
-      readonly providerStatus: "missing" | "stopped";
     }
   | { readonly kind: "healthy"; readonly observedAt: Date }
   | { readonly kind: "unobserved" }
@@ -337,7 +335,6 @@ function observeBrowserWindow(
   if (!provider || provider.status === "stopped") {
     return {
       kind: "gone",
-      providerStatus: provider ? "stopped" : "missing",
     };
   }
   if (!provider.cdpUrl) {
@@ -432,25 +429,12 @@ const claimBrowserWindowRetirement$ = command(
       )
       .returning({
         ...browserChatWindowColumns(windows),
-        idleExpired: lte(windows.expiresAt, at).mapWith(pgBooleanDecoder),
-        instanceExpired: instanceExpired.mapWith(pgBooleanDecoder),
         threadDeleted: orphanedWindow().mapWith(pgBooleanDecoder),
       });
     signal.throwIfAborted();
     if (!closing) {
       return null;
     }
-    // Capture can race renewal/deletion. Only the accepted SQL row is evidence.
-    recordBrowserLifecycleFact({
-      lifecycleEvent: "retirement-claimed",
-      instanceId: closing.instanceId,
-      primaryWindowId: closing.primaryWindowId,
-      idleExpired: closing.idleExpired,
-      instanceExpired: closing.instanceExpired,
-      threadDeleted: closing.threadDeleted,
-      // False means absence was not confirmed, not that native health passed.
-      nativeMissing,
-    });
     if (!closing.threadDeleted) {
       await set(
         publishBrowserRunnerInvalidation$,
@@ -463,12 +447,7 @@ const claimBrowserWindowRetirement$ = command(
 );
 
 const markBrowserProviderGone$ = command(
-  async (
-    { set },
-    profile: Profile,
-    providerStatus: "missing" | "stopped",
-    signal: AbortSignal,
-  ): Promise<boolean> => {
+  async ({ set }, profile: Profile, signal: AbortSignal): Promise<boolean> => {
     // Preserve accepted snapshots; the provider confirms no live native state.
     const affected = await set(writeDb$)
       .update(windows)
@@ -479,20 +458,9 @@ const markBrowserProviderGone$ = command(
           eq(windows.state, "active"),
           exactProfileExists(profile),
         ),
-      )
-      .returning({
-        instanceId: windows.instanceId,
-        primaryWindowId: windows.primaryWindowId,
-      });
+      );
     signal.throwIfAborted();
-    for (const binding of affected) {
-      recordBrowserLifecycleFact({
-        lifecycleEvent: "provider-gone",
-        ...binding,
-        providerStatus,
-      });
-    }
-    if (affected.length === 0) {
+    if (!affected.rowCount) {
       return false;
     }
     await set(
@@ -547,12 +515,7 @@ const retireBrowserWindow$ = command(
     }
     if (observed.kind === "gone") {
       progress.phase = "mark-provider-gone";
-      const changed = await set(
-        markBrowserProviderGone$,
-        profile,
-        observed.providerStatus,
-        signal,
-      );
+      const changed = await set(markBrowserProviderGone$, profile, signal);
       return changed ? "provider-gone" : "unchanged";
     }
     if (observed.kind === "healthy") {
@@ -578,27 +541,12 @@ const retireBrowserWindow$ = command(
         return "unchanged";
       }
       current = closing;
-    } else {
-      // A resumed claim cannot reconstruct its original retirement cause.
-      recordBrowserLifecycleFact({
-        lifecycleEvent: "retirement-resumed",
-        instanceId: profile.instanceId,
-        primaryWindowId: current.primaryWindowId,
-        nativeMissing,
-      });
+    } else if (target.threadId !== null) {
       // Notify before release so a replacement window on the same instance cannot race it.
-      if (target.threadId !== null) {
-        await set(publishBrowserRunnerInvalidation$, owner, signal);
-      }
+      await set(publishBrowserRunnerInvalidation$, owner, signal);
     }
     if (connection && !nativeMissing) {
       progress.phase = "close-native-window";
-      // The best-effort call below does not acknowledge physical closure.
-      recordBrowserLifecycleFact({
-        lifecycleEvent: "native-close-requested",
-        instanceId: profile.instanceId,
-        primaryWindowId: current.primaryWindowId,
-      });
       await tryCloseBrowserUseWindow(
         connection,
         current.primaryWindowId,
@@ -615,11 +563,6 @@ const retireBrowserWindow$ = command(
     if (!closed.rowCount) {
       return "unchanged";
     }
-    recordBrowserLifecycleFact({
-      lifecycleEvent: "binding-released",
-      instanceId: profile.instanceId,
-      primaryWindowId: current.primaryWindowId,
-    });
     if (target.threadId !== null) {
       progress.phase = "publish-window-change";
       await publishBrowserSessionChangedSafely(profile, {
@@ -690,10 +633,6 @@ const stopEmptyBrowser$ = command(
       signal,
     );
     if (provider?.status === "active") {
-      recordBrowserLifecycleFact({
-        lifecycleEvent: "provider-stop-requested",
-        instanceId: candidate.instanceId,
-      });
       await stopBrowserUseSessionForCleanup(
         candidate.providerSessionId,
         signal,
@@ -739,12 +678,6 @@ const stopEmptyBrowser$ = command(
     );
     const [confirmed] = await db.with(stopped, closed).select().from(stopped);
     signal.throwIfAborted();
-    if (confirmed) {
-      recordBrowserLifecycleFact({
-        lifecycleEvent: "provider-stop-confirmed",
-        instanceId: confirmed.instanceId,
-      });
-    }
     return confirmed !== undefined;
   },
 );
