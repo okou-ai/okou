@@ -1311,7 +1311,7 @@ function createTabActions(context: RuntimeState, graph: RuntimeGraph) {
   const closeTab$ = command(
     async ({ set }, targetId: string, signal: AbortSignal) => {
       const lease = set(requireController$, signal);
-      set(context.cancelAutomatic$);
+      // Selecting a successor cancels recovery. A close can leave the selection intact.
       const token = set(focus.beginClose$, targetId, lease, signal);
       const [closed] = await Promise.allSettled([
         (async () => {
