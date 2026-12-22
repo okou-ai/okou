@@ -806,4 +806,134 @@ internal class PersonalInstructionsCoalescingTest : PersonalInstructionsModelTes
             }
         }
     }
+
+    @Test
+    fun joiningOpenHandsOffWithoutExtraRefreshAndSuppressedFailurePreservesHandoffs() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        Dispatchers.setMain(dispatcher)
+        val service = Service()
+        val store =
+            PersonalInstructionsDraftStore(
+                ApplicationProvider.getApplicationContext(),
+                temporary.newFolder(),
+                dispatcher,
+                nowMillis = { testScheduler.currentTime },
+            )
+        val storeA = ViewModelStore()
+        val storeB = ViewModelStore()
+        val observed = mutableListOf<PersonalInstructionsState>()
+        val collector = CoroutineScope(SupervisorJob() + UnconfinedTestDispatcher())
+        try {
+            fun createIn(owner: ViewModelStore) =
+                ViewModelProvider(
+                    owner,
+                    viewModelFactory {
+                        initializer {
+                            PersonalInstructionsModel(service, store, identity, { true }, {})
+                        }
+                    },
+                )[PersonalInstructionsModel::class.java]
+
+            // 1) Window B joins via open() only (no refresh()); detaching Window A hands off
+            // without Failed.
+            val windowA = createIn(storeA)
+            val windowB = createIn(storeB)
+            collector.launch { windowB.uiState.collect { observed += it } }
+            val coldA = CompletableDeferred<PersonalInstructions>()
+            val coldB = CompletableDeferred<PersonalInstructions>()
+            service.read = { if (service.reads == 1) coldA.await() else coldB.await() }
+            windowA.open()
+            runCurrent()
+            val startedAt = checkNotNull(windowA.state.initialReadStartedAt)
+            windowB.open()
+            observed.clear()
+
+            storeA.clear()
+            runCurrent()
+            assertEquals(2, service.reads)
+            assertEquals(InstructionsRequest.Reading, windowB.state.request)
+            assertSame(startedAt, windowB.state.initialReadStartedAt)
+            assertTrue(
+                "Unexpected Failed flash when joining open() took over: $observed",
+                observed.none {
+                    it.read == InstructionsRead.Failed || it.request == InstructionsRequest.None
+                },
+            )
+            val _ = coldB.complete(service.saved)
+            runCurrent()
+            assertEquals(InstructionsPhase.Ready, windowB.state.phase)
+            val _ = coldA.complete(service.saved)
+
+            // 2) Suppressed non-terminal failure in failRead preserves live handoffs into the
+            // trailing read.
+            val storeA2 = ViewModelStore()
+            try {
+                val windowA2 = createIn(storeA2)
+                windowA2.open()
+                runCurrent()
+                val heldAttempt2 = CompletableDeferred<PersonalInstructions>()
+                val heldTrailing = CompletableDeferred<PersonalInstructions>()
+                val heldTakeover = CompletableDeferred<PersonalInstructions>()
+                service.reads = 0
+                service.read = {
+                    when (service.reads) {
+                        1 -> throw httpError(503)
+                        2 -> heldAttempt2.await()
+                        3 -> heldTrailing.await()
+                        else -> heldTakeover.await()
+                    }
+                }
+                windowA2.refresh()
+                runCurrent()
+                testScheduler.advanceTimeBy(1_000)
+                runCurrent()
+                windowB.refresh()
+                testScheduler.advanceTimeBy(2_000)
+                runCurrent()
+                assertEquals(2, service.reads)
+
+                // Queue trailing refresh on windowA2, fail attempt 2 with 400 (suppressed), then
+                // detach windowA2.
+                windowA2.refresh()
+                observed.clear()
+                val _ = heldAttempt2.completeExceptionally(httpError(400))
+                runCurrent()
+                assertEquals(3, service.reads)
+                assertEquals(InstructionsRequest.Refreshing, windowB.state.request)
+
+                storeA2.clear()
+                runCurrent()
+                assertEquals(4, service.reads)
+                assertEquals(InstructionsRequest.Refreshing, windowB.state.request)
+                assertTrue(
+                    "Unexpected Failed flash after suppressed failure + detach: $observed",
+                    observed.none {
+                        it.read == InstructionsRead.Failed ||
+                            it.read == InstructionsRead.RefreshFailed ||
+                            it.request == InstructionsRequest.None
+                    },
+                )
+                val _ =
+                    heldTakeover.complete(
+                        service.saved.copy(content = "Preserved handoff v2", version = "v2"),
+                    )
+                runCurrent()
+                assertEquals("Preserved handoff v2", windowB.state.content)
+                assertEquals(InstructionsPhase.Ready, windowB.state.phase)
+                val _ = heldTrailing.complete(service.saved)
+            } finally {
+                storeA2.clear()
+            }
+        } finally {
+            collector.cancel()
+            try {
+                storeA.clear()
+                storeB.clear()
+                runCurrent()
+            } finally {
+                withContext(NonCancellable) { store.close() }
+                Dispatchers.resetMain()
+            }
+        }
+    }
 }

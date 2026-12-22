@@ -212,7 +212,16 @@ internal class PersonalInstructionsOwner(
         val joining = openPanels.any { it !== connection && it.current() }
         openPanels += connection
         val state = mutable.value
-        if (restoring || state.busy) return
+        if (restoring || state.busy) {
+            if (
+                (state.request == InstructionsRequest.Reading ||
+                    state.request == InstructionsRequest.Refreshing) &&
+                    operation?.connection !== connection
+            ) {
+                handoffs += connection
+            }
+            return
+        }
         if (!joining) {
             val cached = if (restored) store.freshConfirmed(identity) else null
             mutable.value =
@@ -534,10 +543,8 @@ internal class PersonalInstructionsOwner(
                     for (candidate in pendingRefreshes) {
                         if (candidate !== queued && candidate.current()) add(candidate)
                     }
-                    if (interrupted) {
-                        for (candidate in handoffs) {
-                            if (candidate !== queued && candidate.current()) add(candidate)
-                        }
+                    for (candidate in handoffs) {
+                        if (candidate !== queued && candidate.current()) add(candidate)
                     }
                 }
             } else emptyList()
