@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Okou for Chrome</title>
+    <link rel="stylesheet" href="panel.css" />
+    <script src="panel.js" defer></script>
+  </head>
+  <body>
+    <header>
+      <img src="icon.png" width="34" height="34" alt="" />
+      <div>
+        <h1>Okou</h1>
+        <span id="profile">Connecting to Desktop…</span>
+      </div>
+      <span id="status"></span>
+    </header>
+    <p id="message" role="alert"></p>
+    <main>
+      <section id="requests" aria-live="polite"></section>
+      <section id="sharing"></section>
+      <section id="tasks"></section>
+      <section id="downloads"></section>
+    </main>
+    <footer>
+      <p>
+        Computer Control covers signed-in pages. Requested content, history,
+        bookmarks and selected files may reach your AI agent.
+      </p>
+      <button id="stop" class="danger" hidden>Stop this profile</button>
+    </footer>
+  </body>
+</html>
