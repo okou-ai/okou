@@ -1,18 +1,24 @@
 package ai.okou.android.updates
 
 import ai.okou.android.MainActivity
+import ai.okou.android.readInstalledVersion
 import android.content.ActivityNotFoundException
 import android.content.BroadcastReceiver
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
-import android.content.pm.PackageManager
-import android.os.Build
+import android.content.pm.PackageInstaller
 
 class UpdateRelaunchReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
-        if (intent.action != Intent.ACTION_MY_PACKAGE_REPLACED) return
-        if (context.updateSource() != context.packageName) return
+        if (intent.action != updateResultAction(context.packageName)) return
+        val status =
+            intent.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE)
+        if (status != PackageInstaller.STATUS_SUCCESS) return
+        if (intent.getStringExtra(PackageInstaller.EXTRA_PACKAGE_NAME) != context.packageName)
+            return
+        if (intent.getStringExtra(EXTRA_UPDATE_VERSION) != readInstalledVersion(context).name)
+            return
 
         val launch =
             Intent.makeMainActivity(ComponentName(context, MainActivity::class.java))
@@ -25,15 +31,4 @@ class UpdateRelaunchReceiver : BroadcastReceiver() {
             // Android can deny a background start even after a successful update.
         }
     }
-
-    private fun Context.updateSource(): String? =
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            try {
-                packageManager.getInstallSourceInfo(packageName).initiatingPackageName
-            } catch (_: PackageManager.NameNotFoundException) {
-                null
-            }
-        } else {
-            @Suppress("DEPRECATION") packageManager.getInstallerPackageName(packageName)
-        }
 }

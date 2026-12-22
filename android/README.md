@@ -1200,10 +1200,12 @@ their staged copies do not consume space needed for a replacement download.
 Android retains control of submitted sessions.
 
 Android normally kills the old process during a full APK replacement. The
-new build receives `MY_PACKAGE_REPLACED` and requests a normal launcher start
-only when Android attributes the update to Okou. Android 11 and later report
-the [initiating package](https://developer.android.com/reference/android/content/pm/InstallSourceInfo#getInitiatingPackageName()).
-Android 9 and 10 expose only the installer of record.
+new build's private manifest receiver can still receive the installation
+session's result in the profile that submitted it. Only a successful result
+for Okou and the installed version requests a normal launcher start.
+Package replacement broadcasts reach other profiles with Okou installed,
+so they cannot identify which profile requested the update. The first update
+from a build using the old callback action still requires a manual launch.
 [Background activity restrictions](https://developer.android.com/guide/components/activities/background-starts)
 can keep Okou closed. The app does not retry a blocked start.
 

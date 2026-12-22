@@ -121,7 +121,7 @@
             android:name=".updates.UpdateRelaunchReceiver"
             android:exported="false">
             <intent-filter>
-                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+                <action android:name="${applicationId}.INSTALL_UPDATE" />
             </intent-filter>
         </receiver>
         <receiver

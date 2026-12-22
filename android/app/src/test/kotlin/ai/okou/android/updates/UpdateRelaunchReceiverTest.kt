@@ -1,15 +1,16 @@
 package ai.okou.android.updates
 
 import ai.okou.android.MainActivity
+import ai.okou.android.readInstalledVersion
 import android.app.Application
 import android.content.ComponentName
 import android.content.ContextWrapper
 import android.content.Intent
+import android.content.pm.PackageInstaller
 import android.os.Looper
 import androidx.test.core.app.ApplicationProvider
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -23,56 +24,46 @@ class UpdateRelaunchReceiverTest {
         get() = ApplicationProvider.getApplicationContext()
 
     @Test
-    fun selfUpdateOpensTheLauncherOnceEvenIfTheInstallerOfRecordChanged() {
-        shadowOf(app.packageManager)
-            .setInstallSourceInfo(app.packageName, app.packageName, "another.installer")
+    @Config(sdk = [28, 35])
+    fun manifestReceiverHandlesSuccessWithoutALiveUpdater() {
+        deliver(result())
 
-        deliverReplacement()
-
-        val launch = shadowOf(app).nextStartedActivity
-        assertEquals(ComponentName(app, MainActivity::class.java), launch.component)
-        assertEquals(Intent.ACTION_MAIN, launch.action)
-        assertTrue(launch.hasCategory(Intent.CATEGORY_LAUNCHER))
-        assertTrue(launch.flags and Intent.FLAG_ACTIVITY_NEW_TASK != 0)
-        assertNull(shadowOf(app).nextStartedActivity)
-    }
-
-    @Test
-    fun externalUpdateStaysClosedEvenIfOkouIsTheInstallerOfRecord() {
-        shadowOf(app.packageManager)
-            .setInstallSourceInfo(app.packageName, "com.android.shell", app.packageName)
-
-        deliverReplacement()
-
-        assertNull(shadowOf(app).nextStartedActivity)
-    }
-
-    @Test
-    fun missingInstallSourceLeavesTheAppClosed() {
-        deliverReplacement()
-
-        assertNull(shadowOf(app).nextStartedActivity)
-    }
-
-    @Test
-    @Config(sdk = [28])
-    fun legacyAndroidUsesTheInstallerOfRecord() {
-        app.packageManager.setInstallerPackageName(app.packageName, "another.installer")
-        deliverReplacement()
-        assertNull(shadowOf(app).nextStartedActivity)
-
-        app.packageManager.setInstallerPackageName(app.packageName, app.packageName)
-        deliverReplacement()
         assertEquals(
             ComponentName(app, MainActivity::class.java),
             shadowOf(app).nextStartedActivity.component,
         )
+        assertNull(shadowOf(app).nextStartedActivity)
+    }
+
+    @Test
+    fun packageReplacementAloneStaysClosedEvenWhenOkouUpdatedInAnotherProfile() {
+        shadowOf(app.packageManager)
+            .setInstallSourceInfo(app.packageName, app.packageName, app.packageName)
+
+        deliver(Intent(Intent.ACTION_MY_PACKAGE_REPLACED))
+
+        assertNull(shadowOf(app).nextStartedActivity)
+    }
+
+    @Test
+    fun pendingCanceledAndFailedResultsStayClosed() {
+        deliver(result(PackageInstaller.STATUS_PENDING_USER_ACTION))
+        deliver(result(PackageInstaller.STATUS_FAILURE_ABORTED))
+        deliver(result(PackageInstaller.STATUS_FAILURE_STORAGE))
+
+        assertNull(shadowOf(app).nextStartedActivity)
+    }
+
+    @Test
+    fun successForAnotherPackageOrVersionStaysClosed() {
+        deliver(result().putExtra(PackageInstaller.EXTRA_PACKAGE_NAME, "other.app"))
+        deliver(result().putExtra(EXTRA_UPDATE_VERSION, "0.0.0-stale"))
+
+        assertNull(shadowOf(app).nextStartedActivity)
     }
 
     @Test
     fun deniedBackgroundStartEndsTheAttempt() {
-        shadowOf(app.packageManager)
-            .setInstallSourceInfo(app.packageName, app.packageName, app.packageName)
         val restricted =
             object : ContextWrapper(app) {
                 var attempts = 0
@@ -83,13 +74,19 @@ class UpdateRelaunchReceiverTest {
                 }
             }
 
-        UpdateRelaunchReceiver().onReceive(restricted, Intent(Intent.ACTION_MY_PACKAGE_REPLACED))
+        UpdateRelaunchReceiver().onReceive(restricted, result())
 
         assertEquals(1, restricted.attempts)
     }
 
-    private fun deliverReplacement() {
-        app.sendBroadcast(Intent(Intent.ACTION_MY_PACKAGE_REPLACED).setPackage(app.packageName))
+    private fun result(status: Int = PackageInstaller.STATUS_SUCCESS) =
+        Intent(updateResultAction(app.packageName))
+            .putExtra(PackageInstaller.EXTRA_STATUS, status)
+            .putExtra(PackageInstaller.EXTRA_PACKAGE_NAME, app.packageName)
+            .putExtra(EXTRA_UPDATE_VERSION, readInstalledVersion(app).name)
+
+    private fun deliver(intent: Intent) {
+        app.sendBroadcast(intent.setPackage(app.packageName))
         shadowOf(Looper.getMainLooper()).idle()
     }
 }
