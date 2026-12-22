@@ -325,10 +325,26 @@ final class ComputerDesktopInput {
       guard !modifiers.isEmpty, name.utf8.count == 1, let code = name.utf8.first,
         (32...126).contains(code)
       else { return }
-      let shifted = modifiers[.shift] != nil && (97...122).contains(code)
-      data.appendStroke(UInt32(shifted ? code - 32 : code))
+      data.appendStroke(UInt32(printableKey(code)))
     }
     perform(data)
+  }
+
+  // Match the physical keys in desktop/ScreenHelper/Input.swift. With only
+  // Shift the host inserts Unicode. Other modifiers require the base key.
+  private static let punctuation = Array(
+    zip(#"`1234567890-=[]\;',./"#.utf8, #"~!@#$%^&*()_+{}|:"<>?"#.utf8))
+
+  private func printableKey(_ code: UInt8) -> UInt8 {
+    if modifiers[.shift] != nil {
+      if (97...122).contains(code) { return code - 32 }
+      if modifiers.count == 1 {
+        return Self.punctuation.first { $0.0 == code }?.1 ?? code
+      }
+    }
+    guard let pair = Self.punctuation.first(where: { $0.1 == code }) else { return code }
+    if modifiers[.shift] == nil { modifiers[.shift] = .once }
+    return pair.0
   }
 
   func text(_ text: String) {

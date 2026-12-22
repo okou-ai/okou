@@ -429,6 +429,28 @@ extension ComputerDesktopTests {
     XCTAssertEqual(bytes, address + stroke(97) + redo + erase + stroke(97) + stroke(98))
   }
 
+  func testNativeSymbolsUsePhysicalKeysWithoutLeakingOrUnlockingShift() async {
+    let peer = DesktopPeer()
+    let desktop = input(peer)
+    defer { desktop.close() }
+    let keys = ComputerKeyInput(desktop: desktop, isMac: true) { true }
+    let receiver = ComputerKeyboard.Receiver(keys: keys, close: {})
+    keys.lock(.command)
+    receiver.insertText("+")
+    receiver.insertText("1")
+    keys.lock(.shift)
+    receiver.insertText("?")
+    keys.tap(.command)
+    receiver.insertText("1")
+    keys.release()
+    await desktop.flush()
+
+    let zoom = down(0xffeb) + down(0xffe1) + stroke(61) + up(0xffe1)
+    let help = down(0xffe1) + stroke(47) + up(0xffeb)
+    let bytes = await peer.received
+    XCTAssertEqual(bytes, zoom + stroke(49) + help + stroke(33) + up(0xffe1))
+  }
+
   func testNativeCompositionAndSingleLetterPasteStayLiteralWithModifiers() async throws {
     let peer = DesktopPeer()
     let desktop = input(peer)
