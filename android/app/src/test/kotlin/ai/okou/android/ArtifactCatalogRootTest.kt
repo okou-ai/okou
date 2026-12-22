@@ -1732,7 +1732,7 @@ internal class ArtifactCatalogAccessRootTest : ArtifactCatalogRootTestFixture() 
     fun staleChatResourcesRestoreWhileSyncingAndRefreshFailureKeepsRows() {
         val fixture = installAndOpen()
         val item = ArtifactItem(fixture.summary.id, fixture.summary.title, ArtifactKind.File, 1_000)
-        val cache = ready.chats.cache
+        val cache = workspaceCache
         val refreshing = desc("Syncing chat resources")
         val resource = text(item.title)
         val (resourceBounds, _) =

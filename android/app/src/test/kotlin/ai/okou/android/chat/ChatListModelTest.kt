@@ -4262,20 +4262,20 @@ internal class ChatListProjectMetadataModelTest : ChatListModelTestFixture() {
             },
         ) { cache ->
             withRefreshedModel(service, chatCache = cache, settle = true) { model ->
-                val chats = checkNotNull(model.cache.load()).checkpoint
-                val projects = checkNotNull(model.cache.loadProjects()).checkpoint
+                val chats = checkNotNull(workspaceCache.load()).checkpoint
+                val projects = checkNotNull(workspaceCache.loadProjects()).checkpoint
 
                 corruptNextHistoryRead = true
-                assertNull(model.cache.loadHistory(CHAT_PERSONAL))
-                assertNull(model.cache.load())
-                assertNull(model.cache.loadProjects())
+                assertNull(workspaceCache.loadHistory(CHAT_PERSONAL))
+                assertNull(workspaceCache.load())
+                assertNull(workspaceCache.loadProjects())
                 assertEquals("Personal chat", model.singleThread.title)
                 assertEquals("Research", model.singleProject.name)
 
                 service.listRead = { EmptyChatEvents }
                 refreshAll(model, settle = true)
-                assertEquals(chats, model.cache.load()?.checkpoint)
-                assertEquals(projects, model.cache.loadProjects()?.checkpoint)
+                assertEquals(chats, workspaceCache.load()?.checkpoint)
+                assertEquals(projects, workspaceCache.loadProjects()?.checkpoint)
             }
         }
     }
