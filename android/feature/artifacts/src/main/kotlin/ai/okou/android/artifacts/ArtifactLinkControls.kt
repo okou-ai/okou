@@ -56,7 +56,7 @@ private enum class LinkPanel {
 }
 
 @Composable
-fun ArtifactLinkControls(
+internal fun ArtifactLinkControls(
     previewId: String,
     source: ArtifactLinkSource?,
     title: String,

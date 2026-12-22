@@ -4,6 +4,7 @@ import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.isAccessDeniedFailure
 import ai.okou.android.api.isWorkspaceSessionFailure
 import ai.okou.android.api.readWithBoundedRetry
+import ai.okou.android.api.targetUnavailable
 import ai.okou.android.auth.FeatureSwitchSnapshot
 import ai.okou.android.connectors.MemberConfirmationCallback
 import ai.okou.android.connectors.MemberConfirmationForm
@@ -344,84 +345,57 @@ internal constructor(
         if (retired) return
         val key = request.receiptKey
         if (cards.deactivate(key)) {
+            if (!key.member && (state.value.entries[key] ?: FollowupState.Idle).canSend) {
+                cards.cancel(key)
+            }
             prune(key)
         }
     }
 
     private fun refreshStatus(key: ElicitationReceiptKey) {
-        if (retired || reconcileRecorded(key) || effectiveEntry(key) == FollowupState.Sending) {
-            return
-        }
+        fun canRead() =
+            !retired &&
+                cards.isVisible(key) &&
+                !reconcileRecorded(key) &&
+                effectiveEntry(key) != FollowupState.Sending
+
         cards.launchCoalesced(
             key = key,
-            shouldContinue = {
-                !retired &&
-                    cards.isVisible(key) &&
-                    !reconcileRecorded(key) &&
-                    effectiveEntry(key) != FollowupState.Sending
-            },
+            shouldContinue = ::canRead,
             onFinally = { if (!retired) prune(key) },
         ) {
-            if (reconcileRecorded(key)) return@launchCoalesced
             try {
-                val observed = composer.observeInput(key.threadId, key.requestId)
-                if (retired || reconcileRecorded(key)) return@launchCoalesced
-                val disposition = observed.disposition
-                var removedEditor: ElicitationEditor? = null
-                mutable.update { current ->
-                    val currentEntry = effectiveEntry(key, current)
-                    if (currentEntry.isReceipt || currentEntry == FollowupState.Sending) {
-                        current
-                    } else if (disposition != null) {
-                        val nextEntry = disposition.toFollowupState()
-                        val dropEditor = current.editor?.request?.receiptKey == key
-                        removedEditor = if (dropEditor) current.editor else null
-                        current.copy(
-                            entries = current.entries + (key to nextEntry),
-                            readStatuses =
-                                current.readStatuses + (key to ElicitationReadStatus.Pending),
-                            inlineChoices = current.inlineChoices - key,
-                            pendingActions = current.pendingActions - key,
-                            editor = if (dropEditor) null else current.editor,
-                        )
-                    } else {
-                        current.copy(
-                            readStatuses =
-                                current.readStatuses + (key to ElicitationReadStatus.Pending),
-                        )
+                val observed =
+                    readWithBoundedRetry(::canRead) {
+                        composer.observeInput(key.threadId, key.requestId)
                     }
-                }
-                removedEditor?.clearTextInputs()
+                currentCoroutineContext().ensureActive()
+                if (!canRead()) return@launchCoalesced
+                setEntry(
+                    key,
+                    observed.disposition?.toFollowupState() ?: effectiveEntry(key),
+                    readStatus = ElicitationReadStatus.Pending,
+                )
             } catch (error: ApiFailure) {
                 currentCoroutineContext().ensureActive()
-                if (retired || reconcileRecorded(key)) return@launchCoalesced
-                if (error.isWorkspaceSessionFailure()) {
-                    onSessionFailure(error)
-                    return@launchCoalesced
-                }
-                val nextStatus =
-                    if (error is ApiFailure.Http && error.status == 404) {
-                        ElicitationReadStatus.Unavailable
-                    } else {
-                        ElicitationReadStatus.LoadFailed
-                    }
-                var removedEditor: ElicitationEditor? = null
-                mutable.update { current ->
-                    val currentEntry = effectiveEntry(key, current)
-                    if (currentEntry.isReceipt || currentEntry == FollowupState.Sending) {
-                        current
-                    } else {
-                        val dropEditor =
-                            nextStatus == ElicitationReadStatus.Unavailable &&
-                                current.editor?.request?.receiptKey == key
-                        removedEditor = if (dropEditor) current.editor else null
-                        current.copy(
-                            readStatuses = current.readStatuses + (key to nextStatus),
-                            editor = if (dropEditor) null else current.editor,
+                if (!canRead()) return@launchCoalesced
+                when {
+                    error.isWorkspaceSessionFailure() -> onSessionFailure(error)
+                    error.targetUnavailable() -> {
+                        cards.clearPending(key)
+                        setEntry(
+                            key,
+                            FollowupState.Idle,
+                            readStatus = ElicitationReadStatus.Unavailable,
                         )
                     }
+                    state.value.readStatuses[key] != ElicitationReadStatus.Unavailable ->
+                        setEntry(
+                            key,
+                            effectiveEntry(key),
+                            readStatus = ElicitationReadStatus.LoadFailed,
+                        )
                 }
-                removedEditor?.clearTextInputs()
             }
         }
     }
@@ -804,10 +778,11 @@ internal constructor(
         closeEditor: Boolean = false,
         readStatus: ElicitationReadStatus? = null,
     ) {
+        val discardInput = entry.isReceipt || readStatus == ElicitationReadStatus.Unavailable
         var removedEditor: ElicitationEditor? = null
         mutable.update { current ->
             val dropEditor =
-                (entry.isReceipt || closeEditor) && current.editor?.request?.receiptKey == key
+                (discardInput || closeEditor) && current.editor?.request?.receiptKey == key
             removedEditor = if (dropEditor) current.editor else null
             current.copy(
                 entries = current.entries + (key to entry),
@@ -815,7 +790,7 @@ internal constructor(
                     if (readStatus != null) current.readStatuses + (key to readStatus)
                     else current.readStatuses,
                 inlineChoices =
-                    if (entry.isReceipt) current.inlineChoices - key else current.inlineChoices,
+                    if (discardInput) current.inlineChoices - key else current.inlineChoices,
                 pendingActions =
                     if (entry == FollowupState.Sending && pendingAction != null) {
                         current.pendingActions + (key to pendingAction)

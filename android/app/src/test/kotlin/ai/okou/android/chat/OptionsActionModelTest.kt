@@ -12,6 +12,8 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonPrimitive
@@ -40,7 +42,7 @@ class OptionsActionModelTest {
     private val answer = part("text", visibleAnswer)
 
     private inner class Env(
-        private val scope: TestScope,
+        val scope: TestScope,
         val api: RecordingChatComposerService,
         val model: OptionsActionModel,
         val history: MutableStateFlow<ConversationUiState>,
@@ -119,6 +121,58 @@ class OptionsActionModelTest {
     }
 
     @Test
+    fun accessLossDiscardsQueuedReadsAndSelectionUntilAuthorizedAgain() = runWithModel {
+        model.activate(request)
+        runCurrent()
+        model.selectOption(request, "warm")
+        val gate = CompletableDeferred<InputObservation>()
+        api.observe = { _, _ -> gate.await() }
+        model.onChatChanges(ChatChanges(resync = true))
+        runCurrent()
+        model.onChatChanges(ChatChanges(resync = true))
+        gate.completeExceptionally(ApiFailure.Http(403, null, null, null))
+        runCurrent()
+        assertEquals(2, api.observations.size)
+        assertTrue(card().isUnavailable)
+
+        api.observe = { _, _ -> throw ApiFailure.Network(IOException("offline")) }
+        model.onChatChanges(ChatChanges(resync = true))
+        scope.advanceUntilIdle()
+        assertTrue(card().isUnavailable)
+        model.selectOption(request, "warm")
+        model.confirm(request)
+        runCurrent()
+        assertTrue(api.writes.isEmpty())
+
+        api.observe = { thread, event -> InputObservation(thread, event, null) }
+        model.onChatChanges(ChatChanges(resync = true))
+        runCurrent()
+        assertFalse(card().controlsDisabled)
+        assertEquals("direct", card().selectedOption.id)
+    }
+
+    @Test
+    fun retryAfterRespectsDuplicateCardsAndStopsWhenLastCardLeaves() = runWithModel {
+        api.observe = { _, _ -> throw ApiFailure.Http(429, null, null, 7) }
+        model.activate(request)
+        model.activate(request)
+        runCurrent()
+        model.deactivate(request)
+        scope.advanceTimeBy(7_000)
+        assertEquals(1, api.observations.size)
+        runCurrent()
+        assertEquals(2, api.observations.size)
+        model.deactivate(request)
+
+        api.observe = { thread, event -> InputObservation(thread, event, null) }
+        model.activate(request)
+        runCurrent()
+        assertFalse(card().controlsDisabled)
+        scope.advanceUntilIdle()
+        assertEquals(3, api.observations.size)
+    }
+
+    @Test
     fun observeInputAlreadySubmittedLocksCardWithFallbackLabel() = runWithModel {
         api.observe = { thread, event ->
             InputObservation(thread, event, disposition = TextDisposition.Completed)
@@ -137,6 +191,13 @@ class OptionsActionModelTest {
         api.observe = { _, _ -> throw ApiFailure.Network(IOException("offline")) }
         model.activate(request)
         runCurrent()
+        repeat(2) { retry ->
+            scope.advanceTimeBy(3_000)
+            assertEquals(retry + 1, api.observations.size)
+            assertEquals(OptionsReadStatus.Loading, card().readStatus)
+            runCurrent()
+        }
+        assertEquals(3, api.observations.size)
         val failed = card()
         assertEquals(OptionsReadStatus.LoadFailed, failed.readStatus)
         assertFalse(failed.controlsDisabled)
@@ -310,7 +371,10 @@ class OptionsActionModelTest {
         assertEquals("warm", card().selectedOption.id)
         assertEquals(1, api.writes.size)
 
+        model.deactivate(request)
         gate.complete(Unit)
+        runCurrent()
+        model.activate(request)
         runCurrent()
         assertEquals(FollowupState.Failed, card().followup)
         assertEquals("warm", card().selectedOption.id)
@@ -367,7 +431,7 @@ class OptionsActionModelTest {
         api.observe = { thread, event ->
             if (failFirstRead) {
                 failFirstRead = false
-                throw ApiFailure.Network(IOException("offline"))
+                throw ApiFailure.IncompatibleResponse()
             }
             resyncGate.await()
             InputObservation(thread, event, disposition = null)

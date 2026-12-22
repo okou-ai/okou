@@ -212,15 +212,39 @@ maintenance never advances the marker.
 
 Publishers can overlap collection while exclusive entry flocks protect each
 mutation. No entry flock survives inventory. Victim operations revalidate
-generation, inode and last-use; cooperative continuations try the collector owner
-again. Count limits and observed free-space targets are independent. Unlocked
+generation, inode and last use. Each cooperative turn tries the collector lock
+again. A turn attempts at most 16 victims with a soft one-second time budget.
+
+The five-second probe and routine maintenance can both detect low free space.
+Within one Runner they share a single background pressure task. Routine
+maintenance offers its completed inventory before releasing the collector
+lock, then waits for the task with no locks held. A probe queued behind the
+scan uses that inventory even if cleanup has already raised free space
+above the low watermark. A sweep that already started keeps its original
+order and high watermark. Between the two watermarks an active sweep keeps
+reclaiming space, while a new probe leaves the cache alone. A sweep ends
+when space recovers, candidates run out, or the task loses authority.
+Each deletion depends on a fresh space observation.
+
+Space recovery skips all count corrections, even when the initial inventory
+exceeds 4,096 Homes. A subsequent routine pass checks the cap against a fresh
+inventory. Count-only collection recounts committed Homes on reacquiring the
+collector lock, even if no backup ran. It yields to active space recovery.
+
+Checkout can revoke a commit while GC still owns the collector lock. Each
+inventory samples the Runner's local count of successful checkout revocations
+before scanning. GC discounts subsequent revocations from count pressure,
+including at the last check before deletion. This takes no additional locks
+or filesystem reads. A scan that already missed a revoked commit can defer
+some count-only cleanup until the next inventory. Separate processes do not
+share the counter. Handoffs never count as recovered disk space. Unlocked
 candidates alone never authorize eviction.
 
 Cheap pressure probes and completed invalid/temp maintenance have independent
 cadences. A probe or cooperative reclaim turn never advances the maintenance
-completion marker. Pressure discovery retains the collector owner; each bounded
-mutation turn reacquires that owner and tries entries, revalidates generation,
-inode and last-use authority, and retains the same eviction order between turns.
+completion marker. After joining a pressure task, routine maintenance must
+reacquire the collector lock and verify cadence and lifecycle before marking
+completion.
 When the inventory exceeds the entry cap, evict least recently used entries
 first. Within the cap, only space pressure can evict an entry. Rank images with
 at least 1 GiB of allocated blocks at twice their idle age, using one clock
@@ -239,11 +263,23 @@ Interrupted maintenance does not advance its completion marker, and teardown
 still joins accepted work.
 
 Shared pressure work retains foreground demand separately from background
-watermarks. An interrupted pressure inventory is discarded; later accepted
-demand restarts complete discovery. Expiring a background request removes only that target; accepted
-foreground demand keeps its own required free-space target and physical owner.
-Explicit manual and publication collection retain their caller authority. These
-are per-Runner lifecycle boundaries; other host collectors remain independent.
+watermarks. With Session backups enabled, the foreground worker runs separately
+from the background sweep. Both workers and routine maintenance take turns
+using the collector within one Runner. They release the turn before local
+Session extraction. Checkout bypasses this turn. The host collector and entry
+locks remain try-only for GC. After physical eviction, the pressure I/O tracker
+owns [bounded publication](session-archive-format.md#7-pressure-eviction)
+through cleanup. GC completion is independent of packing and network progress.
+During normal teardown the reactor shuts down the provider and sends the
+final `stopping` heartbeat. It waits for accepted deliveries and scratch
+cleanup after the sandbox factories stop. Once the API observes `stopping`,
+it rejects initial grants for queued jobs and renewals after uncertain PUTs.
+
+An interrupted pressure inventory is discarded. Later accepted demand restarts
+complete discovery. Expiring a background request removes only that target.
+Accepted foreground demand keeps its own free-space target and physical owner.
+Explicit manual and publication collection retain their caller authority.
+Other host collectors remain independent.
 
 Stopped publishers share four process-local physical IO slots, separate from
 Guest reclamation admission. Accepted attempts retain entry ownership, pinned

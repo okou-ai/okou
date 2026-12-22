@@ -12,6 +12,7 @@ use tracing::{info, warn};
 use crate::duration::duration_ms;
 use crate::error::{LifecycleError, LifecycleResult};
 use crate::storage_fingerprints::StorageFingerprints;
+use guest_contracts::session_source::SessionSource;
 use runner_types::ids::RunId;
 use runner_types::types::{
     HOME_AFFINITY_VERSION, HeldHomeState, HomeCacheCapability, MAX_HELD_HOME_STATES,
@@ -23,7 +24,9 @@ use super::fs::{
     allocated_bytes, has_copy_headroom, remove_home_cache_path_if_exists,
     remove_non_directory_home_cache_entry,
 };
-use super::metadata::{HomeCacheMetadata, HomeCacheScopeClassification, MetadataReader};
+use super::metadata::{
+    HomeCacheBusiness, HomeCacheMetadata, HomeCacheScopeClassification, MetadataReader,
+};
 use super::path_safety::{
     filter_storage_fingerprints_for_home, is_safe_guest_working_dir,
     normalize_safe_guest_working_dir,
@@ -92,7 +95,7 @@ pub struct HomeImagePromotionContext {
     consumed_cache_hit: bool,
     terminal_status: HomeCacheTerminalStatus,
     completed_at: String,
-    storage_fingerprints: StorageFingerprints,
+    pub(super) business: HomeCacheBusiness,
     publication: Arc<tokio::sync::Mutex<publication::PublicationProgress>>,
 }
 
@@ -116,7 +119,7 @@ struct HomeImagePromotionInput<'a> {
     active_image: &'a Path,
     image_size_bytes: u64,
     completed_at: &'a str,
-    storage_fingerprints: &'a StorageFingerprints,
+    business: &'a HomeCacheBusiness,
 }
 
 struct HomeImagePromotionTarget {
@@ -985,7 +988,7 @@ impl HomeImageCache {
                 if source_run_id
                     .is_none_or(|source| metadata.image_generation == source.to_string()) =>
             {
-                let previous = metadata.storage_fingerprints.clone();
+                let previous = metadata.business.storage_fingerprints;
                 let source = self
                     .entry_paths(&cache_key)
                     .image(&metadata.image_generation)
@@ -1695,7 +1698,10 @@ impl HomeImageLease {
             consumed_cache_hit: self.consumed_cache_hit,
             terminal_status,
             completed_at,
-            storage_fingerprints,
+            business: HomeCacheBusiness {
+                storage_fingerprints,
+                session_source: None,
+            },
             publication: Arc::new(tokio::sync::Mutex::new(
                 publication::PublicationProgress::default(),
             )),
@@ -1761,9 +1767,14 @@ impl HomeImagePromotionContext {
         }
     }
 
+    pub(crate) fn record_session_source(&mut self, source: Option<SessionSource>) {
+        self.business.session_source =
+            source.filter(|s| self.cache.session_backup.is_some() && s.is_valid());
+    }
+
     pub(crate) fn clear_storage_after_replacement(&mut self) {
         // No previous storage or artifact mount was copied to the clean Home.
-        self.storage_fingerprints = StorageFingerprints::default();
+        self.business.storage_fingerprints = StorageFingerprints::default();
     }
 
     pub fn publication_generation(&self) -> String {
@@ -1995,7 +2006,7 @@ impl HomeImagePromotionContext {
             consumed_cache_hit,
             terminal_status: _,
             completed_at: _,
-            storage_fingerprints,
+            business,
             publication: _,
         } = self;
         if let Some(entry_lock) = entry_lock.as_mut() {
@@ -2016,7 +2027,7 @@ impl HomeImagePromotionContext {
                 cache_key: Some(cache_key),
                 source_image: None,
                 consumed_cache_hit,
-                previous_storage: Some(storage_fingerprints),
+                previous_storage: Some(business.storage_fingerprints),
                 entry_lock,
                 home_drive_enabled: home_drive_available,
                 result: HomeCacheCheckoutResult::Miss,

@@ -211,26 +211,56 @@ pub(crate) async fn read_bounded_contents(
 ) -> io::Result<Vec<u8>> {
     use tokio::io::AsyncReadExt;
 
-    let read_limit = max_bytes.checked_add(1).ok_or_else(|| {
+    let mut limited = file.take(read_limit(path, max_bytes, context)?);
+    let mut contents = Vec::new();
+    check_read(
+        limited.read_to_end(&mut contents).await,
+        path,
+        max_bytes,
+        context,
+    )?;
+    Ok(contents)
+}
+
+#[cfg(unix)]
+pub(crate) fn read_bounded_contents_blocking(
+    file: File,
+    path: &Path,
+    max_bytes: u64,
+    context: &str,
+) -> io::Result<Vec<u8>> {
+    use std::io::Read;
+    let mut limited = file.take(read_limit(path, max_bytes, context)?);
+    let mut contents = Vec::new();
+    check_read(limited.read_to_end(&mut contents), path, max_bytes, context)?;
+    Ok(contents)
+}
+
+fn read_limit(path: &Path, max_bytes: u64, context: &str) -> io::Result<u64> {
+    max_bytes.checked_add(1).ok_or_else(|| {
         io::Error::other(format!(
             "{context} {} read limit is too large",
             path.display()
         ))
-    })?;
-    let mut limited = file.take(read_limit);
-    let mut contents = Vec::new();
-    limited
-        .read_to_end(&mut contents)
-        .await
-        .map_err(|error| wrap_io(error, format!("read {context} {}", path.display())))?;
-    if contents.len() as u64 > max_bytes {
+    })
+}
+
+fn check_read(
+    result: io::Result<usize>,
+    path: &Path,
+    max_bytes: u64,
+    context: &str,
+) -> io::Result<()> {
+    let bytes =
+        result.map_err(|error| wrap_io(error, format!("read {context} {}", path.display())))?;
+    if bytes as u64 > max_bytes {
         return Err(io::Error::other(format!(
             "{context} {} exceeds {} bytes",
             path.display(),
             max_bytes
         )));
     }
-    Ok(contents)
+    Ok(())
 }
 
 /// Publish a private file through same-directory atomic replacement on Unix.

@@ -4,7 +4,8 @@ import { fileURLToPath } from "node:url";
 import { object, string } from "zod";
 import { iosGatePolicy } from "./ios-policy";
 import { checkIosSubmission } from "./ios-submission";
-import { checkIosConsumption } from "./ios-consumption";
+import { scanIosConsumption } from "./ios-consumption";
+import { reportIosUsage } from "./ios-usage";
 import { checkAndroidConsumption } from "./android-consumption";
 import { androidResponseTransforms } from "../client-transforms/android";
 import { iosResponseTransforms } from "../client-transforms/ios";
@@ -53,6 +54,8 @@ type ParsedOptions = ReadonlyMap<string, readonly string[]>;
 const USAGE = `Usage:
   tsx src/runtime-api-schema/cli.ts build --out runtime-api-schema.json
   tsx src/runtime-api-schema/cli.ts lint-ios-consumption [--root repository-root]
+  tsx src/runtime-api-schema/cli.ts report-ios-usage --root sources-by-commit
+    --current build.json --against submitted/build.json --out report-directory
   tsx src/runtime-api-schema/cli.ts lint-android-consumption [--root repository-root]
   tsx src/runtime-api-schema/cli.ts lint --against online-schema.json
     [--current current-schema.json] [--base-schema base-schema.json]
@@ -81,6 +84,25 @@ export async function runRuntimeApiSchemaCli(
 ): Promise<number> {
   const [command, ...rest] = argv;
   try {
+    if (command === "report-ios-usage") {
+      const options = parseOptions(rest, {
+        root: "single",
+        current: "single",
+        against: "single",
+        out: "single",
+      });
+      const root = single(options, "root");
+      const current = single(options, "current");
+      const against = single(options, "against");
+      const out = single(options, "out");
+      if (!root || !current || !against || !out) {
+        throw new CliUsageError(
+          "Expected --root, --current, --against and --out",
+        );
+      }
+      await reportIosUsage(root, current, against, out);
+      return 0;
+    }
     if (
       command === "lint-ios-consumption" ||
       command === "lint-android-consumption"
@@ -90,9 +112,9 @@ export async function runRuntimeApiSchemaCli(
       const root =
         single(options, "root") ??
         fileURLToPath(new URL("../../../../../", import.meta.url));
-      const findings = await (android
-        ? checkAndroidConsumption(resolve(root))
-        : checkIosConsumption(resolve(root)));
+      const findings = android
+        ? await checkAndroidConsumption(resolve(root))
+        : (await scanIosConsumption(resolve(root))).findings;
       for (const finding of findings) {
         console.error(
           "::error file=" +

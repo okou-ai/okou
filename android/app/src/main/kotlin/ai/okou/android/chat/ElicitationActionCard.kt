@@ -287,22 +287,17 @@ internal fun ElicitationStatus(
     val status =
         when (entry) {
             FollowupState.Sent -> ActionStatusNote(R.string.elicitation_submitted)
-            FollowupState.Rejected ->
-                ActionStatusNote(UiR.string.chat_followup_rejected, error = true)
-            FollowupState.Revoked ->
-                ActionStatusNote(UiR.string.chat_followup_revoked, error = true)
             FollowupState.Sending ->
                 ActionStatusNote(
                     if (savedDecision) UiR.string.composer_sending
                     else UiR.string.okou_action_submitting,
                 )
-            FollowupState.Failed ->
-                ActionStatusNote(
+            else ->
+                followupStatusCopy(
+                    entry,
                     if (savedDecision) UiR.string.chat_connector_followup_failed
                     else R.string.elicitation_write_failed,
-                    error = true,
                 )
-            FollowupState.Idle -> null
         }
     status?.let { ConversationActionNote(it) }
 }
