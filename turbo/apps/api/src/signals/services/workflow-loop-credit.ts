@@ -1,14 +1,11 @@
 import { AUTO_SELECTED_MODEL } from "@okouai/core/auto-run-model";
 import { chatThreads } from "@okouai/db/runtime/chat-thread";
 import { workflowAutomations } from "@okouai/db/runtime/workflow-automation";
-import { creditExpiresRecord } from "@okouai/db/schema/credit-expires-record";
 import { orgMembersCache } from "@okouai/db/schema/org-members-cache";
-import { orgMetadata } from "@okouai/db/schema/org-metadata";
-import { usagePackCreditGrants } from "@okouai/db/schema/usage-pack-credit-grant";
 import { workflowUserAutomationThreads } from "@okouai/db/schema/workflow";
-import { and, eq, exists, or, sql } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { QueryBuilder } from "drizzle-orm/pg-core";
-import { executionCreditQueries } from "./execution-credit-balance.service";
+import { executionHasCreditsSql } from "./execution-credit-balance.service";
 
 /** Reuse the run admission expiry boundaries for the current automation owner. */
 export function workflowLoopHasCredits(at: Date) {
@@ -17,31 +14,7 @@ export function workflowLoopHasCredits(at: Date) {
     orgId: workflowAutomations.orgId,
     userId: workflowAutomations.ownerUserId,
   };
-  const { expired, pack } = executionCreditQueries(owner, at);
-  const expiredTotal = db
-    .select(expired.fields)
-    .from(creditExpiresRecord)
-    .where(expired.where);
-  const memberPack = db
-    .select({ id: usagePackCreditGrants.id })
-    .from(usagePackCreditGrants)
-    .where(pack.where);
-  return exists(
-    db
-      .select({ id: orgMetadata.orgId })
-      .from(orgMetadata)
-      .where(
-        and(
-          eq(orgMetadata.orgId, owner.orgId),
-          or(
-            sql`CASE WHEN ${orgMetadata.credits} > 0
-          THEN ${orgMetadata.credits} > COALESCE((${expiredTotal}), 0)
-          ELSE false END`,
-            exists(memberPack),
-          ),
-        ),
-      ),
-  );
+  return executionHasCreditsSql(db, owner, at);
 }
 
 export function dueLoopCreditCondition(at: Date) {

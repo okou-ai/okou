@@ -349,7 +349,7 @@ const commitWorkflowInput$ = command(
     { set },
     input: PreparedWorkflowInputCommit,
     signal: AbortSignal,
-  ): Promise<WorkflowInputCommit | null> => {
+  ): Promise<WorkflowInputCommit | "credit_skipped" | null> => {
     signal.throwIfAborted();
     const { args, plan, source, replacePendingTicks, model, timing } = input;
     const { automation, chatThreadId } = args;
@@ -400,6 +400,9 @@ const commitWorkflowInput$ = command(
           throw new Error("Workflow queue commit returned no accepted input");
         }
         tickCount = row.tickCount;
+        if (row.eventId === null) {
+          return "credit_skipped" as const;
+        }
         return {
           eventId: row.eventId,
           getStartedTaskEventId: row.getStartedTaskEventId,
@@ -441,7 +444,9 @@ const commitWorkflowInput$ = command(
       }
       throw result.error;
     }
-    return { ...result.value, committedAt: now() };
+    return result.value === "credit_skipped"
+      ? result.value
+      : { ...result.value, committedAt: now() };
   },
 );
 
@@ -609,6 +614,10 @@ export const runWorkflowAutomationNow$ = command(
                 }
                 throw attempt.error;
               }
+              if (attempt.value === "credit_skipped") {
+                admissionOutcome = "credit_skipped";
+                return "credit_skipped" as const;
+              }
               if (attempt.value === null && claimsRecurringSchedule) {
                 admissionOutcome = "superseded";
                 return false;
@@ -653,6 +662,9 @@ export const runWorkflowAutomationNow$ = command(
     );
     signal.throwIfAborted();
 
+    if (enqueued === "credit_skipped") {
+      return { kind: "skipped" };
+    }
     if (enqueued) {
       if (enqueueCommit?.getStartedTaskEventId) {
         waitUntil(

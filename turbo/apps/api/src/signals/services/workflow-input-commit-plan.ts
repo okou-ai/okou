@@ -8,15 +8,18 @@ import { DrizzleQueryError, sql, type SQL } from "drizzle-orm";
 import { QueryBuilder } from "drizzle-orm/pg-core";
 import { number, object, uuid } from "zod";
 import {
+  canonicalChatEventInputQueries,
   canonicalChatEventInsertSql,
   type PreparedChatEventRow,
 } from "./chat-event-append.service";
+import { executionHasCreditsSql } from "./execution-credit-balance.service";
 import {
   pendingWorkflowAutomationInputCondition,
   pendingWorkflowScheduleContextCondition,
   type workflowAutomationQueueEventPlan,
   type WorkflowRecurringScheduleClaim,
 } from "./workflow-automation-enqueue.service";
+import { priorGoogleEventCreditNotice } from "./workflow-automation-queue-revocation.service";
 import type {
   WorkflowAutomationBinding,
   WorkflowSourceAdmissionPlan,
@@ -26,41 +29,22 @@ import { workflowLoopHasCredits } from "./workflow-loop-credit";
 import { consumeRecurringWorkflowScheduleCtes } from "./workflow-schedule-queue.service";
 
 export const workflowInputCommitRowSchema = object({
-  eventId: uuid(),
+  eventId: uuid().nullable(),
   getStartedTaskEventId: uuid().nullable(),
   tickCount: number().int().nonnegative(),
   guard: number().int(),
 });
 
 /** One input plus SQL-discovered revocations share the existing sequence row. */
-function workflowInputCtes(row: PreparedChatEventRow, additionalInput: SQL) {
-  const input = JSON.stringify([
-    { ...row, ordinal: 0, createdAt: row.createdAt.toISOString() },
-  ]);
-  return sql`
-    input AS MATERIALIZED (
-      SELECT * FROM jsonb_to_recordset(${input}::jsonb) AS event(
-        id uuid, "chatThreadId" uuid, "userId" text, "orgId" text, "autonomyBudget" integer, "sourceNodeAccess" boolean,
-        "runId" uuid, "revokesEventId" uuid,
-        "eventType" text, payload jsonb, "modelSelection" jsonb, "failureReason" text,
-        "requiredOfficialWorkflowIds" uuid[], "contextType" text, "contextId" uuid,
-        "runEventSequenceNumber" integer, "runEventId" text,
-        "createdAt" timestamp, ordinal integer
-      )
-      ${additionalInput}
-    ), counts AS MATERIALIZED (
-      SELECT "chatThreadId" AS chat_thread_id, count(*) AS event_count
-      FROM input GROUP BY "chatThreadId"
-    ), reserved AS (
-      INSERT INTO chat_event_sequences (chat_thread_id, last_seq_id)
-      SELECT counts.chat_thread_id, counts.event_count
-      FROM counts
-      ORDER BY counts.chat_thread_id
-      ON CONFLICT (chat_thread_id) DO UPDATE
-        SET last_seq_id = chat_event_sequences.last_seq_id + EXCLUDED.last_seq_id
-      RETURNING chat_thread_id, last_seq_id
-    )
-  `;
+function workflowInputCtes(
+  row: PreparedChatEventRow,
+  additionalInput: SQL,
+  eligibility?: SQL,
+) {
+  const queries = canonicalChatEventInputQueries([row], eligibility);
+  return sql`input AS MATERIALIZED (${queries.input} ${additionalInput}),
+    counts AS MATERIALIZED (${queries.counts}),
+    reserved AS (${queries.reserved})`;
 }
 
 /**
@@ -136,6 +120,15 @@ export function workflowInputCommitSql(args: {
   const { plan, source, currentTime } = args;
   const chatThreadId = plan.context.chatThreadId;
   const accepted = sql`EXISTS (SELECT 1 FROM inserted)`;
+  // Keep the source's receipt and binding checks on a skip, but reserve no
+  // chat sequence and enqueue no work that could run after a later renewal.
+  const notice = isAutoSelectedModel(plan.row.modelSelection?.selectedModel)
+    ? priorGoogleEventCreditNotice(plan.context)
+    : undefined;
+  const eligibility = notice
+    ? sql`CASE WHEN ${executionHasCreditsSql(new QueryBuilder(), args.rewardSource, currentTime)}
+        THEN true ELSE NOT ${notice} END`
+    : undefined;
   const ctes: SQL[] = [];
   if (args.replacePendingTicks) {
     ctes.push(
@@ -152,6 +145,7 @@ export function workflowInputCommitSql(args: {
       args.replacePendingTicks
         ? sql`UNION ALL ${pendingTickInputSql(chatThreadId, plan.row.userId, plan.row.orgId, currentTime)}`
         : sql.empty(),
+      eligibility,
     ),
   );
   ctes.push(
@@ -172,7 +166,9 @@ export function workflowInputCommitSql(args: {
       ${sql.param(context.createdAt, chatAutomationContext.createdAt)}
     FROM inserted ON CONFLICT DO NOTHING RETURNING id
   )`);
-  const guards = [sql`WHEN NOT (${accepted}) THEN '__TX0333_V1_DUPLICATE__'`];
+  const guards = [
+    sql`WHEN EXISTS (SELECT 1 FROM input) AND NOT (${accepted}) THEN '__TX0333_V1_DUPLICATE__'`,
+  ];
   if (args.recurringScheduleClaim) {
     const { binding, claim } = args.recurringScheduleClaim;
     ctes.push(

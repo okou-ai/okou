@@ -6,7 +6,10 @@ import {
 } from "./proactive-run-context.service";
 import { launchFrameworkForProviderType } from "./launch-framework";
 import { publishChatThreadMessageCreated$ } from "./chat-event-publication.service";
-import { revokeDeletedWorkflowAutomationInputs$ } from "./workflow-automation-queue-revocation.service";
+import {
+  priorGoogleEventCreditNotice,
+  revokeDeletedWorkflowAutomationInputs$,
+} from "./workflow-automation-queue-revocation.service";
 import { writeDb$ } from "../external/db";
 import { dispatchCompleteSideEffects$ } from "./agent-run-lifecycle.service";
 import { finalizeClaimedRunUserMessage$ } from "./chat-run-event.service";
@@ -264,7 +267,7 @@ export interface ThreadClaim {
 }
 
 const queueHeadRejectionResultSchema = strictObject({
-  rejected: boolean(),
+  consumedId: uuid().nullable(),
   assistantEventId: uuid().nullable(),
   threadHidden: boolean().nullable(),
 });
@@ -291,15 +294,27 @@ function queueRejectionLeaseCte(lease: ThreadClaim | undefined): SQL {
 
 function queueHeadRejectionSql(args: {
   readonly events: readonly [PreparedChatEventRow, PreparedChatEventRow];
+  readonly skip?: {
+    readonly notice: SQL;
+    readonly revoke: PreparedChatEventRow;
+  };
   readonly threadId: string;
   readonly lease: ThreadClaim | undefined;
 }): SQL {
+  // Reserve only the chosen rows. A repeated notice consumes the waiting
+  // input with a single revoke instead of the rejection and its error card.
+  const input = args.skip
+    ? canonicalChatEventInputCtes(
+        [...args.events, args.skip.revoke],
+        sql`(event."eventType" = 'control.revoke') = (${args.skip.notice})`,
+      )
+    : canonicalChatEventInputCtes(args.events);
   // Keep the event sequence as the first lock. A lost existing lease fails
   // the rejected event's required thread identity, rolling back reservation
   // and lease changes together. The lease UPDATE moves before event writes.
   const rejection = canonicalChatEventInsertSql("any", {
-    eligibility: eq(sql`input.ordinal`, 0),
-    sequenceOffset: sql`input.ordinal + 1`,
+    eligibility: ne(sql`input.ordinal`, 1),
+    sequenceOffset: sql`1`,
     threadIdentity: sql`CASE WHEN EXISTS (SELECT 1 FROM rejection_lease)
       THEN input."chatThreadId" ELSE NULL END`,
   });
@@ -325,11 +340,11 @@ function queueHeadRejectionSql(args: {
       },
     ],
   });
-  return sql`WITH ${canonicalChatEventInputCtes(args.events)},
+  return sql`WITH ${input},
     ${queueRejectionLeaseCte(args.lease)},
     rejected AS (${rejection}), assistant AS (${assistant}),
     ${mutation.sql}
-    SELECT ${exists(sql`(SELECT 1 FROM rejected)`)} AS rejected,
+    SELECT (SELECT id FROM rejected) AS "consumedId",
       (SELECT id FROM assistant) AS "assistantEventId", (SELECT hidden FROM touched) AS "threadHidden"`;
 }
 
@@ -1711,6 +1726,25 @@ export function createThreadClaimRunObjects(
       const rejectedAt = new Date(
         Math.max(nowDate().getTime(), source.createdAt.getTime() + 1),
       );
+      // Funding can expire while several messages wait behind an active Run.
+      const automation =
+        args.errorMarker === "insufficient_credits" &&
+        source.contextType === "automation"
+          ? (await get(automationSource$)).event
+          : undefined;
+      signal.throwIfAborted();
+      const notice = automation && priorGoogleEventCreditNotice(automation);
+      const skip = notice
+        ? {
+            notice,
+            revoke: prepareChatEventReplacement(source, {
+              chatThreadId: source.chatThreadId,
+              eventType: "control.revoke",
+              runId: null,
+              createdAt: rejectedAt,
+            }).row,
+          }
+        : undefined;
       const rejected = prepareChatEventReplacement(source, {
         chatThreadId: source.chatThreadId,
         eventType: "input.rejected",
@@ -1729,6 +1763,7 @@ export function createThreadClaimRunObjects(
       });
       const statement = queueHeadRejectionSql({
         events: [rejected.row, assistant.row],
+        skip,
         threadId: source.chatThreadId,
         lease: args.lease,
       });
@@ -1762,8 +1797,11 @@ export function createThreadClaimRunObjects(
       if (!result || outcome.value.length !== 1) {
         throw new Error("Queued input rejection returned no summary row");
       }
-      if (!result.rejected) {
+      if (result.consumedId === null) {
         return null;
+      }
+      if (result.consumedId === skip?.revoke.id) {
+        return "credit_skipped" as const;
       }
       if (result.assistantEventId === null) {
         throw new Error("Failed to append queued input rejection");
@@ -1811,6 +1849,10 @@ export function createThreadClaimRunObjects(
       );
       signal.throwIfAborted();
       if (committed === null) {
+        return;
+      }
+      if (committed === "credit_skipped") {
+        await set(publishChatQueueHeadConsumed$, head, signal);
         return;
       }
       const { assistantEventId, threadHidden } = committed;

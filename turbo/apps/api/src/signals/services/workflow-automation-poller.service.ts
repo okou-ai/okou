@@ -333,7 +333,10 @@ const launchClaimedDueRow$ = command(
     if (!result) {
       return;
     }
-    if (result.scheduleOccurrence === "superseded") {
+    if (
+      result.kind === "skipped" ||
+      result.scheduleOccurrence === "superseded"
+    ) {
       counters.skipped++;
       return;
     }

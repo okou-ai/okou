@@ -1,6 +1,18 @@
 import { creditExpiresRecord } from "@okouai/db/schema/credit-expires-record";
+import { orgMetadata } from "@okouai/db/schema/org-metadata";
 import { usagePackCreditGrants } from "@okouai/db/schema/usage-pack-credit-grant";
-import { and, eq, gt, lte, sum, type SQLWrapper } from "drizzle-orm";
+import {
+  and,
+  eq,
+  exists,
+  gt,
+  lte,
+  or,
+  sql,
+  sum,
+  type SQLWrapper,
+} from "drizzle-orm";
+import type { QueryBuilder } from "drizzle-orm/pg-core";
 import {
   nullableDriverValueDecoder,
   pgInt8ToSafeIntegerDecoder,
@@ -21,14 +33,13 @@ export function hasSpendableCredits(
   );
 }
 
+interface ExecutionCreditOwner {
+  readonly orgId: string | SQLWrapper;
+  readonly userId: string | SQLWrapper;
+}
+
 /** Pure query definitions; the owning computed executes both reads. */
-export function executionCreditQueries(
-  owner: {
-    readonly orgId: string | SQLWrapper;
-    readonly userId: string | SQLWrapper;
-  },
-  at: Date,
-) {
+export function executionCreditQueries(owner: ExecutionCreditOwner, at: Date) {
   return {
     expired: {
       fields: {
@@ -56,6 +67,39 @@ export function executionCreditQueries(
       ),
     },
   };
+}
+
+/** Match Run admission for both a known event owner and a correlated schedule owner. */
+export function executionHasCreditsSql(
+  db: QueryBuilder,
+  owner: ExecutionCreditOwner,
+  at: Date,
+) {
+  const { expired, pack } = executionCreditQueries(owner, at);
+  const expiredTotal = db
+    .select(expired.fields)
+    .from(creditExpiresRecord)
+    .where(expired.where);
+  const memberPack = db
+    .select({ id: usagePackCreditGrants.id })
+    .from(usagePackCreditGrants)
+    .where(pack.where);
+  return exists(
+    db
+      .select({ id: orgMetadata.orgId })
+      .from(orgMetadata)
+      .where(
+        and(
+          eq(orgMetadata.orgId, owner.orgId),
+          or(
+            sql`CASE WHEN ${orgMetadata.credits} > 0
+          THEN ${orgMetadata.credits} > COALESCE((${expiredTotal}), 0)
+          ELSE false END`,
+            exists(memberPack),
+          ),
+        ),
+      ),
+  );
 }
 
 export function executionCreditBalance(

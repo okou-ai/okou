@@ -30,6 +30,7 @@ import { webhooksGoogleCalendarRoutes } from "../webhooks-google-calendar";
 import { webhooksGoogleWorkspaceEventsRoutes } from "../webhooks-google-workspace-events";
 import { workflowAutomationsRoutes } from "../workflow-automations";
 import { workflowsRoutes } from "../workflows";
+import { createRunsApi } from "./helpers/api-bdd-runs";
 import {
   createWorkflowsBddApi,
   mockGoogleCalendarConnectorOAuth,
@@ -210,6 +211,8 @@ async function setupCalendarAutomation(
   return {
     actor,
     provider,
+    workflowId,
+    chatThreadId: created.body.chatThreadId,
     automationId: created.body.id,
     automations,
     authenticate() {
@@ -252,6 +255,69 @@ async function setupDisabledAfterFailedStop() {
 }
 
 describe("POST /api/webhooks/google-calendar", () => {
+  it("shows one credit notice per Calendar rule sharing the same chat", async () => {
+    const {
+      actor,
+      provider,
+      workflowId,
+      chatThreadId,
+      automations,
+      authenticate,
+    } = await setupCalendarAutomation();
+    await createRunsApi(context).grantProEntitlement(actor, {
+      periodEndUnix: Math.floor(now() / 1000) - 90 * 86_400,
+      stripeTransport: "http",
+    });
+    if (!chatThreadId) {
+      throw new Error("Expected a Calendar automation thread");
+    }
+    const updated = await accept(
+      automations.create({
+        headers: authenticate(),
+        params: { workflowId },
+        body: { kind: "event", eventType: "google-calendar-event-updated" },
+      }),
+      [201],
+    );
+    expect(updated.body.chatThreadId).toBe(chatThreadId);
+    await flushWaitUntilForTest();
+    const workflows = createWorkflowsBddApi(context);
+    const deliver = async (messageNumber: string, change: CalendarEvent) => {
+      provider.incremental = [change];
+      const result = await accept(
+        notify(provider.channel(), { messageNumber }),
+        [200],
+      );
+      await flushWaitUntilForTest();
+      return result.body.dispatched;
+    };
+    const meeting = { id: randomUUID(), etag: '"1"', status: "confirmed" };
+    await expect(deliver("2", meeting)).resolves.toBe(1);
+    await expect(
+      deliver("3", { ...meeting, etag: '"2"', summary: "Renamed" }),
+    ).resolves.toBe(1);
+    authenticate();
+    const notices = await workflows.readThreadEvents(chatThreadId);
+    expect(
+      notices.filter((event) => {
+        return event.eventType === "output.error";
+      }),
+    ).toMatchObject([
+      { error: "insufficient_credits" },
+      { error: "insufficient_credits" },
+    ]);
+    await expect(deliver("4", { ...meeting, id: randomUUID() })).resolves.toBe(
+      0,
+    );
+    await expect(
+      deliver("5", { ...meeting, etag: '"3"', summary: "Moved" }),
+    ).resolves.toBe(0);
+    authenticate();
+    await expect(
+      workflows.readThreadEvents(chatThreadId),
+    ).resolves.toStrictEqual(notices);
+  });
+
   it("webhooks-google-calendar-017 acknowledges updated and cancelled events without dispatching", async () => {
     const existing = {
       id: `event-${randomUUID()}`,
