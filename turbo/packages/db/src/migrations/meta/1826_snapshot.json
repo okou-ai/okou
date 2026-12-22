@@ -1,5 +1,5 @@
 {
-  "id": "acca9ded-ba13-41e8-a167-eadebf31a4d1",
+  "id": "24a62687-619d-4927-9d16-87374f8b7e7f",
   "prevId": "8162339f-130d-4896-8750-deb15ed69f76",
   "version": "7",
   "dialect": "postgresql",
@@ -9353,12 +9353,7 @@
       "compositePrimaryKeys": {},
       "uniqueConstraints": {},
       "policies": {},
-      "checkConstraints": {
-        "computer_use_hosts_host_kind_check": {
-          "name": "computer_use_hosts_host_kind_check",
-          "value": "\"computer_use_hosts\".\"host_kind\" IN ('desktop', 'standalone', 'android')"
-        }
-      },
+      "checkConstraints": {},
       "isRLSEnabled": false
     },
     "public.connector_account_oauth_bindings": {

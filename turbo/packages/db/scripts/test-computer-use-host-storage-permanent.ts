@@ -165,13 +165,6 @@ export async function validatePermanentComputerUseHostStorage(
       .returning();
     assert.ok(android);
     assert.equal(android.hostKind, "android");
-    await assert.rejects(
-      client.query(
-        "UPDATE computer_use_hosts SET host_kind = 'invalid' WHERE id = $1",
-        [android.id],
-      ),
-      { code: "23514", constraint: "computer_use_hosts_host_kind_check" },
-    );
     assert.notEqual(
       replacement.id,
       created.id,
