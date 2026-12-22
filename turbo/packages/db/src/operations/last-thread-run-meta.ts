@@ -58,6 +58,7 @@ export function upsertLastThreadRunMetaSql(args: {
     user_id = EXCLUDED.user_id,
     org_id = EXCLUDED.org_id,
     activity = EXCLUDED.activity,
+    followup = NULL,
     runner_group = EXCLUDED.runner_group,
     runner_profile = EXCLUDED.runner_profile,
     runner_id = EXCLUDED.runner_id,

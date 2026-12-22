@@ -36,7 +36,7 @@ import { array, object, string, uuid, type infer as zInfer } from "zod";
 
 import { now, nowDate } from "../../lib/time";
 import { parseRawRows } from "../../lib/db-raw-rows";
-import { publishMemberSignal } from "../external/realtime";
+import { publishMemberSignal$ } from "../external/realtime";
 import { onRejection } from "../utils";
 import { isLinkApprovalConfigured } from "./link-approval-config.service";
 import {
@@ -63,10 +63,6 @@ import {
   readLinkWallet,
   type LinkSpend,
 } from "./link-wallet-provider.service";
-import {
-  recordWalletConnectionUsage,
-  recordWalletSpendUsage,
-} from "./link-wallet-usage";
 
 import type { LinkWalletReadRequest } from "../external/link-wallet-client";
 import {
@@ -441,7 +437,6 @@ export const startWalletOAuth$ = command(
         JSON.stringify([{ type: "source", actions: [...actions].sort() }]),
       );
     }
-    recordWalletConnectionUsage(owner, authorizationId, "connection_started");
     return { url: url.toString(), expiresAt: expiresAt.toISOString() };
   },
 );
@@ -529,11 +524,13 @@ export const completeWalletOAuth$ = command(
   },
 );
 
-async function publishWalletChanged(owner: WalletOwner): Promise<void> {
-  await publishMemberSignal(owner, "wallet:changed", {
-    orgId: owner.orgId,
-  } satisfies WalletChangedPayload);
-}
+const publishWalletChanged$ = command(
+  async ({ set }, owner: WalletOwner): Promise<void> => {
+    await set(publishMemberSignal$, owner, "wallet:changed", {
+      orgId: owner.orgId,
+    } satisfies WalletChangedPayload);
+  },
+);
 
 /** A received grant must be revoked even after its initiating owner stops. */
 async function revokeWalletToken(refreshToken: string): Promise<void> {
@@ -555,8 +552,7 @@ const failWalletOAuth$ = command(
         ),
       );
     if (failed.rowCount) {
-      recordWalletConnectionUsage(attempt, attempt.id, "connection_failed");
-      await publishWalletChanged(attempt);
+      await set(publishWalletChanged$, attempt);
     }
   },
 );
@@ -608,8 +604,7 @@ const publishWalletOAuth$ = command(
         "Wallet authorization was canceled or expired; connect again",
       );
     }
-    recordWalletConnectionUsage(attempt, attempt.id, "connection_completed");
-    await publishWalletChanged(attempt);
+    await set(publishWalletChanged$, attempt);
     return { status: "success" as const, username: null };
   },
 );
@@ -665,7 +660,7 @@ const refreshWalletConnection$ = command(
               ),
             );
         }
-        return publishWalletChanged(owner);
+        return set(publishWalletChanged$, owner);
       },
     );
     await rejectPaymentScopeForReadOnly(
@@ -804,7 +799,7 @@ const revokeWalletConnection$ = command(
         "Wallet authorization changed during revocation; check status before continuing",
       );
     }
-    await publishWalletChanged(connection);
+    await set(publishWalletChanged$, connection);
   },
 );
 
@@ -833,7 +828,7 @@ export const disconnectWallet$ = command(
       )
       .returning();
     signal.throwIfAborted();
-    await publishWalletChanged(owner);
+    await set(publishWalletChanged$, owner);
     signal.throwIfAborted();
     for (const connection of connections) {
       if (connection.revocationConfirmedAt) {
@@ -851,11 +846,6 @@ export const disconnectWallet$ = command(
         encryptedCredentials: connection.encryptedCredentials,
       });
       signal.throwIfAborted();
-      recordWalletConnectionUsage(
-        owner,
-        connection.authorizationId,
-        "connection_revoked",
-      );
     }
     return { disconnected: true as const };
   },
@@ -975,13 +965,12 @@ const saveProviderSpend$ = command(
         "Spend request not found",
       );
     }
-    recordWalletSpendUsage(saved, "spend_status_observed", remote.status);
     if (
       saved.approvalThreadId &&
       (saved.status !== row.status ||
         saved.actionResolution !== row.actionResolution)
     ) {
-      await publishWalletChanged(saved);
+      await set(publishWalletChanged$, saved);
     }
     return saved;
   },
@@ -1046,9 +1035,6 @@ export const createWalletSpend$ = command(
       })
       .returning();
     signal.throwIfAborted();
-    if (created) {
-      recordWalletSpendUsage(created, "spend_requested", "creating");
-    }
     const [existing] = created
       ? [created]
       : await db
@@ -1258,16 +1244,10 @@ export const getWalletSpendCredentials$ = command(
         "Wallet authorization changed while retrieving credentials; check wallet status before continuing",
       );
     }
-    const credentials = walletSpendCredentialsSchema.parse({
+    return walletSpendCredentialsSchema.parse({
       spend: { ...publicSpend(saved, result.spend), autoContinue: false },
       card: result.card,
     });
-    recordWalletSpendUsage(
-      saved,
-      "credentials_retrieved",
-      credentials.spend.status,
-    );
-    return credentials;
   },
 );
 

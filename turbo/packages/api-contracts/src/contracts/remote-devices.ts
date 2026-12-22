@@ -67,6 +67,8 @@ const connection = object({
   supportsRemoteDesktop: boolean().optional(),
   id: uuid(),
   kind: remoteDeviceConnectionKindSchema,
+  /** V3 host identity, independent of the connection category used for routing. */
+  hostKind: zEnum(["desktop", "standalone", "android"]).optional(),
   displayName: string(),
   lastSeenAt: iso.datetime().nullable(),
   sshDependencyIds: array(uuid()),

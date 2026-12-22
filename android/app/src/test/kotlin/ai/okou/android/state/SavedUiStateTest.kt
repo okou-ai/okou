@@ -2,17 +2,11 @@ package ai.okou.android.state
 
 import ai.okou.android.OkouTheme
 import ai.okou.android.TestOkouApplication
-import ai.okou.android.artifacts.ArtifactDocumentChatOrigin
-import ai.okou.android.artifacts.ArtifactFilter
 import ai.okou.android.artifacts.ArtifactKind
-import ai.okou.android.artifacts.ExternalImagePreviewPrefix
-import ai.okou.android.artifacts.MAX_SAVED_ARTIFACT_LINK_CHARS
 import ai.okou.android.chat.ChatListSource
 import ai.okou.android.chat.ChatListUiState
 import ai.okou.android.chat.ChatReadPhase
 import ai.okou.android.chat.ConfirmedChat
-import ai.okou.android.chat.ConversationAnchor
-import ai.okou.android.chat.ConversationLinkSource
 import ai.okou.android.chat.SearchArtifactHit
 import ai.okou.android.chat.SearchMessageHit
 import ai.okou.android.chat.SearchRead
@@ -40,17 +34,13 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.platform.InterceptPlatformTextInput
 import androidx.compose.ui.platform.PlatformTextInputInterceptor
 import androidx.compose.ui.platform.testTag
@@ -67,7 +57,6 @@ import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.junit4.ComposeContentTestRule
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -86,13 +75,7 @@ import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.TestTimeSource
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.awaitCancellation
-import okio.ByteString.Companion.decodeHex
-import okio.ByteString.Companion.encodeUtf8
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotSame
-import org.junit.Assert.assertNull
-import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -753,361 +736,7 @@ class SavedUiStateTest {
     }
 }
 
-@RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35], application = TestOkouApplication::class)
-class HubArtifactNavigationTest {
-    @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
-
-    private fun idle(block: () -> Unit) = compose.runOnIdle(block)
-
-    @Test
-    fun workflowDraftDetourRestoresAndPromotesTheCorrectDirectory() {
-        val restoration = StateRestorationTester(compose)
-        lateinit var navigation: HubArtifactNavigation
-        restoration.setContent {
-            val state = rememberHubArtifactNavigation { null }
-            SideEffect { navigation = state }
-        }
-        idle {
-            val original = navigation.active
-            original.page.filter = ArtifactFilter.Images
-            original.page.selectedId = "image"
-            navigation.suspendForWorkflowDraft("image")
-            assertNotSame(original.previews, navigation.active.previews)
-            navigation.active.page.filter = ArtifactFilter.Files
-            navigation.active.page.selectedId = "file"
-        }
-        restoration.emulateSavedInstanceStateRestore()
-        idle {
-            assertTrue(navigation.finishWorkflowDraft(currentId = "file", restore = true))
-            assertEquals("image", navigation.active.page.selectedId)
-            navigation.suspendForWorkflowDraft("image")
-            val current = navigation.active
-            current.page.filter = ArtifactFilter.Files
-            current.page.selectedId = "file"
-            assertTrue(navigation.finishWorkflowDraft(currentId = "file", restore = false))
-            assertSame(current, navigation.active)
-            assertEquals(ArtifactFilter.Files, current.page.filter)
-            navigation.suspendForWorkflowDraft("file")
-            assertEquals(null, navigation.active.page.selectedId)
-            assertTrue(navigation.finishWorkflowDraft(currentId = null, restore = true))
-            assertSame(current, navigation.active)
-        }
-    }
-
-    @Test
-    fun retainsPreviewTracksActiveAndSuspendedDetourVisits() {
-        lateinit var navigation: HubArtifactNavigation
-        compose.setContent {
-            val state = rememberHubArtifactNavigation { null }
-            SideEffect { navigation = state }
-        }
-        idle {
-            val original = navigation.active
-            original.page.selectedId = "catalog-art"
-            assertTrue(navigation.retainsPreview(original, "catalog-art", null))
-            assertFalse(navigation.retainsPreview(original, "catalog-art", "search-art"))
-            assertTrue(navigation.retainsPreview(original, "search-art", "search-art"))
-
-            navigation.suspendForWorkflowDraft("catalog-art")
-            val workflowVisit = navigation.active
-            workflowVisit.page.selectedId = "detour-art"
-            assertTrue(navigation.retainsPreview(original, "catalog-art", null))
-            assertFalse(navigation.retainsPreview(original, "search-art", null))
-            assertTrue(navigation.retainsPreview(workflowVisit, "detour-art", null))
-
-            val _ = navigation.finishWorkflowDraft(currentId = "detour-art", restore = true)
-            assertTrue(navigation.retainsPreview(original, "catalog-art", null))
-            assertFalse(navigation.retainsPreview(workflowVisit, "detour-art", null))
-        }
-    }
-
-    @Test
-    fun hubPreviewStateDefersEvictionWhileMountedAndEvictsOnUnretainedDetach() {
-        var mounted by mutableStateOf(true)
-        var retained by mutableStateOf(true)
-        lateinit var navigation: HubArtifactNavigation
-        compose.setContent {
-            val state = rememberHubArtifactNavigation { null }
-            SideEffect { navigation = state }
-            if (mounted) {
-                state.active.previews.Content("art-1", retain = { retained }) {
-                    var count by rememberSaveable { mutableIntStateOf(0) }
-                    Button(onClick = { count++ }) { Text("Preview $count") }
-                }
-            }
-        }
-        compose.onNodeWithText("Preview 0").performClick()
-        compose.onNodeWithText("Preview 1").assertIsDisplayed()
-
-        // Removing state while mounted must not orphan the live provider if the visit stays open.
-        idle { navigation.active.previews.removeState("art-1") }
-        idle { mounted = false }
-        idle { mounted = true }
-        compose.onNodeWithText("Preview 1").assertIsDisplayed()
-
-        // Detaching once unretained evicts saved state for future visits.
-        idle {
-            retained = false
-            mounted = false
-        }
-        idle {
-            retained = true
-            mounted = true
-        }
-        compose.onNodeWithText("Preview 0").assertIsDisplayed()
-    }
-
-    @Test
-    fun documentChatOriginRoundTripsThroughSavedStateAndFiltersInvalidValues() {
-        val revision = "0123456789abcdef".decodeHex()
-        val hubOrigin =
-            ArtifactDocumentChatOrigin(
-                artifactId = "art-hub",
-                revision = revision,
-                openingFocus = "link:peer-chat",
-            )
-        val linkOrigin =
-            ArtifactDocumentChatOrigin(
-                artifactId = "art-inline",
-                revision = "rev-1".encodeUtf8(),
-                openingFocus = "link:inline-chat",
-            )
-        val expectedNav =
-            WorkspaceNavigation(
-                target = WorkspaceTarget.Chat("chat-1"),
-                artifacts =
-                    ArtifactsDestination(
-                        sourceId = "chat-1",
-                        searchResultId = "art-hub",
-                        documentOrigin = hubOrigin,
-                    ),
-            )
-        val validReturn =
-            ConversationLinkReturn(
-                navigation =
-                    WorkspaceNavigation(
-                        WorkspaceTarget.Chat("chat-a"),
-                        chatArtifactLink = "art-inline",
-                    ),
-                threadId = "chat-a",
-                source = ConversationLinkSource("key-1", ConversationAnchor("event-1", 12f)),
-                fromPreview = true,
-                documentOrigin = linkOrigin,
-            )
-        val filteredInMemoryReturn =
-            ConversationLinkReturn(
-                navigation = WorkspaceNavigation(WorkspaceTarget.Chat("chat-b")),
-                threadId = "chat-b",
-                source = ConversationLinkSource("key-2", null),
-                fromPreview = true,
-                documentOrigin =
-                    ArtifactDocumentChatOrigin(
-                        artifactId = "${ExternalImagePreviewPrefix}temp-1",
-                        revision = revision,
-                        openingFocus = "link:ignored",
-                    ),
-            )
-        val filteredOversizedFieldsReturn =
-            ConversationLinkReturn(
-                navigation = WorkspaceNavigation(WorkspaceTarget.Chat("chat-c")),
-                threadId = "chat-c",
-                source = ConversationLinkSource("key-3", null),
-                fromPreview = true,
-                documentOrigin =
-                    ArtifactDocumentChatOrigin(
-                        artifactId = "art-keep",
-                        revision = "x".repeat(80).encodeUtf8(),
-                        openingFocus = "f".repeat(MAX_SAVED_ARTIFACT_LINK_CHARS + 1),
-                    ),
-            )
-        val (observedNav, observedReturns) =
-            compose.restoreState(
-                WorkspaceNavigation() to emptyList<ConversationLinkReturn>(),
-                "Save document origins",
-                beforeRestore = { idle { verifySavedState(compose.activity) } },
-            ) {
-                var navigation by rememberWorkspaceNavigation()
-                var returns by rememberConversationLinkReturns()
-                (navigation to returns) to
-                    {
-                        navigation = expectedNav
-                        returns =
-                            listOf(
-                                validReturn,
-                                filteredInMemoryReturn,
-                                filteredOversizedFieldsReturn,
-                            )
-                    }
-            }
-        assertEquals(expectedNav, observedNav)
-        assertEquals(3, observedReturns.size)
-        assertEquals(validReturn, observedReturns[0])
-        assertNull(observedReturns[1].documentOrigin)
-        assertEquals(
-            ArtifactDocumentChatOrigin(
-                artifactId = "art-keep",
-                revision = null,
-                openingFocus = null,
-            ),
-            observedReturns[2].documentOrigin,
-        )
-    }
-
-    @Test
-    fun oversizedSearchKeysLinkReturnSourcesAndWorkflowTriggersAreDroppedOnSave() {
-        val oversizedSearchKey = "s".repeat(MAX_SAVED_SEARCH_QUERY_CHARS + 1)
-        val oversizedLinkKey = "k".repeat(MAX_SAVED_ARTIFACT_LINK_CHARS + 1)
-        val restoration = StateRestorationTester(compose)
-        lateinit var searchHost: ChatSearchHost
-        var observedRoute = WorkflowsRoute()
-        var observedReturns = emptyList<ConversationLinkReturn>()
-        restoration.setContent {
-            val host = rememberChatSearchHost()
-            var route by rememberWorkflowsRoute()
-            var returns by rememberConversationLinkReturns()
-            SideEffect {
-                searchHost = host
-                observedRoute = route
-                observedReturns = returns
-            }
-            Column {
-                LazyColumn(state = host.visit.position, modifier = Modifier.height(80.dp)) {
-                    item(key = oversizedSearchKey) { Text("Oversized hit") }
-                }
-                Button(
-                    onClick = {
-                        host.visit.restoreQuery("ok")
-                        host.visit.returnToResult(oversizedSearchKey, InputMode.Keyboard)
-                        route =
-                            WorkflowsRoute(
-                                mode = WorkflowsMode.Chat,
-                                id = "wf-1",
-                                triggerSource =
-                                    ConversationLinkSource(
-                                        oversizedLinkKey,
-                                        ConversationAnchor("event-1", 8f),
-                                    ),
-                            )
-                        returns =
-                            listOf(
-                                ConversationLinkReturn(
-                                    navigation = WorkspaceNavigation(WorkspaceTarget.Chat("c-1")),
-                                    threadId = "c-1",
-                                    source =
-                                        ConversationLinkSource(
-                                            oversizedLinkKey,
-                                            ConversationAnchor("event-2", 4f),
-                                        ),
-                                ),
-                            )
-                    },
-                ) {
-                    Text("Save oversized keys")
-                }
-            }
-        }
-        compose.onNodeWithText("Save oversized keys").performClick()
-        idle { verifySavedState(compose.activity) }
-        restoration.emulateSavedInstanceStateRestore()
-        idle {
-            assertEquals("ok", searchHost.visit.keyword)
-            assertNull(searchHost.visit.pendingAnchor)
-            assertNull(searchHost.visit.returnFocus.pending)
-            assertEquals("wf-1", observedRoute.id)
-            assertNull(observedRoute.triggerSource)
-            assertEquals(1, observedReturns.size)
-            assertEquals("", observedReturns.single().source.key)
-            assertEquals(ConversationAnchor("event-2", 4f), observedReturns.single().source.anchor)
-        }
-    }
-
-    @Test
-    fun handOffComposerTracksTargetThreadInRecentPagesForEviction() {
-        val restoration = StateRestorationTester(compose)
-        lateinit var uiState: ConversationUiState
-        restoration.setContent {
-            val state = rememberConversationUiState()
-            SideEffect { uiState = state }
-        }
-        idle {
-            uiState.handOffComposer(source = "new:", threadId = "thread-0")
-            assertEquals("composer:new:", uiState.composerKey("thread-0"))
-            assertEquals("composer:after-send:thread-0", uiState.composerKey("new:"))
-            for (index in 1..SavedStatePolicy.CONVERSATION_STATES) {
-                uiState.open("other-$index")
-            }
-        }
-        restoration.emulateSavedInstanceStateRestore()
-        idle {
-            assertEquals("composer:thread-0", uiState.composerKey("thread-0"))
-            assertEquals("composer:new:", uiState.composerKey("new:"))
-        }
-    }
-
-    @Test
-    fun workflowDraftDetourDropsInMemoryOnlyArtifactLinksOnSave() {
-        val restoration = StateRestorationTester(compose)
-        lateinit var navigation: HubArtifactNavigation
-        restoration.setContent {
-            val state = rememberHubArtifactNavigation { null }
-            SideEffect { navigation = state }
-        }
-        idle {
-            navigation.active.page.selectedId = "https://pv-capability-slug.okou.app/"
-            navigation.suspendForWorkflowDraft("https://pv-capability-slug.okou.app/")
-            verifySavedState(compose.activity)
-        }
-        restoration.emulateSavedInstanceStateRestore()
-        idle {
-            assertFalse(navigation.finishWorkflowDraft(currentId = null, restore = true))
-            assertNull(navigation.active.page.selectedId)
-        }
-    }
-
-    @Test
-    fun localFileSaveTargetRoundTripsBoundedKeyAndDropsOversizedKeyOnSave() {
-        val restoration = StateRestorationTester(compose)
-        lateinit var target: MutableState<String?>
-        restoration.setContent {
-            val state = rememberLocalFileSaveTarget()
-            SideEffect { target = state }
-        }
-        idle {
-            target.value = "0:docs/report.pdf"
-            verifySavedState(compose.activity)
-        }
-        restoration.emulateSavedInstanceStateRestore()
-        idle {
-            assertEquals("0:docs/report.pdf", target.value)
-            target.value = "0:${"a".repeat(MAX_SAVED_ARTIFACT_LINK_CHARS)}"
-            verifySavedState(compose.activity)
-        }
-        restoration.emulateSavedInstanceStateRestore()
-        idle { assertNull(target.value) }
-    }
-}
-
-private fun <T> ComposeContentTestRule.restoreState(
-    initial: T,
-    actionLabel: String,
-    beforeRestore: () -> Unit,
-    rememberState: @Composable () -> Pair<T, () -> Unit>,
-): T {
-    val restoration = StateRestorationTester(this)
-    var observed = initial
-    restoration.setContent {
-        val (current, mutate) = rememberState()
-        SideEffect { observed = current }
-        Button(onClick = mutate) { Text(actionLabel) }
-    }
-    onNodeWithText(actionLabel).performClick()
-    beforeRestore()
-    restoration.emulateSavedInstanceStateRestore()
-    return runOnIdle { observed }
-}
-
-private fun verifySavedState(activity: ComponentActivity) {
+internal fun verifySavedState(activity: ComponentActivity) {
     val saved = Bundle()
     val previousState = activity.lifecycle.currentState
     try {

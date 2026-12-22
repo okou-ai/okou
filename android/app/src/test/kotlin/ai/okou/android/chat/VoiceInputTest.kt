@@ -63,16 +63,6 @@ internal abstract class VoiceInputTestFixture : ChatComposerModelTestFixture() {
         action: VoiceAction = VoiceAction.Text,
     ): suspend (VoiceCapture) -> VoiceResult = { VoiceResult(wave, action) }
 
-    protected fun TestScope.openIdle(
-        create: (Boolean, WorkspaceIdentity) -> ChatComposerModel,
-        target: ComposerTarget = existing,
-        replace: Boolean = false,
-    ) =
-        create(replace, identity).also {
-            it.open(target)
-            advanceUntilIdle()
-        }
-
     protected fun TestScope.openAndRun(model: ChatComposerModel, target: ComposerTarget) {
         model.open(target)
         runCurrent()
@@ -369,6 +359,7 @@ internal class VoiceInputTest : VoiceInputTestFixture() {
             )
         assertEquals(HistoryBlockKind.Voice, blocks.single().kind)
         assertTrue(isStrictUuid(blocks.single().voiceClipIds.single()))
+        assertEquals(1, model.sentVoiceSeconds(blocks.single().voiceClipIds.single()))
     }
 
     @Test

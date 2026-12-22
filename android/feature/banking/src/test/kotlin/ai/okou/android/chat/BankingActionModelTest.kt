@@ -3,6 +3,9 @@ package ai.okou.android.chat
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.chat.BankingWrite.*
 import ai.okou.android.chat.FollowupState.*
+import ai.okou.android.jsonResponse
+import ai.okou.android.requireRequest
+import ai.okou.android.withMockApiTransport
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.seconds
@@ -10,6 +13,12 @@ import kotlin.time.Instant
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.test.*
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import okhttp3.mockwebserver.MockResponse
+import okhttp3.mockwebserver.MockWebServer
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -686,5 +695,123 @@ class BankingActionModelTest {
                 assertFalse(st().writeFailed)
                 clearOwner()
             }
+        }
+
+    @Test
+    fun serviceStatusAndConnectDecodePayloadsAndVerifyHeaders() = runTest {
+        val snapshot =
+            bankingStatusFixture(connected = true, granted = true, repair = true, pending = true)
+        withBankingService(
+            jsonResponse(snapshot.toWireJson()),
+            jsonResponse(
+                """{"sessionId":"$BANK_SESSION","url":"https://connect.finicity.com/one"}""",
+            ),
+            jsonResponse(
+                """{"sessionId":"$BANK_SESSION","url":"https://connect.finicity.com/two"}""",
+            ),
+        ) { server, service ->
+            assertEquals(snapshot, service.status())
+            server.assertAuthorizedRequest("GET", "/api/banking/access-requests/current")
+
+            assertEquals(
+                BankingConnectSessionResult(BANK_SESSION, "https://connect.finicity.com/one"),
+                service.connect(BankingConnectMode.CONNECT),
+            )
+            val connectReq =
+                server.assertAuthorizedRequest("POST", "/api/banking/workspace/connect-sessions")
+            val connectBody = Json.parseToJsonElement(connectReq.body.readUtf8()).jsonObject
+            assertEquals(setOf("mode"), connectBody.keys)
+            assertEquals("connect", connectBody.getValue("mode").jsonPrimitive.content)
+
+            assertEquals(
+                BankingConnectSessionResult(BANK_SESSION, "https://connect.finicity.com/two"),
+                service.connect(BankingConnectMode.FIX, institutionLoginId = "login-7"),
+            )
+            val fixReq =
+                server.assertAuthorizedRequest("POST", "/api/banking/workspace/connect-sessions")
+            val fixBody = Json.parseToJsonElement(fixReq.body.readUtf8()).jsonObject
+            assertEquals("fix", fixBody.getValue("mode").jsonPrimitive.content)
+            assertEquals("login-7", fixBody.getValue("institutionLoginId").jsonPrimitive.content)
+        }
+    }
+
+    @Test
+    fun serviceSaveReverifiesBeforePostingAndRevokeSkipsReverification() = runTest {
+        var declinedCalls = 0
+        withBankingService(
+            reverify = {
+                declinedCalls++
+                throw IllegalArgumentException("cancelled")
+            },
+        ) { server, service ->
+            val result = runCatching {
+                service.save(listOf(BANK_ACCOUNT), BankingGrantDuration.VALUE_7D, BANK_REASON)
+            }
+            assertEquals("cancelled", result.exceptionOrNull()?.message)
+            assertEquals(1, declinedCalls)
+            assertEquals(0, server.requestCount)
+        }
+
+        val cases =
+            listOf(
+                BankingGrantDuration.VALUE_1H to "1h",
+                BankingGrantDuration.VALUE_24H to "24h",
+                BankingGrantDuration.VALUE_7D to "7d",
+                BankingGrantDuration.VALUE_30D to "30d",
+            )
+        val granted = bankingStatusFixture(granted = true)
+        val revoked =
+            granted.copy(grant = granted.grant!!.copy(status = BankingGrantStatus.REVOKED))
+        var reverifyCalls = 0
+        withBankingService(
+            *(Array(cases.size) { jsonResponse(granted.toWireJson()) } +
+                jsonResponse(revoked.toWireJson())),
+            reverify = { reverifyCalls++ },
+        ) { server, service ->
+            for ((index, pair) in cases.withIndex()) {
+                val (duration, wire) = pair
+                assertEquals(index, server.requestCount)
+                val result = service.save(listOf(BANK_ACCOUNT), duration, BANK_REASON)
+                assertEquals(granted, result)
+                assertEquals(index + 1, reverifyCalls)
+                val recorded =
+                    server.assertAuthorizedRequest("POST", "/api/banking/workspace/grant")
+                val body = Json.parseToJsonElement(recorded.body.readUtf8()).jsonObject
+                assertEquals(
+                    listOf(BANK_ACCOUNT),
+                    body.getValue("accountIds").jsonArray.map { it.jsonPrimitive.content },
+                )
+                assertEquals(wire, body.getValue("duration").jsonPrimitive.content)
+                assertEquals(BANK_REASON, body.getValue("purpose").jsonPrimitive.content)
+            }
+
+            val revokeResult = service.revoke()
+            assertEquals(revoked, revokeResult)
+            assertEquals(cases.size, reverifyCalls)
+            val revokeReq =
+                server.assertAuthorizedRequest("POST", "/api/banking/workspace/grant/revoke")
+            assertEquals("{}", revokeReq.body.readUtf8())
+            assertFalse(revokeResult.grant?.status == BankingGrantStatus.ACTIVE)
+            assertTrue(revokeResult.grant?.status == BankingGrantStatus.REVOKED)
+            assertNull(revokeResult.session)
+        }
+    }
+
+    private suspend fun withBankingService(
+        vararg responses: MockResponse,
+        reverify: suspend () -> Unit = {},
+        block: suspend (MockWebServer, CanonicalBankingActionService) -> Unit,
+    ) {
+        withMockApiTransport(tokens = { "test-token" }, version = "0.1.0") { server, transport ->
+            responses.forEach(server::enqueue)
+            block(server, CanonicalBankingActionService(transport, reverify))
+        }
+    }
+
+    private fun MockWebServer.assertAuthorizedRequest(method: String, path: String) =
+        requireRequest().also { recorded ->
+            assertEquals(method, recorded.method)
+            assertEquals(path, recorded.path)
+            assertEquals("Bearer test-token", recorded.getHeader("Authorization"))
         }
 }

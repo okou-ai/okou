@@ -1,16 +1,25 @@
 package ai.okou.android.chat
 
+import ai.okou.android.ComposeRuleFixture
 import ai.okou.android.OkouColorPalette
 import ai.okou.android.OkouTheme
+import ai.okou.android.TestMotionDurationScale
 import ai.okou.android.TestOkouApplication
+import ai.okou.android.advance
+import ai.okou.android.advanceFrame
 import ai.okou.android.artifacts.ArtifactKind
 import ai.okou.android.artifacts.ArtifactPreviewVisit
 import ai.okou.android.connectors.ConnectorEntry
 import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.desc
+import ai.okou.android.remotedevices.RemoteDeviceItem
 import ai.okou.android.resolvePalette
 import ai.okou.android.runWithManualClock
 import ai.okou.android.state.ChatSearchState
 import ai.okou.android.state.SearchResultAnchor
+import ai.okou.android.tag
+import ai.okou.android.testConfirmedChat
+import ai.okou.android.text
 import ai.okou.android.textLayoutResult
 import ai.okou.android.withKeyboardInput
 import ai.okou.android.withTestFontScale
@@ -26,7 +35,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.input.InputMode
@@ -54,9 +62,6 @@ import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
-import androidx.compose.ui.test.onNodeWithContentDescription
-import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
@@ -85,32 +90,20 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
-internal abstract class WorkspaceSearchScreenTestFixture {
+internal abstract class WorkspaceSearchScreenTestFixture : ComposeRuleFixture {
     protected val animationScale = mutableFloatStateOf(1f)
-    private val motion =
-        object : MotionDurationScale {
-            override val scaleFactor: Float
-                get() = animationScale.floatValue
-        }
-    @get:Rule val compose = createAndroidComposeRule<ComponentActivity>(ComposeUiTestConfig(motion))
-
-    protected fun tag(name: String) = compose.onNodeWithTag(name)
+    @get:Rule
+    override val compose =
+        createAndroidComposeRule<ComponentActivity>(
+            ComposeUiTestConfig(TestMotionDurationScale(animationScale)),
+        )
 
     protected fun typeTab(type: String) = tag("search_type_$type")
-
-    protected fun text(value: String, useUnmergedTree: Boolean = false) =
-        compose.onNodeWithText(value, useUnmergedTree = useUnmergedTree)
-
-    protected fun desc(value: String) = compose.onNodeWithContentDescription(value)
 
     protected fun SemanticsNodeInteraction.bounds() = getUnclippedBoundsInRoot()
 
     protected fun SemanticsNodeInteraction.requestFocus() =
         performSemanticsAction(SemanticsActions.RequestFocus)
-
-    protected fun advance(millis: Long) = compose.mainClock.advanceTimeBy(millis)
-
-    protected fun advanceFrame() = compose.mainClock.advanceTimeByFrame()
 
     protected fun updateFrame(notify: Boolean = false, block: () -> Unit) {
         compose.runOnIdle {
@@ -151,17 +144,7 @@ internal abstract class WorkspaceSearchScreenTestFixture {
         id: String = "chat",
         title: String = "Launch plan",
         date: String = "2026-11-30T00:00:00Z",
-    ) =
-        ConfirmedChat(
-            id = id,
-            title = title,
-            sortAt = date,
-            createdAt = date,
-            updatedAt = date,
-            pinnedAt = null,
-            archived = false,
-            renamedAt = null,
-        )
+    ) = testConfirmedChat(id = id, title = title, sortAt = date)
 
     protected fun setSearchContent(
         search: ChatSearchState,
@@ -172,10 +155,12 @@ internal abstract class WorkspaceSearchScreenTestFixture {
         remote: () -> WorkspaceSearchResults? = { null },
         workflowResults: () -> SearchRead<SearchWorkflowHit>? = { null },
         connectorResults: SearchRead<SearchConnectorHit>? = null,
+        computerResults: SearchRead<SearchComputerHit>? = null,
         restoreResultFocus: () -> Boolean = { true },
         onOpenWorkflow: ((SearchWorkflowHit) -> Unit)? = null,
         onOpenArtifact: ((String, ArtifactPreviewVisit?) -> Unit)? = null,
         onOpenConnector: ((SearchConnectorHit) -> Unit)? = null,
+        onOpenComputer: ((SearchComputerHit) -> Unit)? = null,
         visible: () -> Boolean = { true },
         width: () -> Dp? = { null },
         height: () -> Dp? = { null },
@@ -199,10 +184,12 @@ internal abstract class WorkspaceSearchScreenTestFixture {
                                 remote = remote(),
                                 workflowResults = workflowResults(),
                                 connectorResults = connectorResults,
+                                computerResults = computerResults,
                                 restoreResultFocus = restoreResultFocus(),
                                 onOpenWorkflow = onOpenWorkflow,
                                 onOpenArtifact = onOpenArtifact,
                                 onOpenConnector = onOpenConnector,
+                                onOpenComputer = onOpenComputer,
                             )
                         }
                         val w = width()
@@ -748,6 +735,31 @@ internal class WorkspaceSearchPresentationTest : WorkspaceSearchScreenTestFixtur
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "en-rUS-w400dp-h800dp", application = TestOkouApplication::class)
 internal class WorkspaceSearchScreenTest : WorkspaceSearchScreenTestFixture() {
+
+    @Test
+    fun topMatchesDistinguishAndroidPhonesFromComputers() {
+        val phone =
+            SearchComputerHit(
+                RemoteDeviceItem(
+                    "phone",
+                    "Work Pixel",
+                    accessAllowed = false,
+                    isAndroidHost = true,
+                ),
+            )
+        val computer = SearchComputerHit(RemoteDeviceItem("mac", "Work Mac", accessAllowed = false))
+        var opened: SearchComputerHit? = null
+        setSearchContent(
+            ChatSearchState("Work"),
+            remote = { remoteResults("Work", messages = ready()) },
+            computerResults = readyOf(phone, computer),
+            onOpenComputer = { opened = it },
+        )
+
+        text("Work Mac").assertIsDisplayed().assertTextContains("Computer")
+        text("Work Pixel").assertIsDisplayed().assertTextContains("Android").performClick()
+        assertEquals(phone, opened)
+    }
 
     @Test
     fun allScopeShowsConnectorsAndUpdatesPlaceholderPerTab() {

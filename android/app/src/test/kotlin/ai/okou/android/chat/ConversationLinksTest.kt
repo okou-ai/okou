@@ -21,6 +21,28 @@ class ConversationLinksTest {
     private val actionContext =
         ConversationActionContext(threadId, orgId = "org_1", userId = "user_1")
 
+    private fun bareLinks(source: String): List<BareConversationLink> = buildList {
+        parseConversationMarkdownWithLinks(source)
+            .accept(
+                object : AbstractVisitor() {
+                    override fun visit(customNode: CustomNode) {
+                        if (customNode is BareConversationLink) add(customNode)
+                        visitChildren(customNode)
+                    }
+                },
+            )
+    }
+
+    private fun remoteBatchUrl(items: String, thread: String = threadId) =
+        "https://app.okou.ai/remote/permissions/batch"
+            .toHttpUrl()
+            .newBuilder()
+            .addQueryParameter("threadId", thread)
+            .addQueryParameter("actionId", actionId)
+            .addQueryParameter("callbackPrompt", "Resume")
+            .addQueryParameter("items", items)
+            .build()
+
     @Test
     fun canonicalConversationUrlsKeepTheirReadingTarget() {
         assertEquals(
@@ -130,6 +152,7 @@ class ConversationLinksTest {
                     path,
                     "https://app.okou.ai$path$callback",
                     "https://pr-42-app.vm7.ai$path/$callback",
+                    "$path?threadId=$otherThreadId&callbackPrompt=Resume",
                     "$path?callbackPrompt=Continue",
                 )) {
                 assertEquals(
@@ -320,17 +343,6 @@ class ConversationLinksTest {
     @Test
     fun streamingPartialBankingLinksWaitForATerminatingBoundary() {
         val url = bankingBlock.originalUrl
-        fun bareLinks(source: String): List<BareConversationLink> = buildList {
-            parseConversationMarkdownWithLinks(source)
-                .accept(
-                    object : AbstractVisitor() {
-                        override fun visit(customNode: CustomNode) {
-                            if (customNode is BareConversationLink) add(customNode)
-                            visitChildren(customNode)
-                        }
-                    },
-                )
-        }
         assertFalse(bareLinks("Approve at $url").single().terminated)
         assertTrue(bareLinks("Approve at $url ").single().terminated)
         assertTrue(bareLinks("| Action |\n| --- |\n| $url |").single().terminated)
@@ -363,26 +375,16 @@ class ConversationLinksTest {
             """{"deviceId":"$deviceId","service":"control","reason":"Build","operations":["exec"]}"""
         val network =
             """{"deviceId":"$deviceId","service":"network","reason":"Preview","operations":["forward"]}"""
-        fun url(items: String, thread: String = threadId) =
-            "https://app.okou.ai/remote/permissions/batch"
-                .toHttpUrl()
-                .newBuilder()
-                .addQueryParameter("threadId", thread)
-                .addQueryParameter("actionId", actionId)
-                .addQueryParameter("callbackPrompt", "Resume")
-                .addQueryParameter("items", items)
-                .build()
-                .toString()
-        val link = url("[$control,$network]")
+        val link = remoteBatchUrl("[$control,$network]").toString()
         val card =
             classifyConversationActionUrl(link, actionContext)
                 as ConversationActionBlock.RemoteDevice
         assertEquals(listOf("Build", "Preview"), card.request.batch?.items?.map { it.reason })
         for (invalid in
             listOf(
-                url("[$control,$control]"),
-                url("[$network]", otherThreadId),
-                url("[$network]".replace("forward", "exec")),
+                remoteBatchUrl("[$control,$control]").toString(),
+                remoteBatchUrl("[$network]", otherThreadId).toString(),
+                remoteBatchUrl("[$network]".replace("forward", "exec")).toString(),
             )) {
             assertEquals(
                 ConversationActionBlock.Unavailable(invalid),
@@ -425,30 +427,9 @@ class ConversationLinksTest {
     }
 
     @Test
-    fun invalidRemoteServiceValuesAreRejectedAsUnavailable() {
+    fun invalidRemoteServicesHistoricalApprovalsAndMalformedClaimsBecomeUnavailable() {
         val base =
             "/chats/$threadId?remoteConnectionApproval=$deviceId&actionId=$actionId&reason=Build"
-        for (invalid in
-            listOf(
-                "$base&remoteService=",
-                "$base&remoteService",
-                "$base&remoteService=ssh",
-                "$base&remoteService=vnc",
-                "$base&remoteService=mac",
-                "$base&remoteService=EXEC",
-                "$base&remoteService=+exec",
-                "$base&remoteService=exec&remoteService=fs",
-            )) {
-            assertEquals(
-                "Expected unavailable for: $invalid",
-                ConversationActionBlock.Unavailable(invalid),
-                classifyConversationActionUrl(invalid, actionContext),
-            )
-        }
-    }
-
-    @Test
-    fun historicalRemoteDeviceApprovalLinksAreUnavailableAndNeverPlainChatJumps() {
         val legacy =
             "/chats/$threadId?remoteDeviceApproval=$deviceId&actionId=$actionId&reason=Build"
         val legacyWithCallback = "$legacy&threadId=$threadId&callbackPrompt=Continue"
@@ -463,13 +444,18 @@ class ConversationLinksTest {
             assertTrue(conversationLink(url) is ConversationLink.Web)
         }
         assertFalse(isRemoteDeviceApprovalUrl("https://app.okou.ai/chats/$threadId".toHttpUrl()))
-    }
 
-    @Test
-    fun malformedParametersAndCrossChatClaimsBecomeUnavailable() {
         val overlongReason = "a".repeat(501)
         for (invalid in
             listOf(
+                "$base&remoteService=",
+                "$base&remoteService",
+                "$base&remoteService=ssh",
+                "$base&remoteService=vnc",
+                "$base&remoteService=mac",
+                "$base&remoteService=EXEC",
+                "$base&remoteService=+exec",
+                "$base&remoteService=exec&remoteService=fs",
                 "/chats/$threadId?remoteConnectionApproval=not-a-uuid&actionId=$actionId&reason=Build",
                 "/chats/$threadId?remoteConnectionApproval=$deviceId&actionId=not-a-uuid&reason=Build",
                 "/chats/$threadId?remoteConnectionApproval=$deviceId&reason=Build",
@@ -487,41 +473,15 @@ class ConversationLinksTest {
     }
 
     @Test
-    fun untrustedOriginsAreNotClassifiedAsRemoteDeviceCards() {
-        val url =
-            "https://evil.example.org/chats/$threadId?remoteConnectionApproval=$deviceId&remoteService=exec&actionId=$actionId&reason=Build"
-        assertNull(classifyConversationActionUrl(url, actionContext))
-    }
-
-    @Test
     fun bareRelativeRemoteBatchUrlsAreHintedScannedAndPromoted() {
         val control =
             """{"deviceId":"$deviceId","service":"control","reason":"Build","operations":["exec"]}"""
-        val absolute =
-            "https://app.okou.ai/remote/permissions/batch"
-                .toHttpUrl()
-                .newBuilder()
-                .addQueryParameter("threadId", threadId)
-                .addQueryParameter("actionId", actionId)
-                .addQueryParameter("callbackPrompt", "Resume")
-                .addQueryParameter("items", "[$control]")
-                .build()
+        val absolute = remoteBatchUrl("[$control]")
         val relative = "${absolute.encodedPath}?${absolute.encodedQuery}"
         assertTrue(TrustedPlatformUrls.isTrustedPlatformRelativePath(relative))
         assertTrue(mayContainUrlCandidate("Approve $relative"))
 
-        val bareLinks = buildList {
-            parseConversationMarkdownWithLinks("Approve $relative ")
-                .accept(
-                    object : AbstractVisitor() {
-                        override fun visit(customNode: CustomNode) {
-                            if (customNode is BareConversationLink) add(customNode)
-                            visitChildren(customNode)
-                        }
-                    },
-                )
-        }
-        assertEquals(listOf(relative), bareLinks.map { it.destination })
+        assertEquals(listOf(relative), bareLinks("Approve $relative ").map { it.destination })
         val card =
             classifyConversationActionUrl(relative, actionContext)
                 as ConversationActionBlock.RemoteDevice

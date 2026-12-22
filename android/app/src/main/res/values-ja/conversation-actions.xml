@@ -15,5 +15,4 @@
     <string name="options_action_write_failed">選択を送信できませんでした。もう一度お試しください。</string>
     <string name="gmail_attachment_title">Gmail の添付ファイルを追加</string>
     <string name="gmail_attachment_hint">保存したファイルを選び、チャットで確認してから送信します。</string>
-    <string name="gmail_attachment_choose_file">ファイルを選択</string>
 </resources>

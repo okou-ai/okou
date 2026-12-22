@@ -69,8 +69,8 @@ import { safeSqlStateCode } from "../../lib/pg-errors";
 import { nowDate } from "../../lib/time";
 import { waitUntil } from "../context/wait-until";
 import {
-  publishChatIndicatorsChangedSafely,
-  publishThreadListChanged,
+  publishChatIndicatorsChangedSafely$,
+  publishThreadListChanged$,
 } from "../external/realtime";
 import { settle, settleIncludingAbort, tapError } from "../utils";
 import type { AgentPhoneDeliveryTarget } from "./agentphone-chat-callback-payload";
@@ -235,13 +235,13 @@ const finalizeTerminalChatEvent$ = command(
       },
       signal,
     );
-    await publishThreadListChanged({
+    await set(publishThreadListChanged$, {
       userId: args.userId,
       orgId: args.orgId,
     });
     signal.throwIfAborted();
     // Both the Run's status and its terminal marker have committed.
-    await publishChatIndicatorsChangedSafely({
+    await set(publishChatIndicatorsChangedSafely$, {
       userId: args.userId,
       orgId: args.orgId,
     });
@@ -386,13 +386,9 @@ const runTerminalChatCallbackSideEffects$ = command(
         TerminalChatCallbackWork,
         { readonly outcome: "written" }
       >["deferredSideEffects"];
-      readonly sendClientPush: boolean;
     },
     signal: AbortSignal,
   ): Promise<void> => {
-    if (!args.sendClientPush) {
-      return;
-    }
     const { deferredSideEffects } = args;
     const basePush = {
       runId: args.runId,
@@ -1137,9 +1133,17 @@ const finishTerminalChatCallbackAfterProjection$ = command(
     );
     signal.throwIfAborted();
 
+    // Hidden threads never need a push summary. Mute and archive state can
+    // change during generation, so delivery still checks the current thread.
+    // Channel failures must not fall back to client push.
+    if (
+      args.chatThread.hidden ||
+      isExternalDeliveryContextType(args.inputContextType)
+    ) {
+      return;
+    }
+
     // Terminal chat events commit at most once per run, so push runs at most once.
-    // Use this Run's source context type, not delivery success.
-    // Channel failures must not fall back to Web push.
     waitUntil(
       "push_run_notification",
       set(
@@ -1148,7 +1152,6 @@ const finishTerminalChatCallbackAfterProjection$ = command(
           runId: args.runId,
           chatThread: args.chatThread,
           deferredSideEffects: work.deferredSideEffects,
-          sendClientPush: !isExternalDeliveryContextType(args.inputContextType),
         },
         new AbortController().signal,
       ),

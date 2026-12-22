@@ -71,6 +71,8 @@ import {
 } from "../contracts/custom-connectors";
 import { desktopShellAuthorizationContract } from "../contracts/desktop-shell-authorization";
 import { mailContract } from "../contracts/mail";
+import { mcpConnectorsContract } from "../contracts/mcp-connectors";
+import { mcpElicitationConsumedSchema } from "../contracts/mcp-elicitation-schemas";
 import { sharedThreadVisibilityContract } from "../contracts/shared-thread-visibility";
 import { sshAuthorizationContract } from "../contracts/ssh-authorization";
 import { featureSwitchesContract } from "../contracts/feature-switches";
@@ -449,6 +451,20 @@ export const iosClientContracts: readonly {
     route: connectorPermissionsContract.apply,
   },
   {
+    id: "ios.mcpConnectorsContract.toolForm",
+    route: mcpConnectorsContract.toolForm,
+  },
+  {
+    id: "ios.mcpConnectorsContract.answerToolForm",
+    route: {
+      ...mcpConnectorsContract.answerToolForm,
+      // Native fields submit only validated scalars and string lists.
+      body: mcpConnectorsContract.answerToolForm.body.extend({
+        answer: mcpElicitationConsumedSchema.shape.answer,
+      }),
+    },
+  },
+  {
     id: "ios.connectorCatalogContract.discovery",
     route: connectorCatalogContract.discovery,
   },
@@ -749,6 +765,14 @@ export const iosClientContracts: readonly {
   {
     id: "ios.mailContract.sendReviewedDraft",
     route: mailContract.sendReviewedDraft,
+  },
+  {
+    id: "ios.mailContract.trashReviewedDraft",
+    route: mailContract.trashReviewedDraft,
+  },
+  {
+    id: "ios.mailContract.readReviewedDraft",
+    route: mailContract.readReviewedDraft,
   },
   { id: "ios.mailContract.sendDrafts", route: mailContract.sendDrafts },
   { id: "ios.mailContract.deleteDraft", route: mailContract.deleteDraft },

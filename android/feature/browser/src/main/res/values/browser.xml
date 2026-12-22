@@ -41,7 +41,6 @@
     <string name="browser_input_file_limits">Maximum files: %1$d · 10 MiB total</string>
     <string name="browser_input_no_files">No files selected</string>
     <string name="browser_input_choose_files">Choose files</string>
-    <string name="browser_input_choose_file">Choose file</string>
     <string name="browser_input_keep_files">Keep website files</string>
     <string name="browser_input_choose_date">Choose date</string>
     <string name="browser_input_choose_time">Choose time</string>

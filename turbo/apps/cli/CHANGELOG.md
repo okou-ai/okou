@@ -1,5 +1,81 @@
 # Changelog
 
+## [11.56.2](https://github.com/okou-ai/okou/compare/cli-v11.56.1...cli-v11.56.2) (2026-12-22)
+
+
+### Refactoring
+
+* **api:** remove cross-request memory caches ([#58440](https://github.com/okou-ai/okou/issues/58440)) ([3417fa4](https://github.com/okou-ai/okou/commit/3417fa4d35779161d5e2d179549d88d00c030f97))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @okouai/api-contracts bumped to 3.97.1
+    * @okouai/connectors bumped to 3.37.3
+    * @okouai/core bumped to 8.1019.2
+    * @okouai/pi-agent-runtime bumped to 1.59.29
+
+## [11.56.1](https://github.com/okou-ai/okou/compare/cli-v11.56.0...cli-v11.56.1) (2026-12-22)
+
+
+### Bug Fixes
+
+* **desktop:** transfer oversized chrome snapshots in chunks ([#58521](https://github.com/okou-ai/okou/issues/58521)) ([784752b](https://github.com/okou-ai/okou/commit/784752b30b0321d153ae579fc1d2e04acc7dc2d0))
+
+
+### Refactoring
+
+* **auth:** keep only conditional permissions in run tokens ([#58481](https://github.com/okou-ai/okou/issues/58481)) ([f7c1a21](https://github.com/okou-ai/okou/commit/f7c1a2191a937a2ae5641cdcfac0f18a4212c72f))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @okouai/api-contracts bumped to 3.97.0
+    * @okouai/core bumped to 8.1019.1
+    * @okouai/pi-agent-runtime bumped to 1.59.28
+
+## [11.56.0](https://github.com/okou-ai/okou/compare/cli-v11.55.0...cli-v11.56.0) (2026-12-22)
+
+
+### Features
+
+* recognize restricted android node hosts across device directories ([#58417](https://github.com/okou-ai/okou/issues/58417)) ([35c7303](https://github.com/okou-ai/okou/commit/35c7303e6c0ef5cbfcd4bad4930e6d0d62d5253d))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @okouai/api-contracts bumped to 3.96.0
+    * @okouai/connectors bumped to 3.37.2
+    * @okouai/core bumped to 8.1019.0
+    * @okouai/pi-agent-runtime bumped to 1.59.27
+
+## [11.55.0](https://github.com/okou-ai/okou/compare/cli-v11.54.2...cli-v11.55.0) (2026-12-22)
+
+
+### Features
+
+* **desktop:** add scoped chrome actions and file transfers ([#58434](https://github.com/okou-ai/okou/issues/58434)) ([83126ff](https://github.com/okou-ai/okou/commit/83126ff52616ae1a35e4669333304a2c9176ce91))
+
+
+### Refactoring
+
+* **node:** switch hosts and thread pipes to the shared v3 protocol ([#58455](https://github.com/okou-ai/okou/issues/58455)) ([09d1e28](https://github.com/okou-ai/okou/commit/09d1e28a7c60460659813a0cbd210a29de40ec13))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @okouai/api-contracts bumped to 3.95.0
+    * @okouai/core bumped to 8.1018.1
+    * @okouai/pi-agent-runtime bumped to 1.59.26
+
 ## [11.54.2](https://github.com/okou-ai/okou/compare/cli-v11.54.1...cli-v11.54.2) (2026-12-22)
 
 

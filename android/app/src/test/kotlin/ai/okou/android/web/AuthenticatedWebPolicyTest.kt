@@ -21,234 +21,156 @@ class AuthenticatedWebPolicyTest {
 
     @Test
     fun extractClerkFrontendApiHostDecodesLiveAndTestKeysAndRejectsMalformedValues() {
-        assertEquals(
-            "clerk.okou.ai",
-            extractClerkFrontendApiHost(encodedKey("pk", "live", "clerk.okou.ai$")),
-        )
-        assertEquals(
-            "informed-calf-6.clerk.accounts.dev",
-            extractClerkFrontendApiHost(
-                encodedKey("pk", "test", "informed-calf-6.clerk.accounts.dev$"),
-            ),
-        )
-        assertNull(extractClerkFrontendApiHost(""))
-        assertNull(extractClerkFrontendApiHost(encodedKey("sk", "live", "clerk.okou.ai$")))
-        assertNull(extractClerkFrontendApiHost("pk_" + "live_!!!"))
-        // Missing trailing '$'
-        assertNull(extractClerkFrontendApiHost(encodedKey("pk", "live", "clerk.okou.ai")))
-        // Path injection inside decoded payload
-        assertNull(extractClerkFrontendApiHost(encodedKey("pk", "live", "clerk.okou.ai/evil$")))
+        listOf(
+                encodedKey("pk", "live", "clerk.okou.ai$") to "clerk.okou.ai",
+                encodedKey("pk", "test", "informed-calf-6.clerk.accounts.dev$") to
+                    "informed-calf-6.clerk.accounts.dev",
+            )
+            .forEach { (key, host) -> assertEquals(host, extractClerkFrontendApiHost(key)) }
+        listOf(
+                "",
+                encodedKey("sk", "live", "clerk.okou.ai$"),
+                "pk_" + "live_!!!",
+                // Missing trailing '$' and path injection inside decoded payload.
+                encodedKey("pk", "live", "clerk.okou.ai"),
+                encodedKey("pk", "live", "clerk.okou.ai/evil$"),
+            )
+            .forEach { assertNull(extractClerkFrontendApiHost(it)) }
     }
 
     @Test
     fun parseWebViewMajorVersionChecksMinimumChromiumFloor() {
-        assertEquals(138, parseWebViewMajorVersion("138.0.7204.63"))
-        assertEquals(142, parseWebViewMajorVersion("142.1"))
-        assertNull(parseWebViewMajorVersion(null))
-        assertNull(parseWebViewMajorVersion(""))
-        assertNull(parseWebViewMajorVersion("abc.1"))
-        assertFalse(isAuthenticatedWebViewVersionSupported("137.0.7151.115"))
-        assertTrue(isAuthenticatedWebViewVersionSupported("138.0.7204.63"))
-        assertTrue(isAuthenticatedWebViewVersionSupported("140.0.0.0"))
+        listOf("138.0.7204.63" to 138, "142.1" to 142, null to null, "" to null, "abc.1" to null)
+            .forEach { (raw, expected) -> assertEquals(expected, parseWebViewMajorVersion(raw)) }
+        listOf("137.0.7151.115" to false, "138.0.7204.63" to true, "140.0.0.0" to true).forEach {
+            (version, supported) ->
+            assertEquals(supported, isAuthenticatedWebViewVersionSupported(version))
+        }
     }
 
     @Test
     fun canOpenInAppAuthWebChecksVersionBeforeLoadingMultiProfileFeature() {
         var multiProfileChecks = 0
-        assertFalse(
+        fun check(version: String?, multiProfile: Boolean) =
             canOpenInAppAuthWeb(
-                resolveVersionName = { "137.0.7151.115" },
+                resolveVersionName = { version },
                 checkMultiProfileSupported = {
                     multiProfileChecks++
-                    true
+                    multiProfile
                 },
-            ),
-        )
-        assertFalse(
-            canOpenInAppAuthWeb(
-                resolveVersionName = { null },
-                checkMultiProfileSupported = {
-                    multiProfileChecks++
-                    true
-                },
-            ),
-        )
+            )
+        assertFalse(check("137.0.7151.115", true))
+        assertFalse(check(null, true))
         assertEquals(0, multiProfileChecks)
-        assertFalse(
-            canOpenInAppAuthWeb(
-                resolveVersionName = { "138.0.7204.63" },
-                checkMultiProfileSupported = {
-                    multiProfileChecks++
-                    false
-                },
-            ),
-        )
-        assertTrue(
-            canOpenInAppAuthWeb(
-                resolveVersionName = { "138.0.7204.63" },
-                checkMultiProfileSupported = {
-                    multiProfileChecks++
-                    true
-                },
-            ),
-        )
+        assertFalse(check("138.0.7204.63", false))
+        assertTrue(check("138.0.7204.63", true))
         assertEquals(2, multiProfileChecks)
     }
 
     @Test
     fun decideMainFrameNavigationFailsClosedOnTransferFailuresAndAuthForms() {
-        assertEquals(
-            AuthenticatedWebNavigationDecision.FailClosed,
-            policy.decideMainFrameNavigation(
+        listOf(
                 "https://app.okou.ai/browsers/t-1?__clerk_status=session_transfer_failed&__clerk_error_code=other_user_signed_in",
-            ),
-        )
-        assertEquals(
-            AuthenticatedWebNavigationDecision.FailClosed,
-            policy.decideMainFrameNavigation(
                 "https://app.okou.ai/sign-in?__clerk_status=session_transfer_failed&__clerk_error_code=expired",
-            ),
-        )
-        assertEquals(
-            AuthenticatedWebNavigationDecision.FailClosed,
-            policy.decideMainFrameNavigation(
                 "https://clerk.okou.ai/v1/client?__clerk_status=session_transfer_failed",
-            ),
-        )
-        assertEquals(
-            AuthenticatedWebNavigationDecision.FailClosed,
-            policy.decideMainFrameNavigation("https://app.okou.ai/sign-in"),
-        )
-        assertEquals(
-            AuthenticatedWebNavigationDecision.FailClosed,
-            policy.decideMainFrameNavigation(
+                "https://app.okou.ai/sign-in",
                 "https://app.okou.ai/sign-in/tasks/choose-organization",
-            ),
-        )
-        assertEquals(
-            AuthenticatedWebNavigationDecision.FailClosed,
-            policy.decideMainFrameNavigation("https://app.okou.ai/sign-up/continue"),
-        )
+                "https://app.okou.ai/sign-up/continue",
+            )
+            .forEach { url ->
+                assertEquals(
+                    AuthenticatedWebNavigationDecision.FailClosed,
+                    policy.decideMainFrameNavigation(url),
+                )
+            }
     }
 
     @Test
     fun decideMainFrameNavigationAllowsOnlyWebOriginDestinationsAndClerkFrontendApi() {
-        assertEquals(
-            AuthenticatedWebNavigationDecision.AllowInWebView,
-            policy.decideMainFrameNavigation("https://app.okou.ai/browsers/thread-1"),
-        )
-        assertEquals(
-            AuthenticatedWebNavigationDecision.AllowInWebView,
-            policy.decideMainFrameNavigation(
-                "https://clerk.okou.ai/v1/client/sessions/sess_1/transfer?token=abc",
-            ),
-        )
-        assertEquals(
-            AuthenticatedWebNavigationDecision.OpenExternal(
-                "https://checkout.stripe.com/c/pay".toHttpUrl(),
-            ),
-            policy.decideMainFrameNavigation(
-                "https://checkout.stripe.com/c/pay?__clerk_handshake=hs-1",
-            ),
-        )
-        assertEquals(
-            AuthenticatedWebNavigationDecision.OpenExternal(
-                "http://clerk.okou.ai/v1/client".toHttpUrl(),
-            ),
-            policy.decideMainFrameNavigation("http://clerk.okou.ai/v1/client"),
-        )
-        assertEquals(
-            AuthenticatedWebNavigationDecision.OpenMailto("mailto:support@okou.ai"),
-            policy.decideMainFrameNavigation("mailto:support@okou.ai"),
-        )
-        assertEquals(
-            AuthenticatedWebNavigationDecision.BlockUnsafe,
-            policy.decideMainFrameNavigation("javascript:alert(1)"),
-        )
-        assertEquals(
-            AuthenticatedWebNavigationDecision.BlockUnsafe,
-            policy.decideMainFrameNavigation("javascript:user@example.com"),
-        )
-        assertEquals(
-            AuthenticatedWebNavigationDecision.BlockUnsafe,
-            policy.decideMainFrameNavigation("tel:user@example.com"),
-        )
-        assertEquals(
-            AuthenticatedWebNavigationDecision.BlockUnsafe,
-            policy.decideMainFrameNavigation("file:///data/local/tmp/x"),
-        )
-        assertEquals(
-            AuthenticatedWebNavigationDecision.BlockUnsafe,
-            policy.decideMainFrameNavigation("https://user:pass@app.okou.ai/browsers/thread-1"),
-        )
+        listOf(
+                "https://app.okou.ai/browsers/thread-1" to
+                    AuthenticatedWebNavigationDecision.AllowInWebView,
+                "https://clerk.okou.ai/v1/client/sessions/sess_1/transfer?token=abc" to
+                    AuthenticatedWebNavigationDecision.AllowInWebView,
+                "https://checkout.stripe.com/c/pay?__clerk_handshake=hs-1" to
+                    AuthenticatedWebNavigationDecision.OpenExternal(
+                        "https://checkout.stripe.com/c/pay".toHttpUrl(),
+                    ),
+                "http://clerk.okou.ai/v1/client" to
+                    AuthenticatedWebNavigationDecision.OpenExternal(
+                        "http://clerk.okou.ai/v1/client".toHttpUrl(),
+                    ),
+                "mailto:support@okou.ai" to
+                    AuthenticatedWebNavigationDecision.OpenMailto("mailto:support@okou.ai"),
+                "javascript:alert(1)" to AuthenticatedWebNavigationDecision.BlockUnsafe,
+                "javascript:user@example.com" to AuthenticatedWebNavigationDecision.BlockUnsafe,
+                "tel:user@example.com" to AuthenticatedWebNavigationDecision.BlockUnsafe,
+                "file:///data/local/tmp/x" to AuthenticatedWebNavigationDecision.BlockUnsafe,
+                "https://user:pass@app.okou.ai/browsers/thread-1" to
+                    AuthenticatedWebNavigationDecision.BlockUnsafe,
+            )
+            .forEach { (url, expected) ->
+                assertEquals(expected, policy.decideMainFrameNavigation(url))
+            }
     }
 
     @Test
     fun decidePopupNavigationBlocksClerkHostsUnsafeSchemesAndStripsClerkParams() {
-        assertEquals(
-            AuthenticatedWebPopupDecision.OpenExternal(
-                "https://docs.example.com/guide?tab=1".toHttpUrl(),
-            ),
-            policy.decidePopupNavigation(
-                "https://docs.example.com/guide?tab=1&__clerk_handshake=secret",
-            ),
-        )
-        assertEquals(
-            AuthenticatedWebPopupDecision.Block,
-            policy.decidePopupNavigation("https://clerk.okou.ai/v1/client/sessions/s1/transfer"),
-        )
-        assertEquals(
-            AuthenticatedWebPopupDecision.OpenMailto("mailto:support@okou.ai"),
-            policy.decidePopupNavigation("mailto:support@okou.ai"),
-        )
-        assertEquals(
-            AuthenticatedWebPopupDecision.Block,
-            policy.decidePopupNavigation("javascript:user@example.com"),
-        )
-        assertEquals(
-            AuthenticatedWebPopupDecision.Block,
-            policy.decidePopupNavigation("https://user:pass@docs.example.com/guide"),
-        )
+        listOf(
+                "https://docs.example.com/guide?tab=1&__clerk_handshake=secret" to
+                    AuthenticatedWebPopupDecision.OpenExternal(
+                        "https://docs.example.com/guide?tab=1".toHttpUrl(),
+                    ),
+                "https://clerk.okou.ai/v1/client/sessions/s1/transfer" to
+                    AuthenticatedWebPopupDecision.Block,
+                "mailto:support@okou.ai" to
+                    AuthenticatedWebPopupDecision.OpenMailto("mailto:support@okou.ai"),
+                "javascript:user@example.com" to AuthenticatedWebPopupDecision.Block,
+                "https://user:pass@docs.example.com/guide" to AuthenticatedWebPopupDecision.Block,
+            )
+            .forEach { (url, expected) ->
+                assertEquals(expected, policy.decidePopupNavigation(url))
+            }
     }
 
     @Test
     fun isAllowedDestinationRejectsAuthGatesTransferFailuresAndMismatchedOrigins() {
         assertTrue(policy.isAllowedDestination("https://app.okou.ai/browsers/thread-1".toHttpUrl()))
-        assertFalse(policy.isAllowedDestination("https://app.okou.ai/sign-in".toHttpUrl()))
-        assertFalse(policy.isAllowedDestination("https://app.okou.ai/sign-up".toHttpUrl()))
-        assertFalse(
-            policy.isAllowedDestination(
-                "https://app.okou.ai/browsers/thread-1?__clerk_status=session_transfer_failed"
-                    .toHttpUrl(),
-            ),
-        )
-        assertFalse(policy.isAllowedDestination("https://clerk.okou.ai/v1/transfer".toHttpUrl()))
-        assertFalse(
-            policy.isAllowedDestination("https://pr-123-app.vm6.ai/browsers/thread-1".toHttpUrl()),
-        )
+        listOf(
+                "https://app.okou.ai/sign-in",
+                "https://app.okou.ai/sign-up",
+                "https://app.okou.ai/browsers/thread-1?__clerk_status=session_transfer_failed",
+                "https://clerk.okou.ai/v1/transfer",
+                "https://pr-123-app.vm6.ai/browsers/thread-1",
+            )
+            .forEach { assertFalse(policy.isAllowedDestination(it.toHttpUrl())) }
     }
 
     @Test
     fun isSafeDisplayTitleFiltersUrlsBlankAndClerkHosts() {
-        assertTrue(policy.isSafeDisplayTitle("Cloud Browser"))
-        assertTrue(policy.isSafeDisplayTitle("Research browser"))
-        assertFalse(policy.isSafeDisplayTitle(null))
-        assertFalse(policy.isSafeDisplayTitle("   "))
-        assertFalse(policy.isSafeDisplayTitle("about:blank"))
-        assertFalse(policy.isSafeDisplayTitle("https://app.okou.ai/browsers/thread-1"))
-        assertFalse(policy.isSafeDisplayTitle("Sign in · clerk.okou.ai"))
+        listOf("Cloud Browser", "Research browser").forEach {
+            assertTrue(policy.isSafeDisplayTitle(it))
+        }
+        listOf(
+                null,
+                "   ",
+                "about:blank",
+                "https://app.okou.ai/browsers/thread-1",
+                "Sign in · clerk.okou.ai",
+            )
+            .forEach { assertFalse(policy.isSafeDisplayTitle(it)) }
     }
 
     @Test
     fun stripClerkQueryParamsRemovesOnlyClerkHandshakeParameters() {
+        val clean = "https://app.okou.ai/browsers/thread-1?tab=live".toHttpUrl()
         assertEquals(
-            "https://app.okou.ai/browsers/thread-1?tab=live".toHttpUrl(),
+            clean,
             policy.stripClerkQueryParams(
                 "https://app.okou.ai/browsers/thread-1?tab=live&__clerk_handshake=abc&__clerk_db_jwt=xyz&__CLERK_TICKET=123"
                     .toHttpUrl(),
             ),
         )
-        val clean = "https://app.okou.ai/browsers/thread-1?tab=live".toHttpUrl()
         assertEquals(clean, policy.stripClerkQueryParams(clean))
     }
 }

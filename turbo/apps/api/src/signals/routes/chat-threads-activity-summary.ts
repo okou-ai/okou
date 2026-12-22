@@ -100,7 +100,7 @@ export const chatThreadActivitySummaryRoutes: readonly RouteEntry[] = [
       {
         requireOrganization: true,
         missingOrganizationStatus: 401,
-        requiredCapability: "chat-event:read",
+        agentAccess: true,
         oauthScope: "okou:chat:read",
       },
       readActivity$,
@@ -112,7 +112,7 @@ export const chatThreadActivitySummaryRoutes: readonly RouteEntry[] = [
       {
         requireOrganization: true,
         missingOrganizationStatus: 401,
-        requiredCapability: "chat-event:read",
+        agentAccess: true,
         oauthScope: "okou:chat:read",
       },
       summarize$,

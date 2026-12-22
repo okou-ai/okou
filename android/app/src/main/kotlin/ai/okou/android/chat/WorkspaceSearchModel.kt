@@ -2,7 +2,7 @@ package ai.okou.android.chat
 
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.boundedApiRetryDelayMillis
-import ai.okou.android.api.isAccessDeniedFailure
+import ai.okou.android.api.isAuthorizationLostFailure
 import ai.okou.android.api.isWorkspaceSessionFailure
 import ai.okou.android.api.retryBoundedRead
 import ai.okou.android.artifacts.ArtifactKind
@@ -505,7 +505,7 @@ internal constructor(
             }
         if (failure != null && authorized()) {
             publish(
-                if (failure.isWorkspaceSessionFailure() || failure.isAccessDeniedFailure()) {
+                if (failure.isAuthorizationLostFailure()) {
                     SearchRead.AccessLost
                 } else {
                     SearchRead.Failed

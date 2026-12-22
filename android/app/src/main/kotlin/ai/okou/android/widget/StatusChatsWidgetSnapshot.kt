@@ -1,5 +1,6 @@
 package ai.okou.android.widget
 
+import ai.okou.android.api.OkouJson
 import androidx.datastore.core.DataStore
 import androidx.datastore.core.handlers.ReplaceFileCorruptionHandler
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
@@ -17,7 +18,6 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerializationException
-import kotlinx.serialization.json.Json
 
 internal const val STATUS_CHATS_SNAPSHOT_VERSION = 1
 
@@ -68,8 +68,6 @@ interface WidgetSnapshotStore {
 class DataStoreWidgetSnapshotStore
 internal constructor(private val preferences: DataStore<Preferences>) : WidgetSnapshotStore {
     private val access = Mutex()
-    private val json = Json { ignoreUnknownKeys = true }
-
     @Volatile private var cacheInitialized = false
     @Volatile private var cached: StatusChatsWidgetSnapshot? = null
 
@@ -96,7 +94,7 @@ internal constructor(private val preferences: DataStore<Preferences>) : WidgetSn
             cached = snapshot
             cacheInitialized = true
             try {
-                val encoded = json.encodeToString(snapshot)
+                val encoded = OkouJson.encodeToString(snapshot)
                 preferences.edit { prefs -> prefs[SNAPSHOT_KEY] = encoded }
             } catch (_: IOException) {
                 // Keep in-memory cache accurate; next confirmed sync will persist again.
@@ -122,7 +120,7 @@ internal constructor(private val preferences: DataStore<Preferences>) : WidgetSn
         val raw = prefs[SNAPSHOT_KEY] ?: return null
         val parsed =
             try {
-                json.decodeFromString<StatusChatsWidgetSnapshot>(raw)
+                OkouJson.decodeFromString<StatusChatsWidgetSnapshot>(raw)
             } catch (_: SerializationException) {
                 return null
             } catch (_: IllegalArgumentException) {

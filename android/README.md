@@ -300,11 +300,11 @@ reply stays visible.
 The CommonMark reader renders replies as selectable native text and code with
 horizontally scrolling tables. It renders safe inline HTML such as `<br>` and
 `<strong>…</strong>` as line breaks and bold text. Unknown, unsafe or malformed
-tags stay literal. See [Markdown formatting](design/features/conversation.md#markdown-formatting).
+tags stay literal. See [Markdown formatting](design/features/conversation-content.md#markdown-formatting).
 
 Thumbnails can load while reading. Links and viewers open on user action.
 Tap an attachment to open it and page through that message's attachments.
-Tap a rendered [Mermaid diagram](design/features/conversation.md#code-and-diagrams)
+Tap a rendered [Mermaid diagram](design/features/conversation-content.md#code-and-diagrams)
 to pan and zoom in a single-image viewer. The viewer shows the preview while
 it renders a larger image and keeps the preview if rendering fails. Back
 returns to the conversation from either viewer.
@@ -380,13 +380,13 @@ export PATH="$ANDROID_HOME/platform-tools:$PATH"
 ```
 
 APK assembly requires rustup, Python 3 and the NDK version pinned in
-`app/build.gradle.kts`. `scripts/build-node.py` adds the Android targets to
+`android/ndk-version.txt`. `scripts/build-node.py` adds the Android targets to
 the repository's pinned Rust toolchain. Run once online to fetch the toolchain,
 targets and locked dependencies. Kotlin compilation and JVM tests do not need
 the native build.
 
 ```bash
-"$ANDROID_HOME/cmdline-tools/13114758/bin/sdkmanager" --sdk_root="$ANDROID_HOME" 'ndk;29.0.14206865'
+"$ANDROID_HOME/cmdline-tools/13114758/bin/sdkmanager" --sdk_root="$ANDROID_HOME" "ndk;$(tr -d '[:space:]' < android/ndk-version.txt)"
 ```
 
 The computer viewer and the restricted Node host use one

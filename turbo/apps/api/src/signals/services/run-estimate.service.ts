@@ -36,13 +36,10 @@ import { db$, writeDb$ } from "../external/db";
 import { OPENROUTER_TEXT_MODEL } from "../external/openrouter-models";
 import {
   OPENROUTER_AUXILIARY_MAX_TOKENS,
-  generateOpenRouterTextWithUsage,
+  generateOpenRouterText,
 } from "../external/openrouter-text";
 import { safeJsonParse, tapError } from "../utils";
-import {
-  generateAuxiliary,
-  type RecordAuxiliaryGenerationDetail,
-} from "./auxiliary-generation.service";
+import { generateAuxiliary } from "./auxiliary-generation.service";
 import { loadUserFeatureSwitchContext$ } from "./feature-switches.service";
 import {
   estimateImageUnitCredits,
@@ -281,7 +278,6 @@ async function classifyPrompt(
   key: string,
   prompt: string,
   history: readonly string[],
-  record: RecordAuxiliaryGenerationDetail,
   signal: AbortSignal,
 ): Promise<RunEstimateClassification | null> {
   // Reserve the current request first, then fit the most recent unfinished inputs.
@@ -296,7 +292,7 @@ async function classifyPrompt(
     remaining -= request.length;
   }
   const hasHistory = incompleteRequests.length > 0;
-  const generation = await generateOpenRouterTextWithUsage(
+  const text = await generateOpenRouterText(
     { key, model: OPENROUTER_TEXT_MODEL },
     [
       {
@@ -319,8 +315,7 @@ async function classifyPrompt(
     { temperature: 0, responseJsonSchema: CLASSIFICATION_JSON_SCHEMA },
     signal,
   );
-  record({ truncated: generation.truncated, tokens: generation.tokens });
-  return parseRunEstimateClassification(generation.text);
+  return parseRunEstimateClassification(text);
 }
 
 /**
@@ -365,12 +360,11 @@ export const estimateLaunchedRun$ = command(
           await get(openRouterKey$),
           {
             feature: "run_estimate",
-            generate: (key, record) => {
+            generate: (key) => {
               return classifyPrompt(
                 key,
                 args.prompt,
                 args.incompleteRequests,
-                record,
                 signal,
               );
             },

@@ -4,7 +4,7 @@ import { db$ } from "../external/db";
 import { command } from "ccstate";
 import { logger } from "../../lib/log";
 import { safeSqlStateCode } from "../../lib/pg-errors";
-import { publishChatDatabaseSignal } from "../external/realtime";
+import { publishChatDatabaseSignal$ } from "../external/realtime";
 import { settle } from "../utils";
 
 const L = logger("chat:event-publication");
@@ -18,11 +18,12 @@ export interface ChatEventPublicationScope {
 /** Publish realtime notification for a committed chat thread message. */
 export const publishChatThreadMessageCreated$ = command(
   async (
-    _,
+    { set },
     args: ChatEventPublicationScope & { readonly syncThroughSeqId?: number },
     signal: AbortSignal,
   ): Promise<void> => {
-    await publishChatDatabaseSignal(
+    await set(
+      publishChatDatabaseSignal$,
       args,
       `chatThreadMessageCreated:${args.threadId}`,
       args.syncThroughSeqId === undefined

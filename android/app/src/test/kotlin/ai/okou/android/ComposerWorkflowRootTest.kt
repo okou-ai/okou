@@ -1,10 +1,8 @@
 package ai.okou.android
 
 import ai.okou.android.chat.ComposerTarget
-import android.graphics.Insets
 import android.view.KeyEvent
 import android.view.View
-import android.view.WindowInsets
 import androidx.activity.ComponentDialog
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.key.Key
@@ -61,11 +59,6 @@ internal class ComposerWorkflowRootTest : ChatComposerRootTestFixture() {
 
     private fun latestDialog() = compose.runOnIdle { ShadowDialog.getLatestDialog() }
 
-    private fun SemanticsNodeInteraction.bounds() = getUnclippedBoundsInRoot()
-
-    private fun SemanticsNodeInteraction.selectionRange() =
-        fetchSemanticsNode().config[SemanticsProperties.TextSelectionRange]
-
     private fun startWorkflows(
         releaseContext: Boolean = true,
         releaseSend: Boolean = false,
@@ -97,14 +90,7 @@ internal class ComposerWorkflowRootTest : ChatComposerRootTestFixture() {
         compose.runOnIdle {
             val decor = decorView()
             val height = decor.height - with(compose.density) { visibleHeightDp.dp.roundToPx() }
-            val ime = WindowInsets.Type.ime()
-            val _ =
-                decor.dispatchApplyWindowInsets(
-                    WindowInsets.Builder()
-                        .setInsets(ime, Insets.of(0, 0, 0, height))
-                        .setVisible(ime, true)
-                        .build(),
-                )
+            dispatchImeInsets(decor, height, visible = true)
         }
     }
 
@@ -353,6 +339,7 @@ internal class ComposerWorkflowRootTest : ChatComposerRootTestFixture() {
         }
         releaseLatches(release) {
             compose.onNodeWithContentDescription("Chat actions").performClick()
+            text("Manage chat").performClick()
             compose.onNode(hasText("Mark as read") or hasText("Mark as unread")).performClick()
             compose.waitUntil(8_000) { requested.count == 0L }
             input.performClick().assertIsFocused()

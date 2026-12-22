@@ -10,7 +10,7 @@ import { organizationAuthContext$ } from "../auth/auth-context";
 import { authRoute } from "../auth/auth-route";
 import { bodyResultOf, pathParamsOf } from "../context/request";
 import { db$ } from "../external/db";
-import { publishPersonalModelProvidersChangedSafely } from "../external/realtime";
+import { publishPersonalModelProvidersChangedSafely$ } from "../external/realtime";
 import type { RouteEntry } from "../route-entry";
 import { userFeatureSwitchContext } from "../services/feature-switches.service";
 import {
@@ -93,7 +93,7 @@ const deleteInner$ = command(async ({ get, set }, signal: AbortSignal) => {
   }
   await set(resetMemberModelSelection$);
   signal.throwIfAborted();
-  await publishPersonalModelProvidersChangedSafely(auth);
+  await set(publishPersonalModelProvidersChangedSafely$, auth);
   signal.throwIfAborted();
   return { status: 204 as const, body: undefined };
 });
@@ -141,17 +141,11 @@ const auth = {
 export const meModelProviderAccountRoutes: readonly RouteEntry[] = [
   {
     route: personalSubscriptionsContract.get,
-    handler: authRoute(
-      { ...auth, requiredCapability: "subscription:read" },
-      getSubscriptionInner$,
-    ),
+    handler: authRoute({ ...auth, agentAccess: true }, getSubscriptionInner$),
   },
   {
     route: personalModelProviderAccountsByIdContract.activate,
-    handler: authRoute(
-      { ...auth, requiredCapability: "subscription:switch" },
-      activateInner$,
-    ),
+    handler: authRoute({ ...auth, agentAccess: true }, activateInner$),
   },
   {
     route: personalModelProviderAccountsByIdContract.delete,

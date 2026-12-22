@@ -1,10 +1,19 @@
 package ai.okou.android.chat
 
+import ai.okou.android.ComposeRuleFixture
 import ai.okou.android.OkouColorPalette
 import ai.okou.android.OkouTheme
+import ai.okou.android.TestMotionDurationScale
 import ai.okou.android.TestOkouApplication
+import ai.okou.android.advance
+import ai.okou.android.advanceFrame
+import ai.okou.android.desc
+import ai.okou.android.isColorClose
+import ai.okou.android.node
 import ai.okou.android.resolvePalette
 import ai.okou.android.runWithManualClock
+import ai.okou.android.tag
+import ai.okou.android.text
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
@@ -21,7 +30,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
@@ -44,14 +52,10 @@ import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.longClick
-import androidx.compose.ui.test.onNodeWithContentDescription
-import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import kotlin.math.abs
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -63,14 +67,11 @@ import org.robolectric.annotation.GraphicsMode
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "en-rUS-w400dp-h800dp", application = TestOkouApplication::class)
-class ChatListViewportTest {
+internal class ChatListViewportTest : ComposeRuleFixture {
     private val animationScale = mutableFloatStateOf(1f)
-    private val motion =
-        object : MotionDurationScale {
-            override val scaleFactor: Float
-                get() = animationScale.floatValue
-        }
-    @get:Rule val compose = createComposeRule(ComposeUiTestConfig(motion))
+    @get:Rule
+    override val compose =
+        createComposeRule(ComposeUiTestConfig(TestMotionDurationScale(animationScale)))
 
     @Test
     fun floatingActionKeepsListGeometryStableUnderFeedback() {
@@ -95,7 +96,7 @@ class ChatListViewportTest {
             openProjectCreation = { opens++ },
         )
 
-        val action = compose.onNode(hasText("New chat") and hasClickAction())
+        val action = node(hasText("New chat") and hasClickAction())
         action
             .assertIsDisplayed()
             .assertIsNotEnabled()
@@ -105,25 +106,25 @@ class ChatListViewportTest {
         val colors = resolvePalette(OkouColorPalette.DEFAULT, dark = false)
         val container = colors.onSurface.copy(alpha = 0.12f).compositeOver(colors.background)
         val content = colors.onSurface.copy(alpha = 0.38f).compositeOver(container)
-        fun Color.matches(expected: Color): Boolean {
-            val tolerance = 2f / 255f
-            return abs(red - expected.red) <= tolerance &&
-                abs(green - expected.green) <= tolerance &&
-                abs(blue - expected.blue) <= tolerance
-        }
         val buttonPixels = action.captureToImage().toPixelMap()
         assertTrue(
             "Disabled container uses 12% OnSurface",
-            buttonPixels[buttonPixels.width / 2, buttonPixels.height / 6].matches(container),
+            isColorClose(
+                buttonPixels[buttonPixels.width / 2, buttonPixels.height / 6],
+                container,
+                tolerance = 2f / 255f,
+            ),
         )
         assertTrue(
             "Disabled content uses 38% OnSurface over the container",
             (0 until buttonPixels.width).any { x ->
-                (0 until buttonPixels.height).any { y -> buttonPixels[x, y].matches(content) }
+                (0 until buttonPixels.height).any { y ->
+                    isColorClose(buttonPixels[x, y], content, tolerance = 2f / 255f)
+                }
             },
         )
 
-        val viewport = compose.onNodeWithTag("viewport")
+        val viewport = tag("viewport")
         val buttonBounds = action.getUnclippedBoundsInRoot()
         val viewportBounds = viewport.getUnclippedBoundsInRoot()
         val pixels = viewport.captureToImage().toPixelMap()
@@ -166,18 +167,15 @@ class ChatListViewportTest {
                 }
             }
         }
-        val rows = compose.onNodeWithTag("rows")
-        val row = compose.onNodeWithText("Chat 19")
-        val feedback = compose.onNodeWithTag("feedback")
+        val rows = tag("rows")
+        val row = text("Chat 19")
+        val feedback = tag("feedback")
         rows.performScrollToIndex(if (floatingAction) 19 else 20)
         val rowBounds = row.assertIsDisplayed().getUnclippedBoundsInRoot()
         val feedbackBottom =
             if (floatingAction)
-                compose
-                    .onNode(hasText("New chat") and hasClickAction())
-                    .getUnclippedBoundsInRoot()
-                    .top - 8.dp
-            else compose.onNodeWithTag("viewport").getUnclippedBoundsInRoot().bottom - 8.dp
+                node(hasText("New chat") and hasClickAction()).getUnclippedBoundsInRoot().top - 8.dp
+            else tag("viewport").getUnclippedBoundsInRoot().bottom - 8.dp
 
         for (height in listOf(48.dp, 100.dp, 0.dp)) {
             compose.runOnIdle { feedbackHeight.value = height }
@@ -187,7 +185,7 @@ class ChatListViewportTest {
         }
 
         rows.performScrollToIndex(7)
-        val midList = compose.onNodeWithText(if (floatingAction) "Chat 7" else "Chat 6")
+        val midList = text(if (floatingAction) "Chat 7" else "Chat 6")
         val midBounds = midList.getUnclippedBoundsInRoot()
         compose.runOnIdle { feedbackHeight.value = 100.dp }
         assertEquals(midBounds, midList.getUnclippedBoundsInRoot())
@@ -211,9 +209,9 @@ class ChatListViewportTest {
                 item { Box(Modifier.fillMaxWidth().height(56.dp).testTag("chat_row")) }
             }
         }
-        val action = compose.onNode(hasText("New chat") and hasClickAction())
-        val row = compose.onNodeWithTag("chat_row")
-        val viewport = compose.onNodeWithTag("viewport").getUnclippedBoundsInRoot()
+        val action = node(hasText("New chat") and hasClickAction())
+        val row = tag("chat_row")
+        val viewport = tag("viewport").getUnclippedBoundsInRoot()
         val floating = action.getUnclippedBoundsInRoot()
         assertEquals(114.dp, viewport.right - floating.right)
         assertEquals(16.dp, viewport.bottom - floating.bottom)
@@ -234,7 +232,7 @@ class ChatListViewportTest {
     fun reducedMotionPreservesTheActiveSegmentAndProgressSemantics() {
         animationScale.floatValue = 0f
         renderViewport(dark = false, tag = null, syncing = { true }, newChatEnabled = { false })
-        val indicator = compose.onNodeWithContentDescription("Syncing chats…")
+        val indicator = desc("Syncing chats…")
         assertEquals(
             ProgressBarRangeInfo.Indeterminate,
             indicator.fetchSemanticsNode().config[SemanticsProperties.ProgressBarRangeInfo],
@@ -258,10 +256,10 @@ class ChatListViewportTest {
         ) { _, _, _ ->
             Box(Modifier.fillMaxWidth().height(56.dp).background(Color.White))
         }
-        val viewport = compose.onNodeWithTag("viewport")
-        val progress = compose.onNodeWithContentDescription("Syncing chats…")
+        val viewport = tag("viewport")
+        val progress = desc("Syncing chats…")
         val progressRange =
-            compose.onNode(
+            node(
                 SemanticsMatcher.keyIsDefined(SemanticsProperties.ProgressBarRangeInfo),
                 useUnmergedTree = true,
             )
@@ -269,18 +267,18 @@ class ChatListViewportTest {
             val pixels = viewport.captureToImage().toPixelMap()
             return 1f - (0 until pixels.width).minOf { pixels[it, 2].blue }
         }
-        fun advance(millis: Long) {
+        fun step(millis: Long) {
             // SubcomposeLayout installs the overlay during Android layout, outside the test clock.
-            compose.mainClock.advanceTimeByFrame()
+            advanceFrame()
             compose.waitForIdle()
-            compose.mainClock.advanceTimeBy(millis)
+            advance(millis)
         }
         compose.runWithManualClock {
             assertEquals(0f, tint())
             compose.runOnIdle { syncing.value = true }
-            advance(64)
+            step(64)
             val entering = tint()
-            advance(160)
+            step(160)
             val active = tint()
             assertTrue(
                 "Entry tint $entering, settled tint $active",
@@ -290,14 +288,14 @@ class ChatListViewportTest {
             progressRange.assertExists()
 
             compose.runOnIdle { syncing.value = false }
-            advance(64)
+            step(64)
             progress.assertDoesNotExist()
             progressRange.assertDoesNotExist()
             val exiting = tint()
             assertTrue("Exit tint $exiting, settled tint $active", exiting > 0f && exiting < active)
 
             compose.runOnIdle { syncing.value = true }
-            advance(16)
+            step(16)
             val reversalStart = tint()
             // The in-flight exit can advance a frame before Compose observes the new target.
             assertEquals(
@@ -306,24 +304,24 @@ class ChatListViewportTest {
                 reversalStart,
                 active * 0.2f,
             )
-            advance(200)
+            step(200)
             progress.assertIsDisplayed()
             assertTrue("The reversed transition resumes fading in", tint() > reversalStart)
 
             compose.runOnIdle { syncing.value = false }
-            advance(48)
+            step(48)
             assertTrue(tint() > 0f)
             compose.runOnIdle { filter.value = ChatListFilter.Unread }
-            advance(32)
+            step(32)
             assertEquals(0f, tint())
             progress.assertDoesNotExist()
 
             compose.runOnIdle { syncing.value = true }
-            advance(192)
+            step(192)
             assertTrue(tint() > 0f)
             compose.runOnIdle { syncing.value = false }
             // Allow the first animation frame before checking the completed 150 ms exit.
-            advance(192)
+            step(192)
             assertEquals(0f, tint())
             progressRange.assertDoesNotExist()
         }
@@ -362,13 +360,13 @@ class ChatListViewportTest {
                 }
             }
         }
-        val rows = compose.onNodeWithTag("rows")
+        val rows = tag("rows")
         rows.performScrollToIndex(29)
-        compose.onNodeWithTag("chat_29").assertIsDisplayed()
+        tag("chat_29").assertIsDisplayed()
 
         compose.runOnIdle { rowCount.value = 32 }
 
-        val lastRow = compose.onNodeWithTag("chat_31")
+        val lastRow = tag("chat_31")
         lastRow.assertIsDisplayed()
 
         compose.runOnIdle { projectCount.value = 160 }
@@ -377,13 +375,13 @@ class ChatListViewportTest {
         compose.runOnIdle { height.value = 280.dp }
 
         lastRow.assertIsDisplayed()
-        val action = compose.onNodeWithText("New chat").getUnclippedBoundsInRoot()
+        val action = text("New chat").getUnclippedBoundsInRoot()
         assertTrue(lastRow.getUnclippedBoundsInRoot().bottom < action.top)
 
         rows.performScrollToIndex(projectCount.value + 8)
-        val visibleRow = compose.onNodeWithTag("chat_8")
+        val visibleRow = tag("chat_8")
         val position = visibleRow.getUnclippedBoundsInRoot().top
-        val progress = compose.onNodeWithContentDescription("Syncing chats…")
+        val progress = desc("Syncing chats…")
         progress.assertDoesNotExist()
 
         compose.runOnIdle { syncing.value = true }

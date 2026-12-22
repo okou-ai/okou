@@ -22,7 +22,7 @@ Examples:
   okou chat shared <share-id> --json
 
 Notes:
-  - Uses OKOU_TOKEN (chat-event:read), not browser login cookies
+  - Uses OKOU_TOKEN
   - Organization shares require current membership in the sharing organization
   - Reads only the shared messages, not the original thread's raw history
   - URLs must belong to the configured App origin; requests use OKOU_API_BACKEND_URL

@@ -336,10 +336,15 @@ describe("DB-backed subscription usage cache", () => {
       subscriptionUsageCachedAt: null,
     });
 
-    // 2. Next read retries immediately once upstream recovers.
+    // 2. A failed attempt gates automatic reads but not an explicit refresh.
     codexAvailable = true;
+    await firstProvider();
+    expect(codexUsageCalls).toBe(callsAfterConnect + 1);
     const recovered = await accept(
-      app()(thirdPartySubscriptionsMainContract).list({ headers }),
+      app()(thirdPartySubscriptionsMainContract).list({
+        headers,
+        query: { refresh: "true" },
+      }),
       [200],
     );
     expect(codexUsageCalls).toBe(callsAfterConnect + 2);
@@ -833,7 +838,7 @@ describe("DB-backed subscription usage cache", () => {
     expect(requests).toStrictEqual([first, second, first]);
   });
 
-  it("refreshes a window that reset while waiting for the same account's credit details", async () => {
+  it("can force refresh a window that reset while waiting for the same account's credit details", async () => {
     const start = Date.UTC(2030, 0, 1);
     mockNow(start);
     await connectCodexAccount(createBddApi(context).user(), randomUUID());
@@ -878,8 +883,12 @@ describe("DB-backed subscription usage cache", () => {
       subscriptionUsage: { fiveHour: { remainingPercent: 90 }, weekly },
       subscriptionUsageCachedAt: new Date(start + 1000).toISOString(),
     };
+    await expect(firstProvider()).resolves.toMatchObject({
+      subscriptionUsage: { fiveHour: null, weekly },
+    });
+    expect(reads).toBe(1);
+    await expect(firstSubscription(true)).resolves.toMatchObject(current);
     await expect(firstProvider()).resolves.toMatchObject(current);
-    await expect(firstSubscription()).resolves.toMatchObject(current);
     expect(reads).toBe(2);
   });
 
@@ -1014,6 +1023,10 @@ describe("DB-backed subscription usage cache", () => {
     expect(calls).toBe(1);
     mockNow(start + 4000);
     await expect(firstProvider()).resolves.toMatchObject({
+      subscriptionUsage: null,
+    });
+    expect(calls).toBe(1);
+    await expect(firstSubscription(true)).resolves.toMatchObject({
       subscriptionUsageCachedAt: resetAt,
       subscriptionUsage: {
         fiveHour: {
@@ -1069,6 +1082,9 @@ describe("DB-backed subscription usage cache", () => {
     expect(upstream.aborted).toBeTruthy();
 
     mockNow(start + 31_000);
+    await firstProvider();
+    expect(calls).toBe(1);
+    mockNow(start + CACHE_TTL_MS);
     await expect(firstProvider()).resolves.toMatchObject({
       subscriptionUsage: { fiveHour: { remainingPercent: 75 } },
       subscriptionUsageCachedAt: new Date(now()).toISOString(),
@@ -1218,7 +1234,7 @@ describe("DB-backed subscription usage cache", () => {
     },
   );
 
-  it("refreshes at the earliest reset and preserves a still-exhausted weekly limit during an outage", async () => {
+  it("expires a reset window and preserves a still-exhausted weekly limit during an outage", async () => {
     const start = Date.UTC(2030, 0, 1);
     mockNow(start);
     const actor = createBddApi(context).user();
@@ -1255,17 +1271,24 @@ describe("DB-backed subscription usage cache", () => {
     ).toBe(0);
     mockNow(start + 60_000);
     await expect(firstProvider()).resolves.toMatchObject({
+      subscriptionUsage: { fiveHour: null, weekly: { remainingPercent: 0 } },
+    });
+    expect(calls).toBe(1);
+    mockNow(start + CACHE_TTL_MS);
+    await expect(firstProvider()).resolves.toMatchObject({
       planType: "pro",
       subscriptionUsage: { fiveHour: null, weekly: { remainingPercent: 0 } },
       subscriptionUsageCachedAt: new Date(start).toISOString(),
     });
+    expect(calls).toBe(2);
+    mockNow(start + 2 * CACHE_TTL_MS);
     expect(
       (await firstProvider())?.subscriptionUsage?.fiveHour?.remainingPercent,
     ).toBe(100);
     expect(calls).toBe(3);
     // A missing weekly metric cannot erase the known limit. Its reset is
     // independent of the new five-hour reading's lifetime.
-    mockNow(start + 60_000 + CACHE_TTL_MS);
+    mockNow(start + 3 * CACHE_TTL_MS);
     const partial = {
       subscriptionUsage: {
         fiveHour: { remainingPercent: 100 },
@@ -1397,13 +1420,13 @@ describe("DB-backed subscription usage cache", () => {
       subscriptionUsage: { fiveHour: { remainingPercent: 0 } },
     });
     mockNow(start + 60_000);
-    await expect(firstSubscription()).resolves.toMatchObject({
+    await expect(firstSubscription(true)).resolves.toMatchObject({
       subscriptionNextResetAt: null,
       subscriptionResetPeriod: null,
       subscriptionUsage: null,
       subscriptionUsageCachedAt: null,
     });
-    await expect(firstSubscription()).resolves.toMatchObject({
+    await expect(firstSubscription(true)).resolves.toMatchObject({
       subscriptionNextResetAt: new Date(start + 120_000).toISOString(),
       subscriptionUsage: { fiveHour: { remainingPercent: 90 } },
     });
@@ -1631,6 +1654,7 @@ describe("DB-backed subscription usage cache", () => {
         subscriptionNextResetAt: weeklyResetIso,
       };
       await expect(firstProvider()).resolves.toMatchObject(expected);
+      mockNow(start + 1000 + CACHE_TTL_MS);
       await expect(firstSubscription()).resolves.toMatchObject(expected);
       expect(reads).toBe(3);
     },
@@ -1717,7 +1741,7 @@ describe("DB-backed subscription usage cache", () => {
 
     // A partial credit refresh reporting only reset credits does not resurrect
     // the expired balance from the earlier snapshot.
-    mockNow(start + CACHE_TTL_MS + 1000);
+    mockNow(start + 2 * CACHE_TTL_MS);
     const resetCreditsOnly = await firstProvider();
     expect(resetCreditsOnly).toMatchObject({
       planType: "pro",
@@ -1940,6 +1964,7 @@ describe("DB-backed subscription usage cache", () => {
     const after503Calls = usageCalls;
     mode = "quota";
     usedPercent = 22;
+    mockNow(start + 5 * HOUR_MS + CACHE_TTL_MS);
     await expect(firstProvider()).resolves.toMatchObject({
       id: providerId,
       subscriptionUsage: { fiveHour: { usedPercent: 22 } },
@@ -2361,43 +2386,43 @@ describe("DB-backed subscription usage cache", () => {
     }
     expect(consumeHeaders[0]?.get("content-type")).toBe("application/json");
 
-    // 2. Missing Retry-After falls back to the 60s floor.
+    // 2. The shared five-minute interval outlasts a missing Retry-After.
     const tMissing = start + 180_000 + CACHE_TTL_MS;
     mockNow(tMissing);
     usageResponse = { kind: "429" };
     await firstProvider();
     const afterMissing = usageHeaders.length;
-    mockNow(tMissing + 59_000);
+    mockNow(tMissing + CACHE_TTL_MS - 1);
     await firstProvider();
     expect(usageHeaders).toHaveLength(afterMissing);
 
-    // 3. Short Retry-After: 5 clamps up to the 60s floor.
-    const tShort = tMissing + 60_000;
+    // 3. A short Retry-After cannot shorten the interval either.
+    const tShort = tMissing + CACHE_TTL_MS;
     mockNow(tShort);
     usageResponse = { kind: "429", retryAfter: "5" };
     await firstProvider();
     const afterShort = usageHeaders.length;
     expect(afterShort).toBe(afterMissing + 1);
-    mockNow(tShort + 59_000);
+    mockNow(tShort + CACHE_TTL_MS - 1);
     await firstProvider();
     expect(usageHeaders).toHaveLength(afterShort);
 
-    // 4. HTTP-date Retry-After 300s ahead is honored.
-    const tDate = tShort + 60_000;
+    // 4. An HTTP-date beyond the five-minute interval is honored.
+    const tDate = tShort + CACHE_TTL_MS;
     mockNow(tDate);
     usageResponse = {
       kind: "429",
-      retryAfter: new Date(tDate + 300_000).toUTCString(),
+      retryAfter: new Date(tDate + 600_000).toUTCString(),
     };
     await firstProvider();
     const afterDate = usageHeaders.length;
     expect(afterDate).toBe(afterShort + 1);
-    mockNow(tDate + 299_000);
+    mockNow(tDate + 599_000);
     await firstProvider();
     expect(usageHeaders).toHaveLength(afterDate);
 
     // 5. Huge Retry-After: 7200 clamps down to the 60-minute cap, and forceRefresh bypasses it.
-    const tCap = tDate + 300_000;
+    const tCap = tDate + 600_000;
     mockNow(tCap);
     usageResponse = { kind: "429", retryAfter: "7200" };
     await firstProvider();

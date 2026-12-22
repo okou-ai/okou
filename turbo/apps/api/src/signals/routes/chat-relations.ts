@@ -81,7 +81,7 @@ const messages$ = command(async ({ get, set }, signal: AbortSignal) => {
 const options = {
   requireOrganization: true,
   missingOrganizationStatus: 401,
-  requiredCapability: "chat-event:read",
+  agentAccess: true,
   oauthScope: "okou:chat:read",
 } as const;
 export const chatRelationsRoutes: readonly RouteEntry[] = [

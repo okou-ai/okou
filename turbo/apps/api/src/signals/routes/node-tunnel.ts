@@ -1,6 +1,7 @@
 import type { NodeAccessVersion } from "../services/node-access-versions";
 import { checkReverification$ } from "../auth/reverification";
 import { and, eq, isNull, sql } from "drizzle-orm";
+import { androidHostCondition } from "../services/android-node-host";
 import { computerUseHosts } from "@okouai/db/runtime/computer-use-host";
 import { db$, writeDb$ } from "../external/db";
 import { auditDetailsSql, auditEventSql } from "../services/audit-event-sql";
@@ -306,6 +307,7 @@ const verifiedBridgeNonce$ = computed(async (get) => {
     .where(
       and(
         eq(computerUseHosts.id, bridge.hostId),
+        sql`NOT (${androidHostCondition()})`,
         eq(computerUseHosts.orgId, auth.orgId),
         eq(computerUseHosts.userId, auth.userId),
         isNull(computerUseHosts.revokedAt),
@@ -600,7 +602,7 @@ const nodeTunnelAuth = {
   requireOrganization: true,
   missingOrganizationStatus: 401,
   accept: ["session", "agent"],
-  requiredCapability: "computer-use:shell:write",
+  agentAccess: "computer-use:shell:write",
 } as const;
 
 const sessionTunnelAuth = {
@@ -615,7 +617,7 @@ const connectThread$ = authRoute(
     requireOrganization: true,
     missingOrganizationStatus: 401,
     accept: ["session", "agent"],
-    requiredCapability: "sandbox-node:publish",
+    agentAccess: "sandbox-node:publish",
   },
   command(async ({ get, set }, signal: AbortSignal) => {
     set(setResHeader$, "Cache-Control", "private, no-store");

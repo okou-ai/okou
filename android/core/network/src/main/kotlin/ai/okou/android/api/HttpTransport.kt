@@ -1,5 +1,6 @@
 package ai.okou.android.api
 
+import ai.okou.android.chat.TrustedPlatformUrls
 import java.io.IOException
 import java.io.InterruptedIOException
 import java.text.ParsePosition
@@ -22,6 +23,8 @@ import okio.Buffer
 import okio.ForwardingSource
 import okio.GzipSource
 import okio.buffer
+
+const val FALLBACK_BINARY_MIME_TYPE = "application/octet-stream"
 
 val DEFAULT_CALL_TIMEOUT = 30.seconds
 
@@ -69,6 +72,9 @@ private fun HttpUrl.hasAllowedTransportScheme(allowLoopbackCleartext: Boolean): 
 
 fun isAllowedTransportUrl(url: HttpUrl, allowLoopbackCleartext: Boolean = false): Boolean =
     url.hasNoCredentials() && url.hasAllowedTransportScheme(allowLoopbackCleartext)
+
+fun parseHttpsUrl(value: String): HttpUrl? =
+    TrustedPlatformUrls.parseHttpUrl(value)?.url?.takeIf { isAllowedTransportUrl(it) }
 
 fun validateTransportUrl(url: HttpUrl, allowLoopbackCleartext: Boolean = false) {
     require(url.hasNoCredentials()) { "URL credentials are not allowed" }

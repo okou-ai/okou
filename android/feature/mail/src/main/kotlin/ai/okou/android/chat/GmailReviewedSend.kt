@@ -12,6 +12,12 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.selects.select
 
+enum class GmailAction {
+    Read,
+    Send,
+    Trash,
+}
+
 data class GmailAnswer(val requestId: String, val choice: String)
 
 data class GmailChoice(val value: String, val label: String)
@@ -46,10 +52,10 @@ internal data class GmailReview(
     val submitting: GmailChoice? = null,
 )
 
-/** Each send owns its answers. Only the server can restore a challenge on a later send. */
+/** Each action owns its answers. Only the server can restore an earlier challenge. */
 internal class GmailReviewedSend(
     private val read: suspend (String) -> MailDraft,
-    private val submit: suspend (String, String, GmailAnswer?) -> GmailSendResult,
+    private val submit: suspend (String, String, GmailAnswer?, GmailAction) -> GmailSendResult,
 ) {
     private class Operation(val batchId: String?) {
         var closed = false
@@ -102,7 +108,12 @@ internal class GmailReviewedSend(
         op.answer.complete(GmailAnswer(approval.requestId, choice.value))
     }
 
-    suspend fun send(id: String, draft: MailDraft, batchId: String?): MailDraft? {
+    suspend fun review(
+        id: String,
+        draft: MailDraft,
+        batchId: String?,
+        action: GmailAction,
+    ): MailDraft? {
         val messageId =
             draft.gmailMessageId?.takeIf { it.isNotBlank() }
                 ?: throw ApiFailure.IncompatibleResponse()
@@ -113,7 +124,7 @@ internal class GmailReviewedSend(
             var answer: GmailAnswer? = null
             while (!op.closed) {
                 currentCoroutineContext().ensureActive()
-                when (val result = submit(id, messageId, answer)) {
+                when (val result = submit(id, messageId, answer, action)) {
                     is GmailSendResult.Updated -> return result.draft.withReviewedParts(draft)
                     GmailSendResult.Declined -> return null
                     is GmailSendResult.Approval -> {
@@ -146,5 +157,6 @@ internal class GmailReviewedSend(
     }
 
     private fun MailDraft.withReviewedParts(reviewed: MailDraft): MailDraft =
-        copy(attachments = reviewed.attachments, inlineImages = reviewed.inlineImages)
+        if (gmailReview != null || reviewed.gmailReview != null) this
+        else copy(attachments = reviewed.attachments, inlineImages = reviewed.inlineImages)
 }

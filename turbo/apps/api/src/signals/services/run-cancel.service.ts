@@ -1,9 +1,9 @@
 import { command } from "ccstate";
 import { logger } from "../../lib/log";
 import {
-  publishCancelToRunnerGroup,
-  publishDesktopShellAuthorizationChangedSafely,
-  publishRunQueueChangedForOrgSafely,
+  publishCancelToRunnerGroup$,
+  publishDesktopShellAuthorizationChangedSafely$,
+  publishRunQueueChangedForOrgSafely$,
 } from "../external/realtime";
 import { tapError } from "../utils";
 import { dispatchRunCallbacks$ } from "./agent-run-callback.service";
@@ -22,34 +22,38 @@ export function shouldDispatchCancelSideEffects(
   );
 }
 
-async function publishRunnerCancellation(
-  result: CancelRunResult,
-  signal: AbortSignal,
-): Promise<void> {
-  if (
-    !result.runnerCancellationChanged ||
-    (!result.alreadyCancelled && result.previousStatus !== "running") ||
-    !result.runnerGroup ||
-    result.runnerCancellationMode === null
-  ) {
-    return;
-  }
-  await tapError(
-    publishCancelToRunnerGroup(
-      result.runnerGroup,
-      result.runId,
-      result.runnerCancellationMode,
-    ),
-    (error) => {
-      L.error("Failed to publish cancel to runner group", {
-        runId: result.runId,
-        runnerGroup: result.runnerGroup,
-        error,
-      });
-    },
-  );
-  signal.throwIfAborted();
-}
+const publishRunnerCancellation$ = command(
+  async (
+    { set },
+    result: CancelRunResult,
+    signal: AbortSignal,
+  ): Promise<void> => {
+    if (
+      !result.runnerCancellationChanged ||
+      (!result.alreadyCancelled && result.previousStatus !== "running") ||
+      !result.runnerGroup ||
+      result.runnerCancellationMode === null
+    ) {
+      return;
+    }
+    await tapError(
+      set(
+        publishCancelToRunnerGroup$,
+        result.runnerGroup,
+        result.runId,
+        result.runnerCancellationMode,
+      ),
+      (error) => {
+        L.error("Failed to publish cancel to runner group", {
+          runId: result.runId,
+          runnerGroup: result.runnerGroup,
+          error,
+        });
+      },
+    );
+    signal.throwIfAborted();
+  },
+);
 
 /**
  * Post-cancel side effects:
@@ -76,10 +80,10 @@ export const dispatchCancelSideEffects$ = command(
     }
     await Promise.all([
       result.chatThreadId !== null
-        ? publishDesktopShellAuthorizationChangedSafely(result)
+        ? set(publishDesktopShellAuthorizationChangedSafely$, result)
         : Promise.resolve(),
-      publishRunnerCancellation(result, signal),
-      publishRunQueueChangedForOrgSafely(result.orgId),
+      set(publishRunnerCancellation$, result, signal),
+      set(publishRunQueueChangedForOrgSafely$, result.orgId),
     ]);
     signal.throwIfAborted();
 

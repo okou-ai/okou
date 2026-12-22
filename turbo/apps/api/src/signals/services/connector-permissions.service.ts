@@ -23,7 +23,7 @@ import { object, uuid } from "zod";
 import { parseRawRows } from "../../lib/db-raw-rows";
 import { nowDate } from "../../lib/time";
 import { db$, writeDb$ } from "../external/db";
-import { publishConnectorPermissionUpdatedSafely } from "../external/realtime";
+import { publishConnectorPermissionUpdatedSafely$ } from "../external/realtime";
 import { publishConnectorRuntimeSyncWakeups$ } from "./connector-runtime-wakeup.service";
 import {
   connectorAccessAccountOwner,
@@ -320,7 +320,7 @@ export const publishConnectorPermissionChanges$ = command(
       { scope: owner, targets: [owner.target] },
       signal,
     );
-    await publishConnectorPermissionUpdatedSafely(owner);
+    await set(publishConnectorPermissionUpdatedSafely$, owner);
     signal.throwIfAborted();
   },
 );

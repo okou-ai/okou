@@ -25,11 +25,6 @@ import { connectorCatalogRuntimeColumns } from "./connector-catalog-columns";
 
 const MODEL_PROVIDER_FIREWALL_PREFIX = "model-provider:";
 
-interface CatalogCache {
-  catalog: RunnerRuntimeFirewallCatalog | undefined;
-  key: string | undefined;
-}
-
 interface CapturedCatalog {
   readonly schemaVersion: number;
   readonly hash: string;
@@ -71,10 +66,6 @@ function createCatalog(
   ]);
 }
 
-const catalogCache = singleton((): CatalogCache => {
-  return { catalog: undefined, key: undefined };
-});
-
 const connectorRunnerFirewallCatalogPointer$ = computed(async (get) => {
   const captured = await get(acceptedConnectorCatalogRelease$);
   if (!captured) {
@@ -102,11 +93,6 @@ export const connectorRunnerFirewallCatalogETag$ = computed(async (get) => {
 
 export const connectorRunnerFirewallCatalog$ = computed(async (get) => {
   const captured = await get(connectorRunnerFirewallCatalogPointer$);
-  const key = capturedCatalogKey(captured);
-  const cache = catalogCache();
-  if (cache.key === key && cache.catalog !== undefined) {
-    return cache.catalog;
-  }
   // The digest covers every connector firewall, so read all entries at the
   // captured hash, including whether each entry is an MCP connector.
   const connectors = await get(db$)
@@ -121,8 +107,5 @@ export const connectorRunnerFirewallCatalog$ = computed(async (get) => {
   if (connectors.length === 0) {
     throw new ExternalConnectorCatalogUnavailableError("missing_entries");
   }
-  const catalog = createCatalog(connectors);
-  cache.key = key;
-  cache.catalog = catalog;
-  return catalog;
+  return createCatalog(connectors);
 });

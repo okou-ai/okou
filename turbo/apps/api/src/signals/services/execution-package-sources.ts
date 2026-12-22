@@ -6,7 +6,7 @@ import { computed } from "ccstate";
 import { and, eq, isNull, notInArray, or, sql } from "drizzle-orm";
 import { array, object, string, unknown, uuid, type infer as Infer } from "zod";
 import { parseRawRows } from "../../lib/db-raw-rows";
-import { now } from "../../lib/time";
+
 import { rawSqlReadDb$ } from "../external/db";
 import { settle } from "../utils";
 
@@ -69,7 +69,7 @@ export function createExecutionPackageSources(scope: ExecutionPackageScope) {
   return computed(async (get) => {
     const db = get(rawSqlReadDb$);
     const statement = sql`SELECT ${executionPackageSourcesSql(scope)} AS packages`;
-    const startedAt = performance.now();
+
     const result = await settle(
       (async () => {
         const [row] = parseRawRows(
@@ -82,10 +82,6 @@ export function createExecutionPackageSources(scope: ExecutionPackageScope) {
         return row.packages;
       })(),
     );
-    return {
-      result,
-      durationMs: performance.now() - startedAt,
-      finishedAt: now(),
-    };
+    return { result };
   });
 }

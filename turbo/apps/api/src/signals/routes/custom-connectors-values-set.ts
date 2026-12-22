@@ -43,7 +43,7 @@ export const customConnectorsValuesSetRoutes: readonly RouteEntry[] = [
         requireOrganization: true,
         reverify: "connectorAuthorization",
         missingOrganizationStatus: 401,
-        requiredCapability: "connector:write",
+        agentAccess: true,
       },
       setValuesInner$,
     ),

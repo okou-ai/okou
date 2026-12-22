@@ -4,7 +4,7 @@ import { feedItems } from "@okouai/db/schema/feed-item";
 import { notFound } from "../../lib/error";
 import { nowDate } from "../../lib/time";
 import { writeDb$ } from "../external/db";
-import { publishAgentSuggestionsChangedSafely } from "../external/realtime";
+import { publishAgentSuggestionsChangedSafely$ } from "../external/realtime";
 
 /** Dismissal only handles the member’s feed item. */
 export const dismissFeedEvent$ = command(
@@ -29,7 +29,7 @@ export const dismissFeedEvent$ = command(
     if (!updated.rowCount) {
       return notFound("Feed event not found");
     }
-    await publishAgentSuggestionsChangedSafely(owner);
+    await set(publishAgentSuggestionsChangedSafely$, owner);
     signal.throwIfAborted();
     return { status: 204 as const, body: undefined };
   },

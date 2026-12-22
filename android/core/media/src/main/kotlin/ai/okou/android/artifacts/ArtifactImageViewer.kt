@@ -517,7 +517,7 @@ fun ImageViewerToolbar(
                 if (onOpenInBrowser != null)
                     add(
                         WorkspaceMenuItem(
-                            stringResource(R.string.artifact_open_website),
+                            stringResource(UiR.string.okou_action_open_in_browser),
                             UiR.drawable.okou_ic_open_in_new,
                             onClick = onOpenInBrowser,
                         ),

@@ -475,53 +475,47 @@ const deleteInner$ = command(
   },
 );
 
-const readAuth = {
+const accountAuth = {
   requireOrganization: true,
   missingOrganizationStatus: 401,
-  requiredCapability: "connector:read",
-} as const;
-
-const writeAuth = {
-  requireOrganization: true,
-  missingOrganizationStatus: 401,
-  requiredCapability: "connector:write",
+  agentAccess: true,
 } as const;
 
 export const connectorAccountRoutes: readonly RouteEntry[] = [
   {
     route: connectorAccountsContract.oauthCompletion,
-    handler: authRoute(readAuth, oauthCompletionInner$),
+    handler: authRoute(accountAuth, oauthCompletionInner$),
   },
   {
     route: connectorAccountsContract.inspect,
-    handler: authRoute(readAuth, inspectInner$),
+    handler: authRoute(accountAuth, inspectInner$),
   },
   {
     route: connectorAccountsContract.connections,
-    handler: authRoute(readAuth, connectionsInner$),
+    handler: authRoute(accountAuth, connectionsInner$),
   },
   {
     route: connectorAccountsContract.scopeDiff,
-    handler: authRoute(readAuth, scopeDiffInner$),
+    handler: authRoute(accountAuth, scopeDiffInner$),
   },
   {
     route: connectorAccountsContract.connection,
-    handler: authRoute(readAuth, connectionInner$),
+    handler: authRoute(accountAuth, connectionInner$),
   },
   {
     route: connectorAccountsContract.rename,
-    handler: authRoute(writeAuth, renameInner$),
+    handler: authRoute(accountAuth, renameInner$),
   },
   {
     route: connectorAccountsContract.setDefault,
-    handler: authRoute(writeAuth, setDefaultInner$),
+    handler: authRoute(accountAuth, setDefaultInner$),
   },
   {
     route: connectorAccountsContract.deletionImpact,
-    handler: authRoute(readAuth, deletionImpactInner$),
+    handler: authRoute(accountAuth, deletionImpactInner$),
   },
   {
     route: connectorAccountsContract.delete,
-    handler: authRoute(writeAuth, deleteInner$),
+    handler: authRoute(accountAuth, deleteInner$),
   },
 ];

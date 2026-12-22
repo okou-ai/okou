@@ -1,6 +1,17 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="mail_review_draft">Rascunho de e-mail</string>
+    <string name="mail_review_allow_any_recipient">Sempre permitir para qualquer destinatário</string>
+    <string name="mail_review_allow_once">Permitir uma vez</string>
+    <string name="mail_review_always_allow">Sempre permitir</string>
+    <string name="mail_review_allow_recipient">Sempre permitir apenas para este destinatário</string>
+    <string name="mail_review_allow_recipients">Sempre permitir apenas para estes destinatários</string>
+    <string name="mail_review_deny_send">Não permitir</string>
+    <string name="mail_review_send_email">Permitir que o Okou envie este e-mail pelo Gmail?</string>
+    <string name="mail_review_read_draft">Ler um rascunho de e-mail</string>
+    <string name="mail_review_allow_draft">Sempre permitir que o Okou leia rascunhos de e-mail</string>
+    <string name="mail_review_allow_owner">Sempre permitir o acesso a itens que pertencem a esta pessoa</string>
+    <string name="mail_review_allow_owners">Sempre permitir o acesso a itens que pertencem a estas pessoas</string>
     <string name="mail_review_batch">Lote de e-mails</string>
     <string name="mail_review_no_subject">(Sem assunto)</string>
     <string name="mail_review_loading">Carregando rascunho…</string>
@@ -32,6 +43,13 @@
         <item quantity="many">Mais %d endereços devolvidos</item>
         <item quantity="other">Mais %d endereços devolvidos</item>
     </plurals>
+    <string name="mail_review_gmail_attachments">Abra o Gmail para conferir ou baixar os anexos.</string>
+    <string name="mail_review_gmail_read">Revisar acesso</string>
+    <string name="mail_review_gmail_read_required">O Google precisa da sua aprovação para mostrar este e-mail.</string>
+    <string name="mail_review_gmail_trash">Mover para a lixeira</string>
+    <string name="mail_review_gmail_trash_description">O Google pedirá confirmação antes de mover cada rascunho do Gmail para a lixeira. Os demais rascunhos selecionados serão excluídos.</string>
+    <string name="mail_review_gmail_trash_unknown">Confira no Gmail se o rascunho está na lixeira. Não tente novamente.</string>
+    <string name="mail_review_gmail_trashed">Movido para a lixeira</string>
     <string name="mail_review_deleted">Excluído</string>
     <string name="mail_review_unavailable">Rascunho indisponível</string>
     <string name="mail_review_read_failed">Não foi possível carregar este rascunho.</string>

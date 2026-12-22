@@ -45,7 +45,7 @@ data class PdfSelectionQuoteAction(
     val onQuote: (String) -> Boolean,
 )
 
-fun pdfSelectedRawText(selection: Selection?): String? =
+internal fun pdfSelectedRawText(selection: Selection?): String? =
     when (selection) {
         is LinkSelection -> selection.linkText.toString()
         is TextSelection -> selection.text.toString()

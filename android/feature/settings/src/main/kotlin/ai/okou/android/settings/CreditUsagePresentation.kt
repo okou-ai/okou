@@ -91,17 +91,9 @@ fun creditUsageKindColor(kind: CreditUsageKind, dark: Boolean): Color {
     return OkouCategoricalPalette.colorForIndex(index, dark)
 }
 
-fun memberMonogramColor(key: String, dark: Boolean): Color =
-    OkouCategoricalPalette.colorForIndex(
-        Math.floorMod(key.hashCode(), OkouCategoricalPalette.size),
-        dark,
-    )
-
-fun parseIsoInstantOrNull(raw: String): Instant? = runCatching { Instant.parse(raw) }.getOrNull()
-
 fun isCreditGrantNeverExpires(source: String?, expiresAt: String, nowMillis: Long): Boolean {
     if (source == "auto_recharge") return true
-    val expires = parseIsoInstantOrNull(expiresAt) ?: return false
+    val expires = Instant.parseOrNull(expiresAt) ?: return false
     return expires.toEpochMilliseconds() - nowMillis > NEVER_EXPIRES_THRESHOLD_MILLIS
 }
 
@@ -120,7 +112,7 @@ fun earliestUsagePackExpiry(
                 nowMillis = nowMillis,
             )
         }
-        .mapNotNull { parseIsoInstantOrNull(it.expiresAt) }
+        .mapNotNull { Instant.parseOrNull(it.expiresAt) }
         .minOrNull()
 
 fun mergeWorkspaceBreakdownItems(

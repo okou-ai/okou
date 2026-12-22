@@ -63,7 +63,8 @@ private val ComputerMode.label: Int
 private val ComputerMode.icon: Int
     @DrawableRes
     get() =
-        if (this == ComputerMode.Desktop) R.drawable.ic_desktop_windows else R.drawable.ic_terminal
+        if (this == ComputerMode.Desktop) R.drawable.okou_ic_desktop_windows
+        else R.drawable.okou_ic_terminal
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable

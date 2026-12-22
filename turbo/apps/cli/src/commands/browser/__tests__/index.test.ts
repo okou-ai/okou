@@ -25,7 +25,11 @@ const spawnSyncMock = vi.hoisted(() => {
 });
 const external = vi.hoisted(() => {
   return {
-    children: [] as { child: ChildProcess; closed: Promise<unknown> }[],
+    children: [] as {
+      child: ChildProcess;
+      closed: Promise<unknown>;
+      args: string[];
+    }[],
     replies: [] as { record: unknown; exit: number }[],
     directory: "",
   };
@@ -68,7 +72,7 @@ vi.mock("node:child_process", async (importOriginal) => {
         fs.writeSync(4, '{"port":45678}\\n'); fs.closeSync(4);
       `;
       const child = original.spawn(process.execPath, ["-e", program], options);
-      external.children.push({ child, closed: once(child, "exit") });
+      external.children.push({ child, closed: once(child, "exit"), args });
       return child;
     },
   };
@@ -77,6 +81,12 @@ vi.mock("node:child_process", async (importOriginal) => {
 const THREAD_ID = "c0000000-0000-4000-a000-000000000010";
 const PROXY_URL = "ws://127.0.0.1:45678/devtools/browser";
 const CONNECTION_ID = "10000000-0000-4000-a000-000000000001";
+const CHROME_TARGET = [
+  "--connection-id",
+  CONNECTION_ID,
+  "--profile-id",
+  THREAD_ID,
+];
 
 function browser(status: "active" | "suspended" = "active") {
   return {
@@ -414,6 +424,53 @@ describe("okou browser command", () => {
     expect(sessions.size).toBe(2);
     expect(external.replies).toHaveLength(1);
   });
+
+  it("passes a visible task name to the Chrome bridge as one option", async () => {
+    expect(commandHelp(browserCommand, "use")).toContain("--title <title>");
+    await browserCommand.parseAsync([
+      "node",
+      "cli",
+      "use",
+      ...CHROME_TARGET,
+      "--new-tab",
+      "--title",
+      "  机票比价 ✈️  ",
+    ]);
+
+    expect(external.children).toHaveLength(1);
+    expect(external.children[0]?.args.slice(-6)).toEqual([
+      "__chrome",
+      CONNECTION_ID,
+      THREAD_ID,
+      "new",
+      expect.any(String),
+      "--title=机票比价 ✈️",
+    ]);
+    expect(external.replies).toHaveLength(1);
+  });
+
+  it.each([
+    { selection: [], error: "--profile-id" },
+    { selection: [...CHROME_TARGET, "--tab", THREAD_ID], error: "--title" },
+  ])(
+    "rejects a group title outside new Chrome tabs ($selection)",
+    async ({ selection, error }) => {
+      await expect(
+        browserCommand.parseAsync([
+          "node",
+          "cli",
+          "use",
+          ...selection,
+          "--title",
+          "Research",
+        ]),
+      ).rejects.toThrow("process.exit called");
+      expect(consoleError.mock.calls.flat().join("")).toContain(error);
+      expect(external.children).toHaveLength(0);
+      expect(external.replies).toHaveLength(1);
+      expect(spawnSyncMock).not.toHaveBeenCalled();
+    },
+  );
 
   it("rejects a file operation without an explicit path before connecting", async () => {
     await expect(

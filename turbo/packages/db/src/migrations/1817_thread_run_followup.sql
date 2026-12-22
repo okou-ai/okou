@@ -1,0 +1,1 @@
+ALTER TABLE "last_thread_run_meta" ADD COLUMN "followup" jsonb;

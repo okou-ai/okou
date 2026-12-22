@@ -25,6 +25,8 @@ export interface ClipboardEvents {
   ready(controls: ClipboardControls | undefined): void;
 }
 
+type CommitPaste = (modifier: number) => void;
+
 interface Options extends ClipboardEvents {
   session: NodeTunnelSession;
   ensureFresh?: (() => Promise<void>) | undefined;
@@ -32,8 +34,8 @@ interface Options extends ClipboardEvents {
   canvas: HTMLCanvasElement;
   input: {
     clipboard(enabled: boolean): void;
-    holdPaste(): void;
-    finishPaste(modifier?: number): void;
+    holdPaste(): CommitPaste;
+    cancelPaste(): void;
   };
 }
 
@@ -120,7 +122,7 @@ async function prepareItem(value: string | Blob, file?: string) {
 }
 
 interface Upload {
-  paste: boolean;
+  paste: CommitPaste | undefined;
   hash?: string;
 }
 
@@ -129,7 +131,7 @@ interface Upload {
 class Transfer {
   private enabled = false;
   private modifier = 0xff_eb;
-  private queued?: { value: string | Blob; file?: string };
+  private queued?: { value: string | Blob; file?: string; paste: CommitPaste };
   private stopped = false;
   private known?: string;
   private request?: DeferredPromise<Result>;
@@ -183,7 +185,7 @@ class Transfer {
     this.upload = undefined;
     this.queued = undefined;
     this.download = undefined;
-    this.options.input.finishPaste();
+    this.options.input.cancelPaste();
   }
   async confirm(action: ClipboardAction) {
     if (this.active && this.action?.value === action) {
@@ -197,11 +199,6 @@ class Transfer {
     if (this.active) {
       this.options.progress(Math.floor((100 * done) / Math.max(1, total)));
     }
-  }
-  private paste() {
-    this.options.input.finishPaste(
-      this.active && this.enabled && this.focused ? this.modifier : undefined,
-    );
   }
   private async copy(kind: number, data: Bytes) {
     const rev = this.revision;
@@ -275,8 +272,8 @@ class Transfer {
   private async sendQueued() {
     const next = this.queued;
     this.queued = undefined;
-    if (next && this.focused) {
-      await this.send(next.value, true, next.file);
+    if (next && this.active && this.enabled && this.focused) {
+      await this.startUpload(next.value, next.paste, next.file);
     }
   }
   private async send(value: string | Blob, paste: boolean, file?: string) {
@@ -286,14 +283,21 @@ class Transfer {
     if (this.busy) {
       // A focus sync may still be committing when the user presses Paste.
       if (paste && this.upload && !this.queued) {
-        this.queued = { value, file };
-        this.options.input.holdPaste();
+        this.queued = { value, file, paste: this.options.input.holdPaste() };
       }
       return;
     }
-    if (paste) {
-      this.options.input.holdPaste();
-    }
+    await this.startUpload(
+      value,
+      paste ? this.options.input.holdPaste() : undefined,
+      file,
+    );
+  }
+  private async startUpload(
+    value: string | Blob,
+    paste: CommitPaste | undefined,
+    file?: string,
+  ) {
     this.revision++;
     this.upload = { paste };
     this.begin();
@@ -440,15 +444,18 @@ class Transfer {
     this.upload = undefined;
     this.known = sent.hash;
     if (sent.paste) {
-      this.paste();
+      if (this.active && this.enabled && this.focused) {
+        sent.paste(this.modifier);
+      } else {
+        this.options.input.cancelPaste();
+      }
     }
     if (!sent.paste && !sent.hash) {
       // A drop stages a file. Confirm the same generation when the user
       // later asks to paste it.
       this.complete({ kind: "paste" }, async () => {
         this.options.canvas.focus();
-        this.options.input.holdPaste();
-        this.upload = { paste: true };
+        this.upload = { paste: this.options.input.holdPaste() };
         this.begin();
         await this.requestItem(13, stamp);
       });

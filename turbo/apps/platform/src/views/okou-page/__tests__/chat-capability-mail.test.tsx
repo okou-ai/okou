@@ -915,7 +915,7 @@ test.each([
 test.each([
   {
     variant: "matching",
-    bodyHtml: "<p>Please check<br>the dates.</p>",
+    bodyHtml: "<p>Please check<br>the dates. Do you want to allow this?</p>",
     expected: [/Please check/u],
   },
   {
@@ -923,13 +923,14 @@ test.each([
     bodyHtml: "<p>Please review the attachment.</p>",
     expected: [
       /Please review the attachment\./u,
-      /Body: Please check the dates\./u,
+      /Body: Please check the dates\. Do you want to allow this\?/u,
     ],
   },
   {
     variant: "filtered",
-    bodyHtml: "<button>Please check the dates.</button>",
-    expected: [/Body: Please check the dates\./u],
+    bodyHtml:
+      "<button>Please check the dates. Do you want to allow this?</button>",
+    expected: [/Body: Please check the dates\. Do you want to allow this\?/u],
   },
 ])(
   "Gmail shows the plain text once with $variant HTML",
@@ -937,7 +938,7 @@ test.each([
     const id = crypto.randomUUID();
     const draft = gmailDraft({
       subject: "Release review",
-      body: "Please check the dates.",
+      body: "Please check the dates. Do you want to allow this?",
       bodyHtml,
     });
     mockMailDrafts(new Map([[id, draft]]));
@@ -1006,7 +1007,8 @@ test.each([
           payload: {
             v: 1,
             source: "gmail",
-            message: "Your organization requires approval for external mail.",
+            message:
+              "Your organization requires approval for external mail. Do you want to allow this?",
             requestedSchema: {
               type: "object",
               properties: {
@@ -1057,12 +1059,70 @@ test.each([
         "Your organization requires approval for external mail.",
       ),
     ).toBeInTheDocument();
-    expect(action(`Always allow for ${audience} only`, panel)).toBeEnabled();
-    expect(action("Always allow for any recipient", panel)).toBeEnabled();
-    click(action(label, panel));
+    const scope = within(panel).getByLabelText("Permission scope");
+    expect(scope).toHaveTextContent("Just once");
+    click(scope);
+    const options = within(await screen.findByRole("listbox"));
+    expect(
+      options.getByText(`Always allow for ${audience} only`),
+    ).toBeInTheDocument();
+    expect(
+      options.getByText("Always allow for any recipient"),
+    ).toBeInTheDocument();
+    click(options.getByText(label));
+    expect(scope).toHaveTextContent(label);
+    click(labelledButton("Allow and continue", panel));
     await within(panel).findByText("Sent");
   },
 );
+
+test("Gmail can ask for draft read access before any send approval", async () => {
+  const id = crypto.randomUUID();
+  mockMailDrafts(new Map([[id, gmailDraft({ subject: "Release notes" })]]));
+  context.mocks.api(mailContract.sendReviewedDraft, ({ respond }) => {
+    return respond(202, {
+      requestId: crypto.randomUUID(),
+      payload: {
+        v: 1,
+        source: "gmail",
+        message: "Check this draft first.",
+        requestedSchema: {
+          type: "object",
+          properties: {
+            approval_choice: {
+              type: "string",
+              title: "Allow Okou to use get_draft?",
+              enum: ["ALLOW_ONCE", "ALLOW_TOOL_ALWAYS", "DENY_ONCE"],
+              enumNames: [
+                "Allow once",
+                "Always allow this tool",
+                "Don't allow",
+              ],
+            },
+          },
+          required: ["approval_choice"],
+        },
+      },
+    });
+  });
+  installCapabilityChat({ events: completedConversation(mailUrl(id)) });
+  await setupPage({
+    context,
+    path: RUN_PATH,
+    host: "app.okou.ai",
+    featureSwitches: { [FeatureSwitchKey.GoogleOAuthRemediation]: true },
+  });
+  await readyChat();
+  const panel = await openMail("Open draft email: Release notes");
+  click(action("Send", panel));
+  await within(panel).findByText("Read an email draft");
+  click(within(panel).getByLabelText("Permission scope"));
+  const list = within(await screen.findByRole("listbox"));
+  expect(
+    list.getByText("Always allow Okou to read email drafts"),
+  ).toBeInTheDocument();
+  expect(list.queryByText("Always allow for any recipient")).toBeNull();
+});
 
 test("A Gmail connection timeout lets the user retry the read in place", async () => {
   const id = "a0000000-0000-4000-a000-000000000720";

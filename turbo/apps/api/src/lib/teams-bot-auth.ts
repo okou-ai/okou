@@ -2,7 +2,6 @@ import { createPublicKey, createVerify, type KeyObject } from "node:crypto";
 import { accept } from "@okouai/connectors/accept";
 
 import { env, optionalEnv } from "./env";
-import { singleton } from "./singleton";
 import { now } from "./time";
 import { safeJsonParse, safeSync } from "../signals/utils";
 
@@ -10,7 +9,6 @@ const BOT_FRAMEWORK_OPENID_METADATA_URL =
   "https://login.botframework.com/v1/.well-known/openidconfiguration";
 const BOT_FRAMEWORK_ISSUER = "https://api.botframework.com";
 const CLOCK_SKEW_SECONDS = 5 * 60;
-const JWKS_CACHE_TTL_MS = 24 * 60 * 60 * 1000;
 
 type SupportedJwtAlgorithm = "RS256" | "RS384" | "RS512";
 
@@ -48,14 +46,9 @@ interface JwksDocument {
   readonly keys: readonly JwkKey[];
 }
 
-interface CachedKeys {
-  readonly expiresAt: number;
+interface BotFrameworkKeys {
   readonly metadata: OpenIdMetadata;
   readonly keys: JwksDocument;
-}
-
-class TeamsBotAuthCache {
-  keys: CachedKeys | null = null;
 }
 
 type TeamsBotAuthResult =
@@ -65,21 +58,6 @@ type TeamsBotAuthResult =
       readonly status: 401 | 403 | 503;
       readonly message: string;
     };
-
-const teamsBotAuthCaches = singleton(() => {
-  return new WeakMap<AbortSignal, TeamsBotAuthCache>();
-});
-
-function teamsBotAuthCache(owner: AbortSignal): TeamsBotAuthCache {
-  const caches = teamsBotAuthCaches();
-  const existing = caches.get(owner);
-  if (existing) {
-    return existing;
-  }
-  const cache = new TeamsBotAuthCache();
-  caches.set(owner, cache);
-  return cache;
-}
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -218,15 +196,7 @@ async function fetchJson(url: string): Promise<unknown> {
   return await response.json();
 }
 
-async function loadBotFrameworkKeys(
-  cacheOwner: AbortSignal,
-): Promise<CachedKeys> {
-  const currentTime = now();
-  const cache = teamsBotAuthCache(cacheOwner);
-  if (cache.keys && cache.keys.expiresAt > currentTime) {
-    return cache.keys;
-  }
-
+async function loadBotFrameworkKeys(): Promise<BotFrameworkKeys> {
   const metadata = parseOpenIdMetadata(await fetchJson(metadataUrl()));
   if (!metadata) {
     throw new Error("Invalid Teams bot OpenID metadata");
@@ -235,13 +205,7 @@ async function loadBotFrameworkKeys(
   if (!keys) {
     throw new Error("Invalid Teams bot JWKS document");
   }
-
-  cache.keys = {
-    metadata,
-    keys,
-    expiresAt: currentTime + JWKS_CACHE_TTL_MS,
-  };
-  return cache.keys;
+  return { metadata, keys };
 }
 
 function findSigningKey(
@@ -356,14 +320,11 @@ function keyEndorsesChannel(key: JwkKey, channelId: string | null): boolean {
   return key.endorsements.includes(channelId);
 }
 
-export async function verifyTeamsBotAuthorization(
-  args: {
-    readonly authorization: string | undefined;
-    readonly serviceUrl: string;
-    readonly channelId: string | null;
-  },
-  cacheOwner: AbortSignal,
-): Promise<TeamsBotAuthResult> {
+export async function verifyTeamsBotAuthorization(args: {
+  readonly authorization: string | undefined;
+  readonly serviceUrl: string;
+  readonly channelId: string | null;
+}): Promise<TeamsBotAuthResult> {
   const botAppId = env("MICROSOFT_TEAMS_BOT_APP_ID");
   if (!botAppId) {
     return {
@@ -393,7 +354,7 @@ export async function verifyTeamsBotAuthorization(
     return { ok: false, status: 401, message: "Invalid Teams bot token" };
   }
 
-  const botFrameworkKeys = await loadBotFrameworkKeys(cacheOwner);
+  const botFrameworkKeys = await loadBotFrameworkKeys();
   if (!botFrameworkKeys.metadata.algorithms.includes(header.alg)) {
     return {
       ok: false,

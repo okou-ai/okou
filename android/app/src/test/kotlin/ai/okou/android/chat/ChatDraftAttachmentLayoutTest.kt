@@ -1,19 +1,28 @@
 package ai.okou.android.chat
 
+import ai.okou.android.ComposeRuleFixture
 import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.LocalPlatformAnimationScale
 import ai.okou.android.OkouTheme
+import ai.okou.android.TestMotionDurationScale
 import ai.okou.android.TestOkouApplication
+import ai.okou.android.advance
+import ai.okou.android.advanceFrame
+import ai.okou.android.desc
+import ai.okou.android.node
 import ai.okou.android.runWithManualClock
 import ai.okou.android.state.JournalEditor
+import ai.okou.android.tag
+import ai.okou.android.text
 import ai.okou.android.textLayoutResult
+import ai.okou.android.waitExists
+import ai.okou.android.waitIdle
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
@@ -42,14 +51,13 @@ import org.robolectric.annotation.GraphicsMode
     qualifiers = "en-rUS-w412dp-h892dp-mdpi",
 )
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-internal class ChatDraftAttachmentLayoutTest {
+internal class ChatDraftAttachmentLayoutTest : ComposeRuleFixture {
     private val scale = mutableFloatStateOf(1f)
-    private val motion =
-        object : MotionDurationScale {
-            override val scaleFactor: Float
-                get() = scale.floatValue
-        }
-    @get:Rule val compose = createAndroidComposeRule<ComponentActivity>(ComposeUiTestConfig(motion))
+    @get:Rule
+    override val compose =
+        createAndroidComposeRule<ComponentActivity>(
+            ComposeUiTestConfig(TestMotionDurationScale(scale)),
+        )
     @get:Rule val temporary = TemporaryFolder()
 
     private val restoration = StateRestorationTester(compose)
@@ -70,17 +78,6 @@ internal class ChatDraftAttachmentLayoutTest {
             failure = failure,
             voice = true,
         )
-
-    private fun desc(label: String) = compose.onNodeWithContentDescription(label)
-
-    private fun text(label: String) = compose.onNodeWithText(label)
-
-    private fun tag(name: String) = compose.onNodeWithTag(name)
-
-    @OptIn(ExperimentalTestApi::class)
-    private fun waitExists(matcher: SemanticsMatcher) {
-        compose.waitUntilExactlyOneExists(matcher, 5_000)
-    }
 
     private fun withLocalFile(
         model: ChatComposerModel,
@@ -163,13 +160,12 @@ internal class ChatDraftAttachmentLayoutTest {
     // Flush layout after each frame so the paused host measures the transition as it draws.
     private fun advanceVoiceFrames() {
         repeat(5) {
-            compose.mainClock.advanceTimeByFrame()
+            advanceFrame()
             compose.waitForIdle()
         }
     }
 
     @Test
-    @OptIn(ExperimentalTestApi::class)
     fun aMultilineTranscriptIsEditableWhileTheVoiceControlsCollapse() {
         val clip = restoredVoiceClip()
         val result = CompletableDeferred<String>()
@@ -181,7 +177,7 @@ internal class ChatDraftAttachmentLayoutTest {
                         ChatComposerField(model, it)
                     }
                 }
-            waitExists(hasContentDescription("To text"))
+            waitExists(hasContentDescription("To text"), 5_000)
             desc("To text").performClick()
             text("Transcribing…").assertIsDisplayed()
             val editor = tag("message_input")
@@ -196,10 +192,9 @@ internal class ChatDraftAttachmentLayoutTest {
                 val growing = height()
                 editor.assertIsEnabled()
                 text(lines).assertIsDisplayed()
-                compose
-                    .onNode(hasContentDescription("Delete voice draft") and isEnabled())
+                node(hasContentDescription("Delete voice draft") and isEnabled())
                     .assertDoesNotExist()
-                compose.mainClock.advanceTimeBy(300)
+                advance(300)
                 desc("Delete voice draft").assertDoesNotExist()
                 val expanded = height()
                 assertTrue(
@@ -256,16 +251,15 @@ internal class ChatDraftAttachmentLayoutTest {
 
                 show(false)
                 assertIntermediate("closing")
-                compose
-                    .onNode(hasContentDescription("Delete voice draft") and isEnabled())
+                node(hasContentDescription("Delete voice draft") and isEnabled())
                     .assertDoesNotExist()
-                compose.mainClock.advanceTimeBy(300)
+                advance(300)
                 delete.assertDoesNotExist()
                 assertEquals(0f, bounds().height, 0f)
 
                 show(true)
                 assertIntermediate("opening")
-                compose.mainClock.advanceTimeBy(300)
+                advance(300)
                 assertEquals(full, bounds())
                 delete.assertIsDisplayed()
 
@@ -314,7 +308,7 @@ internal class ChatDraftAttachmentLayoutTest {
             fun bounds() =
                 listOf(
                         tag("clips"),
-                        compose.onNodeWithText("01 s", useUnmergedTree = true),
+                        text("01 s", useUnmergedTree = true),
                         desc("Play voice message"),
                         desc("To text"),
                         desc("Delete voice draft"),
@@ -335,7 +329,6 @@ internal class ChatDraftAttachmentLayoutTest {
     }
 
     @Test
-    @OptIn(ExperimentalTestApi::class)
     fun returningToFailedUploadsRetiresOnlyEvictedSources() {
         val wave = encodeVoiceWav(ShortArray(3200), 3200)
         val failed = voiceClip(wave.size.toLong(), AttachmentFailure.UploadFailed)
@@ -392,7 +385,6 @@ internal class ChatDraftAttachmentLayoutTest {
     }
 
     @Test
-    @OptIn(ExperimentalTestApi::class)
     fun restoredVoiceDraftShowsTheLimitUntilRemovingAClipEnablesSend() {
         val clips = List(2) { restoredVoiceClip().copy(size = MaxVoiceBytes / 2 + 1) }
         withDraft(
@@ -414,7 +406,6 @@ internal class ChatDraftAttachmentLayoutTest {
     }
 
     @Test
-    @OptIn(ExperimentalTestApi::class)
     fun cancellingSkipNamesTheFailedRecordingAndRetainsTheDraft() {
         val first = restoredVoiceClip()
         val failed =
@@ -438,7 +429,6 @@ internal class ChatDraftAttachmentLayoutTest {
     }
 
     @Test
-    @OptIn(ExperimentalTestApi::class)
     fun crowdedNewChatKeepsDestinationAndMixedDraftActionsAboveTheKeyboard() {
         val file =
             ChatAttachmentReference(
@@ -512,7 +502,6 @@ internal class ChatDraftAttachmentLayoutTest {
         }
     }
 
-    @OptIn(ExperimentalTestApi::class)
     @Test
     fun restoringAnOpenFileAfterEvictionDoesNotNavigateToTheUpload() {
         val reference = ChatAttachmentReference("file-1", "archive.bin", "application/octet-stream")
@@ -530,7 +519,7 @@ internal class ChatDraftAttachmentLayoutTest {
 
                 text("Close").performClick()
                 file.performClick()
-                compose.waitUntil(5_000) { compose.runOnIdle { opened.isNotEmpty() } }
+                waitIdle(5_000) { opened.isNotEmpty() }
                 compose.runOnIdle { assertEquals(listOf(reference), opened) }
             }
         }
@@ -546,8 +535,8 @@ internal class ChatDraftAttachmentLayoutTest {
                 failure = AttachmentFailure.TooLarge,
             )
         withAttachment(oversized, fontScale = 2f) {
-            val filename = compose.onNodeWithText("cover.png", useUnmergedTree = true)
-            val status = compose.onNodeWithText("File exceeds 512 MiB", useUnmergedTree = true)
+            val filename = text("cover.png", useUnmergedTree = true)
+            val status = text("File exceeds 512 MiB", useUnmergedTree = true)
             assertFalse(status.textLayoutResult().hasVisualOverflow)
             assertTrue(
                 filename.getUnclippedBoundsInRoot().bottom <= status.getUnclippedBoundsInRoot().top,

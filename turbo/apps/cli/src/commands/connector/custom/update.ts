@@ -6,7 +6,6 @@ import chalk from "chalk";
 import { Command, Option } from "commander";
 
 import { updateCustomConnector } from "../../../lib/api/domains/connectors";
-import { decodeSandboxTokenPayload } from "../../../lib/api/sandbox-token";
 import { withErrorHandler } from "../../../lib/command/with-error-handler";
 import { resolveCustomConnectorId } from "../custom-connector-selector";
 import { updateCustomConnectorDefinitionFileSchema } from "./definition";
@@ -16,13 +15,6 @@ interface UpdateOptions {
   readonly icon?: string;
   readonly removeIcon?: boolean;
   readonly json?: boolean;
-}
-
-function requireCustomConnectorWriteCapability(): void {
-  const payload = decodeSandboxTokenPayload();
-  if (payload && !payload.capabilities.includes("connector:write")) {
-    throw new Error("Custom connector update is not enabled for this Run");
-  }
 }
 
 export const updateCustomConnectorCommand = new Command()
@@ -72,7 +64,6 @@ Examples:
   )
   .action(
     withErrorHandler(async (selector: string, options: UpdateOptions) => {
-      requireCustomConnectorWriteCapability();
       const definition = await readManagementInput(
         options.file,
         updateCustomConnectorDefinitionFileSchema,

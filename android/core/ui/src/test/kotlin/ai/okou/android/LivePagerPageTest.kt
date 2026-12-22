@@ -1,5 +1,6 @@
 package ai.okou.android
 
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Box
@@ -19,6 +20,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -37,7 +39,9 @@ import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeLeft
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import kotlin.math.abs
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -54,6 +58,36 @@ import org.robolectric.annotation.Config
 class LivePagerPageTest {
     @get:Rule val compose = createComposeRule()
 
+    private fun renderLivePager(
+        pager: PagerState,
+        width: Dp = 360.dp,
+        height: Dp = 400.dp,
+        onSettlement: (PagerSettlement) -> Unit = {},
+        setup: @Composable () -> Unit = {},
+        pageContent: @Composable (Int) -> Unit,
+    ) {
+        compose.setContent {
+            MaterialTheme {
+                val settlement = rememberPagerSettlement(pager)
+                onSettlement(settlement)
+                setup()
+                HorizontalPager(
+                    state = pager,
+                    beyondViewportPageCount = 1,
+                    modifier = Modifier.size(width, height).testTag("test_pager"),
+                ) { page ->
+                    LivePagerPage(
+                        active = page == settlement.settledPage,
+                        settled = settlement.isSettled,
+                        modifier = Modifier.fillMaxSize(),
+                    ) {
+                        pageContent(page)
+                    }
+                }
+            }
+        }
+    }
+
     @Test
     fun departingPageFocusAndBringIntoViewDuringFlingDoNotReversePager() {
         val pager = PagerState(currentPage = 0) { 2 }
@@ -62,45 +96,33 @@ class LivePagerPageTest {
         lateinit var latestSettlement: PagerSettlement
         var triggerBringIntoView by mutableStateOf(false)
 
-        compose.setContent {
-            MaterialTheme {
-                val settlement = rememberPagerSettlement(pager)
-                latestSettlement = settlement
+        renderLivePager(
+            pager = pager,
+            onSettlement = { latestSettlement = it },
+            setup = {
                 val scope = rememberCoroutineScope()
                 LaunchedEffect(triggerBringIntoView) {
                     if (triggerBringIntoView) {
                         scope.launch { page0BringIntoView.bringIntoView() }
                     }
                 }
-                HorizontalPager(
-                    state = pager,
-                    beyondViewportPageCount = 1,
-                    modifier = Modifier.size(360.dp, 400.dp).testTag("test_pager"),
-                ) { page ->
-                    LivePagerPage(
-                        active = page == settlement.settledPage,
-                        settled = settlement.isSettled,
-                        modifier = Modifier.fillMaxSize(),
-                    ) {
-                        if (page == 0) {
-                            Box(
-                                Modifier.fillMaxSize()
-                                    .bringIntoViewRequester(page0BringIntoView)
-                                    .focusRequester(page0Focus)
-                                    .focusable()
-                                    .testTag("page_0"),
-                            )
-                        } else {
-                            Box(Modifier.fillMaxSize().focusable().testTag("page_1"))
-                        }
-                    }
-                }
+            },
+        ) { page ->
+            if (page == 0) {
+                Box(
+                    Modifier.fillMaxSize()
+                        .bringIntoViewRequester(page0BringIntoView)
+                        .focusRequester(page0Focus)
+                        .focusable()
+                        .testTag("page_0"),
+                )
+            } else {
+                Box(Modifier.fillMaxSize().focusable().testTag("page_1"))
             }
         }
 
         compose.waitForIdle()
-        compose.mainClock.autoAdvance = false
-        try {
+        compose.withManualClock {
             // Fast swipe left to initiate a forward fling from page 0 toward page 1.
             compose.onNodeWithTag("test_pager").performTouchInput {
                 swipeLeft(startX = width * 0.85f, endX = width * 0.45f, durationMillis = 60L)
@@ -111,7 +133,7 @@ class LivePagerPageTest {
             assertTrue("Expected pager to be mid-fling", pager.isScrollInProgress)
             assertTrue(
                 "Expected non-zero offset mid-fling",
-                kotlin.math.abs(pager.currentPageOffsetFraction) > 0.01f,
+                abs(pager.currentPageOffsetFraction) > 0.01f,
             )
             assertFalse(
                 "Expected settlement to stay unsettled mid-fling",
@@ -125,8 +147,6 @@ class LivePagerPageTest {
                 triggerBringIntoView = true
             }
             compose.mainClock.advanceTimeBy(16L)
-        } finally {
-            compose.mainClock.autoAdvance = true
         }
         compose.waitForIdle()
 
@@ -140,46 +160,31 @@ class LivePagerPageTest {
         val pager = PagerState(currentPage = 0) { 2 }
         val bottomFocus = FocusRequester()
         val endFocus = FocusRequester()
-        val verticalScroll = androidx.compose.foundation.ScrollState(0)
-        val horizontalScroll = androidx.compose.foundation.ScrollState(0)
+        val verticalScroll = ScrollState(0)
+        val horizontalScroll = ScrollState(0)
 
-        compose.setContent {
-            MaterialTheme {
-                val settlement = rememberPagerSettlement(pager)
-                HorizontalPager(
-                    state = pager,
-                    beyondViewportPageCount = 1,
-                    modifier = Modifier.size(320.dp, 240.dp).testTag("test_pager"),
-                ) { page ->
-                    LivePagerPage(
-                        active = page == settlement.settledPage,
-                        settled = settlement.isSettled,
-                        modifier = Modifier.fillMaxSize(),
-                    ) {
-                        if (page == 0) {
-                            Column(Modifier.fillMaxSize().verticalScroll(verticalScroll)) {
-                                Row(Modifier.fillMaxWidth().horizontalScroll(horizontalScroll)) {
-                                    Spacer(Modifier.width(500.dp))
-                                    Box(
-                                        Modifier.size(80.dp, 48.dp)
-                                            .focusRequester(endFocus)
-                                            .focusable()
-                                            .testTag("inner_end"),
-                                    )
-                                }
-                                Spacer(Modifier.height(500.dp))
-                                Box(
-                                    Modifier.size(80.dp, 48.dp)
-                                        .focusRequester(bottomFocus)
-                                        .focusable()
-                                        .testTag("inner_bottom"),
-                                )
-                            }
-                        } else {
-                            Box(Modifier.fillMaxSize())
-                        }
+        renderLivePager(pager = pager, width = 320.dp, height = 240.dp) { page ->
+            if (page == 0) {
+                Column(Modifier.fillMaxSize().verticalScroll(verticalScroll)) {
+                    Row(Modifier.fillMaxWidth().horizontalScroll(horizontalScroll)) {
+                        Spacer(Modifier.width(500.dp))
+                        Box(
+                            Modifier.size(80.dp, 48.dp)
+                                .focusRequester(endFocus)
+                                .focusable()
+                                .testTag("inner_end"),
+                        )
                     }
+                    Spacer(Modifier.height(500.dp))
+                    Box(
+                        Modifier.size(80.dp, 48.dp)
+                            .focusRequester(bottomFocus)
+                            .focusable()
+                            .testTag("inner_bottom"),
+                    )
                 }
+            } else {
+                Box(Modifier.fillMaxSize())
             }
         }
 
@@ -202,30 +207,14 @@ class LivePagerPageTest {
         val pager = PagerState(currentPage = 0) { 2 }
         lateinit var latestSettlement: PagerSettlement
 
-        compose.setContent {
-            MaterialTheme {
-                latestSettlement = rememberPagerSettlement(pager)
-                HorizontalPager(
-                    state = pager,
-                    beyondViewportPageCount = 1,
-                    modifier = Modifier.size(360.dp, 400.dp).testTag("test_pager"),
-                ) { page ->
-                    LivePagerPage(
-                        active = page == latestSettlement.settledPage,
-                        settled = latestSettlement.isSettled,
-                        modifier = Modifier.fillMaxSize(),
-                    ) {
-                        Box(Modifier.fillMaxSize()) { Text("Page $page") }
-                    }
-                }
-            }
+        renderLivePager(pager = pager, onSettlement = { latestSettlement = it }) { page ->
+            Box(Modifier.fillMaxSize()) { Text("Page $page") }
         }
 
         compose.waitForIdle()
         assertEquals(PagerSettlement(settledPage = 0, isSettled = true), latestSettlement)
 
-        compose.mainClock.autoAdvance = false
-        try {
+        compose.withManualClock {
             // Drag slowly past 50% so currentPage flips to 1 while offsetFraction stays non-zero.
             compose.onNodeWithTag("test_pager").performTouchInput {
                 down(center)
@@ -244,12 +233,10 @@ class LivePagerPageTest {
             assertEquals(1, pager.currentPage)
             assertTrue(
                 "Expected non-zero offset during snap",
-                kotlin.math.abs(pager.currentPageOffsetFraction) >= 0.005f,
+                abs(pager.currentPageOffsetFraction) >= 0.005f,
             )
             assertEquals(0, latestSettlement.settledPage)
             assertFalse(latestSettlement.isSettled)
-        } finally {
-            compose.mainClock.autoAdvance = true
         }
         compose.waitForIdle()
 
@@ -266,53 +253,30 @@ class LivePagerPageTest {
         var page0Focused by mutableStateOf(false)
         var page1Focused by mutableStateOf(false)
 
-        compose.setContent {
-            MaterialTheme {
-                val settlement = rememberPagerSettlement(pager)
-                HorizontalPager(
-                    state = pager,
-                    beyondViewportPageCount = 1,
-                    modifier = Modifier.size(360.dp, 400.dp).testTag("test_pager"),
-                ) { page ->
-                    LivePagerPage(
-                        active = page == settlement.settledPage,
-                        settled = settlement.isSettled,
-                        modifier = Modifier.fillMaxSize(),
-                    ) {
-                        when (page) {
-                            0 ->
-                                Box(
-                                    Modifier.fillMaxSize()
-                                        .focusRequester(focus0)
-                                        .onFocusChanged { page0Focused = it.isFocused }
-                                        .focusable()
-                                        .testTag("page_0"),
-                                )
-                            1 -> {
-                                LaunchedWhenInteractive(
-                                    focus1,
-                                    enabled = LocalPagerSettled.current,
-                                ) {
-                                    focus1.requestFocus()
-                                }
-                                Box(
-                                    Modifier.fillMaxSize()
-                                        .focusRequester(focus1)
-                                        .onFocusChanged { page1Focused = it.isFocused }
-                                        .focusable()
-                                        .testTag("page_1"),
-                                )
-                            }
-                            else ->
-                                Box(
-                                    Modifier.fillMaxSize()
-                                        .focusRequester(focus2)
-                                        .focusable()
-                                        .testTag("page_2"),
-                                )
-                        }
+        renderLivePager(pager = pager) { page ->
+            when (page) {
+                0 ->
+                    Box(
+                        Modifier.fillMaxSize()
+                            .focusRequester(focus0)
+                            .onFocusChanged { page0Focused = it.isFocused }
+                            .focusable()
+                            .testTag("page_0"),
+                    )
+                1 -> {
+                    LaunchedWhenInteractive(focus1, enabled = LocalPagerSettled.current) {
+                        focus1.requestFocus()
                     }
+                    Box(
+                        Modifier.fillMaxSize()
+                            .focusRequester(focus1)
+                            .onFocusChanged { page1Focused = it.isFocused }
+                            .focusable()
+                            .testTag("page_1"),
+                    )
                 }
+                else ->
+                    Box(Modifier.fillMaxSize().focusRequester(focus2).focusable().testTag("page_2"))
             }
         }
 

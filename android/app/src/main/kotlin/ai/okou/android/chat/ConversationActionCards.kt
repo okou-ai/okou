@@ -668,6 +668,7 @@ private constructor(
                             onSessionFailure,
                             scope = scope,
                             memberConfirmations = owner.memberConfirmations,
+                            featureSwitches = featureSwitches.snapshot,
                         ),
                     optionsActions =
                         OptionsActionModel(

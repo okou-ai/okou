@@ -17,13 +17,13 @@ order.
 
 ## Read authorized wallet data
 
-Use okou wallet status --json to inspect granted scopes, source actions and
-available capabilities. Read commands require wallet:read (wallet:write also
-permits reads); they never return payment credentials. The same user, workspace,
-Agent and active web-run boundaries apply to reads.
+Run okou wallet status --json and check authorization.capabilities to see
+which reads Link permits for this user in the current workspace. The response
+also lists granted scopes and source actions. Read commands never return
+payment credentials.
 
 - okou wallet spend list --start-date YYYY-MM-DD --end-date YYYY-MM-DD --limit 20 --json
-  lists this user's recorded purchase requests for this Agent. Dates use UTC.
+  lists this user's recorded purchase requests in this workspace. Dates use UTC.
   These amounts are requested budgets, not settled spending. statusSource=recorded
   can be stale; use spend get only when canRefresh=true to obtain the latest
   payment outcome, failure and refund details. Reads never send approval
@@ -108,8 +108,7 @@ approval. Existing read-only authorizations remain usable for permitted reads.
    disconnect to revoke this user's Link grant for all agents in this workspace.
 
 Only active user-initiated web-chat runs can use this wallet. Automation runs,
-other users and other organizations cannot use the grant. Purchase requests
-remain tied to their originating agent and cannot be transferred. The
-feature switch gates API access, token capability and injected guidance. Existing
-Stripe merchant credentials are unrelated and must not be repurposed.
+other users and other organizations cannot use the grant. Continue each
+purchase in the chat that requested approval. Never repurpose Stripe merchant
+credentials for wallet access.
 `;

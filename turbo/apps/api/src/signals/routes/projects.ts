@@ -7,7 +7,7 @@ import { organizationAuthContext$ } from "../auth/auth-context";
 import { authRoute } from "../auth/auth-route";
 import { bodyResultOf, pathParamsOf, queryOf } from "../context/request";
 import { db$ } from "../external/db";
-import { publishThreadListChanged } from "../external/realtime";
+import { publishThreadListChanged$ } from "../external/realtime";
 import {
   projectList,
   projectById,
@@ -24,14 +24,9 @@ import {
   notifyComputerUseHostWorkspacesChanged$,
 } from "../services/workspace.service";
 import { chatThreadOrganizationPredicate } from "../services/chat-thread-organization.service";
-import { canAccessPersonalProjects } from "../services/project-reference.service";
 import { notFound } from "../../lib/error";
 import type { RouteEntry } from "../route-entry";
 
-export const personalProjectAccess$ = computed((get) => {
-  const auth = get(organizationAuthContext$);
-  return canAccessPersonalProjects(auth);
-});
 const unavailable = notFound("Project not found");
 const conflict = Object.freeze({
   status: 409 as const,
@@ -45,12 +40,12 @@ const conflict = Object.freeze({
 });
 const projectReadAuth = {
   requireOrganization: true,
-  requiredCapability: "project:read",
+  agentAccess: true,
   oauthScope: "okou:project:read",
 } as const;
 const projectWriteAuth = {
   requireOrganization: true,
-  requiredCapability: "project:write",
+  agentAccess: true,
 } as const;
 
 function mutationErrorResponse(result: "conflict" | "missing") {
@@ -72,7 +67,7 @@ const publishProjectMutation$ = command(
       );
       signal.throwIfAborted();
     }
-    await publishThreadListChanged(owner);
+    await set(publishThreadListChanged$, owner);
     signal.throwIfAborted();
   },
 );

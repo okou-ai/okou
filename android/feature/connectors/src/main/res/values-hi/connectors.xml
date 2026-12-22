@@ -26,12 +26,9 @@
     <string name="connector_permissions_other_endpoints">अन्य एंडपॉइंट</string>
     <string name="connector_permissions_other_endpoints_copy">ऐसे अनुरोध जिनका मिलान सूची की किसी अनुमति से नहीं होता।</string>
     <string name="connector_permissions_all">सभी अनुमतियाँ</string>
-    <string name="connector_permissions_ask">हर बार पूछें</string>
     <string name="connector_permissions_allowed">अनुमत</string>
     <string name="connector_permissions_denied">अस्वीकृत</string>
     <string name="connector_permissions_mixed">मिश्रित</string>
-    <string name="connector_permissions_expanded">विस्तृत</string>
-    <string name="connector_permissions_collapsed">संक्षिप्त</string>
     <string name="connector_permissions_group_actions">%1$s की नीतियाँ बदलें</string>
     <string name="connector_permissions_reset">डिफ़ॉल्ट पर रीसेट करें</string>
     <string name="connector_permissions_apply">लागू करें</string>
@@ -129,11 +126,6 @@
     <string name="connector_device_failed">डिवाइस को अनुमति देने की प्रक्रिया पूरी नहीं हो सकी।</string>
     <string name="connector_access_scope">पहुँच नीतियाँ इस वर्कस्पेस में आपकी सभी चैट पर लागू होती हैं।</string>
     <string name="connector_access_policy">पहुँच नीति</string>
-    <string name="connector_access_timed">अनुमति है · %1$s शेष</string>
-    <string name="connector_access_allow_always">हमेशा अनुमति दें</string>
-    <string name="connector_access_allow_hour">1 घंटे के लिए अनुमति दें</string>
-    <string name="connector_access_allow_day">24 घंटे के लिए अनुमति दें</string>
-    <string name="connector_access_allow_week">7 दिनों के लिए अनुमति दें</string>
     <string name="connector_field_configured">कॉन्फ़िगर किया गया</string>
     <string name="connector_custom">कस्टम</string>
     <string name="connector_empty_custom">अभी कोई कस्टम कनेक्टर नहीं है</string>

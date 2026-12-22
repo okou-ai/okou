@@ -1290,13 +1290,27 @@ describe("RUN-01: agent runner context, queue promotion, and skills", () => {
       const capabilities = readOkouTokenCapabilities(
         launched.execution.platformEnvironment.OKOU_TOKEN,
       );
-      expect(capabilities).toContain("connector:read");
       expect(capabilities).toContain("computer-use:write");
+      expect(prompt).not.toContain("--new-tab");
+
+      await setFeatureSwitches(setup.actor, {
+        [FeatureSwitchKey.OkouChromeExtension]: true,
+      });
+      const chrome = await setup.launchChatRun(setup.actor, {
+        prompt: "Compare flights in Chrome on my Mac",
+        model: CLAUDE_MODEL,
+      });
+      expect(chrome.execution.appendSystemPrompt).toContain(
+        '--title "<short task name>"',
+      );
+      expect(chrome.execution.appendSystemPrompt).toContain(
+        "--tab <id> without --title",
+      );
     },
   );
 
   it(
-    "run-lifecycle-runner-context.bdd-012 new HTML over a PPTX default: startup and active-input guidance with presentation-convert capability",
+    "run-lifecycle-runner-context.bdd-012 new HTML over a PPTX default: startup and active-input guidance",
     { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const setup = await setupNativeRunMember({
@@ -1379,15 +1393,11 @@ describe("RUN-01: agent runner context, queue promotion, and skills", () => {
         "okou resource pull template:pptx-schoolhouse-runbook",
       );
       expect(systemPrompt).toContain("okou generate presentation --help");
-      const capabilities = readOkouTokenCapabilities(
-        launched.execution.platformEnvironment.OKOU_TOKEN,
-      );
-      expect(capabilities).toContain("presentation-convert:write");
     },
   );
 
   it(
-    "run-lifecycle-runner-context.bdd-013 new PPTX without conversion capability: startup and active-input guidance",
+    "run-lifecycle-runner-context.bdd-013 new PPTX: startup and active-input guidance",
     { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const setup = await setupNativeRunMember({
@@ -1470,10 +1480,6 @@ describe("RUN-01: agent runner context, queue promotion, and skills", () => {
         "okou resource pull template:html-ppt-schoolhouse-runbook",
       );
       expect(systemPrompt).toContain("okou generate presentation --help");
-      const capabilities = readOkouTokenCapabilities(
-        launched.execution.platformEnvironment.OKOU_TOKEN,
-      );
-      expect(capabilities).toContain("presentation-convert:write");
     },
   );
 

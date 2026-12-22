@@ -5,7 +5,6 @@ import ai.okou.android.SettingsMenuTrigger
 import ai.okou.android.WorkspaceMenu
 import ai.okou.android.WorkspaceMenuItem
 import ai.okou.android.core.ui.R as UiR
-import ai.okou.android.feature.connectors.R
 import ai.okou.android.formatRemainingDuration
 import ai.okou.android.rememberExpiryClock
 import androidx.compose.foundation.layout.Box
@@ -37,11 +36,11 @@ fun ConnectorAccountPolicyRow(
     val summary =
         when {
             !policy.allowed -> stringResource(UiR.string.access_deny)
-            remaining == null -> stringResource(R.string.connector_access_allow_always)
+            remaining == null -> stringResource(UiR.string.okou_access_allow_always)
             remaining <= Duration.ZERO -> stringResource(UiR.string.access_expired)
             else ->
                 stringResource(
-                    R.string.connector_access_timed,
+                    UiR.string.okou_access_timed,
                     formatRemainingDuration(LocalConfiguration.current.locales[0], remaining),
                 )
         }
@@ -118,9 +117,9 @@ private fun policyRemaining(expiration: Instant): Duration =
 
 private val policyChoices =
     listOf(
-        ConnectorAccountPolicyChoice.AllowHour to R.string.connector_access_allow_hour,
-        ConnectorAccountPolicyChoice.AllowDay to R.string.connector_access_allow_day,
-        ConnectorAccountPolicyChoice.AllowWeek to R.string.connector_access_allow_week,
-        ConnectorAccountPolicyChoice.AllowAlways to R.string.connector_access_allow_always,
+        ConnectorAccountPolicyChoice.AllowHour to UiR.string.okou_access_allow_hour,
+        ConnectorAccountPolicyChoice.AllowDay to UiR.string.okou_access_allow_day,
+        ConnectorAccountPolicyChoice.AllowWeek to UiR.string.okou_access_allow_week,
+        ConnectorAccountPolicyChoice.AllowAlways to UiR.string.okou_access_allow_always,
         ConnectorAccountPolicyChoice.Deny to UiR.string.access_deny,
     )

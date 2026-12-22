@@ -2,7 +2,6 @@ package ai.okou.android
 
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.WorkspaceTokenProvider
-import ai.okou.android.api.generated.AndroidUpdates
 import ai.okou.android.api.generated.ChatArchive
 import ai.okou.android.api.generated.ChatEvents
 import ai.okou.android.api.generated.ComposerDraft
@@ -48,6 +47,7 @@ import ai.okou.android.settings.ModelProvider
 import ai.okou.android.settings.UserModelCatalog
 import ai.okou.android.updates.ControlledUpdates
 import ai.okou.android.updates.UpdateCheck
+import ai.okou.android.updates.UpdateInfo
 import ai.okou.android.updates.updateRelease
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.SemanticsActions
@@ -60,7 +60,6 @@ import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.click
-import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
@@ -68,14 +67,12 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInputSelection
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
-import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.unit.DpRect
 import androidx.lifecycle.ViewModelProvider
@@ -90,7 +87,6 @@ import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
-import org.junit.runners.model.MultipleFailureException
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
@@ -362,20 +358,13 @@ internal abstract class PendingWorkspaceStartupFixture : MainActivityComposeFixt
     @After
     fun close() {
         val a = app
-        val failures = mutableListOf<Throwable>()
-        for (cleanup in
+        runAllCleanups(
             listOf<() -> Unit>(
                 { compose.activityRule.scenario.close() },
                 { a.completeAllResponses() },
                 { runBlocking { a.chatCache.close() } },
-            ) + extraCleanup(a)) {
-            try {
-                cleanup()
-            } catch (error: Throwable) {
-                failures += error
-            }
-        }
-        MultipleFailureException.assertEmpty(failures)
+            ) + extraCleanup(a),
+        )
     }
 
     protected fun sessionState() = compose.runOnIdle {
@@ -406,7 +395,7 @@ internal class PendingWorkspaceRootTest : PendingWorkspaceStartupFixture() {
         input.performClick().performTextReplacement("A startup draft")
         add.performTouchInput { click() }
         send.performTouchInput { click() }
-        input.assertIsFocused().performKeyInput { pressKey(Key.Enter) }
+        input.assertIsFocused().press(Key.Enter)
         input.performTextReplacement("A startup draft")
         val selection = TextRange(2, 9)
         input.performTextInputSelection(selection)
@@ -543,7 +532,7 @@ internal class PendingWorkspaceRootTest : PendingWorkspaceStartupFixture() {
             await { app.updates.state.value.check == UpdateCheck.Checked }
             onIdle {
                 app.updateService =
-                    ControlledUpdates().apply { response = AndroidUpdates(null, release) }
+                    ControlledUpdates().apply { response = UpdateInfo(null, release) }
                 app.updates.check()
             }
             waitAny(hasContentDescription(action))
@@ -908,10 +897,7 @@ internal class PendingWorkspaceRootTest : PendingWorkspaceStartupFixture() {
         expectedBounds: DpRect? = null,
     ) {
         input.assertIsFocused().assert(hasText(content))
-        assertEquals(
-            selection,
-            input.fetchSemanticsNode().config[SemanticsProperties.TextSelectionRange],
-        )
+        assertEquals(selection, input.selectionRange())
         if (expectedBounds != null) assertEquals(expectedBounds, input.bounds())
     }
 
@@ -929,10 +915,6 @@ internal class PendingWorkspaceRootTest : PendingWorkspaceStartupFixture() {
 
     private fun assertExists(vararg nodes: SemanticsNodeInteraction) = nodes.forEach {
         it.assertExists()
-    }
-
-    private fun assertMissing(vararg nodes: SemanticsNodeInteraction) = nodes.forEach {
-        it.assertDoesNotExist()
     }
 
     private fun hasState(value: String) =
@@ -968,8 +950,6 @@ internal class PendingWorkspaceRootTest : PendingWorkspaceStartupFixture() {
         if (waitAuthorized) await { sessionState().opening is OpeningWorkspace.Authorized }
         if (waitReady) await { sessionState().stage == SessionStage.Ready }
     }
-
-    private fun SemanticsNodeInteraction.bounds() = getUnclippedBoundsInRoot()
 }
 
 private const val CACHED_CHAT = "Saved startup chat"

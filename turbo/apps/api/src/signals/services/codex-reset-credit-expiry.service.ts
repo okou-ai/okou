@@ -1,141 +1,33 @@
 import { parseRetryAfterDeadline } from "../../lib/retry-after";
 import { accept, HttpStatusError } from "@okouai/connectors/accept";
 import type { ModelProviderSubscriptionUsageCache } from "@okouai/db/jsonb-contracts/model-provider-account";
-import { createHash } from "node:crypto";
 import { array, object, string } from "zod";
 
 import { logger } from "../../lib/log";
-import { singleton } from "../../lib/singleton";
 import { now } from "../../lib/time";
-import {
-  awaitWithSignal,
-  onRejection,
-  settle,
-  startUntrackedBestEffortCleanup,
-} from "../utils";
+import { onRejection, settle, startUntrackedBestEffortCleanup } from "../utils";
 import {
   CODEX_RESET_CREDITS_URL,
   codexCliHeaders,
 } from "./subscription-usage-cli-requests";
-
-interface CodexExpiryOwner {
-  readonly orgId: string;
-  readonly userId: string;
-}
 
 interface Credentials {
   readonly accessToken: string;
   readonly accountId: string;
 }
 
-interface Flight {
-  readonly controller: AbortController;
-  readonly promise: Promise<void>;
-  waiters: number;
-}
-
-interface Entry {
-  readonly ownerKey: string;
-  readonly binding: string | null;
-  credentialKey: string | undefined;
-  accountKey: string | undefined;
-  version: number;
-  expiresAt: Date | null;
-  trustedUntil: number;
-  cooldownUntil: number;
-  flight: Flight | undefined;
+/** The expiry read's part of an account's stored usage snapshot. */
+export interface CodexResetCreditExpiryRead {
+  readonly nextExpiresAt: Date | null;
+  /** The stored expiry answers reads until this deadline. */
+  readonly trustedUntilMs?: number;
+  /** The provider must not be asked again before this deadline. */
+  readonly retryAfterMs?: number;
 }
 
 const TTL_MS = 5 * 60_000;
 const COOLDOWN_MS = 60_000;
-// Best-effort warm-instance LRU, including in-flight entries. Eviction aborts
-// owned work and invalidates every outstanding reader; cold instances are independent.
-const MAX_ENTRIES = 256;
-const entries = singleton(() => {
-  return new Map<string, Entry>();
-});
 const L = logger("codex-reset-credit-expiry.service");
-const observation = singleton(() => {
-  return {
-    since: now(),
-    counts: {
-      cached: 0,
-      coalesced: 0,
-      cooldown: 0,
-      success: 0,
-      unauthorized: 0,
-      rate_limited: 0,
-      unavailable: 0,
-      unexpected_failure: 0,
-    },
-  };
-});
-
-function record(outcome: keyof ReturnType<typeof observation>["counts"]): void {
-  const summary = observation();
-  summary.counts[outcome] = Math.min(
-    Number.MAX_SAFE_INTEGER,
-    summary.counts[outcome] + 1,
-  );
-  if (now() - summary.since >= COOLDOWN_MS) {
-    // Demand-driven, at most one aggregate per minute per warm instance. Never
-    // include owner keys, account IDs, credentials, or per-waiter log records.
-    L.info("codex reset credit expiry outcomes", {
-      windowMs: now() - summary.since,
-      ...summary.counts,
-    });
-    observation.reset();
-  }
-}
-
-function digest(parts: readonly unknown[]): string {
-  return createHash("sha256").update(JSON.stringify(parts)).digest("hex");
-}
-
-function ownerKey(owner: CodexExpiryOwner): string {
-  return digest([owner.orgId, owner.userId]);
-}
-
-function retireReaders(entry: Entry): void {
-  entry.version += 1;
-  const flight = entry.flight;
-  entry.flight = undefined;
-  // This is owned cache invalidation, not a caller AbortError.
-  flight?.controller.abort(new Error("Codex expiry read invalidated"));
-}
-
-function invalidate(entry: Entry): void {
-  retireReaders(entry);
-  entry.expiresAt = null;
-  entry.trustedUntil = 0;
-  entry.cooldownUntil = 0;
-}
-
-export function invalidateCodexResetCreditExpiry(
-  expiryOwner: CodexExpiryOwner,
-  target: { readonly binding: string | null } | { readonly accountId: string },
-): void {
-  const owner = ownerKey(expiryOwner);
-  const accountKey =
-    "accountId" in target ? digest([target.accountId]) : undefined;
-  for (const entry of entries().values()) {
-    if (entry.ownerKey !== owner) {
-      continue;
-    }
-    const matches =
-      "binding" in target
-        ? entry.binding === target.binding
-        : entry.binding === null ||
-          entry.binding === "connect" ||
-          entry.accountKey === undefined ||
-          entry.accountKey === accountKey;
-    if (matches) {
-      // Reconnect may replace the legacy slot, but must preserve another
-      // concrete account's cached value and retained Retry-After deadline.
-      invalidate(entry);
-    }
-  }
-}
 
 function retryAfterDeadline(value: string | null): number {
   const current = now();
@@ -269,156 +161,49 @@ async function fetchDetails(args: Credentials, signal: AbortSignal) {
   };
 }
 
-async function load(
-  entry: Entry,
+function trustedExpiry(
+  cache: ModelProviderSubscriptionUsageCache | null,
+): Date | null {
+  const stored = cache?.subscriptionResetCreditsNextExpiresAt;
+  return stored && (cache?.resetCreditExpiryTrustedUntilMs ?? 0) > now()
+    ? new Date(stored)
+    : null;
+}
+
+/**
+ * Reuses the account's stored expiry and provider deadline before asking the
+ * provider. A connecting account has no row yet and passes `null`. A failed
+ * read never fails the usage read it accompanies.
+ */
+export async function readCodexResetCreditExpiry(
   args: Credentials,
+  cache: ModelProviderSubscriptionUsageCache | null,
   signal: AbortSignal,
-): Promise<void> {
-  const version = entry.version;
-  const result = await settle(
-    awaitWithSignal(fetchDetails(args, signal), signal),
-  );
-  if (entry.version !== version) {
-    return;
+): Promise<CodexResetCreditExpiryRead> {
+  const stored = {
+    trustedUntilMs: cache?.resetCreditExpiryTrustedUntilMs,
+    retryAfterMs: cache?.resetCreditExpiryRetryAfterMs,
+  };
+  if (
+    (stored.retryAfterMs ?? 0) > now() ||
+    (stored.trustedUntilMs ?? 0) > now()
+  ) {
+    return { ...stored, nextExpiresAt: trustedExpiry(cache) };
   }
+  const result = await settle(fetchDetails(args, signal), signal);
   const details = result.ok
     ? result.value
     : result.error instanceof HttpStatusError
       ? failedDetails("http_status", "HttpStatusError", result.error.status)
       : failedDetails("transport", readErrorClass(result.error));
-  record(details.outcome);
-  if (details.outcome === "success") {
-    entry.expiresAt = details.expiresAt;
-    entry.trustedUntil = now() + TTL_MS;
-  } else if (details.outcome === "unexpected_failure") {
+  if (details.outcome === "unexpected_failure") {
     L.warn("failed to read codex reset credit expiry", details.fields);
-  } else {
-    entry.cooldownUntil = details.cooldownUntil;
+    return { nextExpiresAt: null };
   }
-}
-
-/** Capture before credential resolution so invalidation also fences readers
- * still awaiting credentials. The returned accessor rechecks at serialization,
- * after the independent main usage GET/body may have finished much later. */
-export function prepareCodexResetCreditExpiryRead(
-  expiryOwner: CodexExpiryOwner,
-  source:
-    | "connect"
-    | {
-        readonly id: string;
-        readonly subscriptionUsageCache: ModelProviderSubscriptionUsageCache | null;
-      },
-) {
-  const binding = source === "connect" ? source : source.id;
-  const owner = ownerKey(expiryOwner);
-  const key = digest([owner, binding]);
-  const cache = entries();
-  let entry = cache.get(key);
-  if (entry) {
-    cache.delete(key);
-    if (source !== "connect") {
-      // Only the winning account read gets here. Any older reader has lost
-      // its claim, even if it is still resolving credentials or fetching details.
-      retireReaders(entry);
-      const snapshot = source.subscriptionUsageCache;
-      // A zero count or reset on any instance can revoke a cached date.
-      // Keep the independent Retry-After deadline when discarding it.
-      if (
-        entry.expiresAt &&
-        entry.expiresAt.toISOString() !==
-          snapshot?.subscriptionResetCreditsNextExpiresAt
-      ) {
-        entry.expiresAt = null;
-        entry.trustedUntil = 0;
+  return details.outcome === "success"
+    ? {
+        nextExpiresAt: details.expiresAt,
+        trustedUntilMs: now() + TTL_MS,
       }
-    }
-  } else {
-    if (cache.size >= MAX_ENTRIES) {
-      const oldest = cache.entries().next().value;
-      if (oldest) {
-        invalidate(oldest[1]);
-        cache.delete(oldest[0]);
-      }
-    }
-    entry = {
-      ownerKey: owner,
-      binding,
-      credentialKey: undefined,
-      accountKey: undefined,
-      version: 0,
-      expiresAt: null,
-      trustedUntil: 0,
-      cooldownUntil: 0,
-      flight: undefined,
-    };
-  }
-  cache.set(key, entry);
-  return readerForEntry(cache, key, entry);
-}
-
-function readerForEntry(cache: Map<string, Entry>, key: string, entry: Entry) {
-  let version = entry.version;
-  const current = () => {
-    return cache.get(key) === entry && entry.version === version;
-  };
-  const value = () => {
-    return current() &&
-      entry.trustedUntil > now() &&
-      entry.expiresAt &&
-      entry.expiresAt.getTime() > now()
-      ? entry.expiresAt
-      : null;
-  };
-  return async (args: Credentials, signal: AbortSignal) => {
-    signal.throwIfAborted();
-    if (!current()) {
-      return value;
-    }
-    const credentialKey = digest([args.accountId, args.accessToken]);
-    if (entry.credentialKey !== credentialKey) {
-      if (entry.credentialKey !== undefined) {
-        invalidate(entry);
-        version = entry.version;
-      }
-      entry.credentialKey = credentialKey;
-      entry.accountKey = digest([args.accountId]);
-    }
-    if (entry.cooldownUntil > now()) {
-      record("cooldown");
-      return value;
-    }
-    if (entry.trustedUntil > now()) {
-      record("cached");
-      return value;
-    }
-    let flight = entry.flight;
-    if (flight) {
-      record("coalesced");
-    } else {
-      const controller = new AbortController();
-      flight = {
-        controller,
-        waiters: 0,
-        promise: load(entry, args, controller.signal).finally(() => {
-          if (entry.flight?.controller === controller) {
-            entry.flight = undefined;
-          }
-        }),
-      };
-      entry.flight = flight;
-    }
-    const ownedFlight = flight;
-    ownedFlight.waiters += 1;
-    const leave = async () => {
-      ownedFlight.waiters -= 1;
-      if (ownedFlight.waiters === 0 && entry.flight === ownedFlight) {
-        invalidate(entry);
-        await ownedFlight.promise;
-      }
-    };
-    await onRejection(awaitWithSignal(ownedFlight.promise, signal), leave);
-    await leave();
-    signal.throwIfAborted();
-    return value;
-  };
+    : { nextExpiresAt: null, retryAfterMs: details.cooldownUntil };
 }

@@ -78,7 +78,7 @@ const fileUrlInner$ = command(async ({ get, set }, signal: AbortSignal) => {
 const fileAuth = {
   requireOrganization: false,
   missingOrganizationStatus: 401,
-  requiredCapability: "file:read",
+  agentAccess: true,
 } as const;
 
 const download$ = authRoute(

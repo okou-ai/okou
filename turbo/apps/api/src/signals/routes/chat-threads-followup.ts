@@ -41,7 +41,7 @@ export const chatThreadFollowupRoutes: readonly RouteEntry[] = [
       {
         requireOrganization: true,
         missingOrganizationStatus: 401,
-        requiredCapability: "chat-event:read",
+        agentAccess: true,
         oauthScope: "okou:chat:read",
       },
       suggest$,

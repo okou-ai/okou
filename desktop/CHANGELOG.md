@@ -1,5 +1,36 @@
 # Changelog
 
+## [1.41.1](https://github.com/okou-ai/okou/compare/desktop-v1.41.0...desktop-v1.41.1) (2026-12-22)
+
+
+### Bug Fixes
+
+* **desktop:** keep log row separators horizontal ([#58518](https://github.com/okou-ai/okou/issues/58518)) ([16d1252](https://github.com/okou-ai/okou/commit/16d12520eaef31df5a4c68fe58c643e865758f7d))
+* **desktop:** transfer oversized chrome snapshots in chunks ([#58521](https://github.com/okou-ai/okou/issues/58521)) ([784752b](https://github.com/okou-ai/okou/commit/784752b30b0321d153ae579fc1d2e04acc7dc2d0))
+
+## [1.41.0](https://github.com/okou-ai/okou/compare/desktop-v1.40.0...desktop-v1.41.0) (2026-12-22)
+
+
+### Features
+
+* recognize restricted android node hosts across device directories ([#58417](https://github.com/okou-ai/okou/issues/58417)) ([35c7303](https://github.com/okou-ai/okou/commit/35c7303e6c0ef5cbfcd4bad4930e6d0d62d5253d))
+
+## [1.40.0](https://github.com/okou-ai/okou/compare/desktop-v1.39.1...desktop-v1.40.0) (2026-12-22)
+
+
+### Features
+
+* **desktop:** add scoped chrome actions and file transfers ([#58434](https://github.com/okou-ai/okou/issues/58434)) ([83126ff](https://github.com/okou-ai/okou/commit/83126ff52616ae1a35e4669333304a2c9176ce91))
+
+
+### Refactoring
+
+* **node:** switch hosts and thread pipes to the shared v3 protocol ([#58455](https://github.com/okou-ai/okou/issues/58455)) ([09d1e28](https://github.com/okou-ai/okou/commit/09d1e28a7c60460659813a0cbd210a29de40ec13))
+
+### Release Dependencies
+
+* Release of `crates/okou-node`
+
 ## [1.39.1](https://github.com/okou-ai/okou/compare/desktop-v1.39.0...desktop-v1.39.1) (2026-12-22)
 
 

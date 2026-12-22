@@ -8,7 +8,7 @@ import {
 } from "@okouai/api-contracts/contracts/feed";
 import { organizationAuthContext$ } from "../auth/auth-context";
 import { db$, writeDb$ } from "../external/db";
-import { publishAgentSuggestionsChangedSafely } from "../external/realtime";
+import { publishAgentSuggestionsChangedSafely$ } from "../external/realtime";
 import { activeFeedEvent } from "./purchased-credit-expiry-feed.service";
 import { liveSuggestion } from "./agent-suggestions-lifecycle";
 import { nowDate } from "../../lib/time";
@@ -75,7 +75,7 @@ export const updateFeedSources$ = command(
     if (!row) {
       throw new Error("Source preference write did not return a row");
     }
-    await publishAgentSuggestionsChangedSafely(owner);
+    await set(publishAgentSuggestionsChangedSafely$, owner);
     signal.throwIfAborted();
     return row;
   },
@@ -146,7 +146,7 @@ export const markFeedItemRead$ = command(
     if (!row?.readAt) {
       return notFound("Card not found");
     }
-    await publishAgentSuggestionsChangedSafely(owner);
+    await set(publishAgentSuggestionsChangedSafely$, owner);
     signal.throwIfAborted();
     return { status: 200 as const, body: { readAt: row.readAt.toISOString() } };
   },

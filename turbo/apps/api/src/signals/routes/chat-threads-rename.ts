@@ -4,7 +4,7 @@ import { chatThreadRenameContract } from "@okouai/api-contracts/contracts/chat-t
 import { organizationAuthContext$ } from "../auth/auth-context";
 import { authRoute } from "../auth/auth-route";
 import { bodyResultOf, pathParamsOf } from "../context/request";
-import { publishThreadListChanged } from "../external/realtime";
+import { publishThreadListChanged$ } from "../external/realtime";
 import { notFound } from "../../lib/error";
 import { updateChatThreadMetadata$ } from "../services/chat-thread-metadata-update.service";
 import type { RouteEntry } from "../route-entry";
@@ -38,7 +38,10 @@ const renameInner$ = command(async ({ get, set }, signal: AbortSignal) => {
     return notFound("Chat thread not found");
   }
 
-  await publishThreadListChanged({ userId: auth.userId, orgId: auth.orgId });
+  await set(publishThreadListChanged$, {
+    userId: auth.userId,
+    orgId: auth.orgId,
+  });
   signal.throwIfAborted();
   return { status: 204 as const, body: undefined };
 });
@@ -50,7 +53,7 @@ export const chatThreadRenameRoutes: readonly RouteEntry[] = [
       {
         requireOrganization: true,
         missingOrganizationStatus: 401,
-        requiredCapability: "chat-thread:write",
+        agentAccess: true,
         oauthScope: "okou:chat:manage",
       },
       renameInner$,

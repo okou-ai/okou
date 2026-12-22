@@ -37,9 +37,7 @@ export function billingAdminRequired(
 export function stripeBillingAdminRoute<T>(
   handler$: Command<Promise<T>, [AbortSignal]>,
   options?: {
-    readonly requiredCapability?: Parameters<
-      typeof authRoute
-    >[0]["requiredCapability"];
+    readonly agentAccess?: true;
     readonly adminMessage?: string;
     readonly rateLimitClerk?: boolean;
   },
@@ -57,9 +55,7 @@ export function stripeBillingAdminRoute<T>(
     {
       requireOrganization: true,
       missingOrganizationStatus: 401,
-      ...(options?.requiredCapability
-        ? { requiredCapability: options.requiredCapability }
-        : {}),
+      ...(options?.agentAccess ? { agentAccess: true } : {}),
     },
     options?.rateLimitClerk ? withBillingClerkRateLimit(guarded$) : guarded$,
   );

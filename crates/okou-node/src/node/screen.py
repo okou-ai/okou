@@ -450,15 +450,15 @@ class Input:
             self.desktop.key(key, False)
 
 
-def pipeline(source, width, height):
+def pipeline(source, width, height, key_interval=120):
     # Only discard raw buffers; a missing reference picture breaks H.264.
     if Gst.ElementFactory.find("x264enc"):
         codec = ("x264enc name=encoder tune=zerolatency speed-preset=ultrafast threads=1 "
-                 "key-int-max=120 bitrate=6000 aud=false bframes=0 byte-stream=true "
+                 f"key-int-max={key_interval} bitrate=6000 aud=false bframes=0 byte-stream=true "
                  "! video/x-h264,stream-format=byte-stream,alignment=au,profile=constrained-baseline")
     elif Gst.ElementFactory.find("openh264enc"):
         codec = ("openh264enc name=encoder usage-type=screen complexity=low bitrate=6000000 "
-                 "rate-control=bitrate multi-thread=1 num-slices=1 gop-size=120")
+                 f"rate-control=bitrate multi-thread=1 num-slices=1 gop-size={key_interval}")
     else:
         raise RuntimeError("Screen capture requires x264enc or openh264enc")
     return Gst.parse_launch(
@@ -676,9 +676,11 @@ class Screen:
         width, height = capture_size(monitor, self.flags)
         self.desktop.open(monitor)
         source = self.desktop.source
-        if self.flags & 4 and not self.portal:
+        fps = 120 if self.flags & 4 and not self.portal else 60
+        if fps == 120:
             source = source.replace("framerate=60/1", "framerate=120/1")
-        self.pipe = pipe = pipeline(source, width, height)
+        interval = 30 * fps if self.flags & 64 else 120
+        self.pipe = pipe = pipeline(source, width, height, interval)
         if self.portal:
             pad = pipe.get_by_name("capture").get_static_pad("src")
             pad.connect("notify::caps", self.portal_format)

@@ -43,7 +43,7 @@ Management:
   Disconnect a domain:      okou host domain remove my-report www.example.com
 
 Notes:
-  - Requires OKOU_TOKEN with host:write
+  - Requires OKOU_TOKEN
   - Adding, verifying, and selecting a custom hostname require an active paid subscription
   - Only the website's owner can manage its domains
   - Use an exact hostname, not a URL, path, port, or wildcard such as *.example.com

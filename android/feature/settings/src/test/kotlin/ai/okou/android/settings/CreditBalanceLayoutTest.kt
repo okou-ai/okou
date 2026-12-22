@@ -1,19 +1,12 @@
 package ai.okou.android.settings
 
-import ai.okou.android.OkouTheme
 import android.content.Intent
 import androidx.activity.ComponentActivity
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.runtime.Composable
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.toPixelMap
-import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
@@ -24,12 +17,9 @@ import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
-import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
-import androidx.compose.ui.test.performSemanticsAction
-import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.dp
 import kotlin.time.Instant
 import org.junit.Assert.assertEquals
@@ -54,7 +44,7 @@ class CreditBalanceLayoutTest {
     @Config(qualifiers = "en-rUS-w400dp-h800dp-420dpi")
     fun creditBalanceRendersTierBreakdownNeverExpiresOverdraftAndPausedAutoRecharge() {
         var openedMemberBalances = false
-        renderContent {
+        compose.setScaledContent {
             CreditBalance(
                 workspace = "Acme",
                 state = sampleState(pausedAutoRecharge = true),
@@ -99,7 +89,7 @@ class CreditBalanceLayoutTest {
 
     @Test
     fun memberBalancesShowsZeroCreditMemberAndExpandsAdditionsWithoutDuplicateHeading() {
-        renderContent {
+        compose.setScaledContent {
             MemberCreditBalancesPage(
                 workspace = "Acme",
                 state = sampleState(pausedAutoRecharge = false),
@@ -128,7 +118,7 @@ class CreditBalanceLayoutTest {
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun expandedMemberAdditionsFollowTheCardWidthWithinAWiderWindow() {
         val cardWidth = mutableStateOf(312.dp)
-        renderContent {
+        compose.setScaledContent {
             Column(Modifier.width(cardWidth.value)) {
                 MemberCreditBalancesPage(
                     workspace = "Acme",
@@ -155,7 +145,7 @@ class CreditBalanceLayoutTest {
     fun memberBalancesWaitsOrShowsErrorInsteadOfFabricatingZerosWhenMemberCreditsUnconfirmed() {
         val sample = sampleState(pausedAutoRecharge = false)
         val unavailable = mutableStateOf(false)
-        renderContent {
+        compose.setScaledContent {
             MemberCreditBalancesPage(
                 workspace = "Acme",
                 state =
@@ -178,7 +168,7 @@ class CreditBalanceLayoutTest {
     @Test
     fun creditBalanceAndMemberBalancesShareOneSystemTimeFormatReceiver() {
         val showMembers = mutableStateOf(false)
-        renderContent {
+        compose.setScaledContent {
             if (showMembers.value) {
                 MemberCreditBalancesPage(
                     workspace = "Acme",
@@ -229,7 +219,7 @@ class CreditBalanceLayoutTest {
 
     private fun assertNarrowBalanceLayout() {
         val dark = mutableStateOf(false)
-        renderContent(dark = { dark.value }) {
+        compose.setScaledContent(dark = { dark.value }) {
             CreditBalance(
                 workspace = "Acme",
                 state = sampleState(pausedAutoRecharge = false),
@@ -243,20 +233,13 @@ class CreditBalanceLayoutTest {
             compose.runOnIdle { dark.value = isDark }
             assertTeamPlanRow(stacked = true, dark = isDark)
             assertNavigationTitleFits("Member balances")
-            for (text in listOf("Team plan", "Pro plan", "Auto-recharge")) {
-                for ((index, layout) in textLayouts(text).withIndex()) {
-                    val detail =
-                        "Text '$text'[$index] (dark=$isDark, lines=${layout.lineCount}, size=${layout.size})"
-                    assertFalse("$detail overflowed horizontally", layout.didOverflowWidth)
-                    assertFalse("$detail overflowed vertically", layout.didOverflowHeight)
-                }
-            }
+            compose.assertNoVisualOverflow("Team plan", "Pro plan", "Auto-recharge")
         }
     }
 
     private fun assertNavigationTitleFits(title: String) {
         compose.onNodeWithText(title).assertHasClickAction()
-        val layout = textLayouts(title).single()
+        val layout = compose.textLayouts(title).single()
         val visible =
             compose.onNodeWithText(title, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
         // Compose can reconstruct a wider semantics paragraph. Check the lines and viewport.
@@ -278,8 +261,7 @@ class CreditBalanceLayoutTest {
     @Config(qualifiers = "en-rUS-w320dp-h800dp-mdpi", fontScale = 2f)
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun memberBalancesStackCleanlyAndKeepMonogramInsideCircleAtLargeFontScale() {
-        val dark = mutableStateOf(false)
-        renderContent(dark = { dark.value }) {
+        compose.setScaledContent {
             MemberCreditBalancesPage(
                 workspace = "Acme",
                 state = sampleState(pausedAutoRecharge = false),
@@ -287,42 +269,14 @@ class CreditBalanceLayoutTest {
                 nowMillis = { fixedNow },
             )
         }
-
-        val maxAvatarPx = (40f * compose.activity.resources.displayMetrics.density).toInt()
-        for (isDark in listOf(false, true)) {
-            compose.runOnIdle { dark.value = isDark }
-            for (text in
-                listOf(
-                    "Alex Chen",
-                    "林 明",
-                    "Credit additions (1)",
-                    "No active usage pack credits",
-                    "A",
-                    "林",
-                )) {
-                for ((index, layout) in textLayouts(text).withIndex()) {
-                    if (text == "A" || text == "林") {
-                        compose.onNodeWithText(text).assertDoesNotExist()
-                        assertFalse(
-                            "Monogram overflowed vertically (dark=$isDark, size=${layout.size})",
-                            layout.didOverflowHeight,
-                        )
-                        val glyphWidth = layout.getLineRight(0) - layout.getLineLeft(0)
-                        assertTrue(
-                            "Monogram exceeded 40dp circle (dark=$isDark, glyphWidth=$glyphWidth, size=${layout.size}, max=$maxAvatarPx)",
-                            glyphWidth < maxAvatarPx &&
-                                layout.size.width < maxAvatarPx &&
-                                layout.size.height < maxAvatarPx,
-                        )
-                    } else {
-                        assertFalse(
-                            "Text '$text'[$index] overflowed (dark=$isDark, w=${layout.didOverflowWidth}, h=${layout.didOverflowHeight}, lines=${layout.lineCount}, size=${layout.size})",
-                            layout.hasVisualOverflow,
-                        )
-                    }
-                }
-            }
-        }
+        compose.assertNoVisualOverflow(
+            "Alex Chen",
+            "林 明",
+            "Credit additions (1)",
+            "No active usage pack credits",
+        )
+        compose.assertMonogramInsideCircle("A", expectHiddenFromMergedTree = true)
+        compose.assertMonogramInsideCircle("林", expectHiddenFromMergedTree = true)
     }
 
     private fun assertTeamPlanRow(stacked: Boolean, dark: Boolean = false) {
@@ -357,39 +311,6 @@ class CreditBalanceLayoutTest {
         } else {
             assertTrue(value.left >= label.right)
             assertEquals(label.top, value.top)
-        }
-    }
-
-    private fun textLayouts(text: String): List<TextLayoutResult> {
-        val nodes = compose.onAllNodesWithText(text, useUnmergedTree = true)
-        val count = nodes.fetchSemanticsNodes().size
-        assertTrue("Expected node for '$text'", count >= 1)
-        return List(count) { index ->
-            val layouts = mutableListOf<TextLayoutResult>()
-            nodes[index].performScrollTo().assertIsDisplayed().performSemanticsAction(
-                SemanticsActions.GetTextLayoutResult,
-            ) {
-                assertTrue(it(layouts))
-            }
-            layouts.single()
-        }
-    }
-
-    private fun renderContent(
-        dark: (() -> Boolean)? = null,
-        body: @Composable () -> Unit,
-    ) {
-        compose.setContent {
-            val content: @Composable () -> Unit = {
-                Column(
-                    Modifier.verticalScroll(rememberScrollState()).padding(24.dp),
-                    verticalArrangement = Arrangement.spacedBy(24.dp),
-                ) {
-                    body()
-                }
-            }
-            if (dark != null) OkouTheme(dark = dark(), content = content)
-            else OkouTheme(content = content)
         }
     }
 

@@ -137,7 +137,7 @@ function desktopMount(
             resolution:
               preference?.connectionId === connectionId
                 ? preference.resolution
-                : 0,
+                : 1080,
           },
           element,
           {
@@ -291,14 +291,16 @@ export function createDesktopSignals() {
     generation$: computed((get) => {
       return get(attempt$);
     }),
-    manualResolution$: computed((get) => {
+    higherResolution$: computed((get) => {
       const preference = get(preference$);
-      return preference?.resolution ? preference.connectionId : undefined;
+      return preference && preference.resolution !== 1080
+        ? preference.connectionId
+        : undefined;
     }),
-    retryAutomatic$: command(({ get, set }) => {
+    retry1080p$: command(({ get, set }) => {
       const preference = get(preference$);
       if (preference) {
-        set(preference$, { ...preference, resolution: 0 });
+        set(preference$, { ...preference, resolution: 1080 });
         set(retry$);
       }
     }),

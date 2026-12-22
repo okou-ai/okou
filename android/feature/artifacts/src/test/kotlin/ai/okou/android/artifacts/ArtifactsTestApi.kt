@@ -7,17 +7,22 @@ import ai.okou.android.api.SignedTransferClient
 import ai.okou.android.api.WorkspaceTokenProvider
 import ai.okou.android.chat.ConversationCodeSource
 import ai.okou.android.chat.ConversationCodeTarget
+import android.graphics.Bitmap
 import android.view.View
 import android.view.ViewGroup
+import androidx.activity.ComponentActivity
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.platform.ClipEntry
 import androidx.compose.ui.platform.Clipboard
+import androidx.compose.ui.test.junit4.AndroidComposeTestRule
 import androidx.compose.ui.text.TextStyle
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.viewModelScope
 import androidx.pdf.view.PdfView
+import java.io.ByteArrayOutputStream
 import java.io.Closeable
 import java.io.File
+import java.lang.reflect.Field
 import java.util.concurrent.TimeUnit
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.TimeSource
@@ -130,11 +135,11 @@ internal fun ArtifactsTestApi.onVisibility(id: String, handler: (RecordedRequest
 
 internal fun siteUrlResponse(
     siteId: String,
-    url: String = "https://fixture.okou.app/",
+    publicSlug: String = "fixture",
     effectiveUrl: String = "https://launch.example.com/",
 ) =
     artifactJsonResponse(
-        """{"siteId":"$siteId","publicSlug":"fixture","url":"$url","isActive":true,"effectiveUrl":"$effectiveUrl"}""",
+        """{"siteId":"$siteId","publicSlug":"$publicSlug","url":"https://$publicSlug.okou.app/","isActive":true,"effectiveUrl":"$effectiveUrl"}""",
     )
 
 internal fun filePolicy(
@@ -274,7 +279,7 @@ internal class ArtifactsTestApi : Closeable {
             apiOrigin = server.url("/").toString().removeSuffix("/"),
             context = ::artifactsTestContext,
             webOrigin = "https://app.okou.ai",
-            parseMarkdown = ::TestArtifactMarkdownContent,
+            parseMarkdown = { TestArtifactMarkdownContent(it) },
         )
 
     override fun close() {
@@ -353,7 +358,10 @@ private interface ArtifactsTestCrossDomainApi {
     ): Response<TestChatUploadedFile>
 }
 
-internal class TestArtifactMarkdownContent(val text: String) : ArtifactMarkdownContent {
+internal class TestArtifactMarkdownContent(
+    val text: String,
+    private val render: @Composable (TextStyle) -> Unit = {},
+) : ArtifactMarkdownContent {
     override val revision: ByteString = text.encodeUtf8().sha256()
     override val images: List<Pair<String, ArtifactPreviewEntry>> = emptyList()
     override val hasInlineMedia: Boolean = false
@@ -361,7 +369,21 @@ internal class TestArtifactMarkdownContent(val text: String) : ArtifactMarkdownC
 
     override fun codeAt(target: ConversationCodeTarget): ConversationCodeSource? = null
 
-    @Composable override fun Content(style: TextStyle, actions: ArtifactDocumentActions?) = Unit
+    @Composable
+    override fun Content(style: TextStyle, actions: ArtifactDocumentActions?) {
+        render(style)
+    }
+}
+
+internal fun samplePng(size: Int = 16, color: Int? = null): ByteArray {
+    val bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+    if (color != null) bitmap.eraseColor(color)
+    return ByteArrayOutputStream()
+        .also {
+            bitmap.compress(Bitmap.CompressFormat.PNG, 100, it)
+            bitmap.recycle()
+        }
+        .toByteArray()
 }
 
 internal class ArtifactsTestClipboard : Clipboard {
@@ -390,3 +412,11 @@ internal fun findPdfView(view: View): PdfView? {
     }
     return null
 }
+
+internal fun <A : ComponentActivity> AndroidComposeTestRule<*, A>.requirePdfView(): PdfView =
+    checkNotNull(runOnIdle { findPdfView(activity.window.decorView) }) {
+        "Expected PdfView in hierarchy"
+    }
+
+internal fun readField(target: Any, match: (Field) -> Boolean): Any? =
+    target.javaClass.declaredFields.firstOrNull(match)?.apply { isAccessible = true }?.get(target)

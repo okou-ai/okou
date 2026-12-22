@@ -6,14 +6,17 @@ import {
   type FirewallBaseHostPolicy,
 } from "@okouai/connectors/firewall-types";
 
+import {
+  connectorDiagnosticBaseUrlVarNames,
+  dynamicTemplateToPattern,
+  BASE_URL_VAR_PATTERN,
+} from "./connector-diagnostic-base";
 import { safeSync, safeUrlParse } from "../utils";
 import type {
   ConnectorServerFirewallSelection,
   ConnectorServerFirewallExecutionMetadata,
   FirewallRoutingRouteMetadata,
 } from "./connector-server-firewall-catalog.service";
-
-const BASE_URL_VAR_PATTERN = /\$\{\{\s*vars\.([a-zA-Z_][a-zA-Z0-9_]*)\s*\}\}/g;
 
 interface ConnectorDiagnosticExecutionTemplate {
   readonly credentialed: boolean;
@@ -71,16 +74,6 @@ function stripTrailingSlash(value: string): string {
 
 function baseKey(value: string): string {
   return stripTrailingSlash(value);
-}
-
-function connectorDiagnosticBaseUrlVarNames(base: string): readonly string[] {
-  return [
-    ...new Set(
-      [...base.matchAll(BASE_URL_VAR_PATTERN)].map((match) => {
-        return match[1]!;
-      }),
-    ),
-  ];
 }
 
 function sameNames(left: readonly string[], right: readonly string[]): boolean {
@@ -263,13 +256,6 @@ export function parseConnectorDiagnosticRequest(
   }
 
   return { method: upperMethod, url: sanitizedUrl };
-}
-
-function dynamicTemplateToPattern(base: string): string | null {
-  const pattern = base.replace(BASE_URL_VAR_PATTERN, (_match, name: string) => {
-    return `{${name}}`;
-  });
-  return pattern.includes("://") ? pattern : null;
 }
 
 function executionTemplateForBase(

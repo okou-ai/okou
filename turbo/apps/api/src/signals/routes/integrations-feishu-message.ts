@@ -218,7 +218,7 @@ export const integrationsFeishuMessageRoutes: readonly RouteEntry[] = [
       {
         requireOrganization: true,
         missingOrganizationStatus: 401,
-        requiredCapability: "feishu:write",
+        agentAccess: true,
       },
       sendMessage$,
     ),
@@ -229,7 +229,7 @@ export const integrationsFeishuMessageRoutes: readonly RouteEntry[] = [
       {
         requireOrganization: true,
         missingOrganizationStatus: 401,
-        requiredCapability: "lark:write",
+        agentAccess: "lark:write",
       },
       sendMessage$,
     ),

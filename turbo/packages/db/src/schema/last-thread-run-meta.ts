@@ -1,3 +1,4 @@
+import type { LastThreadRunFollowup } from "@okouai/db/jsonb-contracts/chat-thread";
 import type { RunActivitySnapshot } from "@okouai/db/jsonb-contracts/run-activity";
 import {
   bigint,
@@ -35,6 +36,8 @@ export const lastThreadRunMeta = pgTable(
     userId: text("user_id"),
     orgId: text("org_id"),
     activity: jsonb("activity").$type<RunActivitySnapshot>(),
+    // NULL leaves generation open. An explicit "none" completes it for this Run.
+    followup: jsonb("followup").$type<LastThreadRunFollowup>(),
     runnerGroup: varchar("runner_group", { length: 255 }),
     runnerProfile: varchar("runner_profile", { length: 64 }),
     runnerId: uuid("runner_id"),

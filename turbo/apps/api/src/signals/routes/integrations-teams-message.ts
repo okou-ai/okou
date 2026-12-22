@@ -83,7 +83,7 @@ const sendMessageInner$ = command(async ({ get, set }, signal: AbortSignal) => {
 const teamsWriteAuth = {
   requireOrganization: true,
   missingOrganizationStatus: 401,
-  requiredCapability: "teams:write",
+  agentAccess: true,
 } as const;
 
 export const integrationsTeamsMessageRoutes: readonly RouteEntry[] = [

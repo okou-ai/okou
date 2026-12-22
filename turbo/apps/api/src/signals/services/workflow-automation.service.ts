@@ -100,7 +100,7 @@ import {
 } from "../../lib/db-structured-result";
 import { isForeignKeyViolation } from "../../lib/pg-errors";
 import { nowDate } from "../../lib/time";
-import { publishMemberSignal } from "../external/realtime";
+import { publishMemberSignal$ } from "../external/realtime";
 import {
   bestEffort,
   isValidTimeZone,
@@ -1363,7 +1363,7 @@ function workflowThreadCreationCtes(
     values,
     eventName: "inserted_thread_event",
     source: sql`FROM accepted_binding WHERE accepted_binding.chat_thread_id = ${values.id}::uuid`,
-    events: [{ kind: "created", hidden: values.hidden }],
+    events: [{ kind: "created" }],
   });
   return mutation.clauses.map(({ name, statement }) => {
     return db.$with(name, {}).as(statement);
@@ -2786,7 +2786,8 @@ export const createWorkflowAutomation$ = command(
     }
     signal.throwIfAborted();
     if (result.kind === "ok") {
-      await publishThreadBoundWorkflowAutomationChanged(
+      await set(
+        publishThreadBoundWorkflowAutomationChanged$,
         { userId: result.summary.ownerUserId, orgId: args.orgId },
         result.summary.chatThreadId,
       );
@@ -2802,18 +2803,22 @@ interface OwnedAutomation {
   readonly chatThreadId: string | null;
 }
 
-async function publishThreadBoundWorkflowAutomationChanged(
-  owner: { readonly userId: string; readonly orgId: string },
-  chatThreadId: string | null,
-): Promise<void> {
-  if (chatThreadId === null) {
-    return;
-  }
-  await publishMemberSignal(
-    owner,
-    `chatThreadAutomationsChanged:${chatThreadId}`,
-  );
-}
+const publishThreadBoundWorkflowAutomationChanged$ = command(
+  async (
+    { set },
+    owner: { readonly userId: string; readonly orgId: string },
+    chatThreadId: string | null,
+  ): Promise<void> => {
+    if (chatThreadId === null) {
+      return;
+    }
+    await set(
+      publishMemberSignal$,
+      owner,
+      `chatThreadAutomationsChanged:${chatThreadId}`,
+    );
+  },
+);
 
 export const loadOwnedAutomation$ = command(
   async (
@@ -3359,6 +3364,7 @@ export const updateWorkflowAutomation$ = command(
         intervalSeconds: cols.intervalSeconds,
         atTime: cols.atTime,
         timezone: cols.timezone,
+        pendingScheduleEventId: null,
         nextRunAt,
         updatedAt: now,
       })
@@ -3428,7 +3434,8 @@ export const deleteWorkflowAutomation$ = command(
       signal,
     );
     signal.throwIfAborted();
-    await publishThreadBoundWorkflowAutomationChanged(
+    await set(
+      publishThreadBoundWorkflowAutomationChanged$,
       { orgId: args.orgId, userId: args.member.userId },
       owned.chatThreadId,
     );
@@ -3756,6 +3763,7 @@ const persistEnabledWorkflowAutomation$ = command(
           }
         : {}),
       nextRunAt: args.nextRunAt,
+      pendingScheduleEventId: null,
       ...(args.automation.officialBlueprintKey === null
         ? { consecutiveFailures: 0 }
         : {}),
@@ -3880,7 +3888,8 @@ const publishAutomationToggle$ = command(
             signal,
           );
     signal.throwIfAborted();
-    await publishThreadBoundWorkflowAutomationChanged(
+    await set(
+      publishThreadBoundWorkflowAutomationChanged$,
       { orgId: row.orgId, userId: memberUserId },
       resolvedChatThreadId,
     );
@@ -4184,6 +4193,7 @@ const persistDisabledWorkflowAutomation$ = command(
         .update(workflowAutomations)
         .set({
           enabled: false,
+          pendingScheduleEventId: null,
           nextRunAt: args.nextRunAt,
           updatedAt: args.now,
           ...(args.automation.officialBlueprintKey === null

@@ -122,7 +122,7 @@ class ArtifactImageFilesTest {
         withServerImageFiles { server, files ->
             // 4x2 landscape PNG so Scale.FIT decoding preserves the 2:1 aspect ratio.
             val png = landscapePng(Color.RED)
-            val local = temporary.newFile("uploaded.png").apply { writeBytes(png) }
+            val local = tempFile("uploaded.png", png)
             val uploadedKey = uploadedAttachmentImageKey("file-uploaded-1")
             server.enqueueBytes(png)
             val originalUrl = server.url("/signed/uploaded.png?X-Amz-Signature=sig1")
@@ -184,7 +184,7 @@ class ArtifactImageFilesTest {
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun unreadableRetainedUploadedBytesEvictFallbackAndRecoverFromNetwork() =
         withServerImageFiles { server, files ->
-            val corrupt = temporary.newFile("corrupt.png").apply { writeText("not a png") }
+            val corrupt = tempFile("corrupt.png", "not a png")
             val uploadedKey = uploadedAttachmentImageKey("file-corrupt-1")
             server.enqueueBytes(AnimatedImageTestFixtures.staticPng)
             val url = server.url("/signed/healthy.png")
@@ -206,7 +206,7 @@ class ArtifactImageFilesTest {
     fun oversizedUploadedImageWarmsMemoryPreviewWithoutRetainingDiskBytes() =
         withImageFiles { files ->
             val png = landscapePng(Color.BLUE)
-            val local = temporary.newFile("oversized.png").apply { writeBytes(png) }
+            val local = tempFile("oversized.png", png)
             val uploadedKey = uploadedAttachmentImageKey("file-oversized-1")
             assertFalse(
                 files.retainLocalFile(uploadedKey, local, maxDiskBytes = (png.size - 1).toLong()),
@@ -220,7 +220,7 @@ class ArtifactImageFilesTest {
     @Test
     fun invalidLocalVideoPosterExtractionFailsGracefullyWithoutThrowing() =
         withImageFiles { files ->
-            val invalidVideo = temporary.newFile("invalid.mp4").apply { writeText("not a video") }
+            val invalidVideo = tempFile("invalid.mp4", "not a video")
             assertFalse(
                 files.retainLocalVideoPoster(
                     uploadedAttachmentVideoPosterKey("video-invalid-1"),
@@ -233,10 +233,7 @@ class ArtifactImageFilesTest {
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun removeMemoryPreviewClearsWarmedAndDiskDecodedUploadKeysWithoutTouchingAuthorizedThumbnails() =
         withImageFiles { files ->
-            val local =
-                temporary.newFile("evict-memory.png").apply {
-                    writeBytes(AnimatedImageTestFixtures.staticPng)
-                }
+            val local = tempFile("evict-memory.png", AnimatedImageTestFixtures.staticPng)
             val uploadedKey = uploadedAttachmentImageKey("file-evict-memory-1")
             val url = "https://storage.test/uploaded/evict-memory.png".toHttpUrl()
             val version = imageVersion("file-evict-memory-1", url)
@@ -258,10 +255,7 @@ class ArtifactImageFilesTest {
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun animatedGifAndWebPDecodeStaticThumbnailsAndPreserveAnimatedFlagAcrossCaches() =
         withServerImageFiles { server, files ->
-            val gifFile =
-                temporary.newFile("uploaded.gif").apply {
-                    writeBytes(AnimatedImageTestFixtures.animatedGif)
-                }
+            val gifFile = tempFile("uploaded.gif", AnimatedImageTestFixtures.animatedGif)
             val gifUploadedKey = uploadedAttachmentImageKey("file-animated-gif-1")
             val gifUrl = "https://storage.test/uploaded/animated.gif".toHttpUrl()
             val gifVersion = imageVersion("file-animated-gif-1", gifUrl)
@@ -341,62 +335,34 @@ class ArtifactImageFilesTest {
     private fun tempFile(name: String, text: String): File =
         temporary.newFile(name).apply { writeText(text) }
 
+    private fun asciiAndHex(vararg parts: String): ByteArray {
+        val out = ByteArrayOutputStream()
+        for (part in parts) {
+            if (part.startsWith("0x")) {
+                val hex = part.removePrefix("0x").filterNot(Char::isWhitespace)
+                for (i in hex.indices step 2) {
+                    out.write(hex.substring(i, i + 2).toInt(16))
+                }
+            } else {
+                out.write(part.toByteArray(Charsets.US_ASCII))
+            }
+        }
+        return out.toByteArray()
+    }
+
     @Test
     fun detectsMultiFrameGif89aAndGif87aWithLocalColorTables() {
         assertTrue(isAnimatedImage(tempFile("animated.gif", AnimatedImageTestFixtures.animatedGif)))
 
         // Hand-built GIF87a with no GCT and a 2-entry local color table on frame 1.
         val gif87aTwoFrames =
-            byteArrayOf(
-                'G'.code.toByte(),
-                'I'.code.toByte(),
-                'F'.code.toByte(),
-                '8'.code.toByte(),
-                '7'.code.toByte(),
-                'a'.code.toByte(),
-                1,
-                0,
-                1,
-                0,
-                0x00, // no GCT
-                0,
-                0,
-                // Frame 1 with LCT flag (0x80, size=0 -> 2 colors = 6 bytes).
-                0x2C,
-                0,
-                0,
-                0,
-                0,
-                1,
-                0,
-                1,
-                0,
-                0x80.toByte(),
-                0,
-                0,
-                0,
-                255.toByte(),
-                255.toByte(),
-                255.toByte(),
-                0x02, // LZW min code size
-                0x02,
-                0x4C,
-                0x01,
-                0x00, // sub-block terminator
-                // Frame 2 descriptor starts here.
-                0x2C,
-                0,
-                0,
-                0,
-                0,
-                1,
-                0,
-                1,
-                0,
-                0x00,
-                0x02,
-                0x00,
-                0x3B,
+            asciiAndHex(
+                "GIF87a",
+                "0x0100 0100 00 0000", // 1x1, no GCT
+                "0x2C 0000 0000 0100 0100 80", // Frame 1 with LCT flag (2 colors = 6 bytes)
+                "0x000000 FFFFFF", // LCT
+                "0x02 02 4C01 00", // LZW min code size + sub-block + terminator
+                "0x2C 0000 0000 0100 0100 00 02 00 3B", // Frame 2 + trailer
             )
         assertTrue(isAnimatedImage(ByteArrayInputStream(gif87aTwoFrames)))
     }
@@ -414,49 +380,13 @@ class ArtifactImageFilesTest {
         staticFiles.forEach { assertFalse(it.name, isAnimatedImage(it)) }
 
         val vp8xStaticWebP =
-            byteArrayOf(
-                'R'.code.toByte(),
-                'I'.code.toByte(),
-                'F'.code.toByte(),
-                'F'.code.toByte(),
-                0x1A,
-                0,
-                0,
-                0,
-                'W'.code.toByte(),
-                'E'.code.toByte(),
-                'B'.code.toByte(),
-                'P'.code.toByte(),
-                'V'.code.toByte(),
-                'P'.code.toByte(),
-                '8'.code.toByte(),
-                'X'.code.toByte(),
-                0x0A,
-                0,
-                0,
-                0,
-                0x10, // alpha bit set, animation bit (0x02) clear
-                0,
-                0,
-                0,
-                0,
-                0,
-                0,
-                0,
-                0,
-                0,
+            asciiAndHex(
+                "RIFF",
+                "0x1A000000",
+                "WEBPVP8X",
+                "0x0A000000 10 000000000000000000", // alpha bit set, animation bit (0x02) clear
             )
-        val truncatedFtyp =
-            byteArrayOf(
-                0,
-                0,
-                0,
-                12,
-                'f'.code.toByte(),
-                't'.code.toByte(),
-                'y'.code.toByte(),
-                'p'.code.toByte(),
-            )
+        val truncatedFtyp = asciiAndHex("0x0000000C", "ftyp")
         listOf(
                 vp8xStaticWebP,
                 AnimatedImageTestFixtures.ftypBox("heic", "mif1", "heic"),

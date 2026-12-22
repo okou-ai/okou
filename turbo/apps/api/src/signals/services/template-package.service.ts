@@ -10,8 +10,8 @@ import { badRequestMessage } from "../../lib/error";
 import { safeSync } from "../utils";
 import { writeDb$ } from "../external/db";
 import {
-  publishPresentationTemplatesChangedForOrgSafely,
-  publishPresentationTemplatesChangedForMemberSafely,
+  publishPresentationTemplatesChangedForOrgSafely$,
+  publishPresentationTemplatesChangedForMemberSafely$,
 } from "../external/realtime";
 import { downloadS3BufferWithMaxBytes } from "../external/s3";
 import { templateArtifactBucket } from "./private-artifact-storage.service";
@@ -393,28 +393,25 @@ export function visiblePresentationTemplatesWhere(auth: {
   );
 }
 
-export const templateReadAuth = {
+export const templateAuth = {
   requireOrganization: true,
   missingOrganizationStatus: 401,
-  requiredCapability: "agent:read",
+  agentAccess: true,
 } as const;
 
-export const templateWriteAuth = {
-  requireOrganization: true,
-  missingOrganizationStatus: 401,
-  requiredCapability: "agent:write",
-} as const;
-
-export async function publishTemplateCatalogChangedSafely(
-  sharedVisible: boolean,
-  auth: { readonly orgId: string; readonly userId: string },
-) {
-  if (sharedVisible) {
-    await publishPresentationTemplatesChangedForOrgSafely(auth.orgId);
-  } else {
-    await publishPresentationTemplatesChangedForMemberSafely(auth);
-  }
-}
+export const publishTemplateCatalogChangedSafely$ = command(
+  async (
+    { set },
+    sharedVisible: boolean,
+    auth: { readonly orgId: string; readonly userId: string },
+  ) => {
+    if (sharedVisible) {
+      await set(publishPresentationTemplatesChangedForOrgSafely$, auth.orgId);
+    } else {
+      await set(publishPresentationTemplatesChangedForMemberSafely$, auth);
+    }
+  },
+);
 
 export function templatePreviewAsset(args: {
   readonly prefix: string;

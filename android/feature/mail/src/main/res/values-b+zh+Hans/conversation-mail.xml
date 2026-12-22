@@ -1,6 +1,17 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="mail_review_draft">邮件草稿</string>
+    <string name="mail_review_allow_any_recipient">始终允许发给任意收件人</string>
+    <string name="mail_review_allow_once">仅允许这一次</string>
+    <string name="mail_review_always_allow">始终允许</string>
+    <string name="mail_review_allow_recipient">始终允许发给这位收件人</string>
+    <string name="mail_review_allow_recipients">始终允许发给这些收件人</string>
+    <string name="mail_review_deny_send">不允许</string>
+    <string name="mail_review_send_email">允许 Okou 通过 Gmail 发送这封邮件吗？</string>
+    <string name="mail_review_read_draft">读取邮件草稿</string>
+    <string name="mail_review_allow_draft">始终允许 Okou 读取邮件草稿</string>
+    <string name="mail_review_allow_owner">始终允许访问此人拥有的内容</string>
+    <string name="mail_review_allow_owners">始终允许访问这些人拥有的内容</string>
     <string name="mail_review_batch">批量邮件</string>
     <string name="mail_review_no_subject">（无主题）</string>
     <string name="mail_review_loading">正在加载邮件草稿…</string>
@@ -26,6 +37,13 @@
     <plurals name="mail_review_bounce_more">
         <item quantity="other">另外 %d 个地址退信</item>
     </plurals>
+    <string name="mail_review_gmail_attachments">请在 Gmail 中查看或下载附件。</string>
+    <string name="mail_review_gmail_read">查看授权请求</string>
+    <string name="mail_review_gmail_read_required">Google 需要你的授权才能显示这封邮件。</string>
+    <string name="mail_review_gmail_trash">移入回收站</string>
+    <string name="mail_review_gmail_trash_description">Google 会在每封 Gmail 草稿移入回收站前单独请求确认。其他选中的草稿将被删除。</string>
+    <string name="mail_review_gmail_trash_unknown">请前往 Gmail 核实这封草稿是否已移入回收站。请勿重试。</string>
+    <string name="mail_review_gmail_trashed">已移入回收站</string>
     <string name="mail_review_deleted">已删除</string>
     <string name="mail_review_unavailable">邮件草稿不可用</string>
     <string name="mail_review_read_failed">无法加载此草稿。</string>

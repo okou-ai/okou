@@ -285,42 +285,37 @@ const removeShare$ = command(async ({ get, set }, signal: AbortSignal) => {
   );
 });
 
-const readAuth = {
+const artifactAuth = {
   requireOrganization: true,
-  requiredCapability: "artifact:read",
-} as const;
-
-const writeAuth = {
-  requireOrganization: true,
-  requiredCapability: "artifact:write",
+  agentAccess: true,
 } as const;
 
 export const artifactAccessRoutes: readonly RouteEntry[] = [
   ...artifactContentEditRoutes,
   {
     route: artifactAccessContract.getVisibility,
-    handler: authRoute(readAuth, getVisibility$),
+    handler: authRoute(artifactAuth, getVisibility$),
   },
   {
     route: artifactAccessContract.updateVisibility,
-    handler: authRoute(writeAuth, updateVisibility$),
+    handler: authRoute(artifactAuth, updateVisibility$),
   },
   {
     route: artifactAccessContract.listShares,
-    handler: authRoute(writeAuth, listShares$),
+    handler: authRoute(artifactAuth, listShares$),
   },
   {
     route: artifactAccessContract.searchShareAccounts,
-    handler: authRoute(writeAuth, searchShareAccounts$),
+    handler: authRoute(artifactAuth, searchShareAccounts$),
   },
   {
     route: artifactAccessContract.addShare,
-    handler: authRoute(writeAuth, addShare$),
+    handler: authRoute(artifactAuth, addShare$),
   },
   {
     route: artifactAccessContract.updateShareRole,
     handler: authRoute(
-      writeAuth,
+      artifactAuth,
       command(async ({ get, set }, signal: AbortSignal) => {
         const { userId, orgId } = get(organizationAuthContext$);
         const { artifactId, userId: targetUserId } = get(
@@ -347,7 +342,7 @@ export const artifactAccessRoutes: readonly RouteEntry[] = [
   {
     route: artifactAccessContract.updateInvitationRole,
     handler: authRoute(
-      writeAuth,
+      artifactAuth,
       command(async ({ get, set }, signal: AbortSignal) => {
         set(setNoStore$);
         const { userId, orgId } = get(organizationAuthContext$);
@@ -375,7 +370,7 @@ export const artifactAccessRoutes: readonly RouteEntry[] = [
   {
     route: artifactAccessContract.removeInvitation,
     handler: authRoute(
-      writeAuth,
+      artifactAuth,
       command(async ({ get, set }, signal: AbortSignal) => {
         set(setNoStore$);
         const { userId, orgId } = get(organizationAuthContext$);
@@ -396,6 +391,6 @@ export const artifactAccessRoutes: readonly RouteEntry[] = [
   },
   {
     route: artifactAccessContract.removeShare,
-    handler: authRoute(writeAuth, removeShare$),
+    handler: authRoute(artifactAuth, removeShare$),
   },
 ];

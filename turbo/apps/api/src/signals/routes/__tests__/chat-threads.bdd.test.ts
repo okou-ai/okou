@@ -1852,7 +1852,7 @@ describe("Chat artifact fidelity and Drive recovery", () => {
 
 describe("CHAT-01 chat search access", () => {
   it(
-    "chat-threads.bdd-023 rejects search without an org session or the chat-event:read capability",
+    "chat-threads.bdd-023 rejects search with an anonymous request or a sandbox credential",
     { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const search = setupApp({ context, routes: chatThreadRoutes })(
@@ -1878,7 +1878,7 @@ describe("CHAT-01 chat search access", () => {
       );
       expect(sandbox.body.error).toMatchObject({
         code: "FORBIDDEN",
-        message: expect.stringContaining("chat-event:read"),
+        message: expect.stringContaining("not available for sandbox tokens"),
       });
     },
   );

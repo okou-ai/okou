@@ -7,6 +7,7 @@ import type { ModelProviderSubscriptionUsageCache } from "@okouai/db/jsonb-contr
 import type { modelProviderAccounts } from "@okouai/db/schema/model-provider-account";
 import { number, object, string } from "zod";
 
+import type { activeUsageBackoff } from "./subscription-usage-backoff";
 import { accountResponse } from "./model-provider-account.service";
 import type {
   SubscriptionModelUsageWindowMetadata,
@@ -29,10 +30,11 @@ type ModelUsageWindow = NonNullable<
 
 const PLAN_TYPE_MAX_LENGTH = 32;
 const SUBSCRIPTION_RESET_PERIOD_MAX_LENGTH = 64;
-const SUBSCRIPTION_USAGE_CACHE_TTL_MS = 5 * 60 * 1000;
+export const SUBSCRIPTION_USAGE_CACHE_TTL_MS = 5 * 60 * 1000;
 
 const storedSubscriptionUsageCacheSchema = object({
   metadataObservedAtMs: number().optional(),
+  lastUsageRequestAtMs: number().optional(),
   usageRetryAfterMs: number().optional(),
   accountEmail: string().nullable().optional(),
   workspaceName: string().nullable().optional(),
@@ -45,6 +47,8 @@ const storedSubscriptionUsageCacheSchema = object({
     .optional(),
   subscriptionResetCredits: number().int().nonnegative().nullable().optional(),
   subscriptionResetCreditsNextExpiresAt: string().nullable().optional(),
+  resetCreditExpiryTrustedUntilMs: number().optional(),
+  resetCreditExpiryRetryAfterMs: number().optional(),
 });
 
 function hasPercentage(
@@ -163,6 +167,12 @@ function freshQuota(
   );
 }
 
+export function readInProgress(account: AccountRow, nowMs: number) {
+  return (
+    (account.subscriptionUsageCache?.pendingRead?.expiresAtMs ?? 0) > nowMs
+  );
+}
+
 export function subscriptionUsageDue(
   stored: StoredSubscription,
   nowMs: number,
@@ -178,7 +188,13 @@ export function subscriptionUsageDue(
   if ((stored.snapshot?.usageRetryAfterMs ?? 0) > nowMs) {
     return false;
   }
-  return !freshQuota(stored, nowMs);
+  // A concurrent API caller can still join an ongoing read. A Guest claim
+  // has no pendingRead because it publishes through the passive webhook.
+  return (
+    !freshQuota(stored, nowMs) &&
+    (readInProgress(account, nowMs) ||
+      !fresh(stored.snapshot?.lastUsageRequestAtMs, nowMs))
+  );
 }
 
 function selectWindowReset(
@@ -338,7 +354,6 @@ export interface ObservedSubscription {
   readonly snapshot: ModelProviderSubscriptionUsageCache;
   readonly usage: SubscriptionUsageMetadata | null | undefined;
   readonly startedAtMs: number;
-  readonly preserveUsageRetryAfter?: boolean;
 }
 
 type StoredSnapshot = ReturnType<typeof storedSubscription>["snapshot"];
@@ -402,6 +417,28 @@ function codexResetCreditExpiry(
   return resetCredits !== null && resetCredits > 0
     ? liveFutureExpiry(priorExpiry, nowMs)
     : null;
+}
+
+/**
+ * Trust covers only the exact expiry it was granted for, so a zero credit count
+ * or a later replacement ends it. The provider deadline outlives both.
+ */
+function resetCreditExpiryDeadlines(
+  observed: ModelProviderSubscriptionUsageCache,
+  prior: StoredSnapshot,
+  storedExpiry: string | null,
+) {
+  const source =
+    observed.resetCreditExpiryTrustedUntilMs === undefined ? prior : observed;
+  return {
+    resetCreditExpiryTrustedUntilMs:
+      (source?.subscriptionResetCreditsNextExpiresAt ?? null) === storedExpiry
+        ? source?.resetCreditExpiryTrustedUntilMs
+        : undefined,
+    resetCreditExpiryRetryAfterMs:
+      observed.resetCreditExpiryRetryAfterMs ??
+      prior?.resetCreditExpiryRetryAfterMs,
+  };
 }
 
 function preservedCodexCredits(
@@ -488,7 +525,7 @@ interface CacheUpdateContext {
   readonly obsModelWindows: readonly ModelUsageWindow[];
   readonly planType: string | undefined;
   readonly nowMs: number;
-  readonly usageRetryAfterMs: number | undefined;
+  readonly backoff: ReturnType<typeof activeUsageBackoff>;
 }
 
 function measuredQuotaUpdate(ctx: CacheUpdateContext) {
@@ -515,6 +552,12 @@ function measuredQuotaUpdate(ctx: CacheUpdateContext) {
     resetFromWindows(account, fiveHour, weekly, nowMs) ??
     accountResetFields(account, nowMs);
   const resetCredits = observed.snapshot.subscriptionResetCredits ?? null;
+  const resetCreditsNextExpiresAt = codexResetCreditExpiry(
+    resetCredits,
+    observed.snapshot.subscriptionResetCreditsNextExpiresAt,
+    prior?.subscriptionResetCreditsNextExpiresAt,
+    nowMs,
+  );
   const antigravityMetadataObservedAtMs =
     account.type === "antigravity"
       ? planType !== undefined
@@ -523,6 +566,8 @@ function measuredQuotaUpdate(ctx: CacheUpdateContext) {
       : undefined;
   const subscriptionUsageCache: ModelProviderSubscriptionUsageCache = {
     ...identityFields(observed.snapshot, prior, planType),
+    lastUsageRequestAtMs: ctx.prior?.lastUsageRequestAtMs,
+    ...ctx.backoff,
     ...reset,
     ...(antigravityMetadataObservedAtMs !== undefined
       ? { metadataObservedAtMs: antigravityMetadataObservedAtMs }
@@ -537,11 +582,11 @@ function measuredQuotaUpdate(ctx: CacheUpdateContext) {
       observed.snapshot.subscriptionCredits,
     ),
     subscriptionResetCredits: resetCredits,
-    subscriptionResetCreditsNextExpiresAt: codexResetCreditExpiry(
-      resetCredits,
-      observed.snapshot.subscriptionResetCreditsNextExpiresAt,
-      prior?.subscriptionResetCreditsNextExpiresAt,
-      nowMs,
+    subscriptionResetCreditsNextExpiresAt: resetCreditsNextExpiresAt,
+    ...resetCreditExpiryDeadlines(
+      observed.snapshot,
+      prior,
+      resetCreditsNextExpiresAt,
     ),
     lastAttemptId: ctx.readId,
   };
@@ -567,17 +612,18 @@ function metadataOnlyUpdate(ctx: CacheUpdateContext) {
   const reset =
     observedReset ??
     (observed.usage ? accountResetFields(account, nowMs) : undefined);
+  const credits = metadataOnlyCredits(ctx);
   const subscriptionUsageCache: ModelProviderSubscriptionUsageCache = {
     ...prior,
     ...identityFields(observed.snapshot, prior, planType),
     ...reset,
-    ...metadataOnlyCredits(ctx),
-    // A 200 response clears any prior usage retry-after cooldown unless this
-    // partial metadata observation recorded a new backoff or did not verify
-    // quota availability.
-    usageRetryAfterMs:
-      ctx.usageRetryAfterMs ??
-      (observed.preserveUsageRetryAfter ? prior?.usageRetryAfterMs : undefined),
+    ...credits,
+    ...resetCreditExpiryDeadlines(
+      observed.snapshot,
+      prior,
+      credits.subscriptionResetCreditsNextExpiresAt,
+    ),
+    ...ctx.backoff,
     lastAttemptId: ctx.readId,
   };
   return {
@@ -593,7 +639,7 @@ export function subscriptionCacheUpdate(args: {
   readonly readId: string;
   readonly observed?: ObservedSubscription;
   readonly nowMs: number;
-  readonly usageRetryAfterMs?: number;
+  readonly backoff: ReturnType<typeof activeUsageBackoff>;
 }) {
   const { account, observed, nowMs } = args;
   const { snapshot: prior } = storedSubscription(account);
@@ -605,7 +651,7 @@ export function subscriptionCacheUpdate(args: {
       subscriptionUsageCache: {
         ...prior,
         lastAttemptId: args.readId,
-        usageRetryAfterMs: args.usageRetryAfterMs ?? prior?.usageRetryAfterMs,
+        ...args.backoff,
       },
       subscriptionUsageCachedAt: account.subscriptionUsageCachedAt,
     };
@@ -637,7 +683,7 @@ export function subscriptionCacheUpdate(args: {
     obsModelWindows,
     planType,
     nowMs,
-    usageRetryAfterMs: args.usageRetryAfterMs,
+    backoff: args.backoff,
   };
   if (
     hasPercentage(obsFiveHour) ||

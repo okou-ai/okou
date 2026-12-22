@@ -131,7 +131,7 @@ private fun GithubCondition(@StringRes label: Int, values: List<String>?) {
 @Composable
 private fun GithubCondition(@StringRes label: Int, value: String) {
     WorkflowSecondary(
-        stringResource(UiR.string.artifact_metadata, stringResource(label), value),
+        stringResource(UiR.string.okou_metadata, stringResource(label), value),
         small = true,
     )
 }

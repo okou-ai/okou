@@ -22,7 +22,7 @@ import {
 } from "./chat-event-publication.service";
 import { refreshGetStartedTask$ } from "./get-started-task-facts.service";
 import { organizationAuthContext$ } from "../auth/auth-context";
-import { apiStartTime$, route$ } from "../context/hono";
+import { apiStartTime$ } from "../context/hono";
 import { db$, writeDb$ } from "../external/db";
 import { cancelRun$ } from "./agent-run-cancellation.service";
 import { notifyBrowserUserActionCallback$ } from "./browser-user-action-callback.service";
@@ -82,7 +82,7 @@ import {
 } from "@okouai/db/schema/chat-event";
 import { chatNetworkBodyCaptures } from "@okouai/db/schema/chat-network-body-capture";
 import { queuedChatThreads } from "@okouai/db/schema/queued-chat-thread";
-import { command, computed } from "ccstate";
+import { command } from "ccstate";
 import {
   and,
   asc,
@@ -108,19 +108,16 @@ import {
   type NormalChatInputWrite,
 } from "./normal-chat-input-publication-sql";
 import { badRequestMessage, conflict, notFound } from "../../lib/error";
-import { normalizeWebUploadContentType } from "../../lib/uploads-constants";
+
 import {
   buildGenerationTemplatePrompt,
   type LiveGenerationTemplate,
 } from "../../lib/generation-template-prompt";
 import { now, nowDate } from "../../lib/time";
 import type { AuthContext } from "../../types/auth";
-import {
-  chatEventsContract,
-  type ProjectFirstInputDestination,
-} from "@okouai/api-contracts/contracts/chat-event-send";
+import type { ProjectFirstInputDestination } from "@okouai/api-contracts/contracts/chat-event-send";
 import { waitUntil } from "../context/wait-until";
-import { publishThreadListChanged } from "../external/realtime";
+import { publishThreadListChanged$ } from "../external/realtime";
 import {
   bestEffort,
   joinAll,
@@ -137,10 +134,6 @@ import {
   preloadAgentRunContext$,
 } from "./agent-run-context.signals";
 import {
-  currentRunCatalogBootstrapCapture,
-  type RunCatalogBootstrapCapture,
-} from "./connector-catalog-entries.service";
-import {
   resolveRunSelectionModel,
   type ModelSelectionBootstrap,
   resolveDefaultModelFirstPin$,
@@ -149,11 +142,6 @@ import {
   queuedChatThreadPublicationPlan,
   type PublishedChatThreadLease,
 } from "./queued-chat-thread.service";
-import {
-  measureChatEnqueue,
-  ChatEnqueueTimingCollector,
-} from "./chat-enqueue-timing.service";
-
 import type { CancelRunResult } from "./agent-run-terminal-transition.service";
 import { files as filesTable } from "@okouai/db/schema/file";
 import {
@@ -162,6 +150,7 @@ import {
   canonicalChatInputModelSelection,
 } from "./canonical-chat-event-read.service";
 import { chatEventTypeIn } from "./chat-event-type.service";
+import { reconcileRecurringSchedules$ } from "./workflow-schedule-recovery.service";
 import { reportChatEventSideEffect } from "./chat-event-write-side-effects.service";
 import {
   prepareChatEvent,
@@ -215,12 +204,6 @@ import {
 import { s3ObjectHead } from "../external/s3";
 import { webChatContextId } from "./web-chat-queue-context.service";
 /** Canonical ChatEvent write commands. */
-export const chatEnqueueTiming$ = computed((get) => {
-  return get(route$) === chatEventsContract.send
-    ? new ChatEnqueueTimingCollector(get(apiStartTime$))
-    : undefined;
-});
-
 type SendBody =
   import("@okouai/api-contracts/contracts/chat-event-send").ChatEventSendBody;
 interface NormalSendBody {
@@ -265,7 +248,6 @@ interface NormalSendRequest {
     UserMessageDocument["parts"][number],
     { type: "file" }
   >[];
-  readonly enqueueTiming?: ChatEnqueueTimingCollector;
   readonly bootstrap?: NormalSendBootstrap;
   readonly onAcceptedDocument?: (document: UserMessageDocument) => void;
   readonly projectId?: string;
@@ -390,7 +372,6 @@ const resolveForwardedChatRunSource$ = command(
       readonly sourceRunId: string;
       readonly sourceEventId: string | undefined;
     },
-    timing: ChatEnqueueTimingCollector | undefined,
     signal: AbortSignal,
   ): Promise<ChatRunSourceAnnotation | null> => {
     const db = get(db$);
@@ -419,9 +400,7 @@ const resolveForwardedChatRunSource$ = command(
         ),
       )
       .limit(1);
-    const [source] = await (timing
-      ? timing.observeSourceRunQuery(statement)
-      : statement);
+    const [source] = await statement;
     signal.throwIfAborted();
     if (!source) {
       return null;
@@ -440,7 +419,6 @@ const resolveChatRunSourceById$ = command(
     { get },
     auth: OrganizationAuthContext,
     sourceRunId: string,
-    timing: ChatEnqueueTimingCollector | undefined,
     signal: AbortSignal,
   ): Promise<{
     readonly annotation: ChatRunSourceAnnotation | null;
@@ -474,9 +452,7 @@ const resolveChatRunSourceById$ = command(
         ),
       )
       .limit(1);
-    const [source] = await (timing
-      ? timing.observeSourceRunQuery(statement)
-      : statement);
+    const [source] = await statement;
     signal.throwIfAborted();
     if (!source || source.autonomyBudget === null) {
       return null;
@@ -506,7 +482,6 @@ const resolveNormalSendChatRunSource$ = command(
       readonly userMessage: UserMessageDocument;
       readonly sourceRunId: string | undefined;
       readonly sourceEventId: string | undefined;
-      readonly enqueueTiming?: ChatEnqueueTimingCollector;
     },
     signal: AbortSignal,
   ): Promise<
@@ -547,7 +522,6 @@ const resolveNormalSendChatRunSource$ = command(
           sourceRunId: params.sourceRunId,
           sourceEventId: params.sourceEventId,
         },
-        params.enqueueTiming,
         signal,
       );
       if (source === null) {
@@ -566,7 +540,6 @@ const resolveNormalSendChatRunSource$ = command(
       resolveChatRunSourceById$,
       params.auth,
       params.auth.runId,
-      params.enqueueTiming,
       signal,
     );
     if (resolved === null) {
@@ -725,37 +698,12 @@ interface AttachmentLookup {
   readonly file: ReturnType<typeof userMessagePhysicalFiles>[number];
   result?: Awaited<ReturnType<typeof settleIncludingAbort<AttachmentObject>>>;
 }
-function attachmentResolutionCounts(
-  files: ReturnType<typeof userMessagePhysicalFiles>,
-) {
-  return {
-    references: files.length,
-    unique: 0,
-    completedPrivate: 0,
-    verifiedPrivate: 0,
-    public: 0,
-    sqlReads: 0,
-    head: 0,
-    list: 0,
-    contentTypes: [
-      ...new Set(
-        files.map((file) => {
-          return normalizeWebUploadContentType(file.contentType).replace(
-            /;.*$/u,
-            "",
-          );
-        }),
-      ),
-    ].sort(),
-  };
-}
 interface IncomingAttachmentRecords {
   readonly files: ReturnType<typeof userMessagePhysicalFiles>;
   readonly voiceIds: readonly string[];
   readonly rows: ReturnType<
     typeof settleIncludingAbort<Map<string, AttachmentRecord>>
   >;
-  readonly counts: ReturnType<typeof attachmentResolutionCounts>;
   environmentCaptured: boolean;
 }
 const startIncomingAttachmentRecords$ = command(
@@ -776,7 +724,6 @@ const startIncomingAttachmentRecords$ = command(
     if (files.length === 0 && voiceIds.length === 0) {
       return undefined;
     }
-    const counts = attachmentResolutionCounts(files);
     const rows = settleIncludingAbort(async () => {
       signal.throwIfAborted();
       const fileIds = [
@@ -798,7 +745,6 @@ const startIncomingAttachmentRecords$ = command(
       if (fileIds.length === 0 && clipIds.length === 0) {
         return new Map<string, AttachmentRecord>();
       }
-      counts.sqlReads += 1;
       // One statement captures every referenced record together. Binding the
       // UUID array also keeps the parameter count independent of file count.
       const loaded = await readPrivateAttachmentRows(
@@ -824,7 +770,7 @@ const startIncomingAttachmentRecords$ = command(
         }),
       );
     });
-    return { files, voiceIds, rows, counts, environmentCaptured: false };
+    return { files, voiceIds, rows, environmentCaptured: false };
   },
 );
 
@@ -864,7 +810,6 @@ const resolveIncomingAttachmentObject$ = command(
   ): Promise<AttachmentObject> => {
     signal.throwIfAborted();
     const { context, row, file, records } = args;
-    const { counts } = records;
     const owned = privateArtifactFromRow(row);
     if (
       row?.storageKey?.startsWith("private-artifacts/") &&
@@ -885,7 +830,6 @@ const resolveIncomingAttachmentObject$ = command(
     if (owned) {
       const record = { id: owned.id, storageKey: owned.storageKey };
       if (completedSize !== null) {
-        counts.completedPrivate += 1;
         return {
           key: owned.key,
           size: completedSize,
@@ -893,10 +837,7 @@ const resolveIncomingAttachmentObject$ = command(
           owned: record,
         };
       }
-      counts.verifiedPrivate += 1;
-      const head = await get(
-        s3ObjectHead(owned.bucket, owned.key, counts, signal),
-      );
+      const head = await get(s3ObjectHead(owned.bucket, owned.key, signal));
       signal.throwIfAborted();
       if (head.kind === "missing") {
         throw new Error(`User-message attachment not found: ${file.fileId}`);
@@ -913,7 +854,6 @@ const resolveIncomingAttachmentObject$ = command(
         owned: record,
       };
     }
-    counts.public += 1;
     const object = await set(
       resolvedArtifactObject$,
       {
@@ -942,16 +882,14 @@ const resolveIncomingAttachFileMetadata$ = command(
     args: {
       readonly context: AgentRunContextSignals;
       readonly attachmentRecords: IncomingAttachmentRecords | undefined;
-      readonly enqueueTiming?: ChatEnqueueTimingCollector;
     },
     signal: AbortSignal,
   ): Promise<ResolvedChatAttachment[]> => {
     const records = args.attachmentRecords;
     if (!records) {
-      args.enqueueTiming?.setAttachmentDetails(attachmentResolutionCounts([]));
       return [];
     }
-    const { files, counts } = records;
+    const { files } = records;
     const resolved = await settleIncludingAbort(async () => {
       const read = await records.rows;
       signal.throwIfAborted();
@@ -959,7 +897,7 @@ const resolveIncomingAttachFileMetadata$ = command(
         throw read.error;
       }
       const rows = read.value;
-      const publicReads = createPublicArtifactObjectReads(counts, signal);
+      const publicReads = createPublicArtifactObjectReads(signal);
       const lookups = new Map<string, AttachmentLookup>();
       const references = files.map((file) => {
         // Public-object resolution uses the filename hint. The request fixes
@@ -981,7 +919,6 @@ const resolveIncomingAttachFileMetadata$ = command(
         }
         return { file, lookup };
       });
-      counts.unique = lookups.size;
       const pending = lookups.values();
       let failed = false;
       const resolve = async () => {
@@ -1039,8 +976,6 @@ const resolveIncomingAttachFileMetadata$ = command(
           },
         };
       });
-    }).finally(() => {
-      args.enqueueTiming?.setAttachmentDetails(counts);
     });
     signal.throwIfAborted();
     if (!resolved.ok) {
@@ -1159,9 +1094,6 @@ function normalSendInputFacts(
     ...(args.requestReceivedAt === undefined
       ? {}
       : { requestReceivedAt: args.requestReceivedAt }),
-    ...(args.enqueueTiming
-      ? { enqueueObservationId: args.enqueueTiming.observationId }
-      : {}),
   };
 }
 
@@ -1940,7 +1872,6 @@ function normalSendPublicationQuery(
             events: [
               {
                 kind: "created",
-                hidden: created.values.hidden,
                 eventId: prepared.createdEventId,
               },
             ],
@@ -1954,7 +1885,6 @@ const executeNormalSendPublication$ = command(
   async (
     { set },
     args: {
-      readonly enqueueTiming?: ChatEnqueueTimingCollector;
       readonly query: SQL;
       readonly failures: readonly NormalSendPublicationFailure[];
     },
@@ -1967,11 +1897,7 @@ const executeNormalSendPublication$ = command(
         await db.execute(args.query),
       );
     };
-    const result = await settle(
-      args.enqueueTiming
-        ? args.enqueueTiming.observePublicationQuery(executePublication)
-        : executePublication(),
-    );
+    const result = await settle(executePublication());
     signal.throwIfAborted();
     if (!result.ok) {
       throw normalSendPublicationFailure(result.error, args.failures);
@@ -1998,10 +1924,8 @@ function publishedNormalSendLease(args: {
   readonly enqueuedPreparation: ReturnType<
     typeof normalSendPreparedPublication
   >["enqueuedPreparation"];
-  readonly catalogBootstrap: RunCatalogBootstrapCapture | undefined;
 }): PublishedChatThreadLease | undefined {
-  const { row, claimId, requestInput, enqueuedPreparation, catalogBootstrap } =
-    args;
+  const { row, claimId, requestInput, enqueuedPreparation } = args;
   if (row.claimId !== claimId) {
     return undefined;
   }
@@ -2016,16 +1940,11 @@ function publishedNormalSendLease(args: {
         })
       : undefined;
   const environment =
-    preparation && catalogBootstrap && row.environment !== null
+    preparation && row.environment !== null
       ? materializeBootstrapEnvironmentSnapshot({
           orgId: args.orgId,
           userId: args.userId,
           row: row.environment,
-          catalogBootstrap,
-          query: undefined,
-          acquisitions: [],
-          returnedRowCount: 1,
-          foldedIntoPublication: true,
         })
       : undefined;
   return {
@@ -2073,12 +1992,7 @@ const appendNormalSendInput$ = command(
     if (!foldEnvironment && input.thread.kind === "existing") {
       set(preloadAgentRunContext$, context, signal);
     }
-    args.enqueueTiming?.setPublicationAdmitPrefetchStart(
-      foldEnvironment ? "folded" : "bootstrap",
-    );
-    const catalogBootstrap: RunCatalogBootstrapCapture | undefined =
-      foldEnvironment ? currentRunCatalogBootstrapCapture() : undefined;
-    const enqueuedEnvironment = catalogBootstrap
+    const enqueuedEnvironment = foldEnvironment
       ? agentEnvironmentScalarSubquerySql({
           member: {
             userId: args.userId,
@@ -2087,7 +2001,6 @@ const appendNormalSendInput$ = command(
           },
           newThread: false,
           includeExecutionPackages: true,
-          catalogBootstrap,
           at: nowDate(),
         })
       : undefined;
@@ -2101,7 +2014,6 @@ const appendNormalSendInput$ = command(
     const rows = await set(
       executeNormalSendPublication$,
       {
-        enqueueTiming: args.enqueueTiming,
         query,
         failures,
       },
@@ -2127,7 +2039,6 @@ const appendNormalSendInput$ = command(
       orgId: args.orgId,
       requestInput,
       enqueuedPreparation: prepared.enqueuedPreparation,
-      catalogBootstrap,
     });
     return {
       createdAt: row.createdAt,
@@ -2240,7 +2151,7 @@ const publishEnqueuedNormalSend$ = command(
       signal,
     );
     signal.throwIfAborted();
-    await publishThreadListChanged({
+    await set(publishThreadListChanged$, {
       userId: args.userId,
       orgId: args.orgId,
     });
@@ -2267,7 +2178,7 @@ const publishEnqueuedNormalSend$ = command(
 const readNormalSendAttachments$ = command(
   (
     { get, set },
-    args: Pick<NormalSendArgs, "enqueueTiming"> & {
+    args: {
       readonly context: AgentRunContextSignals;
     },
     prefetch:
@@ -2289,17 +2200,14 @@ const readNormalSendAttachments$ = command(
         await get(args.context.memberMetadata$);
         signal.throwIfAborted();
       }
-      return measureChatEnqueue(args.enqueueTiming, "attachments", () => {
-        return set(
-          resolveIncomingAttachFileMetadata$,
-          {
-            context: args.context,
-            enqueueTiming: args.enqueueTiming,
-            attachmentRecords: prefetch?.records,
-          },
-          signal,
-        );
-      });
+      return set(
+        resolveIncomingAttachFileMetadata$,
+        {
+          context: args.context,
+          attachmentRecords: prefetch?.records,
+        },
+        signal,
+      );
     });
   },
 );
@@ -2324,28 +2232,21 @@ const prepareNormalSendInput$ = command(
       readonly orgPlanCapabilities: ExecutionOrgPlan | null | undefined;
       readonly modelBootstrap: ModelSelectionBootstrap;
       readonly attachments: NormalSendAttachmentRead;
-      readonly enqueueTiming?: ChatEnqueueTimingCollector;
     },
     signal: AbortSignal,
   ) => {
-    const model = measureChatEnqueue(
-      args.enqueueTiming,
-      "model_capture",
-      async () => {
-        return await set(
-          resolveChatInputModelSelection$,
-          {
-            orgId: args.orgId,
-            userId: args.userId,
-            ...args.thread.runSettings,
-            reasoningEffort: args.body.runOptions?.reasoningEffort,
-            orgPlanCapabilities: args.orgPlanCapabilities,
-            catalog: args.catalog,
-            modelBootstrap: args.modelBootstrap,
-          },
-          signal,
-        );
+    const model = set(
+      resolveChatInputModelSelection$,
+      {
+        orgId: args.orgId,
+        userId: args.userId,
+        ...args.thread.runSettings,
+        reasoningEffort: args.body.runOptions?.reasoningEffort,
+        orgPlanCapabilities: args.orgPlanCapabilities,
+        catalog: args.catalog,
+        modelBootstrap: args.modelBootstrap,
       },
+      signal,
     );
     const [attachments, modelSelection] = await joinAllInOrder(
       [
@@ -2458,7 +2359,7 @@ interface NormalSendBootstrap {
 const prepareNormalSendAuthorization$ = command(
   (
     { get },
-    args: Pick<NormalSendArgs, "auth" | "body" | "enqueueTiming"> & {
+    args: Pick<NormalSendArgs, "auth" | "body"> & {
       readonly templates: readonly LiveGenerationTemplate[];
       readonly context: AgentRunContextSignals;
       readonly existingThread:
@@ -2515,7 +2416,6 @@ const prepareNormalSendAuthorization$ = command(
         }
       }
       if (attachmentRecords?.voiceIds.length) {
-        args.enqueueTiming?.recordVoiceValidationStarted();
         const voiceError = await validateIncomingVoiceClips(
           args.auth,
           attachmentRecords,
@@ -2538,7 +2438,7 @@ const prepareNormalSendAuthorization$ = command(
 const startNormalSendAttachmentPreparation$ = command(
   (
     { set },
-    args: Pick<NormalSendArgs, "auth" | "body" | "enqueueTiming"> & {
+    args: Pick<NormalSendArgs, "auth" | "body"> & {
       readonly chatRunSource: NormalSendChatRunSourceRead;
       readonly existingThread:
         Promise<ExistingSendThreadRow | null> | undefined;
@@ -2558,7 +2458,6 @@ const startNormalSendAttachmentPreparation$ = command(
       { ...args, attachmentRecords },
       signal,
     );
-    args.enqueueTiming?.observeContextDependency("authorization", authorize);
     waitUntil("authorize_chat_send", authorize);
     if (!attachmentRecords) {
       return {
@@ -2574,7 +2473,6 @@ const startNormalSendAttachmentPreparation$ = command(
       readNormalSendAttachments$,
       {
         context: args.context,
-        enqueueTiming: args.enqueueTiming,
       },
       { authorize, records: attachmentRecords },
       AbortSignal.any([signal, stop.signal]),
@@ -2605,7 +2503,6 @@ const startNormalSendReads$ = command(
       readonly auth: OrganizationAuthContext;
       readonly body: NormalSendBody;
       readonly requireVisibleThread?: boolean;
-      readonly enqueueTiming?: ChatEnqueueTimingCollector;
     },
     signal: AbortSignal,
   ): NormalSendBootstrap => {
@@ -2624,8 +2521,6 @@ const startNormalSendReads$ = command(
       {
         newThread: body.threadId === undefined,
         requireVisibleThread: args.requireVisibleThread,
-        observeExecutionSnapshotTiming:
-          args.enqueueTiming?.recordExecutionSnapshotTiming,
       },
     );
     const { context } = graph;
@@ -2638,15 +2533,6 @@ const startNormalSendReads$ = command(
     }
     const memberMetadata = get(context.memberMetadata$);
     waitUntil("read_member_metadata", settle(memberMetadata));
-    args.enqueueTiming?.observeContextDependency(
-      "chat_member_snapshot",
-      existingThread ?? memberMetadata,
-    );
-    // modelFacts has already started the shared execution snapshot.
-    args.enqueueTiming?.observeContextDependency(
-      "model_catalog",
-      get(graph.globalModelCatalog$),
-    );
     // A forwarded or agent-token send also awaits its source Run. The read is
     // scoped to the caller's user and organization, and its outcome is used
     // only after authorization.
@@ -2658,7 +2544,6 @@ const startNormalSendReads$ = command(
           userMessage: body.userMessage,
           sourceRunId: body.sourceRunId,
           sourceEventId: body.sourceEventId,
-          enqueueTiming: args.enqueueTiming,
         },
         signal,
       ),
@@ -2685,7 +2570,6 @@ export const startNormalSendBootstrap$ = command(
       readonly auth: OrganizationAuthContext;
       readonly body: SendBody;
       readonly requireVisibleThread?: boolean;
-      readonly enqueueTiming?: ChatEnqueueTimingCollector;
     },
     signal: AbortSignal,
   ) => {
@@ -2718,7 +2602,6 @@ const prepareNormalSendContext$ = command(
     } = bootstrap;
     const args = request;
     const models = settle(set(prepareNormalSendModels$, context, signal));
-    args.enqueueTiming?.observeContextDependency("model_inputs", models);
     waitUntil("read_models", models);
     const existing = await existingThread;
     signal.throwIfAborted();
@@ -2811,7 +2694,6 @@ const publishPreparedNormalSend$ = command(
     }
     const { createdAt, syncThroughSeqId, enqueueCommit, publishedLease } =
       committed;
-    args.enqueueTiming?.committed(enqueueCommit.committedAt);
     // Schedule before observing abort; touch, realtime and the running-run
     // notice follow this pick's outcome.
     waitUntil(
@@ -2917,63 +2799,50 @@ const prepareNormalSendPublicationInput$ = command(
     signal.throwIfAborted();
     let bootstrap = request.bootstrap;
     const preparation = settleIncludingAbort(async () => {
-      const prepared = await measureChatEnqueue(
-        request.enqueueTiming,
-        "context_ready",
-        async () => {
-          if (forgedMcpSource(request.body)) {
-            return badRequestMessage(
-              "MCP source annotations are server-managed",
-            );
-          }
-          bootstrap ??= set(startNormalSendReads$, request, signal);
-          const authorized = await set(
-            prepareNormalSendContext$,
-            request,
-            bootstrap,
+      const prepared = await (async () => {
+        if (forgedMcpSource(request.body)) {
+          return badRequestMessage("MCP source annotations are server-managed");
+        }
+        bootstrap ??= set(startNormalSendReads$, request, signal);
+        const authorized = await set(
+          prepareNormalSendContext$,
+          request,
+          bootstrap,
+          signal,
+        );
+        signal.throwIfAborted();
+        if ("status" in authorized) {
+          return authorized;
+        }
+        const attachments =
+          authorized.attachments ??
+          set(
+            readNormalSendAttachments$,
+            {
+              context: authorized.context,
+            },
+            undefined,
             signal,
           );
-          signal.throwIfAborted();
-          if ("status" in authorized) {
-            return authorized;
-          }
-          const attachments =
-            authorized.attachments ??
-            set(
-              readNormalSendAttachments$,
-              {
-                enqueueTiming: request.enqueueTiming,
-                context: authorized.context,
-              },
-              undefined,
-              signal,
-            );
-          return set(captureSendModels$, authorized, attachments, signal);
-        },
-      );
+        return set(captureSendModels$, authorized, attachments, signal);
+      })();
       signal.throwIfAborted();
       if ("status" in prepared) {
         return prepared;
       }
       const { args, existing, catalog, orgModels, modelBootstrap, context } =
         prepared;
-      const resolvedThread = await measureChatEnqueue(
-        args.enqueueTiming,
-        "thread_selection",
-        async () => {
-          return await set(
-            resolveSendThread$,
-            {
-              ...args,
-              orgPlanCapabilities: orgModels.capabilities,
-              catalog,
-              modelBootstrap,
-              context,
-              existing: existing ? { thread: existing } : undefined,
-            },
-            signal,
-          );
+      const resolvedThread = await set(
+        resolveSendThread$,
+        {
+          ...args,
+          orgPlanCapabilities: orgModels.capabilities,
+          catalog,
+          modelBootstrap,
+          context,
+          existing: existing ? { thread: existing } : undefined,
         },
+        signal,
       );
       signal.throwIfAborted();
       if ("status" in resolvedThread) {
@@ -3042,9 +2911,7 @@ export const sendNormalEvent$ = command(
     }
     const { args, thread, publication } = prepared;
     const enqueued = await settle(
-      measureChatEnqueue(args.enqueueTiming, "publication", async () => {
-        return await set(publishPreparedNormalSend$, args, publication, signal);
-      }),
+      set(publishPreparedNormalSend$, args, publication, signal),
       signal,
     );
     if (!enqueued.ok) {
@@ -3178,6 +3045,21 @@ export const appendRecallChatEvent$ = command(
     );
     signal.throwIfAborted();
     if (inserted) {
+      if (target.eventType === "input.automation") {
+        // The recall is already durable. A failed advance remains discoverable
+        // by the schedule poller without replaying the user's request.
+        const startedAt = performance.now();
+        const result = await settleIncludingAbort(
+          set(reconcileRecurringSchedules$, target.id, signal),
+        );
+        signal.throwIfAborted();
+        reportChatEventSideEffect(
+          "advance-recalled-schedule",
+          params.threadId,
+          startedAt,
+          result,
+        );
+      }
       return appendEventSuccess(inserted);
     }
     const [resolved] = await db
@@ -3494,11 +3376,9 @@ export const handleSendChatEvent$ = command(
       return badRequestMessage("Prompt is required");
     }
     signal.throwIfAborted();
-    const timing = get(chatEnqueueTiming$);
     const result = await set(
       sendNormalEvent$,
       {
-        enqueueTiming: timing,
         projectId:
           firstInputDestination && firstInputDestination.kind !== "outside"
             ? firstInputDestination.projectId
@@ -3514,9 +3394,6 @@ export const handleSendChatEvent$ = command(
         requestReceivedAt: get(apiStartTime$),
       },
       signal,
-    );
-    timing?.setOutcome(
-      result.status === 201 && result.replayed ? "replayed" : "accepted",
     );
     return result;
   },

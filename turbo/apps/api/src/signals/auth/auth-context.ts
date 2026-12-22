@@ -47,7 +47,9 @@ export interface AuthOptions {
   readonly debugMcpOAuth?: true;
   /** Accept an organization OAuth grant only for this operation's scope. */
   readonly oauthScope?: string | readonly string[];
-  readonly requiredCapability?: Capability;
+  /** Opt into verified OKOU_TOKEN access, optionally requiring a conditional grant. */
+  readonly agentAccess?: true | Capability;
+  /** Admit both Run and sandbox credentials, subject to the route's credential type filter. */
   readonly acceptAnySandboxCapability?: boolean;
   readonly requireOrganization?: boolean;
   readonly missingOrganizationStatus?: 400 | 401;
@@ -192,26 +194,19 @@ const cliAuth$ = command(
   },
 );
 
-function resolveSandboxAuth(
-  token: string,
-  options: AuthOptions,
-): AuthContext | null {
+function resolveSandboxAuth(token: string): AuthContext | null {
   const sandboxAuth = verifySandboxToken(token);
   if (!sandboxAuth) {
     return null;
   }
 
-  if (options.acceptAnySandboxCapability) {
-    return {
-      tokenType: "sandbox",
-      userId: sandboxAuth.userId,
-      orgId: sandboxAuth.orgId,
-      runId: sandboxAuth.runId,
-      ...(sandboxAuth.threadId ? { chatThreadId: sandboxAuth.threadId } : {}),
-    };
-  }
-
-  return null;
+  return {
+    tokenType: "sandbox",
+    userId: sandboxAuth.userId,
+    orgId: sandboxAuth.orgId,
+    runId: sandboxAuth.runId,
+    ...(sandboxAuth.threadId ? { chatThreadId: sandboxAuth.threadId } : {}),
+  };
 }
 
 const agentAuth$ = command(
@@ -226,16 +221,15 @@ const agentAuth$ = command(
       return null;
     }
 
-    if (!options.acceptAnySandboxCapability) {
-      if (!options.requiredCapability) {
-        return null;
-      }
-      const hasCapability = agentAuth.capabilities.some((capability) => {
-        return capability === options.requiredCapability;
-      });
-      if (!hasCapability) {
-        return null;
-      }
+    const access = options.agentAccess;
+    if (!access && !options.acceptAnySandboxCapability) {
+      return null;
+    }
+    if (
+      typeof access === "string" &&
+      !agentAuth.capabilities.includes(access)
+    ) {
+      return null;
     }
 
     const result: AgentAuthContext = {
@@ -285,16 +279,9 @@ const sandboxTokenAuth$ = command(
       return agentResult;
     }
 
-    if (!options.requiredCapability && !options.acceptAnySandboxCapability) {
-      return null;
-    }
-
-    const sandboxAuth = resolveSandboxAuth(token, options);
-    if (sandboxAuth) {
-      return sandboxAuth;
-    }
-
-    return null;
+    return options.acceptAnySandboxCapability
+      ? resolveSandboxAuth(token)
+      : null;
   },
 );
 
@@ -445,8 +432,8 @@ function sandboxTokenAuthError(
     return null;
   }
 
-  if (options.requiredCapability) {
-    return missingCapabilityError(options.requiredCapability);
+  if (typeof options.agentAccess === "string") {
+    return missingCapabilityError(options.agentAccess);
   }
 
   return {

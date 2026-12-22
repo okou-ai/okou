@@ -322,6 +322,34 @@ extension MailDraftBatchTests {
     return try XCTUnwrap(card.stateStore.get(card.review).attempt.gmailReview)
   }
 
+  func testReviewedReadThenTrashNeverUsesDirectDeleteOrIncrementsSendCount() async throws {
+    let fixture = Fixture()
+    let id = Fixture.ids[0]
+    fixture.state.withLock {
+      $0.drafts[id]?.gmailReview = "approval"
+      $0.drafts[id]?.approvals = [Fixture.extraIDs[0]]
+    }
+    let scope = try reviewedScope(fixture)
+    let card = scope.registry.mailDraft(id)
+    await card.load()
+    let initial = try XCTUnwrap(scope.graph.get(card.review).draft)
+    let preview = Task { await card.requestRead(initial) }
+    cleanUp(preview, in: scope, gates: [])
+    let read = try await prompt(card, requestID: Fixture.extraIDs[0])
+    card.choose(read.approval.allow, for: read)
+    await preview.value
+    XCTAssertTrue(try scope.graph.get(card.review).isDiscardable)
+    fixture.state.withLock { $0.drafts[id]?.approvals = [Fixture.extraIDs[1]] }
+    let discard = Task { await card.discard() }
+    cleanUp(discard, in: scope, gates: [])
+    let trash = try await prompt(card, requestID: Fixture.extraIDs[1])
+    card.choose(trash.approval.allow, for: trash)
+    await discard.value
+    XCTAssertEqual(try scope.graph.get(card.review).draft?.gmailReview, .trashed)
+    XCTAssertEqual(card.sentCount, 0)
+    XCTAssertEqual(fixture.postedIDs, [id, id, id, id])
+  }
+
   func testReviewedSendBindsEachAnswerToTheOriginalMessageAndConsumesItOnce() async throws {
     let fixture = Fixture()
     let id = Fixture.ids[0]

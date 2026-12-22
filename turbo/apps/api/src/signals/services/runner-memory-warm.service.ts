@@ -10,7 +10,6 @@ import { command } from "ccstate";
 import { and, asc, desc, eq, gt, ne, notExists } from "drizzle-orm";
 import { QueryBuilder } from "drizzle-orm/pg-core";
 import { env } from "../../lib/env";
-import { singleton } from "../../lib/singleton";
 import { nowDate } from "../../lib/time";
 import { db$ } from "../external/db";
 import {
@@ -31,11 +30,7 @@ import { runnerReuseStateFreshAfter } from "./runner-reuse-preference";
 
 const MAX_PEERS = 2;
 const MAX_CANDIDATE_HOSTS = 64;
-const MAX_IN_FLIGHT = 2;
 const WARM_TIMEOUT_MS = 2000;
-const pendingFanouts = singleton(() => {
-  return new Set<string>();
-});
 
 /** Both the publishing host and peers may only warm the Run's current,
  * changed Memory revision once the active slot has been released. */
@@ -108,8 +103,11 @@ function selectPeers<T>(peers: readonly T[], versionId: string): readonly T[] {
   return [...peers, ...peers].slice(start, start + MAX_PEERS);
 }
 
-const sendMemoryWarm$ = command(
+export const warmCommittedMemoryPeers$ = command(
   async ({ get, set }, source: MemoryWarmSource, signal: AbortSignal) => {
+    if (signal.aborted) {
+      return;
+    }
     const archive = await set(readCommittedMemoryArchive$, source, signal);
     if (!archive) {
       return;
@@ -172,21 +170,5 @@ const sendMemoryWarm$ = command(
       }),
     );
     signal.throwIfAborted();
-  },
-);
-
-export const warmCommittedMemoryPeers$ = command(
-  async ({ set }, source: MemoryWarmSource, signal: AbortSignal) => {
-    if (signal.aborted) {
-      return;
-    }
-    const inFlight = pendingFanouts();
-    if (inFlight.size >= MAX_IN_FLIGHT || inFlight.has(source.runId)) {
-      return;
-    }
-    inFlight.add(source.runId);
-    await set(sendMemoryWarm$, source, signal).finally(() => {
-      inFlight.delete(source.runId);
-    });
   },
 );

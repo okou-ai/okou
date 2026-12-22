@@ -203,6 +203,16 @@ describe("Control session ownership", () => {
 });
 
 describe("node tunnel session", () => {
+  it("preserves the restricted Android identity without assuming any services", async () => {
+    const session = await start(
+      fakeNode(undefined, { ...WELCOME, kind: "android", services: [] }),
+    );
+    expect(session.welcome).toMatchObject({ kind: "android", services: [] });
+    await expect(session.openStream("svc:fs")).rejects.toMatchObject({
+      code: "policy_denied",
+    });
+  });
+
   it("completes the handshake and exposes the welcome", async () => {
     const link = fakeNode();
     const session = await start(link);
@@ -257,6 +267,19 @@ describe("node tunnel session", () => {
       code: "going_away",
     });
   });
+  it.each([undefined, true])(
+    "negotiates Chrome group titles with Desktop (%s)",
+    async (chromeTabGroupTitle) => {
+      const session = await start(
+        fakeNode(undefined, { ...WELCOME, chromeTabGroupTitle }),
+      );
+      expect(session.welcome.chromeTabGroupTitle).toBe(
+        chromeTabGroupTitle === true,
+      );
+      session.close("done");
+    },
+  );
+
   it("re-authenticates and updates the ticket expiry", async () => {
     const link = fakeNode();
     const session = await start(link);

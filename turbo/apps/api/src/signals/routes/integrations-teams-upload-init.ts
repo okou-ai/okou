@@ -91,6 +91,6 @@ const init$ = command(async ({ get, set }, signal: AbortSignal) => {
 export const integrationsTeamsUploadInitRoutes: readonly RouteEntry[] = [
   {
     route: integrationsTeamsUploadInitContract.init,
-    handler: authRoute({ requiredCapability: "teams:write" }, init$),
+    handler: authRoute({ agentAccess: true }, init$),
   },
 ];

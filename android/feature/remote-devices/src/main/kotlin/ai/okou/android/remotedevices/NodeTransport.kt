@@ -11,8 +11,10 @@ import kotlinx.coroutines.CancellableContinuation
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
-import org.json.JSONArray
-import org.json.JSONObject
+import kotlinx.serialization.json.add
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
+import kotlinx.serialization.json.putJsonArray
 
 internal class NodeReply(val handle: Long, val bytes: ByteArray?)
 
@@ -109,14 +111,17 @@ internal suspend fun closeNode(id: Long) {
     withContext(NonCancellable) { nodeCall { close(id) } }
 }
 
+internal fun ComputerConnectionTarget.nodeOffer(): ByteArray = buildJsonObject {
+    put("endpointId", endpointId)
+    putJsonArray("directAddrs") { directAddrs.forEach { add(it) } }
+    putJsonArray("relayUrls") { relayUrls.forEach { add(it) } }
+    relayToken?.let { put("relayToken", it) }
+}
+    .toString()
+    .encodeToByteArray()
+
 internal suspend fun ComputerConnectionTarget.withConnection(use: suspend (Long) -> Unit) {
-    val offer =
-        JSONObject()
-            .put("endpointId", endpointId)
-            .put("directAddrs", JSONArray(directAddrs))
-            .put("relayUrls", JSONArray(relayUrls))
-            .put("relayToken", relayToken)
-    NodeTransport.withViewer(offer.toString().encodeToByteArray(), use)
+    NodeTransport.withViewer(nodeOffer(), use)
 }
 
 internal suspend fun Long.withStream(block: suspend (QuicStream) -> Unit) {

@@ -606,30 +606,6 @@ class ConversationUrlScannerTest {
     }
 
     @Test
-    fun retiredComputerUseAuthorizationRoutesBecomeUnavailableWithRemoteGuidance() {
-        val token = "vm0_computer_use_authorization_request_${"A".repeat(43)}"
-        val path = "/computer-use/authorize/$token"
-        val retiredUrls =
-            listOf(
-                path,
-                "https://app.okou.ai$path?threadId=$threadId&callbackPrompt=Resume+%2B+check",
-                "https://pr-42-app.vm7.ai$path/?callbackPrompt=Resume",
-                "$path?threadId=$otherThreadId&callbackPrompt=Resume",
-                "/computer-use/authorize/invalid-authorization",
-            )
-        for (source in retiredUrls) {
-            assertEquals(
-                ConversationActionBlock.Unavailable(source, retiredRemoteAccess = true),
-                classifyConversationActionUrl(source, context),
-            )
-            assertNull(source, conversationLink(source))
-        }
-        val external = "https://example.org$path"
-        assertNull(classifyConversationActionUrl(external, context))
-        assertTrue(conversationLink(external) is ConversationLink.Web)
-    }
-
-    @Test
     fun retiredCrossChatCrossMemberAndMalformedActionUrlsBecomeUnavailable() {
         val validToken = "vm0_browser_user_action_${"A".repeat(43)}"
         val invalidUrls =
@@ -652,9 +628,6 @@ class ConversationUrlScannerTest {
                 "/connectors/permissions?connectorSlug=github&permission=read&orgId=org_1&userId=user_1&expiresIn=30d",
                 "/connectors/permissions?connectorSlug=github&connectorSlug=slack&permission=read&orgId=org_1&userId=user_1",
                 "/connectors/permissions?permission=read&orgId=org_1&userId=user_1",
-                // Cross-chat and legacy remote device approval
-                "/chats/$otherThreadId?remoteConnectionApproval=$deviceId&actionId=$actionId&reason=build",
-                "/chats/$threadId?remoteDeviceApproval=$deviceId&actionId=$actionId&reason=build",
                 // Missing idempotencyKey on subscription reset
                 "/subscriptions/$accountId/reset",
                 // Blank reason or form-encoded '+' whitespace on banking, callback, or member owner

@@ -1,6 +1,6 @@
 [package]
 name = "sandbox-firecracker"
-version = "0.57.16"
+version = "0.57.18"
 edition.workspace = true
 
 [features]

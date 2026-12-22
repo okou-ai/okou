@@ -290,12 +290,12 @@ final class MailDraftBatchStore {
     await card.refresh()
   }
 
-  func discard(id: String) async {
+  func discard(id: String, reviewed: MailSendTarget? = nil) async {
     guard active, !closed, operation == nil, !Task.isCancelled,
       let card = cardByID[id.lowercased()]
     else { return }
     setResult(nil)
-    await card.discard { [weak self] in
+    await card.discard(reviewed: reviewed, batchID: action.batchID) { [weak self] in
       guard let self else { return false }
       return active && !closed
     }
@@ -477,8 +477,7 @@ extension MailDraftBatchStore {
   }
 
   func dismissReview() {
-    guard reviewState == .running else { return }
-    reviewState = .dismissed
+    if reviewState == .running { reviewState = .dismissed }
     for card in cards { card.dismissGmailReview(batchID: action.batchID) }
   }
 

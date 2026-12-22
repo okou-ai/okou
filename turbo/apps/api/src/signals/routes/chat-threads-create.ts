@@ -1,4 +1,3 @@
-import { personalProjectAccess$ } from "./projects";
 import { upsertWorkspace$ } from "../services/workspace.service";
 import { organizationAuthContext$ } from "../auth/auth-context";
 import { db$ } from "../external/db";
@@ -18,7 +17,7 @@ import {
 import { authRoute } from "../auth/auth-route";
 import { bodyResultOf } from "../context/request";
 
-import { publishThreadListChanged } from "../external/realtime";
+import { publishThreadListChanged$ } from "../external/realtime";
 import { badRequestMessage, notFound } from "../../lib/error";
 import {
   type CreatedChatThread,
@@ -262,7 +261,10 @@ const createInner$ = command(
 
     // The thread list invalidation is idempotent, so a replay also repairs a
     // realtime notification the original delivery may have lost.
-    await publishThreadListChanged({ userId: auth.userId, orgId: auth.orgId });
+    await set(publishThreadListChanged$, {
+      userId: auth.userId,
+      orgId: auth.orgId,
+    });
     signal.throwIfAborted();
 
     return chatThreadCreateResponse(thread, {
@@ -283,8 +285,7 @@ const createWithProject$ = command(
     }
     if (
       body.data.projectId !== undefined &&
-      (!get(personalProjectAccess$) ||
-        !(await get(projectById(auth, body.data.projectId))))
+      !(await get(projectById(auth, body.data.projectId)))
     ) {
       return notFound("Project not found");
     }
@@ -328,7 +329,7 @@ export const chatThreadCreateRoutes: readonly RouteEntry[] = [
     route: chatThreadsContract.create,
     handler: authRoute(
       {
-        requiredCapability: "chat-thread:write",
+        agentAccess: true,
         oauthScope: "okou:chat:send",
         requireOrganization: true,
         missingOrganizationStatus: 401,

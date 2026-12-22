@@ -643,9 +643,9 @@ fun ModelAccounts(
             accountVisibleName(confirmResetAccount)
                 ?: provider?.let { stringResource(it.title) }
                 ?: stringResource(R.string.settings_model_accounts)
+        val locale = LocalLocale.current.platformLocale
         val remaining =
-            NumberFormat.getIntegerInstance(LocalLocale.current.platformLocale)
-                .format(confirmResetCredits)
+            remember(locale) { NumberFormat.getIntegerInstance(locale) }.format(confirmResetCredits)
         val resetBusy =
             !actionsEnabled ||
                 confirmResetAccount.id in state.resetting ||
@@ -997,7 +997,7 @@ private fun ModelAccountResetSection(
     val colors = MaterialTheme.colorScheme
     val typography = MaterialTheme.typography
     val locale = LocalLocale.current.platformLocale
-    val countText = NumberFormat.getIntegerInstance(locale).format(credits)
+    val countText = remember(locale) { NumberFormat.getIntegerInstance(locale) }.format(credits)
     val expiration: @Composable (Modifier) -> Unit = { modifier ->
         if (expiresAt != null) {
             val expiringSoon = expiresAt.isResetCreditExpiringSoon(nowMillis)
@@ -1079,8 +1079,11 @@ private fun QuotaView(quota: ModelAccountQuota, modifier: Modifier, nowMillis: L
             Text(label, Modifier.weight(1f), style = typography.bodyMedium)
             if (remaining != null) {
                 val percent =
-                    NumberFormat.getPercentInstance(locale)
-                        .apply { maximumFractionDigits = 1 }
+                    remember(locale) {
+                            NumberFormat.getPercentInstance(locale).apply {
+                                maximumFractionDigits = 1
+                            }
+                        }
                         .format(remaining / 100)
                 Text(
                     percent,
@@ -1179,7 +1182,10 @@ private data class RelativeDateTimeParts(
 )
 
 @Composable
-internal fun formatBalance(value: Number): String =
-    NumberFormat.getNumberInstance(LocalLocale.current.platformLocale)
-        .apply { maximumFractionDigits = 2 }
+internal fun formatBalance(value: Number): String {
+    val locale = LocalLocale.current.platformLocale
+    return remember(locale) {
+            NumberFormat.getNumberInstance(locale).apply { maximumFractionDigits = 2 }
+        }
         .format(value)
+}

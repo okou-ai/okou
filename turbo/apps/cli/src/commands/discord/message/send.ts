@@ -46,7 +46,7 @@ Examples:
   printf 'Release update' | okou discord message send --to <channel-id>
 
 Notes:
-  - Requires discord:write and your own verified Discord binding.
+  - Requires your own verified Discord binding.
   - Guild channels and threads require access for both your connected user and Okou.
   - --guild-id is optional; when given, it must match the destination channel's guild.
   - To send in a native thread, pass its channel ID to --to. This command does not create threads.

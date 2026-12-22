@@ -64,6 +64,9 @@ function coreEnvSchema() {
     SENTRY_DSN: url().optional(),
     POSTHOG_KEY: string().min(1).optional(),
     POSTHOG_HOST: httpsOrigin.default("https://j.okou.io"),
+    DESKTOP_UPDATE_MANIFEST_URL: url().default(
+      "https://static.okou.io/desktop-updates/okou/manifest.json",
+    ),
     OKOU_RELAY_ENV: zEnum(["preview", "staging", "production"]).optional(),
     OKOU_RELAY_TOKEN_PRIVATE_KEY: string().min(1).optional(),
     GIT_COMMIT_SHA: string(),

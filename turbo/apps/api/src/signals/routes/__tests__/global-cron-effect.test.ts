@@ -1,6 +1,7 @@
 import { auditEventsContract } from "@okouai/api-contracts/contracts/audit-events";
 import {
   chatSearchContract,
+  chatThreadDraftContract,
   chatThreadSnapshotArchiveSchema,
   chatThreadMetadataContract,
   chatThreadUsageContract,
@@ -51,10 +52,7 @@ import {
   parseElicitationActionUrlParts,
 } from "@okouai/api-contracts/validators/mcp-elicitation";
 import { SUPPORTED_CONNECTOR_CATALOG_SCHEMA_VERSION } from "@okouai/connectors/connector-catalog/artifacts/artifacts";
-import {
-  AUTO_RUN_PROVIDER,
-  PROACTIVE_USAGE_PRICING_PROVIDER,
-} from "@okouai/core/auto-run-model";
+import { AUTO_RUN_PROVIDER } from "@okouai/core/auto-run-model";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { createStore } from "ccstate";
 import { escapeUTF8 } from "entities";
@@ -597,6 +595,32 @@ describe("chat event snapshots", () => {
     await archive();
     const published = await accept(snapshot(), [200]);
     expect(published.body.lastEventId).toBe(rows.at(-1)?.id);
+    expect(published.body.lastSeqId).toBe(rows.at(-1)?.seqId);
+
+    const expired = await accept(
+      events(owner).rows({
+        headers,
+        params: { threadId },
+        query: { sinceSeqId: 0 },
+      }),
+      [410],
+    );
+    expect(expired.body.error.code).toBe("CHAT_EVENTS_EXPIRED");
+
+    const nextId = randomUUID();
+    await sendAuto(owner, {
+      threadId,
+      prompt: "After the snapshot",
+      clientEventId: nextId,
+      model: null,
+    });
+    await flushWaitUntilForTest();
+    const tail = await chat.listThreadEventRows(
+      owner,
+      threadId,
+      published.body,
+    );
+    expect(tail[0]).toMatchObject({ id: nextId, eventType: "input.prompt" });
 
     // A missing ID forces an archive read. UUID casing must work as it does in SQL.
     const created = await accept(
@@ -1096,7 +1120,7 @@ describe("connector catalog preparation", () => {
   }
 
   it(
-    "cron-connector-catalog-011 preserves connector policies across warm reuse, partial expansion, and catalog rotation",
+    "cron-connector-catalog-011 preserves connector policies across repeated Runs, partial expansion, and catalog rotation",
     { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const [app] = await joinAll([
@@ -1160,7 +1184,7 @@ describe("connector catalog preparation", () => {
           return slug === "figma" || slug === "reap" || slug === "runtime";
         },
       );
-      const initialDigest = catalogStorage.registerRelease({
+      catalogStorage.registerRelease({
         ...API_TEST_CONNECTOR_CATALOG,
         catalogVersion: `20261205-${randomUUID().slice(0, 8)}`,
         connectors: rotationConnectors.filter(({ slug }) => {
@@ -1177,28 +1201,6 @@ describe("connector catalog preparation", () => {
       );
       expect(initialSync.body.outcome).toBe("accepted");
       await flushWaitUntilForTest();
-      expect(catalogStorage.snapshotUploads).toStrictEqual([
-        {
-          hash: initialDigest,
-          contentType: "application/gzip",
-          ifNoneMatch: "*",
-        },
-      ]);
-      expect(catalogStorage.readUploadedSnapshot(initialDigest)).toMatchObject({
-        schemaVersion: SUPPORTED_CONNECTOR_CATALOG_SCHEMA_VERSION,
-        hash: initialDigest,
-        absentSlugs: ["runtime"],
-        entries: [
-          {
-            entry: {
-              slug: "figma",
-              firewall: { kind: "http" },
-              skillSourceVersionId: null,
-            },
-            skillPublication: { bundle: null, sourceVersionId: null },
-          },
-        ],
-      });
 
       const firstExecution = await launchAndComplete(
         runnerGroup,
@@ -1261,7 +1263,7 @@ describe("connector catalog preparation", () => {
 
       const thirdExecution = await launchRun(
         runnerGroup,
-        "Run 3 warm reuse on the same generation",
+        "Run 3 on the same generation",
       );
       expect(thirdExecution.networkPolicies?.figma).toStrictEqual(
         secondExecution.networkPolicies?.figma,
@@ -1270,14 +1272,10 @@ describe("connector catalog preparation", () => {
         secondExecution.networkPolicies?.reap,
       );
       await flushWaitUntilForTest();
-      expect(catalogStorage.snapshotReads).toStrictEqual([initialDigest]);
 
       const rotatedVersion = `20261206-${randomUUID().slice(0, 8)}`;
       const rotatedFigmaSkillVersionId = createHash("sha256")
         .update(`figma-skill-${rotatedVersion}`)
-        .digest("hex");
-      const rotatedFigmaBundleSha = createHash("sha256")
-        .update(`bundle-figma-${rotatedVersion}`)
         .digest("hex");
       const rotatedArtifact = {
         ...API_TEST_CONNECTOR_CATALOG,
@@ -1323,7 +1321,7 @@ describe("connector catalog preparation", () => {
           };
         }),
       };
-      const rotatedDigest = catalogStorage.registerRelease(rotatedArtifact);
+      catalogStorage.registerRelease(rotatedArtifact);
       const rotatedSync = await accept(
         cron.sync({ headers: cronHeaders }),
         [200],
@@ -1357,47 +1355,12 @@ describe("connector catalog preparation", () => {
       ]);
       expect(ablyBatches[0]?.messages).toHaveLength(2);
       await completeRun(thirdExecution);
-      expect(catalogStorage.snapshotUploads).toStrictEqual([
-        {
-          hash: initialDigest,
-          contentType: "application/gzip",
-          ifNoneMatch: "*",
-        },
-        {
-          hash: rotatedDigest,
-          contentType: "application/gzip",
-          ifNoneMatch: "*",
-        },
-      ]);
-      expect(catalogStorage.readUploadedSnapshot(rotatedDigest)).toMatchObject({
-        schemaVersion: SUPPORTED_CONNECTOR_CATALOG_SCHEMA_VERSION,
-        hash: rotatedDigest,
-        entries: expect.arrayContaining([
-          {
-            entry: expect.objectContaining({
-              slug: "figma",
-              skillSourceVersionId: rotatedFigmaSkillVersionId,
-            }),
-            skillPublication: {
-              sourceVersionId: rotatedFigmaSkillVersionId,
-              bundle: { sha256: rotatedFigmaBundleSha, archiveBytes: 256 },
-            },
-          },
-          expect.objectContaining({
-            entry: expect.objectContaining({ slug: "reap" }),
-          }),
-        ]),
-      });
 
       const fourthExecution = await launchAndComplete(
         runnerGroup,
         "Run 4 immediately after catalog generation rotation",
       );
       await flushWaitUntilForTest();
-      expect(catalogStorage.snapshotReads).toStrictEqual([
-        initialDigest,
-        rotatedDigest,
-      ]);
       expect(fourthExecution.secretConnectorMap?.RUNTIME_API_KEY).toBe(
         "runtime",
       );
@@ -1493,24 +1456,6 @@ describe("connector catalog preparation", () => {
       expect(initialSync.body.outcome).toBe("accepted");
       expect(ablyBatches).toStrictEqual([]);
       await flushWaitUntilForTest();
-      const initialKey = `connectors/v5/run-snapshots/v1/${catalog.baselineHash}.json.gz`;
-      const rotatedKey = `connectors/v5/run-snapshots/v1/${catalog.catalogHash}.json.gz`;
-      expect(catalog.snapshotUploads).toStrictEqual([
-        {
-          Key: initialKey,
-          ContentType: "application/gzip",
-          IfNoneMatch: "*",
-        },
-      ]);
-      expect(catalog.runSnapshot(catalog.baselineHash)).toStrictEqual({
-        schemaVersion: SUPPORTED_CONNECTOR_CATALOG_SCHEMA_VERSION,
-        hash: catalog.baselineHash,
-        entries: [
-          expect.objectContaining({
-            entry: expect.objectContaining({ slug: "reap" }),
-          }),
-        ],
-      });
 
       const firstExecution = await launchAndComplete(
         runnerGroup,
@@ -1542,7 +1487,6 @@ describe("connector catalog preparation", () => {
           ?.deny,
       ).toContain("chat:write");
       await flushWaitUntilForTest();
-      expect(catalog.snapshotReads).toStrictEqual([initialKey]);
 
       const diagnostics = setupApp({ context, routes: connectorCheckRoutes })(
         connectorCheckContract,
@@ -1575,24 +1519,6 @@ describe("connector catalog preparation", () => {
         failureCode: null,
       });
 
-      expect(catalog.snapshotUploads).toStrictEqual([
-        {
-          Key: initialKey,
-          ContentType: "application/gzip",
-          IfNoneMatch: "*",
-        },
-        {
-          Key: rotatedKey,
-          ContentType: "application/gzip",
-          IfNoneMatch: "*",
-        },
-      ]);
-      expect(catalog.runSnapshot(catalog.catalogHash)).toMatchObject({
-        hash: catalog.catalogHash,
-        entries: [],
-        absentSlugs: ["reap"],
-      });
-
       await expect(checkReapBinding()).resolves.toStrictEqual({
         outcome: "unknown-environment",
       });
@@ -1601,7 +1527,6 @@ describe("connector catalog preparation", () => {
         "Run 2 after delisting Reap on rotated generation",
       );
       await flushWaitUntilForTest();
-      expect(catalog.snapshotReads).toStrictEqual([initialKey, rotatedKey]);
       expect(secondExecution.connectorRuntimeTargets).toStrictEqual([
         expect.objectContaining({
           kind: "custom",
@@ -1615,10 +1540,9 @@ describe("connector catalog preparation", () => {
 
       const thirdExecution = await launchAndComplete(
         runnerGroup,
-        "Run 3 warm reuse with delisted Reap cached as absent",
+        "Run 3 with Reap still delisted",
       );
       await flushWaitUntilForTest();
-      expect(catalog.snapshotReads).toStrictEqual([initialKey, rotatedKey]);
       expect(thirdExecution.connectorRuntimeTargets).toStrictEqual(
         secondExecution.connectorRuntimeTargets,
       );
@@ -1959,29 +1883,6 @@ describe("Connector tool catalog promotion", () => {
       "https://mcp.notion.com/mcp",
       undefined,
     ]);
-    expect(setup.runSnapshot()).toMatchObject({
-      schemaVersion: SUPPORTED_CONNECTOR_CATALOG_SCHEMA_VERSION,
-      entries: expect.arrayContaining([
-        {
-          entry: expect.objectContaining({
-            slug: "gmail",
-            mcp: expect.objectContaining({
-              servers: [
-                expect.objectContaining({
-                  id: "gmail",
-                  toolPermissions: expect.objectContaining({
-                    search_threads: "allow",
-                    trash_message: "deny",
-                  }),
-                }),
-              ],
-            }),
-            firewall: expect.objectContaining({ kind: "http" }),
-          }),
-          skillPublication: expect.any(Object),
-        },
-      ]),
-    });
     const [preview, calendar, currentGrants, beforeReset] = await Promise.all([
       accept(
         catalog.permissions({
@@ -4808,12 +4709,16 @@ describe("proactive billing", () => {
         memberUsage: [],
       });
 
-      // 1. Sandbox JWT carries @preset/okou-proactive
+      // The Runner and the billing claims must agree on the proactive preset.
+      expect(claimed.piModelConfig).toMatchObject({
+        provider: "openrouter",
+        model: "@preset/okou-proactive",
+      });
       const claims = sandboxBillingClaimsSchema.parse(
         decodeSandboxClaims(claimed.sandboxToken),
       );
       expect(claims.modelBillable).toBeTruthy();
-      expect(claims.modelUsageProvider).toBe(PROACTIVE_USAGE_PRICING_PROVIDER);
+      expect(claims.modelUsageProvider).toBe("@preset/okou-proactive");
 
       // 2. At 0 credits, managed built-in OpenRouter model auth succeeds
       const managedSecret = MODEL_PROVIDER_TYPES[AUTO_RUN_PROVIDER].secretName;
@@ -4899,6 +4804,7 @@ describe("proactive billing", () => {
 
 describe("Morning Brief dispatch", () => {
   const context = testContext();
+  const callbacks = createChatCallbacksApi(context);
   const headers = Object.freeze({ authorization: "Bearer clerk-session" });
   const { deliverOrganizationCreated, morningBrief } =
     createMorningBriefFixture(context);
@@ -4907,7 +4813,6 @@ describe("Morning Brief dispatch", () => {
     const bdd = createBddApi(context);
     const runs = createRunsApi(context);
     const chats = createChatFilesBddApi(context);
-    const callbacks = createChatCallbacksApi(context);
     bdd.acceptStorageWrites();
     callbacks.acceptChatObjectStorage();
     callbacks.disableVapid();
@@ -5107,6 +5012,22 @@ describe("Morning Brief dispatch", () => {
         title: "Draft",
         model: null,
       });
+      const drafts = setupApp({ context, routes: chatThreadRoutes })(
+        chatThreadDraftContract,
+      );
+      await accept(
+        drafts.saveComposer({
+          headers,
+          params: { id: added.id },
+          body: {
+            draftUserMessage: {
+              version: 1,
+              parts: [{ type: "text", text: "Continue writing" }],
+            },
+          },
+        }),
+        [204],
+      );
       await chats.renameThread(actor, added.id, "Updated");
       await chats.requestSetThreadArchived(actor, added.id, true, [204]);
       await expect(compact()).resolves.toMatchObject({ scopes: 0 });
@@ -5142,6 +5063,11 @@ describe("Morning Brief dispatch", () => {
           id: added.id,
           title: "Updated",
           archived: true,
+          hasDraft: true,
+          renamedAt: expect.stringMatching(/\.\d{3}Z$/u),
+          sortAt: expect.stringMatching(/\.\d{3}Z$/u),
+          computerUseHostId: null,
+          cloudBrowserEnabled: true,
         }),
       );
       await chats.requestThreadEvents(
@@ -5224,10 +5150,23 @@ describe("Morning Brief dispatch", () => {
         context,
         routes: webhooksAgentCompleteRoutes,
       })(webhookCompleteContract);
-      const text = "Daily briefing ready";
-      for (const [run, threadId] of [
-        [visible, visibleThreadId],
-        [brief, hidden.chatThreadId],
+      callbacks.enableVapid();
+      await callbacks.registerPushSubscription(actor);
+      const visibleText = "Visible status ready";
+      const briefText = "Daily briefing ready";
+      const completionInputs: string[] = [];
+      callbacks.mockOpenRouterCompletions((request) => {
+        for (const { content } of request.messages) {
+          completionInputs.push(content);
+        }
+        // The queued prompt also requests a structured run estimate.
+        return request.response_format
+          ? JSON.stringify({ kind: "none" })
+          : "Status ready";
+      });
+      for (const [run, threadId, text] of [
+        [visible, visibleThreadId, visibleText],
+        [brief, hidden.chatThreadId, briefText],
       ] as const) {
         const { runId, sandboxToken } = run;
         const auth = { authorization: `Bearer ${sandboxToken}` };
@@ -5266,6 +5205,7 @@ describe("Morning Brief dispatch", () => {
             body: {
               runId,
               exitCode: 0,
+              lastEventSequence: 1,
               completion: {},
             },
           }),
@@ -5273,9 +5213,22 @@ describe("Morning Brief dispatch", () => {
         );
         await flushWaitUntilForTest();
       }
+      expect(completionInputs).toContainEqual(
+        expect.stringContaining(visibleText),
+      );
+      expect(completionInputs).not.toContainEqual(
+        expect.stringContaining(briefText),
+      );
+      expect(
+        context.mocks.webpush.sendNotification,
+      ).toHaveBeenCalledExactlyOnceWith(
+        expect.any(Object),
+        expect.stringContaining(`/chats/${visibleThreadId}`),
+        expect.any(Object),
+      );
       const history = await chats.listThreadEvents(actor, hidden.chatThreadId);
       expect(history.events).toContainEqual(
-        expect.objectContaining({ runId: brief.runId, content: text }),
+        expect.objectContaining({ runId: brief.runId, content: briefText }),
       );
       const topics = context.mocks.ably.publish.mock.calls.map(([topic]) => {
         return topic;
@@ -5412,6 +5365,7 @@ describe("Nightly Learning", () => {
         throw new Error("Expected the member's hidden Learning thread");
       }
       const run = await takeRun(learning.chatThreadId);
+      expect(run.piModelConfig?.model).toBe("@preset/okou-proactive");
       const content =
         "You often ask who will read a report before choosing the format. I'll start there next time.";
       const auth = { authorization: `Bearer ${run.sandboxToken}` };

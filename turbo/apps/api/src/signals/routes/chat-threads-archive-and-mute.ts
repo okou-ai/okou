@@ -9,8 +9,8 @@ import { authRoute } from "../auth/auth-route";
 import { pathParamsOf, queryOf } from "../context/request";
 import { waitUntil } from "../context/wait-until";
 import {
-  publishChatIndicatorsChangedSafely,
-  publishThreadListChanged,
+  publishChatIndicatorsChangedSafely$,
+  publishThreadListChanged$,
 } from "../external/realtime";
 import type { RouteEntry } from "../route-entry";
 import { updateOwnedChatThreadWithEvent$ } from "../services/chat-thread-owned-update.service";
@@ -55,11 +55,11 @@ export const chatThreadArchiveAndMuteRoutes: readonly RouteEntry[] =
         "sync_push_badge",
         set(synchronizeUserPushBadge$, userId, new AbortController().signal),
       );
-      await publishThreadListChanged({ userId, orgId });
+      await set(publishThreadListChanged$, { userId, orgId });
       signal.throwIfAborted();
       // Unread indicators exclude muted threads.
       if (changesMute) {
-        await publishChatIndicatorsChangedSafely({ userId, orgId });
+        await set(publishChatIndicatorsChangedSafely$, { userId, orgId });
         signal.throwIfAborted();
       }
       return { status: 204 as const, body: undefined };
@@ -71,7 +71,7 @@ export const chatThreadArchiveAndMuteRoutes: readonly RouteEntry[] =
         {
           requireOrganization: true,
           missingOrganizationStatus: 401,
-          requiredCapability: "chat-thread:write",
+          agentAccess: true,
         },
         update$,
       ),

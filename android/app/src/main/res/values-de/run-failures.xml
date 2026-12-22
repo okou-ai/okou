@@ -43,7 +43,7 @@
     <string name="run_failure_usage_limit_title">Limit des Modellanbieters erreicht</string>
     <string name="run_failure_usage_limit_description">Sie können fortfahren, wenn Ihr Nutzungslimit zurückgesetzt wird, oder jetzt das Modell wechseln.</string>
     <string name="run_failure_unknown_title">Dieser Lauf konnte nicht abgeschlossen werden</string>
-    <string name="run_failure_unknown_description">Öffne den Chat auf der Okou-Website, um Details zu sehen.</string>
+    <string name="run_failure_unknown_description">Schreiben Sie hier „weiter“, um Okou zu bitten, die Aufgabe fortzusetzen.</string>
     <string name="run_failure_guest_memory_oom_killed_title">Dieser Lauf hatte nicht genügend Arbeitsspeicher</string>
     <string name="run_failure_guest_memory_oom_killed_description">Die bisher erstellten Inhalte bleiben verfügbar.</string>
     <string name="run_failure_provider_image_too_large_title">Das Bild ist zu groß</string>

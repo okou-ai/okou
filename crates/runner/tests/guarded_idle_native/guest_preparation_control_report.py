@@ -9,7 +9,7 @@ import re
 from file_open_permission_report import disposition
 from file_residency import require
 from file_residency_report import decode, fields, integer, read_regular
-from final_exec_report import Payload
+from final_exec_report import Payload, validate_preparation_report
 
 BASE_FILES = ("qualification.json", "exec-request.bin", "exec-terminal.bin",
          "helper-stdin.json", "helper-stdout.bin", "helper-stderr.bin",
@@ -193,14 +193,9 @@ def validate(directory, source, capture, *, eof=False):
                         "retainedRuntimeDir": parent + "/retained"}, "foreign runtime request")
     if allow:
         report = decode(files["helper-stdout.bin"])
-        fields(report, "before after home homeCleanupAttempted removedEntries")
-        require(type(report["homeCleanupAttempted"]) is bool, "invalid Home cleanup flag")
-        require(integer(report["removedEntries"]) == 1 and files["helper-stderr.bin"] == b"",
+        validate_preparation_report(report)
+        require(report["removedEntries"] == 1 and files["helper-stderr.bin"] == b"",
                 "helper cleanup failed")
-        for key in ("before", "after", "home"):
-            fields(report[key], "availableBytes availableInodes")
-            for value in report[key].values():
-                integer(value)
     else:
         require(files["helper-stdout.bin"] == b""
                 and b"runtime cleanup failed" in files["helper-stderr.bin"]

@@ -6,7 +6,7 @@ import { logger } from "../../lib/log";
 import { safeSqlStateCode } from "../../lib/pg-errors";
 import { nowDate } from "../../lib/time";
 import { writeDb$ } from "../external/db";
-import { publishDesktopShellAuthorizationChangedSafely } from "../external/realtime";
+import { publishDesktopShellAuthorizationChangedSafely$ } from "../external/realtime";
 import { settleIncludingAbort } from "../utils";
 import { scheduleReleasedSlotPicks$ } from "./pick-chat-run.service";
 import { runSlotReleasePlan } from "./agent-run-terminal-transition.service";
@@ -87,7 +87,7 @@ export const releaseStaleTerminalActiveAgentRuns$ = command(
       );
       for (const row of outcome.value.silent) {
         if (row.chatThreadId !== null && releasedRunIds.has(row.runId)) {
-          await publishDesktopShellAuthorizationChangedSafely(row);
+          await set(publishDesktopShellAuthorizationChangedSafely$, row);
           signal.throwIfAborted();
         }
       }

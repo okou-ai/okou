@@ -11,6 +11,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { http, HttpResponse } from "msw";
 import chalk from "chalk";
 import { server } from "../../../mocks/server";
+import { capturedRunToken } from "../../../test/fixtures/captured-run-token";
 import { createGenerateCommand } from "../index";
 import { imageCommand } from "../image";
 import {
@@ -74,24 +75,6 @@ function completeImage(result: Record<string, unknown>) {
       completedAt: "2026-05-15T00:00:02.000Z",
     });
   });
-}
-
-function buildRunToken(): string {
-  const header = Buffer.from(JSON.stringify({ alg: "HS256" })).toString(
-    "base64url",
-  );
-  const body = Buffer.from(
-    JSON.stringify({
-      userId: "user-image",
-      runId: "run-image",
-      orgId: "org-image",
-      scope: "okou",
-      capabilities: ["file:write"],
-      iat: 1000,
-      exp: 2000,
-    }),
-  ).toString("base64url");
-  return `vm0_sandbox_${header}.${body}.test-signature`;
 }
 
 describe("okou generate image command", () => {
@@ -316,7 +299,7 @@ describe("okou generate image command", () => {
   ])(
     "should leave model and size to the server $name",
     async ({ insideRun }) => {
-      vi.stubEnv("OKOU_TOKEN", insideRun ? buildRunToken() : "test-token");
+      vi.stubEnv("OKOU_TOKEN", insideRun ? capturedRunToken() : "test-token");
       let capturedBody: unknown;
       server.use(
         http.post(IMAGE_URL, async ({ request }) => {

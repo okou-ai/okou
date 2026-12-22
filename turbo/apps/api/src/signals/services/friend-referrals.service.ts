@@ -13,7 +13,7 @@ import { command } from "ccstate";
 import { nowDate } from "../../lib/time";
 import { writeDb$ } from "../external/db";
 import type { StripeInvoice } from "../external/stripe-client";
-import { publishPersonalRewardsChanged } from "../external/realtime";
+import { publishPersonalRewardsChanged$ } from "../external/realtime";
 import { getMemberRoleAndUpdateCache$ } from "./auth.service";
 
 /** Only credits fulfilled from this paid invoice qualify, never a plan-only upgrade. */
@@ -124,7 +124,7 @@ export const grantPaidFriendReferralRewards$ = command(
         ${sql.param(at, usagePackCreditGrants.createdAt)} FROM rewarded`);
       signal.throwIfAborted();
       if (rowCount === 1) {
-        await publishPersonalRewardsChanged(candidate.userId);
+        await set(publishPersonalRewardsChanged$, candidate.userId);
         signal.throwIfAborted();
       }
     }

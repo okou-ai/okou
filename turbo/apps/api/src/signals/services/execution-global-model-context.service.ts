@@ -4,6 +4,7 @@ import { QueryBuilder } from "drizzle-orm/pg-core";
 import {
   AUTO_RUN_PRICING_PROVIDER,
   AUTO_SELECTED_MODEL,
+  PROACTIVE_RUN_UPSTREAM_MODEL,
 } from "@okouai/core/auto-run-model";
 import { builtInModelKeys } from "@okouai/db/schema/built-in-model-key";
 import { usagePricing } from "@okouai/db/runtime/usage-pricing";
@@ -11,8 +12,7 @@ import { runModelCatalog } from "@okouai/db/schema/run-model-catalog";
 import { modelRoutes } from "@okouai/db/schema/model-route";
 import { array, unknown as zUnknown } from "zod";
 import { zodDriverValueDecoder } from "../../lib/db-structured-result";
-import { monotonicNow } from "../../lib/time";
-import { safeSync } from "../utils";
+
 import {
   contextJsonProjection,
   contextJsonRows,
@@ -26,10 +26,6 @@ import {
   validateModelCatalog,
 } from "./model-catalog.service";
 import { usagePricingByKey } from "./built-in-route-pricing";
-
-export type ExecutionSnapshotTimingObserver = (
-  dimensions: Readonly<Record<string, number | string>>,
-) => void;
 
 function selectAutoPricingProvider(builder: QueryBuilder) {
   return builder
@@ -80,6 +76,7 @@ export function globalModelSnapshotFields() {
         or(
           inArray(usagePricing.provider, selectAutoPricingProvider(builder)),
           eq(usagePricing.provider, AUTO_RUN_PRICING_PROVIDER),
+          eq(usagePricing.provider, PROACTIVE_RUN_UPSTREAM_MODEL),
         ),
       ),
     );
@@ -114,7 +111,6 @@ type GlobalModelRows = {
 
 export function createGlobalModelContext(
   globalRaw$: Computed<Promise<GlobalModelRows>>,
-  observe?: ExecutionSnapshotTimingObserver,
 ) {
   const managedModelKeys$ = computed(async (get) => {
     return keyRowsSchema.parse((await get(globalRaw$)).keys);
@@ -126,19 +122,10 @@ export function createGlobalModelContext(
   });
   const catalog$ = computed(async (get) => {
     const row = await get(globalRaw$);
-    const startedAt = observe ? monotonicNow() : undefined;
-    const catalog = validateModelCatalog(
+    return validateModelCatalog(
       modelRowsSchema.parse(row.models),
       routeRowsSchema.parse(row.routes),
     );
-    if (observe && startedAt !== undefined) {
-      safeSync(() => {
-        observe({
-          context_model_catalog_decode_validate_ms: monotonicNow() - startedAt,
-        });
-      });
-    }
-    return catalog;
   });
   return { managedModelKeys$, modelPricing$, catalog$ };
 }

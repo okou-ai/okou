@@ -2,6 +2,9 @@
 <resources>
     <string name="voice_record">Rekam suara</string>
     <string name="voice_message">Pesan suara</string>
+    <string name="voice_short">Suara</string>
+    <string name="voice_loading">Memuat</string>
+    <string name="voice_clip_position">%1$d / %2$d</string>
     <string name="voice_recording">Merekam</string>
     <string name="voice_time">%1$02d / %2$d dtk</string>
     <string name="voice_seconds">%1$02d dtk</string>

@@ -1,5 +1,6 @@
 package ai.okou.android.chat
 
+import ai.okou.android.api.OkouJson
 import ai.okou.android.api.finiteReadRetryDelays
 import ai.okou.android.auth.WorkspaceIdentity
 import ai.okou.android.auth.scopeHash
@@ -30,7 +31,6 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.SerializationException
-import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.decodeFromStream
 import kotlinx.serialization.json.encodeToStream
 
@@ -162,11 +162,6 @@ class ComposerJournalStore(
     // Atomic first sends survive workspace-owner recreation within this process.
     private val detachedFirstInputs = mutableMapOf<String, FirstInputHandoff>()
     private var closed = false
-    private val json = Json {
-        ignoreUnknownKeys = true
-        encodeDefaults = false
-        explicitNulls = true
-    }
 
     internal fun attach(identity: WorkspaceIdentity, connection: ChatComposerOwner.Connection) =
         editors
@@ -311,7 +306,7 @@ class ComposerJournalStore(
     private fun decode(file: File): ComposerJournal =
         file
             .inputStream()
-            .use { stream -> json.decodeFromStream<ComposerJournal>(stream) }
+            .use { stream -> OkouJson.decodeFromStream<ComposerJournal>(stream) }
             .also {
                 if (
                     it.format !in 1..CURRENT_COMPOSER_JOURNAL_FORMAT ||
@@ -330,7 +325,7 @@ class ComposerJournalStore(
         val temp = directory.resolve("$key.json.new")
         try {
             temp.outputStream().use { stream ->
-                json.encodeToStream(journal, stream)
+                OkouJson.encodeToStream(journal, stream)
                 stream.fd.sync()
             }
             if (!temp.renameTo(file)) throw IOException("Could not replace composer journal")

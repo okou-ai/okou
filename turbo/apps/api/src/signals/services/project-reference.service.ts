@@ -19,13 +19,6 @@ function projectReferences(document: UserMessageDocument | null | undefined) {
     });
 }
 
-export function canAccessPersonalProjects(auth: AuthContext): boolean {
-  return (
-    auth.tokenType !== "agent" ||
-    auth.capabilities?.includes("project:read") === true
-  );
-}
-
 export function captureProjectReferences(
   auth: AuthContext,
   document: UserMessageDocument | null | undefined,
@@ -56,10 +49,7 @@ export function captureProjectReferences(
       if (projectIds.size === 0) {
         return [];
       }
-      if (
-        !auth.orgId ||
-        (references.length > 0 && !canAccessPersonalProjects(auth))
-      ) {
+      if (!auth.orgId) {
         return null;
       }
       const rows = await get(db$)
@@ -85,15 +75,5 @@ export function captureProjectReferences(
       }
       return rows.length === projectIds.size ? rows : null;
     },
-  );
-}
-
-export function canWriteProjectReferences(
-  auth: AuthContext,
-  document: UserMessageDocument | null | undefined,
-) {
-  return (
-    projectReferences(document).length === 0 ||
-    (!!auth.orgId && canAccessPersonalProjects(auth))
   );
 }

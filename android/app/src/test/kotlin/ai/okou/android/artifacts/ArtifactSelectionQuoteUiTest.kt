@@ -65,11 +65,8 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.text.TextRange
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import java.io.ByteArrayOutputStream
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
-import java.util.zip.ZipEntry
-import java.util.zip.ZipOutputStream
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.runBlocking
 import okhttp3.HttpUrl.Companion.toHttpUrl
@@ -1059,16 +1056,7 @@ internal class ArtifactSelectionQuoteUiTest {
     @Test
     fun zipEntryScreenNeverExposesQuoteAction() {
         val zipFile = temporary.newFile("bundle.zip")
-        val zipBytes =
-            ByteArrayOutputStream().use { baos ->
-                ZipOutputStream(baos).use { zos ->
-                    zos.putNextEntry(ZipEntry("notes.txt"))
-                    zos.write("Archived entry text".encodeToByteArray())
-                    zos.closeEntry()
-                }
-                baos.toByteArray()
-            }
-        zipFile.writeBytes(zipBytes)
+        zipFile.writeBytes(textZip("notes.txt" to "Archived entry text"))
         val index =
             checkNotNull(
                 (ZipArchiveReader.inspect(file = zipFile, format = ArchiveFormat.Zip)

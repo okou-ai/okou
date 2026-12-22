@@ -1,15 +1,13 @@
 package ai.okou.android.chat
 
-import ai.okou.android.R
 import ai.okou.android.SettingsDetailRow
 import ai.okou.android.SettingsSheet
 import ai.okou.android.api.generated.SettledRunUsage
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.settings.CreditUsageDisplayEntry
-import ai.okou.android.settings.CreditUsageDisplayLabel
-import ai.okou.android.settings.CreditUsageManagedLabel
+import ai.okou.android.settings.CreditUsageDisplayRow
 import ai.okou.android.settings.buildCreditUsageDisplayRows
-import androidx.annotation.StringRes
+import ai.okou.android.settings.resolveCreditUsageDisplayLabel
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.material3.HorizontalDivider
@@ -41,7 +39,7 @@ internal fun ConversationUsagePanel(usage: SettledRunUsage, onDismiss: () -> Uni
     val inputMode = LocalInputModeManager.current
     val titleFocus = remember { FocusRequester() }
     SettingsSheet(
-        title = stringResource(R.string.conversation_credit_usage),
+        title = stringResource(UiR.string.okou_credit_usage),
         onDismiss = onDismiss,
         fullScreenInShortWindow = true,
         titleFocus = titleFocus,
@@ -52,7 +50,7 @@ internal fun ConversationUsagePanel(usage: SettledRunUsage, onDismiss: () -> Uni
             if (inputMode.inputMode == InputMode.Keyboard) titleFocus.requestFocus()
         }
         SettingsDetailRow(
-            stringResource(R.string.conversation_total_credits),
+            stringResource(UiR.string.okou_total_credits),
             formatRunCredits(usage.totalCredits),
         )
         if (rows.isNotEmpty()) {
@@ -60,11 +58,8 @@ internal fun ConversationUsagePanel(usage: SettledRunUsage, onDismiss: () -> Uni
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 rows.forEach { row ->
                     SettingsDetailRow(
-                        when (val label = row.label) {
-                            is CreditUsageLabel.Resource -> stringResource(label.id)
-                            is CreditUsageLabel.Name -> label.value
-                        },
-                        formatRunCredits(row.credits),
+                        resolveCreditUsageDisplayLabel(row.label),
+                        formatRunCredits(row.credits.roundToLong()),
                     )
                 }
             }
@@ -72,16 +67,8 @@ internal fun ConversationUsagePanel(usage: SettledRunUsage, onDismiss: () -> Uni
     }
 }
 
-internal sealed interface CreditUsageLabel {
-    data class Resource(@StringRes val id: Int) : CreditUsageLabel
-
-    data class Name(val value: String) : CreditUsageLabel
-}
-
-internal data class CreditUsageRow(val label: CreditUsageLabel, val credits: Long)
-
 /** Match the Web UsageChip's grouping and order for the settled ledger's kinds. */
-internal fun creditUsageRows(usage: SettledRunUsage): List<CreditUsageRow> {
+internal fun creditUsageRows(usage: SettledRunUsage): List<CreditUsageDisplayRow> {
     val entries =
         usage.breakdown.flatMap { kind ->
             kind.providers.map { entry ->
@@ -93,26 +80,5 @@ internal fun creditUsageRows(usage: SettledRunUsage): List<CreditUsageRow> {
                 )
             }
         }
-    return buildCreditUsageDisplayRows(entries).map { row ->
-        val label =
-            when (val display = row.label) {
-                is CreditUsageDisplayLabel.Name -> CreditUsageLabel.Name(display.value)
-                is CreditUsageDisplayLabel.Managed ->
-                    CreditUsageLabel.Resource(
-                        when (display.label) {
-                            CreditUsageManagedLabel.AppName -> UiR.string.app_name
-                            CreditUsageManagedLabel.Avatar -> R.string.conversation_usage_avatar
-                            CreditUsageManagedLabel.DataSearch ->
-                                R.string.conversation_usage_data_search
-                            CreditUsageManagedLabel.ImageRecognition ->
-                                R.string.conversation_usage_image_recognition
-                            CreditUsageManagedLabel.Translation ->
-                                R.string.conversation_usage_translation
-                            CreditUsageManagedLabel.Unspecified ->
-                                R.string.conversation_usage_unspecified
-                        },
-                    )
-            }
-        CreditUsageRow(label, row.credits.roundToLong())
-    }
+    return buildCreditUsageDisplayRows(entries)
 }

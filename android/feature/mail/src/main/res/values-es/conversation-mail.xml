@@ -1,6 +1,17 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="mail_review_draft">Borrador de correo</string>
+    <string name="mail_review_allow_any_recipient">Permitir siempre para cualquier destinatario</string>
+    <string name="mail_review_allow_once">Permitir una vez</string>
+    <string name="mail_review_always_allow">Permitir siempre</string>
+    <string name="mail_review_allow_recipient">Permitir siempre solo para este destinatario</string>
+    <string name="mail_review_allow_recipients">Permitir siempre solo para estos destinatarios</string>
+    <string name="mail_review_deny_send">No permitir</string>
+    <string name="mail_review_send_email">¿Permites que Okou envíe este correo a través de Gmail?</string>
+    <string name="mail_review_read_draft">Leer un borrador de correo</string>
+    <string name="mail_review_allow_draft">Permitir siempre que Okou lea borradores de correo</string>
+    <string name="mail_review_allow_owner">Permitir siempre el acceso a elementos que pertenecen a esta persona</string>
+    <string name="mail_review_allow_owners">Permitir siempre el acceso a elementos que pertenecen a estas personas</string>
     <string name="mail_review_batch">Lote de correos</string>
     <string name="mail_review_no_subject">(Sin asunto)</string>
     <string name="mail_review_loading">Cargando borrador…</string>
@@ -32,6 +43,13 @@
         <item quantity="many">%d direcciones devueltas más</item>
         <item quantity="other">%d direcciones devueltas más</item>
     </plurals>
+    <string name="mail_review_gmail_attachments">Abre Gmail para ver o descargar los archivos adjuntos.</string>
+    <string name="mail_review_gmail_read">Revisar acceso</string>
+    <string name="mail_review_gmail_read_required">Google necesita tu aprobación para mostrar este correo.</string>
+    <string name="mail_review_gmail_trash">Mover a la papelera</string>
+    <string name="mail_review_gmail_trash_description">Google pedirá confirmación antes de mover cada borrador de Gmail a la papelera. Los demás borradores seleccionados se eliminarán.</string>
+    <string name="mail_review_gmail_trash_unknown">Comprueba si el borrador está en la papelera de Gmail. No vuelvas a intentarlo.</string>
+    <string name="mail_review_gmail_trashed">Movido a la papelera</string>
     <string name="mail_review_deleted">Eliminado</string>
     <string name="mail_review_unavailable">Borrador de correo no disponible</string>
     <string name="mail_review_read_failed">No se pudo cargar el borrador.</string>
