@@ -69,6 +69,24 @@ class ResourcePolicyTest(unittest.TestCase):
         self.assertTrue(any("drawable/okou_card" in e and APP in e and CORE in e for e in errors))
         self.assertTrue(any("color/accent" in e and CORE in e and FEATURE in e for e in errors))
 
+    def test_values_share_resource_names_with_files_of_the_same_type(self):
+        selector = (
+            '<selector xmlns:android="http://schemas.android.com/apk/res/android">'
+            '<item android:color="#fff"/></selector>'
+        )
+        self.values(f"{CORE}/values/colors.xml", '<color name="accent">#000</color>')
+        self.write(f"{CORE}/color-night/accent.xml", selector)
+        self.values(f"{APP}/values/layouts.xml", '<item type="layout" name="card">@layout/compact</item>')
+        self.write(f"{APP}/layout/compact.xml", "<View/>")
+        self.assertEqual([], audit.violations(self.root))
+
+        self.write(f"{APP}/color/accent.xml", selector)
+        self.write(f"{FEATURE}/layout/card.xml", "<View/>")
+        errors = audit.violations(self.root)
+        self.assertEqual(2, len(errors), errors)
+        self.assertTrue(any("duplicate color/accent" in e and APP in e and CORE in e for e in errors))
+        self.assertTrue(any("duplicate layout/card" in e and APP in e and FEATURE in e for e in errors))
+
     def test_styleable_attributes_define_resources_but_references_do_not(self):
         self.values(f"{CORE}/values/attrs.xml", '<attr name="accent" format="color"/>')
         self.values(

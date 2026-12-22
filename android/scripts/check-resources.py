@@ -25,9 +25,9 @@ class ResourceTreeBuilder(ElementTree.TreeBuilder):
 def resources(path: Path, errors: list[str]) -> Iterator[tuple[Key, bool]]:
     """Yield resource identities and whether they participate in locale parity."""
     folder = path.parent.name.split("-", 1)[0]
-    if folder == "drawable":
+    if folder != "values":
         # A nine-patch foo.9.png has the same resource name as foo.xml.
-        yield ("drawable", path.name.split(".", 1)[0]), False
+        yield (folder, path.name.split(".", 1)[0]), False
     if path.suffix != ".xml" or folder not in ("drawable", "values"):
         return
 
@@ -61,10 +61,10 @@ def resources(path: Path, errors: list[str]) -> Iterator[tuple[Key, bool]]:
 
 def violations(root: Path) -> list[str]:
     errors: list[str] = []
-    owners: dict[Key, Path] = {}
+    owners: dict[Key, dict[Path, Path]] = defaultdict(dict)
+    value_keys: set[Key] = set()
     modules = [root / "app", *sorted(root.glob("core/*")), *sorted(root.glob("feature/*"))]
     for module in modules:
-        definitions: dict[Key, Path] = {}
         main_keys: set[Key] = set()
         for source in ("main", "debug", "release"):
             res = module / "src" / source / "res"
@@ -77,7 +77,9 @@ def violations(root: Path) -> list[str]:
                 relative = path.relative_to(root)
                 folder = path.parent.name
                 for key, translated in resources(path, errors):
-                    definitions.setdefault(key, relative)
+                    owners[key].setdefault(module, relative)
+                    if folder.startswith("values"):
+                        value_keys.add(key)
                     if translated:
                         keys[folder].add(key)
 
@@ -94,10 +96,15 @@ def violations(root: Path) -> list[str]:
             if source == "main":
                 main_keys = keys["values"]
 
-        for (kind, name), path in definitions.items():
+    # A values declaration can share an Android ID with a file, e.g. a color selector.
+    for key, definitions in owners.items():
+        kind, name = key
+        if kind != "drawable" and key not in value_keys:
+            continue
+        owner = next(iter(definitions.values()))
+        for module, path in definitions.items():
             if kind == "drawable" and module != root / "app" and not name.startswith("okou_"):
                 errors.append(f"{path}: library drawable {name} needs the okou_ prefix")
-            owner = owners.setdefault((kind, name), path)
             if owner != path:
                 errors.append(f"{path}: duplicate {kind}/{name} already defined in {owner}")
     return errors
