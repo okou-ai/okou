@@ -148,7 +148,45 @@ final class AppLifecycleTests: XCTestCase {
     await lifecycle.updateScope()
     let workspace = try XCTUnwrap(lifecycle.workspace)
     await workspace.start()
-    let destination = try XCTUnwrap(
+    XCTAssertTrue(workspace.store.sidebarInteraction.isOpen)
+    lifecycle.setPhase(.background)
+    lifecycle.notifications.receiveTap(try destination(for: authentication))
+    let foreground = lifecycle.setPhase(.active)
+    await lifecycle.updateNotificationDemand()
+    await foreground?.value
+
+    XCTAssertTrue(workspace.store.sidebarInteraction.showsChat)
+    XCTAssertNil(lifecycle.notifications.pendingDestination)
+    XCTAssertEqual(workspace.store.selectedThreadID, ConversationHistoryFixture.threadID)
+    XCTAssertEqual(workspace.store.selectedConversation?.messages.count, 2)
+  }
+
+  func testColdTapOpensWhenTheRestoredAccountBecomesReadyWithoutAnotherTap() async throws {
+    let identity = try AuthenticationHTTPFixture()
+    addTeardownBlock { await identity.close() }
+    let authentication = try await identity.authentication()
+    let fixture = LifecycleHTTPFixture(identity: identity)
+    let lifecycle = try lifecycle(authentication, fixture)
+    await lifecycle.updateScope()
+    let workspace = try XCTUnwrap(lifecycle.workspace)
+    lifecycle.notifications.receiveTap(try destination(for: authentication))
+    await lifecycle.updateNotificationDemand()
+    XCTAssertTrue(workspace.store.sidebarInteraction.isOpen)
+    XCTAssertNil(workspace.store.selectedThreadID)
+
+    await authentication.refresh()
+    await lifecycle.updateNotificationDemand()
+
+    XCTAssertTrue(workspace.store.sidebarInteraction.showsChat)
+    XCTAssertEqual(workspace.store.selectedThreadID, ConversationHistoryFixture.threadID)
+    XCTAssertTrue(
+      workspace.store.selectedConversation?.messages.last?.text.contains("Message 2") == true)
+  }
+
+  private func destination(for authentication: AuthenticationService) throws
+    -> NotificationDestination
+  {
+    try XCTUnwrap(
       NotificationDestination(userInfo: [
         "okou": [
           "version": 1, "userId": try XCTUnwrap(authentication.userID),
@@ -156,14 +194,6 @@ final class AppLifecycleTests: XCTestCase {
           "runId": "60000000-0000-4000-8000-000000000003", "notificationId": "lifecycle-complete"
         ]
       ]))
-    lifecycle.notifications.receiveTap(destination)
-    await lifecycle.updateNotificationDemand()
-    let opened = await workspace.openPendingNotification()
-
-    XCTAssertTrue(opened)
-    XCTAssertNil(lifecycle.notifications.pendingDestination)
-    XCTAssertEqual(workspace.store.selectedThreadID, ConversationHistoryFixture.threadID)
-    XCTAssertEqual(workspace.store.selectedConversation?.messages.count, 2)
   }
 
   private func lifecycle(_ authentication: AuthenticationService, _ fixture: LifecycleHTTPFixture)
