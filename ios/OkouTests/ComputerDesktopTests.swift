@@ -420,13 +420,20 @@ extension ComputerDesktopTests {
     receiver.deleteBackward()
     keys.tap(.command)
     receiver.insertText("ab")
+    // UIKit can deliver software keyboard edits through the field alone.
+    keys.tap(.control)
+    receiver.text = "c"
+    receiver.sendActions(for: .editingChanged)
+    receiver.insertText("d")
     await desktop.flush()
 
     let address = down(0xffeb) + stroke(108) + up(0xffeb)
     let redo = down(0xffeb) + down(0xffe1) + stroke(90) + up(0xffe1) + up(0xffeb)
     let erase = down(0xffe9) + stroke(0xff08) + up(0xffe9)
+    let interrupt = down(0xffe3) + stroke(99) + up(0xffe3)
     let bytes = await peer.received
-    XCTAssertEqual(bytes, address + stroke(97) + redo + erase + stroke(97) + stroke(98))
+    let typed = address + stroke(97) + redo + erase + stroke(97) + stroke(98)
+    XCTAssertEqual(bytes, typed + interrupt + stroke(100))
   }
 
   func testNativeSymbolsUsePhysicalKeysWithoutLeakingOrUnlockingShift() async {

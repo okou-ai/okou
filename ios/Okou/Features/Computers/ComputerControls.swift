@@ -133,6 +133,7 @@ struct ComputerKeyboard: UIViewRepresentable {
   final class Receiver: UITextField, UITextFieldDelegate, UITextPasteDelegate {
     let keys: ComputerKeyInput
     var close: (() -> Void)?
+    private var composing = false
     private let bar = UIInputView(
       frame: CGRect(x: 0, y: 0, width: 0, height: OkouControl.largeHeight),
       inputViewStyle: .keyboard)
@@ -194,15 +195,22 @@ struct ComputerKeyboard: UIViewRepresentable {
     required init?(coder: NSCoder) { nil }
     override var undoManager: UndoManager? { nil }
 
-    // Only a direct insertion can complete a shortcut. Keep marked input with
-    // UIKit and forward the final text even if the candidate is a single letter.
+    // Some software keyboards edit the field without calling insertText(_:).
+    // Both paths must classify the input after UIKit finishes composing.
     override func insertText(_ text: String) {
-      guard markedTextRange == nil else {
-        super.insertText(text)
-        commitText()
+      guard markedTextRange != nil else {
+        forward(text)
         return
       }
-      keys.type(text, direct: UITextInputContext.current()?.isDictationInputExpected != true)
+      composing = true
+      super.insertText(text)
+      commitText()
+    }
+
+    private func forward(_ text: String) {
+      let direct = !composing && UITextInputContext.current()?.isDictationInputExpected != true
+      composing = false
+      keys.type(text, direct: direct)
     }
 
     override func deleteBackward() {
@@ -219,14 +227,22 @@ struct ComputerKeyboard: UIViewRepresentable {
     }
 
     override func unmarkText() {
+      if markedTextRange != nil { composing = true }
       super.unmarkText()
       commitText()
     }
 
     @objc private func commitText() {
-      guard markedTextRange == nil, let text, !text.isEmpty else { return }
+      guard markedTextRange == nil else {
+        composing = true
+        return
+      }
+      guard let text, !text.isEmpty else {
+        composing = false
+        return
+      }
+      forward(text)
       self.text = ""
-      keys.type(text)
     }
 
     func textPasteConfigurationSupporting(
