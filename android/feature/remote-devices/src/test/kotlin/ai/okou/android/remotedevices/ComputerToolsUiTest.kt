@@ -1,17 +1,22 @@
 package ai.okou.android.remotedevices
 
+import ai.okou.android.OkouColorPalette
 import ai.okou.android.OkouTheme
+import ai.okou.android.resolvePalette
 import android.content.ClipData
 import android.os.PersistableBundle
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Column
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.lifecycle.Lifecycle
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.awaitCancellation
@@ -84,7 +89,17 @@ internal class ComputerToolsUiTest {
                 }
             }
         }
-        compose.onNodeWithText("This device can’t open this type of session.").assertExists()
+        val failureText = "This device can’t open this type of session."
+        val layouts = mutableListOf<TextLayoutResult>()
+        compose.onNodeWithText(failureText).performSemanticsAction(
+            SemanticsActions.GetTextLayoutResult,
+        ) {
+            assertTrue(it(layouts))
+        }
+        assertEquals(
+            resolvePalette(OkouColorPalette.DEFAULT, dark = false).onSurfaceVariant,
+            layouts.single().layoutInput.style.color,
+        )
         compose.onNodeWithText("Try again").performClick()
         compose.onNodeWithText("42%").assertExists()
     }

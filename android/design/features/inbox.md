@@ -38,9 +38,10 @@ one-line `ListItem` height (`>= 56dp` beneath a `4dp` top gap, applying
 `Inbox` and filtered views preserves header height at standard and single-line
 scaled text sizes—`18dp` matching icon sharing the chat/Project leading icon
 size, `8dp` gap, `bodyLarge` `OnSurfaceVariant`, and a trailing `Back to Inbox`
-`TextButton` with `bodyLarge` label text, a deliberate typography override over
-`TextButton`'s default `labelLarge` so the filter header matches adjacent chat
-and Project rows, wrapping on narrow/large text). Returning to `Inbox` restores
+`TextButton` with `bodyLarge` label text (registered in
+[Foundations](../shared/foundations.md#registered-typography-exceptions) so the
+filter header matches adjacent chat and Project rows, wrapping on narrow/large
+text). Returning to `Inbox` restores
 its scroll position and, for keyboard navigation, list focus.
 
 Open the shared anchored `DropdownMenu` from Filter (or Filter submenu under

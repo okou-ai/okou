@@ -98,7 +98,7 @@ New Chat, Project New Chat, conversation replies, reply forks, and For You
 
 When a draft includes one or more quoted passages (from assistant replies,
 reviewed mail drafts, or
-[eligible artifact previews](artifacts-and-viewers.md#text-selection-quoting-into-chat)),
+[eligible artifact previews](artifacts.md#text-selection-quoting-into-chat)),
 stack a bounded scrollable quote region above the bottom action row (`+`,
 optional compact attachment count, localized multi-quote count when `>= 2`
 quotes exist, and `Send`), keeping the shared composer card frame.
