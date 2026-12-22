@@ -257,7 +257,7 @@ class MailAttachmentPreviewTest : MailAppPanelFixture() {
     }
 
     @Test
-    fun unpreviewableAndOverLimitMailAttachmentsStayInSettingsSheet() {
+    fun overLimitMailAttachmentStaysInSettingsSheet() {
         withAttachmentPanel(
             att("archive.mp4", "video/mp4", MaxChatAttachmentBytes + 1L, "too-big"),
             configure = { fixture ->

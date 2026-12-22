@@ -207,7 +207,7 @@ internal class ConversationUsageRootTest : ArtifactCatalogRootTestFixture() {
             (copyButtonBounds.top + copyButtonBounds.bottom).value / 2f,
             1f,
         )
-        iconBounds.zipWithNext { left, right ->
+        iconBounds.zipWithNext().forEach { (left, right) ->
             assertEquals(32f, (right.left - left.left).value, 1f)
         }
         assertEquals(0f, (usageButtonBounds.left - iconBounds.last().right).value, 1f)

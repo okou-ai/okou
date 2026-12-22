@@ -68,7 +68,6 @@ import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.getOrNull
-import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
@@ -683,7 +682,6 @@ internal class ArtifactDocumentOverlayTest : ComposeRuleFixture {
         }
     }
 
-    @OptIn(ExperimentalTestApi::class)
     @Test
     @Config(qualifiers = "en-rUS-w412dp-h892dp-mdpi")
     fun standaloneAudioPreviewPreservesOpenedAndPositionAcrossReloadRestore() {

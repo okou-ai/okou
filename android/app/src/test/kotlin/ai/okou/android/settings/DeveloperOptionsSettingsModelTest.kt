@@ -642,7 +642,7 @@ internal class DeveloperOptionsSettingsModelTest : WorkspaceSettingsModelTestFix
                 CompletableDeferred<Unit>,
             ) -> EffectiveFeatureSwitches)? =
             null,
-        onReset: (suspend ChatListApiFixture.() -> EffectiveFeatureSwitches)? = null,
+        onReset: (suspend ChatListApiFixture.() -> Unit)? = null,
         block: suspend FeatureSwitchEnv.() -> Unit,
     ): Unit = runTest {
         val release = gate()
@@ -665,13 +665,8 @@ internal class DeveloperOptionsSettingsModelTest : WorkspaceSettingsModelTestFix
                             onUpdate?.invoke(api, switches, release)
                                 ?: api.service.updateFeatureSwitches(switches)
 
-                        override suspend fun resetFeatureSwitches() {
-                            if (onReset != null) {
-                                onReset(api)
-                            } else {
-                                api.service.resetFeatureSwitches()
-                            }
-                        }
+                        override suspend fun resetFeatureSwitches() =
+                            onReset?.invoke(api) ?: api.service.resetFeatureSwitches()
                     }
                 }
             val model =

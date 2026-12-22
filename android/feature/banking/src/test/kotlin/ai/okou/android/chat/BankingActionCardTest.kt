@@ -73,9 +73,8 @@ class BankingAccountRefreshTest : BankingActionCardFixture() {
             compose.waitForIdle()
             requestFocus("Second checking")
             pushStatus(api) {
-                it.copy(
-                    connection = it.connection.copy(accounts = it.connection.accounts.reversed()),
-                )
+                val connection = checkNotNull(it.connection)
+                it.copy(connection = connection.copy(accounts = connection.accounts.reversed()))
             }
             compose.waitUntil(5_000) {
                 text("Second checking").fetchSemanticsNode().boundsInRoot.top <

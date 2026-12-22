@@ -47,7 +47,7 @@ internal class WorkspaceNavigationRoutesTest {
     }
 
     @Test
-    fun deduplicateBackStackKeepsLatestOccurrenceAndPreservesResourcesKey() {
+    fun deduplicateBackStackKeepsLatestOccurrence() {
         assertEquals(emptyList<String>(), deduplicateBackStack(emptyList()))
         assertEquals(listOf("b"), deduplicateBackStack(listOf("b")))
         assertEquals(listOf("a", "b"), deduplicateBackStack(listOf("a", "b")))
