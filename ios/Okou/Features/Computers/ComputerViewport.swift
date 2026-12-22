@@ -98,6 +98,7 @@ final class DesktopCanvas: UIView {
 @MainActor
 final class ComputerViewport: UIView {
   private let canvas = DesktopCanvas(frame: .zero)
+  private lazy var restingEdge = canvas.bottomAnchor.constraint(equalTo: bottomAnchor)
   var layerForVideo: AVSampleBufferDisplayLayer { canvas.video }
   weak var input: ComputerDesktopInput?
   private weak var stream: ComputerStream?
@@ -115,14 +116,22 @@ final class ComputerViewport: UIView {
     canvas.translatesAutoresizingMaskIntoConstraints = false
     addSubview(canvas)
     keyboardLayoutGuide.usesBottomSafeArea = false
+    let keyboardEdge = canvas.bottomAnchor.constraint(equalTo: keyboardLayoutGuide.topAnchor)
+    keyboardEdge.priority = .defaultHigh
     NSLayoutConstraint.activate([
       canvas.topAnchor.constraint(equalTo: topAnchor),
       canvas.leadingAnchor.constraint(equalTo: leadingAnchor),
       canvas.trailingAnchor.constraint(equalTo: trailingAnchor),
-      canvas.bottomAnchor.constraint(equalTo: keyboardLayoutGuide.topAnchor)
+      keyboardEdge, restingEdge
     ])
     installGestures(on: self)
     addGestureRecognizer(UIPinchGestureRecognizer(target: self, action: #selector(pinch)))
+  }
+
+  func avoidKeyboard(_ active: Bool) {
+    // The guide can keep reserving the shortcut bar after the receiver is gone.
+    // Use the full viewport whenever there is no desktop keyboard.
+    restingEdge.isActive = !active
   }
 
   func makeTrackpad() -> UIView {

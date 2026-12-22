@@ -20,6 +20,7 @@ struct ComputerSessionView: View {
   private var input: ComputerInput { stream.input }
   private var sessionState: ComputerFrame { stream.frame }
   @State private var keyboard = false
+  private var showsKeyboard: Bool { mode == .desktop && keyboard && sessionState.canType }
   private var zoom: Bool { stream.zoomed }
   @State private var sessions = false
   @State private var resume = ""
@@ -92,7 +93,7 @@ struct ComputerSessionView: View {
     // Each native surface follows its keyboard layout guide. Keep the outer stack still.
     .ignoresSafeArea(.keyboard, edges: .bottom)
     .background {
-      if mode == .desktop, keyboard, sessionState.canType, let desktop = stream.desktop {
+      if showsKeyboard, let desktop = stream.desktop {
         ComputerKeyboard(stream: stream, desktop: desktop, close: hideKeyboard)
           .id(stream.id)
           .allowsHitTesting(false)
@@ -238,7 +239,7 @@ struct ComputerSessionView: View {
     ZStack {
       OkouMediaColor.scrim
       if stream.session != nil, sessionState.failure == nil {
-        ComputerSurface(stream: stream)
+        ComputerSurface(stream: stream, keyboard: showsKeyboard)
           .id(stream.id)
       }
       if let error = sessionState.failure {
