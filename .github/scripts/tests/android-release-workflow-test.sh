@@ -61,7 +61,7 @@ with tempfile.TemporaryDirectory() as temp:
     assert git(source, 'rev-list', '--count', 'HEAD') == '2'
     assert git(source, 'for-each-ref', 'refs/remotes', 'refs/tags') == ''
 
-    # Even with prepared libraries, the final APK must include both release ABIs.
+    # Reject other ABIs before signing even if the Node library is ARM64-only.
     app = source / 'android'
     app.mkdir()
     (app / 'scripts').symlink_to(root / 'android/scripts')
@@ -75,6 +75,7 @@ with tempfile.TemporaryDirectory() as temp:
     apk.parent.mkdir(parents=True)
     with zipfile.ZipFile(apk, 'w') as archive:
         archive.writestr('lib/arm64-v8a/libokou_node_android.so', b'arm64')
+        archive.writestr('lib/armeabi-v7a/libsqliteJni.so', b'arm')
     sdk = source / 'sdk'
     tools = sdk / 'build-tools/37.0.0'
     tools.mkdir(parents=True)
@@ -88,7 +89,7 @@ with tempfile.TemporaryDirectory() as temp:
     result = subprocess.run(
         ['bash', root / '.github/scripts/artifacts/build-okou-android-apk.sh', '1.2.3', staging],
         cwd=source, env=dict(os.environ, ANDROID_HOME=str(sdk)), text=True, capture_output=True)
-    assert result.returncode != 0 and 'Unexpected native computer libraries' in result.stderr, result
+    assert result.returncode != 0 and 'armeabi-v7a' in result.stderr, result
     assert not staging.exists()
 
 assert job['environment'] == 'production'

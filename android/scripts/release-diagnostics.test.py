@@ -18,16 +18,16 @@ SCRIPTS = Path(__file__).resolve().parent
 
 
 class ReleaseDiagnosticsTest(unittest.TestCase):
-    def test_shared_transport_requires_both_arm_libraries_and_jni_callbacks(self):
+    def test_shared_transport_requires_one_arm64_library_and_jni_callbacks(self):
         check = runpy.run_path(str(SCRIPTS / "check-release-node.py"))["check_node"]
         with tempfile.TemporaryDirectory() as directory, mock.patch("subprocess.check_output") as dex:
             apk = Path(directory) / "release.apk"
             with zipfile.ZipFile(apk, "w") as archive:
-                archive.writestr("lib/arm64-v8a/libokou_node_android.so", b"arm64")
+                archive.writestr("lib/arm64-v8a/libsqliteJni.so", b"sqlite")
             with self.assertRaisesRegex(ValueError, "Unexpected native"):
                 check(apk, "apkanalyzer")
             with zipfile.ZipFile(apk, "a") as archive:
-                archive.writestr("lib/armeabi-v7a/libokou_node_android.so", b"arm")
+                archive.writestr("lib/arm64-v8a/libokou_node_android.so", b"arm64")
             dex.return_value = ""
             with self.assertRaisesRegex(ValueError, "NodeCall.complete"):
                 check(apk, "apkanalyzer")
