@@ -20,7 +20,15 @@ fn dnsmasq_args_preserve_port_upstream_and_logging_config() {
     assert_eq!(
         args,
         vec![
-            "--no-daemon",
+            "--pid",
+            "--fork",
+            "--kill-child",
+            "--",
+            "dnsmasq",
+            "--keep-in-foreground",
+            "--pid-file=",
+            "--user=",
+            "--group=",
             "--no-resolv",
             "--port",
             "5353",
@@ -104,37 +112,87 @@ async fn early_child_failure_is_reaped_before_returning() {
 
 #[cfg(target_os = "linux")]
 #[tokio::test]
-async fn running_child_is_transferred_to_proxy_ownership() {
-    use std::sync::Arc;
-    use std::sync::atomic::{AtomicU32, Ordering};
+async fn missing_namespace_init_fails_startup_and_reaps_the_waiter() {
+    let mut command = tokio::process::Command::new("sleep");
+    command.arg("60").stderr(Stdio::piped()).kill_on_drop(true);
+    let mut waiter = None;
+    let slot = &mut waiter;
+    let result = try_start_with_grace(command, 5353, NetworkLogManager::new(), |pid| async move {
+        let pid = pid.unwrap();
+        let stat = runner_host::process::read_process_stat(pid).await.unwrap();
+        *slot = Some((pid, stat.starttime));
+    })
+    .await;
 
+    let error = result.err().expect("an untracked listener must not start");
+    assert!(error.to_string().contains("expected one unshare child"));
+    let (pid, starttime) = waiter.unwrap();
+    assert_child_reaped("failed DNS waiter", pid, starttime).await;
+}
+
+#[cfg(target_os = "linux")]
+#[tokio::test]
+async fn stop_waits_for_namespace_init_after_reaping_the_waiter() {
+    use std::time::Duration;
+
+    // Model unshare and its single child without requiring CAP_SYS_ADMIN.
+    // Hold the child open independently of its parent until we close the pipe.
+    let (input, writer) = std::io::pipe().unwrap();
     let mut command = tokio::process::Command::new("sh");
     command
-        .args(["-c", "exec cat >&2"])
-        .stdin(Stdio::piped())
+        .args(["-c", "cat >&2; :"])
+        .stdin(input)
         .stdout(Stdio::null())
         .stderr(Stdio::piped())
         .kill_on_drop(true);
-    let observed_pid = Arc::new(AtomicU32::new(0));
-    let grace_pid = Arc::clone(&observed_pid);
-
-    let proxy = try_start_with_grace(command, 5353, NetworkLogManager::new(), move |pid| {
-        grace_pid.store(
-            pid.expect("test child should have a process id"),
-            Ordering::SeqCst,
-        );
-        async {}
+    let mut observed_pid = None;
+    let slot = &mut observed_pid;
+    let proxy = try_start_with_grace(command, 5353, NetworkLogManager::new(), |pid| async move {
+        let pid = pid.unwrap();
+        let children = format!("/proc/{pid}/task/{pid}/children");
+        tokio::time::timeout(Duration::from_secs(2), async {
+            while tokio::fs::read_to_string(&children)
+                .await
+                .unwrap()
+                .is_empty()
+            {
+                tokio::task::yield_now().await;
+            }
+        })
+        .await
+        .expect("waiter should fork");
+        *slot = Some(pid);
     })
     .await
     .expect("running child should produce a DNS proxy");
-    let pid = observed_pid.load(Ordering::SeqCst);
+    let pid = observed_pid.unwrap();
     let starttime = runner_host::process::read_process_stat(pid)
         .await
-        .expect("running child should remain owned by the DNS proxy")
+        .unwrap()
         .starttime;
-
     assert_eq!(proxy.port(), 5353);
-    proxy.stop().await.unwrap();
+
+    let stop = proxy.stop();
+    tokio::pin!(stop);
+    tokio::time::timeout(Duration::from_secs(2), async {
+        loop {
+            assert!(futures_util::poll!(&mut stop).is_pending());
+            if matches!(
+                read_process_stat_checked(pid).await,
+                ProcessStatRead::Missing
+            ) {
+                break;
+            }
+        }
+    })
+    .await
+    .expect("stop should reap the waiter");
+    assert!(futures_util::poll!(&mut stop).is_pending());
+    drop(writer);
+    tokio::time::timeout(Duration::from_secs(2), stop)
+        .await
+        .expect("stop should finish once namespace init exits")
+        .unwrap();
     assert_child_reaped("stopped DNS proxy", pid, starttime).await;
 }
 

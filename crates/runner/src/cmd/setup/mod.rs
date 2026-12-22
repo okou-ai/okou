@@ -31,7 +31,7 @@ const SETUP_READ_TIMEOUT: Duration = Duration::from_secs(60);
 const SETUP_REQUEST_TIMEOUT: Duration = Duration::from_secs(15 * 60);
 const GROUP_OR_OTHER_WRITE_BITS: u32 = 0o022;
 const ROOT_UID: u32 = 0;
-const RUNNER_START_SYSTEM_DEPENDENCIES: [&str; 2] = ["dnsmasq", "openssl"];
+const RUNNER_START_SYSTEM_DEPENDENCIES: [&str; 3] = ["dnsmasq", "unshare", "openssl"];
 const OTHER_COMMAND_SYSTEM_DEPENDENCIES: [&str; 3] = ["pgrep", "debootstrap", "flock"];
 
 struct ProducedSetupArtifact {
