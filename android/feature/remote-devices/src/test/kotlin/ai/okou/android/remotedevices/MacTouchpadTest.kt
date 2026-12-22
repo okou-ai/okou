@@ -1,6 +1,7 @@
 package ai.okou.android.remotedevices
 
 import java.nio.ByteBuffer
+import kotlin.math.hypot
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -71,7 +72,8 @@ internal class MacTouchpadTest {
         tap.finish()
         val scroll = gesture()
         scroll.pan(0f, 0f, 2)
-        scroll.pan(0f, -10f, 2, radiusChange = 1f)
+        // Both fingers slide up, one by 10 pixels and the other by 30.
+        scroll.pan(0f, -20f, 2, radiusChange = 10f)
         scroll.pan(0f, 0f, 1)
         scroll.finish()
         assertArrayEquals(
@@ -79,7 +81,7 @@ internal class MacTouchpadTest {
                 pointer(0) +
                 pointer(4) +
                 pointer(0) +
-                byteArrayOf(5, 0, 100, 0, 100, 0, 0, 0, 10),
+                byteArrayOf(5, 0, 100, 0, 100, 0, 0, 0, 20),
             input.touchpadBytes(),
         )
     }
@@ -92,6 +94,21 @@ internal class MacTouchpadTest {
         pinch.pan(15f, 0f, 2, radiusChange = 15f)
         pinch.pan(0f, 20f, 2, radiusChange = -16f)
         pinch.finish()
+        assertArrayEquals(
+            chord(0xffeb, '='.code) + chord(0xffeb, '-'.code),
+            input.touchpadBytes(),
+        )
+    }
+
+    @Test
+    fun pinchingWithOneFingerFixedStillZoomsWithSomeSidewaysMotion() = runTest {
+        // Start 80 pixels apart. Move one finger 30 pixels along the gap and 4 across it.
+        for (dx in listOf(15f, -15f)) {
+            val pinch = gesture()
+            pinch.pan(0f, 0f, 2)
+            pinch.pan(dx, 2f, 2, radiusChange = hypot(40f + dx, 2f) - 40f)
+            pinch.finish()
+        }
         assertArrayEquals(
             chord(0xffeb, '='.code) + chord(0xffeb, '-'.code),
             input.touchpadBytes(),

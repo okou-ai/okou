@@ -85,8 +85,9 @@ internal class MacTouchpadGesture(
             mode =
                 when {
                     fingers == 1 -> Mode.Point
-                    // An anchored pinch moves the centroid and the radius equally.
-                    abs(spread) >= distance -> Mode.Pinch
+                    // Compose reports the radius. Compare the full change in finger separation
+                    // with the midpoint's travel, even when a fixed-finger pinch is off axis.
+                    2f * abs(spread) > distance -> Mode.Pinch
                     else -> Mode.Scroll
                 }
         } else if (mode == Mode.Pinch) {
