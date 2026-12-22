@@ -38,6 +38,7 @@ internal fun MarkdownFootnoteHost(
     items: List<MarkdownListItem>?,
     scope: String,
     interactive: Boolean,
+    renderImage: MarkdownImageSlot?,
     content: @Composable () -> Unit,
 ) {
     val navigation =
@@ -62,16 +63,25 @@ internal fun MarkdownFootnoteHost(
         LaunchedEffect(Unit) {
             if (inputMode.inputMode == InputMode.Keyboard) titleFocus.requestFocus()
         }
-        // Only the original document owns Find, table copy and navigation targets.
+        // The document owns Find, table copy, navigation targets and the HTML viewport.
         CompositionLocalProvider(
             LocalMarkdownFind provides null,
             LocalConversationCopy provides null,
+            LocalHtmlViewport provides null,
         ) {
             SelectionContainer {
                 MarkdownBlocks(
                     note.blocks,
                     MaterialTheme.typography.bodyMedium,
                     "$scope/footnote/$label",
+                    embeds =
+                        MarkdownEmbedSlots(
+                            renderImage =
+                                if (renderImage == null) null
+                                else {
+                                    { image, _ -> renderImage(image, null) }
+                                },
+                        ),
                 )
             }
         }

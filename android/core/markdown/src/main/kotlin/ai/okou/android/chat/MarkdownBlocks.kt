@@ -91,12 +91,15 @@ typealias MarkdownActionSlot =
         inlineText: @Composable () -> Unit,
     ) -> Unit
 
+/** A detached, read-only image has no document path for navigation or Find. */
+typealias MarkdownImageSlot = @Composable (image: MarkdownInsert.Image, path: String?) -> Unit
+
 class MarkdownEmbedSlots(
     val mermaidPreview: MermaidPreviewActions? = null,
     val htmlImages: HtmlPreviewImageResolver? = null,
     val renderCard: (@Composable (MarkdownInsert.Card, path: String) -> Unit)? = null,
     val renderAction: MarkdownActionSlot? = null,
-    val renderImage: (@Composable (MarkdownInsert.Image, path: String) -> Unit)? = null,
+    val renderImage: MarkdownImageSlot? = null,
     val copyTable: (suspend (MarkdownSource, path: String) -> String?)? = null,
 )
 
@@ -146,7 +149,7 @@ fun MarkdownBlocks(
     htmlBlockScope: String = focusPrefix,
 ) {
     val notes = (blocks.lastOrNull() as? MarkdownBlock.ListItems)?.items
-    MarkdownFootnoteHost(notes, htmlBlockScope, links != null) {
+    MarkdownFootnoteHost(notes, htmlBlockScope, links != null, embeds.renderImage) {
         MarkdownBlockColumn(
             blocks,
             style,

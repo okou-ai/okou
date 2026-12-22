@@ -109,7 +109,7 @@ internal fun ConversationInlineImage(
     alt: String,
     source: String?,
     outerLink: String?,
-    focusKey: String,
+    focusKey: String?,
     artifacts: ChatArtifactActions,
     links: ConversationLinkActions?,
     find: ConversationFindHighlight?,
@@ -170,7 +170,7 @@ internal fun ConversationInlineImage(
         val outer = outerLink?.let(::conversationLink)?.takeIf { links?.canOpen(it) == true }
         val action: (() -> Unit)? =
             when {
-                grant == null -> null
+                grant == null || focusKey == null -> null
                 outerArtifact != null -> {
                     { artifacts.open(outerArtifact, focusKey) }
                 }
@@ -229,7 +229,8 @@ internal fun ConversationInlineImage(
         val inputMode = LocalInputModeManager.current
         val keyboardMode = inputMode.inputMode == InputMode.Keyboard
         var focused by remember { mutableStateOf(false) }
-        val restore = artifacts.restoreKey == focusKey || links?.restoreKey == focusKey
+        val restore =
+            focusKey != null && (artifacts.restoreKey == focusKey || links?.restoreKey == focusKey)
         val restored = if (artifacts.restoreKey == focusKey) artifacts.restored else links?.restored
         var coordinates by remember { mutableStateOf<LayoutCoordinates?>(null) }
         // The placeholder and clickable image use different focus nodes.

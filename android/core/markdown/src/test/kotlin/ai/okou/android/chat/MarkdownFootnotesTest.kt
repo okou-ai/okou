@@ -159,6 +159,36 @@ class MarkdownFootnotesTest {
     }
 
     @Test
+    fun movingDefinitionsKeepsOnlyTheSurroundingContentInTheBodyAndCopy() {
+        val source = "Read[^a][^b]\n\n> - [^a]: Alpha\n\n1. First\n2. [^b]: Beta\n3. Last"
+        val blocks = markdownBlocks(source)
+        assertEquals(
+            listOf("Read[1][2]", "First Last", "", "Alpha Beta"),
+            blocks.markdownFindPassages().map { it.text },
+        )
+        assertEquals(
+            "Read[1][2]\n\n1. First\n2. Last\n────────\n1. Alpha\n2. Beta",
+            parseHistoryMarkdownDocument(source).markdownForCopy(MarkdownCopyHooks("Image")),
+        )
+        val index = source.indexOf("Beta")
+        assertEquals(
+            "3/1/0",
+            parseSearchMarkdown(source).workspaceSearchReadingBlock(index until index + 4)?.first,
+        )
+    }
+
+    @Test
+    fun definitionsWithoutReadableBlocksKeepTheirMarkersLiteral() {
+        val source =
+            "Read[^a] and [^b] with [the link][site]\n\n" +
+                "[^a]: > [^inner]: Nested\n\n[^b]: [site]: https://example.org"
+        val body =
+            markdownBlocks(source, interactiveLinks = true).single() as MarkdownBlock.Paragraph
+        assertEquals("Read[^a] and [^b] with the link", body.text.text)
+        assertEquals("https://example.org", body.text.inlineLinks("body").single().range.item)
+    }
+
+    @Test
     fun followsReferencesInsideNotesOnceEvenForACycle() {
         val source = "Read[^a]\n\n[^a]: See [^b].\n[^b]: Also [^a]."
         val notes = markdownBlocks(source).last() as MarkdownBlock.ListItems

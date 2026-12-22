@@ -6,20 +6,24 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.layoutBounds
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotDisplayed
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performFirstLinkClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.CompletableDeferred
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -42,6 +46,39 @@ class MarkdownFootnoteReaderTest {
         compose.onNodeWithText("Footnote 2").assertIsDisplayed()
         assertEquals(2, compose.onAllNodesWithText("Detail").fetchSemanticsNodes().size)
         assertEquals(1, compose.onAllNodesWithText("Other").fetchSemanticsNodes().size)
+    }
+
+    @Test
+    fun footnoteShowsHtmlSourceWithoutReusingTheDocumentViewport() {
+        val source = "Read[^a]\n\n[^a]: ~~~html-preview\n    <p>Detail</p>\n    ~~~"
+        val blocks =
+            markdownBlocks(source, interactiveLinks = true, showCode = true, htmlPreview = true)
+        compose.setContent {
+            OkouTheme {
+                val scroll = rememberScrollState()
+                val viewport = remember {
+                    ConversationHtmlViewport(scroll) { CompletableDeferred<Boolean>() }
+                }
+                CompositionLocalProvider(LocalHtmlViewport provides viewport) {
+                    MarkdownBlocks(
+                        blocks,
+                        MaterialTheme.typography.bodyLarge,
+                        "reply",
+                        Modifier.layoutBounds(viewport.bounds).verticalScroll(scroll),
+                        links =
+                            ConversationLinkActions(
+                                { _, _ -> error("Unexpected navigation") },
+                                null,
+                                {},
+                            ),
+                    )
+                }
+            }
+        }
+        compose.onNodeWithTag("conversation_html_placeholder").assertExists()
+        compose.onNodeWithText("Read[1]").performFirstLinkClick()
+        compose.onNodeWithTag("conversation_code_card").assertIsDisplayed()
+        compose.onNodeWithTag("conversation_html_placeholder").assertExists()
     }
 
     @Test

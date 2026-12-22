@@ -4,11 +4,14 @@ import org.commonmark.ext.footnotes.FootnoteDefinition
 import org.commonmark.ext.footnotes.FootnoteReference
 import org.commonmark.node.AbstractVisitor
 import org.commonmark.node.Block
+import org.commonmark.node.BlockQuote
 import org.commonmark.node.CustomBlock
 import org.commonmark.node.CustomNode
 import org.commonmark.node.DefinitionMap
 import org.commonmark.node.Image
 import org.commonmark.node.Link
+import org.commonmark.node.LinkReferenceDefinition
+import org.commonmark.node.ListBlock
 import org.commonmark.node.ListItem
 import org.commonmark.node.Node
 import org.commonmark.node.OrderedList
@@ -40,6 +43,17 @@ internal class MarkdownFootnoteList : OrderedList() {
     }
 }
 
+// Remove only wrappers emptied by this definition. Leave authored empty items alone.
+private fun FootnoteDefinition.detachFromBody() {
+    var root: Node = this
+    while (root.previous == null && root.next == null) {
+        val parent = root.parent
+        if (parent !is BlockQuote && parent !is ListItem && parent !is ListBlock) break
+        root = parent
+    }
+    root.unlink()
+}
+
 /** Use the same block tree for rendering, Copy, Find and source-based table/code lookup. */
 internal fun Node.resolveFootnotes() {
     val definitions = DefinitionMap(FootnoteDefinition::class.java)
@@ -48,8 +62,11 @@ internal fun Node.resolveFootnotes() {
             override fun visit(node: CustomBlock) {
                 visitChildren(node)
                 if (node is FootnoteDefinition) {
-                    if (node.firstChild != null) definitions.putIfAbsent(node.label, node)
-                    node.unlink()
+                    val blocks = generateSequence(node.firstChild) { it.next }
+                    if (blocks.any { it !is LinkReferenceDefinition }) {
+                        definitions.putIfAbsent(node.label, node)
+                    }
+                    node.detachFromBody()
                 }
             }
         },
