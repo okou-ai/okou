@@ -289,6 +289,8 @@ class MainActivity : AppCompatActivity() {
     override fun onStart() {
         super.onStart()
         notificationsRevision++
+        // A paused activity can remain visible in split-screen or desktop mode.
+        (application as OkouApplication).hostVisibility.windowStarted()
     }
 
     override fun onResume() {
@@ -304,6 +306,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onStop() {
+        (application as OkouApplication).hostVisibility.windowStopped(isChangingConfigurations)
         (application as OkouApplication).composerJournal.flush()
         super.onStop()
     }

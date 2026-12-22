@@ -9,7 +9,7 @@ use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use jsonwebtoken::{Algorithm, DecodingKey, Validation, decode, decode_header};
 use serde::{Deserialize, de::DeserializeOwned};
-use tokio::sync::Mutex;
+use tokio::sync::{Mutex, mpsc, oneshot};
 
 pub const TICKET_TYPE: &str = "okou-node-ticket";
 const KEY_REFETCH_INTERVAL: Duration = Duration::from_secs(60);
@@ -345,6 +345,7 @@ enum KeySource {
         url: String,
         client: reqwest::Client,
     },
+    Fetcher(mpsc::Sender<oneshot::Sender<PublicKeySet>>),
     Static,
 }
 
@@ -395,6 +396,22 @@ impl TicketKeys {
         })
     }
 
+    /// Uses initial keys and requests refreshed key sets from the embedding host
+    /// when a ticket names an unknown `kid`, throttled like API refreshes.
+    pub fn from_fetcher(
+        keys: HashMap<String, Vec<u8>>,
+        requests: mpsc::Sender<oneshot::Sender<PublicKeySet>>,
+    ) -> Arc<Self> {
+        Arc::new(Self {
+            source: KeySource::Fetcher(requests),
+            state: Mutex::new(KeyState {
+                keys,
+                last_fetch: None,
+            }),
+            refresh_lock: Mutex::new(()),
+        })
+    }
+
     /// Loads a `{"keys":[{"kid","publicKey"}]}` file (development and interop tests only).
     pub fn from_file(path: &Path) -> Result<Arc<Self>, String> {
         let text = std::fs::read_to_string(path)
@@ -436,9 +453,9 @@ impl TicketKeys {
     }
 
     async fn refresh(&self, kid: &str) {
-        let KeySource::Api { url, client } = &self.source else {
+        if matches!(self.source, KeySource::Static) {
             return;
-        };
+        }
         let _refresh = self.refresh_lock.lock().await;
         {
             let state = self.state.lock().await;
@@ -450,22 +467,36 @@ impl TicketKeys {
                 return;
             }
         }
-        let fetched = match client.get(url).send().await {
-            Ok(resp) if resp.status().is_success() => match resp.json::<PublicKeySet>().await {
-                Ok(set) => Some(set),
+        let fetched = match &self.source {
+            KeySource::Api { url, client } => match client.get(url).send().await {
+                Ok(resp) if resp.status().is_success() => match resp.json::<PublicKeySet>().await {
+                    Ok(set) => Some(set),
+                    Err(err) => {
+                        tracing::warn!(error = %err, "Ticket key decode failed");
+                        None
+                    }
+                },
+                Ok(resp) => {
+                    tracing::warn!(status = %resp.status(), "Ticket key fetch failed");
+                    None
+                }
                 Err(err) => {
-                    tracing::warn!(error = %err, "Ticket key decode failed");
+                    tracing::warn!(error = %err, "Ticket key fetch failed");
                     None
                 }
             },
-            Ok(resp) => {
-                tracing::warn!(status = %resp.status(), "Ticket key fetch failed");
-                None
+            KeySource::Fetcher(requests) => {
+                let (reply, rx) = oneshot::channel();
+                if requests.try_send(reply).is_err() {
+                    None
+                } else {
+                    tokio::time::timeout(Duration::from_secs(10), rx)
+                        .await
+                        .ok()
+                        .and_then(Result::ok)
+                }
             }
-            Err(err) => {
-                tracing::warn!(error = %err, "Ticket key fetch failed");
-                None
-            }
+            KeySource::Static => None,
         };
         if let Some(set) = fetched {
             let mut state = self.state.lock().await;

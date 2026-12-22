@@ -1,11 +1,13 @@
 //! Android transport for the Okou computer viewer and embedded host.
 mod bridge;
+mod host;
 mod transport;
 
 #[cfg(test)]
 mod tests;
 
 use bridge::{Reply, launch};
+use host::{HostHandle, HostIdentity};
 use jni::{
     Env, NativeMethod,
     errors::Result,
@@ -163,6 +165,117 @@ fn close(env: &mut Env, this: JObject, handle: jlong) -> Result<jlong> {
         bridge::close(handle).await;
         Ok(Reply::default())
     })
+}
+
+export!(
+    "ai.okou.android.remotedevices.NodeCall",
+    create_host_identity(installation_id: [jbyte]) -> jlong
+);
+fn create_host_identity(
+    env: &mut Env,
+    this: JObject,
+    installation_id: JByteArray,
+) -> Result<jlong> {
+    let bytes = env.convert_byte_array(installation_id)?;
+    launch(env, this, async move {
+        let id = String::from_utf8(bytes)?;
+        let (identity, registration) = HostIdentity::create(&id)?;
+        Ok(Reply {
+            resource: Some(Resource::HostIdentity(Box::new(identity))),
+            bytes: Some(registration),
+        })
+    })
+}
+
+export!(
+    "ai.okou.android.remotedevices.NodeCall",
+    start_host(identity: jlong, config: [jbyte]) -> jlong
+);
+fn start_host(env: &mut Env, this: JObject, identity: jlong, config: JByteArray) -> Result<jlong> {
+    let config = env.convert_byte_array(config)?;
+    launch(env, this, async move {
+        let identity = bridge::take_host_identity(identity)?;
+        let (handle, registration) = HostHandle::start(identity, &config).await?;
+        Ok(Reply {
+            resource: Some(Resource::Host(handle.into())),
+            bytes: Some(registration),
+        })
+    })
+}
+
+export!(
+    "ai.okou.android.remotedevices.NodeCall",
+    host_registration(host: jlong, installation_id: [jbyte]) -> jlong
+);
+fn host_registration(
+    env: &mut Env,
+    this: JObject,
+    host: jlong,
+    installation_id: JByteArray,
+) -> Result<jlong> {
+    let bytes = env.convert_byte_array(installation_id)?;
+    launch(env, this, async move {
+        let id = String::from_utf8(bytes)?;
+        let registration = bridge::host(host)?.registration(id).await?;
+        Ok(Reply {
+            resource: None,
+            bytes: Some(registration),
+        })
+    })
+}
+
+export!(
+    "ai.okou.android.remotedevices.NodeCall",
+    host_configure_relays(host: jlong, config: [jbyte]) -> jlong
+);
+fn host_configure_relays(
+    env: &mut Env,
+    this: JObject,
+    host: jlong,
+    config: JByteArray,
+) -> Result<jlong> {
+    let config = env.convert_byte_array(config)?;
+    launch(env, this, async move {
+        let reply = bridge::host(host)?.configure_relays(&config).await?;
+        Ok(Reply {
+            resource: None,
+            bytes: Some(reply),
+        })
+    })
+}
+
+export!(
+    "ai.okou.android.remotedevices.NodeCall",
+    host_next_event(host: jlong) -> jlong
+);
+fn host_next_event(env: &mut Env, this: JObject, host: jlong) -> Result<jlong> {
+    launch(env, this, async move {
+        let event = bridge::host(host)?.next_event().await;
+        Ok(Reply {
+            resource: None,
+            bytes: event,
+        })
+    })
+}
+
+export!(
+    "ai.okou.android.remotedevices.NodeTransport",
+    reply_host(host: jlong, reply_id: jlong, payload: [jbyte]) -> void
+);
+fn reply_host(
+    env: &mut Env,
+    _: JObject,
+    host: jlong,
+    reply_id: jlong,
+    payload: JByteArray,
+) -> Result<()> {
+    let bytes = if payload.is_null() {
+        None
+    } else {
+        Some(env.convert_byte_array(payload)?)
+    };
+    bridge::reply_host(host, reply_id, bytes.as_deref());
+    Ok(())
 }
 
 const _: NativeMethod = native_method! {

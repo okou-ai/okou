@@ -54,10 +54,20 @@ pub struct NodeState {
 /// A Desktop update may start only after the last connection, detached
 /// terminal and script have finished. Close admission under the same lock
 /// that counts activity so a new connection cannot race updateReady.
-#[derive(Default)]
 pub(super) struct UpdateWindow {
     state: Mutex<UpdateState>,
+    active_count: watch::Sender<usize>,
     pub ready: tokio::sync::Notify,
+}
+
+impl Default for UpdateWindow {
+    fn default() -> Self {
+        Self {
+            state: Mutex::default(),
+            active_count: watch::channel(0).0,
+            ready: tokio::sync::Notify::new(),
+        }
+    }
 }
 
 #[derive(Default)]
@@ -69,12 +79,17 @@ struct UpdateState {
 pub(super) struct Activity(Arc<UpdateWindow>);
 
 impl UpdateWindow {
+    pub fn subscribe(&self) -> watch::Receiver<usize> {
+        self.active_count.subscribe()
+    }
+
     pub fn enter(self: &Arc<Self>) -> Option<Activity> {
         let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
         if state.preparing && state.active == 0 {
             return None;
         }
         state.active += 1;
+        self.active_count.send_replace(state.active);
         Some(Activity(self.clone()))
     }
 
@@ -91,6 +106,7 @@ impl Drop for Activity {
     fn drop(&mut self) {
         let mut state = self.0.state.lock().unwrap_or_else(|e| e.into_inner());
         state.active -= 1;
+        self.0.active_count.send_replace(state.active);
         if state.preparing && state.active == 0 {
             self.0.ready.notify_one();
         }

@@ -84,6 +84,8 @@ import ai.okou.android.instructions.PersonalInstructionsService
 import ai.okou.android.preferences.MemberLocale
 import ai.okou.android.preferences.MemberPreferencesService
 import ai.okou.android.preferences.initialLocale
+import ai.okou.android.remotedevices.AndroidNodeHostController
+import ai.okou.android.remotedevices.AppHostVisibilityTracker
 import ai.okou.android.remotedevices.CanonicalRemoteDeviceDirectoryService
 import ai.okou.android.remotedevices.CloudComputersMemberUsage
 import ai.okou.android.remotedevices.CloudComputersUsage
@@ -168,6 +170,9 @@ interface WorkspaceSession :
     val remoteDeviceDirectory: RemoteDeviceDirectoryService?
         get() = null
 
+    val androidNodeHost: AndroidNodeHostController?
+        get() = null
+
     suspend fun organization(): Organization
 
     /**
@@ -246,6 +251,7 @@ private class WorkspaceSessionCore(
 class CanonicalWorkspaceSession
 private constructor(
     private val core: WorkspaceSessionCore,
+    private val hostVisibility: AppHostVisibilityTracker?,
 ) :
     WorkspaceSession,
     ChatAttachmentService,
@@ -262,6 +268,7 @@ private constructor(
         locale: MemberLocale = initialLocale(Locale.getDefault()),
         timezone: String? = initialTimezone(),
         onUpdateRequired: (RequiredUpdate) -> Unit = {},
+        hostVisibility: AppHostVisibilityTracker? = null,
     ) : this(
         WorkspaceSessionCore.create(
             identity = identity,
@@ -272,6 +279,7 @@ private constructor(
             timezone = timezone,
             onUpdateRequired = onUpdateRequired,
         ),
+        hostVisibility = hostVisibility,
     )
 
     private val identity = core.identity
@@ -362,6 +370,17 @@ private constructor(
             reverify = api::reverify,
             workspaceResources = remoteDeviceWorkspaceResources,
         )
+    override val androidNodeHost: AndroidNodeHostController =
+        AndroidNodeHostController.create(
+            contextProvider = imageContext,
+            transport = transport,
+            apiOrigin = identity.apiOrigin,
+            userId = identity.userId,
+            workspaceId = identity.workspaceId,
+        )
+    private val hostVisibilityRegistration = hostVisibility?.attach {
+        androidNodeHost.requestBackgroundStop()
+    }
 
     private val transfers = SignedTransferClient(allowLoopbackCleartext = BuildConfig.DEBUG)
     override val voiceService: VoiceService = CanonicalVoiceService(api, transfers)
@@ -714,6 +733,8 @@ private constructor(
     }
 
     override fun close() {
+        hostVisibilityRegistration?.close()
+        androidNodeHost.close()
         artifacts.clearUploadedVisuals()
         artifacts.images.close()
         artifacts.pdfs.close()

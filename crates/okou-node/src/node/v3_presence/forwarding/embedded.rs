@@ -105,7 +105,9 @@ async fn event(host: &mut Host) -> HostEvent {
     timeout(WAIT, async {
         loop {
             match host.next_event().await.unwrap() {
-                HostEvent::AddressChanged | HostEvent::AccessChanged => continue,
+                HostEvent::AddressChanged
+                | HostEvent::AccessChanged
+                | HostEvent::ActiveSessions(_) => continue,
                 event => return event,
             }
         }
