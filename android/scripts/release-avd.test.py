@@ -158,6 +158,8 @@ class GmdAvdTest(unittest.TestCase):
         snapshot = release_avd.gmd_snapshot(self.home)
         snapshot.parent.mkdir(parents=True)
         snapshot.write_bytes(b"gmd-snapshot")
+        self.ram = snapshot.with_name("ram.bin")
+        self.ram.write_bytes(b"memory")
         (self.home / f"{release_avd.GMD_AVD_NAME}.ini").write_text("path=fixture\n")
         (self.root / "adbkey").write_bytes(b"host only")
         (self.runner / "gmd-avd-url").write_text("fixture\n")
@@ -188,18 +190,44 @@ shutil.copyfile({str(self.runner / 'remote')!r}, sys.argv[sys.argv.index('-o') +
         self.assertFalse((self.root / "avd.tar.zst").exists())
         return (self.root / "ready").is_file()
 
-    def test_restore_and_refresh_detection(self):
+    def test_warm_boot_updates_metadata_without_requesting_refresh(self):
         self.publish()
         self.assertTrue(self.restore())
         out = self.runner / "github-output"
+        # Quick Boot writes the successful load count back to snapshot.pb.
+        release_avd.gmd_snapshot(self.home).write_bytes(b"updated-metadata")
         self.assertFalse(release_avd.check_gmd_refresh(self.root, out))
         self.assertFalse(out.exists())
         self.assertFalse(list(self.root.rglob("adbkey")))
 
-        # Regenerating snapshot.pb during pixel2Api35Setup triggers refresh on main.
-        release_avd.gmd_snapshot(self.home).write_bytes(b"regenerated")
+    def test_same_size_ram_rewrite_requests_refresh(self):
+        os.utime(self.ram, (100, 100))
+        self.publish()
+        self.assertTrue(self.restore())
+        self.ram.write_bytes(b"newram")
+        out = self.runner / "github-output"
         self.assertTrue(release_avd.check_gmd_refresh(self.root, out))
         self.assertEqual(out.read_text(), "refresh-avd=true\n")
+
+    def test_replaced_ram_with_preserved_timestamp_requests_refresh(self):
+        self.publish()
+        self.assertTrue(self.restore())
+        replacement = self.runner / "replacement"
+        shutil.copy2(self.ram, replacement)
+        replacement.replace(self.ram)
+        self.assertTrue(release_avd.check_gmd_refresh(self.root))
+
+    def test_incomplete_restored_snapshot_requests_refresh(self):
+        self.publish()
+        self.assertTrue(self.restore())
+        for path in (release_avd.gmd_snapshot(self.home), self.ram):
+            with self.subTest(file=path.name):
+                original = path.read_bytes()
+                path.write_bytes(b"")
+                self.assertTrue(release_avd.check_gmd_refresh(self.root))
+                path.unlink()
+                self.assertTrue(release_avd.check_gmd_refresh(self.root))
+                path.write_bytes(original)
 
     def test_renewal_requested_after_seven_days(self):
         self.publish()
@@ -260,6 +288,12 @@ shutil.copyfile({str(self.runner / 'remote')!r}, sys.argv[sys.argv.index('-o') +
 
     def test_pack_gmd_rejects_symlinks(self):
         (self.home / "unexpected").symlink_to(self.root / "adbkey")
+        with self.assertRaises(ValueError):
+            release_avd.pack_gmd(self.root, self.runtime_sdk, versions_toml=self.versions)
+        self.assertFalse(self.receipt.exists())
+
+    def test_producer_rejects_empty_ram(self):
+        self.ram.write_bytes(b"")
         with self.assertRaises(ValueError):
             release_avd.pack_gmd(self.root, self.runtime_sdk, versions_toml=self.versions)
         self.assertFalse(self.receipt.exists())

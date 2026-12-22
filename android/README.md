@@ -765,6 +765,10 @@ reuses the warm Gradle daemon for `:app:pixel2Api35DebugAndroidTest`. A separate
 via `:app:pixel2Api35Setup` (`android-gradle-dependencies/gmd-avd-v1/<sha256>.tar.zst`,
 14-day expiry, 7-day refresh) without installing Okou. Fork and Dependabot PRs, or
 any incompatible/missing snapshot, fall back cleanly to AGP's standard cold setup.
+After verifying the archive digest and extracting the snapshot, CI records the
+inode, size and modification time of `default_boot/ram.bin` on that runner.
+Rewriting or replacing the RAM file during device setup requests a refresh.
+A warm boot can update load counters in `snapshot.pb` without triggering one.
 
 The `build` job runs format, policy and palette checks, `:checks:test`, `:core:api-artifacts:test`,
 `:core:api-banking:test`, `:core:api-browser:test`, `:core:api-common:test`, `:core:api-connectors:test`, `:core:api-mail:test`, `:core:api-push:test`,
