@@ -252,6 +252,21 @@ internal class ComposerMentionMatchingTest {
     }
 
     @Test
+    fun choosingAWorkflowBeforeTheCaretSnapsKeepsTheRefreshedSkill() {
+        val skill =
+            ComposerMentionTarget.WorkspaceSkill(CHAT_PROJECT, "plan", "plan/SKILL.md", "personal")
+        val content = ComposerInlineContent("/plan", listOf(ComposerInlineMention(0, 5, skill)))
+
+        val before = content.insertWorkflow(TextRange(1), "run", null)
+        assertEquals(listOf(textDraftPart("/run "), skill.messagePart()), before.content.parts())
+        assertEquals(TextRange(5), before.selection)
+
+        val after = content.insertWorkflow(TextRange(2, 0), "run", null)
+        assertEquals(listOf(skill.messagePart(), textDraftPart(" /run ")), after.content.parts())
+        assertEquals(TextRange(11), after.selection)
+    }
+
+    @Test
     fun choosingAWorkflowBetweenTwoReferencesAddsItsOwnSpaces() {
         val left = ComposerMentionTarget.Artifact(CHAT_PERSONAL, "Left ")
         val right = ComposerMentionTarget.Artifact(CHAT_PROJECT, " Right")

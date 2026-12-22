@@ -16,7 +16,8 @@ internal fun ComposerInlineContent.insertWorkflow(
     name: String,
     token: WorkflowToken?,
 ): ComposerTextEdit {
-    val range = token?.range ?: TextRange(selection.max)
+    // The options picker can commit before the editor observes a newly bound label.
+    val range = token?.range ?: TextRange(snapMentionSelection(selection, null, mentions).max)
     val separator =
         if (token == null && range.min > 0 && plainWhitespaceAt(range.min - 1) == null) " " else ""
     return insertToken(range, "$separator/$name")

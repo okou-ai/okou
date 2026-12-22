@@ -154,7 +154,9 @@ plain text counts as already inserted. Keep any same-label reference intact.
 Typing the same label as ordinary text does not select a resource. If a
 refresh binds that text to a reference without changing the visible text,
 keep focus in the current editor and snap the caret or selection to the
-reference boundaries. Keep pending keystrokes on the refreshed bindings
+reference boundaries. If the user picks a workflow from `+` during that
+refresh, insert the command at the same boundary, keeping the reference
+intact. Keep pending keystrokes on the refreshed bindings
 when the text is unchanged. If a refresh replaces the text before an edit
 is committed, show the replacement and discard edits to the previous text.
 This also applies inside a quote note and between quotes when the quoted
