@@ -403,6 +403,7 @@ enum Request {
         profile_id: Uuid,
         tab: Option<Uuid>,
         new_tab: bool,
+        title: Option<String>,
     },
 }
 
@@ -434,9 +435,10 @@ pub(super) async fn serve(
             profile_id,
             tab,
             new_tab,
-        } if new_tab == tab.is_none() => (
+            title,
+        } if new_tab == tab.is_none() && (new_tab || title.is_none()) => (
             profile_id,
-            json!({"kind":"bind","tab":tab,"group":group,"run":run}),
+            json!({"kind":"bind","tab":tab,"group":group,"run":run,"title":title.as_deref().map(label)}),
         ),
         _ => return Err(invalid()),
     };
