@@ -1,4 +1,9 @@
 import type { UserMessageDocument } from "@okouai/api-contracts/contracts/chat-threads";
+import {
+  isFeatureEnabled,
+  type FeatureSwitchContext,
+} from "@okouai/core/feature-switch";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { isUserPresentationTemplateId } from "@okouai/core/presentation-template-selection";
 import { findWorkflowTemplateItem } from "@okouai/core/workflow-template-items";
 import { command } from "ccstate";
@@ -17,21 +22,27 @@ import {
   startUntrackedBestEffortCleanup,
 } from "../utils";
 import { projectUserMessage } from "./chat-user-message.service";
+import { loadUserFeatureSwitchContext$ } from "./feature-switches.service";
 
 const L = logger("template-usage");
 
-interface TemplateUsage {
+type TemplateUsage = {
   readonly userId: string;
   readonly orgId: string;
   readonly threadId: string;
   readonly runId: string;
   readonly sourceEventId: string;
-  readonly dispatchPath: "queued-claim" | "active-input";
   readonly templates: readonly LiveGenerationTemplate[];
-}
+} & (
+  | {
+      readonly dispatchPath: "queued-claim";
+      readonly featureSwitchContext: FeatureSwitchContext;
+    }
+  | { readonly dispatchPath: "active-input" }
+);
 
 // The steer acknowledgement arrives in a separate request from prompt rendering.
-// Match its all-or-nothing validation without rendering or reading the DB again.
+// Match its all-or-nothing validation without rendering the templates again.
 export function steeredTemplates(message: UserMessageDocument) {
   if (
     !message.parts.some((part) => {
@@ -101,13 +112,22 @@ function templateProperties(template: LiveGenerationTemplate) {
 
 /** One batch per committed input. Repeated selections have distinct positions. */
 export const captureTemplateUsage$ = command(
-  async (
-    _context,
-    input: TemplateUsage,
-    signal: AbortSignal,
-  ): Promise<void> => {
+  async ({ set }, input: TemplateUsage, signal: AbortSignal): Promise<void> => {
     const key = env("POSTHOG_KEY");
     if (env("ENV") !== "production" || !key) {
+      return;
+    }
+    const features =
+      input.dispatchPath === "queued-claim"
+        ? input.featureSwitchContext
+        : await set(
+            loadUserFeatureSwitchContext$,
+            input.orgId,
+            input.userId,
+            signal,
+          );
+    signal.throwIfAborted();
+    if (!isFeatureEnabled(FeatureSwitchKey.TemplateUsage, features)) {
       return;
     }
     const result = await settleIncludingAbort(() => {

@@ -631,6 +631,7 @@ type ClaimLaunchRecord =
       readonly kind: "prompt";
       readonly context: QueuedPromptLaunchContext;
       readonly templates: readonly LiveGenerationTemplate[];
+      readonly featureSwitchContext: BootstrapFeatureSwitchContext;
     }
   | {
       readonly kind: "automation";
@@ -1132,6 +1133,7 @@ export function createThreadClaimRunObjects(
         launchRecord: {
           kind: "prompt",
           templates: templates.selections,
+          featureSwitchContext: features,
           context: {
             userId: head.userId,
             orgId: args.orgId,
@@ -2351,6 +2353,7 @@ export function createThreadClaimRunObjects(
                 runId: result.admittedLaunch.run.id,
                 sourceEventId: context.head.id,
                 dispatchPath: "queued-claim",
+                featureSwitchContext: record.featureSwitchContext,
                 templates: record.templates,
               },
               signal,
