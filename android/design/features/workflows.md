@@ -44,6 +44,9 @@ Expose scope filtering (`All`, `Only me`, `Workspace shared`) in the trailing
   Show the current audience and workspace role as one editable choice
   (`Only me`, workspace viewers or workspace editors). Confirm with Save.
   Keep the dialog open and disable changes while a new workspace role loads.
+  Load the role when the catalog or a content save first confirms sharing.
+  Apply confirmed access changes to the open detail, cached detail and
+  directory together, preserving unrelated changes such as a new title.
   Keep an unsaved choice across refreshes until it matches the confirmed role.
   Explain that members lose access when sharing ends. Editors can change
   content. Viewers can read it and use the workflow. Only offer member

@@ -737,7 +737,7 @@ class WorkflowModel(
             return
         }
         for (scope in activeScopes) when (scope) {
-            WorkflowReadScope.Detail -> selected?.let(::loadDetail)
+            WorkflowReadScope.Detail -> selected?.let { loadDetail(it) }
             WorkflowReadScope.Catalog -> loadCatalog()
             WorkflowReadScope.Rules -> loadDirectoryRules()
             WorkflowReadScope.Connections -> loadConnections()
@@ -902,7 +902,10 @@ class WorkflowModel(
                 }
         val summaries = rows.associateBy(WorkflowCatalogItem::id)
         val current = mutable.value
-        ruleStore.updateCatalog(summaries, updates.keys)
+        ruleStore.updateCatalog(
+            summaries,
+            updates.filterValues { it?.includesMetadata == true }.keys,
+        )
         val previouslyKnown = details.keys.toMutableSet()
         selected?.takeUnless { it == current.deletedId }?.let(previouslyKnown::add)
         val removed = previouslyKnown.filter { it !in summaries && updates[it] == null }
@@ -937,6 +940,11 @@ class WorkflowModel(
                 issue = current.issue.takeUnless { lostSelected },
             ),
         )
+        if (
+            current.detail?.visibility != detail?.visibility ||
+                current.detail?.canManage != detail?.canManage
+        )
+            loadMissingAccess()
     }
 
     private fun publishDirectoryRules(
@@ -975,14 +983,54 @@ class WorkflowModel(
             )
     }
 
-    private fun loadDetail(id: String) {
+    // A newer catalog or content response can reveal sharing without returning the role.
+    private fun loadMissingAccess() {
+        val state = mutable.value
+        val detail = state.detail ?: return
+        if (
+            visible &&
+                foreground &&
+                detail.visibility == WorkflowDetailVisibility.PUBLIC &&
+                state.access == null &&
+                WorkflowReadScope.Detail !in readsAfterWrite
+        )
+            loadDetail(detail.id, accessOnly = true)
+    }
+
+    private fun loadDetail(id: String, accessOnly: Boolean = false) {
         // The route may still be visible while a confirmed deletion is waiting to pop.
         if (mutable.value.deletedId == id) return
         if (detailLoad?.isActive == true) {
-            if (selected == id) detailPendingRefresh = true
+            // A full refresh also reads the role. A role read alone cannot replace a full refresh.
+            if (!accessOnly && selected == id) detailPendingRefresh = true
             return
         }
         detailPendingRefresh = false
+        val job =
+            viewModelScope.launch(start = CoroutineStart.LAZY) {
+                val owner = currentCoroutineContext()[Job]
+                val readStart = WorkflowReadStart(id, markContentReadStart(readClock))
+                mutable.value = mutable.value.copy(detailReadStart = readStart)
+                try {
+                    if (accessOnly) loadAccess(id) else readDetail(id)
+                    while (isActive && authorized() && selected == id && detailPendingRefresh) {
+                        readDetail(id)
+                    }
+                } finally {
+                    if (detailLoad === owner) {
+                        detailLoad = null
+                        detailPendingRefresh = false
+                    }
+                    if (mutable.value.detailReadStart === readStart) {
+                        mutable.value = mutable.value.copy(detailReadStart = null)
+                    }
+                }
+            }
+        detailLoad = job
+        job.start()
+    }
+
+    private suspend fun readDetail(id: String) {
         val state = mutable.value
         val failure = state.detailFailure.whileReading(state.detail != null)
         if (
@@ -1000,67 +1048,47 @@ class WorkflowModel(
                         },
                 )
         }
-        val job =
-            viewModelScope.launch(start = CoroutineStart.LAZY) {
-                val owner = currentCoroutineContext()[Job]
-                val readStart = WorkflowReadStart(id, markContentReadStart(readClock))
-                mutable.value = mutable.value.copy(detailReadStart = readStart)
-                try {
-                    do {
-                        detailPendingRefresh = false
-                        retryReads({ if (!detailPendingRefresh) publishDetailFailure(it) }) {
-                            detailPendingRefresh = false
-                            val sequence = ++readSequence
-                            val response = read {
-                                operations.workflow(id).also {
-                                    if (it.id != id) throw ApiFailure.IncompatibleResponse()
-                                }
-                            }
-                            if (!authorized() || selected != id) {
-                                detailPendingRefresh = false
-                                return@retryReads null
-                            }
-                            val detail = response.getOrNull()
-                            val error = response.exceptionOrNull()
-                            when {
-                                error?.isAccessDeniedFailure() == true ||
-                                    (error as? ApiFailure.Http)?.status == 404 ||
-                                    detail?.official != null -> {
-                                    detailPendingRefresh = false
-                                    recordDetailUpdate(id, null, sequence)
-                                    publishUnavailableWorkflow(id)
-                                    null
-                                }
-                                error?.isWorkspaceSessionFailure() == true -> {
-                                    detailPendingRefresh = false
-                                    error
-                                }
-                                detail != null -> {
-                                    publishDetail(detail, sequence)
-                                    if (detail.visibility == WorkflowDetailVisibility.PUBLIC)
-                                        loadAccess(id, sequence)
-                                    null
-                                }
-                                else -> error
-                            }
-                        }
-                    } while (isActive && authorized() && selected == id && detailPendingRefresh)
-                } finally {
-                    if (detailLoad === owner) {
-                        detailLoad = null
-                        detailPendingRefresh = false
-                    }
-                    if (mutable.value.detailReadStart === readStart) {
-                        mutable.value = mutable.value.copy(detailReadStart = null)
-                    }
+        retryReads({ if (!detailPendingRefresh) publishDetailFailure(it) }) {
+            detailPendingRefresh = false
+            val sequence = ++readSequence
+            val response = read {
+                operations.workflow(id).also {
+                    if (it.id != id) throw ApiFailure.IncompatibleResponse()
                 }
             }
-        detailLoad = job
-        job.start()
+            if (!authorized() || selected != id) {
+                detailPendingRefresh = false
+                return@retryReads null
+            }
+            val detail = response.getOrNull()
+            val error = response.exceptionOrNull()
+            when {
+                error?.isAccessDeniedFailure() == true ||
+                    (error as? ApiFailure.Http)?.status == 404 ||
+                    detail?.official != null -> {
+                    detailPendingRefresh = false
+                    recordDetailUpdate(id, null, sequence)
+                    publishUnavailableWorkflow(id)
+                    null
+                }
+                error?.isWorkspaceSessionFailure() == true -> {
+                    detailPendingRefresh = false
+                    error
+                }
+                detail != null -> {
+                    publishDetail(detail, sequence)
+                    if (mutable.value.detail?.visibility == WorkflowDetailVisibility.PUBLIC)
+                        loadAccess(id)
+                    null
+                }
+                else -> error
+            }
+        }
     }
 
-    private suspend fun loadAccess(id: String, sequence: Long) {
-        retryReads(::publishDetailFailure) {
+    private suspend fun loadAccess(id: String) {
+        retryReads({ if (!detailPendingRefresh) publishDetailFailure(it) }) {
+            val sequence = ++readSequence
             val result = read { operations.workflowAccess(id) }
             if (!authorized() || selected != id || mutable.value.detail?.id != id)
                 return@retryReads null
@@ -1068,26 +1096,58 @@ class WorkflowModel(
             when {
                 failure?.isAccessDeniedFailure() == true ||
                     (failure as? ApiFailure.Http)?.status == 404 -> {
+                    detailPendingRefresh = false
                     recordDetailUpdate(id, null, sequence)
                     publishUnavailableWorkflow(id)
                 }
+                failure?.isWorkspaceSessionFailure() == true -> {
+                    detailPendingRefresh = false
+                    return@retryReads failure
+                }
                 failure != null -> return@retryReads failure
                 else -> {
-                    val current = mutable.value
-                    val detail = current.detail ?: return@retryReads null
+                    val detail = mutable.value.detail ?: return@retryReads null
                     val access = result.getOrThrow()
                     if (
                         access.visibility == WorkflowAccessVisibility.PRIVATE && !access.canManage
                     ) {
+                        detailPendingRefresh = false
+                        recordDetailUpdate(id, null, sequence)
                         publishUnavailableWorkflow(id)
-                    } else
-                        publishRules(
-                            current.copy(detail = detail.withAccess(access), access = access),
-                        )
+                    } else if (
+                        !catalogRead.isNewerThan(sequence) ||
+                            detail.visibility == WorkflowDetailVisibility.PUBLIC
+                    ) {
+                        publishAccess(detail, access, sequence)
+                    }
                 }
             }
             null
         }
+    }
+
+    private fun publishAccess(detail: WorkflowDetail, access: WorkflowAccess, sequence: Long) {
+        val id = detail.id
+        val current = mutable.value
+        val updated = detail.withAccess(access)
+        // An access receipt confirms only sharing. Preserve unrelated fields from a
+        // pending catalog, and don't refresh the age of cached files or rules.
+        val pending = catalogRead.pending
+        val includesMetadata = pending?.updates?.get(id)?.includesMetadata == true
+        val update = WorkflowDirectoryUpdate(updated, includesMetadata)
+        pending?.record(id, update, sequence)
+        val catalog =
+            if (updated == detail) current.catalog
+            else {
+                details.updateValues { key, cached ->
+                    if (key == id) cached.withAccess(access) else cached
+                }
+                current.catalog?.map { if (it.id == id) update.applyTo(it) else it }
+            }
+        publishRules(
+            if (selected == id) current.copy(detail = updated, access = access, catalog = catalog)
+            else current.copy(catalog = catalog),
+        )
     }
 
     private fun publishUnavailableWorkflow(id: String, deleted: Boolean = false) {
@@ -1281,9 +1341,7 @@ class WorkflowModel(
             val access = operations.updateWorkflowAccess(id, request)
             currentCoroutineContext().ensureActive()
             if (!authorized()) return@mutate
-            val updated = before.withAccess(access)
-            publishDetail(updated)
-            if (selected == id) mutable.value = mutable.value.copy(access = access)
+            publishAccess(before, access, ++readSequence)
             onCatalogChanged()
             readsAfterWrite.add(WorkflowReadScope.Catalog)
         }
@@ -1325,6 +1383,7 @@ class WorkflowModel(
         // Paths and sizes cannot identify a version. Only a complete read supplies the text.
         if (selected == id && !confirmed.files.isNullOrEmpty() && confirmed.completeFiles() == null)
             readsAfterWrite.add(WorkflowReadScope.Detail)
+        else if (selected == id) loadMissingAccess()
     }
 
     private fun saveRule(editor: WorkflowEdit.Rule) {
@@ -1681,7 +1740,10 @@ private class WorkflowRangeAttempt(val sequence: Long) {
 
 private const val WORKFLOW_DETAIL_CACHE_CAPACITY = 8
 
-private class WorkflowDirectoryUpdate(detail: WorkflowDetail) {
+private class WorkflowDirectoryUpdate(
+    detail: WorkflowDetail,
+    val includesMetadata: Boolean = true,
+) {
     private val name = detail.name
     private val displayName = detail.displayName
     private val description = detail.description
@@ -1695,14 +1757,16 @@ private class WorkflowDirectoryUpdate(detail: WorkflowDetail) {
         }
 
     fun applyTo(row: WorkflowCatalogItem): WorkflowCatalogItem =
-        row.copy(
-            name = name,
-            displayName = displayName,
-            description = description,
-            canManage = canManage,
-            visibility = visibility,
-            shadowedBy = shadowedBy,
-        )
+        if (!includesMetadata) row.copy(canManage = canManage, visibility = visibility)
+        else
+            row.copy(
+                name = name,
+                displayName = displayName,
+                description = description,
+                canManage = canManage,
+                visibility = visibility,
+                shadowedBy = shadowedBy,
+            )
 }
 
 private fun WorkflowDetail.chatOwner() = ChatWorkflow(id, name, displayName, description)

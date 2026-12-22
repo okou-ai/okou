@@ -12,6 +12,8 @@ import ai.okou.android.api.generated.workflows.WorkflowAccessOrganizationRole
 import ai.okou.android.api.generated.workflows.WorkflowAccessVisibility
 import ai.okou.android.api.generated.workflows.WorkflowDetailFileContentsItem
 import ai.okou.android.api.generated.workflows.WorkflowDetailFilesItem
+import ai.okou.android.api.generated.workflows.WorkflowDetailVisibility
+import ai.okou.android.api.generated.workflows.WorkflowSummaryVisibility
 import ai.okou.android.feature.workflows.R
 import java.nio.charset.CharacterCodingException
 import java.time.Instant
@@ -73,11 +75,85 @@ internal class WorkflowManagementTest : WorkflowModelTestFixture() {
         assertNull(ui.detailFailure)
     }
 
+    @Test
+    fun privateDetailUsesTheRoleOfANewerSharedCatalog() = workflowTest {
+        val detail = service.holdDetail()
+        val catalog = service.holdCatalog()
+        openWorkflow()
+        val shared = service.summary.copy(visibility = WorkflowSummaryVisibility.PUBLIC)
+        completeAndRun(catalog, listOf(shared))
+        completeAndRun(detail, service.detail)
+        assertEquals(WorkflowDetailVisibility.PUBLIC, ui.detail?.visibility)
+        assertEquals(WorkflowAccessOrganizationRole.VIEWER, ui.access?.organizationRole)
+        assertEquals(1, service.detailReads)
+    }
+
+    @Test
+    fun lateSharedCatalogReadsOnlyTheMissingRole() = workflowTest {
+        val catalog = service.holdCatalog()
+        openWorkflow()
+        assertEquals(WorkflowDetailVisibility.PRIVATE, ui.detail?.visibility)
+        assertNull(ui.access)
+        val shared = service.summary.copy(visibility = WorkflowSummaryVisibility.PUBLIC)
+        completeAndRun(catalog, listOf(shared))
+        assertEquals(WorkflowDetailVisibility.PUBLIC, ui.detail?.visibility)
+        assertEquals(WorkflowAccessOrganizationRole.VIEWER, ui.access?.organizationRole)
+        assertEquals(1, service.detailReads)
+    }
+
+    @Test
+    fun contentSaveThatConfirmsSharingLoadsOnlyTheRole() = workflowTest {
+        openWorkflow()
+        service.updateInstructions = { _, _ ->
+            service.detail.copy(
+                displayName = "Saved",
+                visibility = WorkflowDetailVisibility.PUBLIC,
+                files = emptyList(),
+            )
+        }
+        val edit = editableInstructions()
+        editAndSave(edit.copy(value = edit.value.copy(title = "Saved")))
+        assertEquals("Saved", ui.detail?.displayName)
+        assertEquals(WorkflowAccessOrganizationRole.VIEWER, ui.access?.organizationRole)
+        assertEquals(1, service.detailReads)
+    }
+
+    @Test
+    fun privateAccessUpdatesTheCacheWithoutOverwritingALaterTitle() = workflowTest {
+        val detail = service.holdDetail()
+        val catalog = service.holdCatalog()
+        service.access = {
+            WorkflowAccess(
+                WorkflowAccessVisibility.PRIVATE,
+                WorkflowAccessOrganizationRole.VIEWER,
+                true,
+                true,
+            )
+        }
+        openWorkflow()
+        completeAndRun(detail, service.detail.copy(visibility = WorkflowDetailVisibility.PUBLIC))
+        val shared =
+            service.summary.copy(
+                displayName = "Renamed",
+                visibility = WorkflowSummaryVisibility.PUBLIC,
+            )
+        completeAndRun(catalog, listOf(shared))
+        assertEquals("Renamed", ui.detail?.displayName)
+        assertEquals(WorkflowDetailVisibility.PRIVATE, ui.detail?.visibility)
+        assertEquals(WorkflowVisibility.Private, ui.catalog?.single()?.visibility)
+
+        val _ = service.holdCatalog()
+        selectAndRun(null)
+        val _ = service.holdDetail()
+        selectAndRun()
+        assertEquals(WorkflowDetailVisibility.PRIVATE, ui.detail?.visibility)
+        assertEquals("Renamed", ui.detail?.displayName)
+    }
+
     private fun WorkflowTestScope.openSharedEditor() {
         service.detail =
             service.detail.copy(
-                visibility =
-                    ai.okou.android.api.generated.workflows.WorkflowDetailVisibility.PUBLIC,
+                visibility = WorkflowDetailVisibility.PUBLIC,
                 canManage = false,
             )
         service.catalogRead = {
@@ -85,8 +161,7 @@ internal class WorkflowManagementTest : WorkflowModelTestFixture() {
                 service.summary.copy(
                     displayName = service.detail.displayName,
                     description = service.detail.description,
-                    visibility =
-                        ai.okou.android.api.generated.workflows.WorkflowSummaryVisibility.PUBLIC,
+                    visibility = WorkflowSummaryVisibility.PUBLIC,
                     canManage = false,
                 ),
             )
