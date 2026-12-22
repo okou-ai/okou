@@ -58,6 +58,13 @@ utilities.
 | `run-semgrep.sh`                             | Run with `sh` from the checked-out root; `semgrep`, Git and required `EVENT_NAME`. PR mode needs HEAD's first parent; queue mode requires `MERGE_GROUP_BASE_SHA`.                                                                                      | Announces mode on stdout, writes `semgrep-results.json` and `semgrep-results.sarif` in the current directory, then propagates Semgrep's status via `exec`. Unsupported events exit 2; missing inputs/Git failures fail.                                                 |
 | `semgrep-results.py`                         | `check <diff\|full> <baseline.json> <results.json>` or `filter <diff\|full> <baseline.json> <input.sarif> <output.sarif>`. Paths are caller-supplied; no root assumption.                                                                              | Check summaries on stdout, 1 for new findings/regression, 0 when policy passes. Filter writes its output file and stdout summary. Invalid arguments or unreadable/malformed inputs fail; diff mode admits no baseline allowance.                                        |
 
+In both modes, `semgrep-results.py filter` skips results with an accepted
+suppression. Semgrep marks `# nosemgrep` as `inSource` without a `status`, which
+also counts as accepted. Rejected and pending suppressions leave findings
+eligible for upload. The summary counts suppressed results separately from
+reviewed Android findings. Only remaining findings count toward the per-rule
+baseline in `full` mode.
+
 Examples from the repository root:
 
 ```bash
