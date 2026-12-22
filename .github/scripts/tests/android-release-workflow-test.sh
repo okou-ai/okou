@@ -1174,6 +1174,108 @@ fi
     ], local
     assert '--no-daemon' not in local, local
 
+    # Verify check.sh runs Python checks in parallel with deterministic ordered stdout/stderr,
+    # fails closed before Gradle on any check error, and cleans up its temporary log directory.
+    check_tmp = work / 'check-tmp'
+    check_tmp.mkdir()
+    sync_dir = work / 'check-sync'
+    sync_dir.mkdir()
+    invoked_dir = work / 'check-invoked'
+    invoked_dir.mkdir()
+    gradle_marker = work / 'gradle-ran'
+    gradlew.write_text(f'#!/usr/bin/env bash\n: > "{gradle_marker}"\nprintf "%s\\n" "$@"\n')
+    gradlew.chmod(0o755)
+    python.write_text(f'''#!/usr/bin/env bash
+set -euo pipefail
+sync_dir="{sync_dir}"
+invoked_dir="{invoked_dir}"
+key=$(printf '%s' "$*" | tr '/ .' '___')
+printf '%s\\n' "$*" > "$invoked_dir/$key"
+if [[ "${{CHECK_TEST_MODE:-}}" == parallel ]]; then
+    if [[ "$1" == scripts/gradle.test.py ]]; then
+        : > "$sync_dir/first.started"
+        for _ in $(seq 1 250); do
+            [[ -f "$sync_dir/last.started" ]] && break
+            sleep 0.02
+        done
+        [[ -f "$sync_dir/last.started" ]] || {{ echo "last check did not run concurrently" >&2; exit 91; }}
+        # Finish after the last check to prove output replays in registration order, not completion order.
+        sleep 0.05
+        echo "first-out"
+        echo "first-err" >&2
+    elif [[ "$1" == ../.github/scripts/checks/android_launcher.py ]]; then
+        : > "$sync_dir/last.started"
+        for _ in $(seq 1 250); do
+            [[ -f "$sync_dir/first.started" ]] && break
+            sleep 0.02
+        done
+        [[ -f "$sync_dir/first.started" ]] || {{ echo "first check did not run concurrently" >&2; exit 92; }}
+        echo "last-out"
+        echo "last-err" >&2
+    fi
+elif [[ "${{CHECK_TEST_MODE:-}}" == failure ]]; then
+    if [[ "$1" == scripts/release-signing.test.py ]]; then
+        echo "signing-out"
+        echo "signing-err" >&2
+        exit 13
+    elif [[ "$1" == scripts/capture.test.py ]]; then
+        echo "capture-out"
+        echo "capture-err" >&2
+    fi
+fi
+''')
+    python.chmod(0o755)
+
+    parallel_env = ci_env | {'TMPDIR': str(check_tmp), 'CHECK_TEST_MODE': 'parallel'}
+    parallel_res = subprocess.run(['bash', 'scripts/check.sh', '--ci-build', '--no-daemon'],
+                                  cwd=work, env=parallel_env, text=True, capture_output=True)
+    assert parallel_res.returncode == 0, parallel_res.stderr
+    assert parallel_res.stdout.splitlines()[:2] == ['first-out', 'last-out'], parallel_res.stdout
+    assert parallel_res.stderr.splitlines() == ['first-err', 'last-err'], parallel_res.stderr
+    assert gradle_marker.exists()
+    assert list(check_tmp.iterdir()) == [], list(check_tmp.iterdir())
+    invoked = {p.read_text().strip() for p in invoked_dir.iterdir()}
+    assert invoked == {
+        'scripts/gradle.test.py',
+        'scripts/release-signing.test.py',
+        'scripts/release-diagnostics.test.py',
+        'scripts/retrace-release.test.py',
+        'scripts/version-code.test.py',
+        'scripts/check-auth-manifest.test.py',
+        'scripts/capture.test.py',
+        'scripts/check-saved-state.test.py',
+        'scripts/check-compose-effects.test.py',
+        'scripts/check-module-layers.test.py',
+        'scripts/check-jvm-test-counts.test.py',
+        'scripts/generate-open-source-licenses.test.py',
+        'scripts/check-saved-state.py',
+        'scripts/check-compose-effects.py',
+        'scripts/check-module-layers.py',
+        '../.github/scripts/checks/android_launcher.py ..',
+    }, invoked
+
+    gradle_marker.unlink()
+    failure_env = ci_env | {'TMPDIR': str(check_tmp), 'CHECK_TEST_MODE': 'failure'}
+    failure_res = subprocess.run(['bash', 'scripts/check.sh', '--ci-build', '--no-daemon'],
+                                 cwd=work, env=failure_env, text=True, capture_output=True)
+    assert failure_res.returncode == 13, (failure_res.returncode, failure_res.stderr)
+    assert not gradle_marker.exists(), 'gradlew must not run when a Python check fails'
+    assert failure_res.stdout.splitlines() == ['signing-out', 'capture-out'], failure_res.stdout
+    assert failure_res.stderr.splitlines() == [
+        'signing-err',
+        'Check failed (exit 13): python3 scripts/release-signing.test.py',
+        'capture-err',
+    ], failure_res.stderr
+    assert list(check_tmp.iterdir()) == [], list(check_tmp.iterdir())
+
+    for p in invoked_dir.iterdir():
+        p.unlink()
+    lint_res = subprocess.run(['bash', 'scripts/check.sh', '--ci-lint', '--no-daemon'],
+                              cwd=work, env=parallel_env, text=True, capture_output=True)
+    assert lint_res.returncode == 0, lint_res.stderr
+    assert list(invoked_dir.iterdir()) == [], 'ci-lint must not run Python checks'
+    assert list(check_tmp.iterdir()) == [], list(check_tmp.iterdir())
+
 with tempfile.TemporaryDirectory() as temp:
     work = Path(temp)
     gh = work / 'gh'

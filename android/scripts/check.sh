@@ -16,22 +16,90 @@ if [[ ${1:-} == --ci-lint ]]; then
   exec bash scripts/gradle.sh :app:lintDebug "${module_lint[@]}" "$@"
 fi
 
-python3 scripts/gradle.test.py
-python3 scripts/release-signing.test.py
-python3 scripts/release-diagnostics.test.py
-python3 scripts/retrace-release.test.py
-python3 scripts/version-code.test.py
-python3 scripts/check-auth-manifest.test.py
-python3 scripts/capture.test.py
-python3 scripts/check-saved-state.test.py
-python3 scripts/check-compose-effects.test.py
-python3 scripts/check-module-layers.test.py
-python3 scripts/check-jvm-test-counts.test.py
-python3 scripts/generate-open-source-licenses.test.py
-python3 scripts/check-saved-state.py
-python3 scripts/check-compose-effects.py
-python3 scripts/check-module-layers.py
-python3 ../.github/scripts/checks/android_launcher.py ..
+check_logs=""
+checks_running=false
+check_pids=()
+check_names=()
+check_out=()
+check_err=()
+
+cleanup_check_logs() {
+  if [[ -n "$check_logs" ]]; then
+    rm -rf "$check_logs"
+    check_logs=""
+  fi
+}
+
+stop_python_checks() {
+  if [[ "$checks_running" != true ]] || (( ${#check_pids[@]} == 0 )); then
+    return 0
+  fi
+  local pid
+  for pid in "${check_pids[@]}"; do
+    kill "$pid" 2>/dev/null || true
+  done
+  for pid in "${check_pids[@]}"; do
+    wait "$pid" 2>/dev/null || true
+  done
+  checks_running=false
+}
+
+start_python_check() {
+  local idx=${#check_pids[@]}
+  local out="$check_logs/$idx.out"
+  local err="$check_logs/$idx.err"
+  check_names+=("$*")
+  check_out+=("$out")
+  check_err+=("$err")
+  python3 "$@" </dev/null >"$out" 2>"$err" &
+  check_pids+=("$!")
+}
+
+trap 'stop_python_checks; cleanup_check_logs' EXIT
+trap 'stop_python_checks; cleanup_check_logs; exit 130' INT
+trap 'stop_python_checks; cleanup_check_logs; exit 143' TERM
+
+check_logs=$(mktemp -d)
+checks_running=true
+
+start_python_check scripts/gradle.test.py
+start_python_check scripts/release-signing.test.py
+start_python_check scripts/release-diagnostics.test.py
+start_python_check scripts/retrace-release.test.py
+start_python_check scripts/version-code.test.py
+start_python_check scripts/check-auth-manifest.test.py
+start_python_check scripts/capture.test.py
+start_python_check scripts/check-saved-state.test.py
+start_python_check scripts/check-compose-effects.test.py
+start_python_check scripts/check-module-layers.test.py
+start_python_check scripts/check-jvm-test-counts.test.py
+start_python_check scripts/generate-open-source-licenses.test.py
+start_python_check scripts/check-saved-state.py
+start_python_check scripts/check-compose-effects.py
+start_python_check scripts/check-module-layers.py
+start_python_check ../.github/scripts/checks/android_launcher.py ..
+
+check_status=0
+for i in "${!check_pids[@]}"; do
+  rc=0
+  wait "${check_pids[$i]}" || rc=$?
+  cat "${check_out[$i]}"
+  cat "${check_err[$i]}" >&2
+  if (( rc != 0 )); then
+    printf 'Check failed (exit %d): python3 %s\n' "$rc" "${check_names[$i]}" >&2
+    if (( check_status == 0 )); then
+      check_status=$rc
+    fi
+  fi
+done
+
+checks_running=false
+cleanup_check_logs
+trap - EXIT INT TERM
+
+if (( check_status != 0 )); then
+  exit "$check_status"
+fi
 
 checks=(
   spotlessCheck :checks:test :core:api:test :core:api-artifacts:test :core:api-banking:test
