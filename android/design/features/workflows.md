@@ -10,6 +10,20 @@ and [ten-minute catalog memory cache](../shared/state-and-feedback.md#catalog-me
 Expose scope filtering (`All`, `Only me`, `Workspace shared`) in the trailing
 `filter_list` [secondary-filter menu](../shared/components.md#search-bars-and-filters).
 
+Search, detail and chat share one command list per authorized workspace.
+Search loads the full catalog. Chat reuses that request and can show cached
+commands while it waits. If search closes before the result arrives, chat
+can fetch just the command fields it needs. Only command fields and confirmed
+recent IDs are cached on disk.
+
+A command refresh updates known names, titles and purposes by ID, including
+chat automation headings. It cannot change permissions, remove a shared row
+or its personal rules, or extend their cache lifetimes. A newer command read
+wins over an older detail for command fields even if the detail finishes last.
+The detail can still supply instructions. Keep edited fields intact and refresh
+untouched fields. Remove inaccessible data on confirmed access loss and ignore
+earlier responses for that data.
+
 - **Grouping:** In `All` scope (blank or searching), split matching workflows
   into two segmented groups—`Only me` above `Workspace shared`—omitting empty
   groups. Show purpose, visibility, and trigger per row (single-trigger icons:
@@ -35,7 +49,10 @@ Expose scope filtering (`All`, `Only me`, `Workspace shared`) in the trailing
 - **`Use in chat`:** Pinned filled bottom `Button` inserting an editable
   command into the new-chat draft (never auto-sending; surviving rotation while
   in flight, cancelling if leaving the workflow, restoring the prior tab on
-  return).
+  return). Use the current command for this ID and recheck both on tap.
+  A direct link can use a confirmed, unshadowed detail until the first list
+  is available. If the command disappears or another ID takes it over, disable
+  the button and explain why. Keep the accessible detail and unsaved edits.
 
 ## Workflow editor
 

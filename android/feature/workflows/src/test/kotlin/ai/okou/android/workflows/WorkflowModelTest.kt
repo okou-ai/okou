@@ -163,6 +163,9 @@ internal abstract class WorkflowModelTestFixture {
         val ui
             get() = model.state.value
 
+        val commands
+            get() = model.repository.state.value.snapshot?.workflows
+
         val workflowId
             get() = service.summary.id
 
@@ -408,11 +411,30 @@ internal abstract class WorkflowModelTestFixture {
                 updateInstructions = { _, _ -> deferred.await() }
             }
 
-        override suspend fun composerWorkflows() = error("unused")
+        var commandRead: suspend () -> List<ComposerWorkflow> = { error("Unexpected command read") }
 
-        override suspend fun recentComposerWorkflows() = error("unused")
+        var commandReads = 0
+            private set
 
-        override suspend fun recordComposerWorkflowUse(ids: List<String>) = error("unused")
+        var recentReads = 0
+            private set
+
+        override suspend fun composerWorkflows(): List<ComposerWorkflow> {
+            commandReads++
+            return commandRead()
+        }
+
+        override suspend fun recentComposerWorkflows(): List<String> {
+            recentReads++
+            return listOf(summary.id)
+        }
+
+        val usageWrites = mutableListOf<List<String>>()
+
+        override suspend fun recordComposerWorkflowUse(ids: List<String>): List<String> {
+            usageWrites.add(ids)
+            return ids
+        }
 
         override suspend fun workflows(): List<WorkflowSummary> {
             catalogReads++
@@ -472,8 +494,17 @@ internal abstract class WorkflowModelTestFixture {
             updateInstructions?.let {
                 return it(id, request)
             }
+            fun CanonicalOptional<String?>.applyTo(previous: String?) =
+                when (this) {
+                    CanonicalOptional.Absent -> previous
+                    is CanonicalOptional.Present -> value
+                }
             detail =
-                detail.copy(instruction = (request.instruction as CanonicalOptional.Present).value)
+                detail.copy(
+                    displayName = request.displayName.applyTo(detail.displayName),
+                    description = request.description.applyTo(detail.description),
+                    instruction = request.instruction.applyTo(detail.instruction),
+                )
             return detail
         }
 
@@ -505,7 +536,7 @@ private fun <T> gated(gate: CompletableDeferred<Unit>, value: () -> T): suspend 
     value()
 }
 
-private fun WorkflowEdit.Instructions.withInstruction(text: String) =
+internal fun WorkflowEdit.Instructions.withInstruction(text: String) =
     copy(value = value.copy(instruction = text))
 
 internal class WorkflowRuleStateTest : WorkflowModelTestFixture() {
@@ -746,12 +777,12 @@ internal class WorkflowRuleStateTest : WorkflowModelTestFixture() {
 
     @Test
     fun aPendingDirectoryKeepsNewerRulesBeyondTheDetailCacheCapacity() = workflowTest {
-        val workflows = List(9) { service.summary.copy(id = "workflow-$it") }
+        val workflows = List(9) { service.summary.copy(id = "workflow-$it", name = "workflow-$it") }
         val directory = service.holdRules()
         service.catalogRead = { workflows }
         service.detailRead = { id ->
             val rule = service.weeklyRule().copy(id = "rule-$id")
-            service.detail.copy(id = id, automations = listOf(rule))
+            service.detail.copy(id = id, name = id, automations = listOf(rule))
         }
         showDirectory()
         for (workflow in workflows) selectAndRun(workflow.id)
@@ -1423,7 +1454,9 @@ internal class WorkflowModelTest : WorkflowModelTestFixture() {
     fun switchingBackShowsCachedDetailAndReadsTheLatestWhileItIsVisible() = workflowTest {
         val first = service.detail
         val second = first.copy(id = "b2222222-2222-4222-8222-222222222222", name = "other")
-        service.catalogRead = { listOf(service.summary, service.summary.copy(id = second.id)) }
+        service.catalogRead = {
+            listOf(service.summary, service.summary.copy(id = second.id, name = second.name))
+        }
         service.detailRead = { if (it == first.id) first else second }
         openWorkflow(first.id)
         selectAndRun(second.id)
@@ -1817,14 +1850,16 @@ internal class WorkflowWriteModelTest : WorkflowModelTestFixture() {
         val draft = instructionDraft()
         assertSame(session, ui.editing)
         assertEquals(selection, session.purpose.selection)
-        assertEquals(edited.value, draft.value)
+        assertEquals(edited.value.copy(instruction = "Updated instruction"), draft.value)
         assertEquals("Updated instruction", draft.original.instruction)
         assertTrue(draft.canSave)
         saveAndRun(draft)
         val sent = service.workflowUpdates.single()
         assertEquals(CanonicalOptional.Absent, sent.displayName)
         assertEquals(CanonicalOptional.Present("My purpose"), sent.description)
-        assertEquals(CanonicalOptional.Present(""), sent.instruction)
+        assertEquals(CanonicalOptional.Absent, sent.instruction)
+        assertEquals("Updated instruction", ui.detail?.instruction)
+        assertEquals("My purpose", ui.detail?.description)
         assertNull(ui.editor)
     }
 
@@ -1846,7 +1881,7 @@ internal class WorkflowWriteModelTest : WorkflowModelTestFixture() {
 
         val draft = instructionDraft()
         assertEquals(confirmedTitle, draft.original.title)
-        assertEquals(service.summary.name, editing.title.text.toString())
+        assertEquals(confirmedTitle, editing.title.text.toString())
         saveAndRun(draft)
 
         val sent = service.workflowUpdates.single()
@@ -2559,7 +2594,7 @@ internal class WorkflowToggleModelTest : WorkflowModelTestFixture() {
         assertEquals(listOf(chatRule.copy(workflow = null)), model.chatAutomations.value.rules)
 
         val store = WorkflowRuleStore(8, monotonicTimeSource { currentTime })
-        store.replaceChat("cached-chat", listOf(chatRule), null)
+        store.replaceChat("cached-chat", listOf(chatRule), WorkflowRuleOwners())
         store.replaceDirectory(
             listOf(
                 service.automationItem(openRule, openSummary),
@@ -2567,7 +2602,7 @@ internal class WorkflowToggleModelTest : WorkflowModelTestFixture() {
                 service.automationItem(directoryOnlyRule, directoryOnlySummary),
                 service.automationItem(chatRule.copy(workflow = null), chatSummary),
             ),
-            null,
+            WorkflowRuleOwners(),
             emptySet(),
         )
         store.prune(directoryLoaded = false) { id ->

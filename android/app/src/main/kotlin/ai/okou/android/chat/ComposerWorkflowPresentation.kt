@@ -1,17 +1,19 @@
 package ai.okou.android.chat
 
+import ai.okou.android.workflows.WorkflowDirectoryState
+
 /** Owned by one catalog/query; only a visible candidate surface commits its presentation. */
 internal class WorkflowSuggestionPresentation {
-    private var retained: ComposerWorkflowState? = null
+    private var retained: WorkflowDirectoryState? = null
 
     fun display(
-        current: ComposerWorkflowState,
+        current: WorkflowDirectoryState,
         hasPendingInput: Boolean = false,
-    ): ComposerWorkflowState {
+    ): WorkflowDirectoryState {
         val previous = retained
         return when {
             current.snapshot == null -> current
-            previous != null && previous.accessGeneration == current.accessGeneration ->
+            previous != null && current.canRetain(previous) ->
                 current.copy(snapshot = previous.snapshot)
             hasPendingInput -> current.copy(snapshot = null)
             else -> current
@@ -19,7 +21,7 @@ internal class WorkflowSuggestionPresentation {
     }
 
     // The native consumer calls this after composition with its actual surface visibility.
-    fun commit(displayed: ComposerWorkflowState, visible: Boolean) {
+    fun commit(displayed: WorkflowDirectoryState, visible: Boolean) {
         retained = displayed.takeIf { visible && it.snapshot != null }
     }
 }

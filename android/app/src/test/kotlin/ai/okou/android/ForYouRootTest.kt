@@ -110,6 +110,7 @@ class ForYouRootApplication : TestOkouApplication() {
         }
         chatService = feed.composer.service
         composerService = feed.composer.service
+        workflows = feed.composer.service.workflowService
         proactivePreferencesService = feed.composer.service.proactivePreferences
         forYouService =
             object : ForYouService by feed.service {

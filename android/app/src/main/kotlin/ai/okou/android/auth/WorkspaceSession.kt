@@ -95,7 +95,6 @@ import ai.okou.android.settings.CanonicalWorkspaceSettingsService
 import ai.okou.android.settings.ProactivePreferencesService
 import ai.okou.android.settings.WorkspaceMemberProfile
 import ai.okou.android.settings.WorkspaceSettingsService
-import ai.okou.android.workflows.ComposerWorkflowService
 import ai.okou.android.workflows.WorkflowService
 import ai.okou.android.workflows.workflowDisplayTitle
 import java.io.Closeable
@@ -298,9 +297,6 @@ private constructor(
     }
 
     override val responseFeedback: ResponseFeedbackService = CanonicalResponseFeedbackService(api)
-
-    override val composerWorkflowService: ComposerWorkflowService
-        get() = workflowService.composer
 
     override val proactivePreferences: ProactivePreferencesService
         get() = settingsService.proactivePreferences

@@ -17,7 +17,6 @@ import ai.okou.android.artifacts.rememberArtifactPreviewActions
 import ai.okou.android.artifacts.resourceHistory
 import ai.okou.android.chat.ChatListUiState
 import ai.okou.android.chat.ChatModelSubtitle
-import ai.okou.android.chat.ComposerWorkflowCatalog
 import ai.okou.android.chat.ComposerWorkflowPickerContent
 import ai.okou.android.chat.ConversationFind
 import ai.okou.android.chat.ConversationFindVisit
@@ -52,6 +51,7 @@ import ai.okou.android.state.rememberChatSearchHost
 import ai.okou.android.workflows.ComposerWorkflow
 import ai.okou.android.workflows.ComposerWorkflowService
 import ai.okou.android.workflows.WorkflowDirectorySkeleton
+import ai.okou.android.workflows.WorkflowRepository
 import android.os.Looper
 import android.view.inputmethod.InputConnection
 import androidx.activity.ComponentActivity
@@ -437,7 +437,7 @@ internal class WorkspaceChromeAndSkeletonTest : ComposeRuleFixture {
         val ime = TestImeController()
         try {
             val catalog =
-                ComposerWorkflowCatalog(
+                WorkflowRepository(
                     service =
                         object : ComposerWorkflowService {
                             override suspend fun composerWorkflows(): List<ComposerWorkflow> =

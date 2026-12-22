@@ -100,6 +100,7 @@
     <string name="workflow_scope_filter">ワークフローの範囲で絞り込む</string>
     <string name="workflow_select">ワークフローを選ぶと詳細が表示されます</string>
     <string name="workflow_shadowed">このコマンドは非公開のワークフローで使われています。</string>
+    <string name="workflow_command_unavailable">このコマンドは利用できません</string>
     <string name="workflow_shared">ワークスペースで共有</string>
     <string name="workflow_shared_manageable">ワークスペースで共有 · 管理可</string>
     <string name="workflow_shared_usable">ワークスペースで共有 · 使用可</string>
