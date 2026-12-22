@@ -64,6 +64,10 @@ function sessionHosts() {
   );
 }
 
+function deviceHost() {
+  return setupApp({ context, routes: nodeTunnelRoutes })(deviceNodeContract);
+}
+
 function runtimeBody(
   options: {
     readonly installationId?: string;
@@ -151,7 +155,7 @@ async function registerDesktopHost(
   const installationId = options.installationId ?? randomUUID();
   const sessionId = signInDesktop(admin);
   const registered = await accept(
-    sessionHosts().register({
+    deviceHost().register({
       headers: sessionHeaders,
       body: runtimeBody({
         installationId,
@@ -190,7 +194,7 @@ describe("Native Computer Use session authentication", () => {
     setAuthToken(admin, undefined);
 
     const missingSession = await accept(
-      sessionHosts().register({
+      deviceHost().register({
         headers: sessionHeaders,
         body: runtimeBody(),
       }),
@@ -204,7 +208,7 @@ describe("Native Computer Use session authentication", () => {
     });
 
     const inactiveSession = await accept(
-      sessionHosts().register({
+      deviceHost().register({
         headers: sessionHeaders,
         body: runtimeBody(),
       }),
@@ -220,7 +224,7 @@ describe("Native Computer Use session authentication", () => {
     signInDesktop(admin);
 
     const rejected = await accept(
-      sessionHosts().register({
+      deviceHost().register({
         headers: sessionHeaders,
         body: runtimeBody({ appVersion: previousDesktopVersion }),
       }),
@@ -233,7 +237,7 @@ describe("Native Computer Use session authentication", () => {
     });
 
     const accepted = await accept(
-      sessionHosts().register({
+      deviceHost().register({
         headers: sessionHeaders,
         body: runtimeBody({ appVersion: supportedDesktopVersion }),
       }),
@@ -255,10 +259,10 @@ describe("Native Computer Use session authentication", () => {
 
     setAuthToken(admin, setup.sessionId);
     const state = await accept(
-      sessionHosts().state({
+      deviceHost().state({
         headers: sessionHeaders,
-        params: { hostId: setup.hostId },
         body: {
+          hostId: setup.hostId,
           ...runtimeBody({
             installationId: setup.installationId,
             appVersion: previousDesktopVersion,
@@ -272,10 +276,12 @@ describe("Native Computer Use session authentication", () => {
 
     setAuthToken(admin, setup.sessionId);
     const stopped = await accept(
-      sessionHosts().stop({
+      deviceHost().unregister({
         headers: sessionHeaders,
-        params: { hostId: setup.hostId },
-        body: { connectionGeneration: setup.connectionGeneration },
+        body: {
+          hostId: setup.hostId,
+          connectionGeneration: setup.connectionGeneration,
+        },
       }),
       [200],
     );
@@ -291,8 +297,8 @@ describe("Native Computer Use session authentication", () => {
 
     const state = {
       headers: sessionHeaders,
-      params: { hostId: host.hostId },
       body: {
+        hostId: host.hostId,
         ...runtimeBody({
           installationId: host.installationId,
           appVersion: previousDesktopVersion,
@@ -301,7 +307,7 @@ describe("Native Computer Use session authentication", () => {
       },
     };
     const stale = await accept(
-      sessionHosts().state({
+      deviceHost().state({
         ...state,
         body: {
           ...state.body,
@@ -312,14 +318,14 @@ describe("Native Computer Use session authentication", () => {
     );
     expect(stale.body.error.code).toBe("HOST_CONNECTION_INVALID");
 
-    const rejected = await accept(sessionHosts().state(state), [426]);
+    const rejected = await accept(deviceHost().state(state), [426]);
     expect(rejected.body).toMatchObject({
       error: { code: "DESKTOP_UPDATE_REQUIRED" },
       minimumSupportedVersion: supportedDesktopVersion,
     });
 
     const updated = await accept(
-      sessionHosts().state({
+      deviceHost().state({
         ...state,
         body: { ...state.body, appVersion: supportedDesktopVersion },
       }),
@@ -337,7 +343,7 @@ describe("Native Computer Use session authentication", () => {
     const ownerSessionId = signInDesktop(admin);
 
     const gen1 = await accept(
-      sessionHosts().register({
+      deviceHost().register({
         headers: sessionHeaders,
         body: runtimeBody({ installationId }),
       }),
@@ -376,7 +382,7 @@ describe("Native Computer Use session authentication", () => {
 
     signInDesktop(admin, ownerSessionId);
     const gen2 = await accept(
-      sessionHosts().register({
+      deviceHost().register({
         headers: sessionHeaders,
         body: runtimeBody({ installationId }),
       }),
@@ -390,19 +396,18 @@ describe("Native Computer Use session authentication", () => {
     });
 
     await accept(
-      sessionHosts().stop({
+      deviceHost().unregister({
         headers: sessionHeaders,
-        params: { hostId: gen1.body.hostId },
-        body: { connectionGeneration: 1 },
+        body: { hostId: gen1.body.hostId, connectionGeneration: 1 },
       }),
       [409],
     );
 
     await accept(
-      sessionHosts().state({
+      deviceHost().state({
         headers: sessionHeaders,
-        params: { hostId: gen1.body.hostId },
         body: {
+          hostId: gen1.body.hostId,
           ...runtimeBody({ installationId }),
           connectionGeneration: 2,
         },
@@ -422,10 +427,10 @@ describe("Native Computer Use session authentication", () => {
     mockNow(start + 29_999);
     setAuthToken(admin, setup.sessionId);
     await accept(
-      sessionHosts().state({
+      deviceHost().state({
         headers: sessionHeaders,
-        params: { hostId: setup.hostId },
         body: {
+          hostId: setup.hostId,
           ...runtimeBody({ installationId: setup.installationId }),
           connectionGeneration: setup.connectionGeneration,
         },
@@ -436,10 +441,10 @@ describe("Native Computer Use session authentication", () => {
     mockNow(start + 30_000);
     setAuthToken(admin, setup.sessionId);
     await accept(
-      sessionHosts().state({
+      deviceHost().state({
         headers: sessionHeaders,
-        params: { hostId: setup.hostId },
         body: {
+          hostId: setup.hostId,
           ...runtimeBody({ installationId: setup.installationId }),
           connectionGeneration: setup.connectionGeneration,
         },
@@ -462,10 +467,10 @@ describe("Native Computer Use session authentication", () => {
     mockNow(start + 29_999);
     setAuthToken(admin, setup.sessionId);
     await accept(
-      sessionHosts().state({
+      deviceHost().state({
         headers: sessionHeaders,
-        params: { hostId: setup.hostId },
         body: {
+          hostId: setup.hostId,
           ...runtimeBody({ installationId: setup.installationId }),
           connectionGeneration: setup.connectionGeneration,
         },
@@ -499,10 +504,10 @@ describe("Native Computer Use session authentication", () => {
     mockNow(start + 29_999);
     setAuthToken(admin, setup.sessionId);
     await accept(
-      sessionHosts().state({
+      deviceHost().state({
         headers: sessionHeaders,
-        params: { hostId: setup.hostId },
         body: {
+          hostId: setup.hostId,
           ...runtimeBody({ installationId: setup.installationId }),
           connectionGeneration: setup.connectionGeneration,
         },
@@ -574,7 +579,7 @@ describe("Native Computer Use session authentication", () => {
 
     signInDesktop(admin, setup.sessionId);
     const reconnected = await accept(
-      sessionHosts().register({
+      deviceHost().register({
         headers: sessionHeaders,
         body: runtimeBody({ installationId: setup.installationId }),
       }),
@@ -612,7 +617,7 @@ describe("Native Computer Use session authentication", () => {
     const desktopSessionId = `sess_${randomUUID()}`;
     signInDesktop(owner, desktopSessionId);
     const registered = await accept(
-      sessionHosts().register({
+      deviceHost().register({
         headers: sessionHeaders,
         body: runtimeBody({ installationId: randomUUID() }),
       }),
@@ -758,52 +763,9 @@ describe("Native Computer Use session authentication", () => {
     };
   }
 
-  it("uses one host generation across v3 and installed Desktop routes", async () => {
-    const desktop = createBddApi(context).user();
-    signInDesktop(desktop);
-    const v3 = setupApp({ context, routes: nodeTunnelRoutes })(
-      deviceNodeContract,
-    );
-    const headers = sessionHeaders;
-    const body = runtimeBody();
-    const first = await accept(v3.register({ headers, body }), [200]);
-    const { hostId, connectionGeneration } = first.body;
-    expect(first.body.rendezvous).toBeFalsy();
-    await accept(
-      sessionHosts().state({
-        headers,
-        params: { hostId },
-        body: { ...body, connectionGeneration },
-      }),
-      [200],
-    );
-    const next = await accept(
-      sessionHosts().register({ headers, body }),
-      [200],
-    );
-    expect(next.body.hostId).toBe(hostId);
-    await accept(
-      v3.unregister({ headers, body: { hostId, connectionGeneration } }),
-      [409],
-    );
-    await accept(
-      v3.state({
-        headers,
-        body: {
-          ...body,
-          hostId,
-          connectionGeneration: next.body.connectionGeneration,
-        },
-      }),
-      [200],
-    );
-  });
-
   it("binds v3 presence, state and withdrawal to the enrolled Node", async () => {
     const { owner, oauthHeaders } = standaloneOwner();
-    const v3 = setupApp({ context, routes: nodeTunnelRoutes })(
-      deviceNodeContract,
-    );
+    const v3 = deviceHost();
     const body = runtimeBody({ appVersion: supportedNodeVersion });
     const enrolled = await accept(
       sessionHosts().enroll({ headers: oauthHeaders, body }),
@@ -870,11 +832,14 @@ describe("Native Computer Use session authentication", () => {
     const headers = sessionHeaders;
     await accept(host.enroll({ headers: oauthHeaders, body }), [403]);
     await accept(
-      host.register({ headers, body: { ...body, appVersion: "bad" } }),
+      deviceHost().register({ headers, body: { ...body, appVersion: "bad" } }),
       [403],
     );
     const old = await accept(
-      host.register({ headers, body: { ...body, appVersion: "0.190.9" } }),
+      deviceHost().register({
+        headers,
+        body: { ...body, appVersion: "0.190.9" },
+      }),
       [426],
     );
     expect(old.body).toMatchObject({
@@ -887,12 +852,15 @@ describe("Native Computer Use session authentication", () => {
       [...body.supportedCapabilities, "node.team.v1"],
     ]) {
       await accept(
-        host.register({ headers, body: { ...body, supportedCapabilities } }),
+        deviceHost().register({
+          headers,
+          body: { ...body, supportedCapabilities },
+        }),
         [403],
       );
     }
     await accept(
-      host.register({
+      deviceHost().register({
         headers,
         body: {
           ...body,
@@ -906,7 +874,7 @@ describe("Native Computer Use session authentication", () => {
       makeIrohTransport(randomUUID()).transport,
     ]) {
       const invalid = await accept(
-        host.register({ headers, body: { ...body, irohTransport } }),
+        deviceHost().register({ headers, body: { ...body, irohTransport } }),
         [403],
       );
       expect(invalid.body.error.code).toBe("INVALID_IROH_TRANSPORT");
@@ -919,7 +887,7 @@ describe("Native Computer Use session authentication", () => {
       [200],
     );
     await accept(
-      host.register({
+      deviceHost().register({
         headers: { authorization: "Bearer " + node.body.hostCredential },
         body,
       }),
@@ -927,14 +895,12 @@ describe("Native Computer Use session authentication", () => {
     );
   });
 
-  it("preserves phone identity and quota across installed and v3 routes until unlink", async () => {
+  it("preserves phone identity and quota across reconnects until unlink", async () => {
     setupOkouRelayEnv();
     const { owner, oauthHeaders } = standaloneOwner();
     signInAndroid(owner);
     const host = sessionHosts();
-    const v3 = setupApp({ context, routes: nodeTunnelRoutes })(
-      deviceNodeContract,
-    );
+    const v3 = deviceHost();
     const api = createComputerUseBddApi(context);
     const devices = setupApp({ context, routes: remoteDevicesRoutes })(
       remoteDevicesContract,
@@ -942,11 +908,11 @@ describe("Native Computer Use session authentication", () => {
     const headers = sessionHeaders;
     const body = androidBody();
     const desktop = runtimeBody({ installationId: body.installationId });
-    const first = await accept(host.register({ headers, body }), [200]);
+    const first = await accept(v3.register({ headers, body }), [200]);
     const { hostId } = first.body;
     const params = { hostId };
     for (const result of [
-      await accept(host.register({ headers, body: desktop }), [403]),
+      await accept(v3.register({ headers, body: desktop }), [403]),
       await accept(
         host.enroll({ headers: oauthHeaders, body: desktop }),
         [403],
@@ -955,7 +921,7 @@ describe("Native Computer Use session authentication", () => {
       expect(result.body.error.code).toBe("INVALID_HOST_PROFILE");
     }
     const full = await accept(
-      host.register({ headers, body: runtimeBody() }),
+      v3.register({ headers, body: runtimeBody() }),
       [403],
     );
     expect(full.body.error.code).toBe("COMPUTER_LIMIT_REACHED");
@@ -968,10 +934,10 @@ describe("Native Computer Use session authentication", () => {
       connectionGeneration: second.body.connectionGeneration,
     };
     await accept(
-      host.state({
+      v3.state({
         headers,
-        params,
         body: {
+          hostId,
           ...body,
           connectionGeneration: first.body.connectionGeneration,
         },
@@ -979,38 +945,31 @@ describe("Native Computer Use session authentication", () => {
       [409],
     );
     await accept(
-      host.state({ headers, params, body: { ...desktop, ...generation } }),
+      v3.state({ headers, body: { hostId, ...desktop, ...generation } }),
       [403],
     );
     await accept(
-      host.state({
+      v3.state({
         headers,
-        params,
-        body: { ...androidBody(), ...generation },
+        body: { hostId, ...androidBody(), ...generation },
       }),
       [403],
     );
     await accept(
-      host.state({
+      v3.state({
         headers,
-        params,
-        body: { ...body, ...generation, irohTransport: null },
+        body: { hostId, ...body, ...generation, irohTransport: null },
       }),
       [403],
     );
     await accept(
-      host.state({ headers, params, body: { ...body, ...generation } }),
+      v3.state({ headers, body: { hostId, ...body, ...generation } }),
       [200],
     );
     expect((await readListedHost(api, owner, hostId)).status).toBe("online");
     androidClientCompatibility.minimumSupportedVersion = "0.192.0";
     expect((await readListedHost(api, owner, hostId)).status).toBe("offline");
     signInDesktop(owner);
-    const old = await accept(
-      host.state({ headers, params, body: { ...body, ...generation } }),
-      [426],
-    );
-    expect(old.body.error.code).toBe("ANDROID_UPDATE_REQUIRED");
     const v3State = { ...body, hostId, ...generation };
     const oldV3 = await accept(v3.state({ headers, body: v3State }), [426]);
     expect(oldV3.body.error.code).toBe("ANDROID_UPDATE_REQUIRED");
@@ -1035,17 +994,16 @@ describe("Native Computer Use session authentication", () => {
       mac: randomUUID(),
     });
     await accept(
-      host.realtimeToken({ headers, params, body: generation }),
-      [200],
-    );
-    await accept(
       v3.realtimeToken({ headers, body: { hostId, ...generation } }),
       [200],
     );
-    await accept(host.stop({ headers, params, body: generation }), [200]);
+    await accept(
+      v3.unregister({ headers, body: { hostId, ...generation } }),
+      [200],
+    );
     await accept(host.v3Access({ headers, params, body: generation }), [409]);
     const stopped = await accept(
-      host.register({ headers, body: runtimeBody() }),
+      v3.register({ headers, body: runtimeBody() }),
       [403],
     );
     expect(stopped.body.error.code).toBe("COMPUTER_LIMIT_REACHED");
@@ -1053,9 +1011,9 @@ describe("Native Computer Use session authentication", () => {
       devices.delete({ headers, params: { deviceId: hostId } }),
       [204],
     );
-    await accept(host.register({ headers, body: desktop }), [200]);
+    await accept(v3.register({ headers, body: desktop }), [200]);
     const rejected = await accept(
-      host.register({ headers, body: { ...body, appVersion: "0.192.0" } }),
+      v3.register({ headers, body: { ...body, appVersion: "0.192.0" } }),
       [403],
     );
     expect(rejected.body.error.code).toBe("INVALID_HOST_PROFILE");
@@ -1067,7 +1025,7 @@ describe("Native Computer Use session authentication", () => {
     const headers = sessionHeaders;
     const host = sessionHosts();
     const phone = await accept(
-      host.register({ headers, body: androidBody() }),
+      deviceHost().register({ headers, body: androidBody() }),
       [200],
     );
     const { hostId: connectionId } = phone.body;
@@ -1113,15 +1071,14 @@ describe("Native Computer Use session authentication", () => {
     };
     signInAndroid(owner);
     const headers = sessionHeaders;
-    const host = sessionHosts();
     const desktop = await accept(
-      host.register({ headers, body: runtimeBody() }),
+      deviceHost().register({ headers, body: runtimeBody() }),
       [200],
     );
     const phone = androidBody();
     const {
       body: { hostId: connectionId },
-    } = await accept(host.register({ headers, body: phone }), [200]);
+    } = await accept(deviceHost().register({ headers, body: phone }), [200]);
     const devices = setupApp({ context, routes: remoteDevicesRoutes })(
       remoteDevicesContract,
     );
@@ -1232,7 +1189,7 @@ describe("Native Computer Use session authentication", () => {
       [200],
     );
     const register = await accept(
-      sessionHosts().register({
+      deviceHost().register({
         headers: { authorization: "Bearer " + enrolled.body.hostCredential },
         body: {
           ...host,
@@ -1930,7 +1887,7 @@ describe("Native Computer Use session authentication", () => {
     const owner = createBddApi(context).user({ orgRole: "org:admin" });
     signInDesktop(owner);
     const registered = await accept(
-      sessionHosts().register({
+      deviceHost().register({
         headers: sessionHeaders,
         body: runtimeBody({
           supportedCapabilities: [
@@ -2126,7 +2083,7 @@ describe("Native Computer Use session authentication", () => {
     const owner = createBddApi(context).user({ orgRole: "org:admin" });
     signInDesktop(owner);
     const registered = await accept(
-      sessionHosts().register({ headers: sessionHeaders, body: runtimeBody() }),
+      deviceHost().register({ headers: sessionHeaders, body: runtimeBody() }),
       [200],
     );
     const deviceId = registered.body.hostId;
@@ -2745,7 +2702,7 @@ describe("Native Computer Use session authentication", () => {
 
     // OAuth tokens are rejected directly on /register (must exchange via /enroll for a per-host credential).
     await accept(
-      sessionHosts().register({
+      deviceHost().register({
         headers: oauthHeaders,
         body: registerBodyA,
       }),
@@ -2795,7 +2752,7 @@ describe("Native Computer Use session authentication", () => {
 
     // Host A registers with its own per-host credential.
     const registeredA = await accept(
-      sessionHosts().register({
+      deviceHost().register({
         headers: hostAHeaders,
         body: registerBodyA,
       }),
@@ -2811,7 +2768,7 @@ describe("Native Computer Use session authentication", () => {
       hostName: "Linux Dev Box B",
     };
     const registeredB = await accept(
-      sessionHosts().register({
+      deviceHost().register({
         headers: hostBHeaders,
         body: registerBodyB,
       }),
@@ -2821,18 +2778,22 @@ describe("Native Computer Use session authentication", () => {
 
     // Host A's credential MUST NOT operate on Host B's routes (403).
     await accept(
-      sessionHosts().realtimeToken({
+      deviceHost().realtimeToken({
         headers: hostAHeaders,
-        params: { hostId: registeredB.body.hostId },
-        body: { connectionGeneration: registeredB.body.connectionGeneration },
+        body: {
+          hostId: registeredB.body.hostId,
+          connectionGeneration: registeredB.body.connectionGeneration,
+        },
       }),
       [403],
     );
     await accept(
-      sessionHosts().stop({
+      deviceHost().unregister({
         headers: hostAHeaders,
-        params: { hostId: registeredB.body.hostId },
-        body: { connectionGeneration: registeredB.body.connectionGeneration },
+        body: {
+          hostId: registeredB.body.hostId,
+          connectionGeneration: registeredB.body.connectionGeneration,
+        },
       }),
       [403],
     );
@@ -2858,20 +2819,24 @@ describe("Native Computer Use session authentication", () => {
       mac: "host-token-mac",
     });
     const rt = await accept(
-      sessionHosts().realtimeToken({
+      deviceHost().realtimeToken({
         headers: hostAHeaders,
-        params: { hostId: registeredA.body.hostId },
-        body: { connectionGeneration: registeredA.body.connectionGeneration },
+        body: {
+          hostId: registeredA.body.hostId,
+          connectionGeneration: registeredA.body.connectionGeneration,
+        },
       }),
       [200],
     );
     expect(rt.body.clientId).toBe(owner.userId);
 
     const stopped = await accept(
-      sessionHosts().stop({
+      deviceHost().unregister({
         headers: hostAHeaders,
-        params: { hostId: registeredA.body.hostId },
-        body: { connectionGeneration: registeredA.body.connectionGeneration },
+        body: {
+          hostId: registeredA.body.hostId,
+          connectionGeneration: registeredA.body.connectionGeneration,
+        },
       }),
       [200],
     );
@@ -2879,7 +2844,7 @@ describe("Native Computer Use session authentication", () => {
 
     // A stopped (non-revoked) node host can reconnect with its per-host credential.
     const reconnectedA = await accept(
-      sessionHosts().register({
+      deviceHost().register({
         headers: hostAHeaders,
         body: registerBodyA,
       }),
@@ -2905,7 +2870,7 @@ describe("Native Computer Use session authentication", () => {
     ).toBeGreaterThanOrEqual(1);
 
     await accept(
-      sessionHosts().register({
+      deviceHost().register({
         headers: hostAHeaders,
         body: registerBodyA,
       }),
@@ -2965,7 +2930,7 @@ describe("Native Computer Use session authentication", () => {
     // An in-place Node upgrade keeps the same device and its approval.
     nodeCompatibility.minimumSupportedVersion = shippedNodeMinimumVersion;
     const upgraded = await accept(
-      sessionHosts().register({
+      deviceHost().register({
         headers: hostBHeaders,
         body: {
           ...registerBodyB,
@@ -3040,7 +3005,7 @@ describe("Native Computer Use session authentication", () => {
       }),
     ).toBeGreaterThanOrEqual(1);
     await accept(
-      sessionHosts().register({
+      deviceHost().register({
         headers: hostBHeaders,
         body: registerBodyB,
       }),
@@ -3075,7 +3040,7 @@ describe("Native Computer Use session authentication", () => {
     setProviderAuthority(owner, sessionId);
 
     const registered = await accept(
-      sessionHosts().register({
+      deviceHost().register({
         headers: sessionHeaders,
         body: runtimeBody(),
       }),
@@ -3266,7 +3231,7 @@ describe("Native Computer Use session authentication", () => {
 
     signInDesktop(owner);
     const rejectedDesktop = await accept(
-      sessionHosts().register({
+      deviceHost().register({
         headers: sessionHeaders,
         body: runtimeBody({ appVersion: previousDesktopVersion }),
       }),
@@ -3298,7 +3263,7 @@ describe("Native Computer Use session authentication", () => {
       authorization: `Bearer ${enrolledNode.body.hostCredential}`,
     };
     const registeredNode = await accept(
-      sessionHosts().register({
+      deviceHost().register({
         headers: nodeHeaders,
         body: {
           ...nodeHost,
@@ -3315,8 +3280,8 @@ describe("Native Computer Use session authentication", () => {
 
     const nodeState = {
       headers: nodeHeaders,
-      params: { hostId: registeredNode.body.hostId },
       body: {
+        hostId: registeredNode.body.hostId,
         ...nodeHost,
         connectionGeneration: registeredNode.body.connectionGeneration,
         supportedCapabilities: [
@@ -3326,7 +3291,7 @@ describe("Native Computer Use session authentication", () => {
         ],
       },
     };
-    await accept(sessionHosts().state(nodeState), [200]);
+    await accept(deviceHost().state(nodeState), [200]);
 
     context.mocks.ably.createTokenRequest.mockResolvedValue({
       keyName: "test.key",
@@ -3340,10 +3305,9 @@ describe("Native Computer Use session authentication", () => {
       mac: "host-token-mac",
     });
     const renewPresence = (connectionGeneration: number) => {
-      return sessionHosts().realtimeToken({
+      return deviceHost().realtimeToken({
         headers: nodeHeaders,
-        params: nodeState.params,
-        body: { connectionGeneration },
+        body: { hostId: registeredNode.body.hostId, connectionGeneration },
       });
     };
     const updateTarget = {
@@ -3363,7 +3327,7 @@ describe("Native Computer Use session authentication", () => {
     await accept(renewPresence(generation), [200]);
     expect(countPublishedTo(context.mocks, updateTarget)).toBe(1);
 
-    const rejectedState = await accept(sessionHosts().state(nodeState), [426]);
+    const rejectedState = await accept(deviceHost().state(nodeState), [426]);
     expect(rejectedState.body.minimumSupportedVersion).toBe(
       supportedNodeVersion,
     );
@@ -3376,7 +3340,7 @@ describe("Native Computer Use session authentication", () => {
       supportedNodeVersion,
     );
     const rejectedNode = await accept(
-      sessionHosts().register({
+      deviceHost().register({
         headers: nodeHeaders,
         body: {
           ...nodeHost,
@@ -3396,7 +3360,7 @@ describe("Native Computer Use session authentication", () => {
 
     signInDesktop(owner);
     await accept(
-      sessionHosts().register({
+      deviceHost().register({
         headers: sessionHeaders,
         body: runtimeBody({ appVersion: previousDesktopVersion }),
       }),

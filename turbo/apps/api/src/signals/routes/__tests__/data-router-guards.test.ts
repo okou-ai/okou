@@ -318,7 +318,7 @@ test(
         nodes.connectV3({
           headers: bearer(okouToken),
           query: { service: "sandbox" },
-          body: { threadId: ordinaryThread, target: "tcp://127.0.0.1:38657" },
+          body: { threadId: ordinaryThread, target: "svc:network" },
         }),
         [403],
       ),

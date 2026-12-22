@@ -138,14 +138,12 @@ function validWelcomeServices(
   services: unknown[],
 ): services is string[] {
   if (services.length === 0) return kind === "android";
+  if (services.length !== 1) return false;
   const [service] = services;
-  return (
-    services.length === 1 &&
-    typeof service === "string" &&
-    (kind === "sandbox" ||
-      service === "svc:control" ||
-      service === "svc:network")
-  );
+  if (service === "svc:network") return true;
+  return kind === "sandbox"
+    ? service === "svc:agent" || service === "svc:agent:context"
+    : service === "svc:control";
 }
 
 function parseWelcome(

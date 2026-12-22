@@ -21,10 +21,9 @@ use tokio::{io::AsyncWriteExt, sync::watch};
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
-// Older APIs and exact-target clients require an epoch until their rollout
-// and rollback windows close (#58366). Never expose the local port list.
+// Fence Agent and Context grants without exposing the local port list.
 fn presence_data() -> Value {
-    json!({"epoch": Uuid::new_v4().simple().to_string(), "tcpScope": true})
+    json!({"epoch": Uuid::new_v4().simple().to_string()})
 }
 
 pub(in crate::node) struct Local {

@@ -365,7 +365,6 @@ describe("desktop bindings", () => {
     );
 
     const routes = renderSwiftRoutes(swiftRouteBindings);
-    expect(routes).toContain("public static func computerUseHostState(");
     expect(routes).toContain("public static let nodeV3State = ApiRoute(");
     expect(routes).toContain('path: "/api/desktop/compatibility"');
     expect(routes).toContain("public static func desktopProductDmgDownload(");

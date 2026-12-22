@@ -151,7 +151,6 @@ async fn tcp_grants_follow_live_ports_and_each_stream_stays_with_its_publisher()
 
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let port = listener.local_addr().unwrap().port();
-    let target = format!("tcp://127.0.0.1:{port}");
     let tcp = Registration {
         ports: vec![port],
         agent_port: None,
@@ -200,9 +199,7 @@ async fn tcp_grants_follow_live_ports_and_each_stream_stays_with_its_publisher()
         ("eid", json!(IrohIdentity::ephemeral().endpoint_id_hex())),
         ("exp", json!(now_unix() + 600)),
         ("scope", json!(["svc:exec"])),
-        ("scope", json!(["tcp://127.0.0.1:0"])),
-        ("scope", json!(["svc:agent", &target])),
-        ("scope", json!(["tcp://127.0.0.1:65535"])),
+        ("scope", json!(["svc:agent", "svc:network"])),
         ("operations", json!(["exec"])),
         ("operations", json!(["tcp", "tcp"])),
         ("epoch", json!(Uuid::new_v4())),
@@ -238,7 +235,7 @@ async fn tcp_grants_follow_live_ports_and_each_stream_stays_with_its_publisher()
     assert_eq!(&frame, b"context");
 
     assert_eq!(a.welcome().services, ["svc:network"]);
-    assert!(a.open_target(&open(&target)).await.is_err());
+    assert!(a.open_target(&open("svc:network")).await.is_err());
     for address in [
         format!("localhost:{port}"),
         format!("127.0.0.2:{port}"),
@@ -259,7 +256,6 @@ async fn tcp_grants_follow_live_ports_and_each_stream_stays_with_its_publisher()
     assert_eq!(socket.read_u8().await.unwrap(), b'a');
     let other = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let other_port = other.local_addr().unwrap().port();
-    let other_target = format!("tcp://127.0.0.1:{other_port}");
     assert!(a.open_target(&tcp_open(other_port)).await.is_err());
     let _other_owner = publish(&Registration {
         ports: vec![other_port],
@@ -267,19 +263,7 @@ async fn tcp_grants_follow_live_ports_and_each_stream_stays_with_its_publisher()
         context: false,
     })
     .unwrap();
-    let exact_ticket = signed(&pair, &claims(&target));
-    let legacy = dial(&exact_ticket).await.unwrap();
-    assert_eq!(
-        legacy.welcome().services.as_slice(),
-        std::slice::from_ref(&target)
-    );
-    assert!(legacy.open_target(&tcp_open(other_port)).await.is_err());
-    let mut exact = legacy.open_target(&open(&target)).await.unwrap();
-    let (mut old_socket, _) = listener.accept().await.unwrap();
-    exact.write_all(b"l").await.unwrap();
-    assert_eq!(old_socket.read_u8().await.unwrap(), b'l');
-    assert!(legacy.open_target(&open(&other_target)).await.is_err());
-    assert!(c.open_target(&open(&other_target)).await.is_err());
+    assert!(c.open_target(&tcp_open(other_port)).await.is_err());
     assert!(a.reauth(&custom).await.is_err());
     let mut wrong_run = claims("svc:network");
     wrong_run["runId"] = json!(Uuid::new_v4());
@@ -288,7 +272,6 @@ async fn tcp_grants_follow_live_ports_and_each_stream_stays_with_its_publisher()
     let (mut other_socket, _) = other.accept().await.unwrap();
     drop(publisher);
     timeout(Duration::from_secs(3), async {
-        legacy.connection().closed().await;
         assert!(socket.read_u8().await.is_err());
     })
     .await
@@ -298,7 +281,7 @@ async fn tcp_grants_follow_live_ports_and_each_stream_stays_with_its_publisher()
     assert_eq!(other_socket.read_u8().await.unwrap(), b'b');
     assert!(b.open_target(&tcp_open(other_port)).await.is_ok());
     let _next = publish(&tcp).unwrap();
-    assert!(dial(&exact_ticket).await.is_err());
+    assert!(dial(&custom).await.is_err());
     let fresh = dial(&unused).await.unwrap();
     let mut reopened = a.open_target(&tcp_open(port)).await.unwrap();
     let (mut replacement, _) = listener.accept().await.unwrap();
@@ -434,7 +417,7 @@ async fn serve_reports_distinct_errors_for_draining_expired_and_refused_targets(
         pub_ctx.clone(),
         test_claims("svc:agent:context", now_unix() + 60),
         false,
-        "tcp://127.0.0.1:8080",
+        "svc:agent",
     )
     .await;
     assert!(

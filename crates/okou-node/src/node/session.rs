@@ -214,7 +214,7 @@ async fn serve_session(
         Ok(claims) => claims,
         Err(err) => return reject_session(&mut control, err.code(), &err.to_string()).await,
     };
-    // TCP streams select a publisher independently. Agent and legacy exact
+    // TCP streams select a publisher independently. Agent and Context
     // sessions still end when their original publisher withdraws.
     let mut publisher = None;
     let kind = match kind {

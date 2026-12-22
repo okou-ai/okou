@@ -69,13 +69,13 @@ using `bufferedAmount`. These messages stay on the local machine.
 
 ### Presence and access
 
-The host routes support two credential types under `/api/node-tunnel/v3`.
+The host routes under `/api/node-tunnel/v3` serve both devices and Runs.
 A device sends its installation and runtime state to `register`. Its subsequent
 `state`, `realtime-token` and `unregister` requests carry `hostId` and
-`connectionGeneration` in the body. The same device credential or Desktop
-session must authorize that generation on both these routes and the installed
-`/api/computer-use/hosts` routes. Thread endpoints use the assignment and
-endpoint proof described below. Neither credential can substitute for the other.
+`connectionGeneration` in the body. The same device credential or signed-in
+session must authorize that generation. Thread endpoints require the Run
+assignment and endpoint proof described below. A device cannot use a Run
+credential, and a Run cannot use a device credential.
 
 Registration returns a generation-specific `v3Channel`. The host authenticates
 with the API to attach and publish presence.
@@ -126,7 +126,7 @@ ID and routes. The caller must request `service=control` or
 with an explicit `operations` allowlist. The welcome advertises that service.
 Thread dials use `service=sandbox`. A Sandbox network ticket carries the same
 `svc:network` scope and `tcp` operation as a device, plus the Run binding.
-Agent, Context and exact-port tickets name the authorized target directly.
+Agent and Context tickets name the authorized target directly.
 
 For a new dial, native agents and verified loopback adapters can use registered
 direct addresses if the relay directory is unavailable. Browser WASM needs a
@@ -855,8 +855,7 @@ device, replacing the installation ID in the signed message with
 Run claims. The API checks those claims against the currently running,
 attached Run. `POST /api/node-tunnel/v3/state` accepts the same signed body
 and updates only a currently registered endpoint. Use it for address and
-relay credential changes. Older Guests can still repeat `register` to
-refresh hints for the same endpoint. Withdraw an
+relay credential changes. Registration requires an unbound Run. Withdraw an
 endpoint by sending its `endpointId` to `POST /api/node-tunnel/v3/unregister`
 before registering a replacement. Reassignment clears the binding.
 
@@ -888,14 +887,11 @@ Closing a publishing socket withdraws its targets and cancels their streams.
 Other streams and the TCP session survive. Until ticket expiry, a new stream
 can reach a newly published port or a replacement publisher on the same Run.
 
-Presence advertises `tcpScope: true` when the host accepts network grants.
-A host without that capability can still serve exact requests. For
-`tcp://127.0.0.1:<port>` the API signs the exact target and the host echoes
-it in Welcome. Exact port, Agent and Context grants include the random
-publication `epoch` (32 lowercase hex digits) from presence. Each publication
-rotates the epoch. An exact grant with a stale epoch cannot start or renew
-a session. Network grants omit the epoch. Ably re-enters with the latest
-data after reconnect and never receives any port inventory.
+Agent and Context grants include the random publication `epoch` (32 lowercase
+hex digits) from presence. Each publication rotates the epoch. An exact
+grant with a stale epoch cannot start or renew a session. Network grants
+omit the epoch. Ably re-enters with the latest data after reconnect
+and never receives any port inventory.
 
 In the target Run, keep `okou remote publish --port 3000 --json` running.
 In the calling Run, use the returned Thread ID in

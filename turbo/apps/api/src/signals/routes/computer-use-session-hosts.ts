@@ -319,35 +319,27 @@ function hostBodyHandler<
   });
 }
 
-// Installed clients put the host ID in the path. The shared v3 routes
-// carry it in the validated body, with exactly the same authority checks.
-function generationHandlers<TBody, TResult>(
-  params$: Computed<{ hostId: string }>,
+function generationHandler<TBody extends { readonly hostId: string }, TResult>(
   body$: Computed<Promise<BodyResult<TBody>>>,
-  v3Body$: Computed<Promise<BodyResult<TBody & { hostId: string }>>>,
   run: (
     ctx: { readonly get: Getter; readonly set: Setter },
-    input: { auth: HostRouteAuth; params: { hostId: string }; body: TBody },
+    input: { auth: HostRouteAuth; body: TBody },
     signal: AbortSignal,
   ) => Promise<TResult>,
 ) {
-  return {
-    installed: hostRoute(hostBodyHandler(params$, body$, run)),
-    v3: hostRoute(
-      command(async (ctx, auth: HostRouteAuth, signal: AbortSignal) => {
-        const body = await ctx.get(v3Body$);
-        signal.throwIfAborted();
-        if (!body.ok) {
-          return body.response;
-        }
-        const { hostId } = body.data;
-        if (nodeHostMismatch(auth, hostId)) {
-          return forbiddenHost;
-        }
-        return run(ctx, { auth, params: { hostId }, body: body.data }, signal);
-      }),
-    ),
-  };
+  return hostRoute(
+    command(async (ctx, auth: HostRouteAuth, signal: AbortSignal) => {
+      const body = await ctx.get(body$);
+      signal.throwIfAborted();
+      if (!body.ok) {
+        return body.response;
+      }
+      if (nodeHostMismatch(auth, body.data.hostId)) {
+        return forbiddenHost;
+      }
+      return run(ctx, { auth, body: body.data }, signal);
+    }),
+  );
 }
 
 const enrollBody$ = bodyResultOf(contract.enroll);
@@ -425,7 +417,7 @@ const hostRelay$ = command(
   },
 );
 
-const registerBody$ = bodyResultOf(contract.register);
+const registerBody$ = bodyResultOf(deviceNodeContract.register);
 const register$ = command(
   async ({ get, set }, auth: HostRouteAuth, signal: AbortSignal) => {
     const body = await get(registerBody$);
@@ -481,8 +473,6 @@ const register$ = command(
       body: {
         hostId: result.hostId,
         connectionGeneration: result.connectionGeneration,
-        // Required by installed Desktop registration decoders.
-        rendezvous: false as const,
         v3Channel: computerUseHostChannelName(
           auth.identity.userId,
           auth.identity.orgId,
@@ -495,14 +485,12 @@ const register$ = command(
   },
 );
 
-const stateHandlers = generationHandlers(
-  pathParamsOf(contract.state),
-  bodyResultOf(contract.state),
+const state$ = generationHandler(
   bodyResultOf(deviceNodeContract.state),
-  async ({ set }, { auth, params, body }, signal) => {
+  async ({ set }, { auth, body }, signal) => {
     const result = await set(
       syncComputerUseHostState$,
-      { ...params, ...body, ...auth.identity },
+      { ...body, ...auth.identity },
       signal,
     );
     signal.throwIfAborted();
@@ -564,12 +552,10 @@ const v3Access$ = hostBodyHandler(
     };
   },
 );
-const realtimeTokenHandlers = generationHandlers(
-  pathParamsOf(contract.realtimeToken),
-  bodyResultOf(contract.realtimeToken),
+const realtimeToken$ = generationHandler(
   bodyResultOf(deviceNodeContract.realtimeToken),
-  async ({ set }, { auth, params, body }, signal) => {
-    const authority = { ...params, ...body, ...auth.identity };
+  async ({ set }, { auth, body }, signal) => {
+    const authority = { ...body, ...auth.identity };
     const host = await set(resolveComputerUseHost$, authority, signal);
     if (!host) {
       return invalidConnection;
@@ -587,14 +573,12 @@ const realtimeTokenHandlers = generationHandlers(
   },
 );
 
-const stopHandlers = generationHandlers(
-  pathParamsOf(contract.stop),
-  bodyResultOf(contract.stop),
+const unregister$ = generationHandler(
   bodyResultOf(deviceNodeContract.unregister),
-  async ({ set }, { auth, params, body }, signal) => {
+  async ({ set }, { auth, body }, signal) => {
     const result = await set(
       stopComputerUseHost$,
-      { ...params, ...body, ...auth.identity },
+      { ...body, ...auth.identity },
       signal,
     );
     signal.throwIfAborted();
@@ -728,18 +712,14 @@ export const deviceHostHandlers: Readonly<
   >
 > = {
   register: hostRoute(register$),
-  state: stateHandlers.v3,
-  realtimeToken: realtimeTokenHandlers.v3,
-  unregister: stopHandlers.v3,
+  state: state$,
+  realtimeToken: realtimeToken$,
+  unregister: unregister$,
 };
 
 export const computerUseSessionHostRoutes: readonly RouteEntry[] = [
   { route: contract.enroll, handler: enrollRoute(enroll$) },
-  { route: contract.register, handler: deviceHostHandlers.register },
-  { route: contract.state, handler: stateHandlers.installed },
   { route: contract.v3Access, handler: hostRoute(v3Access$) },
-  { route: contract.realtimeToken, handler: realtimeTokenHandlers.installed },
-  { route: contract.stop, handler: stopHandlers.installed },
   { route: contract.revoke, handler: hostRoute(revoke$) },
   { route: contract.workspaces, handler: hostRoute(hostWorkspaces$) },
   {

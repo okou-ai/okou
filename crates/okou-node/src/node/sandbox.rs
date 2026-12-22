@@ -47,12 +47,6 @@ async fn reject(
     Ok(())
 }
 
-pub(super) fn published_port(target: &str) -> Option<u16> {
-    let digits = target.strip_prefix("tcp://127.0.0.1:")?;
-    let port = digits.parse::<u16>().ok()?;
-    (port != 0 && port.to_string() == digits).then_some(port)
-}
-
 impl Services {
     pub(super) async fn serve<S>(
         self: Arc<Self>,
@@ -79,11 +73,11 @@ impl Services {
         tokio::select! {
             biased;
             _ = owner.cancelled.cancelled() => Ok(()),
-            result = self.forward(stream, &open.target, &owner) => result,
+            result = self.forward(stream, &owner) => result,
         }
     }
 
-    async fn forward<S>(&self, mut stream: S, target: &str, owner: &thread::Local) -> io::Result<()>
+    async fn forward<S>(&self, mut stream: S, owner: &thread::Local) -> io::Result<()>
     where
         S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin,
     {
@@ -115,12 +109,7 @@ impl Services {
             }
             return Ok(());
         }
-        let port = if target == "svc:agent" {
-            owner.agent_port
-        } else {
-            published_port(target)
-        };
-        let Some(port) = port else {
+        let Some(port) = owner.agent_port else {
             return reject(&mut stream, "refused", "Unknown target").await;
         };
         let Ok(Ok(mut local)) = timeout(
