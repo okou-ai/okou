@@ -1199,8 +1199,12 @@ if [[ "${{CHECK_TEST_MODE:-}}" == parallel ]]; then
             sleep 0.02
         done
         [[ -f "$sync_dir/last.started" ]] || {{ echo "last check did not run concurrently" >&2; exit 91; }}
-        # Finish after the last check to prove output replays in registration order, not completion order.
-        sleep 0.05
+        # Wait until the last check has flushed its output to prove registration-order replay.
+        for _ in $(seq 1 250); do
+            [[ -f "$sync_dir/last.done" ]] && break
+            sleep 0.02
+        done
+        [[ -f "$sync_dir/last.done" ]] || {{ echo "last check did not complete before first" >&2; exit 93; }}
         echo "first-out"
         echo "first-err" >&2
     elif [[ "$1" == ../.github/scripts/checks/android_launcher.py ]]; then
@@ -1212,6 +1216,7 @@ if [[ "${{CHECK_TEST_MODE:-}}" == parallel ]]; then
         [[ -f "$sync_dir/first.started" ]] || {{ echo "first check did not run concurrently" >&2; exit 92; }}
         echo "last-out"
         echo "last-err" >&2
+        : > "$sync_dir/last.done"
     fi
 elif [[ "${{CHECK_TEST_MODE:-}}" == failure ]]; then
     if [[ "$1" == scripts/release-signing.test.py ]]; then
@@ -1221,6 +1226,9 @@ elif [[ "${{CHECK_TEST_MODE:-}}" == failure ]]; then
     elif [[ "$1" == scripts/capture.test.py ]]; then
         echo "capture-out"
         echo "capture-err" >&2
+    elif [[ "$1" == scripts/check-saved-state.py ]]; then
+        echo "saved-state-err" >&2
+        exit 19
     fi
 fi
 ''')
@@ -1265,6 +1273,8 @@ fi
         'signing-err',
         'Check failed (exit 13): python3 scripts/release-signing.test.py',
         'capture-err',
+        'saved-state-err',
+        'Check failed (exit 19): python3 scripts/check-saved-state.py',
     ], failure_res.stderr
     assert list(check_tmp.iterdir()) == [], list(check_tmp.iterdir())
 

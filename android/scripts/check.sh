@@ -36,9 +36,11 @@ stop_python_checks() {
   fi
   local pid
   for pid in "${check_pids[@]}"; do
+    [[ -n "$pid" ]] || continue
     kill "$pid" 2>/dev/null || true
   done
   for pid in "${check_pids[@]}"; do
+    [[ -n "$pid" ]] || continue
     wait "$pid" 2>/dev/null || true
   done
   checks_running=false
@@ -83,6 +85,7 @@ check_status=0
 for i in "${!check_pids[@]}"; do
   rc=0
   wait "${check_pids[$i]}" || rc=$?
+  check_pids[i]=""
   cat "${check_out[$i]}"
   cat "${check_err[$i]}" >&2
   if (( rc != 0 )); then
