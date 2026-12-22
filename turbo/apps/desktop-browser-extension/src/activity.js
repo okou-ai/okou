@@ -348,6 +348,14 @@ export function installActivity(key) {
     }
   }
   const edited = new WeakSet();
+  const written = new WeakSet();
+  function editing(field, textEdit) {
+    if (field.matches(":focus") || edited.has(field)) return true;
+    // Submitting a form sets :user-valid / :user-invalid even for untouched
+    // fields. Keep that pre-bind signal unless we wrote this exact control.
+    if (textEdit && written.has(field)) return false;
+    return field.matches(":user-valid,:user-invalid");
+  }
   function remember({ isTrusted, target, type }) {
     if (!isTrusted || !(target instanceof Element)) return;
     // A scripted checkbox click also generates trusted input/change events.
@@ -360,7 +368,15 @@ export function installActivity(key) {
     captures = Math.max(0, captures + (hide ? 1 : -1));
     layer.hidden = captures > 0;
   }
-  globalThis.okouActivity = { key, stop, show, edited, capture, host };
+  globalThis.okouActivity = {
+    key,
+    stop,
+    show,
+    editing,
+    written,
+    capture,
+    host,
+  };
   channel.onMessage.addListener(show);
   channel.onDisconnect.addListener(stop);
   for (const type of [

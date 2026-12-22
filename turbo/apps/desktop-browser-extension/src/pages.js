@@ -140,8 +140,8 @@ export function documentAction(op, a) {
     const field = node.closest("label")?.control ?? node;
     return (
       field.matches("input,textarea,select,[contenteditable=true]") &&
-      (field.matches(":focus,:user-valid,:user-invalid") ||
-        activity?.edited.has(field))
+      (activity?.editing(field, op === "element.fill") ??
+        field.matches(":focus,:user-valid,:user-invalid"))
     );
   }
   function skipEdit() {
@@ -335,6 +335,7 @@ export function documentAction(op, a) {
       if (!el.matches("textarea,input") || el.readOnly) return null;
       point("type");
       el.value = a.value;
+      activity?.written.add(el);
       el.dispatchEvent(new Event("input", { bubbles: true }));
       el.dispatchEvent(new Event("change", { bubbles: true }));
       break;
@@ -477,6 +478,7 @@ export function observeBindings(owned, bindings) {
   chrome.debugger.onEvent.addListener(({ tabId }, method, params) => {
     const b = bindings.get(owned.get(tabId));
     if (!b?.attached) return;
+    b.driver?.observe(method, params);
     if (method === "Page.javascriptDialogOpening")
       b.dialog = { type: params.type, origin: webOrigin(params.url) };
     if (method === "Page.javascriptDialogClosed") b.dialog = undefined;
