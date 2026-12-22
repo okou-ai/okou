@@ -331,6 +331,26 @@ export const cronRetainChatEventsContract = c.router({
   },
 });
 
+// Totals can be combined across days without averaging group averages.
+const runEstimateComplexityStats = object({
+  kind: string(),
+  paramsVersion: string(),
+  dimension: zEnum(["research", "production"]),
+  level: zEnum(["low", "medium", "high"]).nullable(),
+  samples: number(),
+  hits: number(),
+  overruns: number(),
+  overrunsOverMinute: number(),
+  creditsOverDouble: number(),
+  secondsError: number(),
+  creditsError: number(),
+  absoluteSecondsError: number(),
+  absoluteCreditsError: number(),
+});
+export type RunEstimateComplexityStats = zInfer<
+  typeof runEstimateComplexityStats
+>;
+
 export const cronRunEstimatesContract = c.router({
   reconcile: {
     method: "GET",
@@ -356,6 +376,10 @@ export const cronRunEstimatesContract = c.router({
         samples: number().int().nonnegative(),
         updatedKinds: array(string()),
         deletedOutcomes: number().int().nonnegative(),
+        dailyComplexity: object({
+          day: iso.date(),
+          groups: array(runEstimateComplexityStats),
+        }),
       }),
       401: apiErrorSchema,
     },

@@ -6,12 +6,19 @@ import {
   date,
   index,
   integer,
+  pgEnum,
   pgTable,
   primaryKey,
   text,
   timestamp,
   uuid,
 } from "drizzle-orm/pg-core";
+
+export const runEstimateComplexity = pgEnum("run_estimate_complexity", [
+  "low",
+  "medium",
+  "high",
+]);
 
 /**
  * One launch prediction per Okou Auto artifact Run, including estimates
@@ -28,6 +35,8 @@ export const runEstimates = pgTable(
     kind: text("kind").notNull(),
     pages: integer("pages"),
     images: integer("images").notNull(),
+    researchComplexity: runEstimateComplexity("research_complexity"),
+    productionComplexity: runEstimateComplexity("production_complexity"),
     estimatedSeconds: integer("estimated_seconds").notNull(),
     estimatedCredits: integer("estimated_credits").notNull(),
     createdAt: timestamp("created_at").defaultNow().notNull(),

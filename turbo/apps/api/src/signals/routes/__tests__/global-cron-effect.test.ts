@@ -871,7 +871,12 @@ describe("chat thread run estimates", () => {
       const day = 24 * 60 * 60 * 1000;
       const midnight = (Math.floor(now() / day) + 1) * day;
       mockNow(midnight - 60_000);
-      mockClassifier({ kind: "website", images: 3 });
+      mockClassifier({
+        kind: "website",
+        images: 3,
+        researchComplexity: "invalid",
+        productionComplexity: "medium",
+      });
       const actor = await autoActor();
       const run = await fixture.sendChatRun(actor, {
         prompt: "Build a portfolio site and generate three images",
@@ -944,6 +949,32 @@ describe("chat thread run estimates", () => {
         (await accept(cron.reconcile({ headers }), [200])).body.reconciled,
       ).toBe(0);
 
+      // The launch estimate was 8–10 minutes and 345 credits.
+      // Auto settled 10 model credits and 2 images at 42 credits each.
+      mockNow(midnight + day + 17 * 60_000);
+      const daily = (await accept(cron.calibrate({ headers }), [200])).body
+        .dailyComplexity;
+      const stats = {
+        kind: "website",
+        samples: 1,
+        hits: 0,
+        overruns: 0,
+        secondsError: -480,
+        absoluteSecondsError: 480,
+        creditsError: -251,
+        absoluteCreditsError: 251,
+        creditsOverDouble: 0,
+      };
+      expect(daily.day).toBe(new Date(midnight).toISOString().slice(0, 10));
+      expect(daily.groups).toMatchObject(
+        steer
+          ? []
+          : [
+              { ...stats, dimension: "research", level: null },
+              { ...stats, dimension: "production", level: "medium" },
+            ],
+      );
+
       // The first instant of the oldest complete UTC day is still in scope.
       mockNow(midnight + 28 * day + 17 * 60_000);
       expect(
@@ -951,6 +982,10 @@ describe("chat thread run estimates", () => {
       ).toStrictEqual({
         success: true,
         samples,
+        dailyComplexity: {
+          day: new Date(midnight + 27 * day).toISOString().slice(0, 10),
+          groups: [],
+        },
         updatedKinds: [],
         deletedOutcomes: 0,
       });
@@ -962,6 +997,10 @@ describe("chat thread run estimates", () => {
       ).toStrictEqual({
         success: true,
         samples: 0,
+        dailyComplexity: {
+          day: new Date(midnight + 28 * day).toISOString().slice(0, 10),
+          groups: [],
+        },
         updatedKinds: [],
         deletedOutcomes: 1,
       });

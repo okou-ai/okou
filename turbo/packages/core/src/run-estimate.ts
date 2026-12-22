@@ -1,4 +1,5 @@
 import type { ChatThreadRunEstimate } from "@okouai/api-contracts/contracts/chat-threads";
+import type { RunEstimateComplexityStats } from "@okouai/api-contracts/contracts/cron";
 
 export type RunEstimateWorkload = Pick<
   ChatThreadRunEstimate,
@@ -195,5 +196,76 @@ export function calibrateRunEstimate(
     creditsPerUnit: acceptCredits
       ? candidate.creditsPerUnit
       : current.creditsPerUnit,
+  };
+}
+
+interface ComplexitySample extends Pick<
+  RunEstimateSample,
+  "completedAt" | "actualSeconds" | "actualCredits"
+> {
+  readonly kind: string;
+  readonly paramsVersion: string;
+  readonly researchComplexity: RunEstimateComplexityStats["level"];
+  readonly productionComplexity: RunEstimateComplexityStats["level"];
+  readonly estimatedSeconds: number;
+  readonly estimatedCredits: number;
+}
+
+/**
+ * Compare settled runs with the original launch estimates for the last full UTC day.
+ * Each dimension has its own denominator, including unlabeled runs.
+ */
+export function summarizeRunEstimateComplexity(
+  samples: readonly ComplexitySample[],
+  end: number,
+) {
+  const start = end - DAY_MS;
+  const groups = new Map<string, RunEstimateComplexityStats>();
+  for (const sample of samples) {
+    const { kind, paramsVersion, actualSeconds, actualCredits } = sample;
+    if (
+      kind === "image" ||
+      sample.completedAt.getTime() < start ||
+      sample.completedAt.getTime() >= end
+    ) {
+      continue;
+    }
+    const { low, high } = runEstimateMinuteRange(sample.estimatedSeconds);
+    const secondsError = actualSeconds - sample.estimatedSeconds;
+    const creditsError = actualCredits - sample.estimatedCredits;
+    for (const dimension of ["research", "production"] as const) {
+      const level = sample[`${dimension}Complexity`];
+      const key = `${kind}:${paramsVersion}:${dimension}:${level}`;
+      const group = groups.get(key) ?? {
+        kind,
+        paramsVersion,
+        dimension,
+        level,
+        samples: 0,
+        hits: 0,
+        overruns: 0,
+        overrunsOverMinute: 0,
+        creditsOverDouble: 0,
+        secondsError: 0,
+        creditsError: 0,
+        absoluteSecondsError: 0,
+        absoluteCreditsError: 0,
+      };
+      group.samples++;
+      if (actualSeconds >= low * 60 && actualSeconds <= high * 60) group.hits++;
+      if (actualSeconds > high * 60) group.overruns++;
+      if (actualSeconds > (high + 1) * 60) group.overrunsOverMinute++;
+      if (actualCredits > 2 * sample.estimatedCredits)
+        group.creditsOverDouble++;
+      group.secondsError += secondsError;
+      group.creditsError += creditsError;
+      group.absoluteSecondsError += Math.abs(secondsError);
+      group.absoluteCreditsError += Math.abs(creditsError);
+      groups.set(key, group);
+    }
+  }
+  return {
+    day: new Date(start).toISOString().slice(0, 10),
+    groups: [...groups.values()],
   };
 }
