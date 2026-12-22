@@ -328,6 +328,8 @@
   "formButtonPrimary": "Continuar",
   "formButtonPrimary__verify": "Verificar",
   "formFieldAction__forgotPassword": "Esqueceu a senha?",
+  "formFieldAction__hidePassword": "Ocultar senha",
+  "formFieldAction__showPassword": "Mostrar senha",
   "formFieldError__matchingPasswords": "Senhas conferem.",
   "formFieldError__notMatchingPasswords": "Senhas não conferem.",
   "formFieldError__verificationLinkExpired": "O link de verificação expirou. Por favor solicite um novo link.",
@@ -349,6 +351,7 @@
   "formFieldInputPlaceholder__organizationSlug": "minha-org",
   "formFieldInputPlaceholder__password": "Digite sua senha",
   "formFieldInputPlaceholder__phoneNumber": "Digite seu número de telefone",
+  "formFieldInputPlaceholder__signUpPassword": "Crie uma senha",
   "formFieldInputPlaceholder__username": "Digite seu nome de usuário",
   "formFieldInput__emailAddress_format": "Formato de exemplo: nome@exemplo.com",
   "formFieldLabel__apiKey": "Chave API",
@@ -378,6 +381,9 @@
   "formFieldLabel__role": "Função",
   "formFieldLabel__signOutOfOtherSessions": "Desconectar de todos os outros dispositivos",
   "formFieldLabel__username": "Nome de usuário",
+  "identityPreviewEditButton__emailAddress": "Editar e-mail",
+  "identityPreviewEditButton__identifier": "Editar identificador",
+  "identityPreviewEditButton__phoneNumber": "Editar número de telefone",
   "impersonationFab": {
     "action__signOut": "Sair",
     "title": "Logado como {{identifier}}"
@@ -615,12 +621,14 @@
     }
   },
   "organizationSwitcher": {
+    "accountListLabel": "Lista de todas as contas",
     "action__closeOrganizationSwitcher": "Fechar seletor de organização",
     "action__createOrganization": "Criar organização",
     "action__invitationAccept": "Participar",
     "action__manageOrganization": "Gerenciar organização",
     "action__openOrganizationSwitcher": "Abrir seletor de organização",
     "action__suggestionsAccept": "Solicitar participação",
+    "membershipListLabel": "Lista de todas as associações a organizações",
     "notSelected": "Nenhuma organização selecionada",
     "personalWorkspace": "Conta pessoal",
     "suggestionsAcceptedLabel": "Aprovação pendente"
@@ -634,10 +642,10 @@
       "actionLink": "Solicitar ajuda",
       "actionText": "Não tem nenhum dos métodos? Tente outra forma.",
       "blockButton__backupCode": "Usar código de backup",
-      "blockButton__emailCode": "Enviar código para {{identifier}}",
-      "blockButton__passkey": "Usar sua chave de acesso",
+      "blockButton__emailCode": "Enviar código por e-mail para {{identifier}}",
+      "blockButton__passkey": "Usar chave de acesso",
       "blockButton__password": "Usar senha",
-      "blockButton__phoneCode": "Enviar código de telefone",
+      "blockButton__phoneCode": "Enviar código por SMS para {{identifier}}",
       "blockButton__totp": "Usar autenticação TOTP",
       "getHelp": {
         "blockButton__emailSupport": "Entrar em contato com o suporte",
@@ -648,7 +656,7 @@
       "title": "Métodos alternativos de verificação"
     },
     "backupCodeMfa": {
-      "subtitle": "Digite seu código de backup para continuar.",
+      "subtitle": "Digite o código de recuperação que você recebeu ao configurar a autenticação em duas etapas.",
       "title": "Verificação com código de backup"
     },
     "emailCode": {
@@ -663,14 +671,27 @@
       "title": "Métodos de verificação indisponíveis"
     },
     "passkey": {
-      "blockButton__passkey": "Usar sua chave de acesso",
-      "subtitle": "Usar sua chave de acesso confirma a sua identidade. Seu dispositivo pode solicitar sua impressão digital, reconhecimento facial ou PIN.",
-      "title": "Use sua chave de acesso."
+      "blockButton__passkey": "Usar chave de acesso",
+      "subtitle": "Use a chave de acesso para confirmar sua identidade. O dispositivo pode solicitar sua impressão digital, o reconhecimento facial ou o desbloqueio da tela.",
+      "title": "Usar chave de acesso"
+    },
+    "passkeyMfa": {
+      "blockButton__passkey": "Usar chave de acesso",
+      "subtitle": "Use a chave de acesso para confirmar sua identidade. O dispositivo pode solicitar sua impressão digital, o reconhecimento facial ou o desbloqueio da tela.",
+      "title": "Digite sua senha"
     },
     "password": {
       "actionLink": "Usar outro método",
       "subtitle": "Digite a senha da sua conta do Okou para continuar.",
       "title": "Digite sua senha"
+    },
+    "passwordCompromised": {
+      "subtitle__saveNewPassword": "Você não pode mais usar a senha atual. Confirme sua identidade para salvar a nova senha.",
+      "title": "Senha comprometida"
+    },
+    "passwordPwned": {
+      "subtitle__saveNewPassword": "Sua senha atual foi encontrada em um vazamento de dados. Confirme sua identidade para salvar a nova senha.",
+      "title": "Senha vazada"
     },
     "phoneCode": {
       "formTitle": "Código de verificação",
@@ -684,9 +705,25 @@
       "subtitle": "Verifique seu celular para o código de verificação.",
       "title": "Verifique seu celular"
     },
+    "resetPassword": {
+      "formButtonPrimary": "Continuar",
+      "title": "Definir nova senha"
+    },
+    "resetPasswordAlternativeMethods": {
+      "blockButton__resetPassword": "Redefinir senha",
+      "label__alternativeMethods": "Ou confirme sua identidade de outra forma"
+    },
+    "resetPasswordCode": {
+      "formTitle": "Código de redefinição de senha",
+      "resendButton": "Reenviar código",
+      "subtitle__saveNewPassword_email": "Digite o código enviado por e-mail para salvar a nova senha.",
+      "subtitle__saveNewPassword_phone": "Digite o código enviado ao celular para salvar a nova senha.",
+      "title__saveNewPassword_email": "Verifique seu e-mail",
+      "title__saveNewPassword_phone": "Verifique seu telefone"
+    },
     "totpMfa": {
       "formTitle": "Código de verificação TOTP",
-      "subtitle": "Digite o código de verificação gerado pelo seu aplicativo de autenticação.",
+      "subtitle": "Para continuar, digite o código gerado pelo seu aplicativo de autenticação.",
       "title": "Autenticação TOTP"
     }
   },
@@ -702,11 +739,11 @@
       "actionLink": "Ajuda",
       "actionText": "Não tem nenhum destes?",
       "blockButton__backupCode": "Utilize um código de backup",
-      "blockButton__emailCode": "Enviar código para {{identifier}}",
+      "blockButton__emailCode": "Enviar código por e-mail para {{identifier}}",
       "blockButton__emailLink": "Enviar link para {{identifier}}",
-      "blockButton__passkey": "Acessar com sua chave de acesso",
+      "blockButton__passkey": "Entrar com chave de acesso",
       "blockButton__password": "Acessar com sua senha",
-      "blockButton__phoneCode": "Enviar código para {{identifier}}",
+      "blockButton__phoneCode": "Enviar código por SMS para {{identifier}}",
       "blockButton__totp": "Utilize seu aplicativo autenticador",
       "getHelp": {
         "blockButton__emailSupport": "E-mail de suporte",
@@ -719,11 +756,11 @@
     "alternativePhoneCodeProvider": {
       "formTitle": "Código de verificação",
       "resendButton": "Reenviar código",
-      "subtitle": "Verifique seu celular para o código de verificação.",
-      "title": "Verifique seu celular"
+      "subtitle": "para continuar em {{applicationName}}",
+      "title": "Confira o código no {{provider}}"
     },
     "backupCodeMfa": {
-      "subtitle": "para continuar em {{applicationName}}",
+      "subtitle": "Digite o código de recuperação que você recebeu ao configurar a autenticação em duas etapas.",
       "title": "Insira um código de backup"
     },
     "emailCode": {
@@ -769,6 +806,10 @@
         "subtitle": "Retorne para a aba original para continuar",
         "subtitleNewTab": "Retorne para a nova aba que foi aberta para continuar",
         "titleNewTab": "Conectado em outra aba"
+      },
+      "verifiedTransferable": {
+        "subtitle": "Volte para a guia original para continuar.",
+        "title": "E-mail verificado"
       }
     },
     "emailLinkMfa": {
@@ -781,12 +822,13 @@
       "subtitle": "Selecione a conta corporativa com a qual deseja continuar.",
       "title": "Escolha sua conta corporativa"
     },
+    "enterpriseSSO": { "formButtonPrimary": "Continuar com SSO" },
     "forgotPassword": {
       "formTitle": "Código de redefinição de senha",
       "resendButton": "Não recebeu um código? Reenviar",
       "subtitle": "para redefinir sua senha",
-      "subtitle_email": "Primeiro, digite o código enviado para seu e-mail",
-      "subtitle_phone": "Primeiro, digite o código enviado para seu telefone",
+      "subtitle_email": "Digite o código enviado por e-mail para redefinir sua senha.",
+      "subtitle_phone": "Digite o código enviado ao celular para redefinir sua senha.",
       "title": "Redefinir senha"
     },
     "forgotPasswordAlternativeMethods": {
@@ -801,16 +843,20 @@
       "title": "Não foi possível fazer login"
     },
     "passkey": {
-      "subtitle": "Usar sua chave de acesso confirma a sua identidade. Seu dispositivo pode solicitar sua impressão digital, reconhecimento facial ou PIN.",
-      "title": "Use sua chave de acesso."
+      "subtitle": "Use a chave de acesso para confirmar sua identidade. O dispositivo pode solicitar sua impressão digital, o reconhecimento facial ou o desbloqueio da tela.",
+      "title": "Usar chave de acesso"
+    },
+    "passkeyMfa": {
+      "subtitle": "Use a chave de acesso para confirmar sua identidade. O dispositivo pode solicitar sua impressão digital, o reconhecimento facial ou o desbloqueio da tela.",
+      "title": "Usar chave de acesso"
     },
     "password": {
       "actionLink": "Utilize outro método",
-      "subtitle": "para continuar em {{applicationName}}",
+      "subtitle": "Digite a senha da sua conta.",
       "title": "Insira sua senha"
     },
     "passwordCompromised": { "title": "Senha comprometida" },
-    "passwordPwned": { "title": "Senha comprometida" },
+    "passwordPwned": { "title": "Senha vazada" },
     "passwordUntrusted": { "title": "Senha não confiável" },
     "phoneCode": {
       "formTitle": "Código de verificação",
@@ -824,7 +870,12 @@
       "subtitle": "Para continuar, insira o código enviado para o seu telefone.",
       "title": "Verifique seu telefone"
     },
-    "protectCheck": {},
+    "protectCheck": {
+      "loading": "Carregando…",
+      "retryButton": "Tentar novamente",
+      "subtitle": "Aguarde enquanto verificamos sua solicitação.",
+      "title": "Verificando sua solicitação"
+    },
     "resetPassword": {
       "formButtonPrimary": "Redefinir Senha",
       "requiredMessage": "Por razões de segurança, é necessário redefinir sua senha.",
@@ -833,6 +884,15 @@
     },
     "resetPasswordMfa": {
       "detailsLabel": "Precisamos verificar sua identidade antes de redefinir sua senha."
+    },
+    "ssoBypass": {
+      "actionLink": "Não consegue usar o SSO?",
+      "code": {
+        "resendButton": "Reenviar código",
+        "subtitle": "para continuar em {{applicationName}}",
+        "title": "Verifique seu e-mail"
+      },
+      "notice": "Sua organização exige login único (SSO). Se você continuar sem SSO, essa ação ficará registrada."
     },
     "start": {
       "actionLink": "Registre-se",
@@ -850,14 +910,14 @@
         "subtitle": "Insira seu número de telefone para receber um código de verificação em {{provider}}.",
         "title": "Entrar no {{applicationName}} com {{provider}}"
       },
-      "subtitle": "para continuar em {{applicationName}}",
+      "subtitle": "Que bom ter você de volta! Faça login para continuar.",
       "subtitleCombined": "Bem-vindo de volta! Por favor, faça login para continuar",
-      "title": "Entrar",
+      "title": "Entrar em {{applicationName}}",
       "titleCombined": "Continuar em {{applicationName}}"
     },
     "totpMfa": {
       "formTitle": "Código de verificação",
-      "subtitle": "Para continuar, insira o código gerado pelo seu aplicativo autenticador.",
+      "subtitle": "Para continuar, digite o código gerado pelo seu aplicativo de autenticação.",
       "title": "Verificação em duas etapas"
     },
     "web3Solana": {
@@ -875,14 +935,14 @@
     "continue": {
       "actionLink": "Entrar",
       "actionText": "Possui uma conta?",
-      "subtitle": "para continuar em {{applicationName}}",
+      "subtitle": "Preencha os dados restantes para continuar.",
       "title": "Preencha os campos ausentes"
     },
     "emailCode": {
       "formSubtitle": "Insira o código enviado para seu e-mail",
       "formTitle": "Código de verificação",
       "resendButton": "Não recebeu o código? Reenviar",
-      "subtitle": "para continuar em {{applicationName}}",
+      "subtitle": "Digite o código de verificação enviado ao seu e-mail.",
       "title": "Verifique seu e-mail"
     },
     "emailLink": {
@@ -922,10 +982,15 @@
       "formSubtitle": "Insira o código enviado para seu telefone",
       "formTitle": "Código de verificação",
       "resendButton": "Não recebeu o código? Reenviar",
-      "subtitle": "para continuar em {{applicationName}}",
+      "subtitle": "Digite o código de verificação enviado ao seu celular.",
       "title": "Verifique seu telefone"
     },
-    "protectCheck": {},
+    "protectCheck": {
+      "loading": "Carregando…",
+      "retryButton": "Tentar novamente",
+      "subtitle": "Aguarde enquanto verificamos sua solicitação.",
+      "title": "Verificando sua solicitação"
+    },
     "restrictedAccess": {
       "actionLink": "Entrar",
       "actionText": "Já possui uma conta?",
@@ -946,8 +1011,8 @@
         "subtitle": "Insira seu número de telefone para receber um código de verificação em {{provider}}.",
         "title": "Entrar no {{applicationName}} com {{provider}}"
       },
-      "subtitle": "para continuar em {{applicationName}}",
-      "subtitleCombined": "para continuar em {{applicationName}}",
+      "subtitle": "Boas-vindas! Preencha seus dados para começar.",
+      "subtitleCombined": "Boas-vindas! Preencha seus dados para começar.",
       "title": "Criar sua conta",
       "titleCombined": "Criar sua conta"
     },
@@ -1006,11 +1071,13 @@
     "totpCode": { "addAuthenticatorApp": {}, "success": {}, "verifyTotp": {} }
   },
   "unstable__errors": {
+    "action_blocked": "Não foi possível concluir a ação. Tente novamente mais tarde ou procure o suporte se o problema persistir.",
     "already_a_member_in_organization": "{{email}} já é membro da organização.",
     "avatar_file_size_exceeded": "O tamanho do arquivo excede o limite máximo de 10 MB. Por favor, escolha um arquivo menor.",
     "avatar_file_type_invalid": "Tipo de arquivo não suportado. Por favor, envie uma imagem JPG, PNG, GIF ou WEBP.",
     "captcha_invalid": "Não foi possível se inscrever devido a falhas nas validações de segurança. Por favor, atualize a página para tentar novamente ou entre em contato com o suporte para obter mais ajuda.",
     "captcha_unavailable": "Não foi possível se inscrever devido à indisponibilidade do captcha. Por favor atualize a página para tentar novamente ou entre em contato com o suporte para obter mais ajuda.",
+    "external_account_not_found": "Conta não encontrada. Cadastre-se ou tente entrar com outra conta.",
     "form_code_incorrect": "Código incorreto.",
     "form_email_address_blocked": "Serviços de e-mail temporários não são suportados. Por favor, use seu endereço de e-mail regular para criar uma conta.",
     "form_identifier_exists__email_address": "E-mail já está em uso. Por favor, tente outro.",
@@ -1031,6 +1098,7 @@
     "form_param_value_invalid": "Valor inválido.",
     "form_password_incorrect": "Senha incorreta.",
     "form_password_length_too_short": "Sua senha é muito curta. Por favor, tente novamente.",
+    "form_password_matches_identifier": "A senha não pode ser igual ao e-mail, ao telefone ou ao nome de usuário. Para proteger a conta, escolha outra senha.",
     "form_password_not_strong_enough": "Sua senha não é forte o suficiente.",
     "form_password_or_identifier_incorrect": "A senha ou o endereço de e-mail está incorreto. Tente novamente ou use outro método.",
     "form_password_pwned": "Esta senha foi comprometida e não pode ser usada, por favor, tente outra senha.",
@@ -1043,6 +1111,7 @@
     "form_username_needs_non_number_char": "Nome de usuário deve conter pelo menos um caractere não número.",
     "identification_deletion_failed": "Você não pode excluir sua última identificação.",
     "not_allowed_access": "O endereço de e-mail ou número de telefone não é permitido para registro. Isso pode ser devido ao uso de '+', '=', '#' ou '.' no endereço de e-mail, o uso de um domínio associado a um serviço de e-mail temporário ou uma exclusão explícita.",
+    "oauth_access_denied": "Você não autorizou o acesso à sua conta.",
     "organization_domain_blocked": "Este é um provedor de domínio de e-mail bloqueado. Por favor, use um diferente.",
     "organization_domain_common": "Este é um provedor de domínio de e-mail comum. Por favor, use um diferente.",
     "organization_domain_exists_for_enterprise_connection": "Este domínio já existe para uma conexão empresarial.",
@@ -1064,8 +1133,23 @@
       "requireUppercase": "uma letra maiúscula",
       "sentencePrefix": "Sua senha deve conter"
     },
+    "password_confirmation_attempt_remaining": "Senha incorreta. Você tem mais 1 tentativa.",
+    "password_confirmation_attempts_remaining": "Senha incorreta. Você tem mais {{remainingAttempts}} tentativas.",
+    "password_confirmation_session_ended": "Sua sessão foi encerrada porque você atingiu o limite de tentativas de confirmação de senha. Faça login novamente para continuar.",
     "phone_number_exists": "Este número de telefone já está em uso. Por favor, tente outro.",
+    "protect_check_execution_failed": "Não foi possível concluir a verificação. Tente novamente.",
+    "protect_check_invalid_script": "Não foi possível carregar a verificação. Se o problema persistir, procure o suporte.",
+    "protect_check_invalid_sdk_url": "Não foi possível iniciar a verificação. Procure o suporte.",
+    "protect_check_required": "Este login exige uma verificação extra que não pode ser exibida aqui. Tente novamente ou use outra forma de entrar.",
+    "protect_check_script_load_failed": "Não foi possível carregar a verificação. Pode haver um problema de rede ou uma política de segurança de conteúdo bloqueando o script de verificação. Tente novamente ou procure o suporte.",
+    "protect_check_timed_out": "O tempo de verificação se esgotou. Tente novamente.",
+    "protect_check_unsupported_environment": "Este ambiente não permite a verificação. Abra a página em um navegador comum ou procure o suporte.",
     "session_exists": "Você já está conectado.",
+    "signup_rate_limit_exceeded": "Muitas solicitações. Tente novamente em instantes.",
+    "something_went_wrong": "Algo deu errado. Tente novamente.",
+    "ticket_expired_code": "O link expirou. Recomece ou solicite outro link.",
+    "ticket_invalid_code": "O link não é mais válido ou já foi usado. Recomece ou solicite outro link.",
+    "too_many_requests": "Muitas solicitações. Tente novamente em instantes.",
     "web3_missing_identifier": "Uma extensão de carteira Web3 não pode ser encontrada. Por favor, instale uma para continuar.",
     "web3_signature_request_rejected": "Você rejeitou a solicitação de assinatura. Tente novamente para continuar.",
     "web3_solana_signature_generation_failed": "Ocorreu um erro ao gerar a assinatura. Tente novamente para continuar.",

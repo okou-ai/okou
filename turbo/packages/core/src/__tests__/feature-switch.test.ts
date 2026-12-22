@@ -32,6 +32,7 @@ describe("isFeatureEnabled", () => {
     FeatureSwitchKey.RealtimeDrafts,
     FeatureSwitchKey.RunEstimate,
     FeatureSwitchKey.ArtifactUploadFormat,
+    FeatureSwitchKey.TemplateUsage,
     FeatureSwitchKey.ComposerWebsiteCategories,
     FeatureSwitchKey.IosComposerComputers,
   ])("defaults %s to staff and honors Lab overrides", (key) => {
@@ -309,6 +310,9 @@ describe("getFeatureSwitchMetadata", () => {
     expect(metadata[FeatureSwitchKey.RealtimeDrafts].rolloutStage).toBe("beta");
     expect(metadata[FeatureSwitchKey.IosComposerComputers].rolloutStage).toBe(
       "beta",
+    );
+    expect(metadata[FeatureSwitchKey.MarkdownHtmlPreview].rolloutStage).toBe(
+      "released",
     );
   });
 });

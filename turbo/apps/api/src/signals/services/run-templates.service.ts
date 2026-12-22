@@ -30,6 +30,7 @@ export function createRunTemplates(
       };
     }
     return {
+      selections: templates,
       systemPromptVariables: {},
       userPromptVariables: { generationTemplatePrompt: guidance.render() },
     };

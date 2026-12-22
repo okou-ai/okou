@@ -307,7 +307,7 @@ final class PermissionEditorFixture: Sendable {
           if value.writeStatus != 200 {
             return ChatHTTPResponse(
               status: value.writeStatus,
-              body: #"{"error":{"message":"Permission change rejected"}}"#)
+              errorCode: "FORBIDDEN", message: "Permission change rejected")
           }
           if body.mode == "replace" {
             value.grants = [:]
@@ -327,8 +327,7 @@ final class PermissionEditorFixture: Sendable {
           }
           if value.loseWriteResponse {
             value.loseWriteResponse = false
-            return ChatHTTPResponse(
-              status: 503, body: #"{"error":{"message":"Write response lost"}}"#)
+            throw URLError(.networkConnectionLost)
           }
           return ChatHTTPResponse(body: try Self.grants(value))
         }

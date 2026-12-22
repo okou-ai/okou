@@ -46,7 +46,7 @@
     <string name="updates_permission">Android demande votre autorisation pour installer cette mise à jour. Autorisez Okou comme source d’installation dans les paramètres, puis revenez.</string>
     <string name="updates_open_settings">Ouvrir les paramètres</string>
     <string name="settings_sign_out_title">Se déconnecter\u202F?</string>
-    <string name="settings_sign_out_body">Pour utiliser à nouveau Okou sur cet appareil, reconnectez-vous. Les brouillons restent associés à ce compte.</string>
+    <string name="settings_sign_out_body">Seul le compte actuel sera déconnecté sur cet appareil. Les brouillons restent associés à ce compte.</string>
     <string name="composer_skip_attachments_title">Ignorer les pièces jointes non importées ?</string>
     <string name="composer_skip_attachments_edit">Revenir à la modification</string>
     <string name="composer_skip_attachments_send">Continuer l’envoi</string>
@@ -86,6 +86,8 @@
     <string name="elicitation_cancel_request">Annuler la demande</string>
     <string name="elicitation_submit">Envoyer</string>
     <string name="elicitation_skip_all">Tout ignorer</string>
+    <string name="elicitation_write_in">Ou saisissez votre réponse</string>
+    <string name="elicitation_add_answer">Ajouter une réponse</string>
     <string name="elicitation_submitted">Réponse envoyée</string>
     <string name="elicitation_select">Sélectionner une option</string>
     <string name="elicitation_write_failed">Impossible d’envoyer votre réponse. Veuillez réessayer.</string>

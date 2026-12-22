@@ -41,7 +41,10 @@ import { useBuiltinTemplateCatalog } from "./use-builtin-template-catalog.ts";
 import { useCustomTemplateRecommendations } from "./use-custom-template-recommendations.ts";
 import { ComposerVisualizationOptions } from "./composer-visualization-options.tsx";
 import { TemplateCoverImage } from "./website-motion-preview.tsx";
-import { TemplateSuggestionCard } from "./composer-template-suggestion.tsx";
+import {
+  ComposerTemplateSuggestion,
+  TemplateSuggestionCard,
+} from "./composer-template-suggestion.tsx";
 
 /**
  * The mixed shelf uses 4:5 tiles. Technical images keep their full 4:3
@@ -92,7 +95,7 @@ function ComposerTemplateCover({
   ratio,
   documentPage,
   brandGuide,
-  previewOnly,
+  previewFirst,
   onSelect,
   onPreview,
 }: {
@@ -101,7 +104,7 @@ function ComposerTemplateCover({
   readonly coverUrl: string | null;
   readonly ratio: string;
   readonly brandGuide?: boolean;
-  readonly previewOnly?: boolean;
+  readonly previewFirst?: boolean;
   /**
    * A document's first page sits on the tile's ground, cropped at the bottom.
    */
@@ -110,27 +113,29 @@ function ComposerTemplateCover({
   readonly onPreview?: () => void;
 }) {
   const { t } = useTranslation();
-  if (previewOnly && onPreview) {
+  if (previewFirst && onPreview) {
     return (
-      <TemplateCard
-        title={title}
-        caption={brandGuide ? <BrandGuideCaption title={title} /> : undefined}
-        label={t(
-          ($) => {
-            return $.chat.templates.previewTemplate;
-          },
-          { title },
-        )}
-        ratio={ratio}
-        opensDialog
-        onSelect={onPreview}
-      >
-        {coverUrl ? (
-          <TemplateCoverImage coverUrl={coverUrl} />
-        ) : (
-          <Image size={24} aria-hidden />
-        )}
-      </TemplateCard>
+      <ComposerTemplateSuggestion title={title} onUse={onSelect}>
+        <TemplateCard
+          title={title}
+          caption={brandGuide ? <BrandGuideCaption title={title} /> : undefined}
+          label={t(
+            ($) => {
+              return $.chat.templates.previewTemplate;
+            },
+            { title },
+          )}
+          ratio={ratio}
+          opensDialog
+          onSelect={onPreview}
+        >
+          {coverUrl ? (
+            <TemplateCoverImage coverUrl={coverUrl} />
+          ) : (
+            <Image size={24} aria-hidden />
+          )}
+        </TemplateCard>
+      </ComposerTemplateSuggestion>
     );
   }
   return (
@@ -300,7 +305,7 @@ function ComposerTemplateRail({
             <ComposerTemplateCover
               page={page}
               key={template.id}
-              previewOnly={previewFirst}
+              previewFirst={previewFirst}
               title={template.title}
               coverUrl={item.url}
               ratio={ratio}
@@ -324,7 +329,7 @@ function ComposerTemplateRail({
               page={page}
               key={preview.slug}
               brandGuide={!!preview.pages}
-              previewOnly={previewFirst || !!preview.pages}
+              previewFirst={previewFirst || !!preview.pages}
               title={preview.title}
               coverUrl={preview.coverUrl}
               ratio={ratio}

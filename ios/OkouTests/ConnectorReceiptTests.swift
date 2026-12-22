@@ -227,7 +227,7 @@ private final class ProviderAuthorizationFixture: Sendable {
     {
       return completed.withLock { $0 }
         ? ChatHTTPResponse(body: "{\"connectionId\":\"\(FixtureData.accountID)\"}")
-        : ChatHTTPResponse(status: 404, body: "{\"error\":{\"message\":\"Pending\"}}")
+        : ChatHTTPResponse(status: 404, errorCode: "NOT_FOUND", message: "Pending")
     }
     if path == "/api/connector-catalog/\(slug)" {
       return ChatHTTPResponse(body: FixtureData.catalog(grantKind: "auth-code", slug: slug))

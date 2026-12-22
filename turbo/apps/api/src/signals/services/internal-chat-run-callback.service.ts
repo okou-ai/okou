@@ -50,12 +50,12 @@ import type { WechatDeliveryTarget } from "./wechat-chat-callback-payload";
 import { chatEventCommandResultSchema } from "./chat-event-append.service";
 import { parseRawRows } from "../../lib/db-raw-rows";
 
-import { isBuiltInModelProviderType } from "@okouai/api-contracts/contracts/model-providers";
-import { publicProviderBalanceFailureReason } from "@okouai/api-contracts/contracts/run-balance-errors";
+import type { RunFailureReasonToken } from "@okouai/api-contracts/contracts/run-failure-reasons";
 import {
-  normalizeRunFailureReason,
-  type RunFailureReasonToken,
-} from "@okouai/api-contracts/contracts/run-failure-reasons";
+  isExternalDeliveryContextType,
+  publicChatFailureReason,
+  COMPLETION_FALLBACK_CONTEXT_TYPES,
+} from "./run-terminal-chat";
 import { serializeError } from "@okouai/core/log-utils";
 import {
   chatEvents,
@@ -66,7 +66,6 @@ import { DatabaseError } from "pg";
 
 import { logger } from "../../lib/log";
 import { safeSqlStateCode } from "../../lib/pg-errors";
-import { nowDate } from "../../lib/time";
 import { waitUntil } from "../context/wait-until";
 import {
   publishChatIndicatorsChangedSafely$,
@@ -114,29 +113,6 @@ import { createTelegramQueuedDelivery } from "./telegram-queued-launch-context.s
 
 const log = logger("callback:chat");
 
-const EXTERNAL_DELIVERY_CONTEXT_TYPES: Readonly<Partial<Record<string, true>>> =
-  Object.freeze({
-    slack: true,
-    feishu: true,
-    teams: true,
-    discord: true,
-    wechat: true,
-    telegram: true,
-    email: true,
-    agentphone: true,
-  });
-
-const COMPLETION_FALLBACK_CONTEXT_TYPES: Readonly<
-  Partial<Record<string, true>>
-> = Object.freeze({
-  teams: true,
-  discord: true,
-  wechat: true,
-  telegram: true,
-  email: true,
-  agentphone: true,
-});
-
 type TerminalChatCallbackWork =
   | DuplicateTerminalCallback
   | {
@@ -155,15 +131,6 @@ type TerminalChatCallbackWork =
             readonly displayErrorMessage: string;
           };
     };
-
-function isExternalDeliveryContextType(
-  contextType: TerminalChatRunInputContextType,
-): boolean {
-  return (
-    contextType !== null &&
-    Object.hasOwn(EXTERNAL_DELIVERY_CONTEXT_TYPES, contextType)
-  );
-}
 
 interface TerminalChatEventBaseArgs {
   readonly runId: string;
@@ -249,109 +216,46 @@ const finalizeTerminalChatEvent$ = command(
   },
 );
 
-type RunCompletionMarkerArgs = TerminalChatEventBaseArgs;
-
-const insertRunCompletionMarker$ = command(
+/** The publication statement already appended any required fallback before
+ * its marker. Only the winner can use the receipt for post-commit delivery. */
+const completionDeliveryEvent$ = command(
   async (
     { set },
-    args: RunCompletionMarkerArgs,
+    args: TerminalChatCallbackPreparationArgs,
     signal: AbortSignal,
-  ): Promise<
-    | DuplicateTerminalCallback
-    | {
-        readonly outcome: "written";
-        readonly deliveryEventId: string | undefined;
-      }
-  > => {
-    signal.throwIfAborted();
-    const markerCreatedAt = nowDate();
+  ) => {
+    if (!isExternalDeliveryContextType(args.inputContextType)) {
+      return undefined;
+    }
     const tx = set(writeDb$);
-    let deliveryEvent: { readonly id: string } | undefined;
-    if (isExternalDeliveryContextType(args.inputContextType)) {
-      const plan = canonicalDeliveryEventReadPlan(args.runId);
-      const [event] = await tx
-        .select(plan.columns)
-        .from(chatEvents)
-        .where(plan.condition)
-        .orderBy(plan.order)
-        .limit(plan.limit);
-      signal.throwIfAborted();
-      deliveryEvent = event;
-    }
-    if (
-      !deliveryEvent &&
-      args.inputContextType !== null &&
-      Object.hasOwn(COMPLETION_FALLBACK_CONTEXT_TYPES, args.inputContextType)
-    ) {
-      const eventId = integrationCompletionFallbackEventIdForRun(args.runId);
-      const insertedFallback =
-        parseRawRows(
-          chatEventCommandResultSchema,
-          await tx.execute(
-            chatEventInsertSql(
-              {
-                id: eventId,
-                chatThreadId: args.threadId,
-                eventType: "output.message",
-                content: "Task completed successfully.",
-                runId: args.runId,
-                createdAt: markerCreatedAt,
-              },
-              "id",
-            ),
-          ),
-        )[0] ?? null;
-      if (insertedFallback) {
-        deliveryEvent = { id: insertedFallback.id };
-      } else {
-        const plan = integrationCompletionFallbackReadPlan(eventId);
-        const [existing] = await tx
-          .select(plan.columns)
-          .from(chatEvents)
-          .where(plan.condition)
-          .limit(plan.limit);
-        signal.throwIfAborted();
-        if (!existing) {
-          throw new Error("Failed to persist integration completion fallback");
-        }
-        deliveryEvent = existing;
-      }
-    }
-    const marker =
-      parseRawRows(
-        chatEventCommandResultSchema,
-        await tx.execute(
-          chatEventInsertSql(
-            {
-              chatThreadId: args.threadId,
-              eventType: "run.completed",
-              content: null,
-              runId: args.runId,
-              createdAt: markerCreatedAt,
-            },
-            "run-lifecycle",
-          ),
-        ),
-      )[0] ?? null;
+    const plan = canonicalDeliveryEventReadPlan(args.runId);
+    const [event] = await tx
+      .select(plan.columns)
+      .from(chatEvents)
+      .where(plan.condition)
+      .orderBy(plan.order)
+      .limit(plan.limit);
     signal.throwIfAborted();
-    if (!marker) {
-      return { outcome: "duplicate" };
+    if (
+      event ||
+      args.inputContextType === null ||
+      !Object.hasOwn(COMPLETION_FALLBACK_CONTEXT_TYPES, args.inputContextType)
+    ) {
+      return event?.id;
     }
-    await set(
-      finalizeTerminalChatEvent$,
-      {
-        ...args,
-        touchedAt: markerCreatedAt,
-        recallAt: marker.createdAt,
-        syncThroughSeqId: marker.seqId,
-        activateThreadState: true,
-      },
-      signal,
+    const fallback = integrationCompletionFallbackReadPlan(
+      integrationCompletionFallbackEventIdForRun(args.runId),
     );
-    return {
-      outcome: "written",
-      deliveryEventId: deliveryEvent?.id,
-    };
+    const [existing] = await tx
+      .select(fallback.columns)
+      .from(chatEvents)
+      .where(fallback.condition)
+      .limit(fallback.limit);
+    signal.throwIfAborted();
+    if (!existing) {
+      throw new Error("Missing integration completion fallback");
+    }
+    return existing.id;
   },
 );
 
@@ -773,6 +677,10 @@ const prepareCompletedTerminalChatCallbackWork$ = command(
     args: TerminalChatCallbackPreparationArgs,
     signal: AbortSignal,
   ): Promise<TerminalChatCallbackWork> => {
+    const marker = args.run.terminalEvent;
+    if (!marker) {
+      return { outcome: "duplicate" };
+    }
     // The reply is the newest output message the Runner reported delivering.
     const lastResultText = await set(loadCompletedRunOutput$, {
       runId: args.runId,
@@ -791,17 +699,21 @@ const prepareCompletedTerminalChatCallbackWork$ = command(
         },
       ),
     );
-    const inserted = await set(
-      insertRunCompletionMarker$,
-      terminalThreadEventScope(args),
+    const deliveryEventId = await set(completionDeliveryEvent$, args, signal);
+    await set(
+      finalizeTerminalChatEvent$,
+      {
+        ...terminalThreadEventScope(args),
+        touchedAt: marker.createdAt,
+        recallAt: marker.createdAt,
+        syncThroughSeqId: marker.seqId,
+        activateThreadState: true,
+      },
       signal,
     );
     signal.throwIfAborted();
-    if (inserted.outcome === "duplicate") {
-      return inserted;
-    }
     return buildTerminalChatCallbackWork(args, {
-      deliveryEventId: inserted.deliveryEventId,
+      deliveryEventId,
       runStatus: "completed",
       failureReason: null,
       lastResultText,
@@ -814,22 +726,6 @@ const prepareCompletedTerminalChatCallbackWork$ = command(
   },
 );
 
-function publicChatFailureReason(
-  run: ChatRunInfo,
-): RunFailureReasonToken | null {
-  if (run.failureReason === "provider_insufficient_credits") {
-    return publicProviderBalanceFailureReason(run.modelProvider) ?? null;
-  }
-  // Clients use invalid_credentials to offer personal subscription recovery.
-  if (
-    run.failureReason === "invalid_credentials" &&
-    isBuiltInModelProviderType(run.modelProvider)
-  ) {
-    return "unknown";
-  }
-  return run.failureReason;
-}
-
 const prepareFailedTerminalChatCallbackWork$ = command(
   async (
     { set },
@@ -837,30 +733,29 @@ const prepareFailedTerminalChatCallbackWork$ = command(
     signal: AbortSignal,
   ): Promise<TerminalChatCallbackWork> => {
     const runStatus = args.run.status === "cancelled" ? "cancelled" : "failed";
-    const displayErrorMessage = await set(
-      formatRunErrorForRunOwner$,
-      {
-        externalSurface: isExternalDeliveryContextType(args.inputContextType),
-        runSnapshot: {
-          status: args.run.status,
-          modelProvider: args.run.modelProvider,
-          modelRuntimeProvider: args.run.modelRuntimeProvider,
-          failureReason: args.run.failureReason,
-          selectedModel: args.run.selectedModel,
+    const displayErrorMessage =
+      args.run.terminalEvent?.message ??
+      (await set(
+        formatRunErrorForRunOwner$,
+        {
+          externalSurface: isExternalDeliveryContextType(args.inputContextType),
+          runSnapshot: {
+            status: args.run.status,
+            modelProvider: args.run.modelProvider,
+            modelRuntimeProvider: args.run.modelRuntimeProvider,
+            failureReason: args.run.failureReason,
+            selectedModel: args.run.selectedModel,
+          },
         },
-      },
-      signal,
-    );
+        signal,
+      ));
     signal.throwIfAborted();
     const failureReason =
-      runStatus === "cancelled"
-        ? null
-        : normalizeRunFailureReason(publicChatFailureReason(args.run));
-    // The cancellation statement already appended its event. Only its
-    // winning callback has the receipt needed to publish it.
+      runStatus === "cancelled" ? null : publicChatFailureReason(args.run);
+    // A rejected launch has no completion webhook. It still appends here.
     const event =
-      failureReason === null
-        ? args.run.cancellationEvent
+      args.run.terminalEvent !== undefined || failureReason === null
+        ? args.run.terminalEvent
         : parseRawRows(
             chatEventCommandResultSchema,
             await set(writeDb$).execute(
@@ -1205,7 +1100,7 @@ export const handleChatTerminalRun$ = command(
           );
           signal.throwIfAborted();
         }
-        // Resolve rollout before the one-time terminal marker is written.
+        // Resolve rollout before changing archive state.
         const unarchiveOnReply =
           !externalChannel ||
           (chatThread.archived &&

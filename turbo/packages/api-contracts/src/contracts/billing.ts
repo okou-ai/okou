@@ -18,7 +18,7 @@ import {
 import { authHeadersSchema, initContract } from "./base";
 import { apiErrorSchema } from "./errors";
 import {
-  hasPaidMemberUsagePack,
+  meetsUsagePackRequirement,
   PAID_USAGE_PACK_REQUIRED_MESSAGE,
   usagePackUsdSchema,
 } from "../validators/billing";
@@ -414,11 +414,13 @@ const usagePackMigrationStateResponseSchema = object({
 
 const usagePackMigrationPreviewRequestSchema = object({
   targetTier: zEnum(["pro", "team"]),
-  memberUsagePacks: array(memberUsagePackSchema)
-    .min(1)
-    .max(1000)
-    .refine(hasPaidMemberUsagePack, PAID_USAGE_PACK_REQUIRED_MESSAGE),
-});
+  memberUsagePacks: array(memberUsagePackSchema).min(1).max(1000),
+}).refine(
+  ({ targetTier, memberUsagePacks }) => {
+    return meetsUsagePackRequirement(targetTier, memberUsagePacks);
+  },
+  { message: PAID_USAGE_PACK_REQUIRED_MESSAGE, path: ["memberUsagePacks"] },
+);
 
 const usagePackMigrationPreviewResponseSchema = object({
   migrationId: uuid(),
@@ -447,7 +449,7 @@ const usagePackMigrationRevisionPreviewResponseSchema =
   });
 
 const usagePackMigrationRevisionConfirmRequestSchema =
-  usagePackMigrationPreviewRequestSchema.extend({
+  usagePackMigrationPreviewRequestSchema.safeExtend({
     previewToken: string().min(1),
   });
 

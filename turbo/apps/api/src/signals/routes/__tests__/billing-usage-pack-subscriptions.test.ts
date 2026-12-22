@@ -600,6 +600,42 @@ describe("concurrency on the usage pack Plan subscription", () => {
 });
 
 describe("usage pack renewal", () => {
+  it("activates and renews a base-only Team plan without granting package credits", async () => {
+    const { owner, paid, period } = await purchasedPlan("admin", {
+      tier: "team",
+      usd: 0,
+      start: "2035-03-01T00:00:00.000Z",
+      transport: "sdk",
+    });
+    await expect(readStatus(owner)).resolves.toMatchObject({
+      tier: "team",
+      status: "active",
+      cancelAtPeriodEnd: false,
+    });
+    await expect(readManagement(owner)).resolves.toMatchObject({
+      tier: "team",
+      allocations: [],
+    });
+    const renewal = { start: period.end, end: period.end + 30 * 86_400 };
+    mockNow((renewal.start + 60) * 1000);
+    context.mocks.stripe.subscriptions.retrieve.mockResolvedValue(
+      planSubscription({ event: paid, tier: "team", packs: [], ...renewal }),
+    );
+    await deliverStripe(
+      invoicePaid(
+        paid,
+        [invoiceLine(planPrice("team"), 1, 20_000, renewal, false)],
+        20_000,
+      ),
+    );
+    await expect(readManagement(owner)).resolves.toMatchObject({
+      tier: "team",
+      currentPeriodEnd: new Date(renewal.end * 1000).toISOString(),
+      allocations: [],
+    });
+    await expect(ownCreditGrants(owner)).resolves.toStrictEqual([]);
+  });
+
   it("billing-usage-pack-subscriptions-014 grants one renewal period and lists renewed concurrency once", async () => {
     const owner = admin();
     const paid = await purchaseUsagePacks(
@@ -1883,8 +1919,11 @@ describe("legacy subscription migration", () => {
   });
 
   async function legacyTeamMigrationWithPendingInvite(
-    invoiceAmountCents: 20_000 | 0,
+    invoiceAmountCents: 20_000 | 16_000 | 0,
+    usagePackUsd: 0 | 20 = 20,
   ) {
+    // Stripe lists the base plan first, then one line for both member packages.
+    const itemCount = usagePackUsd === 0 ? 1 : 2;
     const owner = admin();
     const customerId = apiTestStripeCustomerId(owner.orgId);
     const subscriptionId = `sub_${randomUUID()}`;
@@ -1944,7 +1983,7 @@ describe("legacy subscription migration", () => {
     context.mocks.stripe.subscriptions.retrieve.mockResolvedValue(legacySub);
     context.mocks.stripe.invoices.createPreview.mockResolvedValue({
       currency: "usd",
-      amount_due: 20_000,
+      amount_due: 16_000 + usagePackUsd * 2 * 100,
       lines: {
         has_more: false,
         data: [
@@ -1976,7 +2015,7 @@ describe("legacy subscription migration", () => {
               subscription_item_details: { proration: false },
             },
           },
-        ],
+        ].slice(0, itemCount),
       },
     });
     signIn(owner);
@@ -1986,8 +2025,8 @@ describe("legacy subscription migration", () => {
         body: {
           targetTier: "team",
           memberUsagePacks: [
-            { memberId: owner.userId, usagePackUsd: 20 },
-            { memberId: invitationId, usagePackUsd: 20 },
+            { memberId: owner.userId, usagePackUsd },
+            { memberId: invitationId, usagePackUsd },
           ],
         },
       }),
@@ -2050,7 +2089,7 @@ describe("legacy subscription migration", () => {
               current_period_start: periodEnd,
               current_period_end: nextPeriodEnd,
             },
-          ],
+          ].slice(0, itemCount),
         },
       };
     };
@@ -2118,7 +2157,7 @@ describe("legacy subscription migration", () => {
               subscription_item_details: { proration: false },
             },
           },
-        ],
+        ].slice(0, itemCount),
       },
     };
 
@@ -2210,6 +2249,7 @@ describe("legacy subscription migration", () => {
 
     return {
       owner,
+      preview: previewed.body,
       customerId,
       subscriptionId,
       invitationId,
@@ -2224,6 +2264,23 @@ describe("legacy subscription migration", () => {
       mockRevokeSchedule,
     };
   }
+
+  it("converts legacy Team with no member or invitation packages on the paid invoice", async () => {
+    const mig = await legacyTeamMigrationWithPendingInvite(16_000, 0);
+    expect(mig.preview).toMatchObject({
+      targetTier: "team",
+      totalCredits: 0,
+      nextRecurringAmountCents: 16_000,
+    });
+    expect(mig.confirmedStatus).toBe("scheduled");
+    mig.startScheduledPhase(mig.migrationInvoiceId);
+    await mig.deliverMigrationInvoice();
+    await expect(readManagement(mig.owner)).resolves.toMatchObject({
+      tier: "team",
+      allocations: [],
+    });
+    await expect(ownCreditGrants(mig.owner)).resolves.toStrictEqual([]);
+  });
 
   it("billing-usage-pack-subscriptions-009 (1/2) schedules legacy Team migration and materializes the admin's $20 pack on paid invoice", async () => {
     const mig = await legacyTeamMigrationWithPendingInvite(20_000);
@@ -2452,13 +2509,15 @@ async function purchasedPlan(
   holder: "member" | "admin",
   options: {
     tier: "team" | "pro";
-    usd: 20 | 100;
+    usd: 0 | 20 | 100;
     start: string;
     transport: "sdk" | "http";
   },
 ) {
   const { tier, usd, transport } = options;
-  const price = usd === 100 ? PRICE_100 : PRICE_20;
+  const price =
+    usd === 0 ? planPrice(tier) : usd === 100 ? PRICE_100 : PRICE_20;
+  const amount = packPrice(price).unit_amount;
   mockNow(Date.parse(options.start));
   const owner = admin();
   const member =
@@ -2576,7 +2635,7 @@ async function purchasedPlan(
         paid: true,
         paid_out_of_band: false,
         currency: "usd",
-        amount_paid: usd * 100,
+        amount_paid: amount,
         parent: {
           subscription_details: {
             subscription: `sub_${randomUUID()}`,
@@ -2585,7 +2644,7 @@ async function purchasedPlan(
         },
         lines: {
           has_more: false,
-          data: [invoiceLine(price, 1, usd * 100, period, false)],
+          data: [invoiceLine(price, 1, amount, period, false)],
         },
       },
     },
@@ -2594,7 +2653,7 @@ async function purchasedPlan(
     ...planSubscription({
       event: paid,
       tier,
-      packs: [{ price, quantity: 1 }],
+      packs: usd === 0 ? [] : [{ price, quantity: 1 }],
       start: period.start,
       end: period.end,
     }),
@@ -3325,6 +3384,57 @@ describe("existing subscription changes", () => {
     expect(grants).toHaveLength(2);
   });
 
+  it("can remove the last package at Team renewal but cannot switch to Pro without one", async () => {
+    const plan = await teamPlanWithHundredPack("admin");
+    const memberUsagePacks = [
+      { memberId: plan.owner.userId, usagePackUsd: 0 as const },
+    ];
+    const rejected = await accept(
+      plan.management().previewSubscriptionChange({
+        headers,
+        body: { targetTier: "pro", memberUsagePacks },
+      }),
+      [400],
+    );
+    expect(rejected.body.error.message).toBe(
+      "At least one member must have a paid usage pack",
+    );
+
+    stripePrices(0, 20_000, planPrice("team"));
+    const preview = await accept(
+      plan.management().previewSubscriptionChange({
+        headers,
+        body: { targetTier: "team", memberUsagePacks },
+      }),
+      [200],
+    );
+    expect(preview.body).toMatchObject({
+      immediateAmountCents: 0,
+      nextRecurringAmountCents: 20_000,
+    });
+    const schedule = { id: `sub_sched_${randomUUID()}` };
+    context.mocks.stripe.subscriptionSchedules.create.mockResolvedValue(
+      schedule,
+    );
+    context.mocks.stripe.subscriptionSchedules.update.mockResolvedValue(
+      schedule,
+    );
+    const confirmed = await accept(
+      plan.management().confirmSubscriptionChange({
+        headers,
+        body: { changeId: preview.body.changeId },
+      }),
+      [200],
+    );
+    expect(confirmed.body).toMatchObject({ status: "scheduled" });
+    const params = schedulePhasesSchema.parse(
+      context.mocks.stripe.subscriptionSchedules.update.mock.calls[0]?.[1],
+    );
+    expect(params.phases.at(-1)?.items).toStrictEqual([
+      { price: planPrice("team"), quantity: 1 },
+    ]);
+  });
+
   it("billing-usage-pack-subscriptions-027 clears the scheduled package change when the admin restores the Plan", async () => {
     const plan = await teamPlanWithHundredPack("member");
     stripePrices(0, 4000, planPrice("pro"));
@@ -3600,14 +3710,72 @@ describe("existing subscription changes", () => {
 });
 
 describe("member removal", () => {
-  it("billing-usage-pack-subscriptions-039 refunds the removed member's only pack and ends the Plan at period end", async () => {
-    const plan = await proPlanWithMemberPack("2035-04-05T00:00:00.000Z");
+  async function removeLastPackHolder(
+    tier: "pro" | "team",
+    downgradeToPro = false,
+  ) {
+    const plan = await proPlanWithMemberPack("2035-04-05T00:00:00.000Z", tier);
     mockNow(Date.parse("2035-04-20T00:00:00.000Z"));
     const email = "removed-member@example.test";
     clerkMembers(plan.owner, {
       userId: plan.memberId,
       orgId: plan.owner.orgId,
     });
+    if (downgradeToPro) {
+      stripePrices(0, 2000, planPrice("pro"));
+      const preview = await accept(
+        plan.management().previewSubscriptionChange({
+          headers,
+          body: {
+            targetTier: "pro",
+            memberUsagePacks: [
+              { memberId: plan.owner.userId, usagePackUsd: 0 },
+              { memberId: plan.memberId, usagePackUsd: 20 },
+            ],
+          },
+        }),
+        [200],
+      );
+      const schedule = { id: `sub_sched_${randomUUID()}` };
+      context.mocks.stripe.subscriptionSchedules.create.mockResolvedValue(
+        schedule,
+      );
+      context.mocks.stripe.subscriptionSchedules.update.mockResolvedValue(
+        schedule,
+      );
+      const confirmed = await accept(
+        plan.management().confirmSubscriptionChange({
+          headers,
+          body: { changeId: preview.body.changeId },
+        }),
+        [200],
+      );
+      expect(confirmed.body.status).toBe("scheduled");
+      const { phases } = schedulePhasesSchema.parse(
+        context.mocks.stripe.subscriptionSchedules.update.mock.calls[0]?.[1],
+      );
+      context.mocks.stripe.subscriptions.retrieve.mockResolvedValue({
+        ...plan.subscription,
+        schedule: schedule.id,
+      });
+      context.mocks.stripe.subscriptionSchedules.retrieve.mockResolvedValue({
+        ...schedule,
+        end_behavior: "release",
+        current_phase: {
+          start_date: plan.period.start,
+          end_date: plan.period.end,
+        },
+        phases: phases.map((phase) => {
+          return {
+            ...phase,
+            end_date: phase.end_date ?? phase.start_date + 30 * 86_400,
+          };
+        }),
+      });
+      await expect(readStatus(plan.owner)).resolves.toMatchObject({
+        scheduledChange: { targetTier: "pro" },
+      });
+    }
     context.mocks.clerk.users.getUserList.mockResolvedValue({
       data: [{ id: plan.memberId }],
       totalCount: 1,
@@ -3615,10 +3783,18 @@ describe("member removal", () => {
     context.mocks.clerk.organizations.deleteOrganizationMembership.mockResolvedValue(
       {},
     );
-    const canceling = { ...plan.subscription, cancel_at_period_end: true };
+    const updated =
+      tier === "pro"
+        ? { ...plan.subscription, cancel_at_period_end: true }
+        : planSubscription({
+            event: plan.paid,
+            tier,
+            packs: [],
+            ...plan.period,
+          });
     context.mocks.stripe.subscriptions.update.mockImplementation(() => {
-      context.mocks.stripe.subscriptions.retrieve.mockResolvedValue(canceling);
-      return Promise.resolve(canceling);
+      context.mocks.stripe.subscriptions.retrieve.mockResolvedValue(updated);
+      return Promise.resolve(updated);
     });
     const paymentIntentId = `pi_${randomUUID()}`;
     const refundId = `re_${randomUUID()}`;
@@ -3663,12 +3839,6 @@ describe("member removal", () => {
     );
     await flushWaitUntilForTest();
 
-    expect(context.mocks.stripe.subscriptions.update.mock.calls).toStrictEqual([
-      [plan.subscription.id, { cancel_at_period_end: true }],
-    ]);
-    expect(
-      context.mocks.stripe.subscriptionSchedules.create,
-    ).not.toHaveBeenCalled();
     const remaining = await memberCreditGrants(plan.owner, plan.memberId);
     expect(remaining ?? []).toStrictEqual([]);
     expect(context.mocks.stripe.refunds.create).toHaveBeenCalledWith(
@@ -3693,8 +3863,50 @@ describe("member removal", () => {
         ),
       },
     );
+    return plan;
+  }
+
+  it("billing-usage-pack-subscriptions-039 refunds the removed member's only pack and ends Pro at period end", async () => {
+    const plan = await removeLastPackHolder("pro");
+    expect(context.mocks.stripe.subscriptions.update.mock.calls).toStrictEqual([
+      [plan.subscription.id, { cancel_at_period_end: true }],
+    ]);
+    expect(
+      context.mocks.stripe.subscriptionSchedules.create,
+    ).not.toHaveBeenCalled();
     await expect(readStatus(plan.owner)).resolves.toMatchObject({
       cancelAtPeriodEnd: true,
+    });
+  });
+
+  it("ends the scheduled downgrade to Pro when the last package holder leaves Team", async () => {
+    const plan = await removeLastPackHolder("team", true);
+    await expect(readStatus(plan.owner)).resolves.toMatchObject({
+      cancelAtPeriodEnd: true,
+    });
+    expect(
+      context.mocks.stripe.subscriptionSchedules.update.mock.calls.at(-1)?.[1],
+    ).toMatchObject({
+      end_behavior: "cancel",
+      phases: [{ end_date: plan.period.end }],
+    });
+  });
+
+  it("refunds the last package and keeps Team renewing when its holder leaves", async () => {
+    const plan = await removeLastPackHolder("team");
+    expect(
+      context.mocks.stripe.subscriptions.update.mock.calls[0]?.[1],
+    ).toStrictEqual({
+      items: [{ id: `si_${PRICE_20}`, deleted: true }],
+      proration_behavior: "none",
+    });
+    await expect(readManagement(plan.owner)).resolves.toMatchObject({
+      tier: "team",
+      allocations: [],
+    });
+    await expect(readStatus(plan.owner)).resolves.toMatchObject({
+      tier: "team",
+      cancelAtPeriodEnd: false,
     });
   });
 });

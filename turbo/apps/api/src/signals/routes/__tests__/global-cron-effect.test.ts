@@ -166,6 +166,10 @@ import {
   type Member,
 } from "./helpers/morning-brief-fixture";
 import { seedOrgMembership$ } from "./helpers/org-membership";
+import {
+  configureDataReceipts,
+  dataReceiptClient,
+} from "./helpers/data-router-receipts";
 import { publicChatActor } from "./helpers/public-chat-actor";
 import { publicRunOwner } from "./helpers/public-run-owner";
 import { createPublicRunnerMemory } from "./helpers/public-runner-memory";
@@ -282,7 +286,9 @@ describe("usage compaction", () => {
       const owner = await publicChatActor(context, {
         stripeTransport: "http",
         clockTime: now,
+        optionalEnvironmentNames: ["OKOU_DATA_ROUTER_URL", "OKOU_DATA_TOKEN"],
       });
+      configureDataReceipts();
       const turn1 = await owner.sendChatRun(owner.actor, {
         prompt: "First turn in thread A",
         model: null,
@@ -337,6 +343,12 @@ describe("usage compaction", () => {
         );
       };
 
+      const receipts = await dataReceiptClient(context, exec1);
+      const first = receipts.sign(randomUUID(), 3);
+      const late = randomUUID();
+      const second = receipts.sign(late, 4);
+      await receipts.report(first, "runner");
+      await receipts.report(receipts.sign(late, "pending"), "runner");
       await reportModelOutput(turn1.runId, exec1.sandboxToken, 10_000);
       await reportModelOutput(turn1.runId, exec1.sandboxToken, 20_000);
       await finishRun(turn1.runId, exec1.sandboxToken);
@@ -355,10 +367,33 @@ describe("usage compaction", () => {
         {
           runId: turn1.runId,
           usage: expect.objectContaining({
-            totalCredits: 30,
+            totalCredits: 33,
           }),
         },
       ]);
+
+      // Router can finish after the Run is gone. Only the late 4 credits
+      // should be new, even if the first acknowledgment was lost.
+      const billing = createRunsApi(context);
+      const balance = (await billing.readBillingStatus(owner.actor)).credits;
+      const usageCron = setupApp({
+        context,
+        routes: cronProcessUsageEventsRoutes,
+      })(cronProcessUsageEventsContract);
+      const settle = async () => {
+        await accept(
+          usageCron.process({
+            headers: { authorization: `Bearer ${env("CRON_SECRET")}` },
+          }),
+          [200],
+        );
+      };
+      await receipts.report(first, "supplier");
+      await receipts.report(second, "supplier");
+      await settle();
+      expect((await billing.readBillingStatus(owner.actor)).credits).toBe(
+        balance - 4,
+      );
 
       // Advance clock past the 4-day hot compaction window and compact
       mockNow(startAt + 5 * 24 * 60 * 60 * 1000);
@@ -368,7 +403,13 @@ describe("usage compaction", () => {
         }),
         [200],
       );
-      expect(compacted.body.rawRowsDeleted).toBeGreaterThanOrEqual(2);
+      expect(compacted.body.rawRowsDeleted).toBeGreaterThanOrEqual(4);
+      await receipts.report(first, "supplier");
+      await receipts.report(second, "supplier");
+      await settle();
+      expect((await billing.readBillingStatus(owner.actor)).credits).toBe(
+        balance - 4,
+      );
       expect(compacted.body.hourlyRowsInserted).toBeGreaterThanOrEqual(1);
       expect(compacted.body.hourlyRowsInserted).toBeLessThan(
         compacted.body.rawRowsDeleted,
@@ -382,12 +423,12 @@ describe("usage compaction", () => {
         }),
         [200],
       );
-      expect(recordAfter.body.totalCredits).toBe(30);
+      expect(recordAfter.body.totalCredits).toBe(37);
       expect(recordAfter.body.rows).toStrictEqual([
         expect.objectContaining({
           threadId: turn1.threadId,
           tokens: 30_000,
-          credits: 30,
+          credits: 37,
         }),
       ]);
 
@@ -4345,6 +4386,12 @@ describe("RUN-03: run lifecycle completion, cancellation, and runner authenticat
         }),
         [200],
       );
+      await expect(
+        setup.readRunOutcome(launched.threadId, launched.runId),
+      ).resolves.toMatchObject({
+        status: "failed",
+        failureReason: "unknown",
+      });
       await expect(ingest.completions(launched.runId)).resolves.toMatchObject([
         {
           status: "timeout",

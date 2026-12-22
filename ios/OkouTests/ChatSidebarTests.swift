@@ -93,11 +93,13 @@ final class ChatSidebarTests: XCTestCase {
     XCTAssertTrue(reopened.showsStatusColumn)
     XCTAssertEqual(rows.filter(\.marks.isWorking).map(\.title), ["Ready"])
     XCTAssertTrue(rows.filter(\.marks.isUnread).isEmpty)
-    // The list animates membership changes, independently of the disclosure spring.
-    XCTAssertEqual(updated.threadRowIDs.first, reopened.threadIDs)
-    XCTAssertNotEqual(initial.threadRowIDs, updated.threadRowIDs)
-    XCTAssertEqual(
-      try store.graph.get(store.sidebar.presentation).threadRowIDs, updated.threadRowIDs)
+    let moved = try XCTUnwrap(opened.threads.last)
+    XCTAssertEqual(reopened.threads.map(\.id), opened.threads.dropLast().map(\.id))
+    let visible = try store.graph.get(store.sidebar.presentation)
+    XCTAssertEqual(visible.chats.threads.map(\.id), initial.chats.threads.map(\.id) + [moved.id])
+    let project = try XCTUnwrap(visible.projects.first)
+    let section = try XCTUnwrap(project.expandedSection(in: store.projects.currentPresentation))
+    XCTAssertEqual(section.threads.map(\.id), reopened.threads.map(\.id))
   }
 }
 
@@ -113,7 +115,8 @@ private final class SidebarFixture: Sendable {
       case "/api/projects/snapshot": return Self.projects
       case "/api/projects/events":
         return try listEventsResponse(request, path: "/api/projects/events", events: [])
-      case "/api/chat-threads/snapshot": return Self.chats
+      case "/api/chat-threads/snapshot": return try sidebarSnapshotLocation(request)
+      case "/sidebar-threads.json" where request.url?.query == nil: return Self.chats
       case "/api/chat-threads/events":
         let events = changed.withLock { $0 } ? Self.events : []
         return try listEventsResponse(request, path: "/api/chat-threads/events", events: events)
@@ -159,7 +162,7 @@ private final class SidebarFixture: Sendable {
       return """
         {"id":"\(id(number))","title":"\(title)","projectId":\(parent),
         "createdAt":"\(cutoff)","updatedAt":"\(later)","sortAt":"2026-11-11T00:0\(number):00Z",
-        "archived":\(archived),"muted":\(muted)}
+        "pinnedAt":null,"renamedAt":null,"archived":\(archived),"muted":\(muted)}
         """
     }
     let records = [
@@ -170,7 +173,7 @@ private final class SidebarFixture: Sendable {
     ]
     return ChatHTTPResponse(
       body: """
-        {"chatThreads":[\(records.joined(separator: ","))],"latestEventId":null,"latestSeqId":null}
+        {"chatThreads":[\(records.joined(separator: ","))]}
         """)
   }
 
@@ -182,7 +185,7 @@ private final class SidebarFixture: Sendable {
       """,
       """
       {"id":"\(id(202))","seqId":2,"kind":"project_updated","chatThreadId":"\(id(1))",
-       "projectId":null,"createdAt":"\(later)"}
+       "projectId":null,"title":null,"createdAt":"\(later)"}
       """
     ]
   }

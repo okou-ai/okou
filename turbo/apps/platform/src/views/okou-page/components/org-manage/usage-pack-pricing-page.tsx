@@ -25,7 +25,10 @@ import {
   IconButton,
   cn,
 } from "@okouai/ui";
-import { hasPaidMemberUsagePack } from "@okouai/api-contracts/validators/billing";
+import {
+  meetsUsagePackRequirement,
+  requiresPaidUsagePack,
+} from "@okouai/api-contracts/validators/billing";
 import type {
   MemberUsagePack,
   UsagePackManagementResponse,
@@ -297,9 +300,12 @@ function usagePackCatalogItem(
 }
 
 function defaultMemberUsagePack(
+  tier: UsagePackPlanTier,
   isNewConfiguration: boolean,
 ): MemberUsageSelection {
-  return isNewConfiguration ? MINIMUM_USAGE_PACK_USD : 0;
+  return isNewConfiguration && requiresPaidUsagePack(tier)
+    ? MINIMUM_USAGE_PACK_USD
+    : 0;
 }
 
 function memberUsageSelection(
@@ -395,15 +401,16 @@ function checkoutMemberUsagePacks(
 }
 
 function checkoutMemberUsagePackState(
+  tier: UsagePackPlanTier,
   members: readonly MemberDisplay[] | undefined,
   selections: Readonly<Record<string, MemberUsageSelection>>,
   defaultUsage: MemberUsageSelection,
 ): {
-  readonly hasPaidUsagePack: boolean;
+  readonly canProceed: boolean;
   readonly memberUsagePacks: readonly MemberUsagePack[] | undefined;
 } {
   if (!members) {
-    return { hasPaidUsagePack: false, memberUsagePacks: undefined };
+    return { canProceed: false, memberUsagePacks: undefined };
   }
   const memberUsagePacks = checkoutMemberUsagePacks(
     members,
@@ -411,7 +418,7 @@ function checkoutMemberUsagePackState(
     defaultUsage,
   );
   return {
-    hasPaidUsagePack: hasPaidMemberUsagePack(memberUsagePacks),
+    canProceed: meetsUsagePackRequirement(tier, memberUsagePacks),
     memberUsagePacks,
   };
 }
@@ -867,9 +874,6 @@ function MemberUsageConfiguration({
 const ESTIMATED_CREDITS_PER_EVERYDAY_TASK = 100;
 const ESTIMATED_CREDITS_PER_RESEARCH_TASK = 250;
 
-/* One price, expressed as a floor. A workspace pays the plan plus at least one
-   paid package, and paid packages run from $20 to $200. The figure carries the
-   credits the lowest package buys; the line under it shows the package range. */
 // Reserve two lines for the capacity summary in the shared desktop price row.
 const PLAN_PRICE_CLASS =
   "-mx-6 mt-4 flex flex-col sm:min-h-[134px] border-y border-[hsl(var(--gray-200))] bg-[hsl(var(--gray-0))] px-6 py-4";
@@ -897,6 +901,7 @@ function PlanPrice({
   if (!lowestPackage) {
     throw new Error("Usage pack catalog has no paid packages");
   }
+  const includedPackage = requiresPaidUsagePack(tier) ? lowestPackage : null;
   const usdWholeFormat = useGet(usdWholeFormat$);
   const numberFormat = useGet(numberFormat$);
   return (
@@ -907,17 +912,18 @@ function PlanPrice({
             return $.billing.plans.usagePacks.priceFrom;
           })}{" "}
         </span>
-        {usdWholeFormat.format(basePriceUsd + lowestPackageUsd)}
+        {usdWholeFormat.format(basePriceUsd + (includedPackage?.priceUsd ?? 0))}
         <span className="text-sm font-normal text-muted-foreground">
           {i18n.t(($) => {
             return $.billing.plans.perMonth;
           })}
-          {` · ${i18n.t(
-            ($) => {
-              return $.billing.plans.usagePacks.packCredits;
-            },
-            { credits: numberFormat.format(lowestPackage.totalCredits) },
-          )}`}
+          {includedPackage &&
+            ` · ${i18n.t(
+              ($) => {
+                return $.billing.plans.usagePacks.packCredits;
+              },
+              { credits: numberFormat.format(includedPackage.totalCredits) },
+            )}`}
         </span>
       </p>
       {tier === "pro" && (
@@ -1542,7 +1548,8 @@ function CheckoutOrderSummary({
     checkoutLoadable.state === "hasError"
       ? String(checkoutLoadable.error)
       : null;
-  const { hasPaidUsagePack, memberUsagePacks } = checkoutMemberUsagePackState(
+  const { canProceed, memberUsagePacks } = checkoutMemberUsagePackState(
+    plan.tier,
     members,
     selections,
     defaultUsage,
@@ -1570,17 +1577,17 @@ function CheckoutOrderSummary({
     >
       <StepActionBar
         buttonLabel={buttonLabel}
-        disabled={!members || !hasPaidUsagePack || checkoutLoading}
+        disabled={!members || !canProceed || checkoutLoading}
         error={checkoutError}
         requirement={
-          members && !hasPaidUsagePack
+          members && !canProceed
             ? i18n.t(($) => {
                 return $.billing.plans.usagePacks.paidPackageRequired;
               })
             : null
         }
         onAction={(event) => {
-          if (!memberUsagePacks || !hasPaidUsagePack) {
+          if (!memberUsagePacks || !canProceed) {
             return;
           }
           detach(
@@ -2758,7 +2765,8 @@ function ManagedSubscriptionOrderSummary({
   const hasSubscriptionAction =
     (hasConfigurationChange || restoresScheduledDowngrade) &&
     !pendingNonDowngrade;
-  const { hasPaidUsagePack, memberUsagePacks } = checkoutMemberUsagePackState(
+  const { canProceed, memberUsagePacks } = checkoutMemberUsagePackState(
+    plan.tier,
     members,
     selections,
     defaultUsage,
@@ -2804,19 +2812,19 @@ function ManagedSubscriptionOrderSummary({
         <StepActionBar
           buttonLabel={buttonLabel}
           disabled={
-            !dataReady || !memberUsagePacks || !hasPaidUsagePack || previewing
+            !dataReady || !memberUsagePacks || !canProceed || previewing
           }
           error={error}
           notice={downgradeNotice}
           requirement={
-            !hasPaidUsagePack
+            !canProceed
               ? i18n.t(($) => {
                   return $.billing.plans.usagePacks.paidPackageRequired;
                 })
               : null
           }
           onAction={() => {
-            if (!memberUsagePacks || !hasPaidUsagePack) {
+            if (!memberUsagePacks || !canProceed) {
               return;
             }
             detach(
@@ -2861,7 +2869,7 @@ function PackageConfigurationStep({
         return member.isPending && member.usagePackUsd !== undefined;
       })
     : undefined;
-  const defaultUsage = defaultMemberUsagePack(management === null);
+  const defaultUsage = defaultMemberUsagePack(plan.tier, management === null);
   const totals = memberUsageTotals(
     members ?? [],
     selections,
@@ -3308,7 +3316,10 @@ function UsagePackMigrationPage({
             plan,
             totals,
             viewState,
-            canReview: hasPaidMemberUsagePack(viewState.requested),
+            canReview: meetsUsagePackRequirement(
+              targetTier,
+              viewState.requested,
+            ),
           };
         })()
       : null;
@@ -3407,7 +3418,10 @@ export function UsagePackMigrationContent({
       {configurationStep ? (
         <UsagePackMigrationPage
           configuration={scheduledConfiguration}
-          defaultUsage={defaultMemberUsagePack(migration.status === "eligible")}
+          defaultUsage={defaultMemberUsagePack(
+            configurationStep.targetTier,
+            migration.status === "eligible",
+          )}
           effectiveAt={configurationStep.effectiveAt}
           migrationId={migration.migrationId}
           sourceTier={migration.tier}

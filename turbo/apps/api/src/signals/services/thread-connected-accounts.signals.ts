@@ -16,10 +16,7 @@ import { badRequestMessage } from "../../lib/error";
 import { logger } from "../../lib/log";
 import { nowDate } from "../../lib/time";
 import { joinAll } from "../utils";
-import type {
-  AgentRunContextSignals,
-  BootstrapConnectorAccount,
-} from "./agent-run-context.signals";
+import type { AgentRunContextSignals } from "./agent-run-context.signals";
 
 import {
   type BuiltinConnectorCredentialAccess,
@@ -67,16 +64,6 @@ const log = logger("api:thread-connected-accounts");
 
 export type ConnectedAccountsError = ReturnType<typeof badRequestMessage>;
 
-type SelectedStoredConnectorAccount = Pick<
-  StoredConnectorMaterializationSnapshotRow,
-  | "connectorId"
-  | "connectorSlug"
-  | "userId"
-  | "needsReconnect"
-  | "externalEmail"
-  | "displayName"
->;
-
 function isConnectedAccountsError(
   value: unknown,
 ): value is ConnectedAccountsError {
@@ -93,9 +80,6 @@ export interface ConnectedAccounts {
   >;
   readonly threadSelections$: Computed<
     Promise<readonly ConnectorAccountSelection[]>
-  >;
-  readonly selectedStoredConnectorAccounts$: Computed<
-    Promise<readonly SelectedStoredConnectorAccount[]>
   >;
 }
 
@@ -117,8 +101,6 @@ export function createConnectedAccountsSignals(
     connectorSelection$: materialized.connectorSelection$,
     connectorSnapshot$: materialized.connectorSnapshot$,
     threadSelections$: accounts.threadSelections$,
-    selectedStoredConnectorAccounts$:
-      materialized.selectedStoredConnectorAccounts$,
   };
 }
 
@@ -133,7 +115,7 @@ function createConnectorMaterialization(
     accounts,
     prepared,
   );
-  const stored = createStoredConnectorSnapshotSignals(storedRows);
+  const storedConnectorSnapshot$ = createStoredConnectorSnapshot(storedRows);
   const customStorage = createCustomConnectorStorageSignals(
     execution,
     inputs,
@@ -148,7 +130,6 @@ function createConnectorMaterialization(
   );
 
   const { preparation$ } = prepared;
-  const { storedConnectorSnapshot$ } = stored;
   const { customConnectorContext$ } = custom;
   const connectorSnapshot$ = computed(
     async (
@@ -178,7 +159,6 @@ function createConnectorMaterialization(
   return {
     connectorSelection$: prepared.connectorSelection$,
     connectorSnapshot$,
-    selectedStoredConnectorAccounts$: stored.selectedStoredConnectorAccounts$,
   };
 }
 
@@ -505,11 +485,9 @@ function createStoredConnectorRowSignals(
   return { selectedStoredConnectorRows$ };
 }
 
-function createStoredConnectorSnapshotSignals(
-  storedRows: StoredConnectorRowSignals,
-) {
+function createStoredConnectorSnapshot(storedRows: StoredConnectorRowSignals) {
   const { selectedStoredConnectorRows$ } = storedRows;
-  const storedConnectorSnapshot$ = computed(
+  return computed(
     async (
       get,
     ): Promise<
@@ -522,17 +500,6 @@ function createStoredConnectorSnapshotSignals(
       return materializeStoredConnectorSnapshotRows(selected);
     },
   );
-  const selectedStoredConnectorAccounts$ = computed(
-    async (get): Promise<readonly SelectedStoredConnectorAccount[]> => {
-      const snapshot = await get(storedConnectorSnapshot$);
-      return snapshot && !isConnectedAccountsError(snapshot)
-        ? snapshot.bindingSets.map(({ account }) => {
-            return account;
-          })
-        : [];
-    },
-  );
-  return { selectedStoredConnectorAccounts$, storedConnectorSnapshot$ };
 }
 
 type CustomConnectorStorageSignals = ReturnType<
@@ -775,14 +742,11 @@ interface StoredConnectorRuntimeRowCandidate {
 }
 
 interface StoredConnectorMaterializationSnapshotRow
-  extends
-    StoredConnectorRuntimeRowCandidate,
-    BuiltinRuntimeValues,
-    Pick<BootstrapConnectorAccount, "externalEmail" | "displayName"> {}
+  extends StoredConnectorRuntimeRowCandidate, BuiltinRuntimeValues {}
 
 export interface ConnectorEnvBindingSet extends BuiltinRuntimeConfiguration {
   readonly connectorSlug: ConnectorSlug;
-  readonly account: SelectedStoredConnectorAccount;
+  readonly sourceId: string;
   readonly secretNames: readonly string[];
   readonly mcpOnly: boolean;
 }
@@ -872,7 +836,7 @@ function materializeStoredConnectorSnapshotRows(
     }
     bindingSets.push({
       ...configuration,
-      account: stored,
+      sourceId: stored.connectorId,
       secretNames: stored.secretNames.filter((name) => {
         return configuration.runtimeBindings.some(({ source }) => {
           return source.kind === "connector-secret" && source.name === name;

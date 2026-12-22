@@ -15,9 +15,9 @@ final class WorkspaceStartupModelTests: XCTestCase {
       switch request.url?.path {
       case "/api/chat-threads/snapshot":
         let model = updated ? "claude-model" : "auto"
-        return ChatHTTPResponse(
-          body: """
-            {"chatThreads":[{"id":"\(id)","title":"Example","selectedModel":"\(model)","createdAt":"\(storeDate)","updatedAt":"\(storeDate)","sortAt":"\(storeDate)"}],"latestEventId":null,"latestSeqId":null}
+        return ChatHTTPResponse.threadSnapshot(
+          archive: """
+            {"chatThreads":[{"id":"\(id)","title":"Example","selectedModel":"\(model)","createdAt":"\(storeDate)","updatedAt":"\(storeDate)","sortAt":"\(storeDate)","pinnedAt":null,"renamedAt":null,"archived":false}]}
             """)
       case "/api/chat-threads/events":
         return ChatHTTPResponse(body: #"{"events":[],"hasMore":false}"#)
@@ -130,7 +130,7 @@ final class WorkspaceStartupModelTests: XCTestCase {
           return ChatHTTPResponse(
             body: #"{"draftUserMessage":null,"draftAttachments":null}"#)
         case "/api/realtime/token":
-          return ChatHTTPResponse(status: 503, body: #"{"error":{"message":"Fixture offline"}}"#)
+          throw URLError(.notConnectedToInternet)
         default: throw URLError(.unsupportedURL)
         }
       })

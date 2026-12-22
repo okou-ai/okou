@@ -60,7 +60,7 @@ titles.
 | [Status and Chats widget header](../features/home-screen.md#status-and-chats-widget)                             | `14sp` Bold busy summary and `12sp` muted clock time inside the compact single-line home-screen widget header.                                           |
 | [Workspace avatar monogram](../features/workspace.md#workspace-identity-and-switching)                           | `SemiBold` (`600`), `0sp` tracking, sized at `44%` of diameter for wide glyphs and `50%` otherwise (`16sp` cap on failed-upload neutral fallback).       |
 | [Custom connector](../features/custom-connectors.md#catalog-and-detail-presentation) & [credit member](../features/credits.md#member-balances) monograms | `Medium` (`500`), `0sp` tracking, sized at `45%` of circle diameter with a `10dp` floor and matching line height; decorative initial stays centered at all font scales while the row announces the name. |
-| [Markdown `<sup>` and `<sub>`](../features/conversation-content.md#markdown-formatting)                           | `75%` of surrounding text size with raised or lowered baseline.                                                                                          |
+| [Markdown `<sup>`, `<sub>` and footnote references](../features/conversation-content.md#markdown-formatting)      | `75%` of surrounding text size with raised or lowered baseline.                                                                                          |
 
 ## Spacing, shape, and accessibility
 

@@ -13,9 +13,10 @@ import { createMessageExperienceHelpers } from "./chat-message-experience-test-h
 const context = testContext();
 const thread = "ac000062-0000-4000-8000-000000000054";
 const key = "df000062-0000-4000-8000-000000000012";
-const recovery = "Manual reset is not supported; usage recovers naturally.";
+const recovery =
+  "Your allowance recovers automatically. Manual reset is unavailable.";
 const confirmation =
-  "Reset uses one reset credit. Only clicking Reset submits the request.";
+  "Resetting usage costs one reset credit. The request is sent only when you click the button.";
 function account(
   fields: Partial<ModelProviderResponse> = {},
   provider: "Claude" | "ChatGPT" = "ChatGPT",
@@ -153,7 +154,7 @@ test("subscription-reset-card-003 a direct link waits for confirmation and repor
   );
   expect(receipt).toBeUndefined();
   click(button);
-  await screen.findByText("This reset request has already been redeemed.");
+  await screen.findByText("This reset request has already been processed.");
   expect(receipt).toBe(key);
 });
 test("subscription-reset-card-004 the standalone Claude page offers natural recovery and explains its five-hour usage", async () => {

@@ -22,7 +22,12 @@ import {
   pgBooleanDecoder,
   zodDriverValueDecoder,
 } from "../../lib/db-structured-result";
-import { workflowTaskCompletedEventInsert } from "./workflow-task-events";
+import { terminalChatEventPlan, type ChatFailure } from "./run-terminal-chat";
+import type { TerminalChatRunInputContextType } from "./chat-run-state-read.service";
+import {
+  workflowProgressInsert,
+  workflowTaskCompletedEventInsert,
+} from "./workflow-task-events";
 import type { GetStartedTaskSourceEvent } from "../../lib/get-started-task-events";
 
 type CompleteBody = zInfer<typeof webhookCompleteContract.complete.body>;
@@ -31,6 +36,8 @@ interface CompletionPublicationInput {
   readonly userId: string;
   readonly orgId: string;
   readonly expectedChatThreadId: string | null;
+  readonly contextType: TerminalChatRunInputContextType;
+  readonly failure?: ChatFailure;
   readonly at: Date;
   readonly environment: GetStartedTaskSourceEvent["environment"];
 }
@@ -164,22 +171,32 @@ function terminalCleanup() {
   };
 }
 
-function workflowCompletionSource(
+function workflowCompletionCtes(
+  qb: QueryBuilder,
   input: CompletionPublicationInput,
-  terminalStatus: "completed" | "failed",
 ) {
-  return workflowTaskCompletedEventInsert(
-    {
-      orgId: input.orgId,
-      userId: input.userId,
-      runId: input.body.runId,
-      occurredAt: input.at,
-      environment: input.environment,
-    },
-    sql`${terminalStatus === "completed"} AND EXISTS (
-      SELECT 1 FROM completion_decision AS d
-      WHERE d.status IN ('pending','running') AND d.decision = 'ready')`,
-  );
+  const completed =
+    input.body.exitCode === 0 && input.body.completion !== undefined;
+  const workflow = {
+    orgId: input.orgId,
+    userId: input.userId,
+    runId: input.body.runId,
+    occurredAt: input.at,
+    environment: input.environment,
+  };
+  return [
+    qb
+      .$with("completion_workflow_source", {})
+      .as(
+        workflowTaskCompletedEventInsert(
+          workflow,
+          sql`${completed} AND EXISTS (SELECT 1 FROM completion_terminal_runs)`,
+        ),
+      ),
+    qb
+      .$with("completion_progress", {})
+      .as(workflowProgressInsert(workflow, completed)),
+  ];
 }
 
 /**
@@ -205,8 +222,14 @@ export function completionPublicationPlan(input: CompletionPublicationInput) {
   const memoryOutput = output?.storageOutputs?.find((item) => {
     return item.name === MEMORY_ARTIFACT_NAME;
   });
-  const terminalStatus =
-    input.body.exitCode === 0 && output !== undefined ? "completed" : "failed";
+  const marker = terminalChatEventPlan({
+    runId: input.body.runId,
+    chatThreadId: input.expectedChatThreadId,
+    at: input.at,
+    terminalRuns: sql`completion_terminal_runs`,
+    contextType: input.contextType,
+    failure: input.failure,
+  });
   const cleanup = terminalCleanup();
   return {
     ctes: [
@@ -214,13 +237,12 @@ export function completionPublicationPlan(input: CompletionPublicationInput) {
       qb.$with("completion_output_facts", {}).as(outputFacts(input)),
       qb.$with("completion_decision", {}).as(outputDecision(input)),
       qb
-        .$with("completion_workflow_source", {})
-        .as(workflowCompletionSource(input, terminalStatus)),
-      qb
         .$with("completion_terminal_runs", {})
         .as(
-          sql`SELECT d.id,d.org_id,d.user_id,d.model_provider_id FROM completion_decision AS d WHERE d.decision = 'ready' AND d.status IN ('pending','running')`,
+          sql`SELECT d.id,d.org_id,d.user_id,d.model_provider_id,d.chat_thread_id,d.trigger_source FROM completion_decision AS d WHERE d.decision = 'ready' AND d.status IN ('pending','running')`,
         ),
+      ...workflowCompletionCtes(qb, input),
+      ...marker.ctes,
       ...publishDiagnostics(qb, input),
       qb.$with("completion_last_thread_run_meta", {}).as(
         upsertLastThreadRunMetaSql({
@@ -232,7 +254,9 @@ export function completionPublicationPlan(input: CompletionPublicationInput) {
       qb.$with("completion_released_slots", {}).as(cleanup.slots),
     ],
     from: locked,
+    marker: marker.marker,
     fields: {
+      terminalSeqId: marker.seqId,
       runnerGroup: locked.runnerGroup,
       ...(input.body.finalActivityFollows
         ? {
@@ -249,10 +273,6 @@ export function completionPublicationPlan(input: CompletionPublicationInput) {
         ? sql`(${locked.storageMounts} @> ${JSON.stringify([{ name: memoryOutput.name, version: memoryOutput.version }])}::jsonb) IS FALSE`
         : sql`false`
       ).mapWith(pgBooleanDecoder),
-      workflowCompletionEventId:
-        sql`(SELECT id FROM completion_workflow_source)`.mapWith(
-          zodDriverValueDecoder(uuid().nullable()),
-        ),
       run: {
         id: locked.id,
         orgId: locked.orgId,

@@ -1,5 +1,5 @@
 import { command, state, type Command } from "ccstate";
-import { delay, timeout } from "signal-timers";
+import { delay } from "signal-timers";
 import { IN_VITEST } from "../env.ts";
 import { now } from "../lib/time.ts";
 import { ApiError } from "../lib/api-error.ts";
@@ -320,27 +320,6 @@ async function internalSetLoop(
       signal,
     });
   }
-}
-
-/** Cancel the timer on completion without aborting a successful operation. */
-export function requestDeadline(ms: number, owner: AbortSignal) {
-  const deadline = new AbortController();
-  const timer = new AbortController();
-  timeout(
-    () => {
-      deadline.abort(
-        new DOMException("The operation timed out.", "TimeoutError"),
-      );
-    },
-    IN_VITEST ? 0 : ms,
-    { signal: AbortSignal.any([owner, timer.signal]) },
-  );
-  return {
-    signal: AbortSignal.any([owner, deadline.signal]),
-    [Symbol.dispose]() {
-      timer.abort();
-    },
-  };
 }
 
 export function resetSignal(): Command<AbortSignal, AbortSignal[]> {

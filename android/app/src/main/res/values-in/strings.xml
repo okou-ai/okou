@@ -46,7 +46,7 @@
     <string name="updates_permission">Android memerlukan izin untuk menginstal pembaruan ini. Izinkan Okou sebagai sumber pemasangan di Setelan, lalu kembali untuk menginstal.</string>
     <string name="updates_open_settings">Buka Setelan</string>
     <string name="settings_sign_out_title">Keluar?</string>
-    <string name="settings_sign_out_body">Masuk lagi untuk menggunakan Okou di perangkat ini. Draf tetap tersimpan di akun ini.</string>
+    <string name="settings_sign_out_body">Hanya akun saat ini yang akan keluar dari perangkat ini. Draf tetap tersimpan di akun ini.</string>
     <string name="composer_skip_attachments_title">Lewati lampiran yang tidak terunggah?</string>
     <string name="composer_skip_attachments_edit">Kembali mengedit</string>
     <string name="composer_skip_attachments_send">Lanjutkan pengiriman</string>
@@ -84,6 +84,8 @@
     <string name="elicitation_cancel_request">Batalkan permintaan</string>
     <string name="elicitation_submit">Kirim</string>
     <string name="elicitation_skip_all">Lewati semua</string>
+    <string name="elicitation_write_in">Atau ketik jawaban sendiri</string>
+    <string name="elicitation_add_answer">Tambahkan jawaban lain</string>
     <string name="elicitation_submitted">Respons terkirim</string>
     <string name="elicitation_select">Pilih opsi</string>
     <string name="elicitation_write_failed">Tidak dapat mengirim respons Anda. Silakan coba lagi.</string>

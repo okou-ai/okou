@@ -2401,14 +2401,14 @@ function openChromeReference() {
   );
 }
 
-test("Chrome profile discovery can be retried after a stalled connection", async () => {
+test("Chrome profile discovery can be retried after connecting a profile", async () => {
   let available = false;
   mockTunnelNode(context, {
     nodeId: deviceId,
     chromeProfiles() {
       return available
         ? [{ profileId: "11223300-0000-4000-8000-000000000001", name: "Work" }]
-        : "pending";
+        : [];
     },
     fs: () => {
       throw new Error("Unexpected filesystem access");

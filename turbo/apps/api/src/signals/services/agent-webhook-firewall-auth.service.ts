@@ -147,7 +147,11 @@ import {
   type CurrentCustomConnectorAuthRef,
 } from "./custom-connector-firewall-credentials.service";
 
-import { readDataRouterRunCredits$ } from "./data-router-billing.service";
+import {
+  bindDataRouterBilling$,
+  dataRouterBillingTarget,
+} from "./data-router-receipt.service";
+import { readLegacyDataRouterCredits$ } from "./data-router-billing.service";
 import { resolveOrgCreditAvailability$ } from "./run-admission.service";
 
 type AccessSecretSource = SecretConnectorMetadata["sourceType"];
@@ -173,6 +177,7 @@ export interface FirewallAuthBody {
   readonly secretConnectorMetadataMap?: Record<string, SecretConnectorMetadata>;
   readonly vars?: Record<string, string>;
   readonly firewallBillable?: boolean;
+  readonly dataRouterReceipts?: true;
   readonly forceRefresh?: boolean;
   readonly matchedFirewall?: {
     readonly name: string;
@@ -493,6 +498,14 @@ function dataRouterRunLimitMessage(budget: number, planKey: string): string {
   return `Data Router per-run credit limit reached: up to ${budget} Data Router credits for this run. Deliver the results already gathered and do not retry.`;
 }
 
+// Both the Run claim and the host must support signed receipts.
+function negotiatedDataRouterTarget(body: FirewallAuthBody) {
+  return body.dataRouterReceipts &&
+    body.authHeaders["X-Okou-Data-Usage"] === "v1"
+    ? dataRouterBillingTarget()
+    : null;
+}
+
 function isDataRouterSecretRequest(
   body: FirewallAuthBody,
   referenced: ReferencedAuthKeys,
@@ -556,7 +569,8 @@ function mergeExpiresAt(
 }
 
 type BillableFirewallCacheExpiry =
-  { readonly expiresAt?: number } | ResolveFirewallAuthErrorResult;
+  | { readonly expiresAt?: number; readonly routerScope?: string }
+  | ResolveFirewallAuthErrorResult;
 
 function isManagedBuiltInModelFirewallRequest(body: FirewallAuthBody): boolean {
   if (body.matchedFirewall !== undefined) {
@@ -592,6 +606,7 @@ export const resolveBillableFirewallCacheExpiry$ = command(
     const db = set(writeDb$);
     const [run] = await db
       .select({
+        threadId: activeAgentRuns.chatThreadId,
         status: activeAgentRuns.status,
         triggerSource: activeAgentRuns.triggerSource,
       })
@@ -641,9 +656,27 @@ export const resolveBillableFirewallCacheExpiry$ = command(
         spendableCredits,
         availability.planKey,
       );
-      const spent = await settleIncludingAbort(
-        set(readDataRouterRunCredits$, params.auth.runId, signal),
+      const target = negotiatedDataRouterTarget(params.body);
+      const binding = await set(
+        bindDataRouterBilling$,
+        {
+          runId: params.auth.runId,
+          orgId: params.auth.orgId,
+          userId: params.auth.userId,
+          threadId: run.threadId,
+        },
+        target !== null,
+        signal,
       );
+      signal.throwIfAborted();
+      if (binding.ref && !target) {
+        return dataRouterBillingUnavailable();
+      }
+      const spent = binding.ref
+        ? { ok: true as const, value: binding.credits }
+        : await settleIncludingAbort(
+            set(readLegacyDataRouterCredits$, params.auth.runId, signal),
+          );
       signal.throwIfAborted();
       if (!spent.ok) {
         L.warn(
@@ -658,6 +691,7 @@ export const resolveBillableFirewallCacheExpiry$ = command(
         );
       }
       return {
+        ...(binding.ref ? { routerScope: `${target}.${binding.ref}` } : {}),
         expiresAt: currentSecond() + LOW_BILLABLE_FIREWALL_LEASE_SECONDS,
       };
     }
@@ -4650,12 +4684,35 @@ const resolveFirewallAuth$ = command(
         ? forbiddenTerminalRun()
         : resolution.response;
     }
-    return finalizeFirewallAuth({
+    const result = finalizeFirewallAuth({
       body,
       referenced: preparation.referenced,
       material: resolution.material,
       billableExpiresAt: preparation.billableExpiresAt,
     });
+    if (
+      result.status === 200 &&
+      !("status" in billableCacheExpiry) &&
+      billableCacheExpiry.routerScope
+    ) {
+      const token = resolution.material.secrets.OKOU_DATA_TOKEN;
+      if (!token || result.body.headers.Authorization !== `Bearer ${token}`) {
+        return connectorNotConfigured();
+      }
+      // A Router predating receipts must reject this authentication scheme
+      // before executing a paid call.
+      return {
+        ...result,
+        body: {
+          ...result.body,
+          headers: {
+            ...result.body.headers,
+            Authorization: `Okou-Data-v1 ${billableCacheExpiry.routerScope}.${token}`,
+          },
+        },
+      };
+    }
+    return result;
   },
 );
 

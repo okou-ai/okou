@@ -1,5 +1,4 @@
 import { createProactiveInput } from "./proactive-run-context.service";
-import { createEmailMailboxConnections } from "./email-mailbox-context.service";
 import { createEmailThreadContext } from "./email-queued-launch-context.service";
 import { AUTO_SELECTED_MODEL } from "@okouai/core/auto-run-model";
 import { isBuiltInModelProviderType } from "@okouai/api-contracts/contracts/model-provider-types";
@@ -54,9 +53,6 @@ export interface ThreadContext {
   readonly teamsContext$: ReturnType<typeof createTeamsThreadContext>;
   readonly telegramContext$: ReturnType<typeof createTelegramThreadContext>;
   readonly emailContext$: ReturnType<typeof createEmailThreadContext>;
-  readonly emailMailboxConnections$: ReturnType<
-    typeof createEmailMailboxConnections
-  >;
   readonly agentPhoneContext$: ReturnType<typeof createAgentPhoneThreadContext>;
   readonly wechatContext$: ReturnType<typeof createWechatThreadContext>;
   readonly discordContext$: ReturnType<
@@ -122,16 +118,11 @@ export function createThreadContext(
     bootstrap,
     pickedEvent$,
   );
-  const emailMailboxConnections$ = createEmailMailboxConnections(
-    pickedEvent$,
-    connectedAccounts.selectedStoredConnectorAccounts$,
-  );
   const inputSources = {
     connectorSelection$: connectedAccounts.connectorSelection$,
     modelRoute$: model.modelRoute$,
     threadContinuation$,
     discordResources$: discord.resources$,
-    emailMailboxConnections$,
     executionPackageSources$: integrations.executionPackageSources$,
   };
   const resources = createThreadInputResources(
@@ -150,7 +141,6 @@ export function createThreadContext(
     teamsContext$: integrations.teamsContext$,
     telegramContext$: integrations.telegramContext$,
     emailContext$: integrations.emailContext$,
-    emailMailboxConnections$,
     agentPhoneContext$: integrations.agentPhoneContext$,
     wechatContext$: integrations.wechatContext$,
     discordContext$: discord.context$,
@@ -218,18 +208,11 @@ function createThreadInputResources(
     | "connectorSelection$"
     | "modelRoute$"
     | "threadContinuation$"
-    | "emailMailboxConnections$"
     | "executionPackageSources$"
   > & { readonly discordResources$: Computed<Promise<void>> },
 ) {
   const projectContext$ = createThreadProjectContext(pickedEvent$);
   const incompleteContext$ = createIncompletePrompt(pickedEvent$);
-  const emailResources$ = computed(async (get) => {
-    await Promise.allSettled([
-      get(integrations.emailContext$),
-      get(context.emailMailboxConnections$),
-    ]);
-  });
   const integrationSources: Readonly<
     Record<
       Exclude<PickedThreadInputEvent["contextType"], "automation" | null>,
@@ -243,7 +226,7 @@ function createThreadInputResources(
     feishu: integrations.feishuContext$,
     teams: integrations.teamsContext$,
     telegram: integrations.telegramContext$,
-    email: emailResources$,
+    email: integrations.emailContext$,
     agentphone: integrations.agentPhoneContext$,
     wechat: integrations.wechatContext$,
     discord: context.discordResources$,

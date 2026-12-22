@@ -123,6 +123,72 @@ test("the submitted iOS build saves a workspace draft that a realtime client can
   expect(cleared.body.sync?.revision).toBe(3);
 });
 
+test("an iOS editor can continue a Web draft with same-title artifacts in the body and a quoted note", async () => {
+  await signInNewRealtimeMember();
+  const { body: thread } = await accept(
+    client(chatThreadsContract).create({ headers, body: {} }),
+    [201],
+  );
+  const params = { id: thread.id };
+  const first = {
+    type: "artifact" as const,
+    artifactId: randomUUID(),
+    titleSnapshot: "Plan.pdf",
+  };
+  const second = { ...first, artifactId: randomUUID() };
+  const draft: UserMessageInputDocument = {
+    version: 1,
+    parts: [first, { type: "feedback", quote: "Compare", note: [second] }],
+  };
+  const web = await accept(threads.readComposer({ headers, params }), [200]);
+  await accept(
+    threads.syncComposer({
+      headers,
+      params,
+      body: { draftUserMessage: draft, sync: web.body.sync },
+    }),
+    [200],
+  );
+  const reader = ios("0.124.0");
+  const old = await accept(
+    threads.readComposer({ headers, params, extraHeaders: reader }),
+    [200],
+  );
+  const label = { type: "text", text: "[Artifact: Plan.pdf]" };
+  expect(old.body.draftUserMessage?.parts).toStrictEqual([
+    label,
+    { type: "feedback", quote: "Compare", note: [label] },
+  ]);
+  const current = await accept(
+    threads.readComposer({
+      headers,
+      params,
+      extraHeaders: { ...reader, "X-Okou-Draft-Artifacts": "1" },
+    }),
+    [200],
+  );
+  expect(current.body.draftUserMessage).toStrictEqual(draft);
+  expect(current.body.sync).toStrictEqual(old.body.sync);
+  const text = { type: "text" as const, text: " Please review" };
+  await accept(
+    threads.syncComposer({
+      headers,
+      params,
+      extraHeaders: reader,
+      body: {
+        draftUserMessage: { version: 1, parts: [...draft.parts, text] },
+        sync: current.body.sync,
+      },
+    }),
+    [200],
+  );
+  const saved = await accept(threads.readComposer({ headers, params }), [200]);
+  expect(saved.body.draftUserMessage?.parts).toStrictEqual([
+    ...draft.parts,
+    text,
+  ]);
+});
+
 test("a thread edit on another device survives an older iOS clear and a fresh read permits saving", async () => {
   await signInNewRealtimeMember();
   const {

@@ -11,6 +11,8 @@ import ai.okou.android.TestOkouApplication
 import ai.okou.android.auth.WorkspaceFeatureSwitches
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.resolvePalette
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.ComponentName
 import android.content.Intent
 import android.content.IntentFilter
@@ -20,6 +22,7 @@ import android.os.Looper
 import android.widget.Magnifier
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.contextmenu.data.ProcessTextKey
 import androidx.compose.foundation.text.contextmenu.data.TextContextMenuItem
 import androidx.compose.foundation.text.contextmenu.data.TextContextMenuKeys
@@ -29,11 +32,13 @@ import androidx.compose.foundation.text.contextmenu.provider.TextContextMenuData
 import androidx.compose.foundation.text.contextmenu.provider.TextContextMenuProvider
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.text.selection.SelectionState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PixelMap
 import androidx.compose.ui.graphics.compositeOver
@@ -85,13 +90,22 @@ internal class ComposerFeedbackUiTest {
         var dataProvider: TextContextMenuDataProvider? = null
             private set
 
+        private var activeSession: CompletableDeferred<Unit>? = null
+
         override suspend fun showTextContextMenu(dataProvider: TextContextMenuDataProvider) {
+            val deferred = CompletableDeferred<Unit>()
             this.dataProvider = dataProvider
+            this.activeSession = deferred
             try {
-                CompletableDeferred<Unit>().await()
+                deferred.await()
             } finally {
                 if (this.dataProvider === dataProvider) this.dataProvider = null
+                if (this.activeSession === deferred) this.activeSession = null
             }
+        }
+
+        fun dismiss() {
+            activeSession?.complete(Unit)
         }
     }
 
@@ -200,6 +214,69 @@ internal class ComposerFeedbackUiTest {
         compose.runOnIdle { item.onClick.invoke(session) }
         await { provider.dataProvider == null }
         assertTrue(session.closed)
+    }
+
+    private fun resetClipboard() {
+        compose.runOnIdle {
+            checkNotNull(compose.activity.getSystemService(ClipboardManager::class.java))
+                .setPrimaryClip(ClipData.newPlainText("test", "__clipboard_sentinel__"))
+        }
+    }
+
+    private fun clipboardText(): String? = compose.runOnIdle {
+        checkNotNull(compose.activity.getSystemService(ClipboardManager::class.java))
+            .primaryClip
+            ?.getItemAt(0)
+            ?.text
+            ?.toString()
+    }
+
+    private fun awaitClipboardUpdate(): String {
+        var copied: String? = null
+        await {
+            copied = clipboardText()?.takeUnless { it == "__clipboard_sentinel__" }
+            copied != null
+        }
+        return checkNotNull(copied)
+    }
+
+    private fun selectAllAndCopy(
+        provider: CapturingToolbarProvider,
+        anchorText: String,
+        selectAllKey: Any,
+    ): String {
+        compose.onNodeWithText(anchorText, substring = true).performScrollTo().performTouchInput {
+            longClick()
+        }
+        await { provider.dataProvider != null }
+        val selectAllItem = readMenuItems(provider).single { it.key == selectAllKey }
+        val session = FakeSession()
+        compose.runOnIdle { selectAllItem.onClick.invoke(session) }
+        compose.waitForIdle()
+        assertNotNull(provider.dataProvider)
+        resetClipboard()
+        val copyItem = readMenuItems(provider).single { it.key == TextContextMenuKeys.CopyKey }
+        invokeMenuItem(provider, copyItem)
+        return awaitClipboardUpdate()
+    }
+
+    private fun selectAllAndInvoke(
+        provider: CapturingToolbarProvider,
+        anchorText: String,
+        actionKey: Any,
+    ) {
+        compose.onNodeWithText(anchorText, substring = true).performScrollTo().performTouchInput {
+            longClick()
+        }
+        await { provider.dataProvider != null }
+        val selectAllItem =
+            readMenuItems(provider).single { it.key == ConversationTextContextMenuKeys.SelectAll }
+        val session = FakeSession()
+        compose.runOnIdle { selectAllItem.onClick.invoke(session) }
+        compose.waitForIdle()
+        assertNotNull(provider.dataProvider)
+        val action = readMenuItems(provider).single { it.key == actionKey }
+        invokeMenuItem(provider, action)
     }
 
     private fun assistantReply(
@@ -825,6 +902,243 @@ internal class ComposerFeedbackUiTest {
         assertFalse(items.any { it.key == ConversationTextContextMenuKeys.Fork })
         assertFalse(items.any { it.key == ConversationTextContextMenuKeys.SelectAll })
         assertFalse(items.any { it.key is ConversationTextContextMenuKeys.ProcessText })
+    }
+
+    @Test
+    fun markdownReplySelectionCopyAndQuoteExcludeCardControlsAndPreserveTableAndExpandedSource() {
+        val kotlinSource =
+            (1..16).joinToString("\n", postfix = "\n") { "const val checkpoint$it = $it" }
+        val validMermaid = "flowchart LR\n  AlphaNode[Start] --> BetaNode[Done]\n"
+        val invalidMermaid = "journey\n section Launch\n  Task 1: 5: Team\n"
+        val markdown =
+            listOf(
+                    "Intro paragraph.",
+                    "```kt\n$kotlinSource```",
+                    "```mermaid\n$validMermaid```",
+                    "```mermaid\n$invalidMermaid```",
+                    "| Metric | Value |\n| --- | --- |\n| Latency | 42ms |",
+                    "Outro paragraph.",
+                )
+                .joinToString("\n\n")
+        val reply = assistantReply(markdown, seqId = 19)
+        val quoted = mutableListOf<ComposerFeedbackSelection>()
+        val forked = mutableListOf<ComposerFeedbackSelection>()
+        val openedFullCode = mutableListOf<ConversationCodeTarget>()
+        val renderer = ConversationMermaidRenderer(compose.activity)
+        val codeActions =
+            ConversationCodeActions(
+                open = { target, _ -> openedFullCode += target },
+                returning = null,
+                restored = {},
+                feedback = {},
+                mermaid = renderer,
+            )
+
+        val provider = renderWithContextMenu {
+            CompositionLocalProvider(
+                LocalDestinationInteractive provides true,
+                LocalConversationCopy provides ConversationCopyActions {},
+            ) {
+                Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+                    ConversationMessageRow(
+                        ConversationMessage(reply),
+                        code = codeActions,
+                        onQuoteSelection = {
+                            quoted += it
+                            true
+                        },
+                        onForkSelection = { _, selection ->
+                            forked += selection
+                            true
+                        },
+                    )
+                }
+            }
+        }
+        await { compose.onAllNodes(hasText("Show source")).fetchSemanticsNodes().isNotEmpty() }
+        await {
+            compose
+                .onAllNodes(hasText("Couldn’t render this diagram"))
+                .fetchSemanticsNodes()
+                .isNotEmpty()
+        }
+
+        val forbiddenLabels =
+            listOf(
+                "Kotlin",
+                "Mermaid",
+                "Table",
+                "Show source",
+                "Hide source",
+                "Couldn’t render this diagram",
+                "Showing 12 / 16 lines",
+                "View full code",
+            )
+
+        fun assertCleanSelection(text: String) {
+            assertTrue("Expected intro prose in: $text", text.contains("Intro paragraph."))
+            assertTrue("Expected table header Metric in: $text", text.contains("Metric"))
+            assertTrue("Expected table header Value in: $text", text.contains("Value"))
+            assertTrue("Expected table cell Latency in: $text", text.contains("Latency"))
+            assertTrue("Expected table cell 42ms in: $text", text.contains("42ms"))
+            assertTrue("Expected outro prose in: $text", text.contains("Outro paragraph."))
+            for (label in forbiddenLabels) {
+                assertFalse("Control label '$label' leaked into: $text", text.contains(label))
+            }
+        }
+
+        // Control labels themselves cannot start a text selection toolbar.
+        for (controlText in
+            listOf(
+                "Kotlin",
+                "Table",
+                "Couldn’t render this diagram",
+                "Showing 12 / 16 lines",
+            )) {
+            compose.onNodeWithText(controlText).performScrollTo().performTouchInput { longClick() }
+            compose.waitForIdle()
+            shadowOf(Looper.getMainLooper()).idle()
+            assertNull("Expected no selection toolbar on '$controlText'", provider.dataProvider)
+        }
+        compose.onAllNodesWithText("Mermaid")[0].performScrollTo().performTouchInput { longClick() }
+        compose.waitForIdle()
+        shadowOf(Looper.getMainLooper()).idle()
+        assertNull("Expected no selection toolbar on 'Mermaid'", provider.dataProvider)
+
+        // Collapsed Mermaid state: Select all -> Copy, Quote, and Fork exclude all controls.
+        assertCleanSelection(
+            selectAllAndCopy(
+                provider,
+                "Intro paragraph.",
+                ConversationTextContextMenuKeys.SelectAll,
+            ),
+        )
+        selectAllAndInvoke(provider, "Intro paragraph.", ConversationTextContextMenuKeys.Quote)
+        assertCleanSelection(quoted.last().quote)
+        selectAllAndInvoke(provider, "Intro paragraph.", ConversationTextContextMenuKeys.Fork)
+        assertCleanSelection(forked.last().quote)
+
+        // Expand Mermaid source -> Hide source still excluded, expanded source directly copyable.
+        compose.onNodeWithText("Show source").performScrollTo().performClick()
+        await { compose.onAllNodes(hasText("Hide source")).fetchSemanticsNodes().isNotEmpty() }
+        assertCleanSelection(
+            selectAllAndCopy(
+                provider,
+                "Intro paragraph.",
+                ConversationTextContextMenuKeys.SelectAll,
+            ),
+        )
+        selectAllAndInvoke(provider, "Intro paragraph.", ConversationTextContextMenuKeys.Quote)
+        assertCleanSelection(quoted.last().quote)
+
+        // Direct selection inside expanded Mermaid source and Kotlin code card stays copyable.
+        fun copySelectedCode(substring: String): String {
+            resetClipboard()
+            compose
+                .onNode(
+                    hasTestTag("conversation_code_source") and hasText(substring, substring = true),
+                )
+                .performScrollTo()
+                .performTouchInput { longClick(Offset(16.dp.toPx(), 10.dp.toPx())) }
+            await { provider.dataProvider != null }
+            val copyItem = readMenuItems(provider).single { it.key == TextContextMenuKeys.CopyKey }
+            val session = FakeSession()
+            compose.runOnIdle { copyItem.onClick.invoke(session) }
+            assertTrue(session.closed)
+            val copied = awaitClipboardUpdate()
+            provider.dismiss()
+            await { provider.dataProvider == null }
+            return copied
+        }
+
+        val copiedMermaidToken = copySelectedCode("flowchart LR")
+        assertTrue(
+            "Expected expanded Mermaid source token, got '$copiedMermaidToken'",
+            copiedMermaidToken.isNotBlank() && validMermaid.contains(copiedMermaidToken),
+        )
+
+        val copiedCodeToken = copySelectedCode("const val checkpoint1")
+        assertTrue(
+            "Expected Kotlin code token, got '$copiedCodeToken'",
+            copiedCodeToken.isNotBlank() && kotlinSource.contains(copiedCodeToken),
+        )
+
+        // Dedicated Copy code, Copy table, Hide source, and View full code actions remain intact.
+        resetClipboard()
+        compose.onAllNodesWithContentDescription("Copy code")[0].performScrollTo().performClick()
+        assertEquals(kotlinSource, awaitClipboardUpdate())
+
+        resetClipboard()
+        compose.onNodeWithContentDescription("Copy table").performScrollTo().performClick()
+        assertEquals("Metric\tValue\nLatency\t42ms", awaitClipboardUpdate())
+
+        compose.onNodeWithText("View full code").performScrollTo().performClick()
+        compose.waitForIdle()
+        assertEquals(1, openedFullCode.size)
+
+        compose.onNodeWithText("Hide source").performScrollTo().performClick()
+        await { compose.onAllNodes(hasText("Show source")).fetchSemanticsNodes().isNotEmpty() }
+    }
+
+    @Test
+    fun markdownReplyControlBoundariesPreserveStreamingQuoteAuthorization() {
+        val markdown =
+            listOf(
+                    "Streaming intro.",
+                    "```kt\nconst val streaming = true\n```",
+                    "| Service | State |\n| --- | --- |\n| API | Ready |",
+                )
+                .joinToString("\n\n")
+        val reply = assistantReply(markdown, seqId = 20, streaming = true)
+        val codeActions =
+            ConversationCodeActions(
+                open = { _, _ -> },
+                returning = null,
+                restored = {},
+                feedback = {},
+            )
+        val provider = renderWithContextMenu {
+            CompositionLocalProvider(
+                LocalDestinationInteractive provides true,
+                LocalConversationCopy provides ConversationCopyActions {},
+            ) {
+                Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+                    ConversationMessageRow(
+                        ConversationMessage(reply),
+                        code = codeActions,
+                        onQuoteSelection = { true },
+                        onForkSelection = { _, _ -> true },
+                    )
+                }
+            }
+        }
+        compose.onNodeWithText("Streaming intro.").performScrollTo().performTouchInput {
+            longClick()
+        }
+        await { provider.dataProvider != null }
+        val items = readMenuItems(provider)
+        assertTrue(items.any { it.key == TextContextMenuKeys.CopyKey })
+        assertTrue(items.any { it.key == TextContextMenuKeys.SelectAllKey })
+        assertFalse(items.any { it.key == ConversationTextContextMenuKeys.Quote })
+        assertFalse(items.any { it.key == ConversationTextContextMenuKeys.Fork })
+
+        val session = FakeSession()
+        compose.runOnIdle {
+            items.single { it.key == TextContextMenuKeys.SelectAllKey }.onClick.invoke(session)
+        }
+        compose.waitForIdle()
+        assertNotNull(provider.dataProvider)
+        resetClipboard()
+        invokeMenuItem(
+            provider,
+            readMenuItems(provider).single { it.key == TextContextMenuKeys.CopyKey },
+        )
+        val copied = awaitClipboardUpdate()
+        assertTrue(copied.contains("Streaming intro."))
+        assertTrue(copied.contains("Service"))
+        assertTrue(copied.contains("Ready"))
+        assertFalse(copied.contains("Kotlin"))
+        assertFalse(copied.contains("Table"))
     }
 
     @Test

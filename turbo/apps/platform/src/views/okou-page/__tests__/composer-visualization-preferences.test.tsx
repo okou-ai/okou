@@ -19,7 +19,7 @@ async function press(name: string, root?: HTMLElement) {
 }
 function visualizationOptions() {
   return screen.findByRole("region", {
-    name: "Visualization options",
+    name: "Chart options",
   });
 }
 async function option(name: string) {

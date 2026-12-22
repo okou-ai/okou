@@ -14,6 +14,27 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [0.1344.1](https://github.com/okou-ai/okou/compare/app-v0.1344.0...app-v0.1344.1) (2026-12-22)
+
+
+### Bug Fixes
+
+* **i18n:** align web app and authentication copy across all supported locales ([#58585](https://github.com/okou-ai/okou/issues/58585)) ([8a05871](https://github.com/okou-ai/okou/commit/8a0587151e005aa9ea226c2ade08b984cfcb25ae))
+
+
+### Refactoring
+
+* **app:** remove the chrome profile discovery timeout ([#58600](https://github.com/okou-ai/okou/issues/58600)) ([f2f29ab](https://github.com/okou-ai/okou/commit/f2f29ab94dc3296f651eded5256567fcef85b8b6))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.97.5
+    * @okouai/core bumped to 8.1023.0
+    * @okouai/ui bumped to 1.33.19
+
 ## [0.1344.0](https://github.com/okou-ai/okou/compare/app-v0.1343.3...app-v0.1344.0) (2026-12-22)
 
 

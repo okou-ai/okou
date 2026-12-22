@@ -1,3 +1,5 @@
+import { Buffer } from "node:buffer";
+import { readFile } from "node:fs/promises";
 import { builtinModules } from "node:module";
 import { resolve } from "node:path";
 import { workerRequireBanner } from "./worker-bundle-banner.mjs";
@@ -7,6 +9,38 @@ export const builtins = new Set(
     return name.replace(/^node:/, "");
   }),
 );
+
+// Workers allow imported Wasm modules but forbid compiling bytes at runtime.
+// Keep hash-wasm's own binary and save/load code for persisted export checkpoints.
+function workerHashWasm(builder) {
+  builder.onLoad(
+    { filter: /\/hash-wasm\/dist\/index\.esm\.js$/ },
+    async ({ path }) => {
+      const source = await readFile(path, "utf8");
+      const binary = / = "sha256";\s*var ([\w$]+) = "([A-Za-z0-9+/=]+)";/;
+      const compile =
+        /const asm = decodeBase64\(binary\.data\);\s*const promise = WebAssembly\.compile\(asm\);/g;
+      const match = binary.exec(source);
+      if (!match || source.match(compile)?.length !== 1) {
+        throw new Error(
+          "Review the pinned hash-wasm SHA-256 loader in " + path,
+        );
+      }
+      return {
+        contents: source
+          .replace(binary, ' = "sha256";\nimport $1 from "hash-wasm:sha256";')
+          .replace(compile, "const promise = Promise.resolve(binary.data);"),
+        pluginData: Buffer.from(match[2], "base64"),
+      };
+    },
+  );
+  builder.onResolve({ filter: /^hash-wasm:sha256$/ }, ({ pluginData }) => {
+    return { path: "sha256.wasm", namespace: "hash-wasm", pluginData };
+  });
+  builder.onLoad({ filter: /.*/, namespace: "hash-wasm" }, ({ pluginData }) => {
+    return { contents: pluginData, loader: "copy" };
+  });
+}
 
 /**
  * esbuild options shared by the production Worker build and the Worker
@@ -33,6 +67,7 @@ export function workerBuildOptions(apiRoot) {
       js: workerRequireBanner,
     },
     plugins: [
+      { name: "worker-hash-wasm", setup: workerHashWasm },
       {
         name: "worker-compatibility",
         setup(builder) {

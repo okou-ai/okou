@@ -13,10 +13,19 @@ export const usagePackUsdSchema: ZodType<UsagePackUsd> = union([
 export const PAID_USAGE_PACK_REQUIRED_MESSAGE =
   "At least one member must have a paid usage pack";
 
-export function hasPaidMemberUsagePack(
+export function requiresPaidUsagePack(tier: "pro" | "team"): boolean {
+  return tier === "pro";
+}
+
+export function meetsUsagePackRequirement(
+  tier: "pro" | "team",
   memberUsagePacks: readonly { readonly usagePackUsd: UsagePackUsd | 0 }[],
 ): boolean {
-  return memberUsagePacks.some((selection) => {
-    return selection.usagePackUsd !== 0;
-  });
+  return (
+    memberUsagePacks.length > 0 &&
+    (!requiresPaidUsagePack(tier) ||
+      memberUsagePacks.some((selection) => {
+        return selection.usagePackUsd !== 0;
+      }))
+  );
 }

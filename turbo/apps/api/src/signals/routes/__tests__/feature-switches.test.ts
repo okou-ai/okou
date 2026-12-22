@@ -71,6 +71,23 @@ const dummy = FeatureSwitchKey.Dummy;
 const threePointTiming = FeatureSwitchKey.ArtifactThreePointTiming;
 
 describe("/api/feature-switches", () => {
+  it("defaults template usage to staff and respects the member's override in each workspace", async () => {
+    const key = FeatureSwitchKey.TemplateUsage;
+    const memberId = newUser();
+    const staffOrg = createUniqueStaffOrgIdFixture();
+    signIn(memberId, staffOrg);
+    await expect(effective(key)).resolves.toBeTruthy();
+    await update({ [key]: false });
+
+    signIn(memberId, newOrg());
+    await expect(effective(key)).resolves.toBeFalsy();
+    await update({ [key]: true });
+    await expect(effective(key)).resolves.toBeTruthy();
+
+    signIn(memberId, staffOrg);
+    await expect(effective(key)).resolves.toBeFalsy();
+  });
+
   it("feature-switches-001 stores the Antigravity opt-out only for the individual staff member", async () => {
     const orgId = createUniqueStaffOrgIdFixture();
     const memberId = newUser();

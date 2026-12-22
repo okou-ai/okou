@@ -113,7 +113,8 @@ interface Authentication {
         return renewToken(current)
     }
 
-    suspend fun signOut()
+    /** End the confirmed sign-in only, even if another account is available on this device. */
+    suspend fun signOut(expected: NativeSession)
 }
 
 private fun Authentication.matchingActiveSession(

@@ -1466,7 +1466,7 @@ class SessionWorkspaceIntegrationTest : SessionModelTestFixture() {
 class SessionEntryModelTest : SessionModelTestFixture() {
     private fun checkInitialMembershipFailures(
         failLimit: Int = Int.MAX_VALUE,
-        signOutAction: (suspend () -> Unit)? = null,
+        signOutAction: (suspend (NativeSession) -> Unit)? = null,
         block: suspend TestScope.(SessionModel, TestAuthentication, () -> Int) -> Unit,
     ) {
         val auth = noWorkspaceAuth()
@@ -1731,6 +1731,20 @@ class SessionEntryModelTest : SessionModelTestFixture() {
             assertEquals(1, selections)
         }
     }
+
+    @Test
+    fun rejectedSignOutSupersedesAnExplicitWorkspaceRecheck() =
+        checkEntryPicker { auth, model, _, picker ->
+            val check = gate()
+            auth.refreshAction = { check.await() }
+            step { model.retry() }
+            assertTrue(model.state.checkingWorkspace)
+            auth.signOutAction = { error("sign-out rejected") }
+            step { model.signOut() }
+            open(check)
+            model.assertPicker(picker.memberships, EntryFailure.SignOut)
+            assertFalse(model.state.checkingWorkspace)
+        }
 
     @Test
     fun failedFirstSelectionAndSignOutRestoreTheSameWorkspacePicker() =

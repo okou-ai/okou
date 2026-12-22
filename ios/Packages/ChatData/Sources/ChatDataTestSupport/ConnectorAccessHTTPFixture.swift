@@ -138,7 +138,8 @@ public final class ConnectorAccessHTTPFixture: Sendable {
   }
 
   private static func error(_ status: Int, _ message: String) -> ChatHTTPResponse {
-    ChatHTTPResponse(status: status, body: "{\"error\":{\"message\":\"\(message)\"}}")
+    ChatHTTPResponse(
+      status: status, errorCode: status == 400 ? "BAD_REQUEST" : "FORBIDDEN", message: message)
   }
 
   private static func connectionsResponse(

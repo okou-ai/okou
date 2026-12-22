@@ -46,7 +46,7 @@
     <string name="updates_permission">इस अपडेट को इंस्टॉल करने के लिए Android को आपकी अनुमति चाहिए। सेटिंग में Okou को ऐप इंस्टॉल करने की अनुमति दें, फिर वापस आएँ।</string>
     <string name="updates_open_settings">सेटिंग खोलें</string>
     <string name="settings_sign_out_title">साइन आउट करें?</string>
-    <string name="settings_sign_out_body">इस डिवाइस पर फिर से Okou इस्तेमाल करने के लिए साइन इन करें। ड्राफ़्ट इसी खाते में रहेंगे।</string>
+    <string name="settings_sign_out_body">इस डिवाइस पर सिर्फ़ मौजूदा खाते से साइन आउट किया जाएगा। ड्राफ़्ट इसी खाते में रहेंगे।</string>
     <string name="composer_skip_attachments_title">अपलोड न हुए अटैचमेंट छोड़ें?</string>
     <string name="composer_skip_attachments_edit">संपादन पर लौटें</string>
     <string name="composer_skip_attachments_send">भेजना जारी रखें</string>
@@ -85,6 +85,8 @@
     <string name="elicitation_cancel_request">अनुरोध रद्द करें</string>
     <string name="elicitation_submit">सबमिट करें</string>
     <string name="elicitation_skip_all">सभी छोड़ें</string>
+    <string name="elicitation_write_in">या अपना जवाब लिखें</string>
+    <string name="elicitation_add_answer">एक और जवाब जोड़ें</string>
     <string name="elicitation_submitted">उत्तर सबमिट किया गया</string>
     <string name="elicitation_select">कोई विकल्प चुनें</string>
     <string name="elicitation_write_failed">आपका उत्तर सबमिट नहीं हो सका। कृपया पुनः प्रयास करें।</string>

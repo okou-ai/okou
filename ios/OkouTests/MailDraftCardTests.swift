@@ -202,11 +202,10 @@ private final class MailDraftHTTPFixture: Sendable {
     let state = ServerState()
     self.state = state
     http = ChatHTTPFixture.api(
-      onHandledRequest: { request in
-        state.withLock { $0.requests.append(request) }
-      },
       handler: { request in
         let response = try state.withLock { value in
+          // A lost receipt still counts as a write observed by the server.
+          value.requests.append(request)
           if request.httpMethod == "GET", request.url?.path == Self.path {
             if value.readStatus == 409 {
               return ChatHTTPResponse(
@@ -215,14 +214,17 @@ private final class MailDraftHTTPFixture: Sendable {
                   {"error":{"code":"GMAIL_DRAFT_READ_TIMEOUT","message":"Timeout"}}
                   """)
             }
-            return value.readStatus == 200
-              ? Self.draft(value) : Self.failure(value.readStatus)
+            guard value.readStatus == 200 else { throw URLError(.cannotConnectToHost) }
+            return Self.draft(value)
           }
           if request.httpMethod == "POST", request.url?.path == Self.path + "/send" {
             value.status = value.sendResult
             if let status = value.sendErrorOnce {
               value.sendErrorOnce = nil
-              return Self.failure(status)
+              if status == 503 { throw URLError(.networkConnectionLost) }
+              return ChatHTTPResponse(
+                status: status, errorCode: status == 400 ? "BAD_REQUEST" : "CONFLICT",
+                message: "Mail request failed")
             }
             return Self.draft(value)
           }
@@ -237,10 +239,6 @@ private final class MailDraftHTTPFixture: Sendable {
         await beforeResponse(request, response)
         return response
       })
-  }
-
-  private static func failure(_ status: Int) -> ChatHTTPResponse {
-    ChatHTTPResponse(status: status, body: "{\"error\":{\"message\":\"Mail request failed\"}}")
   }
 
   private static func draft(_ state: State) -> ChatHTTPResponse {

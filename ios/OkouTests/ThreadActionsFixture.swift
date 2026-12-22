@@ -101,8 +101,7 @@ final class ThreadActionsFixture: Sendable {
         await gate?.wait()
         try Task.checkCancellation()
         if status != 200 {
-          return ChatHTTPResponse(
-            status: status, body: #"{"error":{"message":"Project move unavailable"}}"#)
+          throw URLError(.cannotConnectToHost)
         }
         let project = body.projectId.map { "\"\($0)\"" } ?? "null"
         state.value.withLock {
@@ -187,8 +186,8 @@ final class ThreadActionsFixture: Sendable {
     await gate?.wait()
     try Task.checkCancellation()
     if status != 204 {
-      return ChatHTTPResponse(
-        status: status, body: "{\"error\":{\"message\":\"\(action) unavailable\"}}")
+      if status == 503 { throw URLError(.cannotConnectToHost) }
+      return try ChatHTTPResponse.accessFailure(status, message: "\(action) unavailable")
     }
     if action == "mark-read" {
       state.value.withLock { $0.unread = false }
@@ -271,9 +270,9 @@ final class ThreadActionsFixture: Sendable {
     case "/api/feature-switches/enabled":
       return ChatHTTPResponse(body: "{\"enabled\":[]}")
     case "/api/chat-threads/snapshot":
-      return ChatHTTPResponse(
-        body:
-          "{\"chatThreads\":[{\"id\":\"\(Self.thread)\",\"title\":\"Planning a useful week\",\"muted\":\(muted),\"createdAt\":\"\(Self.date)\",\"updatedAt\":\"\(Self.date)\",\"sortAt\":\"\(Self.date)\"}],\"latestEventId\":null,\"latestSeqId\":null}"
+      return ChatHTTPResponse.threadSnapshot(
+        archive:
+          "{\"chatThreads\":[{\"id\":\"\(Self.thread)\",\"title\":\"Planning a useful week\",\"muted\":\(muted),\"createdAt\":\"\(Self.date)\",\"updatedAt\":\"\(Self.date)\",\"sortAt\":\"\(Self.date)\",\"pinnedAt\":null,\"renamedAt\":null,\"archived\":false}]}"
       )
     case "/api/chat-threads/events":
       if let status = state.value.withLock({ $0.failNext.removeValue(forKey: "events") }) {

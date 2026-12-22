@@ -9,7 +9,7 @@ import {
   type UsagePackCatalogItem,
 } from "@okouai/api-contracts/contracts/billing";
 import {
-  hasPaidMemberUsagePack,
+  meetsUsagePackRequirement,
   PAID_USAGE_PACK_REQUIRED_MESSAGE,
 } from "@okouai/api-contracts/validators/billing";
 import { orgMetadata } from "@okouai/db/schema/org-metadata";
@@ -373,7 +373,7 @@ const rateLimitedBillingRoute = { rateLimitClerk: true } as const;
 const usagePackCheckoutRoute = stripeBillingAdminJsonRoute(
   billingUsagePackCheckoutContract.create,
   command(async ({ get, set }, { auth, body }, signal) => {
-    if (!hasPaidMemberUsagePack(body.memberUsagePacks)) {
+    if (!meetsUsagePackRequirement(body.tier, body.memberUsagePacks)) {
       return badRequestMessage(PAID_USAGE_PACK_REQUIRED_MESSAGE);
     }
     if (body.previewToken) {
@@ -796,7 +796,7 @@ export const billingCheckoutRoutes: readonly RouteEntry[] = [
   stripeBillingAdminJsonRoute(
     billingUsagePackManagementContract.previewSubscriptionChange,
     command(async ({ get, set }, { auth, body }, signal) => {
-      if (!hasPaidMemberUsagePack(body.memberUsagePacks)) {
+      if (!meetsUsagePackRequirement(body.targetTier, body.memberUsagePacks)) {
         return badRequestMessage(PAID_USAGE_PACK_REQUIRED_MESSAGE);
       }
       const previewEnabled = body.supportsInAppPreview === true;

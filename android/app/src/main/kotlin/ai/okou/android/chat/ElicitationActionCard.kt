@@ -105,6 +105,7 @@ internal fun ElicitationActionCard(
                 field = choice.value,
                 value = answer[choice.key],
                 text = null,
+                writeIn = state.inlineWriteIn,
                 required = true,
                 enabled = actionsEnabled,
                 issue = null,
@@ -186,7 +187,10 @@ internal fun ElicitationActionCard(
                             modifier = Modifier.focusRequester(focus.requester),
                             enabled =
                                 actionsEnabled &&
-                                    (grant != null || choice == null || answer.isNotEmpty()),
+                                    (grant != null ||
+                                        choice == null ||
+                                        answer.isNotEmpty() ||
+                                        state.inlineWriteIn?.hasAnswer == true),
                             layoutLabels =
                                 if (opensSheet) emptyList()
                                 else listOf(primaryLabel, submittingLabel),

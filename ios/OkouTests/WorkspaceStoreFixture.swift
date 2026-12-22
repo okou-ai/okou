@@ -91,12 +91,12 @@ func threadSnapshot(title: String, threadIDs: [String] = [storeThreadID], hasDra
 {
   let threads = threadIDs.map { id in
     """
-    {"id":"\(id)","title":"\(title)","hasDraft":\(hasDraft),"sortAt":"\(storeDate)","createdAt":"\(storeDate)","updatedAt":"\(storeDate)","pinnedAt":null,"renamedAt":null,"selectedModel":"gpt-5.6-sol","serviceTier":null,"computerUseHostId":null,"cloudBrowserEnabled":false}
+    {"id":"\(id)","title":"\(title)","hasDraft":\(hasDraft),"sortAt":"\(storeDate)","createdAt":"\(storeDate)","updatedAt":"\(storeDate)","pinnedAt":null,"renamedAt":null,"archived":false,"selectedModel":"gpt-5.6-sol","serviceTier":null,"computerUseHostId":null,"cloudBrowserEnabled":false}
     """
   }
-  return ChatHTTPResponse(
-    body: """
-      {"chatThreads":[\(threads.joined(separator: ","))],"latestEventId":null,"latestSeqId":null}
+  return ChatHTTPResponse.threadSnapshot(
+    archive: """
+      {"chatThreads":[\(threads.joined(separator: ","))]}
       """)
 }
 

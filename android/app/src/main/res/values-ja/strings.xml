@@ -46,7 +46,7 @@
     <string name="updates_permission">Android で更新をインストールする許可が必要です。設定で Okou にアプリのインストールを許可してから戻ってください。</string>
     <string name="updates_open_settings">設定を開く</string>
     <string name="settings_sign_out_title">ログアウトしますか？</string>
-    <string name="settings_sign_out_body">この端末で Okou を使用するには、再度ログインしてください。下書きはこのアカウントに保持されます。</string>
+    <string name="settings_sign_out_body">この端末で現在のアカウントからのみログアウトします。下書きはこのアカウントに保持されます。</string>
     <string name="composer_skip_attachments_title">アップロードできなかった添付ファイルを除外しますか？</string>
     <string name="composer_skip_attachments_edit">編集に戻る</string>
     <string name="composer_skip_attachments_send">送信を続ける</string>
@@ -84,6 +84,8 @@
     <string name="elicitation_cancel_request">リクエストをキャンセル</string>
     <string name="elicitation_submit">送信</string>
     <string name="elicitation_skip_all">すべてスキップ</string>
+    <string name="elicitation_write_in">または回答を直接入力</string>
+    <string name="elicitation_add_answer">他の回答も追加できます</string>
     <string name="elicitation_submitted">回答を送信しました</string>
     <string name="elicitation_select">オプションを選択</string>
     <string name="elicitation_write_failed">回答を送信できませんでした。もう一度お試しください。</string>

@@ -46,7 +46,7 @@
     <string name="updates_permission">Android needs your permission to install this update. Allow Okou as an installation source in Settings, then return to install.</string>
     <string name="updates_open_settings">Open Settings</string>
     <string name="settings_sign_out_title">Sign out?</string>
-    <string name="settings_sign_out_body">To use Okou again on this device, sign in. Drafts stay with this account.</string>
+    <string name="settings_sign_out_body">Only the current account will be signed out on this device. Drafts stay with this account.</string>
     <string name="composer_skip_attachments_title">Skip attachments that didn’t upload?</string>
     <string name="composer_skip_attachments_edit">Return to editing</string>
     <string name="composer_skip_attachments_send">Continue sending</string>
@@ -85,6 +85,8 @@
     <string name="elicitation_cancel_request">Cancel request</string>
     <string name="elicitation_submit">Submit</string>
     <string name="elicitation_skip_all">Skip all</string>
+    <string name="elicitation_write_in">Or type your own answer</string>
+    <string name="elicitation_add_answer">Add another answer</string>
     <string name="elicitation_submitted">Response submitted</string>
     <string name="elicitation_select">Select an option</string>
     <string name="elicitation_write_failed">Couldn’t submit your response. Try again.</string>

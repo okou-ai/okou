@@ -517,30 +517,15 @@ fun DeveloperOptionsPage(
 
 @Composable
 fun settingsWebClick(
-    webOrigin: String,
-    section: String,
-    snackbar: SnackbarHostState,
-    title: String = "",
-): () -> Unit {
-    val url =
-        remember(webOrigin, section) {
-            webOrigin.toHttpUrl().newBuilder().addQueryParameter("settings", section).build()
-        }
-    return settingsWebClick(url, snackbar, title)
-}
-
-@Composable
-fun settingsWebClick(
     url: HttpUrl,
     snackbar: SnackbarHostState,
-    title: String = "",
 ): () -> Unit {
     val context = LocalContext.current
     val authenticatedWebOpener = LocalAuthenticatedWebOpener.current
     val scope = rememberCoroutineScope()
     val browserUnavailable = stringResource(UiR.string.browser_unavailable)
     return {
-        if (!openWebLink(context, url, authenticatedWebOpener, title)) {
+        if (!openWebLink(context, url, authenticatedWebOpener)) {
             scope.launch { snackbar.showFeedbackFailure(browserUnavailable) }
         }
     }

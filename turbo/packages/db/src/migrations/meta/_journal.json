@@ -5209,6 +5209,20 @@
       "when": 1797931460544,
       "tag": "1822_onboarding_suggestion_drafts",
       "breakpoints": true
+    },
+    {
+      "idx": 1823,
+      "version": "7",
+      "when": 1797935160956,
+      "tag": "1823_data_router_receipts",
+      "breakpoints": true
+    },
+    {
+      "idx": 1824,
+      "version": "7",
+      "when": 1797937241648,
+      "tag": "1824_retire_task_link_storage",
+      "breakpoints": true
     }
   ]
 }

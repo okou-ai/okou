@@ -46,7 +46,7 @@
     <string name="updates_permission">請在 Android 設定中允許 Okou 安裝應用程式。授權後回到這裡，繼續安裝已下載的更新。</string>
     <string name="updates_open_settings">前往設定</string>
     <string name="settings_sign_out_title">登出？</string>
-    <string name="settings_sign_out_body">在這部裝置上繼續使用 Okou 時需要重新登入。草稿會保留在目前的帳戶下。</string>
+    <string name="settings_sign_out_body">只會登出這部裝置上的目前帳號。草稿會保留在此帳號下。</string>
     <string name="composer_skip_attachments_title">略過未上傳的附件？</string>
     <string name="composer_skip_attachments_edit">返回編輯</string>
     <string name="composer_skip_attachments_send">繼續傳送</string>
@@ -84,6 +84,8 @@
     <string name="elicitation_cancel_request">取消請求</string>
     <string name="elicitation_submit">提交</string>
     <string name="elicitation_skip_all">全部略過</string>
+    <string name="elicitation_write_in">或直接輸入其他答案</string>
+    <string name="elicitation_add_answer">也可以補充其他答案</string>
     <string name="elicitation_submitted">已提交回覆</string>
     <string name="elicitation_select">請選擇一項</string>
     <string name="elicitation_write_failed">無法提交你的回覆，請重試。</string>

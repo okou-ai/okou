@@ -7,6 +7,7 @@ import ai.okou.android.artifacts.GatedAnimatedImageDecoderFactory
 import ai.okou.android.auth.Authentication
 import ai.okou.android.auth.CanonicalWorkspaceSession
 import ai.okou.android.auth.ClerkAuthentication
+import ai.okou.android.auth.NativeAccountProfile
 import ai.okou.android.auth.WorkspaceIdentity
 import ai.okou.android.auth.WorkspaceSession
 import ai.okou.android.auth.presentClerkReverification
@@ -60,6 +61,7 @@ import android.content.Intent
 import android.os.Build
 import android.os.Process
 import android.webkit.WebView
+import androidx.compose.runtime.Composable
 import androidx.core.app.LocaleManagerCompat
 import androidx.core.content.ContextCompat
 import androidx.datastore.core.handlers.ReplaceFileCorruptionHandler
@@ -298,6 +300,11 @@ open class OkouApplication :
 
     val runControlOwners by lazy { RunControlOwners() }
     override val authentication by lazy { createAuthentication() }
+
+    internal open val accountProfile: @Composable (onDismiss: () -> Unit) -> Unit = { onDismiss ->
+        NativeAccountProfile(onDismiss)
+    }
+
     override val pushForeground = PushForegroundTracker()
     override val pushDiagnostics by lazy { PushDiagnostics(authentication, applicationScope) }
     private val pushService by lazy {

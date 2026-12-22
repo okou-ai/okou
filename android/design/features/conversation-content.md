@@ -55,6 +55,40 @@ keeping quota and model status in their own UI.
   readable while streaming, malformed, or unavailable, expose LaTeX source to
   TalkBack/Copy/search, and preserve reading position when formulas resolve.
 
+### Footnotes
+
+In replies and Markdown documents, pair `[^label]` with `[^label]: …` within
+the same document. Number notes by first reference, reusing the number on
+subsequent mentions. Keep unmatched markers, escaped syntax and code literal.
+
+- When a link label or image description contains a footnote, show its
+  number immediately after the link or image. Keep the original destination
+  and the note independently accessible.
+- Show a raised `[1]` using the existing superscript style and native inline
+  link treatment. Open just that note in the [shared adaptive panel](../shared/components.md#menus-panels-and-confirmation-dialogs)
+  with a `Footnote 1` title and selectable, scrollable `bodyMedium` content.
+  Dismiss back to the same reading position. Show inline images and video
+  posters as read-only media with the same access rules as the document.
+  Show HTML examples as code in the panel. Keep actions in the document.
+  Preserve the position of scrollable content, such as a wide table, when
+  the first definition arrives in a streaming reply.
+- After a divider, show the referenced notes as an ordered list with normal
+  Markdown formatting. In lists and quotes, measure the four columns of
+  continuation indentation from the enclosing content. Keep multiline
+  formulas within their note, even while streaming. Moving definitions must
+  not leave empty bullets, numbers or quote borders in the body or in Copy.
+  A list item or quote containing only link definitions has no readable
+  content, including inside a note. Keep a reference literal if its definition
+  has no readable content. Provide a `Back to reference`
+  text action for each occurrence, numbering the actions for repeated
+  references. Bring the originating link into view and restore focus for
+  keyboard or D-pad users.
+- Include references and notes in rendered Copy and Find. Workspace Search
+  excerpts show the same reference numbers and highlight matching source
+  text. A match inside a note opens the matching block in the endnotes,
+  even when the definition was written inside a quote or list. Keep Share
+  rows read-only, without return actions. File export retains the original source.
+
 ## Tables
 
 Render Markdown tables inside a horizontally scrollable rounded card (`12dp`
@@ -64,12 +98,13 @@ SemiBold header row, alternating `SurfaceContainerLow` body rows, Find
 content-awarely (`64–240dp`, minimum `168dp` for inline images and `240dp` for
 visible image artifact cards so thumbnails and labels fit cleanly).
 
-In interactive replies (including provisional first-send replies), show a fixed
-card header (`Table` + `Copy table` icon button) outside horizontal scroll.
-Copy outputs tab- and line-separated text including headers, empty cells, and
-permitted image descriptions/links (`Table copied` on Android 12L and earlier;
-system confirmation on Android 13+; `Couldn’t copy table.` on failure). Keep
-tables read-only in share selection and preview.
+In interactive replies (including provisional first-send replies) and Markdown
+document previews, show a fixed card header (`Table` + `Copy table` icon button)
+outside horizontal scroll and outside outer text selection while keeping table
+cells selectable. Copy outputs tab- and line-separated text including headers,
+empty cells, and permitted image descriptions/links (`Table copied` on Android
+12L and earlier; system confirmation on Android 13+; `Couldn’t copy table.` on
+failure). Keep tables read-only in share selection and preview.
 
 ## Inline images and video
 
@@ -130,7 +165,9 @@ syntax-highlighted across common languages at `>= 4.5:1` contrast).
   show the first 12 plus a footer (`Showing 12 / N lines` and `View full code`)
   updating live as lines stream (including unclosed fences on stop/interruption).
   `Copy code` copies the complete current source (`Code copied` on Android 12L
-  and earlier; `Couldn’t copy code.` on failure).
+  and earlier; `Couldn’t copy code.` on failure). Keep card headers (language
+  labels) and 12-line truncation footers outside outer text selection, Copy, and
+  Quote while keeping code source selectable.
 - **Full Code reader:** Opens full screen on phone/compact height and inside
   the detail pane on wide screens (with expand/collapse to full window).
   Scrolls independently on both axes with native selection, following streamed
@@ -155,7 +192,10 @@ syntax-highlighted across common languages at `>= 4.5:1` contrast).
   zoomable diagram viewer (re-rendering cleanly for zoom and PNG `Share image`
   / `Save image` export; deferring high-res redraw until interactive after Back
   previews). Invalid, unsupported, or oversized diagrams keep copyable source
-  with `Couldn’t render this diagram`.
+  with `Couldn’t render this diagram`. Keep Mermaid card headers, `Show source`
+  / `Hide source` controls, and unavailable notices outside outer text
+  selection, Copy, and Quote while keeping expanded or fallback source
+  selectable.
 
 | Element           | Specification                                                                                                                                                                    |
 | ----------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -168,6 +208,9 @@ syntax-highlighted across common languages at `>= 4.5:1` contrast).
 
 ## Verification
 
+- Verify repeated references, long formatted notes, dismissal and return to
+  the correct occurrence in replies and files, including narrow screens,
+  dark mode, large type, keyboard navigation and read-only Share.
 - Verify GFM strikethrough, task lists, CJK flanking, blockquotes, `<br>`/safe
   inline HTML, locale-updating `<time>`, hex color swatches, and inline/display
   LaTeX across light/dark, RTL, Find highlights, Copy, and `200%` font scale.

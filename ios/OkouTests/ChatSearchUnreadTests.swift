@@ -310,9 +310,9 @@ final class ChatSearchUnreadTests: XCTestCase {
       if let empty = try emptySearchResources(request) { return empty }
       switch (request.httpMethod, request.url?.path) {
       case ("GET", "/api/chat-threads/snapshot"):
-        return ChatHTTPResponse(
-          body: """
-            {"chatThreads":[{"id":"\(SearchUnreadFixture.id(1))","title":"Chat","createdAt":"\(SearchUnreadFixture.timestamp)","updatedAt":"\(SearchUnreadFixture.timestamp)","sortAt":"\(SearchUnreadFixture.timestamp)"}],"latestEventId":null,"latestSeqId":null}
+        return ChatHTTPResponse.threadSnapshot(
+          archive: """
+            {"chatThreads":[{"id":"\(SearchUnreadFixture.id(1))","title":"Chat","createdAt":"\(SearchUnreadFixture.timestamp)","updatedAt":"\(SearchUnreadFixture.timestamp)","sortAt":"\(SearchUnreadFixture.timestamp)","pinnedAt":null,"renamedAt":null,"archived":false}]}
             """)
       case ("GET", "/api/chat-threads/events"):
         return ChatHTTPResponse(body: "{\"events\":[],\"hasMore\":false}")

@@ -39,6 +39,16 @@
       "ignoreDependencies": ["clerk", "cloudflare"],
       "ignoreBinaries": ["openssl"]
     },
+    "apps/desktop-browser-extension": {
+      "entry": [
+        "src/worker.js",
+        "src/popup.js",
+        "src/panel.js",
+        "src/offscreen.js",
+        "tests/*.mjs"
+      ],
+      "project": ["src/**/*.js", "tests/**/*.mjs"]
+    },
     "apps/platform": {
       "paths": {
         "mermaid-lite-real": [

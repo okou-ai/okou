@@ -387,7 +387,11 @@ mode, place `Quote` (when the draft accepts quotes) and `Fork` (when forkable)
 in Android's native text-selection menu immediately after native `Copy`—ahead
 of `Select all` and third-party text-processing actions—without replacing or
 overlaying the system toolbar (leaving any platform Smart Selection primary
-assist action first when present). Strip invisible color-swatch joiners and trim
+assist action first when present). Exclude Markdown card headers (language and
+`Table` labels), Mermaid source toggles and unavailable notices, and code
+truncation footers (`Showing 12 / N lines`, `View full code`) from selected,
+copied, and quoted text while preserving body text, table cells, and code or
+expanded source selection. Strip invisible color-swatch joiners and trim
 whitespace; omit empty selections and leave Compose's default menu order
 untouched when no normalized selection exists. Pair message/range metadata only
 when the selection matches uniquely. `Quote` appends a

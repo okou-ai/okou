@@ -63,9 +63,10 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-it("shows a phone separately from computers in a mixed Run directory", async () => {
+it("shows a phone alongside computers with standard Control and Network services in a Run directory", async () => {
   vi.stubEnv("OKOU_TOKEN", "remote-device-run-token");
   vi.stubEnv("OKOU_API_BACKEND_URL", "http://localhost:3000");
+  vi.stubEnv("OKOU_APP_URL", "https://app.okou.ai");
   const id = "c0000000-0000-4000-8000-000000000004";
   const displayName = "Pixel";
   const phone = {
@@ -74,7 +75,12 @@ it("shows a phone separately from computers in a mixed Run directory", async () 
     accessAllowed: false,
     accessExpiresAt: null,
     supportsTunnelV3: true,
-    services: [],
+    serviceSessions: true,
+    services: [
+      { service: "exec", action: "ask", expiresAt: null },
+      { service: "fs", action: "ask", expiresAt: null },
+      { service: "forward", action: "ask", expiresAt: null },
+    ],
     connections: [
       {
         id,
@@ -102,12 +108,41 @@ it("shows a phone separately from computers in a mixed Run directory", async () 
         lastSeenAt: null,
         kind: "android",
         supportsTunnelV3: true,
-        services: [],
+        serviceSessions: true,
+        services: [
+          { service: "control", action: "ask", expiresAt: null },
+          { service: "network", action: "ask", expiresAt: null },
+        ],
       },
     ],
   });
   await createRemoteCommand().parseAsync(["show", id], { from: "user" });
   expect(log.mock.lastCall?.[0]).toContain("Android: Pixel");
+  expect(log.mock.lastCall?.[0]).toContain("control=ask, network=ask");
+
+  await createRemoteCommand().parseAsync(
+    [
+      "request-access",
+      id,
+      "--reason",
+      "Run checks on phone",
+      "--callback-prompt",
+      "Continue after approval",
+      "--json",
+    ],
+    { from: "user" },
+  );
+  const approval = JSON.parse(String(log.mock.lastCall?.[0])) as {
+    connectionId: string;
+    displayName: string;
+    authorizationUrl: string;
+  };
+  expect(approval.connectionId).toBe(id);
+  expect(approval.displayName).toBe(displayName);
+  const approvalUrl = new URL(approval.authorizationUrl);
+  expect(approvalUrl.pathname).toBe(`/chats/${chatThreadId}`);
+  expect(approvalUrl.searchParams.get("remoteConnectionApproval")).toBe(id);
+  expect(approvalUrl.searchParams.get("remoteService")).toBe("control");
 });
 
 it("prints exact connection IDs and builds a Chat-scoped approval link from the Run directory", async () => {

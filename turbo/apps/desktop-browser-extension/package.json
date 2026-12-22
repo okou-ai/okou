@@ -1,0 +1,12 @@
+{
+  "name": "@okouai/desktop-browser-extension",
+  "version": "0.2.1",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "python3 scripts/build.py",
+    "build:unpacked": "python3 scripts/build.py --unpacked dist/unpacked",
+    "test": "node --test tests/worker.mjs && python3 tests/package_test.py",
+    "test:chrome": "node --test tests/focus.mjs"
+  }
+}

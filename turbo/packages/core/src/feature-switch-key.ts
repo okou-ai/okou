@@ -9,6 +9,7 @@ export enum FeatureSwitchKey {
   ForYouReflection = "forYouReflection",
   ArtifactThreePointTiming = "_artifactThreePointTimingV2",
   ArtifactUploadFormat = "_artifactUploadFormat",
+  TemplateUsage = "_templateUsage",
   ComposerImageCategories = "composerImageCategories",
   ComposerWebsiteCategories = "composerWebsiteCategories",
   IosComputerMentions = "iosComputerMentions",

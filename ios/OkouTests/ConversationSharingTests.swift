@@ -41,7 +41,8 @@ final class ConversationSharingTests: XCTestCase {
           return false
         }
         if failed {
-          return ChatHTTPResponse(status: 503, body: #"{"error":{"message":"Try again"}}"#)
+          return ChatHTTPResponse(
+            status: 503, errorCode: "REQUEST_DEADLINE_EXCEEDED", message: "Try again")
         }
         return ChatHTTPResponse(status: 201, body: "{\"id\":\"\(id)\"}")
       }
@@ -71,7 +72,7 @@ final class ConversationSharingTests: XCTestCase {
           value.audience = audience
         }
         guard value.created else {
-          return ChatHTTPResponse(status: 404, body: #"{"error":{"message":"Not found"}}"#)
+          return ChatHTTPResponse(status: 404, errorCode: "NOT_FOUND", message: "Not found")
         }
         return ChatHTTPResponse(
           body: """

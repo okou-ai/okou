@@ -1021,6 +1021,17 @@ function hostTransport(host: ComputerUseHostRow) {
   };
 }
 
+function supportsHostChrome(host: ComputerUseHostRow) {
+  return (
+    host.sessionId &&
+    !isNodeHostSessionId(host.sessionId) &&
+    host.permissions.accessibility &&
+    host.permissions.screenRecording &&
+    host.supportedCapabilities.includes(NODE_SCREEN_CAPABILITY) &&
+    host.supportedCapabilities.includes(NODE_CHROME_CAPABILITY)
+  );
+}
+
 interface NodeAccessParams {
   readonly established: boolean;
   readonly terminal?: boolean;
@@ -1063,9 +1074,12 @@ const resolveOnlineTargetHost$ = command(
       )
       .limit(1);
     signal.throwIfAborted();
-    // All admission paths cross here, including owner sessions and renewals.
-    // A phone has no eligible ticket until operation-specific grants are available.
-    if (!host || isAndroidHost(host.supportedCapabilities)) {
+    // Android hosts accept owner Run grants only; interactive browser sessions
+    // have no ownerAccess and are rejected by the embedded host.
+    if (
+      !host ||
+      (params.ownerSession && isAndroidHost(host.supportedCapabilities))
+    ) {
       return { status: "not_found" as const };
     }
     const availability = await set(computerUseHostAvailability$, host, signal, {
@@ -1076,13 +1090,7 @@ const resolveOnlineTargetHost$ = command(
       return { status: "host_offline" as const };
     }
     if (
-      (params.chrome &&
-        (!host.sessionId ||
-          isNodeHostSessionId(host.sessionId) ||
-          !host.permissions.accessibility ||
-          !host.permissions.screenRecording ||
-          !host.supportedCapabilities.includes(NODE_SCREEN_CAPABILITY) ||
-          !host.supportedCapabilities.includes(NODE_CHROME_CAPABILITY))) ||
+      (params.chrome && !supportsHostChrome(host)) ||
       (params.requireScreenForDesktop &&
         params.services.includes("desktop") &&
         !host.supportedCapabilities.includes(NODE_SCREEN_CAPABILITY)) ||

@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.125.0](https://github.com/okou-ai/okou/compare/ios-v0.124.1...ios-v0.125.0) (2026-12-22)
+
+
+### Features
+
+* **ios,desktop:** complete remote desktop gestures and landscape controls ([#58591](https://github.com/okou-ai/okou/issues/58591)) ([07373ba](https://github.com/okou-ai/okou/commit/07373ba43325bb7e1ca8118d063eaccfa0459bbd))
+
+
+### Bug Fixes
+
+* **ios:** preserve artifact references in cross-device drafts ([#58598](https://github.com/okou-ai/okou/issues/58598)) ([59ffa35](https://github.com/okou-ai/okou/commit/59ffa35c659e119b840976f8031ece368ae94d74))
+
 ## [0.124.1](https://github.com/okou-ai/okou/compare/ios-v0.124.0...ios-v0.124.1) (2026-12-22)
 
 

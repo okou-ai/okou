@@ -9,7 +9,7 @@ import { chatThreads } from "@okouai/db/runtime/chat-thread";
 import { connectors } from "@okouai/db/runtime/connector";
 import { chatThreadConnectorSelections } from "@okouai/db/schema/chat-thread-connector-selection";
 import { and, asc, eq, or, sql } from "drizzle-orm";
-import { QueryBuilder } from "drizzle-orm/pg-core";
+import { QueryBuilder, type SelectedFieldsFlat } from "drizzle-orm/pg-core";
 import {
   connectorAccountTargetCondition,
   connectorAccountTargetFromRow,
@@ -24,13 +24,40 @@ export type ChatConnectorExecutionOwner = {
   | { readonly kind: "chat"; readonly chatThreadId: string }
 );
 
+type ExecutionTargets = string | readonly ConnectorAccountTarget[];
+
 /** Account metadata, live eligibility, and selection for an owned Chat or Run. */
 export function chatConnectorExecutionReadPlan(
   owner: ChatConnectorExecutionOwner,
-  targets?: string | readonly ConnectorAccountTarget[],
+  targets?: ExecutionTargets,
+) {
+  return chatConnectorExecutionWithFields(owner, targets, {});
+}
+
+export function chatMailboxExecutionReadPlan(
+  owner: ChatConnectorExecutionOwner,
+) {
+  return chatConnectorExecutionWithFields(
+    owner,
+    [
+      { kind: "builtin", connectorSlug: "gmail" },
+      { kind: "builtin", connectorSlug: "outlook-mail" },
+    ],
+    {
+      emailAddress: connectors.externalEmail,
+      needsReconnect: connectors.needsReconnect,
+    },
+  );
+}
+
+function chatConnectorExecutionWithFields<Extra extends SelectedFieldsFlat>(
+  owner: ChatConnectorExecutionOwner,
+  targets: ExecutionTargets | undefined,
+  extra: Extra,
 ) {
   return new QueryBuilder()
     .select({
+      ...extra,
       chatThreadId: sql`${chatThreads.id}`
         .mapWith(chatThreads.id)
         .as("chat_thread_id"),

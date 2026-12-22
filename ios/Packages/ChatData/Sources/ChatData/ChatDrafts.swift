@@ -82,12 +82,14 @@ public struct ChatDraftRepository: Sendable {
   public init(client: APIClient) { self.client = client }
 
   public func load(_ target: ChatDraftTarget) async throws -> ComposerDraft {
+    // Only readers that can round-trip catalog IDs opt into structured artifact mentions.
+    let headers = ["X-Okou-Draft-Artifacts": "1"]
     switch target {
     case .unassigned: throw ChatError.composerUnavailable
-    case .workspace: return try await client.request("/api/chat-drafts/composer")
+    case .workspace: return try await client.request("/api/chat-drafts/composer", headers: headers)
     case .thread(let id):
       return try await withExistingChatThread(id, at: .composerDraft) {
-        try await client.request("/api/chat-threads/\(id)/composer-draft")
+        try await client.request("/api/chat-threads/\(id)/composer-draft", headers: headers)
       }
     }
   }

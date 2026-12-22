@@ -84,6 +84,15 @@ if [ -s "$difference_paths" ]; then
   fail "Release Please manifest is missing configured packages: $(paste -sd, "$difference_paths")"
 fi
 
+extension_path="turbo/apps/desktop-browser-extension"
+if jq -e --arg path "$extension_path" '.packages | has($path)' <<<"$release_config" >/dev/null; then
+  extension_version=$(jq -er --arg path "$extension_path" '.[$path]' <<<"$release_manifest")
+  for file in package.json manifest.json; do
+    [ "$(jq -er .version "$extension_path/$file")" = "$extension_version" ] ||
+      fail "Desktop browser extension $file must match the Release Please manifest"
+  done
+fi
+
 if jq -e '.packages | has("desktop")' <<<"$release_config" >/dev/null; then
   desktop_version=$(cat desktop/version.txt) || fail "missing Desktop version file"
   desktop_manifest_version=$(jq -r '.desktop' <<<"$release_manifest")

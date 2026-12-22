@@ -262,14 +262,17 @@ function directoryDevice(
     sshDependencyIds: [],
   };
   if (isAndroidHost(row.capabilities)) {
-    // The phone does not inherit desktop grants, owner access or update policy.
+    const services = servicePolicies(
+      false,
+      saved ?? [],
+      { accessAllowed: false, accessExpiresAt: null },
+      nowDate(),
+    );
     return {
       id: row.id,
       displayName: row.displayName,
-      accessAllowed: false,
-      accessExpiresAt: null,
-      supportsTunnelV3: true,
-      services: [],
+      ...sessionFeatures(row.capabilities),
+      ...directoryAccess(services, false),
       connections: [{ ...connection, hostKind: "android" }],
     };
   }

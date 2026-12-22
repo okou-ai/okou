@@ -68,7 +68,8 @@ final class DraftServer: Sendable {
       }
       if path == "/api/uploads/prepare" {
         return ChatHTTPResponse(
-          status: 503, body: #"{"error":{"message":"Upload unavailable for the interrupted file"}}"#
+          status: 500, errorCode: "INTERNAL_SERVER_ERROR",
+          message: "Upload unavailable for the interrupted file"
         )
       }
       if let draft {

@@ -1,5 +1,3 @@
-import { refreshGetStartedTask$ } from "../services/get-started-task-facts.service";
-import { workflowTaskSourceEventId } from "../services/workflow-task-events";
 import { authRoute } from "../auth/auth-route";
 import { organizationAuthContext$ } from "../auth/auth-context";
 import { updateActivity$ } from "../services/activity-panel.service";
@@ -18,7 +16,6 @@ import { dispatchCompleteSideEffects$ } from "../services/agent-run-lifecycle.se
 import { scheduleReleasedSlotPicks$ } from "../services/pick-chat-run.service";
 import {
   createAgentRunCompletion,
-  type CompleteSideEffectsInput,
   type CompletionSuccessResponse,
 } from "../services/agent-webhook-complete.service";
 import { createRunPhaseCallback } from "../services/run-phase-callback.service";
@@ -28,35 +25,6 @@ import {
   getSandboxAuthForRun,
   unauthorizedRunMismatch,
 } from "./agent-webhook-auth";
-
-const scheduleWorkflowProgress$ = command(
-  (
-    { set },
-    completedId: string | null | undefined,
-    transition: CompleteSideEffectsInput | undefined,
-    signal: AbortSignal,
-  ) => {
-    if (completedId) {
-      waitUntil(
-        "refresh_get_started_task",
-        set(refreshGetStartedTask$, completedId, signal),
-      );
-    } else if (
-      transition?.kind === "terminal" &&
-      transition.firstTerminalTransition &&
-      transition.status !== "completed"
-    ) {
-      waitUntil(
-        "refresh_get_started_task",
-        set(
-          refreshGetStartedTask$,
-          workflowTaskSourceEventId("run", transition.runId),
-          signal,
-        ),
-      );
-    }
-  },
-);
 
 const L = logger("webhook:complete");
 
@@ -104,8 +72,8 @@ const completeAgentRunRoute$ = command(
       return unauthorizedRunMismatch;
     }
 
-    // Releasing the active slot can cause the Runner to stop the Guest before
-    // the terminal chat event is written. Keep both steps alive on disconnect.
+    // The marker and slot release now commit together. Keep the request
+    // alive for post-commit delivery until those effects have durable owners.
     const work = (async () => {
       const result = await set(
         authorized.completion.complete$,
@@ -168,15 +136,8 @@ const dispatchCompletion$ = command(
         });
       }
 
-      // Schedule released-slot picks after the terminal chat event lands so a
-      // queued follow-up in the same thread observes run.completed / run.failed.
+      // Keep delivery ahead of the next queued turn in this thread.
       set(scheduleReleasedSlotPicks$, result.releasedSlots, signal);
-      set(
-        scheduleWorkflowProgress$,
-        result.workflowCompletionEventId,
-        result.sideEffects,
-        signal,
-      );
 
       const backgroundSignal = new AbortController().signal;
       waitUntil(
@@ -207,12 +168,6 @@ const dispatchCompletion$ = command(
       await phaseMark;
     } else {
       set(scheduleReleasedSlotPicks$, result.releasedSlots, signal);
-      set(
-        scheduleWorkflowProgress$,
-        result.workflowCompletionEventId,
-        result.sideEffects,
-        signal,
-      );
       if (result.sideEffects) {
         waitUntil(
           "dispatch_complete_side_effects",
