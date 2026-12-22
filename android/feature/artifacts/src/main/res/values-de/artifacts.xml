@@ -41,8 +41,6 @@
     <string name="artifact_structure_source">Quelltext</string>
     <string name="artifact_structure_expand_all">Alle aufklappen</string>
     <string name="artifact_structure_collapse_all">Alle zuklappen</string>
-    <string name="artifact_structure_expanded">Aufgeklappt</string>
-    <string name="artifact_structure_collapsed">Zugeklappt</string>
     <string name="artifact_structure_details">Knotendetails</string>
     <string name="artifact_structure_copy_path">Pfad kopieren</string>
     <string name="artifact_structure_copy_node">Knoten kopieren</string>

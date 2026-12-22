@@ -41,8 +41,6 @@
     <string name="artifact_structure_source">Código</string>
     <string name="artifact_structure_expand_all">Expandir tudo</string>
     <string name="artifact_structure_collapse_all">Recolher tudo</string>
-    <string name="artifact_structure_expanded">Expandido</string>
-    <string name="artifact_structure_collapsed">Recolhido</string>
     <string name="artifact_structure_details">Detalhes do nó</string>
     <string name="artifact_structure_copy_path">Copiar caminho</string>
     <string name="artifact_structure_copy_node">Copiar nó</string>

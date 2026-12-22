@@ -41,8 +41,6 @@
     <string name="artifact_structure_source">Sorgente</string>
     <string name="artifact_structure_expand_all">Espandi tutto</string>
     <string name="artifact_structure_collapse_all">Comprimi tutto</string>
-    <string name="artifact_structure_expanded">Espanso</string>
-    <string name="artifact_structure_collapsed">Compresso</string>
     <string name="artifact_structure_details">Dettagli nodo</string>
     <string name="artifact_structure_copy_path">Copia percorso</string>
     <string name="artifact_structure_copy_node">Copia nodo</string>

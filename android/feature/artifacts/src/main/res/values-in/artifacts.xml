@@ -41,8 +41,6 @@
     <string name="artifact_structure_source">Sumber</string>
     <string name="artifact_structure_expand_all">Luaskan semua</string>
     <string name="artifact_structure_collapse_all">Ciutkan semua</string>
-    <string name="artifact_structure_expanded">Diluaskan</string>
-    <string name="artifact_structure_collapsed">Diciutkan</string>
     <string name="artifact_structure_details">Detail simpul</string>
     <string name="artifact_structure_copy_path">Salin jalur</string>
     <string name="artifact_structure_copy_node">Salin simpul</string>

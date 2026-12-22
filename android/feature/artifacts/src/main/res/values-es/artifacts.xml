@@ -41,8 +41,6 @@
     <string name="artifact_structure_source">Código</string>
     <string name="artifact_structure_expand_all">Expandir todo</string>
     <string name="artifact_structure_collapse_all">Contraer todo</string>
-    <string name="artifact_structure_expanded">Expandido</string>
-    <string name="artifact_structure_collapsed">Contraído</string>
     <string name="artifact_structure_details">Detalles del nodo</string>
     <string name="artifact_structure_copy_path">Copiar ruta</string>
     <string name="artifact_structure_copy_node">Copiar nodo</string>

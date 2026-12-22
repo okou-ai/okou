@@ -41,8 +41,6 @@
     <string name="artifact_structure_source">소스</string>
     <string name="artifact_structure_expand_all">모두 펼치기</string>
     <string name="artifact_structure_collapse_all">모두 접기</string>
-    <string name="artifact_structure_expanded">펼쳐짐</string>
-    <string name="artifact_structure_collapsed">접힘</string>
     <string name="artifact_structure_details">노드 세부정보</string>
     <string name="artifact_structure_copy_path">경로 복사</string>
     <string name="artifact_structure_copy_node">노드 복사</string>

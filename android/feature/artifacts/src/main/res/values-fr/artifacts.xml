@@ -41,8 +41,6 @@
     <string name="artifact_structure_source">Source</string>
     <string name="artifact_structure_expand_all">Tout développer</string>
     <string name="artifact_structure_collapse_all">Tout réduire</string>
-    <string name="artifact_structure_expanded">Développé</string>
-    <string name="artifact_structure_collapsed">Réduit</string>
     <string name="artifact_structure_details">Détails du nœud</string>
     <string name="artifact_structure_copy_path">Copier le chemin</string>
     <string name="artifact_structure_copy_node">Copier le nœud</string>

@@ -41,8 +41,6 @@
     <string name="artifact_structure_source">Source</string>
     <string name="artifact_structure_expand_all">Expand all</string>
     <string name="artifact_structure_collapse_all">Collapse all</string>
-    <string name="artifact_structure_expanded">Expanded</string>
-    <string name="artifact_structure_collapsed">Collapsed</string>
     <string name="artifact_structure_details">Node details</string>
     <string name="artifact_structure_copy_path">Copy path</string>
     <string name="artifact_structure_copy_node">Copy node</string>

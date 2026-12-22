@@ -41,8 +41,6 @@
     <string name="artifact_structure_source">ソース</string>
     <string name="artifact_structure_expand_all">すべて展開</string>
     <string name="artifact_structure_collapse_all">すべて折りたたむ</string>
-    <string name="artifact_structure_expanded">展開済み</string>
-    <string name="artifact_structure_collapsed">折りたたみ済み</string>
     <string name="artifact_structure_details">ノードの詳細</string>
     <string name="artifact_structure_copy_path">パスをコピー</string>
     <string name="artifact_structure_copy_node">ノードをコピー</string>
