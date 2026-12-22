@@ -1,8 +1,18 @@
-import { randomUUID } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
+import { jwtVerify } from "jose";
+import { http, HttpResponse } from "msw";
 import { expect, test } from "vitest";
 
 import { now } from "../lib/time";
+import { server } from "../mocks/server";
+import { flushWaitUntilForTest } from "../signals/context/wait-until";
+import { captureAblyPublications } from "../signals/routes/__tests__/helpers/ably-publications";
+import { createBddApi } from "../signals/routes/__tests__/helpers/api-bdd";
 import { createChatFilesBddApi } from "../signals/routes/__tests__/helpers/api-bdd-chat-files";
+import {
+  createApnsProvider,
+  registerIosPush,
+} from "../signals/routes/__tests__/helpers/ios-push";
 import { createRouteMocks } from "../signals/routes/__tests__/helpers/route-test";
 import { createRunCompletionFixture } from "../signals/routes/__tests__/helpers/run-completion-fixture";
 import { createDeferredPromise } from "../signals/utils";
@@ -64,6 +74,86 @@ test("worker-lifecycle-001 serves DB-backed foreground writes through response E
       return result.status === "rejected";
     }),
   ).toStrictEqual([]);
+});
+
+test("the API Worker signs badge pushes through its private APNs binding and retains the device after unverified failures", async () => {
+  const apns = createApnsProvider(context);
+  const directRequests: string[] = [];
+  server.use(
+    http.all("https://api.push.apple.com/*", ({ request }) => {
+      directRequests.push(request.method);
+      return HttpResponse.error();
+    }),
+  );
+  captureAblyPublications(context);
+  const orgId = `org_${randomUUID()}`;
+  const actor = createBddApi(context).user({ orgId });
+  const thread = await createChatFilesBddApi(context).createThread(actor, {
+    title: "Worker badge delivery",
+    model: null,
+  });
+  const deviceToken = randomBytes(32).toString("hex");
+  await registerIosPush(
+    context,
+    { userId: actor.userId, orgId },
+    { deviceToken },
+  );
+
+  const bound = workerHost({ apnsProvider: apns.handler });
+  async function changeArchive(action: "archive" | "unarchive", host = bound) {
+    const response = await host.request(
+      `/api/chat-threads/${thread.id}/${action}`,
+      {
+        method: "POST",
+        headers: { authorization: "Bearer clerk-session" },
+      },
+    );
+    expect(response.status).toBe(204);
+    await flushWaitUntilForTest();
+  }
+
+  // A missing binding must never fall back to a device URL in the API Worker.
+  await changeArchive("archive", workerHost());
+  expect(directRequests).toStrictEqual([]);
+  expect(apns.requests).toHaveLength(0);
+
+  // The same rejection is authoritative only inside Apple's response budget.
+  apns.responses.push(
+    {
+      status: 410,
+      body: JSON.stringify({ reason: "Unregistered" }).padEnd(4097),
+    },
+    {
+      status: 307,
+      location: `https://api.push.apple.com/3/device/${"00".repeat(32)}`,
+    },
+    { status: 200 },
+    { status: 410, reason: "Unregistered" },
+  );
+  await changeArchive("unarchive");
+  expect(apns.requests).toHaveLength(1);
+  await changeArchive("archive");
+  expect(apns.requests).toHaveLength(2);
+  await changeArchive("unarchive");
+  expect(apns.requests).toHaveLength(3);
+  await changeArchive("archive");
+  expect(apns.requests).toHaveLength(4);
+  for (const { path, headers, payload } of apns.requests) {
+    expect(path).toBe(`/3/device/${deviceToken}`);
+    expect(JSON.stringify(headers)).not.toContain(deviceToken);
+    expect(headers["apns-topic"]).toBe("ai.okou.ios");
+    expect(payload).toStrictEqual({ aps: { badge: 0 } });
+    expect(headers.authorization).toMatch(/^bearer /u);
+    const token = headers.authorization?.replace(/^bearer /u, "") ?? "";
+    const { protectedHeader } = await jwtVerify(token, apns.publicKey, {
+      algorithms: ["ES256"],
+      issuer: "TESTTEAM01",
+    });
+    expect(protectedHeader.kid).toBe("TESTKEY001");
+  }
+  await changeArchive("unarchive");
+  expect(apns.requests).toHaveLength(4);
+  expect(directRequests).toStrictEqual([]);
 });
 
 test("worker-lifecycle-009 persists the terminal chat event when the Guest disconnects during completion", async () => {

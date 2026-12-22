@@ -5,8 +5,12 @@ import type {
   Span,
   Tracing,
 } from "@cloudflare/workers-types";
+import type { HttpHandler } from "msw";
+import { ApnsTransport } from "../apns-worker";
+import type { SignedApnsNotification } from "../lib/apns-transport";
 import { env } from "../lib/env";
 import type { RequestRuntime } from "../lib/request-runtime";
+import { server } from "../mocks/server";
 import worker from "../worker";
 
 /** A span of the Workers tracing SDK that records nothing. */
@@ -59,8 +63,20 @@ export function localHyperdrive(): Hyperdrive {
   };
 }
 
+// Only requests made by the private service can reach its Apple handler.
+function bindApns(ctx: ExecutionContext, provider: HttpHandler) {
+  const transport = new ApnsTransport(ctx, {});
+  return {
+    send: server.boundary((notification: SignedApnsNotification) => {
+      server.use(provider);
+      return transport.send(notification);
+    }),
+  };
+}
+
 /** A Cloudflare Worker host whose registered background work is observed. */
 export function workerHost(options?: {
+  readonly apnsProvider?: HttpHandler;
   readonly gcpMtls?: RequestRuntime["gcpMtls"];
   readonly onFirstTask?: () => void;
 }) {
@@ -80,6 +96,9 @@ export function workerHost(options?: {
   };
   const bindings = {
     HYPERDRIVE: localHyperdrive(),
+    ...(options?.apnsProvider
+      ? { APNS: bindApns(executionContext, options.apnsProvider) }
+      : {}),
     ...(options?.gcpMtls ? { GCP_MTLS: options.gcpMtls } : {}),
   };
   return {
