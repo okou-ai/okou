@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.requiredWidth
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.SnackbarDuration
@@ -796,6 +797,33 @@ class SettingsModalLayoutTest {
         text("Could not submit feedback.").assertIsDisplayed()
         assertEquals(sheetBounds, sheet.bounds())
         assertEquals(cancelBounds, cancel.bounds())
+    }
+
+    @Test
+    fun detailRowsStackAtTheAvailableBodyWidthWithOrWithoutAnActionBar() {
+        val width = mutableStateOf(343.dp)
+        val withActions = mutableStateOf(false)
+        setThemedContent {
+            SettingsSheet(
+                title = "Usage",
+                onDismiss = {},
+                modifier = Modifier.requiredWidth(width.value),
+                actions =
+                    if (withActions.value) {
+                        { Text("Close") }
+                    } else null,
+            ) {
+                SettingsDetailRow("Total", "42")
+            }
+        }
+        fun top(label: String) = compose.onNodeWithText(label, useUnmergedTree = true).bounds().top
+
+        // The wide host window holds a panel with 16dp insets on each side.
+        assertTrue(top("42") > top("Total"))
+        compose.runOnIdle { withActions.value = true }
+        assertTrue(top("42") > top("Total"))
+        compose.runOnIdle { width.value = 344.dp }
+        assertEquals(top("Total"), top("42"))
     }
 
     @Test

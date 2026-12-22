@@ -65,7 +65,6 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.LocalLocale
@@ -262,6 +261,7 @@ private fun SqliteObjectSection(
     onOpenObject: (SqliteSchemaObject) -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
+    val input = LocalInputModeManager.current
     val latestOnReturnFocusConsumed by rememberUpdatedState(onReturnFocusConsumed)
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Text(
@@ -284,7 +284,7 @@ private fun SqliteObjectSection(
                     if (enabled && active && returnFocusKey == item.key) {
                         LaunchedWhenInteractive(item.key) {
                             bringIntoView.bringIntoView()
-                            focusRequester.requestFocus()
+                            focusRequester.restoreFocusIfKeyboard(input)
                             latestOnReturnFocusConsumed()
                         }
                     }
@@ -473,18 +473,18 @@ private fun SqliteTableDetailContent(
     val input = LocalInputModeManager.current
     var expansionFocused by remember { mutableStateOf(false) }
     LaunchedWhenInteractive(backFocus) {
-        if (input.inputMode == InputMode.Keyboard) backFocus.requestFocus()
+        backFocus.restoreFocusIfKeyboard(input)
     }
     LaunchedWhenInteractive(wide, expansionFocused) {
         if (!wide && expansionFocused) {
             expansionFocused = false
-            backFocus.requestFocus()
+            backFocus.restoreFocusIfKeyboard(input)
         }
     }
     LaunchedWhenInteractive(restoreSchemaFocus, showSchema) {
         if (restoreSchemaFocus && !showSchema) {
             restoreSchemaFocus = false
-            schemaFocus.requestFocus()
+            schemaFocus.restoreFocusIfKeyboard(input)
         }
     }
     val restoreFindFocus = find.pendingRestoreTriggerFocus && !find.isOpen

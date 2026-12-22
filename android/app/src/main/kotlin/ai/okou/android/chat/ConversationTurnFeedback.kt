@@ -2,9 +2,8 @@ package ai.okou.android.chat
 
 import ai.okou.android.R
 import ai.okou.android.core.ui.R as UiR
-import ai.okou.android.rememberSystemTimeFormatRevision
+import ai.okou.android.rememberShortDateTime
 import android.content.res.Resources
-import android.text.format.DateFormat
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -35,7 +34,6 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalConfiguration
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -51,9 +49,6 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.TimeZone
 import kotlinx.coroutines.delay
 
 @Composable
@@ -266,7 +261,7 @@ internal fun ConversationCompletionRow(
 @Composable
 private fun ConversationFinishMark(completedAtMillis: Long?) {
     val colors = MaterialTheme.colorScheme
-    val time = completedAtMillis?.let { completionTimeLabel(it) }
+    val time = completedAtMillis?.let { rememberShortDateTime(it, includeYear = false) }
     Row(
         Modifier.fillMaxWidth().testTag("conversation_finish_row"),
         horizontalArrangement = Arrangement.spacedBy(9.dp, Alignment.CenterHorizontally),
@@ -289,19 +284,6 @@ private fun ConversationFinishMark(completedAtMillis: Long?) {
             )
         }
         HorizontalDivider(Modifier.width(18.dp), color = colors.outlineVariant)
-    }
-}
-
-@Composable
-private fun completionTimeLabel(completedAtMillis: Long): String {
-    val context = LocalContext.current
-    val locale = LocalConfiguration.current.locales[0]
-    val revision = rememberSystemTimeFormatRevision()
-    return remember(context, completedAtMillis, locale, revision) {
-        val skeleton = if (DateFormat.is24HourFormat(context)) "MMMdHm" else "MMMdhm"
-        SimpleDateFormat(DateFormat.getBestDateTimePattern(locale, skeleton), locale)
-            .apply { timeZone = TimeZone.getDefault() }
-            .format(Date(completedAtMillis))
     }
 }
 

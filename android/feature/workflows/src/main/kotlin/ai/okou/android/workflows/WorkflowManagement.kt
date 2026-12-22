@@ -12,6 +12,7 @@ import ai.okou.android.OkouFormFieldSupport
 import ai.okou.android.OkouFormLayout
 import ai.okou.android.OkouOutlinedSelectionField
 import ai.okou.android.OkouOutlinedTextField
+import ai.okou.android.OkouStatusBadge
 import ai.okou.android.SettingsMenuTrigger
 import ai.okou.android.SettingsTrigger
 import ai.okou.android.WorkspaceFilterRow
@@ -34,6 +35,7 @@ import ai.okou.android.preferences.TimezoneSelectionSheet
 import ai.okou.android.preferences.timezoneLabel
 import ai.okou.android.rememberDestinationResumed
 import ai.okou.android.rememberSystemTimeFormatRevision
+import ai.okou.android.restoreFocusIfKeyboard
 import ai.okou.android.restoreFormSelection
 import ai.okou.android.workspaceDetailHorizontalInset
 import android.app.TimePickerDialog
@@ -73,9 +75,11 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.input.InputModeManager
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -142,6 +146,7 @@ internal fun WorkflowRuleRow(
             }
         },
     ) {
+        val inputMode = LocalInputModeManager.current
         val toggleFocus = remember { FocusRequester() }
         val recoveryFocus = remember { FocusRequester() }
         var connectionFocused by remember { mutableStateOf(false) }
@@ -160,18 +165,21 @@ internal fun WorkflowRuleRow(
                 WorkflowTogglePhase.Unconfirmed -> R.string.workflow_rule_unconfirmed
                 else -> null
             }
+        val returnToConnection = showSeparateConnection && canOpenConnection
         LaunchedWhenInteractive(
-            showSeparateConnection,
+            returnToConnection,
             restoreConnectionFocus,
             toggleEnabled,
             restoreToggleFocus,
+            actionsEnabled,
+            state.writing,
         ) {
-            if (restoreConnectionFocus && actionsEnabled) {
-                val target =
-                    if (showSeparateConnection && canOpenConnection) recoveryFocus
-                    else if (toggleEnabled) toggleFocus else return@LaunchedWhenInteractive
-                if (target.requestFocus()) onConnectionFocusRestored()
-            } else if (restoreToggleFocus && toggleEnabled) toggleFocus.requestFocus()
+            if (restoreConnectionFocus) {
+                val target = if (returnToConnection) recoveryFocus else toggleFocus
+                if (target.restoreFocusIfKeyboard(inputMode)) onConnectionFocusRestored()
+            } else if (restoreToggleFocus && toggleEnabled) {
+                toggleFocus.restoreFocusIfKeyboard(inputMode)
+            }
         }
         if (showSeparateConnection)
             WorkflowAction(
@@ -294,7 +302,7 @@ internal fun WorkflowRuleContent(
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 Box(Modifier.semantics { liveRegion = LiveRegionMode.Polite }) {
-                    WorkflowStatus(badge, badgeColor)
+                    OkouStatusBadge(badge, badgeColor, colors.onSurfaceVariant)
                 }
                 if (connectionRequired) {
                     WorkflowSecondary(
@@ -423,6 +431,7 @@ internal fun WorkflowEditor(
             editor.canSave &&
             connectionRequired == null &&
             state.issue?.failure != WorkflowWriteFailure.UncertainCreate
+    val inputMode = LocalInputModeManager.current
     val saveFocus = remember { FocusRequester() }
     val saveFocused = remember { mutableStateOf(false) }
     val recoveryFocus = remember { FocusRequester() }
@@ -434,8 +443,8 @@ internal fun WorkflowEditor(
             InputTransformation { if (!model.canEdit(editing)) revertAllChanges() }
         }
     val fieldFocus =
-        remember(editing, discarding) {
-            WorkflowFieldFocus(editing, discarding, restoreConnectionFocus)
+        remember(editing, discarding, inputMode) {
+            WorkflowFieldFocus(editing, discarding, restoreConnectionFocus, inputMode)
         }
     val issue = state.issue
     if (issue?.rejectedDraft != null) {
@@ -449,17 +458,18 @@ internal fun WorkflowEditor(
         saveEnabled,
         restoreConnectionFocus,
         restoreSaveFocus,
+        state.writing,
     ) {
-        if (restoreConnectionFocus && !state.writing) {
+        if (restoreConnectionFocus) {
             val target =
                 when {
                     showConnectionAction && onViewConnection != null -> recoveryFocus
                     saveEnabled -> saveFocus
                     else -> cancelFocus
                 }
-            if (target.requestFocus()) onConnectionFocusRestored()
+            if (target.restoreFocusIfKeyboard(inputMode)) onConnectionFocusRestored()
         } else if (restoreSaveFocus) {
-            saveFocus.requestFocus()
+            saveFocus.restoreFocusIfKeyboard(inputMode)
         }
     }
     WorkspaceFormPaneLayout(
@@ -539,12 +549,13 @@ internal fun WorkflowEditor(
             if (connectionFeedback != null) WorkflowNotice(connectionFeedback)
             if (connectionRequired != null && state.connections != null) {
                 Box(Modifier.semantics { liveRegion = LiveRegionMode.Polite }) {
-                    WorkflowStatus(
+                    OkouStatusBadge(
                         stringResource(
                             R.string.workflow_connect_to_save,
                             stringResource(connectionRequired.label),
                         ),
                         colors.error,
+                        colors.onSurfaceVariant,
                     )
                 }
             }
@@ -591,6 +602,7 @@ internal fun WorkflowEditor(
                     enabled = saveEnabled,
                     layoutLabels = listOf(saveLabel, savingLabel),
                     pending = state.writing,
+                    announcePending = false,
                     modifier =
                         Modifier.focusRequester(saveFocus)
                             .onFocusChanged { saveFocused.value = it.isFocused }
@@ -952,6 +964,7 @@ private class WorkflowFieldFocus(
     private val editing: WorkflowEditSession,
     val discarding: Boolean,
     returningFromConnection: Boolean,
+    private val inputMode: InputModeManager,
 ) {
     // Take a new restore target on reattachment or after dismissing the discard dialog.
     private var pending = editing.focusTarget.takeUnless { discarding || returningFromConnection }
@@ -960,17 +973,15 @@ private class WorkflowFieldFocus(
         val retained =
             (pending as? WorkflowEditSession.FocusTarget.Field)?.takeIf { it.field === input }
                 ?: return
-        if (requester.requestFocus()) {
+        if (requester.restoreFocusIfKeyboard(inputMode)) {
             input.restoreFormSelection(retained.range)
             pending = null
         }
     }
 
     fun restoreControl(control: WorkflowRuleControl, requester: FocusRequester) {
-        val retained =
-            (pending as? WorkflowEditSession.FocusTarget.Control)?.takeIf { it.control == control }
-                ?: return
-        if (requester.requestFocus()) pending = null
+        if ((pending as? WorkflowEditSession.FocusTarget.Control)?.control != control) return
+        if (requester.restoreFocusIfKeyboard(inputMode)) pending = null
     }
 
     fun rememberSelection(input: TextFieldState, range: TextRange) {

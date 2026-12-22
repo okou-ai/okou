@@ -1,6 +1,8 @@
 package ai.okou.android.chat
 
 import ai.okou.android.LocalDestinationInteractive
+import ai.okou.android.OkouActionButton
+import ai.okou.android.OkouActionTreatment
 import ai.okou.android.OkouConfirmationDialog
 import ai.okou.android.chat.BrowserUserActionField as Field
 import ai.okou.android.chat.BrowserUserActionInputType as InputType
@@ -16,7 +18,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
@@ -27,7 +28,6 @@ import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.DatePickerState
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.TimeInput
 import androidx.compose.material3.TimePicker
 import androidx.compose.material3.TimePickerState
@@ -107,14 +107,20 @@ fun ConversationDateTimeActions(
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         if (date != null) {
-            TextButton({ picker = BrowserPicker.Date }, enabled = enabled) {
-                Text(stringResource(BrowserR.string.browser_input_choose_date))
-            }
+            OkouActionButton(
+                label = stringResource(BrowserR.string.browser_input_choose_date),
+                onClick = { picker = BrowserPicker.Date },
+                enabled = enabled,
+                treatment = OkouActionTreatment.Text,
+            )
         }
         if (time != null) {
-            TextButton({ picker = BrowserPicker.Time }, enabled = enabled) {
-                Text(stringResource(BrowserR.string.browser_input_choose_time))
-            }
+            OkouActionButton(
+                label = stringResource(BrowserR.string.browser_input_choose_time),
+                onClick = { picker = BrowserPicker.Time },
+                enabled = enabled,
+                treatment = OkouActionTreatment.Text,
+            )
         }
         if (clear != null) BrowserClearButton(enabled, clear)
     }
@@ -198,18 +204,19 @@ fun ConversationDateTimeActions(
 
 @Composable
 private fun BrowserPickerConfirm(enabled: Boolean, confirm: () -> Unit) {
-    TextButton(
+    OkouActionButton(
+        label = stringResource(BrowserR.string.browser_input_picker_confirm),
         onClick = confirm,
-        modifier = Modifier.heightIn(min = 48.dp),
         enabled = enabled,
-    ) {
-        Text(stringResource(BrowserR.string.browser_input_picker_confirm))
-    }
+        treatment = OkouActionTreatment.Text,
+    )
 }
 
 @Composable
 private fun BrowserPickerCancel(cancel: () -> Unit) {
-    TextButton(onClick = cancel, modifier = Modifier.heightIn(min = 48.dp)) {
-        Text(stringResource(UiR.string.settings_cancel))
-    }
+    OkouActionButton(
+        label = stringResource(UiR.string.settings_cancel),
+        onClick = cancel,
+        treatment = OkouActionTreatment.Text,
+    )
 }

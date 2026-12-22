@@ -1425,28 +1425,30 @@ internal class WorkflowRuleRootTest : WorkflowRootTestFixture() {
     @Test
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun discardConfirmationKeepsBothActionsReachableAfterResizingAtLargeText() =
-        withWindowEnvironment {
-            openEditInstructions()
-            val input = desc("Display name")
-            input.performTextReplacement("Prepare the release")
-            val selection = TextRange(2, 8)
-            input.focus().assertIsFocused().performTextInputSelection(selection)
-            text("Cancel").performClick()
-            val heading = "Discard unsaved changes?"
-            waitFor(heading)
-            resizeWindow("en-rUS-w900dp-h280dp", 2f)
-            compose.activityRule.scenario.onActivity {
-                assertEquals(280, it.resources.configuration.screenHeightDp)
-                assertEquals(2f, it.resources.configuration.fontScale, 0f)
+        withHardwareKeyboard {
+            withWindowEnvironment {
+                openEditInstructions()
+                val input = desc("Display name")
+                input.performTextReplacement("Prepare the release")
+                val selection = TextRange(2, 8)
+                input.focus().assertIsFocused().performTextInputSelection(selection)
+                text("Cancel").performClick()
+                val heading = "Discard unsaved changes?"
+                waitFor(heading)
+                resizeWindow("en-rUS-w900dp-h280dp", 2f)
+                compose.activityRule.scenario.onActivity {
+                    assertEquals(280, it.resources.configuration.screenHeightDp)
+                    assertEquals(2f, it.resources.configuration.fontScale, 0f)
+                }
+                waitFor(heading)
+                assertDisplayed(text(heading), text(discardMessage()))
+                text("Keep editing").performScrollTo().assertIsDisplayed().performClick()
+                input.assertIsFocused().assertTextContains("Prepare the release")
+                assertEquals(selection, input.selectionRange())
+                text("Cancel").performScrollTo().assertIsDisplayed().performClick()
+                text("Discard").performScrollTo().assertIsDisplayed().performClick()
+                awaitTag("workflow_detail_title").assertTextContains(app.fixture.releaseTitle)
             }
-            waitFor(heading)
-            assertDisplayed(text(heading), text(discardMessage()))
-            text("Keep editing").performScrollTo().assertIsDisplayed().performClick()
-            input.assertIsFocused().assertTextContains("Prepare the release")
-            assertEquals(selection, input.selectionRange())
-            text("Cancel").performScrollTo().assertIsDisplayed().performClick()
-            text("Discard").performScrollTo().assertIsDisplayed().performClick()
-            awaitTag("workflow_detail_title").assertTextContains(app.fixture.releaseTitle)
         }
 
     @Test

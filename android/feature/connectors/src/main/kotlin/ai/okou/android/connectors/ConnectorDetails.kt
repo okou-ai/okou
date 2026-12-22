@@ -9,6 +9,7 @@ import ai.okou.android.OkouActionTreatment
 import ai.okou.android.OkouCircularProgressIndicator
 import ai.okou.android.OkouConfirmationDialog
 import ai.okou.android.OkouFormActions
+import ai.okou.android.OkouFormFooter
 import ai.okou.android.OkouSkeletonBlock
 import ai.okou.android.PaneFeedbackError
 import ai.okou.android.PaneReadAnnouncements
@@ -19,7 +20,6 @@ import ai.okou.android.SettingsSheetFeedbackPlacement
 import ai.okou.android.ShareLinkChoice
 import ai.okou.android.ShareLinkNote
 import ai.okou.android.ShareLinkScopeChoices
-import ai.okou.android.ShareLinkTextInset
 import ai.okou.android.WorkspaceDetailMaxContentWidth
 import ai.okou.android.WorkspaceDetailTopBar
 import ai.okou.android.WorkspaceMenu
@@ -27,8 +27,10 @@ import ai.okou.android.WorkspaceMenuItem
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.feature.connectors.R
 import ai.okou.android.isShortWindowHeight
+import ai.okou.android.okouFormFooterAllowance
 import ai.okou.android.rememberContentPresentationSkeleton
 import ai.okou.android.rememberContentReadSkeleton
+import ai.okou.android.restoreFocusIfKeyboard
 import ai.okou.android.workspaceDetailHorizontalInset
 import ai.okou.android.workspaceDetailTopPadding
 import androidx.compose.foundation.ScrollState
@@ -65,6 +67,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
@@ -108,6 +111,7 @@ fun ConnectorDetails(
     onBack: (() -> Unit)? = null,
     onCustomDeleted: (() -> Unit)? = null,
 ) {
+    val inputMode = LocalInputModeManager.current
     val detail = state.detail.data
     val detailFailure = state.detail.failure
     val detailUnavailable = detailFailure == ConnectorReadFailure.Unavailable
@@ -234,7 +238,8 @@ fun ConnectorDetails(
             when {
                 previous == ConnectorPanel.Share -> restoreMoreFocus = true
                 account != null -> restoreAccountFocus = true
-                showsAddAccount && state.accounts.data != null -> addFocus.requestFocus()
+                showsAddAccount && state.accounts.data != null ->
+                    addFocus.restoreFocusIfKeyboard(inputMode)
             }
         }
     }
@@ -279,7 +284,7 @@ fun ConnectorDetails(
         if (account != null) {
             restoreAccountFocus = true
         } else if (showsAddAccount && state.accounts.data != null) {
-            addFocus.requestFocus()
+            addFocus.restoreFocusIfKeyboard(inputMode)
         }
     }
 
@@ -334,7 +339,7 @@ fun ConnectorDetails(
     LaunchedWhenInteractive(restoreMoreFocus, panel, confirmingDelete, showsMoreCustom) {
         if (!restoreMoreFocus || panel != null || confirmingDelete) return@LaunchedWhenInteractive
         restoreMoreFocus = false
-        if (showsMoreCustom) moreFocus.requestFocus()
+        if (showsMoreCustom) moreFocus.restoreFocusIfKeyboard(inputMode)
     }
 
     LaunchedWhenInteractive(panel, postConnectNamingEditor, busy) {
@@ -343,7 +348,7 @@ fun ConnectorDetails(
             panel = null
             accountId = null
             if (showsAddAccount && state.accounts.data != null) {
-                addFocus.requestFocus()
+                addFocus.restoreFocusIfKeyboard(inputMode)
             }
         }
     }
@@ -363,7 +368,7 @@ fun ConnectorDetails(
                 if (panel == ConnectorPanel.Account && accountId == action.target.connectionId) {
                     panel = null
                     accountId = null
-                    if (showsAddAccount) addFocus.requestFocus()
+                    if (showsAddAccount) addFocus.restoreFocusIfKeyboard(inputMode)
                 }
                 model.clearImpact()
                 model.dismissAction()
@@ -409,7 +414,7 @@ fun ConnectorDetails(
                             panel = ConnectorPanel.NameAccount
                         } else {
                             panel = null
-                            if (showsAddAccount) addFocus.requestFocus()
+                            if (showsAddAccount) addFocus.restoreFocusIfKeyboard(inputMode)
                         }
                     }
                 }
@@ -565,7 +570,7 @@ fun ConnectorDetails(
                         LaunchedWhenInteractive(restoreAccountFocus, account?.id) {
                             if (restoreAccountFocus && account != null) {
                                 restoreAccountFocus = false
-                                accountFocus.requestFocus()
+                                accountFocus.restoreFocusIfKeyboard(inputMode)
                             }
                         }
 
@@ -813,9 +818,9 @@ fun ConnectorDetails(
                                         !displayedAccount.status.needsAttention &&
                                         !showsProactiveReconnect
                                 ) {
-                                    renameFocus.requestFocus()
+                                    renameFocus.restoreFocusIfKeyboard(inputMode)
                                 } else {
-                                    target.requestFocus()
+                                    target.restoreFocusIfKeyboard(inputMode)
                                 }
                             }
                         }
@@ -1113,6 +1118,7 @@ private fun CustomConnectorShareSheet(
         title = stringResource(R.string.connector_custom_share_title, connectorName),
         onDismiss = onCancel,
         modifier = Modifier.testTag("connector-share-sheet"),
+        actionStatusHeight = okouFormFooterAllowance(),
         pinActions = true,
         animateSize = true,
         fullScreenInShortWindow = true,
@@ -1124,21 +1130,27 @@ private fun CustomConnectorShareSheet(
                 manageTimeout = false,
             ),
         actions = {
-            Column(
-                Modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
+            OkouFormFooter(
+                statusLabels =
+                    listOf(
+                        R.string.connector_custom_unavailable,
+                        R.string.connector_network_failed,
+                        R.string.connector_custom_share_failed,
+                    ),
+                status = {
+                    if (errorMessage != null) {
+                        Text(
+                            errorMessage,
+                            modifier =
+                                Modifier.padding(top = 8.dp).semantics {
+                                    liveRegion = LiveRegionMode.Polite
+                                },
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.error,
+                        )
+                    }
+                },
             ) {
-                if (errorMessage != null) {
-                    Text(
-                        errorMessage,
-                        modifier =
-                            Modifier.padding(horizontal = ShareLinkTextInset).semantics {
-                                liveRegion = LiveRegionMode.Polite
-                            },
-                        style = connectorFeedbackType(),
-                        color = MaterialTheme.colorScheme.error,
-                    )
-                }
                 OkouFormActions(
                     cancelLabel = stringResource(UiR.string.settings_cancel),
                     confirmLabel = if (saving) savingLabel else saveLabel,

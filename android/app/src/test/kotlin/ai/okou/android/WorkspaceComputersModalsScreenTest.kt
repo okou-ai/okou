@@ -56,6 +56,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsNotFocused
+import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.hasAnyAncestor
@@ -67,18 +68,22 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.unit.Density
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import kotlin.time.TestTimeSource
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.serialization.json.Json
+import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
@@ -149,6 +154,8 @@ class WorkspaceComputersModalsScreenTest {
         RemoteDeviceDirectoryModel(
             service = service,
             authorized = { true },
+            // Compose drives the feedback delay. Host execution time must not consume it.
+            snapshotClock = TestTimeSource(),
             onSessionFailure = {},
         )
 
@@ -315,6 +322,80 @@ class WorkspaceComputersModalsScreenTest {
             compose.onNodeWithText("Connect").assertIsFocused()
         }
 
+    private fun attachDetail(model: RemoteDeviceDirectoryModel) {
+        compose.activityRule.scenario.onActivity { activity ->
+            activity.setContent {
+                OkouTheme(false) {
+                    WorkspaceHubStandalone(
+                        initialType = WorkspaceSearchType.Computers,
+                        computers = model,
+                        initialComputerId = "dev-owned",
+                        currentUserId = "user-1",
+                    )
+                }
+            }
+        }
+    }
+
+    @Test
+    fun recreatingDuringRenameKeepsTheDraftAndReceivesThePendingSaveFailure() {
+        val reply = CompletableDeferred<String>()
+        val writes = mutableListOf<String>()
+        val model =
+            buildModel(
+                FakeDirectoryService(
+                    renameHandler = { _, name ->
+                        writes += name
+                        reply.await()
+                    },
+                ),
+            )
+        attachDetail(model)
+        compose.onNodeWithTag("computer-rename-row").performScrollTo().performClick()
+        val input = compose.onNodeWithTag("computer-rename-input")
+        input.performTextReplacement("New Mac")
+        input.performImeAction()
+        compose.onNodeWithText("Saving…").assertIsNotEnabled()
+        input.performTextReplacement("Newer Mac")
+        compose.activityRule.scenario.recreate()
+        attachDetail(model)
+        input.assertTextContains("Newer Mac")
+        reply.completeExceptionally(ApiFailure.Http(500, null, "failure", null))
+        compose.onNodeWithText("Couldn’t save. Your changes are kept.").assertIsDisplayed()
+        input.assertTextContains("Newer Mac")
+        assertEquals(listOf("New Mac"), writes)
+    }
+
+    @Test
+    fun recreatingSharingRetainsSelectedMembersAndClosesOnTheOriginalSaveReceipt() {
+        val reply = CompletableDeferred<Unit>()
+        val writes = mutableListOf<RemoteDeviceSharingAudience>()
+        val model =
+            buildModel(
+                FakeDirectoryService(
+                    setSharingHandler = { _, audience ->
+                        writes += audience
+                        reply.await()
+                    },
+                ),
+            )
+        attachDetail(model)
+        compose.onNodeWithTag("computer-sharing-row").performScrollTo().performClick()
+        compose.onNodeWithText("Specific members").performClick()
+        compose.onNodeWithText("Alice").performClick()
+        compose.activityRule.scenario.recreate()
+        attachDetail(model)
+        compose.onNodeWithText("Alice").assertIsOn()
+        compose.onNodeWithText("Save").performClick()
+        compose.onNodeWithText("Saving…").assertIsNotEnabled()
+        compose.activityRule.scenario.recreate()
+        attachDetail(model)
+        compose.onNodeWithText("Saving…").assertIsNotEnabled()
+        reply.complete(Unit)
+        compose.onNodeWithTag("computer-sharing-sheet").assertDoesNotExist()
+        assertEquals(listOf(RemoteDeviceSharingAudience.Members(listOf("user-2"))), writes)
+    }
+
     @Test
     fun renameSheetShowsInlineErrorClearsOnEditPreservesInFlightEditsAndRestoresFocus() =
         compose.withKeyboardInput {
@@ -418,10 +499,11 @@ class WorkspaceComputersModalsScreenTest {
             compose.mainClock.advanceTimeBy(150)
 
             // Before 250ms, no loading skeleton or spinner flashes.
-            compose.onNodeWithTag("computer-sharing-members-skeleton").assertDoesNotExist()
+            val skeleton = compose.onNodeWithTag("computer-sharing-members-skeleton")
+            skeleton.assertDoesNotExist()
+            compose.mainClock.advanceTimeBy(150)
             compose.mainClock.autoAdvance = true
-            compose.waitForIdle()
-            compose.onNodeWithTag("computer-sharing-members-skeleton").assertIsDisplayed()
+            skeleton.assertIsDisplayed()
 
             membersGate.complete(
                 listOf(WorkspaceMemberSummary("user-2", "alice@okou.ai", "Alice", null, "", false)),
