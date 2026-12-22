@@ -76,6 +76,8 @@ private class MarkdownExcerpt(
         when (node) {
             is Text -> appendText(node.literal, node.sourceSpans, escapes)
             is BareConversationLink -> appendText(node.raw, node.sourceSpans, escapes)
+            // The displayed number is generated, so no source match points into it.
+            is MarkdownFootnoteReference -> if (!firstMatchOnly) text.append(node.marker)
             is MarkdownMathInline ->
                 appendLiteral(node.formula.raw, node.sourceSpans, escapes) { start, end, offset ->
                     appendCopy(

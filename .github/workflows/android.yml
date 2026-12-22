@@ -97,21 +97,11 @@ jobs:
           path: ~/.gradle/android-r2.sha256
           key: android-gradle-r2-v2-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('android/gradle/wrapper/gradle-wrapper.properties') }}-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: android-gradle-r2-v2-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('android/gradle/wrapper/gradle-wrapper.properties') }}-
-      - &android-build-checksums
-        name: Restore trusted Android Build Cache checksums
-        id: build-checksums
-        continue-on-error: true
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/.gradle/android-build
-          key: android-gradle-build-v2-${{ runner.os }}-${{ runner.arch }}-${{ github.run_id }}-${{ github.run_attempt }}
-          restore-keys: android-gradle-build-v2-${{ runner.os }}-${{ runner.arch }}-
       - &restore-android-r2
-        name: Restore Android Gradle caches from R2
+        name: Restore Android dependencies from R2
         id: gradle-r2
         if: >-
-          (steps.gradle-checksum.outputs.cache-matched-key != '' ||
-          steps.build-checksums.outputs.cache-matched-key != '' || github.event_name == 'push') &&
+          (steps.gradle-checksum.outputs.cache-matched-key != '' || github.event_name == 'push') &&
           github.actor != 'dependabot[bot]' &&
           (github.event_name != 'pull_request' ||
           (github.event.pull_request.user.login != 'dependabot[bot]' &&
@@ -161,6 +151,20 @@ jobs:
             fi
           fi
           GRADLE_CACHE_HELPER_FETCH_MS="$helper_ms" python3 -I "$RUNNER_TEMP/gradle-cache.py" restore
+      - &start-r2-gradle-cache
+        name: Start R2 Gradle build cache proxy
+        id: r2-gradle-cache
+        if: >-
+          github.actor != 'dependabot[bot]' &&
+          (github.event_name != 'pull_request' ||
+          (github.event.pull_request.user.login != 'dependabot[bot]' &&
+          github.event.pull_request.head.repo.full_name == github.repository))
+        env:
+          R2_BUCKET_NAME: ${{ vars.R2_USER_STORAGES_BUCKET_NAME }}
+          R2_ACCOUNT_ID: ${{ vars.R2_ACCOUNT_ID }}
+          AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+        run: python3 -I android/scripts/r2-ci-cache.py start-gradle-proxy
       - &android-complete-history
         name: Fetch complete history for versioned builds
         # versionCode counts the ancestors of this checkout.
@@ -190,6 +194,10 @@ jobs:
           if-no-files-found: error
           overwrite: true
           retention-days: 1
+      - &report-r2-gradle-cache
+        name: Report R2 Gradle build cache statistics
+        if: always() && steps.r2-gradle-cache.outputs.started == 'true'
+        run: python3 -I android/scripts/r2-ci-cache.py stop-gradle-proxy
 
   build:
     needs: detect
@@ -201,8 +209,8 @@ jobs:
       - *android-java
       - *android-gradle
       - *android-cache-checksum
-      - *android-build-checksums
       - *restore-android-r2
+      - *start-r2-gradle-cache
       - name: Verify dependency discovery with shallow history
         if: needs.detect.outputs.shallow-discovery == 'true'
         run: |
@@ -255,6 +263,7 @@ jobs:
           android/feature/settings/build/test-results/testDebugUnitTest
           android/feature/updates/build/test-results/testDebugUnitTest
           android/feature/workflows/build/test-results/testDebugUnitTest
+      - *report-r2-gradle-cache
 
   lint:
     needs: detect
@@ -266,13 +275,14 @@ jobs:
       - *android-java
       - *android-gradle
       - *android-cache-checksum
-      - *android-build-checksums
       - *restore-android-r2
+      - *start-r2-gradle-cache
       - *android-complete-history
       - *android-sdk
       - name: Run Debug lint
         working-directory: android
         run: bash scripts/check.sh --ci-lint --no-daemon --stacktrace
+      - *report-r2-gradle-cache
 
   node:
     needs: detect
@@ -312,8 +322,8 @@ jobs:
         with:
           cache-provider: external
       - *android-cache-checksum
-      - *android-build-checksums
       - *restore-android-r2
+      - *start-r2-gradle-cache
       - name: Restore the Instrumentation emulator snapshot receipt
         id: gmd-avd-receipt
         continue-on-error: true
@@ -419,6 +429,7 @@ jobs:
         with:
           path: ~/.gradle/android-r2.sha256
           key: ${{ steps.gradle-checksum.outputs.cache-primary-key }}
+      - *report-r2-gradle-cache
 
   release-smoke:
     needs: [detect, node]
@@ -442,8 +453,8 @@ jobs:
         with:
           cache-provider: external
       - *android-cache-checksum
-      - *android-build-checksums
       - *restore-android-r2
+      - *start-r2-gradle-cache
       - name: Restore the Release emulator snapshot receipt
         id: avd-receipt
         continue-on-error: true
@@ -531,6 +542,7 @@ jobs:
           path: android/build/reports/release/
           if-no-files-found: warn
           retention-days: 1
+      - *report-r2-gradle-cache
 
   # Refresh only from a clean main runner that never installs the app. Cache
   # maintenance is outside the Android validation gate.
@@ -592,7 +604,6 @@ jobs:
       - *android-java
       - *android-gradle
       - *android-cache-checksum
-      - *android-build-checksums
       - *restore-android-r2
       - *android-complete-history
       - *android-sdk

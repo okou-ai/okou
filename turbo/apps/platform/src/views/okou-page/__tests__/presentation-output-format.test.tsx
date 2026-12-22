@@ -90,7 +90,7 @@ async function openChart() {
     throw new Error("Expected Chart type");
   }
   click(chart);
-  return await screen.findByRole("region", { name: "Visualization options" });
+  return await screen.findByRole("region", { name: "Chart options" });
 }
 
 test.each([null, "html", "pptx"] as const)(

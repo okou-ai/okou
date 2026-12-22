@@ -1337,11 +1337,11 @@
           "title": "For you sources",
           "whatsNew": "What’s new"
         },
-        "subtitle": "Okou’s picks to handle",
+        "subtitle": "Tasks Okou picked for you",
         "title": "For you"
       },
       "homeCard": {
-        "completeDescription": "Okou will bring the next thing here when there is something worth your time.",
+        "completeDescription": "New suggestions from Okou will appear here.",
         "completeTitle": "All caught up",
         "feedback": "Suggestion actions",
         "reflection": "How Okou sees you"
@@ -2015,28 +2015,28 @@
           "connector": {
             "confirm": "Browse all connectors",
             "connected": "Connected",
-            "description": "Pick one and {{assistantName}} starts working in it.",
+            "description": "Once connected, {{assistantName}} can work with the permissions you grant.",
             "notConnected": "Not connected",
             "pickerFailed": "Connectors could not be loaded.",
             "pickerLoading": "Loading connectors…",
-            "title": "{{assistantName}} works inside the tools you already use"
+            "title": "Connect your tools to {{assistantName}}"
           },
           "invite": {
             "confirm": "Invite teammates",
             "description": "Invite your teammates to this workspace.",
-            "note": "What you set up once stops being yours alone. Someone who joined this morning can run it this afternoon, without asking you how it works.",
-            "title": "What one person knows, everyone can run"
+            "note": "Teammates can run workflows you share without setting them up again.",
+            "title": "Share workflows with your team"
           },
           "later": "Later",
           "slack": {
             "confirm": "Add to Slack",
             "description": "Add {{assistantName}} to your team's Slack workspace.",
-            "note": "Your teammates stop coming to you first. They ask in the channel, and the work comes back in the thread where everyone can see it.",
-            "title": "Work with {{assistantName}} where your team already talks"
+            "note": "Teammates can ask in a channel and see the reply in the same thread.",
+            "title": "Work with {{assistantName}} in Slack"
           },
           "workflow": {
             "description": "Turn a job you repeat into a workflow the team can run.",
-            "title": "One good run becomes something the team keeps"
+            "title": "Automate a task your team repeats"
           }
         },
         "invite": {
@@ -2458,10 +2458,10 @@
     },
     "subscriptionReset": {
       "account": "{{provider}} · {{account}} · {{plan}}",
-      "alreadyRedeemed": "This reset request has already been redeemed.",
+      "alreadyRedeemed": "This reset request has already been processed.",
       "confirm_one": "{{count}} reset",
       "confirm_other": "{{count}} resets",
-      "confirmation": "Reset uses one reset credit. Only clicking Reset submits the request.",
+      "confirmation": "Resetting usage costs one reset credit. The request is sent only when you click the button.",
       "confirmUnknown": "— resets",
       "credits_one": "Remaining resets: {{count}}",
       "credits_other": "Remaining resets: {{count}}",
@@ -2471,14 +2471,14 @@
       "loadFailed": "Could not read subscription usage.",
       "loading": "Loading subscription…",
       "noCredit": "No reset credits are available.",
-      "nothingToReset": "There is no exhausted usage window to reset.",
+      "nothingToReset": "You haven’t reached any usage limits yet. There’s nothing to reset.",
       "reconnect": "Reconnect this subscription in Settings > Models.",
       "reset": "Usage reset successfully.",
       "resetting": "Resetting…",
-      "title": "Reset card",
+      "title": "Reset subscription usage",
       "unavailable": "This subscription is unavailable in the current workspace.",
       "unknown": "Unknown",
-      "unsupported": "Manual reset is not supported; usage recovers naturally."
+      "unsupported": "Your allowance recovers automatically. Manual reset is unavailable."
     },
     "taskChips": {
       "colorPlay": "Color Play",
@@ -2504,7 +2504,7 @@
       },
       "visualization": {
         "allCharts": "All charts",
-        "back": "Back to visualization options",
+        "back": "Back to chart options",
         "categories": {
           "all": "All",
           "comparison": "Comparison",
@@ -2585,7 +2585,7 @@
         "chooseCharts": "Choose charts",
         "chooseOne": "Choose one",
         "close": "Close",
-        "description": "Choose only when you have a preference.",
+        "description": "Choose only if you have a preference.",
         "done": "Done",
         "featuredCharts": {
           "bar": "Bar",
@@ -2593,10 +2593,10 @@
           "line": "Line",
           "scatter": "Scatter"
         },
-        "libraryHint": "No chart is selected until you choose it.",
+        "libraryHint": "No charts are selected by default.",
         "libraryResult": "Showing {{visible}} / {{total}} chart types · Preferences, never requirements",
         "messageCharts": "Charts",
-        "methodHint": "Choose at least one · Combine as needed",
+        "methodHint": "Choose one or more",
         "methods": {
           "data-charts": "Data charts",
           "diagrams": "Diagrams",
@@ -2612,11 +2612,11 @@
           "spreadsheet": "Spreadsheet",
           "website": "Website"
         },
-        "panelLabel": "Visualization options",
+        "panelLabel": "Chart options",
         "preferredCharts": "Preferred charts",
-        "recommendedForData": "Matched to your data",
+        "recommendedForData": "Based on your data",
         "recommendedFrom": "Recommended from {{filename}}",
-        "searchCharts": "Search 62 chart types",
+        "searchCharts": "Search charts",
         "selectedCount_one": "{{count}} selected",
         "selectedCount_other": "{{count}} selected",
         "summary": "{{output}} · Methods {{methodCount}} · Charts {{chartCount}}",
@@ -3095,8 +3095,9 @@
       "addAccount": "Add account",
       "connected": "Connected",
       "disconnectAccount": "Disconnect account",
-      "disconnectDescription": "This disconnects the account from Okou. Threads using it will return to default inheritance. The provider account will not be deleted.",
-      "disconnectDescriptionWithCount": "This disconnects the account from Okou. {{value}} threads will return to default inheritance. The provider account will not be deleted.",
+      "disconnectDescription": "Disconnecting this account from Okou won’t delete it. Chats using it will switch to the default account if one is available.",
+      "disconnectDescriptionWithCount_one": "Disconnecting this account from Okou won’t delete it. {{count}} chat will switch to the default account if one is available.",
+      "disconnectDescriptionWithCount_other": "Disconnecting this account from Okou won’t delete it. {{count}} chats will switch to the default account if one is available.",
       "disconnectTitle": "Disconnect {{account}}?",
       "fallbackByMethod": {
         "api": "API key",

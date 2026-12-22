@@ -1,7 +1,7 @@
 import { accept } from "@okouai/connectors/accept";
 import { dataRouterRequests } from "@okouai/db/schema/data-router-request";
 import { command } from "ccstate";
-import { eq } from "drizzle-orm";
+import { and, eq, isNull } from "drizzle-orm";
 import { array, literal, number, object, uuid } from "zod";
 import { env } from "../../lib/env";
 import { writeDb$ } from "../external/db";
@@ -76,8 +76,8 @@ async function fetchDataRouterCredits(
   return credits;
 }
 
-/** Read current billed Data Router credits for one Run without settling. */
-export const readDataRouterRunCredits$ = command(
+/** Drain only pre-receipt Runner registrations. Signed receipts never enter this lookup. */
+export const readLegacyDataRouterCredits$ = command(
   async ({ set }, runId: string, signal: AbortSignal): Promise<number> => {
     const url = env("OKOU_DATA_ROUTER_URL");
     const token = env("OKOU_DATA_TOKEN");
@@ -88,7 +88,12 @@ export const readDataRouterRunCredits$ = command(
     const requests = await db
       .select({ requestId: dataRouterRequests.requestId })
       .from(dataRouterRequests)
-      .where(eq(dataRouterRequests.runId, runId));
+      .where(
+        and(
+          eq(dataRouterRequests.runId, runId),
+          isNull(dataRouterRequests.billingRef),
+        ),
+      );
     signal.throwIfAborted();
     if (requests.length === 0) {
       return 0;
@@ -103,9 +108,13 @@ export const readDataRouterRunCredits$ = command(
 );
 
 /** One best-effort lookup on the first terminal transition. No reconciliation job. */
-export const settleDataRouterRun$ = command(
+export const settleLegacyDataRouterRun$ = command(
   async ({ set }, target: DataRouterUsageTarget, signal: AbortSignal) => {
-    const credits = await set(readDataRouterRunCredits$, target.runId, signal);
+    const credits = await set(
+      readLegacyDataRouterCredits$,
+      target.runId,
+      signal,
+    );
     if (credits === 0) {
       return;
     }

@@ -329,6 +329,8 @@
   "formButtonPrimary": "続ける",
   "formButtonPrimary__verify": "確認する",
   "formFieldAction__forgotPassword": "パスワードをお忘れですか？",
+  "formFieldAction__hidePassword": "パスワードを非表示にする",
+  "formFieldAction__showPassword": "パスワードを表示する",
   "formFieldError__matchingPasswords": "パスワードが一致します。",
   "formFieldError__notMatchingPasswords": "パスワードが一致しません。",
   "formFieldError__verificationLinkExpired": "検証リンクの有効期限が切れています。新しいリンクをリクエストしてください。",
@@ -350,6 +352,7 @@
   "formFieldInputPlaceholder__organizationSlug": "my-org",
   "formFieldInputPlaceholder__password": "パスワードを入力",
   "formFieldInputPlaceholder__phoneNumber": "電話番号を入力",
+  "formFieldInputPlaceholder__signUpPassword": "パスワードを作成",
   "formFieldInputPlaceholder__username": "ユーザー名を入力",
   "formFieldInput__emailAddress_format": "例: name@example.com",
   "formFieldLabel__apiKey": "APIキー",
@@ -379,6 +382,9 @@
   "formFieldLabel__role": "役割",
   "formFieldLabel__signOutOfOtherSessions": "他の全てのデバイスからサインアウト",
   "formFieldLabel__username": "ユーザー名",
+  "identityPreviewEditButton__emailAddress": "メールアドレスを変更",
+  "identityPreviewEditButton__identifier": "ログイン ID を変更",
+  "identityPreviewEditButton__phoneNumber": "電話番号を変更",
   "impersonationFab": {
     "action__signOut": "サインアウト",
     "title": "{{identifier}} としてサインイン中"
@@ -617,12 +623,14 @@
     }
   },
   "organizationSwitcher": {
+    "accountListLabel": "すべてのアカウントの一覧",
     "action__closeOrganizationSwitcher": "組織スイッチャーを閉じる",
     "action__createOrganization": "組織の作成",
     "action__invitationAccept": "参加する",
     "action__manageOrganization": "組織の管理",
     "action__openOrganizationSwitcher": "組織スイッチャーを開く",
     "action__suggestionsAccept": "参加をリクエストする",
+    "membershipListLabel": "すべての組織メンバーシップの一覧",
     "notSelected": "組織が選択されていません",
     "personalWorkspace": "個人ワークスペース",
     "suggestionsAcceptedLabel": "承認待ち"
@@ -636,10 +644,10 @@
       "actionLink": "ヘルプを取得",
       "actionText": "これらのいずれもお持ちでないですか？",
       "blockButton__backupCode": "バックアップコードを使用する",
-      "blockButton__emailCode": "{{identifier}} にメールコードを送信",
-      "blockButton__passkey": "パスキーを使用する",
+      "blockButton__emailCode": "{{identifier}} にメールでコードを送信",
+      "blockButton__passkey": "パスキーを使用",
       "blockButton__password": "パスワードで続行",
-      "blockButton__phoneCode": "{{identifier}} にSMSコードを送信",
+      "blockButton__phoneCode": "{{identifier}} に SMS でコードを送信",
       "blockButton__totp": "認証アプリを使用する",
       "getHelp": {
         "blockButton__emailSupport": "メールサポート",
@@ -665,14 +673,27 @@
       "title": "アカウントを確認できません"
     },
     "passkey": {
-      "blockButton__passkey": "パスキーを使用する",
-      "subtitle": "パスキーを使用すると、ご本人であることを確認できます。デバイスから指紋認証、顔認証、または画面ロックの解除を求められる場合があります。",
-      "title": "パスキーを使用する"
+      "blockButton__passkey": "パスキーを使用",
+      "subtitle": "パスキーで本人確認を行います。端末によっては指紋認証、顔認証、または画面ロックの解除を求められます。",
+      "title": "パスキーを使用"
+    },
+    "passkeyMfa": {
+      "blockButton__passkey": "パスキーを使用",
+      "subtitle": "パスキーで本人確認を行います。端末によっては指紋認証、顔認証、または画面ロックの解除を求められます。",
+      "title": "確認が必要です"
     },
     "password": {
       "actionLink": "別の方法を使用",
       "subtitle": "続行するには Okou アカウントのパスワードを入力してください",
       "title": "確認が必要です"
+    },
+    "passwordCompromised": {
+      "subtitle__saveNewPassword": "現在のパスワードはもう使用できません。新しいパスワードを保存するには本人確認が必要です。",
+      "title": "パスワードが危険にさらされています"
+    },
+    "passwordPwned": {
+      "subtitle__saveNewPassword": "現在のパスワードが漏えいしたデータから見つかりました。新しいパスワードを保存するには本人確認が必要です。",
+      "title": "パスワードの漏えいが確認されました"
     },
     "phoneCode": {
       "formTitle": "検証コード",
@@ -686,9 +707,25 @@
       "subtitle": "続行するには、電話に送信されたコードを入力してください",
       "title": "確認が必要です"
     },
+    "resetPassword": {
+      "formButtonPrimary": "続ける",
+      "title": "新しいパスワードを設定"
+    },
+    "resetPasswordAlternativeMethods": {
+      "blockButton__resetPassword": "パスワードをリセット",
+      "label__alternativeMethods": "または、別の方法で本人確認を行ってください"
+    },
+    "resetPasswordCode": {
+      "formTitle": "パスワード再設定用コード",
+      "resendButton": "コードを再送信",
+      "subtitle__saveNewPassword_email": "新しいパスワードを保存するには、メールで届いたコードを入力してください。",
+      "subtitle__saveNewPassword_phone": "新しいパスワードを保存するには、スマートフォンに届いたコードを入力してください。",
+      "title__saveNewPassword_email": "メールを確認",
+      "title__saveNewPassword_phone": "電話を確認してください"
+    },
     "totpMfa": {
       "formTitle": "検証コード",
-      "subtitle": "続行するには、認証アプリで生成されたコードを入力してください",
+      "subtitle": "認証アプリに表示されたコードを入力して続けてください。",
       "title": "確認が必要です"
     }
   },
@@ -704,11 +741,11 @@
       "actionLink": "ヘルプを取得",
       "actionText": "これらのいずれも持っていませんか？",
       "blockButton__backupCode": "バックアップコードを使用する",
-      "blockButton__emailCode": "{{identifier}}にメールコードを送信",
+      "blockButton__emailCode": "{{identifier}} にメールでコードを送信",
       "blockButton__emailLink": "{{identifier}}にメールリンクを送信",
-      "blockButton__passkey": "パスキーでサインインする",
+      "blockButton__passkey": "パスキーでサインイン",
       "blockButton__password": "パスワードでサインインする",
-      "blockButton__phoneCode": "{{identifier}}にSMSコードを送信",
+      "blockButton__phoneCode": "{{identifier}} に SMS でコードを送信",
       "blockButton__totp": "認証アプリを使用する",
       "getHelp": {
         "blockButton__emailSupport": "メールサポート",
@@ -771,6 +808,10 @@
         "subtitle": "続行するには元のタブに戻ってください",
         "subtitleNewTab": "新しく開いたタブに戻って続行してください",
         "titleNewTab": "他のタブでサインイン済み"
+      },
+      "verifiedTransferable": {
+        "subtitle": "元のタブに戻って続けてください。",
+        "title": "メールアドレスを確認しました"
       }
     },
     "emailLinkMfa": {
@@ -783,8 +824,9 @@
       "subtitle": "続行するエンタープライズアカウントを選択してください。",
       "title": "エンタープライズアカウントを選択"
     },
+    "enterpriseSSO": { "formButtonPrimary": "SSO で続ける" },
     "forgotPassword": {
-      "formTitle": "パスワードリセットコード",
+      "formTitle": "パスワード再設定用コード",
       "resendButton": "コードを再送信",
       "subtitle": "パスワードをリセットするために",
       "subtitle_email": "まず、メールアドレスに送信されたコードを入力してください",
@@ -803,16 +845,20 @@
       "title": "サインインできません"
     },
     "passkey": {
-      "subtitle": "パスキーを使用すると、ご本人であることを確認できます。デバイスから指紋認証、顔認証、または画面ロックの解除を求められる場合があります。",
-      "title": "パスキーを使用する"
+      "subtitle": "パスキーで本人確認を行います。端末によっては指紋認証、顔認証、または画面ロックの解除を求められます。",
+      "title": "パスキーを使用"
+    },
+    "passkeyMfa": {
+      "subtitle": "パスキーで本人確認を行います。端末によっては指紋認証、顔認証、または画面ロックの解除を求められます。",
+      "title": "パスキーを使用"
     },
     "password": {
       "actionLink": "別の方法を使用",
       "subtitle": "アカウントに関連付けられたパスワードを入力してください",
       "title": "パスワードを入力"
     },
-    "passwordCompromised": { "title": "漏洩したパスワード" },
-    "passwordPwned": { "title": "漏洩したパスワード" },
+    "passwordCompromised": { "title": "パスワードが危険にさらされています" },
+    "passwordPwned": { "title": "パスワードの漏えいが確認されました" },
     "passwordUntrusted": { "title": "信頼できないパスワード" },
     "phoneCode": {
       "formTitle": "検証コード",
@@ -826,7 +872,12 @@
       "subtitle": "続行するには、電話に送信された検証コードを入力してください",
       "title": "電話を確認してください"
     },
-    "protectCheck": {},
+    "protectCheck": {
+      "loading": "読み込み中…",
+      "retryButton": "再試行",
+      "subtitle": "リクエストを確認しています。しばらくお待ちください。",
+      "title": "リクエストを確認中"
+    },
     "resetPassword": {
       "formButtonPrimary": "パスワードをリセット",
       "requiredMessage": "セキュリティ上の理由から、パスワードのリセットが必要です。",
@@ -835,6 +886,15 @@
     },
     "resetPasswordMfa": {
       "detailsLabel": "パスワードをリセットする前に、身元を確認する必要があります。"
+    },
+    "ssoBypass": {
+      "actionLink": "SSO を利用できませんか？",
+      "code": {
+        "resendButton": "コードを再送信",
+        "subtitle": "{{applicationName}} へ進む",
+        "title": "メールを確認"
+      },
+      "notice": "組織ではシングルサインオン（SSO）が必須です。SSO を使わずに続行すると、その操作が記録されます。"
     },
     "start": {
       "actionLink": "サインアップ",
@@ -859,7 +919,7 @@
     },
     "totpMfa": {
       "formTitle": "検証コード",
-      "subtitle": "続行するには、認証アプリで生成された検証コードを入力してください",
+      "subtitle": "認証アプリに表示されたコードを入力して続けてください。",
       "title": "二段階認証"
     },
     "web3Solana": {
@@ -927,7 +987,12 @@
       "subtitle": "電話に送信された確認コードを入力してください",
       "title": "電話番号を確認"
     },
-    "protectCheck": {},
+    "protectCheck": {
+      "loading": "読み込み中…",
+      "retryButton": "再試行",
+      "subtitle": "リクエストを確認しています。しばらくお待ちください。",
+      "title": "リクエストを確認中"
+    },
     "restrictedAccess": {
       "actionLink": "サインイン",
       "actionText": "既にアカウントをお持ちですか？",
@@ -1062,11 +1127,13 @@
     }
   },
   "unstable__errors": {
+    "action_blocked": "操作を完了できませんでした。しばらくしてから再度お試しください。問題が続く場合はサポートにお問い合わせください。",
     "already_a_member_in_organization": "{{email}} は既にこの組織のメンバーです。",
     "avatar_file_size_exceeded": "ファイルサイズが10MBの上限を超えています。より小さいファイルを選択してください。",
     "avatar_file_type_invalid": "サポートされていないファイル形式です。JPG、PNG、GIF、またはWEBP画像をアップロードしてください。",
     "captcha_invalid": "セキュリティ検証に失敗しました。もう一度お試しください。",
     "captcha_unavailable": "ボット検証に失敗したため、サインアップに失敗しました。ページを更新して再試行するか、サポートに連絡してさらに支援を受けてください。",
+    "external_account_not_found": "アカウントが見つかりません。新規登録するか、別のアカウントでサインインしてください。",
     "form_code_incorrect": "入力されたコードが正しくありません。",
     "form_email_address_blocked": "一時的なメールサービスはサポートされていません。アカウントを作成するには、通常のメールアドレスを使用してください。",
     "form_identifier_exists__email_address": "このメールアドレスは既に使用されています。別のものをお試しください。",
@@ -1088,6 +1155,7 @@
     "form_password_compromised__sign_in": "このパスワードは侵害された可能性があります。アカウントを保護するため、別のサインイン方法を使用してください。サインイン後にパスワードのリセットが必要になります。",
     "form_password_incorrect": "入力されたパスワードが正しくありません。もう一度お試しください。",
     "form_password_length_too_short": "パスワードが短すぎます。8文字以上である必要があります。",
+    "form_password_matches_identifier": "メールアドレス、電話番号、ユーザー名と同じパスワードは使えません。安全のため、別のパスワードを設定してください。",
     "form_password_not_strong_enough": "パスワードの強度が不十分です。",
     "form_password_or_identifier_incorrect": "パスワードまたはメールアドレスが正しくありません。もう一度お試しいただくか、別の方法をご利用ください。",
     "form_password_pwned": "このパスワードは侵害の一部として見つかったため使用できません。別のパスワードを試してください。",
@@ -1100,6 +1168,7 @@
     "form_username_needs_non_number_char": "ユーザー名には少なくとも1つの数字以外の文字が含まれている必要があります。",
     "identification_deletion_failed": "最後の識別情報は削除できません。",
     "not_allowed_access": "メールアドレスまたは電話番号は登録に使用できません。これは、'+', '=', '#' または '.' がメールアドレスに使用されているか、一時的な電子メールサービスに接続されたドメインが使用されているか、明示的な除外が行われているためです。エラーが発生した場合は、サポートに連絡してください。",
+    "oauth_access_denied": "アカウントへのアクセスが許可されませんでした。",
     "organization_domain_blocked": "このメールプロバイダーのドメインはブロックされています。別のものを使用してください。",
     "organization_domain_common": "これは一般的なメールプロバイダーのドメインです。別のものを使用してください。",
     "organization_domain_exists_for_enterprise_connection": "このドメインは組織の SSO で既に使用されています。",
@@ -1121,8 +1190,23 @@
       "requireUppercase": "大文字を含む",
       "sentencePrefix": "パスワードは次の条件を満たす必要があります："
     },
+    "password_confirmation_attempt_remaining": "パスワードが正しくありません。残り1回試行できます。",
+    "password_confirmation_attempts_remaining": "パスワードが正しくありません。残り{{remainingAttempts}}回試行できます。",
+    "password_confirmation_session_ended": "パスワード確認の試行回数の上限に達したため、セッションが終了しました。続行するには再度サインインしてください。",
     "phone_number_exists": "この電話番号は既に使用されています。別のものをお試しください。",
+    "protect_check_execution_failed": "確認が完了しませんでした。もう一度お試しください。",
+    "protect_check_invalid_script": "確認画面を読み込めませんでした。問題が続く場合はサポートにお問い合わせください。",
+    "protect_check_invalid_sdk_url": "確認を開始できませんでした。サポートにお問い合わせください。",
+    "protect_check_required": "このサインインには追加の確認が必要ですが、ここでは表示できません。もう一度試すか、別の方法でサインインしてください。",
+    "protect_check_script_load_failed": "確認画面を読み込めませんでした。ネットワークの問題か、コンテンツセキュリティポリシーによって確認用スクリプトがブロックされている可能性があります。再試行するか、サポートにお問い合わせください。",
+    "protect_check_timed_out": "確認がタイムアウトしました。もう一度お試しください。",
+    "protect_check_unsupported_environment": "この環境では確認を行えません。通常のブラウザで続けるか、サポートにお問い合わせください。",
     "session_exists": "既にサインインしています。",
+    "signup_rate_limit_exceeded": "リクエストが多すぎます。しばらくしてからもう一度お試しください。",
+    "something_went_wrong": "エラーが発生しました。もう一度お試しください。",
+    "ticket_expired_code": "リンクの有効期限が切れました。最初からやり直すか、新しいリンクをリクエストしてください。",
+    "ticket_invalid_code": "リンクが無効か、すでに使用されています。最初からやり直すか、新しいリンクをリクエストしてください。",
+    "too_many_requests": "リクエストが多すぎます。しばらくしてからもう一度お試しください。",
     "web3_missing_identifier": "Web3ウォレット拡張機能が見つかりません。続行するにはインストールしてください。",
     "web3_signature_request_rejected": "署名リクエストを拒否しました。続行するにはもう一度お試しください。",
     "web3_solana_signature_generation_failed": "署名の生成中にエラーが発生しました。続行するにはもう一度お試しください。",

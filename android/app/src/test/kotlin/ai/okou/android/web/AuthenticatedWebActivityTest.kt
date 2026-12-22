@@ -443,6 +443,15 @@ class AuthenticatedWebActivityTest {
                                 runCurrent()
                                 assertEquals(clearCountBeforeReplace + 1, cleared.size)
                                 assertEquals(AUTHENTICATED_WEB_PROFILE_NAME to true, cleared.last())
+
+                                // Clerk can end the session without an Okou sign-out.
+                                cleared.clear()
+                                auth.state.value = AuthenticationState(initialized = true)
+                                runCurrent()
+                                assertEquals(SessionStage.SignIn, model.uiState.value.stage)
+                                assertTrue(
+                                    cleared.any { it == (AUTHENTICATED_WEB_PROFILE_NAME to true) },
+                                )
                             } finally {
                                 val jobs = viewModelStore.viewModelScopeJobs()
                                 try {

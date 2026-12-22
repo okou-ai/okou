@@ -300,6 +300,7 @@
     "sameDay": "今天{{ date | timeString('zh-CN') }}"
   },
   "dividerText": "或者",
+  "footerActionLink__alternativePhoneCodeProvider": "改用短信接收验证码",
   "footerActionLink__useAnotherMethod": "使用另一种方法",
   "footerPageLink__help": "帮助",
   "footerPageLink__privacy": "隐私",
@@ -307,15 +308,31 @@
   "formButtonPrimary": "继续",
   "formButtonPrimary__verify": "验证",
   "formFieldAction__forgotPassword": "忘记密码？",
+  "formFieldAction__hidePassword": "隐藏密码",
+  "formFieldAction__showPassword": "显示密码",
   "formFieldError__matchingPasswords": "密码匹配。",
   "formFieldError__notMatchingPasswords": "密码不匹配。",
   "formFieldError__verificationLinkExpired": "验证链接已过期。请申请新的链接。",
   "formFieldHintText__optional": "选填",
   "formFieldHintText__slug": "Slug 是一个人类可读的 ID，它必须是唯一的。它通常用于 URL 中。",
+  "formFieldInputPlaceholder__apiKeyDescription": "请说明创建此密钥的用途",
+  "formFieldInputPlaceholder__apiKeyExpirationDate": "选择日期",
+  "formFieldInputPlaceholder__apiKeyName": "请输入密钥名称",
+  "formFieldInputPlaceholder__backupCode": "请输入备用码",
   "formFieldInputPlaceholder__confirmDeletionUserAccount": "删除账户",
-  "formFieldInputPlaceholder__emailAddress": "请输入您的电子邮件地址",
+  "formFieldInputPlaceholder__emailAddress": "请输入邮箱地址",
+  "formFieldInputPlaceholder__emailAddress_username": "请输入邮箱或用户名",
   "formFieldInputPlaceholder__emailAddresses": "输入或粘贴一个或多个电子邮件地址，用空格或逗号分隔",
+  "formFieldInputPlaceholder__firstName": "名字",
+  "formFieldInputPlaceholder__lastName": "姓氏",
+  "formFieldInputPlaceholder__organizationDomain": "example.com",
+  "formFieldInputPlaceholder__organizationDomainEmailAddress": "you@example.com",
+  "formFieldInputPlaceholder__organizationName": "组织名称",
   "formFieldInputPlaceholder__organizationSlug": "我的组织",
+  "formFieldInputPlaceholder__password": "请输入密码",
+  "formFieldInputPlaceholder__phoneNumber": "请输入手机号",
+  "formFieldInputPlaceholder__signUpPassword": "设置密码",
+  "formFieldInputPlaceholder__username": "请输入用户名",
   "formFieldLabel__apiKey": "API 密钥",
   "formFieldLabel__apiKeyDescription": "描述",
   "formFieldLabel__apiKeyExpiration": "过期时间",
@@ -342,11 +359,15 @@
   "formFieldLabel__role": "角色",
   "formFieldLabel__signOutOfOtherSessions": "登出所有其他设备",
   "formFieldLabel__username": "用户名",
+  "identityPreviewEditButton__emailAddress": "修改邮箱地址",
+  "identityPreviewEditButton__identifier": "修改登录信息",
+  "identityPreviewEditButton__phoneNumber": "修改手机号",
   "impersonationFab": {
     "action__signOut": "退出登录",
     "title": "以 {{identifier}} 登录"
   },
   "lastAuthenticationStrategy": "上次使用",
+  "maintenanceMode": "系统正在维护，预计几分钟内完成。请稍后再试。",
   "membershipRole__admin": "管理员",
   "membershipRole__basicMember": "成员",
   "membershipRole__guestMember": "访客",
@@ -542,10 +563,12 @@
     }
   },
   "organizationSwitcher": {
+    "accountListLabel": "所有账号",
     "action__createOrganization": "创建组织",
     "action__invitationAccept": "加入",
     "action__manageOrganization": "管理组织",
     "action__suggestionsAccept": "请求加入",
+    "membershipListLabel": "你加入的组织",
     "notSelected": "未选择组织",
     "personalWorkspace": "个人工作区",
     "suggestionsAcceptedLabel": "等待批准"
@@ -569,17 +592,17 @@
         "content": "如果验证遇到问题，请给我们发邮件，我们会尽快帮你恢复访问。",
         "title": "获取帮助"
       },
-      "subtitle": "遇到问题？你可以使用以下任一方式完成验证。",
+      "subtitle": "遇到问题？可以改用以下方式验证身份。",
       "title": "使用其他方式"
     },
     "backupCodeMfa": {
-      "subtitle": "输入设置两步验证时获得的备用码",
+      "subtitle": "请输入设置两步验证时获得的备用码。",
       "title": "输入备用码"
     },
     "emailCode": {
       "formTitle": "验证码",
       "resendButton": "没收到验证码？重新发送",
-      "subtitle": "输入发送到你邮箱的验证码以继续",
+      "subtitle": "请输入邮箱收到的验证码。",
       "title": "需要验证身份"
     },
     "noAvailableMethods": {
@@ -589,12 +612,12 @@
     },
     "passkey": {
       "blockButton__passkey": "使用通行密钥",
-      "subtitle": "使用通行密钥即可确认你的身份。设备可能会要求你验证指纹、面容或屏幕锁。",
+      "subtitle": "使用通行密钥验证身份。设备可能会要求你验证指纹、面容或解锁屏幕。",
       "title": "使用通行密钥"
     },
     "passkeyMfa": {
       "blockButton__passkey": "使用通行密钥",
-      "subtitle": "使用通行密钥即可确认你的身份。设备可能会要求你验证指纹、面容或屏幕锁。",
+      "subtitle": "使用通行密钥验证身份。设备可能会要求你验证指纹、面容或解锁屏幕。",
       "title": "需要验证身份"
     },
     "password": {
@@ -608,21 +631,24 @@
     },
     "passwordPwned": {
       "subtitle__saveNewPassword": "你的当前密码出现在数据泄露中。请先确认是你本人，再保存新密码。",
-      "title": "密码存在风险"
+      "title": "密码已泄露"
     },
     "phoneCode": {
       "formTitle": "验证码",
       "resendButton": "没收到验证码？重新发送",
-      "subtitle": "输入发送到你手机的验证码以继续",
+      "subtitle": "请输入手机收到的验证码。",
       "title": "需要验证身份"
     },
     "phoneCodeMfa": {
       "formTitle": "验证码",
       "resendButton": "没收到验证码？重新发送",
-      "subtitle": "输入发送到你手机的验证码以继续",
+      "subtitle": "请输入手机收到的验证码。",
       "title": "需要验证身份"
     },
-    "resetPassword": { "formButtonPrimary": "继续", "title": "设置新密码" },
+    "resetPassword": {
+      "formButtonPrimary": "继续",
+      "title": "设置新密码"
+    },
     "resetPasswordAlternativeMethods": {
       "blockButton__resetPassword": "重置密码",
       "label__alternativeMethods": "或者，使用其他方式验证"
@@ -637,45 +663,51 @@
     },
     "totpMfa": {
       "formTitle": "验证码",
-      "subtitle": "输入身份验证器应用生成的验证码以继续",
+      "subtitle": "请输入身份验证器应用生成的验证码。",
       "title": "需要验证身份"
     }
   },
   "searchInput": {},
   "signIn": {
     "accountSwitcher": {
-      "action__addAccount": "添加账户",
-      "action__signOutAll": "退出所有账户",
-      "subtitle": "选择您要继续使用的账户。",
-      "title": "选择一个账户"
+      "action__addAccount": "添加账号",
+      "action__signOutAll": "退出所有账号",
+      "subtitle": "请选择要使用的账号。",
+      "title": "选择一个账号"
     },
     "alternativeMethods": {
       "actionLink": "获取帮助",
       "actionText": "没有这些？",
-      "blockButton__backupCode": "使用备用代码",
-      "blockButton__emailCode": "电子邮件验证码到 {{identifier}}",
+      "blockButton__backupCode": "使用备用码",
+      "blockButton__emailCode": "向 {{identifier}} 发送邮件验证码",
       "blockButton__emailLink": "电子邮件链接到 {{identifier}}",
-      "blockButton__password": "使用您的密码登录",
-      "blockButton__phoneCode": "发送短信代码到 {{identifier}}",
-      "blockButton__totp": "使用您的验证应用程序",
+      "blockButton__passkey": "使用通行密钥登录",
+      "blockButton__password": "使用密码登录",
+      "blockButton__phoneCode": "向 {{identifier}} 发送短信验证码",
+      "blockButton__totp": "使用身份验证器应用",
       "getHelp": {
         "blockButton__emailSupport": "邮件支持",
-        "content": "如果您在登录账户时遇到困难，请给我们发送电子邮件，我们将尽快让您恢复访问。",
+        "content": "如果您在登录账号时遇到困难，请给我们发送电子邮件，我们将尽快让您恢复访问。",
         "title": "获取帮助"
       },
-      "subtitle": "遇到问题？您可以使用以下任何方法登录。",
+      "subtitle": "遇到问题？可以改用以下方式登录。",
       "title": "使用其他方法"
     },
-    "alternativePhoneCodeProvider": {},
-    "backupCodeMfa": {
+    "alternativePhoneCodeProvider": {
+      "formTitle": "验证码",
+      "resendButton": "重新发送验证码",
       "subtitle": "继续使用 {{applicationName}}",
-      "title": "输入备用代码"
+      "title": "请查看 {{provider}}"
+    },
+    "backupCodeMfa": {
+      "subtitle": "请输入设置两步验证时获得的备用码。",
+      "title": "输入备用码"
     },
     "emailCode": {
       "formTitle": "验证码",
       "resendButton": "重新发送验证码",
       "subtitle": "继续使用 {{applicationName}}",
-      "title": "查看您的电子邮件"
+      "title": "查看邮箱"
     },
     "emailCodeMfa": {
       "formTitle": "查看您的电子邮件",
@@ -684,7 +716,10 @@
       "title": "查看您的电子邮件"
     },
     "emailLink": {
-      "clientMismatch": {},
+      "clientMismatch": {
+        "subtitle": "请在发起登录时使用的设备和浏览器中打开验证链接。",
+        "title": "无法在此设备上使用验证链接"
+      },
       "expired": {
         "subtitle": "返回原始标签页继续。",
         "title": "此验证链接已过期"
@@ -693,7 +728,7 @@
         "subtitle": "返回原始标签页继续。",
         "title": "此验证链接无效"
       },
-      "formSubtitle": "使用发送到您的电子邮件的验证链接",
+      "formSubtitle": "请点击邮件中的验证链接。",
       "formTitle": "验证链接",
       "loading": {
         "subtitle": "即将为您重定向",
@@ -701,7 +736,7 @@
       },
       "resendButton": "重新发送链接",
       "subtitle": "继续使用 {{applicationName}}",
-      "title": "查看您的电子邮件",
+      "title": "查看邮箱",
       "unusedTab": {
         "title": "您可以关闭此标签页"
       },
@@ -714,7 +749,10 @@
         "subtitleNewTab": "返回新打开的标签页继续",
         "titleNewTab": "在其他标签页上登录"
       },
-      "verifiedTransferable": {}
+      "verifiedTransferable": {
+        "subtitle": "请回到原来的标签页继续。",
+        "title": "邮箱已验证"
+      }
     },
     "emailLinkMfa": {
       "formSubtitle": "使用发送到您电子邮件的验证链接",
@@ -722,14 +760,19 @@
       "subtitle": "继续使用 {{applicationName}}",
       "title": "查看您的电子邮件"
     },
-    "enterpriseConnections": {},
-    "enterpriseSSO": {},
+    "enterpriseConnections": {
+      "subtitle": "请选择要使用的企业账号。",
+      "title": "选择一个账号"
+    },
+    "enterpriseSSO": {
+      "formButtonPrimary": "使用单点登录继续"
+    },
     "forgotPassword": {
-      "formTitle": "重置密码代码",
+      "formTitle": "重置密码验证码",
       "resendButton": "重新发送代码",
-      "subtitle": "以重置您的密码",
-      "subtitle_email": "首先，输入发送到您的电子邮件 ID 的代码",
-      "subtitle_phone": "首先，输入发送到您手机的代码",
+      "subtitle": "重置密码",
+      "subtitle_email": "请输入邮箱收到的验证码以重置密码。",
+      "subtitle_phone": "请输入手机收到的验证码以重置密码。",
       "title": "重置密码"
     },
     "forgotPasswordAlternativeMethods": {
@@ -737,21 +780,34 @@
       "label__alternativeMethods": "或者，使用其他方式登录。",
       "title": "忘记密码？"
     },
-    "newDeviceVerificationNotice": "您正在从新设备登录。我们需要验证以保护您的账户安全。",
+    "newDeviceVerificationNotice": "您正在从新设备登录。我们需要验证以保护您的账号安全。",
     "noAvailableMethods": {
       "message": "无法继续登录。没有可用的身份验证因素。",
       "subtitle": "出现错误",
       "title": "无法登录"
     },
-    "passkey": {},
+    "passkey": {
+      "subtitle": "使用通行密钥验证身份。设备可能会要求你验证指纹、面容或解锁屏幕。",
+      "title": "使用通行密钥"
+    },
+    "passkeyMfa": {
+      "subtitle": "使用通行密钥验证身份。设备可能会要求你验证指纹、面容或解锁屏幕。",
+      "title": "使用通行密钥"
+    },
     "password": {
       "actionLink": "使用其他方法",
-      "subtitle": "继续使用 {{applicationName}}",
+      "subtitle": "请输入账号密码。",
       "title": "输入您的密码"
     },
-    "passwordCompromised": {},
-    "passwordPwned": {},
-    "passwordUntrusted": {},
+    "passwordCompromised": {
+      "title": "密码存在风险"
+    },
+    "passwordPwned": {
+      "title": "密码已泄露"
+    },
+    "passwordUntrusted": {
+      "title": "密码不安全"
+    },
     "phoneCode": {
       "formTitle": "验证码",
       "resendButton": "重新发送验证码",
@@ -764,34 +820,56 @@
       "subtitle": "请继续输入发送到您手机的验证码。",
       "title": "检查手机短信"
     },
-    "protectCheck": {},
+    "protectCheck": {
+      "loading": "加载中…",
+      "retryButton": "重试",
+      "subtitle": "请稍候，我们正在验证你的请求。",
+      "title": "正在验证请求"
+    },
     "resetPassword": {
       "formButtonPrimary": "重置密码",
       "requiredMessage": "出于安全原因，需要重置您的密码。",
-      "successMessage": "您的密码已成功更改。正在为您登录，请稍等。",
+      "successMessage": "密码已更改，正在登录…",
       "title": "重置密码"
     },
     "resetPasswordMfa": {
-      "detailsLabel": "我们需要验证您的身份才能重置您的密码。"
+      "detailsLabel": "请先验证身份，再重置密码。"
+    },
+    "ssoBypass": {
+      "actionLink": "无法使用单点登录？",
+      "code": {
+        "resendButton": "重新发送验证码",
+        "subtitle": "继续使用 {{applicationName}}",
+        "title": "查看邮箱"
+      },
+      "notice": "你的组织要求使用单点登录（SSO）。如果不使用 SSO 继续，此操作会被记录。"
     },
     "ssoFallback": {
       "code": {}
     },
     "start": {
       "actionLink": "注册",
+      "actionLink__join_waitlist": "加入候补名单",
       "actionLink__use_email": "使用电子邮件",
       "actionLink__use_email_username": "使用电子邮件或用户名",
+      "actionLink__use_passkey": "改用通行密钥",
       "actionLink__use_phone": "使用电话",
       "actionLink__use_username": "使用用户名",
-      "actionText": "还没有账户？",
-      "alternativePhoneCodeProvider": {},
-      "subtitle": "欢迎回来！请登录您的账户以继续。",
+      "actionText": "还没有账号？",
+      "actionText__join_waitlist": "想抢先体验？",
+      "alternativePhoneCodeProvider": {
+        "actionLink": "使用其他方法",
+        "label": "{{provider}} 手机号",
+        "subtitle": "请输入手机号，以便通过 {{provider}} 接收验证码。",
+        "title": "使用 {{provider}} 登录 {{applicationName}}"
+      },
+      "subtitle": "欢迎回来，请登录以继续。",
       "title": "登录 {{applicationName}}",
       "titleCombined": "继续使用 {{applicationName}}"
     },
     "totpMfa": {
       "formTitle": "验证码",
-      "subtitle": "请继续输入由您的身份验证应用生成的验证码。",
+      "subtitle": "请输入身份验证器应用生成的验证码。",
       "title": "两步验证"
     },
     "web3Solana": {
@@ -801,30 +879,37 @@
   },
   "signInEnterPasswordTitle": "输入您的密码",
   "signUp": {
-    "alternativePhoneCodeProvider": {},
+    "alternativePhoneCodeProvider": {
+      "resendButton": "重新发送验证码",
+      "subtitle": "请输入通过 {{provider}} 收到的验证码。",
+      "title": "验证你的 {{provider}} 账号"
+    },
     "continue": {
       "actionLink": "登录",
-      "actionText": "已经有账户了？",
-      "subtitle": "继续使用 {{applicationName}}",
+      "actionText": "已经有账号了？",
+      "subtitle": "请补全剩余信息后继续。",
       "title": "填写缺少的字段"
     },
     "emailCode": {
-      "formSubtitle": "输入发送到您的电子邮件地址的验证码",
+      "formSubtitle": "请输入邮箱收到的验证码。",
       "formTitle": "验证码",
       "resendButton": "重新发送验证码",
-      "subtitle": "继续使用 {{applicationName}}",
-      "title": "验证您的电子邮件"
+      "subtitle": "请输入邮箱收到的验证码。",
+      "title": "验证邮箱"
     },
     "emailLink": {
-      "clientMismatch": {},
-      "formSubtitle": "使用发送到您的电子邮件地址的验证链接",
+      "clientMismatch": {
+        "subtitle": "请在发起注册时使用的设备和浏览器中打开验证链接。",
+        "title": "无法在此设备上使用验证链接"
+      },
+      "formSubtitle": "请点击邮件中的验证链接。",
       "formTitle": "验证链接",
       "loading": {
         "title": "正在注册..."
       },
       "resendButton": "重新发送链接",
       "subtitle": "继续使用 {{applicationName}}",
-      "title": "验证您的电子邮件",
+      "title": "验证邮箱",
       "verified": {
         "title": "成功注册"
       },
@@ -834,28 +919,58 @@
         "title": "成功验证电子邮件"
       }
     },
-    "enterpriseConnections": {},
+    "enterpriseConnections": {
+      "subtitle": "请选择要使用的企业账号。",
+      "title": "选择一个账号"
+    },
     "legalConsent": {
-      "checkbox": {},
-      "continue": {}
+      "checkbox": {
+        "label__onlyPrivacyPolicy": "我同意{{ privacyPolicyLink || link(\"隐私政策\") }}",
+        "label__onlyTermsOfService": "我同意{{ termsOfServiceLink || link(\"服务条款\") }}",
+        "label__termsOfServiceAndPrivacyPolicy": "我同意{{ termsOfServiceLink || link(\"服务条款\") }}和{{ privacyPolicyLink || link(\"隐私政策\") }}"
+      },
+      "continue": {
+        "subtitle": "请阅读并同意相关条款后继续。",
+        "title": "确认条款"
+      }
     },
     "phoneCode": {
-      "formSubtitle": "输入发送到您的电话号码的验证码",
+      "formSubtitle": "请输入手机收到的验证码。",
       "formTitle": "验证码",
       "resendButton": "重新发送验证码",
-      "subtitle": "继续使用 {{applicationName}}",
-      "title": "验证您的电话"
+      "subtitle": "请输入手机收到的验证码。",
+      "title": "验证手机号"
     },
-    "protectCheck": {},
-    "restrictedAccess": {},
+    "protectCheck": {
+      "loading": "加载中…",
+      "retryButton": "重试",
+      "subtitle": "请稍候，我们正在验证你的请求。",
+      "title": "正在验证请求"
+    },
+    "restrictedAccess": {
+      "actionLink": "登录",
+      "actionText": "已有账号？",
+      "blockButton__emailSupport": "发送邮件联系支持团队",
+      "blockButton__joinWaitlist": "加入候补名单",
+      "subtitle": "目前暂不开放注册。如果你认为自己应当有访问权限，请联系支持团队。",
+      "subtitleWaitlist": "目前暂不开放注册。加入候补名单后，我们会在开放时第一时间通知你。",
+      "title": "访问受限"
+    },
     "start": {
       "actionLink": "登录",
-      "actionText": "已经有账户了？",
-      "alternativePhoneCodeProvider": {},
-      "subtitle": "继续使用 {{applicationName}}",
-      "subtitleCombined": "继续使用 {{applicationName}}",
-      "title": "创建您的账户",
-      "titleCombined": "创建您的账户"
+      "actionLink__use_email": "改用邮箱",
+      "actionLink__use_phone": "改用手机号",
+      "actionText": "已经有账号了？",
+      "alternativePhoneCodeProvider": {
+        "actionLink": "使用其他方法",
+        "label": "{{provider}} 手机号",
+        "subtitle": "请输入手机号，以便通过 {{provider}} 接收验证码。",
+        "title": "使用 {{provider}} 注册 {{applicationName}}"
+      },
+      "subtitle": "欢迎！请填写以下信息来创建账号。",
+      "subtitleCombined": "欢迎！请填写以下信息来创建账号。",
+      "title": "创建账号",
+      "titleCombined": "创建账号"
     },
     "web3Solana": {
       "subtitle": "请选择下方的钱包进行注册",
@@ -915,25 +1030,34 @@
     }
   },
   "unstable__errors": {
+    "action_blocked": "操作未能完成，请稍后重试。如果问题仍然存在，请联系支持团队。",
     "avatar_file_size_exceeded": "文件大小超过 10MB 的最大限制。请选择一个较小的文件。",
     "avatar_file_type_invalid": "不支持的文件类型。请上传 JPG、PNG、GIF 或 WEBP 格式的图片。",
     "captcha_invalid": "由于安全验证失败，注册未成功。请刷新页面重试或联系支持获取更多帮助。",
     "captcha_unavailable": "注册失败，原因是未通过机器人验证。请刷新页面重试或联系支持团队以获取更多帮助。",
+    "external_account_not_found": "找不到该账号，请注册或尝试使用其他账号登录。",
     "form_email_address_blocked": "不支持临时电子邮件服务。请使用您的常规电子邮件地址创建账户。",
     "form_identifier_not_found": "我们无法找到具有这些信息的账户。",
+    "form_new_password_matches_current": "新密码不能与当前密码相同。",
     "form_param_format_invalid__email_address": "邮箱地址必须是有效的邮箱格式。",
     "form_param_format_invalid__phone_number": "电话号码必须符合有效的国际格式。",
     "form_param_max_length_exceeded__first_name": "名字长度不得超过 256 个字符。",
     "form_param_max_length_exceeded__last_name": "姓氏长度不得超过 256 个字符。",
     "form_param_max_length_exceeded__name": "姓名长度不得超过 256 个字符。",
+    "form_password_length_too_short": "密码太短，请至少输入 8 个字符。",
+    "form_password_matches_identifier": "密码不能与邮箱地址、手机号或用户名相同。为保护账号安全，请换一个密码。",
     "form_password_not_strong_enough": "您的密码强度不够。",
     "form_password_or_identifier_incorrect": "密码或电子邮件地址不正确。请重试或使用其他方法。",
     "form_password_pwned": "这个密码在数据泄露中被发现，不能使用，请换一个密码试试。",
+    "form_password_pwned__sign_in": "在泄露的数据中发现了这个密码，无法继续使用。请重置密码。",
     "form_password_size_in_bytes_exceeded": "您的密码超过了允许的最大字节数，请缩短它或去掉一些特殊字符。",
+    "form_password_untrusted__sign_in": "密码可能已泄露。为保护账号安全，请使用其他方式登录。登录后需要重置密码。",
     "form_password_validation_failed": "密码错误",
+    "form_username_invalid_length": "用户名长度必须介于 {{min_length}} 和 {{max_length}} 个字符之间。",
     "form_username_needs_non_number_char": "您的用户名必须包含至少一个非数字字符。",
     "identification_deletion_failed": "您无法删除最后一个身份标识。",
     "not_allowed_access": "您使用的电子邮件地址或电话号码不允许注册。这可能是因为您在电子邮件地址中使用了 '+', '=', '#' 或 '.'，使用了与临时电子邮件服务关联的域名，或者有明确的排除。如果您认为这是错误，请联系支持。",
+    "oauth_access_denied": "你没有授权访问该账号。",
     "passwordComplexity": {
       "maximumLength": "少于{{length}}个字符",
       "minimumLength": "{{length}}个或更多字符",
@@ -943,8 +1067,23 @@
       "requireUppercase": "一个大写字母",
       "sentencePrefix": "您的密码必须包含"
     },
+    "password_confirmation_attempt_remaining": "密码错误。你还有 1 次尝试机会。",
+    "password_confirmation_attempts_remaining": "密码错误。你还有 {{remainingAttempts}} 次尝试机会。",
+    "password_confirmation_session_ended": "密码尝试次数已达上限，当前会话已结束。请重新登录后继续。",
     "phone_number_exists": "该电话号码已被使用，请尝试其他号码。",
+    "protect_check_execution_failed": "未能完成验证，请重试。",
+    "protect_check_invalid_script": "无法加载验证页面。如果问题仍然存在，请联系支持团队。",
+    "protect_check_invalid_sdk_url": "无法开始验证，请联系支持团队。",
+    "protect_check_required": "本次登录需要额外验证，当前页面无法显示。请重试或改用其他方式登录。",
+    "protect_check_script_load_failed": "无法加载验证页面。可能是网络问题，也可能是内容安全策略阻止了验证脚本运行。请重试或联系支持团队。",
+    "protect_check_timed_out": "验证超时，请重试。",
+    "protect_check_unsupported_environment": "当前环境不支持验证，请使用常规浏览器打开页面，或联系支持团队。",
     "session_exists": "您已登录。",
+    "signup_rate_limit_exceeded": "请求过于频繁，请稍后再试。",
+    "something_went_wrong": "出现错误，请重试。",
+    "ticket_expired_code": "链接已过期，请重新开始或申请新链接。",
+    "ticket_invalid_code": "链接已失效或已使用，请重新开始或申请新链接。",
+    "too_many_requests": "请求过于频繁，请稍后再试。",
     "web3_signature_request_rejected": "您已拒绝签名请求。请重试以继续。",
     "web3_solana_signature_generation_failed": "生成签名时发生错误。请重试以继续。",
     "zxcvbn": {

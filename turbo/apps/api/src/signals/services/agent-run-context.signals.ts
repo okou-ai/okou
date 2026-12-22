@@ -183,9 +183,7 @@ function catalogMetadataSlugs(selection: ExecutionConnectorSelection) {
   });
 }
 
-export interface BootstrapConnectorAccount extends ConnectorSourceRow {
-  readonly externalEmail: string | null;
-  readonly displayName: string | null;
+interface BootstrapConnectorAccount extends ConnectorSourceRow {
   readonly connectorId: string;
   readonly isDefault: boolean;
   readonly chatAccessAllowed: boolean;
@@ -574,8 +572,6 @@ const bootstrapCredentialNamesDecoder = zodDriverValueDecoder(array(string()));
 
 const bootstrapConnectorAccountColumns = Object.freeze({
   id: connectors.id,
-  externalEmail: connectors.externalEmail,
-  displayName: connectors.displayName,
   connectorSlug: connectors.connectorSlug,
   customConnectorId: connectors.customConnectorId,
   isDefault: connectors.isDefault,

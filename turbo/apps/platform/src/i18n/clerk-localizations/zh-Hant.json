@@ -445,6 +445,8 @@
   "formButtonPrimary": "繼續",
   "formButtonPrimary__verify": "驗證",
   "formFieldAction__forgotPassword": "忘記密碼？",
+  "formFieldAction__hidePassword": "隱藏密碼",
+  "formFieldAction__showPassword": "顯示密碼",
   "formFieldError__matchingPasswords": "密碼匹配。",
   "formFieldError__notMatchingPasswords": "密碼不匹配。",
   "formFieldError__verificationLinkExpired": "驗證連結已過期，請請求新的連結。",
@@ -460,10 +462,14 @@
   "formFieldInputPlaceholder__emailAddresses": "輸入或貼上一個或多個電子郵件地址，以空格或逗號分隔",
   "formFieldInputPlaceholder__firstName": "名字",
   "formFieldInputPlaceholder__lastName": "姓氏",
+  "formFieldInputPlaceholder__organizationDomain": "example.com",
+  "formFieldInputPlaceholder__organizationDomainEmailAddress": "you@example.com",
   "formFieldInputPlaceholder__organizationName": "組織名稱",
   "formFieldInputPlaceholder__organizationSlug": "組織簡稱",
   "formFieldInputPlaceholder__password": "輸入您的密碼",
   "formFieldInputPlaceholder__phoneNumber": "輸入您的電話號碼",
+  "formFieldInputPlaceholder__signUpPassword": "設定密碼",
+  "formFieldInputPlaceholder__username": "請輸入使用者名稱",
   "formFieldInput__emailAddress_format": "範例格式：name@example.com",
   "formFieldLabel__apiKey": "API 金鑰",
   "formFieldLabel__apiKeyDescription": "描述",
@@ -492,6 +498,9 @@
   "formFieldLabel__role": "角色",
   "formFieldLabel__signOutOfOtherSessions": "登出所有其他裝置",
   "formFieldLabel__username": "使用者名稱",
+  "identityPreviewEditButton__emailAddress": "修改電子郵件地址",
+  "identityPreviewEditButton__identifier": "修改登入資訊",
+  "identityPreviewEditButton__phoneNumber": "修改手機號碼",
   "impersonationFab": {
     "action__signOut": "登出",
     "title": "以 {{identifier}} 身份登入"
@@ -751,12 +760,14 @@
     }
   },
   "organizationSwitcher": {
+    "accountListLabel": "所有帳號",
     "action__closeOrganizationSwitcher": "關閉組織切換選單",
     "action__createOrganization": "建立組織",
     "action__invitationAccept": "加入",
     "action__manageOrganization": "管理組織",
     "action__openOrganizationSwitcher": "開啟組織切換選單",
     "action__suggestionsAccept": "請求加入",
+    "membershipListLabel": "你加入的組織",
     "notSelected": "未選取組織",
     "personalWorkspace": "個人工作區",
     "suggestionsAcceptedLabel": "待核准"
@@ -770,103 +781,132 @@
       "actionLink": "取得協助",
       "actionText": "沒有以上任何一種方式嗎？",
       "blockButton__backupCode": "使用備用碼",
-      "blockButton__emailCode": "傳送驗證碼至 {{identifier}}",
-      "blockButton__passkey": "使用您的金鑰",
-      "blockButton__password": "使用您的密碼登入",
-      "blockButton__phoneCode": "傳送簡訊代碼至 {{identifier}}",
-      "blockButton__totp": "使用您的驗證器應用程式",
+      "blockButton__emailCode": "傳送電子郵件驗證碼至 {{identifier}}",
+      "blockButton__passkey": "使用通行密鑰",
+      "blockButton__password": "使用密碼繼續",
+      "blockButton__phoneCode": "傳送簡訊驗證碼至 {{identifier}}",
+      "blockButton__totp": "使用驗證器應用程式",
       "getHelp": {
         "blockButton__emailSupport": "電子郵件支援",
-        "content": "如果您登入帳戶時遇到問題，請傳送電子郵件給我們，我們將盡快協助您恢復存取權限。",
+        "content": "如果驗證時遇到問題，請來信告訴我們，我們會盡快協助你恢復存取權。",
         "title": "取得協助"
       },
-      "subtitle": "遇到問題？您可以使用下列任一方法登入。",
+      "subtitle": "遇到問題？可以改用以下方式驗證身分。",
       "title": "使用其他方式"
     },
     "backupCodeMfa": {
-      "subtitle": "請輸入您在設定兩步驟驗證時收到的驗證碼以繼續",
+      "subtitle": "請輸入設定兩步驟驗證時取得的備用碼。",
       "title": "輸入驗證碼"
     },
     "emailCode": {
       "formTitle": "驗證碼",
-      "resendButton": "沒收到代碼？重新傳送",
-      "subtitle": "請輸入已寄至您電子郵件的驗證碼以繼續",
-      "title": "需要驗證您的身分"
+      "resendButton": "沒收到驗證碼？重新傳送",
+      "subtitle": "請輸入電子郵件中的驗證碼。",
+      "title": "需要驗證身分"
     },
     "noAvailableMethods": {
       "message": "無法繼續驗證。沒有可用的驗證方式。",
       "subtitle": "發生錯誤",
-      "title": "無法驗證您的帳戶"
+      "title": "無法驗證你的帳號"
     },
     "passkey": {
-      "blockButton__passkey": "使用您的金鑰",
-      "subtitle": "使用您的金鑰確認您的身分。您的裝置可能會要求您的指紋、臉部或螢幕鎖。",
-      "title": "使用您的金鑰"
+      "blockButton__passkey": "使用通行密鑰",
+      "subtitle": "使用通行密鑰驗證身分。裝置可能會要求你使用指紋、臉部辨識或螢幕解鎖。",
+      "title": "使用通行密鑰"
+    },
+    "passkeyMfa": {
+      "blockButton__passkey": "使用通行密鑰",
+      "subtitle": "使用通行密鑰驗證身分。裝置可能會要求你使用指紋、臉部辨識或螢幕解鎖。",
+      "title": "需要驗證身分"
     },
     "password": {
       "actionLink": "使用其他方式",
       "subtitle": "請輸入您的 Okou 帳號密碼以繼續",
-      "title": "需要驗證您的身分"
+      "title": "需要驗證身分"
+    },
+    "passwordCompromised": {
+      "subtitle__saveNewPassword": "目前的密碼已無法使用。請驗證身分以儲存新密碼。",
+      "title": "密碼有安全風險"
+    },
+    "passwordPwned": {
+      "subtitle__saveNewPassword": "在外洩資料中發現了你目前使用的密碼。請驗證身分以儲存新密碼。",
+      "title": "密碼已外洩"
     },
     "phoneCode": {
       "formTitle": "驗證碼",
-      "resendButton": "沒收到代碼？重新傳送",
-      "subtitle": "請輸入已寄至您手機的驗證碼以繼續",
-      "title": "需要驗證您的身分"
+      "resendButton": "沒收到驗證碼？重新傳送",
+      "subtitle": "請輸入手機收到的驗證碼。",
+      "title": "需要驗證身分"
     },
     "phoneCodeMfa": {
       "formTitle": "驗證碼",
-      "resendButton": "沒收到代碼？重新傳送",
-      "subtitle": "請輸入已寄至您手機的驗證碼以繼續",
-      "title": "需要驗證您的身分"
+      "resendButton": "沒收到驗證碼？重新傳送",
+      "subtitle": "請輸入手機收到的驗證碼。",
+      "title": "需要驗證身分"
+    },
+    "resetPassword": {
+      "formButtonPrimary": "繼續",
+      "title": "設定新密碼"
+    },
+    "resetPasswordAlternativeMethods": {
+      "blockButton__resetPassword": "重設密碼",
+      "label__alternativeMethods": "或使用其他方式驗證身分"
+    },
+    "resetPasswordCode": {
+      "formTitle": "密碼重設驗證碼",
+      "resendButton": "重新傳送驗證碼",
+      "subtitle__saveNewPassword_email": "請輸入電子郵件中的驗證碼以儲存新密碼。",
+      "subtitle__saveNewPassword_phone": "請輸入手機收到的驗證碼以儲存新密碼。",
+      "title__saveNewPassword_email": "查看電子郵件",
+      "title__saveNewPassword_phone": "檢查手機簡訊"
     },
     "totpMfa": {
       "formTitle": "驗證碼",
-      "subtitle": "請輸入您在設定兩步驟驗證時收到的驗證碼以繼續",
+      "subtitle": "請輸入驗證器應用程式產生的驗證碼。",
       "title": "輸入驗證碼"
     }
   },
   "searchInput": {},
   "signIn": {
     "accountSwitcher": {
-      "action__addAccount": "新增帳戶",
-      "action__signOutAll": "登出所有帳戶",
-      "subtitle": "選擇您想要繼續使用的帳戶。",
-      "title": "選擇一個帳戶"
+      "action__addAccount": "新增帳號",
+      "action__signOutAll": "登出所有帳號",
+      "subtitle": "請選擇要使用的帳號。",
+      "title": "選擇一個帳號"
     },
     "alternativeMethods": {
       "actionLink": "取得協助",
       "actionText": "沒有以上任何一種方式嗎？",
       "blockButton__backupCode": "使用備用碼",
-      "blockButton__emailCode": "傳送驗證碼至 {{identifier}}",
+      "blockButton__emailCode": "傳送電子郵件驗證碼至 {{identifier}}",
       "blockButton__emailLink": "傳送電子郵件連結至 {{identifier}}",
-      "blockButton__passkey": "使用您的金鑰",
-      "blockButton__password": "使用您的密碼登入",
-      "blockButton__phoneCode": "傳送簡訊代碼至 {{identifier}}",
-      "blockButton__totp": "使用您的驗證器應用程式",
+      "blockButton__passkey": "使用通行密鑰登入",
+      "blockButton__password": "使用密碼登入",
+      "blockButton__phoneCode": "傳送簡訊驗證碼至 {{identifier}}",
+      "blockButton__totp": "使用驗證器應用程式",
       "getHelp": {
         "blockButton__emailSupport": "電子郵件支援",
-        "content": "如果您登入帳戶時遇到問題，請傳送電子郵件給我們，我們將盡快協助您恢復存取權限。",
+        "content": "如果您登入帳號時遇到問題，請傳送電子郵件給我們，我們將盡快協助您恢復存取權限。",
         "title": "取得協助"
       },
-      "subtitle": "遇到問題？您可以使用下列任一方法登入。",
+      "subtitle": "遇到問題？可以改用以下方式登入。",
       "title": "使用其他方式"
     },
     "alternativePhoneCodeProvider": {
       "formTitle": "驗證碼",
-      "resendButton": "沒收到代碼？重新傳送",
+      "resendButton": "沒收到驗證碼？重新傳送",
       "subtitle": "以繼續前往 {{applicationName}}",
       "title": "檢查您的 {{provider}}"
     },
     "backupCodeMfa": {
-      "subtitle": "以繼續前往 {{applicationName}}",
+      "subtitle": "請輸入設定兩步驟驗證時取得的備用碼。",
       "title": "輸入備用碼"
     },
     "emailCode": {
       "formTitle": "驗證碼",
       "resendButton": "重新傳送驗證碼",
       "subtitle": "以繼續前往 {{applicationName}}",
-      "title": "檢查您的電子郵件"
+      "title": "查看電子郵件"
     },
     "emailCodeMfa": {
       "formTitle": "檢查您的電子郵件",
@@ -887,7 +927,7 @@
         "subtitle": "返回原先的分頁以繼續。",
         "title": "此驗證連結無效"
       },
-      "formSubtitle": "使用傳送至您電子郵件的驗證連結",
+      "formSubtitle": "請點選電子郵件中的驗證連結。",
       "formTitle": "驗證連結",
       "loading": {
         "subtitle": "即將為您重新導向",
@@ -895,7 +935,7 @@
       },
       "resendButton": "重新傳送連結",
       "subtitle": "以繼續前往 {{applicationName}}",
-      "title": "檢查您的電子郵件",
+      "title": "查看電子郵件",
       "unusedTab": {
         "title": "您可以關閉此分頁"
       },
@@ -908,7 +948,10 @@
         "subtitleNewTab": "返回新開啟的分頁以繼續",
         "titleNewTab": "已在其他分頁登入"
       },
-      "verifiedTransferable": {}
+      "verifiedTransferable": {
+        "subtitle": "請回到原本的分頁繼續。",
+        "title": "電子郵件地址已驗證"
+      }
     },
     "emailLinkMfa": {
       "formSubtitle": "使用發送到您電子郵件的驗證連結",
@@ -917,16 +960,18 @@
       "title": "查看您的電子郵件"
     },
     "enterpriseConnections": {
-      "subtitle": "請選擇您想要繼續使用的企業帳戶。",
-      "title": "選擇一個企業帳戶"
+      "subtitle": "請選擇您想要繼續使用的企業帳號。",
+      "title": "選擇一個企業帳號"
     },
-    "enterpriseSSO": {},
+    "enterpriseSSO": {
+      "formButtonPrimary": "使用單一登入繼續"
+    },
     "forgotPassword": {
-      "formTitle": "重設密碼代碼",
+      "formTitle": "密碼重設驗證碼",
       "resendButton": "重新傳送代碼",
-      "subtitle": "以重設您的密碼",
-      "subtitle_email": "首先，請輸入傳送至您電子郵件的代碼",
-      "subtitle_phone": "首先，請輸入傳送至您手機的代碼",
+      "subtitle": "重設密碼",
+      "subtitle_email": "請輸入電子郵件中的驗證碼以重設密碼。",
+      "subtitle_phone": "請輸入手機收到的驗證碼以重設密碼。",
       "title": "重設密碼"
     },
     "forgotPasswordAlternativeMethods": {
@@ -934,26 +979,30 @@
       "label__alternativeMethods": "或者，使用其他方式登入。",
       "title": "忘記密碼？"
     },
-    "newDeviceVerificationNotice": "您正在從新裝置登入。我們需要驗證以保護您的帳戶安全。",
+    "newDeviceVerificationNotice": "您正在從新裝置登入。我們需要驗證以保護您的帳號安全。",
     "noAvailableMethods": {
       "message": "無法繼續登入。沒有可用的驗證方式。",
       "subtitle": "發生錯誤",
       "title": "無法登入"
     },
     "passkey": {
-      "subtitle": "使用您的金鑰確認您的身分。您的裝置可能會要求您的指紋、臉部或螢幕鎖。",
-      "title": "使用您的金鑰"
+      "subtitle": "使用通行密鑰驗證身分。裝置可能會要求你使用指紋、臉部辨識或螢幕解鎖。",
+      "title": "使用通行密鑰"
+    },
+    "passkeyMfa": {
+      "subtitle": "使用通行密鑰驗證身分。裝置可能會要求你使用指紋、臉部辨識或螢幕解鎖。",
+      "title": "使用通行密鑰"
     },
     "password": {
       "actionLink": "使用其他方式",
-      "subtitle": "以繼續前往 {{applicationName}}",
+      "subtitle": "請輸入帳號密碼。",
       "title": "輸入您的密碼"
     },
     "passwordCompromised": {
-      "title": "密碼可能已遭外洩"
+      "title": "密碼有安全風險"
     },
     "passwordPwned": {
-      "title": "密碼可能已遭外洩"
+      "title": "密碼已外洩"
     },
     "passwordUntrusted": {
       "title": "密碼不受信任"
@@ -970,15 +1019,29 @@
       "subtitle": "請輸入已寄至您手機的驗證碼以繼續",
       "title": "檢查手機簡訊"
     },
-    "protectCheck": {},
+    "protectCheck": {
+      "loading": "載入中…",
+      "retryButton": "再試一次",
+      "subtitle": "請稍候，我們正在驗證你的要求。",
+      "title": "正在驗證要求"
+    },
     "resetPassword": {
       "formButtonPrimary": "重設密碼",
       "requiredMessage": "基於安全考量，您必須重設密碼。",
-      "successMessage": "您的密碼已成功變更。正在為您登入，請稍候。",
+      "successMessage": "密碼已變更，正在登入…",
       "title": "重設密碼"
     },
     "resetPasswordMfa": {
-      "detailsLabel": "我們需要驗證您的身份才能重設您的密碼。"
+      "detailsLabel": "請先驗證身分，再重設密碼。"
+    },
+    "ssoBypass": {
+      "actionLink": "無法使用單一登入？",
+      "code": {
+        "resendButton": "重新傳送驗證碼",
+        "subtitle": "以繼續前往 {{applicationName}}",
+        "title": "查看電子郵件"
+      },
+      "notice": "你的組織要求使用單一登入（SSO）。若未使用 SSO 就繼續，系統會記錄這項操作。"
     },
     "ssoFallback": {
       "code": {}
@@ -988,10 +1051,10 @@
       "actionLink__join_waitlist": "加入等候名單",
       "actionLink__use_email": "使用電子郵件",
       "actionLink__use_email_username": "使用電子郵件或使用者名稱",
-      "actionLink__use_passkey": "使用金鑰",
+      "actionLink__use_passkey": "改用通行密鑰",
       "actionLink__use_phone": "使用電話號碼",
       "actionLink__use_username": "使用使用者名稱",
-      "actionText": "還沒有帳戶嗎？",
+      "actionText": "還沒有帳號嗎？",
       "actionText__join_waitlist": "想要早期存取？",
       "alternativePhoneCodeProvider": {
         "actionLink": "使用其他方式",
@@ -999,13 +1062,13 @@
         "subtitle": "請輸入您的電話號碼以取得 {{provider}} 的驗證碼。",
         "title": "使用 {{provider}} 登入 {{applicationName}}"
       },
-      "subtitle": "以繼續前往 {{applicationName}}",
-      "title": "登入",
+      "subtitle": "歡迎回來，請登入以繼續。",
+      "title": "登入 {{applicationName}}",
       "titleCombined": "繼續前往 {{applicationName}}"
     },
     "totpMfa": {
       "formTitle": "驗證碼",
-      "subtitle": "請輸入您在設定兩步驟驗證時收到的驗證碼以繼續",
+      "subtitle": "請輸入驗證器應用程式產生的驗證碼。",
       "title": "兩步驟驗證"
     },
     "web3Solana": {
@@ -1016,36 +1079,36 @@
   "signInEnterPasswordTitle": "輸入您的密碼",
   "signUp": {
     "alternativePhoneCodeProvider": {
-      "resendButton": "沒收到代碼？重新傳送",
-      "subtitle": "請輸入已寄至您 {{provider}} 的驗證碼以繼續",
-      "title": "檢查您的 {{provider}}"
+      "resendButton": "沒收到驗證碼？重新傳送",
+      "subtitle": "請輸入透過 {{provider}} 收到的驗證碼。",
+      "title": "驗證你的 {{provider}} 帳號"
     },
     "continue": {
       "actionLink": "登入",
-      "actionText": "已經有帳戶了嗎？",
-      "subtitle": "以繼續前往 {{applicationName}}",
+      "actionText": "已經有帳號了嗎？",
+      "subtitle": "請補齊其餘資料後繼續。",
       "title": "填寫缺少的欄位"
     },
     "emailCode": {
-      "formSubtitle": "請輸入傳送至您電子郵件地址的驗證碼",
+      "formSubtitle": "請輸入電子郵件中的驗證碼。",
       "formTitle": "驗證碼",
       "resendButton": "重新傳送驗證碼",
-      "subtitle": "以繼續前往 {{applicationName}}",
-      "title": "驗證您的電子郵件"
+      "subtitle": "請輸入電子郵件中的驗證碼。",
+      "title": "驗證電子郵件地址"
     },
     "emailLink": {
       "clientMismatch": {
         "subtitle": "請回到原本登入時使用的裝置與瀏覽器，點開驗證連結以繼續登入",
         "title": "驗證連結無效於此裝置"
       },
-      "formSubtitle": "使用傳送至您電子郵件地址的驗證連結",
+      "formSubtitle": "請點選電子郵件中的驗證連結。",
       "formTitle": "驗證連結",
       "loading": {
         "title": "正在註冊…"
       },
       "resendButton": "重新傳送連結",
       "subtitle": "以繼續前往 {{applicationName}}",
-      "title": "驗證您的電子郵件",
+      "title": "驗證電子郵件地址",
       "verified": {
         "title": "註冊成功"
       },
@@ -1056,8 +1119,8 @@
       }
     },
     "enterpriseConnections": {
-      "subtitle": "請選擇您想要繼續使用的企業帳戶。",
-      "title": "選擇一個企業帳戶"
+      "subtitle": "請選擇您想要繼續使用的企業帳號。",
+      "title": "選擇一個企業帳號"
     },
     "legalConsent": {
       "checkbox": {
@@ -1071,37 +1134,42 @@
       }
     },
     "phoneCode": {
-      "formSubtitle": "輸入傳送到您的電話號碼的驗證碼",
+      "formSubtitle": "請輸入手機收到的驗證碼。",
       "formTitle": "驗證碼",
       "resendButton": "重新傳送驗證碼",
-      "subtitle": "以繼續前往 {{applicationName}}",
-      "title": "驗證您的電話號碼"
+      "subtitle": "請輸入手機收到的驗證碼。",
+      "title": "驗證手機號碼"
     },
-    "protectCheck": {},
+    "protectCheck": {
+      "loading": "載入中…",
+      "retryButton": "再試一次",
+      "subtitle": "請稍候，我們正在驗證你的要求。",
+      "title": "正在驗證要求"
+    },
     "restrictedAccess": {
       "actionLink": "登入",
-      "actionText": "已經有帳戶了嗎？",
+      "actionText": "已經有帳號了嗎？",
       "blockButton__emailSupport": "電子郵件支援",
-      "blockButton__joinWaitlist": "加入等候名單",
-      "subtitle": "登入目前受到限制。如果您認為您應該有存取權，請聯繫支援。",
-      "subtitleWaitlist": "登入目前受到限制。想要早期存取？加入等候名單。",
+      "blockButton__joinWaitlist": "加入候補名單",
+      "subtitle": "目前暫不開放註冊。如果你認為自己應有存取權，請聯絡支援團隊。",
+      "subtitleWaitlist": "目前暫不開放註冊。加入候補名單，我們會在開放時立即通知你。",
       "title": "存取受到限制"
     },
     "start": {
       "actionLink": "登入",
       "actionLink__use_email": "使用電子郵件",
       "actionLink__use_phone": "使用電話號碼",
-      "actionText": "已經有帳戶了嗎？",
+      "actionText": "已經有帳號了嗎？",
       "alternativePhoneCodeProvider": {
         "actionLink": "使用其他方式",
         "label": "{{provider}} 電話號碼",
         "subtitle": "請輸入您的電話號碼以取得 {{provider}} 的驗證碼。",
         "title": "使用 {{provider}} 登入 {{applicationName}}"
       },
-      "subtitle": "以繼續前往 {{applicationName}}",
-      "subtitleCombined": "以繼續前往 {{applicationName}}",
-      "title": "建立您的帳戶",
-      "titleCombined": "建立您的帳戶"
+      "subtitle": "歡迎！請填寫以下資料來建立帳號。",
+      "subtitleCombined": "歡迎！請填寫以下資料來建立帳號。",
+      "title": "建立帳號",
+      "titleCombined": "建立帳號"
     },
     "web3Solana": {
       "subtitle": "請選擇下方錢包以註冊",
@@ -1214,11 +1282,13 @@
     }
   },
   "unstable__errors": {
+    "action_blocked": "無法完成操作，請稍後再試。若問題持續發生，請聯絡支援團隊。",
     "already_a_member_in_organization": "{{email}} 已經是組織的成員。",
     "avatar_file_size_exceeded": "檔案大小超過 10MB 的上限。請選擇較小的檔案。",
     "avatar_file_type_invalid": "不支援的檔案類型。請上傳 JPG、PNG、GIF 或 WEBP 格式的圖片。",
     "captcha_invalid": "由於安全驗證失敗，註冊未成功。請重新整理頁面再試一次，或聯絡支援以取得協助。",
     "captcha_unavailable": "由於機器人驗證失敗導致註冊未成功。請重新整理頁面再試一次，或聯絡支援以取得協助。",
+    "external_account_not_found": "找不到此帳號，請註冊或改用其他帳號登入。",
     "form_identifier_not_found": "我們無法找到具有這些資訊的帳戶。",
     "form_new_password_matches_current": "新密碼不能與目前的密碼相同。",
     "form_param_format_invalid__email_address": "電子郵件地址必須是有效的格式。",
@@ -1227,6 +1297,7 @@
     "form_param_max_length_exceeded__last_name": "姓氏不應超過 256 個字元。",
     "form_param_max_length_exceeded__name": "名稱不應超過 256 個字元。",
     "form_password_length_too_short": "您的密碼太短。長度必須至少為 8 個字元。",
+    "form_password_matches_identifier": "密碼不能與電子郵件地址、手機號碼或使用者名稱相同。為了保護帳號安全，請改用其他密碼。",
     "form_password_not_strong_enough": "您的密碼強度不足。",
     "form_password_or_identifier_incorrect": "密碼或電子郵件地址不正確。請重試或使用其他方法。",
     "form_password_pwned": "此密碼已在已知的資料外洩事件中出現，請改用其他密碼。",
@@ -1237,6 +1308,7 @@
     "form_username_invalid_length": "您的使用者名稱長度必須介於 {{min_length}} 與 {{max_length}} 個字元之間。",
     "form_username_needs_non_number_char": "您的使用者名稱必須包含至少一個非數字字元。",
     "identification_deletion_failed": "您無法刪除最後一個驗證方式。",
+    "oauth_access_denied": "你未授權存取此帳號。",
     "organization_not_found_or_unauthorized": "您已不再是組織的成員。請選擇或建立另一個組織。",
     "organization_not_found_or_unauthorized_with_create_organization_disabled": "您已不再是組織的成員。請選擇另一個組織。",
     "passkey_already_exists": "此裝置已註冊金鑰。",
@@ -1253,8 +1325,23 @@
       "requireUppercase": "一個大寫字母",
       "sentencePrefix": "您的密碼必須包含："
     },
+    "password_confirmation_attempt_remaining": "密碼錯誤。你還有 1 次嘗試機會。",
+    "password_confirmation_attempts_remaining": "密碼錯誤。你還有 {{remainingAttempts}} 次嘗試機會。",
+    "password_confirmation_session_ended": "密碼嘗試次數已達上限，目前的工作階段已結束。請重新登入後繼續。",
     "phone_number_exists": "此電話號碼已被使用，請嘗試其他號碼。",
+    "protect_check_execution_failed": "未能完成驗證，請再試一次。",
+    "protect_check_invalid_script": "無法載入驗證頁面。若問題持續發生，請聯絡支援團隊。",
+    "protect_check_invalid_sdk_url": "無法開始驗證，請聯絡支援團隊。",
+    "protect_check_required": "這次登入需要額外驗證，目前的頁面無法顯示。請重試或改用其他方式登入。",
+    "protect_check_script_load_failed": "無法載入驗證頁面。可能是網路問題，也可能是內容安全政策封鎖了驗證指令碼。請重試或聯絡支援團隊。",
+    "protect_check_timed_out": "驗證逾時，請再試一次。",
+    "protect_check_unsupported_environment": "目前的環境不支援驗證，請使用一般瀏覽器開啟頁面，或聯絡支援團隊。",
     "session_exists": "您已經登錄。",
+    "signup_rate_limit_exceeded": "要求過於頻繁，請稍後再試。",
+    "something_went_wrong": "發生錯誤，請再試一次。",
+    "ticket_expired_code": "連結已過期，請重新開始或申請新連結。",
+    "ticket_invalid_code": "連結已失效或已使用，請重新開始或申請新連結。",
+    "too_many_requests": "要求過於頻繁，請稍後再試。",
     "web3_missing_identifier": "找不到 Web3 錢包擴充功能。請安裝以繼續。",
     "web3_signature_request_rejected": "您已拒絕簽名請求。請再試一次以繼續。",
     "web3_solana_signature_generation_failed": "產生簽名時發生錯誤。請再試一次以繼續。",

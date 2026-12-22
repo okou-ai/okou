@@ -1,3 +1,6 @@
+import java.net.URI
+import org.gradle.caching.http.HttpBuildCache
+
 pluginManagement {
     repositories {
         google()
@@ -22,6 +25,21 @@ dependencyResolutionManagement {
         exclusiveContent {
             forRepository { maven("https://maven.artifacts.botiverse.dev") }
             filter { includeGroup("build.raft.mermaid") }
+        }
+    }
+}
+
+val remoteBuildCacheUrl = providers.environmentVariable("OKOU_GRADLE_REMOTE_CACHE_URL").orNull
+val remoteBuildCachePush =
+    providers.environmentVariable("OKOU_GRADLE_REMOTE_CACHE_PUSH").orNull == "true"
+
+if (!remoteBuildCacheUrl.isNullOrBlank()) {
+    val remoteUri = URI(remoteBuildCacheUrl)
+    buildCache {
+        remote<HttpBuildCache> {
+            url = remoteUri
+            isPush = remoteBuildCachePush
+            isAllowInsecureProtocol = remoteUri.host == "127.0.0.1"
         }
     }
 }

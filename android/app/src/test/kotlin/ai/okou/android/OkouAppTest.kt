@@ -9,6 +9,7 @@ import ai.okou.android.api.generated.IndicatorsThreadsValue
 import ai.okou.android.api.generated.ReadState
 import ai.okou.android.api.generated.SessionOutputDelta
 import ai.okou.android.api.generated.ThreadDetail
+import ai.okou.android.auth.SessionStage
 import ai.okou.android.auth.WorkspaceIdentity
 import ai.okou.android.auth.WorkspaceSession
 import ai.okou.android.chat.ChatComposerModel
@@ -198,7 +199,7 @@ internal class OkouAppTest : ComposeRuleFixture {
         defaultModel: DefaultModelSettings? = null,
         namePresentation: WorkspaceNamePresentation? = null,
         onWorkspaceApplied: (() -> Unit)? = null,
-        workspaceReady: Boolean = true,
+        sessionStage: SessionStage = SessionStage.Ready,
     ): MemberPreferencesModel {
         // Before setContent there is no Compose root for runOnIdle to wait for.
         val models = compose.runOnUiThread {
@@ -359,7 +360,7 @@ internal class OkouAppTest : ComposeRuleFixture {
                                 host = appHost,
                                 config =
                                     OkouAppConfig(
-                                        workspaceReady = workspaceReady,
+                                        sessionStage = sessionStage,
                                         feedbackInOverlay = feedbackInOverlay,
                                         updateToolbarAction =
                                             updateState()?.let {
@@ -1039,7 +1040,7 @@ internal class OkouAppTest : ComposeRuleFixture {
 
     @Test
     fun unreadyWorkspaceConversationOmitsOpenBrowserMenuAction() {
-        render(chatService = SingleChatTestService(), workspaceReady = false)
+        render(chatService = SingleChatTestService(), sessionStage = SessionStage.LoadingWorkspace)
         waitExists(hasText("Personal chat"), 5_000)
         text("Personal chat").performClick()
         waitDesc("Chat actions", 5_000)

@@ -90,8 +90,8 @@
         "blurComposer": "コンポーザーからフォーカスを外す",
         "changeIcon": "アイコンの変更",
         "clearIcon": "クリアアイコン",
-        "collapseProject": "Project を折りたたむ",
-        "expandProject": "Project を展開",
+        "collapseProject": "プロジェクトを折りたたむ",
+        "expandProject": "プロジェクトを展開",
         "newChat": "新しいチャット",
         "nextThread": "次のスレッド",
         "openFirstThread": "最初のスレッドを開く",
@@ -221,7 +221,7 @@
       "loading": "アーティファクトをロードしています"
     },
     "customDomain": {
-      "addressHint": "Choose the full address used when you share this website.",
+      "addressHint": "このウェブサイトを共有するときに使う URL を選択してください。",
       "automaticHint": "DNS プロバイダーで所有権確認用 TXT とサイトの CNAME を確認してください。HTTPS は自動設定されます。完了後、ここに戻って確認をクリックしてください。",
       "backgroundHint": "このウィンドウは閉じてもかまいません。確認はバックグラウンドで続行されます。",
       "checkFailed": "対応が必要",
@@ -230,50 +230,50 @@
       "checkPending": "待機中",
       "checks": {
         "certificate": "HTTPS",
-        "dns": "DNS connection",
-        "ownership": "Ownership",
+        "dns": "DNS 接続",
+        "ownership": "ドメインの所有権",
         "provider": "ドメインの有効化",
         "route": "サイトへの接続"
       },
       "configureProvider": "{{provider}} で設定",
-      "connect": "Connect a domain",
+      "connect": "ドメインを接続",
       "connecting": "ドメインを接続中",
       "connection": "ドメイン接続",
-      "continue": "Continue",
-      "copyFailed": "Could not copy. Select the value to copy it.",
+      "continue": "続ける",
+      "copyFailed": "コピーできませんでした。値を選択して手動でコピーしてください。",
       "copyRecordName": "{{type}} の名前 {{name}} をコピー",
       "copyRecordValue": "{{type}} の値 {{name}} をコピー",
-      "disconnectConfirm": "This domain will be disconnected from this website.",
+      "disconnectConfirm": "このウェブサイトとドメインの接続が解除されます。",
       "dnsConfigured": "DNS は設定済みです",
-      "dnsHelp": "Add these records at your DNS provider, then click Verify",
-      "domain": "Domain",
+      "dnsHelp": "DNS プロバイダーでこれらのレコードを追加し、［確認］をクリックしてください。",
+      "domain": "ドメイン",
       "findingProvider": "DNS の設定方法を確認中…",
       "hostnameExample": "www.example.com",
-      "httpsReady": "HTTPS ready",
+      "httpsReady": "HTTPS 利用可能",
       "keepTxtValues": "同じ名前の既存の TXT 値は残してください。各値を個別の TXT レコードとして追加してください。",
-      "manage": "Manage {{hostname}}",
+      "manage": "{{hostname}} を管理",
       "manualHint": "DNS 設定にレコードをコピーしてから、ここに戻って確認してください。",
-      "needsSetup": "Finish setup",
-      "okouUrl": "Okou URL",
+      "needsSetup": "設定を完了",
+      "okouUrl": "Okou の URL",
       "openDns": "{{provider}} の DNS を開く",
-      "ownDomain": "Enter a domain you own",
+      "ownDomain": "所有しているドメインを入力",
       "ready": "ドメインの準備完了",
       "recordName": "名前",
       "recordValue": "値",
-      "remove": "Remove",
-      "removeConfirm": "Your sharing link will return to {{url}}.",
-      "removeHostname": "Remove {{hostname}}",
-      "removeTitle": "Remove custom domain?",
-      "removing": "This domain is disconnected. Click Remove to finish cleaning up its configuration.",
+      "remove": "設定を削除",
+      "removeConfirm": "共有リンクは {{url}} に戻ります。",
+      "removeHostname": "{{hostname}} の設定を削除",
+      "removeTitle": "カスタムドメインの設定を削除しますか？",
+      "removing": "このドメインは切断済みです。［設定を削除］をクリックして残りの設定を削除してください。",
       "setUpDns": "DNS レコードを設定",
       "setupStages": "ドメイン設定の手順",
       "timedOut": "確認がタイムアウトしました",
-      "title": "Custom domain",
+      "title": "カスタムドメイン",
       "verificationChecks": "ドメインの検証項目",
-      "verify": "Verify",
+      "verify": "確認",
       "verifyAgain": "再確認",
       "verifyFailed": "ドメインを確認できませんでした。もう一度お試しください。",
-      "yourDomains": "Connected domains"
+      "yourDomains": "接続済みのドメイン"
     },
     "deletion": {
       "cancel": "キャンセル",
@@ -603,7 +603,7 @@
       "devices": "デバイス"
     },
     "connectionKinds": {
-      "desktop": "Desktop",
+      "desktop": "デスクトップ",
       "ios": "iOS",
       "ssh": "SSH",
       "vnc": "VNC"
@@ -1003,7 +1003,7 @@
       "pricePerMonth": "{{price}}/月",
       "pro": {
         "description": "日々の仕事をお任せ。",
-        "name": "プロ"
+        "name": "Pro"
       },
       "renews": "{{date}} を更新します",
       "restorePlan": "復元計画",
@@ -1011,10 +1011,10 @@
       "selectedPlan": "選択したプラン",
       "team": {
         "description": "チームにさらなる容量と管理機能を。",
-        "name": "チーム"
+        "name": "Team"
       },
       "upgrade": "アップグレード",
-      "upgradeTo": "{{plan}} にアップグレードする",
+      "upgradeTo": "{{plan}} にアップグレード",
       "usagePacks": {
         "bonusCredits": "ボーナスクレジット",
         "bonusIncluded": "ボーナス {{credits}} を含む",
@@ -1111,8 +1111,8 @@
       "title": "{{plan}} プランを復元しますか?"
     },
     "sidebar": {
-      "description": "クレジットとクラウドコンピューターを増やす",
-      "getPlan": "{{plan}} を取得",
+      "description": "クレジットとクラウドコンピュータを追加",
+      "getPlan": "{{plan}} にアップグレード",
       "topUpFrom": "{{amount}} からチャージ"
     },
     "toasts": {
@@ -1303,17 +1303,17 @@
       "title": "アクションを利用できません"
     },
     "agentSuggestions": {
-      "addReason": "Add a reason",
-      "closeFeedback": "Close feedback",
+      "addReason": "理由を追加",
+      "closeFeedback": "フィードバックを閉じる",
       "customDirection": "こんなことがしたい…",
       "customDirectionDescription": "質問や、やりたいことを入力できます。",
       "customPlaceholder": "どんなことを考えていますか？",
       "dismiss": "非表示にする",
-      "dismissRecorded": "Suggestion dismissed",
+      "dismissRecorded": "提案を非表示にしました",
       "done": "完了",
       "doneRecorded": "すでに完了したと記録しました",
       "editDraft": "既存のチャットに下書きを作成",
-      "editReason": "Edit reason",
+      "editReason": "理由を編集",
       "feedbackPrompt": "この提案はいかがですか？",
       "feedLabel": "フィード",
       "forYou": {
@@ -1333,11 +1333,11 @@
           "title": "For you の配信元",
           "whatsNew": "新着情報"
         },
-        "subtitle": "Okou が選んだ対応事項",
+        "subtitle": "Okou が選んだおすすめのタスク",
         "title": "あなたへ"
       },
       "homeCard": {
-        "completeDescription": "時間を割く価値のあることがあれば、Okou が次の一件をここに届けます。",
+        "completeDescription": "Okou からの新しい提案がここに表示されます。",
         "completeTitle": "すべて確認しました",
         "feedback": "提案への操作",
         "reflection": "Okou から見たあなた"
@@ -1349,14 +1349,14 @@
       "lessRecorded": "このような提案を減らします。",
       "messageSent": "メッセージを送信しました",
       "openChat": "チャットを開く",
-      "reasonLabel": "Add a reason (optional)",
-      "saveReason": "Save",
+      "reasonLabel": "理由を入力（任意）",
+      "saveReason": "保存",
       "sending": "送信中…",
       "sendNew": "新しいチャットに送信",
       "sent": "新しいチャットに送信しました",
       "sentToChat": "チャットに送信しました",
       "unavailable": "この提案は利用できなくなりました。提案を更新しました。",
-      "undoFeedback": "Undo",
+      "undoFeedback": "元に戻す",
       "viewSource": "参照元を見る",
       "wontDo": "やらない",
       "wontDoRecorded": "この件はやらないと記録しました"
@@ -1584,16 +1584,16 @@
     },
     "capabilityHome": {
       "back": "すべての機能",
-      "capabilities": "Okou の機能を見る",
+      "capabilities": "Okou でできること",
       "create": {
-        "description": "最初のアイデアから、そのまま共有できる成果物へ。",
-        "documentFormats": "文書 · PDF · 表計算",
+        "description": "アイデアを形にして、そのまま共有できます。",
+        "documentFormats": "文書 · PDF · スプレッドシート",
         "title": "作成"
       },
-      "explore": "探索",
+      "explore": "例を見る",
       "exploreWhatsNew": "新機能を見る",
       "research": {
-        "description": "トラフィック、広告、製品、トピック",
+        "description": "サイトのアクセス数や広告、商品、話題を調査",
         "items": {
           "ads": "広告クリエイティブを調べる",
           "products": "商品を調べる",
@@ -1606,7 +1606,7 @@
         "title": "リサーチ"
       },
       "search": {
-        "description": "顧客、クリエイター、意思決定者",
+        "description": "見込み客やクリエイター、意思決定者を探せます",
         "items": {
           "affiliates": "アフィリエイトプログラム",
           "creators": "クリエイターとの提携",
@@ -1624,7 +1624,7 @@
           "shortTitle": "高度な設定",
           "title": "高度なワークフロー"
         },
-        "description": "少しの設定で、日々の作業をもっと楽に。",
+        "description": "一度設定すれば、繰り返しの作業を自動化できます。",
         "scheduled": {
           "description": "ちょうどよいタイミングで実行。",
           "items": {
@@ -1637,7 +1637,7 @@
           "title": "定期タスク"
         },
         "suggestions": "提案を選んで、自分に合うように調整しましょう。",
-        "summary": "スケジュールまたはトリガーで実行",
+        "summary": "スケジュールやイベントに応じて実行",
         "triggers": {
           "description": "イベントの発生をきっかけに開始。",
           "eventPrompt": "{{source}} を使って「{{task}}」を設定してください。流れ：{{event}} → {{action}} → {{result}}。対象のソース、絞り込み条件、出力先を確認し、ワークフローの下書きを作成してください。設定を確認してから有効にしてください。",
@@ -1746,7 +1746,7 @@
       },
       "temporarilySwitchTo": "一時的な切り替え先",
       "thisChatOnly": "このチャットのみ",
-      "ultrafastTemporary": "Ultrafast はデフォルトに設定できません。",
+      "ultrafastTemporary": "「超高速」はデフォルトに設定できません。",
       "useForFutureChats": "今後のチャットでも使用",
       "useSuggestion": "この提案を使う",
       "workflows": {
@@ -1956,7 +1956,7 @@
       "sourcePartsHeading_other": "{{description}}から {{count}} 件を引用"
     },
     "fork": {
-      "action": "Fork",
+      "action": "分岐",
       "description": "選択した内容で新しいチャットを開始",
       "from": "「{{title}}」から分岐",
       "fromHere": "ここから分岐",
@@ -2009,28 +2009,28 @@
           "connector": {
             "confirm": "すべてのコネクターを見る",
             "connected": "接続済み",
-            "description": "1 つ選ぶと、{{assistantName}} がその中で作業を始めます。",
+            "description": "接続すると、許可した範囲で {{assistantName}} が作業できるようになります。",
             "notConnected": "未接続",
             "pickerFailed": "コネクターを読み込めませんでした。",
             "pickerLoading": "コネクターを読み込み中…",
-            "title": "{{assistantName}} は、あなたが普段使っているツールの中で働きます"
+            "title": "いつものツールを {{assistantName}} に接続"
           },
           "invite": {
             "confirm": "メンバーを招待",
             "description": "このワークスペースにチームメンバーを招待します。",
-            "note": "一度つくった仕組みが、あなただけのものではなくなります。今朝入ったばかりの人でも、やり方を聞かずに午後には動かせます。",
-            "title": "ひとりが覚えたことを、全員が実行できます"
+            "note": "共有したワークフローは、チームのメンバーが設定し直さずにそのまま実行できます。",
+            "title": "チームでワークフローを共有"
           },
           "later": "後で",
           "slack": {
             "confirm": "Slack に追加",
             "description": "チームの Slack ワークスペースに {{assistantName}} を追加します。",
-            "note": "チームが毎回あなたを経由しなくてよくなります。チャンネルで頼めば、結果はそのスレッドに返ってきて、全員が見られます。",
-            "title": "チームがすでに会話している場所で {{assistantName}} を使う"
+            "note": "チームのメンバーはチャンネルで質問し、同じスレッドで回答を確認できます。",
+            "title": "Slack で {{assistantName}} と連携"
           },
           "workflow": {
             "description": "繰り返している仕事を、チームが実行できるワークフローにします。",
-            "title": "うまくいった 1 回が、チームの資産になります"
+            "title": "チームの定型作業を自動化"
           }
         },
         "invite": {
@@ -2358,11 +2358,11 @@
         "minutes": "{{range}}分"
       },
       "expandWorkHistory": "作業履歴を展開",
-      "fastModelName": "{{model}} Fast",
-      "fastModeOff": "Fastモード オフ",
-      "fastModeOn": "Fastモード オン",
-      "fastModeWillBeOff": "Fastモードがオフになります",
-      "fastModeWillBeOn": "Fastモードがオンになります",
+      "fastModelName": "{{model}} · 高速",
+      "fastModeOff": "高速モード オフ",
+      "fastModeOn": "高速モード オン",
+      "fastModeWillBeOff": "高速モードがオフになります",
+      "fastModeWillBeOn": "高速モードがオンになります",
       "justNow": "たった今",
       "keepGoing": "続ける",
       "keepGoingAt": "続ける · {{timestamp}}",
@@ -2375,7 +2375,7 @@
       "thinking": {
         "default": "考え中..."
       },
-      "ultrafastModelName": "{{model}} · Ultrafast",
+      "ultrafastModelName": "{{model}} · 超高速",
       "viewLogs": "実行ログを表示する",
       "workedFor": "{{duration}}で働いていました",
       "workingFor": "{{duration}}作業中"
@@ -2439,9 +2439,9 @@
     },
     "subscriptionReset": {
       "account": "{{provider}} · {{account}} · {{plan}}",
-      "alreadyRedeemed": "このリセット要求はすでに使用されています。",
+      "alreadyRedeemed": "このリセット申請はすでに処理されています。",
       "confirm_other": "{{count}} 回のリセット",
-      "confirmation": "リセットにはクレジットを1回分使用します。「リセット」をクリックした場合にのみ要求を送信します。",
+      "confirmation": "使用量のリセットにはリセット枠を 1 回分使用します。ボタンを押すと申請が送信されます。",
       "confirmUnknown": "— 回のリセット",
       "credits_other": "残りのリセット回数：{{count}}",
       "creditsUnknown": "残りのリセット回数：不明",
@@ -2450,14 +2450,14 @@
       "loadFailed": "サブスクリプションの使用量を読み取れませんでした。",
       "loading": "サブスクリプションを読み込み中…",
       "noCredit": "利用可能なリセットクレジットがありません。",
-      "nothingToReset": "リセットが必要な使い切った使用枠はありません。",
+      "nothingToReset": "使用量が上限に達していないため、リセットは不要です。",
       "reconnect": "「設定 > モデル」でこのサブスクリプションを再接続してください。",
       "reset": "使用量をリセットしました。",
       "resetting": "リセット中…",
-      "title": "Reset card",
+      "title": "サブスクリプションの使用量をリセット",
       "unavailable": "現在のワークスペースではこのサブスクリプションを利用できません。",
       "unknown": "不明",
-      "unsupported": "手動リセットには対応していません。使用量は自動的に回復します。"
+      "unsupported": "使用量は自動でリセットされます。手動ではリセットできません。"
     },
     "taskChips": {
       "colorPlay": "カラーアレンジ",
@@ -2474,186 +2474,186 @@
       },
       "signatureStyles": "厳選スタイル",
       "tasks": {
-        "document": "ドキュメント",
+        "document": "文書",
         "image": "画像",
         "presentation": "スライド",
-        "visualization": "可視化",
-        "website": "ウェブサイト",
+        "visualization": "グラフ",
+        "website": "サイト",
         "workflow": "ワークフロー"
       },
       "visualization": {
         "allCharts": "すべてのグラフ",
-        "back": "Back to visualization options",
+        "back": "グラフの設定に戻る",
         "categories": {
-          "all": "All",
-          "comparison": "Comparison",
-          "composition": "Composition",
-          "distribution": "Distribution",
-          "map": "Maps",
-          "metric": "Metrics",
-          "more": "More",
-          "relationship": "Relationships",
-          "trend": "Trends"
+          "all": "すべて",
+          "comparison": "比較",
+          "composition": "構成比",
+          "distribution": "分布",
+          "map": "地図",
+          "metric": "指標",
+          "more": "その他",
+          "relationship": "関係",
+          "trend": "傾向"
         },
-        "chartCategories": "Chart categories",
+        "chartCategories": "グラフのカテゴリ",
         "charts": {
-          "3d-bar": "3D bar chart",
-          "3d-line": "3D line chart",
-          "3d-scatter": "3D scatter plot",
-          "3d-surface": "3D surface chart",
-          "animated-timeline": "Animated timeline",
-          "area": "Area chart",
-          "bar": "Bar chart",
-          "bar-race": "Bar chart race",
-          "box-plot": "Box plot",
-          "bubble": "Bubble chart",
-          "bullet": "Bullet chart",
-          "calendar-heatmap": "Calendar heatmap",
-          "candlestick": "Candlestick chart",
-          "chord": "Chord diagram",
-          "choropleth-map": "Choropleth map",
-          "comparison-funnel": "Comparison funnel",
-          "diverging-bar": "Diverging bar chart",
-          "donut": "Donut chart",
-          "flowchart": "Flowchart",
-          "funnel": "Funnel chart",
-          "gantt": "Gantt chart",
-          "gauge": "Gauge chart",
-          "geo-scatter": "Geographic scatter plot",
-          "grade-gauge": "Grade gauge",
-          "grouped-bar": "Grouped bar chart",
-          "heatmap": "Heatmap",
-          "histogram": "Histogram",
-          "horizontal-bar": "Horizontal bar chart",
-          "kpi-card": "KPI card",
-          "kpi-sparkline": "KPI card with sparkline",
-          "line": "Line chart",
-          "liquid-fill": "Liquid fill gauge",
-          "lollipop": "Lollipop chart",
-          "nested-donut": "Nested donut chart",
-          "network": "Network graph",
-          "parallel-coordinates": "Parallel coordinates",
-          "percent-stacked-bar": "100% stacked bar chart",
-          "pictorial-bar": "Pictorial bar chart",
-          "pie": "Pie chart",
-          "polar-bar": "Polar bar chart",
-          "progress-ring": "Progress ring",
-          "radar": "Radar chart",
-          "radial-tree": "Radial tree",
-          "ripple-scatter": "Ripple scatter plot",
-          "rose": "Rose chart",
-          "route-map": "Route map",
-          "sankey": "Sankey diagram",
-          "scatter": "Scatter plot",
-          "scatter-trendline": "Scatter plot with trendline",
-          "small-multiples": "Small multiples",
-          "smooth-line": "Smooth line chart",
-          "stacked-area": "Stacked area chart",
-          "stacked-bar": "Stacked bar chart",
-          "step-line": "Step line chart",
-          "strip-plot": "Strip plot",
-          "sunburst": "Sunburst chart",
-          "theme-river": "Theme river",
-          "threshold-line": "Threshold line chart",
-          "tree": "Tree diagram",
-          "treemap": "Treemap",
-          "waterfall": "Waterfall chart",
-          "word-cloud": "Word cloud"
+          "3d-bar": "3D 棒グラフ",
+          "3d-line": "3D 折れ線グラフ",
+          "3d-scatter": "3D 散布図",
+          "3d-surface": "3D 曲面グラフ",
+          "animated-timeline": "アニメーション付きタイムライン",
+          "area": "面グラフ",
+          "bar": "棒グラフ",
+          "bar-race": "棒グラフレース",
+          "box-plot": "箱ひげ図",
+          "bubble": "バブルチャート",
+          "bullet": "ブレットチャート",
+          "calendar-heatmap": "カレンダーヒートマップ",
+          "candlestick": "ローソク足チャート",
+          "chord": "コード図",
+          "choropleth-map": "コロプレスマップ",
+          "comparison-funnel": "比較ファネル",
+          "diverging-bar": "発散型棒グラフ",
+          "donut": "ドーナツグラフ",
+          "flowchart": "フローチャート",
+          "funnel": "ファネルチャート",
+          "gantt": "ガントチャート",
+          "gauge": "ゲージチャート",
+          "geo-scatter": "地理散布図",
+          "grade-gauge": "段階別ゲージ",
+          "grouped-bar": "集合棒グラフ",
+          "heatmap": "ヒートマップ",
+          "histogram": "ヒストグラム",
+          "horizontal-bar": "横棒グラフ",
+          "kpi-card": "KPI カード",
+          "kpi-sparkline": "スパークライン付き KPI カード",
+          "line": "折れ線グラフ",
+          "liquid-fill": "水位ゲージ",
+          "lollipop": "ロリポップチャート",
+          "nested-donut": "多重ドーナツグラフ",
+          "network": "ネットワーク図",
+          "parallel-coordinates": "平行座標プロット",
+          "percent-stacked-bar": "100% 積み上げ棒グラフ",
+          "pictorial-bar": "ピクトグラム棒グラフ",
+          "pie": "円グラフ",
+          "polar-bar": "極座標棒グラフ",
+          "progress-ring": "進捗リング",
+          "radar": "レーダーチャート",
+          "radial-tree": "放射状ツリー",
+          "ripple-scatter": "波紋付き散布図",
+          "rose": "ローズチャート",
+          "route-map": "経路マップ",
+          "sankey": "サンキー図",
+          "scatter": "散布図",
+          "scatter-trendline": "近似線付き散布図",
+          "small-multiples": "スモールマルチプル",
+          "smooth-line": "平滑線グラフ",
+          "stacked-area": "積み上げ面グラフ",
+          "stacked-bar": "積み上げ棒グラフ",
+          "step-line": "階段グラフ",
+          "strip-plot": "ストリッププロット",
+          "sunburst": "サンバースト図",
+          "theme-river": "テーマリバー図",
+          "threshold-line": "しきい値付き折れ線グラフ",
+          "tree": "ツリー図",
+          "treemap": "ツリーマップ",
+          "waterfall": "ウォーターフォールチャート",
+          "word-cloud": "ワードクラウド"
         },
-        "chooseAny": "Choose any",
-        "chooseCharts": "Choose charts",
-        "chooseOne": "Choose one",
-        "close": "Close",
-        "description": "Choose only when you have a preference.",
+        "chooseAny": "複数選択可",
+        "chooseCharts": "グラフを選択",
+        "chooseOne": "1 つ選択",
+        "close": "閉じる",
+        "description": "希望がある場合のみ選択してください。",
         "done": "完了",
         "featuredCharts": {
-          "bar": "Bar",
-          "donut": "Donut",
-          "line": "Line",
-          "scatter": "Scatter"
+          "bar": "棒グラフ",
+          "donut": "ドーナツグラフ",
+          "line": "折れ線グラフ",
+          "scatter": "散布図"
         },
-        "libraryHint": "No chart is selected until you choose it.",
+        "libraryHint": "初期状態ではグラフは選択されていません。",
         "libraryResult": "{{visible}} / {{total}} 種類のグラフを表示 · 選択は優先設定であり必須ではありません",
-        "messageCharts": "チャート",
-        "methodHint": "Choose at least one · Combine as needed",
+        "messageCharts": "グラフ",
+        "methodHint": "1 つ以上選択 · 組み合わせ自由",
         "methods": {
-          "data-charts": "Data charts",
-          "diagrams": "Diagrams",
-          "key-numbers": "Key numbers",
-          "maps": "Maps"
+          "data-charts": "データグラフ",
+          "diagrams": "模式図",
+          "key-numbers": "主要な数値",
+          "maps": "地図"
         },
-        "more": "More",
-        "noCharts": "No matching charts",
-        "outputFormat": "Output format",
+        "more": "その他",
+        "noCharts": "一致するグラフがありません",
+        "outputFormat": "出力形式",
         "outputs": {
-          "presentation": "Presentation",
-          "report": "Report",
-          "spreadsheet": "Spreadsheet",
-          "website": "Website"
+          "presentation": "プレゼンテーション",
+          "report": "レポート",
+          "spreadsheet": "スプレッドシート",
+          "website": "ウェブサイト"
         },
-        "panelLabel": "可視化オプション",
-        "preferredCharts": "Preferred charts",
-        "recommendedForData": "Matched to your data",
+        "panelLabel": "グラフの設定",
+        "preferredCharts": "優先するグラフ",
+        "recommendedForData": "データに合うグラフ",
         "recommendedFrom": "{{filename}} に基づくおすすめ",
-        "searchCharts": "Search 62 chart types",
+        "searchCharts": "グラフを検索",
         "selectedCount_one": "{{count}} 件選択",
         "selectedCount_other": "{{count}} 件選択",
         "summary": "{{output}} · 表現方法 {{methodCount}} · グラフ {{chartCount}}",
-        "useWhenSuitable": "Use when suitable",
-        "visualMethods": "Visual methods"
+        "useWhenSuitable": "適した場合に使用",
+        "visualMethods": "表現方法"
       },
       "workflows": {
         "browse": "ワークフローを見る",
         "items": {
           "competitors": {
-            "description": "競合サイトの価格や機能の変化を監視し、内容を Notion に保存して Slack に通知します。",
-            "prompt": "次のワークフローの設定を手伝ってください：競合モニタリング. 選んだ競合ページを定期的に確認. 価格、プラン、訴求の重要な変化を検出. 情報源付きで Notion に保存し、必要なら Slack に通知. 使用する情報、対象範囲、実行タイミング、通知先を確認してから有効にしてください。まず下書きを作成してください。",
-            "title": "競合の変化を把握する"
+            "description": "価格や機能、訴求内容の変化を出典リンク付きで確認できます。",
+            "prompt": "競合の価格、機能、訴求内容の重要な変化を追い、変更前後の比較を出典リンクとともに Notion に保存してください。開始前に、対象ページ、確認頻度、Slack 通知の要否を私に確認してください。",
+            "title": "競合の変化を追う"
           },
           "inbox": {
-            "description": "受信トレイを分類し、必要なメールへの返信の下書きを作成します。",
-            "prompt": "次のワークフローの設定を手伝ってください：Gmail と返信の下書きを並べ替える. 指定した受信範囲のメールを読む. 合意したルールで緊急度を分類. 返信案を Gmail の下書きに保存. 使用する情報、対象範囲、実行タイミング、通知先を確認してから有効にしてください。まず下書きを作成してください。 メールの返信は下書きにとどめ、私が確認して送信します。",
-            "templateTitle": "Gmail と返信の下書きを並べ替える",
-            "title": "重要なメールへの対応を進める"
+            "description": "受信メールを整理し、確認用の返信案を用意します。",
+            "prompt": "Gmail の受信メールを緊急度順に整理し、返信が必要なメールには下書きを用意してください。内容の確認と送信は私が行います。有効にする前に、対象メールの範囲と振り分けルールを私に確認してください。",
+            "templateTitle": "Gmail を整理して返信案を作成",
+            "title": "重要なメールを優先する"
           },
           "invoices": {
-            "description": "請求書メールをドライブにファイルし、それぞれをシートに記録します。",
-            "prompt": "次のワークフローの設定を手伝ってください：Gmail 請求書を Google Drive にファイルします. 指定の Gmail ラベルから請求書を特定. 添付の請求書を指定の Drive フォルダに保存. 必要に応じて Google Sheets に詳細を記録. 使用する情報、対象範囲、実行タイミング、通知先を確認してから有効にしてください。まず下書きを作成してください。",
-            "templateTitle": "Gmail 請求書を Google Drive にファイルします",
+            "description": "ラベルを付けた請求書をドライブに保存し、必要に応じて記録します。",
+            "prompt": "Gmail でメールに請求書用のラベルを付けたら、請求書を Google Drive に保存してください。Google Sheets にも記録するかどうかを私に聞いてください。有効にする前に、使用するラベル、保存先フォルダ、ファイル名のルールを私に確認してください。",
+            "templateTitle": "Gmail の請求書を Google ドライブに保存",
             "title": "請求書を整理する"
           },
           "meetings": {
-            "description": "カレンダーの各イベントの前に、会う人について調べてください。",
-            "prompt": "次のワークフローの設定を手伝ってください：カレンダー上の会議を調査する. 新しい予定の参加者と詳細を読む. 仕事や会社に関する背景を調べる. 情報源と話題を含む事前資料を作成. 使用する情報、対象範囲、実行タイミング、通知先を確認してから有効にしてください。まず下書きを作成してください。",
-            "templateTitle": "カレンダー上の会議を調査する",
-            "title": "準備を整えて会議に臨む"
+            "description": "相手の経歴や会社の情報を調べ、質問を準備します。",
+            "prompt": "今後の社外の打ち合わせに備えて、相手の方や会社について調べ、出典リンクとともに話し合うテーマを提案してください。対象のカレンダーと予定、各資料を送るタイミングを私に確認してください。",
+            "templateTitle": "カレンダーの予定から会議の準備をする",
+            "title": "打ち合わせに備える"
           },
           "metrics": {
-            "description": "毎日の訪問者、サインアップ、アクティベーション番号を Slack に投稿します。",
-            "prompt": "次のワークフローの設定を手伝ってください：毎日のメトリクスを Slack に投稿します. 合意したサイトと登録の指標を取得. 対象期間を明示して日次の概要を作成. 指定した Slack に概要を共有. 使用する情報、対象範囲、実行タイミング、通知先を確認してから有効にしてください。まず下書きを作成してください。",
-            "title": "事業の状況を毎日確認する"
+            "description": "訪問者数、登録数、アクティベーションを毎日一覧で確認できます。",
+            "prompt": "手元の PostHog データを使って、訪問者数、登録数、アクティベーションの日次レポートを Slack に送ってください。集計期間を明記してください。開始前に、利用できる指標、送信時刻、Slack の送信先を私に確認してください。",
+            "title": "日々の指標を Slack で確認"
           },
           "morning": {
-            "description": "Gmail、カレンダー、Notion の更新を短い一日の計画にして Slack に送ります。",
-            "prompt": "次のワークフローの設定を手伝ってください：モーニングブリーフ. 重要なメールと今日の予定を読む. 判断事項、フォローアップ、集中時間を優先順に整理. 短い朝の計画を Slack に届ける. 使用する情報、対象範囲、実行タイミング、通知先を確認してから有効にしてください。まず下書きを作成してください。",
+            "description": "重要なメール、会議、優先事項をまとめて確認できます。",
+            "prompt": "毎朝、重要なメール、今日の会議、優先事項、フォローが必要な件をまとめ、短い行動計画として Slack に送ってください。有効にする前に、参照する情報源と朝の送信時刻を私に確認してください。",
             "templateTitle": "モーニングブリーフ",
-            "title": "明確な計画で一日を始める"
+            "title": "朝の予定をまとめる"
           },
           "recap": {
-            "description": "各会議の後に、決定事項と実行項目の要約を共有します。",
-            "prompt": "次のワークフローの設定を手伝ってください：Slack で会議の概要を取得します. 新しい会議の文字起こしを読む. 明示された決定、作業、担当者、期限を抽出. 指定先に短い議事録を届ける. 使用する情報、対象範囲、実行タイミング、通知先を確認してから有効にしてください。まず下書きを作成してください。",
-            "title": "会議を次の行動につなげる"
+            "description": "決定事項、タスク、担当者をまとめます。",
+            "prompt": "新しい Google Meet の文字起こしから、決定事項、タスク、担当者、期限を簡潔にまとめてください。言及されていない項目はその旨を明記してください。新しい記録を確認する頻度と議事録の送信先を私に確認してください。",
+            "title": "会議の次のアクションを整理"
           },
           "reply": {
-            "description": "一つのメールのやり取りを追跡し、新しい返信の要点と次の対応を知らせます。",
-            "prompt": "次のワークフローの設定を手伝ってください：メール返信の見守り. 一つのメールスレッドと指定した送信者を追跡. 新しい返信を検出して要点をまとめる. 返信ごとに一度通知し、必要なら返信案を作成. 使用する情報、対象範囲、実行タイミング、通知先を確認してから有効にしてください。まず下書きを作成してください。 メールの返信は下書きにとどめ、私が確認して送信します。",
+            "description": "指定のやり取りを追い、返信の要点と次の対応をお知らせします。",
+            "prompt": "Gmail のスレッドを 1 件指定するので、待っている相手から新しい返信が届くたびに 1 回だけ通知してください。要点と次の対応をまとめ、必要なら返信の下書きを用意してください。送信は私が行います。対象のスレッドと通知先を私に確認してください。",
             "title": "待っている返信を見逃さない"
           },
           "weekly": {
-            "description": "GitHub、Gmail、カレンダーの動きを週次でまとめて Slack に送ります。",
-            "prompt": "次のワークフローの設定を手伝ってください：個人の週次ダイジェスト. 選んだ情報源から活動を集める. 成果、未決事項、フォローアップを整理. 指定した Slack に週次まとめを届ける. 使用する情報、対象範囲、実行タイミング、通知先を確認してから有効にしてください。まず下書きを作成してください。",
+            "description": "完了した仕事、保留中の判断、来週の優先事項を確認できます。",
+            "prompt": "私が選んだ仕事の情報源を使って、今週の成果、判断待ちの事項、フォローが必要な件、今後の予定を簡潔にまとめ、Slack 用の週報を作ってください。参照する情報源、毎週の送信曜日と時刻、送信先を私に確認してください。",
             "templateTitle": "個人の週次ダイジェスト",
-            "title": "一週間の仕事をすっきり振り返る"
+            "title": "今週の仕事を振り返る"
           }
         }
       }
@@ -3073,9 +3073,8 @@
       "addAccount": "アカウントを追加",
       "connected": "接続済み",
       "disconnectAccount": "アカウントの接続を解除",
-      "disconnectDescription": "このアカウントを Okou から切断します。このアカウントを使用しているスレッドはデフォルトの継承に戻ります。プロバイダー側のアカウントは削除されません。",
-      "disconnectDescriptionWithCount": "このアカウントを Okou から切断します。{{value}} 件のスレッドがデフォルトの継承に戻ります。プロバイダー側のアカウントは削除されません。",
-      "disconnectDescriptionWithCount_other": "",
+      "disconnectDescription": "Okou との接続を解除しても、連携先のアカウントは削除されません。このアカウントを使用中のチャットは、デフォルトのアカウントがあればそちらに切り替わります。",
+      "disconnectDescriptionWithCount_other": "Okou との接続を解除しても、連携先のアカウントは削除されません。デフォルトのアカウントがあれば、{{count}} 件のチャットでそちらに切り替わります。",
       "disconnectTitle": "{{account}} の接続を解除しますか？",
       "fallbackByMethod": {
         "api": "API キー",
@@ -3150,9 +3149,9 @@
       "githubLabel": "GitHub",
       "invalidUrl": "コネクタのコールバック URL が無効です。",
       "linkLabel": "Link",
-      "mercuryAttribution": "Powered by Mercury",
-      "mercuryDisclosure": "Mercury is a fintech company, not an FDIC-insured bank. Banking services provided through Choice Financial Group and Column N.A., Members FDIC.",
-      "mercuryDisclosureLabel": "Mercury banking disclosure",
+      "mercuryAttribution": "提供元：Mercury",
+      "mercuryDisclosure": "Mercury はフィンテック企業であり、米連邦預金保険公社（FDIC）の預金保険の対象となる銀行ではありません。銀行サービスは、いずれも FDIC 加盟行である Choice Financial Group と Column N.A. を通じて提供されます。",
+      "mercuryDisclosureLabel": "Mercury の銀行サービスに関する開示事項",
       "mercuryLabel": "Mercury",
       "nativeConnectedAs": "{{username}} として接続しました。Okou に戻ります…",
       "nativeConnectedDescription": "アカウントを接続しました。Okou に戻ります…",
@@ -4108,7 +4107,7 @@
           },
           "tl-dv-meeting-recap": {
             "description": "Notion に要約された会議の記録とアクションアイテム",
-            "title": "TL;DV 会議の要約"
+            "title": "tl;dv の会議要約"
           }
         },
         "title": "すべて"
@@ -4117,7 +4116,7 @@
         "cases": {
           "apify-web-scraper-to-sheets": {
             "description": "Apify はサイトを構造化された Google Sheets 行にスクレイピングします",
-            "title": "Web スクレイパーをスプレッドシートに適用"
+            "title": "Apify で収集したウェブデータを Google スプレッドシートに保存"
           },
           "brevo-email-nurture-sequence": {
             "description": "CRMイベントからの自動メールシーケンス",
@@ -4149,7 +4148,7 @@
           },
           "loops-email-campaign": {
             "description": "Loops 経由でトランザクションメールを作成して送信する",
-            "title": "ループメールキャンペーン"
+            "title": "Loops のメールキャンペーン"
           },
           "marketing-content-planning": {
             "description": "Slack の記事、インタビュー、競合他社の記事を公開する予定です",
@@ -4165,7 +4164,7 @@
           },
           "similarweb-traffic-comparison": {
             "description": "Notion に保存されたトラフィック ベンチマークと競合他社",
-            "title": "類似ウェブのトラフィック比較"
+            "title": "SimilarWeb でサイトのアクセス数を比較"
           },
           "social-media-content-calendar": {
             "description": "スプレッドシートのカレンダーを各ネットワークの投稿に変える",
@@ -4247,7 +4246,7 @@
           },
           "metabase-dashboard-digest": {
             "description": "ダッシュボードのスナップショットが Slack に自動的に投稿される",
-            "title": "メタベース ダッシュボードのダイジェスト"
+            "title": "Metabase ダッシュボードの要約"
           },
           "pricing-analysis": {
             "description": "競合他社の価格戦略を分析し、類似製品と比較します",
@@ -4284,7 +4283,7 @@
           },
           "streak-pipeline-report": {
             "description": "Slack の Gmail からの毎週の CRM パイプライン統計",
-            "title": "連続パイプラインレポート"
+            "title": "Streak の商談パイプラインレポート"
           },
           "win-loss-reporter": {
             "description": "Slack のパイプラインからの勝敗の傾向",
@@ -4767,7 +4766,7 @@
         "importedCopy": "Okou のワークフローとしてインポートしました。",
         "importedCount_other": "{{count}} 件インポート済み · 続きを待っています",
         "importedLabel": "インポートしたスキル",
-        "importedTitle": "スキルが Okou に入りました",
+        "importedTitle": "スキルを Okou にインポートしました",
         "loadingResults": "インポートしたスキルを読み込み中…",
         "preparing": "インポートセッションを開いています…",
         "promptCopy": "手元のスキルを読み取り、Okou に書き込みます。",
@@ -5146,56 +5145,56 @@
     }
   },
   "projects": {
-    "back": "Back",
+    "back": "戻る",
     "clearLocalFolder": "フォルダをクリア",
-    "close": "Close",
+    "close": "閉じる",
     "collapse": "折りたたむ",
-    "confirmDeleteThreads": "Permanently delete",
-    "create": "Create Project",
+    "confirmDeleteThreads": "完全に削除",
+    "create": "プロジェクトを作成",
     "createAction": "プロジェクトを作成",
-    "delete": "Delete",
-    "deleteChoiceDescription": "Delete just the Project to keep your threads, or delete it together with its threads.",
-    "deleteProjectAndThreads_other": "Delete project and {{count}} threads",
-    "deleteProjectOnly": "Delete project only",
-    "deleteThreadsDescription_other": "Permanently delete this Project and {{count}} threads, including archived threads and their histories. Running tasks will stop and linked automations will be paused. This cannot be undone.",
-    "deleteThreadsError": "Deletion stopped. Some threads may already be permanently deleted. Check the Project and remaining threads before continuing.",
-    "deleteThreadsTitle": "Delete project and threads?",
-    "deleteTitle": "Delete Project?",
-    "deletingThreads": "Deleting…",
+    "delete": "削除",
+    "deleteChoiceDescription": "プロジェクトだけを削除してチャットを残すことも、チャットごと削除することもできます。",
+    "deleteProjectAndThreads_other": "プロジェクトとチャット {{count}} 件を削除",
+    "deleteProjectOnly": "プロジェクトのみ削除",
+    "deleteThreadsDescription_other": "このプロジェクトとチャット {{count}} 件を完全に削除します。アーカイブ済みのチャットとその履歴も対象です。実行中のタスクは停止し、関連する自動化は一時停止します。この操作は元に戻せません。",
+    "deleteThreadsError": "削除が中断されました。一部のチャットはすでに完全に削除された可能性があります。続行する前にプロジェクトと残りのチャットを確認してください。",
+    "deleteThreadsTitle": "プロジェクトとチャットを削除しますか？",
+    "deleteTitle": "プロジェクトを削除しますか？",
+    "deletingThreads": "削除中…",
     "description": "関連するチャットをまとめます。",
-    "empty": "No chats here yet",
+    "empty": "まだチャットはありません",
     "expand": "展開",
-    "fromChat": "Create a Project from this chat",
+    "fromChat": "このチャットからプロジェクトを作成",
     "hidePath": "パスを隠す",
     "localFolder": "ローカルフォルダ（任意）",
-    "move": "Move to Project",
-    "moveError": "Could not move chat",
-    "moveTitle": "Move chat",
+    "move": "プロジェクトに移動",
+    "moveError": "チャットを移動できませんでした",
+    "moveTitle": "チャットを移動",
     "moveTo": "{{name}} に移動",
-    "name": "Project name",
+    "name": "プロジェクト名",
     "new": "新規プロジェクト",
     "noMatches": "プロジェクトが見つかりません",
     "noProject": "プロジェクトなし",
     "openHome": "{{name}} で新しいチャット",
-    "options": "Options for {{name}}",
-    "project": "Project",
-    "projects": "Projects",
-    "remove": "Remove from Project",
-    "rename": "Rename",
-    "renameProject": "Rename Project",
-    "save": "Save",
-    "saveError": "Could not save Project",
-    "saving": "Saving…",
-    "search": "Search projects…",
+    "options": "「{{name}}」のオプション",
+    "project": "プロジェクト",
+    "projects": "プロジェクト",
+    "remove": "プロジェクトから外す",
+    "rename": "名前を変更",
+    "renameProject": "プロジェクト名を変更",
+    "save": "保存",
+    "saveError": "プロジェクトを保存できませんでした",
+    "saving": "保存中…",
+    "search": "プロジェクトを検索…",
     "searchLocation": "プロジェクト、デバイス、フォルダを検索",
     "selectFolder": "フォルダを選択",
     "selectNamedFolder": "「{{name}}」を選択",
     "selectProject": "プロジェクトを選択",
     "showPath": "フルパスを表示",
-    "threadsChanged": "The threads in this Project have changed. Review the updated list and confirm again.",
-    "toggle": "Show or hide chats in {{name}}",
-    "unavailable": "Project unavailable",
-    "untitledThread": "Untitled thread"
+    "threadsChanged": "このプロジェクトのチャットが変更されました。最新の一覧を確認し、もう一度確定してください。",
+    "toggle": "「{{name}}」のチャットを表示または非表示にする",
+    "unavailable": "プロジェクトを利用できません",
+    "untitledThread": "無題のチャット"
   },
   "queue": {
     "perMonth": "/月",
@@ -5235,7 +5234,7 @@
     "bannerTitle": "リモートアクセスの使い方"
   },
   "remoteControlSetup": {
-    "computerUse": "Computer use",
+    "computerUse": "コンピュータ操作",
     "resourceUnavailable": "この設定は利用できないか、アクセス権がありません。"
   },
   "remoteDesktop": {
@@ -5378,7 +5377,7 @@
     "updating": "更新中…",
     "usage": {
       "browser": "ブラウザ",
-      "computer": "Computer",
+      "computer": "コンピュータ",
       "cpuLabel": "CPU",
       "cpuUsage": "CPU 使用率",
       "direct": "直接接続",
@@ -5713,7 +5712,7 @@
           "lowerUsage": "使用量が少ない",
           "smarter": "賢さ"
         },
-        "fast": "速い",
+        "fast": "高速",
         "fastImpact": {
           "providerUsage": "使用量はプロバイダーに依存",
           "subscriptionUsage": "サブスクリプション使用量 {{multiplier}} 倍"
@@ -5733,7 +5732,7 @@
         "pro": "プロ",
         "speed": "速度",
         "standard": "標準",
-        "ultrafast": "Ultrafast",
+        "ultrafast": "超高速",
         "ultrafastUsage": "Codex の利用枠をより多く消費します。"
       },
       "reset": {
@@ -5796,14 +5795,14 @@
         "colorTheme": {
           "description": "明るく淡いカラーパレットをインターフェース全体に反映します。",
           "options": {
-            "berryBlush": "Berry blush",
-            "blueHorizon": "Blue horizon",
-            "citrusSpark": "Citrus spark",
-            "cottonSky": "Cotton sky",
-            "daydream": "Daydream",
-            "deepLagoon": "Deep lagoon",
+            "berryBlush": "ベリーピンク",
+            "blueHorizon": "青い地平線",
+            "citrusSpark": "シトラススパーク",
+            "cottonSky": "わた雲の空",
+            "daydream": "白昼夢",
+            "deepLagoon": "深いラグーン",
             "default": "デフォルト",
-            "goldenHour": "Golden hour"
+            "goldenHour": "ゴールデンアワー"
           },
           "title": "カラーテーマ"
         },
@@ -6426,7 +6425,7 @@
       },
       "github": {
         "actors": "俳優",
-        "actorsPlaceholder": "オクトキャット、ディペンダボット[ボット]",
+        "actorsPlaceholder": "octocat, dependabot[bot]",
         "addWebhookAction": "オートメーションを追加する",
         "addWebhookAria": "{{title}} オートメーションを追加",
         "addWebhookDescription": "一致する GitHub Webhook イベントが到着したときに、このワークフローを実行します。",
@@ -6445,19 +6444,19 @@
         "anyReviewState": "任意のレビュー状態",
         "anyWorkflow": "あらゆるワークフロー",
         "apps": "GitHub アプリ",
-        "appsPlaceholder": "ヴェルセル、12345",
-        "authorsPlaceholder": "オクトキャット、e7h4n",
+        "appsPlaceholder": "vercel, 12345",
+        "authorsPlaceholder": "octocat, e7h4n",
         "authorsSummary": "著者 {{values}}",
         "aWorkflow": "GitHub ワークフロー",
         "baseBranches": "ベースブランチ",
         "branches": "支店",
-        "branchesPlaceholder": "メイン、リリース",
+        "branchesPlaceholder": "main, release",
         "commentPrefixes": "コメント接頭辞",
         "commentPrefixesPlaceholder": "/okou, /verify, /deploy",
         "conclusions": "結論",
         "conclusionsSummary": "結論 {{values}}",
         "creators": "クリエイター",
-        "creatorsPlaceholder": "オクトキャット、12345",
+        "creatorsPlaceholder": "octocat, 12345",
         "deploymentStates": "展開状態",
         "deploymentStatesSummary": "デプロイメント状態 {{values}}",
         "deploymentStatusDescription": "一致する展開ステータスが作成されたときに実行します。",
@@ -6466,13 +6465,13 @@
         "editWebhookFilters": "{{title}} フィルターを編集する",
         "editWorkflowFilters": "GitHub ワークフロー フィルターを編集する",
         "environments": "環境",
-        "environmentsPlaceholder": "プレビュー、制作",
+        "environmentsPlaceholder": "Preview, Production",
         "environmentsSummary": "環境 {{values}}",
         "events": "イベントのトリガー",
-        "eventsPlaceholder": "プッシュ、プルリクエスト、ワークフローディスパッチ",
+        "eventsPlaceholder": "push, pull_request, workflow_dispatch",
         "filterHelp": "任意の値に一致させるには、フィルターを空のままにしておきます。複数の値はカンマで区切ります。",
         "headBranches": "頭枝",
-        "headBranchesPlaceholder": "機能/、依存ボット/",
+        "headBranchesPlaceholder": "feature/, dependabot/",
         "installAdminRequired": "組織管理者にインストールを依頼してください。",
         "installApp": "GitHub アプリをインストールする",
         "installedRequired": "GitHub はこのワークスペースにはインストールされていません。",
@@ -6482,7 +6481,7 @@
         "issuesAndPullRequests": "問題とプルリクエスト",
         "issuesOnly": "問題のみ",
         "jobs": "求人",
-        "jobsPlaceholder": "テスト、ビルド",
+        "jobsPlaceholder": "test, build",
         "jobsSummary": "ジョブ {{values}}",
         "loadError": "GitHub 設定をロードできませんでした。",
         "nonProductionOnly": "非実稼働のみ",
@@ -6532,9 +6531,9 @@
         "pullRequestsOnly": "プルリクエストのみ",
         "pullRequestTitle": "GitHub プルリクエスト",
         "refs": "参照",
-        "refsPlaceholder": "メイン、v1.0.0",
+        "refsPlaceholder": "main, v1.0.0",
         "repositories": "リポジトリ",
-        "repositoriesPlaceholder": "okou-ai/okou、所有者/別のリポジトリ",
+        "repositoriesPlaceholder": "okou-ai/okou, owner/another-repo",
         "repositoriesSummary": "リポジトリ {{values}}",
         "repository": "リポジトリ",
         "repositoryPlaceholder": "owner/name",
@@ -6543,9 +6542,9 @@
         "reviewStates": "レビュー状態",
         "reviewTitle": "GitHub プル リクエストのレビューが送信されました",
         "runnerGroups": "ランナーグループ",
-        "runnerGroupsPlaceholder": "デフォルト、本番環境",
+        "runnerGroupsPlaceholder": "Default, production",
         "runnerLabels": "ランナーラベル",
-        "runnerLabelsPlaceholder": "セルフホスト型、Linux",
+        "runnerLabelsPlaceholder": "self-hosted, linux",
         "saveFilters": "フィルターを保存する",
         "selectNoneAny": "任意の値と一致させるには、[なし] を選択します。",
         "selectNoneConclusion": "完了した結論に一致する場合は、[なし] を選択します。",
@@ -6561,8 +6560,8 @@
         "workflowRunRule": "{{workflows}} が完了すると{{conclusions}}",
         "workflowRunTitle": "GitHub ワークフローが完了しました",
         "workflows": "GitHub ワークフロー",
-        "workflowsPlaceholder": "ターボ、.github/workflows/release.yml",
-        "workflowsShortPlaceholder": "ターボ、リリース",
+        "workflowsPlaceholder": "Turbo, .github/workflows/release.yml",
+        "workflowsShortPlaceholder": "Turbo, release",
         "workflowsSummary": "ワークフロー {{values}}"
       },
       "gmail": {
@@ -6829,7 +6828,7 @@
         "saved": "ワークフローが保存されました",
         "slug": "ナメクジ",
         "slugHelp": "小文字、数字、および - のみ。このワークフローを使用するには、チャットで {{command}} を使用します。",
-        "slugPlaceholder": "ワークフロースラッグ",
+        "slugPlaceholder": "workflow-slug",
         "slugTitle": "小文字、数字、ハイフンのみを使用してください"
       },
       "notFound": "ワークフローが見つかりません。",

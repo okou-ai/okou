@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.43.1](https://github.com/okou-ai/okou/compare/desktop-v1.43.0...desktop-v1.43.1) (2026-12-22)
+
+
+### Bug Fixes
+
+* **desktop:** open chrome links without taking focus ([#58578](https://github.com/okou-ai/okou/issues/58578)) ([de26d27](https://github.com/okou-ai/okou/commit/de26d2769ff0fcef264ff5dace315f167acc7925))
+
 ## [1.43.0](https://github.com/okou-ai/okou/compare/desktop-v1.42.0...desktop-v1.43.0) (2026-12-22)
 
 

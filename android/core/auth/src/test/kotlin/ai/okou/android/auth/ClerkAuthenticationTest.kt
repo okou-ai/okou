@@ -5,11 +5,14 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import com.clerk.api.network.model.client.Client
 import com.clerk.api.network.model.error.ClerkErrorResponse
 import com.clerk.api.network.model.error.Error
 import com.clerk.api.network.serialization.ClerkResult
 import com.clerk.api.organizations.OrganizationMembership
 import com.clerk.api.organizations.UserOrganizationInvitation
+import com.clerk.api.session.Session
+import com.clerk.api.user.User
 import java.io.IOException
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CancellationException
@@ -37,6 +40,73 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ClerkAuthenticationTest {
+    @Test
+    fun signOutTargetsTheConfirmedSessionWhenOtherAccountsAreSignedIn() = runTest {
+        val other = clerkSession("other")
+        for (status in listOf(Session.SessionStatus.ACTIVE, Session.SessionStatus.PENDING)) {
+            val current = clerkSession("current").copy(status = status)
+            val client = Client(sessions = listOf(other, current), lastActiveSessionId = current.id)
+            val expected =
+                NativeSession(
+                    "user-current",
+                    current.id,
+                    null,
+                    active = status == Session.SessionStatus.ACTIVE,
+                )
+            val remaining = client.sessions.toMutableList()
+            signOutClerkSession(expected, client) { id ->
+                    remaining.removeAll { it.id == id }
+                    ClerkResult.success(Unit)
+                }
+                .required()
+            assertEquals(listOf(other), remaining)
+        }
+    }
+
+    @Test
+    fun staleSignOutCannotRemoveTheLastRemainingAccount() = runTest {
+        val current = clerkSession("current")
+        val other = clerkSession("other")
+        val expected = NativeSession("user-current", current.id, "org", active = true)
+        val switched = Client(sessions = listOf(current, other), lastActiveSessionId = other.id)
+        val expired = current.copy(status = Session.SessionStatus.EXPIRED)
+        for (client in
+            listOf(
+                switched,
+                switched.copy(sessions = listOf(other)),
+                switched.copy(sessions = listOf(expired, other), lastActiveSessionId = expired.id),
+                null,
+            )) {
+            val failure = runCatching {
+                signOutClerkSession(expected, client) { error("Unexpected sign-out") }
+            }
+                .exceptionOrNull()
+            assertTrue(failure is ApiFailure.Unauthenticated)
+        }
+    }
+
+    private fun clerkSession(name: String) =
+        Session(
+            id = "session-$name",
+            status = Session.SessionStatus.ACTIVE,
+            expireAt = 0,
+            lastActiveAt = 0,
+            createdAt = 0,
+            updatedAt = 0,
+            user =
+                User(
+                    id = "user-$name",
+                    hasImage = false,
+                    imageUrl = "",
+                    passkeys = emptyList(),
+                    passwordEnabled = false,
+                    phoneNumbers = emptyList(),
+                    totpEnabled = false,
+                    twoFactorEnabled = false,
+                    updatedAt = 0,
+                ),
+        )
+
     @Test
     fun workspaceSlugSupportsDeterministicRandomAndDisabledModes() {
         assertEquals(

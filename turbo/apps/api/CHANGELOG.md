@@ -11,6 +11,36 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [3.104.0](https://github.com/okou-ai/okou/compare/api-v3.103.1...api-v3.104.0) (2026-12-22)
+
+
+### Features
+
+* **connectors:** support google oauth for the chrome web store ([#58542](https://github.com/okou-ai/okou/issues/58542)) ([06c109e](https://github.com/okou-ai/okou/commit/06c109e1c980bae7e3cca69a398bd06da93078e6))
+
+
+### Bug Fixes
+
+* **api:** restore gmail mcp forwarding on cloudflare workers ([#58554](https://github.com/okou-ai/okou/issues/58554)) ([25645b0](https://github.com/okou-ai/okou/commit/25645b074c7826fe601d766ff744b66c747bbe4e))
+* **api:** suppress repeated credit notices for Gmail and Calendar automations ([#58560](https://github.com/okou-ai/okou/issues/58560)) ([17606a1](https://github.com/okou-ai/okou/commit/17606a18fee1080810c1cc844212e7be1410444b))
+
+
+### Performance Improvements
+
+* **api:** reuse run ownership read for first reply metrics ([#58576](https://github.com/okou-ai/okou/issues/58576)) ([61cb4af](https://github.com/okou-ai/okou/commit/61cb4af8895e81c9c10034f43545a58fdecc6b8f))
+* fetch chat indicators in one database round trip ([#58577](https://github.com/okou-ai/okou/issues/58577)) ([52862a6](https://github.com/okou-ai/okou/commit/52862a6fd23d6102c3180aa0136d80cbda63c3c0))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.97.4
+    * @okouai/connectors bumped to 3.38.0
+    * @okouai/core bumped to 8.1022.0
+    * @okouai/db bumped to 3.50.4
+    * @okouai/pi-agent-runtime bumped to 1.59.32
+
 ## [3.103.1](https://github.com/okou-ai/okou/compare/api-v3.103.0...api-v3.103.1) (2026-12-22)
 
 

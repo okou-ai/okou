@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.196.4](https://github.com/okou-ai/okou/compare/android-v0.196.3...android-v0.196.4) (2026-12-22)
+
+
+### Refactoring
+
+* **android:** move chat resource projection into core chat ([#58553](https://github.com/okou-ai/okou/issues/58553)) ([befdecf](https://github.com/okou-ai/okou/commit/befdecf48b4698f5821ef87d334baee26b301ac5))
+* **android:** share single-text preview find and reserve full match counter ([#58559](https://github.com/okou-ai/okou/issues/58559)) ([f6ea044](https://github.com/okou-ai/okou/commit/f6ea044be5792846d4a3b3aeaccd5eba717116f7))
+
 ## [0.196.3](https://github.com/okou-ai/okou/compare/android-v0.196.2...android-v0.196.3) (2026-12-22)
 
 

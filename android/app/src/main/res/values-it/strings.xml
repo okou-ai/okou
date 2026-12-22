@@ -46,7 +46,7 @@
     <string name="updates_permission">Android richiede il permesso per installare questo aggiornamento. Consenti a Okou di installare app nelle Impostazioni, poi torna qui.</string>
     <string name="updates_open_settings">Apri Impostazioni</string>
     <string name="settings_sign_out_title">Disconnettersi?</string>
-    <string name="settings_sign_out_body">Per usare di nuovo Okou su questo dispositivo, accedi di nuovo. Le bozze restano associate a questo account.</string>
+    <string name="settings_sign_out_body">Su questo dispositivo uscirai solo dall’account attuale. Le bozze restano associate a questo account.</string>
     <string name="composer_skip_attachments_title">Saltare gli allegati non caricati?</string>
     <string name="composer_skip_attachments_edit">Torna alla modifica</string>
     <string name="composer_skip_attachments_send">Continua a inviare</string>

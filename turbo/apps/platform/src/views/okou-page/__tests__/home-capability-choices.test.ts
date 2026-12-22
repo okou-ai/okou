@@ -213,7 +213,7 @@ test("capability-home-page-010 Create shows the Presentation shelf and switches 
   await within(tray).findByRole("group", { name: "Presentation templates" });
   click(await findFastControl("tab", "Chart"));
   const chart = await screen.findByRole("tabpanel", { name: "Chart" });
-  await within(chart).findByRole("region", { name: "Visualization options" });
+  await within(chart).findByRole("region", { name: "Chart options" });
   expect(
     screen.queryByRole("group", { name: "Presentation templates" }),
   ).toBeNull();

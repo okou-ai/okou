@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { v5 as uuidv5 } from "uuid";
 import { usageEvent } from "@okouai/db/runtime/usage-event";
 import { command } from "ccstate";
 import { eq } from "drizzle-orm";
@@ -20,18 +20,25 @@ export const recordDataRouterUsage$ = command(
     signal: AbortSignal,
   ): Promise<void> => {
     const db = set(writeDb$);
-    const idempotencyKey = randomUUID();
-    await db.insert(usageEvent).values({
-      idempotencyKey,
-      orgId: target.orgId,
-      userId: target.userId,
-      runId: target.runId,
-      threadId: target.threadId,
-      kind: "data-search",
-      provider: "data-router",
-      category: "credits",
-      quantity: credits,
-    });
+    // Only legacy Runs produce an aggregate. Never replay historical charges.
+    const idempotencyKey = uuidv5(
+      `data-router-legacy:${target.runId}`,
+      "82d8b34f-74b5-4ce2-9f33-6319b4fe37ec",
+    );
+    await db
+      .insert(usageEvent)
+      .values({
+        idempotencyKey,
+        orgId: target.orgId,
+        userId: target.userId,
+        runId: target.runId,
+        threadId: target.threadId,
+        kind: "data-search",
+        provider: "data-router",
+        category: "credits",
+        quantity: credits,
+      })
+      .onConflictDoNothing({ target: usageEvent.idempotencyKey });
     signal.throwIfAborted();
     await set(
       processUsageEventKeys$,

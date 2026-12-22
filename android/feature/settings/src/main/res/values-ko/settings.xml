@@ -27,8 +27,6 @@
     <string name="settings_appearance_group">디스플레이</string>
     <string name="settings_region">지역</string>
     <string name="settings_account_security">계정 및 보안</string>
-    <string name="settings_account_email">이메일</string>
-    <string name="settings_account_web">웹에서 계정 관리</string>
     <string name="settings_model_accounts">모델 계정</string>
     <string name="settings_accounts_scope">‘%1$s’에서 사용할 구독 계정을 선택하세요.</string>
     <string name="settings_accounts_scope_empty">‘%1$s’의 모델 계정</string>

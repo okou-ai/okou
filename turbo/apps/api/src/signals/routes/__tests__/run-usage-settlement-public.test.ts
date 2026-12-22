@@ -7,7 +7,7 @@ import { usageMembersContract } from "@okouai/api-contracts/contracts/usage";
 import { usageRecordContract } from "@okouai/api-contracts/contracts/usage-record";
 import {
   runWebhookContract,
-  type webhookUsageEventContract,
+  type WebhookUsageBatch,
 } from "@okouai/api-contracts/contracts/webhooks";
 import { expect, test } from "vitest";
 import { accept, testContext } from "../../../__tests__/test-context";
@@ -85,12 +85,7 @@ function usage(scene: Scene, chatEventId = scene.run.runId) {
   );
 }
 
-function report(
-  scene: Scene,
-  events: import("zod").infer<
-    typeof webhookUsageEventContract.send.body
-  >["events"],
-) {
+function report(scene: Scene, events: WebhookUsageBatch["events"]) {
   return accept(
     setupApp({ context, routes: webhooksAgentHealthUsageRoutes })(
       runWebhookContract,

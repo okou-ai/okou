@@ -175,7 +175,9 @@ private final class DesktopSession {
 
   private func prepare(_ source: DisplaySource) throws -> Capture {
     let (width, height) = source.size(flags: flags)
-    let input = Input(bounds: source.bounds, width: width, height: height)
+    let input = Input(
+      bounds: source.bounds, width: width, height: height,
+      doubleClickInterval: NSEvent.doubleClickInterval)
     let epoch = catalog.epoch
     let continuation = events.continuation
     guard

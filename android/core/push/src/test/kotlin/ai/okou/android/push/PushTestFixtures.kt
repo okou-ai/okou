@@ -65,7 +65,7 @@ internal class FakePushAuthentication(initial: AuthenticationState = testPushAut
     override suspend fun renewSessionToken(userId: String, sessionId: String): String? =
         renewSessionTokenAction(userId, sessionId)
 
-    override suspend fun signOut() {
+    override suspend fun signOut(expected: NativeSession) {
         state.value = AuthenticationState(initialized = true)
     }
 }

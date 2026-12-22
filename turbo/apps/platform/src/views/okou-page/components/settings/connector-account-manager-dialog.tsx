@@ -536,7 +536,7 @@ function DisconnectAccountConfirmation() {
                   ($) => {
                     return $.connectors.accounts.disconnectDescriptionWithCount;
                   },
-                  { value: draft.explicitSelectionCount },
+                  { count: draft.explicitSelectionCount },
                 )}
           </DialogDescription>
         </DialogHeader>
