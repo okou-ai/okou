@@ -1087,7 +1087,9 @@ internal fun ChatListScreen(
                                             !it.fromConversation && it.id == id
                                         },
                                     onRenameFocusFinished = onRenameFocusFinished,
-                                    performAction = { action -> performRowAction(id, action) },
+                                    performAction = { action ->
+                                        performRowAction(id, action).let {}
+                                    },
                                 ) {
                                     if (provisional != null) openProvisional(provisional)
                                     else open(checkNotNull(thread))

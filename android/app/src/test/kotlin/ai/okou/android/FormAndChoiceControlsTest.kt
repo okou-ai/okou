@@ -615,6 +615,14 @@ internal class FormAndChoiceControlsTest : ComposeRuleFixture {
                             enabled = false,
                             onClick = {},
                         )
+                        SettingsChoiceRow(
+                            "Delete chat",
+                            selected = false,
+                            enabled = true,
+                            onClick = {},
+                            selectable = false,
+                            destructive = true,
+                        )
                         SettingsRow(
                             title = "Disabled row",
                             leading = { SettingsIcon(UiR.drawable.okou_ic_search) },
@@ -643,6 +651,9 @@ internal class FormAndChoiceControlsTest : ComposeRuleFixture {
             assertEquals(colors.onSecondaryContainer, textColor("Selected supporting"))
             assertEquals(disabledContent, textColor("Disabled supporting"))
             assertEquals(disabledContent, textColor("Disabled choice"))
+            assertEquals(colors.error, textColor("Delete chat"))
+            val delete = text("Delete chat").focus().assertIsFocused()
+            delete.pixels().assertHasColor(colors.onSurface, "destructive row focus outline")
             text("Disabled row").assertIsNotEnabled()
             text("Disabled switch")
                 .assertIsNotEnabled()

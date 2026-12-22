@@ -695,7 +695,7 @@ internal fun TestChatListScreen(
             management = active,
             list = state,
             dismiss = { management = null },
-            perform = { performRowAction(active.target.id, it) },
+            perform = { performRowAction(active.target.id, it).let {} },
             rename = { null },
             setStatus = { null },
             clearFailure = {},
