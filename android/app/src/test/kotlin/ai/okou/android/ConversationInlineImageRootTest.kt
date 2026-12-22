@@ -124,14 +124,14 @@ internal class ConversationInlineImageRootTest : InlineImageRootTestFixture() {
         val fixture = installInlineImage {
             "Evidence[^a]\n\n[^a]: [![](/artifacts/$readyReference)](https://example.com/report)"
         }
-        awaitOne(loadedImage(fixture.filename))
-        compose.onNodeWithText("Evidence[1]").performFirstLinkClick()
+        waitExists(loadedImage(fixture.filename), 8_000)
+        text("Evidence[1]").performFirstLinkClick()
         awaitText("Footnote 1")
 
         val preview = hasContentDescription(fixture.filename) and noImageState and !hasClickAction()
-        awaitOne(preview)
-        compose.onNode(preview).assertIsDisplayed()
-        compose.onNode(loadedImage(fixture.filename)).assertExists()
+        waitExists(preview, 8_000)
+        node(preview).assertIsDisplayed()
+        node(loadedImage(fixture.filename)).assertExists()
         assertTrue(fixture.originals.isEmpty())
     }
 
