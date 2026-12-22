@@ -184,6 +184,129 @@ async function dispatchWorkerEvent(
   await listener(event);
 }
 
+await test("desktop worker recovers a rejected key frame and lets slow legacy decodes finish", async () => {
+  const result = await build({
+    configFile: false,
+    logLevel: "silent",
+    build: {
+      write: false,
+      rolldownOptions: {
+        input: new URL(
+          "../src/lib/desktop/desktop-video-worker.ts",
+          import.meta.url,
+        ).pathname,
+        output: { format: "iife" },
+      },
+    },
+  });
+  assert.ok("output" in result);
+  const entry = result.output.find((file) => {
+    return file.type === "chunk" && file.isEntry;
+  });
+  assert.ok(entry?.type === "chunk");
+  for (const feedback of [false, true]) {
+    const messages: string[] = [];
+    const listeners = new Map<string, WorkerListener>();
+    const alarm = new EventTarget();
+    let now = 0;
+    let rejectKey = feedback;
+    const gl = new Proxy(
+      {
+        NO_ERROR: 0,
+        getError() {
+          return 0;
+        },
+      },
+      {
+        get(target, key) {
+          return (
+            Reflect.get(target, key) ??
+            (() => {
+              return true;
+            })
+          );
+        },
+      },
+    );
+    const surface = {
+      getContext: () => {
+        return gl;
+      },
+      addEventListener() {},
+    };
+    runInNewContext(entry.code, {
+      DOMException,
+      performance: {
+        now: () => {
+          return now;
+        },
+      },
+      AbortSignal: {
+        timeout: () => {
+          return alarm;
+        },
+      },
+      addEventListener: listeners.set.bind(listeners),
+      postMessage: (status: string) => {
+        return messages.push(status);
+      },
+      requestAnimationFrame: queueMicrotask,
+      EncodedVideoChunk: class {},
+      VideoDecoder: class {
+        state = "configured";
+        constructor(
+          readonly callbacks: {
+            output(frame: { timestamp: number; close(): void }): void;
+          },
+        ) {}
+        configure() {}
+        reset() {}
+        decode() {
+          if (rejectKey) {
+            rejectKey = false;
+            throw new DOMException("Missing IDR", "DataError");
+          }
+          if (!feedback) {
+            now += 850;
+            alarm.dispatchEvent(new Event("abort"));
+          }
+          this.callbacks.output({ timestamp: 1, close() {} });
+        }
+      },
+    });
+    const send = async (data: unknown) => {
+      try {
+        await dispatchWorkerEvent(
+          listeners,
+          new MessageEvent("message", { data }),
+        );
+      } catch (error) {
+        // Unhandled worker exceptions propagate to the parent unless canceled.
+        const event = Object.assign(
+          new MessageEvent("error", { cancelable: true }),
+          { error },
+        );
+        await dispatchWorkerEvent(listeners, event);
+        if (!event.defaultPrevented) {
+          throw error;
+        }
+      }
+    };
+    await send({ surface, codec: 1, feedback });
+    const key = { key: true, data: new ArrayBuffer(4) };
+    if (feedback) {
+      await send(key);
+      assert.deepEqual(messages, ["recover"]);
+      await send({ resume: true });
+    }
+    await send(key);
+    assert.deepEqual(
+      messages,
+      feedback ? ["recover", "ack", "paint"] : ["ack", "paint"],
+    );
+  }
+});
+
 await test("built PDF worker renders and reports decode failures with missing or native APIs", async () => {
   const result = await build({
     configFile: false,

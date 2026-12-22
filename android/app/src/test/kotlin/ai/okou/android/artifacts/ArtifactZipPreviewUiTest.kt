@@ -270,7 +270,7 @@ class ArtifactZipPreviewUiTest {
                     CompositionLocalProvider(LocalDestinationInteractive provides true) {
                         val page = rememberArtifactPageState()
                         val saveLauncher = rememberArtifactSaveLauncher(model, page)
-                        ArtifactPreviewSequence(
+                        ArtifactDocumentHost(
                             model = model,
                             visit = visit,
                             wide = false,
@@ -278,6 +278,7 @@ class ArtifactZipPreviewUiTest {
                             backLabel = UiR.string.okou_back,
                             page = page,
                             saveLauncher = saveLauncher,
+                            actions = rememberArtifactPreviewActions(),
                         )
                     }
                 }

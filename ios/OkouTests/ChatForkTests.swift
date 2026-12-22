@@ -36,7 +36,8 @@ final class ChatForkTests: XCTestCase {
       defer { try! sheet.cancel() }
       XCTAssertNotNil(fork.composer.voice)
       let note = try XCTUnwrap(fork.composer.editorBlocks.first(where: \.isFeedback))
-      fork.composer.editBlock(note.id, text: "Explain the risks")
+      let question = "Explain the risks in https://example.invalid/report"
+      fork.composer.editBlock(note.id, text: question)
       if retry {
         let accepted = await fork.send()
         XCTAssertFalse(accepted)
@@ -69,7 +70,7 @@ final class ChatForkTests: XCTestCase {
       XCTAssertEqual(feedback["range"], selection.part["range"])
       XCTAssertEqual(
         feedback["note"],
-        .array([.object(["type": .string("text"), "text": .string("Explain the risks")])]))
+        .array([.object(["type": .string("text"), "text": .string(question)])]))
       let success = try XCTUnwrap(workspace.threadFeedback)
       XCTAssertEqual(success.actionTitle, "Open")
       await success.action()

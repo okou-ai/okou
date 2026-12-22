@@ -186,7 +186,11 @@ struct ComputerImage: View {
   }
 
   var body: some View {
-    Image(image).resizable().scaledToFit().accessibilityHidden(true)
+    if computer.isAndroid {
+      OkouIcon("smartphone", size: OkouIconSize.mediaOverlay)
+    } else {
+      Image(image).resizable().scaledToFit().accessibilityHidden(true)
+    }
   }
 }
 
@@ -223,6 +227,7 @@ struct ComputerStatus: View {
 
 extension ChatComputer {
   var platform: String? {
+    if isAndroid { return "Android" }
     if isMac { return "macOS" }
     guard let version = host?.osVersion, !version.isEmpty else { return nil }
     return version.localizedCaseInsensitiveContains("linux") ? "Linux" : version

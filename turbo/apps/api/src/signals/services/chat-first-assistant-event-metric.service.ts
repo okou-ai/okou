@@ -2,21 +2,6 @@ import { elapsedSinceApiStartMs } from "@okouai/api-contracts/contracts/api-star
 
 import { recordSandboxOperation } from "../external/sandbox-op-log";
 
-/** The real admitted Run remains the first-assistant-event start edge. */
-export function recordThreadRunActivationMarkers(
-  run: { readonly runId: string },
-  apiStartedAt: number,
-): void {
-  recordSandboxOperation({
-    sandboxType: "runner",
-    actionType: "first_assistant_message_eligible",
-    durationMs: 0,
-    success: true,
-    runId: run.runId,
-    timestamp: new Date(apiStartedAt).toISOString(),
-  });
-}
-
 export function recordFirstAssistantEventAcknowledgementMetric(args: {
   readonly runId: string;
   readonly apiStartedAt: number;

@@ -9,6 +9,10 @@ import type {
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { mailDraftChangedEvent } from "@okouai/api-contracts/validators/realtime";
 import { accept } from "../../lib/accept.ts";
+import {
+  createWorkspaceApproval,
+  type WorkspaceApproval,
+} from "./workspace-approval.ts";
 import { apiClient$ } from "../api-client.ts";
 import { featureSwitches$ } from "../external/feature-switch.ts";
 import { setAblyLoop$ } from "../realtime.ts";
@@ -25,6 +29,7 @@ type ReviewedSendResult = Extract<
 
 export interface GmailReview {
   readonly approval: GmailApproval;
+  readonly workspaceApproval: WorkspaceApproval | undefined;
   readonly draft: MailDraft;
   readonly choose: (choice: string) => Promise<void>;
 }
@@ -90,6 +95,8 @@ function createReviewedSendEvents(
       const approval = response.value.body;
       set(pending$, {
         approval,
+        // A follow-up may address a different recipient, even for the same draft.
+        workspaceApproval: createWorkspaceApproval(approval.payload),
         draft: operation.draft,
         choose(choice) {
           return set(

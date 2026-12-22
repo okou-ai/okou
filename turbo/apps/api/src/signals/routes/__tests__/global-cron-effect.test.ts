@@ -597,6 +597,32 @@ describe("chat event snapshots", () => {
     await archive();
     const published = await accept(snapshot(), [200]);
     expect(published.body.lastEventId).toBe(rows.at(-1)?.id);
+    expect(published.body.lastSeqId).toBe(rows.at(-1)?.seqId);
+
+    const expired = await accept(
+      events(owner).rows({
+        headers,
+        params: { threadId },
+        query: { sinceSeqId: 0 },
+      }),
+      [410],
+    );
+    expect(expired.body.error.code).toBe("CHAT_EVENTS_EXPIRED");
+
+    const nextId = randomUUID();
+    await sendAuto(owner, {
+      threadId,
+      prompt: "After the snapshot",
+      clientEventId: nextId,
+      model: null,
+    });
+    await flushWaitUntilForTest();
+    const tail = await chat.listThreadEventRows(
+      owner,
+      threadId,
+      published.body,
+    );
+    expect(tail[0]).toMatchObject({ id: nextId, eventType: "input.prompt" });
 
     // A missing ID forces an archive read. UUID casing must work as it does in SQL.
     const created = await accept(
@@ -4899,6 +4925,7 @@ describe("proactive billing", () => {
 
 describe("Morning Brief dispatch", () => {
   const context = testContext();
+  const callbacks = createChatCallbacksApi(context);
   const headers = Object.freeze({ authorization: "Bearer clerk-session" });
   const { deliverOrganizationCreated, morningBrief } =
     createMorningBriefFixture(context);
@@ -4907,7 +4934,6 @@ describe("Morning Brief dispatch", () => {
     const bdd = createBddApi(context);
     const runs = createRunsApi(context);
     const chats = createChatFilesBddApi(context);
-    const callbacks = createChatCallbacksApi(context);
     bdd.acceptStorageWrites();
     callbacks.acceptChatObjectStorage();
     callbacks.disableVapid();
@@ -5224,10 +5250,23 @@ describe("Morning Brief dispatch", () => {
         context,
         routes: webhooksAgentCompleteRoutes,
       })(webhookCompleteContract);
-      const text = "Daily briefing ready";
-      for (const [run, threadId] of [
-        [visible, visibleThreadId],
-        [brief, hidden.chatThreadId],
+      callbacks.enableVapid();
+      await callbacks.registerPushSubscription(actor);
+      const visibleText = "Visible status ready";
+      const briefText = "Daily briefing ready";
+      const completionInputs: string[] = [];
+      callbacks.mockOpenRouterCompletions((request) => {
+        for (const { content } of request.messages) {
+          completionInputs.push(content);
+        }
+        // The queued prompt also requests a structured run estimate.
+        return request.response_format
+          ? JSON.stringify({ kind: "none" })
+          : "Status ready";
+      });
+      for (const [run, threadId, text] of [
+        [visible, visibleThreadId, visibleText],
+        [brief, hidden.chatThreadId, briefText],
       ] as const) {
         const { runId, sandboxToken } = run;
         const auth = { authorization: `Bearer ${sandboxToken}` };
@@ -5266,6 +5305,7 @@ describe("Morning Brief dispatch", () => {
             body: {
               runId,
               exitCode: 0,
+              lastEventSequence: 1,
               completion: {},
             },
           }),
@@ -5273,9 +5313,22 @@ describe("Morning Brief dispatch", () => {
         );
         await flushWaitUntilForTest();
       }
+      expect(completionInputs).toContainEqual(
+        expect.stringContaining(visibleText),
+      );
+      expect(completionInputs).not.toContainEqual(
+        expect.stringContaining(briefText),
+      );
+      expect(
+        context.mocks.webpush.sendNotification,
+      ).toHaveBeenCalledExactlyOnceWith(
+        expect.any(Object),
+        expect.stringContaining(`/chats/${visibleThreadId}`),
+        expect.any(Object),
+      );
       const history = await chats.listThreadEvents(actor, hidden.chatThreadId);
       expect(history.events).toContainEqual(
-        expect.objectContaining({ runId: brief.runId, content: text }),
+        expect.objectContaining({ runId: brief.runId, content: briefText }),
       );
       const topics = context.mocks.ably.publish.mock.calls.map(([topic]) => {
         return topic;

@@ -1,6 +1,7 @@
 import { nodeMemberVersions$ } from "../services/node-access-versions";
 import {
   type IrohHostTransport,
+  isAndroidHost,
   NODE_V3_PRESENCE,
   NODE_TUNNEL_V3_CAPABILITY,
 } from "@okouai/api-contracts/contracts/node-tunnel";
@@ -8,6 +9,7 @@ import {
   REMOTE_SHARE_CAPABILITY,
   REMOTE_UPDATE_CAPABILITY,
 } from "@okouai/api-contracts/contracts/remote-devices";
+import { androidUpgradeRequired } from "../../lib/android-client-compatibility";
 import { desktopUpgradeRequired } from "../../lib/desktop-compatibility";
 import {
   command,
@@ -94,6 +96,11 @@ const forbiddenHost = Object.freeze({
     },
   },
 });
+const invalidHostProfile = httpError(
+  403,
+  "INVALID_HOST_PROFILE",
+  "This host profile is not allowed for this installation or session",
+);
 const invalidIrohTransport = Object.freeze({
   status: 403 as const,
   body: {
@@ -363,6 +370,9 @@ const enroll$ = command(async ({ get, set }, signal: AbortSignal) => {
     },
     signal,
   );
+  if (result.status === "invalid_host_profile") {
+    return invalidHostProfile;
+  }
   if (result.status === "computer_limit_reached") {
     return computerLimitReached(result.limit);
   }
@@ -445,6 +455,16 @@ const register$ = command(
     if (result.status === "computer_limit_reached") {
       return computerLimitReached(result.limit);
     }
+    if (result.status === "invalid_host_profile") {
+      return invalidHostProfile;
+    }
+    if (result.status === "android_upgrade_required") {
+      set(setResHeader$, "Cache-Control", "no-store");
+      return {
+        status: 426 as const,
+        body: androidUpgradeRequired(result.minimumSupportedVersion),
+      };
+    }
     if (result.status === "upgrade_required") {
       return desktopUpgradeRequired(result.minimumSupportedVersion);
     }
@@ -486,6 +506,16 @@ const stateHandlers = generationHandlers(
       signal,
     );
     signal.throwIfAborted();
+    if (result.status === "invalid_host_profile") {
+      return invalidHostProfile;
+    }
+    if (result.status === "android_upgrade_required") {
+      set(setResHeader$, "Cache-Control", "no-store");
+      return {
+        status: 426 as const,
+        body: androidUpgradeRequired(result.minimumSupportedVersion),
+      };
+    }
     if (result.status === "upgrade_required") {
       return desktopUpgradeRequired(result.minimumSupportedVersion);
     }
@@ -655,7 +685,7 @@ function createSyncSkillsHandler(kind: "personal" | "workspace") {
         signal,
       );
       signal.throwIfAborted();
-      if (!host) {
+      if (!host || isAndroidHost(host.supportedCapabilities)) {
         return invalidConnection;
       }
       const result = await set(

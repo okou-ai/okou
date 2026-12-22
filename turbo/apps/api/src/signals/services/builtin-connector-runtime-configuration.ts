@@ -1,4 +1,3 @@
-import { performance } from "node:perf_hooks";
 import {
   connectorAuthMethodAccessMetadata,
   connectorAuthMethodGrantMetadata,
@@ -21,11 +20,6 @@ export interface BuiltinRuntimeValues {
   readonly automaticAuthType: "none" | "oauth" | null;
   readonly secretNames: readonly string[];
   readonly variableValues: Readonly<Record<string, string>>;
-}
-
-export interface BuiltinTargetTiming {
-  metadataLookupMs: number;
-  baseUrlValidationMs: number;
 }
 
 export interface BuiltinRuntimeConfiguration {
@@ -189,7 +183,6 @@ export function resolveBuiltinRuntimeConfiguration(
   method: ConnectorRuntimeMethod,
   values: BuiltinRuntimeValues,
   firewalls: ConnectorServerFirewallSelection,
-  timing?: BuiltinTargetTiming,
 ):
   | BuiltinRuntimeConfiguration
   | {
@@ -205,11 +198,7 @@ export function resolveBuiltinRuntimeConfiguration(
     return bindings;
   }
   const { runtimeBindings, vars } = bindings;
-  const startedAt = performance.now();
   const metadata = firewalls.getExecutionMetadata(connectorSlug);
-  if (timing) {
-    timing.metadataLookupMs += performance.now() - startedAt;
-  }
   if (!metadata && firewalls.has(connectorSlug)) {
     throw new Error(
       `Missing connector server firewall execution metadata: ${connectorSlug}`,
@@ -218,13 +207,9 @@ export function resolveBuiltinRuntimeConfiguration(
   if (!metadata?.baseUrlVarNames.length) {
     return { runtimeBindings, vars, metadata, baseUrlVars: undefined };
   }
-  const validationStartedAt = performance.now();
   const validation = safeSync(() => {
     return validateBuiltinBaseUrlVars(metadata, vars);
   });
-  if (timing) {
-    timing.baseUrlValidationMs += performance.now() - validationStartedAt;
-  }
   if ("error" in validation) {
     if (!(validation.error instanceof FirewallBaseUrlResolutionError)) {
       throw validation.error;

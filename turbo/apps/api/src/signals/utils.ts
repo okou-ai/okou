@@ -266,21 +266,6 @@ type Settled<T> =
   | { readonly ok: true; readonly value: T }
   | { readonly ok: false; readonly error: unknown };
 
-/** Attach a best-effort synchronous observation. The caller still owns the promise. */
-export function observeFulfillment(
-  promise: Promise<unknown>,
-  observe: () => void,
-): void {
-  void promise.then(
-    () => {
-      safeSync(observe);
-    },
-    () => {
-      // The caller handles rejection on the original promise.
-    },
-  );
-}
-
 /**
  * Settle a Promise or callback to its fully awaited value without propagating
  * AbortError. Use when cancellation is an explicitly owned outcome: observing

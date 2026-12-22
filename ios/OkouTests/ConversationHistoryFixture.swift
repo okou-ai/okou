@@ -15,7 +15,6 @@ final class ConversationHistoryFixture: Sendable {
 
   convenience init(
     count: Int = 100, issuer: AuthenticationHTTPFixture? = nil,
-    beforeRequest: (@Sendable () throws -> Void)? = nil,
     snapshot: ChatHTTPFixture.Handler? = nil,
     threadSnapshot: ChatHTTPFixture.Handler? = nil,
     beforeEventRows: (@Sendable (URLRequest) async throws -> Void)? = nil,
@@ -23,7 +22,7 @@ final class ConversationHistoryFixture: Sendable {
     additional: ChatHTTPFixture.Handler? = nil
   ) {
     self.init(
-      rows: (0..<count).map { Self.row($0 + 1) }, issuer: issuer, beforeRequest: beforeRequest,
+      rows: (0..<count).map { Self.row($0 + 1) }, issuer: issuer,
       snapshot: snapshot,
       threadSnapshot: threadSnapshot,
       beforeEventRows: beforeEventRows, eventRowsStatus: eventRowsStatus,
@@ -32,7 +31,6 @@ final class ConversationHistoryFixture: Sendable {
 
   init(
     rows initial: [String], issuer: AuthenticationHTTPFixture? = nil,
-    beforeRequest: (@Sendable () throws -> Void)? = nil,
     snapshot: ChatHTTPFixture.Handler? = nil, send: ChatHTTPFixture.Handler? = nil,
     threadSnapshot: ChatHTTPFixture.Handler? = nil,
     beforeEventRows: (@Sendable (URLRequest) async throws -> Void)? = nil,
@@ -65,7 +63,6 @@ final class ConversationHistoryFixture: Sendable {
           ? try requireChatEventRowsRequest(request, threadID: Self.threadID) { sequence in
             try rows.values.withLock { try Self.rowID(at: sequence, in: $0) }
           } : nil
-        try beforeRequest?()
         if requestPath == path + "/usage" {
           _ = try runUsageRequestIDs(request, threadID: Self.threadID)
           return ChatHTTPResponse(body: #"{"runs":[]}"#)
@@ -130,8 +127,6 @@ final class ConversationHistoryFixture: Sendable {
         {"id":"60000000-0000-4000-8000-000000000090","seqId":1,"kind":"created","chatThreadId":"\(Self.threadID)","title":"History","createdAt":"2026-10-20T00:00:00Z"}
         """
       return ChatHTTPResponse(body: "{\"events\":[\(since == 0 ? event : "")],\"hasMore\":false}")
-    case "/api/ios-notifications/prefetch":
-      return ChatHTTPResponse(body: #"{"success":true}"#)
     case path + "/activity-summary":
       let body = try JSONDecoder().decode([String: String].self, from: chatRequestBody(request))
       let data = try JSONSerialization.data(withJSONObject: [
@@ -157,7 +152,6 @@ final class ConversationHistoryFixture: Sendable {
       "/api/indicators": "GET",
       "/api/chat-threads/snapshot": "GET",
       "/api/chat-threads/events": "GET",
-      "/api/ios-notifications/prefetch": "POST",
       path + "/activity-summary": "POST",
       path + "/followup": "POST",
       "/api/connector-catalog/slack": "GET",

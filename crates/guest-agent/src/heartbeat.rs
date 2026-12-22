@@ -4,7 +4,10 @@
 //! resolves with an error, which the caller races against CLI execution
 //! via `tokio::select!`.
 
+mod subscription_usage;
+
 use crate::constants;
+use crate::env::Framework;
 use crate::error::AgentError;
 use crate::http::{HttpAttemptFinished, HttpAttemptObserver, HttpAttemptStarted, HttpClient};
 use crate::timing::scheduled_tick_lag_ms;
@@ -18,12 +21,26 @@ use std::sync::Mutex;
 use std::time::Duration;
 use tokio::time::{Instant, MissedTickBehavior};
 use tokio_util::sync::CancellationToken;
+use tokio_util::task::AbortOnDropHandle;
 
 /// Static per-run options controlling main and integration typing heartbeats.
 #[derive(Clone, Debug, Default)]
 pub struct HeartbeatOptions {
-    /// Static external-channel typing heartbeat schedule derived at run startup.
-    pub integration_heartbeat: Option<IntegrationHeartbeatConfig>,
+    integration_heartbeat: Option<IntegrationHeartbeatConfig>,
+    framework: Option<Framework>,
+}
+
+impl HeartbeatOptions {
+    /// Derive the control heartbeat policy from the CLI launched for this Run.
+    pub fn new(
+        framework: Framework,
+        integration_heartbeat: Option<IntegrationHeartbeatConfig>,
+    ) -> Self {
+        Self {
+            integration_heartbeat,
+            framework: Some(framework),
+        }
+    }
 }
 
 const LOG_TAG: &str = "sandbox:guest-agent";
@@ -147,7 +164,7 @@ pub async fn heartbeat_loop_for_run_with_interval(
 }
 
 /// Like [`heartbeat_loop_for_run_with_interval`] with explicit per-run
-/// integration typing heartbeat options.
+/// control and integration typing heartbeat options.
 pub async fn heartbeat_loop_for_run_with_options(
     run_id: String,
     http: HttpClient,
@@ -176,8 +193,14 @@ pub async fn heartbeat_loop_for_run_with_options(
             Some((url, Duration::from_secs(cfg.interval_seconds)))
         });
 
-    let payload = json!({ "runId": run_id });
-    let control = control_heartbeat_loop(&http, heartbeat_url, &payload, interval);
+    let control = control_heartbeat_loop(
+        &http,
+        heartbeat_url,
+        &run_id,
+        interval,
+        options.framework,
+        subscription_usage::fetch,
+    );
 
     tokio::select! {
         biased;
@@ -186,6 +209,7 @@ pub async fn heartbeat_loop_for_run_with_options(
             let Some((url, period)) = integration_typing else {
                 return control.await;
             };
+            let payload = json!({ "runId": run_id });
             // Drive both HTTP cycles concurrently. A terminal control result
             // drops any in-flight typing request, while active=false only stops typing.
             tokio::pin!(control);
@@ -214,11 +238,13 @@ async fn integration_typing_loop(http: &HttpClient, url: &str, payload: &Value, 
     }
 }
 
-async fn control_heartbeat_loop(
+async fn control_heartbeat_loop<F: Future<Output = ()> + Send + 'static>(
     http: &HttpClient,
     heartbeat_url: &str,
-    payload: &Value,
+    run_id: &str,
     interval: Duration,
+    framework: Option<Framework>,
+    fetch_usage: impl Fn(Framework) -> F,
 ) -> Result<(), HeartbeatFailure> {
     let mut interval = tokio::time::interval(interval);
     // Drop timer debt after slow HTTP cycles and restore a full-period cadence.
@@ -226,22 +252,52 @@ async fn control_heartbeat_loop(
     let mut is_first = true;
     let mut consecutive_failures: u32 = 0;
     let mut failed_cycles = Vec::new();
+    // A probe belongs to this loop. Dropping the loop on shutdown, a terminal
+    // heartbeat failure or CLI completion cancels any outstanding I/O.
+    let mut usage: Option<(Instant, AbortOnDropHandle<()>)> = None;
 
     loop {
         let scheduled_at = interval.tick().await;
         let scheduled_lag_ms = scheduled_tick_lag_ms(scheduled_at);
+        // AGY asks for quota at session startup. Give passive reporting one
+        // heartbeat before asking for a slot. Pi has no personal subscription.
+        let check = framework.filter(|&framework| {
+            framework != Framework::Pi
+                && (!is_first || framework != Framework::Antigravity)
+                && usage
+                    .as_ref()
+                    .is_none_or(|(next, task)| scheduled_at >= *next && task.is_finished())
+        });
+        let payload = if check.is_some() {
+            json!({ "runId": run_id, "checkSubscriptionUsage": true })
+        } else {
+            json!({ "runId": run_id })
+        };
         let collector = HeartbeatAttemptCollector::default();
         let heartbeat_result = http
             .post_json_observed(
                 heartbeat_url,
-                payload,
+                &payload,
                 constants::HTTP_MAX_ATTEMPTS,
                 &collector,
             )
             .await;
         let attempts = collector.into_attempts();
         match heartbeat_result {
-            Ok(_) => {
+            Ok(response) => {
+                if let Some(framework) = check
+                    && response
+                        .as_ref()
+                        .and_then(|body| body.get("fetchSubscriptionUsage"))
+                        == Some(&Value::Bool(true))
+                {
+                    // A grant reserves the account even if the read fails.
+                    // Avoid another account query until that window expires.
+                    usage = Some((
+                        scheduled_at + subscription_usage::REFRESH_INTERVAL,
+                        AbortOnDropHandle::new(tokio::spawn(fetch_usage(framework))),
+                    ));
+                }
                 if is_first {
                     log_info!(LOG_TAG, "Heartbeat sent (initial)");
                 } else if consecutive_failures > 0 {

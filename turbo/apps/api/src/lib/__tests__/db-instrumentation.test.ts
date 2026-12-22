@@ -1,13 +1,8 @@
 import { trace } from "@opentelemetry/api";
 import { describe, expect, it } from "vitest";
 import { createDeferredPromise } from "../../signals/utils";
-import {
-  instrumentPgPool,
-  withPgPoolAcquisitionCapture,
-  withPgQueryExecutionCapture,
-  type PgPoolAcquisitionCapture,
-  type PgQueryExecutionCapture,
-} from "../db-instrumentation";
+import { instrumentPgPool } from "../db-instrumentation";
+import { withRequestRuntime } from "../request-runtime";
 
 type PoolTarget = Parameters<typeof instrumentPgPool>[0];
 type PoolConnectCallback = (
@@ -141,28 +136,36 @@ describe("db-instrumentation", () => {
 
     for (const testCase of cases) {
       const { pool } = createFakePool({ ...testCase.state });
-      const acquisitionCapture: PgPoolAcquisitionCapture = { acquisitions: [] };
-      const executionCapture: PgQueryExecutionCapture = { executions: [] };
-
-      await withPgPoolAcquisitionCapture(acquisitionCapture, () => {
-        return withPgQueryExecutionCapture(executionCapture, async () => {
+      const attributes: Record<string, string | number> = {};
+      await withRequestRuntime(
+        {
+          signal: new AbortController().signal,
+          storage: {},
+          database() {
+            throw new Error("Unexpected database access");
+          },
+          observeHttp() {},
+          waitUntil() {},
+          traceQuery(_name, execute) {
+            return execute({
+              setAttributes(values) {
+                Object.assign(attributes, values);
+              },
+            });
+          },
+        },
+        async () => {
           await pool.query("SELECT 1");
-        });
-      });
-
-      expect(acquisitionCapture.acquisitions).toHaveLength(1);
-      expect(acquisitionCapture.acquisitions[0]?.path).toBe(testCase.expected);
-      expect(
-        acquisitionCapture.acquisitions[0]?.durationMs,
-      ).toBeGreaterThanOrEqual(0);
-      expect(executionCapture.executions).toHaveLength(1);
-      expect(executionCapture.executions[0]?.durationMs).toBeGreaterThanOrEqual(
-        0,
+        },
       );
+      expect(attributes["vm0.db.pool.acquire.path"]).toBe(testCase.expected);
+      expect(
+        attributes["vm0.db.pool.acquire.duration_ms"],
+      ).toBeGreaterThanOrEqual(0);
     }
   });
 
-  it("records a failed pool checkout", async () => {
+  it("propagates a failed pool checkout", async () => {
     const failed = createFakePool({
       idleCount: 0,
       waitingCount: 0,
@@ -170,19 +173,12 @@ describe("db-instrumentation", () => {
       max: 10,
       connectError: new Error("connection refused"),
     });
-    const failedCapture: PgPoolAcquisitionCapture = {
-      acquisitions: [],
-    };
-
-    await expect(
-      withPgPoolAcquisitionCapture(failedCapture, async () => {
-        await failed.pool.query("SELECT 1");
-      }),
-    ).rejects.toThrow("connection refused");
-    expect(failedCapture.acquisitions).toHaveLength(1);
+    await expect(failed.pool.query("SELECT 1")).rejects.toThrow(
+      "connection refused",
+    );
   });
 
-  it("records a failed promise checkout", async () => {
+  it("propagates a failed promise checkout", async () => {
     const failedConnect = createFakePool({
       idleCount: 0,
       waitingCount: 0,
@@ -190,14 +186,8 @@ describe("db-instrumentation", () => {
       max: 10,
       connectError: new Error("promise connect refused"),
     });
-    const failedConnectCapture: PgPoolAcquisitionCapture = {
-      acquisitions: [],
-    };
-    await expect(
-      withPgPoolAcquisitionCapture(failedConnectCapture, async () => {
-        await failedConnect.pool.connect();
-      }),
-    ).rejects.toThrow("promise connect refused");
-    expect(failedConnectCapture.acquisitions).toHaveLength(1);
+    await expect(failedConnect.pool.connect()).rejects.toThrow(
+      "promise connect refused",
+    );
   });
 });

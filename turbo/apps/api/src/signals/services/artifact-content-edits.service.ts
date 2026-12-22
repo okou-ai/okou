@@ -452,9 +452,7 @@ export const commitArtifactContentEdit$ = command(
     ) {
       return unavailable();
     }
-    const head = await get(
-      s3ObjectHead(staged.bucket, staged.key, undefined, signal),
-    );
+    const head = await get(s3ObjectHead(staged.bucket, staged.key, signal));
     signal.throwIfAborted();
     if (
       head.kind === "missing" ||

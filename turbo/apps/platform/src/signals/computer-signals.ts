@@ -1,7 +1,7 @@
 import type { ComputerUseHost } from "@okouai/api-contracts/contracts/computer-use";
 import type { RemoteDeviceDirectoryItem } from "@okouai/api-contracts/contracts/remote-devices";
 import { computed, type Computed } from "ccstate";
-import { remoteDeviceDirectory$ } from "./remote-device-directory.ts";
+import { remoteDeviceInventory$ } from "./remote-device-directory.ts";
 import { createRemoteHostDetail } from "./remote-devices.ts";
 
 export type ComputerSharing = "shared" | "sharedWithMe";
@@ -35,7 +35,7 @@ export function computerSharing(
 
 const connections$ = computed(async (get) => {
   const entries = new Map<string, RemoteDeviceDirectoryItem>();
-  for (const device of await get(remoteDeviceDirectory$)) {
+  for (const device of await get(remoteDeviceInventory$)) {
     for (const connection of device.connections) {
       entries.set(connection.id, device);
     }

@@ -8,7 +8,6 @@ import { authRoute } from "../auth/auth-route";
 import { bodyResultOf } from "../context/request";
 import { db$, writeDb$ } from "../external/db";
 import { unreadIosNotificationThreadCondition } from "../services/ios-notification-query";
-import { recordIosNotificationFact } from "../services/ios-notification-telemetry";
 import { reconcileDeliveredNotifications$ } from "../services/native-notification-reconciliation";
 import { nowDateSql } from "../../lib/time";
 import { activeAppSessionOrForbidden } from "./ios-push-registrations";
@@ -115,13 +114,7 @@ const reportPrefetch$ = computed(async (get) => {
   if (!body.ok) {
     return body.response;
   }
-  const auth = get(authContext$);
-  // This is a client observation, not a server attestation of successful delivery.
-  recordIosNotificationFact({
-    event: "prefetch_observed",
-    userId: auth.userId,
-    ...body.data,
-  });
+  // Older iOS clients retain and resend prefetch reports until acknowledged.
   return { status: 200 as const, body: { success: true as const } };
 });
 

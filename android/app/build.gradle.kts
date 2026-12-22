@@ -35,6 +35,7 @@ sentry {
 }
 
 val appVersion = rootProject.file("version.txt").readText().trim()
+val androidNdkVersion = rootProject.file("ndk-version.txt").readText().trim()
 val captureScenarioDir = providers.gradleProperty("okou.captureScenarioDir").orNull
 val captureScenarioAnimationsEnabled =
     providers.gradleProperty("okou.captureScenarioAnimationsEnabled").orNull == "true"
@@ -75,6 +76,10 @@ require(appVersion.length <= 64 && Regex("[0-9]+\\.[0-9]+\\.[0-9]+").matches(app
     "Android version.txt must contain a stable x.y.z version"
 }
 
+require(Regex("[0-9]+\\.[0-9]+\\.[0-9]+").matches(androidNdkVersion)) {
+    "Android ndk-version.txt must contain a pinned major.minor.build NDK version"
+}
+
 val appVersionCode =
     providers
         .exec {
@@ -105,7 +110,7 @@ val releaseAbis = listOf("arm64-v8a", "armeabi-v7a")
 
 android {
     namespace = "ai.okou.android"
-    ndkVersion = "29.0.14206865"
+    ndkVersion = androidNdkVersion
     defaultConfig {
         applicationId = "ai.okou.android"
         targetSdk = 37
@@ -612,6 +617,7 @@ dependencies {
     implementation(platform(libs.compose.bom))
     implementation(libs.compose.material3)
     implementation(libs.compose.foundation)
+    implementation(libs.media3.ui.compose)
     implementation(libs.vectordrawable.seekable)
     implementation(libs.activity.compose)
     implementation(libs.lifecycle.viewmodel.compose)

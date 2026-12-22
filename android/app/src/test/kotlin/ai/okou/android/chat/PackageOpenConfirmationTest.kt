@@ -25,6 +25,7 @@ import ai.okou.android.artifacts.PdfViewerPage
 import ai.okou.android.artifacts.ViewerMediaSource
 import ai.okou.android.artifacts.attachRobolectricDisplay
 import ai.okou.android.artifacts.attachmentPreviewId
+import ai.okou.android.artifacts.rememberArtifactPreviewActions
 import ai.okou.android.auth.WorkspaceFeatureSwitches
 import ai.okou.android.core.media.R as MediaR
 import ai.okou.android.core.ui.R as UiR
@@ -983,7 +984,13 @@ internal class PackageOpenConfirmationTest {
                     .toTypedArray()
             CompositionLocalProvider(*providers) {
                 OkouTheme {
-                    ChatArtifactSequence(model = model, visit = visit, wide = false, onBack = {})
+                    ChatArtifactSequence(
+                        model = model,
+                        visit = visit,
+                        wide = false,
+                        onBack = {},
+                        actions = rememberArtifactPreviewActions(),
+                    )
                 }
             }
         }

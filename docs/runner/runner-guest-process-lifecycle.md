@@ -231,6 +231,31 @@ When a failed control heartbeat wins termination, Guest reports
 Runner fallback. Attempt details stay in the diagnostic. A recovered probe or
 a heartbeat failure that loses to a terminal CLI result leaves that result intact.
 
+The control heartbeat can also request a subscription usage read for the
+personal account bound to the Run. The API grants at most one automatic
+attempt per account every five minutes across Runs and settings reads. A
+manual refresh can bypass the interval. Claude Code and Codex send
+`checkSubscriptionUsage: true` from the first heartbeat. Antigravity checks
+quota at session startup, so the Guest waits until the second heartbeat to
+request a check. Pi never requests one.
+
+The API checks the account binding returned by the heartbeat update and
+grants a read with `fetchSubscriptionUsage: true`. The Guest selects the
+request using its launch framework. After a grant, the Guest omits the check
+for five minutes even if the read fails. Heartbeats without a check skip the
+account table. The API still enforces the shared interval across Runs.
+
+The heartbeat loop owns a single background task for these reads. It sends
+fixed HTTPS requests with placeholders through the host proxy, which injects
+credentials and reports responses through the subscription usage webhook.
+For a 429 with a Retry-After header, the proxy forwards the bounded header
+without the error body. The API applies the same account backoff as for
+direct reads. Host reports can update quota during a cooldown, but cannot
+shorten it. A successful manual refresh can clear it.
+The whole read has an eight-second deadline, including both Antigravity
+requests. All reads run in process. Failures leave the control heartbeat
+result unchanged. Dropping the loop cancels the task.
+
 The task protocol is a separate bounded version-one endpoint derived from the
 existing canonical tool endpoint. Each task request/reply frame uses one overall
 read deadline; partial input cannot renew the budget or hold the task broker

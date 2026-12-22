@@ -1,5 +1,21 @@
 # Changelog
 
+## [1.40.0](https://github.com/okou-ai/okou/compare/desktop-v1.39.1...desktop-v1.40.0) (2026-12-22)
+
+
+### Features
+
+* **desktop:** add scoped chrome actions and file transfers ([#58434](https://github.com/okou-ai/okou/issues/58434)) ([83126ff](https://github.com/okou-ai/okou/commit/83126ff52616ae1a35e4669333304a2c9176ce91))
+
+
+### Refactoring
+
+* **node:** switch hosts and thread pipes to the shared v3 protocol ([#58455](https://github.com/okou-ai/okou/issues/58455)) ([09d1e28](https://github.com/okou-ai/okou/commit/09d1e28a7c60460659813a0cbd210a29de40ec13))
+
+### Release Dependencies
+
+* Release of `crates/okou-node`
+
 ## [1.39.1](https://github.com/okou-ai/okou/compare/desktop-v1.39.0...desktop-v1.39.1) (2026-12-22)
 
 

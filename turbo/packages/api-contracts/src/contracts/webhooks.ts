@@ -555,10 +555,12 @@ export const webhookHeartbeatContract = c.router({
     headers: authHeadersSchema,
     body: object({
       runId: string().min(1, "runId is required"),
+      checkSubscriptionUsage: boolean().optional(),
     }),
     responses: {
       200: object({
         ok: boolean(),
+        fetchSubscriptionUsage: boolean().optional(),
       }),
       400: apiErrorSchema,
       401: apiErrorSchema,
@@ -822,7 +824,9 @@ export const webhookSubscriptionUsageContract = c.router({
   publish: {
     method: "POST",
     path: "/api/webhooks/subscription-usage",
-    headers: authHeadersSchema,
+    headers: authHeadersSchema.extend({
+      "x-upstream-retry-after": string().max(128).optional(),
+    }),
     body: webhookSubscriptionUsageBodySchema,
     responses: {
       200: webhookSubscriptionUsageResponseSchema,

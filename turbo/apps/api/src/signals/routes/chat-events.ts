@@ -24,10 +24,8 @@ import { bodyResultOf } from "../context/request";
 import { waitUntil } from "../context/wait-until";
 import { settleIncludingAbort } from "../utils";
 import type { RouteEntry } from "../route-entry";
-import { measureChatEnqueue } from "../services/chat-enqueue-timing.service";
 import {
   handleSendChatEvent$,
-  chatEnqueueTiming$,
   startNormalSendBootstrap$,
 } from "../services/chat-events.command";
 import {
@@ -58,24 +56,17 @@ const prepareSuggestionSend$ = command(
   ) => {
     const auth = get(organizationAuthContext$);
     const document = data.userMessage;
-    const timing = get(chatEnqueueTiming$);
     const { threadId, clientEventId: eventId } = data;
     if (!threadId || !eventId || hasEmptySuggestionNote(document)) {
       return badRequestMessage(
         "Add your question or direction before sending this suggestion.",
       );
     }
-    const result = await measureChatEnqueue(
-      timing,
-      "suggestion_validation",
-      () => {
-        return set(
-          validateSuggestionFollowup$,
-          auth,
-          { threadId, eventId, document },
-          signal,
-        );
-      },
+    const result = await set(
+      validateSuggestionFollowup$,
+      auth,
+      { threadId, eventId, document },
+      signal,
     );
     signal.throwIfAborted();
     return result && "status" in result
@@ -122,18 +113,16 @@ export const sendValidatedChatEvent$ = command(
     if (!hasSendScopes(auth, data)) {
       return resourceUnavailable("Insufficient scope");
     }
-    const timing = get(chatEnqueueTiming$);
-    const referenceRead = measureChatEnqueue(timing, "references", () => {
+    const referenceRead = (() => {
       const project = referencedProject(input);
       return get(captureProjectReferences(auth, data.userMessage, project));
-    });
+    })();
     const bootstrap = set(
       startNormalSendBootstrap$,
       {
         body: data,
         auth,
         requireVisibleThread,
-        enqueueTiming: timing,
       },
       signal,
     );
@@ -241,7 +230,6 @@ const sendProjectFirstInput$ = command(
     ) {
       return conflict("First input identity is invalid or expired");
     }
-    const timing = get(chatEnqueueTiming$);
     const accepted = await set(
       readProjectFirstInputReceipt$,
       auth,
@@ -249,7 +237,6 @@ const sendProjectFirstInput$ = command(
       signal,
     );
     if (accepted) {
-      timing?.setOutcome("replayed");
       return accepted;
     }
     const result = await set(
@@ -262,35 +249,17 @@ const sendProjectFirstInput$ = command(
     }
     // A competing request can publish the exact submission after the first read.
     const raced = await set(readProjectFirstInputReceipt$, auth, data, signal);
-    if (raced) {
-      timing?.setOutcome("replayed");
-    }
     return raced ?? result;
   },
 );
 
 const sendChatEventInner$ = command(
   async ({ get, set }, signal: AbortSignal) => {
-    const timing = get(chatEnqueueTiming$);
-    timing?.recordAuth(true);
-    const body = await measureChatEnqueue(timing, "body", () => {
-      return get(sendEventBody$);
-    });
+    const body = await get(sendEventBody$);
     signal.throwIfAborted();
     if (!body.ok) {
       return body.response;
     }
-    timing?.setKind(
-      typeof body.data.prompt === "string"
-        ? "normal"
-        : "interruptsRunId" in body.data
-          ? "interrupt"
-          : "recall",
-    );
-    timing?.setSendContext(
-      get(organizationAuthContext$).tokenType,
-      body.data.threadId !== undefined,
-    );
     if ("destination" in body.data) {
       return await set(sendProjectFirstInput$, body.data, signal);
     }
@@ -308,23 +277,9 @@ const authenticatedSendChatEvent$ = authRoute(
   sendChatEventInner$,
 );
 
-const observedSendChatEvent$ = command(
-  async ({ get, set }, signal: AbortSignal) => {
-    const timing = get(chatEnqueueTiming$);
-    if (!timing) {
-      throw new Error(
-        "Chat enqueue observer requires the canonical send route",
-      );
-    }
-    return await timing.observeResponse(async () => {
-      return await set(authenticatedSendChatEvent$, signal);
-    }, signal);
-  },
-);
-
 export const chatEventsRoutes: readonly RouteEntry[] = [
   {
     route: chatEventsContract.send,
-    handler: observedSendChatEvent$,
+    handler: authenticatedSendChatEvent$,
   },
 ];

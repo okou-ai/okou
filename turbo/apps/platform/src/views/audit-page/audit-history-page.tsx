@@ -36,7 +36,7 @@ import {
 import { openSettingsBillingPlansDialog$ } from "../../signals/okou-page/settings/settings-dialog.ts";
 import { org$ } from "../../signals/org.ts";
 import { pageSignal$ } from "../../signals/page-signal.ts";
-import { remoteDeviceDirectory$ } from "../../signals/remote-devices.ts";
+import { remoteDeviceInventory$ } from "../../signals/remote-devices.ts";
 import {
   emptySearchImg,
   noConnectorImg,
@@ -309,7 +309,7 @@ export function AuditHistorySection() {
   const permissions = permissionsEnabled && showPermissions;
   const filters = useGet(auditFilters$);
   const observedResources = useGet(auditObservedResources$);
-  const devicesLoadable = useLastLoadable(remoteDeviceDirectory$);
+  const devicesLoadable = useLastLoadable(remoteDeviceInventory$);
   const browserFormatters = useGet(browserAuditFormatters$);
   const displayFormatters = useLastResolved(displayAuditFormatters$);
   const formatters = displayFormatters ?? browserFormatters;

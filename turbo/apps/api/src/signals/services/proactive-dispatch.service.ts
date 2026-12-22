@@ -33,8 +33,7 @@ import {
 import { alias } from "drizzle-orm/pg-core";
 import { parseRawRows } from "../../lib/db-raw-rows";
 import { object, string, uuid, enum as zEnum } from "zod";
-import { recordApiOperationTimings } from "../external/sandbox-op-log";
-import { nowDate, monotonicNow } from "../../lib/time";
+import { nowDate } from "../../lib/time";
 import { writeDb$ } from "../external/db";
 import { canonicalChatEventAppendCtes } from "./chat-event-append.service";
 
@@ -189,7 +188,6 @@ const proactiveThread$ = command(
 const dispatchSlot$ = command(
   async ({ set }, candidate: DueSchedule, at: Date, signal: AbortSignal) => {
     const row = candidate.schedule;
-    const started = monotonicNow();
     const anchor = row.nextRunAt;
     if (!anchor || row.task === "reflection") {
       return "contended";
@@ -273,21 +271,6 @@ const dispatchSlot$ = command(
     if (!result.length) {
       return "contended";
     }
-    recordApiOperationTimings([
-      {
-        actionType: "proactive_occurrence_queued",
-        success: true,
-        durationMs: monotonicNow() - started,
-        dimensions: {
-          orgId: row.orgId,
-          userId: row.userId,
-          task: row.task,
-          scheduledAt: anchor.toISOString(),
-          occurrenceId: id,
-          chatThreadId,
-        },
-      },
-    ]);
     return "enqueued";
   },
 );
@@ -498,7 +481,6 @@ const recoverProactiveSchedules$ = command(
 
 export const dispatchProactiveSchedules$ = command(
   async ({ set }, signal: AbortSignal) => {
-    const started = monotonicNow();
     const at = nowDate();
     await set(revokeStaleProactiveInputs$, undefined, signal);
     signal.throwIfAborted();
@@ -550,14 +532,6 @@ export const dispatchProactiveSchedules$ = command(
       signal.throwIfAborted();
       counts[await set(dispatchSlot$, row, at, signal)]++;
     }
-    recordApiOperationTimings([
-      {
-        actionType: "proactive_schedule_dispatch",
-        success: true,
-        durationMs: monotonicNow() - started,
-        dimensions: { at: at.toISOString(), ...counts },
-      },
-    ]);
     return {
       phase: "standalone" as const,
       minute: at.toISOString(),
