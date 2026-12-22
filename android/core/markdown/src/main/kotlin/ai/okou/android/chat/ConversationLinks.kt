@@ -72,9 +72,6 @@ sealed interface ConversationLink {
 
 data class MessageLinkAnchor(val id: String, val isRun: Boolean)
 
-private val chatLinkPath =
-    Regex("/chats/([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})/?")
-
 fun conversationLink(value: String): ConversationLink? =
     conversationLink(
         value,
@@ -102,7 +99,8 @@ fun conversationLink(
     val url = parsed.url
     val trusted = relative || TrustedPlatformUrls.isTrustedPlatformOrigin(url, webOrigin, apiOrigin)
     if (trusted && isRetiredRemoteAuthorizationUrl(url)) return null
-    val threadId = chatLinkPath.matchEntire(parsed.rawPath)?.groupValues?.get(1)
+    val threadId =
+        chatThreadPath.matchEntire(parsed.rawPath)?.groupValues?.get(1)?.takeIf(::isChatId)
     if (
         trusted &&
             threadId != null &&

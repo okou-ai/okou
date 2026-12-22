@@ -515,7 +515,7 @@ fun ComputerDetailHost(
                     if (deleteVisible) {
                         OkouConfirmationDialog(
                             title = stringResource(R.string.computers_delete_title),
-                            confirm = stringResource(R.string.computers_delete_confirm),
+                            confirm = stringResource(UiR.string.okou_action_delete),
                             onDismiss = {
                                 if (!deletePending) {
                                     deleteDialogOpen = false
@@ -542,7 +542,7 @@ fun ComputerDetailHost(
                             confirmEnabled = actionsEnabled,
                             dismissEnabled = !deletePending,
                             destructive = true,
-                            pendingConfirmLabel = stringResource(R.string.computers_deleting),
+                            pendingConfirmLabel = stringResource(UiR.string.okou_action_deleting),
                             confirmPending = deletePending,
                             actionStatus =
                                 deleteError?.let { kind ->
@@ -757,7 +757,7 @@ private fun ComputerAgentAccessSection(
             ) {
                 R.string.computers_policy_stop_and_ask
             } else {
-                R.string.computers_policy_ask
+                UiR.string.okou_access_ask_each_time
             },
         )
     val blockLabel = stringResource(R.string.computers_policy_block)
@@ -1135,7 +1135,7 @@ private fun ComputerSharingSheet(
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 OkouFieldRadio(
-                    label = stringResource(R.string.computers_sharing_only_me),
+                    label = stringResource(UiR.string.okou_access_only_me),
                     selected = mode == SharingAudienceMode.Private,
                     enabled = actionsEnabled && !saving,
                 ) {
@@ -1280,7 +1280,7 @@ private fun ComputerRenameSheet(
             }
     }
     val form = draft.form(confirmedName, actionsEnabled && !saving, RemoteDeviceNameMaxLength)
-    val requiredMessage = stringResource(R.string.computers_rename_required)
+    val requiredMessage = stringResource(UiR.string.okou_name_required)
     val tooLongMessage = stringResource(R.string.computers_rename_too_long)
     val saveFailedMessage = stringResource(UiR.string.chat_rename_save_failed)
     val errorMessage =
@@ -1413,7 +1413,7 @@ private fun ComputerDetailSkeleton(modifier: Modifier = Modifier) {
 @Composable
 private fun sharingSummary(audience: RemoteDeviceSharingAudience): String =
     when (audience) {
-        RemoteDeviceSharingAudience.Private -> stringResource(R.string.computers_sharing_only_me)
+        RemoteDeviceSharingAudience.Private -> stringResource(UiR.string.okou_access_only_me)
         RemoteDeviceSharingAudience.Organization ->
             stringResource(R.string.computers_sharing_organization)
         is RemoteDeviceSharingAudience.Members ->

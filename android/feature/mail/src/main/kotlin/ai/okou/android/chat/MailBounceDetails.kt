@@ -92,7 +92,7 @@ private fun BounceLine(label: String, reason: MailDraftBounceReason?) {
         if (reason == null) label
         else
             stringResource(
-                UiR.string.artifact_metadata,
+                UiR.string.okou_metadata,
                 label,
                 stringResource(reason.label()),
             ),

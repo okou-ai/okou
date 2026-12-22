@@ -23,7 +23,7 @@ private fun remaining(available: Double?, used: Double?): Double? =
     (available ?: used?.let { 100 - it })?.takeIf { it.isFinite() }?.coerceIn(0.0, 100.0)
 
 private fun parseReset(value: String?): Instant? = value?.let {
-    runCatching { Instant.parse(it) }.getOrNull()
+    Instant.parseOrNull(it)
 }
 
 fun ModelAccountSubscription.availableResetCredits(): Long? = subscriptionResetCredits?.takeIf {

@@ -86,7 +86,6 @@
     <string name="elicitation_yes">हाँ</string>
     <string name="elicitation_no">नहीं</string>
     <string name="elicitation_skipped">छोड़ दिया गया</string>
-    <string name="authenticated_web_open_in_browser">ब्राउज़र में खोलें</string>
     <string name="authenticated_web_loading">पेज लोड हो रहा है…</string>
-    <string name="authenticated_web_load_failed">पेज लोड नहीं हो सका।</string>
+    <string name="authenticated_web_load_failed">पेज लोड नहीं हो सका</string>
 </resources>

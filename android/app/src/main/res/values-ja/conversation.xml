@@ -13,8 +13,6 @@
     <string name="conversation_turn_continued">次のターンに引き継ぎ</string>
     <string name="conversation_replying">返信中…</string>
     <string name="conversation_turn_done">完了</string>
-    <string name="conversation_replies_expanded">展開済み</string>
-    <string name="conversation_replies_collapsed">折りたたみ</string>
     <string name="conversation_work_ongoing">作業中</string>
     <string name="conversation_work_elapsed">%1$s作業中</string>
     <string name="conversation_work_total">作業時間 %1$s</string>
@@ -27,13 +25,6 @@
         <item quantity="other">%dステップ</item>
     </plurals>
     <string name="conversation_share_reply">返信を共有</string>
-    <string name="conversation_credit_usage">クレジット使用量</string>
-    <string name="conversation_total_credits">合計クレジット</string>
-    <string name="conversation_usage_avatar">アバター</string>
-    <string name="conversation_usage_data_search">データ検索</string>
-    <string name="conversation_usage_image_recognition">画像認識</string>
-    <string name="conversation_usage_translation">翻訳</string>
-    <string name="conversation_usage_unspecified">使用量</string>
     <string name="conversation_view_run_logs">実行ログを表示</string>
     <string name="conversation_copy_reply">返信をコピー</string>
     <string name="conversation_reply_copied">返信をコピーしました</string>

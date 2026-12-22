@@ -69,15 +69,11 @@ internal fun List<ComposerInlineMention>.afterTextEdit(
     }
 }
 
-private val mentionUuid = Regex("[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}")
-
 internal fun ComposerMentionTarget.isValidMention(): Boolean =
     when (this) {
-        is ComposerMentionTarget.Chat -> mentionUuid.matches(threadId) && titleSnapshot.isNotEmpty()
-        is ComposerMentionTarget.Computer ->
-            mentionUuid.matches(deviceId) && nameSnapshot.length in 1..120
-        is ComposerMentionTarget.Project ->
-            mentionUuid.matches(projectId) && nameSnapshot.length in 1..120
+        is ComposerMentionTarget.Chat -> isChatId(threadId) && titleSnapshot.isNotEmpty()
+        is ComposerMentionTarget.Computer -> isUuidHex(deviceId) && nameSnapshot.length in 1..120
+        is ComposerMentionTarget.Project -> isUuidHex(projectId) && nameSnapshot.length in 1..120
     }
 
 internal fun JsonObject.mentionTarget(): ComposerMentionTarget? {

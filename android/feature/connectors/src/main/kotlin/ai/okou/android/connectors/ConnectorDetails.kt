@@ -876,7 +876,7 @@ fun ConnectorDetails(
                                 ConnectorSheetSpec(
                                     title =
                                         stringResource(
-                                            UiR.string.artifact_metadata,
+                                            UiR.string.okou_metadata,
                                             stringResource(titleAction),
                                             entry.name,
                                         ),

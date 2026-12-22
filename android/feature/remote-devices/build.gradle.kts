@@ -7,7 +7,6 @@ android {
     namespace = "ai.okou.android.feature.remotedevices"
     testOptions {
         unitTests.isIncludeAndroidResources = true
-        animationsDisabled = true
     }
 }
 

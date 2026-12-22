@@ -215,6 +215,8 @@ class MainActivityLaunchTest {
                 "ai.okou.android://connector-authorization/$validAttempt?code=secret",
                 "ai.okou.android://connector-authorization/$validAttempt/extra",
                 "ai.okou.android://connector-authorization/not-a-uuid",
+                "ai.okou.android://connector-authorization/11111111-2222-0333-8444-555555555555",
+                "https://app.okou.ai/native/connector-authorization?attemptId=11111111-2222-4333-7444-555555555555&platform=android",
                 "ai.okou.ios://connector-authorization/$validAttempt",
             )
         val rejected =

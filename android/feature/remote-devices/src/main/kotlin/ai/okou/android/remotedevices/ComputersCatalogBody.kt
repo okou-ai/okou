@@ -686,7 +686,7 @@ private fun CloudComputersCard(
                             },
                     ) {
                         Icon(
-                            painterResource(R.drawable.ic_cloud),
+                            painterResource(R.drawable.okou_ic_cloud),
                             contentDescription = null,
                             modifier = Modifier.size(20.dp),
                             tint = colors.onSurfaceVariant,

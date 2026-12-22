@@ -833,7 +833,7 @@ internal class LocalFileViewerTest : ComposeRuleFixture {
 
         val textSummary =
             compose.activity.getString(
-                UiR.string.artifact_metadata,
+                UiR.string.okou_metadata,
                 str(R.string.chat_attachment_type_text),
                 Formatter.formatShortFileSize(compose.activity, 64L),
             )

@@ -4,6 +4,7 @@ import ai.okou.android.CopyFeedbackNotice
 import ai.okou.android.FeedbackReceipt
 import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.OkouConfirmationDialog
+import ai.okou.android.api.FALLBACK_BINARY_MIME_TYPE
 import ai.okou.android.core.media.R
 import android.app.Activity
 import android.content.ActivityNotFoundException

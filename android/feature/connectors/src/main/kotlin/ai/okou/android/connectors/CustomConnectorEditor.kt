@@ -1037,8 +1037,8 @@ private fun CustomConnectorOAuthSection(
     val publicLabel = stringResource(R.string.connector_custom_oauth_client_auth_none)
     val pkceS256Label = stringResource(R.string.connector_custom_oauth_pkce_s256)
     val pkceNoneLabel = stringResource(R.string.connector_custom_oauth_pkce_none)
-    val expandedLabel = stringResource(R.string.connector_permissions_expanded)
-    val collapsedLabel = stringResource(R.string.connector_permissions_collapsed)
+    val expandedLabel = stringResource(UiR.string.okou_expanded)
+    val collapsedLabel = stringResource(UiR.string.okou_collapsed)
     val requiredError = stringResource(UiR.string.okou_field_required)
     val urlTooLong =
         stringResource(R.string.connector_custom_field_too_long, CUSTOM_CONNECTOR_OAUTH_URL_LIMIT)

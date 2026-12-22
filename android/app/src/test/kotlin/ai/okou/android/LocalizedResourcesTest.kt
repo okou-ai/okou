@@ -184,11 +184,11 @@ class LocalizedResourcesTest {
         assertTrue(withMinutes.contains("1 hour") && withMinutes.contains("3 minutes"))
         assertEquals(
             "允许 · 剩余 7天",
-            resourcesFor("zh-Hans").getString(ConnectorsR.string.connector_access_timed, "7天"),
+            resourcesFor("zh-Hans").getString(UiR.string.okou_access_timed, "7天"),
         )
         assertEquals(
             "允許 · 剩餘 7天",
-            resourcesFor("zh-Hant").getString(ConnectorsR.string.connector_access_timed, "7天"),
+            resourcesFor("zh-Hant").getString(UiR.string.okou_access_timed, "7天"),
         )
     }
 

@@ -259,7 +259,7 @@ internal fun rememberBuiltinConnectorAuthorizationSheetSpec(
         }
     val verb = stringResource(actionLabel)
     val title =
-        if (service != null) stringResource(UiR.string.artifact_metadata, verb, service) else verb
+        if (service != null) stringResource(UiR.string.okou_metadata, verb, service) else verb
     val accountLabel = account?.label()
     val targetReady = !waitingForAccount && !accountUnavailable && !accountsFailed
     val step =

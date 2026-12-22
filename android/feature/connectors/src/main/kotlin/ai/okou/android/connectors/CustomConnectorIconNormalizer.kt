@@ -1,5 +1,6 @@
 package ai.okou.android.connectors
 
+import ai.okou.android.api.FALLBACK_BINARY_MIME_TYPE
 import android.content.ContentResolver
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -77,7 +78,7 @@ internal suspend fun normalizeCustomConnectorIcon(
             }
         if (
             mimeType != null &&
-                mimeType != "application/octet-stream" &&
+                mimeType != FALLBACK_BINARY_MIME_TYPE &&
                 mimeType != "image/*" &&
                 mimeType !in supportedIconMimeTypes
         ) {
@@ -113,7 +114,7 @@ internal fun normalizeCustomConnectorIconBytes(
     val normalizedMime = mimeType?.lowercase(Locale.ROOT)?.substringBefore(';')?.trim()
     if (
         normalizedMime != null &&
-            normalizedMime != "application/octet-stream" &&
+            normalizedMime != FALLBACK_BINARY_MIME_TYPE &&
             normalizedMime != "image/*" &&
             normalizedMime !in supportedIconMimeTypes
     ) {

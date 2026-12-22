@@ -10,7 +10,9 @@ import ai.okou.android.api.generated.artifacts.ArtifactVisibilityUpdateAudienceR
 import ai.okou.android.api.generated.artifacts.ArtifactVisibilityUpdateExpectedVisibility
 import ai.okou.android.api.generated.artifacts.ArtifactVisibilityUpdateVisibility
 import ai.okou.android.api.generated.artifacts.ArtifactsApi
+import ai.okou.android.api.parseHttpsUrl
 import ai.okou.android.api.writeDidNotExecute
+import ai.okou.android.chat.isStrictUuid
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -180,11 +182,13 @@ internal constructor(
     private suspend fun websiteLink(source: ArtifactLinkSource.Website): ArtifactLink {
         val host = source.address.host
         val label = host.substringBefore('.')
-        val deployment = legacyDeploymentHost.matchEntire(label)?.groupValues?.get(1)
+        val deployment =
+            if (label.startsWith("dpl-")) label.removePrefix("dpl-").takeIf(::isStrictUuid)
+            else null
         val version =
             if (deployment == null) ArtifactLinkVersion.CurrentSite
             else ArtifactLinkVersion.Deployment(source.version)
-        val legacyHost = host.endsWith(".sites.vm7.io") || host.endsWith(".sites.vm0.io")
+        val legacyHost = host.endsWith(".$PreviewSiteDomain") || host.endsWith(".$LegacySiteDomain")
         val knownSiteId = source.siteId
         val knownArtifactId = source.artifactId
         if (knownSiteId != null && knownArtifactId != null && deployment == null && !legacyHost) {
@@ -206,7 +210,7 @@ internal constructor(
                     throw ApiFailure.IncompatibleResponse()
                 }
                 val address =
-                    artifactHttpsUrl(site.effectiveUrl ?: site.url)
+                    parseHttpsUrl(site.effectiveUrl ?: site.url)
                         ?: run {
                             statusDeferred.cancel()
                             throw ApiFailure.IncompatibleResponse()
@@ -226,7 +230,7 @@ internal constructor(
                 // A recipient can share the preview URL only when the server
                 // confirmed the same public site address without an expiry.
                 val preview = transport.read(service) { artifactSitePreview(it, label, host) }
-                if (preview.expiresAt != null || artifactHttpsUrl(preview.url) != source.address)
+                if (preview.expiresAt != null || parseHttpsUrl(preview.url) != source.address)
                     throw error
                 return ArtifactLink(source.address, ArtifactAudience.PUBLIC, version = version)
             }
@@ -237,7 +241,7 @@ internal constructor(
         val address =
             if (deployment != null) source.address
             else
-                artifactHttpsUrl(site.effectiveUrl ?: site.url)
+                parseHttpsUrl(site.effectiveUrl ?: site.url)
                     ?: throw ApiFailure.IncompatibleResponse()
         if (legacyHost) {
             // The owner lookup verifies that this is a published legacy site.
@@ -258,9 +262,6 @@ internal constructor(
         transport.read(service) { artifactVisibility(it, id) }.legacyDeploymentLink()
 }
 
-private val legacyDeploymentHost =
-    Regex("dpl-([a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12})")
-
 private fun ArtifactVisibilityAudienceRole.toDomain(): ArtifactAudienceRole =
     when (this) {
         ArtifactVisibilityAudienceRole.VIEWER -> ArtifactAudienceRole.VIEWER
@@ -276,7 +277,7 @@ private fun ArtifactAudienceRole.toWireUpdate(): ArtifactVisibilityUpdateAudienc
 private fun ArtifactVisibility.fileLink(): ArtifactLink {
     val confirmed = ArtifactAudience.valueOf(visibility.name)
     val address =
-        (if (confirmed == ArtifactAudience.PRIVATE) ownerUrl else shareUrl)?.let(::artifactHttpsUrl)
+        (if (confirmed == ArtifactAudience.PRIVATE) ownerUrl else shareUrl)?.let(::parseHttpsUrl)
             ?: throw ApiFailure.IncompatibleResponse()
     return ArtifactLink(
         address,
@@ -292,7 +293,7 @@ private fun ArtifactVisibility.fileLink(): ArtifactLink {
 private fun ArtifactVisibility.legacyDeploymentLink(): ArtifactLink {
     val confirmed = ArtifactAudience.valueOf(visibility.name)
     val address =
-        (if (confirmed == ArtifactAudience.PRIVATE) ownerUrl else shareUrl)?.let(::artifactHttpsUrl)
+        (if (confirmed == ArtifactAudience.PRIVATE) ownerUrl else shareUrl)?.let(::parseHttpsUrl)
             ?: throw ApiFailure.IncompatibleResponse()
     return ArtifactLink(
         address,

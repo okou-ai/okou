@@ -21,8 +21,6 @@ sealed interface ChatResourceOrigin {
     }
 }
 
-private val resourceId = Regex("[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}")
-
 internal fun chatResourceReferences(events: List<HistoryEvent>): ChatResourceReferences {
     val firstRun = events.firstNotNullOfOrNull { it.runId }
     var origin: ChatResourceOrigin? = null
@@ -60,4 +58,4 @@ internal fun JsonObject.chatResourceOrigin(): ChatResourceOrigin? =
         else -> null
     }
 
-internal fun JsonObject.resourceId(field: String) = text(field)?.takeIf(resourceId::matches)
+internal fun JsonObject.resourceId(field: String) = text(field)?.takeIf(::isUuidHex)

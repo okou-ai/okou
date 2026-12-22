@@ -13,8 +13,6 @@
     <string name="conversation_turn_continued">다음 차례에서 계속됨</string>
     <string name="conversation_replying">답변 중…</string>
     <string name="conversation_turn_done">완료됨</string>
-    <string name="conversation_replies_expanded">펼침</string>
-    <string name="conversation_replies_collapsed">접힘</string>
     <string name="conversation_work_ongoing">작업 중</string>
     <string name="conversation_work_elapsed">%1$s 동안 작업 중</string>
     <string name="conversation_work_total">총 %1$s 작업</string>
@@ -27,13 +25,6 @@
         <item quantity="other">%d단계</item>
     </plurals>
     <string name="conversation_share_reply">답변 공유</string>
-    <string name="conversation_credit_usage">크레딧 사용량</string>
-    <string name="conversation_total_credits">총 크레딧</string>
-    <string name="conversation_usage_avatar">아바타</string>
-    <string name="conversation_usage_data_search">데이터 검색</string>
-    <string name="conversation_usage_image_recognition">이미지 인식</string>
-    <string name="conversation_usage_translation">번역</string>
-    <string name="conversation_usage_unspecified">사용량</string>
     <string name="conversation_view_run_logs">실행 로그 보기</string>
     <string name="conversation_copy_reply">답변 복사</string>
     <string name="conversation_reply_copied">답변을 복사했어요</string>

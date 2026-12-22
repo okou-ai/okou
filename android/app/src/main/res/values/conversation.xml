@@ -13,8 +13,6 @@
     <string name="conversation_turn_continued">Continued in the next turn</string>
     <string name="conversation_replying">Replying…</string>
     <string name="conversation_turn_done">Completed</string>
-    <string name="conversation_replies_expanded">Expanded</string>
-    <string name="conversation_replies_collapsed">Collapsed</string>
     <string name="conversation_work_ongoing">Working</string>
     <string name="conversation_work_elapsed">Working for %1$s</string>
     <string name="conversation_work_total">Worked for %1$s</string>
@@ -29,13 +27,6 @@
         <item quantity="other">%d steps</item>
     </plurals>
     <string name="conversation_share_reply">Share reply</string>
-    <string name="conversation_credit_usage">Credit usage</string>
-    <string name="conversation_total_credits">Total credits</string>
-    <string name="conversation_usage_avatar">Avatar</string>
-    <string name="conversation_usage_data_search">Data Search</string>
-    <string name="conversation_usage_image_recognition">Image Recognition</string>
-    <string name="conversation_usage_translation">Translation</string>
-    <string name="conversation_usage_unspecified">Usage</string>
     <string name="conversation_view_run_logs">View run logs</string>
     <string name="conversation_copy_reply">Copy reply</string>
     <string name="conversation_reply_copied">Reply copied</string>

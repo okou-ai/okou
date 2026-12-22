@@ -29,7 +29,6 @@
     <string name="artifact_open_package_message">%1$s एक Android ऐप पैकेज है और यह आपके डिवाइस पर एक ऐप इंस्टॉल कर सकता है। इसे केवल तभी खोलें जब आपको इसके स्रोत पर भरोसा हो।</string>
     <string name="artifact_open_package_title">ऐप पैकेज खोलें?</string>
     <string name="artifact_open_preparing">खोलने की तैयारी हो रही है…</string>
-    <string name="artifact_open_website">ब्राउज़र में खोलें</string>
     <string name="artifact_open_with">इसमें खोलें</string>
     <string name="artifact_pause">रोकें</string>
     <string name="artifact_pdf_loading">PDF लोड हो रहा है…</string>

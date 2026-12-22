@@ -26,12 +26,9 @@
     <string name="connector_permissions_other_endpoints">Autres points de terminaison</string>
     <string name="connector_permissions_other_endpoints_copy">Requêtes qui ne correspondent à aucune autorisation de la liste.</string>
     <string name="connector_permissions_all">Toutes les autorisations</string>
-    <string name="connector_permissions_ask">Demander à chaque fois</string>
     <string name="connector_permissions_allowed">Autorisé</string>
     <string name="connector_permissions_denied">Refusé</string>
     <string name="connector_permissions_mixed">Mixte</string>
-    <string name="connector_permissions_expanded">Développé</string>
-    <string name="connector_permissions_collapsed">Réduit</string>
     <string name="connector_permissions_group_actions">Modifier les règles pour %1$s</string>
     <string name="connector_permissions_reset">Rétablir les paramètres par défaut</string>
     <string name="connector_permissions_apply">Appliquer</string>
@@ -133,11 +130,6 @@
     <string name="connector_device_failed">Impossible de terminer l’autorisation de l’appareil.</string>
     <string name="connector_access_scope">Les règles d’accès s’appliquent à toutes vos discussions dans cet espace de travail.</string>
     <string name="connector_access_policy">Règle d’accès</string>
-    <string name="connector_access_timed">Autorisé · encore %1$s</string>
-    <string name="connector_access_allow_always">Toujours autoriser</string>
-    <string name="connector_access_allow_hour">Autoriser pendant 1\u00A0h</string>
-    <string name="connector_access_allow_day">Autoriser pendant 24\u00A0h</string>
-    <string name="connector_access_allow_week">Autoriser pendant 7\u00A0jours</string>
     <string name="connector_field_configured">Configuré</string>
     <string name="connector_custom">Personnalisés</string>
     <string name="connector_empty_custom">Aucun connecteur personnalisé pour le moment</string>

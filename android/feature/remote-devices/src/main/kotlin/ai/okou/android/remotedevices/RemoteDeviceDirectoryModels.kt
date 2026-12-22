@@ -280,7 +280,7 @@ fun isSharingAudienceExpanded(
 }
 
 fun parseRemoteDeviceInstant(value: String?): Instant? = value?.let {
-    runCatching { Instant.parse(it) }.getOrNull()
+    Instant.parseOrNull(it)
 }
 
 fun latestRemoteDeviceTimestamp(values: Iterable<String?>): String? =

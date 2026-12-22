@@ -1,5 +1,6 @@
 package ai.okou.android.artifacts
 
+import ai.okou.android.api.FALLBACK_BINARY_MIME_TYPE
 import android.content.ActivityNotFoundException
 import android.content.ClipData
 import android.content.Context
@@ -25,8 +26,6 @@ enum class ArtifactOpenResult {
     Denied,
     Failed,
 }
-
-const val FALLBACK_BINARY_MIME_TYPE = "application/octet-stream"
 
 val packageInstallerMimeTypes = setOf("application/vnd.android.package-archive")
 
