@@ -1,5 +1,6 @@
 package ai.okou.android.remotedevices
 
+import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.OkouActionButton
 import ai.okou.android.OkouActionTreatment
 import ai.okou.android.OkouCircularProgressIndicator
@@ -39,15 +40,17 @@ internal fun ComputerUsageAction(
     device: RemoteDeviceItem,
     state: RemoteDeviceDirectoryUiState,
     model: RemoteDeviceDirectoryModel,
-    interactive: Boolean,
+    enabled: Boolean,
     resumed: Boolean,
 ) {
     val host = state.resourceHost(device)
+    val interactive = enabled && LocalDestinationInteractive.current
     var open by remember(device.id, model, host, interactive) { mutableStateOf(false) }
     OkouActionButton(
         stringResource(R.string.computer_usage),
         onClick = { open = true },
-        enabled = interactive && resumed && host != null,
+        enabled = enabled && host != null,
+        interactive = resumed,
         treatment = OkouActionTreatment.Outline,
     )
     if (!open || host == null) return

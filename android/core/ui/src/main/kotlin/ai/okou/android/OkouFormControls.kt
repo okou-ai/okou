@@ -38,6 +38,8 @@ import androidx.compose.foundation.text.input.TextObfuscationMode
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.LocalContentColor
@@ -481,6 +483,32 @@ enum class OkouActionTreatment {
     Text,
 }
 
+/** [interactive] blocks input during transitions. Only [enabled] changes the icon's appearance. */
+@Composable
+fun OkouIconButton(
+    onClick: () -> Unit,
+    interactive: Boolean,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    content: @Composable () -> Unit,
+) {
+    val colors = IconButtonDefaults.iconButtonColors()
+    IconButton(
+        onClick = { if (interactive && enabled) onClick() },
+        modifier = modifier,
+        enabled = interactive && enabled,
+        colors =
+            if (!interactive && enabled)
+                colors.copy(
+                    disabledContainerColor = colors.containerColor,
+                    disabledContentColor = colors.contentColor,
+                )
+            else colors,
+        content = content,
+    )
+}
+
+/** Use [interactive] for temporary input isolation and [enabled] for action availability. */
 @Composable
 fun OkouActionButton(
     label: String,
@@ -494,6 +522,7 @@ fun OkouActionButton(
     contentPadding: PaddingValues? = null,
     destructive: Boolean = false,
     labelLineBreak: LineBreak = MaterialTheme.typography.labelLarge.lineBreak,
+    interactive: Boolean = true,
     leadingIcon: (@Composable () -> Unit)? = null,
 ) {
     val resolvedContentPadding =
@@ -525,6 +554,7 @@ fun OkouActionButton(
         onClick = onClick,
         modifier = modifier,
         enabled = enabled,
+        interactive = interactive,
         treatment = treatment,
         pending = pending,
         announcePending = announcePending,
@@ -555,10 +585,11 @@ fun OkouActionSurface(
         if (treatment == OkouActionTreatment.Text) ButtonDefaults.TextButtonContentPadding
         else ButtonDefaults.ContentPadding,
     destructive: Boolean = false,
+    interactive: Boolean = true,
     content: @Composable RowScope.() -> Unit,
 ) {
     val active = enabled && !pending
-    val activate = { if (active) onClick() }
+    val activate = { if (interactive && active) onClick() }
     val themeColors = MaterialTheme.colorScheme
     val shape =
         when (treatment) {
@@ -618,7 +649,7 @@ fun OkouActionSurface(
                     .clickable(
                         interactionSource = interactionSource,
                         indication = if (pending) null else stateLayerIndication,
-                        enabled = active || pending,
+                        enabled = interactive && (active || pending),
                         role = Role.Button,
                         onClick = activate,
                     )

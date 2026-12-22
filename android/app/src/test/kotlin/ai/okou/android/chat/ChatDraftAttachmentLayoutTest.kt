@@ -23,6 +23,7 @@ import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
@@ -367,9 +368,14 @@ internal class ChatDraftAttachmentLayoutTest : ComposeRuleFixture {
                 val convert = compose.onAllNodesWithContentDescription("To text")
                 play[0].assertIsEnabled()
                 convert[0].assertIsEnabled()
+                val playable = play[0].captureToImage().asAndroidBitmap()
+                val convertible = convert[0].captureToImage().asAndroidBitmap()
 
                 compose.runOnIdle { interactive.value = false }
-                compose.waitForIdle()
+                play[0].assertIsNotEnabled()
+                convert[0].assertIsNotEnabled()
+                assertTrue(playable.sameAs(play[0].captureToImage().asAndroidBitmap()))
+                assertTrue(convertible.sameAs(convert[0].captureToImage().asAndroidBitmap()))
                 assertTrue(local.delete())
                 compose.runOnIdle { interactive.value = true }
                 waitExists(hasText("Upload failed"))

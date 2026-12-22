@@ -33,6 +33,7 @@ import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
@@ -183,6 +184,52 @@ internal class ArtifactMediaControlsRootTest : ComposeRuleFixture {
             desc(string(MediaR.string.artifact_playback_speed, "0.75x")),
             desc(string(MediaR.string.artifact_unmute)),
         )
+    }
+
+    @Test
+    fun audioBarKeepsItsTimeAndProgressWhenTheExitingPageReleasesThePlayer() {
+        val players = FakeMediaPlayerRegistry()
+        app.mediaPlayerFactory = players.factory()
+        val media = ArtifactPreviewMediaState()
+        val interactive = mutableStateOf(true)
+        val source = mutableStateOf(audioSource("https://cdn.example.test/first.mp3", "first"))
+        setMediaContent {
+            CompositionLocalProvider(LocalDestinationInteractive provides interactive.value) {
+                AudioArtifactPreview(
+                    source = source.value,
+                    active = true,
+                    playerOpened = media.opened,
+                    playbackPosition = media.position,
+                    onPlaybackFailure = {},
+                )
+            }
+        }
+        val player = playAndAwaitPlayer(players)
+        compose.runOnIdle { player.seekTo(3_000L) }
+        val clock = text("00:03 / 00:12")
+        val timeBounds = clock.assertIsDisplayed().bounds()
+        val slider = desc(string(MediaR.string.artifact_play_media))
+        slider.assertIsEnabled()
+        compose.runOnIdle { interactive.value = false }
+        compose.runOnIdle {
+            assertTrue(player.released)
+            assertEquals(0, players.activeCount)
+        }
+        assertEquals(timeBounds, clock.assertIsDisplayed().bounds())
+        desc(string(MediaR.string.artifact_pause)).assertIsNotEnabled()
+        tag("artifact_media_speed").assertIsNotEnabled()
+        tag("artifact_media_mute").assertIsNotEnabled()
+        val info =
+            slider
+                .assertIsNotEnabled()
+                .fetchSemanticsNode()
+                .config[SemanticsProperties.ProgressBarRangeInfo]
+        assertEquals(0.25f, info.current, 0.001f)
+        compose.runOnIdle {
+            source.value = audioSource("https://cdn.example.test/second.mp3", "second")
+        }
+        clock.assertDoesNotExist()
+        compose.runOnIdle { assertEquals(0, players.activeCount) }
     }
 
     @Test

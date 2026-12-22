@@ -2,6 +2,7 @@ package ai.okou.android.chat
 
 import ai.okou.android.LaunchedWhenInteractive
 import ai.okou.android.LocalDestinationInteractive
+import ai.okou.android.OkouIconButton
 import ai.okou.android.R
 import ai.okou.android.api.isWorkspaceSessionFailure
 import ai.okou.android.artifacts.ArtifactMediaController
@@ -16,7 +17,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -214,13 +214,10 @@ internal fun rememberVoicePlayer(
             }
         }
     }
+    val available =
+        enabled && playback != null && !playback.recording && (ids.isNotEmpty() || local != null)
     return VoicePlayerState(
-        enabled =
-            enabled &&
-                playback != null &&
-                !playback.recording &&
-                interactive &&
-                (ids.isNotEmpty() || local != null),
+        enabled = available,
         active = active,
         failed = failed,
         index = index,
@@ -229,7 +226,7 @@ internal fun rememberVoicePlayer(
         controller = media,
         toggle = {
             if (active) stop()
-            else if (playback != null && !playback.recording) {
+            else if (interactive && available && playback != null && !playback.recording) {
                 failed = false
                 playback.active = owner
             }
@@ -258,7 +255,12 @@ internal fun VoiceDraftPlayer(
     status: (@Composable (String) -> Unit)?,
 ) {
     val state = rememberVoicePlayer(ids, local, enabled)
-    IconButton(onClick = state.toggle, enabled = state.enabled, modifier = Modifier.size(48.dp)) {
+    OkouIconButton(
+        onClick = state.toggle,
+        enabled = state.enabled,
+        interactive = LocalDestinationInteractive.current,
+        modifier = Modifier.size(48.dp),
+    ) {
         VoicePlayIcon(state.active)
     }
     val label =

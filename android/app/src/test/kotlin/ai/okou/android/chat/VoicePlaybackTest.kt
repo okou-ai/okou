@@ -2,6 +2,7 @@ package ai.okou.android.chat
 
 import ai.okou.android.ChatListApiFixture
 import ai.okou.android.FakeMediaPlayerRegistry
+import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.OkouTheme
 import ai.okou.android.R
 import ai.okou.android.TestOkouApplication
@@ -11,7 +12,9 @@ import ai.okou.android.jsonResponse
 import androidx.activity.ComponentActivity
 import androidx.annotation.StringRes
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
@@ -20,6 +23,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertWidthIsEqualTo
+import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
@@ -45,6 +49,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], application = TestOkouApplication::class, qualifiers = "en-rUS-w412dp-h892dp")
@@ -80,6 +85,7 @@ internal class VoicePlaybackTest {
         onSessionFailure: (Exception) -> Unit = {},
         fileUrlResponse: ((String) -> MockResponse?)? = null,
         wrapService: (VoiceService) -> VoiceService = { it },
+        interactive: () -> Boolean = { true },
         test: (VoicePlayback) -> Unit,
     ) {
         val app = ApplicationProvider.getApplicationContext<TestOkouApplication>()
@@ -109,7 +115,10 @@ internal class VoicePlaybackTest {
             app.mediaPlayerFactory = players.factory()
             try {
                 compose.setContent {
-                    CompositionLocalProvider(LocalVoicePlayback provides playback) {
+                    CompositionLocalProvider(
+                        LocalVoicePlayback provides playback,
+                        LocalDestinationInteractive provides interactive(),
+                    ) {
                         val block = HistoryBlock(HistoryBlockKind.Voice, "", voiceClipIds = ids)
                         val message = HistoryMessage("voice", null, HistoryRole.User, listOf(block))
                         OkouTheme { ConversationMessageRow(ConversationMessage(message)) }
@@ -230,6 +239,24 @@ internal class VoicePlaybackTest {
             assertEquals(0, players.activeCount)
             assertEquals(1, players.maxActiveCount)
             assertEquals(listOf(first, second, second), resolved)
+        }
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun passiveVoiceRowKeepsItsOpacityAndIgnoresTapsUntilReactivated() {
+        val interactive = mutableStateOf(true)
+        withMessage(listOf(first), localSeconds = 12, interactive = { interactive.value }) {
+            playback ->
+            val before = play().captureToImage().asAndroidBitmap()
+            compose.runOnIdle { interactive.value = false }
+            play().assertIsNotEnabled()
+            assertTrue(before.sameAs(play().captureToImage().asAndroidBitmap()))
+            play().performTouchInput { click() }
+            compose.runOnIdle { interactive.value = true }
+            play().assertIsEnabled()
+            assertTrue(playback.isInactive())
+            assertTrue(resolved.isEmpty())
         }
     }
 

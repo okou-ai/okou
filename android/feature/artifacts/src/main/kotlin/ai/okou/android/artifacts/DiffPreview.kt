@@ -129,7 +129,7 @@ private fun DiffNavigationBar(navigation: DiffNavigation, interactive: Boolean) 
             OkouActionSurface(
                 treatment = OkouActionTreatment.Text,
                 onClick = { open = true },
-                enabled = interactive,
+                interactive = interactive,
                 modifier =
                     Modifier.weight(1f).heightIn(min = 48.dp).focusRequester(trigger).semantics {
                         contentDescription = title

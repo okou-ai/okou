@@ -1,5 +1,6 @@
 package ai.okou.android.chat
 
+import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.OkouCircularProgressIndicator
 import ai.okou.android.R
 import ai.okou.android.rememberPreparationSkeleton
@@ -82,7 +83,11 @@ internal fun VoiceMessagePlayer(ids: List<String>, standalone: Boolean = false) 
         Row(
             Modifier.width(width)
                 .clip(MaterialTheme.shapes.large)
-                .clickable(enabled = state.enabled, role = Role.Button, onClick = state.toggle)
+                .clickable(
+                    enabled = state.enabled && LocalDestinationInteractive.current,
+                    role = Role.Button,
+                    onClick = state.toggle,
+                )
                 .semantics { stateDescription = description }
                 .heightIn(min = 48.dp)
                 .padding(

@@ -30,6 +30,7 @@ import androidx.compose.foundation.text.selection.DisableSelection
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.IconToggleButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -419,10 +420,20 @@ private fun ArtifactCodePreview(
                             if (tree != null) {
                                 StructureActions(tree)
                             } else {
+                                val toggleColors = IconButtonDefaults.iconToggleButtonColors()
                                 IconToggleButton(
                                     checked = wrapLines,
-                                    onCheckedChange = { wrapLines = it },
+                                    onCheckedChange = { if (interactive) wrapLines = it },
                                     enabled = interactive,
+                                    colors =
+                                        toggleColors.copy(
+                                            disabledContainerColor =
+                                                if (wrapLines) toggleColors.checkedContainerColor
+                                                else toggleColors.containerColor,
+                                            disabledContentColor =
+                                                if (wrapLines) toggleColors.checkedContentColor
+                                                else toggleColors.contentColor,
+                                        ),
                                     modifier =
                                         if (interactive) Modifier
                                         else Modifier.clearAndSetSemantics {},

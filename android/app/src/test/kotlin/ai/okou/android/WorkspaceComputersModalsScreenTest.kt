@@ -23,11 +23,13 @@ import ai.okou.android.entry.AppEntryRequest
 import ai.okou.android.entry.WorkspaceAppEntry
 import ai.okou.android.remotedevices.ActiveCloudChat
 import ai.okou.android.remotedevices.CloudComputersUsage
+import ai.okou.android.remotedevices.ComputerDetailHost
 import ai.okou.android.remotedevices.ComputersCatalogBody
 import ai.okou.android.remotedevices.RemoteDeviceDirectoryModel
 import ai.okou.android.remotedevices.RemoteDeviceDirectoryService
 import ai.okou.android.remotedevices.RemoteDeviceDirectoryUiState
 import ai.okou.android.remotedevices.RemoteDeviceHostLiveState
+import ai.okou.android.remotedevices.RemoteDeviceHostPresence
 import ai.okou.android.remotedevices.RemoteDeviceItem
 import ai.okou.android.remotedevices.RemoteDeviceSharingAudience
 import ai.okou.android.remotedevices.WorkspaceMemberSummary
@@ -37,6 +39,7 @@ import ai.okou.android.state.ComputersDirectoryScope
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.material3.Text
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -44,12 +47,14 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
@@ -65,6 +70,7 @@ import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.Density
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStore
@@ -153,6 +159,83 @@ class WorkspaceComputersModalsScreenTest {
         compose.onNodeWithText("Linux").assertIsSelected()
         compose.onNodeWithText("Check connection").performClick()
         compose.onNodeWithTag("computer-setup-result-dev-owned").assertExists()
+    }
+
+    @Test
+    fun toolbarBackKeepsOnlineComputerActionsBrightButInertDuringTheSlide() {
+        val device =
+            ownedDevice().let {
+                it.copy(
+                    connections = listOf(it.connections.single().copy(supportsTerminal = true)),
+                    supportsResources = true,
+                    supportsTunnelV3 = true,
+                    serviceSessions = true,
+                )
+            }
+        val state =
+            RemoteDeviceDirectoryUiState(
+                devices = listOf(device),
+                presenceByHostId =
+                    mapOf(
+                        device.connections.single().id to
+                            RemoteDeviceHostPresence(
+                                RemoteDeviceHostLiveState.Online,
+                                "2026-12-18T12:00:00Z",
+                            ),
+                    ),
+            )
+        val model = buildModel(StubDirectoryService(listOf(device)))
+        val showDetail = mutableStateOf(true)
+        var newChats = 0
+        compose.setContent {
+            OkouTheme(dark = true) {
+                OkouNavDisplay(
+                    backStack = if (showDetail.value) listOf(false, true) else listOf(false),
+                    onBack = { showDetail.value = false },
+                    pauseOnDrag = true,
+                ) { detail ->
+                    if (detail) {
+                        ComputerDetailHost(
+                            model = model,
+                            state = state,
+                            selectedId = device.id,
+                            currentUserId = "user-1",
+                            wide = false,
+                            detailAnnouncements = remember { PaneReadAnnouncements() },
+                            onBack = { showDetail.value = false },
+                            onDeleted = {},
+                            onNewChat = { _, _ ->
+                                newChats++
+                                false
+                            },
+                        )
+                    } else Text("Computers")
+                }
+            }
+        }
+        val labels = listOf("Remote terminal", "System usage", "New chat")
+        val colors = labels.associateWith { label ->
+            compose.onNodeWithText(label).assertIsEnabled()
+            compose
+                .onNodeWithText(label, useUnmergedTree = true)
+                .textLayoutResult()
+                .layoutInput
+                .style
+                .color
+        }
+        compose.runWithManualClock {
+            compose.onNodeWithContentDescription("Back").performClick()
+            compose.mainClock.advanceTimeBy(64)
+            compose.onNodeWithText("Computers").assertExists()
+            for ((label, color) in colors) {
+                compose.onNodeWithText(label).assertDoesNotExist()
+                compose.onNodeWithText(label, useUnmergedTree = true).assertTextColor(color)
+            }
+            compose.onNodeWithText("New chat", useUnmergedTree = true).performTouchInput { click() }
+            compose.mainClock.advanceTimeBy(300)
+        }
+        compose.onNodeWithText("New chat", useUnmergedTree = true).assertDoesNotExist()
+        compose.runOnIdle { assertEquals(0, newChats) }
     }
 
     @Test

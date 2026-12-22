@@ -99,7 +99,9 @@ access revocation) and the
   backgrounding; keep one active player on the settled page and preserve
   per-item visit position, speed, and mute across pager swipes, configuration
   changes, and URL renewal (resetting on a fresh preview visit without leaking
-  mute across items).
+  mute across items). While the page slides away, keep the last visible bar,
+  including its play state, progress, time, and available controls, inert and
+  in place. Playback and resource cleanup need not wait for the animation.
 
 ## PDF viewer
 
