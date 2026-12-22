@@ -15,7 +15,7 @@ import kotlinx.coroutines.launch
 
 /** Owns read transactions and their receipts. The list model schedules and publishes indicators. */
 internal class ChatReadMutationOwner(
-    private val service: ChatListService,
+    private val service: ChatReadMutationService,
     private val mutable: MutableStateFlow<ChatListUiState>,
     private val scope: CoroutineScope,
     private val current: () -> Boolean,
@@ -27,6 +27,8 @@ internal class ChatReadMutationOwner(
     private val restartIndicatorsAfterBulkRead: () -> Unit,
     private val indicatorsReading: () -> Boolean,
     private val readIndicatorsAfterWrite: suspend ((String) -> Boolean) -> Unit,
+    private val automaticReadSubmission: (String) -> Job?,
+    private val stopAutomaticRead: (String) -> Unit,
     private val readDetail: suspend (String) -> ThreadDetail?,
 ) {
     private val readWrites = mutableMapOf<String, Job>()
@@ -111,7 +113,6 @@ internal class ChatReadMutationOwner(
         action: ChatRowAction,
         undoRequest: ChatRowUndo?,
         fromConversation: Boolean,
-        history: ConversationHistoryModel,
     ) {
         val state = mutable.value
         val conversationId = threadId.takeIf { fromConversation }
@@ -124,8 +125,7 @@ internal class ChatReadMutationOwner(
                 nextUndo(threadId, action, fromConversation)
             else null
         val acknowledgement =
-            if (action == ChatRowAction.MarkUnread) history.automaticReadSubmission(threadId)
-            else null
+            if (action == ChatRowAction.MarkUnread) automaticReadSubmission(threadId) else null
         val intent = ChatReadIntent(action, state.displayUnreadAt?.get(threadId), undoRequest)
         val priorProjection = state.readIntents[threadId]
         val write = beginReadBarrier(threadId)
@@ -139,8 +139,7 @@ internal class ChatReadMutationOwner(
             else
                 pending.withUndo(fromConversation, undoRequest.copy(phase = ChatUndoPhase.Applying))
         // A new visit can start while the unread write waits for the old acknowledgement.
-        if (action == ChatRowAction.MarkUnread && undoRequest == null)
-            history.stopAutomaticRead(threadId)
+        if (action == ChatRowAction.MarkUnread && undoRequest == null) stopAutomaticRead(threadId)
         scope.launch {
             try {
                 val confirmation =
@@ -162,7 +161,7 @@ internal class ChatReadMutationOwner(
                                 return@launch
                             }
                             // Undo is conditional on its target still being valid.
-                            history.stopAutomaticRead(threadId)
+                            stopAutomaticRead(threadId)
                         }
                         writeReadIntent(threadId, intent, conversationId, priorProjection)
                     } finally {
@@ -391,9 +390,9 @@ internal class ChatReadMutationOwner(
 
     fun projectAutomaticRead(
         threadId: String,
-        confirmation: HistoryConfirmation,
+        boundary: HistoryReadBoundary?,
     ): (() -> Unit)? {
-        val through = confirmation.readBoundary?.watermark ?: return null
+        val through = boundary?.watermark ?: return null
         val state = mutable.value
         val intent = ChatReadIntent(ChatRowAction.MarkRead, through)
         mutable.value =
@@ -409,9 +408,9 @@ internal class ChatReadMutationOwner(
 
     suspend fun acknowledgeDisplayedRead(
         threadId: String,
-        displayed: HistoryConfirmation,
+        boundary: HistoryReadBoundary?,
     ): Boolean {
-        val boundary = displayed.readBoundary ?: return false
+        if (boundary == null) return false
         val unreadAt = mutable.value.displayUnreadAt?.get(threadId)
         // Wait for the newer history to be displayed when indicators are already ahead of it.
         if (unreadAt != null && unreadAt > boundary.watermark) return false

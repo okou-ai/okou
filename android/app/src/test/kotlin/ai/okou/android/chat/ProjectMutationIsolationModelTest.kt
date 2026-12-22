@@ -65,7 +65,7 @@ internal class ProjectMutationIsolationModelTest : ChatListModelTestFixture() {
 
     private fun projectTest(
         service: ProjectService = ProjectService(),
-        wrapped: ChatListService = service,
+        wrapped: TestChatBackend = service,
         block: suspend Env.() -> Unit,
     ) = runTest { withRefreshedModel(wrapped) { Env(this, service, it).block() } }
 
@@ -294,7 +294,7 @@ internal class ProjectMutationIsolationModelTest : ChatListModelTestFixture() {
         val children = gate()
         val startedMoves = mutableListOf<Pair<String, String?>>()
         val wrapped =
-            object : ChatListService by service {
+            object : TestChatBackend by service {
                 override suspend fun moveThreadToProject(
                     threadId: String,
                     projectId: String?,

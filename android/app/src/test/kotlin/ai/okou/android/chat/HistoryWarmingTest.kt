@@ -127,13 +127,15 @@ class HistoryWarmingTest {
     private fun withModel(
         prepare: (ChatListApiFixture) -> Unit = {},
         expectFailure: Boolean = false,
-        service: (ChatListService) -> ChatListService = { it },
+        warmingService: (ChatHistoryWarmingService) -> ChatHistoryWarmingService = { it },
+        historyService: (ConversationHistoryService) -> ConversationHistoryService = { it },
         block: suspend ReadyChatListModel.() -> Unit,
     ) =
         withReadyChatListModel(
             temporary.newFolder(),
             prepare = prepare,
-            service = service,
+            warmingService = warmingService,
+            historyService = historyService,
             expectFailure = expectFailure,
             block = block,
         )
@@ -186,8 +188,8 @@ class HistoryWarmingTest {
         val release = CompletableDeferred<Unit>()
         withModel(
             prepare = { recoveryCohort(it, threads) },
-            service = { upstream ->
-                object : ChatListService by upstream {
+            warmingService = { upstream ->
+                object : ChatHistoryWarmingService by upstream {
                     override suspend fun historySnapshot(threadId: String): HistorySnapshot {
                         if (threadId in threads) {
                             started.send(threadId)
@@ -351,8 +353,20 @@ class HistoryWarmingTest {
             releasePush.await()
         }
         withModel(
-            service = { upstream ->
-                object : ChatListService by upstream {
+            historyService = { upstream ->
+                object : ConversationHistoryService by upstream {
+                    override suspend fun historyRows(
+                        threadId: String,
+                        cursor: HistoryCursor,
+                    ): HistoryPage {
+                        // Keep the selected read pending through both warming responses.
+                        if (threadId == CHAT_IN_PROJECT) foreground.await()
+                        return upstream.historyRows(threadId, cursor)
+                    }
+                }
+            },
+            warmingService = { upstream ->
+                object : ChatHistoryWarmingService by upstream {
                     override suspend fun historyCatchUp(
                         cursors: Map<String, HistoryCursor>,
                     ): HistoryBatch {
@@ -385,13 +399,8 @@ class HistoryWarmingTest {
                         threadId: String,
                         cursor: HistoryCursor,
                     ): HistoryPage {
-                        if (threadId == CHAT_IN_PROJECT) {
-                            // Only the push recovery starts at zero. Keep the foreground
-                            // request at the cached cursor pending through both responses.
-                            if (cursor == HistoryCursor())
-                                return HistoryPage(emptyList(), cursor, false)
-                            foreground.await()
-                        }
+                        if (threadId == CHAT_IN_PROJECT && cursor == HistoryCursor())
+                            return HistoryPage(emptyList(), cursor, false)
                         return upstream.historyRows(threadId, cursor)
                     }
                 }
@@ -489,10 +498,10 @@ class HistoryWarmingTest {
     private fun verifyOverlappingDenial(
         intercept:
             (
-                ChatListService,
+                ChatHistoryWarmingService,
                 CompletableDeferred<Unit>,
                 CompletableDeferred<Unit>,
-            ) -> ChatListService,
+            ) -> ChatHistoryWarmingService,
         runDuringHold:
             suspend ReadyChatListModel.(
                 CompletableDeferred<Unit>,
@@ -501,7 +510,7 @@ class HistoryWarmingTest {
     ) {
         val paused = CompletableDeferred<Unit>()
         val release = CompletableDeferred<Unit>()
-        withModel(service = { intercept(it, paused, release) }) {
+        withModel(warmingService = { intercept(it, paused, release) }) {
             runDuringHold(paused, release)
             owners.clear()
             cache.close()
@@ -525,7 +534,7 @@ class HistoryWarmingTest {
     fun overlappingSnapshotOrTailDenialClearsNewlySavedHistory() {
         verifyOverlappingDenial(
             intercept = { upstream, batchReady, release ->
-                object : ChatListService by upstream {
+                object : ChatHistoryWarmingService by upstream {
                     override suspend fun historyCatchUp(cursors: Map<String, HistoryCursor>) =
                         upstream.historyCatchUp(cursors).also { batch ->
                             if (
@@ -553,7 +562,7 @@ class HistoryWarmingTest {
         }
         verifyOverlappingDenial(
             intercept = { upstream, pageReady, release ->
-                object : ChatListService by upstream {
+                object : ChatHistoryWarmingService by upstream {
                     override suspend fun historyRows(threadId: String, cursor: HistoryCursor) =
                         upstream.historyRows(threadId, cursor).also {
                             if (
@@ -957,7 +966,8 @@ internal class ReadyChatListModel(
 internal fun withReadyChatListModel(
     directory: File,
     prepare: (ChatListApiFixture) -> Unit = {},
-    service: (ChatListService) -> ChatListService = { it },
+    warmingService: (ChatHistoryWarmingService) -> ChatHistoryWarmingService = { it },
+    historyService: (ConversationHistoryService) -> ConversationHistoryService = { it },
     onError: ((Exception) -> Unit)? = null,
     expectFailure: Boolean = false,
     refreshMetadata: Boolean = false,
@@ -984,7 +994,9 @@ internal fun withReadyChatListModel(
                         val realtime = TestRealtimeService()
                         val model =
                             ChatListModel(
-                                    service(api.service),
+                                    api.service,
+                                    historyService = historyService(api.service),
+                                    warmingService = warmingService(api.service),
                                     cache,
                                     api.identity,
                                     allowed::get,

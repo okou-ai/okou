@@ -453,6 +453,30 @@ internal class ChatListAutomaticReadModelTest : ChatListModelTestFixture() {
     }
 
     @Test
+    fun manualUnreadProceedsAsSoonAsAnAutomaticSubmissionFailsBeforeRetry() {
+        var unreadWrites = 0
+        gatedDisplayedTest(
+            setup = {
+                markExplicitlyUnread = {
+                    unreadWrites++
+                    ReadState(null)
+                }
+            },
+        ) { receipt, service, model, visit ->
+            model.history.endVisit(visit)
+            runRowAction(model, ChatRowAction.MarkUnread, CHAT_IN_PROJECT)
+            assertEquals(0, unreadWrites)
+
+            failRead(receipt, ApiFailure.Network(ConnectException("Offline")))
+            assertEquals(1, unreadWrites)
+            model.assertProjectUnreadViews(true)
+            advanceUntilIdle()
+            assertRead(service, model, 1, unread = true)
+            model.assertNoRowActionFailures()
+        }
+    }
+
+    @Test
     fun reopeningWhileMarkUnreadWaitsAllowsLaterDisplayedRepliesToBeRead() =
         verifyReopenedRead(displayBeforeReceipt = false)
 

@@ -11,6 +11,7 @@ import ai.okou.android.ConnectorApiFixture
 import ai.okou.android.TEST_APP_VERSION
 import ai.okou.android.TestAndroidPushService
 import ai.okou.android.TestAuthentication
+import ai.okou.android.TestChatBackend
 import ai.okou.android.TestChatComposerService
 import ai.okou.android.TestChatService
 import ai.okou.android.TestOkouApplication
@@ -28,7 +29,6 @@ import ai.okou.android.chat.ChatCacheStore
 import ai.okou.android.chat.ChatChanges
 import ai.okou.android.chat.ChatComposerService
 import ai.okou.android.chat.ChatListFilter
-import ai.okou.android.chat.ChatListService
 import ai.okou.android.chat.CodexResetModel
 import ai.okou.android.chat.ComposerJournalStore
 import ai.okou.android.chat.ComposerTarget
@@ -144,7 +144,7 @@ abstract class SessionModelTestFixture {
         ai.okou.android.chat.AssistantRecoveryService by ai.okou.android
             .TestAssistantRecoveryService(),
         ai.okou.android.chat.RealtimeService by realtime,
-        ChatListService by TestChatService(),
+        TestChatBackend by TestChatService(),
         ai.okou.android.chat.WorkspaceSearchService by ai.okou.android.EmptyWorkspaceSearchService,
         ChatComposerService by composerService {
         var closed = false

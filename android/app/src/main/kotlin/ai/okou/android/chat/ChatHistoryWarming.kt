@@ -32,10 +32,15 @@ data class HistoryWarmingState(
     val failure: Exception? = null,
 )
 
+/** Batch catch-up and single-thread recovery for cursors the batch cannot serve. */
+interface ChatHistoryWarmingService : ConversationHistoryReader {
+    suspend fun historyCatchUp(cursors: Map<String, HistoryCursor>): HistoryBatch
+}
+
 /** Foreground prefetch owns no visible history, read receipt or list-loading state. */
 class ChatHistoryWarming
 internal constructor(
-    private val service: ChatListService,
+    private val service: ChatHistoryWarmingService,
     private val cache: ChatCacheStore.Lease,
     private val scope: CoroutineScope,
     private val authorized: () -> Boolean,

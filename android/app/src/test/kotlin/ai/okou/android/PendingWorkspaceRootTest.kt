@@ -124,7 +124,7 @@ open class PendingWorkspaceApplication : TestOkouApplication() {
         val cachedPayload = cachedHistoryReply?.let {
             buildJsonObject { put("content", it) }.toString()
         }
-        chatService =
+        testChats =
             object : TestChatService() {
                 override suspend fun projectSnapshot() =
                     super.projectSnapshot().also { projectResponse.await() }
@@ -191,7 +191,7 @@ open class PendingWorkspaceApplication : TestOkouApplication() {
             if (cachedPayload != null || seedChats) {
                 val history =
                     if (cachedPayload != null)
-                        ConversationHistorySync(chatService).synchronize(CHAT_PERSONAL, null)
+                        ConversationHistorySync(testChats).synchronize(CHAT_PERSONAL, null)
                     else null
                 chatCache
                     .open(identity) { true }

@@ -15,7 +15,6 @@ import ai.okou.android.auth.WorkspaceInvitation
 import ai.okou.android.auth.WorkspaceMembership
 import ai.okou.android.auth.WorkspaceSession
 import ai.okou.android.chat.ChatComposerService
-import ai.okou.android.chat.ChatListService
 import ai.okou.android.chat.ComposerJournalStore
 import ai.okou.android.chat.RealtimeService
 import ai.okou.android.chat.RunControlService
@@ -262,7 +261,8 @@ open class TestOkouApplication : OkouApplication() {
             android.os.Build.VERSION.SDK_INT,
         )
     }
-    var chatService: ChatListService = TestChatService()
+    var chatService: WorkspaceSession? = null
+    protected var testChats: TestChatBackend = TestChatService()
     var forYouService: ForYouService? = null
     var workflows: WorkflowService? = null
     var initialPreferences: MemberPreferences? = null
@@ -312,7 +312,10 @@ open class TestOkouApplication : OkouApplication() {
     ): WorkspaceSession {
         val key = Triple(identity.apiOrigin, identity.userId, identity.workspaceId)
         fun stored() = preferences.getOrPut(key) { initialPreferences ?: testPreferences() }
-        val fixture = chatService as? WorkspaceSession
+        val fixture = chatService
+        val chats =
+            if (fixture == null) testChats
+            else object : TestChatBackend, WorkspaceSession by fixture {}
         val canonical = lazy {
             CanonicalWorkspaceSession(identity, tokens, { this }, installedVersion.name)
         }
@@ -320,7 +323,7 @@ open class TestOkouApplication : OkouApplication() {
             WorkspaceSession,
             ai.okou.android.chat.AssistantRecoveryService by recoveryService,
             RealtimeService by realtimeService,
-            ChatListService by chatService,
+            TestChatBackend by chats,
             ai.okou.android.chat.WorkspaceSearchService by searchService,
             ChatComposerService by composerService {
 

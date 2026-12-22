@@ -741,6 +741,8 @@ class WorkspaceComputersModalsScreenTest {
                                     initializer {
                                         ChatListModel(
                                             chatService,
+                                            historyService = chatService,
+                                            warmingService = chatService,
                                             cache,
                                             identity,
                                             { true },
@@ -910,6 +912,8 @@ class WorkspaceComputersModalsScreenTest {
                                     initializer {
                                         ChatListModel(
                                             chatService,
+                                            historyService = chatService,
+                                            warmingService = chatService,
                                             cache,
                                             identity,
                                             { true },

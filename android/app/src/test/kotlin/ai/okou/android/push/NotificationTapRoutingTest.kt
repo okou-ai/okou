@@ -3,6 +3,7 @@ package ai.okou.android.push
 import ai.okou.android.MainActivity
 import ai.okou.android.R
 import ai.okou.android.TestAuthentication
+import ai.okou.android.TestChatBackend
 import ai.okou.android.TestChatService
 import ai.okou.android.TestOkouApplication
 import ai.okou.android.api.ApiFailure
@@ -19,7 +20,6 @@ import ai.okou.android.auth.WorkspaceIdentity
 import ai.okou.android.auth.WorkspaceMembership
 import ai.okou.android.auth.WorkspaceSession
 import ai.okou.android.auth.awaitClerkWorkspaceSelection
-import ai.okou.android.chat.ChatListService
 import ai.okou.android.chat.HistoryCursor
 import ai.okou.android.chat.HistoryEvent
 import ai.okou.android.chat.HistoryPage
@@ -65,14 +65,14 @@ import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
 open class NotificationTapTestApplication : TestOkouApplication() {
-    var chatServicesByWorkspace: Map<String, ChatListService> = emptyMap()
+    var chatServicesByWorkspace: Map<String, TestChatBackend> = emptyMap()
 
     override fun createWorkspaceSession(
         identity: WorkspaceIdentity,
         tokens: WorkspaceTokenProvider,
     ): WorkspaceSession {
         val scoped = chatServicesByWorkspace[identity.workspaceId]
-        if (scoped != null) chatService = scoped
+        if (scoped != null) testChats = scoped
         return super.createWorkspaceSession(identity, tokens)
     }
 }
@@ -170,7 +170,7 @@ class NotificationTapRoutingTest {
 
     private fun awaitPendingCleared() = waitUntilIdle { app.notificationTaps.pending.value == null }
 
-    private fun setWorkspaceService(service: ChatListService) {
+    private fun setWorkspaceService(service: TestChatBackend) {
         app.chatServicesByWorkspace = mapOf("org-a" to service)
     }
 
@@ -180,7 +180,7 @@ class NotificationTapRoutingTest {
         threadId: String = THREAD_A,
         runId: String = RUN_A,
         beforeHistory: suspend () -> Unit = {},
-    ): ChatListService =
+    ): TestChatBackend =
         workspaceChatService(
             listOf(ThreadSpec(threadId, title, runId, replyText)),
             beforeHistory = beforeHistory,
@@ -242,7 +242,7 @@ class NotificationTapRoutingTest {
     }
 
     private fun withGatedOrgCMembership(
-        otherWorkspace: Pair<String, ChatListService>,
+        otherWorkspace: Pair<String, TestChatBackend>,
         block:
             (
                 MainActivity,
@@ -342,7 +342,7 @@ class NotificationTapRoutingTest {
         delayedThread: ThreadSpec? = null,
         beforeHistory: suspend () -> Unit = {},
         beforeEvents: suspend (Int) -> Unit = {},
-    ): ChatListService {
+    ): TestChatBackend {
         var eventReadCount = 0
         val replies =
             (threads + listOfNotNull(delayedThread)).associate { spec ->

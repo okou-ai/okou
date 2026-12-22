@@ -121,7 +121,16 @@ internal abstract class AssistantRecoveryTestFixture {
             }
             val list =
                 if (withList)
-                    ChatListModel(api.service, cache, api.identity, auth::get, failure, dispatcher)
+                    ChatListModel(
+                            api.service,
+                            historyService = api.service,
+                            warmingService = api.service,
+                            cache,
+                            api.identity,
+                            auth::get,
+                            failure,
+                            dispatcher,
+                        )
                         .also {
                             owners.put("list", it)
                             it.viewModelScope.coroutineContext[Job]?.let(scopeJobs::add)
