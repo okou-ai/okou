@@ -1,4 +1,4 @@
-import { apiTasks } from "@okouai/db/schema/api-task";
+import { admissionKind, terminalKind, insertProgress } from "./task-progress";
 import { getStartedTaskFacts } from "@okouai/db/schema/get-started-task";
 import { backgroundJobs } from "@okouai/db/schema/background-job";
 import { workflows } from "@okouai/db/schema/workflow";
@@ -130,21 +130,6 @@ function linkedSource(
       AND previous.input->>'id' = ${args.sourceId}
       AND previous.input->>'version' = '4'
       AND previous.input->>'type' = ${args.stage === "run" ? "workflow.input-queued" : "workflow.run-created"}`;
-}
-
-// A failed Run refreshes its creation fact again. Keep that terminal receipt
-// independent of the earlier admission receipt for the very same fact ID.
-const admissionKind = "refresh-workflow-admission";
-const terminalKind = "refresh-workflow-progress";
-export const workflowProgressKinds = [admissionKind, terminalKind] as const;
-
-function insertProgress(
-  kind: (typeof workflowProgressKinds)[number],
-  source: SQL,
-) {
-  return sql`INSERT INTO ${apiTasks} (kind, task_key)
-    SELECT ${kind}, source.id::text FROM (${source}) AS source
-    ON CONFLICT (kind, task_key) DO NOTHING RETURNING ${apiTasks.taskKey}`;
 }
 
 /** Only the facts actually returned by the guarded INSERT need a refresh. */

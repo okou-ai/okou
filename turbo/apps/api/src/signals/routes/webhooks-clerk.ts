@@ -1,5 +1,4 @@
 import { syncOrgMemberLimit$ } from "../services/org-member-limit.service";
-import { refreshGetStartedTask$ } from "../services/get-started-task-facts.service";
 import { acceptGetStartedInvitation$ } from "../services/get-started-invitation-acceptance.service";
 import type { AcceptedGetStartedInvitation } from "../services/get-started-invitation-acceptance";
 import { initializeMemberMemory$ } from "../services/member-memory-initialization.service";
@@ -187,41 +186,25 @@ interface UsagePackInvitationAcceptanceIdentity {
   readonly purchaseId?: string;
 }
 
-const enqueueUsagePackInvitationAcceptance$ = command(
-  (
+const activateUsagePackInvitation$ = command(
+  async (
     { set },
     eventType:
       "organizationInvitation.accepted" | "organizationMembership.created",
     identity: UsagePackInvitationAcceptanceIdentity,
     signal: AbortSignal,
-  ): void => {
-    waitUntil(
-      "accept_usage_pack_invitation",
-      tapError(
-        (async () => {
-          const accepted = await set(
-            handleUsagePackInvitationAccepted$,
-            identity,
-            signal,
-          );
-          if (accepted.getStartedTaskEventId) {
-            await set(
-              refreshGetStartedTask$,
-              accepted.getStartedTaskEventId,
-              signal,
-            );
-          }
-        })(),
-        (error) => {
-          L.error(`${eventType} activation failed`, {
-            orgId: identity.orgId,
-            invitationId: identity.invitationId,
-            purchaseId: identity.purchaseId,
-            userId: identity.userId,
-            error,
-          });
-        },
-      ),
+  ) => {
+    return await runRetryableWebhookStep(
+      set(handleUsagePackInvitationAccepted$, identity, signal),
+      signal,
+      `${eventType} activation failed`,
+      {
+        orgId: identity.orgId,
+        invitationId: identity.invitationId,
+        purchaseId: identity.purchaseId,
+        userId: identity.userId,
+      },
+      "Could not activate invitation",
     );
   },
 );
@@ -423,18 +406,8 @@ const acceptInvitationReward$ = command(
     if (!identity) {
       return;
     }
-    const taskEventId = await set(
-      acceptGetStartedInvitation$,
-      identity,
-      signal,
-    );
+    await set(acceptGetStartedInvitation$, identity, signal);
     signal.throwIfAborted();
-    if (taskEventId) {
-      waitUntil(
-        "refresh_get_started_task",
-        set(refreshGetStartedTask$, taskEventId, signal),
-      );
-    }
   },
 );
 
@@ -458,8 +431,8 @@ const handleOrganizationMembershipCreated$ = command(
     signal.throwIfAborted();
     if (identity.purchaseId) {
       if (identity.createdAt) {
-        set(
-          enqueueUsagePackInvitationAcceptance$,
+        const error = await set(
+          activateUsagePackInvitation$,
           "organizationMembership.created",
           {
             orgId: identity.orgId,
@@ -469,6 +442,9 @@ const handleOrganizationMembershipCreated$ = command(
           },
           signal,
         );
+        if (error) {
+          return error;
+        }
       } else {
         L.error(
           "organizationMembership.created paid invitation missing creation time",
@@ -521,12 +497,15 @@ const postClerkWebhook$ = command(
         return okResponse();
       }
       await set(acceptInvitationReward$, identity, signal);
-      set(
-        enqueueUsagePackInvitationAcceptance$,
+      const error = await set(
+        activateUsagePackInvitation$,
         "organizationInvitation.accepted",
         identity,
         signal,
       );
+      if (error) {
+        return error;
+      }
       return okResponse();
     }
 

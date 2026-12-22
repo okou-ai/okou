@@ -8,8 +8,6 @@ import {
   connectorNativeDirectCallbackUrl,
 } from "../services/connector-native-return";
 import { connectorNativeCallbackSchema } from "@okouai/api-contracts/validators/connectors";
-import { waitUntil } from "../context/wait-until";
-import { refreshGetStartedTask$ } from "../services/get-started-task-facts.service";
 import { prepareCustomConnectorNetworkFetch$ } from "../services/custom-connector-network-authority.service";
 import { OAuthError } from "@modelcontextprotocol/client";
 import {
@@ -737,12 +735,6 @@ const completeOAuth2Callback$ = command(
     signal.throwIfAborted();
     if (!persistence.ok) {
       return connectorResponse(callbackError(origin, persistence.message));
-    }
-    if (persistence.getStartedTaskEventId) {
-      waitUntil(
-        "refresh_get_started_task",
-        set(refreshGetStartedTask$, persistence.getStartedTaskEventId, signal),
-      );
     }
     await set(
       recordConnectorOAuthCompletion$,

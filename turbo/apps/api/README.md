@@ -78,6 +78,14 @@ Keep the table and all receipts. Restore the binding and schedule only after
 a compatible API serves traffic. Verify the next scheduled receipt and compare
 it with the existing Cron before relying on the monitor.
 
+The same scheduled Workflow drains up to four batches of eight progress
+invalidations per minute. Admission, terminal and Get Started source facts
+have distinct receipts. Only the source ID is queued. The consumer derives
+the destination from the committed fact. Watch the oldest pending age,
+retries and failures by kind, especially `refresh-get-started-progress`.
+Before rolling back to a consumer that skips a kind, drain its backlog or
+retain a compatible consumer. Never replay a payment to resend a refresh.
+
 ## FCM authentication on Workers
 
 Workers use a Cloudflare `GCP_MTLS` certificate binding to exchange an X.509

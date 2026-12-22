@@ -1,6 +1,4 @@
 import { userFeatureSwitchContext } from "../services/feature-switches.service";
-import { waitUntil } from "../context/wait-until";
-import { refreshGetStartedTask$ } from "../services/get-started-task-facts.service";
 import { accept } from "@okouai/connectors/accept";
 import { command, computed } from "ccstate";
 import { array, number, object, string } from "zod";
@@ -974,12 +972,6 @@ const completeGithubAppInstallationCallback$ = command(
       },
       signal,
     );
-    if (connection.ok && connection.getStartedTaskEventId) {
-      waitUntil(
-        "refresh_get_started_task",
-        set(refreshGetStartedTask$, connection.getStartedTaskEventId, signal),
-      );
-    }
     return connection.ok
       ? redirectResponse(appUrl("/workflows"))
       : connection.response;

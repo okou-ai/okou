@@ -1,3 +1,4 @@
+import { getStartedProgressInsert } from "./task-progress";
 import { getStartedClaims } from "@okouai/db/schema/get-started-claim";
 import { randomUUID } from "node:crypto";
 import { slackOrgInstallations } from "@okouai/db/schema/slack-org-installation";
@@ -144,7 +145,14 @@ const commitSlackInstallation$ = command(
       ),
     );
     const [installation] = await db
-      .with(installed, receipt, sourceEvent)
+      .with(
+        installed,
+        receipt,
+        sourceEvent,
+        db
+          .$with("installation_progress", {})
+          .as(getStartedProgressInsert(sourceEvent._.alias)),
+      )
       .select()
       .from(installed);
     signal.throwIfAborted();

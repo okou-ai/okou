@@ -1,6 +1,4 @@
 import { syncOrgMemberLimit$ } from "./org-member-limit.service";
-import { waitUntil } from "../context/wait-until";
-import { refreshGetStartedTask$ } from "./get-started-task-facts.service";
 import {
   prepareGetStartedInvitation$,
   linkGetStartedInvitation$,
@@ -3103,16 +3101,6 @@ export const reconcileUsagePackInvitationPurchases$ = command(
         }
         if (result.value.reconciled) {
           reconciled += 1;
-        }
-        if (result.value.getStartedTaskEventId) {
-          waitUntil(
-            "refresh_get_started_task",
-            set(
-              refreshGetStartedTask$,
-              result.value.getStartedTaskEventId,
-              signal,
-            ),
-          );
         }
       }
       cursor = candidates.at(-1)?.id;

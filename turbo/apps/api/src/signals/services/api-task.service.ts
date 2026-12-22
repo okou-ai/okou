@@ -7,7 +7,7 @@ import { writeDb$ } from "../external/db";
 import { joinAllInOrder, settle } from "../utils";
 import { monitorChatEventQueue$ } from "./cron-monitor-chat-event-queue.service";
 import { publishGetStartedTaskRefresh$ } from "./get-started-task-facts.service";
-import { workflowProgressKinds } from "./workflow-task-events";
+import { progressKinds } from "./task-progress";
 
 const monitor = "monitor-chat-event-queue";
 const maxAttempts = 3;
@@ -45,7 +45,7 @@ const claimTasks$ = command(
     const due = and(
       queue === "monitor"
         ? eq(apiTasks.kind, monitor)
-        : inArray(apiTasks.kind, workflowProgressKinds),
+        : inArray(apiTasks.kind, progressKinds),
       unfinished(),
       lte(apiTasks.availableAt, nowDateSql()),
     );

@@ -3,8 +3,6 @@ import {
   connectorCallbackResultUrl,
   connectorNativeDirectCallbackUrl,
 } from "../services/connector-native-return";
-import { waitUntil } from "../context/wait-until";
-import { refreshGetStartedTask$ } from "../services/get-started-task-facts.service";
 import { command } from "ccstate";
 import {
   connectorCatalog,
@@ -463,12 +461,6 @@ const persistAndFinishBuiltinCallback$ = command(
         args.connectorSlug,
         connectorConnectionWriteFailureMessage(result.status),
         true,
-      );
-    }
-    if (result.getStartedTaskEventId) {
-      waitUntil(
-        "refresh_get_started_task",
-        set(refreshGetStartedTask$, result.getStartedTaskEventId, signal),
       );
     }
     if (args.linkGithub) {

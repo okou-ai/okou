@@ -1,3 +1,5 @@
+import { GET_STARTED_REWARDS_CHANGED_EVENT } from "@okouai/api-contracts/contracts/get-started";
+import { channelsPublishedTo } from "./helpers/realtime-publications";
 import { randomUUID } from "node:crypto";
 
 import { billingUsagePackCreditsContract } from "@okouai/api-contracts/contracts/billing";
@@ -255,5 +257,9 @@ describe("get-started invitations", () => {
     });
     await deliver(headers, 200);
     await expect(progress()).resolves.toStrictEqual(first);
+    // The durable consumer owns invalidations, including on redelivery.
+    expect(
+      channelsPublishedTo(context.mocks, GET_STARTED_REWARDS_CHANGED_EVENT),
+    ).toStrictEqual([]);
   });
 });

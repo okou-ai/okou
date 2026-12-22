@@ -27,7 +27,6 @@ import {
 } from "./stripe-invoice-contract";
 import { syncOrgMemberLimit$ } from "./org-member-limit.service";
 import { getStartedTaskPayments } from "@okouai/db/schema/get-started-task";
-import { refreshGetStartedTask$ } from "./get-started-task-facts.service";
 import {
   legacyPlanSubscriptionEntitlementPublication,
   trialShorteningWhere,
@@ -3561,16 +3560,10 @@ export const reconcileStripeSubscriptionSnapshot$ = command(
       subscription,
       signal,
     );
-    const invoiceOrgId = paidInvoice
-      ? await set(handleInvoicePaid$, paidInvoice, signal)
-      : null;
-    signal.throwIfAborted();
-    if (invoiceOrgId?.getStartedTaskEventId) {
-      waitUntil(
-        "refresh_get_started_task",
-        set(refreshGetStartedTask$, invoiceOrgId.getStartedTaskEventId, signal),
-      );
+    if (paidInvoice) {
+      await set(handleInvoicePaid$, paidInvoice, signal);
     }
+    signal.throwIfAborted();
 
     return null;
   },
@@ -3652,13 +3645,6 @@ export const reconcilePaidStripeCheckoutSession$ = command(
       signal,
     );
     signal.throwIfAborted();
-
-    if (result.getStartedTaskEventId) {
-      waitUntil(
-        "refresh_get_started_task",
-        set(refreshGetStartedTask$, result.getStartedTaskEventId, signal),
-      );
-    }
     const orgIds = new Set(result.orgIds);
     if (result.drainOrgId) {
       orgIds.add(result.drainOrgId);
@@ -3686,12 +3672,6 @@ export const reconcilePaidStripeInvoice$ = command(
   ): Promise<string | null> => {
     const result = await set(handleInvoicePaid$, invoice, signal);
     const { orgId } = result;
-    if (result.getStartedTaskEventId) {
-      waitUntil(
-        "refresh_get_started_task",
-        set(refreshGetStartedTask$, result.getStartedTaskEventId, signal),
-      );
-    }
     signal.throwIfAborted();
     if (!orgId) {
       return null;
@@ -3720,7 +3700,6 @@ export const handleStripeWebhookEvent$ = command(
     signal: AbortSignal,
   ): Promise<void> => {
     let drainOrgId: string | null = null;
-    let getStartedTaskEventId: string | undefined;
     const billingChangedOrgIds = new Set<string>();
     L.debug("stripe webhook received", { type: event.type, id: event.id });
 
@@ -3737,7 +3716,6 @@ export const handleStripeWebhookEvent$ = command(
           signal,
         );
         signal.throwIfAborted();
-        getStartedTaskEventId = usagePackInvitation.getStartedTaskEventId;
         if (usagePackInvitation.handled) {
           if (usagePackInvitation.orgId) {
             billingChangedOrgIds.add(usagePackInvitation.orgId);
@@ -3756,7 +3734,6 @@ export const handleStripeWebhookEvent$ = command(
           signal,
         );
         signal.throwIfAborted();
-        getStartedTaskEventId = result.getStartedTaskEventId;
         drainOrgId = result.drainOrgId;
         addBillingChangedOrgIds(billingChangedOrgIds, result.orgIds);
         break;
@@ -3776,7 +3753,6 @@ export const handleStripeWebhookEvent$ = command(
           signal,
         );
         drainOrgId = result.orgId;
-        getStartedTaskEventId = result.getStartedTaskEventId;
         if (drainOrgId) {
           billingChangedOrgIds.add(drainOrgId);
         }
@@ -3829,12 +3805,6 @@ export const handleStripeWebhookEvent$ = command(
     }
 
     signal.throwIfAborted();
-    if (getStartedTaskEventId) {
-      waitUntil(
-        "refresh_get_started_task",
-        set(refreshGetStartedTask$, getStartedTaskEventId, signal),
-      );
-    }
     await set(publishBillingChanges$, billingChangedOrgIds, signal);
 
     if (drainOrgId) {

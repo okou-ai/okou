@@ -1,7 +1,6 @@
 import { getMemberRoleAndUpdateCache$ } from "../services/auth.service";
 import { checkOAuthCallbackActor$ } from "../services/oauth-callback-actor";
 import { bindOfficialLarkTenant$ } from "../services/lark-official-tenant.service";
-import { refreshGetStartedTask$ } from "../services/get-started-task-facts.service";
 import { randomUUID } from "node:crypto";
 import {
   feishuOAuthPublicationRow,
@@ -607,12 +606,6 @@ const finalizeFeishuOAuthConnection$ = command(
     signal: AbortSignal,
   ) => {
     const completed = await set(finishFeishuOAuthConnection$, args, signal);
-    if (completed.rewardEventId) {
-      waitUntil(
-        "refresh_get_started_task",
-        set(refreshGetStartedTask$, completed.rewardEventId, signal),
-      );
-    }
     return feishuConnectionCompletionResponse(
       completed.result,
       args.platform,
