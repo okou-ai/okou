@@ -293,6 +293,40 @@ class WorkspaceComputersScreenTest {
     }
 
     @Test
+    fun connectWaitsForWorkspaceReadinessInEmptyAndPopulatedDirectories() {
+        val ready = mutableStateOf(false)
+        var devices = emptyList<RemoteDeviceItem>()
+        val model = buildModel(StubDirectoryService(listHandler = { devices }))
+        compose.setContent {
+            OkouTheme(false) {
+                WorkspaceHubStandalone(
+                    initialType = WorkspaceSearchType.Computers,
+                    computers = model,
+                    currentUserId = "user-1",
+                    actionsEnabled = ready.value,
+                    computerLimit = if (ready.value) 1 else null,
+                )
+            }
+        }
+
+        val directory = compose.onNodeWithTag("computers-directory")
+        directory.performScrollToNode(hasText("Connect a computer"))
+        compose.onNodeWithText("Connect a computer").assertIsNotEnabled()
+        compose.runOnIdle {
+            devices = listOf(ownedDevice())
+            model.onExternalChange()
+        }
+        directory.performScrollToNode(hasText("Connect"))
+        compose.onNodeWithText("Connect").assertIsNotEnabled()
+
+        compose.runOnIdle { ready.value = true }
+        compose.onNodeWithText("Connect").assertIsEnabled().performClick()
+        compose
+            .onNodeWithText("You’ve reached the computer limit", substring = true)
+            .assertIsDisplayed()
+    }
+
+    @Test
     fun scopeFilterHidesCloudCardAndShowsSharedEmptyRecovery() {
         val model = buildModel(StubDirectoryService(listOf(ownedDevice())))
         compose.setContent {

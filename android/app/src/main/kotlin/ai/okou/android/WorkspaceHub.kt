@@ -490,7 +490,7 @@ internal fun WorkspaceHubPane(
                             )
                             ?.containsId(id) == true
                 },
-                waitingForWorkspace = computers == null,
+                workspaceReady = workspaceReady,
                 startupRecovery = toolStartupRecovery.takeIf { computerSelectedId == null || wide },
                 onClearQuery = clearQuery,
                 onScope = onSelectComputersScope,

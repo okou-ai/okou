@@ -556,7 +556,7 @@ class WorkspaceComputersModalsScreenTest {
                         fallbackFocus = fallbackFocus,
                         filterFocus = filterFocus,
                         rowStillPresent = { true },
-                        waitingForWorkspace = false,
+                        workspaceReady = true,
                         onClearQuery = {},
                         onScope = {},
                         onSelectDevice = {},

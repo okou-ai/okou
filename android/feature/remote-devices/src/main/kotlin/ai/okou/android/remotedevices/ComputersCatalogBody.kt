@@ -196,7 +196,7 @@ fun ComputersCatalogBody(
     fallbackFocus: FocusRequester,
     filterFocus: FocusRequester,
     rowStillPresent: (String) -> Boolean,
-    waitingForWorkspace: Boolean,
+    workspaceReady: Boolean,
     onClearQuery: () -> Unit,
     onScope: (ComputersDirectoryScope) -> Unit,
     onSelectDevice: (RemoteDeviceItem) -> Unit,
@@ -243,7 +243,7 @@ fun ComputersCatalogBody(
             key(scope, query) {
                 rememberContentPresentationSkeleton(
                     directory.directoryStartedAt,
-                    preparing = waitingForWorkspace,
+                    preparing = model == null,
                 )
             }
     val showCloudSkeleton =
@@ -252,7 +252,7 @@ fun ComputersCatalogBody(
             !directory.cloudFailed &&
             rememberContentPresentationSkeleton(
                 directory.cloudStartedAt,
-                preparing = waitingForWorkspace,
+                preparing = model == null,
             )
 
     val notices =
@@ -504,6 +504,7 @@ fun ComputersCatalogBody(
                                         layout = emptyLayout,
                                         action =
                                             R.string.computers_setup_title.takeIf { showConnect },
+                                        actionEnabled = workspaceReady,
                                         modifier = focusableRowModifier(SetupEntryKey) { true },
                                         onAction = connect,
                                     )
@@ -531,6 +532,7 @@ fun ComputersCatalogBody(
                                         if (showConnect) {
                                             {
                                                 ConnectComputerButton(
+                                                    enabled = workspaceReady,
                                                     onClick = connect,
                                                     modifier =
                                                         focusableRowModifier(SetupEntryKey) {
@@ -999,9 +1001,10 @@ private fun CloudConcurrencySkeleton() {
 }
 
 @Composable
-private fun ConnectComputerButton(onClick: () -> Unit, modifier: Modifier) {
+private fun ConnectComputerButton(enabled: Boolean, onClick: () -> Unit, modifier: Modifier) {
     OkouActionButton(
         label = stringResource(R.string.computers_connect),
+        enabled = enabled,
         onClick = onClick,
         treatment = OkouActionTreatment.Text,
         contentPadding = PaddingValues(horizontal = 0.dp),
@@ -1183,6 +1186,7 @@ private fun ComputersDirectoryEmpty(
     layout: ContentIllustrationLayout,
     modifier: Modifier = Modifier,
     action: Int? = null,
+    actionEnabled: Boolean = true,
     onAction: () -> Unit = {},
 ) {
     val recovery: (@Composable () -> Unit)? =
@@ -1191,6 +1195,7 @@ private fun ComputersDirectoryEmpty(
             {
                 OkouActionButton(
                     label = stringResource(action),
+                    enabled = actionEnabled,
                     modifier = modifier,
                     onClick = onAction,
                     treatment = OkouActionTreatment.Text,

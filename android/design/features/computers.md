@@ -46,7 +46,8 @@ in `All` or `My devices`, offer a trailing `Connect`
 [`TextButton`](../shared/components.md#tool-directories-and-actions) with
 `add` beside the `My devices` heading. Keep this heading when only shared
 computers exist in `All`. In the empty directory, offer `Connect a computer`
-below the existing empty message instead. Keep search and `Shared with me`
+below the existing empty message instead. Keep either action visible but
+disabled until the workspace is ready. Keep search and `Shared with me`
 focused on their results.
 
 Open `Connect a computer` in the
@@ -328,9 +329,10 @@ the screen private in system previews.
 
 ## Verification
 
-- Check first and additional computer setup, shared-only and filtered lists,
-  both systems, offline Mac permission help, quota, retry, concurrent
-  registrations, loss of directory access and return to the original directory.
+- Check setup before and after workspace preparation, first and additional
+  computers, shared-only and filtered lists, both systems, offline Mac
+  permission help, quota, retry, concurrent registrations, loss of directory
+  access and return to the original directory.
 - Exercise new chat with a draft, offline and shared computers, resource
   updates and missing disk data, capture changes in view-only, performance
   samples, clipboard privacy, upload failures and superseded file offers.
