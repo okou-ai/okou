@@ -2626,6 +2626,28 @@ function invitationAllocationAssignmentValues(userId: string) {
   };
 }
 
+/** A concurrent signed receipt can win assignment. Recheck on the primary
+ * before both callers proceed to the independently guarded activation. */
+const verifyConcurrentAcceptance$ = command(
+  async (
+    { set },
+    purchaseId: string,
+    args: UsagePackInvitationAcceptanceArgs,
+    signal?: AbortSignal,
+  ) => {
+    const winner = await set(loadAcceptanceCandidate$, args, signal);
+    signal?.throwIfAborted();
+    if (
+      winner?.id !== purchaseId ||
+      winner.acceptedUserId !== args.userId ||
+      (args.invitationId && winner.clerkInvitationId !== args.invitationId) ||
+      !ACCEPTED_PURCHASE_STATUSES.has(winner.status)
+    ) {
+      throw new Error("Invitation purchase changed during acceptance");
+    }
+  },
+);
+
 const recordInvitationAcceptance$ = command(
   async (
     { get, set },
@@ -2752,21 +2774,7 @@ const recordInvitationAcceptance$ = command(
       throw result.error;
     }
     if (result.value.length !== 1) {
-      // A concurrent signed delivery can win the guarded assignment. Only
-      // acknowledge the same purchase and invitee, after checking the primary.
-      // Activation has its own claim and is safe for both callers to attempt.
-      const winner = await set(loadAcceptanceCandidate$, args, signal);
-      signal?.throwIfAborted();
-      if (
-        winner?.id === purchase.id &&
-        winner.acceptedUserId === args.userId &&
-        (!args.invitationId ||
-          winner.clerkInvitationId === args.invitationId) &&
-        ACCEPTED_PURCHASE_STATUSES.has(winner.status)
-      ) {
-        return;
-      }
-      throw new Error("Invitation purchase changed during acceptance");
+      await set(verifyConcurrentAcceptance$, purchase.id, args, signal);
     }
   },
 );
