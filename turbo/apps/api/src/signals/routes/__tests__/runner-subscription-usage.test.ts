@@ -600,14 +600,14 @@ describe("Passive MITM subscription usage webhook (Codex)", () => {
     );
     const token = execution.firewallToken;
     const expiry = new Date(start + 60_000).toISOString();
-    const summary = (count: number) => {
+    const summary = (count: number, observedAtMs = now()) => {
       return publishUsage(token, {
         accountId,
         endpoint: "codex_usage",
-        observedAtMs: now(),
+        observedAtMs,
         httpStatus: 200,
         responseBody: makeChatgptUsageJson({
-          baseMs: now(),
+          baseMs: observedAtMs,
           availableCount: count,
           balance: 0,
         }),
@@ -657,6 +657,20 @@ describe("Passive MITM subscription usage webhook (Codex)", () => {
     const pendingSummary = await listSubscription(actor, accountId);
     expect(pendingSummary?.subscriptionResetCredits).toBeUndefined();
     expect(pendingSummary?.subscriptionResetCreditsNextExpiresAt).toBeNull();
+
+    // Details rolled over first. A summary from just before expiry still
+    // updates the quota, but cannot pair the old count with the new date.
+    const beforeExpiry = now() - 1;
+    await expect(summary(1, beforeExpiry)).resolves.toStrictEqual({
+      status: "published",
+    });
+    const delayed = await listSubscription(actor, accountId);
+    expect(delayed?.subscriptionUsageCachedAt).toBe(
+      new Date(beforeExpiry).toISOString(),
+    );
+    expect(delayed?.subscriptionResetCredits).toBeUndefined();
+    expect(delayed?.subscriptionResetCreditsNextExpiresAt).toBeNull();
+
     await expect(summary(3)).resolves.toStrictEqual({ status: "published" });
     await expect(listSubscription(actor, accountId)).resolves.toMatchObject({
       subscriptionResetCredits: 3,

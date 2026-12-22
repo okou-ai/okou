@@ -24,4 +24,6 @@ export interface ModelProviderSubscriptionUsageCache {
   readonly subscriptionResetCreditsNextExpiresAt?: string | null;
   // The two Codex responses arrive independently, in either order.
   readonly resetCreditExpiryObservedAtMs?: number;
+  // Retain a past deadline until a summary at or after it replaces the count.
+  readonly resetCreditCountValidFromMs?: number;
 }

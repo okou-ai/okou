@@ -47,6 +47,7 @@ const storedSubscriptionUsageCacheSchema = object({
   subscriptionResetCredits: number().int().nonnegative().nullable().optional(),
   subscriptionResetCreditsNextExpiresAt: string().nullable().optional(),
   resetCreditExpiryObservedAtMs: number().optional(),
+  resetCreditCountValidFromMs: number().optional(),
 });
 
 function hasPercentage(
@@ -323,7 +324,11 @@ function expiryForCount(
 
 function codexCredits(ctx: CacheUpdateContext) {
   const { observed, prior } = ctx;
-  const count = observed.snapshot.subscriptionResetCredits ?? null;
+  const validFrom = prior?.resetCreditCountValidFromMs;
+  const stale = validFrom !== undefined && observed.startedAtMs < validFrom;
+  const count = stale
+    ? null
+    : (observed.snapshot.subscriptionResetCredits ?? null);
   const expiry = prior?.subscriptionResetCreditsNextExpiresAt;
   // A zero balance ends the old entitlement. Don't discard details from a
   // newer observation that arrived ahead of this summary.
@@ -333,6 +338,7 @@ function codexCredits(ctx: CacheUpdateContext) {
   return {
     subscriptionCredits: observed.snapshot.subscriptionCredits ?? null,
     subscriptionResetCredits: count,
+    resetCreditCountValidFromMs: stale ? validFrom : undefined,
     subscriptionResetCreditsNextExpiresAt: clearedByZero
       ? null
       : expiryForCount(expiry, observed.startedAtMs),
@@ -342,12 +348,20 @@ function codexCredits(ctx: CacheUpdateContext) {
   };
 }
 
-function liveResetCreditCount(snapshot: StoredSnapshot, nowMs: number) {
+function liveResetCredits(snapshot: StoredSnapshot, nowMs: number) {
   const count = snapshot?.subscriptionResetCredits;
   const expiry = snapshot?.subscriptionResetCreditsNextExpiresAt;
-  return count && expiry && Date.parse(expiry) <= nowMs
-    ? undefined
-    : (count ?? undefined);
+  const deadline = expiry ? Date.parse(expiry) : undefined;
+  const expired = deadline !== undefined && deadline <= nowMs;
+  return {
+    subscriptionResetCredits:
+      count && expired ? undefined : (count ?? undefined),
+    // New details replace the date. A summary captured before that date
+    // can still be in flight, even if the quota itself is newer.
+    resetCreditCountValidFromMs: expired
+      ? deadline
+      : snapshot?.resetCreditCountValidFromMs,
+  };
 }
 
 function metadataOnlyCredits(ctx: CacheUpdateContext) {
@@ -367,8 +381,7 @@ function metadataOnlyCredits(ctx: CacheUpdateContext) {
         snapshot.subscriptionResetCreditsNextExpiresAt,
         countObservedAtMs,
       ),
-      // Replacing the old expiry must not make an expired count visible again.
-      subscriptionResetCredits: liveResetCreditCount(ctx.prior, ctx.nowMs),
+      ...liveResetCredits(ctx.prior, ctx.nowMs),
     };
   }
   if (
@@ -535,7 +548,7 @@ function visibleCredits(
   snapshot: StoredSnapshot,
   nowMs: number,
 ) {
-  const count = liveResetCreditCount(snapshot, nowMs);
+  const { subscriptionResetCredits: count } = liveResetCredits(snapshot, nowMs);
   const expiry = snapshot?.subscriptionResetCreditsNextExpiresAt;
   return {
     subscriptionCredits: subscriptionCreditsField(
