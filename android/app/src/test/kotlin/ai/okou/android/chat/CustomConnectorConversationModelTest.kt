@@ -521,7 +521,8 @@ class CustomConnectorConversationModelTest {
             history = history,
         ) {
             val id = "custom-invalidation"
-            model.activate(id, connectRequest("Continue"))
+            val request = connectRequest("Continue")
+            model.activate(id, request)
             model.entries.first { it[id]?.customConnector?.displayName == "Internal CRM" }
 
             suspend fun emitAndAwaitName(name: String, change: ChatChanges) {
@@ -545,7 +546,7 @@ class CustomConnectorConversationModelTest {
                     transcript =
                         projectEvents(revokedInputHistoryEvent(id, threadId), threadId = threadId),
                 )
-            model.observeEntry(id).first { it?.followup == FollowupState.Revoked }
+            model.observeEntry(id, request).first { it?.followup == FollowupState.Revoked }
         }
     }
 

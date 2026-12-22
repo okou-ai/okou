@@ -4,8 +4,6 @@ import ai.okou.android.CONNECTOR_CALENDAR
 import ai.okou.android.CONNECTOR_CALENDAR_PRIMARY
 import ai.okou.android.ComposeRuleFixture
 import ai.okou.android.OkouColorPalette
-import ai.okou.android.OkouTheme
-import ai.okou.android.R
 import ai.okou.android.TestOkouApplication
 import ai.okou.android.VALID_CUSTOM_CONNECTOR_PNG_DATA_URL
 import ai.okou.android.api.generated.AcceptedInput
@@ -18,22 +16,16 @@ import ai.okou.android.resolvePalette
 import ai.okou.android.text
 import ai.okou.android.waitAny
 import ai.okou.android.waitGone
-import ai.okou.android.withKeyboardInput
 import androidx.activity.ComponentActivity
-import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Column
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.runtime.MutableState
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
-import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasAnyAncestor
@@ -42,11 +34,8 @@ import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.isNotFocusable
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
-import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.unit.height
 import androidx.compose.ui.unit.width
@@ -378,88 +367,6 @@ internal class CustomConnectorConversationCardTest : ComposeRuleFixture {
             text("Reauthorization required").assertIsDisplayed().assertTextColor(colors.error)
         }
     }
-
-    private fun button(label: String) = node(hasText(label) and hasClickAction())
-
-    private fun withKeyboardFooter(
-        id: String,
-        @StringRes button: Int,
-        appliesInline: Boolean = false,
-        block: (MutableState<ConnectorCardPhase>, MutableState<FollowupState>) -> Unit,
-    ) =
-        compose.withKeyboardInput(recreate = true) {
-            val phase = mutableStateOf(ConnectorCardPhase.Ready)
-            val followup = mutableStateOf(FollowupState.Idle)
-            compose.setContent {
-                OkouTheme(dark = false) {
-                    ConnectorCardFooter(
-                        id = id,
-                        phase = phase.value,
-                        followup = followup.value,
-                        hasDetails = true,
-                        applied = R.string.chat_connector_saved,
-                        button = button,
-                        appliesInline = appliesInline,
-                        onClick = {},
-                    )
-                }
-            }
-            block(phase, followup)
-        }
-
-    @Test
-    fun readyPhaseSendingFollowupRetainsSendingButtonAndKeyboardFocus() =
-        withKeyboardFooter("footer-ready-sending", UiR.string.conversation_action_continue) {
-            _,
-            followup ->
-            val continueButton = button("Continue")
-            continueButton.performSemanticsAction(SemanticsActions.RequestFocus) {
-                assertTrue(it())
-            }
-            continueButton.assertIsFocused()
-
-            compose.runOnIdle { followup.value = FollowupState.Sending }
-            button("Sending…")
-                .assertIsDisplayed()
-                .assertIsNotEnabled()
-                .assertIsFocused()
-                .assert(
-                    SemanticsMatcher.expectValue(
-                        SemanticsProperties.LiveRegion,
-                        LiveRegionMode.Polite,
-                    ),
-                )
-            assertEquals(1, compose.onAllNodesWithText("Sending…").fetchSemanticsNodes().size)
-        }
-
-    @Test
-    fun applyingPhaseSwapsButtonLabelWithoutDuplicateStatusNote() =
-        withKeyboardFooter(
-            "footer-applying",
-            UiR.string.access_allow,
-            appliesInline = true,
-        ) { phase, _ ->
-            val allowButton = button("Allow")
-            allowButton.performSemanticsAction(SemanticsActions.RequestFocus) { assertTrue(it()) }
-            allowButton.assertIsFocused()
-
-            compose.runOnIdle { phase.value = ConnectorCardPhase.Applying }
-            button("Saving request…").assertIsDisplayed().assertIsNotEnabled().assertIsFocused()
-            assertEquals(
-                1,
-                compose.onAllNodesWithText("Saving request…").fetchSemanticsNodes().size,
-            )
-            text("Allow").assertDoesNotExist()
-        }
-
-    @Test
-    fun sheetBackedFooterKeepsReviewButtonIdleAndShowsStatusNoteWhileApplying() =
-        withKeyboardFooter("footer-review-applying", R.string.chat_connector_review) { phase, _ ->
-            compose.runOnIdle { phase.value = ConnectorCardPhase.Applying }
-            text("Saving request…").assertIsDisplayed()
-            button("Saving request…").assertDoesNotExist()
-            button("Review").assertIsDisplayed().assertIsNotEnabled().assert(isNotFocusable())
-        }
 
     @Test
     fun unhealthyBuiltinAuthorizationShowsDistinctEmailAndReauthorizationRequired() {

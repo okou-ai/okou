@@ -21,32 +21,30 @@ import kotlin.time.TimeSource
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
-internal class ConnectorAuthorizationCardStore(
+class ConnectorAuthorizationCardStore
+internal constructor(
     private val service: ConnectorService,
-    composer: ChatComposerService,
+    continuation: ConversationActionContinuation,
     private val overlayAuthorization: ConversationConnectorAuthorization,
     onAccepted: (String) -> Unit,
     onSessionFailure: (ApiFailure) -> Unit,
     private val scope: CoroutineScope,
     private val onCustomAuthorized: (String) -> Unit = {},
-    history: StateFlow<ConversationUiState>? = null,
     monotonicClock: TimeSource = TimeSource.Monotonic,
     claims: ConnectorCardClaims = ConnectorCardClaims(),
 ) {
     private val book =
         ConnectorCardBook<Entry>(
-            composer = composer,
+            continuation = continuation,
             onAccepted = onAccepted,
             onSessionFailure = onSessionFailure,
             scope = scope,
-            history = history,
             claims = claims,
             withOutcome = { entry, phase, followup ->
                 entry.copy(phase = phase, followup = followup)
@@ -55,10 +53,10 @@ internal class ConnectorAuthorizationCardStore(
             onPrune = ::pruneInactive,
         )
 
-    internal val authorization: ConnectorModel
+    val authorization: ConnectorModel
         get() = overlayAuthorization.connector
 
-    internal val customAuthorization =
+    val customAuthorization =
         CustomConnectorAuthorization(
             service,
             scope,
@@ -110,12 +108,12 @@ internal class ConnectorAuthorizationCardStore(
                 }
     }
 
-    internal data class CardState(
+    data class CardState(
         val entry: Entry? = null,
         val canOpenAuthorization: Boolean = true,
     )
 
-    internal data class AuthorizationPanel(
+    data class AuthorizationPanel(
         val entryId: String,
         val connectionId: String?,
         val presented: Boolean = true,
@@ -133,13 +131,15 @@ internal class ConnectorAuthorizationCardStore(
 
     fun currentEntry(id: String): Entry? = book.currentEntry(id)
 
-    fun observeEntry(id: String): Flow<Entry?> = book.observeEntry(id)
+    fun observeEntry(id: String, request: ConnectorConversationRequest): Flow<Entry?> =
+        book.observeEntry(id, request)
 
     fun currentCard(id: String) =
         projectCard(id, currentEntry(id), panel.value, overlayAuthorization.owner.value)
 
-    fun observe(id: String): Flow<CardState> =
-        combine(observeEntry(id), panel, overlayAuthorization.owner) { entry, panel, owner ->
+    fun observe(id: String, request: ConnectorConversationRequest): Flow<CardState> =
+        combine(observeEntry(id, request), panel, overlayAuthorization.owner) { entry, panel, owner
+                ->
                 projectCard(id, entry, panel, owner)
             }
             .distinctUntilChanged()
@@ -215,7 +215,7 @@ internal class ConnectorAuthorizationCardStore(
         }
     }
 
-    internal fun activate(id: String, request: ConnectorConversationRequest) {
+    fun activate(id: String, request: ConnectorConversationRequest) {
         if (!book.cards.activate(id)) return
         prepare(id, request)
     }
@@ -309,7 +309,7 @@ internal class ConnectorAuthorizationCardStore(
         return Review.Custom(connector, account)
     }
 
-    internal fun openAuthorization(
+    fun openAuthorization(
         id: String,
         reviewedAccount: ConnectorConnectionReview?,
     ): Boolean {
@@ -342,7 +342,7 @@ internal class ConnectorAuthorizationCardStore(
         return true
     }
 
-    internal fun openCustomAuthorization(
+    fun openCustomAuthorization(
         id: String,
         reviewedConnector: CustomConnectorDefinition?,
         reviewedAccount: CustomConnectorAccountReview?,
@@ -386,7 +386,7 @@ internal class ConnectorAuthorizationCardStore(
         return true
     }
 
-    internal fun retryFollowup(id: String) {
+    fun retryFollowup(id: String) {
         val entry = currentEntry(id) ?: return
         if (entry.phase != Phase.Applied || entry.followup != FollowupState.Failed) return
         val prompt = entry.request.prompt ?: return
@@ -397,7 +397,9 @@ internal class ConnectorAuthorizationCardStore(
     private fun reopenExistingPanel(id: String, current: AuthorizationPanel): Boolean {
         if (
             current.canReopen(id) &&
-                overlayAuthorization.overlays.show(ConversationAuthorizationOwner.ConnectorCard)
+                overlayAuthorization.overlays.showAuthorization(
+                    ConversationAuthorizationOwner.ConnectorCard,
+                )
         ) {
             panel.update { if (it == current) current.copy(presented = true) else it }
             return true
@@ -405,7 +407,7 @@ internal class ConnectorAuthorizationCardStore(
         return false
     }
 
-    internal fun closeAuthorization() = closeAuthorization(returnFocus = true)
+    fun closeAuthorization() = closeAuthorization(returnFocus = true)
 
     private fun closeAuthorization(returnFocus: Boolean) {
         if (
@@ -428,13 +430,15 @@ internal class ConnectorAuthorizationCardStore(
         )
     }
 
-    internal fun hideAuthorizationForNavigation() {
+    fun hideAuthorizationForNavigation() {
         val current = panel.value ?: return
         if (
             overlayAuthorization.isOwnedBy(ConversationAuthorizationOwner.ConnectorCard) &&
                 !overlayAuthorization.canDismiss
         ) {
-            overlayAuthorization.overlays.close(ConversationAuthorizationOwner.ConnectorCard)
+            overlayAuthorization.overlays.closeAuthorization(
+                ConversationAuthorizationOwner.ConnectorCard,
+            )
             if (current.presented) {
                 panel.update { if (it == current) current.copy(presented = false) else it }
             }

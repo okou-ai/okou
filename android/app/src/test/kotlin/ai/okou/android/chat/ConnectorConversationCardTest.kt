@@ -142,12 +142,11 @@ internal class ConnectorConversationFixture(
                         connectors =
                             ConnectorCardStores(
                                 service,
-                                composer,
+                                ChatActionContinuation(composer, history),
                                 overlay,
                                 {},
                                 { throw it },
                                 scope,
-                                history = history,
                             ),
                     )
                 }
@@ -827,14 +826,32 @@ internal class ConnectorConversationCardTest : ComposeRuleFixture {
     @Test
     fun dismissingPermissionReviewClearsChosenDuration() {
         val apiFixture = PermissionApi()
-        val batch = batchRequest()
+        val items =
+            """[{"connectorSlug":"github","permission":"repo:read"},{"connectorSlug":"slack","permission":"messages:read"}]"""
+        val link =
+            "/connectors/permissions/batch?items=${java.net.URLEncoder.encode(items, "UTF-8")}&action=allow" +
+                "&orgId=org_1&userId=user_1&expiresIn=24h&threadId=$threadId&callbackPrompt=Check+access"
+        val sent = CopyOnWriteArrayList<SendRequestVariant1>()
+        val changes = MutableSharedFlow<ChatChanges>(extraBufferCapacity = 1)
         var cardsRef: ConversationActionCards? = null
         compose.withConnectorServer(apiFixture) {
             renderConversation(
-                send = { AcceptedInput(checkNotNull(it.threadId)) },
+                send = {
+                    sent += it
+                    AcceptedInput(checkNotNull(it.threadId))
+                },
+                invalidations = changes,
             ) {
                 cardsRef = LocalConversationActionCards.current
-                ConnectorConversationCard(batch, "assistant-message", Modifier)
+                HistoryMarkdown(
+                    source = "[Review access]($link)",
+                    style = MaterialTheme.typography.bodyLarge,
+                    artifacts = null,
+                    messageId = "assistant-message",
+                    artifactTurnKey = "assistant-message",
+                    actionContext =
+                        ConversationActionContext(threadId, orgId = "org_1", userId = "user_1"),
+                )
             }
             waitNode(hasText("Review") and isEnabled())
 
@@ -857,6 +874,17 @@ internal class ConnectorConversationCardTest : ComposeRuleFixture {
 
             text("Review").performClick()
             text("Access duration").assertTextContains("24 hours")
+            assertTrue(apiFixture.writes.isEmpty())
+            assertTrue(sent.isEmpty())
+            text("Allow").performClick()
+            waitText("Follow-up sent", 5_000)
+            text("Access duration").assertDoesNotExist()
+            emitChange(changes, ChatChanges(resync = true))
+            text("Follow-up sent").assertIsDisplayed()
+            text("Review").assertDoesNotExist()
+            assertEquals(listOf("github:24h", "slack:24h"), apiFixture.writes.toList())
+            assertEquals(threadId, sent.single().threadId)
+            assertEquals("Check access", sent.single().prompt)
         }
     }
 

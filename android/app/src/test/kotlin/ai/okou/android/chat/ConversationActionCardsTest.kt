@@ -307,7 +307,7 @@ class ConversationActionCardsTest {
                         connectors =
                             ConnectorCardStores(
                                 connectorApi.service,
-                                TestChatComposerService(),
+                                ChatActionContinuation(TestChatComposerService()),
                                 overlay,
                                 {},
                                 { throw it },
@@ -415,14 +415,16 @@ class ConversationActionCardsTest {
             assertFalse(cards.showOverlay(ConversationCardOverlay.RecoveryReset("reset-1")))
 
             // MailDraft reconnect may stack over MailReview and restores it when closed.
-            assertTrue(overlays.show(ConversationAuthorizationOwner.MailDraft))
-            assertTrue(cards.activeOverlay === ConversationAuthorizationOwner.MailDraft)
+            assertTrue(overlays.show(ConversationCardOverlay.MailAuthorization))
+            assertTrue(cards.activeOverlay === ConversationCardOverlay.MailAuthorization)
             assertTrue(cards.isMailReviewActive(mailReview))
-            assertTrue(overlays.close(ConversationAuthorizationOwner.MailDraft, returnFocus = true))
+            assertTrue(
+                overlays.close(ConversationCardOverlay.MailAuthorization, returnFocus = true),
+            )
             assertTrue(cards.activeOverlay === mailReview)
             assertTrue(
                 cards.overlayState.value.focusReturnTarget ===
-                    ConversationAuthorizationOwner.MailDraft,
+                    ConversationCardOverlay.MailAuthorization,
             )
 
             assertTrue(cards.closeMailReview(mailReview))
@@ -431,7 +433,7 @@ class ConversationActionCardsTest {
 
             // dismissOverlays clears stacked MailDraft and suspendedMailReview together.
             assertTrue(cards.showMailReview(mailReview))
-            assertTrue(overlays.show(ConversationAuthorizationOwner.MailDraft))
+            assertTrue(overlays.show(ConversationCardOverlay.MailAuthorization))
             cards.dismissOverlays()
             assertNull(cards.activeOverlay)
             assertNull(cards.overlayState.value.suspendedMailReview)
@@ -516,7 +518,9 @@ class ConversationActionCardsTest {
                 )
             connectorModel.activate(cardId, request)
             val ready =
-                connectorModel.observe(cardId).first { it.entry?.phase == ConnectorCardPhase.Ready }
+                connectorModel.observe(cardId, request).first {
+                    it.entry?.phase == ConnectorCardPhase.Ready
+                }
             mailModel.activate(listOf("draft-1"))
             mailModel.state.first { it["draft-1"]?.draft == draft }
 
@@ -571,7 +575,9 @@ class ConversationActionCardsTest {
                 )
             connectorModel.activate(cardId, request)
             val ready =
-                connectorModel.observe(cardId).first { it.entry?.phase == ConnectorCardPhase.Ready }
+                connectorModel.observe(cardId, request).first {
+                    it.entry?.phase == ConnectorCardPhase.Ready
+                }
             mailModel.activate(listOf("draft-1"))
             mailModel.state.first { it["draft-1"]?.draft == draft }
 
@@ -592,7 +598,7 @@ class ConversationActionCardsTest {
             assertNull(sharedConnector.uiState.value.slug)
             assertTrue(
                 connectorModel
-                    .observe(cardId)
+                    .observe(cardId, request)
                     .first { it.canOpenAuthorization }
                     .canOpenAuthorization,
             )
@@ -623,15 +629,15 @@ class ConversationActionCardsTest {
                     ConnectorConversationAction.Authorize(CONNECTOR_CALENDAR, null),
                 )
             model.activate(cardA, requestA)
-            model.observe(cardA).first { it.entry?.phase == ConnectorCardPhase.Ready }
+            model.observe(cardA, requestA).first { it.entry?.phase == ConnectorCardPhase.Ready }
 
             val emissions = mutableListOf<ConnectorAuthorizationCardStore.CardState>()
-            val collector = launch { model.observe(cardA).collect { emissions += it } }
+            val collector = launch { model.observe(cardA, requestA).collect { emissions += it } }
             runCurrent()
             val beforeUnrelated = emissions.size
 
             model.activate(cardB, requestB)
-            model.observe(cardB).first { it.entry?.phase == ConnectorCardPhase.Ready }
+            model.observe(cardB, requestB).first { it.entry?.phase == ConnectorCardPhase.Ready }
             runCurrent()
             assertEquals(beforeUnrelated, emissions.size)
 
@@ -641,7 +647,8 @@ class ConversationActionCardsTest {
             assertEquals(FollowupState.Idle, model.currentCard(cardA).entry?.followup)
 
             history.value = historyWithInput(threadId, cardA, FollowupDelivery.Revoked)
-            val settled = model.observe(cardA).first { it.entry?.followup == FollowupState.Revoked }
+            val settled =
+                model.observe(cardA, requestA).first { it.entry?.followup == FollowupState.Revoked }
             assertEquals(ConnectorCardPhase.Applied, settled.entry?.phase)
             assertEquals(FollowupState.Revoked, model.currentCard(cardA).entry?.followup)
             collector.cancel()
@@ -954,12 +961,11 @@ class ConversationActionCardsTest {
                             connectors =
                                 ConnectorCardStores(
                                     fixture.service,
-                                    TestChatComposerService(),
+                                    ChatActionContinuation(TestChatComposerService(), history),
                                     overlay,
                                     {},
                                     { throw it },
                                     scope,
-                                    history = history,
                                 ),
                         )
                     }

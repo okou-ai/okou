@@ -22,27 +22,27 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 
-internal class ConnectorPolicyApprovalStore(
+class ConnectorPolicyApprovalStore
+internal constructor(
     private val service: ConnectorService,
-    composer: ChatComposerService,
+    continuation: ConversationActionContinuation,
     onAccepted: (String) -> Unit,
     onSessionFailure: (ApiFailure) -> Unit,
     private val scope: CoroutineScope,
-    private val overlays: ConversationCardOverlaySlot = ConversationCardOverlaySlot(),
+    private val isReviewingPermissions: (String) -> Boolean = { false },
     private val onConnectorChanged: (ConnectorTarget, String?) -> Unit = { _, _ -> },
-    history: StateFlow<ConversationUiState>? = null,
     private val clock: Clock = Clock.System,
     permissionInvalidations: Flow<ConnectorPermissionInvalidation> = emptyFlow(),
     private val onPermissionsChanged: (String) -> Unit = {},
     claims: ConnectorCardClaims = ConnectorCardClaims(),
 ) {
-    internal data class PermissionRow(
+    data class PermissionRow(
         val permission: Permission,
         val connectorLabel: String,
         val icon: ConnectorBrandIcon?,
@@ -143,11 +143,10 @@ internal class ConnectorPolicyApprovalStore(
 
     private val book =
         ConnectorCardBook<Entry>(
-            composer = composer,
+            continuation = continuation,
             onAccepted = onAccepted,
             onSessionFailure = onSessionFailure,
             scope = scope,
-            history = history,
             claims = claims,
             withOutcome = { entry, phase, followup ->
                 entry.copy(phase = phase, followup = followup)
@@ -178,9 +177,19 @@ internal class ConnectorPolicyApprovalStore(
 
     fun currentEntry(id: String): Entry? = book.currentEntry(id)
 
-    fun observeEntry(id: String): Flow<Entry?> = book.observeEntry(id)
+    fun observeEntry(id: String, request: ConnectorConversationRequest): Flow<Entry?> =
+        book.observeEntry(id, request)
 
-    internal fun activate(id: String, request: ConnectorConversationRequest) {
+    suspend fun awaitReviewInvalidation(id: String, request: ConnectorConversationRequest) {
+        if (request.action !is Permissions) return
+        var seenEntry = currentEntry(id) != null
+        observeEntry(id, request).first { entry ->
+            if (entry != null) seenEntry = true
+            if (entry == null) seenEntry else !entry.isValidPermissionOverlay(request)
+        }
+    }
+
+    fun activate(id: String, request: ConnectorConversationRequest) {
         if (!book.cards.activate(id)) return
         prepare(id, request)
     }
@@ -212,7 +221,7 @@ internal class ConnectorPolicyApprovalStore(
         }
     }
 
-    internal fun clearChosenDuration(id: String) {
+    fun clearChosenDuration(id: String) {
         val current = entries.value[id] ?: return
         if (current.chosenDuration != null) {
             book.put(id, current.withChosenDuration(null))
@@ -388,7 +397,7 @@ internal class ConnectorPolicyApprovalStore(
             null
         }
 
-    internal fun confirmPolicy(
+    fun confirmPolicy(
         id: String,
         reviewed: Entry,
         duration: PermissionDuration? = null,
@@ -499,7 +508,7 @@ internal class ConnectorPolicyApprovalStore(
         }
     }
 
-    internal fun retryFollowup(id: String) {
+    fun retryFollowup(id: String) {
         val current = syncEntry(id) ?: return
         if (current.phase != Phase.Applied || current.followup != FollowupState.Failed) return
         val prompt = current.followupPrompt ?: return
@@ -563,12 +572,11 @@ internal class ConnectorPolicyApprovalStore(
         val raw = entries.value[id] ?: return
         if (book.isBusyOffscreen(id, raw) || raw.phase == Phase.Applying) return
         val entry = book.reconcile(id, raw)
-        val review = overlays.active
         val retain =
             when {
                 entry.followup.isReceipt || entry.followup == FollowupState.Failed -> true
                 entry.phase in setOf(Phase.Applied, Phase.ApplyFailed, Phase.Unavailable) -> true
-                review is ConversationCardOverlay.Permissions && review.id == id -> true
+                isReviewingPermissions(id) -> true
                 entry.action is MemberApproval &&
                     entry.member?.enabled == false &&
                     entry.chosenDuration != null -> true
@@ -605,3 +613,12 @@ internal class ConnectorPolicyApprovalStore(
     private fun MemberApproval.target() =
         ConnectorMemberApprovalTarget(connector, custom, connectionId)
 }
+
+internal fun ConnectorPolicyApprovalStore.Entry.isValidPermissionOverlay(
+    targetRequest: ConnectorConversationRequest,
+): Boolean =
+    request == targetRequest &&
+        followup == FollowupState.Idle &&
+        phase != Phase.Applied &&
+        phase != Phase.Unavailable &&
+        (phase != Phase.ReadFailed || review != null)

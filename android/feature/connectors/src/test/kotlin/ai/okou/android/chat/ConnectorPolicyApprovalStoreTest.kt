@@ -21,6 +21,26 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class ConnectorPolicyApprovalStoreTest {
+    private val threadId = "11111111-1111-4111-8111-111111111111"
+
+    private class TestContinuation : ConversationActionContinuation {
+        val accepted = mutableListOf<String>()
+        var rejectSend = false
+
+        override fun recorded(threadId: String, actionId: String): FollowupDelivery? = null
+
+        override suspend fun send(
+            threadId: String,
+            actionId: String,
+            prompt: String,
+            sortEventId: String,
+        ): FollowupDelivery {
+            if (rejectSend) throw ApiFailure.Http(503, null, null, null)
+            accepted += actionId
+            return FollowupDelivery.Sent
+        }
+    }
+
     private val calendar = Permission(CONNECTOR_CALENDAR, "读取日历与日程")
     private val gmail = Permission("gmail", "读取邮件")
 
@@ -34,7 +54,7 @@ class ConnectorPolicyApprovalStoreTest {
 
     private fun req(permissions: List<Permission> = listOf(calendar), prompt: String? = null) =
         ConnectorConversationRequest(
-            CHAT_PERSONAL,
+            threadId,
             prompt,
             ConnectorConversationAction.Permissions(
                 permissions,
@@ -45,12 +65,12 @@ class ConnectorPolicyApprovalStoreTest {
         )
 
     private fun <C : Clock> withPolicyEnv(
-        overlays: ConversationCardOverlaySlot = ConversationCardOverlaySlot(),
+        isReviewingPermissions: (String) -> Boolean = { false },
         makeClock: TestScope.() -> C,
         block:
             suspend TestScope.(
                 ConnectorApiFixture,
-                ComposerApiFixture,
+                TestContinuation,
                 ConnectorPolicyApprovalStore,
                 C,
             ) -> Unit,
@@ -58,19 +78,18 @@ class ConnectorPolicyApprovalStoreTest {
         runTest(timeout = 5.seconds) {
             val clock = makeClock()
             ConnectorApiFixture().use { fixture ->
-                ComposerApiFixture().use { composer ->
-                    val policy =
-                        ConnectorPolicyApprovalStore(
-                            fixture.service,
-                            composer.service,
-                            onAccepted = {},
-                            onSessionFailure = { throw it },
-                            scope = backgroundScope,
-                            overlays = overlays,
-                            clock = clock,
-                        )
-                    block(fixture, composer, policy, clock)
-                }
+                val continuation = TestContinuation()
+                val policy =
+                    ConnectorPolicyApprovalStore(
+                        fixture.service,
+                        continuation,
+                        onAccepted = {},
+                        onSessionFailure = { throw it },
+                        scope = backgroundScope,
+                        isReviewingPermissions = isReviewingPermissions,
+                        clock = clock,
+                    )
+                block(fixture, continuation, policy, clock)
             }
         }
 
@@ -79,27 +98,26 @@ class ConnectorPolicyApprovalStoreTest {
         block:
             suspend TestScope.(
                 ConnectorApiFixture,
-                ComposerApiFixture,
+                TestContinuation,
                 ConnectorPolicyApprovalStore,
                 TestClock,
             ) -> Unit,
     ) = withPolicyEnv(makeClock = { TestClock(start) { testScheduler.currentTime } }, block = block)
 
     private fun withPolicy(
-        overlays: ConversationCardOverlaySlot = ConversationCardOverlaySlot(),
+        isReviewingPermissions: (String) -> Boolean = { false },
         block:
             suspend TestScope.(
                 ConnectorApiFixture,
-                ComposerApiFixture,
+                TestContinuation,
                 ConnectorPolicyApprovalStore,
             ) -> Unit,
     ) =
-        withPolicyEnv(overlays = overlays, makeClock = { Clock.System }) {
-            fixture,
-            composer,
-            policy,
-            _ ->
-            block(fixture, composer, policy)
+        withPolicyEnv(
+            isReviewingPermissions = isReviewingPermissions,
+            makeClock = { Clock.System },
+        ) { fixture, continuation, policy, _ ->
+            block(fixture, continuation, policy)
         }
 
     private fun ConnectorPolicyApprovalStore.entry(id: String) = entries.value[id]
@@ -168,8 +186,30 @@ class ConnectorPolicyApprovalStoreTest {
     }
 
     @Test
+    fun staleConfirmAndRefreshCannotRepeatTheWriteOrAcceptedContinuation() =
+        withPolicy { fixture, continuation, policy ->
+            val id = cardId(20)
+            val request = req(prompt = "Check meetings")
+            val ready = policy.activateReady(id, request)
+            policy.confirmPolicy(id, ready)
+            policy.confirmPolicy(id, ready)
+            val _ = policy.awaitEntry(id) { it.followup == FollowupState.Sent }
+
+            policy.deactivate(id)
+            policy.activate(id, request)
+            policy.notifyPerms()
+            policy.confirmPolicy(id, ready)
+            policy.retryFollowup(id)
+            runCurrent()
+
+            assertEquals(FollowupState.Sent, policy.reqEntry(id).followup)
+            assertEquals(1, fixture.firewallWrites.size)
+            assertEquals(listOf(id), continuation.accepted)
+        }
+
+    @Test
     fun grantExpiringDuringAnotherWriteRequiresConfirmationBeforeFollowup() {
-        withClockPolicy { fixture, composer, policy, clock ->
+        withClockPolicy { fixture, continuation, policy, clock ->
             val expiry = clock.now() + 60.seconds
             fixture.authorizeGmail()
             fixture.setFirewallGrant(calendar.slug, calendar.name, "allow", expiry)
@@ -185,18 +225,18 @@ class ConnectorPolicyApprovalStoreTest {
             val updated = policy.awaitEntry(id) { it.phase == Phase.Ready || it.followup.isReceipt }
             assertReverted(updated, calendar)
             assertEquals(1, fixture.firewallWrites.size)
-            assertTrue(composer.inputs.isEmpty())
+            assertTrue(continuation.accepted.isEmpty())
             policy.confirmPolicy(id, updated, Dur.Hour)
             val _ = policy.awaitEntry(id) { it.followup == FollowupState.Sent }
             assertEquals(2, fixture.firewallWrites.size)
-            assertEquals(setOf(id), composer.inputs.keys)
+            assertEquals(listOf(id), continuation.accepted)
         }
     }
 
     @Test
     fun expiredPermissionDuringFailedFollowupRevertsInsteadOfRetrying() {
         val start = Clock.System.now()
-        withClockPolicy(start) { fixture, composer, policy, clock ->
+        withClockPolicy(start) { fixture, continuation, policy, clock ->
             fixture.authorizeGmail()
             suspend fun confirmFailed(
                 id: String,
@@ -207,24 +247,24 @@ class ConnectorPolicyApprovalStoreTest {
             }
             val retryId = cardId(22)
             val calendarReq = req(listOf(calendar), "Check meetings")
-            composer.rejectSend = true
+            continuation.rejectSend = true
             val failedCal = confirmFailed(retryId, calendarReq)
             assertNull(failedCal.selectedDuration)
             clock.overrideNow = checkNotNull(failedCal.permissions.single().grant?.expiresAt)
-            composer.rejectSend = false
+            continuation.rejectSend = false
             policy.retryFollowup(retryId)
             assertReverted(policy.reqEntry(retryId), calendar)
-            assertTrue(composer.inputs.isEmpty())
+            assertTrue(continuation.accepted.isEmpty())
             clock.overrideNow = null
             policy.deactivate(retryId)
             fixture.setFirewallGrant(calendar.slug, calendar.name, "deny")
             val offscreenId = cardId(24)
-            composer.rejectSend = true
+            continuation.rejectSend = true
             val failedOffscreen = confirmFailed(offscreenId, calendarReq)
             policy.deactivate(offscreenId)
             val visibleId = cardId(23)
             val failedVisible = confirmFailed(visibleId, req(listOf(gmail), "Check mail"))
-            composer.rejectSend = false
+            continuation.rejectSend = false
             val maxExpiry =
                 maxOf(
                     checkNotNull(failedVisible.permissions.single().grant?.expiresAt),
@@ -238,7 +278,7 @@ class ConnectorPolicyApprovalStoreTest {
             assertReverted(policy.reqEntry(visibleId), gmail)
             assertEquals(FollowupState.Failed, policy.entry(offscreenId)?.followup)
             assertReverted(policy.activateReady(offscreenId, calendarReq), calendar)
-            assertTrue(composer.inputs.isEmpty())
+            assertTrue(continuation.accepted.isEmpty())
         }
     }
 
@@ -264,8 +304,8 @@ class ConnectorPolicyApprovalStoreTest {
 
     @Test
     fun deactivateCancelsInFlightReadAndRestoresPreviousPhase() {
-        val overlays = ConversationCardOverlaySlot()
-        withPolicy(overlays = overlays) { fixture, _, policy ->
+        var reviewId: String? = null
+        withPolicy(isReviewingPermissions = { it == reviewId }) { fixture, _, policy ->
             val request = req()
             val initialId = cardId(32)
             withBlockedCatalog(
@@ -280,7 +320,7 @@ class ConnectorPolicyApprovalStoreTest {
             }
             val refreshId = cardId(33)
             val _ = policy.activateReady(refreshId, request)
-            assertTrue(overlays.show(ConversationCardOverlay.Permissions(refreshId, request)))
+            reviewId = refreshId
             withBlockedCatalog(fixture, policy, refreshId) {
                 policy.deactivate(refreshId)
                 runCurrent()
@@ -297,11 +337,10 @@ class ConnectorPolicyApprovalStoreTest {
             val id = cardId(34)
             val book =
                 ConnectorCardBook<ConnectorPolicyApprovalStore.Entry>(
-                    composer = TestChatComposerService(),
+                    continuation = TestContinuation(),
                     onAccepted = {},
                     onSessionFailure = { throw it },
                     scope = backgroundScope,
-                    history = null,
                     claims = ConnectorCardClaims(),
                     withOutcome = { entry, phase, followup ->
                         entry.copy(phase = phase, followup = followup)
@@ -426,7 +465,7 @@ class ConnectorPolicyApprovalStoreTest {
 
     @Test
     fun cancelledReverificationRestoresReadyPhaseAndUnlocksDuration() =
-        withPolicy { fixture, composer, policy ->
+        withPolicy { fixture, continuation, policy ->
             val id = cardId(39)
             val _ = policy.activateReady(id)
 
@@ -445,7 +484,7 @@ class ConnectorPolicyApprovalStoreTest {
             assertNull(restored.selectedDuration)
             assertEquals(Dur.Week, restored.chosenDuration)
             assertTrue(fixture.firewallWrites.isEmpty())
-            assertTrue(composer.inputs.isEmpty())
+            assertTrue(continuation.accepted.isEmpty())
 
             fixture.onReverify = null
             policy.confirmPolicy(id, restored)
@@ -465,7 +504,7 @@ class ConnectorPolicyApprovalStoreTest {
             )
             val request =
                 ConnectorConversationRequest(
-                    CHAT_PERSONAL,
+                    threadId,
                     null,
                     ConnectorConversationAction.MemberApproval(
                         CONNECTOR_CALENDAR,
