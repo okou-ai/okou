@@ -190,9 +190,9 @@ final class ConversationHistoryFixture: Sendable {
   }
 
   static func threadSnapshotResponse() -> ChatHTTPResponse {
-    ChatHTTPResponse(
-      body: """
-        {"chatThreads":[{"id":"\(threadID)","title":"History","createdAt":"2026-10-20T00:00:00Z","updatedAt":"2026-10-20T00:00:00Z","sortAt":"2026-10-20T00:00:00Z"}],"latestEventId":null,"latestSeqId":null}
+    ChatHTTPResponse.threadSnapshot(
+      archive: """
+        {"chatThreads":[{"id":"\(threadID)","title":"History","createdAt":"2026-10-20T00:00:00Z","updatedAt":"2026-10-20T00:00:00Z","sortAt":"2026-10-20T00:00:00Z","pinnedAt":null,"renamedAt":null,"archived":false}]}
         """)
   }
 

@@ -122,10 +122,10 @@ private final class ForkFixture: Sendable {
       },
       threadSnapshot: { _ in
         let project = projectID.map { "\"\($0)\"" } ?? "null"
-        return ChatHTTPResponse(
-          body: """
-            {"chatThreads":[{"id":"\(ConversationHistoryFixture.threadID)","title":"History","projectId":\(project),"createdAt":"2026-10-20T00:00:00Z","updatedAt":"2026-10-20T00:00:00Z","sortAt":"2026-10-20T00:00:00Z"}],"latestEventId":"60000000-0000-4000-8000-000000000090","latestSeqId":1}
-            """)
+        return ChatHTTPResponse.threadSnapshot(
+          archive: """
+            {"chatThreads":[{"id":"\(ConversationHistoryFixture.threadID)","title":"History","projectId":\(project),"createdAt":"2026-10-20T00:00:00Z","updatedAt":"2026-10-20T00:00:00Z","sortAt":"2026-10-20T00:00:00Z","pinnedAt":null,"renamedAt":null,"archived":false}]}
+            """, cursor: ("60000000-0000-4000-8000-000000000090", 1))
       },
       additional: { request in
         let path = request.url?.path ?? ""

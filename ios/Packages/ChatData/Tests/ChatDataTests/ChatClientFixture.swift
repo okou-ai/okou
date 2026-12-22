@@ -47,7 +47,7 @@ func sampleThread() -> ChatThread {
 }
 
 func threadJSON(id: String, date: String = fixtureDate) -> String {
-  "{\"id\":\"\(id)\",\"title\":\"Original title\",\"sortAt\":\"\(date)\",\"createdAt\":\"\(date)\",\"updatedAt\":\"\(date)\",\"pinnedAt\":null,\"renamedAt\":null,\"selectedModel\":\"gpt-5.6-sol\",\"serviceTier\":null,\"computerUseHostId\":null,\"cloudBrowserEnabled\":false}"
+  "{\"id\":\"\(id)\",\"title\":\"Original title\",\"sortAt\":\"\(date)\",\"createdAt\":\"\(date)\",\"updatedAt\":\"\(date)\",\"pinnedAt\":null,\"renamedAt\":null,\"archived\":false,\"selectedModel\":\"gpt-5.6-sol\",\"serviceTier\":null,\"computerUseHostId\":null,\"cloudBrowserEnabled\":false}"
 }
 
 func threadEventJSON(seq: Int, kind: String, thread: String, title: String = "New chat")
