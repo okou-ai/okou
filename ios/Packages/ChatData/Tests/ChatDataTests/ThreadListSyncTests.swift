@@ -176,6 +176,105 @@ final class ThreadListSyncTests: XCTestCase {
     XCTAssertEqual(reopened?.cursor, list.cursor)
   }
 
+  func testPrefetchReusesSnapshotAfterURLRenewalButLoadsSameCursorRepair() async throws {
+    let prefix = "/chat-thread-snapshots/v1/" + String(repeating: "a", count: 64)
+    let original = prefix + "/delta1-54c78713-bb1b-4c31-ab2e-4f47b515135a.json.gz"
+    let repaired = prefix + "/delta1-aa8c0fd7-a507-43e3-a2e6-41e66a1cf679.json.gz"
+    let changes = (2...102).map {
+      threadEventJSON(seq: $0, kind: "renamed", thread: fixtureThread, title: "Title \($0)")
+    }
+    let events = Mutex(changes)
+    let generation = Mutex(1)
+    let downloads = Mutex<[String]>([])
+    let cursors = Mutex<[Int]>([])
+    let fixture = ChatHTTPFixture.api { request in
+      let version = generation.withLock { $0 }
+      let path = version == 3 ? repaired : original
+      if request.url?.path == "/api/chat-threads/snapshot" {
+        try requireListSnapshotRead(request)
+        if version == 2 {
+          // A notification arrives while the client checks the existing snapshot.
+          events.withLock {
+            $0.append(
+              threadEventJSON(seq: 103, kind: "renamed", thread: fixtureThread, title: "From push"))
+          }
+        }
+        let host = try XCTUnwrap(request.url?.host)
+        return ChatHTTPResponse(
+          body: """
+            {"url":"https://\(host)\(path)?signature=\(version)","expiresInSeconds":60,"latestEventId":"\(eventIdentity(1))","latestSeqId":1}
+            """)
+      }
+      if matchesChatRequest(
+        request, method: "GET", path: path, query: ["signature": String(version)])
+      {
+        downloads.withLock { $0.append(path) }
+        let rows = version == 3 ? [fixtureThread, newThread] : [fixtureThread]
+        let threads = rows.map { threadJSON(id: $0) }.joined(separator: ",")
+        return ChatHTTPResponse(body: #"{"chatThreads":[\#(threads)]}"#)
+      }
+      let cursor = try listEventsCursor(request, path: eventsPath)
+      cursors.withLock { $0.append(cursor) }
+      return try listEventsResponse(request, path: eventsPath, events: events.withLock { $0 })
+    }
+    let directory = CacheTestDirectory(owner: self)
+    func open() -> ChatSync {
+      ChatSync(client: fixture.client, cache: directory.cache(scope: listScope(fixture)))
+    }
+    let app = open()
+    let initial = try await app.threadList()
+    XCTAssertEqual(initial.threads.first?.title, "Title 102")
+
+    generation.withLock { $0 = 2 }
+    try await open().prefetchThreadList()
+    let saved = await app.cachedThreadList()
+    XCTAssertEqual(saved?.threads.first?.title, "From push")
+    XCTAssertEqual(saved?.cursor.seqID, 103)
+    XCTAssertEqual(cursors.withLock { $0 }, [1, 102])
+    XCTAssertEqual(downloads.withLock { $0 }, [original])
+
+    generation.withLock { $0 = 3 }
+    let updated = try await app.threadList()
+    XCTAssertEqual(Set(updated.threads.map(\.id)), [fixtureThread, newThread])
+    XCTAssertEqual(updated.threads.first { $0.id == fixtureThread }?.title, "From push")
+    XCTAssertEqual(downloads.withLock { $0 }, [original, repaired])
+    let reopened = await open().cachedThreadList()
+    XCTAssertEqual(reopened?.threads, updated.threads)
+  }
+
+  func testCrossingTheLimitOnAnEmptySnapshotKeepsIncrementalReads() async throws {
+    let firstPage =
+      [threadEventJSON(seq: 1, kind: "created", thread: fixtureThread)]
+      + (2...100).map { threadEventJSON(seq: $0, kind: "renamed", thread: fixtureThread) }
+    let events = Mutex(firstPage)
+    let cursors = Mutex<[Int]>([])
+    let fixture = ChatHTTPFixture.api { request in
+      if request.url?.path == "/api/chat-threads/snapshot" {
+        let response = try emptySnapshot(request)
+        events.withLock {
+          if $0.count == 101 {
+            $0.append(
+              threadEventJSON(seq: 102, kind: "renamed", thread: fixtureThread, title: "Latest"))
+          }
+        }
+        return response
+      }
+      let cursor = try listEventsCursor(request, path: eventsPath)
+      cursors.withLock { $0.append(cursor) }
+      return try listEventsResponse(request, path: eventsPath, events: events.withLock { $0 })
+    }
+    let directory = CacheTestDirectory(owner: self)
+    let sync = ChatSync(client: fixture.client, cache: directory.cache(scope: listScope(fixture)))
+    try await sync.prefetchThreadList()
+    events.withLock { $0.append(threadEventJSON(seq: 101, kind: "renamed", thread: fixtureThread)) }
+    let current = try await sync.threadList()
+    XCTAssertEqual(current.threads.first?.title, "Latest")
+    XCTAssertEqual(current.cursor.seqID, 102)
+    let next = try await sync.threadList()
+    XCTAssertEqual(next.threads, current.threads)
+    XCTAssertEqual(cursors.withLock { $0 }, [0, 100, 101, 102])
+  }
+
   func testCompactionWithEmptyTailsKeepsObservedEventsAndDistinguishesMissingRows() async throws {
     let events =
       [
