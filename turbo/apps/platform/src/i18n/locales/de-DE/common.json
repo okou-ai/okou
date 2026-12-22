@@ -1976,12 +1976,10 @@
       "approve": "Einmal erlauben und fortfahren",
       "closed": "Diese Anfrage ist abgeschlossen.",
       "failed": "Versand unbestätigt. Prüfe vor einem erneuten Versuch diesen Chat.",
-      "hint": "Gespeicherte Anhänge auswählen oder ablegen.",
-      "invalid": "Bis zu 10 nicht leere Dateien mit insgesamt maximal 25 MB auswählen.",
-      "pick": "Datei wählen",
-      "review": "Okou lädt eine private Kopie hoch und setzt diesen Chat in einem neuen Durchlauf fort. Nur dieser darf die Dateien anfordern, maximal 24 Stunden lang.",
+      "review": "Okou lädt diese Dateien aus Gmail herunter und fährt in diesem Chat fort. Nur der nächste Durchlauf kann auf die privaten Kopien zugreifen, höchstens 24 Stunden lang.",
       "submitted": "Dateien für einen Durchlauf übermittelt.",
-      "title": "Gmail-Anhang hinzufügen"
+      "title": "Gmail-Anhänge lesen?",
+      "unavailable": "Abruf fehlgeschlagen. Prüfe Gmail-Konto, Absender, Dateinamen und Größe (insgesamt max. 25 MB)."
     },
     "homePage": {
       "getStarted": {

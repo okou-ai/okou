@@ -1,4 +1,4 @@
-import { iso, object, string, url, uuid } from "zod";
+import { iso, literal, strictObject, object, string, url, uuid } from "zod";
 import { authHeadersSchema } from "./base";
 import { apiErrorSchema } from "./errors";
 import { initContract } from "./trpc-contract";
@@ -11,8 +11,10 @@ export const webFilesContract = c.router({
     path: "/api/web/chats/:threadId/gmail-attachments/:sourceEventId",
     pathParams: object({ threadId: uuid(), sourceEventId: uuid() }),
     headers: authHeadersSchema,
-    contentType: "multipart/form-data",
-    body: c.type<FormData>(),
+    body: strictObject({
+      decision: literal("allow_once"),
+      sourceUrl: string().min(1).max(8192),
+    }),
     responses: {
       201: object({ threadId: uuid(), createdAt: string().optional() }),
       400: apiErrorSchema,

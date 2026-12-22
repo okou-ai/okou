@@ -1,3 +1,7 @@
+import { http, HttpResponse } from "msw";
+import { server } from "../../../mocks/server";
+import { createGmailDraftFixture } from "./helpers/gmail-draft-fixture";
+import { createChatConnectorAccessApi } from "./helpers/chat-connector-access";
 import { randomUUID } from "node:crypto";
 import { cronCleanupBackgroundJobsContract } from "@okouai/api-contracts/contracts/cron";
 import { runnersSteerContract } from "@okouai/api-contracts/contracts/runners";
@@ -38,31 +42,100 @@ const files = app(webFilesContract);
 const steer = app(runnersSteerContract);
 const cron = app(cronCleanupBackgroundJobsContract);
 
-function upload(decision?: string) {
-  const form = new FormData();
-  if (decision) {
-    form.append("decision", decision);
-  }
-  form.append(
-    "file",
-    new File(["invoice"], "invoice.pdf", { type: "application/pdf" }),
-  );
-  form.append("file", new File(["items"], "items.csv", { type: "text/csv" }));
-  return form;
-}
+const { connectGmail } = createGmailDraftFixture(context);
+const access = createChatConnectorAccessApi(context);
+const messageId = "19a0b123abcde456";
+const messageUrl =
+  "https://gmail.googleapis.com/gmail/v1/users/me/messages/" + messageId;
 
 async function requestFiles(
-  options: { enabled?: boolean; external?: boolean } = {},
+  options: {
+    enabled?: boolean;
+    external?: boolean;
+    duplicate?: boolean;
+    wrongSender?: boolean;
+    oversized?: boolean;
+    missing?: boolean;
+    regular?: boolean;
+  } = {},
 ) {
   const { actor } = await fixture.entitledNativeChatActor();
   await fixture.connectors.updateFeatureSwitches(actor, {
+    _gmailMcpConnector: true,
     _googleOAuthRemediation: options.enabled ?? true,
   });
+  const connectorSlug = options.regular ? "gmail" : "google-gmail-mcp";
+  const account = await connectGmail(actor, { connectorSlug });
   const { threadId, runId } = await fixture.sendChatRun(actor, {
     prompt: "Read my invoice",
     model: "claude-fable-5-1",
   });
   const original = await fixture.runExecution(runId);
+  const sourceUrl = `${options.external ? "https://example.org" : ""}/chats/${threadId}#gmail-attachment?connectionId=${account.connectionId}&messageId=${messageId}&from=billing%40example.com&file=invoice.pdf&file=items.csv`;
+  const body = { decision: "allow_once", sourceUrl } as const;
+  const calls: string[] = [];
+  server.use(
+    http.get(messageUrl, ({ request }) => {
+      calls.push("message");
+      if (request.headers.get("authorization") !== "Bearer " + account.token) {
+        return new HttpResponse(null, { status: 401 });
+      }
+      return HttpResponse.json({
+        id: messageId,
+        threadId: "thread",
+        payload: {
+          partId: "",
+          mimeType: "multipart/mixed",
+          body: { size: 0 },
+          headers: [
+            {
+              name: "From",
+              value: options.wrongSender
+                ? "other@example.com"
+                : "Supplier <billing@example.com>",
+            },
+          ],
+          parts: [
+            {
+              partId: "1",
+              filename: "invoice.pdf",
+              mimeType: "application/pdf",
+              body: {
+                attachmentId: "invoice",
+                size: options.oversized ? 26 * 1024 * 1024 : 7,
+              },
+            },
+            {
+              partId: "2",
+              filename: "items.csv",
+              mimeType: "text/csv",
+              body: { attachmentId: "items", size: 5 },
+            },
+            {
+              partId: "3",
+              filename: options.duplicate ? "invoice.pdf" : "private.pdf",
+              mimeType: "application/pdf",
+              body: { attachmentId: "private", size: 7 },
+            },
+          ],
+        },
+      });
+    }),
+    http.get(messageUrl + "/attachments/:id", ({ request, params }) => {
+      const value = String(params.id);
+      calls.push(value);
+      if (
+        request.headers.get("authorization") !== "Bearer " + account.token ||
+        (options.missing && value === "items")
+      ) {
+        return new HttpResponse(null, { status: 404 });
+      }
+      return HttpResponse.json({
+        size: value.length,
+        data: Buffer.from(value).toString("base64url"),
+      });
+    }),
+  );
   await fixture.webhooks.requestAgentEvents(
     {
       runId,
@@ -74,7 +147,7 @@ async function requestFiles(
             content: [
               {
                 type: "text",
-                text: `Save invoice.pdf in Gmail.\n\n[Choose file](${options.external ? "https://example.org" : ""}/chats/${threadId}#gmail-attachment)`,
+                text: `Please review the invoice.\n\n[Review attachments](${sourceUrl})`,
               },
             ],
           },
@@ -89,7 +162,19 @@ async function requestFiles(
   const params = { threadId, sourceEventId: reply.id };
   const headers = fixture.sessionHeaders(actor);
   const storage = fixture.mockPiObjectStore();
-  return { actor, storage, params, headers, threadId, runId, original, reply };
+  return {
+    actor,
+    account,
+    body,
+    calls,
+    storage,
+    params,
+    headers,
+    threadId,
+    runId,
+    original,
+    reply,
+  };
 }
 
 async function cleanup() {
@@ -102,13 +187,13 @@ async function cleanup() {
 }
 
 test("an inactive handoff or a different user cannot stage a file", async () => {
-  const { actor, storage, params, headers, runId, original } =
+  const { actor, body, calls, storage, params, headers, runId, original } =
     await requestFiles({ enabled: false });
   await accept(
     files.continueWithGmailAttachments({
       headers,
       params,
-      body: upload("allow_once"),
+      body,
     }),
     [404],
   );
@@ -123,81 +208,198 @@ test("an inactive handoff or a different user cannot stage a file", async () => 
     files.continueWithGmailAttachments({
       headers: fixture.sessionHeaders(other),
       params,
-      body: upload("allow_once"),
+      body,
     }),
     [404],
   );
+  expect(calls).toStrictEqual([]);
   expect(storage.size).toBe(0);
   await fixture.completeChatRunOk(runId, original.sandboxHeaders, {
     lastEventSequence: 0,
   });
 });
 
-test("a lookalike link on another site grants no upload", async () => {
-  const { storage, params, headers, runId, original } = await requestFiles({
-    external: true,
-  });
+test("a lookalike link on another site cannot trigger a Gmail download", async () => {
+  const { body, calls, storage, params, headers, runId, original } =
+    await requestFiles({
+      external: true,
+    });
   await accept(
     files.continueWithGmailAttachments({
       headers,
       params,
-      body: upload("allow_once"),
+      body,
     }),
     [404],
   );
+  expect(calls).toStrictEqual([]);
   expect(storage.size).toBe(0);
   await fixture.completeChatRunOk(runId, original.sandboxHeaders, {
     lastEventSequence: 0,
   });
 });
 
-test("one approved card queues an isolated file input, even when the original run is live", async () => {
-  const { actor, storage, params, headers, threadId, runId, original, reply } =
+test("a denied Chat account cannot resolve attachments", async () => {
+  const { actor, account, body, calls, params, headers, runId, original } =
     await requestFiles();
+  await access.setPolicy(
+    actor,
+    {
+      target: { kind: "builtin", connectorSlug: "google-gmail-mcp" },
+      connectionId: account.connectionId,
+    },
+    false,
+  );
+  await accept(
+    files.continueWithGmailAttachments({ headers, params, body }),
+    [409],
+  );
+  expect(calls).toStrictEqual([]);
+  await fixture.completeChatRunOk(runId, original.sandboxHeaders, {
+    lastEventSequence: 0,
+  });
+});
+
+test.each(["duplicate", "wrongSender", "oversized", "missing"])(
+  "a %s attachment request cannot queue a partial input",
+  async (reason) => {
+    const {
+      actor,
+      body,
+      calls,
+      storage,
+      params,
+      headers,
+      threadId,
+      runId,
+      original,
+      reply,
+    } = await requestFiles({ [reason]: true, regular: true });
+    await accept(
+      files.continueWithGmailAttachments({ headers, params, body }),
+      [409],
+    );
+    expect(calls).toStrictEqual(
+      reason === "missing" ? ["message", "invoice", "items"] : ["message"],
+    );
+    expect(storage.size).toBe(0);
+    const events = await fixture.chat.listThreadEvents(actor, threadId);
+    expect(
+      events.events.map((event) => {
+        return event.id;
+      }),
+    ).not.toContain(gmailAttachmentInputId(threadId, reply.id));
+    await fixture.completeChatRunOk(runId, original.sandboxHeaders, {
+      lastEventSequence: 0,
+    });
+  },
+);
+
+test("approval after completion resumes the same chat once with the requested Gmail files", async () => {
+  const {
+    actor,
+    body,
+    calls,
+    params,
+    headers,
+    threadId,
+    runId,
+    original,
+    reply,
+  } = await requestFiles({ regular: true });
+  await fixture.completeChatRunOk(runId, original.sandboxHeaders, {
+    lastEventSequence: 0,
+  });
+  await flushWaitUntilForTest();
+  expect(calls).toStrictEqual([]);
+  await accept(
+    files.continueWithGmailAttachments({ headers, params, body }),
+    [201],
+  );
+
+  const inputId = gmailAttachmentInputId(threadId, reply.id);
+  const resumed = await fixture.waitForThreadMessages(
+    actor,
+    threadId,
+    (events) => {
+      return events.some((event) => {
+        return event.revokesEventId === inputId;
+      });
+    },
+  );
+  const claim = resumed.events.find((event) => {
+    return event.revokesEventId === inputId;
+  });
+  if (!claim?.runId) {
+    throw new Error("Expected a fresh run to claim the Gmail input");
+  }
+  expect(claim.runId).not.toBe(runId);
+  const next = await fixture.runExecution(claim.runId);
+  expect(next.execution.prompt).toContain("[Web file] invoice.pdf");
+  expect(next.execution.prompt).toContain("[Web file] items.csv");
+  expect(next.execution.prompt).not.toContain("private.pdf");
+  await fixture.completeChatRunOk(claim.runId, next.sandboxHeaders);
+  await flushWaitUntilForTest();
+  await accept(
+    files.continueWithGmailAttachments({ headers, params, body }),
+    [201],
+  );
+  expect(calls).toStrictEqual(["message", "invoice", "items"]);
+});
+
+test("one approved card queues an isolated file input, even when the original run is live", async () => {
+  const {
+    actor,
+    body,
+    calls,
+    storage,
+    params,
+    headers,
+    threadId,
+    runId,
+    original,
+    reply,
+  } = await requestFiles();
   await accept(
     files.continueWithGmailAttachments({
       headers,
       params: { ...params, sourceEventId: randomUUID() },
-      body: upload("allow_once"),
+      body,
     }),
     [404],
-  );
-  await accept(
-    files.continueWithGmailAttachments({ headers, params, body: upload() }),
-    [400],
   );
   await accept(
     files.continueWithGmailAttachments({
       headers,
       params,
-      body: upload("always"),
+      body: {
+        ...body,
+        sourceUrl: body.sourceUrl.replace("invoice.pdf", "private.pdf"),
+      },
     }),
-    [400],
+    [404],
   );
-  const invalid = upload("allow_once");
-  invalid.append("file", new File([], "empty.pdf"));
+  const agentToken = okouTokenFromExecution(original.execution);
   await accept(
-    files.continueWithGmailAttachments({ headers, params, body: invalid }),
-    [400],
+    files.continueWithGmailAttachments({
+      headers: { authorization: `Bearer ${agentToken}` },
+      params,
+      body,
+    }),
+    [401, 403],
   );
-  const oversized = upload("allow_once");
-  for (let i = 0; i < 9; i++) {
-    oversized.append("file", new File(["x"], "extra.pdf"));
-  }
-  await accept(
-    files.continueWithGmailAttachments({ headers, params, body: oversized }),
-    [400],
-  );
+  expect(calls).toStrictEqual([]);
   expect(storage.size).toBe(0);
   const approved = () => {
     return files.continueWithGmailAttachments({
       headers,
       params,
-      body: upload("allow_once"),
+      body,
     });
   };
   await accept(approved(), [201]);
   await accept(approved(), [201]);
+  expect(calls).toStrictEqual(["message", "invoice", "items"]);
   await flushWaitUntilForTest();
   const inputId = gmailAttachmentInputId(threadId, reply.id);
   const queued = await fixture.chat.listThreadEvents(actor, threadId);

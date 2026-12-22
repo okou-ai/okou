@@ -1,4 +1,9 @@
 import {
+  GMAIL_ATTACHMENT_MAX_BYTES,
+  type GmailAttachmentRequest,
+} from "@okouai/api-contracts/validators/gmail-attachments";
+import { connectorPermissionGrants } from "@okouai/db/schema/connector-permission-grant";
+import {
   gmailLinkConflict,
   gmailAttachmentMetadata,
   type GmailMcpMessage,
@@ -1531,14 +1536,17 @@ async function gmailGetAttachment(
     readonly gmailMessageId: string;
     readonly attachmentId: string;
   },
-  _signal: AbortSignal,
+  signal: AbortSignal,
 ): Promise<Uint8Array | null> {
-  const attachment = await gmailGetResource({
-    accessToken: args.accessToken,
-    url: `${GMAIL_API_BASE}/messages/${encodeURIComponent(args.gmailMessageId)}/attachments/${encodeURIComponent(args.attachmentId)}`,
-    schema: gmailAttachmentResourceSchema,
-    errorSummary: "Failed to read Gmail attachment",
-  });
+  const attachment = await gmailGetResource(
+    {
+      accessToken: args.accessToken,
+      url: `${GMAIL_API_BASE}/messages/${encodeURIComponent(args.gmailMessageId)}/attachments/${encodeURIComponent(args.attachmentId)}`,
+      schema: gmailAttachmentResourceSchema,
+      errorSummary: "Failed to read Gmail attachment",
+    },
+    signal,
+  );
   return attachment
     ? new Uint8Array(Buffer.from(attachment.data, "base64url"))
     : null;
@@ -3054,6 +3062,160 @@ const resolveMailLinkConnection$ = command(
       };
     }
     return { kind: "ok", connection };
+  },
+);
+
+// Resolve immutable message metadata again after the Web session approves.
+// Never use an attachment ID, URL, or file content supplied by the assistant.
+async function readRequestedParts(
+  accessToken: string,
+  card: GmailAttachmentRequest,
+  signal: AbortSignal,
+) {
+  const message = await gmailGetMessageResource(
+    { accessToken, gmailMessageId: card.messageId },
+    signal,
+  );
+  if (!message || message.id !== card.messageId) {
+    return null;
+  }
+  const from = headerValue(message.payload, "from");
+  if (
+    !from ||
+    parseFromHeader(from, { address: "", name: null }).address.toLowerCase() !==
+      card.sender.toLowerCase()
+  ) {
+    return null;
+  }
+  // Resolve the whole list before fetching a single attachment. A duplicated
+  // filename cannot safely identify which MIME part the user reviewed.
+  const parts = attachmentMetadata(message.payload, new Set());
+  const approved: GmailMessagePart[] = [];
+  let total = 0;
+  for (const filename of card.filenames) {
+    const matches = parts.filter((item) => {
+      return item.filename === filename;
+    });
+    const partId = matches[0]?.partId;
+    const part =
+      matches.length === 1 && partId !== undefined
+        ? findAttachmentPart(message.payload, partId)
+        : null;
+    if (
+      !part ||
+      !part.filename ||
+      decodeHeader(part.filename) !== filename ||
+      !part.body.size
+    ) {
+      return null;
+    }
+    total += part.body.size;
+    if (total > GMAIL_ATTACHMENT_MAX_BYTES) {
+      return null;
+    }
+    approved.push(part);
+  }
+
+  const files = [];
+  for (const part of approved) {
+    signal.throwIfAborted();
+    const bytes = await gmailAttachmentContent(
+      { accessToken, messageId: message.id, part },
+      signal,
+    );
+    if (!bytes || bytes.length !== part.body.size) {
+      return null;
+    }
+    files.push(
+      new File([new Uint8Array(bytes)], decodeHeader(part.filename), {
+        type: part.mimeType,
+      }),
+    );
+  }
+  return files;
+}
+
+// Session-only, user-initiated download. A changed or disabled Chat selection
+// must never redirect a reviewed message ID to a different mailbox.
+export const readApprovedGmailAttachments$ = command(
+  async (
+    { set },
+    args: {
+      readonly orgId: string;
+      readonly userId: string;
+      readonly threadId: string;
+      readonly card: GmailAttachmentRequest;
+      readonly linkMcpAccount: boolean;
+    },
+    signal: AbortSignal,
+  ) => {
+    const { orgId, userId, threadId, card, linkMcpAccount } = args;
+    const snapshot = await set(loadMailCatalog$, "gmail");
+    signal.throwIfAborted();
+    const selected = await set(
+      resolveMailLinkConnection$,
+      {
+        orgId,
+        userId,
+        threadId,
+        snapshot,
+        linkMcpAccount,
+        connectionId: card.connectionId,
+        provider: "gmail",
+      },
+      signal,
+    );
+    signal.throwIfAborted();
+    const unavailable = { kind: "unavailable" } as const;
+    if (selected.kind !== "ok") {
+      return unavailable;
+    }
+    const { connection } = selected;
+    const [denied] = await set(writeDb$)
+      .select({ id: connectorPermissionGrants.id })
+      .from(connectorPermissionGrants)
+      .where(
+        and(
+          eq(connectorPermissionGrants.orgId, orgId),
+          eq(connectorPermissionGrants.userId, userId),
+          eq(connectorPermissionGrants.connectorSlug, connection.connectorSlug),
+          eq(connectorPermissionGrants.action, "deny"),
+          inArray(connectorPermissionGrants.permission, [
+            "get_message",
+            "messages.get",
+            "messages.attachments.get",
+          ]),
+        ),
+      )
+      .limit(1);
+    signal.throwIfAborted();
+    if (denied) {
+      return unavailable;
+    }
+    const access = await set(
+      resolveMailAccessToken$,
+      { connection, orgId, userId },
+      signal,
+    );
+    signal.throwIfAborted();
+    if (access.kind !== "ok") {
+      return unavailable;
+    }
+    const result = await settle(
+      readRequestedParts(access.accessToken, card, signal),
+      signal,
+    );
+    signal.throwIfAborted();
+    if (!result.ok) {
+      if (result.error instanceof GmailAuthorizationError) {
+        await set(markMailNeedsReconnect$, { connection }, signal);
+        return unavailable;
+      }
+      return { kind: "failed" } as const;
+    }
+    return result.value
+      ? { kind: "ok" as const, files: result.value }
+      : unavailable;
   },
 );
 

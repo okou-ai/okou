@@ -1,8 +1,7 @@
 import { webFilesContract } from "@okouai/api-contracts/client/web-files";
 import {
-  GMAIL_ATTACHMENT_MAX_BYTES,
-  GMAIL_ATTACHMENT_MAX_FILES,
   gmailAttachmentInputId,
+  type GmailAttachmentRequest,
 } from "@okouai/api-contracts/validators/gmail-attachments";
 import { command, computed, state } from "ccstate";
 import { apiClient$ } from "../api-client.ts";
@@ -10,20 +9,24 @@ import { accept } from "../../lib/accept.ts";
 import type { CardInputReceipts } from "./action-callback.ts";
 import { createCardSignalsRegistry } from "./card-signal-map.ts";
 
-export interface GmailAttachmentDescriptor {
+export interface GmailAttachmentDescriptor extends GmailAttachmentRequest {
   readonly threadId: string;
   readonly sourceEventId: string;
-  readonly originalUrl: string;
 }
 
-type Status = "ready" | "invalid" | "busy" | "submitted" | "closed";
+type Status = "ready" | "busy" | "submitted" | "closed";
 
 function createGmailAttachmentSignals(
-  { threadId, sourceEventId }: GmailAttachmentDescriptor,
+  {
+    threadId,
+    sourceEventId,
+    originalUrl,
+    sender,
+    filenames,
+  }: GmailAttachmentDescriptor,
   receipts$: CardInputReceipts,
 ) {
   const id = gmailAttachmentInputId(threadId, sourceEventId);
-  const files$ = state<readonly { id: string; file: File }[]>([]);
   const localStatus$ = state<Status>("ready");
   const status$ = computed((get): Status => {
     const receipt = get(receipts$).get(id);
@@ -32,74 +35,39 @@ function createGmailAttachmentSignals(
     }
     return get(localStatus$);
   });
-  const editable$ = computed((get) => {
-    const status = get(status$);
-    return status === "ready" || status === "invalid";
-  });
 
-  // Local selection never enters the composer, its saved drafts or the file library.
-  const select$ = command(({ get, set }, files: readonly File[]) => {
-    if (!get(editable$)) {
-      return;
-    }
-    const valid =
-      files.length <= GMAIL_ATTACHMENT_MAX_FILES &&
-      files.every((file) => {
-        return file.size > 0;
-      }) &&
-      files.reduce((sum, file) => {
-        return sum + file.size;
-      }, 0) <= GMAIL_ATTACHMENT_MAX_BYTES;
-    set(
-      files$,
-      valid
-        ? files.map((file) => {
-            return { id: crypto.randomUUID(), file };
-          })
-        : [],
-    );
-    set(localStatus$, valid ? "ready" : "invalid");
-  });
-
-  const remove$ = command(({ get, set }, id: string) => {
-    if (get(editable$)) {
-      set(
-        files$,
-        get(files$).filter((item) => {
-          return item.id !== id;
-        }),
-      );
+  const cancel$ = command(({ get, set }) => {
+    if (get(status$) === "ready") {
+      set(localStatus$, "closed");
     }
   });
 
   const approve$ = command(async ({ get, set }, signal: AbortSignal) => {
-    const files = get(files$);
-    if (!get(editable$) || !files.length) {
+    if (get(status$) !== "ready") {
       return;
     }
     signal.throwIfAborted();
     set(localStatus$, "busy");
-    const body = new FormData();
-    body.append("decision", "allow_once");
-    for (const { file } of files) {
-      body.append("file", file);
-    }
-    await accept(
+    const result = await accept(
       get(apiClient$)(webFilesContract).continueWithGmailAttachments({
         params: { threadId, sourceEventId },
-        body,
+        body: { decision: "allow_once", sourceUrl: originalUrl },
         fetchOptions: { signal },
       }),
-      [201],
+      [201, 404, 409],
       signal,
+      { showErrorToast: false },
     ).finally(() => {
       set(localStatus$, "ready");
     });
     signal.throwIfAborted();
-    set(files$, []);
+    if (result.status !== 201) {
+      return "unavailable";
+    }
     set(localStatus$, "submitted");
+    return "submitted";
   });
-  return { files$, status$, select$, remove$, approve$ };
+  return { sender, filenames, status$, cancel$, approve$ };
 }
 
 export type GmailAttachmentSignals = ReturnType<
@@ -112,7 +80,7 @@ export function createGmailAttachmentRegistry(receipts$: CardInputReceipts) {
     GmailAttachmentSignals
   >(
     (descriptor) => {
-      return descriptor.sourceEventId;
+      return descriptor.sourceEventId + "/" + descriptor.originalUrl;
     },
     (descriptor) => {
       return createGmailAttachmentSignals(descriptor, receipts$);

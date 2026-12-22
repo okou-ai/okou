@@ -3,63 +3,30 @@ import { and, eq } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import {
   gmailAttachmentInputId,
-  hasGmailAttachmentRequest,
-  GMAIL_ATTACHMENT_MAX_BYTES as MAX_BYTES,
-  GMAIL_ATTACHMENT_MAX_FILES as MAX_FILES,
+  gmailAttachmentRequest,
 } from "@okouai/api-contracts/validators/gmail-attachments";
 import { webFilesContract } from "@okouai/api-contracts/contracts/web-files";
 import { chatEvents } from "@okouai/db/schema/chat-event";
 import { chatThreads } from "@okouai/db/runtime/chat-thread";
-import { badRequestMessage, notFound } from "../../lib/error";
+import { conflict, notFound, providerUnavailable } from "../../lib/error";
 import { organizationAuthContext$ } from "../auth/auth-context";
 import { authRoute } from "../auth/auth-route";
-import { request$ } from "../context/hono";
-import { pathParamsOf } from "../context/request";
+import { bodyResultOf, pathParamsOf } from "../context/request";
 import { db$ } from "../external/db";
 import type { RouteEntry } from "../route-entry";
 import { canonicalChatEventContent } from "../services/canonical-chat-event-read.service";
 import { sendNormalEvent$ } from "../services/chat-events.command";
 import { chatThreadOrganizationCondition } from "../services/chat-thread-organization.service";
-import { loadUserFeatureSwitchContext$ } from "../services/feature-switches.service";
+import { gmailReviewPolicy$ } from "../services/gmail-reviewed-send.service";
 import { stageGmailRunAttachments$ } from "../services/gmail-run-attachment.service";
-import { workspaceMcpOnly } from "../services/google-workspace-access";
+import { readApprovedGmailAttachments$ } from "../services/mail-draft.service";
 import { rejectSuspendedOrg$ } from "../services/org-suspension.service";
-import { settle } from "../utils";
 
 const route = webFilesContract.continueWithGmailAttachments;
 const params$ = pathParamsOf(route);
 const receipt = alias(chatEvents, "gmail_attachment_receipt");
 
-function approvedFiles(form: FormData): File[] | null {
-  const files = form.getAll("file");
-  if (
-    form.getAll("decision").length !== 1 ||
-    form.get("decision") !== "allow_once" ||
-    !files.length ||
-    files.length > MAX_FILES
-  ) {
-    return null;
-  }
-  let total = 0;
-  const approved: File[] = [];
-  for (const file of files) {
-    if (
-      typeof file === "string" ||
-      !file.size ||
-      !file.name.trim() ||
-      file.name.length > 255 ||
-      /[\p{Cc}\p{Cs}\\/]/u.test(file.name)
-    ) {
-      return null;
-    }
-    total += file.size;
-    if (total > MAX_BYTES) {
-      return null;
-    }
-    approved.push(file);
-  }
-  return approved;
-}
+const body$ = bodyResultOf(route);
 
 const continueWithAttachments$ = command(
   async ({ get, set }, signal: AbortSignal) => {
@@ -69,13 +36,13 @@ const continueWithAttachments$ = command(
     const unavailable = notFound(
       "This Gmail attachment request is unavailable",
     );
-    const features = await set(
-      loadUserFeatureSwitchContext$,
-      orgId,
-      userId,
-      signal,
-    );
-    if (!workspaceMcpOnly(features)) {
+    const approval = await get(body$);
+    signal.throwIfAborted();
+    if (!approval.ok) {
+      return approval.response;
+    }
+    const policy = await set(gmailReviewPolicy$, { orgId, userId }, signal);
+    if (!policy.reviewed) {
       return unavailable;
     }
     // The same card on two devices must produce one input, even after a lost response.
@@ -102,10 +69,9 @@ const continueWithAttachments$ = command(
         ),
       );
     signal.throwIfAborted();
-    if (
-      !source?.content ||
-      !hasGmailAttachmentRequest(source.content, threadId)
-    ) {
+    const card =
+      source?.content && gmailAttachmentRequest(source.content, threadId);
+    if (!card || card.originalUrl !== approval.data.sourceUrl) {
       return unavailable;
     }
     if (source.accepted) {
@@ -115,21 +81,27 @@ const continueWithAttachments$ = command(
     if (suspended) {
       return suspended;
     }
-    const request = get(request$).raw;
-    if (Number(request.headers.get("content-length")) > MAX_BYTES + 65_536) {
-      return badRequestMessage("Gmail attachments exceed 25 MB");
-    }
-    const form = await settle(request.formData(), signal);
+    const result = await set(
+      readApprovedGmailAttachments$,
+      {
+        orgId,
+        userId,
+        threadId,
+        card,
+        linkMcpAccount: policy.linkMcpAccount,
+      },
+      signal,
+    );
     signal.throwIfAborted();
-    if (!form.ok) {
-      if (form.error instanceof TypeError) {
-        return badRequestMessage("Invalid attachment upload");
-      }
-      throw form.error;
+    if (result.kind === "unavailable") {
+      return conflict(
+        "Check the Gmail account, sender, file names and attachment sizes before trying again",
+      );
     }
-    const files = approvedFiles(form.value);
-    if (!files) {
-      return badRequestMessage("Approve 1 to 10 files up to 25 MB in total");
+    if (result.kind === "failed") {
+      return providerUnavailable(
+        "Could not retrieve the approved Gmail attachments",
+      );
     }
     const runAttachments = await set(
       stageGmailRunAttachments$,
@@ -139,7 +111,7 @@ const continueWithAttachments$ = command(
         chatThreadId: threadId,
         inputEventId,
       },
-      files,
+      result.files,
       signal,
     );
     signal.throwIfAborted();
@@ -181,7 +153,6 @@ export const gmailRunAttachmentRoutes: readonly RouteEntry[] = [
         accept: ["session"],
         requireOrganization: true,
         missingOrganizationStatus: 401,
-        requiredCapability: "chat-event:write",
       },
       continueWithAttachments$,
     ),

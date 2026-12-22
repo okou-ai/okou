@@ -1,3 +1,4 @@
+import { gmailAttachmentRequest } from "@okouai/api-contracts/validators/gmail-attachments";
 import { classifyMessageArtifact as classifyChatAttachment } from "@okouai/api-contracts/validators/message-artifact";
 import { isClosedFence } from "../../lib/markdown/pipeline.ts";
 import { Lexer, Marked, type Token, type Tokens } from "marked";
@@ -585,23 +586,21 @@ function gmailAttachmentCard(
   link: TrustedPlatformLink,
   context: ChatActionContext | undefined,
 ): CardDescriptorBlock | null {
-  if (
-    context?.gmailAttachmentEnabled &&
-    context.eventId &&
-    link.url.pathname === `/chats/${context.threadId}` &&
-    link.url.hash === "#gmail-attachment" &&
-    !link.url.search
-  ) {
-    return {
-      type: "gmail-attachment",
-      descriptor: {
-        originalUrl: link.value,
-        threadId: context.threadId,
-        sourceEventId: context.eventId,
-      },
-    };
+  if (!context?.gmailAttachmentEnabled || !context.eventId) {
+    return null;
   }
-  return null;
+  const request = gmailAttachmentRequest(link.value, context.threadId);
+  if (!request) {
+    return null;
+  }
+  return {
+    type: "gmail-attachment",
+    descriptor: {
+      ...request,
+      threadId: context.threadId,
+      sourceEventId: context.eventId,
+    },
+  };
 }
 
 function platformCard(

@@ -1976,12 +1976,10 @@
       "approve": "Allow once and continue",
       "closed": "This request is closed.",
       "failed": "Couldn’t confirm submission. Check this chat before trying again.",
-      "hint": "Select or drop saved attachments to review.",
-      "invalid": "Choose up to 10 non-empty files totaling 25 MB or less.",
-      "pick": "Choose file",
-      "review": "Okou will upload a private copy of these files and continue this chat in a new run. Only that run can request the files, for up to 24 hours.",
+      "review": "Okou will download these files from Gmail and continue in this chat. The private copies are available only to the next run, for up to 24 hours.",
       "submitted": "Files submitted for one run.",
-      "title": "Add a Gmail attachment"
+      "title": "Read Gmail attachments?",
+      "unavailable": "Couldn’t retrieve these files. Check the Gmail account, sender, file names and size (25 MB total)."
     },
     "homePage": {
       "getStarted": {

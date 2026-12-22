@@ -1,20 +1,16 @@
 import { useLoadableSet } from "ccstate-react/experimental";
 import { useGet, useSet } from "ccstate-react";
 import { useTranslation } from "react-i18next";
-import {
-  Button,
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@okouai/ui";
-import { Check, LoaderCircle, Paperclip, X } from "lucide-react";
+import { Button, cn } from "@okouai/ui";
+import { Check, Paperclip } from "lucide-react";
 import type { GmailAttachmentSignals } from "../../signals/chat-page/gmail-attachment.ts";
 import { pageSignal$ } from "../../signals/page-signal.ts";
 import { detach, Reason } from "../../signals/utils.ts";
-import { ChatNoticeCard } from "./components/chat-notice-card.tsx";
+import { ChatCard } from "./components/chat-card.tsx";
+import {
+  ConnectorIcon,
+  connectorCatalogIcon,
+} from "./components/settings/connector-icons.tsx";
 
 export function GmailAttachmentCard({
   signals,
@@ -23,172 +19,90 @@ export function GmailAttachmentCard({
 }) {
   const { t } = useTranslation();
   const status = useGet(signals.status$);
-  const files = useGet(signals.files$);
-  const select = useSet(signals.select$);
-  const busy = status === "busy";
+  const pageSignal = useGet(pageSignal$);
+  const cancel = useSet(signals.cancel$);
+  const [operation, approve] = useLoadableSet(signals.approve$);
+  const busy = status === "busy" || operation.state === "loading";
   const submitted = status === "submitted";
   const closed = status === "closed";
-  const pick = t(($) => {
-    return $.chat.gmailAttachment.pick;
-  });
-  const title = t(($) => {
-    return $.chat.gmailAttachment.title;
-  });
-  const hint = t(($) => {
-    return $.chat.gmailAttachment.hint;
-  });
+  const done = submitted || closed;
+  const unavailable =
+    operation.state === "hasData" && operation.data === "unavailable";
+  const failed = !done && (unavailable || operation.state === "hasError");
   return (
-    <ChatNoticeCard
-      className="flex min-w-0 flex-col justify-between gap-3 p-3 text-left @[640px]:flex-row @[640px]:items-center"
-      onDragOver={(event) => {
-        event.preventDefault();
-        event.stopPropagation();
-      }}
-      onDrop={(event) => {
-        event.preventDefault();
-        event.stopPropagation();
-        if (event.dataTransfer.files.length) {
-          select([...event.dataTransfer.files]);
-        }
-      }}
-    >
-      <div className="flex min-w-0 items-center gap-3">
-        <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-border/70 bg-muted/40">
-          {submitted ? (
-            <Check size={20} aria-hidden="true" />
-          ) : (
-            <Paperclip size={20} aria-hidden="true" />
-          )}
-        </div>
+    <ChatCard className="flex w-full min-w-0 flex-col gap-3 p-4 text-left">
+      <div className="flex items-center gap-3">
+        <span className="flex size-10 shrink-0 items-center justify-center rounded-lg border border-border/50 bg-background">
+          <ConnectorIcon icon={connectorCatalogIcon("gmail")} size={23} />
+        </span>
         <div className="min-w-0">
-          <div className="truncate text-[0.9375rem] font-medium leading-6 text-foreground">
-            {title}
-          </div>
-          <div
-            role="status"
-            className="line-clamp-2 text-sm leading-5 text-muted-foreground"
-          >
-            {submitted
-              ? t(($) => {
-                  return $.chat.gmailAttachment.submitted;
-                })
-              : closed
-                ? t(($) => {
-                    return $.chat.gmailAttachment.closed;
-                  })
-                : status === "invalid"
-                  ? t(($) => {
-                      return $.chat.gmailAttachment.invalid;
-                    })
-                  : hint}
-          </div>
-        </div>
-      </div>
-      {!submitted && !closed && (
-        <label className="relative flex h-9 shrink-0 cursor-pointer items-center justify-center rounded-lg bg-primary px-3 text-sm font-medium text-primary-foreground hover:bg-primary/90 focus-within:ring-2 focus-within:ring-ring">
-          {pick}
-          <input
-            className="sr-only"
-            type="file"
-            multiple
-            aria-label={pick}
-            disabled={busy}
-            onChange={(event) => {
-              if (event.currentTarget.files?.length) {
-                select([...event.currentTarget.files]);
-              }
-              event.currentTarget.value = "";
-            }}
-          />
-        </label>
-      )}
-      {files.length > 0 && !closed && !submitted && (
-        <GmailAttachmentReview signals={signals} />
-      )}
-    </ChatNoticeCard>
-  );
-}
-
-function GmailAttachmentReview({
-  signals,
-}: {
-  signals: GmailAttachmentSignals;
-}) {
-  const { t } = useTranslation();
-  const pageSignal = useGet(pageSignal$);
-  const files = useGet(signals.files$);
-  const select = useSet(signals.select$);
-  const remove = useSet(signals.remove$);
-  const [operation, approve] = useLoadableSet(signals.approve$);
-  const busy =
-    useGet(signals.status$) === "busy" || operation.state === "loading";
-  return (
-    <Dialog
-      open
-      onOpenChange={(open) => {
-        if (!open && !busy) {
-          select([]);
-        }
-      }}
-    >
-      <DialogContent maxWidth="md" showCloseButton={false} initialFocus={false}>
-        <DialogHeader>
-          <DialogTitle>
+          <div className="text-[0.9375rem] font-medium leading-6 text-foreground">
             {t(($) => {
               return $.chat.gmailAttachment.title;
             })}
-          </DialogTitle>
-          <DialogDescription>
-            {t(($) => {
-              return $.chat.gmailAttachment.review;
-            })}
-          </DialogDescription>
-        </DialogHeader>
-        <ul className="-m-1 flex max-h-[40dvh] flex-col gap-1 overflow-y-auto p-1">
-          {files.map(({ file, id }) => {
-            return (
-              <li
-                key={id}
-                className="flex min-w-0 items-center justify-between gap-2 rounded-lg bg-muted/50 pl-3 text-sm"
-              >
-                <bdi className="break-all">{file.name}</bdi>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  className="h-9 w-9 shrink-0 p-0"
-                  aria-label={t(
-                    ($) => {
-                      return $.chat.attachments.remove;
-                    },
-                    {
-                      filename: file.name,
-                    },
-                  )}
-                  disabled={busy}
-                  onClick={() => {
-                    remove(id);
-                  }}
-                >
-                  <X size={16} aria-hidden="true" />
-                </Button>
-              </li>
-            );
+          </div>
+          <bdi className="block break-all text-sm text-muted-foreground">
+            {t(
+              ($) => {
+                return $.chat.mail.batch.fromSender;
+              },
+              { sender: signals.sender },
+            )}
+          </bdi>
+        </div>
+      </div>
+      <ul className="flex flex-col gap-2 rounded-lg bg-muted/50 px-3 py-2.5">
+        {signals.filenames.map((filename) => {
+          return (
+            <li
+              key={filename}
+              className="flex items-start gap-2 text-sm leading-5"
+            >
+              <Paperclip
+                className="mt-0.5 shrink-0 text-muted-foreground"
+                size={16}
+                aria-hidden="true"
+              />
+              <bdi className="break-all">{filename}</bdi>
+            </li>
+          );
+        })}
+      </ul>
+      <div className="grid text-sm leading-5">
+        <p
+          className={cn(
+            "col-start-1 row-start-1 text-muted-foreground",
+            failed && "invisible",
+          )}
+        >
+          {t(($) => {
+            return $.chat.gmailAttachment.review;
           })}
-        </ul>
-        {operation.state === "hasError" && (
-          <p role="alert" className="text-sm text-destructive">
+        </p>
+        {failed && (
+          <p className="col-start-1 row-start-1 text-destructive" role="alert">
             {t(($) => {
-              return $.chat.gmailAttachment.failed;
+              return unavailable
+                ? $.chat.gmailAttachment.unavailable
+                : $.chat.gmailAttachment.failed;
             })}
           </p>
         )}
-        <DialogFooter>
+      </div>
+      <div className="grid items-center">
+        <div
+          inert={done}
+          className={cn(
+            "col-start-1 row-start-1 flex flex-wrap justify-end gap-2",
+            done && "invisible",
+          )}
+        >
           <Button
             type="button"
-            variant="ghost"
-            disabled={busy}
+            variant="neutral"
+            disabled={busy || done}
             onClick={() => {
-              return select([]);
+              cancel();
             }}
           >
             {t(($) => {
@@ -197,24 +111,31 @@ function GmailAttachmentReview({
           </Button>
           <Button
             type="button"
-            disabled={busy}
+            pending={busy}
+            disabled={done}
+            className="h-auto min-h-9 max-w-full whitespace-normal py-2"
             onClick={() => {
               detach(approve(pageSignal), Reason.DomCallback);
             }}
           >
-            {busy && (
-              <LoaderCircle
-                size={16}
-                className="animate-spin"
-                aria-hidden="true"
-              />
-            )}
             {t(($) => {
               return $.chat.gmailAttachment.approve;
             })}
           </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
+        </div>
+        <p
+          role="status"
+          className="pointer-events-none col-start-1 row-start-1 flex items-center gap-2 text-sm text-muted-foreground"
+        >
+          {submitted && <Check size={16} aria-hidden="true" />}
+          {done &&
+            t(($) => {
+              return submitted
+                ? $.chat.gmailAttachment.submitted
+                : $.chat.gmailAttachment.closed;
+            })}
+        </p>
+      </div>
+    </ChatCard>
   );
 }

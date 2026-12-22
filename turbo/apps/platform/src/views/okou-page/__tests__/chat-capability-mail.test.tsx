@@ -139,20 +139,27 @@ function action(name: string, container: ParentNode): HTMLElement {
   return found;
 }
 
-test("Gmail approval submits only reviewed files once, without the composer", async () => {
+const attachmentUrl = `${RUN_PATH}#gmail-attachment?connectionId=0bc97d7a-816c-4aab-995b-d3f4894f32b0&messageId=19a0b123abcde456&from=billing%40example.com&file=invoice%20%231.pdf&file=items.csv`;
+const attachmentRequest = `Review the invoice.\n\n[Review attachments](${attachmentUrl})`;
+
+test("a single inline Gmail approval continues without a dialog or upload", async () => {
   const sourceEventId = "a0000000-0000-4000-a000-000000000710";
-  const events = completedConversation(
-    `Save invoice.pdf in Gmail.\n\n[Choose file](${RUN_PATH}#gmail-attachment)`,
-  );
+  const events = completedConversation(attachmentRequest);
   installCapabilityChat({
     events: [events[0]!, { ...events[1]!, id: sourceEventId }],
   });
-  const submitted: FormData[] = [];
-  context.mocks.http.post(
-    `*${webFilesContract.continueWithGmailAttachments.path.replace(":threadId", RUN_THREAD_ID).replace(":sourceEventId", sourceEventId)}`,
-    async ({ request }) => {
-      submitted.push(await request.formData());
-      return HttpResponse.json({ threadId: RUN_THREAD_ID }, { status: 201 });
+  const submitted: unknown[] = [];
+  context.mocks.api(
+    webFilesContract.continueWithGmailAttachments,
+    ({ params, body, respond }) => {
+      submitted.push({
+        params: {
+          threadId: params.threadId,
+          sourceEventId: params.sourceEventId,
+        },
+        body,
+      });
+      return respond(201, { threadId: RUN_THREAD_ID });
     },
   );
   await setupPage({
@@ -162,51 +169,40 @@ test("Gmail approval submits only reviewed files once, without the composer", as
     featureSwitches: { [FeatureSwitchKey.GoogleOAuthRemediation]: true },
   });
   await readyChat();
-  const input = await screen.findByLabelText("Choose file", {
-    selector: 'input[type="file"]',
-  });
-  const invoice = new File(["invoice"], "invoice.pdf", {
-    type: "application/pdf",
-  });
-  const other = new File(["private"], "other.pdf", { type: "application/pdf" });
-  fireEvent.change(input, { target: { files: [invoice, other] } });
-  click(await screen.findByLabelText("Remove other.pdf"));
-  expect(screen.queryByText("other.pdf")).toBeNull();
-  click(await findButton("Cancel"));
-  expect(screen.queryByText("invoice.pdf")).toBeNull();
-  expect(submitted).toHaveLength(0);
-  fireEvent.drop(input, { dataTransfer: { files: [invoice, other] } });
-  click(await screen.findByLabelText("Remove other.pdf"));
   const approve = await findButton("Allow once and continue");
+  expect(approve.closest('[role="dialog"]')).toBeNull();
+  await screen.findByText("From: billing@example.com");
+  await screen.findByText("invoice #1.pdf");
+  await screen.findByText("items.csv");
+  await screen.findByText(/only to the next run, for up to 24 hours/u);
+  expect(screen.queryByLabelText("Choose file")).toBeNull();
   expect(submitted).toHaveLength(0);
   click(approve);
   fireEvent.click(approve);
   await screen.findByText("Files submitted for one run.");
-  expect(submitted).toHaveLength(1);
-  expect(submitted[0]!.get("decision")).toBe("allow_once");
-  expect(submitted[0]!.getAll("file")).toMatchObject([
-    { name: "invoice.pdf", size: 7 },
+  expect(submitted).toStrictEqual([
+    {
+      params: { threadId: RUN_THREAD_ID, sourceEventId },
+      body: { decision: "allow_once", sourceUrl: attachmentUrl },
+    },
   ]);
-  expect(screen.queryByText("Allow once and continue")).toBeNull();
+  expect(screen.getByText("Allow once and continue")).toBeDisabled();
 });
 
-test("Gmail review blocks empty files and keeps the selection on a failed submission", async () => {
-  const events = completedConversation(
-    `Save invoice.pdf in Gmail.\n\n[Choose file](${RUN_PATH}#gmail-attachment)`,
-  );
+test("a Gmail fetch failure stays inline and cancelling makes no further request", async () => {
+  const events = completedConversation(attachmentRequest);
   const sourceEventId = "a0000000-0000-4000-a000-000000000711";
   installCapabilityChat({
     events: [events[0]!, { ...events[1]!, id: sourceEventId }],
   });
   let submitted = 0;
-  context.mocks.http.post(
-    `*${webFilesContract.continueWithGmailAttachments.path.replace(":threadId", RUN_THREAD_ID).replace(":sourceEventId", sourceEventId)}`,
-    () => {
+  context.mocks.api(
+    webFilesContract.continueWithGmailAttachments,
+    ({ respond }) => {
       submitted++;
-      return HttpResponse.json(
-        { error: { code: "NOT_FOUND", message: "Request unavailable" } },
-        { status: 404 },
-      );
+      return respond(409, {
+        error: { code: "CONFLICT", message: "Unavailable" },
+      });
     },
   );
   await setupPage({
@@ -216,28 +212,18 @@ test("Gmail review blocks empty files and keeps the selection on a failed submis
     featureSwitches: { [FeatureSwitchKey.GoogleOAuthRemediation]: true },
   });
   await readyChat();
-  const input = await screen.findByLabelText("Choose file", {
-    selector: 'input[type="file"]',
-  });
-  fireEvent.change(input, { target: { files: [new File([], "empty.txt")] } });
-  await screen.findByText(/Choose up to 10 non-empty files/u);
-  expect(screen.queryByText("Allow once and continue")).toBeNull();
-  fireEvent.change(input, {
-    target: { files: [new File(["invoice"], "review.pdf")] },
-  });
   click(await findButton("Allow once and continue"));
-  await screen.findByText(/Couldn’t confirm submission/u);
-  expect(screen.getByText("review.pdf")).toBeInTheDocument();
-  expect(submitted).toBe(1);
+  await screen.findByText(/Couldn’t retrieve these files/u);
+  expect(screen.getByText("invoice #1.pdf")).toBeInTheDocument();
   click(await findButton("Cancel"));
-  expect(screen.queryByText("review.pdf")).toBeNull();
+  await screen.findByText("This request is closed.");
+  expect(screen.getByText("Allow once and continue")).toBeDisabled();
+  expect(submitted).toBe(1);
 });
 
 test("a restored approval receipt does not offer another upload or a permanent preview", async () => {
   const sourceEventId = "a0000000-0000-4000-a000-000000000712";
-  const events = completedConversation(
-    `Save invoice.pdf in Gmail.\n\n[Choose file](${RUN_PATH}#gmail-attachment)`,
-  );
+  const events = completedConversation(attachmentRequest);
   const text = "Continue with these Gmail attachments for this run only.";
   installCapabilityChat({
     events: [
@@ -278,17 +264,17 @@ test("a restored approval receipt does not offer another upload or a permanent p
   expect(filename.closest("a,button")).toBeNull();
 });
 
-test("Gmail picker ignores user, external and other chat links", async () => {
+test("Gmail approval ignores user, external and other chat links", async () => {
   installCapabilityChat({
     events: [
       promptEvent({
         id: "capability-first-user",
         runId: FIRST_CAPABILITY_RUN_ID,
         seqId: 1,
-        text: `[User link](${RUN_PATH}#gmail-attachment)`,
+        text: `[User link](${attachmentUrl})`,
       }),
       ...completedConversation(
-        `Save invoice.pdf in Gmail.\n\n[External](https://example.org${RUN_PATH}#gmail-attachment)\n\n[Other](/chats/${SECOND_CAPABILITY_RUN_ID}#gmail-attachment)`,
+        `Review the invoice.\n\n[External](https://example.org${attachmentUrl})\n\n[Other](${attachmentUrl.replace(RUN_THREAD_ID, SECOND_CAPABILITY_RUN_ID)})\n\n[Legacy](${RUN_PATH}#gmail-attachment)`,
       ).slice(1),
     ],
   });
@@ -299,15 +285,13 @@ test("Gmail picker ignores user, external and other chat links", async () => {
     featureSwitches: { [FeatureSwitchKey.GoogleOAuthRemediation]: true },
   });
   await readyChat();
-  await screen.findByText(/Save invoice.pdf/u);
-  expect(screen.queryByText("Add a Gmail attachment")).toBeNull();
+  await screen.findByText(/Review the invoice/u);
+  expect(screen.queryByText("Read Gmail attachments?")).toBeNull();
 });
 
 test("Gmail attachment handoff stays inactive outside remediation", async () => {
   installCapabilityChat({
-    events: completedConversation(
-      `Save invoice.pdf in Gmail.\n\n[Choose file](${RUN_PATH}#gmail-attachment)`,
-    ),
+    events: completedConversation(attachmentRequest),
   });
   await setupPage({
     context,
@@ -316,8 +300,8 @@ test("Gmail attachment handoff stays inactive outside remediation", async () => 
     featureSwitches: { [FeatureSwitchKey.GoogleOAuthRemediation]: false },
   });
   await readyChat();
-  await screen.findByText(/Save invoice.pdf/u);
-  expect(screen.queryByText("Add a Gmail attachment")).toBeNull();
+  await screen.findByText(/Review the invoice/u);
+  expect(screen.queryByText("Read Gmail attachments?")).toBeNull();
 });
 
 test("A delivery failure updates the single email chat card and its details", async () => {

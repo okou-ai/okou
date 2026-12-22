@@ -10,7 +10,6 @@ export const webFilesContract: ClientDescriptor<
   continueWithGmailAttachments: {
     method: "POST",
     path: "/api/web/chats/:threadId/gmail-attachments/:sourceEventId",
-    contentType: "multipart/form-data",
     statuses: {
       201: true,
       400: true,

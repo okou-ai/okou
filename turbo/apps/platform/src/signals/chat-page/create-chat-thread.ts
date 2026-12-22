@@ -1,5 +1,5 @@
 import {
-  hasGmailAttachmentRequest,
+  gmailAttachmentRequest,
   isGmailRunFile,
 } from "@okouai/api-contracts/validators/gmail-attachments";
 import { createAgentActivity } from "./run-activity.ts";
@@ -1195,7 +1195,7 @@ function allowsGmailAttachment(
   return (
     features?.[FeatureSwitchKey.GoogleOAuthRemediation] === true &&
     event.eventType === "output.message" &&
-    hasGmailAttachmentRequest(content, threadId)
+    gmailAttachmentRequest(content, threadId) !== null
   );
 }
 

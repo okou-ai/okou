@@ -159,17 +159,16 @@ Preserve user-facing action URLs exactly, including every query parameter.
 Rendering or opening a link must not execute an action whose owner requires
 explicit user confirmation.
 
-### Gmail attachment handoff
+### Run-scoped attachment approval
 
-With Google OAuth remediation enabled, a persisted assistant message can
-request files using a standalone `[Choose file](/chats/<threadId>#gmail-attachment)`
-link for its own thread. Gmail MCP provides metadata only. The Web card keeps
-user-selected files local and separate from the composer until the user reviews
-them and approves one transfer. Cancelling or closing the dialog clears the
-selection. The handoff never downloads mail through another API.
+For user-approved attachment handoffs, render the file identities and scope
+inline in the transcript. Rendering the card never fetches the files. Bind
+the confirmation to the original persisted assistant event and its exact
+request. Only a signed-in user can start a transfer. Check ownership, current
+account selection and all requested files before staging private copies.
+The Agent receives no provider credentials or general download capability.
 
-The server checks the signed-in owner, organization, thread and assistant
-event. One deterministic input ID per card makes repeated requests idempotent.
+One deterministic input ID per card makes repeated requests idempotent.
 The queue reserves these inputs for a fresh Run. Only the active Run that
 claimed the input can request download URLs for its committed file IDs.
 Private objects stay outside the durable file library. Signing stops at Run

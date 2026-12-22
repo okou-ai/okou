@@ -1994,12 +1994,10 @@
       "approve": "Autoriser une fois et continuer",
       "closed": "Cette demande est close.",
       "failed": "Envoi non confirmé. Vérifiez cette discussion avant de réessayer.",
-      "hint": "Sélectionnez ou déposez les pièces jointes enregistrées.",
-      "invalid": "Choisissez jusqu’à 10 fichiers non vides de 25 Mo au total maximum.",
-      "pick": "Choisir un fichier",
-      "review": "Okou importera une copie privée des fichiers et poursuivra cette discussion. Seule cette nouvelle exécution pourra demander les fichiers, pendant 24 h maximum.",
+      "review": "Okou téléchargera ces fichiers depuis Gmail et poursuivra dans cette discussion. Les copies privées seront réservées à la prochaine exécution pendant 24 heures maximum.",
       "submitted": "Fichiers envoyés pour une seule exécution.",
-      "title": "Ajouter une pièce jointe Gmail"
+      "title": "Lire les pièces jointes Gmail ?",
+      "unavailable": "Téléchargement impossible. Vérifiez le compte Gmail, l’expéditeur, les noms et la taille des fichiers (25 Mo au total)."
     },
     "homePage": {
       "getStarted": {

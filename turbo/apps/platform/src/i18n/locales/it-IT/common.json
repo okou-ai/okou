@@ -1994,12 +1994,10 @@
       "approve": "Consenti una volta e continua",
       "closed": "Richiesta chiusa.",
       "failed": "Invio non confermato. Controlla la chat prima di riprovare.",
-      "hint": "Seleziona o trascina gli allegati salvati.",
-      "invalid": "Scegli fino a 10 file non vuoti, per un totale massimo di 25 MB.",
-      "pick": "Scegli file",
-      "review": "Okou caricherà una copia privata dei file e continuerà questa chat con una nuova esecuzione. Solo questa esecuzione potrà richiedere i file, per un massimo di 24 ore.",
+      "review": "Okou scaricherà questi file da Gmail e continuerà in questa chat. Solo la prossima esecuzione potrà accedere alle copie private, per un massimo di 24 ore.",
       "submitted": "File inviati per una sola esecuzione.",
-      "title": "Aggiungi allegato Gmail"
+      "title": "Leggere gli allegati di Gmail?",
+      "unavailable": "Download non riuscito. Verifica l’account Gmail, il mittente, i nomi dei file e le dimensioni (25 MB in totale)."
     },
     "homePage": {
       "getStarted": {
