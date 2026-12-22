@@ -368,7 +368,7 @@ private fun MyCreditUsageBody(
                 pluralStringResource(
                     R.plurals.settings_credit_usage_thread_count,
                     count,
-                    NumberFormat.getIntegerInstance(locale).format(count),
+                    remember(locale) { NumberFormat.getIntegerInstance(locale) }.format(count),
                 )
 
             SettingsGroup {
@@ -503,7 +503,7 @@ private fun TeamCreditUsageBody(
                 pluralStringResource(
                     R.plurals.settings_credit_usage_member_count,
                     count,
-                    NumberFormat.getIntegerInstance(locale).format(count),
+                    remember(locale) { NumberFormat.getIntegerInstance(locale) }.format(count),
                 )
 
             SettingsGroup {
