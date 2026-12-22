@@ -9,11 +9,18 @@ import { orgMetadata } from "@okouai/db/schema/org-metadata";
 import { orgPlanEntitlements } from "@okouai/db/runtime/org-plan-entitlement";
 import { command } from "ccstate";
 import { and, eq, sql } from "drizzle-orm";
+import { parseRawRows } from "../../lib/db-raw-rows";
 import { nowDate } from "../../lib/time";
 import { writeDb$ } from "../external/db";
 import { orgPlanEntitlementValues } from "./org-plan-entitlements.service";
-import { grantAfterOverdraft } from "./org-credit-expiration";
-import { expireOrgCreditsInTx } from "./org-credit-expiration.service";
+import {
+  grantAfterOverdraft,
+  orgCreditExpirationOutcome,
+  orgCreditExpirationOutcomeRow,
+  orgCreditExpirationSql,
+  pendingOrgCreditExpirationQuery,
+  requireCompleteOrgCreditExpiration,
+} from "./org-credit-expiration";
 
 interface OrgCreditGrant {
   readonly orgId: string;
@@ -108,7 +115,21 @@ export const grantPurchasedOrgCredits$ = command(
         await recordTaskPaymentReceipt();
         return;
       }
-      const expiration = await expireOrgCreditsInTx(tx, grant.orgId, at);
+      const expiration = orgCreditExpirationOutcome(
+        parseRawRows(
+          orgCreditExpirationOutcomeRow,
+          await tx.execute(orgCreditExpirationSql(grant.orgId, at)),
+        ),
+      );
+      // A fresh statement snapshot: concurrent completion or extension can
+      // leave no expired remainder even when not every selected lot cleared.
+      const [remaining] =
+        expiration.cleared === expiration.expected
+          ? []
+          : await tx
+              .select()
+              .from(pendingOrgCreditExpirationQuery(grant.orgId, at));
+      requireCompleteOrgCreditExpiration(grant.orgId, expiration, remaining);
       // Clearing expired lots clamps the locked wallet to a nonnegative balance.
       const priorDebt =
         expiration.cleared > 0 ? 0 : Math.min(wallet.credits, 0);
