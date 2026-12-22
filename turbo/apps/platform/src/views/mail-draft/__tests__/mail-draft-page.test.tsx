@@ -420,3 +420,113 @@ test("A Gmail connection timeout lets the user retry the read in place", async (
   await screen.findByText("Recovered draft");
   expect(reads).toBe(3);
 });
+
+function googlePrompt(message: string) {
+  return {
+    requestId: crypto.randomUUID(),
+    payload: {
+      v: 1 as const,
+      source: "gmail",
+      message,
+      requestedSchema: {
+        type: "object" as const,
+        required: ["approval_choice"],
+        properties: {
+          approval_choice: {
+            type: "string" as const,
+            title: "Allow once?",
+            enum: ["ALLOW_ONCE", "DENY_ONCE"],
+            enumNames: ["Allow once", "Deny"],
+          },
+        },
+      },
+    },
+  };
+}
+
+test("resumes a Gmail preview without a second GET or a MIME part preload", async () => {
+  mockDraft(
+    gmailDraft({
+      gmailReview: "approval",
+      status: "sent",
+      detailAvailable: false,
+      body: "",
+    }),
+  );
+  const prompt = googlePrompt("Allow access to this message?");
+  const calls: unknown[] = [];
+  context.mocks.api(mailContract.getAttachment, ({ respond }) => {
+    calls.push("attachment");
+    return respond(404, {
+      error: { code: "NOT_FOUND", message: "Unavailable" },
+    });
+  });
+  context.mocks.api(mailContract.readReviewedDraft, ({ body, respond }) => {
+    calls.push(body);
+    if (!body.answer) {
+      return respond(202, prompt);
+    }
+    return respond(200, {
+      mailDraftId: DRAFT_ID,
+      mailDraftUrl: "http://localhost" + DRAFT_PATH,
+      mailDraft: gmailDraft({
+        gmailReview: "ready",
+        status: "sent",
+        sentGmailMessageId: "sent",
+        gmailAttachmentMetadata: [
+          {
+            id: "invoice",
+            filename: "invoice.pdf",
+            mimeType: "application/pdf",
+            partId: "1",
+          },
+        ],
+      }),
+    });
+  });
+  await openDraftPage();
+  click(await findEnabledButton("Review access"));
+  click(await findEnabledButton("Allow once"));
+  await expect(screen.findByText("invoice.pdf")).resolves.toBeVisible();
+  expect(
+    screen.getByText("Open Gmail to check or download attachments."),
+  ).toBeVisible();
+  expect(calls).toStrictEqual([
+    { messageId: "message-budget" },
+    {
+      messageId: "message-budget",
+      answer: { requestId: prompt.requestId, choice: "ALLOW_ONCE" },
+    },
+  ]);
+});
+
+test("a declined Gmail move stays editable and only a confirmed move shows Trash", async () => {
+  const server = mockDraft(gmailDraft({ gmailReview: "ready" }));
+  const calls: unknown[] = [];
+  context.mocks.api(mailContract.trashReviewedDraft, ({ body, respond }) => {
+    calls.push(body);
+    if (!body.answer) {
+      return respond(202, googlePrompt("Confirm moving this draft to Trash"));
+    }
+    if (body.answer.choice === "DENY_ONCE") {
+      return respond(204);
+    }
+    server.draft = gmailDraft({
+      status: "deleted",
+      detailAvailable: false,
+      gmailReview: "trashed",
+    });
+    return respond(200, {
+      mailDraftId: DRAFT_ID,
+      mailDraftUrl: "http://localhost" + DRAFT_PATH,
+      mailDraft: server.draft,
+    });
+  });
+  await openDraftPage();
+  click(await findEnabledButton("Move to Trash"));
+  click(await findEnabledButton("Deny"));
+  click(await findEnabledButton("Move to Trash"));
+  click(await findEnabledButton("Allow once"));
+  await expect(screen.findByText("Moved to Trash")).resolves.toBeVisible();
+  expect(calls).toHaveLength(4);
+});

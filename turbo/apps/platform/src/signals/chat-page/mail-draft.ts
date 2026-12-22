@@ -1,4 +1,4 @@
-import { createReviewedSend, type GmailReview } from "./gmail-reviewed-send.ts";
+import { createGmailReview, type GmailReview } from "./gmail-reviewed-send.ts";
 import { command, computed, state, type Command, type Computed } from "ccstate";
 import pLimit, { type LimitFunction } from "p-limit";
 import { mailContract } from "@okouai/api-contracts/client/mail";
@@ -138,6 +138,7 @@ type MailDraftMutationRequest =
   | {
       readonly action: "send" | "delete";
       readonly canProceed: () => boolean;
+      readonly reviewedMessageId?: string;
     };
 
 export interface MailDraftSignals extends MailDraftDescriptor {
@@ -168,7 +169,8 @@ export interface MailDraftSignals extends MailDraftDescriptor {
     [SendMailDraftBatchItem]
   >;
   readonly markBatchSendInterrupted$: Command<void, []>;
-  readonly delete$: Command<Promise<void>, [AbortSignal]>;
+  readonly delete$: Command<Promise<boolean>, [AbortSignal]>;
+  readonly readGmail$: Command<Promise<void>, [AbortSignal]>;
   readonly send$: Command<Promise<void>, [AbortSignal]>;
 }
 
@@ -210,7 +212,7 @@ function createAttachmentPreviews(
       const draftPromise = get(draft$);
       const client = get(apiClient$)(mailContract);
       const draft = await draftPromise;
-      if (currentLoadVersion !== loadVersion) {
+      if (currentLoadVersion !== loadVersion || draft?.gmailReview) {
         return { attachments: [], inlineImages: [] };
       }
       const attachments = draft?.version === 3 ? draft.attachments : [];
@@ -365,14 +367,14 @@ interface MailDraftMutationContext {
   readonly draft$: Computed<Promise<MailDraft | null>>;
   readonly outcome$: ReturnType<typeof state<MailDraftOutcome | null>>;
   readonly reloadDraft$: Command<void, []>;
-  readonly reviewed: ReturnType<typeof createReviewedSend>;
+  readonly reviewed: ReturnType<typeof createGmailReview>;
 }
 
 function createPerformMutationCommand(
   context: MailDraftMutationContext,
   clearInFlight: () => void,
 ) {
-  const { descriptor, draft$, outcome$, reloadDraft$, reviewed } = context;
+  const { draft$, outcome$, reloadDraft$, reviewed } = context;
 
   const commitWriteResult$ = command(
     (
@@ -380,6 +382,7 @@ function createPerformMutationCommand(
       action: "send" | "delete",
       write: PromiseSettledResult<
         | { readonly status: 204 }
+        | { readonly status: "declined" }
         | {
             readonly status: 200;
             readonly body: { readonly mailDraft: MailDraft };
@@ -400,10 +403,14 @@ function createPerformMutationCommand(
         }
         return { action, outcome: classified.outcome, error };
       }
-      if (write.value.status === 204) {
-        if (action === "send") {
-          return { action, outcome: "skipped" };
-        }
+      if (write.value.status === "declined") {
+        return { action, outcome: "skipped" };
+      }
+      if (
+        write.value.status === 204 ||
+        (action === "delete" &&
+          write.value.body.mailDraft.gmailReview === "trashed")
+      ) {
         set(outcome$, "deleted");
         set(reloadDraft$);
         return { action, outcome: "deleted" };
@@ -448,12 +455,16 @@ function createPerformMutationCommand(
             : "failed";
         return { action, outcome, error: read.reason };
       }
-      if (!canMutateDraft(read.value, action)) {
+      if (
+        !read.value ||
+        !canMutateDraft(read.value, action) ||
+        (typeof request !== "string" &&
+          request.reviewedMessageId &&
+          request.reviewedMessageId !== read.value.gmailMessageId)
+      ) {
         clearInFlight();
         return { action, outcome: "skipped" };
       }
-      const client = get(apiClient$)(mailContract);
-      const params = { mailDraftId: descriptor.mailDraftId };
       // Retirement cannot prove that an already-dispatched write did not run.
       const markInterrupted = () => {
         clearInFlight();
@@ -461,13 +472,7 @@ function createPerformMutationCommand(
       };
       signal.addEventListener("abort", markInterrupted, { once: true });
       const [write] = await Promise.allSettled([
-        action === "send"
-          ? set(reviewed.send$, read.value, signal)
-          : accept(
-              client.deleteDraft({ params, fetchOptions: { signal } }),
-              [204],
-              signal,
-            ),
+        set(reviewed.write$, action, read.value, signal),
       ]);
       signal.throwIfAborted();
       signal.removeEventListener("abort", markInterrupted);
@@ -591,11 +596,12 @@ function createMailDraftMutations(context: MailDraftMutationContext) {
   );
 
   const delete$ = command(
-    async ({ set }, signal: AbortSignal): Promise<void> => {
+    async ({ set }, signal: AbortSignal): Promise<boolean> => {
       const result = await set(mutate$, "delete", signal);
-      if (result.outcome !== "deleted") {
-        throw result.error ?? new Error("The draft was not discarded");
+      if (result.error) {
+        throw result.error;
       }
+      return result.outcome === "deleted";
     },
   );
 
@@ -629,10 +635,15 @@ export function createMailDraftSignals(
 ): MailDraftSignals {
   const draftReloadVersion$ = state(0);
   const outcome$ = state<MailDraftOutcome | null>(null);
-  const reviewed = createReviewedSend(descriptor.mailDraftId);
+  const reviewed = createGmailReview(descriptor.mailDraftId);
+  const approvedRead$ = state<MailDraft | null>(null);
 
   const draft$ = computed(async (get): Promise<MailDraft | null> => {
     get(draftReloadVersion$);
+    const approved = get(approvedRead$);
+    if (approved) {
+      return approved;
+    }
     const client = get(apiClient$)(mailContract);
     return await limitReads(async () => {
       const response = await accept(
@@ -650,7 +661,27 @@ export function createMailDraftSignals(
     });
   });
 
+  const readGmail$ = command(async ({ get, set }, signal: AbortSignal) => {
+    const version = get(draftReloadVersion$);
+    const draft = await get(draft$);
+    signal.throwIfAborted();
+    if (
+      draft?.provider !== "gmail" ||
+      draft.gmailReview !== "approval" ||
+      version !== get(draftReloadVersion$)
+    ) {
+      return;
+    }
+    const result = await set(reviewed.review$, "read", draft, signal);
+    signal.throwIfAborted();
+    if (result.status === 200 && version === get(draftReloadVersion$)) {
+      set(approvedRead$, result.body.mailDraft);
+      set(draftReloadVersion$, version + 1);
+    }
+  });
+
   const reloadDraft$ = command(({ get, set }) => {
+    set(approvedRead$, null);
     // Preserve uncertain-send lock ("unknown"), local discard ("deleted"),
     // and last failed outcome ("failed") across readbacks; clear "queued" so
     // Ably `mailDraftChanged` reflects the server's delivered status.
@@ -714,6 +745,7 @@ export function createMailDraftSignals(
     }),
     subscribeChanges$,
     approval$: reviewed.approval$,
+    readGmail$,
     outcome$: computed((get) => {
       return get(outcome$);
     }),

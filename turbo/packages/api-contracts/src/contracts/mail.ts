@@ -84,6 +84,16 @@ const gmailMailDraftSchema = mailDraftBaseSchema.extend({
   gmailThreadId: string(),
   gmailMessageId: string(),
   sentGmailMessageId: string().optional(),
+  // These describe Gmail parts only. They are never download targets or
+  // inline image sources, and Google does not report their byte sizes.
+  gmailAttachmentMetadata: array(
+    object({
+      id: string().optional(),
+      filename: string().optional(),
+      mimeType: string().optional(),
+      partId: string().optional(),
+    }),
+  ).optional(),
   version: literal(3),
   attachments: array(mailAttachmentSchema),
 });
@@ -168,6 +178,8 @@ const mailDraftAttachmentPathParamsSchema = mailDraftPathParamsSchema.extend({
 
 /** `bounced` is present only when a sent email bounced. */
 export const threadMailSummarySchema = object({
+  gmailReview: literal("trashing").optional(),
+  gmailMessageId: string().optional(),
   mailDraftId: uuid(),
   status: zEnum(["draft", "queued", "sending", "sent"]),
   subject: string(),
@@ -320,6 +332,42 @@ export const mailContract = c.router({
       404: apiErrorSchema,
     },
     summary: "Stream verified email headers for a stored batch",
+  },
+  readReviewedDraft: {
+    method: "POST",
+    path: "/api/mail/drafts/:mailDraftId/read-reviewed",
+    headers: authHeadersSchema,
+    pathParams: mailDraftPathParamsSchema,
+    body: reviewedSendSchema,
+    responses: {
+      200: mailDraftResponseSchema,
+      202: gmailApprovalSchema,
+      204: c.noBody(),
+      400: apiErrorSchema,
+      401: apiErrorSchema,
+      403: apiErrorSchema,
+      404: apiErrorSchema,
+      409: apiErrorSchema,
+    },
+    summary: "Request or resume a Gmail preview",
+  },
+  trashReviewedDraft: {
+    method: "POST",
+    path: "/api/mail/drafts/:mailDraftId/trash-reviewed",
+    headers: authHeadersSchema,
+    pathParams: mailDraftPathParamsSchema,
+    body: reviewedSendSchema,
+    responses: {
+      200: mailDraftResponseSchema,
+      202: gmailApprovalSchema,
+      204: c.noBody(),
+      400: apiErrorSchema,
+      401: apiErrorSchema,
+      403: apiErrorSchema,
+      404: apiErrorSchema,
+      409: apiErrorSchema,
+    },
+    summary: "Request or resume moving one Gmail draft to Trash",
   },
   sendReviewedDraft: {
     method: "POST",

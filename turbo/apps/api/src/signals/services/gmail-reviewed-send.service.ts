@@ -1,7 +1,16 @@
 import { randomUUID } from "node:crypto";
+import { safeSync, settle } from "../utils";
 import { command } from "ccstate";
+import { HttpStatusError } from "@okouai/connectors/accept";
 import { and, desc, eq, gt, sql } from "drizzle-orm";
-import { array, literal, object, string } from "zod";
+import {
+  array,
+  email,
+  literal,
+  object,
+  string,
+  type infer as zInfer,
+} from "zod";
 import { callGmailMcp, decodedResult, gmailPromptSchema } from "./gmail-mcp";
 import { mailDrafts } from "@okouai/db/schema/mail-draft";
 import { mcpElicitations } from "@okouai/db/schema/mcp-elicitation";
@@ -25,7 +34,12 @@ interface Owner {
   readonly orgId: string;
   readonly userId: string;
 }
-interface Send extends Owner {
+interface Review extends Owner {
+  readonly kind:
+    | "gmail-reviewed-send"
+    | "gmail-reviewed-trash"
+    | "gmail-read-draft"
+    | "gmail-read-sent";
   readonly mailDraftId: string;
   readonly draftId: string;
   readonly chatThreadId: string;
@@ -64,10 +78,16 @@ const replaySchema = object({
   }),
 });
 const pendingSchema = object({
-  tool: literal(["get_draft", "send_message"]),
+  tool: literal(["get_draft", "send_message", "get_message", "trash_message"]),
   payload: mcpElicitationPayloadSchema,
   priorSend: replaySchema.optional(),
-  kind: literal("gmail-reviewed-send"),
+  priorTrash: replaySchema.optional(),
+  kind: literal([
+    "gmail-reviewed-send",
+    "gmail-reviewed-trash",
+    "gmail-read-draft",
+    "gmail-read-sent",
+  ]),
   mailDraftId: string(),
   draftId: string(),
   messageId: string(),
@@ -75,6 +95,15 @@ const pendingSchema = object({
   choices: array(string()),
 });
 const messageSchema = object({
+  attachments: array(
+    object({
+      id: string().optional(),
+      filename: string().optional(),
+      mimeType: string().optional(),
+      partId: string().optional(),
+    }),
+  ).optional(),
+  attachmentIds: array(string()).optional(),
   id: string().min(1),
   threadId: string().min(1),
   sender: string().optional(),
@@ -85,14 +114,37 @@ const messageSchema = object({
   plaintextBody: string().optional(),
   htmlBody: string().optional(),
 });
+export type GmailMcpMessage = zInfer<typeof messageSchema>;
+
+// Google can return only attachment IDs. Keep unknown names unknown and
+// never synthesize a downloadable MIME part or size from the message body.
+export function gmailAttachmentMetadata(message: GmailMcpMessage) {
+  const metadata = message.attachments ?? [];
+  const known = new Set(
+    metadata.map((attachment) => {
+      return attachment.id;
+    }),
+  );
+  return [
+    ...metadata,
+    ...(message.attachmentIds ?? [])
+      .filter((id) => {
+        return !known.has(id);
+      })
+      .map((id) => {
+        return { id };
+      }),
+  ];
+}
+
 const stale = {
   kind: "blocked",
   message:
-    "This review expired or the draft changed. Refresh the draft before sending.",
+    "This review expired or the message changed. Refresh it before continuing.",
 } as const;
 
 function callGmail(
-  args: Pick<Send, "draftId" | "accessToken">,
+  args: Pick<Review, "draftId" | "accessToken">,
   name: "get_draft" | "send_message",
   replay: object,
   signal: AbortSignal,
@@ -120,7 +172,7 @@ export function gmailLinkConflict(reason: string) {
 // Linking persists only the draft identity and display metadata. Never treat
 // an approval challenge, another draft or a missing revision as a valid link.
 export async function readGmailLinkMetadata(
-  args: Pick<Send, "draftId" | "accessToken">,
+  args: Pick<Review, "draftId" | "accessToken">,
   signal: AbortSignal,
 ) {
   const result = await callGmail(args, "get_draft", {}, signal, "MINIMAL");
@@ -150,7 +202,7 @@ export async function readGmailLinkMetadata(
       );
 }
 
-function activeReview(args: Send) {
+function activeReview(args: Review) {
   return and(
     eq(mcpElicitations.userId, args.userId),
     eq(mcpElicitations.orgId, args.orgId),
@@ -163,7 +215,7 @@ function activeReview(args: Send) {
 // Only an explicit review action can restore a pending prompt. Never replay
 // approval on page load or expose Google's continuation state to the browser.
 const restoreApproval$ = command(
-  async ({ set }, args: Send, signal: AbortSignal) => {
+  async ({ set }, args: Review, signal: AbortSignal) => {
     const rows = await set(writeDb$)
       .select()
       .from(mcpElicitations)
@@ -190,6 +242,7 @@ const restoreApproval$ = command(
       }
       const p = parsed.data;
       if (
+        p.kind === args.kind &&
         p.mailDraftId === args.mailDraftId &&
         p.draftId === args.draftId &&
         p.messageId === args.review.messageId
@@ -205,10 +258,10 @@ const restoreApproval$ = command(
 );
 
 const consumeAnswer$ = command(
-  async ({ set }, args: Send, signal: AbortSignal) => {
+  async ({ set }, args: Review, signal: AbortSignal) => {
     const answer = args.review.answer;
     if (!answer) {
-      return { read: {}, send: {} };
+      return { read: {}, write: {} };
     }
     const [stored] = await set(writeDb$)
       .select()
@@ -229,6 +282,7 @@ const consumeAnswer$ = command(
     }
     const p = parsed.data;
     if (
+      p.kind !== args.kind ||
       p.mailDraftId !== args.mailDraftId ||
       p.draftId !== args.draftId ||
       p.messageId !== args.review.messageId ||
@@ -259,31 +313,42 @@ const consumeAnswer$ = command(
         },
       },
     });
-    return p.tool === "get_draft"
-      ? { read: replay, send: p.priorSend ?? {} }
-      : { read: {}, send: replay };
+    return p.tool === "get_draft" || p.tool === "get_message"
+      ? {
+          read: replay,
+          write: p.priorSend ?? p.priorTrash ?? {},
+          expiresAt: stored.expiresAt,
+        }
+      : { read: {}, write: replay, expiresAt: stored.expiresAt };
   },
 );
 
 const saveApproval$ = command(
   async (
     { set },
-    args: Send,
+    args: Review,
     challenge: {
       result: unknown;
-      tool: "get_draft" | "send_message";
-      priorSend?: object;
+      tool: "get_draft" | "send_message" | "get_message" | "trash_message";
+      priorWrite?: object;
+      expiresAt?: Date;
     },
     signal: AbortSignal,
   ) => {
-    const request = gmailPromptSchema.parse(challenge.result);
+    const request = gmailPromptSchema.safeParse(challenge.result).data;
+    if (!request) {
+      return stale;
+    }
     const params = request.inputRequests.approval_choice.params;
-    const payload = mcpElicitationPayloadSchema.parse({
+    const payload = mcpElicitationPayloadSchema.safeParse({
       v: 1,
       source: "gmail",
       message: params.message,
       requestedSchema: params.requestedSchema,
-    });
+    }).data;
+    if (!payload?.requestedSchema.required?.includes("approval_choice")) {
+      return stale;
+    }
     const properties = payload.requestedSchema.properties;
     const field = properties.approval_choice;
     if (
@@ -300,6 +365,7 @@ const saveApproval$ = command(
     if (
       !choices.includes("ALLOW_ONCE") ||
       !choices.includes("DENY_ONCE") ||
+      (challenge.tool === "trash_message" && choices.length !== 2) ||
       choices.some((value) => {
         return !/^(?:(?:ALLOW|DENY)_ONCE|ALLOW_(?:AUDIENCE|RESOURCE|OWNER|TOOL)_ALWAYS)$/u.test(
           value,
@@ -312,10 +378,17 @@ const saveApproval$ = command(
     const encryptedInvocation = await encryptPersistentSecretValue(
       JSON.stringify(
         pendingSchema.parse({
-          kind: "gmail-reviewed-send",
+          kind: args.kind,
           tool: challenge.tool,
           payload,
-          priorSend: challenge.priorSend,
+          priorSend:
+            args.kind === "gmail-reviewed-send"
+              ? challenge.priorWrite
+              : undefined,
+          priorTrash:
+            args.kind === "gmail-reviewed-trash"
+              ? challenge.priorWrite
+              : undefined,
           mailDraftId: args.mailDraftId,
           draftId: args.draftId,
           messageId: args.review.messageId,
@@ -335,15 +408,58 @@ const saveApproval$ = command(
         chatThreadId: args.chatThreadId,
         connectionId: args.connectorId,
         encryptedInvocation,
-        expiresAt: new Date(nowDate().getTime() + 600_000),
+        // A separate read grant cannot extend the original trash confirmation.
+        expiresAt:
+          challenge.expiresAt ?? new Date(nowDate().getTime() + 600_000),
       });
     signal.throwIfAborted();
     return { kind: "approval" as const, approval: { requestId, payload } };
   },
 );
 
+interface WriteReview extends Review {
+  readonly kind: "gmail-reviewed-send" | "gmail-reviewed-trash";
+  readonly threadId: string;
+}
+
+function isCompleteRead(result: Record<string, unknown>) {
+  return (
+    result.inputRequests === undefined &&
+    result.requestState === undefined &&
+    (result.resultType === undefined || result.resultType === "complete")
+  );
+}
+
+function matchesReviewedDraft(
+  args: WriteReview,
+  result: Record<string, unknown>,
+) {
+  const current = safeSync(() => {
+    return object({
+      id: literal(args.draftId),
+      messageId: literal(args.review.messageId),
+      threadId:
+        args.kind === "gmail-reviewed-trash"
+          ? literal(args.threadId)
+          : string().optional(),
+      labelIds: array(string()).optional(),
+    }).parse(decodedResult(result));
+  });
+  if (
+    "error" in current ||
+    !isCompleteRead(result) ||
+    (args.kind === "gmail-reviewed-trash" &&
+      current.ok.labelIds &&
+      (!current.ok.labelIds.includes("DRAFT") ||
+        current.ok.labelIds.includes("TRASH")))
+  ) {
+    return false;
+  }
+  return true;
+}
+
 const verifyReview$ = command(
-  async ({ set }, args: Send, signal: AbortSignal) => {
+  async ({ set }, args: WriteReview, signal: AbortSignal) => {
     if (!args.review.answer) {
       const existing = await set(restoreApproval$, args, signal);
       if (existing) {
@@ -354,14 +470,31 @@ const verifyReview$ = command(
     if (!replay) {
       return stale;
     }
+    const denied = args.review.answer?.choice === "DENY_ONCE";
+    // A denial ends the exact paused call. It never needs a fresh read grant.
+    if (
+      args.kind === "gmail-reviewed-trash" &&
+      denied &&
+      !("requestState" in replay.read)
+    ) {
+      await settle(
+        callGmailMcp(
+          args.accessToken,
+          "trash_message",
+          { messageId: args.review.messageId },
+          replay.write,
+          signal,
+        ),
+        signal,
+      );
+      signal.throwIfAborted();
+      return { kind: "declined" as const };
+    }
     const [snapshot] = await Promise.allSettled([
       callGmail(args, "get_draft", replay.read, signal),
     ]);
     signal.throwIfAborted();
-    if (
-      args.review.answer?.choice === "DENY_ONCE" &&
-      "requestState" in replay.read
-    ) {
+    if (denied && "requestState" in replay.read) {
       return { kind: "declined" as const };
     }
     if (
@@ -369,7 +502,7 @@ const verifyReview$ = command(
       snapshot.value.resultType === "input_required" &&
       !snapshot.value.isError
     ) {
-      if (args.review.answer?.choice === "DENY_ONCE") {
+      if (denied) {
         return { kind: "declined" as const };
       }
       return await set(
@@ -378,7 +511,9 @@ const verifyReview$ = command(
         {
           result: snapshot.value,
           tool: "get_draft",
-          priorSend: "requestState" in replay.send ? replay.send : undefined,
+          priorWrite: "requestState" in replay.write ? replay.write : undefined,
+          expiresAt:
+            args.kind === "gmail-reviewed-trash" ? replay.expiresAt : undefined,
         },
         signal,
       );
@@ -389,20 +524,20 @@ const verifyReview$ = command(
         message: "Gmail could not verify the draft. Review it in Gmail.",
       };
     }
-    const current = object({
-      id: literal(args.draftId),
-      messageId: literal(args.review.messageId),
-    }).safeParse(decodedResult(snapshot.value));
-    if (!current.success) {
+    if (!matchesReviewedDraft(args, snapshot.value)) {
       return stale;
     }
-    return { kind: "verified" as const, send: replay.send };
+    return { kind: "verified" as const, write: replay.write };
   },
 );
 
 // Claim before dispatch. An ambiguous write stays in sending and is never replayed.
 export const reviewedGmailSend$ = command(
-  async ({ set }, args: Send, signal: AbortSignal) => {
+  async (
+    { set },
+    args: WriteReview & { kind: "gmail-reviewed-send" },
+    signal: AbortSignal,
+  ) => {
     const replay = await set(verifyReview$, args, signal);
     if (replay.kind !== "verified") {
       return replay;
@@ -425,7 +560,7 @@ export const reviewedGmailSend$ = command(
     if (!claimed) {
       return stale;
     }
-    const result = await callGmail(args, "send_message", replay.send, signal);
+    const result = await callGmail(args, "send_message", replay.write, signal);
     if (
       result.resultType === "input_required" ||
       result.isError === true ||
@@ -461,5 +596,219 @@ export const reviewedGmailSend$ = command(
       kind: "sent" as const,
       message: messageSchema.parse(decodedResult(result)),
     };
+  },
+);
+
+const readFailure = {
+  kind: "blocked",
+  message: "Gmail could not provide this email. Check access in Gmail.",
+} as const;
+
+interface PreviewReview extends Review {
+  readonly kind: "gmail-read-draft" | "gmail-read-sent";
+  readonly headersOnly: boolean;
+  readonly threadId: string;
+}
+
+function decodePreview(args: PreviewReview, result: Record<string, unknown>) {
+  const sent = args.kind === "gmail-read-sent";
+  if (!isCompleteRead(result)) {
+    return readFailure;
+  }
+  const parsed = safeSync(() => {
+    return messageSchema
+      .extend({
+        id: literal(sent ? args.review.messageId : args.draftId),
+        threadId: literal(args.threadId),
+        messageId: sent ? string().optional() : string().trim().min(1),
+        toRecipients: array(email()).default([]),
+        ccRecipients: array(email()).default([]),
+        bccRecipients: array(email()).default([]),
+        labelIds: array(string()).optional(),
+      })
+      .parse(decodedResult(result));
+  });
+  if ("error" in parsed) {
+    return readFailure;
+  }
+  const labels = parsed.ok.labelIds;
+  if (
+    labels &&
+    (sent
+      ? labels.includes("DRAFT")
+      : !labels.includes("DRAFT") || labels.includes("TRASH"))
+  ) {
+    return readFailure;
+  }
+  return { kind: "read" as const, message: parsed.ok };
+}
+
+export const readReviewedGmail$ = command(
+  async ({ set }, args: PreviewReview, signal: AbortSignal) => {
+    const sent = args.kind === "gmail-read-sent";
+    const tool = sent ? "get_message" : "get_draft";
+    if (!args.headersOnly && !args.review.answer) {
+      const existing = await set(restoreApproval$, args, signal);
+      if (existing) {
+        return existing;
+      }
+    }
+    const replay = await set(consumeAnswer$, args, signal);
+    if (!replay) {
+      return stale;
+    }
+    const target = sent
+      ? { messageId: args.review.messageId }
+      : { draftId: args.draftId };
+    const call = await settle(
+      callGmailMcp(
+        args.accessToken,
+        tool,
+        {
+          ...target,
+          messageFormat: args.headersOnly ? "MINIMAL" : "FULL_CONTENT",
+        },
+        replay.read,
+        signal,
+      ),
+      signal,
+    );
+    signal.throwIfAborted();
+    if (args.review.answer?.choice === "DENY_ONCE") {
+      return { kind: "declined" as const };
+    }
+    if (!call.ok || call.value.isError === true) {
+      return readFailure;
+    }
+    const result = call.value;
+    if (result.resultType === "input_required") {
+      // A header-only challenge cannot authorize a different FULL_CONTENT
+      // request. Open this member to review Google's exact full-read prompt.
+      if (args.headersOnly) {
+        return { kind: "open_member" as const };
+      }
+      return await set(saveApproval$, args, { result, tool }, signal);
+    }
+    return decodePreview(args, result);
+  },
+);
+
+const unconfirmedTrash = {
+  kind: "conflict",
+  message:
+    "The move to Trash could not be confirmed. Check Gmail before taking any further action.",
+} as const;
+
+function confirmedTrash(result: Record<string, unknown>, write: object) {
+  if (
+    !("requestState" in write) ||
+    result.resultType !== "complete" ||
+    result.inputRequests !== undefined ||
+    result.requestState !== undefined
+  ) {
+    return false;
+  }
+  // TrashMessage has an empty response schema. Accept the structured
+  // object or an empty MCP content list, never a free-form success string.
+  const receipt = safeSync(() => {
+    return decodedResult(result);
+  });
+  return (
+    !("error" in receipt) &&
+    (object({}).strict().safeParse(receipt.ok).success ||
+      (Array.isArray(result.content) &&
+        result.content.length === 0 &&
+        result.structuredContent === undefined))
+  );
+}
+
+// Trash always requires a per-call decision. A missing confirmation or
+// ambiguous completion leaves the revision locked, including after reload.
+export const trashReviewedGmail$ = command(
+  async (
+    { set },
+    args: WriteReview & { kind: "gmail-reviewed-trash" },
+    signal: AbortSignal,
+  ) => {
+    if (args.review.messageId === args.draftId) {
+      return stale;
+    }
+    const replay = await set(verifyReview$, args, signal);
+    if (replay.kind !== "verified") {
+      return replay;
+    }
+    const target = and(
+      eq(mailDrafts.id, args.mailDraftId),
+      eq(mailDrafts.connectorId, args.connectorId),
+      eq(mailDrafts.chatThreadId, args.chatThreadId),
+      eq(mailDrafts.gmailDraftId, args.draftId),
+      eq(mailDrafts.gmailThreadId, args.threadId),
+      eq(mailDrafts.gmailMessageId, args.review.messageId),
+    );
+    const db = set(writeDb$);
+    const [claimed] = await db
+      .update(mailDrafts)
+      .set({ status: "trashing", updatedAt: nowDate() })
+      .where(and(target, eq(mailDrafts.status, "draft")))
+      .returning({ id: mailDrafts.id });
+    signal.throwIfAborted();
+    if (!claimed) {
+      return stale;
+    }
+    const call = await settle(
+      callGmailMcp(
+        args.accessToken,
+        "trash_message",
+        { messageId: args.review.messageId },
+        replay.write,
+        signal,
+      ),
+      signal,
+    );
+    signal.throwIfAborted();
+    // A concrete access denial cannot have moved the draft. A timeout,
+    // transport failure or malformed result must leave the claim in place.
+    if (
+      !call.ok &&
+      !(
+        call.error instanceof HttpStatusError &&
+        [401, 403].includes(call.error.status)
+      )
+    ) {
+      return unconfirmedTrash;
+    }
+    const result: Record<string, unknown> = call.ok
+      ? call.value
+      : { isError: true };
+    const paused = result.resultType === "input_required";
+    const rejected = result.isError === true;
+    if (!paused && !rejected && !confirmedTrash(result, replay.write)) {
+      return unconfirmedTrash;
+    }
+    const updatedAt = nowDate();
+    const [updated] = await db
+      .update(mailDrafts)
+      .set({ status: paused || rejected ? "draft" : "trashed", updatedAt })
+      .where(and(target, eq(mailDrafts.status, "trashing")))
+      .returning({ id: mailDrafts.id });
+    signal.throwIfAborted();
+    if (!updated) {
+      return unconfirmedTrash;
+    }
+    if (rejected) {
+      return {
+        kind: "blocked" as const,
+        message: "Gmail rejected the move to Trash. Check the draft in Gmail.",
+      };
+    }
+    if (paused) {
+      return await set(
+        saveApproval$,
+        args,
+        { tool: "trash_message", result },
+        signal,
+      );
+    }
+    return { kind: "trashed" as const, updatedAt };
   },
 );

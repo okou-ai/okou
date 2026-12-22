@@ -37,10 +37,13 @@ import {
   sendReviewedMailDraft$,
   sendMailDrafts$,
   reviewMailDraftMember$,
+  reviewGmailDraft$,
   type MailDraftLinkMutationResult,
   type MailDraftMutationResult,
   type MailDraftRateLimitedResult,
 } from "../services/mail-draft.service";
+
+import { gmailReviewPolicy$ } from "../services/gmail-reviewed-send.service";
 
 const listThreadMailParams$ = pathParamsOf(mailContract.listThreadMail);
 const listThreadMailInner$ = command(
@@ -227,6 +230,10 @@ const reviewBatchInner$ = command(async ({ get, set }, signal: AbortSignal) => {
   if (!batch) {
     return notFound("Mail draft batch not found");
   }
+  const gmailMcp =
+    [...batch.members.values()].some((row) => {
+      return row.provider === "gmail";
+    }) && (await set(gmailReviewPolicy$, { orgId, userId }, signal)).reviewed;
   const cancelled = new AbortController();
   const owner = AbortSignal.any([
     signal,
@@ -240,7 +247,7 @@ const reviewBatchInner$ = command(async ({ get, set }, signal: AbortSignal) => {
         owner.throwIfAborted();
         const item = await set(
           reviewMailDraftMember$,
-          { orgId, userId, batch, mailDraftId },
+          { orgId, userId, batch, mailDraftId, gmailMcp },
           owner,
         );
         owner.throwIfAborted();
@@ -362,36 +369,44 @@ const deleteDraftInner$ = command(async ({ get, set }, signal: AbortSignal) => {
   return { status: 204 as const, body: undefined };
 });
 
-const reviewedParams$ = pathParamsOf(mailContract.sendReviewedDraft);
-const reviewedBody$ = bodyResultOf(mailContract.sendReviewedDraft);
-const reviewedSend$ = command(async ({ get, set }, signal: AbortSignal) => {
-  const auth = get(organizationAuthContext$);
-  const review = await get(reviewedBody$);
-  signal.throwIfAborted();
-  if (!review.ok) {
-    return review.response;
-  }
-  const result = await set(
-    sendReviewedMailDraft$,
-    {
+function reviewedAction(action: "send" | "trash" | "read") {
+  const route =
+    action === "send"
+      ? mailContract.sendReviewedDraft
+      : action === "trash"
+        ? mailContract.trashReviewedDraft
+        : mailContract.readReviewedDraft;
+  const reviewedParams$ = pathParamsOf(route);
+  const reviewedBody$ = bodyResultOf(route);
+  return command(async ({ get, set }, signal: AbortSignal) => {
+    const auth = get(organizationAuthContext$);
+    const review = await get(reviewedBody$);
+    signal.throwIfAborted();
+    if (!review.ok) {
+      return review.response;
+    }
+    const args = {
       orgId: auth.orgId,
       userId: auth.userId,
       ...get(reviewedParams$),
       review: review.data,
-    },
-    signal,
-  );
-  if (result.kind === "declined") {
-    return { status: 204 as const, body: undefined };
-  }
-  if (result.kind === "approval") {
-    return { status: 202 as const, body: result.approval };
-  }
-  if (result.kind === "blocked") {
-    return badRequestMessage(result.message);
-  }
-  return mutationResponse(result);
-});
+    };
+    const result =
+      action === "send"
+        ? await set(sendReviewedMailDraft$, args, signal)
+        : await set(reviewGmailDraft$, { ...args, action }, signal);
+    if (result.kind === "declined") {
+      return { status: 204 as const, body: undefined };
+    }
+    if (result.kind === "approval") {
+      return { status: 202 as const, body: result.approval };
+    }
+    if (result.kind === "blocked") {
+      return badRequestMessage(result.message);
+    }
+    return mutationResponse(result);
+  });
+}
 
 const sendDraftParams$ = pathParamsOf(mailContract.sendDraft);
 const sendDraftInner$ = command(async ({ get, set }, signal: AbortSignal) => {
@@ -504,7 +519,15 @@ export const mailRoutes: readonly RouteEntry[] = [
   },
   {
     route: mailContract.sendReviewedDraft,
-    handler: authRoute(mailDraftHumanAuth, reviewedSend$),
+    handler: authRoute(mailDraftHumanAuth, reviewedAction("send")),
+  },
+  {
+    route: mailContract.readReviewedDraft,
+    handler: authRoute(mailDraftHumanAuth, reviewedAction("read")),
+  },
+  {
+    route: mailContract.trashReviewedDraft,
+    handler: authRoute(mailDraftHumanAuth, reviewedAction("trash")),
   },
   {
     route: mailContract.sendDraft,

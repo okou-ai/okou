@@ -352,6 +352,35 @@ test("thread-mail-013 A pending send survives navigation and retry sends only th
     }
   }
 });
+test("an unconfirmed Gmail trash stays visible without being selectable for a new write", async () => {
+  await mount();
+  context.mocks.api(mailContract.listThreadMail, ({ respond }) => {
+    return respond(200, {
+      mails: [1, 2].map((n) => {
+        return {
+          mailDraftId: id(n),
+          subject: "Proposal " + n,
+          from: "studio@example.invalid",
+          createdAt: stamp,
+          status: "draft" as const,
+          gmailMessageId: "message-" + n,
+          gmailReview: n === 1 ? ("trashing" as const) : undefined,
+        };
+      }),
+    });
+  });
+  await manage();
+  await within(list()).findByText("Outcome unknown");
+  expect(
+    within(list()).queryByRole("checkbox", {
+      name: "Select email: Proposal 1",
+    }),
+  ).toBeNull();
+  expect(
+    within(list()).getByRole("checkbox", { name: "Select email: Proposal 2" }),
+  ).toBeEnabled();
+});
+
 test("Recipient-less registered drafts remain deletable in Manage emails", async () => {
   const mail = mailbox();
   const deleted: string[] = [];

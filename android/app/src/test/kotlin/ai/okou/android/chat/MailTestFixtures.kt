@@ -93,10 +93,11 @@ internal fun testMailDraftService(
 
         override fun reviewBatch(id: String) = reviewBatch(id)
 
-        override suspend fun sendReviewed(
+        override suspend fun reviewGmail(
             id: String,
             messageId: String,
             answer: GmailAnswer?,
+            action: GmailAction,
         ): Nothing = error("Unexpected Gmail review")
 
         override suspend fun send(id: String) = send(id)

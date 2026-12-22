@@ -1225,7 +1225,8 @@ export function MailDraftDetails({
       : null;
   const attachmentPreviewsLoading =
     attachmentPreviewsLoadable.state === "loading";
-  const attachments = draft.version === 3 ? draft.attachments : [];
+  const attachments =
+    draft.version === 3 && !draft.gmailReview ? draft.attachments : [];
   // While previews load, the draft's own list stands in with loading tiles.
   const previewedAttachments =
     attachmentPreviews?.attachments ??
@@ -1253,6 +1254,26 @@ export function MailDraftDetails({
             signals={signals}
           />
         </div>
+        {draft.provider === "gmail" && draft.gmailReview === "ready" && (
+          <div className="space-y-1 break-words border-t border-border/60 pt-3 text-sm text-muted-foreground">
+            {draft.gmailAttachmentMetadata?.map((part) => {
+              return (
+                <p key={part.id ?? part.partId ?? part.filename}>
+                  {part.filename ??
+                    part.mimeType ??
+                    t(($) => {
+                      return $.chat.attachments.title;
+                    })}
+                </p>
+              );
+            })}
+            <p>
+              {t(($) => {
+                return $.chat.mail.gmailAttachments;
+              })}
+            </p>
+          </div>
+        )}
         {attachments.length > 0 ? (
           <div className="grid gap-2.5 border-t border-border/60 pt-4">
             <div className="text-xs font-medium text-muted-foreground">
@@ -1352,9 +1373,13 @@ function MailDraftActions({
           ) : (
             <Trash size={15} />
           )}
-          {t(($) => {
-            return $.chat.actions.delete;
-          })}
+          {draft.gmailReview
+            ? t(($) => {
+                return $.chat.mail.gmailTrash;
+              })
+            : t(($) => {
+                return $.chat.actions.delete;
+              })}
         </Button>
       ) : (
         <span />
@@ -1410,6 +1435,47 @@ function MailDraftActions({
         ) : null}
       </div>
     </footer>
+  );
+}
+
+export function GmailReadApproval({
+  signals,
+}: {
+  readonly signals: MailDraftSignals;
+}) {
+  const { t } = useTranslation();
+  const signal = useGet(pageSignal$);
+  const approval = useGet(signals.approval$);
+  const [read, request] = useLoadableSet(signals.readGmail$);
+  if (approval) {
+    return <GmailSendReview review$={signals.approval$} />;
+  }
+  if (read.state === "hasError") {
+    return (
+      <p role="alert">
+        {t(($) => {
+          return $.chat.mail.manager.loadError;
+        })}
+      </p>
+    );
+  }
+  return (
+    <Button
+      type="button"
+      variant="outline"
+      size="sm"
+      disabled={read.state === "loading"}
+      onClick={() => {
+        detach(request(signal), Reason.DomCallback);
+      }}
+    >
+      {read.state === "loading" && (
+        <Loader2 size={15} className="animate-spin" />
+      )}
+      {t(($) => {
+        return $.chat.mail.gmailRead;
+      })}
+    </Button>
   );
 }
 
@@ -1522,14 +1588,44 @@ export function MailDraftPanel({
       />
     );
   }
+  if (
+    draftLoadable.data.gmailReview === "approval" ||
+    draftLoadable.data.gmailReview === "trashing"
+  ) {
+    const needsApproval = draftLoadable.data.gmailReview === "approval";
+    return (
+      <UnavailableMailDraftSidebar
+        close={onClose}
+        showCloseButton={showCloseButton}
+        message={
+          needsApproval
+            ? t(($) => {
+                return $.chat.mail.gmailReadRequired;
+              })
+            : t(($) => {
+                return $.chat.mail.gmailTrashUnknown;
+              })
+        }
+        action={
+          needsApproval ? <GmailReadApproval signals={signals} /> : undefined
+        }
+      />
+    );
+  }
   if (draftLoadable.data.status === "deleted") {
     return (
       <UnavailableMailDraftSidebar
         close={onClose}
         showCloseButton={showCloseButton}
-        message={t(($) => {
-          return $.chat.mail.deleted;
-        })}
+        message={
+          draftLoadable.data.gmailReview === "trashed"
+            ? t(($) => {
+                return $.chat.mail.gmailTrashed;
+              })
+            : t(($) => {
+                return $.chat.mail.deleted;
+              })
+        }
       />
     );
   }

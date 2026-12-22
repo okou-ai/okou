@@ -631,7 +631,9 @@ function createSidebarMailCloseCommands(
   });
   const deleteMailDraft$ = command(
     async ({ get, set }, draft: MailDraftSignals, signal: AbortSignal) => {
-      await set(draft.delete$, signal);
+      if (!(await set(draft.delete$, signal))) {
+        return;
+      }
       signal.throwIfAborted();
       const target = get(target$);
       if (target?.type === "email-draft" && target.signals === draft) {

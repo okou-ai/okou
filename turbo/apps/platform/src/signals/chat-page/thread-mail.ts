@@ -35,7 +35,12 @@ export type ThreadMailAction = "send" | "delete";
 
 export interface MailSelectionItem {
   readonly provider?: string | null;
-  readonly draft?: { readonly provider: string } | null;
+  readonly gmailReview?: "trashing";
+  readonly gmailMessageId?: string;
+  readonly draft?: {
+    readonly provider: string;
+    readonly gmailMessageId?: string;
+  } | null;
   readonly mailDraftId: string;
   readonly status: MailDraftStatus | null;
   readonly ready?: boolean;
@@ -61,7 +66,7 @@ export interface MailConfirmation<Row extends MailSelectionItem> {
 }
 
 function isReadyMail(mail: MailSelectionItem): boolean {
-  return mail.status === "draft" && mail.ready !== false;
+  return mail.status === "draft" && !mail.gmailReview && mail.ready !== false;
 }
 
 function isActionableMail(
@@ -70,7 +75,9 @@ function isActionableMail(
 ): boolean {
   return action === "send"
     ? isReadyMail(mail)
-    : mail.status === "draft" && mail.discardable !== false;
+    : mail.status === "draft" &&
+        !mail.gmailReview &&
+        mail.discardable !== false;
 }
 
 type ReadyMails = readonly Pick<MailSelectionItem, "mailDraftId">[];
@@ -92,7 +99,7 @@ function createThreadMailSelectionSignals(
     const mails = get(mails$);
     const selected = get(selected$);
     return (await mails).filter((mail) => {
-      return mail.status === "draft" && selected.has(mail.mailDraftId);
+      return isReadyMail(mail) && selected.has(mail.mailDraftId);
     });
   });
   const selectedDrafts$ = computed(async (get) => {
@@ -430,12 +437,18 @@ function createSequentialBulkCommand<Row extends MailSelectionItem>({
             return false;
           }
         }
+        const mail = target.mails[nextIndex]!;
         const draft = drafts[nextIndex++]!;
         set(activeDraft$, draft);
         const [step] = await Promise.allSettled([
           set(
             draft.mutate$,
-            { action: target.action, canProceed: canDispatch },
+            {
+              action: target.action,
+              canProceed: canDispatch,
+              reviewedMessageId:
+                mail.draft?.gmailMessageId ?? mail.gmailMessageId,
+            },
             signal,
           ),
         ]);
@@ -506,7 +519,10 @@ function createMailBulkConfirmCommand<Row extends MailSelectionItem>(options: {
     const hasGmail =
       target.action === "send" &&
       target.mails.some((mail) => {
-        return (mail.provider ?? mail.draft?.provider) === "gmail";
+        return (
+          !!mail.gmailMessageId ||
+          (mail.provider ?? mail.draft?.provider) === "gmail"
+        );
       });
     const retire = () => {
       running = false;
