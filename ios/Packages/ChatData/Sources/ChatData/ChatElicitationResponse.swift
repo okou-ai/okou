@@ -88,7 +88,7 @@ extension ChatElicitation {
       "action": .string(action.rawValue), "items": .array(items)
     ]
     if action == .accept { wire["content"] = .object(content) }
-    let json = String(decoding: try JSONEncoder().encode(wire), as: UTF8.self)
+    let json = try encodeResponse(wire)
     return ChatDraftDocument(parts: [
       .object([
         "type": .string("additional_info"), "text": .string("Okou question answer v1:\n" + json)
@@ -119,12 +119,16 @@ extension ChatElicitation {
     case .decline: summary = "Declined \"\(subject)\"."
     case .cancel: summary = "Canceled \"\(subject)\"."
     }
+    return "\(summary)\n\n```json\n\(try encodeResponse(wire))\n```"
+  }
+
+  private func encodeResponse(_ wire: [String: Value]) throws -> String {
     let encoder = JSONEncoder()
     encoder.outputFormatting = [.withoutEscapingSlashes, .sortedKeys]
     guard let json = String(data: try encoder.encode(wire), encoding: .utf8) else {
       throw Issue.invalid
     }
-    return "\(summary)\n\n```json\n\(json)\n```"
+    return json
   }
 }
 

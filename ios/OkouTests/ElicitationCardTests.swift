@@ -641,9 +641,7 @@ extension ElicitationCardTests {
 }
 
 extension ElicitationCardTests {
-  func testChatQuestionKeepsTheFinalReplyAndRetiresOnFreeTextOrFailure() async throws {
-    let cache = MessageMarkdownCache(baseURL: web)
-    defer { cache.clear() }
+  private func makeQuestionProjection() -> (ConversationProjection, CCState.State<Bool>) {
     let enabled = CCState.State(true)
     let graph = makeTestWorkspaceGraph()
     let projection = ConversationProjection(
@@ -653,6 +651,14 @@ extension ElicitationCardTests {
         return WorkspaceFeatureSwitches.Confirmed(
           switches: SidebarFeatureSwitches(enabled: on ? ["chatForms"] : []), revision: on ? 1 : 2)
       })
+    return (projection, enabled)
+  }
+
+  func testChatQuestionKeepsTheFinalReplyAndRetiresOnFreeTextOrFailure() async throws {
+    let cache = MessageMarkdownCache(baseURL: web)
+    defer { cache.clear() }
+    let (projection, enabled) = makeQuestionProjection()
+    let graph = projection.store
     defer { projection.close() }
     let run = UUID().uuidString.lowercased()
     func event(_ type: ChatEventType, _ text: String = "") -> ChatEvent {
