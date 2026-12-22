@@ -93,10 +93,7 @@ export async function buildExecutionContext(args: {
   const skipSuggestionHints =
     args.run.threadHidden || args.run.triggerSource === "proactive";
   const featureFlags = {
-    // Older Guests need positive signals for RPC and discovery. Drop these
-    // wire keys after those Runners finish draining and cannot be rolled back.
-    onDemandConnectorSkills: true,
-    ...(publisher ? { sessionOutputRpc: true } : { skipSessionOutput: true }),
+    ...(!publisher && { skipSessionOutput: true }),
     ...(skipSuggestionHints
       ? { skipSuggestionHints: true }
       : { forYouInnerVoice: true }),

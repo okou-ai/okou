@@ -242,6 +242,8 @@ test("sidebar-account-settings-002 Debug saves the capture allowance selected by
     forYouCoverId: null,
     theme: "system",
     colorTheme: null,
+    presentationFormat: null,
+    debugRunUntil: null,
     captureNetworkBodiesRemaining: 0,
     memoryInitialized: true,
   };
