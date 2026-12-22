@@ -213,22 +213,24 @@ function mockRecommendationModel(forYou?: ModelCard) {
   return captured;
 }
 
-async function runGmailWithFailingGithubRecommendation(
+async function runGmailWithFailingGithubRecommendation({
   mcpOnly = false,
-  forYou?: ModelCard,
-) {
+  forYou,
+  suggestions = true,
+}: {
+  mcpOnly?: boolean;
+  forYou?: ModelCard;
+  suggestions?: boolean;
+} = {}) {
   mockGmailConnectorOAuth();
   mockGitHubConnectorOAuth();
   const admin = createBddApi(context).user();
   await Promise.all([connect(admin, "gmail"), connect(admin, "github")]);
   mockGmailInbox();
   let mailboxReads = 0;
-  if (mcpOnly || forYou) {
-    await createConnectorBddApi(context).updateFeatureSwitches(admin, {
-      _googleOAuthRemediation: mcpOnly,
-      onboardingForYou: forYou !== undefined,
-    });
-  }
+  await createConnectorBddApi(context).updateFeatureSwitches(admin, {
+    _googleOAuthRemediation: mcpOnly,
+  });
   if (mcpOnly) {
     server.use(
       http.get("https://gmail.googleapis.com/*", () => {
@@ -243,6 +245,15 @@ async function runGmailWithFailingGithubRecommendation(
     admin.orgId,
     admin.orgRole,
   );
+  if (!suggestions) {
+    await accept(
+      feed.updateSources({
+        headers: authHeaders(),
+        body: { suggestions: false },
+      }),
+      [200],
+    );
+  }
   const started = await accept(
     recommendations.start({
       headers: authHeaders(),
@@ -325,7 +336,7 @@ test("onboarding-recommendations-002 (2/2) sends redacted Gmail context and unav
 
 test("workspace remediation keeps onboarding capability hints without mailbox reads", async () => {
   const { mailboxReads, captured } =
-    await runGmailWithFailingGithubRecommendation(true);
+    await runGmailWithFailingGithubRecommendation({ mcpOnly: true });
   expect(mailboxReads).toBe(0);
   expect(captured.latest?.raw).toContain("gmail");
   expect(captured.latest?.raw).not.toContain("Recent email subject");
@@ -455,7 +466,7 @@ async function finish(
 
 test("keeps the complementary card private until completion and publishes only to the recommendation owner", async () => {
   const { admin, started, captured } =
-    await runGmailWithFailingGithubRecommendation(false, card);
+    await runGmailWithFailingGithubRecommendation({ forYou: card });
   const { jobId } = started.body;
   const status = await accept(
     recommendations.get({
@@ -478,9 +489,6 @@ test("keeps the complementary card private until completion and publishes only t
   const peer = createBddApi(context).user({
     orgId: admin.orgId,
     orgRole: "org:member",
-  });
-  await createConnectorBddApi(context).updateFeatureSwitches(peer, {
-    onboardingForYou: true,
   });
   await expect(finish(peer, jobId)).resolves.toMatchObject([
     {
@@ -512,11 +520,37 @@ test("keeps the complementary card private until completion and publishes only t
   ]);
 });
 
-test("drops a generated suggestion if the member revokes its source before completion", async () => {
-  const { admin, started } = await runGmailWithFailingGithubRecommendation(
-    false,
-    card,
+test("a feed opt-out keeps the model request focused on the first task and suppresses delivery", async () => {
+  const { admin, started, captured } =
+    await runGmailWithFailingGithubRecommendation({
+      forYou: card,
+      suggestions: false,
+    });
+  const { jobId } = started.body;
+  const request = openRouterTextRequest(captured.latest?.body);
+  expect(request.response_format?.json_schema.schema.required).toStrictEqual([
+    "kind",
+    "title",
+    "outcome",
+    "prompt",
+    "profile",
+  ]);
+  const status = await accept(
+    recommendations.get({ headers: authHeaders(), params: { jobId } }),
+    [200],
   );
+  expect(status.body).toStrictEqual({
+    jobId,
+    status: "completed",
+    recommendation: expectedRecommendation(),
+  });
+  await expect(finish(admin, jobId)).resolves.toHaveLength(0);
+});
+
+test("drops a generated suggestion if the member revokes its source before completion", async () => {
+  const { admin, started } = await runGmailWithFailingGithubRecommendation({
+    forYou: card,
+  });
   const account = await createConnectorBddApi(
     context,
   ).readDefaultBuiltinAccount(admin, "gmail");
@@ -545,10 +579,9 @@ test.each(["generated", "edited", "formatted"])(
   async (kind) => {
     const prompt =
       kind === "generated" ? expectedRecommendation().prompt : card.prompt;
-    const { admin, started } = await runGmailWithFailingGithubRecommendation(
-      false,
-      { ...card, prompt },
-    );
+    const { admin, started } = await runGmailWithFailingGithubRecommendation({
+      forYou: { ...card, prompt },
+    });
     await expect(
       finish(
         admin,
@@ -565,10 +598,9 @@ test.each(["generated", "edited", "formatted"])(
 );
 
 test("keeps the first task usable when the extra card is invalid", async () => {
-  const { admin, started } = await runGmailWithFailingGithubRecommendation(
-    false,
-    { ...card, label: "" },
-  );
+  const { admin, started } = await runGmailWithFailingGithubRecommendation({
+    forYou: { ...card, label: "" },
+  });
   const { jobId } = started.body;
   const status = await accept(
     recommendations.get({
@@ -591,7 +623,10 @@ test("keeps the first task usable when the extra card is invalid", async () => {
 
 test("uses only a preset if the model returns a card without readable evidence", async () => {
   const { admin, started, mailboxReads } =
-    await runGmailWithFailingGithubRecommendation(true, card);
+    await runGmailWithFailingGithubRecommendation({
+      mcpOnly: true,
+      forYou: card,
+    });
   expect(mailboxReads).toBe(0);
   await expect(finish(admin, started.body.jobId)).resolves.toMatchObject([
     {
@@ -604,9 +639,6 @@ test("suggests a tool-specific exercise without inferring activity from a connec
   mockGitHubConnectorOAuth();
   const actor = createBddApi(context).user();
   await connect(actor, "github");
-  await createConnectorBddApi(context).updateFeatureSwitches(actor, {
-    onboardingForYou: true,
-  });
   await expect(finish(actor, null)).resolves.toMatchObject([
     {
       content: { title: "Design a five-minute weekly review for GitHub" },

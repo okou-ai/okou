@@ -11,8 +11,6 @@ import {
   userLocaleSchema,
   type UserLocale,
 } from "@okouai/api-contracts/validators/user-preferences";
-import { isFeatureEnabled } from "@okouai/core/feature-switch";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import type { OnboardingSuggestionSource } from "@okouai/db/jsonb-contracts/onboarding-draft";
 import { chatThreads } from "@okouai/db/runtime/chat-thread";
 import { connectors } from "@okouai/db/runtime/connector";
@@ -23,10 +21,10 @@ import {
 } from "@okouai/db/schema/chat-event";
 import { feedItems } from "@okouai/db/schema/feed-item";
 import { feedPreferences } from "@okouai/db/schema/feed-preference";
+import { nullableDriverValueDecoder } from "../../lib/db-structured-result";
 import { nowDate } from "../../lib/time";
 import { db$, writeDb$ } from "../external/db";
 import { publishAgentSuggestionsChangedSafely } from "../external/realtime";
-import { settle } from "../utils";
 import { canonicalChatEventUserMessage } from "./canonical-chat-event-read.service";
 import { userFeatureSwitchContext } from "./feature-switches.service";
 import {
@@ -148,15 +146,11 @@ function matchingJob(
   industry: OnboardingIndustry | undefined,
 ) {
   const draft$ = onboardingDraft(owner);
+  const result$ = completedOnboardingCard(owner, draft$, industry);
   return computed(async (get) => {
     const answers = (await get(draft$))?.answers;
     const field = industry ?? answers?.industry;
-    const jobId =
-      answers?.industry === field ? answers?.recommendationJobId : null;
-    const result =
-      jobId && field
-        ? await get(completedOnboardingCard(owner, jobId, field))
-        : null;
+    const result = await get(result$);
     const edited = answers?.startingPromptDraft ?? "";
     const range = answers?.startingPromptOutput;
     // Saved drafts include output instructions, even though the editor displays
@@ -183,10 +177,6 @@ function firstSuggestion(
   const task$ = firstManualTask(owner);
   const sources$ = onboardingCardSources(owner);
   return computed(async (get): Promise<Candidate | null> => {
-    const features = await get(switches$);
-    if (!isFeatureEnabled(FeatureSwitchKey.OnboardingForYou, features)) {
-      return null;
-    }
     const preferences = await get(preferences$);
     if (!preferences.enabled || preferences.delivery === false) {
       return null;
@@ -194,15 +184,16 @@ function firstSuggestion(
     const { selected, prompts, result } = await get(job$);
     const task = await get(task$);
     const tasks = [...prompts, task.text, result?.firstPrompt ?? ""];
-    // An unavailable catalog must not suppress an industry or task suggestion.
-    const sources =
-      result?.draft || !selected ? await settle(get(sources$)) : null;
-    const available = sources?.ok ? sources.value : [];
+    const available = result?.draft || !selected ? await get(sources$) : [];
     const generated = result?.draft;
     if (
       generated &&
       !repeatsTask(generated, tasks) &&
-      stillAuthorized(generated.sources, available, workspaceMcpOnly(features))
+      stillAuthorized(
+        generated.sources,
+        available,
+        workspaceMcpOnly(await get(switches$)),
+      )
     ) {
       return { card: generated, sources: generated.sources, threadId: null };
     }
@@ -313,7 +304,7 @@ export const deliverFirstSuggestion$ = command(
               .mapWith(feedItems.expiresAt)
               .as("expires_at"),
             readAt: sql`null::timestamptz`
-              .mapWith(feedItems.readAt)
+              .mapWith(nullableDriverValueDecoder(feedItems.readAt))
               .as("read_at"),
           })
           .from(member)

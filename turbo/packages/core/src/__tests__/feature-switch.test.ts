@@ -26,7 +26,6 @@ describe("isFeatureEnabled", () => {
     FeatureSwitchKey.ChatForms,
     FeatureSwitchKey.ChatRunActivity,
     FeatureSwitchKey.UnarchiveIntegrationReplies,
-    FeatureSwitchKey.OnboardingForYou,
     FeatureSwitchKey.ForYouReflection,
     FeatureSwitchKey.RealtimeDrafts,
     FeatureSwitchKey.RunEstimate,

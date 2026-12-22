@@ -1,6 +1,5 @@
 import { expect, test } from "vitest";
 import { screen, waitFor, within } from "@testing-library/react";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { builtinConnectorOauthStartContract } from "@okouai/api-contracts/contracts/connectors";
 import { click, fill, setupPage } from "../../../__tests__/page-helper.ts";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
@@ -244,7 +243,7 @@ test("onboarding-source-outcome-001 switching industries replaces the Drive brie
   });
   expect(
     screen.getByText(
-      "Okou uses a small sample to suggest your first task. You choose what Okou can access and for how long.",
+      /If suggestions are on, Okou can use the same sample for one card in For you/,
     ),
   ).toBeInTheDocument();
   expect(within(brief).getByText("Client brief")).toBeVisible();
@@ -285,7 +284,6 @@ test("onboarding-source-outcome-003 a phone opens the Drive example while the co
   await setupPage({
     context,
     path: "/onboarding",
-    featureSwitches: { [FeatureSwitchKey.OnboardingForYou]: true },
   });
   click(await screen.findByText(/Design & creative|^Design$/));
   click(await findAction("button", "Continue"));

@@ -3,6 +3,7 @@ import {
   isWorkspaceConnector,
 } from "./google-workspace-access";
 import { openRouterKey$ } from "./openrouter-key";
+import type { onboardingDraft } from "./onboarding-draft.service";
 import { randomUUID } from "node:crypto";
 import {
   connectorCatalog,
@@ -20,11 +21,7 @@ import {
   type OnboardingRecommendationStatus,
 } from "@okouai/api-contracts/contracts/onboarding";
 import type { UserLocale } from "@okouai/api-contracts/contracts/user-preferences";
-import {
-  isFeatureEnabled,
-  type FeatureSwitchContext,
-} from "@okouai/core/feature-switch";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
+import type { FeatureSwitchContext } from "@okouai/core/feature-switch";
 import { onboardingSuggestionDrafts } from "@okouai/db/schema/onboarding-suggestion-draft";
 import { backgroundJobs } from "@okouai/db/schema/background-job";
 import { command, computed } from "ccstate";
@@ -732,10 +729,7 @@ const runJob$ = command(
       });
     });
     const prefs =
-      evidence.length &&
-      isFeatureEnabled(FeatureSwitchKey.OnboardingForYou, featureSwitchContext)
-        ? await get(onboardingCardPreferences(job))
-        : null;
+      evidence.length > 0 ? await get(onboardingCardPreferences(job)) : null;
     const includeCard =
       prefs !== null && prefs.enabled !== false && prefs.delivery !== false;
     signal.throwIfAborted();
@@ -845,10 +839,18 @@ export const startOnboardingRecommendation$ = command(
 
 export function completedOnboardingCard(
   owner: { readonly orgId: string; readonly userId: string },
-  jobId: string,
-  industry: OnboardingIndustry,
+  draft$: ReturnType<typeof onboardingDraft>,
+  industry: OnboardingIndustry | undefined,
 ) {
   return computed(async (get) => {
+    const answers = (await get(draft$))?.answers;
+    if (
+      !answers?.recommendationJobId ||
+      !answers.industry ||
+      (industry !== undefined && industry !== answers.industry)
+    ) {
+      return null;
+    }
     const [job] = await get(db$)
       .select({
         input: backgroundJobs.input,
@@ -862,7 +864,7 @@ export function completedOnboardingCard(
       )
       .where(
         and(
-          eq(backgroundJobs.id, jobId),
+          eq(backgroundJobs.id, answers.recommendationJobId),
           eq(backgroundJobs.kind, JOB_KIND),
           eq(backgroundJobs.handlerVersion, JOB_HANDLER_VERSION),
           eq(backgroundJobs.orgId, owner.orgId),
@@ -879,7 +881,7 @@ export function completedOnboardingCard(
       return null;
     }
     const input = jobInputSchema.parse(job.input);
-    if (input.industry !== industry) {
+    if (input.industry !== answers.industry) {
       return null;
     }
     return {

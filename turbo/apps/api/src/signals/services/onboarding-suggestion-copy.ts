@@ -1,3 +1,4 @@
+import { CONTENT_INDUSTRY_ID } from "@okouai/api-contracts/validators/onboarding";
 import type { OnboardingIndustry } from "@okouai/api-contracts/contracts/onboarding";
 import type { UserLocale } from "@okouai/api-contracts/contracts/user-preferences";
 import type { OnboardingCard } from "./onboarding-suggestion-context";
@@ -14,7 +15,7 @@ type Copy = Record<Scenario, string> & {
 // They ask for input instead of implying a tool has already been read.
 const copy = {
   "en-US": {
-    marketing: "Turn one customer question into three social posts",
+    [CONTENT_INDUSTRY_ID]: "Turn one customer question into three social posts",
     design: "Make a checklist for reviewing a design before handoff",
     consulting: "Draft five questions for a first client call",
     coaching: "Write a short reflection exercise for after a session",
@@ -34,7 +35,7 @@ const copy = {
       "Ask me for one missing detail if needed, then draft an example here. Keep all changes in this chat.",
   },
   "zh-Hans": {
-    marketing: "把一个客户常问的问题改写成三条社媒文案",
+    [CONTENT_INDUSTRY_ID]: "把一个客户常问的问题改写成三条社媒文案",
     design: "做一份设计稿交付前的自查清单",
     consulting: "为第一次客户访谈准备五个问题",
     coaching: "设计一个课后复盘小练习",
@@ -53,7 +54,7 @@ const copy = {
       "如果还缺信息，先问我一个关键问题，再在这里给出示例。只在对话中起草。",
   },
   "zh-Hant": {
-    marketing: "把一個客戶常問的問題改寫成三篇社群貼文",
+    [CONTENT_INDUSTRY_ID]: "把一個客戶常問的問題改寫成三篇社群貼文",
     design: "做一份設計稿交付前的檢查清單",
     consulting: "為第一次客戶訪談準備五個問題",
     coaching: "設計一個課後反思練習",
@@ -72,7 +73,7 @@ const copy = {
       "如果還缺資訊，先問我一個關鍵問題，再在這裡提供範例。只在對話中起草。",
   },
   "ja-JP": {
-    marketing: "お客様の質問をもとにSNSの投稿案を3つ作る",
+    [CONTENT_INDUSTRY_ID]: "お客様の質問をもとにSNSの投稿案を3つ作る",
     design: "デザイン納品前のチェックリストを作る",
     consulting: "顧客との初回面談で聞きたい質問を5つ考える",
     coaching: "セッション後の短い振り返り課題を作る",
@@ -91,7 +92,7 @@ const copy = {
       "必要なら先に質問を1つしてから、このチャット内だけで例を作ってください。",
   },
   "ko-KR": {
-    marketing: "고객 질문 하나로 소셜 미디어 게시물 세 개 만들기",
+    [CONTENT_INDUSTRY_ID]: "고객 질문 하나로 소셜 미디어 게시물 세 개 만들기",
     design: "디자인 전달 전 검토 목록 만들기",
     consulting: "첫 고객 상담에서 물어볼 질문 다섯 개 준비하기",
     coaching: "세션 후 짧은 회고 활동 만들기",
@@ -110,7 +111,8 @@ const copy = {
       "필요하면 먼저 질문을 하나 하고 이 채팅에서만 예시를 작성해 주세요.",
   },
   "de-DE": {
-    marketing: "Aus einer Kundenfrage drei Social-Media-Beiträge machen",
+    [CONTENT_INDUSTRY_ID]:
+      "Aus einer Kundenfrage drei Social-Media-Beiträge machen",
     design: "Eine Checkliste für die Designübergabe erstellen",
     consulting: "Fünf Fragen für das erste Kundengespräch vorbereiten",
     coaching: "Eine kurze Reflexionsübung für nach der Sitzung entwerfen",
@@ -131,7 +133,7 @@ const copy = {
       "Stell mir bei Bedarf eine Rückfrage und erstelle ein Beispiel nur in diesem Chat.",
   },
   "es-ES": {
-    marketing:
+    [CONTENT_INDUSTRY_ID]:
       "Convertir una pregunta de un cliente en tres publicaciones para redes",
     design: "Crear una lista de revisión antes de entregar un diseño",
     consulting:
@@ -154,7 +156,7 @@ const copy = {
       "Si falta algún detalle, hazme una pregunta y prepara un ejemplo solo en este chat.",
   },
   "pt-BR": {
-    marketing:
+    [CONTENT_INDUSTRY_ID]:
       "Transformar uma dúvida de cliente em três posts para redes sociais",
     design: "Criar uma lista de revisão antes da entrega de um design",
     consulting:
@@ -178,7 +180,7 @@ const copy = {
       "Se faltar algum detalhe, faça uma pergunta e prepare um exemplo somente nesta conversa.",
   },
   "fr-FR": {
-    marketing:
+    [CONTENT_INDUSTRY_ID]:
       "Tirer trois publications pour les réseaux sociaux d’une question client",
     design: "Créer une liste de vérification avant de livrer une maquette",
     consulting: "Préparer cinq questions pour un premier entretien client",
@@ -199,7 +201,8 @@ const copy = {
       "Au besoin, pose-moi une question, puis rédige un exemple uniquement dans cette conversation.",
   },
   "it-IT": {
-    marketing: "Trasformare una domanda di un cliente in tre post social",
+    [CONTENT_INDUSTRY_ID]:
+      "Trasformare una domanda di un cliente in tre post social",
     design:
       "Creare una lista di controlli prima di consegnare un progetto grafico",
     consulting: "Preparare cinque domande per il primo incontro con un cliente",
@@ -224,7 +227,7 @@ const copy = {
       "Se necessario, fammi una domanda e prepara un esempio solo in questa chat.",
   },
   "id-ID": {
-    marketing:
+    [CONTENT_INDUSTRY_ID]:
       "Ubah satu pertanyaan pelanggan menjadi tiga unggahan media sosial",
     design: "Buat daftar periksa sebelum menyerahkan desain",
     consulting: "Siapkan lima pertanyaan untuk pertemuan pertama dengan klien",
@@ -247,7 +250,7 @@ const copy = {
       "Jika perlu, ajukan satu pertanyaan lalu buat contoh hanya di obrolan ini.",
   },
   "hi-IN": {
-    marketing: "ग्राहक के एक सवाल से तीन सोशल मीडिया पोस्ट बनाएँ",
+    [CONTENT_INDUSTRY_ID]: "ग्राहक के एक सवाल से तीन सोशल मीडिया पोस्ट बनाएँ",
     design: "डिज़ाइन सौंपने से पहले जाँच की सूची बनाएँ",
     consulting: "ग्राहक से पहली मुलाकात के लिए पाँच सवाल तैयार करें",
     coaching: "सत्र के बाद आत्मचिंतन के लिए एक छोटा अभ्यास बनाएँ",

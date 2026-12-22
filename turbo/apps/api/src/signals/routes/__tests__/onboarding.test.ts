@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { createStore } from "ccstate";
-import { featureSwitchesContract } from "@okouai/api-contracts/contracts/feature-switches";
+import { CONTENT_INDUSTRY_ID } from "@okouai/api-contracts/validators/onboarding";
 import { feedContract } from "@okouai/api-contracts/contracts/feed";
 import { userPreferencesContract } from "@okouai/api-contracts/contracts/user-preferences";
 import { billingStatusContract } from "@okouai/api-contracts/contracts/billing";
@@ -17,7 +17,6 @@ import { mockNow, now } from "../../../lib/time";
 import { setupApp } from "../../../__tests__/test-helpers";
 import { accept, testContext } from "../../../__tests__/test-context";
 import { feedRoutes } from "../feed";
-import { featureSwitchesRoutes } from "../feature-switches";
 import { userPreferencesRoutes } from "../user-preferences";
 import { createChatEventsFixture } from "./helpers/chat-events-fixture";
 import { flushWaitUntilForTest } from "../../context/wait-until";
@@ -410,18 +409,6 @@ describe("POST /api/onboarding/complete", () => {
 describe("First For You suggestion", () => {
   const feed = setupApp({ context, routes: feedRoutes })(feedContract);
 
-  async function enableFirstCard() {
-    await accept(
-      setupApp({ context, routes: featureSwitchesRoutes })(
-        featureSwitchesContract,
-      ).update({
-        headers,
-        body: { switches: { onboardingForYou: true } },
-      }),
-      [200],
-    );
-  }
-
   async function cards() {
     return (await accept(feed.list({ headers, query: {} }), [200])).body.items;
   }
@@ -430,7 +417,6 @@ describe("First For You suggestion", () => {
     const { orgId, adminId } = newWorkspace();
     signIn(adminId, orgId, "org:admin");
     registerNewAccounts(adminId);
-    await enableFirstCard();
     await accept(
       setupApp({ context, routes: userPreferencesRoutes })(
         userPreferencesContract,
@@ -459,7 +445,7 @@ describe("First For You suggestion", () => {
     expect(unread.body.hasUnread).toBeTruthy();
 
     mockNow(now() + 25 * 60 * 60 * 1000);
-    await complete({ industry: "marketing" });
+    await complete({ industry: CONTENT_INDUSTRY_ID });
     await expect(cards()).resolves.toHaveLength(0);
   });
 
@@ -467,11 +453,17 @@ describe("First For You suggestion", () => {
     const { orgId, adminId, memberId } = newWorkspace();
     registerNewAccounts(adminId, memberId);
     signIn(adminId, orgId, "org:admin");
-    await complete({ industry: "design" });
-    await expect(cards()).resolves.toHaveLength(0);
+    await complete({ industry: CONTENT_INDUSTRY_ID });
+    const adminCards = await cards();
+    expect(adminCards).toMatchObject([
+      {
+        content: {
+          title: "Turn one customer question into three social posts",
+        },
+      },
+    ]);
 
     signIn(memberId, orgId, "org:member");
-    await enableFirstCard();
     await complete();
     await expect(cards()).resolves.toMatchObject([
       {
@@ -479,7 +471,7 @@ describe("First For You suggestion", () => {
       },
     ]);
     signIn(adminId, orgId, "org:admin");
-    await expect(cards()).resolves.toHaveLength(0);
+    await expect(cards()).resolves.toStrictEqual(adminCards);
   });
 
   it.each(["proactive", "feed"])(
@@ -488,7 +480,6 @@ describe("First For You suggestion", () => {
       const { orgId, memberId } = newWorkspace();
       registerNewAccounts(memberId);
       signIn(memberId, orgId, "org:member");
-      await enableFirstCard();
       if (preference === "feed") {
         await accept(
           feed.updateSources({ headers, body: { suggestions: false } }),
@@ -500,7 +491,7 @@ describe("First For You suggestion", () => {
           [200],
         );
       }
-      await complete({ industry: "marketing" });
+      await complete({ industry: CONTENT_INDUSTRY_ID });
       await accept(
         suggestionsApi().updateWithFeed({ headers, body: { enabled: true } }),
         [200],
@@ -526,7 +517,6 @@ describe("First For You suggestion", () => {
       "org:member",
     );
     registerNewAccounts(actor.userId);
-    await enableFirstCard();
     await complete();
     await expect(cards()).resolves.toMatchObject([
       {

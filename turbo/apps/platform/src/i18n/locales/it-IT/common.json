@@ -4792,8 +4792,7 @@
       },
       "sources": {
         "copy": "Collega uno strumento per iniziare con un’attività del tuo lavoro, oppure salta questo passaggio e collegalo più tardi.",
-        "permissions": "Okou usa un piccolo campione per suggerire la tua prima attività. Decidi tu a cosa può accedere Okou e per quanto tempo.",
-        "permissionsWithForYou": "Okou usa un piccolo campione per suggerire la prima attività e, se i suggerimenti sono attivi, una scheda in «Per te». Scegli tu a cosa può accedere Okou e per quanto tempo.",
+        "permissions": "Okou usa un piccolo campione per suggerire la prima attività e, se i suggerimenti sono attivi, una scheda in «Per te». Scegli tu a cosa può accedere Okou e per quanto tempo.",
         "securityLink": "Come Okou protegge i tuoi dati",
         "skipDialog": {
           "connect": "Collega uno strumento",

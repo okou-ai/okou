@@ -6,7 +6,6 @@
 export enum FeatureSwitchKey {
   SessionRestore = "sessionRestore",
   RealtimeDrafts = "realtimeDrafts",
-  OnboardingForYou = "onboardingForYou",
   ForYouReflection = "forYouReflection",
   ArtifactThreePointTiming = "_artifactThreePointTimingV2",
   ComposerImageCategories = "composerImageCategories",
