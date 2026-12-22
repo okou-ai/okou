@@ -4,7 +4,7 @@ version = 4
 
 [[package]]
 name = "ably-subscriber"
-version = "2.3.2"
+version = "2.4.0"
 dependencies = [
  "base64 0.23.1",
  "cli-test-support",
@@ -16,6 +16,8 @@ dependencies = [
  "reqwest",
  "rmp-serde",
  "rmpv",
+ "rustls",
+ "rustls-platform-verifier",
  "serde",
  "serde_json",
  "sha2",
@@ -970,7 +972,7 @@ checksum = "e0921b3876b3a1df8a1c9f912e7f94342458022c2e84288015893d83c4d62a79"
 
 [[package]]
 name = "claude-mock"
-version = "0.23.42"
+version = "0.23.43"
 dependencies = [
  "api-contracts",
  "cli-test-support",
@@ -1039,7 +1041,7 @@ dependencies = [
 
 [[package]]
 name = "codex-mock"
-version = "0.13.43"
+version = "0.13.44"
 dependencies = [
  "chrono",
  "clap",
@@ -1906,7 +1908,7 @@ dependencies = [
 
 [[package]]
 name = "guest-agent"
-version = "0.141.6"
+version = "0.142.0"
 dependencies = [
  "api-contracts",
  "base64 0.23.1",
@@ -1955,7 +1957,7 @@ dependencies = [
 
 [[package]]
 name = "guest-agent-tests"
-version = "0.13.8"
+version = "0.13.9"
 dependencies = [
  "api-contracts",
  "base64 0.23.1",
@@ -1982,7 +1984,7 @@ dependencies = [
 
 [[package]]
 name = "guest-contracts"
-version = "0.50.2"
+version = "0.51.0"
 dependencies = [
  "api-contracts",
  "base64 0.23.1",
@@ -2005,7 +2007,7 @@ dependencies = [
 
 [[package]]
 name = "guest-control-client"
-version = "0.25.11"
+version = "0.25.12"
 dependencies = [
  "guest-contracts",
  "guest-control-proto",
@@ -2023,7 +2025,7 @@ dependencies = [
 
 [[package]]
 name = "guest-control-proto"
-version = "0.23.63"
+version = "0.23.64"
 dependencies = [
  "guest-contracts",
  "proptest",
@@ -2031,7 +2033,7 @@ dependencies = [
 
 [[package]]
 name = "guest-control-server"
-version = "0.25.66"
+version = "0.25.67"
 dependencies = [
  "bytes",
  "chrono",
@@ -2053,7 +2055,7 @@ dependencies = [
 
 [[package]]
 name = "guest-control-tests"
-version = "0.12.332"
+version = "0.12.333"
 dependencies = [
  "cli-test-support",
  "guest-contracts",
@@ -2071,7 +2073,7 @@ dependencies = [
 
 [[package]]
 name = "guest-home-mount"
-version = "0.2.180"
+version = "0.2.181"
 dependencies = [
  "guest-contracts",
  "libc",
@@ -2083,7 +2085,7 @@ dependencies = [
 
 [[package]]
 name = "guest-init"
-version = "0.20.228"
+version = "0.20.229"
 dependencies = [
  "guest-contracts",
  "guest-control-server",
@@ -2096,7 +2098,7 @@ dependencies = [
 
 [[package]]
 name = "guest-state-restore"
-version = "0.4.131"
+version = "0.4.132"
 dependencies = [
  "guest-contracts",
  "guest-storage-apply",
@@ -2108,7 +2110,7 @@ dependencies = [
 
 [[package]]
 name = "guest-storage-apply"
-version = "0.33.72"
+version = "0.33.73"
 dependencies = [
  "cli-test-support",
  "flate2",
@@ -2131,7 +2133,7 @@ dependencies = [
 
 [[package]]
 name = "guest-task-exec"
-version = "0.2.183"
+version = "0.2.184"
 dependencies = [
  "guest-contracts",
  "libc",
@@ -2142,7 +2144,7 @@ dependencies = [
 
 [[package]]
 name = "guest-telemetry"
-version = "0.3.314"
+version = "0.3.315"
 dependencies = [
  "chrono",
  "cli-test-support",
@@ -2154,7 +2156,7 @@ dependencies = [
 
 [[package]]
 name = "guest-tool-exec"
-version = "0.3.186"
+version = "0.3.187"
 dependencies = [
  "cli-test-support",
  "guest-contracts",
@@ -2168,7 +2170,7 @@ dependencies = [
 
 [[package]]
 name = "guest-write-file"
-version = "0.1.409"
+version = "0.1.410"
 dependencies = [
  "cli-test-support",
  "guest-contracts",
@@ -3685,7 +3687,7 @@ dependencies = [
 
 [[package]]
 name = "okou-node"
-version = "1.36.0"
+version = "1.37.0"
 dependencies = [
  "ably-subscriber",
  "aws-lc-rs",
@@ -3736,6 +3738,20 @@ dependencies = [
  "vt100",
  "yamux",
  "zeroize",
+]
+
+[[package]]
+name = "okou-node-android"
+version = "0.1.0"
+dependencies = [
+ "iroh",
+ "jni 0.22.5",
+ "okou-node",
+ "rustls-platform-verifier",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tokio-util",
 ]
 
 [[package]]
@@ -4031,7 +4047,7 @@ dependencies = [
 
 [[package]]
 name = "process-control-ipc"
-version = "0.5.182"
+version = "0.5.183"
 dependencies = [
  "guest-contracts",
  "libc",
@@ -4378,7 +4394,7 @@ dependencies = [
 
 [[package]]
 name = "runner"
-version = "0.280.0"
+version = "0.281.0"
 dependencies = [
  "api-contracts",
  "async-trait",
@@ -4470,7 +4486,7 @@ dependencies = [
 
 [[package]]
 name = "runner-executor"
-version = "0.38.4"
+version = "0.38.5"
 dependencies = [
  "api-contracts",
  "async-trait",
@@ -4517,7 +4533,7 @@ dependencies = [
 
 [[package]]
 name = "runner-host"
-version = "0.12.110"
+version = "0.13.0"
 dependencies = [
  "chrono",
  "cli-test-support",
@@ -4542,17 +4558,21 @@ dependencies = [
 
 [[package]]
 name = "runner-lifecycle"
-version = "0.22.7"
+version = "0.23.0"
 dependencies = [
  "api-contracts",
  "async-trait",
+ "base64 0.23.1",
  "chrono",
  "futures-util",
  "guest-contracts",
  "hex",
+ "httpmock",
  "libc",
  "nix",
+ "raw-http-test-support",
  "runner-host",
+ "runner-provider",
  "runner-storage",
  "runner-types",
  "rustix",
@@ -4574,7 +4594,7 @@ dependencies = [
 
 [[package]]
 name = "runner-network"
-version = "0.15.10"
+version = "0.15.11"
 dependencies = [
  "api-contracts",
  "async-trait",
@@ -4606,17 +4626,19 @@ dependencies = [
 
 [[package]]
 name = "runner-provider"
-version = "0.30.3"
+version = "0.31.0"
 dependencies = [
  "ably-subscriber",
  "api-contracts",
  "async-trait",
+ "base64 0.23.1",
  "bytes",
  "chrono",
  "flate2",
  "futures-util",
  "guest-contracts",
  "guest-control-proto",
+ "hex",
  "http-body",
  "httpmock",
  "hyper",
@@ -4651,7 +4673,7 @@ dependencies = [
 
 [[package]]
 name = "runner-remote"
-version = "0.37.34"
+version = "0.37.35"
 dependencies = [
  "ably-subscriber",
  "api-contracts",
@@ -4715,7 +4737,7 @@ dependencies = [
 
 [[package]]
 name = "runner-storage"
-version = "0.17.2"
+version = "0.18.0"
 dependencies = [
  "api-contracts",
  "async-trait",
@@ -4763,7 +4785,7 @@ dependencies = [
 
 [[package]]
 name = "runner-supervisor"
-version = "0.36.4"
+version = "0.37.0"
 dependencies = [
  "api-contracts",
  "async-trait",
@@ -4814,7 +4836,7 @@ dependencies = [
 
 [[package]]
 name = "runner-types"
-version = "0.27.2"
+version = "0.27.3"
 dependencies = [
  "api-contracts",
  "guest-contracts",
@@ -5023,7 +5045,7 @@ dependencies = [
 
 [[package]]
 name = "sandbox"
-version = "0.31.12"
+version = "0.31.13"
 dependencies = [
  "async-trait",
  "guest-contracts",
@@ -5040,7 +5062,7 @@ dependencies = [
 
 [[package]]
 name = "sandbox-firecracker"
-version = "0.57.15"
+version = "0.57.16"
 dependencies = [
  "api-contracts",
  "async-trait",
@@ -5078,7 +5100,7 @@ dependencies = [
 
 [[package]]
 name = "sandbox-mock"
-version = "0.18.39"
+version = "0.18.40"
 dependencies = [
  "async-trait",
  "guest-contracts",

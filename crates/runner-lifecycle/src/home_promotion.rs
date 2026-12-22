@@ -199,7 +199,7 @@ pub(crate) async fn prepare_terminal_cache_runtime(
         LifecycleError::Internal(format!("serialize terminal cleanup: {error}"))
     })?;
     let command = format!("{AGENT_PATH} prepare-for-cache");
-    let result = sandbox
+    let mut result = sandbox
         .exec_with_diagnostic_label(
             &ExecRequest {
                 cmd: &command,
@@ -218,6 +218,8 @@ pub(crate) async fn prepare_terminal_cache_runtime(
         || result.stdout.len()
             > guest_contracts::home_cache_history::HOME_CACHE_HISTORY_HELPER_MAX_BYTES
     {
+        // The private report can contain native Session identifiers.
+        result.stdout.clear();
         return Err(LifecycleError::Internal(format_helper_exec_failure(
             "terminal home cache preparation",
             &result,
@@ -225,6 +227,7 @@ pub(crate) async fn prepare_terminal_cache_runtime(
     }
     let report: TerminalHomeCachePreparationReport = serde_json::from_slice(&result.stdout)
         .map_err(|_| LifecycleError::Internal("invalid terminal home cleanup report".into()))?;
+    promotion.record_session_source(report.session_source);
     let home = report.cleanup.home;
     let rejection = home.home_rejection_reason();
     if report.cleanup.home_cleanup_attempted || rejection.is_some() {

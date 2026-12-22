@@ -5237,6 +5237,9 @@
     "denied": "Autorisez l’accès dans Appareils distants, puis réessayez.",
     "disconnect": "Déconnexion",
     "disconnected": "Connexion interrompue. Vérifiez les droits d’accès avant de vous reconnecter.",
+    "displayNumber": "Écran {{number}}",
+    "displayRemoved": "Écran déconnecté. Choisissez un autre écran.",
+    "displays": "Écrans",
     "download": "Débit descendant",
     "expired": "Session expirée. Vérifiez les droits d’accès et reconnectez-vous.",
     "frames": "Actualisation de l’écran",
@@ -5249,6 +5252,7 @@
     "options": "Options du bureau",
     "pathRelay": "Relais du chemin actif",
     "popout": "Ouvrir dans un nouvel onglet",
+    "primaryDisplay": "Principal",
     "received": "Reçu",
     "release": "Rendre la main",
     "resolution": "Résolution de capture",
@@ -5264,6 +5268,7 @@
     "upload": "Débit montant",
     "video": "Vidéo",
     "visibility": "Toute personne ayant accès à cet ordinateur peut voir ce bureau.",
+    "waitingForDisplay": "En attente d’un écran…",
     "watching": "Lecture seule"
   },
   "remoteDevices": {

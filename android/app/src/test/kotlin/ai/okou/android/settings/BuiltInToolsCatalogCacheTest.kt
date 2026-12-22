@@ -14,6 +14,9 @@ import kotlin.time.Duration.Companion.minutes
 import kotlin.time.TestTimeSource
 import kotlin.time.TimeSource
 import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.*
 import kotlinx.serialization.builtins.SetSerializer
@@ -605,6 +608,71 @@ internal class BuiltInToolsCatalogCacheTest : WorkspaceSettingsModelTestFixture(
         }
     }
 
+    @Test
+    fun billingRealtimeInvalidationRefreshesOnlyImagePlanWhileResyncRefreshesAllSlots() {
+        var catalogReads = 0
+        var disabledReads = 0
+        var imageReads = 0
+        var planReads = 0
+        var paidModels = false
+        val invalidations = MutableSharedFlow<WorkspaceSettingsRealtimeInvalidation>()
+        runWorkspaceTest(
+            realtimeInvalidations = invalidations,
+            wrap = { api ->
+                object : WorkspaceSession by api.service {
+                    override val builtInTools =
+                        object : FixtureService() {
+                            override suspend fun catalog(): List<DataToolFamily> {
+                                catalogReads++
+                                return finance
+                            }
+
+                            override suspend fun disabledTools(): Set<String> {
+                                disabledReads++
+                                return emptySet()
+                            }
+
+                            override suspend fun imageModel(): String {
+                                imageReads++
+                                return "gpt-image-2"
+                            }
+
+                            override suspend fun paidImageModelsAvailable(): Boolean {
+                                planReads++
+                                return paidModels
+                            }
+                        }
+                }
+            },
+        ) { _, ws, _, _ ->
+            val tools = checkNotNull(ws.builtInTools)
+            step { tools.show() }
+            assertEquals(1, catalogReads)
+            assertEquals(1, disabledReads)
+            assertEquals(1, imageReads)
+            assertEquals(1, planReads)
+            assertEquals(false, tools.state.value.paidImageModelsAvailable)
+
+            // Billing-only invalidation refreshes only imagePlanRead.
+            paidModels = true
+            invalidations.emit(WorkspaceSettingsRealtimeInvalidation(billing = true))
+            runCurrent()
+            assertEquals(1, catalogReads)
+            assertEquals(1, disabledReads)
+            assertEquals(1, imageReads)
+            assertEquals(2, planReads)
+            assertEquals(true, tools.state.value.paidImageModelsAvailable)
+
+            // Resync refreshes all four slots.
+            invalidations.emit(WorkspaceSettingsRealtimeInvalidation(resync = true))
+            runCurrent()
+            assertEquals(2, catalogReads)
+            assertEquals(2, disabledReads)
+            assertEquals(2, imageReads)
+            assertEquals(3, planReads)
+        }
+    }
+
     private fun TestScope.builtInTools(
         service: BuiltInToolsService = FixtureService(),
         cache: WorkspaceSettingsCache? = null,
@@ -647,6 +715,7 @@ internal class BuiltInToolsCatalogCacheTest : WorkspaceSettingsModelTestFixture(
 
     private fun runWorkspaceTest(
         nowMillis: (() -> Long)? = null,
+        realtimeInvalidations: Flow<WorkspaceSettingsRealtimeInvalidation> = emptyFlow(),
         wrap: (ChatListApiFixture) -> WorkspaceSession,
         block:
             suspend TestScope.(
@@ -667,6 +736,7 @@ internal class BuiltInToolsCatalogCacheTest : WorkspaceSettingsModelTestFixture(
                 onSessionFailure = { auth.revoke() },
                 defaultModelStore = store,
                 nowMillis = nowMillis ?: { testScheduler.currentTime },
+                realtimeInvalidations = realtimeInvalidations,
             )
         block(api, model, store, auth)
     }

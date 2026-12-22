@@ -28,6 +28,10 @@ impl IrohRate {
         rate
     }
 
+    pub(super) fn reset(&mut self, size: super::Size) {
+        *self = Self::new(self.connection.clone(), size);
+    }
+
     fn sample(&mut self) {
         let paths = self.connection.paths();
         if let Some(path) = paths.iter().find(|path| path.is_selected()) {

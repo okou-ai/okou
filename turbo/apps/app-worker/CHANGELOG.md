@@ -1,5 +1,20 @@
 # Changelog
 
+## [1.19.0](https://github.com/okou-ai/okou/compare/app-worker-v1.18.11...app-worker-v1.19.0) (2026-12-22)
+
+
+### Features
+
+* **platform:** sweep a grey okou mark while the app boots ([#58399](https://github.com/okou-ai/okou/issues/58399)) ([0fc7340](https://github.com/okou-ai/okou/commit/0fc7340e649fc9d400bbe89285540827c7bd557c))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.93.0
+    * @okouai/core bumped to 8.1017.1
+
 ## [1.18.11](https://github.com/okou-ai/okou/compare/app-worker-v1.18.10...app-worker-v1.18.11) (2026-12-22)
 
 

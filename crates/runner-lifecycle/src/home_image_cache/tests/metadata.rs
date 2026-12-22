@@ -8,6 +8,48 @@ use tracing_subscriber::prelude::*;
 use tracing_test_support::{CapturedEvent, CapturedEvents, capture_future_events};
 
 #[tokio::test]
+async fn pi_hint_persists_only_the_filename_and_rejects_arbitrary_paths() {
+    use api_contracts::generated::constants::runners::paths::CANONICAL_PI_SESSION_DIR;
+    use guest_contracts::session_source::SessionSource;
+
+    let fixture = Fixture::new().await;
+    let mut metadata = fixture
+        .commit("thread", b"home", "2026-10-09T09:00:00Z")
+        .await;
+    let path = fixture.cache.entry_paths(&fixture.key("thread")).metadata();
+    assert!(
+        serde_json::to_value(&metadata).unwrap()["business"]
+            .get("sessionSource")
+            .is_none()
+    );
+    metadata.business.session_source = Some(SessionSource::Pi {
+        id: "pi-id".into(),
+        file: std::path::Path::new(CANONICAL_PI_SESSION_DIR).join("native.jsonl"),
+    });
+    let mut encoded = serde_json::to_value(&metadata).unwrap();
+    assert_eq!(
+        encoded["business"]["sessionSource"]["Pi"]["file"],
+        "native.jsonl"
+    );
+    std::fs::write(&path, serde_json::to_vec(&encoded).unwrap()).unwrap();
+    assert_eq!(
+        metadata::MetadataReader::Single.read(&path).await.unwrap(),
+        metadata
+    );
+    encoded["business"]["sessionSource"]["Pi"]["file"] = serde_json::json!("../native.jsonl");
+    std::fs::write(&path, serde_json::to_vec(&encoded).unwrap()).unwrap();
+    assert!(
+        metadata::MetadataReader::Single
+            .read(&path)
+            .await
+            .unwrap()
+            .business
+            .session_source
+            .is_none()
+    );
+}
+
+#[tokio::test]
 async fn malformed_core_identity_fields_are_not_hits() {
     for field in [
         "formatVersion",
@@ -57,7 +99,7 @@ async fn publication_writes_slim_8_field_v4_metadata_on_disk() {
         "imageGeneration",
         "lastCompletedAt",
         "currentImage",
-        "storageFingerprints",
+        "business",
     ]
     .into_iter()
     .collect();
@@ -80,8 +122,8 @@ async fn publication_writes_slim_8_field_v4_metadata_on_disk() {
         serde_json::to_value(committed.current_image).unwrap()
     );
     assert_eq!(
-        raw["storageFingerprints"],
-        serde_json::json!({"storages": {}, "artifacts": {}})
+        raw["business"],
+        serde_json::json!({"storageFingerprints": {"storages": {}, "artifacts": {}}})
     );
 }
 
@@ -95,22 +137,7 @@ async fn legacy_18_field_and_mutated_retired_fields_remain_reusable() {
         )]),
         artifacts: HashMap::new(),
     };
-    let context = f
-        .context(
-            "thread",
-            b"home",
-            "2026-10-09T09:00:00Z",
-            HomeCacheTerminalStatus::Success,
-            fingerprints.clone(),
-        )
-        .await;
-    assert_eq!(
-        context.promote().await.unwrap(),
-        HomeImagePromotionOutcome::Promoted
-    );
-    drop(context);
-
-    let committed = f.metadata("thread").await;
+    let committed = f.commit("thread", b"home", "2026-10-09T09:00:00Z").await;
     let metadata_path = f.cache.entry_paths(&f.key("thread")).metadata();
     let legacy_18_field = serde_json::json!({
         "formatVersion": 4,
@@ -145,7 +172,10 @@ async fn legacy_18_field_and_mutated_retired_fields_remain_reusable() {
     mutated_retired["state"] = serde_json::json!("futureEligibilityState");
     mutated_retired["futureExtension"] = serde_json::json!({"v": 2});
 
-    for raw in [legacy_18_field, mutated_retired] {
+    let mut flat_v4 = serde_json::to_value(&committed).unwrap();
+    flat_v4.as_object_mut().unwrap().remove("business");
+    flat_v4["storageFingerprints"] = serde_json::to_value(fingerprints).unwrap();
+    for raw in [legacy_18_field, mutated_retired, flat_v4] {
         std::fs::write(&metadata_path, serde_json::to_vec(&raw).unwrap()).unwrap();
 
         let profiles = BTreeMap::from([(PROFILE, SIZE)]);
@@ -170,51 +200,37 @@ async fn legacy_18_field_and_mutated_retired_fields_remain_reusable() {
 
         let lease = f.lease("thread").await;
         assert!(lease.is_cache_hit());
-        assert_eq!(lease.previous_storage(), Some(&fingerprints));
+        assert_eq!(
+            lease.previous_storage(),
+            Some(&StorageFingerprints::default())
+        );
     }
 }
 
 #[tokio::test]
-async fn slim_7_field_and_8_field_v4_metadata_pass_inventory_inspection_gc_and_checkout() {
-    for include_fingerprints in [false, true] {
+async fn unreadable_business_data_allows_inventory_inspection_gc_and_checkout() {
+    for business in [
+        None,
+        Some(serde_json::Value::Null),
+        Some(serde_json::json!("unknown format")),
+        Some(serde_json::json!([null, {"ClaudeCode":"native-id"}])),
+        Some(serde_json::json!({"futureHint": "v2"})),
+        Some(serde_json::json!({"storageFingerprints": {}, "sessionSource": "invalid"})),
+    ] {
         let f = Fixture::new().await;
-        let expected_fingerprints = StorageFingerprints {
-            storages: HashMap::from([(
-                "/home/user/.npm".into(),
-                StorageFingerprint::new("npm", "v1"),
-            )]),
-            artifacts: HashMap::new(),
-        };
-        let context = f
-            .context(
-                "thread",
-                b"home",
-                "2026-10-09T09:00:00Z",
-                HomeCacheTerminalStatus::Success,
-                expected_fingerprints.clone(),
-            )
-            .await;
-        assert_eq!(
-            context.promote().await.unwrap(),
-            HomeImagePromotionOutcome::Promoted
-        );
-        drop(context);
-
-        let committed = f.metadata("thread").await;
-        let mut slim = serde_json::json!({
-            "formatVersion": 4,
-            "cacheScope": committed.cache_scope,
-            "profileName": committed.profile_name,
-            "reuseKey": committed.reuse_key,
-            "imageGeneration": committed.image_generation,
-            "lastCompletedAt": committed.last_completed_at,
-            "currentImage": committed.current_image,
-        });
-        if include_fingerprints {
-            slim["storageFingerprints"] = serde_json::to_value(&expected_fingerprints).unwrap();
+        let committed = f.commit("thread", b"home", "2026-10-09T09:00:00Z").await;
+        let mut raw = serde_json::to_value(&committed).unwrap();
+        if let Some(value) = business {
+            raw["business"] = value;
+        } else {
+            raw.as_object_mut().unwrap().remove("business");
         }
         let metadata_path = f.cache.entry_paths(&f.key("thread")).metadata();
-        std::fs::write(&metadata_path, serde_json::to_vec(&slim).unwrap()).unwrap();
+        std::fs::write(&metadata_path, serde_json::to_vec(&raw).unwrap()).unwrap();
+        assert_eq!(
+            f.metadata("thread").await.business,
+            metadata::HomeCacheBusiness::default()
+        );
 
         let profiles = BTreeMap::from([(PROFILE, SIZE)]);
         let (states, locked, _) = f
@@ -234,32 +250,12 @@ async fn slim_7_field_and_8_field_v4_metadata_pass_inventory_inspection_gc_and_c
         assert_eq!(f.cache.gc(false).await.unwrap(), 0);
         assert!(f.image("thread", &committed).exists());
 
-        let captured = CapturedEvents::default();
-        let guard =
-            tracing::subscriber::set_default(tracing_subscriber::registry().with(captured.clone()));
         let lease = f.lease("thread").await;
-        drop(guard);
         assert!(lease.is_cache_hit());
-        if include_fingerprints {
-            assert_eq!(lease.previous_storage(), Some(&expected_fingerprints));
-            assert!(
-                captured
-                    .entries()
-                    .iter()
-                    .all(|e| e.fields.get("reason").map(String::as_str) != Some("missing"))
-            );
-        } else {
-            assert_eq!(
-                lease.previous_storage(),
-                Some(&StorageFingerprints::default())
-            );
-            assert!(
-                captured
-                    .entries()
-                    .iter()
-                    .any(|e| e.fields.get("reason").map(String::as_str) == Some("missing"))
-            );
-        }
+        assert_eq!(
+            lease.previous_storage(),
+            Some(&StorageFingerprints::default())
+        );
     }
 }
 
@@ -288,13 +284,25 @@ async fn home_cache_scans_summarize_missing_fingerprints_once_per_scan() {
 
     for name in ["first", "second", "busy"] {
         let mut raw = serde_json::to_value(f.commit(name, b"home", timestamp).await).unwrap();
-        raw.as_object_mut().unwrap().remove("storageFingerprints");
+        raw["business"]
+            .as_object_mut()
+            .unwrap()
+            .remove("storageFingerprints");
         std::fs::write(
             f.cache.entry_paths(&f.key(name)).metadata(),
             serde_json::to_vec(&raw).unwrap(),
         )
         .unwrap();
     }
+    let (_, events) = capture_future_events(f.metadata("first")).await;
+    let path = f.cache.entry_paths(&f.key("first")).metadata();
+    assert!(events.iter().any(|event| {
+        event.fields.get("reason").is_some_and(|r| r == "missing")
+            && event
+                .fields
+                .get("path")
+                .is_some_and(|p| p == &path.display().to_string())
+    }));
     let busy = f.key("busy");
     let lock = runner_host::lock::acquire(f.cache.entry_lock_path(&busy))
         .await
@@ -325,6 +333,47 @@ async fn home_cache_scans_summarize_missing_fingerprints_once_per_scan() {
         capture_future_events(f.cache.home_cache_inventory_after_change(&profiles, &keys)).await;
     assert_eq!(inventory.entries.len(), 4);
     assert_missing_summary(&events, 3);
+}
+
+#[tokio::test]
+async fn invalid_business_hint_preserves_its_valid_sibling() {
+    use guest_contracts::session_source::SessionSource;
+
+    let f = Fixture::new().await;
+    let committed = f.commit("thread", b"home", "2026-10-09T09:00:00Z").await;
+    let path = f.cache.entry_paths(&f.key("thread")).metadata();
+    let fingerprints = StorageFingerprints {
+        storages: HashMap::from([(
+            "/home/user/.npm".into(),
+            StorageFingerprint::new("npm", "v1"),
+        )]),
+        artifacts: HashMap::new(),
+    };
+    let mut raw = serde_json::to_value(&committed).unwrap();
+    raw["business"] = serde_json::json!({
+        "futureHint": true,
+        "storageFingerprints": fingerprints,
+        "sessionSource": {"ClaudeCode": "../invalid"}
+    });
+    std::fs::write(&path, serde_json::to_vec(&raw).unwrap()).unwrap();
+    let metadata = f.metadata("thread").await;
+    assert_eq!(metadata.business.storage_fingerprints, fingerprints);
+    assert!(metadata.business.session_source.is_none());
+
+    let source = SessionSource::ClaudeCode("native-id".into());
+    raw["business"]["sessionSource"] = serde_json::to_value(&source).unwrap();
+    // Valid JSON outside the range of serde_json::Value must stay local to this hint.
+    raw["business"]["storageFingerprints"] = serde_json::json!("oversized-number");
+    let bytes = serde_json::to_string(&raw)
+        .unwrap()
+        .replace("\"oversized-number\"", "1e999");
+    std::fs::write(&path, bytes).unwrap();
+    let metadata = f.metadata("thread").await;
+    assert_eq!(
+        metadata.business.storage_fingerprints,
+        StorageFingerprints::default()
+    );
+    assert_eq!(metadata.business.session_source, Some(source));
 }
 
 #[tokio::test]
@@ -382,7 +431,7 @@ async fn malformed_future_or_unsafe_storage_fingerprints_fall_back_to_reused_emp
         let metadata_path = f.cache.entry_paths(&f.key("thread")).metadata();
         let mut raw: serde_json::Value =
             serde_json::from_slice(&std::fs::read(&metadata_path).unwrap()).unwrap();
-        raw["storageFingerprints"] = bad_fingerprints;
+        raw["business"]["storageFingerprints"] = bad_fingerprints;
         std::fs::write(&metadata_path, serde_json::to_vec(&raw).unwrap()).unwrap();
 
         let profiles = BTreeMap::from([(PROFILE, SIZE)]);

@@ -14,6 +14,23 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [0.1340.0](https://github.com/okou-ai/okou/compare/app-v0.1339.0...app-v0.1340.0) (2026-12-22)
+
+
+### Features
+
+* **platform:** sweep a grey okou mark while the app boots ([#58399](https://github.com/okou-ai/okou/issues/58399)) ([0fc7340](https://github.com/okou-ai/okou/commit/0fc7340e649fc9d400bbe89285540827c7bd557c))
+* switch displays in live remote desktop sessions ([#58294](https://github.com/okou-ai/okou/issues/58294)) ([af57176](https://github.com/okou-ai/okou/commit/af571769e2510e3222a4be8b5cc419a45743a78c))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.93.0
+    * @okouai/core bumped to 8.1017.1
+    * @okouai/ui bumped to 1.33.10
+
 ## [0.1339.0](https://github.com/okou-ai/okou/compare/app-v0.1338.1...app-v0.1339.0) (2026-12-22)
 
 

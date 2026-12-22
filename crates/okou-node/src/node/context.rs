@@ -8,7 +8,6 @@ use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
 
 use crate::directories::DirectoryBrowser;
-use crate::node::fs_search::WorkspaceFileIndex;
 use crate::node::shell::ShellEnv;
 use crate::node::ticket::{TicketClaims, TicketError, TicketKeys, now_unix};
 
@@ -109,7 +108,8 @@ pub struct NodeContext {
     pub desktop_version: Option<String>,
     pub keys: Arc<TicketKeys>,
     pub directories: Arc<DirectoryBrowser>,
-    pub fs_index: Arc<WorkspaceFileIndex>,
+    #[cfg(not(target_os = "android"))]
+    pub fs_index: Arc<super::fs_search::WorkspaceFileIndex>,
     pub(super) terminals: super::terminal::Hub,
     pub(crate) native_screen: watch::Sender<bool>,
     #[cfg(target_os = "macos")]
@@ -162,6 +162,7 @@ impl NodeContext {
             desktop_version: options.desktop_version,
             keys: options.keys,
             directories: options.directories,
+            #[cfg(not(target_os = "android"))]
             fs_index: Default::default(),
             terminals: super::terminal::Hub::new(updates.clone()),
             updates,

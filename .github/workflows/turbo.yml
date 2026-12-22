@@ -2974,6 +2974,30 @@ jobs:
         working-directory: turbo
         run: pnpm --filter @okouai/api-contracts run lint-ios-api-consumption
 
+      - name: Verify submitted iOS API references when the pin or scanner changes
+        shell: bash
+        run: |
+          set -euo pipefail
+          base=$(cat /tmp/runtime-api-schema/base-sha)
+          pkg=turbo/packages/api-contracts
+          pin="$pkg/ios-submission"
+          changes=$(git diff --name-only "$base" HEAD -- "$pin" \
+            "$pkg/src/runtime-api-schema/ios-consumption.ts" \
+            "$pkg/src/runtime-api-schema/ios-submission.ts" \
+            "$pkg/src/runtime-api-schema/ios-usage.ts" \
+            "$pkg/src/runtime-api-schema/ios-build-*-usage.json" \
+            .github/scripts/checks/report-ios-api-usage.sh)
+          if [[ -z "$changes" ]]; then
+            echo "Submitted build and usage scanner unchanged."
+            exit 0
+          fi
+          mkdir "$RUNNER_TEMP/previous-ios"
+          git archive "$base:$pin" | tar -x -C "$RUNNER_TEMP/previous-ios"
+          out=/tmp/runtime-api-schema/ios-usage
+          bash .github/scripts/checks/report-ios-api-usage.sh "$pin/build.json" \
+            "$RUNNER_TEMP/previous-ios/build.json" "$out"
+          cat "$out/summary.md" >> "$GITHUB_STEP_SUMMARY"
+
       - name: Check generated Android API consumption
         working-directory: turbo
         run: pnpm --filter @okouai/api-contracts run lint-android-api-consumption
@@ -3028,6 +3052,7 @@ jobs:
             /tmp/runtime-api-schema/candidate.json
             /tmp/runtime-api-schema/current.json
             /tmp/runtime-api-schema/report.json
+            /tmp/runtime-api-schema/ios-usage/
           if-no-files-found: warn
           retention-days: 14
 

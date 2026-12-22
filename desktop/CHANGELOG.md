@@ -1,5 +1,16 @@
 # Changelog
 
+## [1.39.0](https://github.com/okou-ai/okou/compare/desktop-v1.38.0...desktop-v1.39.0) (2026-12-22)
+
+
+### Features
+
+* switch displays in live remote desktop sessions ([#58294](https://github.com/okou-ai/okou/issues/58294)) ([af57176](https://github.com/okou-ai/okou/commit/af571769e2510e3222a4be8b5cc419a45743a78c))
+
+### Release Dependencies
+
+* Release of `crates/okou-node`
+
 ## [1.38.0](https://github.com/okou-ai/okou/compare/desktop-v1.37.4...desktop-v1.38.0) (2026-12-22)
 
 

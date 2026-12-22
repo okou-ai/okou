@@ -15,8 +15,6 @@ browser = "1.10.0"
 core = "1.18.0"
 webkit = "1.18.0"
 coroutines = "1.11.0"
-iroh = "1.2.0"
-jna = "5.19.1"
 termlib = "0.4.0"
 junit = "4.13.2"
 robolectric = "4.18.1"
@@ -86,8 +84,8 @@ coroutines-android = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-androi
 coroutines-core = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-core", version.ref = "coroutines" }
 coroutines-play-services = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-play-services", version.ref = "coroutines" }
 coroutines-test = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-test", version.ref = "coroutines" }
-iroh-android = { module = "computer.iroh:iroh-android", version.ref = "iroh" }
-jna = { module = "net.java.dev.jna:jna", version.ref = "jna" }
+# Match rustls-platform-verifier-android in crates/Cargo.lock.
+rustls-platform-verifier = { module = "org.rustls:rustls-platform-verifier", version = "0.2.0" }
 termlib = { module = "org.connectbot:termlib", version.ref = "termlib" }
 junit = { module = "junit:junit", version.ref = "junit" }
 robolectric = { module = "org.robolectric:robolectric", version.ref = "robolectric" }

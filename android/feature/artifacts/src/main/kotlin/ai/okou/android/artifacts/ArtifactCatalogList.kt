@@ -362,7 +362,7 @@ private fun ArtifactRow(
 }
 
 @Composable
-fun ArtifactCatalogModel.rememberThumbnail(
+internal fun ArtifactCatalogModel.rememberThumbnail(
     url: String,
     item: ArtifactItem?,
     accessVersion: String? = null,

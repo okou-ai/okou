@@ -28,14 +28,6 @@ packageExtensions:
       "@solana/web3.js": "1.98.4"
       bs58: "6.0.0"
 
-auditConfig:
-  ignoreGhsas:
-    # No patched http-cache-semantics release exists yet. It is reachable only
-    # through ably>got>cacheable-request, and Ably's Node REST client never
-    # passes got's `cache` option, so the vulnerable max-stale path is unused.
-    # Remove when a fixed release is published or Ably drops got.
-    - GHSA-ch52-4w7c-c8xp
-
 overrides:
   # cross-spawn 7.0.x is affected by GHSA-ghv9-86vm-4v8m.
   # Remove once upstream dependencies require a patched release.

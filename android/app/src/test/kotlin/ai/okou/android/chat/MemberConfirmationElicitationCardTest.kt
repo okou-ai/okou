@@ -57,6 +57,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -525,23 +526,44 @@ class MemberConfirmationElicitationCardTest {
 
     @Test
     fun readFailureShowsNoteWhileKeepingControlsUsable() {
-        composer.observe = { _, _ -> throw ApiFailure.Network(IOException("timeout")) }
+        composer.observe = { _, _ -> throw ApiFailure.Http(503, null, null, retryAfterSeconds = 0) }
         val options = optionsFixtureRequest()
         render(onFollowup = {}) { OptionsActionCard(options) }
 
         await("Couldn’t check this request. You can still submit.")
+        compose
+            .onNodeWithText("Couldn’t check this request. You can still submit.")
+            .assert(politeLiveRegion)
         compose.onNodeWithTag("options-action-confirm").assertIsEnabled()
         compose.onNodeWithTag("options-action-prefill").assertIsEnabled()
     }
 
     @Test
-    fun notFoundStatusRendersUnavailableCard() {
+    fun unavailableOptionsRecoverAndDismissThePickerOnRenewedAccessLoss() {
         composer.observe = { _, _ -> throw ApiFailure.Http(404, null, "Not found", null) }
         val options = optionsFixtureRequest()
-        render(onFollowup = {}) { OptionsActionCard(options) }
+        val cards = render(onFollowup = {}) { OptionsActionCard(options) }
 
         compose.waitUntilAtLeastOneExists(hasTestTag("conversation_unavailable_action_card"), 5_000)
         compose.onNodeWithTag("options-action-card").assertDoesNotExist()
+        compose.runOnIdle {
+            composer.observe = { thread, event -> InputObservation(thread, event, null) }
+            cards.onChatChanges(ChatChanges(resync = true))
+        }
+        await("Choose outreach angle")
+        compose.onNodeWithTag("options-action-selector").performClick()
+        await("Opens with mutual context")
+        compose.runOnIdle {
+            composer.observe = { _, _ -> throw ApiFailure.Http(410, null, null, null) }
+            cards.onChatChanges(ChatChanges(resync = true))
+        }
+        await("Action unavailable")
+        compose.onNodeWithText("Opens with mutual context").assertDoesNotExist()
+        compose.onNodeWithTag("options-action-card").assertDoesNotExist()
+        compose.runOnIdle {
+            assertNull(cards.activeOverlay)
+            assertTrue(composer.writes.isEmpty())
+        }
     }
 
     @Test
@@ -652,7 +674,7 @@ class MemberConfirmationElicitationCardTest {
         fontScale: Float = 1f,
         onFollowup: ((String) -> Unit)? = null,
         content: @Composable () -> Unit,
-    ) {
+    ): ConversationActionCards {
         val cards = ConversationActionCards.forTesting { scope ->
             ConversationActionCardStores(
                 elicitationActions =
@@ -688,6 +710,7 @@ class MemberConfirmationElicitationCardTest {
                 }
             }
         }
+        return cards
     }
 
     private fun await(label: String) {

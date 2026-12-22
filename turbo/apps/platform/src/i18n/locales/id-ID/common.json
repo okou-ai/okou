@@ -5157,6 +5157,9 @@
     "denied": "Izinkan akses di Perangkat jarak jauh, lalu coba lagi.",
     "disconnect": "Putuskan",
     "disconnected": "Koneksi terputus. Periksa akses sebelum menghubungkan kembali.",
+    "displayNumber": "Layar {{number}}",
+    "displayRemoved": "Layar terputus. Pilih layar lain.",
+    "displays": "Layar",
     "download": "Unduh",
     "expired": "Sesi berakhir. Periksa akses dan hubungkan kembali.",
     "frames": "Pembaruan layar",
@@ -5169,6 +5172,7 @@
     "options": "Opsi desktop",
     "pathRelay": "Relai jalur aktif",
     "popout": "Buka di tab baru",
+    "primaryDisplay": "Utama",
     "received": "Diterima",
     "release": "Lepas kontrol",
     "resolution": "Resolusi tangkapan",
@@ -5184,6 +5188,7 @@
     "upload": "Unggah",
     "video": "Video",
     "visibility": "Siapa pun yang memiliki akses ke komputer ini dapat melihat desktop ini.",
+    "waitingForDisplay": "Menunggu layar terhubung…",
     "watching": "Hanya lihat"
   },
   "remoteDevices": {

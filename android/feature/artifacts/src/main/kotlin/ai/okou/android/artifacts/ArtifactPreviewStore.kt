@@ -687,7 +687,7 @@ class ArtifactPreviewStore(private val catalog: ArtifactCatalogModel) {
         documentReturn = null
     }
 
-    fun hasPendingDocumentReturn(artifactId: String): Boolean =
+    internal fun hasPendingDocumentReturn(artifactId: String): Boolean =
         documentReturn?.let {
             it.artifactId == artifactId && (it.openingFocus != null || it.codeReturn != null)
         } == true
@@ -784,7 +784,7 @@ class ArtifactPreviewStore(private val catalog: ArtifactCatalogModel) {
         }
     }
 
-    fun loadPreviewEdge(visit: ArtifactPreviewVisit) {
+    internal fun loadPreviewEdge(visit: ArtifactPreviewVisit) {
         val query = visit.query ?: return
         val cursor = visit.nextCursor ?: return
         val visitThreadId = visit.threadId ?: query.chatThreadId

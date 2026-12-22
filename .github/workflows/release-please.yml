@@ -210,6 +210,7 @@ jobs:
               ${{ toJSON(steps.release.outputs['crates/guest-control-proto--sha']) }},
               ${{ toJSON(steps.release.outputs['crates/guest-control-tests--sha']) }},
               ${{ toJSON(steps.release.outputs['crates/okou-node--sha']) }},
+              ${{ toJSON(steps.release.outputs['crates/okou-node-android--sha']) }},
               ${{ toJSON(steps.release.outputs['turbo/apps/api--sha']) }},
               ${{ toJSON(steps.release.outputs['turbo/apps/browser-extension--sha']) }},
               ${{ toJSON(steps.release.outputs['turbo/apps/cli--sha']) }},
@@ -307,6 +308,7 @@ jobs:
               ${{ toJSON(steps.release.outputs['crates/guest-control-proto--tag_name']) }},
               ${{ toJSON(steps.release.outputs['crates/guest-control-tests--tag_name']) }},
               ${{ toJSON(steps.release.outputs['crates/okou-node--tag_name']) }},
+              ${{ toJSON(steps.release.outputs['crates/okou-node-android--tag_name']) }},
               ${{ toJSON(steps.release.outputs['turbo/apps/api--tag_name']) }},
               ${{ toJSON(steps.release.outputs['turbo/apps/browser-extension--tag_name']) }},
               ${{ toJSON(steps.release.outputs['turbo/apps/cli--tag_name']) }},
@@ -710,6 +712,8 @@ jobs:
   publish-ios-testflight:
     name: publish-ios-testflight
     needs: [release-please, promote-app-worker-production]
+    outputs:
+      build_number: ${{ steps.prepare.outputs.build_number }}
     # Signed Associated Domains must be served before a new app is installed.
     # An iOS-only release has no App deployment to wait for.
     if: >-
@@ -861,6 +865,47 @@ jobs:
                 text:
                   type: mrkdwn
                   text: "*iOS TestFlight* ❌ Internal release failed\n📦 Version: `${{ needs.release-please.outputs.ios_version }}`\n🔗 <${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}|View Logs>"
+
+  # A failed report can be rerun without signing or uploading another build.
+  report-ios-api-usage:
+    needs: [release-please, publish-ios-testflight]
+    if: ${{ !cancelled() && needs.publish-ios-testflight.result == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    container:
+      image: ghcr.io/${{ github.repository_owner }}/vm0-toolchain:20261215
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.release-please.outputs.release_target }}
+      - uses: ./.github/actions/toolchain-init
+      - name: Freeze iOS contracts and compare Swift references with the submitted build
+        shell: bash
+        env:
+          IOS_VERSION: ${{ needs.release-please.outputs.ios_version }}
+          IOS_BUILD: ${{ needs.publish-ios-testflight.outputs.build_number }}
+          RELEASE_TARGET: ${{ needs.release-please.outputs.release_target }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$RELEASE_TARGET"
+          out="$RUNNER_TEMP/ios-api-usage"
+          mkdir "$out"
+          jq -n --arg version "$IOS_VERSION" --arg build "$IOS_BUILD" --arg commit "$RELEASE_TARGET" \
+            '{$version, $build, $commit}' > "$out/build.json"
+          (cd turbo && pnpm --filter @okouai/api-contracts run build:runtime-api-schema -- --out "$RUNNER_TEMP/runtime-api-schema.json")
+          jq -c '.routes |= map(select(.owner == "ios"))' "$RUNNER_TEMP/runtime-api-schema.json" |
+            gzip -n -9 > "$out/$RELEASE_TARGET.json.gz"
+          bash .github/scripts/checks/report-ios-api-usage.sh "$out/build.json" \
+            turbo/packages/api-contracts/ios-submission/build.json "$out"
+          cat "$out/summary.md" >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ios-api-usage-${{ needs.release-please.outputs.ios_version }}-${{ needs.publish-ios-testflight.outputs.build_number }}
+          path: ${{ runner.temp }}/ios-api-usage
+          if-no-files-found: error
+          retention-days: 90
 
   promote-desktop-release:
     name: promote-desktop-release

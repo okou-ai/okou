@@ -251,7 +251,10 @@ async fn required_retry_resumes_moved_candidate_and_uncertain_metadata_phases() 
             fault as usize
         );
         drop(owned);
-        assert_eq!(f.metadata("retry").await.storage_fingerprints, fingerprints);
+        assert_eq!(
+            f.metadata("retry").await.business.storage_fingerprints,
+            fingerprints
+        );
         published_bytes(&f, "retry", &expected).await;
     }
 }
@@ -288,11 +291,11 @@ async fn required_retry_rejects_changed_metadata_after_rename() {
         );
         match mode {
             TamperMode::ValidStorageFingerprints => {
-                raw["storageFingerprints"]["artifacts"]["/home/user/artifact"] =
+                raw["business"]["storageFingerprints"]["artifacts"]["/home/user/artifact"] =
                     serde_json::to_value(StorageFingerprint::new("artifact", "v1")).unwrap();
             }
             TamperMode::CorruptStorageFingerprints => {
-                raw["storageFingerprints"] = serde_json::json!("corrupted");
+                raw["business"]["storageFingerprints"] = serde_json::json!("corrupted");
             }
             TamperMode::InjectedUnknownField => {
                 raw["unexpectedField"] = serde_json::json!("tampered");

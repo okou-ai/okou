@@ -5237,6 +5237,9 @@
     "denied": "Permita o acesso em Dispositivos remotos e tente de novo.",
     "disconnect": "Desconectar",
     "disconnected": "Conexão encerrada. Verifique o acesso antes de reconectar.",
+    "displayNumber": "Monitor {{number}}",
+    "displayRemoved": "Monitor desconectado. Escolha outro monitor.",
+    "displays": "Monitores",
     "download": "Download",
     "expired": "A sessão expirou. Verifique o acesso e reconecte.",
     "frames": "Atualizações de tela",
@@ -5249,6 +5252,7 @@
     "options": "Opções da área de trabalho",
     "pathRelay": "Relay da rota ativa",
     "popout": "Abrir em nova guia",
+    "primaryDisplay": "Principal",
     "received": "Recebido",
     "release": "Liberar controle",
     "resolution": "Resolução de captura",
@@ -5264,6 +5268,7 @@
     "upload": "Upload",
     "video": "Vídeo",
     "visibility": "Qualquer pessoa com acesso a este computador pode ver esta área de trabalho.",
+    "waitingForDisplay": "Aguardando um monitor…",
     "watching": "Só visualizar"
   },
   "remoteDevices": {

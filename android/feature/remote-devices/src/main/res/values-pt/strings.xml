@@ -149,6 +149,11 @@
     <string name="computer_viewer_end_body">Os comandos em execução serão interrompidos para todos os usuários deste terminal.</string>
     <string name="computer_viewer_shell">Terminal %1$d</string>
     <string name="computer_viewer_missing">Este terminal não está disponível.</string>
+    <string name="computer_viewer_displays">Monitores</string>
+    <string name="computer_viewer_display">Monitor %1$d\n%2$d × %3$d</string>
+    <string name="computer_viewer_display_primary">Monitor %1$d · Principal\n%2$d × %3$d</string>
+    <string name="computer_viewer_display_removed">Monitor desconectado. Escolha outro monitor.</string>
+    <string name="computer_viewer_display_waiting">Aguardando um monitor…</string>
     <string name="computer_viewer_fullscreen">Tela cheia</string>
     <string name="computer_viewer_exit_fullscreen">Sair da tela cheia</string>
     <string name="computer_viewer_fit">Ajustar à tela</string>

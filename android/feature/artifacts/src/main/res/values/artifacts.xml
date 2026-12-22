@@ -27,6 +27,7 @@
     <string name="artifact_catalog_load_failed">Couldn’t load artifacts</string>
     <string name="artifact_catalog_refresh_failed">Couldn’t refresh. Showing the last loaded artifacts.</string>
     <string name="artifact_catalog_page_failed">Couldn’t load more</string>
+    <string name="artifact_preview_loading_more">Loading more artifacts…</string>
     <string name="chat_resources_load_failed">Couldn’t load chat resources</string>
     <string name="artifact_catalog_access_denied">You don’t have access to this artifact catalog</string>
     <string name="artifact_catalog_missing">This artifact catalog is no longer available</string>

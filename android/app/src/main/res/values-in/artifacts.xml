@@ -7,7 +7,6 @@
     <string name="artifact_return_list">Kembali ke daftar artefak</string>
     <string name="artifact_return_preview">Kembali ke pratinjau artefak</string>
     <string name="artifact_select_prompt">Pilih artefak untuk melihat pratinjau</string>
-    <string name="artifact_preview_loading_more">Memuat lebih banyak hasil…</string>
     <string name="chat_resources_wechat">WeChat</string>
     <string name="chat_resources_feishu">Feishu</string>
     <string name="chat_resources_messages">Pesan</string>

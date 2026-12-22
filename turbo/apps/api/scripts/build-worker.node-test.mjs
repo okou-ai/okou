@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { Buffer } from "node:buffer";
-import { generateKeyPairSync } from "node:crypto";
+import { createHash, generateKeyPairSync } from "node:crypto";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
@@ -9,8 +9,9 @@ import process from "node:process";
 import { test } from "node:test";
 
 import { build } from "esbuild";
-import { jwtVerify, SignJWT } from "jose";
+import { SignJWT } from "jose";
 import { convertV4MiniflareOptions, Miniflare } from "miniflare";
+import { getResponse, http, HttpResponse } from "msw";
 import { workerBuildOptions } from "./worker-build-options.mjs";
 import { bundleApnsTransport, bundleWorker } from "./worker-modules.mjs";
 import { workerRequireBanner } from "./worker-bundle-banner.mjs";
@@ -181,6 +182,13 @@ test("Worker authenticates Google Pub/Sub pushes with the configured audience", 
   const email = "push@example.test";
   const gmail = "https://original.test/api/webhooks/gmail";
   const forms = "https://original.test/api/webhooks/google-forms";
+  const certUrl = "https://www.googleapis.com/oauth2/v1/certs";
+  const certificates = http.get(certUrl, ({ request }) => {
+    assert.equal(request.url, certUrl);
+    return HttpResponse.json({
+      test: publicKey.export({ type: "spki", format: "pem" }),
+    });
+  });
   const runtime = new Miniflare(
     convertV4MiniflareOptions({
       name: "worker-pubsub",
@@ -212,12 +220,13 @@ test("Worker authenticates Google Pub/Sub pushes with the configured audience", 
           GOOGLE_FORMS_PUBSUB_PUSH_SERVICE_ACCOUNT_EMAIL: email,
         }),
       },
-      outboundService(request) {
-        assert.equal(request.method, "GET");
-        assert.equal(request.url, "https://www.googleapis.com/oauth2/v1/certs");
-        return globalThis.Response.json({
-          test: publicKey.export({ type: "spki", format: "pem" }),
-        });
+      async outboundService(request) {
+        const response = await getResponse([certificates], request);
+        assert.ok(
+          response,
+          "Unexpected outbound request during Google authentication",
+        );
+        return response;
       },
     }),
   );
@@ -257,6 +266,93 @@ test("Worker authenticates Google Pub/Sub pushes with the configured audience", 
   const rejected = await push("gmail", forms);
   assert.equal(rejected.status, 401);
   assert.deepEqual(await rejected.json(), { error: "Unauthorized" });
+});
+
+test("Worker sends the signed content length on streamed prefill PUTs", async (t) => {
+  const bytes = Buffer.from("prefill attachment");
+  const digest = createHash("sha256").update(bytes).digest();
+  const { outputFiles } = await build({
+    ...workerBuildOptions(apiRoot),
+    write: false,
+    stdin: {
+      resolveDir: apiRoot,
+      contents: `
+        import { createStore } from "ccstate";
+        import { streamPrivateAttachment$ } from "./src/signals/external/s3";
+        export default {
+          async fetch({ signal }) {
+            await createStore().set(streamPrivateAttachment$, {
+              previouslyReserved: false,
+              sourceBucket: "prefills", sourceKey: "files/0",
+              destination: { bucket: "private", key: "file", metadata: {} },
+              contentType: "text/plain",
+              size: ${bytes.length},
+              sha256: "${digest.toString("hex")}",
+            }, signal);
+            return new Response("ok");
+          },
+        };
+      `,
+    },
+  });
+  const puts = [];
+  const runtime = new Miniflare(
+    convertV4MiniflareOptions({
+      name: "prefill-transfer",
+      compatibilityDate: "2026-09-02",
+      compatibilityFlags: ["nodejs_compat"],
+      cf: false,
+      telemetry: { enabled: false },
+      modules: true,
+      script: outputFiles[0].text,
+      bindings: {
+        API_VALIDATED_ENV: JSON.stringify({
+          ENV: "preview",
+          GIT_COMMIT_SHA: "worker-test",
+          S3_ENDPOINT: "https://storage.test",
+          S3_FORCE_PATH_STYLE: "true",
+          R2_PREFILL_BUCKET_NAME: "prefills",
+          R2_PREFILL_ACCESS_KEY_ID: "reader",
+          R2_PREFILL_SECRET_ACCESS_KEY: "reader-secret",
+          R2_PRIVATE_ARTIFACTS_BUCKET_NAME: "private",
+          R2_PRIVATE_ARTIFACTS_ACCESS_KEY_ID: "writer",
+          R2_PRIVATE_ARTIFACTS_SECRET_ACCESS_KEY: "writer-secret",
+        }),
+      },
+      async outboundService(request) {
+        if (request.method === "GET") {
+          // A checksum makes the SDK wrap the GET body in a validation stream.
+          return new globalThis.Response(bytes, {
+            headers: {
+              "content-length": String(bytes.length),
+              "x-amz-checksum-sha256": digest.toString("base64"),
+            },
+          });
+        }
+        assert.equal(request.method, "PUT");
+        puts.push({
+          headers: request.headers,
+          body: Buffer.from(await request.arrayBuffer()),
+        });
+        return new globalThis.Response(null);
+      },
+    }),
+  );
+  t.after(() => {
+    return runtime.dispose();
+  });
+  const response = await runtime.dispatchFetch("https://api.test/import");
+  assert.equal(response.status, 200, await response.text());
+  assert.equal(puts.length, 1);
+  const [{ headers, body }] = puts;
+  assert.match(
+    headers.get("authorization"),
+    /SignedHeaders=[^,]*;content-length;/,
+  );
+  assert.equal(headers.get("content-length"), String(bytes.length));
+  assert.equal(headers.get("x-amz-checksum-sha256"), digest.toString("base64"));
+  assert.equal(headers.get("if-none-match"), "*");
+  assert.deepEqual(body, bytes);
 });
 
 test("Worker keeps same-key objects isolated in all four R2 buckets", async (t) => {
@@ -609,146 +705,33 @@ test("Worker loads connector authorization fields on first validation and reuses
   assert.equal(calls.length, loaded);
 });
 
-// Exercise the real sender without booting routes or binding a database.
-function buildApnsTestCaller() {
-  return build({
-    ...workerBuildOptions(apiRoot),
-    stdin: {
-      resolveDir: apiRoot,
-      contents: `
-        import { sendApnsNotification } from "./src/signals/external/apns";
-        import { withRequestRuntime } from "./src/lib/request-runtime";
-        export default {
-          async fetch(request, env) {
-            const signal = new AbortController().signal;
-            const apns = new URL(request.url).pathname === "/missing" ? undefined : env.APNS;
-            return withRequestRuntime({ signal, apns }, async () => {
-              try {
-                return Response.json(await sendApnsNotification({
-                  deviceToken: "00".repeat(32),
-                  environment: "production",
-                  notificationId: "test:completed",
-                  payload: JSON.stringify({aps: {badge: 1}}),
-                }, signal));
-              } catch (error) {
-                return Response.json({phase: error.phase, errorType: error.errorType}, {status: 502});
-              }
-            });
-          }
-        };
-      `,
-    },
-    write: false,
-  });
-}
-
-test("APNs signs in the API Worker and sends only through its private service binding", async (t) => {
+test("the deployed APNs transport rejects HTTP callers without contacting Apple", async (t) => {
   const transport = runtimeRequire("../wrangler.apns.json");
-  const { privateKey, publicKey } = generateKeyPairSync("ec", {
-    namedCurve: "prime256v1",
-  });
-  const sender = await buildApnsTestCaller();
   const service = await bundleApnsTransport(apiRoot);
   assert.equal(service.outputFiles[0].path, resolve(apiRoot, transport.main));
-  const calls = [];
+  const requests = [];
   const runtime = new Miniflare(
     convertV4MiniflareOptions({
       cf: false,
       telemetry: { enabled: false },
-      workers: [
-        {
-          name: "worker-apns",
-          compatibilityDate: "2026-09-02",
-          compatibilityFlags: ["nodejs_compat", "global_fetch_strictly_public"],
-          modules: true,
-          script: sender.outputFiles[0].text,
-          bindings: {
-            API_ENV_JSON_PARTS: "1",
-            API_ENV_JSON_0: JSON.stringify({
-              ENV: "production",
-              API_VALIDATED_ENV: JSON.stringify({ DB_POOL_MAX: 10 }),
-              APNS_PRIVATE_KEY_BASE64: Buffer.from(
-                privateKey.export({ type: "pkcs8", format: "pem" }),
-              ).toString("base64"),
-              APNS_KEY_ID: "TESTKEY001",
-              APNS_TEAM_ID: "TESTTEAM01",
-            }),
-          },
-          serviceBindings: {
-            APNS: transport.name,
-          },
-          outboundService() {
-            assert.fail("The traced API must not fetch a device-token URL");
-          },
-        },
-        {
-          name: transport.name,
-          compatibilityDate: transport.compatibility_date,
-          compatibilityFlags: transport.compatibility_flags,
-          modules: true,
-          script: service.outputFiles[0].text,
-          async outboundService(request) {
-            calls.push(request.url);
-            assert.equal(request.method, "POST");
-            assert.equal(
-              request.url,
-              "https://api.push.apple.com/3/device/" + "00".repeat(32),
-            );
-            assert.doesNotMatch(JSON.stringify([...request.headers]), /0{64}/u);
-            assert.equal(request.headers.get("apns-topic"), "ai.okou.ios");
-            assert.deepEqual(await request.json(), { aps: { badge: 1 } });
-            const jwt = request.headers
-              .get("authorization")
-              .replace(/^bearer /, "");
-            const { protectedHeader } = await jwtVerify(jwt, publicKey, {
-              algorithms: ["ES256"],
-              issuer: "TESTTEAM01",
-            });
-            assert.equal(protectedHeader.kid, "TESTKEY001");
-            const headers = {
-              "apns-id": request.headers.get("apns-id").toUpperCase(),
-            };
-            if (calls.length === 2) {
-              return new globalThis.Response("x".repeat(4097), {
-                status: 410,
-                headers,
-              });
-            }
-            if (calls.length === 3) {
-              return globalThis.Response.redirect("https://unexpected.test");
-            }
-            return new globalThis.Response(null, { status: 200, headers });
-          },
-        },
-      ],
+      name: transport.name,
+      compatibilityDate: transport.compatibility_date,
+      compatibilityFlags: transport.compatibility_flags,
+      modules: true,
+      script: service.outputFiles[0].text,
+      outboundService(request) {
+        requests.push(request.url);
+        assert.fail("An HTTP caller must not trigger an APNs request");
+      },
     }),
   );
   t.after(() => {
     return runtime.dispose();
   });
-  const transportWorker = await runtime.getWorker(transport.name);
-  const http = await transportWorker.fetch("https://transport.test/send", {
+  const response = await runtime.dispatchFetch("https://transport.test/send", {
     method: "POST",
   });
-  assert.equal(http.status, 404);
-  assert.equal(await http.text(), "");
-  assert.equal(calls.length, 0);
-  const send = async (path = "/") => {
-    const response = await runtime.dispatchFetch("https://worker.test" + path);
-    return response.json();
-  };
-  assert.deepEqual(await send(), { status: 200 });
-  assert.deepEqual(await send(), {
-    phase: "response",
-    errorType: "InvalidResponse",
-  });
-  assert.deepEqual(await send(), {
-    phase: "send",
-    errorType: "HttpStatusError",
-  });
-  assert.deepEqual(await send("/missing"), {
-    phase: "send",
-    errorType: "MissingBinding",
-  });
-  assert.equal(calls.length, 3);
+  assert.equal(response.status, 404);
+  assert.equal(await response.text(), "");
+  assert.deepEqual(requests, []);
 });

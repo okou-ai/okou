@@ -7,9 +7,12 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
@@ -26,6 +29,77 @@ import org.robolectric.annotation.Config
 @Config(sdk = [35], qualifiers = "en-rUS-mdpi")
 internal class DesktopSurfaceTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
+
+    @Test
+    fun moreMenuWorksWithoutATerminalAndKeepsTheLastChoiceAfterUnplug() {
+        val session = DesktopSession()
+        val targets = session.targets
+        val spec = DisplaySpec(320, 180, Avc)
+        val output = DesktopInput(spec, false)
+        val first = RemoteDisplay(1, 320, 180, true)
+        val second = RemoteDisplay(2, 180, 320, false)
+        val single = DisplayCatalog(1, 0, 1, 320, 180, listOf(first))
+        targets.configure(single, output)
+        compose.setContent { OkouTheme(false) { ViewerMenu(null, session) {} } }
+        val more = compose.onNodeWithContentDescription("More actions")
+        more.assertDoesNotExist()
+        val both = single.copy(displays = listOf(first, second))
+        compose.runOnIdle {
+            targets.present(output, spec, single)
+            targets.configure(both, output)
+        }
+        more.performClick()
+        compose.onNodeWithText("Displays").performClick()
+        compose.onNodeWithText("Display 2\n180 × 320").assertExists()
+
+        // Removing the other monitor closes the picker. Reconnecting it must not reopen it.
+        compose.runOnIdle { targets.configure(single, output) }
+        compose.onNodeWithText("Displays").assertDoesNotExist()
+        val reconnected = second.copy(id = 3)
+        compose.runOnIdle {
+            targets.configure(single.copy(displays = listOf(first, reconnected)), output)
+        }
+        compose.onNodeWithText("Display 3\n180 × 320").assertDoesNotExist()
+        more.performClick()
+        compose.onNodeWithText("Displays").performClick()
+        compose.onNodeWithText("Display 1 · Primary\n320 × 180").assertExists()
+        // Losing the active display keeps the picker open for explicit recovery.
+        compose.runOnIdle {
+            targets.configure(DisplayCatalog(2, 0, 0, 0, 0, listOf(reconnected)), output)
+        }
+        compose.onNodeWithText("Display 3\n180 × 320").performClick()
+        runTest {
+            val wire = WireFixture()
+            output.writeNext(wire)
+            assertArrayEquals(byteArrayOf(4, 0, 0, 0, 3), wire.sent)
+        }
+    }
+
+    @Test
+    fun pickerKeepsTheLastRequestCheckedAcrossAnIntermediateReply() {
+        val session = DesktopSession()
+        val sender = DesktopInput(DisplaySpec(320, 180, Avc), false)
+        val displays = listOf(RemoteDisplay(1, 320, 180, true), RemoteDisplay(2, 180, 320, false))
+        val initial = DisplayCatalog(1, 0, 1, 320, 180, displays)
+        session.targets.configure(initial, sender)
+        compose.setContent { OkouTheme(false) { ViewerMenu(null, session) {} } }
+        fun openPicker() {
+            compose.onNodeWithContentDescription("More actions").performClick()
+            compose.onNodeWithText("Displays").performClick()
+        }
+        val first = compose.onNodeWithText("Display 1 · Primary\n320 × 180")
+        val second = compose.onNodeWithText("Display 2\n180 × 320")
+        openPicker()
+        second.performClick()
+        openPicker()
+        second.assertIsSelected()
+        first.performClick()
+        compose.runOnIdle {
+            session.targets.configure(DisplayCatalog(2, 1, 2, 180, 320, displays), sender)
+        }
+        openPicker()
+        first.assertIsSelected()
+    }
 
     @Test
     fun aLargerViewportClampsThePanWithoutResettingZoom() {

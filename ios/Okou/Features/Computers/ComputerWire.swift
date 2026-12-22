@@ -34,6 +34,60 @@ struct DesktopFormat: Sendable {
   let pixelScroll: Bool
 }
 
+struct ComputerDisplays: Sendable, Equatable {
+  struct Monitor: Identifiable, Sendable, Equatable {
+    let id: Int
+    let width: Int
+    let height: Int
+    let primary: Bool
+  }
+
+  let epoch: Int
+  let selection: Int
+  let active: Int
+  let width: Int
+  let height: Int
+  let displays: [Monitor]
+
+  var current: Monitor? { displays.first { $0.id == active } }
+  var showChoices: Bool { displays.count > 1 || (active == 0 && !displays.isEmpty) }
+
+  static func validLength(_ size: Int) -> Bool {
+    (16...(16 + 64 * 9)).contains(size) && (size - 16) % 9 == 0
+  }
+
+  init(_ data: Data) throws {
+    guard Self.validLength(data.count) else { throw ComputerConnectionFailure.invalidVideo }
+    var rest = data
+    func read(_ count: Int) -> Int {
+      defer { rest.removeFirst(count) }
+      return rest.prefix(count).reduce(0) { $0 << 8 | Int($1) }
+    }
+    epoch = read(4)
+    selection = read(4)
+    active = read(4)
+    width = read(2)
+    height = read(2)
+    var ids = Set<Int>()
+    var entries: [Monitor] = []
+    while !rest.isEmpty {
+      let id = read(4)
+      let w = read(2)
+      let h = read(2)
+      let primary = read(1)
+      guard id > 0, ids.insert(id).inserted, w > 0, h > 0, primary <= 1
+      else { throw ComputerConnectionFailure.invalidVideo }
+      entries.append(Monitor(id: id, width: w, height: h, primary: primary == 1))
+    }
+    let valid =
+      active == 0
+      ? width == 0 && height == 0
+      : ids.contains(active) && (1...1920).contains(width) && (1...1080).contains(height)
+    guard epoch > 0, valid else { throw ComputerConnectionFailure.invalidVideo }
+    displays = entries
+  }
+}
+
 /// A single ordered QUIC stream. The transport must return exactly the requested byte count.
 struct ComputerChannel: Sendable {
   let read: @Sendable (Int) async throws -> Data
@@ -73,7 +127,7 @@ struct ComputerChannel: Sendable {
 
   enum Operation: String { case desktop, terminal }
 
-  func open(_ grant: Data, operation: Operation) async throws {
+  func open(_ grant: Data, operation: Operation, displaySwitch: Bool = false) async throws {
     struct Grant: Decodable {
       let id: UUID
       let ticket: String
@@ -92,7 +146,7 @@ struct ComputerChannel: Sendable {
       throw ComputerConnectionFailure.unsupported
     }
     // H.264 and HEVC, embedded cursor, 1080p capture ceiling.
-    try await write(Data([1 | 2 | 8]))
+    try await write(Data([displaySwitch ? 0x2b : 0x0b]))
   }
 
   private struct Response: Decodable {
@@ -143,13 +197,15 @@ struct ComputerChannel: Sendable {
     return DesktopFormat(width: width, height: height, codec: codec, pixelScroll: pixelScroll)
   }
 
-  /// Consume probes and cursor messages until one picture has been decoded.
+  /// A configuration is an ordered boundary between pictures.
   /// The host waits for the first acknowledgement before sending picture two.
+  @discardableResult
   func receivePicture(
     first: Bool,
+    displaySwitch: Bool = false,
     display: @Sendable (Data, Bool) async throws -> Void,
     acknowledge: @Sendable () async throws -> Void
-  ) async throws {
+  ) async throws -> ComputerDisplays? {
     while true {
       try Task.checkCancellation()
       let header = try await read(5)
@@ -160,6 +216,8 @@ struct ComputerChannel: Sendable {
         try await acknowledge()
       case 3 where (1...65_536).contains(length):
         _ = try await read(length)
+      case 4 where displaySwitch && ComputerDisplays.validLength(length):
+        return try await ComputerDisplays(read(length))
       case 1, 2:
         let key = header[0] == 1
         guard !first || key, (1...16 * 1024 * 1024).contains(length) else {
@@ -170,7 +228,7 @@ struct ComputerChannel: Sendable {
         try await display(data, key)
         try Task.checkCancellation()
         try await acknowledge()
-        return
+        return nil
       default:
         throw ComputerConnectionFailure.invalidVideo
       }

@@ -349,8 +349,19 @@ fn prepare(
     }
     let (home, home_cleanup_attempted) = prepare_home_capacity(current_name)?;
     let after = rootfs_capacity().map_err(ReusePreparationError::Inspection)?;
+    #[cfg(target_os = "linux")]
+    let session_source = if retention == RuntimeRetention::TerminalCache {
+        current_name
+            .to_str()
+            .and_then(crate::session_recovery::current_source)
+    } else {
+        None
+    };
+    #[cfg(not(target_os = "linux"))]
+    let session_source = None;
     Ok(
         guest_contracts::home_cache_history::TerminalHomeCachePreparationReport {
+            session_source,
             cleanup: ReusePreparationReport {
                 before,
                 after,

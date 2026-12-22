@@ -1,6 +1,6 @@
 [package]
 name = "ably-subscriber"
-version = "2.3.2"
+version = "2.4.0"
 edition.workspace = true
 
 [dependencies]
@@ -17,6 +17,10 @@ tokio-tungstenite = { workspace = true, features = ["connect", "rustls-tls-nativ
 tokio-util = { workspace = true, features = ["rt"] }
 tracing = { workspace = true, features = ["attributes", "std"] }
 url = { workspace = true, features = ["std"] }
+
+[target.'cfg(target_os = "android")'.dependencies]
+rustls = { workspace = true, features = ["aws_lc_rs"] }
+rustls-platform-verifier = { workspace = true }
 
 [dev-dependencies]
 cli-test-support = { workspace = true, features = ["test-support"] }
