@@ -140,7 +140,7 @@ const gunzipAsync = promisify(gunzip);
  * leaves ample room for bursts while keeping each invocation bounded.
  */
 const DEFAULT_THREAD_BATCH_SIZE = 1000;
-const SNAPSHOT_THREAD_CONCURRENCY = 8;
+const SNAPSHOT_THREAD_CONCURRENCY = 1;
 const SNAPSHOT_THREAD_TIMEOUT_MS = 30 * 1000;
 /**
  * Stop starting new thread work after two minutes. A final per-thread timeout
