@@ -5,9 +5,10 @@ import SwiftUI
 struct ComputerDetails: View {
   let resources: RemoteDeviceResources
   let id: UUID
-  @LoadableValue private var directory: Loadable<ChatComputerDirectory>
+  @LoadableValue private var directory: Loadable<ComputerDirectoryRead>
+  @LoadableStatus<ComputerDirectoryRead> private var refresh: LoadableState
   @ResolvedValue private var write: RemoteDeviceResources.WriteState?
-  @State private var session: ComputerSelection?
+  @State private var request: ComputerRequest?
   @State private var renaming = false
   @State private var name = ""
   @State private var deleting = false
@@ -18,17 +19,21 @@ struct ComputerDetails: View {
     self.resources = resources
     self.id = id
     _directory = LoadableValue(task: resources.computers, keepLast: true)
+    _refresh = LoadableStatus(task: resources.computers)
     _write = ResolvedValue(resources.writeState)
   }
 
   var body: some View {
     Group {
       switch directory {
-      case .loading: ProgressView()
+      case .loading: OkouLoadingRow("\(computerText("Loading computers…"))")
       case .hasError: ComputerLoadError(resources: resources)
       case .hasData(let snapshot):
-        if let computer = snapshot.computers.first(where: { $0.id == id }) {
-          content(computer)
+        if let entry = snapshot.entry(id) {
+          ComputerPresence(entry: entry, refreshing: refresh == .loading, request: request) {
+            computer, checking in
+            content(computer, checking: checking, entry: entry)
+          }
         } else {
           Text("This device is unavailable.")
         }
@@ -36,12 +41,11 @@ struct ComputerDetails: View {
     }
     .navigationTitle(computerText("Computer details"))
     .navigationBarTitleDisplayMode(.inline)
-    .fullScreenCover(item: $session, onDismiss: resources.refresh) { selection in
-      ComputerSessionView(resources: resources, selection: selection)
-    }
+    .modifier(
+      ComputerPresentation(resources: resources, request: $request, onDismiss: resources.refresh))
   }
 
-  private func content(_ computer: ChatComputer) -> some View {
+  private func content(_ computer: ChatComputer, checking: Bool, entry: ComputerRead) -> some View {
     Form {
       Section {
         VStack(spacing: OkouSpace.md) {
@@ -49,16 +53,20 @@ struct ComputerDetails: View {
           Text(verbatim: computer.device.displayName)
             .font(.okou(.title3).weight(.semibold))
             .multilineTextAlignment(.center)
-          ComputerStatus(computer: computer)
-          ComputerActions(computer: computer, viewer: resources.viewer, selection: $session)
+          ComputerStatus(computer: computer, checking: checking)
+          ComputerActions(
+            computer: computer, checking: checking, request: $request,
+            retry: { resources.retry(entry) })
         }
         .frame(maxWidth: .infinity)
         .padding(.vertical, OkouSpace.sm)
       }
-      if let hint = help(computer) {
+      if !checking, let hint = help(computer) {
         Section {
           Text(hint).font(.okou(.subheadline))
-          Button(computerText("Check connection")) { resources.refresh() }
+          if computer.reachable || !computer.supports(.desktop) && !computer.supports(.terminal) {
+            Button(computerText("Check connection")) { resources.refresh() }
+          }
         }
       }
       if !computer.device.control.isEmpty || computer.device.hasNetworkAccess(at: .now) {
@@ -73,7 +81,7 @@ struct ComputerDetails: View {
           LabeledContent(computerText("Client"), value: "\(client) \(software.version)")
         }
         LabeledContent(computerText("Sharing"), value: sharing(computer))
-        if let date = computer.lastSeen, !computer.reachable {
+        if !checking, let date = computer.lastSeen, !computer.reachable {
           LabeledContent(computerText("Last seen"), value: date.formatted())
         }
       } header: {
@@ -82,7 +90,10 @@ struct ComputerDetails: View {
       if let error = write?.error { Text(error).foregroundStyle(OkouColor.destructive) }
     }
     .okouGroupedBackground()
-    .refreshable { await resources.reload() }
+    .refreshable {
+      request = nil
+      await resources.reload()
+    }
     .sheet(isPresented: $choosingAccess) {
       ComputerAccessSheet(resources: resources, computer: computer)
         .presentationDetents([.medium, .large]).presentationDragIndicator(.visible)
@@ -92,10 +103,14 @@ struct ComputerDetails: View {
         ToolbarItem(placement: .topBarTrailing) {
           Menu {
             Button("Rename device") {
+              request = nil
               name = computer.device.displayName
               renaming = true
             }
-            Button("Delete device", role: .destructive) { deleting = true }
+            Button("Delete device", role: .destructive) {
+              request = nil
+              deleting = true
+            }
           } label: {
             OkouToolbarIcon("ellipsis")
           }
@@ -128,6 +143,7 @@ struct ComputerDetails: View {
   private func accessSection(_ computer: ChatComputer) -> some View {
     Section {
       Button {
+        request = nil
         choosingAccess = true
       } label: {
         HStack {
@@ -148,6 +164,7 @@ struct ComputerDetails: View {
       TimelineView(.periodic(from: .now, by: 1)) { time in
         if computer.device.hasNetworkAccess(at: time.date) {
           Button(computerText("Stop network access")) {
+            request = nil
             Task { await resources.apply(.stopNetwork(computer.id)) }
           }
           .disabled(write?.saving == true)
@@ -177,10 +194,11 @@ struct ComputerDetails: View {
   private func help(_ computer: ChatComputer) -> String? {
     if computer.isAndroid { return nil }
     if computer.needsUpdate { return computerText("Update Okou on this computer to connect.") }
-    if !computer.reachable {
+    if computer.host?.status == "offline" {
       return computerText(
         "Keep the computer awake, connected to the internet and running Okou. Then check again.")
     }
+    guard computer.reachable else { return nil }
     if computer.isMac, let permissions = computer.host?.permissions,
       !permissions.screenRecording || !permissions.accessibility
     {

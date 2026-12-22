@@ -2,6 +2,7 @@
   import CCStateSwiftUI
   import ChatData
   import SwiftUI
+  import Synchronization
 
   /// Exercise the production viewer, video decoder and system PiP on a
   /// device without signing in, enrolling a computer or sending real input.
@@ -128,11 +129,13 @@
     }
   }
 
-  // URLProtocol requires restating inherited Sendability. No shared mutable state.
+  // URLProtocol requires restating inherited Sendability. Cancellation can race delivery.
   private final class PicturePreviewTransport: URLProtocol, @unchecked Sendable {
     override static func canInit(with request: URLRequest) -> Bool { true }
     override static func canonicalRequest(for request: URLRequest) -> URLRequest { request }
-    override func stopLoading() {}
+    private let cancelled = Mutex(false)
+
+    override func stopLoading() { cancelled.withLock { $0 = true } }
 
     override func startLoading() {
       guard let url = request.url, url.host()?.hasSuffix(".computer-preview.invalid") == true,
@@ -146,6 +149,10 @@
       let body: String
       let path = url.path
       let method = request.httpMethod
+      if method == "GET", ProcessInfo.processInfo.arguments.contains("--computer-list") {
+        loadList(url, response: response)
+        return
+      }
       if method == "GET", path == "/api/org" {
         body = #"{"computerLimit":1}"#
       } else if method == "GET", path == "/api/remote-devices/directory" {
@@ -161,6 +168,56 @@
         client?.urlProtocol(self, didFailWithError: URLError(.unsupportedURL))
         return
       }
+      deliver(body, response: response)
+    }
+
+    // Opt into a slow first host, an offline one, a terminal-only server,
+    // and an unavailable status without changing the single-host PiP preview.
+    private func loadList(_ url: URL, response: HTTPURLResponse) {
+      switch url.path {
+      case "/api/org":
+        deliver(#"{"computerLimit":20}"#, response: response)
+      case "/api/remote-devices/directory":
+        let devices = (1...19).map(previewDevice).joined(separator: ",")
+        deliver(#"{"devices":[\#(devices)]}"#, response: response)
+      default:
+        guard url.path.hasPrefix("/api/computer-use/hosts/"),
+          let index = Int(url.lastPathComponent.suffix(2)), (1...19).contains(index)
+        else {
+          client?.urlProtocol(self, didFailWithError: URLError(.unsupportedURL))
+          return
+        }
+        let delay = index == 1 ? 20.0 : (index <= 5 ? 0.1 : 1.5)
+        DispatchQueue.global().asyncAfter(deadline: .now() + delay) { [weak self] in
+          guard let self, !self.cancelled.withLock({ $0 }) else { return }
+          if index == 5 {
+            self.client?.urlProtocol(self, didFailWithError: URLError(.badServerResponse))
+            return
+          }
+          let body = """
+            {"status":"\(index == 3 ? "offline" : "online")","appVersion":"preview",
+            "osVersion":"\(index == 4 ? "Linux" : "macOS")",
+            "permissions":{"screenRecording":true,"accessibility":true}}
+            """
+          self.deliver(body, response: response)
+        }
+      }
+    }
+
+    private func previewDevice(_ index: Int) -> String {
+      let names = ["Slow Mac", "Office Mac", "Offline Mac", "Lab server", "Travel Mac"]
+      let name = index <= names.count ? names[index - 1] : "Studio \(index)"
+      let suffix = String(format: "%012d", index)
+      return """
+        {"id":"19300000-0000-4000-8000-\(suffix)","displayName":"\(name)",
+        "software":{"product":"\(index == 4 ? "node" : "desktop")","version":"preview"},
+        "supportsTunnelV3":true,"serviceSessions":true,
+        "connections":[{"id":"19400000-0000-4000-8000-\(suffix)","kind":"desktop",
+        "displayName":"\(name)","supportsRemoteDesktop":\(index != 4),"supportsTerminal":true}]}
+        """
+    }
+
+    private func deliver(_ body: String, response: HTTPURLResponse) {
       client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
       client?.urlProtocol(self, didLoad: Data(body.utf8))
       client?.urlProtocolDidFinishLoading(self)

@@ -1,3 +1,4 @@
+import CCStateSwiftUI
 import ChatData
 import SwiftUI
 
@@ -12,6 +13,7 @@ struct ComputerSetupIllustration: View {
 struct ComputerSetup: View {
   let resources: RemoteDeviceResources
   let initial: ChatComputerDirectory
+  @LoadableValue private var limit: Loadable<Int>
   @State private var linux = false
   @State private var checking = false
   @State private var message: String?
@@ -21,13 +23,16 @@ struct ComputerSetup: View {
   init(resources: RemoteDeviceResources, initial: ChatComputerDirectory) {
     self.resources = resources
     self.initial = initial
+    _limit = LoadableValue(task: resources.computerLimit, keepLast: true)
     _original = State(initialValue: Set(initial.mine.compactMap { $0.connection?.id }))
   }
 
   var body: some View {
     ScrollView {
       VStack(spacing: OkouSpace.lg) {
-        if initial.full {
+        if case .loading = limit {
+          OkouLoadingRow("\(computerText("Loading computers…"))")
+        } else if initial.full(limit: limit.data) {
           Text(computerText("This workspace has reached its computer limit."))
           Text(computerText("Remove a computer before connecting another."))
             .okouSectionNote()
