@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { createHash, createPublicKey, randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
+import { runInNewContext } from "node:vm";
 import { controller, webOrigin } from "../ChromeExtension/driver.js";
 
 function event() {
@@ -144,7 +145,28 @@ test("a shared edit stays on its resolved node and is consumed even if the user 
   const points = [];
   const writes = [];
   let inUse = false;
+  class Input extends EventTarget {
+    isConnected = true;
+    ownerDocument = { elementFromPoint: () => this };
+    matches(selector) {
+      if (selector.startsWith(":focus")) return inUse;
+      return selector.startsWith("input,");
+    }
+    getBoundingClientRect() {
+      return { x: 20, y: 30, width: 80, height: 20 };
+    }
+    set value(text) {
+      writes.push(text);
+    }
+    click() {
+      this.dispatchEvent(new Event("click"));
+    }
+  }
+  const field = new Input();
+  let clicks = 0;
+  field.addEventListener("click", () => clicks++);
   globalThis.chrome = {
+    tabs: { get: async () => ({ active: true }) },
     debugger: {
       async sendCommand(_target, method, params) {
         if (method === "Accessibility.getFullAXTree")
@@ -153,10 +175,17 @@ test("a shared edit stays on its resolved node and is consumed even if the user 
           return { object: { objectId: "field" } };
         assert.equal(method, "Runtime.callFunctionOn");
         assert.equal(params.objectId, "field");
-        if (inUse) return { result: { value: false } };
-        if (!params.arguments.length) return { result: { value: true } };
-        writes.push(params.arguments.map(({ value }) => value));
-        return { result: { value: { x: 20, y: 30, width: 80, height: 20 } } };
+        // Exercise the extension's actual serialized functions against a DOM
+        // fixture. Only the local driver supplies declarations to the debugger.
+        const fn = runInNewContext("(" + params.functionDeclaration + ")", {
+          HTMLInputElement: Input,
+          InputEvent: Event,
+        });
+        const value = fn.apply(
+          field,
+          params.arguments.map((a) => a.value),
+        );
+        return { result: { value: structuredClone(value) } };
       },
     },
   };
@@ -180,7 +209,23 @@ test("a shared edit stays on its resolved node and is consumed even if the user 
         functionDeclaration,
       });
   }
+  await execute("Runtime.callFunctionOn", {
+    objectId: object.objectId,
+    functionDeclaration: "function(x, y) { let topDoc = this.ownerDocument; }",
+    arguments: [{ value: 60 }, { value: 40 }],
+  });
+  for (const type of ["mousePressed", "mouseReleased"])
+    await execute("Input.dispatchMouseEvent", {
+      x: 60,
+      y: 40,
+      type,
+      button: "left",
+      clickCount: 1,
+    });
+  assert.equal(clicks, 1);
+  assert.deepEqual(points.at(-1), { kind: "click", x: 60, y: 40 });
   await select();
+  assert.deepEqual(writes, []);
   inUse = true;
   await assert.rejects(execute("Input.insertText", { text: "overwrite" }));
   assert.deepEqual(points.at(-1), { kind: "skip" });
@@ -188,7 +233,7 @@ test("a shared edit stays on its resolved node and is consumed even if the user 
   await assert.rejects(execute("Input.insertText", { text: "unbound" }));
   await select();
   assert.deepEqual(await execute("Input.insertText", { text: "new" }), {});
-  assert.deepEqual(writes, [["new", true]]);
+  assert.deepEqual(writes, ["new"]);
   assert.deepEqual(points.at(-1), {
     kind: "type",
     x: 60,

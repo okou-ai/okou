@@ -103,15 +103,25 @@ export function installActivity(key) {
   for (let i = 0; i < 5; i++) add(meter, "i");
   document.documentElement.append(host);
 
-  const labels = {
-    active: "Okou is using this page",
-    read: "Okou is reading",
-    move: "Okou is pointing",
-    click: "Okou is clicking",
-    type: "Okou is typing",
-    scroll: "Okou is scrolling",
-    skip: "Okou left your edit unchanged",
-  };
+  const labels = chrome.i18n.getUILanguage().startsWith("zh")
+    ? {
+        active: "Okou 正在使用此页面",
+        read: "Okou 正在阅读",
+        move: "Okou 正在移动指针",
+        click: "Okou 正在点击",
+        type: "Okou 正在填写",
+        scroll: "Okou 正在滚动页面",
+        skip: "Okou 已保留你的修改",
+      }
+    : {
+        active: "Okou is using this page",
+        read: "Okou is reading",
+        move: "Okou is pointing",
+        click: "Okou is clicking",
+        type: "Okou is typing",
+        scroll: "Okou is scrolling",
+        skip: "Okou left your edit unchanged",
+      };
   let idle;
   let lastClick = -Infinity;
   function reset() {
@@ -121,6 +131,8 @@ export function installActivity(key) {
     status.style.visibility = "";
   }
   function show({ kind, x, y, rect }) {
+    // A follow-up snapshot should not erase a click before it is visible.
+    if (kind === "read" && cursor.style.opacity === "1") return;
     reset();
     message.textContent = labels[kind];
     idle = setTimeout(reset, 2200);
@@ -335,8 +347,12 @@ export function installActivity(key) {
     }
   }
   const edited = new WeakSet();
-  function remember(event) {
-    if (event.isTrusted) edited.add(event.target);
+  function remember({ isTrusted, target, type }) {
+    if (!isTrusted || !(target instanceof Element)) return;
+    // A scripted checkbox click also generates trusted input/change events.
+    // Only the originating click distinguishes a person's toggle from ours.
+    const toggle = target.matches("input[type=checkbox],input[type=radio]");
+    if (toggle ? type === "click" : type !== "click") edited.add(target);
   }
   let captures = 0;
   function capture(hide) {
@@ -346,7 +362,13 @@ export function installActivity(key) {
   globalThis.okouActivity = { key, stop, show, edited, capture, host };
   channel.onMessage.addListener(show);
   channel.onDisconnect.addListener(stop);
-  for (const type of ["beforeinput", "input", "change", "compositionstart"])
+  for (const type of [
+    "beforeinput",
+    "input",
+    "change",
+    "compositionstart",
+    "click",
+  ])
     window.addEventListener(type, remember, { capture: true, signal });
   window.addEventListener("pagehide", stop, { signal });
   window.addEventListener("resize", restart, { signal });

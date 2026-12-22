@@ -58,11 +58,14 @@ function hitTest(x, y) {
   const disabled =
     !this.isConnected || this.matches(":disabled,[aria-disabled=true]");
   const active = this.ownerDocument.activeElement;
-  const editing =
+  // Focusing the agent's own target would turn the next fill into an
+  // apparent conflict, and can also move a user's insertion point.
+  const preserveFocus =
+    this.matches("input,textarea,select") ||
     active?.matches("input,textarea,select,iframe") ||
     active?.isContentEditable;
   return {
-    editing,
+    preserveFocus,
     blocker: blocked ? "another element" : null,
     reason: disabled ? "disabled" : null,
   };
@@ -380,7 +383,7 @@ export function controller(tabId, current, show) {
           .value;
         if (hit.blocker || hit.reason) break;
         show?.({ kind: "click", x: p.x, y: p.y });
-        if (!tab.active || hit.editing) {
+        if (!tab.active || hit.preserveFocus) {
           const outcome = await call(
             target.objectId,
             clickWithoutFocus,
