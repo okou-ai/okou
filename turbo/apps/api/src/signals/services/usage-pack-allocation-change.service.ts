@@ -2133,10 +2133,7 @@ async function applyDeferredUsagePackChange(
     throw new Error("Usage pack upgrades cannot be deferred");
   }
   const remainingQuantities = projectedPackageQuantities(context, change);
-  if (
-    remainingQuantities.size > 0 ||
-    !requiresPaidUsagePack(context.subscription.tier)
-  ) {
+  if (remainingQuantities.size > 0) {
     const scheduled = await scheduleUsagePackAllocationChange(
       context,
       change,
@@ -2293,6 +2290,36 @@ const applyImmediateUsagePackMemberRemoval$ = command(
   },
 );
 
+// A pending Team-to-Pro downgrade keeps Team active until the period ends.
+// Match the attached schedule before applying Pro's last-package rule.
+const renewalRequiresPaidUsagePack$ = command(
+  async (
+    { get },
+    subscription: UsagePackSubscriptionRow,
+    stripeSubscription: UsagePackChangeSubscriptionInput,
+  ): Promise<boolean> => {
+    if (requiresPaidUsagePack(subscription.tier)) {
+      return true;
+    }
+    const scheduleId = stripeObjectId(stripeSubscription.schedule);
+    if (!scheduleId) {
+      return false;
+    }
+    const db = get(db$);
+    const [pending] = await db
+      .select({ targetTier: orgMetadata.pendingSubscriptionTargetTier })
+      .from(orgMetadata)
+      .where(
+        and(
+          eq(orgMetadata.orgId, subscription.orgId),
+          eq(orgMetadata.pendingSubscriptionScheduleId, scheduleId),
+        ),
+      )
+      .limit(1);
+    return pending?.targetTier === "pro";
+  },
+);
+
 export const removeUsagePackMemberAllocation$ = command(
   async function removeUsagePackMemberAllocation(
     { set },
@@ -2337,14 +2364,19 @@ export const removeUsagePackMemberAllocation$ = command(
     const stripeSubscription =
       await getStripeClient().subscriptions.retrieve(stripeSubscriptionId);
     signal.throwIfAborted();
-    const remainingQuantities = projectedQuantitiesAfterChanges(
+    const renewalQuantities = projectedPackageQuantities(
       prepared.context,
-      [prepared.change],
+      prepared.change,
     );
-    if (
-      remainingQuantities.size === 0 &&
-      requiresPaidUsagePack(prepared.context.subscription.tier)
-    ) {
+    const cancelAtPeriodEnd =
+      renewalQuantities.size === 0 &&
+      (await set(
+        renewalRequiresPaidUsagePack$,
+        prepared.context.subscription,
+        stripeSubscription,
+      ));
+    signal.throwIfAborted();
+    if (cancelAtPeriodEnd) {
       validateCurrentStripeProjection(prepared.context, stripeSubscription);
       const deferred = await set(
         scheduleDeferredUsagePackChange$,
@@ -5036,7 +5068,11 @@ const prepareCandidateDeferredSchedule$ = command(
     const targetQuantities = projectedPackageQuantities(context, change);
     if (
       targetQuantities.size === 0 &&
-      requiresPaidUsagePack(context.subscription.tier)
+      (await set(
+        renewalRequiresPaidUsagePack$,
+        context.subscription,
+        subscription,
+      ))
     ) {
       if (change.kind !== "removal") {
         throw new Error("A usage pack downgrade must retain a package");

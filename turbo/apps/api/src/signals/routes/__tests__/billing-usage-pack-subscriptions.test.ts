@@ -3710,7 +3710,10 @@ describe("existing subscription changes", () => {
 });
 
 describe("member removal", () => {
-  async function removeLastPackHolder(tier: "pro" | "team") {
+  async function removeLastPackHolder(
+    tier: "pro" | "team",
+    downgradeToPro = false,
+  ) {
     const plan = await proPlanWithMemberPack("2035-04-05T00:00:00.000Z", tier);
     mockNow(Date.parse("2035-04-20T00:00:00.000Z"));
     const email = "removed-member@example.test";
@@ -3718,6 +3721,61 @@ describe("member removal", () => {
       userId: plan.memberId,
       orgId: plan.owner.orgId,
     });
+    if (downgradeToPro) {
+      stripePrices(0, 2000, planPrice("pro"));
+      const preview = await accept(
+        plan.management().previewSubscriptionChange({
+          headers,
+          body: {
+            targetTier: "pro",
+            memberUsagePacks: [
+              { memberId: plan.owner.userId, usagePackUsd: 0 },
+              { memberId: plan.memberId, usagePackUsd: 20 },
+            ],
+          },
+        }),
+        [200],
+      );
+      const schedule = { id: `sub_sched_${randomUUID()}` };
+      context.mocks.stripe.subscriptionSchedules.create.mockResolvedValue(
+        schedule,
+      );
+      context.mocks.stripe.subscriptionSchedules.update.mockResolvedValue(
+        schedule,
+      );
+      const confirmed = await accept(
+        plan.management().confirmSubscriptionChange({
+          headers,
+          body: { changeId: preview.body.changeId },
+        }),
+        [200],
+      );
+      expect(confirmed.body.status).toBe("scheduled");
+      const { phases } = schedulePhasesSchema.parse(
+        context.mocks.stripe.subscriptionSchedules.update.mock.calls[0]?.[1],
+      );
+      context.mocks.stripe.subscriptions.retrieve.mockResolvedValue({
+        ...plan.subscription,
+        schedule: schedule.id,
+      });
+      context.mocks.stripe.subscriptionSchedules.retrieve.mockResolvedValue({
+        ...schedule,
+        end_behavior: "release",
+        current_phase: {
+          start_date: plan.period.start,
+          end_date: plan.period.end,
+        },
+        phases: phases.map((phase) => {
+          return {
+            ...phase,
+            end_date: phase.end_date ?? phase.start_date + 30 * 86_400,
+          };
+        }),
+      });
+      await expect(readStatus(plan.owner)).resolves.toMatchObject({
+        scheduledChange: { targetTier: "pro" },
+      });
+    }
     context.mocks.clerk.users.getUserList.mockResolvedValue({
       data: [{ id: plan.memberId }],
       totalCount: 1,
@@ -3818,6 +3876,19 @@ describe("member removal", () => {
     ).not.toHaveBeenCalled();
     await expect(readStatus(plan.owner)).resolves.toMatchObject({
       cancelAtPeriodEnd: true,
+    });
+  });
+
+  it("ends the scheduled downgrade to Pro when the last package holder leaves Team", async () => {
+    const plan = await removeLastPackHolder("team", true);
+    await expect(readStatus(plan.owner)).resolves.toMatchObject({
+      cancelAtPeriodEnd: true,
+    });
+    expect(
+      context.mocks.stripe.subscriptionSchedules.update.mock.calls.at(-1)?.[1],
+    ).toMatchObject({
+      end_behavior: "cancel",
+      phases: [{ end_date: plan.period.end }],
     });
   });
 
