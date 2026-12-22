@@ -92,6 +92,18 @@ class MarkdownFootnotesTest {
     }
 
     @Test
+    fun searchExcerptShowsTheReferenceButHighlightsOnlyVisibleSourceText() {
+        val source = "营收[^预估]预估值\n\n[^预估]: 仅供参考"
+        val ranges = Regex("预估").findAll(source).map { it.range }.toList()
+
+        val excerpt = workspaceSearchMarkdownExcerpt(source, ranges)
+
+        assertEquals("营收[1]预估值", excerpt.text)
+        assertEquals(listOf(5..6), excerpt.ranges)
+        assertEquals(ranges[1], excerpt.sourceRange)
+    }
+
+    @Test
     fun sourceLookupsFollowReorderedDefinitionsAndTablePaths() {
         val source =
             """

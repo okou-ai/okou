@@ -1072,7 +1072,7 @@ private fun renderMarkdownNode(
                     is MarkdownFootnoteReference -> {
                         val start = length
                         pushStyle(SafeHtmlKind.Superscript.spanStyle())
-                        append("[${node.number}]")
+                        append(node.marker)
                         pop()
                         if (interactiveLinks) {
                             addStringAnnotation(

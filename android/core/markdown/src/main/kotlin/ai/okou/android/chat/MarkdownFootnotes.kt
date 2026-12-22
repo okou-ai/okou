@@ -20,7 +20,10 @@ internal const val MarkdownFootnoteAnnotation = "markdown-footnote"
 internal fun footnoteKey(label: String, occurrence: Int) = "$label/$occurrence"
 
 internal class MarkdownFootnoteReference(val label: String, val number: Int, val occurrence: Int) :
-    CustomNode()
+    CustomNode() {
+    val marker: String
+        get() = "[$number]"
+}
 
 internal fun Node.footnoteReferences(): Sequence<MarkdownFootnoteReference> =
     if (this is MarkdownFootnoteReference) sequenceOf(this)

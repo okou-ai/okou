@@ -40,16 +40,15 @@ internal fun MarkdownFootnoteHost(
     interactive: Boolean,
     content: @Composable () -> Unit,
 ) {
-    if (!interactive || items.isNullOrEmpty() || items.first().footnote == null) {
-        content()
-        return
-    }
     val navigation =
-        remember(scope, LocalDestinationInteractive.current) { MarkdownFootnoteNavigation() }
+        if (interactive && items?.firstOrNull()?.footnote != null) {
+            remember(scope, LocalDestinationInteractive.current) { MarkdownFootnoteNavigation() }
+        } else null
+    // Keep the body at one call site when a streaming reply gains its first definition.
     CompositionLocalProvider(LocalMarkdownFootnotes provides navigation, content = content)
 
-    val label = navigation.selected ?: return
-    val index = items.indexOfFirst { it.footnote?.label == label }
+    val label = navigation?.selected ?: return
+    val index = items?.indexOfFirst { it.footnote?.label == label } ?: return
     val note = items.getOrNull(index) ?: return
     val inputMode = LocalInputModeManager.current
     val titleFocus = remember { FocusRequester() }

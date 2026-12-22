@@ -45,6 +45,23 @@ class MarkdownFootnoteReaderTest {
     }
 
     @Test
+    fun firstStreamingDefinitionPreservesTheVisibleTableColumn() {
+        val stream =
+            render(
+                "| A | B | C | D | E | F | Last |\n" +
+                    "| --- | --- | --- | --- | --- | --- | --- |\n\nSee[^n]",
+            )
+        val last = compose.onNodeWithText("Last")
+        last.assertIsNotDisplayed()
+        last.performScrollTo().assertIsDisplayed()
+
+        compose.runOnIdle { stream.value += "\n\n[^n]: Detail" }
+
+        compose.onNodeWithText("See[1]").assertExists()
+        last.assertIsDisplayed()
+    }
+
+    @Test
     fun eachReturnActionRevealsItsOwnOccurrence() {
         val gap = "Filler\n\n".repeat(12)
         render("First[^a]\n\n${gap}Second[^a]\n\n${gap}End\n\n[^a]: Detail")

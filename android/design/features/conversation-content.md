@@ -65,12 +65,16 @@ subsequent mentions. Keep unmatched markers, escaped syntax and code literal.
   link treatment. Open just that note in the [shared adaptive panel](../shared/components.md#menus-panels-and-confirmation-dialogs)
   with a `Footnote 1` title and selectable, scrollable `bodyMedium` content.
   Dismiss back to the same reading position. Keep actions in the document.
+  Preserve the position of scrollable content, such as a wide table, when
+  the first definition arrives in a streaming reply.
 - After a divider, show the referenced notes as an ordered list with normal
   Markdown formatting. Provide a `Back to reference` text action for each
   occurrence, numbering the actions for repeated references. Bring the
   originating link into view and restore focus for keyboard or D-pad users.
-- Include references and notes in rendered Copy and Find. Keep Share rows
-  read-only, without return actions. File export retains the original source.
+- Include references and notes in rendered Copy and Find. Workspace Search
+  excerpts show the same reference numbers and highlight matching source
+  text. Keep Share rows read-only, without return actions. File export
+  retains the original source.
 
 ## Tables
 
