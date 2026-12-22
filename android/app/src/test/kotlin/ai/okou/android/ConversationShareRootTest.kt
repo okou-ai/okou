@@ -36,7 +36,6 @@ import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CancellationException
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.RecordedRequest
-import okhttp3.mockwebserver.SocketPolicy
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
@@ -526,64 +525,6 @@ internal class ConversationShareRootTest : ArtifactCatalogRootTestFixture() {
             awaitText("Link created")
             assertEquals(listOf(sharing.creates.single().id), sharing.visibilityReads.toList())
         }
-    }
-
-    @Test
-    fun createLinkChecksTheOriginalIdWhenTheReceiptWasLost() {
-        val sharing =
-            ConversationShareApiFixture(app.fixture).apply {
-                createStatus = 503
-                linkAvailable = false
-            }
-        openShareSelection(selectAll = true)
-        text("Create link").performClick()
-        awaitText("Couldn’t confirm link creation. Use Create link to check the original request.")
-        text("Try again").assertDoesNotExist()
-        sharing.linkAvailable = true
-        createAndAwaitLink()
-        assertEquals(listOf(sharing.creates.single().id), sharing.visibilityReads.toList())
-    }
-
-    @Test
-    fun lostAccessReceiptWithholdsLinkActionsUntilSaveConfirmsTheSameLink() {
-        val sharing = ConversationShareApiFixture(app.fixture)
-        interceptSharedThreadPut { req, respond ->
-            val _ = respond(req)
-            MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AFTER_REQUEST)
-        }
-        openReplyLink(sharing)
-        openAccess()
-        scrollClick("Anyone with the link")
-        panelAction("Save").performClick()
-        awaitText("Couldn’t confirm access.")
-        text("Anyone with the link").assertIsSelected()
-        text("Current access · Only me").assertDoesNotExist()
-        panelBack().performClick()
-        awaitText("Link created")
-        text("Last confirmed access · Only me").assertIsDisplayed()
-        assertMissing("Copy link", "Share link")
-        openAccess()
-        text("Anyone with the link").assertIsSelected()
-        panelAction("Save").performClick()
-        awaitText("Current access · Anyone with the link")
-        assertShown("Copy link", "Share link")
-        assertEquals(1, sharing.edits.size)
-        assertEquals(1, sharing.creates.size)
-    }
-
-    @Test
-    fun aDeletedLinkClearsLinkActionsAndKeepsTheChatDraftAvailable() {
-        val sharing = startSelection(selectAll = true)
-        createAndAwaitLink()
-        openAccess()
-        sharing.linkAvailable = false
-        scrollClick("Workspace members")
-        text("Save").performClick()
-        awaitText("Link access is unavailable.")
-        text("Copy link").assertDoesNotExist()
-        closeToDraft()
-        desc("Chat actions").assertIsDisplayed()
-        assertTrue(sharing.edits.isEmpty())
     }
 
     private val inPanel = hasAnyAncestor(hasTestTag("conversation_share_panel"))

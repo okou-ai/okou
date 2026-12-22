@@ -18,7 +18,6 @@ import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import okhttp3.mockwebserver.MockResponse
-import okio.Buffer
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
@@ -324,42 +323,6 @@ class ChatResourcesRefreshTest {
     }
 
     @Test
-    fun unauthorizedArtifactCatalogBlocksNewReadsAndIgnoresLateResponses() {
-        var authorized = true
-        withArtifactCatalogModel(authorized = { authorized }) { api, model, _ ->
-            val started = Channel<Unit>(1)
-            val released = Channel<Unit>(1)
-            val release = CountDownLatch(1)
-            var catalogRequests = 0
-            api.commandResponse = { request ->
-                if (request.requestUrl?.encodedPath == "/api/artifacts/catalog") {
-                    catalogRequests++
-                    started.trySend(Unit)
-                    check(release.await(8, TimeUnit.SECONDS))
-                    released.trySend(Unit)
-                }
-                null
-            }
-            try {
-                val query = ArtifactQuery(chatThreadId = TEST_CHAT_PERSONAL)
-                model.setActive(true, query)
-                started.receive()
-                authorized = false
-                release.countDown()
-                released.receive()
-                runCurrent()
-                assertNull(model.observeCatalog(query).value.page)
-                model.setActive(false)
-                model.setActive(true, query)
-                runCurrent()
-                assertEquals(1, catalogRequests)
-            } finally {
-                release.countDown()
-            }
-        }
-    }
-
-    @Test
     fun unauthorizedArtifactCatalogStopsPaginatedReadAndBlocksSaveAndMediaRenewal() {
         var authorized = true
         withArtifactCatalogModel(authorized = { authorized }) { api, model, _ ->
@@ -414,6 +377,7 @@ class ChatResourcesRefreshTest {
                 runCurrent()
 
                 assertEquals(2, catalogRequests)
+                assertEquals(2, model.observeCatalog(query).value.page?.items?.size)
                 model.save("a1") { ByteArrayOutputStream() }
                 runCurrent()
                 assertNull(model.saveResult.value)
@@ -421,6 +385,10 @@ class ChatResourcesRefreshTest {
                 runCurrent()
                 assertNull(model.previewStore.renewMediaAccess("a1"))
                 assertEquals(0, artifactDetailRequests)
+                model.setActive(false)
+                model.setActive(true, query)
+                runCurrent()
+                assertEquals(2, catalogRequests)
             } finally {
                 releaseSecond.countDown()
             }
@@ -702,18 +670,12 @@ class ChatResourcesRefreshTest {
             api.commandResponse = { request ->
                 when (request.requestUrl?.encodedPath) {
                     "/api/artifacts/catalog/$siteId" ->
-                        artifactJsonResponse(
-                            """{"id":"$siteId","title":"Launch site","kind":"hosted-site","createdAt":"2026-04-01T12:00:00.000Z","updatedAt":"2026-04-01T12:00:00.000Z","thumbnail":{"url":"$coverUrl"},"sourceChatThreadId":null,"site":{"id":"$siteId","slug":"fixture","publicSlug":"fixture","url":"https://fixture.okou.app/","deploymentVersion":1,"entrypoint":"index.html","spaFallback":false}}""",
-                        )
+                        websiteDetail(siteId, "Launch site", "fixture", thumbnailUrl = coverUrl)
                     "/api/host/sites/fixture/preview" ->
-                        artifactJsonResponse(
-                            """{"url":"https://fixture.okou.app/","expiresAt":null,"previewImageUrl":"$coverUrl"}""",
-                        )
+                        sitePreviewResponse("https://fixture.okou.app/", previewImageUrl = coverUrl)
                     "/artifact-bytes/site-cover" -> {
                         requestedSiteCovers.incrementAndGet()
-                        MockResponse()
-                            .setHeader("Content-Type", "image/png")
-                            .setBody(Buffer().write(png))
+                        pngResponse(png)
                     }
                     else -> null
                 }

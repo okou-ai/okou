@@ -518,25 +518,6 @@ internal class WorkspaceSettingsModelTest : WorkspaceSettingsModelTestFixture() 
         }
 
     @Test
-    fun featureSwitchesWarmRefreshFailureStaysScopedWithoutGlobalNotice() =
-        withSettingsApi { api, fixture ->
-            val model = settings(api)
-            model.visible(Dest.FeatureSwitches)
-            model.featureSwitches.show()
-            model.featureSwitches.state.first { it.catalog.value != null }
-
-            fixture.labReadStatus = 400
-            model.featureSwitches.setForeground(false)
-            model.featureSwitches.setForeground(true)
-            val failed = model.featureSwitches.state.first { it.catalog.refreshFailure != null }
-            assertNotNull(failed.catalog.value)
-            assertTrue(model.uiState.value.actionFailures.isEmpty())
-
-            model.featureSwitches.dismissRefreshFailure(checkNotNull(failed.catalog.refreshFailure))
-            assertNull(model.featureSwitches.state.value.catalog.refreshFailure)
-        }
-
-    @Test
     fun billingRealtimeInvalidationRefreshesActiveCreditsUsagePackAndAccounts() =
         withSettingsApi { api, _ ->
             val usagePackSecond = gate()

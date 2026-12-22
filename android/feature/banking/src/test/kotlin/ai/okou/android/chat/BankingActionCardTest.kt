@@ -165,38 +165,6 @@ class BankingAccountRefreshTest : BankingActionCardFixture() {
     }
 
     @Test
-    fun deadlineClosesRevokeAndRejectsConfirmation() {
-        val clock = GrantClock()
-        val initial = bankingStatusFixture(granted = true)
-        val grant = checkNotNull(initial.grant)
-        withBankingSession({
-            it.status = initial.copy(grant = grant.copy(expiresAt = clock.expiresAt))
-        }) { api, store ->
-            val changes = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
-            render(api, store, changes, clock = clock)
-            openManage()
-            clickText("Revoke")
-            text("Revoke banking access?").assertIsDisplayed()
-            // The server has replaced the grant. Confirm at the deadline.
-            val newer = grant.copy(purpose = "Review tax records")
-            api.status = initial.copy(grant = newer)
-            compose.onAllNodesWithText("Revoke").onLast().assertIsEnabled().performSemanticsAction(
-                SemanticsActions.OnClick,
-            ) {
-                clock.reachDeadline()
-                assertTrue(it())
-            }
-            waitForText("Access expired")
-            text("Revoke banking access?").assertDoesNotExist()
-            text("Continue").assertDoesNotExist()
-            text("Allow access").assertIsNotEnabled()
-            text("Business checking").assertIsOff()
-            assertEquals(newer, api.status.grant)
-            assertTrue(api.requests.none { it.method == "POST" })
-        }
-    }
-
-    @Test
     fun revokeConfirmationSurvivesSheetRecreation() =
         withBankingSession({ it.status = bankingStatusFixture(granted = true) }) { api, store ->
             val showOverlay = mutableStateOf(true)
@@ -708,28 +676,6 @@ class BankingActionCardTest : BankingActionCardFixture() {
         }
 
     @Test
-    fun sentFollowupShowsOnlyManageAndCountsOnlyHealthyGrantedAccounts() =
-        withBankingSession({
-            val base = bankingStatusFixture(granted = true, repair = true)
-            it.status =
-                base.copy(
-                    grant =
-                        base.grant!!.copy(
-                            accountIds = listOf(BANK_ACCOUNT, BANK_REPAIR_ACCOUNT),
-                            expiresAt = "not-an-iso-instant",
-                        ),
-                )
-        }) { api, store ->
-            render(api, store)
-            waitForText("Continue")
-            text("Accounts with access: 1").assertIsDisplayed()
-            clickText("Continue")
-            waitForText("Follow-up sent")
-            text("Manage").assertIsDisplayed()
-            text("Select accounts").assertDoesNotExist()
-        }
-
-    @Test
     fun transcriptRejectionSettlesFailedSendInCardAndOpenSheet() =
         withBankingSession({
             it.status = bankingStatusFixture(granted = true)
@@ -759,30 +705,6 @@ class BankingActionCardTest : BankingActionCardFixture() {
         }
 
     @Test
-    fun failedFollowupRemainsRetryableInSheetAndFailedRevokeStaysOnSummary() =
-        withBankingSession({ it.status = bankingStatusFixture(granted = true) }) { api, store ->
-            api.continuation.failWithUnavailable()
-            render(api, store)
-            openManage()
-            waitForText("Revoke")
-            api.mutationStatus = 400
-            confirmRevoke()
-            waitForText("Couldn’t revoke banking access. Try again.")
-            waitForTextCount("Continue", 2)
-            text("Allow access").assertDoesNotExist()
-            text("Change").assertIsDisplayed()
-
-            compose.onAllNodesWithText("Continue").onLast().assertIsEnabled().performClick()
-            waitForText("Couldn’t send the follow-up.")
-            text("Check status").assertDoesNotExist()
-            waitForTextCount("Continue", 2)
-            api.continuation.failWith = null
-            compose.onAllNodesWithText("Continue").onLast().assertIsEnabled().performClick()
-            waitForTextCount("Follow-up sent", 2)
-            text("Continue").assertDoesNotExist()
-        }
-
-    @Test
     fun failedFollowupDoesNotMaskWriteFailureOrGrantExpiry() =
         withBankingSession({
             it.status = bankingStatusFixture(granted = true)
@@ -800,9 +722,12 @@ class BankingActionCardTest : BankingActionCardFixture() {
             confirmRevoke()
             waitForTextCount("Couldn’t revoke banking access. Try again.", 2)
             text("Couldn’t send the follow-up.").assertDoesNotExist()
+            text("Allow access").assertDoesNotExist()
+            text("Change").assertIsDisplayed()
 
             compose.onAllNodesWithText("Continue").onLast().assertIsEnabled().performClick()
             waitForTextCount("Couldn’t send the follow-up.", 2)
+            text("Check status").assertDoesNotExist()
 
             api.status =
                 api.status.copy(
@@ -818,6 +743,11 @@ class BankingActionCardTest : BankingActionCardFixture() {
             waitForTextCount("Continue", 2)
             text("Couldn’t send the follow-up.").assertDoesNotExist()
             text("Access expired").assertDoesNotExist()
+
+            api.continuation.failWith = null
+            compose.onAllNodesWithText("Continue").onLast().assertIsEnabled().performClick()
+            waitForTextCount("Follow-up sent", 2)
+            text("Continue").assertDoesNotExist()
         }
 
     @Test
@@ -911,6 +841,7 @@ class BankingActionCardTest : BankingActionCardFixture() {
             waitForText("Continue")
             clickText("Continue")
             waitForText("Follow-up sent")
+            text("Select accounts").assertDoesNotExist()
             clickText("Manage")
             compose.waitUntilAtLeastOneExists(hasText("Change") and inSheet, 5_000)
             compose.onNode(hasText("Close") and inSheet).assertIsDisplayed()

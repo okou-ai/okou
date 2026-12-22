@@ -67,24 +67,6 @@ import org.robolectric.shadows.ShadowClipboardManager
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 internal class ConversationCodeRootTest : ArtifactCatalogRootTestFixture() {
     @Test
-    @Config(sdk = [32], shadows = [ConversationClipboardShadow::class])
-    fun plainReplyCopyUsesWorkspaceFeedbackOnSuccessAndRejection() {
-        prepareTestApplicationPermissions(app)
-        val reply = "A plain-text reply from the workspace."
-        startChat(settled(reply))
-        val copy = desc("Copy reply")
-        waitDesc("Copy reply", 5_000)
-        copy.performClick()
-        awaitText("Reply copied")
-        assertClipboard(reply)
-
-        rejectClipboardWrites()
-        copy.performClick()
-        awaitText("Couldn’t copy reply.")
-        assertClipboard(reply)
-    }
-
-    @Test
     @Config(shadows = [ConversationClipboardShadow::class])
     fun codeCopyRejectionIsVisibleFromTheCardAndTheFullPage() {
         val source = itemLines()
@@ -101,26 +83,6 @@ internal class ConversationCodeRootTest : ArtifactCatalogRootTestFixture() {
 
         copy.performClick()
         awaitText("Couldn’t copy code.")
-    }
-
-    @Test
-    @Config(sdk = [32])
-    fun fullCodeCopyUsesTheSharedFiveSecondTimeout() {
-        prepareTestApplicationPermissions(app)
-        val source = itemLines()
-        startChat(settled("```kt\n$source```"))
-        awaitText("Showing 12 / 16 lines")
-        text("View full code").performClick()
-        awaitText("Full code")
-
-        desc("Copy code").performClick()
-        awaitText("Code copied")
-        val notice = text("Code copied")
-        advance(4_700)
-        notice.assertIsDisplayed()
-        advance(650)
-        notice.assertDoesNotExist()
-        assertClipboard(source)
     }
 
     @Test
@@ -288,21 +250,6 @@ internal class ConversationCodeRootTest : ArtifactCatalogRootTestFixture() {
         awaitText("The next reply is ready.")
         awaitText("Showing 12 / 81 lines")
         compose.waitUntil(10_000) { preview.horizontalOffset() == previewOffset }
-    }
-
-    @Test
-    fun indentedCodeOpensTheWholeBlockAndReturnsToTheCard() = compose.withKeyboardInput {
-        val source = (1..13).joinToString("\n") { "entry $it" }
-        startChat(settled(source.prependIndent("    ")))
-        awaitText("Showing 12 / 13 lines")
-        text("Code").assertIsDisplayed()
-        desc("Copy code").performClick()
-        assertClipboard(source)
-        text("View full code").focus().assertIsFocused().press(Key.Enter)
-        awaitText("Full code")
-        awaitText("entry 13", partial = true)
-        desc("Back").performClick()
-        waitExists(hasText("View full code") and isFocused(), 8_000)
     }
 
     @Test

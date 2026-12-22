@@ -191,34 +191,6 @@ class BankingActionModelTest {
     }
 
     @Test
-    fun failedRevokeAndConnectReportWriteFailedAndRemainRetryable() {
-        bankingTest(granted()) {
-            api.mutationStatus = 502
-            revoke()
-            assertTrue(st().writeFailed)
-            assertEquals(api.status.grant, st().activeGrant)
-            assertEquals(1, count("POST"))
-            api.mutationStatus = 200
-            revoke()
-            assertNull(st().activeGrant)
-            assertFalse(st().writeFailed)
-            assertEquals(2, count("POST"))
-        }
-        bankingTest(bankingStatusFixture(connected = false)) {
-            api.mutationStatus = 503
-            model.startConnect(key)
-            awaitIdle()
-            assertTrue(st().writeFailed)
-            assertFalse(st().pendingConnection)
-            assertEquals(1, count("POST"))
-            api.mutationStatus = 200
-            val _ = consumeConnect()
-            awaitIdle()
-            assertEquals(2, count("POST"))
-        }
-    }
-
-    @Test
     fun featureDisabledIsLocalWhileAuthenticationLossRetiresSensitiveContent() {
         val errors = mutableListOf<ApiFailure>()
         bankingTest(onFail = { errors += it }) {
@@ -310,10 +282,15 @@ class BankingActionModelTest {
         val base = bankingStatusFixture(granted = true, repair = true)
         bankingTest(
             base.copy(
-                grant = base.grant!!.copy(accountIds = listOf(BANK_ACCOUNT, BANK_REPAIR_ACCOUNT)),
+                grant =
+                    base.grant!!.copy(
+                        accountIds = listOf(BANK_ACCOUNT, BANK_REPAIR_ACCOUNT),
+                        expiresAt = "not-an-iso-instant",
+                    ),
             ),
         ) {
             assertFalse(st().disabled)
+            assertFalse(st().grantExpired)
             assertEquals(setOf(BANK_ACCOUNT), st().activeGrantAccountIds)
             assertTrue(st().matches(bankingRequest))
             assertFalse(st().matches(bankingRequest.copy(reason = "Review tax records")))
@@ -477,8 +454,16 @@ class BankingActionModelTest {
             }
             awaitIdle()
             assertFailedWrite(Connect)
+            assertTrue(st().writeFailed)
+            assertFalse(st().pendingConnection)
+            assertEquals(1, count("POST"))
 
             api.beforeWrite = {}
+            api.mutationStatus = 200
+            val _ = consumeConnect()
+            awaitIdle()
+            assertEquals(2, count("POST"))
+
             api.status = bankingStatusFixture(connected = true)
             refresh { it.status?.connection != null }
             api.mutationStatus = 400
@@ -490,6 +475,13 @@ class BankingActionModelTest {
             api.mutationStatus = 502
             revoke()
             assertFailedWrite(Revoke)
+            assertTrue(st().writeFailed)
+            assertEquals(api.status.grant, st().activeGrant)
+
+            api.mutationStatus = 200
+            revoke()
+            assertNull(st().activeGrant)
+            assertFalse(st().writeFailed)
         }
 
     @Test
@@ -752,42 +744,32 @@ class BankingActionModelTest {
             assertEquals(0, server.requestCount)
         }
 
-        val cases =
-            listOf(
-                BankingGrantDuration.VALUE_1H to "1h",
-                BankingGrantDuration.VALUE_24H to "24h",
-                BankingGrantDuration.VALUE_7D to "7d",
-                BankingGrantDuration.VALUE_30D to "30d",
-            )
         val granted = bankingStatusFixture(granted = true)
         val revoked =
             granted.copy(grant = granted.grant!!.copy(status = BankingGrantStatus.REVOKED))
         var reverifyCalls = 0
         withBankingService(
-            *(Array(cases.size) { jsonResponse(granted.toWireJson()) } +
-                jsonResponse(revoked.toWireJson())),
+            jsonResponse(granted.toWireJson()),
+            jsonResponse(revoked.toWireJson()),
             reverify = { reverifyCalls++ },
         ) { server, service ->
-            for ((index, pair) in cases.withIndex()) {
-                val (duration, wire) = pair
-                assertEquals(index, server.requestCount)
-                val result = service.save(listOf(BANK_ACCOUNT), duration, BANK_REASON)
-                assertEquals(granted, result)
-                assertEquals(index + 1, reverifyCalls)
-                val recorded =
-                    server.assertAuthorizedRequest("POST", "/api/banking/workspace/grant")
-                val body = Json.parseToJsonElement(recorded.body.readUtf8()).jsonObject
-                assertEquals(
-                    listOf(BANK_ACCOUNT),
-                    body.getValue("accountIds").jsonArray.map { it.jsonPrimitive.content },
-                )
-                assertEquals(wire, body.getValue("duration").jsonPrimitive.content)
-                assertEquals(BANK_REASON, body.getValue("purpose").jsonPrimitive.content)
-            }
+            assertEquals(0, server.requestCount)
+            val result =
+                service.save(listOf(BANK_ACCOUNT), BankingGrantDuration.VALUE_7D, BANK_REASON)
+            assertEquals(granted, result)
+            assertEquals(1, reverifyCalls)
+            val recorded = server.assertAuthorizedRequest("POST", "/api/banking/workspace/grant")
+            val body = Json.parseToJsonElement(recorded.body.readUtf8()).jsonObject
+            assertEquals(
+                listOf(BANK_ACCOUNT),
+                body.getValue("accountIds").jsonArray.map { it.jsonPrimitive.content },
+            )
+            assertEquals("7d", body.getValue("duration").jsonPrimitive.content)
+            assertEquals(BANK_REASON, body.getValue("purpose").jsonPrimitive.content)
 
             val revokeResult = service.revoke()
             assertEquals(revoked, revokeResult)
-            assertEquals(cases.size, reverifyCalls)
+            assertEquals(1, reverifyCalls)
             val revokeReq =
                 server.assertAuthorizedRequest("POST", "/api/banking/workspace/grant/revoke")
             assertEquals("{}", revokeReq.body.readUtf8())

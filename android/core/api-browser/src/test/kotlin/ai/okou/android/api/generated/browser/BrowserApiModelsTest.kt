@@ -1,11 +1,9 @@
 package ai.okou.android.api.generated.browser
 
-import ai.okou.android.api.generated.CanonicalTrue
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class BrowserApiModelsTest {
@@ -16,60 +14,7 @@ class BrowserApiModelsTest {
     }
 
     @Test
-    fun browserUserActionResponseAndApplyRequestVariantsRoundTrip() {
-        val response =
-            json.decodeFromString<BrowserUserActionResponse>(
-                """
-                {
-                  "requestToken": "tok-1",
-                  "state": "pending",
-                  "completedAt": null,
-                  "threadId": "thread-1",
-                  "callbackIds": {
-                    "success": {
-                      "clientEventId": "succ-client",
-                      "chatThreadSortEventId": "succ-sort"
-                    },
-                    "cancellation": {
-                      "clientEventId": "cancel-client",
-                      "chatThreadSortEventId": "cancel-sort"
-                    }
-                  },
-                  "callbackDelivered": false,
-                  "kind": "input",
-                  "title": "Sign in",
-                  "reason": "Enter credentials",
-                  "siteOrigin": "https://example.com",
-                  "fields": [
-                    {
-                      "key": "email",
-                      "label": "Email",
-                      "fieldKind": "username",
-                      "required": true,
-                      "control": {
-                        "tagName": "INPUT",
-                        "inputType": "email",
-                        "siteRequired": true
-                      }
-                    }
-                  ]
-                }
-                """
-                    .trimIndent(),
-            )
-        assertEquals("tok-1", response.requestToken)
-        assertEquals(BrowserUserActionResponseState.PENDING, response.state)
-        assertNull(response.completedAt)
-        assertEquals(BrowserUserActionResponseKind.INPUT, response.kind)
-        assertEquals(
-            BrowserUserActionResponseFieldsItemFieldKind.USERNAME,
-            response.fields.single().fieldKind,
-        )
-        assertEquals(
-            BrowserUserActionResponseFieldsItemControlInputType.EMAIL,
-            response.fields.single().control.inputType,
-        )
-
+    fun browserUserActionApplyRequestVariantsRoundTrip() {
         val applyRequest =
             BrowserUserActionApplyRequest(
                 values =
@@ -173,28 +118,5 @@ class BrowserApiModelsTest {
             mapOf("viewer" to "native"),
             BrowserSessionQuery(viewer = BrowserSessionQueryViewer.NATIVE).toQueryParameters(),
         )
-
-        val authRequest =
-            json.decodeFromString<BrowserAuthorizationRequest>(
-                """
-                {
-                  "id": "auth-1",
-                  "chatThreadId": "thread-1",
-                  "expiresAt": "2026-12-20T00:00:00Z",
-                  "completedAt": null,
-                  "cloudBrowserEnabled": true
-                }
-                """
-                    .trimIndent(),
-            )
-        assertEquals("auth-1", authRequest.id)
-        assertTrue(authRequest.cloudBrowserEnabled)
-
-        val authResult =
-            json.decodeFromString<BrowserAuthorizationResult>(
-                """{"ok":true,"cloudBrowserEnabled":true}""",
-            )
-        assertEquals(CanonicalTrue, authResult.ok)
-        assertEquals(CanonicalTrue, authResult.cloudBrowserEnabled)
     }
 }

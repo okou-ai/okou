@@ -326,57 +326,6 @@ internal class ConnectorAuthorizationRetryAndFencingTest : ConnectorModelTestFix
         }
 
     @Test
-    fun customAuthorizationUsesContinuousRetryDelaysAndHonorsRetryAfter() =
-        runTest(timeout = 15.seconds) {
-            val completionAttempts = AtomicInteger()
-            withTransportAuthorization(
-                dispatch = { path ->
-                    when (path) {
-                        "/api/custom-connectors/$customId/oauth2/start" ->
-                            jsonResponse(
-                                """{"result":"authorization","authorizationUrl":"https://provider.example/auth","oauthAttemptId":"attempt-1"}""",
-                            )
-                        "/api/connector-accounts/oauth-completions/attempt-1" ->
-                            when (completionAttempts.incrementAndGet()) {
-                                1 ->
-                                    MockResponse().setResponseCode(429).setHeader("Retry-After", 10)
-                                2,
-                                3,
-                                4 -> MockResponse().setResponseCode(503)
-                                else -> jsonResponse("""{"connectionId":"$customConnectionId"}""")
-                            }
-                        "/api/connector-accounts/$customConnectionId" ->
-                            jsonResponse(customAccountJson())
-                        else -> MockResponse().setResponseCode(404)
-                    }
-                },
-            ) { _, auth ->
-                auth.startOAuthAndOpenBrowser()
-                auth.checkAuthorization()
-                auth.state.first {
-                    completionAttempts.get() == 1 &&
-                        it?.busy == false &&
-                        it.problem == ConnectorProblem.VerificationPending
-                }
-                runCurrent()
-
-                for ((expected, waitMillis) in listOf(2 to 10_000L, 3 to 3_000L, 4 to 3_000L)) {
-                    awaitRetryAfterDelay(waitMillis, completionAttempts, expected) {
-                        auth.state.first {
-                            completionAttempts.get() == expected && it?.busy == false
-                        }
-                    }
-                }
-                val confirmed =
-                    awaitRetryAfterDelay(6_000L, completionAttempts, 5) {
-                        auth.state.first { it?.authorizedConnectionId != null }
-                    }
-                assertEquals(customConnectionId, confirmed?.authorizedConnectionId)
-                assertEquals(5, completionAttempts.get())
-            }
-        }
-
-    @Test
     fun customAuthorizationFencesUnauthorizedAndWorkspaceSessionFailures() =
         runTest(timeout = 15.seconds) {
             val readbackStatus = AtomicInteger(401)

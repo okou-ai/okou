@@ -39,57 +39,26 @@ class CoalescedReadTest {
     @Test
     fun refreshCoalescesOverlappingCallsIntoOneTrailingReadWithoutIntermediateFinish() = runTest {
         val gate = CompletableDeferred<String>()
-        var starts = 0
-        var attempts = 0
-        var finishes = 0
-        val results = mutableListOf<String>()
         val slot =
-            CoalescedRead(
-                scope = this,
-                canRead = { true },
-                onStart = { starts++ },
-                onFinish = { finishes++ },
-                read = {
-                    attempts++
-                    if (attempts == 1) gate.await() else "second"
-                },
-                onSuccess = { results += it },
-                onFailure = { error, _ -> throw AssertionError("Unexpected failure: $error") },
-            )
+            SlotHarness(scope = this) { attempt -> if (attempt == 1) gate.await() else "second" }
 
         // Two synchronous refresh() calls before initial dispatch coalesce into one read.
-        var preDispatchStarts = 0
-        var preDispatchAttempts = 0
-        var preDispatchFinishes = 0
-        val preDispatchResults = mutableListOf<String>()
-        val preDispatchSlot =
-            CoalescedRead(
-                scope = this,
-                canRead = { true },
-                onStart = { preDispatchStarts++ },
-                onFinish = { preDispatchFinishes++ },
-                read = {
-                    preDispatchAttempts++
-                    "single"
-                },
-                onSuccess = { preDispatchResults += it },
-                onFailure = { error, _ -> throw AssertionError("Unexpected failure: $error") },
-            )
-        preDispatchSlot.refresh()
-        preDispatchSlot.refresh()
+        val preDispatch = SlotHarness(scope = this) { "single" }
+        preDispatch.refresh()
+        preDispatch.refresh()
         runCurrent()
-        assertFalse(preDispatchSlot.running)
-        assertEquals(1, preDispatchStarts)
-        assertEquals(1, preDispatchAttempts)
-        assertEquals(1, preDispatchFinishes)
-        assertEquals(listOf("single"), preDispatchResults)
+        assertFalse(preDispatch.running)
+        assertEquals(1, preDispatch.starts)
+        assertEquals(1, preDispatch.attempts)
+        assertEquals(1, preDispatch.finishes)
+        assertEquals(listOf("single"), preDispatch.results)
 
         slot.refresh()
         assertTrue(slot.running)
         runCurrent()
-        assertEquals(1, starts)
-        assertEquals(1, attempts)
-        assertEquals(0, finishes)
+        assertEquals(1, slot.starts)
+        assertEquals(1, slot.attempts)
+        assertEquals(0, slot.finishes)
 
         slot.refresh()
         slot.refresh()
@@ -99,32 +68,16 @@ class CoalescedReadTest {
         runCurrent()
 
         assertFalse(slot.running)
-        assertEquals(2, starts)
-        assertEquals(2, attempts)
-        assertEquals(1, finishes)
-        assertEquals(listOf("first", "second"), results)
+        assertEquals(2, slot.starts)
+        assertEquals(2, slot.attempts)
+        assertEquals(1, slot.finishes)
+        assertEquals(listOf("first", "second"), slot.results)
     }
 
     @Test
     fun joinAttachesToActiveReadWithoutQueueingTrailingRerun() = runTest {
         val gate = CompletableDeferred<String>()
-        var starts = 0
-        var attempts = 0
-        var finishes = 0
-        val results = mutableListOf<String>()
-        val slot =
-            CoalescedRead(
-                scope = this,
-                canRead = { true },
-                onStart = { starts++ },
-                onFinish = { finishes++ },
-                read = {
-                    attempts++
-                    gate.await()
-                },
-                onSuccess = { results += it },
-                onFailure = { error, _ -> throw AssertionError("Unexpected failure: $error") },
-            )
+        val slot = SlotHarness(scope = this) { gate.await() }
 
         slot.join()
         assertTrue(slot.running)
@@ -136,73 +89,48 @@ class CoalescedReadTest {
         runCurrent()
 
         assertFalse(slot.running)
-        assertEquals(1, starts)
-        assertEquals(1, attempts)
-        assertEquals(1, finishes)
-        assertEquals(listOf("only"), results)
+        assertEquals(1, slot.starts)
+        assertEquals(1, slot.attempts)
+        assertEquals(1, slot.finishes)
+        assertEquals(listOf("only"), slot.results)
     }
 
     @Test
     fun replaceCancelsActiveAndQueuedReadWithoutTransientFinishFlicker() = runTest {
         val firstGate = CompletableDeferred<String>()
         val secondGate = CompletableDeferred<String>()
-        var attempts = 0
-        var finishes = 0
-        val results = mutableListOf<String>()
         val slot =
-            CoalescedRead(
-                scope = this,
-                canRead = { true },
-                onFinish = { finishes++ },
-                read = {
-                    attempts++
-                    if (attempts == 1) firstGate.await() else secondGate.await()
-                },
-                onSuccess = { results += it },
-                onFailure = { error, _ -> throw AssertionError("Unexpected failure: $error") },
-            )
+            SlotHarness(scope = this) { attempt ->
+                if (attempt == 1) firstGate.await() else secondGate.await()
+            }
 
         slot.refresh()
         runCurrent()
         slot.refresh()
-        assertEquals(1, attempts)
-        assertEquals(0, finishes)
+        assertEquals(1, slot.attempts)
+        assertEquals(0, slot.finishes)
 
         slot.replace()
         assertTrue(slot.running)
-        assertEquals(0, finishes)
+        assertEquals(0, slot.finishes)
         runCurrent()
-        assertEquals(2, attempts)
-        assertEquals(0, finishes)
+        assertEquals(2, slot.attempts)
+        assertEquals(0, slot.finishes)
 
         firstGate.complete("stale")
         secondGate.complete("replacement")
         runCurrent()
 
         assertFalse(slot.running)
-        assertEquals(2, attempts)
-        assertEquals(1, finishes)
-        assertEquals(listOf("replacement"), results)
+        assertEquals(2, slot.attempts)
+        assertEquals(1, slot.finishes)
+        assertEquals(listOf("replacement"), slot.results)
     }
 
     @Test
     fun cancelClearsQueuedRerunAndFiresOnFinishOnce() = runTest {
         val gate = CompletableDeferred<String>()
-        var attempts = 0
-        var finishes = 0
-        val results = mutableListOf<String>()
-        val slot =
-            CoalescedRead(
-                scope = this,
-                canRead = { true },
-                onFinish = { finishes++ },
-                read = {
-                    attempts++
-                    gate.await()
-                },
-                onSuccess = { results += it },
-                onFailure = { error, _ -> throw AssertionError("Unexpected failure: $error") },
-            )
+        val slot = SlotHarness(scope = this) { gate.await() }
 
         slot.refresh()
         runCurrent()
@@ -211,69 +139,53 @@ class CoalescedReadTest {
         slot.cancel()
 
         assertFalse(slot.running)
-        assertEquals(1, finishes)
+        assertEquals(1, slot.finishes)
 
         gate.complete("ignored")
         runCurrent()
 
         assertFalse(slot.running)
-        assertEquals(1, attempts)
-        assertEquals(1, finishes)
-        assertTrue(results.isEmpty())
+        assertEquals(1, slot.attempts)
+        assertEquals(1, slot.finishes)
+        assertTrue(slot.results.isEmpty())
 
         // Wrapped cancellation thrown as a non-CancellationException never retries or fails.
         val wrappedGate = CompletableDeferred<String>()
         var wrappedRetryChecks = 0
-        var wrappedFailures = 0
-        var wrappedFinishes = 0
-        val wrappedSlot =
-            CoalescedRead(
+        val wrapped =
+            SlotHarness(
                 scope = this,
-                canRead = { true },
                 retryDelay = { _, _ ->
                     wrappedRetryChecks++
                     100L
                 },
-                onFinish = { wrappedFinishes++ },
-                read = {
-                    try {
-                        wrappedGate.await()
-                    } catch (cancelled: CancellationException) {
-                        throw IOException("Canceled", cancelled)
-                    }
-                },
-                onSuccess = { throw AssertionError("Unexpected success") },
-                onFailure = { _, _ -> wrappedFailures++ },
-            )
-        wrappedSlot.refresh()
+                allowFailure = true,
+                failOnSuccess = true,
+            ) {
+                try {
+                    wrappedGate.await()
+                } catch (cancelled: CancellationException) {
+                    throw IOException("Canceled", cancelled)
+                }
+            }
+        wrapped.refresh()
         runCurrent()
-        wrappedSlot.cancel()
+        wrapped.cancel()
         runCurrent()
 
-        assertFalse(wrappedSlot.running)
+        assertFalse(wrapped.running)
         assertEquals(0, wrappedRetryChecks)
-        assertEquals(0, wrappedFailures)
-        assertEquals(1, wrappedFinishes)
+        assertTrue(wrapped.failures.isEmpty())
+        assertEquals(1, wrapped.finishes)
     }
 
     @Test
     fun nullReadResultSkipsOnSuccessAndRunsQueuedRefresh() = runTest {
         val firstGate = CompletableDeferred<String?>()
-        var attempts = 0
-        var finishes = 0
-        val results = mutableListOf<String>()
         val slot =
-            CoalescedRead(
-                scope = this,
-                canRead = { true },
-                onFinish = { finishes++ },
-                read = {
-                    attempts++
-                    if (attempts == 1) firstGate.await() else "ready"
-                },
-                onSuccess = { results += it },
-                onFailure = { error, _ -> throw AssertionError("Unexpected failure: $error") },
-            )
+            SlotHarness(scope = this) { attempt ->
+                if (attempt == 1) firstGate.await() else "ready"
+            }
 
         slot.refresh()
         runCurrent()
@@ -282,118 +194,64 @@ class CoalescedReadTest {
         runCurrent()
 
         assertFalse(slot.running)
-        assertEquals(2, attempts)
-        assertEquals(1, finishes)
-        assertEquals(listOf("ready"), results)
+        assertEquals(2, slot.attempts)
+        assertEquals(1, slot.finishes)
+        assertEquals(listOf("ready"), slot.results)
     }
 
     @Test
     fun retriesTransientFailuresWithConfiguredDelayAndRecovers() = runTest {
-        var attempts = 0
-        var finishes = 0
-        val results = mutableListOf<String>()
-        val failures = mutableListOf<Exception>()
-        val slot =
-            CoalescedRead(
-                scope = this,
-                canRead = { true },
-                retryDelay = { error, retries ->
-                    if (error.isTransientApiFailure() && retries == 0) 250L else null
-                },
-                onFinish = { finishes++ },
-                read = {
-                    attempts++
-                    if (attempts == 1) throw ApiFailure.Http(503, null, null, null)
-                    "recovered"
-                },
-                onSuccess = { results += it },
-                onFailure = { error, _ -> failures += error },
-            )
+        val singleRetry: (Exception, Int) -> Long? = { error, retries ->
+            if (error.isTransientApiFailure() && retries == 0) 250L else null
+        }
 
-        slot.refresh()
+        // Transient failure retries after configured backoff; a refresh() arriving during backoff
+        // is satisfied by the upcoming retry without firing a duplicate trailing read.
+        val recover =
+            SlotHarness(scope = this, retryDelay = singleRetry, allowFailure = true) { attempt ->
+                if (attempt == 1) throw ApiFailure.Http(503, null, null, null)
+                "fresh-retry"
+            }
+        recover.refresh()
         runCurrent()
-        assertEquals(1, attempts)
-        assertTrue(slot.running)
-        assertTrue(failures.isEmpty())
-
-        advanceTimeBy(250L)
-        runCurrent()
-
-        assertFalse(slot.running)
-        assertEquals(2, attempts)
-        assertEquals(1, finishes)
-        assertTrue(failures.isEmpty())
-        assertEquals(listOf("recovered"), results)
-
-        // refresh() arriving during retry backoff is satisfied by the upcoming retry attempt:
-        // (a) retry recovery does not fire a duplicate trailing read.
-        var backoffRecoverAttempts = 0
-        var backoffRecoverFinishes = 0
-        val backoffRecoverResults = mutableListOf<String>()
-        val backoffRecoverSlot =
-            CoalescedRead(
-                scope = this,
-                canRead = { true },
-                retryDelay = { error, retries ->
-                    if (error.isTransientApiFailure() && retries == 0) 250L else null
-                },
-                onFinish = { backoffRecoverFinishes++ },
-                read = {
-                    backoffRecoverAttempts++
-                    if (backoffRecoverAttempts == 1) throw ApiFailure.Http(503, null, null, null)
-                    "fresh-retry"
-                },
-                onSuccess = { backoffRecoverResults += it },
-                onFailure = { error, _ -> throw AssertionError("Unexpected failure: $error") },
-            )
-        backoffRecoverSlot.refresh()
-        runCurrent()
-        assertEquals(1, backoffRecoverAttempts)
+        assertEquals(1, recover.attempts)
+        assertTrue(recover.running)
+        assertTrue(recover.failures.isEmpty())
         advanceTimeBy(100L)
-        backoffRecoverSlot.refresh()
+        recover.refresh()
         advanceTimeBy(150L)
         runCurrent()
 
-        assertFalse(backoffRecoverSlot.running)
-        assertEquals(2, backoffRecoverAttempts)
-        assertEquals(1, backoffRecoverFinishes)
-        assertEquals(listOf("fresh-retry"), backoffRecoverResults)
+        assertFalse(recover.running)
+        assertEquals(2, recover.attempts)
+        assertEquals(1, recover.finishes)
+        assertTrue(recover.failures.isEmpty())
+        assertEquals(listOf("fresh-retry"), recover.results)
 
-        // (b) exhausted retry after backoff-time refresh reports terminal onFailure once.
-        var backoffFailAttempts = 0
-        var backoffFailFinishes = 0
-        val backoffFailErrors = mutableListOf<Exception>()
-        val backoffFailSlot =
-            CoalescedRead(
+        // Exhausted retry after backoff-time refresh reports terminal onFailure once.
+        val fail =
+            SlotHarness(
                 scope = this,
-                canRead = { true },
-                retryDelay = { error, retries ->
-                    if (error.isTransientApiFailure() && retries == 0) 250L else null
-                },
-                onFinish = { backoffFailFinishes++ },
-                read = {
-                    backoffFailAttempts++
-                    throw ApiFailure.Http(503, "RETRY-$backoffFailAttempts", null, null)
-                },
-                onSuccess = { throw AssertionError("Unexpected success") },
-                onFailure = { error, denied ->
-                    assertFalse(denied)
-                    backoffFailErrors += error
-                },
-            )
-        backoffFailSlot.refresh()
+                retryDelay = singleRetry,
+                allowFailure = true,
+                failOnSuccess = true,
+            ) { attempt ->
+                throw ApiFailure.Http(503, "RETRY-$attempt", null, null)
+            }
+        fail.refresh()
         runCurrent()
-        assertEquals(1, backoffFailAttempts)
+        assertEquals(1, fail.attempts)
         advanceTimeBy(100L)
-        backoffFailSlot.refresh()
+        fail.refresh()
         advanceTimeBy(150L)
         runCurrent()
 
-        assertFalse(backoffFailSlot.running)
-        assertEquals(2, backoffFailAttempts)
-        assertEquals(1, backoffFailFinishes)
-        assertEquals(1, backoffFailErrors.size)
-        assertEquals("RETRY-2", (backoffFailErrors.single() as ApiFailure.Http).code)
+        assertFalse(fail.running)
+        assertEquals(2, fail.attempts)
+        assertEquals(1, fail.finishes)
+        assertEquals(1, fail.failures.size)
+        assertFalse(fail.failures.single().second)
+        assertEquals("RETRY-2", (fail.failures.single().first as ApiFailure.Http).code)
     }
 
     @Test
@@ -405,26 +263,17 @@ class CoalescedReadTest {
             expectedDenied: Boolean,
         ) {
             val gate = CompletableDeferred<Unit>()
-            var attempts = 0
-            var finishes = 0
-            var sessionCalls = 0
-            val failures = mutableListOf<Pair<Exception, Boolean>>()
             val slot =
-                CoalescedRead(
+                SlotHarness(
                     scope = this@runTest,
-                    canRead = { true },
                     isAccessDenied = customDenied,
-                    retryDelay = { _, _ -> null },
-                    onFinish = { finishes++ },
-                    onSessionFailure = { sessionCalls++ },
-                    read = {
-                        attempts++
-                        gate.await()
-                        throw failure
-                    },
-                    onSuccess = { throw AssertionError("Unexpected success") },
-                    onFailure = { error, denied -> failures += error to denied },
-                )
+                    retryDelay = NO_RETRY,
+                    allowFailure = true,
+                    failOnSuccess = true,
+                ) {
+                    gate.await()
+                    throw failure
+                }
 
             slot.refresh()
             runCurrent()
@@ -433,10 +282,10 @@ class CoalescedReadTest {
             runCurrent()
 
             assertFalse(slot.running)
-            assertEquals(1, attempts)
-            assertEquals(1, finishes)
-            assertEquals(expectedSessionCalls, sessionCalls)
-            assertEquals(listOf(failure to expectedDenied), failures)
+            assertEquals(1, slot.attempts)
+            assertEquals(1, slot.finishes)
+            assertEquals(expectedSessionCalls, slot.sessionCalls)
+            assertEquals(listOf(failure to expectedDenied), slot.failures)
         }
 
         verifyCase(
@@ -465,123 +314,94 @@ class CoalescedReadTest {
     @Test
     fun uniformCancelEvictionInsideSessionOrDeniedCallbackFiresOnFinishOnce() = runTest {
         // 401 eviction inside onSessionFailure skips onFailure and fires onFinish once.
-        var sessionFinishes = 0
-        var sessionFailures = 0
-        lateinit var sessionSlot: CoalescedRead<String>
-        sessionSlot =
-            CoalescedRead(
+        val session =
+            SlotHarness(
                 scope = this,
-                canRead = { true },
-                retryDelay = { _, _ -> null },
-                onFinish = { sessionFinishes++ },
-                onSessionFailure = { sessionSlot.cancel() },
-                read = { throw ApiFailure.Http(401, null, null, null) },
-                onSuccess = { throw AssertionError("Unexpected success") },
-                onFailure = { _, _ -> sessionFailures++ },
-            )
-        sessionSlot.refresh()
+                retryDelay = NO_RETRY,
+                onSessionFailure = { cancel() },
+                allowFailure = true,
+                failOnSuccess = true,
+            ) {
+                throw ApiFailure.Http(401, null, null, null)
+            }
+        session.refresh()
         runCurrent()
-        assertFalse(sessionSlot.running)
-        assertEquals(1, sessionFinishes)
-        assertEquals(0, sessionFailures)
+        assertFalse(session.running)
+        assertEquals(1, session.finishes)
+        assertTrue(session.failures.isEmpty())
 
         // 403 eviction inside onFailure runs post-cancel tail cleanly and fires onFinish once.
-        var deniedFinishes = 0
         var postCancelTailRan = false
-        lateinit var deniedSlot: CoalescedRead<String>
-        deniedSlot =
-            CoalescedRead(
+        val denied =
+            SlotHarness(
                 scope = this,
-                canRead = { true },
-                retryDelay = { _, _ -> null },
-                onFinish = { deniedFinishes++ },
-                read = { throw ApiFailure.Http(403, null, null, null) },
-                onSuccess = { throw AssertionError("Unexpected success") },
-                onFailure = { _, denied ->
-                    assertTrue(denied)
-                    deniedSlot.cancel()
+                retryDelay = NO_RETRY,
+                failOnSuccess = true,
+                onFailure = { _, isDenied ->
+                    assertTrue(isDenied)
+                    cancel()
                     postCancelTailRan = true
                 },
-            )
-        deniedSlot.refresh()
+            ) {
+                throw ApiFailure.Http(403, null, null, null)
+            }
+        denied.refresh()
         runCurrent()
-        assertFalse(deniedSlot.running)
+        assertFalse(denied.running)
         assertTrue(postCancelTailRan)
-        assertEquals(1, deniedFinishes)
+        assertEquals(1, denied.finishes)
     }
 
     @Test
     fun transientFailureSuppressesPrematureOnFailureWhileTrailingRefreshIsQueued() = runTest {
         // Case 1: trailing refresh recovers -> zero onFailure calls and one onFinish.
         val recoverGate = CompletableDeferred<Unit>()
-        var recoverAttempts = 0
-        var recoverFinishes = 0
-        val recoverResults = mutableListOf<String>()
-        val recoverFailures = mutableListOf<Exception>()
-        val recoverSlot =
-            CoalescedRead(
-                scope = this,
-                canRead = { true },
-                retryDelay = { _, _ -> null },
-                onFinish = { recoverFinishes++ },
-                read = {
-                    recoverAttempts++
-                    if (recoverAttempts == 1) {
-                        recoverGate.await()
-                        throw ApiFailure.Http(500, null, null, null)
-                    }
-                    "ok"
-                },
-                onSuccess = { recoverResults += it },
-                onFailure = { error, _ -> recoverFailures += error },
-            )
+        val recover =
+            SlotHarness(scope = this, retryDelay = NO_RETRY, allowFailure = true) { attempt ->
+                if (attempt == 1) {
+                    recoverGate.await()
+                    throw ApiFailure.Http(500, null, null, null)
+                }
+                "ok"
+            }
 
-        recoverSlot.refresh()
+        recover.refresh()
         runCurrent()
-        recoverSlot.refresh()
+        recover.refresh()
         recoverGate.complete(Unit)
         runCurrent()
 
-        assertFalse(recoverSlot.running)
-        assertEquals(2, recoverAttempts)
-        assertEquals(1, recoverFinishes)
-        assertTrue(recoverFailures.isEmpty())
-        assertEquals(listOf("ok"), recoverResults)
+        assertFalse(recover.running)
+        assertEquals(2, recover.attempts)
+        assertEquals(1, recover.finishes)
+        assertTrue(recover.failures.isEmpty())
+        assertEquals(listOf("ok"), recover.results)
 
         // Case 2: trailing refresh also fails -> single terminal onFailure.
         val failGate = CompletableDeferred<Unit>()
-        var failAttempts = 0
-        var failFinishes = 0
-        val failErrors = mutableListOf<Exception>()
-        val failSlot =
-            CoalescedRead(
+        val fail =
+            SlotHarness(
                 scope = this,
-                canRead = { true },
-                retryDelay = { _, _ -> null },
-                onFinish = { failFinishes++ },
-                read = {
-                    failAttempts++
-                    if (failAttempts == 1) failGate.await()
-                    throw ApiFailure.Http(500, "E$failAttempts", null, null)
-                },
-                onSuccess = { throw AssertionError("Unexpected success") },
-                onFailure = { error, denied ->
-                    assertFalse(denied)
-                    failErrors += error
-                },
-            )
+                retryDelay = NO_RETRY,
+                allowFailure = true,
+                failOnSuccess = true,
+            ) { attempt ->
+                if (attempt == 1) failGate.await()
+                throw ApiFailure.Http(500, "E$attempt", null, null)
+            }
 
-        failSlot.refresh()
+        fail.refresh()
         runCurrent()
-        failSlot.refresh()
+        fail.refresh()
         failGate.complete(Unit)
         runCurrent()
 
-        assertFalse(failSlot.running)
-        assertEquals(2, failAttempts)
-        assertEquals(1, failFinishes)
-        assertEquals(1, failErrors.size)
-        assertEquals("E2", (failErrors.single() as ApiFailure.Http).code)
+        assertFalse(fail.running)
+        assertEquals(2, fail.attempts)
+        assertEquals(1, fail.finishes)
+        assertEquals(1, fail.failures.size)
+        assertFalse(fail.failures.single().second)
+        assertEquals("E2", (fail.failures.single().first as ApiFailure.Http).code)
     }
 
     @Test
@@ -590,30 +410,19 @@ class CoalescedReadTest {
             fun verify(dispatcher: TestDispatcher, preQueued: Boolean) {
                 val scope = CoroutineScope(SupervisorJob() + dispatcher)
                 val gate = CompletableDeferred<String>()
-                var attempts = 0
-                var finishes = 0
-                val results = mutableListOf<String>()
-                lateinit var slot: CoalescedRead<String>
-                slot =
-                    CoalescedRead(
+                val slot =
+                    SlotHarness(
                         scope = scope,
-                        canRead = { true },
-                        onFinish = { finishes++ },
-                        read = {
-                            attempts++
-                            if (attempts == 1) gate.await() else "second"
-                        },
                         onSuccess = { value ->
                             results += value
                             if (value == "first") {
-                                slot.refresh()
-                                slot.refresh()
+                                refresh()
+                                refresh()
                             }
                         },
-                        onFailure = { error, _ ->
-                            throw AssertionError("Unexpected failure: $error")
-                        },
-                    )
+                    ) { attempt ->
+                        if (attempt == 1) gate.await() else "second"
+                    }
 
                 slot.refresh()
                 testScheduler.runCurrent()
@@ -624,9 +433,9 @@ class CoalescedReadTest {
                 testScheduler.runCurrent()
 
                 assertFalse(slot.running)
-                assertEquals(2, attempts)
-                assertEquals(1, finishes)
-                assertEquals(listOf("first", "second"), results)
+                assertEquals(2, slot.attempts)
+                assertEquals(1, slot.finishes)
+                assertEquals(listOf("first", "second"), slot.results)
                 scope.cancel()
             }
 
@@ -642,69 +451,38 @@ class CoalescedReadTest {
             fun verify(dispatcher: TestDispatcher) {
                 val scope = CoroutineScope(SupervisorJob() + dispatcher)
                 // Case 1: replace() inside onSessionFailure suppresses stale onFailure.
-                var sessionAttempts = 0
-                var sessionFinishes = 0
-                var sessionFailures = 0
-                val sessionResults = mutableListOf<String>()
-                lateinit var sessionSlot: CoalescedRead<String>
-                sessionSlot =
-                    CoalescedRead(
+                val session =
+                    SlotHarness(
                         scope = scope,
-                        canRead = { true },
-                        retryDelay = { _, _ -> null },
-                        onFinish = { sessionFinishes++ },
-                        onSessionFailure = { sessionSlot.replace() },
-                        read = {
-                            sessionAttempts++
-                            if (sessionAttempts == 1) {
-                                throw ApiFailure.Http(401, null, null, null)
-                            }
-                            "fresh"
-                        },
-                        onSuccess = { sessionResults += it },
-                        onFailure = { _, _ -> sessionFailures++ },
-                    )
+                        retryDelay = NO_RETRY,
+                        onSessionFailure = { replace() },
+                        allowFailure = true,
+                    ) { attempt ->
+                        if (attempt == 1) throw ApiFailure.Http(401, null, null, null)
+                        "fresh"
+                    }
 
-                sessionSlot.refresh()
+                session.refresh()
                 testScheduler.runCurrent()
-                assertFalse(sessionSlot.running)
-                assertEquals(2, sessionAttempts)
-                assertEquals(1, sessionFinishes)
-                assertEquals(0, sessionFailures)
-                assertEquals(listOf("fresh"), sessionResults)
+                assertFalse(session.running)
+                assertEquals(2, session.attempts)
+                assertEquals(1, session.finishes)
+                assertTrue(session.failures.isEmpty())
+                assertEquals(listOf("fresh"), session.results)
 
                 // Case 2: replace() inside onStart skips stale read() and runs replacement only.
-                var startCalls = 0
-                var readCalls = 0
-                var startFinishes = 0
-                val startResults = mutableListOf<String>()
-                lateinit var startSlot: CoalescedRead<String>
-                startSlot =
-                    CoalescedRead(
-                        scope = scope,
-                        canRead = { true },
-                        onStart = {
-                            startCalls++
-                            if (startCalls == 1) startSlot.replace()
-                        },
-                        onFinish = { startFinishes++ },
-                        read = {
-                            readCalls++
-                            "replaced"
-                        },
-                        onSuccess = { startResults += it },
-                        onFailure = { error, _ ->
-                            throw AssertionError("Unexpected failure: $error")
-                        },
-                    )
+                val start =
+                    SlotHarness(scope = scope, onStart = { if (starts == 1) replace() }) {
+                        "replaced"
+                    }
 
-                startSlot.refresh()
+                start.refresh()
                 testScheduler.runCurrent()
-                assertFalse(startSlot.running)
-                assertEquals(2, startCalls)
-                assertEquals(1, readCalls)
-                assertEquals(1, startFinishes)
-                assertEquals(listOf("replaced"), startResults)
+                assertFalse(start.running)
+                assertEquals(2, start.starts)
+                assertEquals(1, start.attempts)
+                assertEquals(1, start.finishes)
+                assertEquals(listOf("replaced"), start.results)
                 scope.cancel()
             }
 
@@ -716,33 +494,18 @@ class CoalescedReadTest {
     fun reentrantRefreshInsideOnFinishStartsCleanFollowUpBurst() = runTest {
         fun verify(dispatcher: TestDispatcher) {
             val scope = CoroutineScope(SupervisorJob() + dispatcher)
-            var attempts = 0
-            var finishes = 0
-            val results = mutableListOf<String>()
-            lateinit var slot: CoalescedRead<String>
-            slot =
-                CoalescedRead(
-                    scope = scope,
-                    canRead = { true },
-                    onFinish = {
-                        finishes++
-                        if (finishes == 1) slot.refresh()
-                    },
-                    read = {
-                        attempts++
-                        "run-$attempts"
-                    },
-                    onSuccess = { results += it },
-                    onFailure = { error, _ -> throw AssertionError("Unexpected failure: $error") },
-                )
+            val slot =
+                SlotHarness(scope = scope, onFinish = { if (finishes == 1) refresh() }) { attempt ->
+                    "run-$attempt"
+                }
 
             slot.refresh()
             testScheduler.runCurrent()
 
             assertFalse(slot.running)
-            assertEquals(2, attempts)
-            assertEquals(2, finishes)
-            assertEquals(listOf("run-1", "run-2"), results)
+            assertEquals(2, slot.attempts)
+            assertEquals(2, slot.finishes)
+            assertEquals(listOf("run-1", "run-2"), slot.results)
             scope.cancel()
         }
 
@@ -752,186 +515,112 @@ class CoalescedReadTest {
 
     @Test
     fun cancelledScopeNeverLeavesRunningTrueBeforeOrDuringExecution() = runTest {
+        fun queuedScope() = CoroutineScope(SupervisorJob() + StandardTestDispatcher(testScheduler))
+
         // Case 1: already-cancelled scope does not start.
-        val deadScope = CoroutineScope(SupervisorJob() + StandardTestDispatcher(testScheduler))
-        deadScope.cancel()
-        var deadStarts = 0
-        var deadFinishes = 0
-        val deadSlot =
-            CoalescedRead(
-                scope = deadScope,
-                canRead = { true },
-                onStart = { deadStarts++ },
-                onFinish = { deadFinishes++ },
-                read = { "never" },
-                onSuccess = { throw AssertionError("Unexpected success") },
-                onFailure = { error, _ -> throw AssertionError("Unexpected failure: $error") },
-            )
-        deadSlot.refresh()
-        deadSlot.join()
-        deadSlot.replace()
+        val deadScope = queuedScope().apply { cancel() }
+        val dead = SlotHarness(scope = deadScope, failOnSuccess = true) { "never" }
+        dead.refresh()
+        dead.join()
+        dead.replace()
         runCurrent()
-        assertFalse(deadSlot.running)
-        assertEquals(0, deadStarts)
-        assertEquals(0, deadFinishes)
+        assertFalse(dead.running)
+        assertEquals(0, dead.starts)
+        assertEquals(0, dead.finishes)
 
         // Case 2: scope cancelled while launch is queued before initial dispatch.
-        val queuedScope = CoroutineScope(SupervisorJob() + StandardTestDispatcher(testScheduler))
-        var queuedReads = 0
-        var queuedFinishes = 0
-        val queuedSlot =
-            CoalescedRead(
-                scope = queuedScope,
-                canRead = { true },
-                onFinish = { queuedFinishes++ },
-                read = {
-                    queuedReads++
-                    "never"
-                },
-                onSuccess = { throw AssertionError("Unexpected success") },
-                onFailure = { error, _ -> throw AssertionError("Unexpected failure: $error") },
-            )
-        queuedSlot.refresh()
-        assertTrue(queuedSlot.running)
+        val queuedScope = queuedScope()
+        val queued = SlotHarness(scope = queuedScope, failOnSuccess = true) { "never" }
+        queued.refresh()
+        assertTrue(queued.running)
         queuedScope.cancel()
-        queuedSlot.refresh()
+        queued.refresh()
         runCurrent()
-        assertFalse(queuedSlot.running)
-        assertEquals(0, queuedReads)
-        assertEquals(1, queuedFinishes)
+        assertFalse(queued.running)
+        assertEquals(0, queued.attempts)
+        assertEquals(1, queued.finishes)
 
         // Case 2b: replace() on cancelled scope with active queued job cancels synchronously.
-        val replaceDeadScope =
-            CoroutineScope(SupervisorJob() + StandardTestDispatcher(testScheduler))
-        var replaceDeadReads = 0
-        var replaceDeadFinishes = 0
-        val replaceDeadSlot =
-            CoalescedRead(
-                scope = replaceDeadScope,
-                canRead = { true },
-                onFinish = { replaceDeadFinishes++ },
-                read = {
-                    replaceDeadReads++
-                    "never"
-                },
-                onSuccess = { throw AssertionError("Unexpected success") },
-                onFailure = { error, _ -> throw AssertionError("Unexpected failure: $error") },
-            )
-        replaceDeadSlot.refresh()
-        assertTrue(replaceDeadSlot.running)
+        val replaceDeadScope = queuedScope()
+        val replaceDead = SlotHarness(scope = replaceDeadScope, failOnSuccess = true) { "never" }
+        replaceDead.refresh()
+        assertTrue(replaceDead.running)
         replaceDeadScope.cancel()
-        replaceDeadSlot.replace()
-        assertFalse(replaceDeadSlot.running)
-        assertEquals(1, replaceDeadFinishes)
+        replaceDead.replace()
+        assertFalse(replaceDead.running)
+        assertEquals(1, replaceDead.finishes)
         runCurrent()
-        assertFalse(replaceDeadSlot.running)
-        assertEquals(0, replaceDeadReads)
-        assertEquals(1, replaceDeadFinishes)
+        assertFalse(replaceDead.running)
+        assertEquals(0, replaceDead.attempts)
+        assertEquals(1, replaceDead.finishes)
 
         // Case 3: scope.cancel() inside onStart skips read() and fires onFinish once.
-        val startScope = CoroutineScope(SupervisorJob() + StandardTestDispatcher(testScheduler))
-        var startReads = 0
-        var startFinishes = 0
-        val startSlot =
-            CoalescedRead(
+        val startScope = queuedScope()
+        val start =
+            SlotHarness(
                 scope = startScope,
-                canRead = { true },
                 onStart = { startScope.cancel() },
-                onFinish = { startFinishes++ },
-                read = {
-                    startReads++
-                    "never"
-                },
-                onSuccess = { throw AssertionError("Unexpected success") },
-                onFailure = { error, _ -> throw AssertionError("Unexpected failure: $error") },
-            )
-        startSlot.refresh()
+                failOnSuccess = true,
+            ) {
+                "never"
+            }
+        start.refresh()
         runCurrent()
-        assertFalse(startSlot.running)
-        assertEquals(0, startReads)
-        assertEquals(1, startFinishes)
+        assertFalse(start.running)
+        assertEquals(0, start.attempts)
+        assertEquals(1, start.finishes)
 
         // Case 4: scope.cancel() inside onSessionFailure skips onFailure and fires onFinish once.
-        val sessionScope = CoroutineScope(SupervisorJob() + StandardTestDispatcher(testScheduler))
-        var sessionFailures = 0
-        var sessionFinishes = 0
-        val sessionSlot =
-            CoalescedRead(
+        val sessionScope = queuedScope()
+        val session =
+            SlotHarness(
                 scope = sessionScope,
-                canRead = { true },
-                retryDelay = { _, _ -> null },
-                onFinish = { sessionFinishes++ },
+                retryDelay = NO_RETRY,
                 onSessionFailure = { sessionScope.cancel() },
-                read = { throw ApiFailure.Http(401, null, null, null) },
-                onSuccess = { throw AssertionError("Unexpected success") },
-                onFailure = { _, _ -> sessionFailures++ },
-            )
-        sessionSlot.refresh()
+                allowFailure = true,
+                failOnSuccess = true,
+            ) {
+                throw ApiFailure.Http(401, null, null, null)
+            }
+        session.refresh()
         runCurrent()
-        assertFalse(sessionSlot.running)
-        assertEquals(0, sessionFailures)
-        assertEquals(1, sessionFinishes)
+        assertFalse(session.running)
+        assertTrue(session.failures.isEmpty())
+        assertEquals(1, session.finishes)
     }
 
     @Test
     fun canReadFalseGatesLaunchAndDropsInFlightResult() = runTest {
         var allowed = false
         val gate = CompletableDeferred<String>()
-        var attempts = 0
-        var finishes = 0
-        val results = mutableListOf<String>()
-        val slot =
-            CoalescedRead(
-                scope = this,
-                canRead = { allowed },
-                onFinish = { finishes++ },
-                read = {
-                    attempts++
-                    gate.await()
-                },
-                onSuccess = { results += it },
-                onFailure = { error, _ -> throw AssertionError("Unexpected failure: $error") },
-            )
+        val slot = SlotHarness(scope = this, canRead = { allowed }) { gate.await() }
 
         slot.refresh()
         slot.join()
         slot.replace()
         assertFalse(slot.running)
-        assertEquals(0, attempts)
-        assertEquals(0, finishes)
+        assertEquals(0, slot.attempts)
+        assertEquals(0, slot.finishes)
 
         allowed = true
         slot.refresh()
         runCurrent()
-        assertEquals(1, attempts)
+        assertEquals(1, slot.attempts)
         slot.refresh()
         allowed = false
         gate.complete("dropped")
         runCurrent()
 
         assertFalse(slot.running)
-        assertEquals(1, attempts)
-        assertEquals(1, finishes)
-        assertTrue(results.isEmpty())
+        assertEquals(1, slot.attempts)
+        assertEquals(1, slot.finishes)
+        assertTrue(slot.results.isEmpty())
 
         // replace() while active and canRead() == false cancels immediately and drops stale result.
         val replaceGate = CompletableDeferred<String>()
-        var replaceAttempts = 0
-        var replaceFinishes = 0
         var replaceAllowed = true
-        val replaceResults = mutableListOf<String>()
         val replaceSlot =
-            CoalescedRead(
-                scope = this,
-                canRead = { replaceAllowed },
-                onFinish = { replaceFinishes++ },
-                read = {
-                    replaceAttempts++
-                    replaceGate.await()
-                },
-                onSuccess = { replaceResults += it },
-                onFailure = { error, _ -> throw AssertionError("Unexpected failure: $error") },
-            )
+            SlotHarness(scope = this, canRead = { replaceAllowed }) { replaceGate.await() }
         replaceSlot.refresh()
         runCurrent()
         replaceSlot.refresh()
@@ -940,181 +629,93 @@ class CoalescedReadTest {
         replaceSlot.replace()
 
         assertFalse(replaceSlot.running)
-        assertEquals(1, replaceFinishes)
+        assertEquals(1, replaceSlot.finishes)
 
         replaceAllowed = true
         replaceGate.complete("stale")
         runCurrent()
 
         assertFalse(replaceSlot.running)
-        assertEquals(1, replaceAttempts)
-        assertEquals(1, replaceFinishes)
-        assertTrue(replaceResults.isEmpty())
+        assertEquals(1, replaceSlot.attempts)
+        assertEquals(1, replaceSlot.finishes)
+        assertTrue(replaceSlot.results.isEmpty())
     }
 
     @Test
     fun cancelWithReentrantCancellationHandlersMaintainsRunningAndFinishPairing() = runTest {
-        // Case 1: read() finally on immediate dispatcher calls refresh() during cancel().
-        val immediateScope =
-            CoroutineScope(SupervisorJob() + UnconfinedTestDispatcher(testScheduler))
-        val immediateGate = CompletableDeferred<String>()
-        var immediateFinishes = 0
-        var finishObservedRunning = false
-        lateinit var immediateRefreshSlot: CoalescedRead<String>
-        immediateRefreshSlot =
-            CoalescedRead(
-                scope = immediateScope,
-                canRead = { true },
-                onFinish = {
-                    if (immediateRefreshSlot.running) finishObservedRunning = true
-                    immediateFinishes++
-                },
-                read = {
-                    try {
-                        immediateGate.await()
-                    } finally {
-                        immediateRefreshSlot.refresh()
-                    }
-                },
-                onSuccess = { throw AssertionError("Unexpected success") },
-                onFailure = { error, _ -> throw AssertionError("Unexpected failure: $error") },
-            )
-        immediateRefreshSlot.refresh()
-        assertTrue(immediateRefreshSlot.running)
-        immediateRefreshSlot.cancel()
-        testScheduler.runCurrent()
-
-        assertFalse(immediateRefreshSlot.running)
-        assertFalse(finishObservedRunning)
-        assertEquals(1, immediateFinishes)
-
-        // Case 2: read() finally on immediate dispatcher calls replace() during cancel().
-        var replaceCalls = 0
-        var replaceFinishes = 0
-        var replaceFinishObservedRunning = false
-        val replaceResults = mutableListOf<String>()
-        val replaceFirstGate = CompletableDeferred<String>()
-        lateinit var immediateReplaceSlot: CoalescedRead<String>
-        immediateReplaceSlot =
-            CoalescedRead(
-                scope = immediateScope,
-                canRead = { true },
-                onFinish = {
-                    if (immediateReplaceSlot.running) replaceFinishObservedRunning = true
-                    replaceFinishes++
-                },
-                read = {
-                    replaceCalls++
-                    if (replaceCalls == 1) {
+        fun verify(immediate: Boolean, replaceOnCancel: Boolean) {
+            val dispatcher =
+                if (immediate) {
+                    UnconfinedTestDispatcher(testScheduler)
+                } else {
+                    StandardTestDispatcher(testScheduler)
+                }
+            val scope = CoroutineScope(SupervisorJob() + dispatcher)
+            val firstGate = CompletableDeferred<String>()
+            val secondGate = CompletableDeferred<String>()
+            val slot =
+                SlotHarness(scope = scope, failOnSuccess = !replaceOnCancel) { attempt ->
+                    if (attempt > 1) {
+                        if (immediate) "restarted" else secondGate.await()
+                    } else if (immediate) {
                         try {
-                            replaceFirstGate.await()
+                            firstGate.await()
                         } finally {
-                            immediateReplaceSlot.replace()
+                            if (replaceOnCancel) replace() else refresh()
                         }
                     } else {
-                        "restarted"
-                    }
-                },
-                onSuccess = { replaceResults += it },
-                onFailure = { error, _ -> throw AssertionError("Unexpected failure: $error") },
-            )
-        immediateReplaceSlot.refresh()
-        immediateReplaceSlot.cancel()
-        testScheduler.runCurrent()
-
-        assertFalse(immediateReplaceSlot.running)
-        assertFalse(replaceFinishObservedRunning)
-        assertEquals(2, replaceCalls)
-        assertEquals(1, replaceFinishes)
-        assertEquals(listOf("restarted"), replaceResults)
-        immediateScope.cancel()
-
-        // Case 3: invokeOnCancellation on queued dispatcher calls refresh() during cancel().
-        val queuedScope = CoroutineScope(SupervisorJob() + StandardTestDispatcher(testScheduler))
-        var queuedRefreshCalls = 0
-        var queuedRefreshFinishes = 0
-        var queuedRefreshFinishObservedRunning = false
-        lateinit var queuedRefreshSlot: CoalescedRead<String>
-        queuedRefreshSlot =
-            CoalescedRead(
-                scope = queuedScope,
-                canRead = { true },
-                onFinish = {
-                    if (queuedRefreshSlot.running) queuedRefreshFinishObservedRunning = true
-                    queuedRefreshFinishes++
-                },
-                read = {
-                    queuedRefreshCalls++
-                    suspendCancellableCoroutine { cont ->
-                        cont.invokeOnCancellation { queuedRefreshSlot.refresh() }
-                    }
-                },
-                onSuccess = { throw AssertionError("Unexpected success") },
-                onFailure = { error, _ -> throw AssertionError("Unexpected failure: $error") },
-            )
-        queuedRefreshSlot.refresh()
-        testScheduler.runCurrent()
-        queuedRefreshSlot.cancel()
-        testScheduler.runCurrent()
-
-        assertFalse(queuedRefreshSlot.running)
-        assertFalse(queuedRefreshFinishObservedRunning)
-        assertEquals(1, queuedRefreshCalls)
-        assertEquals(1, queuedRefreshFinishes)
-
-        // Case 4: invokeOnCancellation on queued dispatcher calls replace() during cancel().
-        val queuedSecondGate = CompletableDeferred<String>()
-        var queuedCalls = 0
-        var queuedFinishes = 0
-        var queuedFinishObservedRunning = false
-        val queuedResults = mutableListOf<String>()
-        lateinit var queuedSlot: CoalescedRead<String>
-        queuedSlot =
-            CoalescedRead(
-                scope = queuedScope,
-                canRead = { true },
-                onFinish = {
-                    if (queuedSlot.running) queuedFinishObservedRunning = true
-                    queuedFinishes++
-                },
-                read = {
-                    queuedCalls++
-                    if (queuedCalls == 1) {
                         suspendCancellableCoroutine { cont ->
-                            cont.invokeOnCancellation { queuedSlot.replace() }
+                            cont.invokeOnCancellation {
+                                if (replaceOnCancel) replace() else refresh()
+                            }
                         }
-                    } else {
-                        queuedSecondGate.await()
                     }
-                },
-                onSuccess = { queuedResults += it },
-                onFailure = { error, _ -> throw AssertionError("Unexpected failure: $error") },
-            )
-        queuedSlot.refresh()
-        testScheduler.runCurrent()
-        queuedSlot.cancel()
+                }
 
-        assertTrue(queuedSlot.running)
-        assertFalse(queuedFinishObservedRunning)
-        assertEquals(0, queuedFinishes)
+            slot.refresh()
+            if (immediate) {
+                assertTrue(slot.running)
+            } else {
+                testScheduler.runCurrent()
+            }
+            slot.cancel()
+            if (!immediate && replaceOnCancel) {
+                assertTrue(slot.running)
+                assertFalse(slot.finishObservedRunning)
+                assertEquals(0, slot.finishes)
+            }
+            testScheduler.runCurrent()
+            if (!immediate && replaceOnCancel) {
+                secondGate.complete("after-cancel")
+                testScheduler.runCurrent()
+            }
 
-        testScheduler.runCurrent()
-        queuedSecondGate.complete("after-cancel")
-        testScheduler.runCurrent()
+            assertFalse(slot.running)
+            assertFalse(slot.finishObservedRunning)
+            assertEquals(if (replaceOnCancel) 2 else 1, slot.attempts)
+            assertEquals(1, slot.finishes)
+            val expectedResults =
+                when {
+                    !replaceOnCancel -> emptyList()
+                    immediate -> listOf("restarted")
+                    else -> listOf("after-cancel")
+                }
+            assertEquals(expectedResults, slot.results)
+            scope.cancel()
+        }
 
-        assertFalse(queuedSlot.running)
-        assertFalse(queuedFinishObservedRunning)
-        assertEquals(2, queuedCalls)
-        assertEquals(1, queuedFinishes)
-        assertEquals(listOf("after-cancel"), queuedResults)
-        queuedScope.cancel()
+        for (immediate in listOf(true, false)) {
+            for (replaceOnCancel in listOf(false, true)) {
+                verify(immediate = immediate, replaceOnCancel = replaceOnCancel)
+            }
+        }
     }
 
     @Test
     fun uncaughtCallbackExceptionResetsRunningClearsPendingAndAllowsNextRead() = runTest {
         val caught = mutableListOf<Throwable>()
         var runningWhenCaught: Boolean? = null
-        lateinit var slot: CoalescedRead<String>
+        lateinit var slot: SlotHarness
         val scope =
             CoroutineScope(
                 SupervisorJob() +
@@ -1125,24 +726,16 @@ class CoalescedReadTest {
                     },
             )
         val gate = CompletableDeferred<String>()
-        var attempts = 0
-        var finishes = 0
-        val results = mutableListOf<String>()
         slot =
-            CoalescedRead(
+            SlotHarness(
                 scope = scope,
-                canRead = { true },
-                onFinish = { finishes++ },
-                read = {
-                    attempts++
-                    if (attempts == 1) gate.await() else "recovered"
-                },
                 onSuccess = { value ->
                     if (value == "boom") throw IllegalStateException("callback boom")
                     results += value
                 },
-                onFailure = { error, _ -> throw AssertionError("Unexpected failure: $error") },
-            )
+            ) { attempt ->
+                if (attempt == 1) gate.await() else "recovered"
+            }
 
         slot.refresh()
         runCurrent()
@@ -1154,16 +747,99 @@ class CoalescedReadTest {
         assertEquals(false, runningWhenCaught)
         assertEquals(1, caught.size)
         assertEquals("callback boom", caught.single().message)
-        assertEquals(1, attempts)
-        assertEquals(1, finishes)
+        assertEquals(1, slot.attempts)
+        assertEquals(1, slot.finishes)
 
         slot.refresh()
         runCurrent()
 
         assertFalse(slot.running)
-        assertEquals(2, attempts)
-        assertEquals(2, finishes)
-        assertEquals(listOf("recovered"), results)
+        assertEquals(2, slot.attempts)
+        assertEquals(2, slot.finishes)
+        assertEquals(listOf("recovered"), slot.results)
         scope.cancel()
     }
+}
+
+private val NO_RETRY: (Exception, Int) -> Long? = { _, _ -> null }
+
+private class SlotHarness(
+    scope: CoroutineScope,
+    canRead: () -> Boolean = { true },
+    isAccessDenied: (Exception) -> Boolean = Throwable::isAccessDeniedFailure,
+    retryDelay: (Exception, Int) -> Long? = { error, retries ->
+        error.boundedApiRetryDelayMillis(retries)
+    },
+    onStart: (SlotHarness.() -> Unit)? = null,
+    onFinish: (SlotHarness.() -> Unit)? = null,
+    onSessionFailure: (SlotHarness.() -> Unit)? = null,
+    onSuccess: (SlotHarness.(String) -> Unit)? = null,
+    onFailure: (SlotHarness.(Exception, Boolean) -> Unit)? = null,
+    allowFailure: Boolean = false,
+    failOnSuccess: Boolean = false,
+    read: suspend SlotHarness.(Int) -> String?,
+) {
+    var starts = 0
+    var attempts = 0
+    var finishes = 0
+    var sessionCalls = 0
+    var finishObservedRunning = false
+    val results = mutableListOf<String>()
+    val failures = mutableListOf<Pair<Exception, Boolean>>()
+    private lateinit var slot: CoalescedRead<String>
+
+    init {
+        slot =
+            CoalescedRead(
+                scope = scope,
+                canRead = canRead,
+                isAccessDenied = isAccessDenied,
+                retryDelay = retryDelay,
+                onStart = {
+                    starts++
+                    onStart?.invoke(this)
+                },
+                onFinish = {
+                    if (slot.running) finishObservedRunning = true
+                    finishes++
+                    onFinish?.invoke(this)
+                },
+                onSessionFailure = {
+                    sessionCalls++
+                    onSessionFailure?.invoke(this)
+                },
+                read = {
+                    attempts++
+                    read(this, attempts)
+                },
+                onSuccess = { value ->
+                    if (failOnSuccess) throw AssertionError("Unexpected success")
+                    if (onSuccess != null) {
+                        onSuccess(this, value)
+                    } else {
+                        results += value
+                    }
+                },
+                onFailure = { error, denied ->
+                    if (onFailure != null) {
+                        onFailure(this, error, denied)
+                    } else if (allowFailure) {
+                        failures += error to denied
+                    } else {
+                        throw AssertionError("Unexpected failure: $error")
+                    }
+                },
+            )
+    }
+
+    val running: Boolean
+        get() = slot.running
+
+    fun refresh() = slot.refresh()
+
+    fun join() = slot.join()
+
+    fun replace() = slot.replace()
+
+    fun cancel() = slot.cancel()
 }

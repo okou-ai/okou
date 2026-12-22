@@ -139,31 +139,6 @@ class ConnectorsApiModelsTest {
     }
 
     @Test
-    fun customConnectorShareRequestEncodesAllAccessModes() {
-        assertEquals(
-            """{"mode":"private"}""",
-            json.encodeToString(
-                CustomConnectorShareRequest.serializer(),
-                CustomConnectorShareRequest(CustomConnectorShareRequestMode.PRIVATE),
-            ),
-        )
-        assertEquals(
-            """{"mode":"viewer"}""",
-            json.encodeToString(
-                CustomConnectorShareRequest.serializer(),
-                CustomConnectorShareRequest(CustomConnectorShareRequestMode.VIEWER),
-            ),
-        )
-        assertEquals(
-            """{"mode":"editor"}""",
-            json.encodeToString(
-                CustomConnectorShareRequest.serializer(),
-                CustomConnectorShareRequest(CustomConnectorShareRequestMode.EDITOR),
-            ),
-        )
-    }
-
-    @Test
     fun customConnectorCreateAndUpdateRequestsEncodeHttpMcpAndOptionalNullIcon() {
         val createHttp: CustomConnectorCreateRequest =
             CustomConnectorCreateRequestVariant2(

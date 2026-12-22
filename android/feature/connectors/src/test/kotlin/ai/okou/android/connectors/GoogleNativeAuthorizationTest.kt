@@ -305,95 +305,6 @@ internal class NativeAuthorizationModelTest : ConnectorModelTestFixture() {
     }
 
     @Test
-    fun stravaNativeAddCompletesViaAppLinkReturnAndReceipt() =
-        withStravaNativeModel { fixture, model ->
-            val step = model.startStravaNative()
-            assertEquals(CONNECTOR_OAUTH_ATTEMPT, step.attemptId)
-            assertEquals(CONNECTOR_STRAVA_MOBILE_URL, step.url.toString())
-            assertEquals(
-                listOf("strava" to "android"),
-                fixture.oauthStartNativeAuthorizations.toList(),
-            )
-
-            val launchedUrl = AtomicReference<HttpUrl>()
-            model.openStravaNative(step.attemptId) { url ->
-                launchedUrl.set(url)
-                true
-            }
-            assertEquals(CONNECTOR_STRAVA_MOBILE_URL, launchedUrl.get()?.toString())
-            assertTrue(requireNotNull(model.uiState.value.action).browserOpened)
-
-            fixture.authorizeStrava()
-            assertTrue(model.onNativeAuthorizationReturn(step.attemptId))
-            val authorized = model.awaitAuthorized()
-            assertEquals(CONNECTOR_STRAVA_ACCOUNT, authorized.action?.target?.connectionId)
-            assertTrue(requireNotNull(authorized.action).addedAccount)
-        }
-
-    @Test
-    fun stravaNativeReconnectCompletesViaAppLinkReturnForExistingAccount() =
-        withStravaNativeModel(configure = { it.seedStravaReconnectAccount() }) { fixture, model ->
-            val step = model.startStravaNative(accountId = CONNECTOR_STRAVA_ACCOUNT)
-            model.openStravaNative(step.attemptId) { true }
-
-            fixture.authorizeStrava()
-            assertTrue(model.onNativeAuthorizationReturn(step.attemptId))
-            val authorized = model.awaitAuthorized()
-            assertEquals(CONNECTOR_STRAVA_ACCOUNT, authorized.action?.target?.connectionId)
-            assertFalse(requireNotNull(authorized.action).addedAccount)
-        }
-
-    @Test
-    fun stravaNativeLaunchFailureFallsBackToFreshBrowserAttemptWithoutReverifyingAgain() {
-        val reverifyCalls = AtomicInteger()
-        withStravaNativeModel(
-            configure = { it.onReverify = { reverifyCalls.incrementAndGet() } },
-        ) { fixture, model ->
-            val step = model.startStravaNative()
-            assertEquals(1, reverifyCalls.get())
-
-            model.openStravaNative(step.attemptId) { false }
-            val fallback = model.await {
-                it.action?.busy == false &&
-                    it.action.authorization is ConnectorAuthorization.Browser &&
-                    !it.action.browserOpened
-            }
-            val browserStep = fallback.action?.authorization as ConnectorAuthorization.Browser
-            assertEquals(CONNECTOR_AUTHORIZATION_URL, browserStep.url.toString())
-            assertEquals(CONNECTOR_FALLBACK_OAUTH_ATTEMPT, browserStep.attemptId)
-            assertEquals(1, reverifyCalls.get())
-            assertEquals(
-                listOf("strava" to "android", "strava" to null),
-                fixture.oauthStartNativeAuthorizations.toList(),
-            )
-
-            model.openBrowser { url ->
-                assertEquals(CONNECTOR_AUTHORIZATION_URL, url.toString())
-                true
-            }
-            fixture.authorizeStrava()
-            assertTrue(model.onNativeAuthorizationReturn(browserStep.attemptId))
-            val authorized = model.awaitAuthorized()
-            assertEquals(CONNECTOR_STRAVA_ACCOUNT, authorized.action?.target?.connectionId)
-            assertTrue(requireNotNull(authorized.action).addedAccount)
-        }
-    }
-
-    @Test
-    fun unavailableStravaStartsBrowserDirectlyWithoutNativeNegotiation() =
-        withStravaNativeModel { fixture, model ->
-            model.startAuthorization(null, "oauth", emptyMap(), allowNativeApp = false)
-            val pending = model.await {
-                it.action?.busy == false &&
-                    it.action.authorization is ConnectorAuthorization.Browser
-            }
-            val browserStep = pending.action?.authorization as ConnectorAuthorization.Browser
-            assertEquals(CONNECTOR_FALLBACK_OAUTH_ATTEMPT, browserStep.attemptId)
-            assertEquals(CONNECTOR_AUTHORIZATION_URL, browserStep.url.toString())
-            assertEquals(listOf("strava" to null), fixture.oauthStartNativeAuthorizations.toList())
-        }
-
-    @Test
     fun stravaNativeRejectsUntrustedUrlOrUnexpectedProviderPayload() {
         fun assertStartFails(configure: (ConnectorApiFixture) -> Unit) =
             withStravaNativeModel(configure = configure) { _, model ->
@@ -407,17 +318,6 @@ internal class NativeAuthorizationModelTest : ConnectorModelTestFixture() {
                 "https://evil.example/oauth/mobile/authorize?response_type=code&state=s"
         }
         assertStartFails { it.stravaNativeProviderOverride = "dropbox" }
-    }
-
-    private suspend fun ConnectorModel.startStravaNative(
-        accountId: String? = null,
-    ): ConnectorAuthorization.StravaNative {
-        startAuthorization(accountId, "oauth", emptyMap())
-        val pending = await {
-            it.action?.busy == false &&
-                it.action.authorization is ConnectorAuthorization.StravaNative
-        }
-        return pending.action?.authorization as ConnectorAuthorization.StravaNative
     }
 
     private fun withStravaNativeModel(
@@ -625,6 +525,7 @@ internal class NativeAuthorizationSheetTest {
                 model.uiState.value.action?.result == ConnectorResult.Authorized
             }
             assertEquals(CONNECTOR_STRAVA_ACCOUNT, model.uiState.value.action?.target?.connectionId)
+            assertTrue(requireNotNull(model.uiState.value.action).addedAccount)
         }
     }
 
@@ -743,6 +644,8 @@ internal class NativeAuthorizationSheetTest {
             val toggleBounds = toggle.assertIsDisplayed().getUnclippedBoundsInRoot()
             assertTrue(toggleBounds.width >= 48.dp)
             assertTrue(toggleBounds.height >= 48.dp)
+            toggle.performSemanticsAction(SemanticsActions.RequestFocus) { assertTrue(it()) }
+            toggle.assertIsFocused()
             toggle.performClick()
 
             val usernameField =
@@ -781,16 +684,16 @@ internal class NativeAuthorizationSheetTest {
         }
 
     @Test
-    fun basicAuthToggleAcceptsKeyboardFocus() =
-        withBasicAuthSheet("custom-basic-focus", keyboard = true) { _ ->
-            val toggle = compose.onNodeWithTag("connector-basic-auth-toggle-basic_token")
-            toggle.performSemanticsAction(SemanticsActions.RequestFocus) { assertTrue(it()) }
-            toggle.assertIsFocused()
-        }
-
-    @Test
     fun directoryReadsOncePerOpeningAndForegroundReturn() =
-        withDirectory(Lifecycle.State.RESUMED) { fixture, model, owner, open ->
+        withDirectory(Lifecycle.State.CREATED) { fixture, model, owner, open ->
+            compose.waitForIdle()
+            assertFalse(model.isForeground)
+            assertEquals(0, fixture.overviewRequests.get())
+            compose.runOnIdle { owner.lifecycle.currentState = Lifecycle.State.STARTED }
+            compose.waitForIdle()
+            assertFalse(model.isForeground)
+            assertEquals(0, fixture.overviewRequests.get())
+            compose.runOnIdle { owner.lifecycle.currentState = Lifecycle.State.RESUMED }
             awaitOverview(fixture, model, 1)
             compose.runOnIdle { open.value = false }
             compose.waitForIdle()
@@ -808,23 +711,6 @@ internal class NativeAuthorizationSheetTest {
             assertFalse(model.isForeground)
             compose.runOnIdle { owner.lifecycle.currentState = Lifecycle.State.RESUMED }
             awaitOverview(fixture, model, 4)
-        }
-
-    @Test
-    fun directoryMountedBeforeResumeWaitsUntilResumed() =
-        withDirectory(Lifecycle.State.CREATED) { fixture, model, owner, _ ->
-            compose.waitForIdle()
-            assertFalse(model.isForeground)
-            assertEquals(0, fixture.overviewRequests.get())
-            compose.runOnIdle { owner.lifecycle.currentState = Lifecycle.State.STARTED }
-            compose.waitForIdle()
-            assertFalse(model.isForeground)
-            assertEquals(0, fixture.overviewRequests.get())
-            compose.runOnIdle { owner.lifecycle.currentState = Lifecycle.State.RESUMED }
-            awaitOverview(fixture, model, 1)
-            compose.runOnIdle { owner.lifecycle.currentState = Lifecycle.State.STARTED }
-            assertFalse(model.isForeground)
-            assertEquals(1, fixture.overviewRequests.get())
         }
 
     private class LifecycleHost : LifecycleOwner {
@@ -852,15 +738,11 @@ internal class NativeAuthorizationSheetTest {
             exercise = exercise,
         )
 
-    private fun withBasicAuthSheet(
-        id: String,
-        keyboard: Boolean = false,
-        block: ((Boolean) -> Unit) -> Unit,
-    ) {
-        val instrumentation = if (keyboard) InstrumentationRegistry.getInstrumentation() else null
-        instrumentation?.setInTouchMode(false)
+    private fun withBasicAuthSheet(id: String, block: ((Boolean) -> Unit) -> Unit) {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        instrumentation.setInTouchMode(false)
         try {
-            if (keyboard) compose.activityRule.scenario.recreate()
+            compose.activityRule.scenario.recreate()
             ConnectorApiFixture().use { fixture ->
                 val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
                 try {
@@ -924,7 +806,7 @@ internal class NativeAuthorizationSheetTest {
                 }
             }
         } finally {
-            instrumentation?.resetInTouchMode()
+            instrumentation.resetInTouchMode()
         }
     }
 

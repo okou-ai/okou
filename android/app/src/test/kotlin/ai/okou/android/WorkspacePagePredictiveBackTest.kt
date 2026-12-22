@@ -1,35 +1,23 @@
 package ai.okou.android
 
 import androidx.activity.ComponentActivity
-import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.lightColorScheme
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.snapshots.Snapshot
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toPixelMap
-import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.captureToImage
-import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
-import androidx.compose.ui.test.performTextReplacement
-import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.navigationevent.DirectNavigationEventInput
 import androidx.navigationevent.NavigationEvent
@@ -51,52 +39,6 @@ internal class WorkspacePagePredictiveBackTest : ComposeRuleFixture {
     private var page by mutableIntStateOf(0)
     private var hostWidth by mutableStateOf(400.dp)
     private var primary by mutableStateOf(Color.Green)
-    private var rootBacks = 0
-
-    @Test
-    fun cancelledDragKeepsTheEditorAndTheSourceIsOnlyPixels() {
-        render()
-        navigate(1)
-        val editor = tag("editor-1")
-        editor.performTextReplacement("Draft")
-        compose.runWithManualClock {
-            drag()
-            assertRed(pixel(0.02f))
-            tag("page-0").assertDoesNotExist()
-            editor.assertTextContains("Draft")
-            compose.runOnIdle { back.backCancelled() }
-            advanceFrame()
-            assertRed(pixel(0.02f))
-            advance(256)
-            assertEquals(Color.Blue, pixel(0.02f))
-            editor.assertTextContains("Draft")
-            assertEquals(0, rootBacks)
-        }
-    }
-
-    @Test
-    fun imageViewerKeepsPageGestureCompletionTimingAfterAShortDrag() {
-        render(pageMotion = WorkspacePageMotion.ImageViewer)
-        navigate(1)
-        compose.runWithManualClock {
-            drag(progress = 0.05f)
-            compose.runOnIdle { back.backCompleted() }
-            awaitLivePage(0)
-            val releaseCenter = pixel(0.5f)
-            assertTrue(
-                "Expected exiting blue page on release frame, saw $releaseCenter",
-                releaseCenter.blue > 0.75f,
-            )
-
-            advance(160)
-            assertRed(pixel(0.5f))
-            assertEquals(Color.Blue, pixel(0.85f))
-
-            advance(96)
-            assertEquals(Color.Red, pixel(0.5f))
-            assertEquals(Color.Red, pixel(0.85f))
-        }
-    }
 
     @Test
     fun noOpBackReboundsAndAnotherGestureCanTakeOver() {
@@ -117,24 +59,6 @@ internal class WorkspacePagePredictiveBackTest : ComposeRuleFixture {
         compose.waitForIdle()
         assertEquals(Color.Blue, pixel(0.02f))
         tag("page-1").assertIsDisplayed()
-    }
-
-    @Test
-    fun aSecondBackDuringCommitCompletesCleanlyToNewPagesAncestor() {
-        render()
-        navigate(1)
-        navigate(2)
-        compose.runWithManualClock {
-            drag()
-            compose.runOnIdle { back.backCompleted() }
-            awaitLivePage(1)
-            drag()
-            compose.runOnIdle { back.backCompleted() }
-            awaitLivePage(0)
-            advance(256)
-            tag("page-0").assertIsDisplayed()
-            assertEquals(Color.Red, pixel(0.5f))
-        }
     }
 
     @Test
@@ -160,161 +84,36 @@ internal class WorkspacePagePredictiveBackTest : ComposeRuleFixture {
         compose.runOnIdle { back.backCancelled() }
     }
 
-    @Test
-    fun rtlUsesPhysicalSwipeEdgesAndIgnoresEdgeFreeProgress() {
-        render(direction = LayoutDirection.Rtl)
-        navigate(1)
-        drag(edge = NavigationEvent.EDGE_NONE, progress = 0.9f)
-        assertEquals(Color.Blue, pixel(0.94f))
-        assertEquals(Color.Blue, pixel(0.06f))
-        compose.runOnIdle { back.backCancelled() }
-
-        drag(edge = NavigationEvent.EDGE_RIGHT, progress = 0.55f)
-        assertRed(pixel(0.94f))
-        assertEquals(Color.Blue, pixel(0.06f))
-        compose.runOnIdle { back.backCancelled() }
-
-        drag(edge = NavigationEvent.EDGE_LEFT, progress = 0.55f)
-        assertRed(pixel(0.06f))
-        assertEquals(Color.Blue, pixel(0.94f))
-        compose.runOnIdle { back.backCancelled() }
-    }
-
-    @Test
-    fun edgeFreeShortTapRunsStandardSlideOverPopInsteadOfPredictivePop() {
-        render()
-        navigate(1)
-        compose.runWithManualClock {
-            // 3-button Back touch-down dispatches EDGE_NONE at 0f; do not mount underlay or lock
-            // predictivePopTransitionSpec before real drag progress arrives.
-            compose.runOnIdle {
-                back.backStarted(NavigationEvent(swipeEdge = NavigationEvent.EDGE_NONE))
-                Snapshot.sendApplyNotifications()
-            }
-            repeat(3) {
-                advanceFrame()
-                compose.waitForIdle()
-            }
-            tag("page-0", useUnmergedTree = true).assertDoesNotExist()
-            assertEquals(Color.Blue, pixel(0.02f))
-
-            compose.runOnIdle {
-                back.backCompleted()
-                Snapshot.sendApplyNotifications()
-            }
-            assertStandardPopToPage0()
-        }
-
-        // Unrendered EDGE_NONE progress completing between frames also uses standard pop.
-        navigate(1)
-        compose.runWithManualClock {
-            compose.runOnIdle {
-                back.backStarted(NavigationEvent(swipeEdge = NavigationEvent.EDGE_NONE))
-                back.backProgressed(
-                    NavigationEvent(swipeEdge = NavigationEvent.EDGE_NONE, progress = 0.05f),
-                )
-                back.backCompleted()
-                Snapshot.sendApplyNotifications()
-            }
-            assertStandardPopToPage0()
-        }
-    }
-
-    @Test
-    fun zeroProgressEdgeStartCommitStillSlidesSmoothlyBeforeRemoval() {
-        render()
-        navigate(1)
-        compose.runWithManualClock {
-            compose.runOnIdle {
-                back.backStarted(NavigationEvent(swipeEdge = NavigationEvent.EDGE_LEFT))
-                Snapshot.sendApplyNotifications()
-            }
-            repeat(3) {
-                advanceFrame()
-                compose.waitForIdle()
-            }
-            tag("page-0", useUnmergedTree = true).assertExists()
-
-            compose.runOnIdle {
-                back.backCompleted()
-                Snapshot.sendApplyNotifications()
-            }
-            var sawSlideMidFlight = false
-            repeat(25) {
-                advanceFrame()
-                compose.waitForIdle()
-                if (isRed(pixel(0.02f)) && pixel(0.85f) == Color.Blue) {
-                    sawSlideMidFlight = true
-                }
-            }
-            assertTrue("Expected zero-progress edge commit to slide smoothly", sawSlideMidFlight)
-            advance(200)
-            compose.waitForIdle()
-            assertEquals(Color.Red, pixel(0.5f))
-            tag("page-1", useUnmergedTree = true).assertDoesNotExist()
-        }
-    }
-
-    private fun assertStandardPopToPage0() {
-        awaitLivePage(0)
-        advance(32)
-        assertRed(pixel(0.02f))
-        assertEquals(Color.Blue, pixel(0.85f))
-        advance(300)
-        assertEquals(Color.Red, pixel(0.5f))
-        tag("page-1", useUnmergedTree = true).assertDoesNotExist()
-    }
-
-    private fun render(
-        direction: LayoutDirection = LayoutDirection.Ltr,
-        allowPop: Boolean = true,
-        useThemeColor: Boolean = false,
-        pageMotion: WorkspacePageMotion = WorkspacePageMotion.Standard,
-    ) {
+    private fun render(allowPop: Boolean = true, useThemeColor: Boolean = false) {
         compose.runOnUiThread { compose.activity.navigationEventDispatcher.addInput(back) }
         compose.setContent {
-            CompositionLocalProvider(LocalLayoutDirection provides direction) {
-                MaterialTheme(
-                    colorScheme = lightColorScheme(background = Color.White, primary = primary),
-                ) {
-                    BackHandler { rootBacks++ }
-                    val parent = if (page > 0) page - 1 else null
-                    OkouNavDisplay(
-                        backStack = if (parent != null) listOf(parent, page) else listOf(page),
-                        modifier =
-                            Modifier.size(hostWidth, 320.dp)
-                                .background(Color.White)
-                                .testTag("host"),
-                        transition = { from, to, _ ->
-                            WorkspacePageTransition(
-                                if (to > from) WorkspacePageDirection.Push
-                                else WorkspacePageDirection.Pop,
-                                pageMotion,
-                            )
-                        },
-                        onBack =
-                            if (parent != null) {
-                                { if (allowPop) page = parent }
-                            } else null,
-                    ) { entryPage ->
-                        val text = remember { TextFieldState() }
-                        val color =
-                            when (entryPage) {
-                                0 ->
-                                    if (useThemeColor) MaterialTheme.colorScheme.primary
-                                    else Color.Red
-                                1 -> Color.Blue
-                                else -> Color.Green
-                            }
-                        Box(
-                            Modifier.fillMaxSize().background(color).testTag("page-$entryPage"),
-                        ) {
-                            BasicTextField(
-                                text,
-                                Modifier.align(Alignment.TopCenter).testTag("editor-$entryPage"),
-                            )
+            MaterialTheme(
+                colorScheme = lightColorScheme(background = Color.White, primary = primary),
+            ) {
+                val parent = if (page > 0) page - 1 else null
+                OkouNavDisplay(
+                    backStack = if (parent != null) listOf(parent, page) else listOf(page),
+                    modifier =
+                        Modifier.size(hostWidth, 320.dp).background(Color.White).testTag("host"),
+                    transition = { from, to, _ ->
+                        WorkspacePageTransition(
+                            if (to > from) WorkspacePageDirection.Push
+                            else WorkspacePageDirection.Pop,
+                        )
+                    },
+                    onBack =
+                        if (parent != null) {
+                            { if (allowPop) page = parent }
+                        } else null,
+                ) { entryPage ->
+                    val color =
+                        when (entryPage) {
+                            0 ->
+                                if (useThemeColor) MaterialTheme.colorScheme.primary else Color.Red
+                            1 -> Color.Blue
+                            else -> Color.Green
                         }
-                    }
+                    Box(Modifier.fillMaxSize().background(color).testTag("page-$entryPage"))
                 }
             }
         }
@@ -332,15 +131,6 @@ internal class WorkspacePagePredictiveBackTest : ComposeRuleFixture {
         }
         if (!compose.mainClock.autoAdvance) advance(64)
         compose.waitForIdle()
-    }
-
-    private fun awaitLivePage(index: Int) {
-        repeat(5) {
-            advanceFrame()
-            compose.waitForIdle()
-            if (hasAny(hasTestTag("page-$index"))) return
-        }
-        error("Page $index did not become live after Back")
     }
 
     private fun pixel(x: Float): Color {

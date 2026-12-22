@@ -55,7 +55,6 @@ import ai.okou.android.chat.ServerDraftTarget
 import ai.okou.android.chat.TextDisposition
 import ai.okou.android.chat.WorkspaceConversationActionService
 import ai.okou.android.connectors.ConnectorAuthorization
-import ai.okou.android.connectors.ConnectorModel
 import ai.okou.android.connectors.ConnectorResult
 import ai.okou.android.connectors.ConnectorTarget
 import ai.okou.android.drainScopeJobs
@@ -632,14 +631,7 @@ class SessionWorkspaceIntegrationTest : SessionModelTestFixture() {
         )
 
     @Test
-    fun transcriptAndMailInvalidateSharedDirectoryWhenAccountsArriveFirst() =
-        verifySharedDirectoryInvalidation(accountsFirst = true)
-
-    @Test
-    fun transcriptAndMailInvalidateSharedDirectoryWhenDetailArrivesFirst() =
-        verifySharedDirectoryInvalidation(accountsFirst = false)
-
-    private fun verifySharedDirectoryInvalidation(accountsFirst: Boolean) {
+    fun transcriptAndMailInvalidateSharedDirectoryAfterAuthorization() {
         ConnectorApiFixture().use { fixture ->
             val trackedScopes = mutableListOf<Job>()
             check(
@@ -679,7 +671,10 @@ class SessionWorkspaceIntegrationTest : SessionModelTestFixture() {
                         assertNotNull(directory.uiState.value.connected.data?.get(target))
                     }
                     authorization.setOpen(true, loadBrowse = false)
-                    authorization.selectAndAwaitBothReads(slug, fixture, accountsFirst)
+                    authorization.select(target)
+                    authorization.uiState.first {
+                        it.detail.data != null && it.accounts.data != null
+                    }
                     authorization.startAuthorization(id.takeIf { index == 0 }, "oauth", emptyMap())
                     val started = authorization.uiState.first { it.action?.busy != true }
                     assertTrue(
@@ -705,36 +700,48 @@ class SessionWorkspaceIntegrationTest : SessionModelTestFixture() {
         }
     }
 
-    private suspend fun ConnectorModel.selectAndAwaitBothReads(
-        slug: String,
-        fixture: ConnectorApiFixture,
-        accountsFirst: Boolean,
-    ) {
-        val releaseSecondReply = CountDownLatch(1)
-        releaseLatches(releaseSecondReply) {
-            if (accountsFirst) fixture.detailReplyGate = releaseSecondReply
-            else fixture.accountsReplyGate = releaseSecondReply
-            select(ConnectorTarget.Builtin(slug))
-            if (accountsFirst) {
-                assertNull(uiState.first { it.accounts.data != null }.detail.data)
-            } else {
-                assertNull(uiState.first { it.detail.data != null }.accounts.data)
-            }
+    private fun instructionsSnapshot(content: String) =
+        PersonalInstructions("org-a", "user-a", content, "2026-12-07T00:00:00Z", "v1")
+
+    private fun TestScope.primeInstructions(model: SessionModel, expected: String): ReadyWorkspace {
+        model.foregroundChanged(true)
+        runCurrent()
+        return model.readyWorkspace().also { ready ->
+            ready.instructions.open()
+            runCurrent()
+            assertEquals(expected, ready.instructions.uiState.value.saved?.content)
+            ready.instructions.closePanel()
         }
-        uiState.first { it.detail.data != null && it.accounts.data != null }
+    }
+
+    private fun TestScope.assertInstructionsEvictedAndReloaded(
+        model: SessionModel,
+        reloaded: PersonalInstructions,
+        setHeld: (CompletableDeferred<PersonalInstructions>) -> Unit,
+        checkStartedAt: Boolean = false,
+        closeAfter: Boolean = false,
+        recover: () -> Unit,
+    ) {
+        val reload = CompletableDeferred<PersonalInstructions>()
+        setHeld(reload)
+        recover()
+        runCurrent()
+        val instructions = model.readyWorkspace().instructions
+        instructions.open()
+        runCurrent()
+        assertNull(instructions.uiState.value.saved)
+        assertEquals(InstructionsPhase.Loading, instructions.uiState.value.phase)
+        if (checkStartedAt) assertNotNull(instructions.uiState.value.initialReadStartedAt)
+        reload.complete(reloaded)
+        runCurrent()
+        assertEquals(reloaded.content, instructions.uiState.value.saved?.content)
+        if (closeAfter) instructions.closePanel()
     }
 
     @Test
     fun workspaceSessionFailureEvictsApplicationScopedInstructionsMemorySnapshot() {
         val auth = memberAuth()
-        val savedInstructions =
-            PersonalInstructions(
-                "org-a",
-                "user-a",
-                "Cached instructions",
-                "2026-12-07T00:00:00Z",
-                "v1",
-            )
+        val savedInstructions = instructionsSnapshot("Cached instructions")
         var heldInstructions: CompletableDeferred<PersonalInstructions>? = null
         var rejectPreferenceWrite = false
         check(
@@ -744,13 +751,7 @@ class SessionWorkspaceIntegrationTest : SessionModelTestFixture() {
                 resource.update = { if (rejectPreferenceWrite) throw httpError(401) }
             },
         ) { model, _ ->
-            model.foregroundChanged(true)
-            runCurrent()
-            val ready = model.readyWorkspace()
-            ready.instructions.open()
-            runCurrent()
-            assertEquals("Cached instructions", ready.instructions.uiState.value.saved?.content)
-            ready.instructions.closePanel()
+            val ready = primeInstructions(model, "Cached instructions")
 
             // A 401 on an unrelated workspace surface retires the session and evicts the
             // application-scoped PersonalInstructionsDraftStore 10-minute snapshot.
@@ -760,25 +761,14 @@ class SessionWorkspaceIntegrationTest : SessionModelTestFixture() {
             assertEquals(SessionStage.Unavailable, model.uiState.value.stage)
 
             rejectPreferenceWrite = false
-            val reload = CompletableDeferred<PersonalInstructions>()
-            heldInstructions = reload
-            model.retry()
-            runCurrent()
-            val recovered = model.readyWorkspace()
-            recovered.instructions.open()
-            runCurrent()
-            assertNull(recovered.instructions.uiState.value.saved)
-            assertEquals(InstructionsPhase.Loading, recovered.instructions.uiState.value.phase)
-            assertNotNull(recovered.instructions.uiState.value.initialReadStartedAt)
-
-            reload.complete(
+            assertInstructionsEvictedAndReloaded(
+                model,
                 savedInstructions.copy(content = "Reloaded instructions", version = "v2"),
-            )
-            runCurrent()
-            assertEquals(
-                "Reloaded instructions",
-                recovered.instructions.uiState.value.saved?.content,
-            )
+                { heldInstructions = it },
+                checkStartedAt = true,
+            ) {
+                model.retry()
+            }
         }
     }
 
@@ -788,14 +778,7 @@ class SessionWorkspaceIntegrationTest : SessionModelTestFixture() {
         val updatedAccess = memberAccess()
         val baseState = testAuthenticationState().copy(membershipAccess = listOf(initialAccess))
         val auth = TestAuthentication(baseState)
-        val savedInstructions =
-            PersonalInstructions(
-                "org-a",
-                "user-a",
-                "Admin instructions",
-                "2026-12-07T00:00:00Z",
-                "v1",
-            )
+        val savedInstructions = instructionsSnapshot("Admin instructions")
         var heldInstructions: CompletableDeferred<PersonalInstructions>? = null
         check(
             auth,
@@ -803,37 +786,21 @@ class SessionWorkspaceIntegrationTest : SessionModelTestFixture() {
                 resource.readInstructions = { heldInstructions?.await() ?: savedInstructions }
             },
         ) { model, _ ->
-            model.foregroundChanged(true)
-            runCurrent()
-            val ready = model.readyWorkspace()
-            ready.instructions.open()
-            runCurrent()
-            assertEquals("Admin instructions", ready.instructions.uiState.value.saved?.content)
-            ready.instructions.closePanel()
+            primeInstructions(model, "Admin instructions")
 
             // Changing membershipAccess and back within the same sign-in must not restore the
             // pre-revocation confirmed snapshot from before the intermediate permission change.
             auth.state.value = baseState.copy(membershipAccess = listOf(updatedAccess))
             runCurrent()
 
-            val reloadAfterPermissionChange = CompletableDeferred<PersonalInstructions>()
-            heldInstructions = reloadAfterPermissionChange
-            auth.state.value = baseState.copy(membershipAccess = listOf(initialAccess))
-            runCurrent()
-            val regranted = model.readyWorkspace()
-            regranted.instructions.open()
-            runCurrent()
-            assertNull(regranted.instructions.uiState.value.saved)
-            assertEquals(InstructionsPhase.Loading, regranted.instructions.uiState.value.phase)
-            reloadAfterPermissionChange.complete(
+            assertInstructionsEvictedAndReloaded(
+                model,
                 savedInstructions.copy(content = "Refreshed after re-grant", version = "v2"),
-            )
-            runCurrent()
-            assertEquals(
-                "Refreshed after re-grant",
-                regranted.instructions.uiState.value.saved?.content,
-            )
-            regranted.instructions.closePanel()
+                { heldInstructions = it },
+                closeAfter = true,
+            ) {
+                auth.state.value = baseState.copy(membershipAccess = listOf(initialAccess))
+            }
 
             // Losing active workspaceId (choosingWorkspace) in the same sign-in also evicts the
             // workspace's confirmed memory snapshot.
@@ -843,19 +810,13 @@ class SessionWorkspaceIntegrationTest : SessionModelTestFixture() {
             runCurrent()
             assertEquals(SessionStage.ChooseWorkspace, model.uiState.value.stage)
 
-            val reloadAfterWorkspaceReturn = CompletableDeferred<PersonalInstructions>()
-            heldInstructions = reloadAfterWorkspaceReturn
-            auth.state.value = baseState
-            runCurrent()
-            val returned = model.readyWorkspace()
-            returned.instructions.open()
-            runCurrent()
-            assertNull(returned.instructions.uiState.value.saved)
-            assertEquals(InstructionsPhase.Loading, returned.instructions.uiState.value.phase)
-            reloadAfterWorkspaceReturn.complete(
+            assertInstructionsEvictedAndReloaded(
+                model,
                 savedInstructions.copy(content = "Reloaded after workspace return", version = "v3"),
-            )
-            runCurrent()
+                { heldInstructions = it },
+            ) {
+                auth.state.value = baseState
+            }
         }
     }
 

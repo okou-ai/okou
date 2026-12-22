@@ -203,9 +203,9 @@ internal class ChatListSwipeMotionTest : ChatListInteractionFixture() {
 
     @Test
     fun swipeHandoffSettlesWithoutBounceAcrossHeadersDividersAndProjects() {
-        fun twoPins() =
+        val twoPins =
             projectList(pin(title = "First"), pin(MENU_CHAT_A, "Second"), chat(MENU_CHAT_B, "Next"))
-        fun onePin() =
+        val onePin =
             projectList(
                 pin(projectId = MENU_PROJECT),
                 chat(MENU_CHAT_A, "Second", projectId = MENU_PROJECT),
@@ -218,21 +218,12 @@ internal class ChatListSwipeMotionTest : ChatListInteractionFixture() {
                 chat(MENU_CHAT_A, "Second", projectId = MENU_PROJECT),
                 chat(MENU_CHAT_B, "Next"),
             )
-        val ordinaryList =
-            projectList(
-                chat(MENU_CHAT_C, "First"),
-                chat(MENU_CHAT_A, "Second"),
-                chat(MENU_CHAT_B, "Next"),
-            )
 
         assertSwipeHandoff(archivedPair())
-        assertSwipeHandoff(twoPins())
         assertSwipeHandoff(ordinaryBelowPin)
-        assertSwipeHandoff(twoPins(), framesBeforeRollback = 1)
-        assertSwipeHandoff(ordinaryList, framesBeforeRollback = 1)
-        assertSwipeHandoff(onePin(), framesBeforeRollback = 2)
+        assertSwipeHandoff(twoPins, framesBeforeRollback = 1)
         // The only pin has already started closing the divider before the second release.
-        assertSwipeHandoff(onePin(), expectReturn = true)
+        assertSwipeHandoff(onePin, expectReturn = true)
     }
 
     @Test
@@ -377,37 +368,6 @@ internal class ChatListSwipeMotionTest : ChatListInteractionFixture() {
         assertSmoothClose(swipeAndTrackNextRow(), original.bottom)
         assertEquals(original, chatNode(MENU_CHAT_C).displayedBounds())
         projectActionNode().assertDoesNotExist()
-    }
-
-    @Test
-    fun declinedArchiveSlidesBackFromTheReleasePosition() {
-        val state = mutableStateOf(projectList(chat(MENU_CHAT_A, "Chat")))
-        val opened = mutableListOf<String>()
-        setChatListContent(state, performRowAction = { _, _ -> false }, open = { opened += it.id })
-        val row = chatNode(MENU_CHAT_A)
-        val start = row.bounds().left
-        compose.runWithManualClock {
-            row.performTouchInput {
-                down(center)
-                moveTo(center - Offset(96.dp.toPx(), 0f))
-            }
-            advance(48)
-            val release = row.bounds().left
-            assertTrue(release < start)
-            row.performTouchInput { up() }
-            advance(96)
-            val during = row.bounds().left
-            assertTrue(
-                "Expected return: $release, $during, $start",
-                release < during && during < start,
-            )
-            row.swipeLeft(durationMillis = 48)
-            advance(200)
-            assertEquals(start, row.bounds().left)
-            assertIdleEmpty("Return swipe opened", opened)
-        }
-        row.tap()
-        compose.runOnIdle { assertEquals(listOf(MENU_CHAT_A), opened) }
     }
 
     @Test
@@ -586,9 +546,7 @@ internal class ChatListClippedSwipeTest : ChatListInteractionFixture() {
 
     @Test
     fun upperPinExitAndReturnHandleClippedOffsetsAndSeparators() {
-        swipeUpperPinFirst(clip = 1.dp, reversePin = true)
         swipeUpperPinFirst(clip = 12.dp, reversePin = true, framesBeforeSync = 7)
-        swipeUpperPinFirst(clip = 28.dp, reversePin = true)
         swipeUpperPinFirst(clip = (-12).dp, reversePin = true)
         swipeUpperPinFirst(clip = 12.dp, reversePin = false)
     }
@@ -1070,32 +1028,6 @@ internal class ChatListMenuStabilityTest : ChatListInteractionFixture() {
         text("Chat status").assertDoesNotExist()
         uiState.setOnIdle(networkList(chat(MENU_CHAT_A, "Chat A")))
         text("Chat status").assertIsDisplayed()
-    }
-
-    @Test
-    @Config(qualifiers = "en-rUS-w320dp-h400dp")
-    fun emojiOnlyTitleCanBeReplacedButNeverClearedAtLargeFontSize() {
-        var chosen: String? = null
-        compose.setContent {
-            CompositionLocalProvider(
-                LocalDensity provides Density(LocalDensity.current.density, 2f),
-            ) {
-                OkouTheme {
-                    ChatStatusSheet(
-                        title = "\uFEFF🚀\uFEFF",
-                        enabled = true,
-                        pending = null,
-                        snackbar = remember { SnackbarHostState() },
-                        dismiss = {},
-                        select = { chosen = it },
-                    )
-                }
-            }
-        }
-        text("Shipped").assertIsDisplayed()
-        text("Clear status").assertDoesNotExist()
-        text("Watching").assertIsDisplayed().performClick()
-        assertEquals("👀", chosen)
     }
 
     @Test

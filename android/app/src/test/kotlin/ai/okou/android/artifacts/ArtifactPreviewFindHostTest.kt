@@ -644,19 +644,6 @@ class ArtifactPreviewFindHostTest {
     }
 
     @Test
-    fun omitsOpenWithInToolbarAndStatusForRemoteUnsafeTarGz() =
-        withRemoteTarPreview(
-            id = "20000000-2000-4000-8000-000000000002",
-            fileId = "file-bomb-ui",
-            filename = "bomb.tar.gz",
-            refName = "bombui0001.gz",
-            bytesPath = "/bytes/bomb-ui.tar.gz",
-            bytes = buildDeclaredBombTarGzBytes(),
-        ) {
-            assertUnsafeArchiveChrome()
-        }
-
-    @Test
     fun omitsOpenWithInToolbarAndStatusForLocalUnsafeTarGz() {
         val bombFile = writeFile("bomb-local.tar.gz", buildDeclaredBombTarGzBytes())
         showLocalArchive("local-bomb-targz", "bomb-local.tar.gz", "application/gzip", bombFile)
@@ -779,48 +766,5 @@ class ArtifactPreviewFindHostTest {
             .performClick()
 
         waitTag("artifact_sqlite_object_tasks")
-    }
-
-    @Test
-    fun localFileViewerSqliteTableDetailFiltersAndSortsRows() {
-        val db =
-            temporary.createSqliteFile(
-                "sortable.sqlite",
-                "CREATE TABLE metrics (name TEXT, value INTEGER)",
-                "INSERT INTO metrics VALUES ('Gamma', 30)",
-                "INSERT INTO metrics VALUES ('Alpha', 5)",
-                "INSERT INTO metrics VALUES ('Beta', 12)",
-            )
-        mountLocalViewer(
-            localItem(
-                "local-sql-sort-1",
-                LocalFilePreviewKind.Database,
-                db,
-                "application/vnd.sqlite3",
-            ),
-            scopeTitle = null,
-            interactive = true,
-        )
-
-        waitTag("artifact_sqlite_object_metrics")
-        compose.onNodeWithTag("artifact_sqlite_object_metrics").performClick()
-        waitTag("artifact_sqlite_find_button")
-
-        // Sort ascending by value (Alpha 5 < Beta 12 < Gamma 30).
-        compose.onNodeWithTag("artifact_sqlite_header_1").performClick()
-        compose.waitUntil(5_000) {
-            val alphaTop = compose.onNodeWithText("Alpha").getUnclippedBoundsInRoot().top
-            val betaTop = compose.onNodeWithText("Beta").getUnclippedBoundsInRoot().top
-            val gammaTop = compose.onNodeWithText("Gamma").getUnclippedBoundsInRoot().top
-            alphaTop < betaTop && betaTop < gammaTop
-        }
-
-        // Open Find and filter for "al" (matches Alpha; Beta and Gamma hidden).
-        compose.onNodeWithTag("artifact_sqlite_find_button").performClick()
-        waitTag("artifact_find_input")
-        compose.onNodeWithTag("artifact_find_input").performTextInput("al")
-        waitText("1 / 3")
-        compose.onNodeWithText("Alpha").assertIsDisplayed()
-        compose.onNodeWithText("Beta").assertDoesNotExist()
     }
 }

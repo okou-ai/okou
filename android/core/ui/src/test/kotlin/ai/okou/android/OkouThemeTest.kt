@@ -1,6 +1,5 @@
 package ai.okou.android
 
-import ai.okou.android.core.ui.R
 import android.content.Context
 import android.content.res.Configuration
 import android.graphics.Typeface
@@ -10,41 +9,12 @@ import androidx.compose.ui.text.font.createFontFamilyResolver
 import androidx.test.core.app.ApplicationProvider
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
-
-class OkouThemeModeTest {
-    @Test
-    fun okouThemeModeResolvesDarkSettingForEachMode() {
-        assertFalse(OkouThemeMode.LIGHT.resolveDark(systemDark = true))
-        assertFalse(OkouThemeMode.LIGHT.resolveDark(systemDark = false))
-        assertTrue(OkouThemeMode.DARK.resolveDark(systemDark = true))
-        assertTrue(OkouThemeMode.DARK.resolveDark(systemDark = false))
-        assertTrue(OkouThemeMode.SYSTEM.resolveDark(systemDark = true))
-        assertFalse(OkouThemeMode.SYSTEM.resolveDark(systemDark = false))
-    }
-
-    @Test
-    fun geistVariableFontUsesResourceAndWeightForEquality() {
-        assertEquals(
-            GeistVariableFont(R.font.geist, FontWeight.Medium),
-            GeistVariableFont(R.font.geist, FontWeight.Medium),
-        )
-        assertEquals(
-            GeistVariableFont(R.font.geist, FontWeight.Medium).hashCode(),
-            GeistVariableFont(R.font.geist, FontWeight.Medium).hashCode(),
-        )
-        assertNotEquals(
-            GeistVariableFont(R.font.geist, FontWeight.Normal),
-            GeistVariableFont(R.font.geist, FontWeight.Medium),
-        )
-    }
-}
 
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)

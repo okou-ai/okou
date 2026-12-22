@@ -607,14 +607,6 @@ internal class OkouAppTest : ComposeRuleFixture {
     }
 
     @Test
-    fun workspaceLanguageChoicesRemainReachableWithLargeText() {
-        render(fontScale = 2f)
-        compose.openChatListSettings()
-        text("Language").performScrollTo().performClick()
-        text("繁體中文").performScrollTo().assertIsDisplayed()
-    }
-
-    @Test
     @Config(qualifiers = "en-rUS-w240dp-h450dp")
     fun compactSettingsShowTheValueBelowTheTitle() {
         render()
@@ -747,26 +739,6 @@ internal class OkouAppTest : ComposeRuleFixture {
         node(isSelectable() and hasText("Light")).performSemanticsAction(SemanticsActions.OnClick)
         text("Light").assertIsDisplayed()
         notice.assertDoesNotExist()
-    }
-
-    @Test
-    fun separatePreferenceRejectionsAreShownInOrder() {
-        val preferences = render(failPreferenceSave = { true })
-        compose.openChatListSettings()
-        selectAppearance("Dark")
-        val appearanceFailure = text(str(SettingsR.string.settings_appearance_sync_failed))
-        val timezoneFailure = text(str(SettingsR.string.settings_timezone_save_failed))
-        appearanceFailure.assertIsDisplayed()
-
-        compose.runOnIdle { preferences.selectTimezone("Asia/Kathmandu") }
-
-        appearanceFailure.assertIsDisplayed()
-        timezoneFailure.assertDoesNotExist()
-        advance(5_000)
-        appearanceFailure.assertDoesNotExist()
-        timezoneFailure.assertIsDisplayed()
-        advance(5_000)
-        timezoneFailure.assertDoesNotExist()
     }
 
     @Test

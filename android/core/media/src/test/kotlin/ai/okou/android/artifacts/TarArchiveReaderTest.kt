@@ -1,17 +1,14 @@
 package ai.okou.android.artifacts
 
-import ai.okou.android.api.imageVersion
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.nio.charset.Charset
 import java.util.Random
 import java.util.zip.GZIPOutputStream
 import kotlinx.coroutines.CancellationException
-import okhttp3.HttpUrl.Companion.toHttpUrl
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -297,11 +294,6 @@ class TarArchiveReaderTest {
                 ArchiveFormat.Zip,
                 detectArchiveFormat("application/octet-stream", zipPackage),
             )
-            assertEquals(
-                "Expected Zip entry kind for $zipPackage",
-                ZipEntryKind.Zip,
-                ZipArchiveReader.classifyEntry(zipPackage),
-            )
         }
 
         // Installers, office/ebook ZIP docs, bare suffixes, and unrelated types stay excluded.
@@ -327,11 +319,6 @@ class TarArchiveReaderTest {
                 "Expected excluded under application/zip: $excluded",
                 detectArchiveFormat("application/zip", excluded),
             )
-            assertEquals(
-                "Expected non-archive entry kind: $excluded",
-                ZipEntryKind.Other,
-                ZipArchiveReader.classifyEntry(excluded),
-            )
         }
         val excludedPairs =
             listOf(
@@ -347,36 +334,6 @@ class TarArchiveReaderTest {
             )
         for ((mime, filename) in excludedPairs) {
             assertNull("$mime / $filename", detectArchiveFormat(mime, filename))
-        }
-
-        for (entry in listOf("nested.tar", "nested.tar.gz", "nested.tgz", "app.log.gz")) {
-            assertEquals(ZipEntryKind.Zip, ZipArchiveReader.classifyEntry(entry))
-        }
-        val entryMimes =
-            listOf(
-                "nested.tar" to "application/x-tar",
-                "nested.tar.gz" to "application/gzip",
-                "nested.tgz" to "application/gzip",
-                "app.log.gz" to "application/gzip",
-                "lib.jar" to "application/java-archive",
-                "comic.cbz" to "application/vnd.comicbook+zip",
-                ".gz" to "application/octet-stream",
-                ".tar.gz" to "application/octet-stream",
-                ".jar" to "application/octet-stream",
-            )
-        for ((name, mime) in entryMimes) {
-            assertEquals(name, mime, ZipArchiveReader.mimeTypeForEntry(name))
-        }
-        val externalMimes =
-            listOf(
-                "backup.tar" to "application/x-tar",
-                "backup.tar.gz" to "application/gzip",
-                "backup.tgz" to "application/gzip",
-                "app.log.gz" to "application/gzip",
-                "lib.jar" to "application/java-archive",
-            )
-        for ((name, mime) in externalMimes) {
-            assertEquals(name, mime, resolveExternalOpenMimeType("application/octet-stream", name))
         }
     }
 
@@ -692,58 +649,6 @@ class TarArchiveReaderTest {
     }
 
     @Test
-    fun extractsZeroByteEntryEnforcesLimitsDetectsBinaryAndPropagatesCancellation() {
-        val tarGz =
-            writeTarGz(
-                "extract.tar.gz",
-                tarEntry("empty.txt"),
-                tarEntry("binary.txt", byteArrayOf(0x41, 0x00, 0x42)),
-                tarEntry("big.txt", "x".repeat(1024)),
-            )
-        val index = inspectReady(tarGz, ArchiveFormat.TarGz)
-        val emptyEntry = index.entries.first { it.filename == "empty.txt" }
-        val binaryEntry = index.entries.first { it.filename == "binary.txt" }
-        val bigEntry = index.entries.first { it.filename == "big.txt" }
-
-        val out = ByteArrayOutputStream()
-        assertEquals(
-            ZipStreamResult.Ready(0L),
-            ZipArchiveReader.extractEntryToStream(
-                archiveFile = tarGz,
-                entry = emptyEntry,
-                maxBytes = 1024L,
-                output = out,
-                format = ArchiveFormat.TarGz,
-            ),
-        )
-        assertArrayEquals(ByteArray(0), out.toByteArray())
-
-        assertEquals(
-            ZipTextExtractResult.Binary,
-            extractText(tarGz, binaryEntry, ArchiveFormat.TarGz),
-        )
-        assertEquals(
-            ZipStreamResult.TooLarge,
-            ZipArchiveReader.extractEntryToStream(
-                archiveFile = tarGz,
-                entry = bigEntry,
-                maxBytes = 100L,
-                output = ByteArrayOutputStream(),
-                format = ArchiveFormat.TarGz,
-            ),
-        )
-
-        assertCancels {
-            extractText(
-                tarGz,
-                bigEntry,
-                ArchiveFormat.TarGz,
-                checkActive = { throw CancellationException("cancelled") },
-            )
-        }
-    }
-
-    @Test
     fun extractEntryToTextTruncatesOversizedTarAndTarGzCleanlyAndRejectsBinaryAndPrematureEof() {
         val prefix = "line1\n" + "a".repeat(22) + "中"
         val textPayload = (prefix + "\nline-tail-that-exceeds-limit").encodeToByteArray()
@@ -751,6 +656,7 @@ class TarArchiveReaderTest {
         val rawTarBytes =
             buildTarBytes(
                 listOf(
+                    tarEntry("empty.txt"),
                     tarEntry("oversized.log", textPayload),
                     tarEntry("fake.log", binaryPayload),
                 ),
@@ -763,8 +669,32 @@ class TarArchiveReaderTest {
 
         for ((format, archiveFile) in formats) {
             val index = inspectReady(archiveFile, format)
+            val emptyEntry = index.entries.first { it.filename == "empty.txt" }
             val textEntry = index.entries.first { it.filename == "oversized.log" }
             val binaryEntry = index.entries.first { it.filename == "fake.log" }
+
+            val out = ByteArrayOutputStream()
+            assertEquals(
+                ZipStreamResult.Ready(0L),
+                ZipArchiveReader.extractEntryToStream(
+                    archiveFile = archiveFile,
+                    entry = emptyEntry,
+                    maxBytes = 1024L,
+                    output = out,
+                    format = format,
+                ),
+            )
+            assertArrayEquals(ByteArray(0), out.toByteArray())
+            assertEquals(
+                ZipStreamResult.TooLarge,
+                ZipArchiveReader.extractEntryToStream(
+                    archiveFile = archiveFile,
+                    entry = textEntry,
+                    maxBytes = 10L,
+                    output = ByteArrayOutputStream(),
+                    format = format,
+                ),
+            )
 
             val result =
                 extractText(archiveFile, textEntry, format, maxBytes = 30L)
@@ -774,11 +704,20 @@ class TarArchiveReaderTest {
             assertEquals(textPayload.size.toLong(), result.totalBytes)
             assertEquals("line1\n" + "a".repeat(22), result.text)
 
+            assertEquals(ZipTextExtractResult.Binary, extractText(archiveFile, binaryEntry, format))
             assertEquals(
                 ZipTextExtractResult.Binary,
                 extractText(archiveFile, binaryEntry, format, maxBytes = 32L),
             )
 
+            assertCancels {
+                extractText(
+                    archiveFile,
+                    textEntry,
+                    format,
+                    checkActive = { throw CancellationException("cancelled") },
+                )
+            }
             assertCancels {
                 extractText(
                     archiveFile,
@@ -1022,53 +961,6 @@ class TarArchiveReaderTest {
         assertEquals(
             "",
             decodeBoundedUtf8Text(byteArrayOf(0xE4.toByte(), 0xB8.toByte()), truncated = true),
-        )
-    }
-
-    @Test
-    fun signaturesRotateIndependentlyOfContentAndTransformParameters() {
-        val first =
-            "https://storage.test/file?versionId=one&width=120&X-Amz-Date=first&X-Amz-Signature=first"
-                .toHttpUrl()
-        val renewed =
-            first
-                .newBuilder()
-                .setQueryParameter("X-Amz-Signature", "renewed")
-                .setQueryParameter("X-Amz-Date", "later")
-                .build()
-        val version = imageVersion("file", first)
-        assertEquals(version, imageVersion("file", renewed))
-        assertNotEquals(
-            version,
-            imageVersion(
-                "file",
-                renewed.newBuilder().setQueryParameter("versionId", "two").build(),
-            ),
-        )
-        assertNotEquals(
-            version,
-            imageVersion("file", renewed.newBuilder().setQueryParameter("width", "480").build()),
-        )
-        assertNotEquals(version, imageVersion("other-file", first))
-        val transformed =
-            "https://cdn.test/cdn-cgi/image/width=120/https://storage.test/file?X-Amz-Signature=first"
-                .toHttpUrl()
-        assertEquals(
-            imageVersion("file", transformed),
-            imageVersion(
-                "file",
-                transformed.newBuilder().setQueryParameter("X-Amz-Signature", "renewed").build(),
-            ),
-        )
-        assertNotEquals(
-            imageVersion("file", transformed),
-            imageVersion(
-                "file",
-                transformed
-                    .newBuilder()
-                    .encodedPath(transformed.encodedPath.replace("width=120", "width=480"))
-                    .build(),
-            ),
         )
     }
 

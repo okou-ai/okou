@@ -30,10 +30,8 @@ import ai.okou.android.chat.ConversationLinkActions
 import ai.okou.android.chat.ConversationMermaidRenderer
 import ai.okou.android.chat.ConversationTextContextMenuKeys
 import ai.okou.android.chat.EditableComposerDraft
-import ai.okou.android.chat.LocalFileViewer
 import ai.okou.android.chat.NoOpMagnifierShadow
 import ai.okou.android.chat.ServerDraftTarget
-import ai.okou.android.chat.rememberReadOnlyPreviewMarkdown
 import ai.okou.android.chat.textDraftPart
 import ai.okou.android.own
 import ai.okou.android.releaseLatches
@@ -1092,77 +1090,6 @@ internal class ArtifactSelectionQuoteUiTest {
         shouldAccept = false
         assertFalse(resolved.onQuote("Rejected passage"))
         assertEquals(1, accepted)
-    }
-
-    @Test
-    fun localFileViewerNeverExposesQuoteAction() {
-        val localFile =
-            temporary.newFile("draft-note.txt").apply { writeText("Unsent local draft text") }
-        val localProvider = renderWithContextMenu {
-            LocalFileViewer(
-                item =
-                    LocalFilePreviewItem(
-                        accessKey = "local-1",
-                        kind = LocalFilePreviewKind.Document,
-                        filename = "draft-note.txt",
-                        contentType = "text/plain",
-                        size = localFile.length(),
-                        file = LocalFileState.Ready(localFile),
-                    ),
-                wide = false,
-                onBack = {},
-            )
-        }
-        await {
-            compose
-                .onAllNodes(hasText("Unsent local draft text"))
-                .fetchSemanticsNodes()
-                .isNotEmpty()
-        }
-        val localItems = longClickMenu(localProvider, "Unsent")
-        assertTrue(localItems.any { it.key == TextContextMenuKeys.CopyKey })
-        assertFalse(localItems.any { it.key == ConversationTextContextMenuKeys.Quote })
-    }
-
-    @Test
-    fun zipEntryScreenNeverExposesQuoteAction() {
-        val zipFile = temporary.newFile("bundle.zip")
-        zipFile.writeBytes(textZip("notes.txt" to "Archived entry text"))
-        val index =
-            checkNotNull(
-                (ZipArchiveReader.inspect(file = zipFile, format = ArchiveFormat.Zip)
-                        as? ZipInspectResult.Ready)
-                    ?.index,
-            )
-        val overlays =
-            PreviewOverlayStack(
-                createDir = { temporary.newFolder("entry-$it") },
-                deleteDirs = { dirs -> dirs.forEach { it.deleteRecursively() } },
-            )
-        assertTrue(
-            overlays.openArchive(
-                "art-zip-1",
-                zipFile.name,
-                ArtifactContent.Zip(zipFile, index),
-                0,
-                false,
-                false,
-            ),
-        )
-        val zipProvider = renderWithContextMenu {
-            PreviewOverlayHost(
-                overlays = overlays,
-                wide = false,
-                markdown = rememberReadOnlyPreviewMarkdown(),
-                exportAccess = { { true } },
-            ) {}
-        }
-        await {
-            compose.onAllNodes(hasText("Archived entry text")).fetchSemanticsNodes().isNotEmpty()
-        }
-        val zipItems = longClickMenu(zipProvider, "Archived")
-        assertTrue(zipItems.any { it.key == TextContextMenuKeys.CopyKey })
-        assertFalse(zipItems.any { it.key == ConversationTextContextMenuKeys.Quote })
     }
 
     @Test

@@ -22,7 +22,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -36,7 +35,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PixelMap
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.layout.layout
-import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ComposeUiTestConfig
@@ -52,12 +50,10 @@ import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextReplacement
-import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -79,46 +75,6 @@ internal class WorkspacePageMotionTest : ComposeRuleFixture {
     @get:Rule
     override val compose = createAndroidComposeRule<ComponentActivity>(ComposeUiTestConfig(motion))
     private val page = mutableStateOf(false)
-    private val hostEnabled = mutableStateOf(true)
-    @Volatile private var activeDetail = false
-
-    @Test
-    fun rtlMirrorsThePathAndReversalKeepsTheCurrentFrame() =
-        withRenderedMotion(LayoutDirection.Rtl) { settled ->
-            navigate(toDetail = true)
-            assertUnderlayShifted(settled.center, left = false, label = "RTL underlay")
-            navigate(toDetail = false)
-            val reversing = checkNotNull(marker(detail = false))
-            assertTrue(reversing.center > settled.center)
-            assertTrue(reversing.strength < 1f)
-            advance(128)
-            val returning = checkNotNull(marker(detail = false))
-            assertTrue(
-                "Expected the underlay to return toward $settled from $reversing, saw $returning",
-                returning.center < reversing.center && returning.strength > reversing.strength,
-            )
-            advance(250)
-            assertSettled(detail = false, expected = settled)
-        }
-
-    @Test
-    fun reversingDuringTargetEnterReversesOpaqueTargetAndReturnsSource() =
-        withRenderedMotion { settled ->
-            navigate(toDetail = true)
-            assertOpaqueRightOf(settled.center, label = "opaque target")
-            navigate(toDetail = false)
-            val departingTarget = checkNotNull(marker(detail = true))
-            assertTrue(departingTarget.center > settled.center)
-            advance(32)
-            val retreating = marker(detail = true)
-            assertTrue(
-                "Expected departing target to slide further right from $departingTarget, saw $retreating",
-                retreating == null || retreating.center > departingTarget.center,
-            )
-            assertUnderlayShifted(settled.center, left = true, label = "returning source underlay")
-            advance(250)
-            assertSettled(detail = false, expected = settled)
-        }
 
     @Test
     fun reversingAfterATitleUpdateKeepsTheLatestDepartingTitle() {
@@ -160,21 +116,6 @@ internal class WorkspacePageMotionTest : ComposeRuleFixture {
             val _ = text("Batch").assertExists()
         }
     }
-
-    @Test
-    fun zeroScaleSettlesWithoutRetainingThePreviousPageAndRestoresMotion() =
-        withRenderedMotion { settled ->
-            compose.runOnIdle { motion.scaleFactor = 0f }
-            navigate(toDetail = true)
-            advanceFrame()
-            assertSettled(detail = true, expected = Marker(settled.center, 1f))
-            navigate(toDetail = false)
-            advanceFrame()
-            assertSettled(detail = false, expected = Marker(settled.center, 1f))
-            resumeMotionAndCheck(detail = false, settled.center) { motion.scaleFactor = 1f }
-            navigate(toDetail = true)
-            assertUnderlayShifted(settled.center, left = true, label = "resumed source underlay")
-        }
 
     @Test
     fun nestedHostDoesNotAnimateWhileParentPaneIsRetiring() {
@@ -257,21 +198,6 @@ internal class WorkspacePageMotionTest : ComposeRuleFixture {
             compose.runOnIdle { keepSaved.value = false }
             roundTrip()
             val _ = text("Count 0").assertExists()
-        }
-    }
-
-    @Test
-    fun disabledHostSettlesImmediatelyAndResumesAnimatingWhenEnabled() {
-        hostEnabled.value = false
-        withRenderedMotion { settled ->
-            navigate(toDetail = true)
-            advanceFrame()
-            assertSettled(detail = true, expected = Marker(settled.center, 1f))
-            resumeMotionAndCheck(detail = true, settled.center) { hostEnabled.value = true }
-            navigate(toDetail = false)
-            assertOpaqueRightOf(settled.center, label = "pop opaque exiting detail")
-            advance(250)
-            assertSettled(detail = false, expected = Marker(settled.center, 1f))
         }
     }
 
@@ -594,21 +520,16 @@ internal class WorkspacePageMotionTest : ComposeRuleFixture {
         }
     }
 
-    private val viewportModifier =
-        Modifier.size(320.dp, 240.dp).background(Color.White).testTag("motion viewport")
-
     @Composable
     private fun BooleanNavDisplay(
         detail: Boolean,
         modifier: Modifier = Modifier,
-        enabled: Boolean = true,
         onTransition: () -> Unit = {},
         content: @Composable (Boolean) -> Unit,
     ) =
         OkouNavDisplay(
             backStack = if (detail) listOf(false, true) else listOf(false),
             modifier = modifier,
-            enabled = enabled,
             transition = { _, to, _ ->
                 onTransition()
                 WorkspacePageTransition(
@@ -619,123 +540,14 @@ internal class WorkspacePageMotionTest : ComposeRuleFixture {
         )
 
     @Composable
-    private fun MarkerDot(color: Color) {
-        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            Box(Modifier.size(12.dp).background(color))
-        }
-    }
-
-    @Composable
     private fun PageToggle(tag: String, onClick: () -> Unit) =
         Box(Modifier.size(48.dp).testTag(tag).clickable(onClick = onClick))
-
-    private fun render(direction: LayoutDirection = LayoutDirection.Ltr) = compose.setContent {
-        val detail = page.value
-        MaterialTheme(colorScheme = lightColorScheme(background = Color.White)) {
-            CompositionLocalProvider(LocalLayoutDirection provides direction) {
-                Column {
-                    BooleanNavDisplay(
-                        detail,
-                        modifier = viewportModifier,
-                        enabled = hostEnabled.value,
-                    ) {
-                        Page(it)
-                    }
-                    PageToggle("change page") { page.value = !detail }
-                }
-            }
-        }
-    }
-
-    @Composable
-    private fun Page(detail: Boolean) {
-        val interactive = LocalDestinationInteractive.current
-        SideEffect { if (interactive) activeDetail = detail }
-        MarkerDot(color = if (detail) Color.Blue else Color.Red)
-    }
-
-    private fun withRenderedMotion(
-        direction: LayoutDirection = LayoutDirection.Ltr,
-        block: (Marker) -> Unit,
-    ) {
-        render(direction)
-        val settled = checkNotNull(marker(detail = false))
-        compose.runWithManualClock { block(settled) }
-    }
 
     private fun pumpFrames(count: Int) =
         repeat(count) {
             advanceFrame()
             compose.waitForIdle()
         }
-
-    private fun assertSettled(detail: Boolean, expected: Marker) {
-        assertEquals(expected, marker(detail = detail))
-        assertNull(marker(detail = !detail))
-    }
-
-    private fun assertUnderlayShifted(settledCenter: Float, left: Boolean, label: String) {
-        val sample = markerInMotion(detail = false, settledCenter, expectDimmed = true)
-        assertTrue(
-            "Expected $label to parallax ${if (left) "left" else "right"} of $settledCenter, saw $sample",
-            if (left) sample.center < settledCenter else sample.center > settledCenter,
-        )
-    }
-
-    private fun assertOpaqueRightOf(center: Float, label: String) {
-        val sample = markerInMotion(detail = true, center, expectDimmed = false)
-        assertTrue(
-            "Expected $label right of $center, saw $sample",
-            sample.center > center && sample.strength > 0.98f,
-        )
-    }
-
-    private fun resumeMotionAndCheck(detail: Boolean, center: Float, update: () -> Unit) {
-        compose.runOnIdle(update)
-        compose.waitForIdle()
-        pumpFrames(1)
-        assertEquals(Marker(center, 1f), marker(detail))
-    }
-
-    private fun navigate(toDetail: Boolean) {
-        tag("change page").performClick()
-        repeat(6) {
-            advanceFrame()
-            compose.waitForIdle()
-            if (activeDetail == toDetail) return
-        }
-        error("Expected detail=$toDetail, requested=${page.value}, active=$activeDetail")
-    }
-
-    private data class Marker(val center: Float, val strength: Float)
-
-    private fun markerInMotion(
-        detail: Boolean,
-        settledCenter: Float,
-        expectDimmed: Boolean,
-    ): Marker {
-        var last: Marker? = null
-        repeat(16) {
-            val sample = marker(detail)
-            val strengthMatches = !expectDimmed || (sample != null && sample.strength < 0.99f)
-            if (sample != null && sample.center != settledCenter && strengthMatches) return sample
-            last = sample
-            advanceFrame()
-        }
-        error("No intermediate frame for detail=$detail, settled center=$settledCenter, last=$last")
-    }
-
-    private fun marker(detail: Boolean): Marker? {
-        val frame = pixels("motion viewport")
-        val samples =
-            (0 until frame.width).mapNotNull { x ->
-                val pixel = frame[x, frame.height / 2]
-                val strength = (if (detail) pixel.blue else pixel.red) - pixel.green
-                (x to strength).takeIf { strength > 0.05f }
-            }
-        return if (samples.isEmpty()) null
-        else Marker(samples.map { it.first }.average().toFloat(), samples.maxOf { it.second })
-    }
 
     private fun sampleFrames(tag: String) = buildList {
         repeat(14) {

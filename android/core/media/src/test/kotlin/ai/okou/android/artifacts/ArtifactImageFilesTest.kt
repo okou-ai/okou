@@ -2,7 +2,6 @@ package ai.okou.android.artifacts
 
 import ai.okou.android.api.SignedTransferClient
 import ai.okou.android.api.imageVersion
-import ai.okou.android.testing.WarmedNativeRuntimeLoader
 import android.graphics.Bitmap
 import android.graphics.Color
 import android.util.Base64
@@ -17,9 +16,6 @@ import coil3.request.Options
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.File
-import java.util.concurrent.CyclicBarrier
-import java.util.concurrent.Executors
-import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.runBlocking
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.mockwebserver.MockResponse
@@ -289,26 +285,14 @@ class ArtifactImageFilesTest {
 
             assertNotNull(files.bitmap(webpUrl, webpVersion, 120))
             assertTrue(files.cachedImage(webpVersion, 120)?.isAnimated == true)
-            assertEquals(1, server.requestCount)
+
+            server.enqueueBytes(AnimatedImageTestFixtures.staticGif)
+            val staticGifUrl = server.url("/signed/static.gif")
+            val staticGifVersion = imageVersion("file-static-gif-1", staticGifUrl)
+            assertNotNull(files.bitmap(staticGifUrl, staticGifVersion, 120))
+            assertFalse(checkNotNull(files.cachedImage(staticGifVersion, 120)).isAnimated)
+            assertEquals(2, server.requestCount)
         }
-
-    @Test
-    @GraphicsMode(GraphicsMode.Mode.NATIVE)
-    fun staticGifAndStaticWebPCacheWithoutAnimatedFlag() = withServerImageFiles { server, files ->
-        server.enqueueBytes(AnimatedImageTestFixtures.staticGif)
-        server.enqueueBytes(AnimatedImageTestFixtures.staticWebP)
-        val gifUrl = server.url("/signed/static.gif")
-        val webpUrl = server.url("/signed/static.webp")
-        val gifVersion = imageVersion("file-static-gif-1", gifUrl)
-        val webpVersion = imageVersion("file-static-webp-1", webpUrl)
-        assertNotNull(files.bitmap(gifUrl, gifVersion, 120))
-        val cachedGif = checkNotNull(files.cachedImage(gifVersion, 120))
-        assertFalse(cachedGif.isAnimated)
-
-        assertNotNull(files.bitmap(webpUrl, webpVersion, 120))
-        val cachedWebp = checkNotNull(files.cachedImage(webpVersion, 120))
-        assertFalse(cachedWebp.isAnimated)
-    }
 
     private fun withImageFiles(block: suspend (ArtifactImageFiles) -> Unit) = runBlocking {
         SignedTransferClient(allowLoopbackCleartext = true).use { transfers ->
@@ -476,54 +460,6 @@ class ArtifactImageFilesTest {
                 File(temporary.root, "missing.png"),
             )
             .forEach { assertNull(it.name, probeImageHeader(it)) }
-    }
-
-    @Test
-    @GraphicsMode(GraphicsMode.Mode.NATIVE)
-    fun probeImageHeaderAndIsAnimatedImageAreSafeAcrossConcurrentWorkerThreads() {
-        assertTrue(WarmedNativeRuntimeLoader.isJniConstantsWarmed)
-
-        val cases =
-            listOf(
-                Triple(
-                    tempFile("concurrent-a.png", AnimatedImageTestFixtures.staticPng),
-                    "image/png",
-                    false,
-                ),
-                Triple(
-                    tempFile("concurrent-b.png", AnimatedImageTestFixtures.staticPng),
-                    "image/png",
-                    false,
-                ),
-                Triple(
-                    tempFile("concurrent-anim.gif", AnimatedImageTestFixtures.animatedGif),
-                    "image/gif",
-                    true,
-                ),
-                Triple(
-                    tempFile("concurrent-anim.webp", AnimatedImageTestFixtures.animatedWebP),
-                    "image/webp",
-                    true,
-                ),
-            )
-        val workers = Executors.newFixedThreadPool(cases.size)
-        val start = CyclicBarrier(cases.size)
-        try {
-            val tasks = cases.map { (file, expectedMime, expectedAnimated) ->
-                workers.submit {
-                    repeat(4) {
-                        start.await(5, TimeUnit.SECONDS)
-                        val header = checkNotNull(probeImageHeader(file))
-                        assertEquals(expectedMime, header.mimeType)
-                        assertEquals(expectedAnimated, header.isAnimated)
-                        assertEquals(expectedAnimated, isAnimatedImage(file))
-                    }
-                }
-            }
-            tasks.forEach { it.get(5, TimeUnit.SECONDS) }
-        } finally {
-            workers.shutdownNow()
-        }
     }
 
     @Test

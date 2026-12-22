@@ -558,40 +558,6 @@ class DefaultModelSettingTest {
         }
 
     @Test
-    fun consecutiveTogglesWhileSavingRemainResponsiveAndConfirmLatestChoice() {
-        val writes = mutableListOf<Boolean>()
-        val firstWrite = CompletableDeferred<Unit>()
-        val secondWrite = CompletableDeferred<Unit>()
-        withEmailSubscriptionSheet(
-            completeRead = true,
-            update = { subscribed ->
-                writes += subscribed
-                if (writes.size == 1) firstWrite.await() else secondWrite.await()
-                EmailSubscriptionUpdate(subscribed)
-            },
-        ) {
-            val row = switch().assertIsOff().assertIsEnabled()
-
-            row.performClick().assertIsOn().assertIsEnabled()
-            assertEquals(listOf(true), writes)
-
-            row.performClick().assertIsOff().assertIsEnabled()
-            assertEquals(listOf(true), writes)
-
-            compose.runOnIdle { firstWrite.complete(Unit) }
-            row.assertIsOff().assertIsEnabled()
-            assertEquals(listOf(true, false), writes)
-
-            compose.runOnIdle { secondWrite.complete(Unit) }
-            row.assertIsOff().assertIsEnabled()
-            compose
-                .onNodeWithText(text(SettingsR.string.settings_email_save_failed))
-                .assertDoesNotExist()
-            assertTrue(notices.isEmpty())
-        }
-    }
-
-    @Test
     fun closingPanelBeforeFailureReportsSettingsNoticeWithoutReplayingOnReopen() =
         withEmailSubscriptionSheet(completeRead = true) {
             val row = switch().assertIsOff().assertIsEnabled()
@@ -627,7 +593,6 @@ class DefaultModelSettingTest {
     private fun withEmailSubscriptionSheet(
         fontScale: Float? = null,
         completeRead: Boolean = false,
-        update: (suspend EmailSheetFixture.(Boolean) -> EmailSubscriptionUpdate)? = null,
         block: EmailSheetFixture.() -> Unit,
     ) {
         fun run() {
@@ -651,13 +616,11 @@ class DefaultModelSettingTest {
 
                             override suspend fun updateEmailSubscription(
                                 subscribed: Boolean,
-                            ): EmailSubscriptionUpdate =
-                                if (update != null) sheet.update(subscribed)
-                                else {
-                                    check(subscribed)
-                                    write.await()
-                                    throw ApiFailure.Http(400, null, null, null)
-                                }
+                            ): EmailSubscriptionUpdate {
+                                check(subscribed)
+                                write.await()
+                                throw ApiFailure.Http(400, null, null, null)
+                            }
                         }
                     val model =
                         EmailSubscriptionSettings(

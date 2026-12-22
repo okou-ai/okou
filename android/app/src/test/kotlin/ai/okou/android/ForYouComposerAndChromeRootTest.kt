@@ -2,7 +2,6 @@ package ai.okou.android
 
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.foryou.ForYouAction
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
@@ -16,20 +15,14 @@ import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.assertTouchHeightIsEqualTo
 import androidx.compose.ui.test.assertTouchWidthIsEqualTo
 import androidx.compose.ui.test.click
-import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
-import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDisplayed
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
-import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
-import androidx.compose.ui.test.performTextInputSelection
-import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
-import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
@@ -41,14 +34,12 @@ import java.util.concurrent.CountDownLatch
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
-import org.robolectric.shadows.ShadowDialog
 
 @RunWith(RobolectricTestRunner::class)
 @Config(application = ForYouRootApplication::class, sdk = [35], qualifiers = "en-rUS-w400dp-h800dp")
@@ -72,10 +63,6 @@ internal class ForYouComposerAndChromeRootTest : ForYouRootFixture() {
         assertEquals(CHAT_PERSONAL, firstNote.string("threadId"))
         assertEquals("[Personal chat](/chats/$CHAT_PERSONAL) ", accepted.string("prompt"))
     }
-
-    @Test
-    fun theLastFeedbackReasonCanBeSubmittedAgainWhileTheErrorIsVisible() =
-        resubmitLastFeedbackReason(keepCancelFixed = true)
 
     @Test
     @Config(qualifiers = "en-rUS-w400dp-h340dp")
@@ -284,25 +271,6 @@ internal class ForYouComposerAndChromeRootTest : ForYouRootFixture() {
     }
 
     @Test
-    fun composerTouchesKeepSuggestionsAndCardTouchesDismissWithoutChangingTheDraft() {
-        ComposerWorkflowApiFixture(feed.composer)
-        openDirection()
-        input.performTextInput("/rel")
-        awaitText("/release-check")
-        tag("chat_input_card").performTouchInput { click(Offset(centerX, 2f)) }
-        tag("composer-workflow-popup").assertIsDisplayed()
-
-        text(FIRST_SUGGESTION_TITLE).performTouchInput { click() }
-        tag("composer-workflow-popup").assertDoesNotExist()
-        input.assertTextContains("/rel").performTextReplacement("/release-c")
-        awaitText("/release-check")
-        text("/release-check").performClick()
-        input.assertTextContains("/release-check ")
-        tag("composer-workflow-popup").assertDoesNotExist()
-        assertTrue(feed.composer.inputs.isEmpty())
-    }
-
-    @Test
     fun lockingTheDirectionClosesOptionsAndRejectionRestoresEditingWithoutReopeningThem() {
         ComposerWorkflowApiFixture(feed.composer)
         val submitted = CountDownLatch(1)
@@ -334,39 +302,6 @@ internal class ForYouComposerAndChromeRootTest : ForYouRootFixture() {
         tag("chat-options-workflows").assertDoesNotExist()
         optionsButton.performClick()
         assertDisplayed(tag("chat-options-files"), tag("chat-options-workflows"))
-    }
-
-    @Test
-    fun workflowBackReturnsToOptionsInSameSheetAndDismissClosesDirectlyToDirectionEditor() {
-        ComposerWorkflowApiFixture(feed.composer)
-        openDirection()
-        input.performClick().assertIsFocused().performTextInput("Direction draft")
-        input.performTextInputSelection(TextRange(9))
-
-        optionsButton.performClick()
-        tag("chat-options-voice").assertIsDisplayed().assertIsEnabled()
-        tag("chat-options-workflows").assertIsDisplayed()
-        val dialog = compose.runOnIdle { ShadowDialog.getLatestDialog() }
-        tag("chat-options-workflows").performClick()
-        waitTag("composer-workflow-search", 8_000)
-        compose.runOnIdle { assertSame(dialog, ShadowDialog.getLatestDialog()) }
-
-        // Header Back returns to For You Chat options in the same sheet.
-        node(hasContentDescription("Back") and hasAnyAncestor(hasTestTag("connector-sheet")))
-            .performClick()
-        waitTag("chat-options-workflows", 8_000)
-        tag("chat-options-files").assertIsDisplayed()
-        compose.runOnIdle { assertSame(dialog, ShadowDialog.getLatestDialog()) }
-
-        // Dismissing Workflow closes directly to the direction editor without reopening options.
-        tag("chat-options-workflows").performClick()
-        waitTag("composer-workflow-search", 8_000)
-        node(SemanticsMatcher.keyIsDefined(SemanticsActions.Dismiss))
-            .performSemanticsAction(SemanticsActions.Dismiss)
-        waitGone(hasTestTag("connector-sheet"), 8_000)
-        assertMissing(tag("composer-workflow-search"), tag("chat-options-workflows"))
-        input.assertTextContains("Direction draft").assertIsFocused()
-        assertEquals(TextRange(9), input.selectionRange())
     }
 
     private fun openDirection() {

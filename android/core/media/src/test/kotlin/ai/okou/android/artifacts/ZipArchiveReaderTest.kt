@@ -205,25 +205,9 @@ class ZipArchiveReaderTest {
             ),
             index.entries.map { it.normalizedPath },
         )
+        assertEquals(18L, index.totalUncompressedBytes)
         assertEquals(0, index.encryptedCount)
         assertFalse(index.allEncrypted)
-    }
-
-    @Test
-    fun rootOnlyArchiveProducesSingleRootGroupWithNoSubdirectories() {
-        val file =
-            writeStandardZip(
-                "root-only.zip",
-                listOf(
-                    "b.txt" to "bbb".toByteArray(),
-                    "a.md" to "aa".toByteArray(),
-                ),
-            )
-        val index = inspectReady(file)
-        assertEquals(1, index.groups.size)
-        assertTrue(index.groups.single().isRoot)
-        assertEquals(listOf("a.md", "b.txt"), index.entries.map { it.filename })
-        assertEquals(5L, index.totalUncompressedBytes)
     }
 
     @Test
@@ -251,49 +235,6 @@ class ZipArchiveReaderTest {
     }
 
     @Test
-    fun detectsEncryptedEntriesByGpbfAndAesMethodWithoutFailingListing() {
-        val file =
-            writeRawZip(
-                "encrypted.zip",
-                listOf(
-                    rawEntry("plain.txt", "visible".toByteArray(Charsets.UTF_8)),
-                    rawEntry(
-                        "classic-secret.txt",
-                        byteArrayOf(1, 2, 3, 4),
-                        gpbf = 0x0001 or 0x0800,
-                    ),
-                    rawEntry("aes-secret.pdf", byteArrayOf(5, 6, 7, 8), method = 99),
-                ),
-            )
-        val index = inspectReady(file)
-        assertEquals(3, index.entries.size)
-        assertEquals(2, index.encryptedCount)
-        assertFalse(index.allEncrypted)
-
-        val byName = index.entries.associateBy { it.filename }
-        assertFalse(byName.getValue("plain.txt").isEncrypted)
-        assertTrue(byName.getValue("classic-secret.txt").isEncrypted)
-        assertTrue(byName.getValue("aes-secret.pdf").isEncrypted)
-
-        assertEquals(
-            ZipTextExtractResult.Ready("visible"),
-            extractText(file, byName.getValue("plain.txt")),
-        )
-        assertEquals(
-            ZipTextExtractResult.Encrypted,
-            extractText(file, byName.getValue("classic-secret.txt")),
-        )
-        assertEquals(
-            ZipExtractResult.Encrypted,
-            ZipArchiveReader.extractEntryToFile(
-                file,
-                byName.getValue("aes-secret.pdf"),
-                temporary.newFolder("enc-out"),
-            ),
-        )
-    }
-
-    @Test
     fun listsEntriesAsEncryptedWhenEitherZipHeaderMarksThem() {
         val file =
             writeRawZip(
@@ -308,19 +249,33 @@ class ZipArchiveReaderTest {
                         gpbf = 1,
                         localGpbf = 0,
                     ),
+                    rawEntry("aes-central.pdf", byteArrayOf(5, 6, 7, 8), method = 99),
                     RawZipEntrySpec("plain.txt".toByteArray(), "ok".toByteArray()),
                 ),
             )
         val index = inspectReady(file)
-        assertEquals(3, index.encryptedCount)
+        assertEquals(4, index.encryptedCount)
+        assertFalse(index.allEncrypted)
         assertEquals(
-            setOf("flag.bin", "aes.docx", "central.txt"),
+            setOf("flag.bin", "aes.docx", "central.txt", "aes-central.pdf"),
             index.entries.filter { it.isEncrypted }.map { it.filename }.toSet(),
         )
-        val plain = index.entries.single { !it.isEncrypted }
+        val byName = index.entries.associateBy { it.filename }
         assertEquals(
             ZipTextExtractResult.Ready("ok"),
-            ZipArchiveReader.extractEntryToText(file, plain),
+            extractText(file, byName.getValue("plain.txt")),
+        )
+        assertEquals(
+            ZipTextExtractResult.Encrypted,
+            extractText(file, byName.getValue("central.txt")),
+        )
+        assertEquals(
+            ZipExtractResult.Encrypted,
+            ZipArchiveReader.extractEntryToFile(
+                file,
+                byName.getValue("aes-central.pdf"),
+                temporary.newFolder("enc-out"),
+            ),
         )
     }
 
@@ -560,6 +515,7 @@ class ZipArchiveReaderTest {
                 "deploy.yml" to "text/yaml",
                 "index.mjs" to "text/javascript",
                 "nested.zip" to "application/zip",
+                "nested.tar" to "application/x-tar",
                 "lib.jar" to "application/java-archive",
                 "comic.cbz" to "application/vnd.comicbook+zip",
                 "server.log.gz" to "application/gzip",

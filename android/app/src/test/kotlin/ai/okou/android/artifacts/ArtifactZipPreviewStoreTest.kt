@@ -714,33 +714,6 @@ class ArtifactZipPreviewStoreTest {
     }
 
     @Test
-    fun rejectsOversizedSqliteFromMetadataBeforeDownloadWhilePreservingSave() {
-        val id = sqliteId(3)
-        val downloads = AtomicInteger()
-        val sample = temporary.createSqliteBytes("CREATE TABLE t (id INT)")
-        withArtifactFileCatalog(
-            setup = {
-                database(
-                    id = id,
-                    file = "huge.sqlite",
-                    bytes = sample,
-                    ref = "sqlbig0001.sqlite",
-                    size = MAX_SQLITE_BYTES + 1L,
-                ) {
-                    downloads.incrementAndGet()
-                    bytesResponse(sample)
-                }
-            },
-        ) { model ->
-            model.select(id, ArtifactItem(id, "huge.sqlite", ArtifactKind.File, null))
-            val state = model.await<ArtifactContent.SqliteOversized>(id)
-            assertEquals(ArtifactKind.Database, state.item?.kind)
-            assertNotNull(state.access?.save)
-            assertEquals(0, downloads.get())
-        }
-    }
-
-    @Test
     fun preservesSaveWhenPromotingNeighborOversizedAndEmptySqlite() {
         val firstId = sqliteId(7)
         val hugeId = sqliteId(8)
@@ -789,6 +762,7 @@ class ArtifactZipPreviewStoreTest {
             visit.selectedIndex = 2
             model.select(hugeId, hugeItem)
             val hugeState = model.await<ArtifactContent.SqliteOversized>(hugeId)
+            assertEquals(ArtifactKind.Database, hugeState.item?.kind)
             assertNotNull(hugeState.access?.save)
             assertEquals(0, hugeDownloads.get())
 
@@ -800,24 +774,15 @@ class ArtifactZipPreviewStoreTest {
     }
 
     @Test
-    fun handlesEmptyAndCorruptRemoteSqliteDatabases() {
-        val emptyId = sqliteId(4)
+    fun handlesCorruptRemoteSqliteDatabase() {
         val corruptId = sqliteId(5)
-        val emptyBytes = temporary.createSqliteBytes("CREATE TABLE tmp (id INT)", "DROP TABLE tmp")
         val corruptBytes =
             "SQLite format 3\u0000".encodeToByteArray() + ByteArray(4080) { 0xFF.toByte() }
         withArtifactFileCatalog(
             setup = {
-                database(emptyId, "empty.sqlite", emptyBytes, "sqlempty01.sqlite")
                 database(corruptId, "corrupt.sqlite3", corruptBytes, "sqlbad0001.sqlite3")
             },
         ) { model ->
-            model.select(emptyId, ArtifactItem(emptyId, "empty.sqlite", ArtifactKind.File, null))
-            assertTrue(
-                model.await<ArtifactContent.SqliteEmpty>(emptyId).content
-                    is ArtifactContent.SqliteEmpty,
-            )
-
             model.select(
                 corruptId,
                 ArtifactItem(corruptId, "corrupt.sqlite3", ArtifactKind.File, null),

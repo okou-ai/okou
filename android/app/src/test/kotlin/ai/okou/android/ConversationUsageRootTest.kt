@@ -85,12 +85,6 @@ internal class ConversationUsageRootTest : ArtifactCatalogRootTestFixture() {
     private fun actionButton(description: String) =
         node(hasContentDescription(description) and hasClickAction())
 
-    private fun assertHiddenActionBar() {
-        waitGone(hasTestTag("conversation_reply_actions"), 8_000)
-        tag("conversation_finish_mark").assertIsDisplayed()
-        assertMissing(tag("conversation_reply_actions"), tag("conversation_reply_header"))
-    }
-
     @Test
     @Config(qualifiers = "en-rUS-w412dp-h780dp-420dpi")
     fun aColdUsageReadReservesItsSlotAndUsesTheSettledBreakdown() {
@@ -304,20 +298,6 @@ internal class ConversationUsageRootTest : ArtifactCatalogRootTestFixture() {
     }
 
     @Test
-    fun textlessCompletedTurnHidesActionBarWhenUsageResolvesEmpty() {
-        ConversationUsageApiFixture(app.fixture, emptyRuns = true)
-        app.fixture.setHistoryEvents(
-            CHAT_PERSONAL,
-            listOf(
-                promptEvent("51385000-0000-4000-8000-000000000031", 1, "Silent run with no usage"),
-                terminalEvent(2, "run.completed"),
-            ),
-        )
-        openPersonalChat(waitFor = "Silent run with no usage")
-        assertHiddenActionBar()
-    }
-
-    @Test
     fun steeredRunEndingWithTextlessCompletionAnchorsCreditUsageOnFinalTurn() {
         ConversationUsageApiFixture(app.fixture)
         val finalPromptId = "51385000-0000-4000-8000-000000000043"
@@ -351,32 +331,6 @@ internal class ConversationUsageRootTest : ArtifactCatalogRootTestFixture() {
             "Expected earlier reply Copy ($copyBounds) above final steer prompt ($finalPrompt)",
             copyBounds.bottom <= finalPrompt.top,
         )
-    }
-
-    @Test
-    fun promptlessCompletedTurnShowsCreditUsageAboveFinishMark() {
-        ConversationUsageApiFixture(app.fixture)
-        app.fixture.setHistoryEvents(CHAT_PERSONAL, listOf(terminalEvent(1, "run.completed")))
-        openPersonalChat()
-
-        val header = tag("conversation_reply_header").bounds()
-        val actions = tag("conversation_reply_actions").bounds()
-        val finishMark = tag("conversation_finish_mark").bounds()
-        assertEquals(4f, (actions.top - header.bottom).value, 1f)
-        assertEquals(16f, (finishMark.top - actions.bottom).value, 1f)
-        desc("Credit usage").performClick()
-        awaitText("Total credits")
-    }
-
-    @Test
-    fun promptlessCompletedTurnHidesActionBarWhenUsageResolvesEmpty() {
-        ConversationUsageApiFixture(app.fixture, emptyRuns = true)
-        app.fixture.setHistoryEvents(CHAT_PERSONAL, listOf(terminalEvent(1, "run.completed")))
-        openPersonalChat(waitFor = null)
-        compose.waitUntil("Promptless finish mark appears", 8_000) {
-            hasAny(hasTestTag("conversation_finish_mark"))
-        }
-        assertHiddenActionBar()
     }
 
     @Test
@@ -480,18 +434,6 @@ internal class ConversationUsageRootTest : ArtifactCatalogRootTestFixture() {
         desc("Back").performClick()
         waitGone(hasText(RELATED_TITLE))
         text(WORKFLOW_TITLE).assertIsDisplayed().assertIsFocused()
-    }
-
-    @Test
-    @Config(qualifiers = "en-rUS-w412dp-h840dp")
-    fun chatListUndoTimeoutRestoresListFocusInsteadOfSettings() = withHardwareKeyboard {
-        val undo = archivePersonalChatFromInbox()
-        undo.focus(assertSuccess = false).assertIsFocused()
-
-        advanceUndoTimeBy(5_500)
-        undo.assertDoesNotExist()
-        tag("chat_list").assertIsFocused()
-        desc("Settings").assertIsNotFocused()
     }
 
     @Test

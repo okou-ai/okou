@@ -180,11 +180,15 @@ class ModelUsageSettingsTest {
                 release.complete(Unit)
                 model.state.first { it.data.unavailable && !it.data.refreshing }
                 assertNotNull(model.state.value.data.value)
+                model.dismissRefreshFailure(checkNotNull(model.state.value.data.refreshFailure))
+                assertNull(model.state.value.data.refreshFailure)
+                assertNotNull(model.state.value.data.value)
 
                 model.hide()
                 model.show("Asia/Shanghai")
                 assertNull(model.state.value.data.value)
-                model.state.first { it.data.initialFailure }
+                val initial = model.state.first { it.data.initialFailure }
+                assertNull(initial.data.refreshFailure)
                 model.hide()
             }
         }
@@ -292,33 +296,6 @@ class ModelUsageSettingsTest {
     }
 
     @Test
-    fun initialFailureIsUnavailableWhileCachedRefreshFailureRetainsSnapshotAndDismisses() =
-        runTest {
-            withModelUsage(onSessionFailure = {}) { fixture, model, _ ->
-                fixture.modelUsageStatus = 400
-                model.show("UTC")
-                val failed = model.state.first { it.data.initialFailure }
-                assertNull(failed.data.value)
-                assertNull(failed.data.refreshFailure)
-
-                fixture.modelUsageStatus = 200
-                model.hide()
-                model.show("UTC")
-                model.state.first { it.data.value != null }
-
-                fixture.modelUsageStatus = 400
-                model.setForeground(false)
-                model.setForeground(true)
-                val cachedFailure = model.state.first { it.data.refreshFailure != null }
-                assertNotNull(cachedFailure.data.value)
-                val receipt = checkNotNull(cachedFailure.data.refreshFailure)
-                model.dismissRefreshFailure(receipt)
-                assertNull(model.state.value.data.refreshFailure)
-                assertNotNull(model.state.value.data.value)
-            }
-        }
-
-    @Test
     fun leaveSettingsResetsSelectedRangeWhilePreservingFreshCache() = runTest {
         withModelUsage { _, model, _ ->
             model.show("Asia/Tokyo")
@@ -393,34 +370,27 @@ class ModelUsageSettingsTest {
     }
 
     @Test
-    fun pausingMyUsageClearsRefreshFailureAndKeepsRows() = runTest {
+    fun pausingCreditUsageClearsRefreshFailureAndKeepsCachedTabs() = runTest {
         withCreditUsage(onSessionFailure = {}) { fixture, model, _ ->
-            model.show("UTC", isAdmin = false)
-            val loaded = model.state.first { it.myData.value != null }
+            model.show("UTC", isAdmin = true)
+            val mine = model.state.first { it.myData.value != null }
             fixture.creditUsageRecordStatus = 400
             model.refreshIfVisible()
             model.state.first { it.myData.refreshFailure != null }
-
             model.setForeground(false)
             assertNull(model.state.value.myData.refreshFailure)
-            assertEquals(loaded.myData.value, model.state.value.myData.value)
-        }
-    }
+            assertEquals(mine.myData.value, model.state.value.myData.value)
 
-    @Test
-    fun pausingTeamUsageClearsRefreshFailureAndKeepsMembers() = runTest {
-        withCreditUsage(onSessionFailure = {}) { fixture, model, _ ->
-            model.show("UTC", isAdmin = true)
-            model.state.first { it.myData.value != null }
+            fixture.creditUsageRecordStatus = 200
+            model.setForeground(true)
             model.selectTab(CreditUsageTab.Team)
-            val loaded = model.state.first { it.teamData.value != null }
+            val team = model.state.first { it.teamData.value != null }
             fixture.creditUsageMembersStatus = 400
             model.refreshIfVisible()
             model.state.first { it.teamData.refreshFailure != null }
-
             model.setForeground(false)
             assertNull(model.state.value.teamData.refreshFailure)
-            assertEquals(loaded.teamData.value, model.state.value.teamData.value)
+            assertEquals(team.teamData.value, model.state.value.teamData.value)
         }
     }
 

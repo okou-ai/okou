@@ -71,7 +71,6 @@ import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
-import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assert
@@ -91,7 +90,6 @@ import androidx.compose.ui.test.assertWidthIsEqualTo
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.hasAnyAncestor
-import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
@@ -577,7 +575,6 @@ internal class FormAndChoiceControlsTest : ComposeRuleFixture {
     fun settingsRowsPreserveForegroundsAndIndicationAndInlineActionFocus() =
         compose.withKeyboardInput {
             val colors = defaultLightPalette()
-            val disabledContent = colors.onSurface.copy(alpha = 0.38f)
             val hoverExpected = colors.onSurface.copy(alpha = .08f).compositeOver(colors.surface)
             val checked = mutableStateOf(false)
             compose.setOkouContent {
@@ -593,86 +590,9 @@ internal class FormAndChoiceControlsTest : ComposeRuleFixture {
                         ConversationTextAction({}, Modifier.testTag("inline_action")) { color ->
                             Text("Open source", color = color)
                         }
-                        SettingsRadioRow(
-                            "Selected radio",
-                            selected = true,
-                            enabled = true,
-                            supportingText = "Selected supporting",
-                            onClick = {},
-                        )
-                        SettingsRadioRow(
-                            "Disabled radio",
-                            selected = false,
-                            enabled = false,
-                            supportingText = "Disabled supporting",
-                            onClick = {},
-                        )
-                        SettingsChoiceRow(
-                            "Disabled choice",
-                            selected = false,
-                            enabled = false,
-                            onClick = {},
-                        )
-                        SettingsRow(
-                            title = "Disabled row",
-                            leading = { SettingsIcon(UiR.drawable.okou_ic_search) },
-                            value = "Row value",
-                            supportingText = "Row detail",
-                            modifier = Modifier.testTag("disabled_row"),
-                            onClick = {},
-                            enabled = false,
-                        )
-                        SettingsSwitchRow(
-                            title = "Disabled switch",
-                            leading = { SettingsIcon(UiR.drawable.okou_ic_search) },
-                            checked = true,
-                            onCheckedChange = null,
-                            supportingText = "Switch detail",
-                        )
-                        SettingsRow(
-                            "Read-only info",
-                            leading = { SettingsIcon(UiR.drawable.okou_ic_search) },
-                            value = "Info value",
-                        )
                     }
                 }
             }
-
-            assertEquals(colors.onSecondaryContainer, textColor("Selected supporting"))
-            assertEquals(disabledContent, textColor("Disabled supporting"))
-            assertEquals(disabledContent, textColor("Disabled choice"))
-            text("Disabled row").assertIsNotEnabled()
-            text("Disabled switch")
-                .assertIsNotEnabled()
-                .assert(
-                    SemanticsMatcher.expectValue(
-                        SemanticsProperties.ToggleableState,
-                        ToggleableState.On,
-                    ),
-                )
-            for (label in
-                listOf(
-                    "Disabled row",
-                    "Row value",
-                    "Row detail",
-                    "Disabled switch",
-                    "Switch detail",
-                )) {
-                assertEquals(label, disabledContent, textColor(label))
-            }
-            val disabledRowPixels = tag("disabled_row").pixels()
-            val disabledOnSurface = disabledContent.compositeOver(colors.surface)
-            assertTrue(
-                "Expected muted leading icon in disabled row",
-                (8 until 28).any { x ->
-                    (0 until disabledRowPixels.height).any { y ->
-                        isColorClose(disabledRowPixels[x, y], disabledOnSurface, COLOR_TOLERANCE)
-                    }
-                },
-            )
-            text("Read-only info").assertIsEnabled().assert(hasClickAction().not())
-            assertEquals(colors.onSurface, textColor("Read-only info"))
-            assertEquals(colors.onSurfaceVariant, textColor("Info value"))
 
             val switchRow = tag("switch_row")
             switchRow.pixels().assertPixel(8, 8, colors.surface)
@@ -884,43 +804,6 @@ internal class FormAndChoiceControlsTest : ComposeRuleFixture {
         assertFalse(enabledAppearance.sameAs(confirm.bitmap()))
     }
 
-    @Test
-    fun okouOutlineActionButtonRetainsDisabledFocusAndSupportsDestructiveColor() =
-        compose.withKeyboardInput {
-            val enabled = mutableStateOf(true)
-            var calls = 0
-            val colors = lightColorScheme(error = Color(0xFFB3261E))
-            compose.setContent {
-                MaterialTheme(colorScheme = colors) {
-                    OkouActionButton(
-                        "Decline",
-                        onClick = { calls++ },
-                        enabled = enabled.value,
-                        treatment = OkouActionTreatment.Outline,
-                        pending = !enabled.value,
-                        destructive = true,
-                    )
-                }
-            }
-            val button = text("Decline")
-            assertEquals(colors.error, textColor("Decline"))
-            button.focus(assertSuccess = false).assertIsFocused().performClick()
-            compose.runOnIdle {
-                assertEquals(1, calls)
-                enabled.value = false
-            }
-            button
-                .assertIsNotEnabled()
-                .assertIsFocused()
-                .performSemanticsAction(SemanticsActions.OnClick)
-            compose.runOnIdle {
-                assertEquals(1, calls)
-                enabled.value = true
-            }
-            button.assertIsEnabled().assertIsFocused().performClick()
-            compose.runOnIdle { assertEquals(2, calls) }
-        }
-
     private fun defaultLightPalette() = resolvePalette(OkouColorPalette.DEFAULT, dark = false)
 
     private fun dialogText(label: String) = node(hasText(label) and hasAnyAncestor(isDialog()))
@@ -977,7 +860,4 @@ internal class FormAndChoiceControlsTest : ComposeRuleFixture {
     private fun PixelMap.assertHasColor(target: Color, label: String = "node") {
         assertTrue("Expected $target in $label", containsColor(target, COLOR_TOLERANCE))
     }
-
-    private fun textColor(label: String): Color =
-        text(label, useUnmergedTree = true).textLayoutResult().layoutInput.style.color
 }

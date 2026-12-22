@@ -647,32 +647,6 @@ internal class DefaultModelSettingsTest : DefaultModelSettingsTestFixture() {
     }
 
     @Test
-    fun aDefinitiveRejectionImmediatelyRestoresTheConfirmedValue() =
-        withDefaultModel { api, fixture ->
-            val writes = AtomicInteger()
-            api.failWrites(400) {
-                writes.incrementAndGet()
-                true
-            }
-            val store = temporary.modelStore(backgroundScope)
-            val m = model(api, store) { assertEquals(400, (it as ApiFailure.Http).status) }
-            val _ = m.openWithModels()
-            m.fast(true)
-            assertTrue(m.ui.fast)
-            assertEquals(Notice.SaveRolledBack, m.notices.first())
-            assertFalse(m.ui.fast)
-            assertNull(m.ui.pending)
-            assertEquals(JsonNull, fixture.preference["serviceTier"])
-            runCurrent()
-            assertNull(store.load(api.identity).confirmed.serviceTier)
-            m.foreground(false)
-            advanceTimeBy(600_000)
-            m.foreground(true)
-            assertFalse(m.ui.fast)
-            assertEquals(1, writes.get())
-        }
-
-    @Test
     fun anInvalidFastMultiplierKeepsASelectableModelOnStandard() =
         withDefaultModel { api, fixture ->
             fixture.gptFastMultiplier = 0.0

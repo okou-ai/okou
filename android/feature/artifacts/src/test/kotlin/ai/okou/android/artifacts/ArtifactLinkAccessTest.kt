@@ -1,6 +1,5 @@
 package ai.okou.android.artifacts
 
-import ai.okou.android.chat.ChatAttachmentReference
 import androidx.lifecycle.ViewModelStore
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -500,55 +499,6 @@ class ArtifactLinkAccessTest {
             assertEquals(initial.confirmed, failed.usable)
             assertEquals(ArtifactAudience.PUBLIC, failed.draft?.audience)
         }
-    }
-
-    @Test
-    fun resolveQuoteMetadataSupportsChatAttachmentAndAuthenticatedFileWithoutArtifactId() {
-        val attachmentId =
-            ChatAttachmentReference("file-att-1", "notes.txt", "text/plain").attachmentPreviewId()
-        val attachmentPreview =
-            ArtifactPreviewState(
-                id = attachmentId,
-                item = ArtifactItem(attachmentId, "notes.txt", ArtifactKind.File, null),
-                access =
-                    ArtifactAccess(
-                        url = "https://cdn.okou.io/notes.txt".toHttpUrl(),
-                        type = "text/plain",
-                        name = "notes.txt",
-                        fileId = "file-att-1",
-                    ),
-            )
-        assertEquals(
-            ArtifactQuoteMetadata(
-                fileId = "file-att-1",
-                filenameSnapshot = "notes.txt",
-                artifactId = null,
-            ),
-            attachmentPreview.resolveQuoteMetadata(),
-        )
-
-        val authFileLink =
-            "https://app.okou.ai/api/web/file-url?file_id=file-auth-1&filename=report.json"
-        val authFilePreview =
-            ArtifactPreviewState(
-                id = authFileLink,
-                item = ArtifactItem(authFileLink, "report.json", ArtifactKind.File, null),
-                access =
-                    ArtifactAccess(
-                        url = "https://cdn.okou.io/report.json".toHttpUrl(),
-                        type = "application/json",
-                        name = "report.json",
-                        fileId = "file-auth-1",
-                    ),
-            )
-        assertEquals(
-            ArtifactQuoteMetadata(
-                fileId = "file-auth-1",
-                filenameSnapshot = "report.json",
-                artifactId = null,
-            ),
-            authFilePreview.resolveQuoteMetadata(),
-        )
     }
 
     private fun artifactId(suffix: Int) =

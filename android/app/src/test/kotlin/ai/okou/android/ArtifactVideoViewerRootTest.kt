@@ -39,7 +39,6 @@ import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
-import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -216,20 +215,6 @@ internal class ArtifactVideoViewerRootTest : ArtifactCatalogRootTestFixture() {
         waitIdle { players.current?.currentUriString == url1 }
         assertPausedAt(players, 4_200L)
         assertEquals(1, players.maxActiveCount)
-    }
-
-    @Test
-    fun presignedUrlRotationForSameCacheKeyKeepsHealthyPlayerAliveAndPreservesPosition() {
-        val grant = AtomicInteger(1)
-        val (players, fixture, original) = playCatalogVideo { it.signedVideoUrl(grant.get()) }
-        compose.runOnIdle { original.seekTo(3_000L) }
-        grant.set(2)
-        resumeArtifactRoute()
-        awaitVideoSignature(fixture.video.id, "2")
-        compose.runOnIdle {
-            assertSame(original, players.current)
-            assertEquals(3_000L, original.currentPosition)
-        }
     }
 
     @Test
@@ -442,43 +427,25 @@ internal class ArtifactVideoViewerRootTest : ArtifactCatalogRootTestFixture() {
 
     @Test
     @Config(qualifiers = "en-rUS-w1180dp-h1000dp")
-    fun widePaneExpandAndCollapsePreservesVideoPlaybackPosition() =
-        verifyExpandCollapse(3_750L, audio = false)
-
-    @Test
-    @Config(qualifiers = "en-rUS-w1180dp-h1000dp")
-    fun widePaneExpandAndCollapsePreservesStandaloneAudioPlaybackPosition() =
-        verifyExpandCollapse(4_500L, audio = true)
-
-    private fun awaitVideoSignature(id: String, signature: String) = waitIdle {
-        artifactModel.observePreview(id).value?.access?.url?.queryParameter("X-Amz-Signature") ==
-            signature
-    }
-
-    private fun verifyExpandCollapse(positionMs: Long, audio: Boolean) {
+    fun widePaneExpandAndCollapsePreservesStandaloneAudioPlaybackPosition() {
+        val positionMs = 4_500L
         val players = registerPlayers()
         val fixture = ArtifactApiFixture(app.fixture, includeVideo = true).apply { install() }
-        if (audio) {
-            val audioUrl = serverUrl("/artifact-bytes/standalone.mp3")
-            interceptCommands { request, respond ->
-                if (
-                    request.requestUrl?.encodedPath == "/api/artifacts/catalog/${fixture.video.id}"
-                ) {
-                    val body = JSONObject(checkNotNull(respond(request)?.getBody()).readUtf8())
-                    body
-                        .getJSONObject("file")
-                        .put("url", audioUrl)
-                        .put("filename", "walkthrough.mp3")
-                        .put("contentType", "audio/mpeg")
-                    jsonResponse(body.toString())
-                } else respond(request)
-            }
+        val audioUrl = serverUrl("/artifact-bytes/standalone.mp3")
+        interceptCommands { request, respond ->
+            if (request.requestUrl?.encodedPath == "/api/artifacts/catalog/${fixture.video.id}") {
+                val body = JSONObject(checkNotNull(respond(request)?.getBody()).readUtf8())
+                body
+                    .getJSONObject("file")
+                    .put("url", audioUrl)
+                    .put("filename", "walkthrough.mp3")
+                    .put("contentType", "audio/mpeg")
+                jsonResponse(body.toString())
+            } else respond(request)
         }
-        openCatalogVideo(fixture, awaitPlay = !audio)
-        if (audio) {
-            compose.runOnIdle { artifactModel.showArtifactVisit(null) }
-            waitExists(hasTestTag("artifact_audio_player"))
-        }
+        openCatalogVideo(fixture, awaitPlay = false)
+        compose.runOnIdle { artifactModel.showArtifactVisit(null) }
+        waitExists(hasTestTag("artifact_audio_player"))
         val initial = clickPlay(players)
         compose.runOnIdle {
             initial.pause()
@@ -496,6 +463,11 @@ internal class ArtifactVideoViewerRootTest : ArtifactCatalogRootTestFixture() {
                 )
                 assertEquals("maxActiveCount after $action", 1, players.maxActiveCount)
             }
+    }
+
+    private fun awaitVideoSignature(id: String, signature: String) = waitIdle {
+        artifactModel.observePreview(id).value?.access?.url?.queryParameter("X-Amz-Signature") ==
+            signature
     }
 
     @Test

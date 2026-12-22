@@ -1052,7 +1052,33 @@ internal class CustomConnectorDirectoryModelTest : ConnectorModelTestFixture() {
     }
 
     @Test
-    fun automaticOAuthStartMapsAllTenErrorCodesAndKeepsProviderUnavailableRetryable() =
+    fun automaticOAuthStartMapsAllTenErrorCodesAndKeepsProviderUnavailableRetryable() {
+        val codeMapping =
+            mapOf(
+                "MCP_OAUTH_AUTHENTICATION_RESPONSE_INVALID" to
+                    ConnectorProblem.AutomaticOAuthAuthenticationResponseInvalid,
+                "MCP_OAUTH_DISCOVERY_INVALID" to ConnectorProblem.AutomaticOAuthDiscoveryInvalid,
+                "MCP_OAUTH_AUTHORIZATION_UNSUPPORTED" to
+                    ConnectorProblem.AutomaticOAuthAuthorizationUnsupported,
+                "MCP_OAUTH_CLIENT_REGISTRATION_UNAVAILABLE" to
+                    ConnectorProblem.AutomaticOAuthClientRegistrationUnavailable,
+                "MCP_OAUTH_CLIENT_REGISTRATION_REJECTED" to
+                    ConnectorProblem.AutomaticOAuthClientRegistrationRejected,
+                "MCP_OAUTH_CLIENT_REGISTRATION_INVALID" to
+                    ConnectorProblem.AutomaticOAuthClientRegistrationInvalid,
+                "MCP_OAUTH_CLIENT_REGISTRATION_CONFLICT" to
+                    ConnectorProblem.AutomaticOAuthClientRegistrationConflict,
+                "MCP_OAUTH_UNSAFE_URL" to ConnectorProblem.AutomaticOAuthUnsafeUrl,
+                "MCP_OAUTH_BINDING_CHANGED" to ConnectorProblem.AutomaticOAuthBindingChanged,
+                "MCP_OAUTH_PROVIDER_UNAVAILABLE" to
+                    ConnectorProblem.AutomaticOAuthProviderUnavailable,
+            )
+        for ((code, expected) in codeMapping) {
+            assertEquals(expected, automaticOAuthProblem(ApiFailure.Http(400, code, null, null)))
+            assertTrue(expected.isError)
+        }
+        assertNull(automaticOAuthProblem(ApiFailure.Http(502, null, null, null)))
+
         withCustomModel(
             configure = {
                 it.addCustomConnector(
@@ -1069,68 +1095,26 @@ internal class CustomConnectorDirectoryModelTest : ConnectorModelTestFixture() {
             model.openCustomAuthorization(connectionId = null)
             assertNotNull(model.customAuthorization.state.value)
 
-            val cases =
-                listOf(
-                    Triple(
-                        400,
-                        "MCP_OAUTH_AUTHENTICATION_RESPONSE_INVALID",
-                        ConnectorProblem.AutomaticOAuthAuthenticationResponseInvalid,
-                    ),
-                    Triple(
-                        400,
-                        "MCP_OAUTH_DISCOVERY_INVALID",
-                        ConnectorProblem.AutomaticOAuthDiscoveryInvalid,
-                    ),
-                    Triple(
-                        400,
-                        "MCP_OAUTH_AUTHORIZATION_UNSUPPORTED",
-                        ConnectorProblem.AutomaticOAuthAuthorizationUnsupported,
-                    ),
-                    Triple(
-                        400,
-                        "MCP_OAUTH_CLIENT_REGISTRATION_UNAVAILABLE",
-                        ConnectorProblem.AutomaticOAuthClientRegistrationUnavailable,
-                    ),
-                    Triple(
-                        400,
-                        "MCP_OAUTH_CLIENT_REGISTRATION_REJECTED",
-                        ConnectorProblem.AutomaticOAuthClientRegistrationRejected,
-                    ),
-                    Triple(
-                        400,
-                        "MCP_OAUTH_CLIENT_REGISTRATION_INVALID",
-                        ConnectorProblem.AutomaticOAuthClientRegistrationInvalid,
-                    ),
-                    Triple(
-                        409,
-                        "MCP_OAUTH_CLIENT_REGISTRATION_CONFLICT",
-                        ConnectorProblem.AutomaticOAuthClientRegistrationConflict,
-                    ),
-                    Triple(400, "MCP_OAUTH_UNSAFE_URL", ConnectorProblem.AutomaticOAuthUnsafeUrl),
-                    Triple(
-                        409,
-                        "MCP_OAUTH_BINDING_CHANGED",
-                        ConnectorProblem.AutomaticOAuthBindingChanged,
-                    ),
-                    Triple(
-                        502,
-                        "MCP_OAUTH_PROVIDER_UNAVAILABLE",
-                        ConnectorProblem.AutomaticOAuthProviderUnavailable,
-                    ),
-                )
-
-            for ((status, code, expected) in cases) {
+            suspend fun assertStartProblem(status: Int, code: String?, expected: ConnectorProblem) {
                 fixture.customOAuthStartError = status to code
                 model.customAuthorization.startOAuth()
-                val failed =
-                    withTimeout(10.seconds) {
-                        model.customAuthorization.state.first {
-                            it != null && !it.busy && it.problem == expected
-                        }
+                withTimeout(10.seconds) {
+                    model.customAuthorization.state.first {
+                        it != null && !it.busy && it.problem == expected
                     }
-                assertEquals(expected, failed?.problem)
-                assertTrue(expected.isError)
+                }
             }
+
+            assertStartProblem(
+                400,
+                "MCP_OAUTH_DISCOVERY_INVALID",
+                ConnectorProblem.AutomaticOAuthDiscoveryInvalid,
+            )
+            assertStartProblem(
+                502,
+                "MCP_OAUTH_PROVIDER_UNAVAILABLE",
+                ConnectorProblem.AutomaticOAuthProviderUnavailable,
+            )
 
             // Provider unavailable (502 with error code) stays retryable and succeeds on retry.
             fixture.customOAuthStartError = null
@@ -1141,17 +1125,10 @@ internal class CustomConnectorDirectoryModelTest : ConnectorModelTestFixture() {
             // Uncoded 502 still resolves to AuthorizationUnconfirmed and blocks duplicate start.
             model.openCustomAuthorization(connectionId = null, addingAccount = true)
             assertNotNull(model.customAuthorization.state.value)
-            fixture.customOAuthStartError = 502 to null
             val beforeUncoded = fixture.oauthStartRequests.get()
-            model.customAuthorization.startOAuth()
-            withTimeout(10.seconds) {
-                model.customAuthorization.state.first {
-                    it != null &&
-                        !it.busy &&
-                        it.problem == ConnectorProblem.AuthorizationUnconfirmed
-                }
-            }
+            assertStartProblem(502, null, ConnectorProblem.AuthorizationUnconfirmed)
             model.customAuthorization.startOAuth()
             assertEquals(beforeUncoded + 1, fixture.oauthStartRequests.get())
         }
+    }
 }

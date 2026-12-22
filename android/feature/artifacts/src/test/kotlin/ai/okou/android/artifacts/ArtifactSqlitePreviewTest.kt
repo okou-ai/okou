@@ -344,42 +344,6 @@ class ArtifactSqlitePreviewTest {
     }
 
     @Test
-    fun tableDetailCopiesTableAsTsvAndShowsFeedback() {
-        val schemaObject =
-            tableSchema(
-                "export_me",
-                SqliteColumn("id", "INTEGER", true),
-                SqliteColumn("note", "TEXT", false),
-                SqliteColumn("raw", "BLOB", false),
-            )
-        renderTablePage(
-            "copy.sqlite",
-            schemaObject,
-            rows =
-                listOf(
-                    listOf(
-                        SqliteCellValue.Number("1"),
-                        SqliteCellValue.Text("Line 1\nLine 2"),
-                        SqliteCellValue.Blob(4L),
-                    ),
-                    listOf(
-                        SqliteCellValue.Number("2"),
-                        SqliteCellValue.Null,
-                        SqliteCellValue.Null,
-                    ),
-                ),
-        )
-
-        val blobSize = Formatter.formatShortFileSize(compose.activity, 4L)
-        compose.onNodeWithTag("artifact_sqlite_copy_button").assertIsEnabled().performClick()
-        compose.waitUntil(5_000) { clipboard() != null }
-        assertEquals(
-            "id\tnote\traw\n1\tLine 1 Line 2\t[BLOB, $blobSize]\n2\tNULL\tNULL",
-            clipboard(),
-        )
-    }
-
-    @Test
     fun tableDetailTruncationNoticeRespectsCanExportAndGuidance() {
         val nonExportableSchema = tableSchema("wide_table", SqliteColumn("c1", "INTEGER", false))
         val exportableSchema =

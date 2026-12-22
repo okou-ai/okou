@@ -239,6 +239,10 @@ class CoalescedWriteTest {
             imageVersion("connector", first),
             imageVersion("connector", base.newBuilder().setQueryParameter("v", "3").build()),
         )
+        assertNotEquals(
+            imageVersion("connector", first),
+            imageVersion("connector", base.newBuilder().encodedPath("/icons/other.svg").build()),
+        )
         assertNotEquals(imageVersion("connector", first), imageVersion("other", first))
 
         val unsigned = "https://cdn.example.test/icons/calendar.svg?X-Amz-Expires=300".toHttpUrl()

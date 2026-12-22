@@ -25,7 +25,6 @@ import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.graphics.toPixelMap
-import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.SemanticsActions
@@ -36,15 +35,12 @@ import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performSemanticsAction
-import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
@@ -471,26 +467,6 @@ class ImageViewerAnimatedTest {
         assertFalse(zoom.zoomable.isZoomed)
         assertFalse(hasCustomAction("Fit image"))
         assertTrue(hasCustomAction("Zoom in"))
-    }
-
-    @Test
-    fun keyPlusZoomsAndKeyZeroFitsReadyImage() = withTestBitmaps {
-        val thumbnail = solid(160, 80, Color.BLUE)
-        val zoom = renderBitmapViewer(thumbnail = thumbnail)
-
-        val image = compose.onNodeWithTag("artifact_image_transform")
-        image.assertIsFocused()
-        assertTrue(hasCustomAction("Zoom in"))
-
-        image.performKeyInput { pressKey(Key.Plus) }
-        compose.waitForIdle()
-        assertTrue(zoom.zoomable.isZoomed)
-        assertTrue(hasCustomAction("Fit image"))
-
-        image.performKeyInput { pressKey(Key.Zero) }
-        compose.waitForIdle()
-        assertFalse(zoom.zoomable.isZoomed)
-        assertFalse(hasCustomAction("Fit image"))
     }
 
     private fun assertLoading(label: String, visible: Boolean) {

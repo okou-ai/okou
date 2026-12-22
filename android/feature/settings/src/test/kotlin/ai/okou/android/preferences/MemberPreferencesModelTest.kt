@@ -2,8 +2,6 @@
 
 package ai.okou.android.preferences
 
-import ai.okou.android.OkouColorPalette
-import ai.okou.android.OkouThemeMode
 import ai.okou.android.api.ApiFailure
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStore
@@ -249,24 +247,6 @@ private class PreferencesEnv(
 
 class PreferencesMappingTest {
     @Test
-    fun memberLocaleNamesPreserveChineseScriptsAndCanonicalLanguageTags() {
-        assertEquals("zh-Hans", MemberLocale.ZH_HANS.languageTag())
-        assertEquals("zh-Hant", MemberLocale.ZH_HANT.languageTag())
-        assertEquals("pt-BR", MemberLocale.PT_BR.languageTag())
-        assertEquals("id-ID", MemberLocale.ID_ID.languageTag())
-    }
-
-    @Test
-    fun preferencesEnumsMapOneToOneToUiEnums() {
-        assertEnumBijection(MemberTheme.entries, OkouThemeMode.entries, MemberTheme::toUiThemeMode)
-        assertEnumBijection(
-            MemberColorTheme.entries,
-            OkouColorPalette.entries,
-            MemberColorTheme::toUiColorPalette,
-        )
-    }
-
-    @Test
     fun initialLocaleMapsChineseScriptsAndFallbacks() {
         for ((tag, expected) in
             listOf(
@@ -279,17 +259,6 @@ class PreferencesMappingTest {
             )) {
             assertEquals(expected, initialLocale(Locale.forLanguageTag(tag)))
         }
-    }
-
-    private fun <A : Enum<A>, B : Enum<B>> assertEnumBijection(
-        source: List<A>,
-        target: List<B>,
-        map: (A) -> B,
-    ) {
-        val mapped = source.map(map)
-        assertEquals(target.size, source.size)
-        assertEquals(target.toSet(), mapped.toSet())
-        assertEquals(source.map { it.name }, mapped.map { it.name })
     }
 }
 

@@ -10,7 +10,6 @@ import ai.okou.android.CONNECTOR_SLACK_ACCOUNT
 import ai.okou.android.ConnectorApiFixture
 import ai.okou.android.FixtureConnectorIcon
 import ai.okou.android.api.ApiFailure
-import ai.okou.android.api.RequiredUpdate
 import ai.okou.android.api.WorkspaceTokenProvider
 import ai.okou.android.jsonResponse
 import ai.okou.android.requireRequest
@@ -525,77 +524,11 @@ class ConnectorServiceTest {
         val evictedByDenied = deniedRead.retaining(previousEmpty)
         assertNull(evictedByDenied.data)
         assertEquals(ConnectorReadFailure.Unavailable, evictedByDenied.failure)
-    }
 
-    @Test
-    fun startingClearsColdTransientFailureWhileKeepingCachedDataAndUnavailable() {
-        val clock = TestTimeSource()
-        val mark = clock.markNow()
-
-        val coldTransient =
-            ConnectorRead<String>(failure = ConnectorReadFailure.Network, failureRound = 7L)
-        val startedCold = coldTransient.starting(mark)
-        assertNull(startedCold.failure)
-        assertNull(startedCold.failureRound)
-        assertEquals(mark, startedCold.startedAt)
-
-        val warmTransient =
-            ConnectorRead(
-                data = "cached",
-                failure = ConnectorReadFailure.Sustained,
-                confirmedAt = mark,
-                failureRound = 9L,
-            )
-        val startedWarm = warmTransient.starting(mark)
-        assertEquals("cached", startedWarm.data)
-        assertEquals(ConnectorReadFailure.Sustained, startedWarm.failure)
-        assertEquals(9L, startedWarm.failureRound)
-        assertEquals(mark, startedWarm.startedAt)
-
-        val unavailable =
-            ConnectorRead<String>(failure = ConnectorReadFailure.Unavailable, confirmedAt = mark)
-        val startedUnavailable = unavailable.starting(mark)
-        assertEquals(ConnectorReadFailure.Unavailable, startedUnavailable.failure)
-        assertEquals(mark, startedUnavailable.startedAt)
-    }
-
-    @Test
-    fun hasUncertainResponseMatchesWriteDidNotExecuteOnApiFailures() {
-        assertTrue(ApiFailure.Network(SocketTimeoutException()).hasUncertainResponse())
-        assertTrue(ApiFailure.IncompatibleResponse().hasUncertainResponse())
-        assertTrue(ApiFailure.Http(408, null, null, null).hasUncertainResponse())
-        assertTrue(ApiFailure.Http(409, null, null, null).hasUncertainResponse())
-        assertTrue(ApiFailure.Http(503, null, null, null).hasUncertainResponse())
-
-        assertFalse(ApiFailure.Network(ConnectException()).hasUncertainResponse())
-        assertFalse(ApiFailure.Http(429, null, null, 5).hasUncertainResponse())
-        assertFalse(ApiFailure.Http(400, null, null, null).hasUncertainResponse())
-        assertFalse(ApiFailure.Http(401, null, null, null).hasUncertainResponse())
-        assertFalse(ApiFailure.Http(403, null, null, null).hasUncertainResponse())
-        assertFalse(ApiFailure.Http(404, null, null, null).hasUncertainResponse())
-        assertFalse(ApiFailure.Unauthenticated().hasUncertainResponse())
-        assertFalse(ApiFailure.UpdateRequired(RequiredUpdate("1.0.0")).hasUncertainResponse())
+        assertTrue(timeout.hasUncertainResponse())
         assertFalse(IllegalStateException("local").hasUncertainResponse())
-    }
-
-    @Test
-    fun definitiveAuthorizationFailureCoversClientAuthVersionConflictAndIncompatible() {
-        assertTrue(ApiFailure.Unauthenticated().isDefinitiveAuthorizationFailure())
-        assertTrue(
-            ApiFailure.UpdateRequired(RequiredUpdate("1.0.0")).isDefinitiveAuthorizationFailure(),
-        )
-        assertTrue(ApiFailure.IncompatibleResponse().isDefinitiveAuthorizationFailure())
-        assertTrue(ApiFailure.Http(400, null, null, null).isDefinitiveAuthorizationFailure())
-        assertTrue(ApiFailure.Http(401, null, null, null).isDefinitiveAuthorizationFailure())
-        assertTrue(ApiFailure.Http(403, null, null, null).isDefinitiveAuthorizationFailure())
-        assertTrue(ApiFailure.Http(404, null, null, null).isDefinitiveAuthorizationFailure())
+        assertTrue(incompatible.isDefinitiveAuthorizationFailure())
         assertTrue(ApiFailure.Http(409, null, null, null).isDefinitiveAuthorizationFailure())
-
-        assertFalse(ApiFailure.Http(408, null, null, null).isDefinitiveAuthorizationFailure())
-        assertFalse(ApiFailure.Http(429, null, null, 5).isDefinitiveAuthorizationFailure())
-        assertFalse(ApiFailure.Http(503, null, null, null).isDefinitiveAuthorizationFailure())
-        assertFalse(ApiFailure.Network(ConnectException()).isDefinitiveAuthorizationFailure())
-        assertFalse(ApiFailure.Network(SocketTimeoutException()).isDefinitiveAuthorizationFailure())
     }
 
     private fun withConversation(

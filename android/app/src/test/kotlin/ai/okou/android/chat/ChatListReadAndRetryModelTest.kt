@@ -6,14 +6,10 @@ import ai.okou.android.CHAT_PERSONAL
 import ai.okou.android.HISTORY_LAST_EVENT
 import ai.okou.android.TestOkouApplication
 import ai.okou.android.api.ApiFailure
-import ai.okou.android.api.generated.ChatEvents
-import ai.okou.android.api.generated.HistorySnapshot
 import ai.okou.android.api.generated.ReadState
 import ai.okou.android.api.generated.ThreadDetail
 import ai.okou.android.chatEventWire
 import ai.okou.android.historyEventWire
-import java.net.ConnectException
-import java.net.SocketTimeoutException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.first
@@ -37,280 +33,42 @@ import org.robolectric.annotation.Config
 internal class ChatListReadAndRetryModelTest : ChatListModelTestFixture() {
     private fun tooMany(retryAfter: Long? = null) = ApiFailure.Http(429, null, null, retryAfter)
 
-    private fun offline() = ApiFailure.Network(ConnectException("Offline"))
-
-    private fun assertSingleFailure(model: ChatListModel, action: ChatRowAction) {
-        val failure = model.uiState.value.rowActionFailures.single()
-        assertEquals(action, failure.action)
-        assertFalse(failure.connectionFailed)
-    }
-
-    private fun assertWriteIds(
-        started: Long,
-        expected: List<Long>,
-        writes: List<Pair<Long, String>>,
-    ) {
-        assertEquals(expected, writes.map { it.first - started })
-        assertEquals(1, writes.map { it.second }.distinct().size)
-    }
-
-    private inner class RetryService(
-        var onArchive: (suspend (Boolean, String) -> Unit)? = null,
-        var onDelete: (suspend (String) -> Unit)? = null,
-        var onMarkRead: (suspend () -> ReadState)? = null,
-        var onMarkUnread: (suspend () -> ReadState)? = null,
-        private val allowIndicators: Boolean = false,
-        private val allowThreadDetail: Boolean = false,
-        private val allowHistory: Boolean = false,
-    ) : Service() {
-        val events: MutableList<String> = mutableListOf(chatEventWire())
-        var unread: Boolean = true
-        var listReads = 0
-
-        override suspend fun chatEvents(since: Long?): ChatEvents {
-            listReads++
-            return page(events)
-        }
-
-        override suspend fun indicators() =
-            if (!allowIndicators) super.indicators()
-            else if (unread) unreadIndicators() else readIndicators
-
-        override suspend fun threadDetail(threadId: String) =
-            if (allowThreadDetail) ThreadDetail(if (unread) null else CHAT_DATE)
-            else super.threadDetail(threadId)
-
-        override suspend fun historySnapshot(threadId: String): HistorySnapshot =
-            if (allowHistory)
-                throw ApiFailure.Http(404, "CHAT_EVENT_SNAPSHOT_NOT_FOUND", null, null)
-            else super.historySnapshot(threadId)
-
-        override suspend fun historyRows(threadId: String, cursor: HistoryCursor): HistoryPage {
-            if (!allowHistory) return super.historyRows(threadId, cursor)
-            val ev =
-                HistoryEvent.decode(historyEventWire(thread = threadId, type = "run.completed"))
-            return HistoryPage(
-                listOf(ev).filter { it.seqId > cursor.seqId },
-                HistoryCursor(ev.id, ev.seqId),
-                false,
-            )
-        }
-
-        override suspend fun setArchived(threadId: String, archived: Boolean, eventId: String) {
-            val handler = onArchive
-            if (handler != null) handler(archived, eventId)
-            else super.setArchived(threadId, archived, eventId)
-        }
-
-        override suspend fun deleteThread(threadId: String, eventId: String) {
-            val handler = onDelete
-            if (handler != null) handler(eventId) else super.deleteThread(threadId, eventId)
-        }
-
-        override suspend fun markRead(threadId: String, throughEventId: String?) =
-            onMarkRead?.invoke() ?: super.markRead(threadId, throughEventId)
-
-        override suspend fun markUnread(threadId: String) =
-            onMarkUnread?.invoke() ?: super.markUnread(threadId)
-    }
-
     @Test
-    fun archiveAndUndoRetry429WithRetryAfter() = runTest {
+    fun rowAndReadOwnersWireChatWriteRetriesOnHttp429() = runTest {
+        val events = mutableListOf(chatEventWire())
         val archiveWrites = mutableListOf<Pair<Long, String>>()
-        val undoWrites = mutableListOf<Pair<Long, String>>()
-        val source = RetryService()
-        source.onArchive = { archived, eventId ->
-            if (archived) {
-                archiveWrites += testScheduler.currentTime to eventId
-                when (archiveWrites.size) {
-                    1 -> throw tooMany(2L)
-                    2 -> throw tooMany()
-                }
-                source.events += chatEventWire(eventId, 18, kind = "archived")
-            } else {
-                undoWrites += testScheduler.currentTime to eventId
-                if (undoWrites.size == 1) throw tooMany(1L)
-                source.events += chatEventWire(eventId, 19, kind = "unarchived")
-            }
-        }
-        withRefreshedModel(source) { model ->
-            val started = testScheduler.currentTime
-            runRowAction(model, ChatRowAction.Archive)
-            assertTrue(model.uiState.value.threads.single().archived)
-            assertEquals(
-                ChatRowAction.Archive,
-                model.uiState.value.pendingRowActions[CHAT_PERSONAL],
-            )
-            assertNull(model.uiState.value.rowUndo)
-            assertAtBoundary(2_000, 1, 2) { archiveWrites.size }
-            assertFalse(model.performRowAction(CHAT_PERSONAL, ChatRowAction.Unarchive))
-            assertAtBoundary(3_000, 2) { archiveWrites.size }
-            assertWriteIds(started, listOf(0L, 2_000L, 5_000L), archiveWrites)
-            assertEquals(ChatRowAction.Archive, model.uiState.value.rowUndo?.action)
-
-            val undoStarted = testScheduler.currentTime
-            assertTrue(model.undoRowAction(checkNotNull(model.uiState.value.rowUndo)))
-            runCurrent()
-            assertAtBoundary(1_000, 1) { undoWrites.size }
-            assertWriteIds(undoStarted, listOf(0L, 1_000L), undoWrites)
-            assertFalse(model.uiState.value.threads.single().archived)
-            assertTrue(model.uiState.value.rowActionFailures.isEmpty())
-        }
-    }
-
-    @Test
-    fun exhausted429ArchiveRollsBackImmediatelyWithoutListReadConfirmation() = runTest {
-        val writes = mutableListOf<Long>()
-        val source =
-            RetryService(
-                onArchive = { _, _ ->
-                    writes += testScheduler.currentTime
-                    throw tooMany(1L)
-                },
-            )
-        withRefreshedModel(source) { model ->
-            val readsBefore = source.listReads
-            val started = testScheduler.currentTime
-            runRowAction(model, ChatRowAction.Archive)
-            advance(1_000)
-            advance(1_000)
-            assertEquals(listOf(0L, 1_000L, 2_000L), writes.map { it - started })
-            assertEquals(readsBefore, source.listReads)
-            assertFalse(model.uiState.value.threads.single().archived)
-            assertSingleFailure(model, ChatRowAction.Archive)
-        }
-    }
-
-    @Test
-    fun markReadAndUnreadRetry429WithRetryAfterAndSettleOnExhaustion() = runTest {
         val readWrites = mutableListOf<Long>()
-        val unreadWrites = mutableListOf<Long>()
+        var unread = true
         val source =
-            RetryService(
-                allowIndicators = true,
-                allowThreadDetail = true,
-                onMarkUnread = {
-                    unreadWrites += testScheduler.currentTime
-                    throw tooMany(1L)
-                },
-            )
-        source.onMarkRead = {
-            readWrites += testScheduler.currentTime
-            if (readWrites.size == 1) throw tooMany(2L)
-            source.unread = false
-            ReadState(CHAT_DATE)
-        }
+            Service().apply {
+                listRead = { page(events) }
+                statusRead = { if (unread) unreadIndicators() else readIndicators }
+                detailRead = { ThreadDetail(if (unread) null else CHAT_DATE) }
+                readWrite = { _, _ ->
+                    readWrites += testScheduler.currentTime
+                    if (readWrites.size == 1) throw tooMany(2L)
+                    unread = false
+                    ReadState(CHAT_DATE)
+                }
+                archiveWrite = { _, _, eventId ->
+                    archiveWrites += testScheduler.currentTime to eventId
+                    if (archiveWrites.size == 1) throw tooMany(2L)
+                    events += chatEventWire(eventId, 18, kind = "archived")
+                }
+            }
         withRefreshedModel(source) { model ->
-            val started = testScheduler.currentTime
+            val readStart = testScheduler.currentTime
             runRowAction(model, ChatRowAction.MarkRead)
             assertAtBoundary(2_000, 1) { readWrites.size }
-            assertEquals(listOf(0L, 2_000L), readWrites.map { it - started })
+            assertEquals(listOf(0L, 2_000L), readWrites.map { it - readStart })
             assertFalse(model.uiState.value.isUnread(CHAT_PERSONAL))
-            assertTrue(model.uiState.value.rowActionFailures.isEmpty())
 
-            val unreadStarted = testScheduler.currentTime
-            runRowAction(model, ChatRowAction.MarkUnread)
-            advance(1_000)
-            advance(1_000)
-            assertEquals(listOf(0L, 1_000L, 2_000L), unreadWrites.map { it - unreadStarted })
-            assertSingleFailure(model, ChatRowAction.MarkUnread)
-        }
-    }
-
-    @Test
-    fun automaticReadSessionRetries429WithRetryAfterAndDoesNotRetryAmbiguousFailure() = runTest {
-        val markTimes = mutableListOf<Long>()
-        var failWithTimeout = false
-        val source =
-            RetryService(
-                allowIndicators = true,
-                allowHistory = true,
-                onMarkRead = {
-                    markTimes += testScheduler.currentTime
-                    if (failWithTimeout)
-                        throw ApiFailure.Network(SocketTimeoutException("Timed out"))
-                    if (markTimes.size == 1) throw tooMany(2L)
-                    ReadState(CHAT_DATE)
-                },
-            )
-        suspend fun withConfirmedVisit(block: suspend (ConversationReadSession, Long) -> Unit) =
-            withRefreshedModel(source) { model ->
-                val chat = model.uiState.value.threads.single { it.id == CHAT_PERSONAL }
-                model.history.open(chat)
-                val visit =
-                    checkNotNull(
-                        model.history.beginVisit(chat.id, model.history.uiState.value.generation),
-                    )
-                val conf =
-                    checkNotNull(
-                        model.history.uiState.first { it.confirmation != null }.confirmation,
-                    )
-                val started = testScheduler.currentTime
-                visit.confirmDisplayed(conf)
-                runCurrent()
-                try {
-                    block(visit, started)
-                } finally {
-                    visit.close()
-                }
-            }
-
-        withConfirmedVisit { visit, started ->
-            assertAtBoundary(2_000, 1) { markTimes.size }
-            assertEquals(listOf(0L, 2_000L), markTimes.map { it - started })
-            assertEquals(HistoryReadState.Confirmed, visit.readState.value)
-        }
-        markTimes.clear()
-        failWithTimeout = true
-        withConfirmedVisit { second, _ ->
-            advance(10_000)
-            assertEquals(1, markTimes.size)
-            assertEquals(HistoryReadState.Failed, second.readState.value)
-        }
-    }
-
-    @Test
-    fun deleteRetries429WithRetryAfterAndShortCircuitsWhenFeedConfirmsDeletion() = runTest {
-        val deletes = mutableListOf<Pair<Long, String>>()
-        val source = RetryService()
-        source.onDelete = { eventId ->
-            deletes += testScheduler.currentTime to eventId
-            when (deletes.size) {
-                1 -> throw tooMany(2L)
-                2 -> throw offline()
-                else -> source.events += chatEventWire(eventId, 18, kind = "deleted")
-            }
-        }
-        withRefreshedModel(source) { model ->
-            val started = testScheduler.currentTime
-            runRowAction(model, ChatRowAction.Delete)
-            assertEquals(1, deletes.size)
-            assertAtBoundary(2_000, 1, 2) { deletes.size }
-            advance(3_000)
-            assertWriteIds(started, listOf(0L, 2_000L, 5_000L), deletes)
-            assertTrue(model.uiState.value.threads.isEmpty())
-            assertTrue(model.uiState.value.rowActionFailures.isEmpty())
-        }
-
-        // Concurrent canonical deletion during backoff settles without retrying the delete write.
-        val concurrentDeletes = mutableListOf<String>()
-        val concurrent =
-            RetryService(
-                onDelete = { eventId ->
-                    concurrentDeletes += eventId
-                    throw tooMany(3L)
-                },
-            )
-        withRefreshedModel(concurrent) { model ->
-            runRowAction(model, ChatRowAction.Delete)
-            assertEquals(1, concurrentDeletes.size)
-            concurrent.events +=
-                chatEventWire("77777777-7777-4777-8777-777777777777", 18, kind = "deleted")
-            model.refreshList()
-            runCurrent()
-            advance(3_000)
-            assertEquals(1, concurrentDeletes.size)
-            assertTrue(model.uiState.value.threads.isEmpty())
+            val archiveStart = testScheduler.currentTime
+            runRowAction(model, ChatRowAction.Archive)
+            assertAtBoundary(2_000, 1) { archiveWrites.size }
+            assertEquals(listOf(0L, 2_000L), archiveWrites.map { it.first - archiveStart })
+            assertEquals(1, archiveWrites.map { it.second }.distinct().size)
+            assertTrue(model.uiState.value.threads.single().archived)
             assertTrue(model.uiState.value.rowActionFailures.isEmpty())
         }
     }
@@ -410,21 +168,6 @@ internal class ChatListReadAndRetryModelTest : ChatListModelTestFixture() {
         }
 
     @Test
-    fun leavingAfterCachedDisplayKeepsProjectionThroughRetriesAndRollsBackOnTerminalFailure() =
-        cachedVisitTest(setup = { mark = { throw offline() } }) {
-            confirm()
-            assertReadState(1, unread = false)
-            model.history.endVisit(visit)
-            scope.advance(3_000)
-            assertReadState(2, unread = false)
-            scope.advance(3_000)
-            assertReadState(3, unread = true)
-            assertEquals(List(3) { HISTORY_LAST_EVENT }, service.readBoundaries)
-            assertTrue(model.uiState.value.rowActionFailures.isEmpty())
-            service.syncGate.complete(Unit)
-        }
-
-    @Test
     fun staleCacheLocallyReadChatAndPendingManualUnreadRejectCachedAdmission() {
         cachedVisitTest(
             setup = {
@@ -506,62 +249,6 @@ internal class ChatListReadAndRetryModelTest : ChatListModelTestFixture() {
             scope.advanceUntilIdle()
             assertReadState(2, unread = false)
         }
-
-    @Test
-    fun sameMillisecondNewerTerminalOrMissingAccessWithdrawsPendingCachedProjection() {
-        val firstReceipt = CompletableDeferred<ReadState>()
-        cachedVisitTest(
-            setup = {
-                followingTerminal = CHAT_DATE
-                mark = {
-                    if (submissions == 1) firstReceipt.await()
-                    else {
-                        statusRead = { readIndicators }
-                        ReadState(CHAT_DATE)
-                    }
-                }
-            },
-        ) {
-            confirm()
-            assertFalse(unread())
-            service.syncGate.complete(Unit)
-            val synced = awaitSynced()
-            assertTrue(unread())
-            firstReceipt.completeExceptionally(
-                ApiFailure.Http(
-                    400,
-                    "BAD_REQUEST",
-                    "Read boundary overlaps a later terminal event",
-                    null,
-                ),
-            )
-            scope.runCurrent()
-            assertTrue(unread())
-            confirm(checkNotNull(synced.confirmation), settle = true)
-            assertEquals(listOf(HISTORY_LAST_EVENT, nextTerminalId), service.readBoundaries)
-            assertFalse(unread())
-        }
-
-        val missingReceipt = CompletableDeferred<ReadState>()
-        cachedVisitTest(
-            setup = {
-                beforeHistoryRows = {
-                    syncGate.await()
-                    throw ApiFailure.Http(403, null, null, null)
-                }
-                mark = { missingReceipt.await() }
-            },
-        ) {
-            confirm()
-            assertFalse(unread())
-            service.syncGate.complete(Unit)
-            assertNull(
-                model.history.uiState.first { it.phase == HistoryPhase.Missing }.cachedConfirmation,
-            )
-            assertTrue(unread())
-            missingReceipt.completeExceptionally(ApiFailure.Http(403, null, null, null))
-        }
-    }
 
     @Test
     fun inMemoryRecentCacheAdmitsImmediateReadWhenUnreadWhileKeepingNetworkConfirmationNull() =

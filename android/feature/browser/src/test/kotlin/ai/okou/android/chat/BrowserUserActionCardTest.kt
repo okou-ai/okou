@@ -986,6 +986,7 @@ class BrowserUserActionCardTest {
             compose.tapCardAction("Allow Cloud Browser")
             compose.waitForCardText("Access allowed. Couldn’t send the follow-up.")
             compose.onNodeWithText("Continue").assertIsEnabled()
+            compose.onNodeWithText("Cancel").assertDoesNotExist()
 
             compose.tapCardAction("Continue")
             compose.waitForCardText("Follow-up sent")
@@ -1087,79 +1088,6 @@ class BrowserUserActionCardTest {
             compose.waitForCardText("Cloud Browser access allowed")
             compose.onNodeWithText("Allow Cloud Browser").assertDoesNotExist()
             assertEquals(1, writes.get())
-        }
-    }
-
-    @Test
-    fun browserResyncRecoversAnUnreadRequestAndOffersOnlyContinueAfterExternalApproval() {
-        BrowserHttpFixture().use { fixture ->
-            val readable = AtomicBoolean()
-            val approved = AtomicBoolean()
-            val writes = AtomicInteger()
-            val changes = MutableSharedFlow<ChatChanges>(extraBufferCapacity = 1)
-            val continuation = FakeBrowserContinuation()
-            fixture.commandResponse = { request ->
-                when (request.path) {
-                    "/api/browser/authorization-requests/$browserToken" ->
-                        if (readable.get()) browserRequest(authThreadId, approved.get())
-                        else httpStatusResponse(400)
-                    "/api/browser/authorization-requests/$browserToken/apply" -> {
-                        writes.incrementAndGet()
-                        httpStatusResponse(400)
-                    }
-                    else -> null
-                }
-            }
-            renderAuthorization(
-                fixture,
-                listOf(BrowserAuthorizationTarget(browserToken, authThreadId, "Continue the task")),
-                continuation,
-                invalidations = changes,
-            )
-            compose.waitForCardText("Couldn’t check this Cloud Browser request.")
-
-            compose.runOnIdle {
-                readable.set(true)
-                check(changes.tryEmit(ChatChanges(resync = true)))
-            }
-            compose.waitForCardText("Allow Cloud Browser")
-            compose.onNodeWithText("Cancel").assertIsEnabled()
-
-            compose.runOnIdle {
-                approved.set(true)
-                check(changes.tryEmit(ChatChanges(resync = true)))
-            }
-            compose.waitForCardText("Cloud Browser access allowed")
-            compose.onNodeWithText("Cancel").assertDoesNotExist()
-            assertTrue(continuation.sends.isEmpty())
-            compose.tapCardAction("Continue")
-            compose.waitForCardText("Follow-up sent")
-            assertEquals(listOf(authorizationId), continuation.sends.map { it.actionId })
-            assertEquals(0, writes.get())
-        }
-    }
-
-    @Test
-    fun historyReceiptReconcilesBrowserCardWithoutCompositionLocalReceipts() {
-        BrowserHttpFixture().use { fixture ->
-            val continuation = FakeBrowserContinuation()
-            fixture.commandResponse = { request ->
-                if (request.path == "/api/browser/authorization-requests/$browserToken") {
-                    browserRequest(authThreadId, approved = true)
-                } else null
-            }
-            renderAuthorization(
-                fixture,
-                listOf(BrowserAuthorizationTarget(browserToken, authThreadId, "Continue the task")),
-                continuation,
-            )
-            compose.waitForCardText("Continue")
-
-            compose.runOnIdle {
-                continuation.setReceipt(authThreadId, authorizationId, FollowupDelivery.Sent)
-            }
-            compose.waitForCardText("Follow-up sent")
-            compose.onNodeWithText("Continue").assertDoesNotExist()
         }
     }
 

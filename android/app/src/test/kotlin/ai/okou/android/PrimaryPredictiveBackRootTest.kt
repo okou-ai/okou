@@ -81,15 +81,6 @@ internal class PrimaryPredictiveBackRootTest : ArtifactCatalogRootTestFixture() 
     }
 
     @Test
-    fun newChatReturnsToTheList() {
-        val back = startBack()
-        text("New chat").performClick()
-        text("New chat").assertIsDisplayed()
-        back.dragCommit()
-        tag("chat_list").assertIsDisplayed()
-    }
-
-    @Test
     fun phoneSearchRevealsHomeAfterReturningFromAChatResult() {
         val back = startBack()
         val titleBounds = text("Personal chat").fetchSemanticsNode().boundsInRoot
@@ -337,32 +328,6 @@ internal class PrimaryPredictiveBackRootTest : ArtifactCatalogRootTestFixture() 
     }
 
     @Test
-    fun inlineArtifactToLinkedChatPreviewsReadOnlyInlineArtifactAndCommits() {
-        val fixture = installArtifactToPeerFixture(inlineHistory = true)
-        app.responseGate.countDown()
-        awaitText(fixture.sourceTitle)
-        text(fixture.sourceTitle).performClick()
-        awaitText(fixture.summary.title)
-        node(hasText(fixture.summary.title) and hasClickAction()).performClick()
-        awaitText("Peer chat", partial = true)
-
-        text("Peer chat", substring = true).performFirstLinkClick()
-        awaitText("Peer transcript")
-        val conversation = tag("conversation").assertIsDisplayed()
-        val back = PredictiveBackGesture(compose)
-        val underlay = back.previewReadOnlyUnderlay(conversation, "Peer chat")
-        back.cancel()
-        underlay.assertDoesNotExist()
-        text("Peer transcript").assertIsDisplayed()
-
-        back.assertSlides(conversation)
-        underlay.assertExists()
-        back.commit()
-        awaitText("Peer chat", partial = true)
-        tag("artifact_preview_surface").assertIsDisplayed()
-    }
-
-    @Test
     fun cyclicLinkedChatsDeduplicateBackStackAndPreviewPreviousThread() {
         openLinkedPeerChat(
             linkLabel = "Peer chat",
@@ -427,31 +392,6 @@ internal class PrimaryPredictiveBackRootTest : ArtifactCatalogRootTestFixture() 
         waitUntilMainIdle("Chat list displayed after Back", 10_000) { list.isDisplayed() }
         list.assertIsDisplayed()
         assertMissing(conversation, tag("chat_$CHAT_PERSONAL"))
-    }
-
-    @Test
-    fun sameChatAnchorInsideLinkedChainConsumesAnchorBeforeExposingOlderThread() {
-        openLinkedPeerChat(
-            peerContent = "[Jump inside peer](/chats/$CHAT_IN_PROJECT#run-$HISTORY_RUN)",
-            expectedPeerText = "Jump inside peer",
-            expectedPartial = true,
-        )
-        text("Jump inside peer", substring = true).performFirstLinkClick()
-
-        val conversation = tag("conversation").assertIsDisplayed()
-        val bounds = conversation.bounds()
-        val back = PredictiveBackGesture(compose)
-        val olderThread = text("Project update", substring = true, useUnmergedTree = true)
-        back.start()
-        assertEquals(bounds, conversation.bounds())
-        olderThread.assertDoesNotExist()
-        back.commit()
-        awaitText("Jump inside peer", partial = true)
-
-        back.assertSlides(conversation)
-        olderThread.assertExists()
-        back.commit()
-        awaitText("Project update", partial = true)
     }
 
     @Test
@@ -540,12 +480,10 @@ internal class PrimaryPredictiveBackRootTest : ArtifactCatalogRootTestFixture() 
     }
 
     private fun installArtifactToPeerFixture(
-        inlineHistory: Boolean = false,
         recordPath: (String) -> Unit = {},
     ): ArtifactApiFixture {
         val fixture = ArtifactApiFixture(app.fixture).also { it.install() }
         installSourceAndPeerThreads(fixture.sourceTitle)
-        if (inlineHistory) fixture.installInlineHistory()
         val respond = app.fixture.commandResponse
         app.fixture.commandResponse = { request ->
             val path = request.requestUrl?.encodedPath

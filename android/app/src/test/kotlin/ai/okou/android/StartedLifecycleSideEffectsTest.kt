@@ -25,14 +25,12 @@ import ai.okou.android.artifacts.LoadNextArtifactPage
 import ai.okou.android.artifacts.PresentationViewerPage
 import ai.okou.android.artifacts.rememberArtifactPreviewActions
 import ai.okou.android.auth.WorkspaceChooser
-import ai.okou.android.auth.WorkspaceFeatureSwitches
 import ai.okou.android.auth.WorkspaceIdentity
 import ai.okou.android.auth.WorkspaceLogo
 import ai.okou.android.auth.WorkspaceMembership
 import ai.okou.android.chat.AppMailAttachmentHost
 import ai.okou.android.chat.ChatCacheStore
 import ai.okou.android.chat.ChatReadPhase
-import ai.okou.android.chat.ConversationActionCardStores
 import ai.okou.android.chat.ConversationActionCards
 import ai.okou.android.chat.ConversationCodeActions
 import ai.okou.android.chat.ConversationCodeBody
@@ -41,8 +39,6 @@ import ai.okou.android.chat.ConversationCodeSource
 import ai.okou.android.chat.ConversationHistoryModel
 import ai.okou.android.chat.ConversationMermaidRenderer
 import ai.okou.android.chat.ConversationRunControlVerification
-import ai.okou.android.chat.GmailAction
-import ai.okou.android.chat.GmailAnswer
 import ai.okou.android.chat.HistoryCursor
 import ai.okou.android.chat.HistoryEvent
 import ai.okou.android.chat.HistoryPage
@@ -50,8 +46,6 @@ import ai.okou.android.chat.HistoryPhase
 import ai.okou.android.chat.LocalConversationActionCards
 import ai.okou.android.chat.MailDraft
 import ai.okou.android.chat.MailDraftAttachment
-import ai.okou.android.chat.MailDraftBatch
-import ai.okou.android.chat.MailDraftBatchSendResponse
 import ai.okou.android.chat.MailDraftBody
 import ai.okou.android.chat.MailDraftImage
 import ai.okou.android.chat.MailDraftModel
@@ -105,7 +99,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.PagerState
-import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
@@ -126,7 +119,6 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
-import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.unit.dp
 import androidx.core.view.allViews
@@ -726,13 +718,11 @@ internal class StartedLifecycleSideEffectsTest {
     }
 
     @Test
-    fun confirmationDialogAndWorkspaceMenuDeferWhileStartedAndStopBackWhenPaused() {
-        var showMenu by mutableStateOf(true)
+    fun confirmationDialogDefersWhileStartedAndKeepsMountedWhenPaused() {
         var showDialog by mutableStateOf(true)
         var dialogMountCount = 0
         val lifecycle =
             mountScoped(ScopedTheme.Okou) {
-                WorkspaceMenu(showMenu, listOf(WorkspaceMenuItem("Reset action") {}), close = {})
                 if (showDialog) {
                     OkouConfirmationDialog(
                         "Delete item?",
@@ -748,31 +738,19 @@ internal class StartedLifecycleSideEffectsTest {
                     }
                 }
             }
-        val action = compose.onNodeWithText("Reset action")
-        val popup = compose.onNodeWithTag("workspace_popup")
         val dialog = compose.onNodeWithText("Delete item?")
         compose.waitForIdle()
-        listOf(action, popup, dialog).forEach { it.assertDoesNotExist() }
-        lifecycle.onIdleThenResume {
-            assertTrue(testPopupWindows().isEmpty())
-            assertEquals(0, dialogMountCount)
-        }
+        dialog.assertDoesNotExist()
+        lifecycle.onIdleThenResume { assertEquals(0, dialogMountCount) }
         compose.waitForIdle()
-        listOf(action, popup, dialog).forEach { it.assertIsDisplayed() }
+        dialog.assertIsDisplayed()
         compose.runOnIdle {
-            assertEquals(1, testPopupWindows().size)
             assertEquals(1, dialogMountCount)
             showDialog = false
         }
         compose.waitForIdle()
         lifecycle.pauseAndWait()
-        action.assertDoesNotExist()
-        popup.assertDoesNotExist()
-        lifecycle.onIdleThenResume {
-            assertTrue(testPopupWindows().isEmpty())
-            showMenu = false
-            showDialog = true
-        }
+        lifecycle.onIdleThenResume { showDialog = true }
         compose.waitForIdle()
         dialog.assertIsDisplayed()
         compose.runOnIdle {
@@ -938,11 +916,9 @@ internal class StartedLifecycleSideEffectsTest {
     }
 
     @Test
-    fun paneFeedbackAndCommittedSearchInputDeferWhileStarted() {
+    fun paneFeedbackDefersWhileStartedAndPausesTimeoutWhenPaused() {
         val announcements = PaneReadAnnouncements().apply { dismiss(42L) }
         val snackbar = SnackbarHostState()
-        val input = TextFieldState("alpha")
-        val committed = mutableListOf<String>()
         var resultReceipt by mutableStateOf<FeedbackReceipt<String>?>(FeedbackReceipt("Copied"))
         val lifecycle =
             mountScoped(ScopedTheme.Okou) {
@@ -962,20 +938,15 @@ internal class StartedLifecycleSideEffectsTest {
                     },
                 )
                 WorkspaceFeedbackHost(snackbar, Modifier)
-                ObserveCommittedSearchInput(input) { committed += it }
             }
         val copied = compose.onNodeWithText("Copied")
         lifecycle.onIdle {
             assertTrue(announcements.contains(42L))
-            assertTrue(committed.isEmpty())
             assertNotNull(resultReceipt)
         }
         copied.assertDoesNotExist()
         lifecycle.resumeAndWait()
-        compose.runOnIdle {
-            assertFalse(announcements.contains(42L))
-            assertEquals(listOf("alpha"), committed)
-        }
+        compose.runOnIdle { assertFalse(announcements.contains(42L)) }
         copied.assertIsDisplayed()
         lifecycle.pauseAndWait()
         compose.mainClock.advanceTimeBy(6_000)
@@ -1138,69 +1109,13 @@ internal class StartedLifecycleSideEffectsTest {
             provider = MailDraftProvider.GMAIL,
         )
 
-    private fun testMailDraftService(
-        get: suspend (String) -> MailDraft = { error("Unexpected draft read") },
-        onPart: suspend (String, String) -> ByteArray = { _, _ -> error("Unexpected part read") },
-        onDownloadPart: suspend (String, String, File) -> Unit = { _, _, _ ->
-            error("Unexpected download")
-        },
-    ): MailDraftService =
-        object : MailDraftService {
-            override suspend fun get(id: String) = get(id)
-
-            override suspend fun getBatch(id: String): MailDraftBatch =
-                error("Unexpected batch read")
-
-            override fun reviewBatch(id: String) = error("Unexpected batch review")
-
-            override suspend fun reviewGmail(
-                id: String,
-                messageId: String,
-                answer: GmailAnswer?,
-                action: GmailAction,
-            ): Nothing = error("Unexpected Gmail review")
-
-            override suspend fun send(id: String): MailDraft = error("Unexpected send")
-
-            override suspend fun sendBatch(ids: List<String>): MailDraftBatchSendResponse =
-                error("Unexpected batch send")
-
-            override suspend fun delete(id: String) = error("Unexpected delete")
-
-            override suspend fun part(id: String, partId: String, maxBytes: Long): ByteArray =
-                onPart(id, partId)
-
-            override suspend fun downloadPart(
-                id: String,
-                partId: String,
-                file: File,
-                maxBytes: Long,
-            ) = onDownloadPart(id, partId, file)
-        }
-
     private fun withMailCards(
         service: MailDraftService,
         block: (ConversationActionCards, MailDraftModel) -> Unit,
     ) {
         compose.withViewModelStore { store ->
-            val cards = compose.runOnUiThread {
-                val switches = store.own("switches", WorkspaceFeatureSwitches({ emptySet() }))
-                store.own(
-                    "cards",
-                    ConversationActionCards.forTesting { scope ->
-                        ConversationActionCardStores(
-                            mailDrafts =
-                                MailDraftModel(
-                                    service,
-                                    switches,
-                                    { throw AssertionError(it) },
-                                    scope,
-                                ),
-                        )
-                    },
-                )
-            }
-            block(cards, checkNotNull(cards.mailDrafts))
+            val (cards, mailModel) = compose.runOnUiThread { store.testMailCards(service) }
+            block(cards, mailModel)
         }
     }
 }

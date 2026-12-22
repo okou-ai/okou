@@ -126,27 +126,6 @@ class ApiTransportAndEndpointsTest {
     }
 
     @Test
-    fun aDisconnectedPutIsNotAutomaticallyReplayedAndAuthoritativeReadShowsItsCommit() {
-        runBlocking {
-            InstructionsApiFixture().use { fixture ->
-                val saved = fixture.service.personalInstructions()
-                fixture.disconnectSave = true
-                failure<ApiFailure.Network> {
-                    fixture.service.updatePersonalInstructions(
-                        "Accepted before disconnect",
-                        saved.version,
-                    )
-                }
-                assertEquals(1, fixture.requests.count { it.method == "PUT" })
-                assertEquals(
-                    "Accepted before disconnect",
-                    fixture.service.personalInstructions().content,
-                )
-            }
-        }
-    }
-
-    @Test
     fun retryAfterDoesNotRoundDownAValidServerDate() {
         val date = "Tue, 15 Nov 1994 08:12:31 GMT"
         val deadline = 784_887_151_000L

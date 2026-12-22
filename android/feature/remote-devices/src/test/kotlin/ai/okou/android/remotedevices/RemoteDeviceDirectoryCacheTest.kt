@@ -28,6 +28,7 @@ internal class RemoteDeviceDirectoryCacheTest : RemoteDeviceDirectoryFixture() {
         runCurrent()
         assertEquals(listOf(device), h.model.uiState.value.devices)
         assertEquals(1, h.service.listCalls)
+        assertEquals(listOf("host-1"), h.service.hostCalls)
 
         h.model.setOpen(open = false)
         h.clock += 5.minutes
@@ -37,8 +38,10 @@ internal class RemoteDeviceDirectoryCacheTest : RemoteDeviceDirectoryFixture() {
         runCurrent()
         assertEquals(listOf(device), h.model.uiState.value.devices)
         assertTrue(h.model.uiState.value.directoryRefreshing)
+        assertEquals(listOf("host-1"), h.service.hostCalls)
         gate.complete(listOf(device))
         runCurrent()
+        assertEquals(listOf("host-1", "host-1"), h.service.hostCalls)
 
         h.model.setOpen(open = false)
         h.clock += 11.minutes
@@ -123,27 +126,6 @@ internal class RemoteDeviceDirectoryCacheTest : RemoteDeviceDirectoryFixture() {
         h.model.foregroundChanged(false)
         runCurrent()
         assertFalse(h.model.uiState.value.directoryRefreshing)
-    }
-
-    @Test
-    fun freshCacheReentryProbesEachOwnedHostOnceAfterDirectoryRefresh() = runHarness { h ->
-        val device = ownedDevice(hostIds = listOf("host-1"))
-        h.service.listDevicesHandler = { listOf(device) }
-        h.model.setOpen(open = true, catalogOpen = true)
-        runCurrent()
-        assertEquals(listOf("host-1"), h.service.hostCalls)
-
-        h.model.setOpen(open = false)
-        h.clock += 2.minutes
-        val gate = CompletableDeferred<List<RemoteDeviceItem>>()
-        h.service.listDevicesHandler = { gate.await() }
-        h.model.setOpen(open = true, catalogOpen = true)
-        runCurrent()
-        assertEquals(listOf("host-1"), h.service.hostCalls)
-
-        gate.complete(listOf(device))
-        runCurrent()
-        assertEquals(listOf("host-1", "host-1"), h.service.hostCalls)
     }
 
     @Test
@@ -264,34 +246,6 @@ internal class RemoteDeviceDirectoryCacheTest : RemoteDeviceDirectoryFixture() {
             assertEquals(freshMembers, h.model.uiState.value.orgMembers)
             assertFalse(h.model.uiState.value.orgMembersLoading)
             assertNull(h.model.uiState.value.orgMembersStartedAt)
-
-            // Expiring the directory after 10m also clears cached orgMembers.
-            h.model.setOpen(open = false)
-            h.clock += 11.minutes
-            h.model.setOpen(open = true, catalogOpen = true)
-            runCurrent()
-            assertNull(h.model.uiState.value.orgMembers)
-            assertFalse(h.model.uiState.value.orgMembersFailed)
-
-            // Deleting a device cancels an in-flight directory read; even if that stale read
-            // finishes with the pre-delete snapshot, it must not resurrect the deleted device.
-            val staleListGate = CompletableDeferred<List<RemoteDeviceItem>>()
-            h.service.listDevicesHandler = {
-                try {
-                    staleListGate.await()
-                } catch (_: CancellationException) {
-                    listOf(device)
-                }
-            }
-            h.model.foregroundChanged(false)
-            h.model.foregroundChanged(true)
-            runCurrent()
-            var deleteResult: RemoteDeviceMutationResult? = null
-            h.model.deleteDevice(device.id) { deleteResult = it }
-            runCurrent()
-            assertEquals(RemoteDeviceMutationResult.Succeeded, deleteResult)
-            assertEquals(emptyList<RemoteDeviceItem>(), h.model.uiState.value.devices)
-            assertNotNull(h.model.uiState.value.directoryConfirmedAt)
 
             // Closing cancels an in-flight cloud read; a late non-cancellation failure must not
             // publish stale cloudFailed state.

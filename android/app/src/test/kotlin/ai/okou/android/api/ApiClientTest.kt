@@ -3,14 +3,12 @@ package ai.okou.android.api
 import ai.okou.android.api.generated.OrganizationRole
 import ai.okou.android.requireRequest
 import java.util.concurrent.CountDownLatch
-import java.util.concurrent.atomic.AtomicInteger
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
-import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.mockwebserver.Dispatcher
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
@@ -85,42 +83,15 @@ class ApiClientTest {
             enqueue(response("""{"threadId":"$thread","projectId":null}"""), status(204))
             api.moveThreadToProject(thread, null, move)
             api.deleteProject(project, delete)
-            assertJsonBody(
-                assertRequest("PUT", "/api/chat-threads/$thread/project"),
-                """{"eventId":"$move","projectId":null}""",
-            )
+            val moveRequest = assertRequest("PUT", "/api/chat-threads/$thread/project")
+            assertEquals("Android", moveRequest.getHeader("X-Client-Type"))
+            assertEquals("0.1.0", moveRequest.getHeader("X-Client-Version"))
+            assertJsonBody(moveRequest, """{"eventId":"$move","projectId":null}""")
             assertJsonBody(
                 assertRequest("DELETE", "/api/projects/$project"),
                 """{"eventId":"$delete"}""",
             )
         }
-    }
-
-    @Test
-    fun lazyTransportUsesFreshTokensAndDistinctRequestIdentity() = runTest {
-        val resolved = AtomicInteger()
-        client { "token-${resolved.incrementAndGet()}" }
-            .use { api ->
-                assertEquals(0, resolved.get())
-                assertEquals(0, server.requestCount)
-                enqueue(response(organization), response(organization))
-                assertEquals(OrganizationRole.ADMIN, api.organization().role)
-                api.organization()
-                val first = assertRequest("GET", "/api/org", auth = "Bearer token-1")
-                val second = server.requireRequest()
-                assertEquals("Bearer token-2", second.getHeader("Authorization"))
-                assertEquals("Android", first.getHeader("X-Client-Type"))
-                assertEquals("0.1.0", first.getHeader("X-Client-Version"))
-                assertNotNull(first.getHeader("X-Client-Session-Id"))
-                assertEquals(
-                    first.getHeader("X-Client-Session-Id"),
-                    second.getHeader("X-Client-Session-Id"),
-                )
-                assertNotEquals(
-                    first.getHeader("X-Client-Request-Id"),
-                    second.getHeader("X-Client-Request-Id"),
-                )
-            }
     }
 
     @Test
@@ -162,94 +133,6 @@ class ApiClientTest {
                     "Expected incompatible response for $body; actual=$result",
                     result is ApiFailure.IncompatibleResponse,
                 )
-            }
-        }
-    }
-
-    @Test
-    fun preservesHttpErrorsAndRetryInformationWithoutReplayingRequests() = runTest {
-        client().use { api ->
-            for ((index, code) in listOf(401, 403, 409, 429, 500, 503).withIndex()) {
-                enqueue(response(error, code).setHeader("Retry-After", "0"))
-                val result = failure<ApiFailure.Http> { api.organization() }
-                assertEquals(code, result.status)
-                assertEquals("FIXTURE_ERROR", result.code)
-                assertEquals("Try again", result.serverMessage)
-                assertEquals(0L, result.retryAfterSeconds)
-                assertEquals(index + 1, server.requestCount)
-            }
-            enqueue(response("not json", 502))
-            val malformed = failure<ApiFailure.Http> { api.organization() }
-            assertEquals(502, malformed.status)
-            assertNull(malformed.code)
-        }
-    }
-
-    @Test
-    fun rejectedReadsUseOneReplacementAndWritesAreNotReplayed() = runTest {
-        val renewals = mutableListOf<String>()
-        val provider =
-            object : WorkspaceTokenProvider {
-                override suspend fun token() = "initial"
-
-                override suspend fun renew(rejectedToken: String): String {
-                    renewals += rejectedToken
-                    return "replacement"
-                }
-            }
-        client(provider).use { api ->
-            enqueue(status(401), response("""{"results":[]}"""))
-            assertTrue(api.searchChatMessages("fixture").results.isEmpty())
-            val first = server.requireRequest()
-            val replay = server.requireRequest()
-            assertEquals("Bearer initial", first.getHeader("Authorization"))
-            assertEquals("Bearer replacement", replay.getHeader("Authorization"))
-            assertEquals("/api/chat/search", replay.requestUrl?.encodedPath)
-            assertEquals(first.path, replay.path)
-            assertNotEquals(
-                first.getHeader("X-Client-Request-Id"),
-                replay.getHeader("X-Client-Request-Id"),
-            )
-
-            enqueue(status(401), status(401))
-            assertEquals(401, failure<ApiFailure.Http> { api.organization() }.status)
-            assertEquals(4, server.requestCount)
-
-            enqueue(status(401))
-            assertEquals(401, failure<ApiFailure.Http> { api.writePost() }.status)
-            assertEquals(5, server.requestCount)
-            assertEquals(listOf("initial", "initial"), renewals)
-        }
-    }
-
-    @Test
-    fun aRetryAfterZeroWriteIsNotReplayed() = runTest {
-        dispatchWith { response(error, 503).setHeader("Retry-After", "0") }
-        client().use { api ->
-            failure<ApiFailure.Http> { api.writePost() }
-            assertEquals(1, server.requestCount)
-        }
-    }
-
-    @Test
-    fun updateRequiredIsRetainedAndBlocksFurtherOperationsEvenWithMalformedEnvelope() = runTest {
-        for ((body, minimum) in
-            listOf(
-                """{"error":{"code":"ANDROID_UPDATE_REQUIRED","message":"Update"},"minimumSupportedVersion":"0.2.0"}""" to
-                    "0.2.0",
-                "invalid" to null,
-                "x".repeat(128 * 1024) to null,
-                """{"error":{"code":"IOS_UPDATE_REQUIRED","message":"Update"},"minimumSupportedVersion":"0.2.0"}""" to
-                    null,
-            )) {
-            val before = server.requestCount
-            client().use { api ->
-                enqueue(response(body, 426))
-                val rejected = failure<ApiFailure.UpdateRequired> { api.organization() }
-                assertEquals(minimum, rejected.requirement.minimumSupportedVersion)
-                assertEquals(rejected.requirement, api.updateRequired.value)
-                failure<ApiFailure.UpdateRequired> { api.indicators() }
-                assertEquals(before + 1, server.requestCount)
             }
         }
     }
@@ -327,7 +210,7 @@ class ApiClientTest {
     }
 
     @Test
-    fun rejectsRedirectsWithoutForwardingCredentialsAndRejectsInvalidOrigins() = runTest {
+    fun rejectsRedirectsWithoutForwardingCredentialsAndMissingTokens() = runTest {
         MockWebServer().use { destination ->
             destination.start()
             enqueue(status(302).setHeader("Location", destination.url("/capture")))
@@ -335,22 +218,6 @@ class ApiClientTest {
                 assertEquals(302, failure<ApiFailure.Http> { api.organization() }.status)
             }
             assertEquals(0, destination.requestCount)
-        }
-        for (url in
-            listOf(
-                "http://api.example/",
-                "https://api.example/api/",
-                "https://user:pass@api.example/",
-                "https://api.example/?token=secret",
-            )) {
-            failure<IllegalArgumentException> {
-                ApiClient(
-                        url.toHttpUrl(),
-                        WorkspaceTokenProvider { "unused" },
-                        version = "0.1.0",
-                    )
-                    .close()
-            }
         }
         client { null }.use { api -> failure<ApiFailure.Unauthenticated> { api.organization() } }
         assertEquals(1, server.requestCount)

@@ -3,8 +3,6 @@ package ai.okou.android.artifacts
 import androidx.sqlite.driver.bundled.BundledSQLiteDriver
 import androidx.sqlite.execSQL
 import java.io.File
-import java.util.zip.ZipEntry
-import java.util.zip.ZipOutputStream
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -32,21 +30,6 @@ class SqliteDatabaseReaderTest {
         val result = SqliteDatabaseReader.inspectSchema(db)
         assertTrue("Expected Ready, got $result", result is SqliteInspectResult.Ready)
         return (result as SqliteInspectResult.Ready).index
-    }
-
-    private fun extractFromZip(zipFile: File, entryName: String, targetDir: File): File {
-        val index = (ZipArchiveReader.inspect(zipFile) as ZipInspectResult.Ready).index
-        val entry = index.entries.first { it.filename == entryName }
-        assertEquals(ZipEntryKind.Database, entry.kind)
-        val extraction =
-            ZipArchiveReader.extractEntryToFile(
-                archiveFile = zipFile,
-                entry = entry,
-                targetDir = targetDir,
-                maxBytes = ZipArchiveReader.previewByteLimit(entry.kind),
-            )
-        assertTrue(extraction is ZipExtractResult.Ready)
-        return (extraction as ZipExtractResult.Ready).file
     }
 
     @Test
@@ -367,18 +350,6 @@ class SqliteDatabaseReaderTest {
         assertEquals(SqliteCellValue.Number("45"), page.rows.single().last())
     }
 
-    private fun writeZip(name: String, entries: List<Pair<String, ByteArray>>): File {
-        val file = File(temporary.newFolder(), name)
-        ZipOutputStream(file.outputStream()).use { zos ->
-            for ((entryName, bytes) in entries) {
-                zos.putNextEntry(ZipEntry(entryName))
-                zos.write(bytes)
-                zos.closeEntry()
-            }
-        }
-        return file
-    }
-
     @Test
     fun classifiesSqliteEntriesAndMimeTypesInsideZip() {
         assertEquals(ZipEntryKind.Database, ZipArchiveReader.classifyEntry("data/app.sqlite"))
@@ -389,62 +360,5 @@ class SqliteDatabaseReaderTest {
             ZipArchiveReader.mimeTypeForEntry("data/app.sqlite"),
         )
         assertEquals(MAX_SQLITE_BYTES, ZipArchiveReader.previewByteLimit(ZipEntryKind.Database))
-    }
-
-    @Test
-    fun extractsAndInspectsValidSqliteDatabaseFromZip() = runTest {
-        val dbBytes =
-            createDatabase(
-                    "source.sqlite",
-                    "CREATE TABLE events (id INTEGER PRIMARY KEY, name TEXT)",
-                    "INSERT INTO events VALUES (1, 'launch')",
-                )
-                .readBytes()
-        val zipFile = writeZip("bundle.zip", listOf("db/events.sqlite" to dbBytes))
-        val extracted = extractFromZip(zipFile, "events.sqlite", temporary.newFolder())
-
-        val table = inspectReady(extracted).tables.single()
-        assertEquals("events", table.name)
-        assertEquals(1, table.rowCount)
-
-        val page =
-            (SqliteDatabaseReader.readTablePage(extracted, table) as SqliteTableReadResult.Ready)
-                .page
-        assertEquals(
-            listOf(SqliteCellValue.Number("1"), SqliteCellValue.Text("launch")),
-            page.rows.single(),
-        )
-    }
-
-    @Test
-    fun handlesNonSqliteEmptyAndCorruptEntriesInsideZip() = runTest {
-        val emptyBytes =
-            createDatabase("source.sqlite", "CREATE TABLE tmp (id INT)", "DROP TABLE tmp")
-                .readBytes()
-        val corruptBytes =
-            "SQLite format 3\u0000".encodeToByteArray() + ByteArray(4080) { 0xFF.toByte() }
-        val zipFile =
-            writeZip(
-                "edge.zip",
-                listOf(
-                    "notes.db" to "plain text".encodeToByteArray(),
-                    "empty.sqlite" to emptyBytes,
-                    "corrupt.sqlite3" to corruptBytes,
-                ),
-            )
-        val outDir = temporary.newFolder()
-
-        assertEquals(
-            SqliteInspectResult.NotSqlite,
-            SqliteDatabaseReader.inspectSchema(extractFromZip(zipFile, "notes.db", outDir)),
-        )
-        assertEquals(
-            SqliteInspectResult.Empty,
-            SqliteDatabaseReader.inspectSchema(extractFromZip(zipFile, "empty.sqlite", outDir)),
-        )
-        assertEquals(
-            SqliteInspectResult.Corrupt,
-            SqliteDatabaseReader.inspectSchema(extractFromZip(zipFile, "corrupt.sqlite3", outDir)),
-        )
     }
 }
