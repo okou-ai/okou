@@ -203,6 +203,7 @@ readonly DATA_ROUTER_STATELESS_MCP_API_PATH=.github/rollback-floors/data-router-
 readonly HOME_CACHE_CAPACITY_READER_PATH=.github/rollback-floors/home-cache-capacity-reader
 readonly HOME_CACHE_SLIM_METADATA_READER_PATH=.github/rollback-floors/home-cache-slim-metadata-reader
 readonly WORKFLOW_ATTACHMENTS_DIRECT_PATH=.github/rollback-floors/workflow-attachments-direct
+readonly TASK_LINK_GRANTS_INDEPENDENT_PATH=.github/rollback-floors/task-link-grants-independent-api
 readonly WORKFLOW_PUBLICATION_BRIDGE_RETIREMENT_PATH=turbo/packages/db/src/migrations/1538_retire_workflow_publication_bridge.sql
 readonly STORAGE_DEBUG_CONTRACTS_PATH=.github/rollback-floors/storage-debug-contracts
 readonly PI_MEMORY_RETIRED_PATH=.github/rollback-floors/pi-memory-retired
@@ -411,6 +412,16 @@ if [[ ! "$workflow_publication_bridge_retirement_commit" =~ ^[0-9a-f]{40}$ ]]; t
 fi
 if ! git merge-base --is-ancestor "$workflow_publication_bridge_retirement_commit" "$TARGET_COMMIT"; then
   fail "Rollback target predates the Workflow publication bridge retirement: ${workflow_publication_bridge_retirement_commit}."
+fi
+
+# Only the prepared API can run after the grant and upload budget tables are dropped.
+task_link_grants_independent_commit=$(git log --reverse --first-parent --diff-filter=A --format=%H \
+  origin/main -- "$TASK_LINK_GRANTS_INDEPENDENT_PATH" | sed -n '1p')
+if [[ ! "$task_link_grants_independent_commit" =~ ^[0-9a-f]{40}$ ]]; then
+  fail "Cannot resolve the merged legacy task link reader retirement on main."
+fi
+if ! git merge-base --is-ancestor "$task_link_grants_independent_commit" "$TARGET_COMMIT"; then
+  fail "Rollback target predates the legacy task link reader retirement: ${task_link_grants_independent_commit}."
 fi
 
 # New Official artifacts omit the definition snapshot. Earlier publishers cannot

@@ -116,6 +116,9 @@ case "${1:-}" in
       "${MOCK_WORKFLOW_PUBLICATION_BRIDGE_COMMIT-c11cc11cc11cc11cc11cc11cc11cc11cc11cc11c}")
         [ "${MOCK_WORKFLOW_PUBLICATION_BRIDGE_VALID:-1}" = "1" ]
         ;;
+      "${MOCK_TASK_LINK_GRANTS_COMMIT-ab91ab91ab91ab91ab91ab91ab91ab91ab91ab91}")
+        [ "${MOCK_TASK_LINK_GRANTS_VALID:-1}" = "1" ]
+        ;;
       "deadc0dedeadc0dedeadc0dedeadc0dedeadc0de")
         [ "${MOCK_SINGLE_CHARACTER_SKILL_CAPABILITY_FREE_API_VALID:-1}" = "1" ]
         ;;
@@ -884,6 +887,9 @@ case "${1:-}" in
         ;;
       *1538_retire_workflow_publication_bridge.sql*)
         printf '%s\n' "${MOCK_WORKFLOW_PUBLICATION_BRIDGE_COMMIT-c11cc11cc11cc11cc11cc11cc11cc11cc11cc11c}"
+        ;;
+      *rollback-floors/task-link-grants-independent-api*)
+        printf '%s\n' "${MOCK_TASK_LINK_GRANTS_COMMIT-ab91ab91ab91ab91ab91ab91ab91ab91ab91ab91}"
         ;;
       *packages/core/src/official-workflow-artifact.ts*)
         printf '%s\n' "${MOCK_OFFICIAL_WORKFLOW_ARTIFACT_READER_COMMIT-bcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbc}"
@@ -2578,6 +2584,19 @@ run_resolver "${tmp_dir}/workflow-publication-bridge-exact.output" \
   "MOCK_WORKFLOW_PUBLICATION_BRIDGE_COMMIT=${target_commit}" >/dev/null
 grep -Fq "target_commit=${target_commit}" "${tmp_dir}/workflow-publication-bridge-exact.output" || fail "prepared Workflow API must remain eligible"
 grep -Fxq "git log --reverse --first-parent --diff-filter=A --format=%H origin/main -- turbo/packages/db/src/migrations/1538_retire_workflow_publication_bridge.sql" "${tmp_dir}/boundaries.log" || fail "Workflow publication bridge floor must use preparation history on current main"
+
+queue_rejection "Rollback target predates the legacy task link reader retirement" \
+  '^(curl|ssh|git (show|rev-list)) ' '' '' \
+  MOCK_TASK_LINK_GRANTS_VALID=0
+
+# The prepared release itself remains eligible after table contraction.
+: >"${tmp_dir}/boundaries.log"
+run_resolver "${tmp_dir}/task-link-exact.output" \
+  "MOCK_TASK_LINK_GRANTS_COMMIT=${target_commit}" >/dev/null
+grep -Fq "target_commit=${target_commit}" "${tmp_dir}/task-link-exact.output" || fail "prepared task link API must remain eligible"
+grep -Fxq "git log --reverse --first-parent --diff-filter=A --format=%H origin/main -- .github/rollback-floors/task-link-grants-independent-api" "${tmp_dir}/boundaries.log" || fail "Task link floor must use preparation history on current main"
+queue_rejection "Cannot resolve the merged legacy task link reader retirement" '^(curl|ssh) ' '' '' \
+  MOCK_TASK_LINK_GRANTS_COMMIT=invalid
 
 queue_rejection "Rollback target predates explicit Run reference cleanup" '^(curl|ssh) ' '' '' \
   MOCK_RUN_REFERENCE_PREPARATION_VALID=0
