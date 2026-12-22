@@ -19,7 +19,6 @@ import ai.okou.android.api.generated.remotedevices.SyncNodeHostStateRequest
 import ai.okou.android.api.generated.remotedevices.SyncNodeHostStateRequestHostKind
 import ai.okou.android.api.generated.remotedevices.SyncNodeHostStateRequestIrohTransport
 import ai.okou.android.api.generated.remotedevices.SyncNodeHostStateRequestPermissions
-import ai.okou.android.api.scopeHash
 import java.io.File
 import java.io.IOException
 import java.util.UUID
@@ -308,11 +307,20 @@ interface AndroidHostIdentityStore {
  */
 class FileAndroidHostIdentityStore(
     private val directoryProvider: () -> File,
-    apiOrigin: String,
-    userId: String,
-    workspaceId: String,
+    workspaceStorageKey: String,
 ) : AndroidHostIdentityStore {
-    private val fileName = "${scopeHash(listOf(apiOrigin, userId, workspaceId))}.json"
+    init {
+        require(
+            workspaceStorageKey.isNotBlank() &&
+                !workspaceStorageKey.contains('/') &&
+                !workspaceStorageKey.contains('\\') &&
+                !workspaceStorageKey.contains(".."),
+        ) {
+            "Invalid workspace storage key"
+        }
+    }
+
+    private val fileName = "$workspaceStorageKey.json"
 
     private fun targetFile(): File = File(directoryProvider(), fileName)
 

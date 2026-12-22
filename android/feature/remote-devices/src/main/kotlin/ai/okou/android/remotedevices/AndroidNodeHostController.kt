@@ -480,16 +480,16 @@ class AndroidNodeHostController(
                 if (prevHost != null) {
                     bestEffortUnregister(prevHost.hostId, prevHost.connectionGeneration)
                 }
+                publishStateIfCurrent(
+                    retired,
+                    AndroidNodeHostState(
+                        status = targetStatus,
+                        hostId = prevHost?.hostId ?: lastKnownHostId,
+                        activeSessions = 0,
+                        error = error,
+                    ),
+                )
             }
-            publishStateIfCurrent(
-                retired,
-                AndroidNodeHostState(
-                    status = targetStatus,
-                    hostId = prevHost?.hostId ?: lastKnownHostId,
-                    activeSessions = 0,
-                    error = error,
-                ),
-            )
         }
     }
 
@@ -979,9 +979,7 @@ class AndroidNodeHostController(
         fun create(
             contextProvider: () -> Context,
             transport: ApiTransport,
-            apiOrigin: String,
-            userId: String,
-            workspaceId: String,
+            workspaceStorageKey: String,
             dispatcher: CoroutineDispatcher = Dispatchers.IO,
         ): AndroidNodeHostController =
             AndroidNodeHostController(
@@ -992,9 +990,7 @@ class AndroidNodeHostController(
                         directoryProvider = {
                             File(contextProvider().noBackupFilesDir, "android-node-host")
                         },
-                        apiOrigin = apiOrigin,
-                        userId = userId,
-                        workspaceId = workspaceId,
+                        workspaceStorageKey = workspaceStorageKey,
                     ),
                 deviceInfo = {
                     val model =

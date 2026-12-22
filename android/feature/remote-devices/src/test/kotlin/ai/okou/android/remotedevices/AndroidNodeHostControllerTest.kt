@@ -8,6 +8,7 @@ import ai.okou.android.api.WorkspaceTokenProvider
 import ai.okou.android.api.generated.remotedevices.NodeHostRealtimeToken
 import ai.okou.android.api.generated.remotedevices.NodeHostV3Access
 import ai.okou.android.api.generated.remotedevices.NodeHostV3AccessMembersItem
+import ai.okou.android.api.scopeHash
 import java.io.File
 import java.io.IOException
 import java.util.UUID
@@ -238,9 +239,8 @@ class AndroidNodeHostControllerTest {
         val store =
             FileAndroidHostIdentityStore(
                 directoryProvider = { dir },
-                apiOrigin = "https://api.example",
-                userId = userId,
-                workspaceId = workspaceId,
+                workspaceStorageKey =
+                    scopeHash(listOf("https://api.example/", userId, workspaceId)),
             )
         val controller =
             AndroidNodeHostController(
@@ -569,6 +569,34 @@ class AndroidNodeHostControllerTest {
         assertEquals(1, engine.closedHandles.size)
 
         reg.close()
+        controller.close()
+    }
+
+    @Test
+    fun cancellingPauseCallerStillCompletesTeardownAndTransitionsToPaused() = runTest {
+        val unregisterGate = CompletableDeferred<Unit>()
+        val api = FakeHostApi()
+        api.unregisterHandler = { _, _ -> unregisterGate.await() }
+        val (controller, _, engine) = newController(api = api)
+
+        controller.start()
+        advanceUntilIdle()
+        engine.sendEvent(EmbeddedHostEvent.Ready)
+        advanceUntilIdle()
+
+        val pauseJob = launch { controller.pause() }
+        advanceUntilIdle()
+        assertEquals(AndroidNodeHostStatus.Stopping, controller.state.value.status)
+        assertEquals(1, engine.closedHandles.size)
+
+        // Cancelling the caller while bestEffortUnregister is in flight must still settle on
+        // Paused rather than stranding state in Stopping.
+        pauseJob.cancel()
+        unregisterGate.complete(Unit)
+        advanceUntilIdle()
+
+        assertEquals(AndroidNodeHostStatus.Paused, controller.state.value.status)
+        assertEquals(listOf("host-1" to 1L), api.unregisterCalls)
         controller.close()
     }
 

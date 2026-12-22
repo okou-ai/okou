@@ -374,9 +374,7 @@ private constructor(
         AndroidNodeHostController.create(
             contextProvider = imageContext,
             transport = transport,
-            apiOrigin = identity.apiOrigin,
-            userId = identity.userId,
-            workspaceId = identity.workspaceId,
+            workspaceStorageKey = identity.workspaceStorageKey(),
         )
     private val hostVisibilityRegistration = hostVisibility?.attach {
         androidNodeHost.requestBackgroundStop()
