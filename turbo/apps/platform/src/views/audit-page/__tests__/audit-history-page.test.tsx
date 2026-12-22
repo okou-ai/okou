@@ -509,6 +509,49 @@ test("replaces old rows with the activity skeleton while switching tabs", async 
   expect(skeleton).not.toBeInTheDocument();
 });
 
+test("filters audit logs by a linked phone before its events are loaded", async () => {
+  const id = crypto.randomUUID();
+  const displayName = "Work Pixel";
+  context.mocks.api(remoteDevicesContract.list, ({ respond }) => {
+    return respond(200, {
+      devices: [
+        {
+          id,
+          displayName,
+          accessAllowed: false,
+          accessExpiresAt: null,
+          services: [],
+          connections: [
+            {
+              id,
+              displayName,
+              kind: "desktop",
+              hostKind: "android",
+              lastSeenAt: null,
+              sshDependencyIds: [],
+            },
+          ],
+        },
+      ],
+    });
+  });
+  const filters: (string | undefined)[] = [];
+  context.mocks.api(auditEventsContract.list, ({ query, respond }) => {
+    filters.push(query.deviceId);
+    return respond(200, { events: [], nextCursor: null });
+  });
+
+  await openAccessHistory();
+  const user = userEvent.setup();
+  await user.click(
+    await screen.findByRole("combobox", { name: "Connector or device" }),
+  );
+  await user.click(await screen.findByRole("option", { name: displayName }));
+  await waitFor(() => {
+    expect(filters.at(-1)).toBe(id);
+  });
+});
+
 test("offers the events of each resource type and filters by the chosen one", async () => {
   mockDevices();
   const actions: (string | undefined)[] = [];
