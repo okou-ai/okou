@@ -1118,7 +1118,7 @@ Jobs write to /tmp/okou-remote/<connection-id>/<job-id>/{stdout,stderr,status.js
             assertCapability("chat-event:write", "Thread pipe");
           const peer = await openThreadTunnel(
             options.threadId.toLowerCase(),
-            options.service ?? "tcp://" + address,
+            options.service ?? "svc:network",
           );
           return runTunnelForward(
             peer,
