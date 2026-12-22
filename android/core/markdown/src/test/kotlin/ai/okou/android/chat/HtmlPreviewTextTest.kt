@@ -168,6 +168,34 @@ class HtmlPreviewTextTest {
     }
 
     @Test
+    fun inlineAmountsStayTogetherWithoutChangingOtherBlocksOrGridItems() {
+        assertPreviewCopyAndFind(
+            "Sales 1,200.00 Tax 42% Net 39",
+            """
+            <style>.amount div, .percent, .grid span { display:inline }</style>
+            <div>Sales</div><div class="amount"><div>1,</div><div>200</div><div>.00</div></div>
+            <div>Tax</div><div>42<div class="percent">%</div></div>
+            <div class="grid" style="display:grid"><span>Net</span><span>39</span></div>
+            """
+                .trimIndent(),
+        )
+    }
+
+    @Test
+    fun authorDisplayCanRevealAnOtherwiseHiddenLabel() {
+        assertPreviewCopyAndFind(
+            "Sales Final",
+            """
+            <style>.shown { display:block }</style>
+            <div hidden class="shown">Sales</div><div hidden>Draft</div>
+            <p hidden style="display:inline">Final</p>
+            <div hidden class="shown" style="display:none">Stale</div>
+            """
+                .trimIndent(),
+        )
+    }
+
+    @Test
     fun chartLabelsStaySeparateAndExcludeHiddenSvgContent() {
         val html =
             """
@@ -210,6 +238,21 @@ class HtmlPreviewTextTest {
             """
                 .trimIndent()
         assertPreviewCopyAndFind("Totals Label Available", html)
+    }
+
+    @Test
+    fun hidingTheSummaryDoesNotPromoteFoldedContent() {
+        assertPreviewCopyAndFind(
+            "Sales",
+            """
+            <details><summary hidden>Old</summary><summary>Folded</summary>Draft</details>
+            <details>
+              <summary style="display:none">Old</summary><summary>Folded</summary>
+            </details>
+            <p>Sales</p>
+            """
+                .trimIndent(),
+        )
     }
 
     private fun assertPreviewCopyAndFind(expected: String, html: String) {

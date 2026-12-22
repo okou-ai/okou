@@ -20,17 +20,20 @@ internal fun htmlPreviewText(source: String): String? {
     val body = parsed.body()
     if (body.childrenSize() == 0 && body.html().isBlank()) return null
     parsed.applyPreviewStyles()
+    // Only the first summary is outside a closed disclosure, even when that summary is hidden.
+    for (details in body.select("details")) {
+        val summary = details.selectFirst("> summary")
+        if (details.hasAttr("open")) summary?.appendText(" ")
+        else {
+            details.empty()
+            if (summary != null) details.appendChild(summary)
+        }
+    }
     body.select("title, style, datalist, [hidden], [popover], dialog:not([open])").remove()
     // Separate chart labels without splitting a label across its styled spans.
     for (svg in body.select("svg")) {
         svg.select("desc, defs, symbol").remove()
         svg.text(svg.select("text").eachText().joinToString(" "))
-    }
-    // Static cards cannot be expanded by tapping them.
-    for (details in body.select("details")) {
-        val summary = details.selectFirst("> summary")
-        if (details.hasAttr("open")) summary?.appendText(" ")
-        else details.text(summary?.text().orEmpty())
     }
     return body.text()
 }

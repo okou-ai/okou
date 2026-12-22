@@ -189,12 +189,13 @@ syntax-highlighted across common languages at `>= 4.5:1` contrast).
   markup, attributes, scripts, style rules and hidden content. Skip titles,
   input suggestions, unopened popovers and closed dialogs. Keep SVG labels
   separate and omit chart metadata. Closed details contribute only their
-  summary.
+  first summary, and only when that summary is visible.
   - Apply common `display` and `visibility` values from inline styles and
     unconditional style rules with type, class, ID, child and descendant
     selectors. Respect `!important`, specificity, declaration order and
-    inherited visibility. Separate block, flex and grid items while keeping
-    parts of a single inline label together.
+    inherited visibility. An explicit display style can reveal a label
+    hidden by the HTML `hidden` attribute. Separate block, flex and grid
+    items while keeping inline labels, amounts and units together.
   - Ignore media queries, imported styles, unsupported selectors and
     generated content. A label that switches at a breakpoint keeps its
     default wording for both actions, regardless of screen width.

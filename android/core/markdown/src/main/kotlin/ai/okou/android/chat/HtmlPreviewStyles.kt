@@ -19,6 +19,7 @@ import org.htmlunit.cssparser.parser.selector.SelectorSpecificity
 import org.jsoup.nodes.Document
 import org.jsoup.nodes.Element
 import org.jsoup.parser.Parser
+import org.jsoup.parser.Tag
 
 // The default handler logs malformed CSS, which can contain private reply text.
 private object IgnoreCssErrors : CSSErrorHandler {
@@ -62,24 +63,11 @@ private fun Selector.matching(elements: List<Element>, depth: Int = 0): Set<Elem
 }
 
 private val itemLayouts = setOf("flex", "inline-flex", "grid", "inline-grid")
-private val displayValues =
-    itemLayouts +
-        setOf(
-            "none",
-            "contents",
-            "block",
-            "inline",
-            "inline-block",
-            "flow-root",
-            "list-item",
-            "table",
-            "inline-table",
-            "table-row",
-            "table-cell",
-            "initial",
-            "unset",
-            "revert",
-        )
+private val blockLayouts =
+    itemLayouts + setOf("block", "flow-root", "list-item", "table", "table-row", "table-cell")
+private val inlineLayouts =
+    setOf("contents", "inline", "inline-block", "inline-table", "initial", "unset")
+private val displayValues = blockLayouts + inlineLayouts + setOf("none", "revert")
 private val visibilityValues =
     setOf("hidden", "collapse", "visible", "initial", "inherit", "unset", "revert")
 
@@ -151,6 +139,15 @@ private fun Document.previewStyles(
     return styles
 }
 
+// Jsoup separates blocks in text(). Change only this element, since siblings can share a Tag.
+private fun Element.setBlockBoundary(block: Boolean) {
+    if (isBlock == block) return
+    val local = Tag(tagName(), tag().namespace())
+    if (block) local.set(Tag.Block)
+    if (tag().preserveWhitespace()) local.set(Tag.PreserveWhitespace)
+    tag(local)
+}
+
 internal fun Document.applyPreviewStyles() {
     if (selectFirst("style, [style], svg") == null) return
     val body = body()
@@ -171,13 +168,19 @@ internal fun Document.applyPreviewStyles() {
                 else ""
 
         val display = value("display")
-        if (display == "none") {
-            if (element == html || element == body) {
-                body.empty()
-                return
-            }
-            element.remove()
-            continue
+        if (display == "none" && (element == html || element == body)) {
+            body.empty()
+            return
+        }
+        // Author display overrides the HTML hidden default. Keep the tree intact until
+        // the original summary of each disclosure has been identified.
+        if (display.isNotEmpty() && display != "revert") {
+            element.attr("hidden", display == "none")
+        }
+        val item = styles[element.parent()]?.get("display")?.value in itemLayouts
+        when {
+            item || display in blockLayouts -> element.setBlockBoundary(true)
+            display in inlineLayouts -> element.setBlockBoundary(false)
         }
         // Visibility is inherited, but a descendant can opt back in.
         val hidden =
@@ -191,13 +194,6 @@ internal fun Document.applyPreviewStyles() {
         if (hidden) {
             invisible.add(element)
             element.textNodes().forEach { it.remove() }
-        }
-        if (
-            display == "block" ||
-                display in itemLayouts ||
-                styles[element.parent()]?.get("display")?.value in itemLayouts
-        ) {
-            element.prependText(" ").appendText(" ")
         }
     }
 }
