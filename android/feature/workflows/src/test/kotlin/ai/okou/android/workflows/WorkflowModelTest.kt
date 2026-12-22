@@ -1396,7 +1396,7 @@ internal class ChatAutomationsModelTest : WorkflowModelTestFixture() {
     }
 }
 
-internal class WorkflowModelTest : WorkflowModelTestFixture() {
+internal class WorkflowCommandDirectoryTest : WorkflowModelTestFixture() {
     @Test
     fun aSharedDetailReplacesThePrivateCommandEvenWhenTheOldCatalogArrivesLast() {
         for (catalogFirst in listOf(true, false)) {
@@ -1487,6 +1487,72 @@ internal class WorkflowModelTest : WorkflowModelTestFixture() {
     }
 
     @Test
+    fun aRenamedPrivateCommandReplacesBothItsOldNameAndTheSharedCommand() {
+        for (oldName in listOf("before", "weekly")) {
+            workflowTest {
+                val mine = catalogList.single().command
+                val shared = mine.copy(id = "shared", displayName = "Team review")
+                service.commandRead = {
+                    listOf(mine.copy(name = oldName), shared).sortedBy { it.name }
+                }
+                model.repository.refresh()
+                runCurrent()
+                val _ = service.holdCatalog()
+                openWorkflow()
+                assertEquals(listOf(mine), commands)
+                showDirectory(false)
+                model.repository.recordUse(setOf(mine.name))
+                runCurrent()
+                assertEquals(listOf(listOf(workflowId)), service.usageWrites)
+                assertEquals(1, service.commandReads)
+            }
+        }
+    }
+
+    @Test
+    fun anUnrelatedDetailDoesNotDropAnAcceptedCommandWaitingForItsId() {
+        for (fromCatalog in listOf(true, false)) {
+            workflowTest {
+                val directory = service.holdCatalog()
+                val response = CompletableDeferred<List<ComposerWorkflow>>()
+                service.commandRead = { response.await() }
+                val other = service.summary.copy(id = "other", name = "deploy")
+                if (fromCatalog) showDirectory()
+                model.repository.recordUse(setOf(other.name))
+                runCurrent()
+                service.detail = service.detail.copy(displayName = "Updated")
+                if (fromCatalog) selectAndRun() else openWorkflow()
+                assertNull(commands)
+                val rows = listOf(service.summary, other)
+                if (fromCatalog) completeAndRun(directory, rows)
+                else completeAndRun(response, rows.map { it.toCatalogItem().command })
+
+                assertEquals("Updated", commands?.single { it.id == workflowId }?.displayName)
+                assertEquals(listOf(listOf(other.id)), service.usageWrites)
+                assertEquals(if (fromCatalog) 0 else 1, service.commandReads)
+                assertEquals(0, service.recentReads)
+            }
+        }
+    }
+
+    @Test
+    fun aDetailDuringCommandRefreshKeepsOtherSuggestionsAndLoadsRecents() = workflowTest {
+        val command = catalogList.single().command
+        val other = command.copy(id = "other", name = "deploy")
+        val response = CompletableDeferred<List<ComposerWorkflow>>()
+        service.commandRead = { response.await() }
+        model.repository.refresh()
+        runCurrent()
+        val _ = service.holdCatalog()
+        openWorkflow()
+        completeAndRun(response, listOf(command.copy(displayName = "Old"), other))
+        assertEquals(listOf(command, other), commands)
+        assertEquals(listOf(workflowId), model.repository.state.value.snapshot?.recent)
+        assertEquals(1, service.commandReads)
+        assertEquals(1, service.recentReads)
+    }
+
+    @Test
     fun aDeniedChatReadRetiresAnEarlierSaveEvenAfterLeavingThePage() = workflowTest {
         openWorkflow()
         val save = CompletableDeferred<WorkflowDetail>()
@@ -1526,7 +1592,9 @@ internal class WorkflowModelTest : WorkflowModelTestFixture() {
             }
         }
     }
+}
 
+internal class WorkflowModelTest : WorkflowModelTestFixture() {
     @Test
     fun reopeningRevalidatesEachRangeAndOnlyShowsItsUnexpiredCache() = workflowTest {
         val rules = service.holdRules()

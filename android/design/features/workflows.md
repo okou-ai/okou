@@ -25,6 +25,9 @@ the response arrived. Retire a deleted or inaccessible workflow immediately.
 When a private override disappears, wait for confirmation of the shared
 command before offering it. A detail that confirms the active command
 supersedes an older same-name entry, including a pending list response.
+If a command is renamed, replace both its old name and any previous winner
+of the new name. Keep loading unrelated commands and recent usage when a
+single detail arrives. Only a complete directory can replace a pending list.
 Keep the recent order associated with workflow IDs. An access denial clears
 the workspace directory and prevents earlier save responses from restoring it.
 

@@ -52,6 +52,7 @@ class WorkflowRepository(
     private val cacheUpdates = Mutex()
     private val recentUpdates = Mutex()
     private var commandRead: Job? = null
+    private var commandUpdates: MutableMap<String, WorkflowDirectoryUpdate?>? = null
     internal val catalogRead = WorkflowRangeRead()
     internal val catalog
         get() = state.value.catalog
@@ -87,27 +88,19 @@ class WorkflowRepository(
     }
 
     internal fun update(id: String, update: WorkflowDirectoryUpdate?) {
+        // A single detail can correct a pending command list, but cannot satisfy its waiters.
+        if (update?.includesMetadata != false) commandUpdates?.set(id, update)
         val rows = catalog?.updated(id, update)
         val previous = state.value.snapshot?.workflows
-        val commands = rows?.commands() ?: previous?.updatedCommands(id, update)
-        if (commands == null) {
-            // A single detail cannot seed a complete list. Restart only an outstanding cold read.
-            if (commandRead?.isActive == true) {
-                commandRead?.cancel()
-                val _ = refreshCatalog()
-            }
-            return
-        }
-        val changed = update == null || commands != previous
+        val commands = rows?.commands() ?: previous?.updatedCommands(id, update) ?: return
         val item = update?.item
         val replaced =
-            changed &&
+            commands != previous &&
                 item != null &&
                 previous.orEmpty().any {
                     it.name == item.name && it.id != (item.shadowedBy?.id ?: item.id)
                 }
         publish(rows, commands, removed = update == null || replaced)
-        if (changed) commandRead?.cancel()
     }
 
     internal fun denyAccess() {
@@ -143,6 +136,20 @@ class WorkflowRepository(
                 accessGeneration = current.accessGeneration + if (removed) 1 else 0,
             )
         if (current.snapshot != snapshot) persist()
+    }
+
+    private suspend fun readCommands(): List<ComposerWorkflow> {
+        val updates = mutableMapOf<String, WorkflowDirectoryUpdate?>()
+        commandUpdates = updates
+        try {
+            val commands = service.composerWorkflows()
+            currentCoroutineContext().ensureActive()
+            return updates.entries.fold(commands) { current, (id, update) ->
+                current.updatedCommands(id, update)
+            }
+        } finally {
+            if (commandUpdates === updates) commandUpdates = null
+        }
     }
 
     private fun receiveCommands(commands: List<ComposerWorkflow>) {
@@ -215,14 +222,13 @@ class WorkflowRepository(
                     retryBoundedRead(authorized) {
                         val workflows =
                             try {
-                                service.composerWorkflows()
+                                readCommands()
                             } catch (cancelled: CancellationException) {
                                 throw cancelled
                             } catch (error: Exception) {
                                 reportSessionFailure(error)
                                 return@retryBoundedRead error
                             }
-                        currentCoroutineContext().ensureActive()
                         if (authorized()) receiveCommands(workflows)
                         null
                     }
@@ -373,13 +379,16 @@ private fun List<ComposerWorkflow>.updatedCommands(
     if (update == null) return filterNot { it.id == id }
     if (!update.includesMetadata) return this
     val item = update.item
-    val commands = toMutableList()
-    val index = indexOfFirst { it.id == id || it.name == item.name }
-    when {
-        item.canUse && index < 0 -> commands.add(item.command)
-        item.canUse -> commands[index] = item.command
-        index >= 0 && commands[index].id != item.shadowedBy?.id -> commands.removeAt(index)
-    }
+    // A rename can match two distinct rows, one by ID and another by the new name.
+    val commands =
+        mapNotNullTo(mutableListOf()) { previous ->
+            when {
+                previous.id == id -> item.command.takeIf { item.canUse }
+                previous.name != item.name || previous.id == item.shadowedBy?.id -> previous
+                else -> null
+            }
+        }
+    if (item.canUse && commands.none { it.id == id }) commands.add(item.command)
     return commands
 }
 
