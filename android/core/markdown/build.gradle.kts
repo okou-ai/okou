@@ -20,6 +20,7 @@ dependencies {
     api(libs.commonmarkTables)
     api(project(":core:network"))
     api(project(":core:ui"))
+    implementation(libs.commonmarkFootnotes)
     implementation(libs.commonmarkStrikethrough)
     implementation(libs.commonmarkTaskListItems)
     implementation(libs.core.ktx)

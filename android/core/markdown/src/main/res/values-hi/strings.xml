@@ -1,5 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="markdown_footnote">फ़ुटनोट %1$d</string>
+    <string name="markdown_footnote_back">संदर्भ पर वापस जाएँ</string>
+    <string name="markdown_footnote_back_number">संदर्भ %1$d पर वापस जाएँ</string>
     <string name="conversation_code_generic">कोड</string>
     <string name="conversation_mermaid_show_source">सोर्स देखें</string>
     <string name="conversation_mermaid_hide_source">सोर्स छिपाएं</string>

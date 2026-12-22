@@ -19,6 +19,7 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isFocused
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performFirstLinkClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextReplacement
@@ -100,6 +101,22 @@ internal abstract class InlineImageRootTestFixture : ArtifactCatalogRootTestFixt
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "en-rUS-w1180dp-h1000dp", application = ChatListApplication::class)
 internal class ConversationInlineImageRootTest : InlineImageRootTestFixture() {
+    @Test
+    fun imageOnlyFootnoteShowsTheAuthorizedThumbnailWithoutOpeningAnotherLink() {
+        val fixture = installInlineImage {
+            "Evidence[^a]\n\n[^a]: [![](/artifacts/$readyReference)](https://example.com/report)"
+        }
+        waitExists(loadedImage(fixture.filename), 8_000)
+        text("Evidence[1]").performFirstLinkClick()
+        awaitText("Footnote 1")
+
+        val preview = hasContentDescription(fixture.filename) and noImageState and !hasClickAction()
+        waitExists(preview, 8_000)
+        node(preview).assertIsDisplayed()
+        node(loadedImage(fixture.filename)).assertExists()
+        assertTrue(fixture.originals.isEmpty())
+    }
+
     @Test
     fun authorizedPlaceholderKeepsItsBoundsAndShowsNoFallbackBeforeDecoding() {
         val decode = CountDownLatch(1)

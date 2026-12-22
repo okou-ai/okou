@@ -1,5 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="markdown_footnote">脚注 %1$d</string>
+    <string name="markdown_footnote_back">参照元に戻る</string>
+    <string name="markdown_footnote_back_number">%1$d 番目の参照元に戻る</string>
     <string name="conversation_code_generic">コード</string>
     <string name="conversation_mermaid_show_source">ソースを表示</string>
     <string name="conversation_mermaid_hide_source">ソースを非表示</string>
