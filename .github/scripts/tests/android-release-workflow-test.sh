@@ -507,28 +507,45 @@ for name in validation_jobs:
     assert 'env' not in report and 'secrets.' not in str(report)
 
 # Android Capture shares the same R2 Gradle build cache and OKOU_ANDROID_CI_BUILD_CACHE guard,
-# fetching r2-ci-cache.py from the trusted driver revision so TARGET_SHA code never receives R2 secrets.
+# gating both live R2 proxy and GMD AVD authorization on target-trust provenance verification
+# and fetching r2-ci-cache.py from the trusted driver revision.
 assert capture_job['needs'] == 'android-node'
 assert capture_job['env']['OKOU_ANDROID_CI_BUILD_CACHE'] == 'true'
 capture_reader, = (s for s in capture_steps if s.get('id') == 'gradle-r2')
+capture_target_trust, = (s for s in capture_steps if s.get('id') == 'target-trust')
 capture_proxy, = (s for s in capture_steps if s.get('id') == 'r2-gradle-cache')
 capture_report, = (s for s in capture_steps if s.get('name') == 'Report R2 Gradle build cache statistics')
 assert capture_report is capture_steps[-1]
 assert not capture_proxy.get('continue-on-error', False)
+assert 'secrets.' not in str(capture_target_trust)
 assert (
     capture_steps.index(capture_reader)
+    < capture_steps.index(capture_target_trust)
     < capture_steps.index(capture_proxy)
+    < capture_steps.index(capture_authorize_gmd)
     < capture_steps.index(capture_run)
     < capture_steps.index(capture_report)
 )
+assert capture_target_trust['env'] == {'GH_TOKEN': '${{ github.token }}'}
+assert_trusted_r2_if(capture_target_trust['if'], 'capture:target-trust')
 assert credentials.items() <= capture_proxy['env'].items()
 assert (capture_proxy['env']['CACHE_DRIVER'], capture_proxy['env']['PULL_REQUEST_HEAD_SHA']) in cache_drivers
 assert capture_proxy['env']['GH_TOKEN'] == '${{ github.token }}'
-assert_trusted_r2_if(capture_proxy['if'], 'capture:r2-gradle-cache')
+assert capture_proxy['if'].startswith("steps.target-trust.outputs.trusted == 'true' &&")
 assert_trusted_r2_if(
-    capture_authorize_gmd['if'].removeprefix("steps.gmd-avd-receipt.outputs.cache-matched-key != '' &&").strip(),
+    capture_proxy['if'].removeprefix("steps.target-trust.outputs.trusted == 'true' &&").strip(),
+    'capture:r2-gradle-cache',
+)
+assert capture_authorize_gmd['if'].startswith(
+    "steps.target-trust.outputs.trusted == 'true' && steps.gmd-avd-receipt.outputs.cache-matched-key != '' &&"
+)
+assert_trusted_r2_if(
+    capture_authorize_gmd['if']
+    .removeprefix("steps.target-trust.outputs.trusted == 'true' && steps.gmd-avd-receipt.outputs.cache-matched-key != '' &&")
+    .strip(),
     'capture:authorize-gmd-avd',
 )
+assert 'python3 -I android/scripts/release_avd.py --restore-gmd' in capture_prepare_gmd['run']
 assert 'android/scripts/r2-ci-cache.py start-gradle-proxy' not in capture_proxy['run']
 assert 'python3 -I "$RUNNER_TEMP/r2-ci-cache.py" start-gradle-proxy' in capture_proxy['run']
 assert capture_report['if'] == "always() && steps.r2-gradle-cache.outputs.started == 'true'"
@@ -843,44 +860,41 @@ raise AssertionError(f'unexpected gh api endpoint: {endpoint}')
     ], calls
     assert 'OKOU_GRADLE_REMOTE_CACHE_PUSH=false' in gh_env_log.read_text().splitlines()
 
-    # Cross-SHA capture proxy: allow main ancestors and non-Dependabot repo branch heads;
+    # Cross-SHA target-trust provenance gate (shared by r2-gradle-cache and authorize-gmd-avd):
+    # allow same-SHA non-Dependabot, main ancestors, and non-Dependabot repo branch heads;
     # reject fork commits, behind/unmerged commits, Dependabot branches/commits, and dependabot GITHUB_REF.
     cross_target = '9' * 40
+    trust_out = work / 'target-trust-out'
     cross_env = dict(
         GITHUB_REF='refs/heads/main', GITHUB_SHA=main_sha, TARGET_SHA=cross_target,
-        CACHE_DRIVER=main_sha, PULL_REQUEST_HEAD_SHA='',
-        GITHUB_WORKFLOW_REF='owner/repo/.github/workflows/android-capture.yml@refs/heads/main',
-        AWS_ACCESS_KEY_ID='key', AWS_SECRET_ACCESS_KEY='secret', GH_TOKEN='sample-gh-token',
+        GH_TOKEN='sample-gh-token', GITHUB_OUTPUT=str(trust_out),
     )
     for label, cfg, extra_override, allowed in [
-        ('main-ancestor', {'compare_json': {'status': 'ahead', 'behind_by': 0}, 'expected_ref': main_sha}, {}, True),
-        ('main-identical', {'compare_json': {'status': 'identical', 'behind_by': 0}, 'expected_ref': main_sha}, {}, True),
+        ('same-sha', {}, {'TARGET_SHA': main_sha}, True),
+        ('main-ancestor', {'compare_json': {'status': 'ahead', 'behind_by': 0}}, {}, True),
+        ('main-identical', {'compare_json': {'status': 'identical', 'behind_by': 0}}, {}, True),
         ('repo-branch-head', {
             'compare_json': {'status': 'diverged', 'behind_by': 1},
             'branches_json': [{'name': 'feat/android-ui'}],
             'target_commit_json': {'author': {'login': 'alice'}, 'committer': {'login': 'alice'}},
-            'expected_ref': main_sha,
         }, {}, True),
-        ('fork-pr-behind', {'compare_json': {'status': 'behind', 'behind_by': 1}, 'branches_json': [], 'expected_ref': main_sha}, {}, False),
-        ('fork-pr-diverged', {'compare_json': {'status': 'diverged', 'behind_by': 2}, 'branches_json': [], 'expected_ref': main_sha}, {}, False),
+        ('fork-pr-behind', {'compare_json': {'status': 'behind', 'behind_by': 1}, 'branches_json': []}, {}, False),
+        ('fork-pr-diverged', {'compare_json': {'status': 'diverged', 'behind_by': 2}, 'branches_json': []}, {}, False),
         ('dependabot-branch', {
             'compare_json': {'status': 'diverged', 'behind_by': 1},
             'branches_json': [{'name': 'dependabot/gradle/foo'}],
-            'expected_ref': main_sha,
         }, {}, False),
         ('dependabot-author-on-other-branch', {
             'compare_json': {'status': 'diverged', 'behind_by': 1},
             'branches_json': [{'name': 'mirror/dep'}],
             'target_commit_json': {'author': {'login': 'dependabot[bot]'}, 'committer': {'login': 'alice'}},
-            'expected_ref': main_sha,
         }, {}, False),
-        ('dependabot-ref-same-sha', {'expected_ref': main_sha},
+        ('dependabot-ref-same-sha', {},
          {'GITHUB_REF': 'refs/heads/dependabot/gradle/foo', 'TARGET_SHA': main_sha}, False),
     ]:
-        out, calls = run_restore(capture_proxy['run'], capture_checkout, cross_env | extra_override, cfg)
-        assert (f'trusted r2-proxy:{main_sha}' in out) == allowed, (label, out, calls)
-        if not allowed:
-            assert all('/contents/' not in c for c in calls), (label, calls)
+        trust_out.write_text('')
+        out, calls = run_restore(capture_target_trust['run'], capture_checkout, cross_env | extra_override, cfg)
+        assert (trust_out.read_text().strip() == 'trusted=true') == allowed, (label, out, trust_out.read_text(), calls)
 
     for workflow_name, access, secret, selected in [
         ('android-capture', '', '', True),
@@ -1076,8 +1090,8 @@ for step in (install_sccache, setup_sccache):
     assert step['if'] == "steps.trusted-sccache.outputs.ready == 'true'"
 assert 'android/ndk-version.txt' in build_node['run'] and ndk_version_text not in build_node['run'], build_node['run']
 assert report_sccache['if'] == "always() && steps.sccache.outputs.started == 'true'"
-assert '.github/scripts/report-sccache-stats.sh' in report_sccache['run']
-assert 'if [[ -x .github/scripts/report-sccache-stats.sh ]]' in report_sccache['run']
+assert report_sccache['run'] == '.github/scripts/report-sccache-stats.sh'
+assert report_sccache['continue-on-error'] is True
 assert node_upload['with']['name'] == 'node-jni-${{ matrix.abi }}'
 assert node_upload['with']['path'] == '${{ runner.temp }}/node-jni/'
 assert node_upload['with']['if-no-files-found'] == 'error'
@@ -1341,11 +1355,6 @@ raise AssertionError(endpoint)
         )
         assert out_kv == '' and 'Unable to fetch the trusted sccache action' in stdout
         assert not (ts_ws / '.github/actions/setup-r2-sccache').exists()
-
-    # Guarded report-sccache-stats step exits 0 even when older source_sha lacks the script.
-    empty_ws = runner / 'no-report-script'
-    empty_ws.mkdir()
-    subprocess.run(['bash', '-c', report_sccache['run']], cwd=empty_ws, check=True)
 
 # Prevent silent drift between setup-sdk.sh, release_avd.py, test-instrumentation.sh,
 # android.yml (instrumentation-avd), and android-capture.yml emulator staging.

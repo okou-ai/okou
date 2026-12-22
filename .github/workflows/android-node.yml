@@ -13,7 +13,7 @@ on:
         type: boolean
         default: false
       read_only_cache:
-        description: Read R2 native cache without publishing new R2 objects or Actions cache checksums
+        description: Read R2 native cache without publishing new node-jni-v1 R2 objects or Actions cache checksums
         required: false
         type: boolean
         default: false
@@ -200,10 +200,7 @@ jobs:
       - name: Report sccache statistics
         if: always() && steps.sccache.outputs.started == 'true'
         continue-on-error: true
-        run: |
-          if [[ -x .github/scripts/report-sccache-stats.sh ]]; then
-            .github/scripts/report-sccache-stats.sh
-          fi
+        run: .github/scripts/report-sccache-stats.sh
       - name: Cache the compiled native library in R2
         id: node-publish
         if: "!inputs.read_only_cache && steps.node-key.outputs.prefix != '' && steps.node-cache.outcome != 'success'"

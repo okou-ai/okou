@@ -148,9 +148,44 @@ jobs:
             fi
           fi
           GRADLE_CACHE_HELPER_FETCH_MS="$helper_ms" python3 -I "$RUNNER_TEMP/gradle-cache.py" restore
+      - name: Verify trusted capture target for shared R2 caches
+        id: target-trust
+        if: >-
+          github.actor != 'dependabot[bot]' &&
+          (github.event_name != 'pull_request' ||
+          (github.event.pull_request.user.login != 'dependabot[bot]' &&
+          github.event.pull_request.head.repo.full_name == github.repository))
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          if [[ "${GITHUB_REF:-}" == refs/heads/dependabot/* ]]; then
+            echo "::warning::Skipping live R2 Gradle cache and emulator snapshot on Dependabot branch"
+            exit 0
+          fi
+          if [[ "$TARGET_SHA" == "$GITHUB_SHA" ]]; then
+            echo "trusted=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          # Only start a live credentialed R2 proxy or mint an AVD download URL when TARGET_SHA
+          # belongs to main or the head of a non-Dependabot branch in this repository.
+          if compare_json=$(timeout 10s gh api "repos/$GITHUB_REPOSITORY/compare/$TARGET_SHA...main" 2>/dev/null) &&
+             jq -e '(.status == "ahead" or .status == "identical") and .behind_by == 0' <<< "$compare_json" >/dev/null 2>&1; then
+            echo "trusted=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if branches_json=$(timeout 10s gh api "repos/$GITHUB_REPOSITORY/commits/$TARGET_SHA/branches-where-head" 2>/dev/null) &&
+             jq -e 'arrays and any(.[]; (.name | type == "string") and (.name | startswith("dependabot/") | not))' <<< "$branches_json" >/dev/null 2>&1 &&
+             target_commit_json=$(timeout 10s gh api "repos/$GITHUB_REPOSITORY/commits/$TARGET_SHA" 2>/dev/null) &&
+             jq -e '(.author.login // "") != "dependabot[bot]" and (.committer.login // "") != "dependabot[bot]"' <<< "$target_commit_json" >/dev/null 2>&1; then
+            echo "trusted=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          echo "::warning::Skipping live R2 Gradle cache and emulator snapshot because target commit is not on main or the head of a non-Dependabot repository branch"
       - name: Start R2 Gradle build cache proxy
         id: r2-gradle-cache
         if: >-
+          steps.target-trust.outputs.trusted == 'true' &&
           github.actor != 'dependabot[bot]' &&
           (github.event_name != 'pull_request' ||
           (github.event.pull_request.user.login != 'dependabot[bot]' &&
@@ -171,28 +206,6 @@ jobs:
                 -z "$AWS_ACCESS_KEY_ID$AWS_SECRET_ACCESS_KEY" ]]; then
             echo "Android R2 Gradle build cache: caller did not grant R2 access"
             exit 0
-          fi
-          if [[ "${GITHUB_REF:-}" == refs/heads/dependabot/* ]]; then
-            echo "::warning::Skipping R2 Gradle build cache proxy on Dependabot branch"
-            exit 0
-          fi
-          # Only start a live credentialed R2 proxy when TARGET_SHA belongs to main
-          # or the head of a non-Dependabot branch in this repository.
-          if [[ "$TARGET_SHA" != "$GITHUB_SHA" ]]; then
-            target_trusted=false
-            if compare_json=$(timeout 10s gh api "repos/$GITHUB_REPOSITORY/compare/$TARGET_SHA...main" 2>/dev/null) &&
-               jq -e '(.status == "ahead" or .status == "identical") and .behind_by == 0' <<< "$compare_json" >/dev/null 2>&1; then
-              target_trusted=true
-            elif branches_json=$(timeout 10s gh api "repos/$GITHUB_REPOSITORY/commits/$TARGET_SHA/branches-where-head" 2>/dev/null) &&
-                 jq -e 'arrays and any(.[]; (.name | type == "string") and (.name | startswith("dependabot/") | not))' <<< "$branches_json" >/dev/null 2>&1 &&
-                 target_commit_json=$(timeout 10s gh api "repos/$GITHUB_REPOSITORY/commits/$TARGET_SHA" 2>/dev/null) &&
-                 jq -e '(.author.login // "") != "dependabot[bot]" and (.committer.login // "") != "dependabot[bot]"' <<< "$target_commit_json" >/dev/null 2>&1; then
-              target_trusted=true
-            fi
-            if [[ "$target_trusted" != true ]]; then
-              echo "::warning::Skipping R2 Gradle build cache proxy because target commit is not on main or a non-Dependabot repository branch"
-              exit 0
-            fi
           fi
           # Fetch the proxy helper from the trusted driver revision so older target commits work too.
           driver="${CACHE_DRIVER:-}"
@@ -231,6 +244,7 @@ jobs:
       - name: Authorize a single Instrumentation emulator snapshot download
         id: authorize-gmd-avd
         if: >-
+          steps.target-trust.outputs.trusted == 'true' &&
           steps.gmd-avd-receipt.outputs.cache-matched-key != '' &&
           github.actor != 'dependabot[bot]' &&
           (github.event_name != 'pull_request' ||
@@ -309,7 +323,7 @@ jobs:
           done
           echo "Instrumentation emulator packages installed in $((SECONDS - start))s"
           if [[ -f "$RUNNER_TEMP/gmd-avd-url" && -f android/scripts/release_avd.py ]]; then
-            timeout --foreground 270s python3 android/scripts/release_avd.py --restore-gmd \
+            timeout --foreground 270s python3 -I android/scripts/release_avd.py --restore-gmd \
               || echo "::warning::Instrumentation AVD restore unavailable"
           fi
           rm -rf "$ANDROID_HOME/emulator"

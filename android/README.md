@@ -925,8 +925,8 @@ A missing checksum, expired object, failed download or digest mismatch triggers 
 build with the pinned NDK. Android Capture invokes `android-node.yml` with
 `read_only_cache: true` so captures never publish back into `node-jni-v1` or
 `refs/heads/main`'s Actions Cache; when `source_sha` differs from `github.sha`,
-the job enables R2 `sccache` only after verifying `source_sha` belongs to `main`
-or a non-Dependabot branch in this repository and refreshing
+the job enables R2 `sccache` only after verifying `source_sha` is an ancestor of
+`main` or the head of a non-Dependabot branch in this repository and refreshing
 `.github/actions/setup-r2-sccache/action.yml` from the trusted driver revision.
 For writable callers, only a successful upload publishes a new checksum, and an
 upload failure leaves the fresh library available to this run. Fork and Dependabot
@@ -1020,10 +1020,11 @@ Build Cache artifacts across `build`, `lint`, `build-test`, `instrumentation`,
 `main`) and writes entries immutably with `If-None-Match: *`. For Android Capture,
 the proxy runs read-only (`OKOU_GRADLE_REMOTE_CACHE_PUSH=false`, with `GH_TOKEN`
 unset before spawning the daemon), fetches `r2-ci-cache.py` from the trusted
-driver revision, and starts only when `commit_sha` is verified on `main` or a
+driver revision, and—along with `gmd-avd-v1` snapshot authorization—starts only
+when `commit_sha` is verified as an ancestor of `main` or the head of a
 non-Dependabot repository branch (unverified/fork targets fall back to pre-target
-read-only `dependencies-v2`, `node-jni-v1`, and `gmd-avd-v1` restores that exit
-before target code executes).
+read-only `dependencies-v2` and `node-jni-v1` restores that exit before target
+code executes, plus a cold managed device).
 `start-gradle-proxy` runs a localhost-only (`127.0.0.1`) HTTP/1.1 SigV4 proxy
 in a dedicated step that holds the R2 credentials and exports
 `OKOU_GRADLE_REMOTE_CACHE_URL` and `OKOU_GRADLE_REMOTE_CACHE_PUSH=true` to
