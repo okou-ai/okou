@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.2.2](https://github.com/okou-ai/okou/compare/desktop-browser-extension-v0.2.1...desktop-browser-extension-v0.2.2) (2026-12-22)
+
+
+### Bug Fixes
+
+* **desktop:** reuse computer control for all chrome extension actions ([#58667](https://github.com/okou-ai/okou/issues/58667)) ([213c8dc](https://github.com/okou-ai/okou/commit/213c8dcf520bd79071dfaa0b4b9e6527397e612d))
+
 ## [0.2.1](https://github.com/okou-ai/okou/compare/desktop-browser-extension-v0.2.0...desktop-browser-extension-v0.2.1) (2026-12-22)
 
 

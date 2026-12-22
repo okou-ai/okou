@@ -1,5 +1,16 @@
 # Changelog
 
+## [1.12.141](https://github.com/okou-ai/okou/compare/host-worker-v1.12.140...host-worker-v1.12.141) (2026-12-22)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.98.0
+    * @okouai/core bumped to 8.1024.0
+    * @okouai/ui bumped to 1.33.20
+
 ## [1.12.140](https://github.com/okou-ai/okou/compare/host-worker-v1.12.139...host-worker-v1.12.140) (2026-12-22)
 
 

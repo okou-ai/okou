@@ -1,5 +1,16 @@
 # Changelog
 
+## [1.44.1](https://github.com/okou-ai/okou/compare/desktop-v1.44.0...desktop-v1.44.1) (2026-12-22)
+
+
+### Bug Fixes
+
+* **desktop:** reuse computer control for all chrome extension actions ([#58667](https://github.com/okou-ai/okou/issues/58667)) ([213c8dc](https://github.com/okou-ai/okou/commit/213c8dcf520bd79071dfaa0b4b9e6527397e612d))
+
+### Release Dependencies
+
+* Release of `turbo/apps/desktop-browser-extension`
+
 ## [1.44.0](https://github.com/okou-ai/okou/compare/desktop-v1.43.1...desktop-v1.44.0) (2026-12-22)
 
 
