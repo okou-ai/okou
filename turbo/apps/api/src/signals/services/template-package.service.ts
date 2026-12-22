@@ -127,20 +127,6 @@ export function checkTemplatePages(
 }
 
 /**
- * `maxOutputLength` stops zlib at the cap instead of letting a small archive
- * expand toward the process memory limit, and it reports that stop as
- * `ERR_BUFFER_TOO_LARGE` rather than as a corrupt-archive error.
- */
-function isTooLargeDecompressed(error: unknown): boolean {
-  return (
-    typeof error === "object" &&
-    error !== null &&
-    "code" in error &&
-    error.code === "ERR_BUFFER_TOO_LARGE"
-  );
-}
-
-/**
  * A package path has to be a plain relative file path. Anything that could
  * escape the extraction root, or that is not a regular file, is rejected rather
  * than sanitised, so a rejected package is obvious instead of quietly reshaped.
@@ -264,11 +250,14 @@ export const loadTemplatePackage$ = command(
       return gunzipSync(archive, { maxOutputLength: limits.maxBytes });
     });
     if ("error" in decompressed) {
+      // Both runtimes throw RangeError at the output cap. Only Node sets
+      // ERR_BUFFER_TOO_LARGE.
       return {
         kind: "rejected",
-        message: isTooLargeDecompressed(decompressed.error)
-          ? `The package must unpack to ${limits.maxBytes.toString()} bytes or fewer`
-          : "The package archive could not be read as a .tar.gz",
+        message:
+          decompressed.error instanceof RangeError
+            ? `The package must unpack to ${limits.maxBytes.toString()} bytes or fewer`
+            : "The package archive could not be read as a .tar.gz",
       };
     }
     const read = safeSync(() => {
