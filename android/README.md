@@ -901,12 +901,21 @@ target. It consumes only native artifacts from its own run.
 Android CI, Release Please and manual APK builds call
 [the Android Node workflow](../.github/workflows/android-node.yml) with the
 same commit used for APK assembly. Its read-only matrix prepares `arm64-v8a`,
-`armeabi-v7a`, `x86_64` and `x86` in parallel. Each job reuses its native
-library for matching inputs or builds it with the pinned NDK. Eligible builds
-use R2 sccache on a miss. Device shards, Release smoke and signed builds wait
-for the matrix and pass the merged directory to Gradle via `okouNodeJniDir`.
-Gradle checks all four libraries during variant configuration. Release APKs
-still contain only the two ARM variants.
+`armeabi-v7a`, `x86_64` and `x86` in parallel. Each job uploads its library as
+a three-day artifact for the current run. Device shards, Release smoke and
+signed builds wait for the matrix and pass the merged directory to Gradle
+via `okouNodeJniDir`. Gradle checks all four libraries during variant
+configuration. Release APKs still contain only the two ARM variants.
+
+The three workflows cache each compressed library in the private R2 development
+bucket at `android-gradle-dependencies/node-jni-v1/<sha256>.so.zst` under the
+existing 14-day lifecycle rule. GitHub Actions Cache keeps only the SHA-256
+of the compressed bytes, scoped by GitHub ref, ABI and build inputs. Each job
+verifies the download before decompression. A missing checksum, expired object,
+failed download or digest mismatch triggers a build with the pinned NDK and
+R2 sccache. Only a successful upload publishes a new checksum. An upload
+failure leaves the fresh library available to this run. Fork and Dependabot
+PRs build from source without R2 credentials.
 
 Ordinary change selection includes
 Android sources/docs, CI inputs, Web semantic colors, and shared font/color-evaluator
@@ -935,7 +944,7 @@ releases or configure FCM credentials.
 Android CI, capture runs and signed APK builds use the same private R2 bucket
 as Rust sccache. Cache steps use the existing repository variables
 `R2_ACCOUNT_ID`, `R2_USER_STORAGES_BUCKET_NAME` and secrets `R2_ACCESS_KEY_ID`,
-`R2_SECRET_ACCESS_KEY`. Android objects are content-addressed and immutable at
+`R2_SECRET_ACCESS_KEY`. Gradle dependency archives are content-addressed at
 `android-gradle-dependencies/dependencies-v2/<os>-<arch>/<wrapper-hash>/<archive-sha256>.tar.zst`,
 and the bucket expires objects under `android-gradle-dependencies/` after 14
 days via an R2 Object Lifecycle Rule. Gradle resolves additional dependencies

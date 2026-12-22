@@ -765,37 +765,125 @@ assert 'val androidNdkVersion = rootProject.file("ndk-version.txt").readText().t
 assert 'ndkVersion = androidNdkVersion' in app_build_lines
 assert all(ndk_version_text not in line for line in app_build_lines), 'app/build.gradle.kts must read android/ndk-version.txt'
 assert ndk_version_text not in json.dumps(node_steps), 'native builds must read android/ndk-version.txt'
-node_cache, = (s for s in node_steps if s.get('id') == 'node-cache')
+assert node['env'] == {'ABI': '${{ matrix.abi }}'}
+by_id = {s['id']: s for s in node_steps if 'id' in s}
+node_key = by_id['node-key']
+node_checksum = by_id['node-checksum']
+node_cache = by_id['node-cache']
+node_publish = by_id['node-publish']
+save_checksum, = (s for s in node_steps if s.get('uses', '').startswith('actions/cache/save@'))
 install_sccache, = (s for s in node_steps if s.get('name') == 'Install sccache')
-setup_sccache, = (s for s in node_steps if s.get('id') == 'sccache')
+setup_sccache = by_id['sccache']
 build_node, = (s for s in node_steps if s.get('name') == 'Build viewer and host together')
 report_sccache, = (s for s in node_steps if s.get('run') == '.github/scripts/report-sccache-stats.sh')
+node_upload, = (s for s in node_steps if s.get('uses', '').startswith('actions/upload-artifact@'))
 assert (
     node_steps.index(node_checkout)
+    < node_steps.index(node_key)
+    < node_steps.index(node_checksum)
     < node_steps.index(node_cache)
     < node_steps.index(install_sccache)
     < node_steps.index(setup_sccache)
     < node_steps.index(build_node)
     < node_steps.index(report_sccache)
+    < node_steps.index(node_publish)
+    < node_steps.index(save_checksum)
+    < node_steps.index(node_upload)
 )
-assert "'android/ndk-version.txt'" in node_cache['with']['key'], node_cache['with']['key']
-assert 'android/app/build.gradle.kts' not in node_cache['with']['key'], node_cache['with']['key']
-assert ndk_version_text not in node_cache['with']['key'], node_cache['with']['key']
+inputs = node_key['env']['INPUTS']
+assert "'android/ndk-version.txt'" in inputs and "'android/scripts/build-node.py'" in inputs
+assert 'android/app/build.gradle.kts' not in inputs and ndk_version_text not in inputs
+assert "github.actor != 'dependabot[bot]'" in node_key['if']
+assert "github.event.pull_request.user.login != 'dependabot[bot]'" in node_key['if']
+assert 'github.event.pull_request.head.repo.full_name == github.repository' in node_key['if']
+assert node_checksum['uses'].startswith('actions/cache/restore@')
+assert node_checksum['if'] == "steps.node-key.outputs.prefix != ''"
+assert node_checksum['with']['restore-keys'] == '${{ steps.node-key.outputs.prefix }}'
+assert node_checksum['with']['key'] == node_checksum['with']['restore-keys'] + '${{ github.run_id }}-${{ github.run_attempt }}'
+assert node_cache['if'] == "steps.node-checksum.outputs.cache-matched-key != ''"
+assert save_checksum['if'] == "steps.node-publish.outcome == 'success'"
+assert save_checksum['with']['key'] == '${{ steps.node-checksum.outputs.cache-primary-key }}'
+assert [s for s in node_steps if s.get('uses', '').startswith('actions/cache')] == [node_checksum, save_checksum]
+assert node_checksum['with']['path'] == save_checksum['with']['path'] == '${{ runner.temp }}/node-jni.sha256'
+assert credentials.items() <= node_cache['env'].items() and node_cache['env'] == node_publish['env']
+assert [s for s in node_steps if 'secrets.R2_' in str(s)] == [node_cache, setup_sccache, node_publish]
+for step in (node_checksum, node_cache, node_publish, save_checksum):
+    assert step['continue-on-error'] is True
 assert install_sccache['with']['tool'] == 'sccache@0.18.0'
 assert setup_sccache['uses'] == './.github/actions/setup-r2-sccache'
 assert setup_sccache['with']['architecture'] == 'x86_64'
-for step in (install_sccache, setup_sccache):
-    cond = step['if']
-    assert "steps.node-cache.outputs.cache-hit != 'true'" in cond, cond
-    assert "github.actor != 'dependabot[bot]'" in cond, cond
-    assert "github.event.pull_request.user.login != 'dependabot[bot]'" in cond, cond
-    assert 'github.event.pull_request.head.repo.full_name == github.repository' in cond, cond
+assert build_node['if'] == "steps.node-cache.outcome != 'success'"
+for step in (install_sccache, setup_sccache, node_publish):
+    assert step['if'] == node_checksum['if'] + ' && ' + build_node['if']
 assert 'android/ndk-version.txt' in build_node['run'] and ndk_version_text not in build_node['run'], build_node['run']
 assert report_sccache['if'] == "always() && steps.sccache.outputs.started == 'true'"
-node_upload, = (s for s in node_steps if s.get('uses', '').startswith('actions/upload-artifact@'))
 assert node_upload['with']['name'] == 'node-jni-${{ matrix.abi }}'
+assert node_upload['with']['path'] == '${{ runner.temp }}/node-jni/'
 assert node_upload['with']['if-no-files-found'] == 'error'
 assert not node.get('continue-on-error') and not build_node.get('continue-on-error')
+
+# Exercise both workflow scripts with real zstd and SHA-256, replacing only the S3 transport.
+with tempfile.TemporaryDirectory() as temp:
+    runner = Path(temp)
+    aws = runner / 'aws'
+    aws.write_text('''#!/usr/bin/env python3
+import os
+from pathlib import Path
+import sys
+
+def option(name):
+    return sys.argv[sys.argv.index(name) + 1]
+
+assert sys.argv[1] == 's3api'
+assert option('--bucket') == 'cache-dev'
+assert option('--endpoint-url') == 'https://' + 'b' * 32 + '.r2.cloudflarestorage.com'
+obj = Path(os.environ['RUNNER_TEMP']) / 'r2' / option('--key')
+if sys.argv[2] == 'put-object':
+    obj.parent.mkdir(parents=True, exist_ok=True)
+    obj.write_bytes(Path(option('--body')).read_bytes())
+else:
+    assert sys.argv[2] == 'get-object'
+    assert option('--range') == 'bytes=0-67108863'
+    Path(sys.argv[-1]).write_bytes(obj.read_bytes())
+''')
+    aws.chmod(0o755)
+    env = dict(node_cache['env'], RUNNER_TEMP=temp, PATH=temp + ':' + os.environ['PATH'],
+               R2_BUCKET_NAME='cache-dev', R2_ACCOUNT_ID='b' * 32, ABI='arm64-v8a',
+               GITHUB_OUTPUT=str(runner / 'output'), INPUTS='a' * 64)
+
+    def run_native(step, success=True, **overrides):
+        result = subprocess.run(['bash', '-c', step['run']], env={**env, **overrides}, capture_output=True)
+        assert (result.returncode == 0) == success, result
+
+    run_native(node_key, False, R2_BUCKET_NAME='cache-prod')
+    run_native(node_key)
+    assert (runner / 'output').read_text().strip() == 'prefix=android-node-r2-v1-arm64-v8a-' + env['INPUTS'] + '-'
+    library = runner / 'node-jni' / env['ABI'] / 'libokou_node_android.so'
+    library.parent.mkdir(parents=True)
+    library.write_bytes(b'compiled library')
+    receipt = runner / 'node-jni.sha256'
+    run_native(node_publish)
+    digest = receipt.read_text().strip()
+    obj = runner / 'r2/android-gradle-dependencies/node-jni-v1' / (digest + '.so.zst')
+    assert hashlib.sha256(obj.read_bytes()).hexdigest() == digest
+    library.unlink()
+    (runner / 'node-jni.so.zst').unlink()
+    run_native(node_cache)
+    assert library.read_bytes() == b'compiled library'
+    library.unlink()
+    obj.write_bytes(subprocess.check_output(['zstd', '-qc'], input=b'wrong library'))
+    run_native(node_cache, False)
+    assert not library.exists()
+    obj.unlink()
+    run_native(node_cache, False)
+    assert not library.exists()
+    library.write_bytes(b'rebuilt library')
+    run_native(node_publish)
+    assert receipt.read_text().strip() != digest
+    receipt.unlink()
+    run_native(node_publish, False, R2_BUCKET_NAME='unavailable-dev')
+    assert not receipt.exists() and library.read_bytes() == b'rebuilt library'
+
 for native in validation_jobs:
     if native in ('instrumentation', 'release-smoke'):
         assert android[native]['needs'] == ['detect', 'node']
