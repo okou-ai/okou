@@ -4,6 +4,7 @@ type Request =
   | {
       surface: OffscreenCanvas;
       codec: number;
+      feedback: boolean;
     }
   | { resume: true }
   | { key: boolean; data: ArrayBuffer };
@@ -107,6 +108,7 @@ function fail() {
 function playback({
   surface,
   codec,
+  feedback,
 }: Extract<Request, { surface: OffscreenCanvas }>) {
   const draw = renderer(surface);
   const config = {
@@ -147,7 +149,7 @@ function playback({
     if (waiting) {
       return;
     }
-    if (retrying) {
+    if (!feedback || retrying) {
       fail();
       return;
     }
@@ -179,12 +181,26 @@ function playback({
     }
     retrying = false;
     pending -= 1;
-    if (pending > 0) {
+    if (feedback && pending > 0) {
       watch();
     }
     draw(frame);
     scope.postMessage("ack");
   }
+
+  // WebCodecs can reject a key-marked chunk synchronously instead of
+  // invoking the decoder's error callback. Keep other worker faults fatal.
+  globalThis.addEventListener("error", (event) => {
+    const error: unknown = event.error;
+    if (
+      pending > 0 &&
+      error instanceof DOMException &&
+      error.name === "DataError"
+    ) {
+      event.preventDefault();
+      recover();
+    }
+  });
 
   let decoder = new VideoDecoder({ output, error: recover });
   decoder.configure(config);
@@ -206,7 +222,7 @@ function playback({
       return;
     }
     pending += 1;
-    if (pending === 1) {
+    if (feedback && pending === 1) {
       watch();
     }
     const chunk = new EncodedVideoChunk({

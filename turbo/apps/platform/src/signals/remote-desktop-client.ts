@@ -202,6 +202,7 @@ function createDisplay(width: number, height: number, lifetime: AbortSignal) {
 }
 
 interface WorkerOwner {
+  feedback: boolean;
   lifetime: AbortSignal;
   stop(): void;
   recover(): void;
@@ -246,7 +247,7 @@ function workerDecoder(
     },
   );
   const surface = canvas.transferControlToOffscreen();
-  worker.postMessage({ surface, codec }, [surface]);
+  worker.postMessage({ surface, codec, feedback: owner.feedback }, [surface]);
   return {
     resume() {
       worker.postMessage({ resume: true });
@@ -346,6 +347,7 @@ function startSurface(
   element.append(canvas);
   const decode = workerDecoder(element, canvas, codec, send, {
     lifetime: signal,
+    feedback: surface.feedback,
     recover,
     stop,
   });
