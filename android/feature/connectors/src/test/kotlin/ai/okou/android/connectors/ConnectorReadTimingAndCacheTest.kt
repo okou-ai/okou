@@ -26,6 +26,11 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.job
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.testTimeSource
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
@@ -578,51 +583,85 @@ internal class ConnectorReadTimingAndCacheTest : ConnectorModelTestFixture() {
 
     @Test
     fun keywordMatchesTrailingRefreshStartsWithoutDebounceAnd404StopsQueuedRerun() =
-        withModel(CONNECTOR_CALENDAR) { fixture, model ->
-            model.await { it.browse.data != null && it.connected.data != null }
-            val query = ConnectorBrowseFilter("calendar", null)
-            val firstMatch = CountDownLatch(1)
-            val firstGate = CountDownLatch(1)
-            val secondMatch = CountDownLatch(1)
-            val secondGate = CountDownLatch(1)
-            fixture.keywordDiscoveryRequested = firstMatch
-            fixture.keywordDiscoveryGate = firstGate
-            try {
-                // Interactive keyword edit waits out 250ms debounce before marking startedAt.
-                model.setFilter(query)
-                assertNull(model.uiState.value.matches?.entries?.startedAt)
-                firstMatch.awaitReady()
-                assertNotNull(model.uiState.value.matches?.entries?.startedAt)
-
-                // Overlapping tab refresh queues a trailing read that starts without re-debouncing.
-                model.enterDirectoryTab(ConnectorDirectoryScope.All)
-                fixture.keywordDiscoveryRequested = secondMatch
-                fixture.keywordDiscoveryGate = secondGate
-                fixture.discoveryStatusForKeyword = { keyword ->
-                    if (keyword == query.keyword) 404 else null
+        runTest(timeout = 15.seconds) {
+            withMainModel(
+                main = StandardTestDispatcher(testScheduler),
+                clock = testTimeSource,
+                snapshotClock = testTimeSource,
+            ) { fixture, model ->
+                model.setOpen(true)
+                model.select(ConnectorTarget.Builtin(CONNECTOR_CALENDAR))
+                model.uiState.first {
+                    it.browse.data != null &&
+                        it.connected.data != null &&
+                        it.detail.data != null &&
+                        it.accounts.data != null
                 }
-                firstGate.countDown()
+                runCurrent()
+                val query = ConnectorBrowseFilter("calendar", null)
+                val firstMatch = CountDownLatch(1)
+                val firstGate = CountDownLatch(1)
+                val secondMatch = CountDownLatch(1)
+                val secondGate = CountDownLatch(1)
+                fixture.keywordDiscoveryRequested = firstMatch
+                fixture.keywordDiscoveryGate = firstGate
+                try {
+                    // Interactive keyword edit waits out 250ms debounce before marking startedAt.
+                    model.setFilter(query)
+                    runCurrent()
+                    assertNull(model.uiState.value.matches?.entries?.startedAt)
+                    assertEquals(0, fixture.keywordDiscoveryRequests.get())
 
-                secondMatch.awaitReady()
-                assertNotNull(model.uiState.value.matches?.entries?.startedAt)
-                // Queue another trailing refresh while the 404 attempt is in flight; 404 must stop
-                // the queued rerun cleanly.
-                model.enterDirectoryTab(ConnectorDirectoryScope.All)
-                fixture.keywordDiscoveryGate = null
-                secondGate.countDown()
+                    advanceTimeBy(249)
+                    runCurrent()
+                    assertNull(model.uiState.value.matches?.entries?.startedAt)
+                    assertEquals(0, fixture.keywordDiscoveryRequests.get())
 
-                val unavailable = model.await {
-                    it.matches?.entries?.failure == ConnectorReadFailure.Unavailable &&
-                        it.matches.entries.startedAt == null
+                    advanceTimeBy(1)
+                    runCurrent()
+                    firstMatch.awaitReady()
+                    assertNotNull(model.uiState.value.matches?.entries?.startedAt)
+                    assertEquals(1, fixture.keywordDiscoveryRequests.get())
+
+                    // Overlapping tab refresh queues a trailing read that starts without
+                    // re-debouncing (zero virtual time advance required after request #1 replies).
+                    model.enterDirectoryTab(ConnectorDirectoryScope.All)
+                    fixture.keywordDiscoveryRequested = secondMatch
+                    fixture.keywordDiscoveryGate = secondGate
+                    val beforeTrailingTime = testScheduler.currentTime
+                    firstGate.countDown()
+
+                    model.uiState.first {
+                        it.matches?.entries?.data != null && it.matches.entries.startedAt != null
+                    }
+                    assertEquals(beforeTrailingTime, testScheduler.currentTime)
+                    secondMatch.awaitReady()
+                    assertEquals(2, fixture.keywordDiscoveryRequests.get())
+
+                    // Queue another trailing refresh while the 404 attempt is in flight; 404 must
+                    // stop the queued rerun cleanly.
+                    fixture.discoveryStatusForKeyword = { keyword ->
+                        if (keyword == query.keyword) 404 else null
+                    }
+                    model.enterDirectoryTab(ConnectorDirectoryScope.All)
+                    fixture.keywordDiscoveryGate = null
+                    secondGate.countDown()
+
+                    val unavailable =
+                        model.uiState.first {
+                            it.matches?.entries?.failure == ConnectorReadFailure.Unavailable &&
+                                it.matches.entries.startedAt == null
+                        }
+                    runCurrent()
+                    assertNull(unavailable.matches?.entries?.data)
+                    assertEquals(2, fixture.keywordDiscoveryRequests.get())
+                } finally {
+                    fixture.keywordDiscoveryRequested = null
+                    fixture.keywordDiscoveryGate = null
+                    fixture.discoveryStatusForKeyword = null
+                    firstGate.countDown()
+                    secondGate.countDown()
                 }
-                assertNull(unavailable.matches?.entries?.data)
-                assertEquals(2, fixture.keywordDiscoveryRequests.get())
-            } finally {
-                fixture.keywordDiscoveryRequested = null
-                fixture.keywordDiscoveryGate = null
-                fixture.discoveryStatusForKeyword = null
-                firstGate.countDown()
-                secondGate.countDown()
             }
         }
 

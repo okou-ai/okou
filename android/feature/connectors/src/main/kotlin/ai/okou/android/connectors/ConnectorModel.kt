@@ -808,7 +808,7 @@ class ConnectorModel(
             ConnectorMatches(it, recentMatches.getFresh(it)?.forEntry() ?: ConnectorRead())
         }
         mutableState.update { it.copy(matches = matches) }
-        if (open && foreground && next != null) {
+        if (canLoad() && next != null) {
             matchesDebouncePending = next.keyword != null
             matchesRead.refresh()
         }
