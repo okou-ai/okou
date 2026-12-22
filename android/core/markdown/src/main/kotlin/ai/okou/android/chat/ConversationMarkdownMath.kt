@@ -1,5 +1,6 @@
 package ai.okou.android.chat
 
+import org.commonmark.ext.footnotes.FootnoteDefinition
 import org.commonmark.ext.gfm.tables.TableCell
 import org.commonmark.node.Block
 import org.commonmark.node.BlockQuote
@@ -116,7 +117,7 @@ internal class MarkdownMathBlockParserFactory(source: String) : BlockParserFacto
 
         val containers =
             generateSequence<Node>(matchedBlockParser.matchedBlockParser.block) { it.parent }
-                .filter { it is BlockQuote || it is ListItem }
+                .filter { it is BlockQuote || it is ListItem || it is FootnoteDefinition }
                 .toList()
                 .asReversed()
         val continued = StringBuilder(raw)
@@ -164,8 +165,8 @@ internal class MarkdownMathBlockParserFactory(source: String) : BlockParserFacto
 private fun String.startsNewMathOrCodeBlock(index: Int): Boolean =
     displayMathDelimiter(index) != null || startsWith("```", index) || startsWith("~~~", index)
 
-// CommonMark matches the container before it lets a leaf continue. Mirror the two
-// container prefixes here so a closing delimiter in a sibling cannot claim this block.
+// Match the container prefixes before looking for a closer on a continuation line.
+// A closing delimiter in a sibling cannot claim this block.
 private fun mathContainerContent(line: String, containers: List<Node>): MathLinePosition? {
     var cursor = MathLinePosition(line, 0, 0)
     for (container in containers) {
@@ -183,8 +184,11 @@ private fun mathContainerContent(line: String, containers: List<Node>): MathLine
                         after.advanceTo(after.column + 1)
                     else after
                 }
-                is ListItem -> {
-                    val indent = container.contentIndent ?: return null
+                is ListItem,
+                is FootnoteDefinition -> {
+                    // Footnote continuation lines have a fixed four-column indent.
+                    val indent =
+                        if (container is ListItem) container.contentIndent ?: return null else 4
                     if (nonSpace.index == line.length) nonSpace
                     else if (nonSpace.column - cursor.column >= indent)
                         cursor.advanceTo(cursor.column + indent)

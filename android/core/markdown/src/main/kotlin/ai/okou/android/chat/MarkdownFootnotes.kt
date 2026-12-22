@@ -2,6 +2,7 @@ package ai.okou.android.chat
 
 import org.commonmark.ext.footnotes.FootnoteDefinition
 import org.commonmark.ext.footnotes.FootnoteReference
+import org.commonmark.internal.InlineParserImpl
 import org.commonmark.node.AbstractVisitor
 import org.commonmark.node.Block
 import org.commonmark.node.BlockQuote
@@ -17,6 +18,13 @@ import org.commonmark.node.Node
 import org.commonmark.node.OrderedList
 import org.commonmark.node.Text
 import org.commonmark.node.ThematicBreak
+import org.commonmark.parser.InlineParser
+import org.commonmark.parser.InlineParserContext
+import org.commonmark.parser.SourceLine
+import org.commonmark.parser.SourceLines
+import org.commonmark.parser.beta.LinkInfo
+import org.commonmark.parser.beta.LinkProcessor
+import org.commonmark.parser.beta.LinkResult
 
 internal const val MarkdownFootnoteAnnotation = "markdown-footnote"
 
@@ -43,15 +51,111 @@ internal class MarkdownFootnoteList : OrderedList() {
     }
 }
 
-// Remove only wrappers emptied by this definition. Leave authored empty items alone.
+// A link label needs a second opening bracket and a destination after the note.
+// Keep the normal parser for the common [link](url)[^a] and [^a][^b] forms.
+internal fun String.mayHaveFootnoteInLabel(): Boolean {
+    val note = indexOf("[^", indexOf('[') + 1)
+    if (note < 0) return false
+    val close = indexOf(']', note + 2)
+    return close >= 0 && (indexOf("](", close + 1) >= 0 || indexOf("][", close + 1) >= 0)
+}
+
+// CommonMark treats a resolved footnote as a link, disabling any enclosing link.
+// Let the extension match notes without consuming them, so CommonMark still parses
+// complete destinations and skips code and escapes. Only redo the affected inlines.
+internal class FootnoteInlineParser(private val context: InlineParserContext) : InlineParser {
+    private val references = mutableMapOf<Int, String>()
+    private val normal = InlineParserImpl(context)
+    private val scan =
+        parser(
+            LinkProcessor { info, scanner, _ ->
+                if (
+                    context.customLinkProcessors.any { it.process(info, scanner, context) != null }
+                ) {
+                    val index = info.openingBracket().sourceSpans.first().inputIndex
+                    references[index] = info.text(scanner).removePrefix("^")
+                }
+                LinkResult.none()
+            },
+        )
+
+    private val marked by
+        lazy(LazyThreadSafetyMode.NONE) {
+            parser(
+                LinkProcessor { info, _, _ -> markedReference(info) },
+                context.customLinkMarkers + '<',
+            )
+        }
+
+    private fun parser(processor: LinkProcessor, markers: Set<Char> = context.customLinkMarkers) =
+        InlineParserImpl(
+            object : InlineParserContext by context {
+                override fun getCustomLinkMarkers() = markers
+
+                override fun getCustomLinkProcessors() = listOf(processor)
+            },
+        )
+
+    private fun markedReference(info: LinkInfo): LinkResult? {
+        val index = info.marker()?.sourceSpans?.firstOrNull()?.inputIndex
+        val label = references[index] ?: return LinkResult.none()
+        return LinkResult.replaceWith(FootnoteReference(label), info.afterTextBracket())
+            .includeMarker()
+    }
+
+    override fun parse(lines: SourceLines, block: Node) {
+        if (!lines.content.mayHaveFootnoteInLabel()) return normal.parse(lines, block)
+        references.clear()
+        scan.parse(lines, block)
+        if (references.isEmpty()) return
+        while (block.firstChild != null) block.firstChild.unlink()
+        marked.parse(SourceLines.of(lines.lines.map(::markReferences)), block)
+    }
+
+    // CommonMark allows marked links to nest. "<[a]" has the same width as "[^a]"
+    // and stops a bare URL. Work in inline coordinates even in escaped table cells.
+    private fun markReferences(line: SourceLine): SourceLine {
+        val span = line.sourceSpan ?: return line
+        val text = StringBuilder(line.content)
+        var offset = text.indexOf("[^")
+        while (offset >= 0) {
+            if (span.inputIndex + offset in references) {
+                text[offset] = '<'
+                text[offset + 1] = '['
+            }
+            offset = text.indexOf("[^", offset + 2)
+        }
+        return SourceLine.of(text, span)
+    }
+}
+
+// A link definition supplies a destination but contributes no visible content.
+private fun Node.hasReadableBlocks(): Boolean =
+    generateSequence(firstChild) { it.next }
+        .any {
+            when (it) {
+                is LinkReferenceDefinition -> false
+                is BlockQuote,
+                is ListBlock,
+                is ListItem -> it.hasReadableBlocks()
+                else -> true
+            }
+        }
+
 private fun FootnoteDefinition.detachFromBody() {
     var root: Node = this
-    while (root.previous == null && root.next == null) {
+    while (true) {
         val parent = root.parent
-        if (parent !is BlockQuote && parent !is ListItem && parent !is ListBlock) break
+        root.unlink()
+        when (parent) {
+            // Other list items, including deliberately empty ones, keep their markers.
+            is ListBlock -> if (parent.firstChild != null) return
+            is BlockQuote,
+            is ListItem -> if (parent.hasReadableBlocks()) return
+            else -> return
+        }
         root = parent
     }
-    root.unlink()
 }
 
 /** Use the same block tree for rendering, Copy, Find and source-based table/code lookup. */
@@ -62,8 +166,7 @@ internal fun Node.resolveFootnotes() {
             override fun visit(node: CustomBlock) {
                 visitChildren(node)
                 if (node is FootnoteDefinition) {
-                    val blocks = generateSequence(node.firstChild) { it.next }
-                    if (blocks.any { it !is LinkReferenceDefinition }) {
+                    if (node.hasReadableBlocks()) {
                         definitions.putIfAbsent(node.label, node)
                     }
                     node.detachFromBody()
@@ -76,32 +179,49 @@ internal fun Node.resolveFootnotes() {
     val items = mutableMapOf<FootnoteDefinition, MarkdownFootnoteItem>()
     val references =
         object : AbstractVisitor() {
+            private var afterLabel: Node? = null
+
+            private fun visitLabel(node: Node) {
+                // A linked image belongs to the outer link's click target.
+                if (afterLabel != null) return visitChildren(node)
+                afterLabel = node
+                visitChildren(node)
+                afterLabel = null
+            }
+
+            override fun visit(node: Link) = visitLabel(node)
+
+            override fun visit(node: Image) = visitLabel(node)
+
             override fun visit(node: CustomNode) {
                 if (node !is FootnoteReference) return visitChildren(node)
                 val definition = definitions[node.label]
-                val replacement =
-                    if (
-                        definition == null ||
-                            generateSequence(node.parent) { it.parent }
-                                .any { it is Link || it is Image }
-                    ) {
-                        // Do not place another interactive target inside a link or an image label.
-                        Text("[^${node.label}]")
-                    } else {
-                        val item =
-                            items.getOrPut(definition) {
-                                MarkdownFootnoteItem(definition.label, items.size + 1).apply {
-                                    sourceSpans = definition.sourceSpans
-                                    while (definition.firstChild != null) {
-                                        appendChild(definition.firstChild as Block)
-                                    }
-                                    notes.appendChild(this)
-                                }
+                if (definition == null) {
+                    node.insertBefore(
+                        Text("[^${node.label}]").apply { sourceSpans = node.sourceSpans },
+                    )
+                    node.unlink()
+                    return
+                }
+                val item =
+                    items.getOrPut(definition) {
+                        MarkdownFootnoteItem(definition.label, items.size + 1).apply {
+                            sourceSpans = definition.sourceSpans
+                            while (definition.firstChild != null) {
+                                appendChild(definition.firstChild as Block)
                             }
-                        MarkdownFootnoteReference(item.label, item.number, ++item.references)
+                            notes.appendChild(this)
+                        }
                     }
-                replacement.sourceSpans = node.sourceSpans
-                node.insertBefore(replacement)
+                val reference =
+                    MarkdownFootnoteReference(item.label, item.number, ++item.references)
+                reference.sourceSpans = node.sourceSpans
+                val anchor = afterLabel
+                if (anchor == null) node.insertBefore(reference)
+                else {
+                    anchor.insertAfter(reference)
+                    afterLabel = reference
+                }
                 node.unlink()
             }
         }

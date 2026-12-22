@@ -10,6 +10,125 @@ import org.junit.Test
 
 class MarkdownFootnotesTest {
     @Test
+    fun referencesInLabelsFollowTheLinkOrImageInReadingOrder() {
+        val source =
+            "[**Report**[^a] here[^b]](https://example.org) and ![Chart[^a]](chart.png)\n\n" +
+                "[^b]: Second note\n[^a]: First note"
+        val blocks = markdownBlocks(source, interactiveLinks = true, inlineImages = true)
+        val body = (blocks.first() as MarkdownBlock.Paragraph).content
+        val text = body.text
+        assertEquals("Report here[1][2] and Chart[1]", text.text)
+        val link = text.inlineLinks("body").single().range
+        assertEquals("https://example.org", link.item)
+        assertEquals("Report here", text.text.substring(link.start, link.end))
+        assertEquals("Chart", body.images.single().description)
+        assertEquals(
+            listOf("a/1", "b/1", "a/2"),
+            text.getStringAnnotations(MarkdownFootnoteAnnotation, 0, text.length).map { it.item },
+        )
+        assertEquals(
+            "Report here (https://example.org)[1][2] and Chart[1]\n\n────────\n1. First note\n2. Second note",
+            parseConversationMarkdownWithLinks(source).markdownForCopy(MarkdownCopyHooks("Image")),
+        )
+        val start = source.indexOf("here")
+        val excerpt = workspaceSearchMarkdownExcerpt(source, listOf(start until start + 4))
+        assertEquals("here", excerpt.text.substring(excerpt.ranges.single()))
+    }
+
+    @Test
+    fun linkedImageKeepsItsOnlyFootnoteAndLiteralMarkersStayLiteral() {
+        val source =
+            "[![Chart[^n]](img.png)](https://example.org) and " +
+                "[\\[^n\\] `[^n]` [^missing]][site]\n\n[site]: https://example.net\n[^n]: Image note"
+        val blocks = markdownBlocks(source, interactiveLinks = true, inlineImages = true)
+        val body = (blocks.first() as MarkdownBlock.Paragraph).content
+        assertEquals("Chart[1] and [^n] [^n] [^missing]", body.text.text)
+        assertEquals("https://example.org", body.images.single().outerLink)
+        assertEquals("https://example.net", body.text.inlineLinks("body").single().range.item)
+        assertEquals("Image note", blocks.markdownFindPassages().last().text)
+        assertEquals("Image note", markdownBlocks(source).markdownFindPassages().last().text)
+    }
+
+    @Test
+    fun footnotesKeepExplicitDestinationsWithBracketsAndUrlLabels() {
+        val source =
+            "[Report [draft] v2[^a]][site] and [https://example.org[^b]](https://example.net)\n\n" +
+                "[site]: https://example.com\n[^a]: First note\n[^b]: Second note"
+        val blocks = markdownBlocks(source, interactiveLinks = true)
+        val body = (blocks.first() as MarkdownBlock.Paragraph).text
+        assertEquals("Report [draft] v2[1] and https://example.org[2]", body.text)
+        assertEquals(
+            listOf("https://example.com", "https://example.net"),
+            body.inlineLinks("body").map { it.range.item },
+        )
+        assertEquals("First note Second note", blocks.markdownFindPassages().last().text)
+    }
+
+    @Test
+    fun escapedBracketsDoNotChangeTheLinkBoundaryOrDestination() {
+        val source =
+            "[A \\] B[^n]](https://example.org) and \\[ [report[^n]](https://example.org/[^n])\n\n" +
+                "[^n]: Source"
+        val body =
+            (markdownBlocks(source, interactiveLinks = true).first() as MarkdownBlock.Paragraph)
+                .text
+        assertEquals("A ] B[1] and [ report[1]", body.text)
+        assertEquals(
+            listOf("https://example.org", "https://example.org/[^n]"),
+            body.inlineLinks("body").map { it.range.item },
+        )
+        assertEquals(
+            "A ] B (https://example.org)[1] and [ report (https://example.org/[^n])[1]\n\n────────\n1. Source",
+            parseHistoryMarkdownDocument(source).markdownForCopy(MarkdownCopyHooks("Image")),
+        )
+    }
+
+    @Test
+    fun multilineMathStopsAtTheFootnoteBoundary() {
+        for ((opening, closing) in listOf("$$" to "$$", "\\[" to "\\]")) {
+            val source =
+                "Read[^a]\n\n[^a]: Formula\n\n    $opening\n    x = 1\n    $closing\n\n" +
+                    "Body once\n\n$opening\ny = 2\n$closing"
+            val blocks = markdownBlocks(source, interactiveLinks = true)
+            val note = (blocks.last() as MarkdownBlock.ListItems).items.single()
+            assertEquals("x = 1", (note.blocks.last() as MarkdownBlock.Math).formula.source)
+            assertEquals("y = 2", (blocks[2] as MarkdownBlock.Math).formula.source)
+            assertEquals(
+                "Read[1]\n\nBody once\n\n$opening\ny = 2\n$closing\n\n────────\n1. Formula\n$opening\nx = 1\n$closing",
+                parseHistoryMarkdownDocument(source).markdownForCopy(MarkdownCopyHooks("Image")),
+            )
+        }
+    }
+
+    @Test
+    fun incompleteNoteCannotUseTheFollowingDisplayFormulaAsItsCloser() {
+        val source = "Read[^a]\n\n[^a]: $$\n    partial\n\nBody once\n\n$$\ny = 2\n$$"
+        val passages = markdownBlocks(source).markdownFindPassages().map { it.text }
+        assertEquals(listOf("Read[1]", "Body once", "$$\ny = 2\n$$", "", "$$ partial"), passages)
+    }
+
+    @Test
+    fun linkDefinitionsDoNotKeepEmptyContainersOrNotesAlive() {
+        for (prefix in
+            listOf("- [site]: https://example.org\n  ", "> [site]: https://example.org\n> ")) {
+            val source = "Read[^a] and [site]\n\n" + prefix + "[^a]: Detail"
+            assertEquals(
+                "Read[1] and site (https://example.org)\n\n────────\n1. Detail",
+                parseHistoryMarkdownDocument(source).markdownForCopy(MarkdownCopyHooks("Image")),
+            )
+            val start = source.indexOf("Detail")
+            val path =
+                parseSearchMarkdown(source).workspaceSearchReadingBlock(start until start + 6)
+            assertEquals("2/0/0", path?.first)
+        }
+        val empty = "Read[^a] and [site]\n\n[^a]: > - [site]: https://example.org"
+        val body =
+            markdownBlocks(empty, interactiveLinks = true).single() as MarkdownBlock.Paragraph
+        assertEquals("Read[^a] and site", body.text.text)
+        assertEquals("https://example.org", body.text.inlineLinks("body").single().range.item)
+    }
+
+    @Test
     fun resolvedNotesEndBareUrlsAndSurviveTimestampFormatting() {
         val source =
             "Read https://example.org/q[1][^n] at " +

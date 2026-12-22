@@ -61,6 +61,9 @@ In replies and Markdown documents, pair `[^label]` with `[^label]: …` within
 the same document. Number notes by first reference, reusing the number on
 subsequent mentions. Keep unmatched markers, escaped syntax and code literal.
 
+- When a link label or image description contains a footnote, show its
+  number immediately after the link or image. Keep the original destination
+  and the note independently accessible.
 - Show a raised `[1]` using the existing superscript style and native inline
   link treatment. Open just that note in the [shared adaptive panel](../shared/components.md#menus-panels-and-confirmation-dialogs)
   with a `Footnote 1` title and selectable, scrollable `bodyMedium` content.
@@ -70,8 +73,10 @@ subsequent mentions. Keep unmatched markers, escaped syntax and code literal.
   Preserve the position of scrollable content, such as a wide table, when
   the first definition arrives in a streaming reply.
 - After a divider, show the referenced notes as an ordered list with normal
-  Markdown formatting. Moving definitions must not leave empty bullets,
-  numbers or quote borders in the body or in Copy. Keep a reference literal
+  Markdown formatting. Keep multiline formulas within their note, even
+  while streaming. Moving definitions must not leave empty bullets, numbers
+  or quote borders in the body or in Copy. Link definitions alone provide
+  no readable content, even inside a list or quote. Keep a reference literal
   if its definition has no readable content. Provide a `Back to reference`
   text action for each occurrence, numbering the actions for repeated
   references. Bring the originating link into view and restore focus for

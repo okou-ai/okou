@@ -52,6 +52,7 @@ internal class CachedCjkMarkdownParsers(
     private val normalizeInlineHtml: Boolean = false,
     private val supportMath: Boolean = false,
 ) {
+    private val supportsFootnotes = extensions.any { it is FootnotesExtension }
     private val standard: Parser by lazy { builder().build() }
 
     private val cjkEmphasis: Parser by lazy {
@@ -73,35 +74,41 @@ internal class CachedCjkMarkdownParsers(
             if (normalizeInlineHtml) it.customBlockParserFactory(ConversationLineBreakBlockFactory)
         }
 
-    fun parse(source: String): Node {
+    fun parse(source: String, links: ConversationMarkdownLinks? = null): Node {
         val repairCjk = mayNeedCjkEmphasisRepair(source)
         val parseMath = supportMath && source.mayContainMarkdownMath()
         val mathTableEscapes = parseMath && "\\|" in source
+        val parseNotes = supportsFootnotes && "[^" in source
+        val checkLabels = parseNotes && source.mayHaveFootnoteInLabel()
+        val spans =
+            when {
+                mathTableEscapes || checkLabels -> IncludeSourceSpans.BLOCKS_AND_INLINES
+                parseMath && includeSourceSpans == IncludeSourceSpans.NONE ->
+                    IncludeSourceSpans.BLOCKS
+                else -> includeSourceSpans
+            }
         val parser =
-            if (parseMath) {
-                builder(
-                        when {
-                            mathTableEscapes -> IncludeSourceSpans.BLOCKS_AND_INLINES
-                            includeSourceSpans == IncludeSourceSpans.NONE ->
-                                IncludeSourceSpans.BLOCKS
-                            else -> includeSourceSpans
-                        },
-                    )
-                    .supportMath(source)
-                    .apply { if (repairCjk) repairCjkDelimiters(source) }
-                    .build()
-            } else if (repairCjk) {
-                if ("~~" in source) cjkEmphasisAndStrike else cjkEmphasis
-            } else {
-                standard
+            when {
+                parseMath || links != null || checkLabels ->
+                    builder(spans)
+                        .apply {
+                            if (parseMath) supportMath(source)
+                            if (checkLabels) inlineParserFactory(::FootnoteInlineParser)
+                            if (links != null) customInlineContentParserFactory(links)
+                            if (repairCjk) repairCjkDelimiters(source)
+                        }
+                        .build()
+                !repairCjk -> standard
+                "~~" in source -> cjkEmphasisAndStrike
+                else -> cjkEmphasis
             }
         val document = parser.parse(source)
-        if (includeSourceSpans == IncludeSourceSpans.BLOCKS_AND_INLINES) {
+        if (spans == IncludeSourceSpans.BLOCKS_AND_INLINES) {
             fixTaskListSourceSpans(document, source)
         }
         if (mathTableEscapes) restoreMathTableSource(document, source)
         if (normalizeInlineHtml && '<' in source) normalizeSafeInlineHtml(document)
-        if (extensions === readingExtensions && "[^" in source) document.resolveFootnotes()
+        if (parseNotes) document.resolveFootnotes()
         return document
     }
 }
@@ -154,30 +161,13 @@ fun parseConversationMarkdownDocumentWithLinks(
     completeRelativePaths: List<String> = emptyList(),
     normalizeInlineHtml: Boolean = true,
 ): Node {
-    val cjkRepair = mayNeedCjkEmphasisRepair(source)
-    val parseMath = source.mayContainMarkdownMath()
-    val builder =
-        Parser.builder()
-            .extensions(
-                if (normalizeInlineHtml) readingExtensions else conversationMarkdownExtensions,
-            )
-            .includeSourceSpans(IncludeSourceSpans.BLOCKS_AND_INLINES)
-            .apply {
-                if (normalizeInlineHtml) customBlockParserFactory(ConversationLineBreakBlockFactory)
-                if (parseMath) supportMath(source)
-            }
-            .customInlineContentParserFactory(
-                ConversationMarkdownLinks(source, relativePrefixes, completeRelativePaths) {
-                    if (normalizeInlineHtml) parseWorkspaceSearchMarkdownDocument(source)
-                    else parseOptionsPreviewMarkdownDocument(source)
-                },
-            )
-    if (cjkRepair) builder.repairCjkDelimiters(source)
-    val document = fixTaskListSourceSpans(builder.build().parse(source), source)
-    if (parseMath && "\\|" in source) restoreMathTableSource(document, source)
-    if (normalizeInlineHtml && '<' in source) normalizeSafeInlineHtml(document)
-    if (normalizeInlineHtml && "[^" in source) document.resolveFootnotes()
-    return document
+    val parsers =
+        if (normalizeInlineHtml) workspaceSearchMarkdownParsers else optionsPreviewMarkdownParsers
+    val links =
+        ConversationMarkdownLinks(source, relativePrefixes, completeRelativePaths) {
+            parsers.parse(source)
+        }
+    return parsers.parse(source, links)
 }
 
 private fun Parser.Builder.supportMath(source: String): Parser.Builder =
