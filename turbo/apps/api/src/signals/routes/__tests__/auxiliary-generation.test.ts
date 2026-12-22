@@ -20,6 +20,7 @@ import {
   TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
 } from "../../../__tests__/test-timeouts";
 import { server } from "../../../mocks/server";
+import { DEV_SEED_SENTINEL_MANAGED_MODEL_KEY } from "../../../scripts/dev-seed-managed-model-key";
 import { createBddApi, type ApiTestUser } from "./helpers/api-bdd";
 import { mockClaudeCodeTokenEndpoint } from "./helpers/api-bdd-auth-device";
 import {
@@ -184,13 +185,15 @@ describe("auxiliary generation outcomes", () => {
   );
 
   it(
-    "auxiliary-generation-002 titles the thread from a usable completion",
+    "auxiliary-generation-002 titles the thread without forwarding visitor location headers",
     { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const fixture = createChatEventsFixture(context);
       const member = await createProSubscriptionMember(fixture);
 
-      fixture.chatCallbacks.mockOpenRouterCompletions(() => {
+      const providerHeaders: Headers[] = [];
+      fixture.chatCallbacks.mockOpenRouterCompletions((_body, headers) => {
+        providerHeaders.push(headers);
         return "A usable summary";
       });
 
@@ -199,6 +202,13 @@ describe("auxiliary generation outcomes", () => {
           member.actor,
           { prompt: "Prepare the launch checklist", model: member.model },
           [201],
+          {
+            extraHeaders: {
+              "CF-Region": "Demo Region",
+              "CF-Region-Code": "ZZ",
+              "CF-IPCountry": "DE",
+            },
+          },
         );
       });
       if (sent.status !== 201) {
@@ -213,6 +223,16 @@ describe("auxiliary generation outcomes", () => {
         sent.body.threadId,
       );
       expect(renamedTitles(events)).toStrictEqual(["A usable summary"]);
+      expect(providerHeaders.length).toBeGreaterThan(0);
+      for (const headers of providerHeaders) {
+        expect(headers.get("authorization")).toBe(
+          `Bearer ${DEV_SEED_SENTINEL_MANAGED_MODEL_KEY}`,
+        );
+        expect(headers.get("content-type")).toBe("application/json");
+        expect(headers.get("cf-region")).toBeNull();
+        expect(headers.get("cf-region-code")).toBeNull();
+        expect(headers.get("cf-ipcountry")).toBeNull();
+      }
     },
   );
 
