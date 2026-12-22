@@ -107,7 +107,7 @@ val gitCommitSha =
         }
 
 val releaseAbis = listOf("arm64-v8a")
-val debugAbis = releaseAbis + listOf("armeabi-v7a", "x86_64", "x86")
+val allAbis = releaseAbis + listOf("armeabi-v7a", "x86_64", "x86")
 
 android {
     namespace = "ai.okou.android"
@@ -151,6 +151,7 @@ android {
         create("play") {
             initWith(getByName("release"))
             matchingFallbacks += listOf("release")
+            ndk { abiFilters += allAbis }
         }
     }
     testBuildType = "debug"
@@ -507,7 +508,7 @@ androidComponents.onVariants { variant ->
     }
     val variantName = variant.name.replaceFirstChar { it.uppercaseChar() }
     val jniLibs = checkNotNull(variant.sources.jniLibs)
-    val architectures = if (variant.debuggable) debugAbis else releaseAbis
+    val architectures = if (variant.buildType == "release") releaseAbis else allAbis
     val prepared = providers.gradleProperty("okouNodeJniDir").orNull
     if (prepared != null) {
         // The Android PR workflow builds once per ABI for all device shards.

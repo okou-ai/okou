@@ -545,7 +545,9 @@ jobs:
           unzip -tq app/build/outputs/bundle/play/app-play.aab \
             base/manifest/AndroidManifest.xml base/dex/classes.dex \
             base/lib/arm64-v8a/libokou_node_android.so \
-            base/lib/armeabi-v7a/libokou_node_android.so
+            base/lib/armeabi-v7a/libokou_node_android.so \
+            base/lib/x86_64/libokou_node_android.so \
+            base/lib/x86/libokou_node_android.so
       - name: Retain Release smoke evidence
         id: smoke-evidence
         if: always()

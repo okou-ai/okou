@@ -391,7 +391,7 @@ the native build.
 
 The computer viewer and the restricted Node host use one
 `libokou_node_android.so` per ABI. Local Gradle builds compile only `arm64-v8a`
-for Release. Debug also builds `armeabi-v7a`, `x86_64` and `x86`.
+for Release. Debug and Play also build `armeabi-v7a`, `x86_64` and `x86`.
 Keep the JVM verifier coordinate in
 `gradle/libs.versions.toml` aligned with `rustls-platform-verifier-android`
 in `crates/Cargo.lock` and pin the verifier's Maven archive in settings.
@@ -1067,8 +1067,10 @@ Run either command from `android/` with complete Git history.
 | Website APK | `./gradlew :app:assembleRelease` | `app/build/outputs/apk/release/app-release.apk` |
 | Google Play bundle | `./gradlew :app:bundlePlay` | `app/build/outputs/bundle/play/app-play.aab` |
 
-The Play build type shares the Release application ID, version, R8 optimization
-and ARM ABIs. Its mapping is `app/build/outputs/mapping/play/mapping.txt`.
+Play and Release share the application ID, version and R8 optimization.
+The bundle includes `arm64-v8a`, `armeabi-v7a`, `x86_64` and `x86`. Google Play
+delivers the native libraries for the device's ABI. The Play mapping is
+`app/build/outputs/mapping/play/mapping.txt`.
 Android CI checks the bundle on the same changes that trigger shallow dependency
 discovery and on manual runs. The bundle still includes the direct updater,
 installation permissions and receiver. Do not submit it to Play yet.
