@@ -154,7 +154,15 @@ failures leave the authorized list visible and retry initialization in the same
 workspace. A change of identity, access loss or required update retires the owner.
 
 Settings opens Clerk's native `UserProfileView` for profile and security
-changes. Its built-in sign-out goes directly to Clerk. The app observes
+changes. Only the profile maps Clerk's muted background to the Settings
+surface. Clerk 1.5.3 puts all spare height between action groups and its
+root cannot scroll. The host measures the localized labels and account text
+for the available width and scrolls the resulting finite viewport. Nested
+destinations share those bounds. Recheck the layout metrics and profile
+tests on SDK upgrades. Remove host sizing when Clerk supports a scrollable
+root with fixed section spacing.
+
+The profile's built-in sign-out goes directly to Clerk. The app observes
 session loss or replacement through the same authentication state as other
 provider changes. This retires the workspace and clears isolated Web data.
 Push and notification owners reconcile local bindings and tray entries with

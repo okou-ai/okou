@@ -137,7 +137,6 @@ import com.clerk.api.ui.ClerkColors
 import com.clerk.api.ui.ClerkTheme
 import com.clerk.api.ui.ClerkTypography
 import com.clerk.ui.auth.AuthView
-import com.clerk.ui.userprofile.UserProfileView
 import kotlinx.coroutines.launch
 
 @Composable
@@ -528,12 +527,7 @@ internal fun SessionRoot(
 }
 
 @Composable
-internal fun NativeAccountProfile(onDismiss: () -> Unit) {
-    UserProfileView(clerkTheme = okouClerkTheme(), onDismiss = onDismiss)
-}
-
-@Composable
-private fun okouClerkTheme(): ClerkTheme {
+internal fun okouClerkTheme(muted: Color = MaterialTheme.colorScheme.surfaceVariant): ClerkTheme {
     val colors = MaterialTheme.colorScheme
     val type = MaterialTheme.typography
     return ClerkTheme(
@@ -545,7 +539,7 @@ private fun okouClerkTheme(): ClerkTheme {
                 foreground = colors.onBackground,
                 input = colors.surface,
                 inputForeground = colors.onSurface,
-                muted = colors.surfaceVariant,
+                muted = muted,
                 mutedForeground = colors.onSurfaceVariant,
                 border = colors.outline,
                 ring = colors.onSurface,
