@@ -113,7 +113,9 @@ data class RemoteDeviceDirectoryUiState(
         get() {
             val initial = setup?.initialHostIds ?: return emptyList()
             return devices.orEmpty().filter { device ->
-                !device.sharedWithMe && device.connections.any { it.id !in initial }
+                !device.sharedWithMe &&
+                    !device.isAndroidHost &&
+                    device.connections.any { it.id !in initial }
             }
         }
 

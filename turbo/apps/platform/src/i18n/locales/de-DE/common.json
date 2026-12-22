@@ -5233,6 +5233,7 @@
     "agentAccess": "Agentenberechtigungen",
     "allowDuration": "{{duration}} erlauben",
     "alwaysAllowed": "Immer erlaubt",
+    "androidPhone": "Android-Smartphone",
     "applyProfiles": "Auswahl übernehmen",
     "approval": "Zugriff auf ein Remote-Gerät",
     "approvalReason": "Grund für den Zugriff",

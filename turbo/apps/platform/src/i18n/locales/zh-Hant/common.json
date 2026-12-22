@@ -5205,6 +5205,7 @@
     "agentAccess": "Agent 存取權限",
     "allowDuration": "允許 {{duration}}",
     "alwaysAllowed": "一律允許",
+    "androidPhone": "Android 手機",
     "applyProfiles": "套用選擇",
     "approval": "遠端裝置存取",
     "approvalReason": "存取原因",

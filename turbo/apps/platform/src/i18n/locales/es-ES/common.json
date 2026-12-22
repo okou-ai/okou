@@ -5285,6 +5285,7 @@
     "agentAccess": "Permisos del agente",
     "allowDuration": "Permitir {{duration}}",
     "alwaysAllowed": "Siempre permitido",
+    "androidPhone": "Teléfono Android",
     "applyProfiles": "Aplicar selección",
     "approval": "Acceso a un dispositivo remoto",
     "approvalReason": "Motivo del acceso",

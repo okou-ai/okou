@@ -250,9 +250,15 @@ opening target streams. On failure the node sends `error` and closes the link.
 }
 ```
 
-`kind` is `desktop`, `standalone` or `sandbox`. The `services` array contains
-one entry. A device advertises `svc:control` or `svc:network`. A Sandbox
-advertises its authorized service.
+`kind` is `desktop`, `standalone`, `android` or `sandbox`. The directory's
+`hostKind` identifies the host independently of its connection category.
+The `services` array contains one entry unless an Android host has no matching
+handler, in which case it is empty. A device advertises `svc:control` or
+`svc:network`. A Sandbox advertises its authorized service.
+
+The `node.android.v1` profile requires `node.tunnel.v3`, `node.v3.presence.v1`
+and `node.service.v1`. The profile does not authorize operations or imply
+desktop resources.
 
 ```json
 { "type": "error", "code": "ticket_expired", "message": "Ticket expired" }

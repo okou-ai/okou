@@ -27,10 +27,15 @@ import type { ComputerUseHost } from "@okouai/api-contracts/contracts/computer-u
 
 import {
   remoteDeviceDirectory$,
+  remoteDeviceInventory$,
   directoryRevision$ as revision$,
   invalidateRemoteDeviceDirectory$,
 } from "./remote-device-directory.ts";
-export { remoteDeviceDirectory$, invalidateRemoteDeviceDirectory$ };
+export {
+  remoteDeviceDirectory$,
+  remoteDeviceInventory$,
+  invalidateRemoteDeviceDirectory$,
+};
 // Browsers cannot schedule a single timeout beyond this delay. The open
 // composer schedules the remaining time again if the grant is still active.
 const MAX_TIMEOUT_MS = 2_147_483_647;
@@ -222,7 +227,7 @@ export const mountRemoteDeviceDirectory$ = onRef(
 export const computerAllowance$ = computed(async (get) => {
   const [org, devices] = await Promise.all([
     get(org$),
-    get(remoteDeviceDirectory$),
+    get(remoteDeviceInventory$),
   ]);
   if (org === undefined) {
     return null;

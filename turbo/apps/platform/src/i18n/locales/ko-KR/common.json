@@ -5205,6 +5205,7 @@
     "agentAccess": "에이전트 권한",
     "allowDuration": "{{duration}} 허용",
     "alwaysAllowed": "항상 허용",
+    "androidPhone": "Android 휴대전화",
     "applyProfiles": "선택 적용",
     "approval": "원격 기기 액세스",
     "approvalReason": "접근 사유",

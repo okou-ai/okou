@@ -344,7 +344,7 @@ fun ComputerDetailHost(
                     ) {
                         ComputerIdentityHeader(device, presence, dates)
 
-                        if (model != null) {
+                        if (model != null && !device.isAndroidHost) {
                             ComputerSessionActions(
                                 device = device,
                                 state = displayedState,
@@ -626,10 +626,7 @@ private fun ComputerIdentityHeader(
             contentAlignment = Alignment.Center,
         ) {
             Icon(
-                painterResource(
-                    if (device.sharedWithMe) UiR.drawable.okou_ic_group
-                    else UiR.drawable.okou_ic_computer,
-                ),
+                painterResource(device.iconResource()),
                 contentDescription = null,
                 modifier = Modifier.size(24.dp),
                 tint = colors.onSurfaceVariant,
