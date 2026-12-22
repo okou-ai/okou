@@ -107,7 +107,7 @@ async function generatePhrase(
               { role: "user", content: JSON.stringify(input) },
             ],
             1024,
-            undefined,
+            { diagnoseForbidden: true },
             signal,
           );
         },

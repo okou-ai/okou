@@ -6,9 +6,10 @@ import {
 } from "../utils";
 
 import { providerTransportReason } from "./provider-transport";
+import { readForbiddenDiagnostics } from "./openrouter-forbidden";
 import {
   OPENROUTER_TEXT_MODEL,
-  openRouterChat,
+  openRouterChatRequest,
   mediaPart,
   parseChatCompletion,
   type AuxiliaryModel,
@@ -46,6 +47,7 @@ export class OpenRouterTextError extends Error {
   constructor(
     readonly reason: OpenRouterTextFailureReason,
     readonly status?: number,
+    readonly forbidden?: Awaited<ReturnType<typeof readForbiddenDiagnostics>>,
   ) {
     super("OpenRouter text generation failed");
     this.name = "OpenRouterTextError";
@@ -60,6 +62,7 @@ interface TextTarget {
 interface OpenRouterTextOptions {
   readonly temperature?: number;
   readonly acceptTruncatedText?: boolean;
+  readonly diagnoseForbidden?: boolean;
   /** The feature still validates the result. */
   readonly responseJsonSchema?: Readonly<Record<string, unknown>>;
   readonly timeoutMs?: number;
@@ -175,8 +178,12 @@ export async function generateOpenRouterTextResult(
         }
       : {}),
   });
+  const request = openRouterChatRequest(key, bodyJson, requestSignal);
+  if (options?.diagnoseForbidden) {
+    request.headers.set("X-OpenRouter-Metadata", "enabled");
+  }
   const response = await onRejection(
-    accept(openRouterChat(key, bodyJson, requestSignal), [200]),
+    accept(fetch(request), options?.diagnoseForbidden ? [200, 403] : [200]),
     (error) => {
       if (error instanceof HttpStatusError && error.response.body) {
         startUntrackedBestEffortCleanup(error.response.body.cancel());
@@ -192,6 +199,16 @@ export async function generateOpenRouterTextResult(
     },
   );
   throwIfAborted(response.body);
+  if (response.status === 403) {
+    const forbidden = await readForbiddenDiagnostics(response, requestSignal);
+    // Caller cancellation wins, but a diagnostic timeout cannot erase a known 403.
+    signal?.throwIfAborted();
+    throw new OpenRouterTextError(
+      httpReason(response.status),
+      response.status,
+      forbidden,
+    );
+  }
   const body = await onRejection(
     readBoundedResponseText(response, RESPONSE_MAX_BYTES, requestSignal),
     (error) => {

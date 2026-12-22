@@ -30,6 +30,7 @@
     "src/signals/external/gcp-fcm-auth.ts",
     "src/signals/external/provider-transport.ts",
     "src/signals/services/openrouter-key.ts",
+    "src/signals/external/openrouter-forbidden.ts",
     "src/signals/external/openrouter-models.ts",
     "src/signals/external/openrouter-text.ts",
     "src/signals/external/teams-bot-client.ts",

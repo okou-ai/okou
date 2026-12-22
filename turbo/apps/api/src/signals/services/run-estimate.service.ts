@@ -312,7 +312,11 @@ async function classifyPrompt(
       },
     ],
     OPENROUTER_AUXILIARY_MAX_TOKENS,
-    { temperature: 0, responseJsonSchema: CLASSIFICATION_JSON_SCHEMA },
+    {
+      temperature: 0,
+      diagnoseForbidden: true,
+      responseJsonSchema: CLASSIFICATION_JSON_SCHEMA,
+    },
     signal,
   );
   return parseRunEstimateClassification(text);

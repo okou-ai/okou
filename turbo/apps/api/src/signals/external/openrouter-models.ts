@@ -7,6 +7,14 @@ export type AuxiliaryModel =
   typeof OPENROUTER_TEXT_MODEL | typeof OPENROUTER_FOLLOWUP_MODEL;
 
 export function openRouterChat(key: string, body: string, signal: AbortSignal) {
+  return fetch(openRouterChatRequest(key, body, signal));
+}
+
+export function openRouterChatRequest(
+  key: string,
+  body: string,
+  signal: AbortSignal,
+): Request {
   const request = new Request("https://openrouter.ai/api/v1/chat/completions", {
     method: "POST",
     headers: {
@@ -20,7 +28,7 @@ export function openRouterChat(key: string, body: string, signal: AbortSignal) {
   request.headers.delete("cf-region");
   request.headers.delete("cf-region-code");
   request.headers.delete("cf-ipcountry");
-  return fetch(request);
+  return request;
 }
 
 export function mediaPart({

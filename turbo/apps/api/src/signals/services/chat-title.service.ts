@@ -126,6 +126,7 @@ async function generateFastPathText(
   messages: readonly OpenRouterTextMessage[],
   options?: {
     readonly stripMarkdown?: boolean;
+    readonly diagnoseForbidden?: boolean;
     readonly acceptTruncatedText?: boolean;
     readonly responseJsonSchema?: Readonly<Record<string, unknown>>;
   },
@@ -137,6 +138,7 @@ async function generateFastPathText(
     OPENROUTER_AUXILIARY_MAX_TOKENS,
     {
       temperature: 0.3,
+      diagnoseForbidden: options?.diagnoseForbidden === true,
       ...(options?.acceptTruncatedText === true
         ? { acceptTruncatedText: true }
         : {}),
@@ -218,7 +220,7 @@ function generateChatTitle(
       },
       input,
     ],
-    undefined,
+    { diagnoseForbidden: true },
     signal,
   );
 }
@@ -850,6 +852,7 @@ async function generateRecommendedFollowup(
     ],
     {
       stripMarkdown: false,
+      diagnoseForbidden: true,
       responseJsonSchema: FOLLOWUP_JSON_SCHEMA,
     },
     signal,
