@@ -1,48 +1,60 @@
-#!/usr/bin/env python3
-"""Build the Chrome Web Store upload from the reviewed extension files."""
+"""Package the unpacked extension with a stable origin for each Desktop app."""
 
-import argparse
 import base64
 import hashlib
-import shutil
 import json
+import plistlib
+import shutil
 from pathlib import Path
-from zipfile import ZIP_DEFLATED, ZipFile
 
 SOURCE = Path(__file__).resolve().parents[1] / "ChromeExtension"
+ASSETS = ("worker.js", "driver.js", "popup.html", "popup.js")
+DIRECTORY = Path("Contents/Resources/ChromeExtension")
 
 
-def development_id() -> str:
-    key = base64.b64decode(development_key(), validate=True)
-    digits = hashlib.sha256(key).hexdigest()[:32]
+def extension_id(key: str) -> str:
+    # Chrome derives the ID from the public SubjectPublicKeyInfo in the manifest.
+    digits = hashlib.sha256(base64.b64decode(key, validate=True)).hexdigest()[:32]
     return digits.translate(str.maketrans("0123456789abcdef", "abcdefghijklmnop"))
 
 
-def development_key() -> str:
-    # Chrome expects the public SubjectPublicKeyInfo in the unpacked manifest.
-    public_key = Path(__file__).with_name("chrome-development.pub")
-    return "".join(public_key.read_text().splitlines()[1:-1])
+def public_key(development: bool) -> str:
+    filename = "chrome-development.pub" if development else "chrome-production.pub"
+    lines = Path(__file__).with_name(filename).read_text().splitlines()
+    if (
+        lines[0] != "-----BEGIN PUBLIC KEY-----"
+        or lines[-1] != "-----END PUBLIC KEY-----"
+    ):
+        raise ValueError(f"Expected a Chrome extension public key in {filename}")
+    return "".join(lines[1:-1])
 
 
-def stage_development(output: Path) -> None:
-    shutil.copytree(SOURCE, output)
-    metadata = output / "manifest.json"
-    manifest = json.loads(metadata.read_text())
-    manifest["key"] = development_key()
-    metadata.write_text(json.dumps(manifest, indent=2) + "\n")
-
-
-def package(output: Path) -> None:
+def stage_chrome_extension(app: Path, development: bool) -> None:
+    directory = app / DIRECTORY
+    directory.mkdir(parents=True)
+    for name in ASSETS:
+        shutil.copyfile(SOURCE / name, directory / name)
     manifest = json.loads((SOURCE / "manifest.json").read_text())
-    if "key" in manifest:
-        raise ValueError("The Web Store package must use its listing origin")
-    with ZipFile(output, "x", compression=ZIP_DEFLATED) as archive:
-        archive.writestr("manifest.json", json.dumps(manifest, indent=2) + "\n")
-        for name in ("worker.js", "driver.js", "popup.html", "popup.js"):
-            archive.write(SOURCE / name, name)
+    manifest["key"] = public_key(development)
+    if development:
+        manifest["name"] += " (Dev)"
+    (directory / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n")
+
+    plist = app / "Contents/Info.plist"
+    info = plistlib.loads(plist.read_bytes())
+    info["OkouChromeExtensionID"] = extension_id(manifest["key"])
+    plist.write_bytes(plistlib.dumps(info))
 
 
-if __name__ == "__main__":
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("output", type=Path)
-    package(parser.parse_args().output)
+def verify_chrome_extension(app: Path, development: bool, registered_id: str) -> None:
+    directory = app / DIRECTORY
+    manifest = json.loads((directory / "manifest.json").read_text())
+    if (
+        manifest["key"] != public_key(development)
+        or extension_id(manifest["key"]) != registered_id
+    ):
+        raise ValueError("Bundled Chrome extension does not match the Desktop origin")
+    for name in ASSETS:
+        path = directory / name
+        if not path.is_file() or path.is_symlink() or not path.stat().st_size:
+            raise ValueError(f"Invalid bundled Chrome extension asset: {name}")

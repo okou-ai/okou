@@ -135,7 +135,6 @@ private struct ChromeProfileEnvelope: Decodable {
 
 public struct ChromeRegistration: Sendable {
   public let extensionID: String
-  public let development: Bool
   private let manifest: URL
   private let helper: URL
   private let name: String
@@ -144,7 +143,6 @@ public struct ChromeRegistration: Sendable {
     guard extensionID.utf8.count == 32, extensionID.utf8.allSatisfy({ (97...112).contains($0) })
     else { return nil }
     self.extensionID = extensionID
-    self.development = development
     self.helper = helper
     let host = development ? "ai.okou.chrome.dev" : "ai.okou.chrome"
     name = host

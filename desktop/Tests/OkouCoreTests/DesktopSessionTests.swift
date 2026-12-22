@@ -118,7 +118,9 @@ private func replySessionRequest(_ connection: SessionURLProtocol) {
   case "/api/feature-switches/enabled":
     connection.reply(
       .object([
-        "enabled": .array(org == "org_a" ? [.string("_debug"), .string("_geminiAntigravity")] : []),
+        "enabled": .array(org == "org_a"
+          ? [.string("_debug"), .string("_geminiAntigravity"), .string("okouChromeExtension")]
+          : []),
       ]))
   default: XCTFail("Unexpected HTTP request: \(connection.request.url!.path)")
   }
@@ -245,6 +247,7 @@ final class DesktopSessionTests: XCTestCase, @unchecked Sendable {
     await fulfillment(of: [verified], timeout: 1)
     XCTAssertFalse(view.state.developerToolsAvailable)
     XCTAssertFalse(view.state.antigravityAvailable)
+    XCTAssertFalse(view.state.chromeAvailable)
     XCTAssertTrue(
       SessionURLProtocol.boundary.captured.allSatisfy {
         $0.value(forHTTPHeaderField: "Authorization") == "Bearer token-b"
@@ -454,12 +457,14 @@ final class DesktopSessionTests: XCTestCase, @unchecked Sendable {
     source.change(signedInSnapshot())
     await fulfillment(of: [verified], timeout: 1)
     XCTAssertTrue(view.state.signedIn)
+    XCTAssertTrue(view.state.chromeAvailable)
     XCTAssertEqual(SessionURLProtocol.boundary.count("/api/auth/me"), 1)
     source.change(DesktopSessionSnapshot(loaded: true, active: false, identity: nil))
     await fulfillment(of: [retired], timeout: 1)
     XCTAssertFalse(view.state.signedIn)
     XCTAssertFalse(view.state.canAuthenticateHost)
     XCTAssertFalse(view.state.antigravityAvailable)
+    XCTAssertFalse(view.state.chromeAvailable)
     await coordinator.stop()
   }
 
