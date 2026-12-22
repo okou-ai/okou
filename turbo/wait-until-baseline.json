@@ -48,25 +48,10 @@
     "src/signals/routes/chat-threads-mark-unread.ts": [
       "markUnreadInner$ | sync_push_badge | 9eeebec52996fe99"
     ],
-    "src/signals/routes/connectors-external-code.ts": [
-      "builtinConnectorSessionRoute/handler$ | refresh_get_started_task | e11a9501b7dd1fb6"
-    ],
-    "src/signals/routes/connectors-slug-callback.ts": [
-      "persistAndFinishBuiltinCallback$ | refresh_get_started_task | 915de1507d41c437"
-    ],
-    "src/signals/routes/custom-connectors-oauth2.ts": [
-      "completeOAuth2Callback$ | refresh_get_started_task | 5575952c6bdec765"
-    ],
     "src/signals/routes/feishu-oauth.ts": [
-      "finishFeishuOAuthConnection$ | notify_feishu_connect | dc21c38cdeb78d6b",
-      "finalizeFeishuOAuthConnection$ | refresh_get_started_task | 62b59a142bad98b8"
-    ],
-    "src/signals/routes/github-oauth.ts": [
-      "completeGithubAppInstallationCallback$ | refresh_get_started_task | 722e2d89cc2d9b44"
+      "finishFeishuOAuthConnection$ | notify_feishu_connect | dc21c38cdeb78d6b"
     ],
     "src/signals/routes/integrations-agentphone.ts": [
-      "connectAgentPhone$ | refresh_get_started_task | 915de1507d41c437",
-      "handleAgentPhoneConnectionCode$ | refresh_get_started_task | 915de1507d41c437",
       "webhook$ | handle_agentphone_message | 0bc83583084f4fe3"
     ],
     "src/signals/routes/integrations-email-session.ts": [
@@ -92,12 +77,6 @@
     ],
     "src/signals/routes/onboarding-recommendations.ts": [
       "start$ | execute_onboarding_recommendations | b64d93385c6e120d"
-    ],
-    "src/signals/routes/org-invite.ts": [
-      "inviteInner$ | refresh_get_started_task | e11a9501b7dd1fb6",
-      "revokeInner$ | refresh_get_started_task | 915de1507d41c437",
-      "revokeInner$ | refresh_get_started_task | e11a9501b7dd1fb6",
-      "purchaseConfirmInner$ | refresh_get_started_task | 915de1507d41c437"
     ],
     "src/signals/routes/runs-cancel.ts": [
       "cancelInner$ | dispatch_cancel_side_effects | 8deaee2ca58b3649"
@@ -131,9 +110,7 @@
     ],
     "src/signals/routes/webhooks-clerk.ts": [
       "enqueueWelcomeThreadDelivery | deliver_welcome_thread | 68738f136623fc8e",
-      "enqueueUsagePackInvitationAcceptance$ | accept_usage_pack_invitation | 8e60eaad072bcd68",
       "handleBannedUserWebhook$ | cleanup_banned_user | 0ed3820460eab5b4",
-      "acceptInvitationReward$ | refresh_get_started_task | 84ee11a0f1a44dbc",
       "postClerkWebhook$ | cleanup_deleted_org_membership | 2ab4185557362105"
     ],
     "src/signals/routes/webhooks-github.ts": [
@@ -228,8 +205,6 @@
     "src/signals/services/slack-connector-oauth.service.ts": [
       "finishSlackAccountConnection$ | notify_slack_account_connected | 1657b035b4684e71",
       "finishSlackAccountConnection$ | notify_slack_connect | cba52879acaba213",
-      "finishSlackConnectorOAuth$ | refresh_get_started_task | e11a9501b7dd1fb6",
-      "finishSlackConnectorOAuth$ | refresh_get_started_task | 1db4eeb7f809cebe",
       "finishSlackConnectorOAuth$ | notify_slack_installation | e8ba434e2e37cfe5"
     ],
     "src/signals/services/slack-model-recovery.service.ts": [
@@ -252,19 +227,12 @@
     "src/signals/services/thread-claim-run.service.ts": [
       "createThreadClaimRunObjects/createRun$ | capture_template_usage | 3b52efcf6efab2ed"
     ],
-    "src/signals/services/usage-pack-invitation-purchase.service.ts": [
-      "reconcileUsagePackInvitationPurchases$ | refresh_get_started_task | cee8995350a79b6c"
-    ],
     "src/signals/services/voice-transcription.service.ts": [
       "transcribeClips$ | transcribe_voice | e612e86996050242"
     ],
     "src/signals/services/webhooks-stripe.service.ts": [
-      "reconcileStripeSubscriptionSnapshot$ | refresh_get_started_task | 035a8ac604fd445e",
-      "reconcilePaidStripeCheckoutSession$ | refresh_get_started_task | 915de1507d41c437",
       "reconcilePaidStripeCheckoutSession$ | pick_queued_threads | 81da57fcc7ceafd0",
-      "reconcilePaidStripeInvoice$ | refresh_get_started_task | 915de1507d41c437",
       "reconcilePaidStripeInvoice$ | pick_queued_threads | 9302ae4cd573e4b5",
-      "handleStripeWebhookEvent$ | refresh_get_started_task | e11a9501b7dd1fb6",
       "handleStripeWebhookEvent$ | pick_queued_threads | 06e8af3d7e14c697"
     ],
     "src/signals/services/wechat-ingress.service.ts": [

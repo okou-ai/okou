@@ -1,4 +1,3 @@
-import { refreshGetStartedTask$ } from "../services/get-started-task-facts.service";
 import { accept, HttpStatusError } from "@okouai/connectors/accept";
 import {
   linkAgentPhoneIdentity$,
@@ -692,13 +691,6 @@ const connectAgentPhone$ = command(
     if (result.kind !== "linked") {
       return connectConflict(
         result.kind === "conflict" ? result.reason : "conflict",
-      );
-    }
-
-    if (result.getStartedTaskEventId) {
-      waitUntil(
-        "refresh_get_started_task",
-        set(refreshGetStartedTask$, result.getStartedTaskEventId, signal),
       );
     }
     await set(publishAgentPhoneUserLinked$, auth);
@@ -1400,12 +1392,6 @@ const handleAgentPhoneConnectionCode$ = command(
     }
 
     if (result.kind === "linked") {
-      if (result.getStartedTaskEventId) {
-        waitUntil(
-          "refresh_get_started_task",
-          set(refreshGetStartedTask$, result.getStartedTaskEventId, signal),
-        );
-      }
       await set(publishAgentPhoneUserLinked$, result);
       signal.throwIfAborted();
     }

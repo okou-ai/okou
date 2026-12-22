@@ -10,7 +10,6 @@ import { parseRawRows } from "../../lib/db-raw-rows";
 import { getStartedTaskSourceEventSchema } from "../../lib/get-started-task-events";
 import { writeDb$ } from "../external/db";
 import { publishGetStartedProgressChanged$ } from "../external/realtime";
-import { settle } from "../utils";
 import { LEGACY_TASK_EVENT_JOB_KIND } from "./legacy-task-job-kinds";
 
 /** The page limit applies to the original primary-key scan, including unrelated jobs.
@@ -78,19 +77,6 @@ export const publishGetStartedTaskRefresh$ = command(
     if (target) {
       await set(publishGetStartedProgressChanged$, target, signal);
       signal.throwIfAborted();
-    }
-  },
-);
-
-/** Other callers still deliver their refresh on a best-effort basis. */
-export const refreshGetStartedTask$ = command(
-  async ({ set }, eventId: string, signal: AbortSignal) => {
-    const target = await set(loadTaskRefresh$, eventId, signal);
-    if (target) {
-      await settle(
-        set(publishGetStartedProgressChanged$, target, signal),
-        signal,
-      );
     }
   },
 );

@@ -1,3 +1,5 @@
+import { GET_STARTED_REWARDS_CHANGED_EVENT } from "@okouai/api-contracts/contracts/get-started";
+import { channelsPublishedTo } from "./helpers/realtime-publications";
 import { randomUUID } from "node:crypto";
 import { customConnectorOAuth2Contract } from "@okouai/api-contracts/contracts/custom-connectors";
 import { describe, expect, it } from "vitest";
@@ -68,6 +70,12 @@ describe("Get Started task events", () => {
     await integrations.requestConnectAgentPhone(member, switchBody, [200]);
     await integrations.requestUnlinkAgentPhone(member, [204]);
     const link = await integrations.getAgentPhoneLinkStatus(member);
+    // Each successful link still announces personal eligibility. The two
+    // new source facts must not send extra progress notices on this request.
+    const channel = `user:${member.userId}`;
+    expect(
+      channelsPublishedTo(context.mocks, GET_STARTED_REWARDS_CHANGED_EVENT),
+    ).toStrictEqual([channel, channel, channel, channel]);
     const afterUnlink = await taskProgress(context, member, "imessage");
 
     expect(afterFirstConnects).toMatchObject({
@@ -147,6 +155,10 @@ describe("Get Started task events", () => {
     expect(callback.body.status).toBe("success");
     await flushWaitUntilForTest();
 
+    // The durable consumer owns invalidations, including on redelivery.
+    expect(
+      channelsPublishedTo(context.mocks, GET_STARTED_REWARDS_CHANGED_EVENT),
+    ).toStrictEqual([]);
     await expect(
       taskProgress(context, member, "connector"),
     ).resolves.toMatchObject({
@@ -182,6 +194,10 @@ describe("Get Started task events", () => {
     );
     await flushWaitUntilForTest();
 
+    // The durable consumer owns invalidations, including on redelivery.
+    expect(
+      channelsPublishedTo(context.mocks, GET_STARTED_REWARDS_CHANGED_EVENT),
+    ).toStrictEqual([]);
     expect(status.body).toMatchObject({ isInstalled: true });
     await expect(taskProgress(context, admin, "slack")).resolves.toMatchObject({
       completedCount: 1,

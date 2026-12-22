@@ -1,6 +1,4 @@
 import { syncOrgMemberLimit$ } from "./org-member-limit.service";
-import { waitUntil } from "../context/wait-until";
-import { refreshGetStartedTask$ } from "./get-started-task-facts.service";
 import {
   prepareGetStartedInvitation$,
   linkGetStartedInvitation$,
@@ -2628,6 +2626,28 @@ function invitationAllocationAssignmentValues(userId: string) {
   };
 }
 
+/** A concurrent signed receipt can win assignment. Recheck on the primary
+ * before both callers proceed to the independently guarded activation. */
+const verifyConcurrentAcceptance$ = command(
+  async (
+    { set },
+    purchaseId: string,
+    args: UsagePackInvitationAcceptanceArgs,
+    signal?: AbortSignal,
+  ) => {
+    const winner = await set(loadAcceptanceCandidate$, args, signal);
+    signal?.throwIfAborted();
+    if (
+      winner?.id !== purchaseId ||
+      winner.acceptedUserId !== args.userId ||
+      (args.invitationId && winner.clerkInvitationId !== args.invitationId) ||
+      !ACCEPTED_PURCHASE_STATUSES.has(winner.status)
+    ) {
+      throw new Error("Invitation purchase changed during acceptance");
+    }
+  },
+);
+
 const recordInvitationAcceptance$ = command(
   async (
     { get, set },
@@ -2754,7 +2774,7 @@ const recordInvitationAcceptance$ = command(
       throw result.error;
     }
     if (result.value.length !== 1) {
-      throw new Error("Invitation purchase changed during acceptance");
+      await set(verifyConcurrentAcceptance$, purchase.id, args, signal);
     }
   },
 );
@@ -3103,16 +3123,6 @@ export const reconcileUsagePackInvitationPurchases$ = command(
         }
         if (result.value.reconciled) {
           reconciled += 1;
-        }
-        if (result.value.getStartedTaskEventId) {
-          waitUntil(
-            "refresh_get_started_task",
-            set(
-              refreshGetStartedTask$,
-              result.value.getStartedTaskEventId,
-              signal,
-            ),
-          );
         }
       }
       cursor = candidates.at(-1)?.id;

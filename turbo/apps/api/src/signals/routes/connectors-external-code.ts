@@ -1,5 +1,3 @@
-import { waitUntil } from "../context/wait-until";
-import { refreshGetStartedTask$ } from "../services/get-started-task-facts.service";
 import { builtinConnectorExternalCodeSessionContract } from "@okouai/api-contracts/contracts/connectors";
 import type {
   AppRoute,
@@ -58,13 +56,7 @@ export function builtinConnectorSessionRoute<
       signal,
     );
     if ("getStartedTaskEventId" in result) {
-      const { getStartedTaskEventId, ...response } = result;
-      if (typeof getStartedTaskEventId === "string" && getStartedTaskEventId) {
-        waitUntil(
-          "refresh_get_started_task",
-          set(refreshGetStartedTask$, getStartedTaskEventId, signal),
-        );
-      }
+      const { getStartedTaskEventId: _eventId, ...response } = result;
       return response;
     }
     return result;

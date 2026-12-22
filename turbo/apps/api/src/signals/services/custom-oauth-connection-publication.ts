@@ -1,3 +1,4 @@
+import { getStartedProgressInsert } from "./task-progress";
 import { customConnectorVisibleTo } from "./custom-connector-access";
 import { builtinConnectorAccountOauthBindings } from "@okouai/db/schema/connector-account-oauth-binding";
 import { customConnectorAccountOauthBindings } from "@okouai/db/schema/custom-connector-account-oauth-binding";
@@ -214,6 +215,7 @@ export function customOAuthConnectionPublicationSql(
       },
       sql`SELECT id FROM token_connection`,
     )})`,
+    sql`reward_progress AS (${getStartedProgressInsert("reward_source_event")})`,
   );
   const bindingComplete =
     args.binding === null

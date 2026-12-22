@@ -8,7 +8,7 @@ import { writeDb$ } from "../external/db";
 import type { GetStartedClaimRow } from "./get-started-rewards.service";
 import { unresolvedClaimWhere } from "./get-started-member-reward";
 
-import { getStartedTaskInvitationEventInsert } from "./get-started-event-publication";
+import { getStartedTaskInvitationEventClauses } from "./get-started-event-publication";
 import {
   acceptedInvitationClaimQuery,
   acceptedInvitationPurchaseQuery,
@@ -39,7 +39,7 @@ const publishUnfundedAcceptance$ = command(
       .where(unresolvedClaimWhere(args.claim))
       .returning();
     const { rowCount } = await db.execute(
-      sql`WITH accepted_invitation AS (${accepted.getSQL()}) ${getStartedTaskInvitationEventInsert(
+      sql`WITH accepted_invitation AS (${accepted.getSQL()}), ${getStartedTaskInvitationEventClauses(
         {
           id: getStartedTaskEventId,
           environment: env("ENV"),

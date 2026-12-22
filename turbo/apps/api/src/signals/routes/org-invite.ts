@@ -1,5 +1,3 @@
-import { waitUntil } from "../context/wait-until";
-import { refreshGetStartedTask$ } from "../services/get-started-task-facts.service";
 import {
   invalidateGetStartedInvitationClaim$,
   linkGetStartedInvitation$,
@@ -368,18 +366,12 @@ const inviteInner$ = command(async ({ get, set }, signal: AbortSignal) => {
     throw invitationResult.error;
   }
   if (rewardClaim) {
-    const getStartedTaskEventId = await set(
+    await set(
       linkGetStartedInvitation$,
       rewardClaim.id,
       invitationResult.value.id,
       signal,
     );
-    if (getStartedTaskEventId) {
-      waitUntil(
-        "refresh_get_started_task",
-        set(refreshGetStartedTask$, getStartedTaskEventId, signal),
-      );
-    }
     signal.throwIfAborted();
   }
 
@@ -410,12 +402,6 @@ const revokeInner$ = command(async ({ get, set }, signal: AbortSignal) => {
     signal,
   );
   signal.throwIfAborted();
-  if (result.status !== "not_found" && result.getStartedTaskEventId) {
-    waitUntil(
-      "refresh_get_started_task",
-      set(refreshGetStartedTask$, result.getStartedTaskEventId, signal),
-    );
-  }
   if (result.status === "accepted") {
     return invitationConflictError("already_accepted");
   }
@@ -451,18 +437,8 @@ const revokeInner$ = command(async ({ get, set }, signal: AbortSignal) => {
     }
   }
 
-  const getStartedTaskEventId = await set(
-    revokeGetStartedInvitation$,
-    { orgId, invitationId },
-    signal,
-  );
+  await set(revokeGetStartedInvitation$, { orgId, invitationId }, signal);
   signal.throwIfAborted();
-  if (getStartedTaskEventId) {
-    waitUntil(
-      "refresh_get_started_task",
-      set(refreshGetStartedTask$, getStartedTaskEventId, signal),
-    );
-  }
   return {
     status: 200 as const,
     body: {
@@ -636,12 +612,6 @@ const purchaseConfirmInner$ = command(
       signal,
     );
     signal.throwIfAborted();
-    if (result.status === "confirmed" && result.getStartedTaskEventId) {
-      waitUntil(
-        "refresh_get_started_task",
-        set(refreshGetStartedTask$, result.getStartedTaskEventId, signal),
-      );
-    }
     if (result.status === "not_found") {
       return invitationPurchaseError({
         phase: "confirm",

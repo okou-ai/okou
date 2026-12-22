@@ -1,3 +1,4 @@
+import { getStartedProgressInsert } from "./task-progress";
 import { getStartedTaskFacts } from "@okouai/db/schema/get-started-task";
 import { sql, type SQL } from "drizzle-orm";
 import type {
@@ -61,7 +62,7 @@ export function getStartedTaskLinkEventInsert(
 }
 
 /** Copy attribution from the winning persisted transition, never caller fields. */
-export function getStartedTaskInvitationEventInsert(
+export function getStartedTaskInvitationEventClauses(
   event: Pick<
     GetStartedTaskInvitationEvent,
     "id" | "environment" | "type" | "occurredAt"
@@ -79,7 +80,7 @@ export function getStartedTaskInvitationEventInsert(
     event.type === "invitation.accepted"
       ? sql`jsonb_build_object('inviteeUserId', source_invitation.invitee_user_id)`
       : sql`'{}'::jsonb`;
-  return sql`INSERT INTO ${getStartedTaskFacts}
+  return sql`invitation_fact AS (INSERT INTO ${getStartedTaskFacts}
     (id, user_id, org_id, input)
     SELECT ${event.id}::uuid,
       source_invitation.actor_user_id, source_invitation.org_id,
@@ -89,5 +90,7 @@ export function getStartedTaskInvitationEventInsert(
         'invitationId', source_invitation.invitation_id
       ) || ${invitee}
     FROM (${acceptedSource}) AS source_invitation
-    RETURNING ${getStartedTaskFacts.id}`;
+    RETURNING ${getStartedTaskFacts.id}),
+    invitation_progress AS (${getStartedProgressInsert("invitation_fact")})
+    SELECT id FROM invitation_fact`;
 }

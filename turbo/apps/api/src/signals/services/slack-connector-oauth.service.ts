@@ -1,4 +1,3 @@
-import { refreshGetStartedTask$ } from "./get-started-task-facts.service";
 import { INTEGRATION_SETTINGS_PATHS } from "@okouai/core/integration-routes";
 import { connectSlackWorkspace$ } from "./slack-workspace-write.service";
 import { randomBytes } from "node:crypto";
@@ -685,17 +684,7 @@ const finishSlackConnectorOAuth$ = command(
     );
     signal.throwIfAborted();
     if (context.flow === "install") {
-      const getStartedTaskEventId = await set(
-        storeInstallation$,
-        { context, oauth },
-        signal,
-      );
-      if (getStartedTaskEventId) {
-        waitUntil(
-          "refresh_get_started_task",
-          set(refreshGetStartedTask$, getStartedTaskEventId, signal),
-        );
-      }
+      await set(storeInstallation$, { context, oauth }, signal);
     }
     const connector = await set(
       upsertBuiltinConnectorTokenConnection$,
@@ -720,12 +709,6 @@ const finishSlackConnectorOAuth$ = command(
       return failed(
         connectorConnectionWriteFailureMessage(connector.status),
         context,
-      );
-    }
-    if (connector.getStartedTaskEventId) {
-      waitUntil(
-        "refresh_get_started_task",
-        set(refreshGetStartedTask$, connector.getStartedTaskEventId, signal),
       );
     }
     if (context.accountConnection) {
