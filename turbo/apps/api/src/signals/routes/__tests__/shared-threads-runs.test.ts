@@ -722,7 +722,8 @@ test("publishes only the choices in the Android Options share preview", async ()
         {
           id: "two",
           label: "Long",
-          preview: "[Hidden detail](/chats/private)",
+          preview:
+            "[Hidden detail](/chats/private) for {{name}} ![Chart](https://example.org/private.png) [Report](relative.pdf) `{{code}}`",
         },
       ],
       actions: [{ type: "confirm", label: "Use it" }],
@@ -771,7 +772,7 @@ test("publishes only the choices in the Android Options share preview", async ()
     );
   }
   const first = "Plan\nBrief\nFirst preview";
-  const second = "Plan\nLong\nHidden detail";
+  const second = "Plan\nLong\nHidden detail for name Chart Report {{code}}";
   const both = await accept(create(["one", "two"]), [201]);
   await checkSnapshot(both.body.id, ["Choose", first, "Then", second]);
   const one = await accept(create(["two", null]), [201]);

@@ -73,7 +73,9 @@ selected messages in conversation order.
   managed file links.
 - **Inline Options:** Each [Options card](conversation-cards.md#options-preview-and-confirmation)
   contributes only the title, visible choice label, active preview text and
-  optional note shown in Preview. Keep link labels without hidden destinations.
+  optional note shown in Preview. Keep link labels and image descriptions
+  without their destinations. Show template names without braces and preserve
+  braces in code.
   Omit unavailable cards, including when ChatForms is off. Freeze each choice
   for link creation and retries, including repeated cards in one reply.
   Never publish the card JSON, other choices or action fields. Keep ordinary

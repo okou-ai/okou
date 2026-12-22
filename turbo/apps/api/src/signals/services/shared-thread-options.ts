@@ -30,10 +30,16 @@ function visibleText(token: Token): string {
       .map(visibleText)
       .join(token.type === "blockquote" ? " " : "");
   }
-  if (token.type === "text") {
-    return decodeHTMLStrict(token.text);
+  const text =
+    "text" in token && typeof token.text === "string" ? token.text : "";
+  if (token.type !== "text" && token.type !== "html") {
+    return text;
   }
-  return "text" in token && typeof token.text === "string" ? token.text : "";
+  // Android styles template names in prose but keeps code literal.
+  const literal = token.type === "text" ? decodeHTMLStrict(text) : text;
+  return literal.replaceAll(/\{\{([^{}\r\n]+)\}\}/gu, (match, name: string) => {
+    return name.trim().length > 0 ? name : match;
+  });
 }
 
 function readOptionsFence(token: Token) {

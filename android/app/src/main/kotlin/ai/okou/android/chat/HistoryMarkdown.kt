@@ -141,6 +141,8 @@ private val BaseConversationParseHooks =
         resolveInlineImage = ::inlineImageSource,
     )
 
+private val SharedOptionsPreviewHooks = MarkdownParseHooks(linkLabelsOnly = true)
+
 internal data class OptionsText(
     val threadId: String,
     private val selected: Map<String, String> = emptyMap(),
@@ -153,12 +155,15 @@ internal data class OptionsText(
         return request.payload.selectedOption(selected[request.requestId])
     }
 
-    fun content(request: OptionsActionRequest): MarkdownContent {
+    fun content(
+        request: OptionsActionRequest,
+        previewHooks: MarkdownParseHooks? = null,
+    ): MarkdownContent {
         val option = selectedOption(request) ?: return MarkdownContent(AnnotatedString(""))
         val payload = request.payload
         // Match the card's link labels, then discard the link annotations for read-only text.
         val preview =
-            optionsPreviewBlocks(option.preview, interactiveLinks = true)
+            optionsPreviewBlocks(option.preview, interactiveLinks = true, parseHooks = previewHooks)
                 .markdownFindPassages()
                 .joinToString("\n\n") { it.text.trimEnd('\n') }
         val text =
@@ -185,6 +190,7 @@ private fun conversationParseHooks(
     actionContext: ConversationActionContext?,
     messageKey: String? = null,
     optionsText: OptionsText? = null,
+    optionsPreviewHooks: MarkdownParseHooks? = null,
 ): MarkdownParseHooks {
     if (actionContext == null && optionsText == null) return BaseConversationParseHooks
     val threadId = optionsText?.threadId ?: actionContext?.takeIf { it.chatFormsEnabled }?.threadId
@@ -192,7 +198,7 @@ private fun conversationParseHooks(
         if (threadId != null && messageKey != null) {
             { json, index ->
                 parseOptionsFence(json, threadId, messageKey, index)?.let { request ->
-                    optionsText?.content(request) ?: request.cardContent(json)
+                    optionsText?.content(request, optionsPreviewHooks) ?: request.cardContent(json)
                 }
             }
         } else null
@@ -308,6 +314,7 @@ internal class ReplyMarkdown(
                         // Share already supplies the original message/block key.
                         if (readOnlyOptions != null) messageId else messageId?.let { "$it/$index" },
                         readOnlyOptions,
+                        optionsPreviewHooks = SharedOptionsPreviewHooks,
                     ),
                 readOnlyImageLabel = readOnlyImageLabel,
                 timeFormat = timeFormat,
