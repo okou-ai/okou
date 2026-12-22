@@ -28,14 +28,13 @@ internal class ComposerMentionDocumentTest {
         current: List<ComposerInlineMention> = mentions,
         composition: TextRange? = null,
     ): List<ComposerInlineMention> {
-        val content = ComposerInlineContent(text.toString(), current)
-        var remaining = current
+        val input = ComposerInputEdit(ComposerInlineContent(text.toString(), current), 0)
         edit {
             replace(start, end, replacement)
             selection = TextRange(caret)
-            remaining = applyComposerInputTransform(this, composition, content).mentions
+            input.transform(this, composition)
         }
-        return remaining
+        return input.content.mentions
     }
 
     private fun transform(
@@ -171,15 +170,15 @@ internal class ComposerMentionDocumentTest {
         val draft = EditableComposerDraft().refreshed(handoff, null)
         val end = draft.mentions.first().end
         val field = TextFieldState(draft.text, TextRange(end))
-        var content = draft.inlineContent
+        val input = ComposerInputEdit(draft.inlineContent, 0)
         field.edit {
             replace(end - 1, end, "")
             selection = TextRange(end - 1)
-            content = applyComposerInputTransform(this, null, content)
+            input.transform(this, null)
         }
         assertEquals("@Topic", field.text.toString())
         assertEquals(TextRange.Zero, field.selection)
-        assertEquals(listOf(forwarded, ref), draft.editedText(content).sendMessageParts())
+        assertEquals(listOf(forwarded, ref), draft.editedText(input.content).sendMessageParts())
     }
 
     @Test

@@ -156,9 +156,7 @@ internal class ComposerTextController(
     var currentShortWindow: Boolean = false
     var textLayout: () -> TextLayoutResult? = { null }
 
-    private data class PendingEdit(val content: ComposerInlineContent, val externalRevision: Int)
-
-    private var pending: PendingEdit? = null
+    private var pending: ComposerInputEdit? = null
     private var editRevision by mutableIntStateOf(0)
     private var liveMentionsRevision by mutableIntStateOf(0)
 
@@ -199,12 +197,11 @@ internal class ComposerTextController(
 
     internal fun committedMentions(state: ComposerState) = committedContent(state).mentions
 
-    private fun pendingContent(): ComposerInlineContent? =
-        pending?.takeIf { it.externalRevision == editor.externalRevision }?.content
+    private fun pendingEdit() = pending?.takeIf { it.externalRevision == editor.externalRevision }
 
     fun liveMentions(committed: List<ComposerInlineMention>): List<ComposerInlineMention> {
         liveMentionsRevision
-        pendingContent()?.let { if (it.text == editor.text) return it.mentions }
+        pendingEdit()?.content?.let { if (it.text == editor.text) return it.mentions }
         val current = committedContent(model.uiState.value)
         return if (current.text == editor.text) current.mentions else committed
     }
@@ -234,11 +231,22 @@ internal class ComposerTextController(
                 return@InputTransformation
             }
             if (this.changes.changeCount == 0) return@InputTransformation
-            val base = pendingContent() ?: committedContent(model.uiState.value)
-            val next = applyComposerInputTransform(this, editor.composition, base)
-            pending = PendingEdit(next, editor.externalRevision)
+            val edit =
+                pendingEdit()
+                    ?: ComposerInputEdit(
+                        committedContent(model.uiState.value),
+                        editor.externalRevision,
+                    )
+            // A refresh can reach the model one frame before the field adopts its text.
+            if (!edit.content.text.contentEquals(originalText)) {
+                revertAllChanges()
+                return@InputTransformation
+            }
+            val previous = edit.content.mentions
+            edit.transform(this, editor.composition)
+            pending = edit
             editRevision++
-            if (next.mentions != base.mentions) liveMentionsRevision++
+            if (edit.content.mentions != previous) liveMentionsRevision++
         }
 
     fun applyEdit(edit: ComposerTextEdit, destination: ComposerTarget = target) {
@@ -259,16 +267,21 @@ internal class ComposerTextController(
     fun synchronize() {
         val edit = pending ?: return
         pending = null
-        val content = edit.content
-        val previousMentions = committedMentions(model.uiState.value)
-        if (editor.externalRevision != edit.externalRevision || editor.text != content.text) {
-            if (content.mentions.isNotEmpty() || previousMentions.isNotEmpty())
+        val current = committedContent(model.uiState.value)
+        val content = edit.resolve(current)
+        if (
+            content == null ||
+                editor.externalRevision != edit.externalRevision ||
+                editor.text != content.text
+        ) {
+            if (edit.content.mentions.isNotEmpty() || current.mentions.isNotEmpty())
                 liveMentionsRevision++
             return
         }
         editor.recordCommittedText(content.text)
         model.edit(target, content, blockId)
-        if (content.mentions != previousMentions) liveMentionsRevision++
+        if (content.mentions != current.mentions || content.mentions != edit.content.mentions)
+            liveMentionsRevision++
     }
 }
 

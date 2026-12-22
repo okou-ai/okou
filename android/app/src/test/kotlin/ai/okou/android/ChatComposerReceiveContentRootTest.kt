@@ -638,6 +638,77 @@ internal class ComposerTextControllerTest {
     }
 
     @Test
+    fun editsToTheOldTextCannotOverwriteARefreshBeforeTheEditorAdoptsIt() {
+        val target = ComposerTarget()
+        val report = ComposerMentionTarget.Artifact(CHAT_EVENT, "Report")
+        val remote = ComposerInlineContent("Report", listOf(ComposerInlineMention(0, 6, report)))
+        withOpenedComposer(target) { model ->
+            model.edit(target, "@re")
+            val editor = JournalEditor(TextFieldState())
+            editor.hydrate("@re", null, TextRange(3))
+            val controller = ComposerTextController(editor, model, target)
+            val transform = controller.inputTransformationFor(false)
+
+            editor.state.edit {
+                append("s")
+                with(transform) { transformInput() }
+            }
+            model.edit(target, remote)
+            controller.synchronize()
+            assertEquals(remote, model.uiState.value.inlineContent(target))
+
+            editor.state.edit {
+                append("!")
+                with(transform) { transformInput() }
+            }
+            controller.synchronize()
+            assertEquals(remote, model.uiState.value.inlineContent(target))
+            editor.adoptExternal(remote.text, TextRange(6))
+            assertEquals(remote.text, editor.text)
+        }
+    }
+
+    @Test
+    fun pendingEditsKeepTheRefreshedSkillEvenWhenTheSameLabelOccursTwice() {
+        val target = ComposerTarget()
+        val label = "/plan"
+        val text = label + label
+        val skill =
+            ComposerMentionTarget.WorkspaceSkill(CHAT_EVENT, "plan", "plan/SKILL.md", "personal")
+        val refreshed = skill.copy(scope = "workspace")
+        fun bound(second: ComposerMentionTarget) =
+            ComposerInlineContent(
+                text,
+                listOf(ComposerInlineMention(0, 5, skill), ComposerInlineMention(5, 10, second)),
+            )
+        withOpenedComposer(target) { model ->
+            model.edit(target, bound(skill))
+            val editor = JournalEditor(TextFieldState())
+            editor.hydrate(text, null, TextRange(5))
+            val controller = ComposerTextController(editor, model, target)
+            val transform = controller.inputTransformationFor(false)
+
+            editor.state.edit {
+                replace(4, 5, "")
+                selection = TextRange(4)
+                with(transform) { transformInput() }
+            }
+            editor.state.edit {
+                append("!")
+                with(transform) { transformInput() }
+            }
+            model.edit(target, bound(refreshed))
+            editor.adoptExternal(text, TextRange(10))
+            controller.synchronize()
+
+            assertEquals(
+                ComposerInlineContent("$label!", listOf(ComposerInlineMention(0, 5, refreshed))),
+                model.uiState.value.inlineContent(target),
+            )
+        }
+    }
+
+    @Test
     fun liveMentionsStayCurrentAcrossSynchronizeAndProgrammaticEditBeforeRecomposition() {
         val target = ComposerTarget()
         val topic = ComposerMentionTarget.Chat("chat-topic", "Topic")

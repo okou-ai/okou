@@ -151,9 +151,12 @@ plain text counts as already inserted. Keep any same-label reference intact.
 Typing the same label as ordinary text does not select a resource. If a
 refresh binds that text to a reference without changing the visible text,
 keep focus in the current editor and snap the caret or selection to the
-reference boundaries. This also applies inside a quote note and between
-quotes when the quoted passages and their order stay the same. If the
-refreshed reference replaces a pending `/` or `@` query, dismiss its popup
+reference boundaries. Keep pending keystrokes on the refreshed bindings
+when the text is unchanged. If a refresh replaces the text before an edit
+is committed, show the replacement and discard edits to the previous text.
+This also applies inside a quote note and between quotes when the quoted
+passages and their order stay the same. If a refreshed reference replaces
+a pending `/` or `@` query, dismiss its popup
 or full-screen picker and return focus to the editor. Replacing a quoted
 passage closes its picker without applying a selection to another note.
 
@@ -380,9 +383,11 @@ hides inline Stop optimistically (`Couldn’t stop the task.` on failure).
   then continue typing without refocusing or breaking the reference. Repeat
   with the full-screen picker open in a short window, including an `@` path.
   Complete a slash command directly before an artifact and continue typing
-  without changing the artifact. Edit around same-title references, remove
-  one in a quote note, and verify the remaining selections after concurrent
-  attachment removal, reopening, and sending a reference alone.
+  without changing the artifact. Switch the skill behind a label while
+  typing next to it and check that both the new skill and the typed text
+  survive. Edit around same-title references, remove one in a quote note,
+  and verify the remaining selections after concurrent attachment removal,
+  reopening, and sending a reference alone.
 - Add a For You suggestion with hidden context to a draft with retired video
   templates before a quote and between two references in its note. Verify that
   saving and sending keep the quote and both references without the retired

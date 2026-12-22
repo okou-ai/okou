@@ -118,49 +118,78 @@ private fun List<ComposerMentionTarget.Suggestion>.rankMentions(
     return prefix + inner.take(limit - prefix.size)
 }
 
-@OptIn(ExperimentalFoundationApi::class)
-internal fun applyComposerInputTransform(
-    buffer: TextFieldBuffer,
-    previousComposition: TextRange?,
-    content: ComposerInlineContent,
-): ComposerInlineContent {
-    val mentions = content.mentions
-    if (mentions.isEmpty() && content.structuredParts == null)
-        return ComposerInlineContent(buffer.toString())
-    if (buffer.changes.changeCount == 1 && previousComposition == null) {
-        val originalRange = buffer.changes.getOriginalRange(0)
-        val newRange = buffer.changes.getRange(0)
-        val start = originalRange.min
-        val oldEnd = originalRange.max
-        val backspaced = mentions.firstOrNull {
-            it.end == oldEnd && start >= it.start && start < oldEnd
+/** Keep the IME's exact ranges until the editor publishes its next value. */
+internal class ComposerInputEdit(
+    private val initial: ComposerInlineContent,
+    val externalRevision: Int,
+) {
+    private data class Change(val start: Int, val removed: String, val inserted: String)
+
+    private val changes = mutableListOf<Change>()
+    var content = initial
+        private set
+
+    // Identical labels can refer to different resources by the time synchronization runs.
+    fun resolve(current: ComposerInlineContent): ComposerInlineContent? =
+        when {
+            current == initial -> content
+            current.text != initial.text -> null
+            else -> applyChanges(current, content.text, 0)
         }
-        if (
-            backspaced != null &&
-                newRange.collapsed &&
-                buffer.originalSelection == TextRange(oldEnd) &&
-                buffer.selection == TextRange(start)
-        ) {
-            if (start > backspaced.start) {
-                buffer.replace(backspaced.start, start, "")
+
+    private fun applyChanges(
+        base: ComposerInlineContent,
+        text: String,
+        from: Int,
+    ): ComposerInlineContent {
+        var mentions = base.mentions
+        var parts = base.structuredParts
+        for (index in from until changes.size) {
+            val (start, removed, inserted) = changes[index]
+            if (mentions.isNotEmpty())
+                mentions = mentions.afterTextEdit(start, start + removed.length, inserted.length)
+            parts = parts?.replaceDraftRange(start, removed, inserted)
+        }
+        return ComposerInlineContent(text, mentions, parts)
+    }
+
+    @OptIn(ExperimentalFoundationApi::class)
+    fun transform(buffer: TextFieldBuffer, previousComposition: TextRange?) {
+        val mentions = content.mentions
+        if (buffer.changes.changeCount == 1 && previousComposition == null) {
+            val originalRange = buffer.changes.getOriginalRange(0)
+            val newRange = buffer.changes.getRange(0)
+            val start = originalRange.min
+            val oldEnd = originalRange.max
+            val backspaced = mentions.firstOrNull {
+                it.end == oldEnd && start >= it.start && start < oldEnd
             }
-            buffer.selection = TextRange(backspaced.start)
+            if (
+                backspaced != null &&
+                    newRange.collapsed &&
+                    buffer.originalSelection == TextRange(oldEnd) &&
+                    buffer.selection == TextRange(start)
+            ) {
+                if (start > backspaced.start) {
+                    buffer.replace(backspaced.start, start, "")
+                }
+                buffer.selection = TextRange(backspaced.start)
+            }
         }
-    }
-    val text = buffer.toString()
-    var remaining = mentions
-    var parts = content.structuredParts
-    // Work from the end so earlier offsets still address the original text and bindings.
-    buffer.changes.forEachChangeReversed { newRange, originalRange ->
-        remaining = remaining.afterTextEdit(originalRange.min, originalRange.max, newRange.length)
-        parts =
-            parts?.replaceDraftRange(
-                originalRange.min,
-                buffer.originalText.substring(originalRange.min, originalRange.max),
-                text.substring(newRange.min, newRange.max),
+        // Work from the end so earlier offsets still address the original text and bindings.
+        val text = buffer.toString()
+        val first = changes.size
+        buffer.changes.forEachChangeReversed { newRange, originalRange ->
+            changes.add(
+                Change(
+                    originalRange.min,
+                    content.text.substring(originalRange.min, originalRange.max),
+                    text.substring(newRange.min, newRange.max),
+                ),
             )
+        }
+        content = applyChanges(content, text, first)
     }
-    return ComposerInlineContent(text, remaining, parts)
 }
 
 // A tap and a character key can land at the same offset inside a mention. Only the
