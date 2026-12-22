@@ -4812,7 +4812,7 @@
       },
       "sources": {
         "copy": "Connect one tool for a first task based on your work, or skip and connect it later.",
-        "permissions": "Okou uses a small sample to suggest your first task. You choose what Okou can access and for how long.",
+        "permissions": "Okou uses a small sample to suggest your first task. If suggestions are on, Okou can use the same sample for one card in For you. You choose what Okou can access and for how long.",
         "securityLink": "How Okou protects your data",
         "skipDialog": {
           "connect": "Connect a tool",

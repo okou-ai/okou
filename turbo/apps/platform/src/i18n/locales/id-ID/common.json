@@ -4788,7 +4788,7 @@
       },
       "sources": {
         "copy": "Hubungkan satu alat untuk memulai tugas dari pekerjaan Anda, atau lewati langkah ini dan hubungkan nanti.",
-        "permissions": "Okou menggunakan sedikit sampel informasi untuk menyarankan tugas pertama Anda. Anda menentukan apa yang dapat diakses Okou dan untuk berapa lama.",
+        "permissions": "Okou memakai sedikit informasi untuk menyarankan tugas pertama dan, jika saran aktif, satu kartu di “Untuk Anda”. Anda memilih apa yang dapat diakses Okou dan berapa lama.",
         "securityLink": "Cara Okou melindungi data Anda",
         "skipDialog": {
           "connect": "Hubungkan alat",

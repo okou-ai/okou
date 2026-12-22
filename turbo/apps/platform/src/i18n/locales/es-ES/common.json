@@ -4864,7 +4864,7 @@
       },
       "sources": {
         "copy": "Conecta una herramienta para empezar con una tarea de tu trabajo, o salta este paso y conéctala más adelante.",
-        "permissions": "Okou utiliza una pequeña muestra para sugerir tu primera tarea. Tú decides a qué puede acceder Okou y durante cuánto tiempo.",
+        "permissions": "Okou usa una pequeña muestra para sugerir tu primera tarea y, si activas las sugerencias, una tarjeta en «Para ti». Tú eliges a qué puede acceder Okou y por cuánto tiempo.",
         "securityLink": "Cómo protege Okou tus datos",
         "skipDialog": {
           "connect": "Conectar una herramienta",
