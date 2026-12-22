@@ -16,6 +16,7 @@ export enum FeatureSwitchKey {
   OkouAnimatedAvatar = "okouAnimatedAvatar",
   Dummy = "_dummy",
   AppStoreConnect = "appStoreConnect",
+  ChromeWebStoreOAuth = "chromeWebStoreOAuth",
   DocuSignConnector = "docusignConnector",
   PayPalConnector = "payPalConnector",
   RampConnector = "rampConnector",
