@@ -185,7 +185,7 @@ class ConversationFindTest {
             )
         val hit = find("Sales & Tax").single()
         assertEquals(preview.id, hit.id)
-        assertEquals("Before Sales & Tax After", hit.text)
+        assertEquals("Sales & Tax", hit.text)
         assertEquals(1, hit.passage?.index)
         assertEquals(listOf(code.id), find("report-accent").map { it.id })
     }
