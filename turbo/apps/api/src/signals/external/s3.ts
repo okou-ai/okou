@@ -9,7 +9,6 @@ import {
   CreateMultipartUploadCommand,
   DeleteObjectsCommand,
   GetObjectCommand,
-  type GetObjectCommandOutput,
   HeadObjectCommand,
   ListMultipartUploadsCommand,
   ListObjectsV2Command,
@@ -23,6 +22,7 @@ import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 import type {
   R2Bucket,
   ReadableStream as R2ReadableStream,
+  ReadableStreamBYOBReader as R2ByteReader,
 } from "@cloudflare/workers-types";
 import {
   CURRENT_LINK_LAYOUT,
@@ -43,7 +43,7 @@ import {
 import { env, envSingleton, optionalEnv } from "../../lib/env";
 import { currentRequestRuntime } from "../../lib/request-runtime";
 import { createLazyS3Client } from "../../lib/s3-client";
-import { detach, joinAll, Mechanism, settle } from "../utils";
+import { detach, joinAll, Mechanism, onRejection, settle } from "../utils";
 const S3_DELETE_OBJECTS_LIMIT = 1000;
 
 export interface S3Object {
@@ -789,9 +789,11 @@ async function getObject(
     throw Object.assign(new Error("Object not found"), { name: "NoSuchKey" });
   }
   return {
+    nativeR2: true,
     Body: object.body,
     ContentLength: object.size,
     ETag: object.httpEtag,
+    $metadata: undefined,
   };
 }
 
@@ -980,79 +982,107 @@ function downloadS3BufferWithClient(
 }
 
 async function readS3ObjectBody(
-  response: {
-    readonly Body?: unknown;
-    readonly ContentLength?: number;
-    readonly ETag?: string;
-    readonly $metadata?: GetObjectCommandOutput["$metadata"];
-  },
+  response: Awaited<ReturnType<typeof getObject>>,
   key: string,
   options: DownloadS3BufferOptions,
   signal?: AbortSignal,
 ): Promise<Buffer> {
   const startedAt = performance.now();
   let totalLength = 0;
-  const downloaded = await settle(
-    (async () => {
-      if (!response.Body) {
-        throw new Error("S3 object body is empty");
-      }
-      if (!isAsyncIterableByteStream(response.Body)) {
-        closeS3Body(response.Body);
-        throw new Error("S3 object body is not an async byte stream");
-      }
-      if (signal?.aborted) {
-        closeS3Body(response.Body);
-        signal.throwIfAborted();
-      }
-      if (
-        options.maxBytes !== undefined &&
-        response.ContentLength !== undefined &&
-        response.ContentLength > options.maxBytes
-      ) {
-        closeS3Body(response.Body);
-        throw new S3ObjectSizeLimitError(
-          key,
-          response.ContentLength,
-          options.maxBytes,
-          response.ETag ?? null,
-        );
-      }
-      const chunks: Uint8Array[] = [];
-      for await (const chunk of response.Body) {
-        if (signal?.aborted) {
-          closeS3Body(response.Body);
-          signal.throwIfAborted();
-        }
-        if (!(chunk instanceof Uint8Array)) {
-          closeS3Body(response.Body);
-          throw new Error("S3 object body yielded a non-byte chunk");
-        }
-        totalLength += chunk.length;
-        if (options.maxBytes !== undefined && totalLength > options.maxBytes) {
-          closeS3Body(response.Body);
-          throw new S3ObjectSizeLimitError(
-            key,
-            totalLength,
-            options.maxBytes,
-            response.ETag ?? null,
-          );
-        }
-        chunks.push(chunk);
-      }
-      if (
-        response.ContentLength !== undefined &&
-        totalLength !== response.ContentLength
-      ) {
+  const expected = response.ContentLength;
+
+  function checkSize(size: number) {
+    if (options.maxBytes !== undefined && size > options.maxBytes) {
+      throw new S3ObjectSizeLimitError(
+        key,
+        size,
+        options.maxBytes,
+        response.ETag ?? null,
+      );
+    }
+    if (expected !== undefined && size > expected) {
+      throw new Error(`S3 object body length mismatch for ${key}`);
+    }
+  }
+
+  async function readR2Body(reader: R2ByteReader, size: number) {
+    let bytes = new ArrayBuffer(size);
+    while (totalLength < size) {
+      // Keep partial-read progress even when a later block fails.
+      const length = Math.min(256 * 1024, size - totalLength);
+      const chunk = await reader.readAtLeast(
+        length,
+        new Uint8Array(bytes, totalLength, length),
+      );
+      signal?.throwIfAborted();
+      if (chunk.done) {
         throw new Error(`S3 object body length mismatch for ${key}`);
       }
-      return Buffer.concat(
-        chunks.map((chunk) => {
-          return Buffer.from(chunk);
-        }),
-        totalLength,
-      );
-    })(),
+      // Each BYOB read transfers the entire buffer to the returned view.
+      bytes = chunk.value.buffer;
+      totalLength += chunk.value.byteLength;
+    }
+    // Probe EOF separately so the final read cannot detach the result.
+    const tail = await reader.read(new Uint8Array(1));
+    signal?.throwIfAborted();
+    if (!tail.done) {
+      totalLength += tail.value.byteLength;
+      checkSize(totalLength);
+    }
+    return Buffer.from(bytes);
+  }
+
+  async function readBody() {
+    if (!response.Body) {
+      throw new Error("S3 object body is empty");
+    }
+    if (!isAsyncIterableByteStream(response.Body)) {
+      throw new Error("S3 object body is not an async byte stream");
+    }
+    signal?.throwIfAborted();
+    if (expected !== undefined) {
+      checkSize(expected);
+    }
+    if ("nativeR2" in response) {
+      const reader = response.Body.getReader({ mode: "byob" });
+      // A slow source can leave readAtLeast pending between chunks.
+      const cancel = () => {
+        closeS3Body(reader);
+      };
+      signal?.addEventListener("abort", cancel, { once: true });
+      return readR2Body(reader, response.ContentLength).finally(() => {
+        signal?.removeEventListener("abort", cancel);
+        reader.releaseLock();
+      });
+    }
+
+    const output = expected === undefined ? undefined : Buffer.alloc(expected);
+    const chunks: Uint8Array[] = [];
+    for await (const chunk of response.Body) {
+      signal?.throwIfAborted();
+      if (!(chunk instanceof Uint8Array)) {
+        throw new Error("S3 object body yielded a non-byte chunk");
+      }
+      const offset = totalLength;
+      totalLength += chunk.byteLength;
+      checkSize(totalLength);
+      if (output) {
+        output.set(chunk, offset);
+      } else {
+        chunks.push(chunk);
+      }
+    }
+    if (expected !== undefined && totalLength !== expected) {
+      throw new Error(`S3 object body length mismatch for ${key}`);
+    }
+    return output ?? Buffer.concat(chunks, totalLength);
+  }
+
+  const downloaded = await settle(
+    onRejection(readBody(), () => {
+      closeS3Body(response.Body);
+    }),
+    signal,
   );
   if (!downloaded.ok) {
     options.onFailure?.({

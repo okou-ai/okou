@@ -193,7 +193,7 @@ function workerModules(files) {
   return [...scripts, ...wasm];
 }
 
-async function startExportWorker(t, contents, options) {
+async function startTestWorker(t, contents, options) {
   const { outputFiles } = await build({
     ...workerBuildOptions(apiRoot),
     outfile: resolve(apiRoot, "dist-worker/worker.js"),
@@ -219,7 +219,7 @@ async function startExportWorker(t, contents, options) {
 }
 
 test("Worker resumes user export SHA-256 checkpoints across runtimes", async (t) => {
-  const runtime = await startExportWorker(
+  const runtime = await startTestWorker(
     t,
     `
       import { createSHA256 } from "hash-wasm";
@@ -271,7 +271,7 @@ test(
   async (t) => {
     // The S3 SDK starts requesting 100 Continue at exactly 2 MiB.
     const bytes = Buffer.alloc(2 * 1024 * 1024, 0xab);
-    const runtime = await startExportWorker(
+    const runtime = await startTestWorker(
       t,
       `
         import { createStore } from "ccstate";
@@ -559,6 +559,112 @@ test("Worker sends the signed content length on streamed prefill PUTs", async (t
   assert.equal(headers.get("x-amz-checksum-sha256"), digest.toString("base64"));
   assert.equal(headers.get("if-none-match"), "*");
   assert.deepEqual(body, bytes);
+});
+
+test("Worker forwards the exact slice of a multi-block R2 file to Slack", async (t) => {
+  const received = [];
+  const runtime = await startTestWorker(
+    t,
+    `
+      import { createStore } from "ccstate";
+      import { withRequestRuntime } from "./src/lib/request-runtime";
+      import { downloadS3BufferWithMaxBytes$ } from "./src/signals/external/s3";
+      import { uploadSlackFileBytes } from "./src/signals/external/slack-file-upload";
+      export default {
+        fetch({ signal }, storage) {
+          return withRequestRuntime({ signal, storage }, async () => {
+            const store = createStore();
+            const read = (key, maxBytes) => store.set(downloadS3BufferWithMaxBytes$, {
+              bucket: "private", key, maxBytes,
+            }, signal);
+            const file = await read("file", 512 * 1024 + 3);
+            await uploadSlackFileBytes(
+              "https://files.slack.com/upload/v1/file", file.subarray(1, -1), signal,
+            );
+            const empty = await read("empty", 0);
+            return Response.json([file.byteLength, empty.byteLength]);
+          });
+        },
+      };
+    `,
+    {
+      name: "worker-file-transfer",
+      r2Buckets: ["PRIVATE_ARTIFACTS_BUCKET"],
+      bindings: {
+        API_VALIDATED_ENV: JSON.stringify({
+          ENV: "preview",
+          GIT_COMMIT_SHA: "worker-test",
+          R2_PRIVATE_ARTIFACTS_BUCKET_NAME: "private",
+        }),
+      },
+      async outboundService(request) {
+        assert.equal(request.url, "https://files.slack.com/upload/v1/file");
+        received.push(Buffer.from(await request.arrayBuffer()));
+        return new globalThis.Response("ok");
+      },
+    },
+  );
+  const bucket = await runtime.getR2Bucket("PRIVATE_ARTIFACTS_BUCKET");
+  const file = Buffer.alloc(512 * 1024 + 3, "abcde");
+  await bucket.put("file", file);
+  await bucket.put("empty", "");
+  const response = await runtime.dispatchFetch("https://api.test/transfer");
+  assert.equal(response.status, 200);
+  assert.deepEqual(await response.json(), [file.length, 0]);
+  assert.deepEqual(received, [file.subarray(1, -1)]);
+});
+
+test("Worker cancels a pending R2 read when the caller aborts", async (t) => {
+  const runtime = await startTestWorker(
+    t,
+    `
+      import { createStore } from "ccstate";
+      import { withRequestRuntime } from "./src/lib/request-runtime";
+      import { downloadS3Buffer } from "./src/signals/external/s3";
+      export default {
+        async fetch() {
+          const abort = new AbortController();
+          let cancelled = false;
+          const body = new ReadableStream({
+            type: "bytes",
+            pull() {
+              // No more bytes will arrive to wake the reader.
+              abort.abort();
+            },
+            cancel() { cancelled = true; },
+          });
+          const storage = {
+            USER_STORAGES_BUCKET: { get: async () => ({ body, size: 4096 }) },
+          };
+          const signal = abort.signal;
+          try {
+            await withRequestRuntime({ signal, storage }, () =>
+              createStore().get(downloadS3Buffer("user", "file", signal))
+            );
+            return new Response("Unexpected completed download", { status: 500 });
+          } catch (error) {
+            return Response.json({ error: error.name, cancelled, locked: body.locked });
+          }
+        },
+      };
+    `,
+    {
+      name: "worker-file-cancellation",
+      bindings: {
+        API_VALIDATED_ENV: JSON.stringify({
+          ENV: "preview",
+          GIT_COMMIT_SHA: "worker-test",
+          R2_USER_STORAGES_BUCKET_NAME: "user",
+        }),
+      },
+    },
+  );
+  const response = await runtime.dispatchFetch("https://api.test/cancel");
+  assert.deepEqual(await response.json(), {
+    error: "AbortError",
+    cancelled: true,
+    locked: false,
+  });
 });
 
 test("Worker keeps same-key objects isolated in all four R2 buckets", async (t) => {
