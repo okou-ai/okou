@@ -241,7 +241,7 @@ private struct ChatComposerContent: View {
     .sheet(isPresented: $showsComputers) {
       if let resources = composerComputers {
         NavigationStack {
-          ComputersView(resources: resources) { showsComputers = false }
+          ComputersView(resources: resources, close: { showsComputers = false })
         }
         .presentationDragIndicator(.visible)
         .okouSheetBackground()
