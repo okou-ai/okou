@@ -1,4 +1,4 @@
-import type { ReactElement, ReactNode } from "react";
+import type { ReactNode } from "react";
 import { useGet, useLastResolved, useLoadable, useSet } from "ccstate-react";
 import { useLoadableSet } from "ccstate-react/experimental";
 import { useTranslation } from "react-i18next";
@@ -13,10 +13,7 @@ import {
   DialogTitle,
   DialogTrigger,
   Textarea,
-  Tooltip,
-  TooltipContent,
-  TooltipProvider,
-  TooltipTrigger,
+  TooltipHint,
   cn,
 } from "@okouai/ui";
 import type { ChatResponseFeedbackReason } from "@okouai/api-contracts/contracts/chat-response-feedback";
@@ -28,24 +25,6 @@ type FeedbackProps = {
   readonly signals: ChatResponseFeedbackSignals;
   readonly pending: boolean;
 };
-
-// Keep the trigger mounted through pending states so dialog focus can return.
-function FeedbackTooltip({
-  label,
-  render,
-}: {
-  readonly label: string;
-  readonly render: ReactElement;
-}) {
-  return (
-    <TooltipProvider delay={300}>
-      <Tooltip>
-        <TooltipTrigger render={render} />
-        <TooltipContent side="bottom">{label}</TooltipContent>
-      </Tooltip>
-    </TooltipProvider>
-  );
-}
 
 function FeedbackReasons({ signals, pending }: FeedbackProps) {
   const { t } = useTranslation();
@@ -387,8 +366,10 @@ export function ChatResponseFeedbackActions({
           detach(like(runId, !liked, pageSignal), Reason.DomCallback);
         }}
       />
-      <FeedbackTooltip
-        label={badResponse}
+      {/* Keep the trigger mounted through pending states so dialog focus can return. */}
+      <TooltipHint
+        delay={300}
+        side="bottom"
         render={
           <DialogTrigger
             id={`chat-response-feedback-${runId}`}
@@ -396,7 +377,9 @@ export function ChatResponseFeedbackActions({
             render={dislikeButton}
           />
         }
-      />
+      >
+        {badResponse}
+      </TooltipHint>
     </span>
   );
 }

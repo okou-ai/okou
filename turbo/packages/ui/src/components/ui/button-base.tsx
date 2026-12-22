@@ -2,12 +2,7 @@ import * as React from "react";
 import { Button as ButtonPrimitive } from "@base-ui/react/button";
 
 import { cn } from "../../lib/utils";
-import {
-  Tooltip,
-  TooltipContent,
-  TooltipProvider,
-  TooltipTrigger,
-} from "./tooltip";
+import { TooltipHint } from "./tooltip";
 
 // Action and toggle buttons share typography, radius and keyboard focus.
 // Their layout, selected treatment and disabled appearance remain independent.
@@ -25,7 +20,7 @@ export interface ButtonBaseProps extends Omit<
   render?: ButtonPrimitive.Props["render"];
   showTooltip?: boolean;
   tooltipFullWidth?: boolean;
-  tooltipSide?: React.ComponentProps<typeof TooltipContent>["side"];
+  tooltipSide?: React.ComponentProps<typeof TooltipHint>["side"];
 }
 
 /** Wraps a prepared button while its owner keeps ref forwarding in JSX. */
@@ -57,14 +52,9 @@ export function withButtonTooltip(
   );
 
   return (
-    <TooltipProvider delay={200}>
-      <Tooltip>
-        <TooltipTrigger render={trigger} />
-        <TooltipContent side={tooltipSide}>
-          <p className="text-xs">{label}</p>
-        </TooltipContent>
-      </Tooltip>
-    </TooltipProvider>
+    <TooltipHint delay={200} side={tooltipSide} render={trigger}>
+      <p className="text-xs">{label}</p>
+    </TooltipHint>
   );
 }
 

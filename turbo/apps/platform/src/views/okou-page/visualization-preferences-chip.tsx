@@ -1,13 +1,6 @@
 import { useTranslation } from "react-i18next";
 import { ChartNoAxesCombined, File } from "lucide-react";
-import {
-  cn,
-  inlineReferenceVariants,
-  Tooltip,
-  TooltipContent,
-  TooltipProvider,
-  TooltipTrigger,
-} from "@okouai/ui";
+import { cn, inlineReferenceVariants, TooltipHint } from "@okouai/ui";
 import type { VisualizationPreferences } from "../../signals/okou-page/composer-visualization.ts";
 
 export function VisualizationPreferencesChip({
@@ -46,21 +39,18 @@ export function VisualizationPreferencesChip({
   const Icon = outputLabel ? File : ChartNoAxesCombined;
   return (
     <span className="inline-flex min-w-0 max-w-full align-middle">
-      <TooltipProvider delay={300}>
-        <Tooltip>
-          <TooltipTrigger
-            render={
-              <span
-                aria-label={accessibleName}
-                data-structured-visualization-preferences=""
-                role="group"
-                tabIndex={0}
-                className={cn(
-                  inlineReferenceVariants(),
-                  "top-0 mx-0 my-0 min-w-0 max-w-[20rem] whitespace-nowrap font-normal leading-5",
-                )}
-              />
-            }
+      <TooltipHint
+        delay={300}
+        render={
+          <span
+            aria-label={accessibleName}
+            data-structured-visualization-preferences=""
+            role="group"
+            tabIndex={0}
+            className={cn(
+              inlineReferenceVariants(),
+              "top-0 mx-0 my-0 min-w-0 max-w-[20rem] whitespace-nowrap font-normal leading-5",
+            )}
           >
             <Icon
               className="size-4 shrink-0 text-selected-foreground"
@@ -81,10 +71,11 @@ export function VisualizationPreferencesChip({
                 </span>
               ) : null}
             </span>
-          </TooltipTrigger>
-          <TooltipContent>{accessibleName}</TooltipContent>
-        </Tooltip>
-      </TooltipProvider>
+          </span>
+        }
+      >
+        {accessibleName}
+      </TooltipHint>
     </span>
   );
 }
