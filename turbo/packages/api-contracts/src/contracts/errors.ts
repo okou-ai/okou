@@ -770,6 +770,7 @@ const STRUCTURED_RUN_ERROR_BEHAVIOR: Record<
   guest_root_filesystem_full: "generic",
   guest_home_filesystem_full: "generic",
   guest_memory_oom_killed: "generic",
+  sandbox_dns_readiness_failed: "generic",
   execution_timeout: "execution-timeout",
   insufficient_credits: "insufficient-credits",
   provider_insufficient_credits: "provider-balance",

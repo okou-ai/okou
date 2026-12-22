@@ -601,8 +601,6 @@ internal class OkouLiveTransitionTest : OkouLiveTransitionFixture() {
                 override suspend fun chatEvents(since: Long?) = ChatEvents(emptyList(), false)
 
                 override suspend fun indicators() = Indicators(emptyMap(), emptyMap())
-
-                override suspend fun draftThreadIds() = emptyList<String>()
             }
         val forYouService =
             object : ForYouService {

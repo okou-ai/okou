@@ -3,7 +3,6 @@ package ai.okou.android
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.generated.Indicators
 import ai.okou.android.api.generated.IndicatorsThreadsValue
-import ai.okou.android.auth.WorkspaceFeatureSwitches
 import ai.okou.android.chat.ChatListUiState
 import ai.okou.android.chat.ConfirmedChat
 import ai.okou.android.chat.RemoteDeviceAccessTarget
@@ -201,11 +200,9 @@ class WorkspaceComputersScreenTest {
     private fun buildModel(
         service: RemoteDeviceDirectoryService,
         realtimeInvalidations: Flow<RemoteDeviceRealtimeInvalidation> = emptyFlow(),
-        switches: WorkspaceFeatureSwitches = WorkspaceFeatureSwitches(readEnabled = { emptySet() }),
     ) =
         RemoteDeviceDirectoryModel(
             service = service,
-            featureSwitches = switches,
             authorized = { true },
             realtimeInvalidations = realtimeInvalidations,
             onSessionFailure = {},
@@ -279,7 +276,7 @@ class WorkspaceComputersScreenTest {
             .onNodeWithTag("computers-directory")
             .performScrollToNode(hasTestTag(computerRowKey("dev-owned")))
         compose.onNodeWithText("1 / 5").assertIsDisplayed()
-        compose.onNodeWithText("Connect").assertDoesNotExist()
+        compose.onNodeWithText("Connect").assertIsEnabled()
         compose
             .onNodeWithTag(computerRowKey("dev-owned"))
             .assertIsDisplayed()
@@ -296,12 +293,42 @@ class WorkspaceComputersScreenTest {
     }
 
     @Test
+    fun connectWaitsForWorkspaceReadinessInEmptyAndPopulatedDirectories() {
+        val ready = mutableStateOf(false)
+        var devices = emptyList<RemoteDeviceItem>()
+        val model = buildModel(StubDirectoryService(listHandler = { devices }))
+        compose.setContent {
+            OkouTheme(false) {
+                WorkspaceHubStandalone(
+                    initialType = WorkspaceSearchType.Computers,
+                    computers = model,
+                    currentUserId = "user-1",
+                    actionsEnabled = ready.value,
+                    computerLimit = if (ready.value) 1 else null,
+                )
+            }
+        }
+
+        val directory = compose.onNodeWithTag("computers-directory")
+        directory.performScrollToNode(hasText("Connect a computer"))
+        compose.onNodeWithText("Connect a computer").assertIsNotEnabled()
+        compose.runOnIdle {
+            devices = listOf(ownedDevice())
+            model.onExternalChange()
+        }
+        directory.performScrollToNode(hasText("Connect"))
+        compose.onNodeWithText("Connect").assertIsNotEnabled()
+
+        compose.runOnIdle { ready.value = true }
+        compose.onNodeWithText("Connect").assertIsEnabled().performClick()
+        compose
+            .onNodeWithText("You’ve reached the computer limit", substring = true)
+            .assertIsDisplayed()
+    }
+
+    @Test
     fun scopeFilterHidesCloudCardAndShowsSharedEmptyRecovery() {
-        val model =
-            buildModel(
-                StubDirectoryService(listOf(ownedDevice())),
-                switches = WorkspaceFeatureSwitches(readEnabled = { setOf("computers") }),
-            )
+        val model = buildModel(StubDirectoryService(listOf(ownedDevice())))
         compose.setContent {
             OkouTheme(false) {
                 WorkspaceHubStandalone(
@@ -367,6 +394,7 @@ class WorkspaceComputersScreenTest {
             ownedDevice()
                 .copy(
                     supportsTunnelV3 = true,
+                    supportsResources = true,
                     serviceSessions = true,
                     accessAllowed = false,
                     connections =
@@ -385,9 +413,10 @@ class WorkspaceComputersScreenTest {
                             ),
                         ),
                 )
+        var currentDevice = device
         val service =
             StubDirectoryService(
-                devices = listOf(device),
+                listHandler = { listOf(currentDevice) },
                 hostPresenceHandler = { host ->
                     RemoteDeviceHostPresence(
                         if (host == "shell") RemoteDeviceHostLiveState.Online
@@ -395,8 +424,7 @@ class WorkspaceComputersScreenTest {
                     )
                 },
             )
-        val switches = WorkspaceFeatureSwitches(readEnabled = { emptySet() })
-        val model = buildModel(service, switches = switches)
+        val model = buildModel(service)
         compose.setContent {
             CompositionLocalProvider(
                 LocalDensity provides Density(LocalDensity.current.density, 1.35f),
@@ -412,12 +440,11 @@ class WorkspaceComputersScreenTest {
             }
         }
         compose.onNodeWithTag("computer-detail").assertIsDisplayed()
-        compose.onNodeWithText("Remote terminal").assertDoesNotExist()
-        compose.runOnIdle { switches.applyEffective(mapOf("computers" to true)) }
         val desktop =
             compose.onNodeWithText("Remote desktop").assertIsDisplayed().assertIsNotEnabled()
         val terminal =
             compose.onNodeWithText("Remote terminal").assertIsDisplayed().assertIsEnabled()
+        compose.onNodeWithText("System usage").assertIsEnabled()
         assertTrue(
             terminal.getUnclippedBoundsInRoot().top >= desktop.getUnclippedBoundsInRoot().bottom,
         )
@@ -448,9 +475,15 @@ class WorkspaceComputersScreenTest {
         terminal.assertIsDisplayed()
         terminal.performClick()
         compose.onNodeWithText("Reconnect").assertIsDisplayed()
-        compose.runOnIdle { switches.markDisabled("computers") }
+        compose.runOnIdle {
+            currentDevice =
+                device.copy(connections = device.connections.filterNot { it.supportsTerminal })
+            model.onExternalChange()
+        }
         compose.onNodeWithText("Reconnect").assertDoesNotExist()
         compose.onNodeWithText("Remote terminal").assertDoesNotExist()
+        desktop.assertIsNotEnabled()
+        compose.onNodeWithText("System usage").assertIsNotEnabled()
         compose.onNodeWithTag("computer-detail").assertIsDisplayed()
     }
 

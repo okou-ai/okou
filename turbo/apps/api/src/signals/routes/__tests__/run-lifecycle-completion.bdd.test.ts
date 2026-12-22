@@ -969,7 +969,11 @@ describe("RUN-03: run lifecycle completion, cancellation, and runner authenticat
     },
   );
 
-  it.each(["unknown", "heartbeat_failed"] as const)(
+  it.each([
+    "unknown",
+    "heartbeat_failed",
+    "sandbox_dns_readiness_failed",
+  ] as const)(
     "run-lifecycle-completion.bdd-009 preserves an explicit %s terminal reason with no provider error text",
     { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async (failureReason) => {

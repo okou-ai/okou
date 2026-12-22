@@ -129,12 +129,12 @@ async fn rejecting_relay(
 
 async fn renew_relay(api: &TcpListener, mut reply: Value, endpoint: &Value) -> TcpStream {
     // A 401 must fetch a new credential even when hints haven't changed.
-    let (mut hints, first) = request(api, "register").await;
+    let (mut hints, first) = request(api, "state").await;
     hints
         .write_all(&json_response("200 OK", &reply.to_string()))
         .await
         .unwrap();
-    let (mut renewal, second) = request(api, "register").await;
+    let (mut renewal, second) = request(api, "state").await;
     for key in ["endpointId", "relayUrls", "directAddrs"] {
         assert_eq!(first["irohTransport"][key], second["irohTransport"][key]);
     }
@@ -145,7 +145,7 @@ async fn renew_relay(api: &TcpListener, mut reply: Value, endpoint: &Value) -> T
         .write_all(&json_response("200 OK", &reply.to_string()))
         .await
         .unwrap();
-    let (update, hints) = request(api, "register").await;
+    let (update, hints) = request(api, "state").await;
     assert_eq!(&hints["irohTransport"]["endpointId"], endpoint);
     assert_eq!(hints["irohTransport"]["relayUrls"], reply["irohRelays"]);
     seen.recv().await.unwrap();
@@ -215,7 +215,7 @@ async fn exercise(failure: Failure) {
             if expired.is_some() {
                 renew_relay(&api, reply, endpoint).await
             } else {
-                request(&api, "register").await.0
+                request(&api, "state").await.0
             }
         }
     };

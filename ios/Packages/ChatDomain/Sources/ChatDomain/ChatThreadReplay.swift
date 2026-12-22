@@ -167,6 +167,11 @@ public enum ChatThreadReplay {
       return true
     }
 
+    if let hasDraft = event.hasDraft {
+      thread.hasDraft = hasDraft
+      return true
+    }
+
     if let muted = event.muted {
       thread.isMuted = muted
       return true

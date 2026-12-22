@@ -51,7 +51,7 @@ class MarkdownParseHooks(
     val classifyAction: ((destination: String, inTable: Boolean) -> Any?)? = null,
     val standaloneParagraphAction: ((destination: String) -> Any?)? = null,
     val resolveInlineImage: ((String) -> String?)? = null,
-    val optionsAction: ((json: String, index: Int) -> Any?)? = null,
+    val optionsFence: ((json: String, index: Int) -> MarkdownContent?)? = null,
 ) {
     internal val hasActions: Boolean
         get() = classifyAction != null || standaloneParagraphAction != null
@@ -595,6 +595,9 @@ private fun Node.matchedReadingBlock(path: String, range: IntRange): Pair<String
     }
 }
 
+// Only direct children of the reply count toward an Options receipt's occurrence index.
+private fun FencedCodeBlock.isOptionsFence() = parent is Document && info?.trim() == "okou-options"
+
 fun markdownBlocks(
     source: String,
     artifactCards: Boolean = false,
@@ -642,28 +645,17 @@ fun markdownBlocks(
         else if (hasImageSyntax) document.inlineImageArtifacts(parseHooks).toMutableSet()
         else mutableSetOf()
     var optionsIndex = 0
-    val optionsAction = parseHooks?.optionsAction
+    val optionsFence = parseHooks?.optionsFence
     return document
         .children()
         .mapNotNull {
-            // Only top-level fences in an assistant reply can become interactive.
-            if (
-                optionsAction != null && it is FencedCodeBlock && it.info?.trim() == "okou-options"
-            ) {
+            if (optionsFence != null && it is FencedCodeBlock && it.isOptionsFence()) {
                 if (it.closingFenceLength == null) {
                     if (requireUrlTerminator) return@mapNotNull null
                 } else {
-                    val action = optionsAction(it.literal, optionsIndex++)
-                    if (action != null) {
-                        return@mapNotNull MarkdownBlock.Paragraph(
-                            MarkdownContent(
-                                AnnotatedString(it.literal),
-                                actions =
-                                    listOf(MarkdownInsert.Action(0, it.literal.length, action)),
-                            ),
-                            heading = 0,
-                        )
-                    }
+                    val content = optionsFence(it.literal, optionsIndex++)
+                    if (content != null)
+                        return@mapNotNull MarkdownBlock.Paragraph(content, heading = 0)
                 }
             }
             it.markdownBlock(
@@ -926,12 +918,14 @@ fun Node.markdownForCopy(
     copyHooks: MarkdownCopyHooks,
     timeFormat: MarkdownTimeFormat? = null,
     parseHooks: MarkdownParseHooks? = null,
+    streaming: Boolean = false,
 ): String {
     val tracker = MarkdownCopyTracker(copyHooks)
     val text =
         renderMarkdownNode(
                 this,
                 copyTracker = tracker,
+                requireUrlTerminator = streaming,
                 parseHooks = parseHooks,
                 timeFormat = timeFormat,
             )
@@ -966,6 +960,7 @@ private fun renderMarkdownNode(
         object : AbstractVisitor() {
             private val listNumbers = mutableMapOf<OrderedList, Int>()
             private var copiedImages = 0
+            private var optionsIndex = 0
             private var linkDepth = 0
             private var imageFallbackDepth = 0
             private val timeFormatter = timeFormat?.let { format ->
@@ -1166,7 +1161,20 @@ private fun renderMarkdownNode(
             }
 
             override fun visit(node: FencedCodeBlock) {
-                code(node.literal)
+                val optionsFence = parseHooks?.optionsFence
+                if (copyTracker == null || optionsFence == null || !node.isOptionsFence()) {
+                    return code(node.literal)
+                }
+                if (node.closingFenceLength == null) {
+                    if (!requireUrlTerminator) code(node.literal)
+                    return
+                }
+                val content =
+                    optionsFence(node.literal, optionsIndex++) ?: return code(node.literal)
+                if (content.text.isNotEmpty()) {
+                    append(content.text.text)
+                    append("\n\n")
+                }
             }
 
             override fun visit(node: IndentedCodeBlock) {

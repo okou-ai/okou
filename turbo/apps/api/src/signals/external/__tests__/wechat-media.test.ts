@@ -10,6 +10,7 @@ import { expect, test } from "vitest";
 
 import { testContext } from "../../../__tests__/test-context";
 import { server } from "../../../mocks/server";
+import { downloadWechatInputMedia } from "../wechat-input-media";
 import {
   downloadWechatMedia,
   sendWechatMedia,
@@ -225,6 +226,89 @@ test("wechat-media-007 returns a plain image body when the descriptor has no key
   );
 
   expect(Buffer.from(bytes).equals(image)).toBeTruthy();
+});
+
+test("imports an encrypted image across partial blocks and replays the image signature exactly once", async () => {
+  const image = Buffer.concat([Buffer.from("GIF89a"), randomBytes(9501)]);
+  const key = randomBytes(16);
+  const encrypted = encrypt(key, image);
+  server.use(
+    http.get(`${CDN_ORIGIN}/c2c/download`, () => {
+      let offset = 0;
+      return new HttpResponse(
+        new ReadableStream<Uint8Array>({
+          pull(controller) {
+            if (offset === encrypted.length) {
+              controller.close();
+              return;
+            }
+            const bytes = encrypted.subarray(offset, offset + 37);
+            controller.enqueue(bytes);
+            offset += bytes.length;
+          },
+        }),
+      );
+    }),
+  );
+  const media = await downloadWechatInputMedia(
+    {
+      type: 2,
+      image_item: {
+        media: {
+          encrypt_query_param: randomUUID(),
+          aes_key: key.toString("base64"),
+          encrypt_type: 1,
+        },
+      },
+    },
+    context.signal,
+  );
+  expect(media.headers.get("content-type")).toBe("image/gif");
+  expect(Buffer.from(await media.arrayBuffer()).equals(image)).toBeTruthy();
+});
+
+test("fails the media stream on truncated ciphertext or inconsistent plaintext length", async () => {
+  const key = randomBytes(16);
+  const bytes = randomBytes(8193);
+  const encrypted = encrypt(key, bytes);
+  for (const invalid of [encrypted.subarray(0, -1), encrypted]) {
+    const query = randomUUID();
+    serveCdnDownload(query, invalid);
+    const media = await downloadWechatInputMedia(
+      {
+        type: 4,
+        file_item: {
+          media: {
+            encrypt_query_param: query,
+            aes_key: key.toString("base64"),
+            encrypt_type: 1,
+          },
+          file_name: "report.csv",
+          len: String(invalid === encrypted ? bytes.length + 1 : bytes.length),
+        },
+      },
+      context.signal,
+    );
+    await expect(media.arrayBuffer()).rejects.toMatchObject({
+      code: "invalid-media",
+    });
+  }
+});
+
+test("rejects a WeChat image that exceeds the plaintext cap by a byte", async () => {
+  const query = randomUUID();
+  const image = Buffer.alloc(10 * 1024 * 1024 + 1);
+  image.write("GIF89a");
+  serveCdnDownload(query, image);
+  await expect(
+    downloadWechatMedia(
+      {
+        type: 2,
+        image_item: { media: { encrypt_query_param: query } },
+      },
+      context.signal,
+    ),
+  ).rejects.toMatchObject({ code: "too-large" });
 });
 
 test("wechat-media-010 uploads and sends a text/csv file with the exact provider message ID", async () => {

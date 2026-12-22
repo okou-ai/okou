@@ -1,9 +1,17 @@
 package ai.okou.android.chat
 
+import ai.okou.android.OkouColorPalette
 import ai.okou.android.OkouTheme
 import ai.okou.android.TestOkouApplication
 import ai.okou.android.WORKFLOW_RELEASE
 import ai.okou.android.WORKFLOW_SHARED
+import ai.okou.android.connectors.ConnectedService
+import ai.okou.android.connectors.ConnectorBrowse
+import ai.okou.android.connectors.ConnectorEntry
+import ai.okou.android.connectors.ConnectorRead
+import ai.okou.android.connectors.ConnectorTarget
+import ai.okou.android.connectors.ConnectorUiState
+import ai.okou.android.resolvePalette
 import ai.okou.android.textLayoutResult
 import ai.okou.android.withKeyboardInput
 import androidx.activity.ComponentActivity
@@ -17,6 +25,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.SemanticsNodeInteraction
@@ -26,6 +35,7 @@ import androidx.compose.ui.test.assertHasNoClickAction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotFocused
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
@@ -35,8 +45,10 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -78,9 +90,19 @@ class WorkflowRecapCardTest {
             }
         }
         val header = compose.onNodeWithText("Morning digest")
-        header.assertHasClickAction().performClick()
-        assertEquals(ConversationLink.Workflow(WORKFLOW_RELEASE), opened)
-        compose.onNodeWithText("Fetch changes").assertHasNoClickAction()
+        header.assertHasClickAction().performTouchInput {
+            val inset = 2.dp.toPx()
+            click(Offset(inset, inset))
+        }
+        compose.onNodeWithText("Fetch changes").assertHasNoClickAction().performTouchInput {
+            click()
+        }
+        compose.runOnIdle { assertNull(opened) }
+        header.performTouchInput {
+            val inset = 2.dp.toPx()
+            click(Offset(inset, height - inset))
+        }
+        compose.runOnIdle { assertEquals(ConversationLink.Workflow(WORKFLOW_RELEASE), opened) }
         available.value = false
         header.assertHasNoClickAction()
         share.value = true
@@ -90,6 +112,49 @@ class WorkflowRecapCardTest {
 
     private fun reply(vararg events: HistoryEvent) =
         conversationTurns(recapHistory(*events).messages, emptySet()).messages.single()
+
+    @Test
+    fun summaryAndStepsUsePublicConnectorNamesFromTheCurrentWorkspace() {
+        val row = reply(recapEvent(1))
+        val share = mutableStateOf(false)
+        val directory = MutableStateFlow(ConnectorUiState())
+        val workspace = mutableStateOf(directory)
+        compose.setContent {
+            OkouTheme {
+                CompositionLocalProvider(LocalWorkflowRecapCatalog provides workspace.value) {
+                    if (share.value) ConversationShareMessage(row.message)
+                    else ConversationMessageRow(row)
+                }
+            }
+        }
+        fun assertLabels(github: String, gmail: String) {
+            compose.onAllNodesWithText(github).assertCountEquals(2)
+            compose.onAllNodesWithText(gmail).assertCountEquals(2)
+            compose.onNodeWithText("Email").assertIsDisplayed()
+        }
+        assertLabels("GitHub", "Gmail")
+        val github = ConnectorEntry("github", "GitHub Cloud", "", null, null, null)
+        val gmail = ConnectorEntry("gmail", "Google Mail", "", null, null, null)
+        directory.value =
+            ConnectorUiState(
+                browse = ConnectorRead(ConnectorBrowse(listOf(github), emptySet())),
+                selectedPreview =
+                    gmail.copy(name = "Private inbox", target = ConnectorTarget.Custom("private")),
+            )
+        assertLabels("GitHub Cloud", "Gmail")
+        directory.value =
+            directory.value.copy(
+                connected =
+                    ConnectorRead(mapOf(gmail.target to ConnectedService(gmail, emptyList()))),
+            )
+        assertLabels("GitHub Cloud", "Google Mail")
+        share.value = true
+        assertLabels("GitHub Cloud", "Google Mail")
+        compose.onNodeWithText("Morning digest").assertHasNoClickAction()
+
+        workspace.value = MutableStateFlow(ConnectorUiState())
+        assertLabels("GitHub", "Gmail")
+    }
 
     @Test
     fun touchReturnKeepsTheWorkflowHeaderUnfocused() {
@@ -274,8 +339,14 @@ class WorkflowRecapCardTest {
         }
         for (night in listOf(false, true)) {
             dark.value = night
+            val colors = resolvePalette(OkouColorPalette.DEFAULT, dark = night)
             compose.onNodeWithText("Morning digest").assertHasNoClickAction()
-            compose.onAllNodesWithText("GitHub").assertCountEquals(2)
+            val github = compose.onAllNodesWithText("GitHub")
+            github.assertCountEquals(2)
+            github[0].assertTextColor(colors.onSurface)
+            github[1].assertTextColor(colors.onSurface)
+            compose.onNodeWithText("1.").assertTextColor(colors.onSurfaceVariant)
+            compose.onNodeWithText("Email").assertTextColor(colors.onSurface)
             compose.onAllNodesWithText("Gmail").assertCountEquals(2)
             for (label in
                 listOf(

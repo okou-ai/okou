@@ -17,28 +17,17 @@ import type {
 /**
  * Thread composer draft, stored off the hot `chat_threads` row.
  *
- * A draft is written on every keystroke batch while event projection, the run
- * queue and the read cursor all keep updating the thread row itself, so the two
- * workloads contend for one tuple. This table is the only draft store the API
- * reads and writes; see the parent issue #36173.
- *
- * In legacy mode a saved draft is one row and a cleared draft is no row, the same shape as
- * `agent_drafts`. There is deliberately no foreign key to `chat_threads`: a
- * draft write must not lock the thread row. Thread deletion removes the row
- * itself; a row left behind by another deletion path is unreachable and is
- * deletion cleanup's concern.
- *
- * The primary key includes the owner, so a draft write addresses only the
- * caller's own row without reading `chat_threads`.
+ * Repeated saves only update the draft. The owner's empty/nonempty transitions
+ * also publish a sidebar event and change chat_threads.has_draft atomically.
+ * Legacy clears delete the row, while realtime clears keep the epoch and Y.Doc.
+ * There is no FK so ordinary typing does not lock the parent thread (#36173).
+ * Deletion removes the drafts, and reads scope them to a live parent.
  */
 export const chatThreadDrafts = pgTable(
   "chat_thread_drafts",
   {
     chatThreadId: uuid("chat_thread_id").notNull(),
-    /**
-     * Owner of the thread, copied at write time so reads and the per-user
-     * drafts listing use this table alone.
-     */
+    /** A legacy workspace member can have a separate private draft. */
     userId: text("user_id").notNull(),
     /** Canonical rich document for the thread composer's saved draft. */
     draftUserMessage: jsonb("draft_user_message")
@@ -59,8 +48,6 @@ export const chatThreadDrafts = pgTable(
   },
   (table) => {
     return [
-      // Keyed by the thread and its owner, so a write can only ever address
-      // the caller's own draft row and never needs to read the thread.
       primaryKey({
         name: "chat_thread_drafts_chat_thread_id_user_id_pk",
         columns: [table.chatThreadId, table.userId],

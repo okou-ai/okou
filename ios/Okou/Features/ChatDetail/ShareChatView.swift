@@ -69,10 +69,10 @@ struct ShareChatView: View {
         EmptyView()
       } trailing: {
         ChatComposerPrimaryAction(
-          showsAcceptFollowup: false, showsProgress: current.delivery == .sending,
+          showsProgress: current.delivery == .sending,
           showsStop: false, hasContent: current.hasContent,
           canPerformPrimaryAction: current.canSend,
-          actionSize: OkouControl.minimumTarget, reduceMotion: reduceMotion, accept: {},
+          actionSize: OkouControl.minimumTarget, reduceMotion: reduceMotion,
           performPrimary: {
             Task {
               if await draft.send(), !Task.isCancelled { finish() }

@@ -99,10 +99,16 @@ elif command == 'xcodebuild':
         if specification.read_text() != 'built tests':
             sys.exit('Tests require the current build specification')
         mark('tests-ran')
+        if scenario == 'verbose-tests':
+            for stream, message in ((sys.stdout, 'Test output'), (sys.stderr, 'Simulator warning')):
+                stream.write((message + '\n') * 65536)
+                stream.flush()
+            mark('output-written')
         if scenario == 'test-failure':
             bundle = pathlib.Path(args[args.index('-resultBundlePath') + 1])
             bundle.mkdir(parents=True)
             (bundle / 'failure.txt').write_text('First failed assertion')
+            print('First failed assertion', file=sys.stderr)
             sys.exit(65)
     else:
         raise ValueError(args)
@@ -241,10 +247,30 @@ class CIProcessTests(unittest.TestCase):
         self.assertFalse((self.state / "boot-started").exists())
         self.assertFalse((self.state / "tests-ran").exists())
 
+    def test_native_tests_can_finish_writing_before_ci_reads_the_log(self):
+        self.env["CI_PROCESS_SCENARIO"] = "verbose-tests"
+        with subprocess.Popen(
+            self.command(),
+            cwd=self.repo,
+            env=self.env,
+            text=True,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+        ) as process:
+            try:
+                # Leave the CI pipe unread while the simulator produces more than it can hold.
+                self.await_marker("output-written")
+            finally:
+                output, _ = process.communicate(timeout=8)
+        self.assertEqual(process.returncode, 0)
+        self.assertEqual(output.count("Test output\n"), 65536)
+        self.assertEqual(output.count("Simulator warning\n"), 65536)
+
     def test_native_failure_preserves_its_status_and_result_bundle(self):
         self.env["CI_PROCESS_SCENARIO"] = "test-failure"
         result = self.invoke()
         self.assertEqual(result.returncode, 65, result.stderr)
+        self.assertIn("First failed assertion", result.stderr)
         bundle = self.root / "work/okou-ios-ci/Tests.xcresult"
         self.assertEqual((bundle / "failure.txt").read_text(), "First failed assertion")
 

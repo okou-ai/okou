@@ -1495,6 +1495,43 @@
         }
       }
     },
+    "Use": {
+      "localizations": {
+        "de": {
+          "stringUnit": { "state": "translated", "value": "Verwenden" }
+        },
+        "es": {
+          "stringUnit": { "state": "translated", "value": "Usar" }
+        },
+        "fr": {
+          "stringUnit": { "state": "translated", "value": "Utiliser" }
+        },
+        "hi": {
+          "stringUnit": { "state": "translated", "value": "उपयोग करें" }
+        },
+        "id": {
+          "stringUnit": { "state": "translated", "value": "Gunakan" }
+        },
+        "it": {
+          "stringUnit": { "state": "translated", "value": "Usa" }
+        },
+        "ja": {
+          "stringUnit": { "state": "translated", "value": "使う" }
+        },
+        "ko": {
+          "stringUnit": { "state": "translated", "value": "사용" }
+        },
+        "pt-BR": {
+          "stringUnit": { "state": "translated", "value": "Usar" }
+        },
+        "zh-Hans": {
+          "stringUnit": { "state": "translated", "value": "使用" }
+        },
+        "zh-Hant": {
+          "stringUnit": { "state": "translated", "value": "使用" }
+        }
+      }
+    },
     "Use this suggestion": {
       "localizations": {
         "de": {

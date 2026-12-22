@@ -1220,10 +1220,9 @@ internal class ChatListDraftRootTest : ChatListRootTestFixture() {
     }
 
     @Test
-    fun openedChatsDraftReadUpdatesTheMarkerAfterAnOlderIndex() {
+    fun openedChatsDraftReadUpdatesTheMarkerBeforeTheListCatchesUp() {
         val webDraft = "Draft saved on Web"
         val app = startList()
-        waitFor { currentList()?.draftThreadIds?.isEmpty() == true }
 
         val glyph =
             node(
@@ -1241,51 +1240,51 @@ internal class ChatListDraftRootTest : ChatListRootTestFixture() {
     fun draftMarkerAppearsBesideTheTitleAndKeepsTheActivityState() {
         val app = chatApp
         app.fixture.setThreadDraft(CHAT_PERSONAL, "Existing draft")
-        val releaseIndex = CountDownLatch(1)
-        app.fixture.draftIndex = {
-            releaseIndex.await()
-            jsonResponse("""{"draftThreadIds":["$CHAT_PERSONAL"]}""")
-        }
+        app.fixture.setInitialEvents(
+            listOf(
+                chatEventWire(),
+                chatEventWire(
+                    id = "77777777-7777-4777-8777-777777777777",
+                    seq = 23,
+                    kind = "sort_touched",
+                    extra = ",\"hasDraft\":true",
+                ),
+            ),
+        )
         val inRow = inTag("chat_$CHAT_PERSONAL")
         val row = chatRow()
         val title = node(hasText("Personal chat") and inRow, useUnmergedTree = true)
         val glyph = node(hasTestTag("chat_draft_icon") and inRow, useUnmergedTree = true)
-        releaseLatches(releaseIndex) {
-            startList()
-            glyph.assertDoesNotExist()
-            val before = title.bounds()
-            val rowBounds = row.bounds()
-            assertEquals(16.dp, before.left - rowBounds.left)
-            assertEquals(56.dp, rowBounds.bottom - rowBounds.top)
-            val activity = row.fetchSemanticsNode().config[SemanticsProperties.StateDescription]
+        startList()
+        val rowBounds = row.bounds()
+        val activity =
+            row.fetchSemanticsNode()
+                .config[SemanticsProperties.StateDescription]
+                .removeSuffix(", Has draft")
+        row.performClick().assertIsSelected()
+        val icon = glyph.bounds()
+        val marked = title.bounds()
+        assertEquals(18.dp, icon.right - icon.left)
+        assertEquals(8.dp, marked.left - icon.right)
+        assertEquals(42.dp, marked.left - rowBounds.left)
+        assertEquals(rowBounds, row.bounds())
+        assertEquals(
+            "$activity, Has draft",
+            row.fetchSemanticsNode().config[SemanticsProperties.StateDescription],
+        )
 
-            releaseIndex.countDown()
-            waitFor { currentList()?.draftThreadIds == setOf(CHAT_PERSONAL) }
-            row.performClick().assertIsSelected()
-            val icon = glyph.bounds()
-            val marked = title.bounds()
-            assertEquals(18.dp, icon.right - icon.left)
-            assertEquals(8.dp, marked.left - icon.right)
-            assertEquals(26.dp, marked.left - before.left)
-            assertEquals(rowBounds, row.bounds())
-            assertEquals(
-                "$activity, Has draft",
-                row.fetchSemanticsNode().config[SemanticsProperties.StateDescription],
-            )
-
-            val editor = messageInput()
-            waitOne(hasTestTag("message_input") and hasSetTextAction())
-            editor.performTextInput("A local draft")
-            editor.performTextReplacement("")
-            glyph.assertDoesNotExist()
-            assertEquals(before.left, title.bounds().left)
-            assertEquals(
-                activity,
-                row.fetchSemanticsNode().config[SemanticsProperties.StateDescription],
-            )
-            editor.performTextInput("A local draft")
-            glyph.assertExists()
-        }
+        val editor = messageInput()
+        waitOne(hasTestTag("message_input") and hasSetTextAction())
+        editor.performTextInput("A local draft")
+        editor.performTextReplacement("")
+        glyph.assertDoesNotExist()
+        assertEquals(16.dp, title.bounds().left - rowBounds.left)
+        assertEquals(
+            activity,
+            row.fetchSemanticsNode().config[SemanticsProperties.StateDescription],
+        )
+        editor.performTextInput("A local draft")
+        glyph.assertExists()
     }
 
     @Test

@@ -30,7 +30,7 @@ fn readiness_log_row(host: &str, event: &str) -> String {
 }
 
 #[tokio::test]
-async fn readiness_log_inspection_observes_current_attempt_query_and_result() {
+async fn readiness_log_inspection_counts_only_current_attempt_queries_and_results() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("network.jsonl");
     let old_row = readiness_log_row(DNS_READINESS_HOSTNAME, "query");
@@ -46,6 +46,10 @@ async fn readiness_log_inspection_observes_current_attempt_query_and_result() {
     let current_rows = [
         readiness_log_row("unrelated.example", "query"),
         readiness_log_row(DNS_READINESS_HOSTNAME, "query"),
+        readiness_log_row(DNS_READINESS_HOSTNAME, "cached"),
+        readiness_log_row(DNS_READINESS_HOSTNAME, "reply"),
+        readiness_log_row(DNS_READINESS_HOSTNAME, "forwarded"),
+        readiness_log_row(DNS_READINESS_HOSTNAME, "query"),
         readiness_log_row(DNS_READINESS_HOSTNAME, "config"),
     ]
     .join("\n");
@@ -56,8 +60,8 @@ async fn readiness_log_inspection_observes_current_attempt_query_and_result() {
 
     let observation = inspect_readiness_log_segment(&path, start_offset).await;
 
-    assert!(observation.query_observed);
-    assert!(observation.result_observed);
+    assert_eq!(observation.query_count, 2);
+    assert_eq!(observation.result_count, 3);
     assert_eq!(observation.status, DnsReadinessLogScanStatus::Complete);
 }
 
@@ -84,8 +88,8 @@ async fn readiness_log_inspection_ignores_previous_attempt_rows() {
 
     let observation = inspect_readiness_log_segment(&path, start_offset).await;
 
-    assert!(!observation.query_observed);
-    assert!(!observation.result_observed);
+    assert_eq!(observation.query_count, 0);
+    assert_eq!(observation.result_count, 0);
     assert_eq!(observation.status, DnsReadinessLogScanStatus::Complete);
 }
 
@@ -102,8 +106,8 @@ async fn readiness_log_inspection_ignores_unrelated_hostname_rows() {
 
     let observation = inspect_readiness_log_segment(&path, 0).await;
 
-    assert!(!observation.query_observed);
-    assert!(!observation.result_observed);
+    assert_eq!(observation.query_count, 0);
+    assert_eq!(observation.result_count, 0);
     assert_eq!(observation.status, DnsReadinessLogScanStatus::Complete);
 }
 
@@ -125,8 +129,8 @@ async fn readiness_log_inspection_ignores_non_dns_rows() {
 
     let observation = inspect_readiness_log_segment(&path, 0).await;
 
-    assert!(!observation.query_observed);
-    assert!(!observation.result_observed);
+    assert_eq!(observation.query_count, 0);
+    assert_eq!(observation.result_count, 0);
     assert_eq!(observation.status, DnsReadinessLogScanStatus::Complete);
 }
 
@@ -135,8 +139,8 @@ async fn readiness_log_inspection_reports_missing_file_as_complete() {
     let dir = tempfile::tempdir().unwrap();
     let observation = inspect_readiness_log_segment(&dir.path().join("missing.jsonl"), 0).await;
 
-    assert!(!observation.query_observed);
-    assert!(!observation.result_observed);
+    assert_eq!(observation.query_count, 0);
+    assert_eq!(observation.result_count, 0);
     assert_eq!(observation.status, DnsReadinessLogScanStatus::Complete);
 }
 
@@ -148,8 +152,8 @@ async fn readiness_log_inspection_reports_invalid_offset() {
 
     let observation = inspect_readiness_log_segment(&path, 4).await;
 
-    assert!(!observation.query_observed);
-    assert!(!observation.result_observed);
+    assert_eq!(observation.query_count, 0);
+    assert_eq!(observation.result_count, 0);
     assert_eq!(observation.status, DnsReadinessLogScanStatus::InvalidOffset);
 }
 
@@ -165,8 +169,8 @@ async fn readiness_log_inspection_bounds_large_attempt_segment() {
 
     let observation = inspect_readiness_log_segment(&path, 0).await;
 
-    assert!(observation.query_observed);
-    assert!(!observation.result_observed);
+    assert_eq!(observation.query_count, 1);
+    assert_eq!(observation.result_count, 0);
     assert_eq!(observation.status, DnsReadinessLogScanStatus::Truncated);
 }
 

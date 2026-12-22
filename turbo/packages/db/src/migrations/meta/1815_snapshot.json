@@ -1,5 +1,5 @@
 {
-  "id": "3f75512c-8320-4426-af32-8d45278618de",
+  "id": "903dae68-0e5f-4f20-baab-f4bf9f50ed58",
   "prevId": "e4e47acd-5402-4ca1-8c93-4ad01fcbc588",
   "version": "7",
   "dialect": "postgresql",
@@ -7882,6 +7882,12 @@
           "primaryKey": false,
           "notNull": false
         },
+        "has_draft": {
+          "name": "has_draft",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": false
+        },
         "hidden": {
           "name": "hidden",
           "type": "boolean",
@@ -8490,6 +8496,13 @@
         },
         "muted": {
           "name": "muted",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
+        "has_draft": {
+          "name": "has_draft",
           "type": "boolean",
           "primaryKey": false,
           "notNull": true,
@@ -12175,18 +12188,6 @@
         "destination_channel_id": {
           "name": "destination_channel_id",
           "type": "varchar(255)",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "typing_access_key": {
-          "name": "typing_access_key",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "typing_access_until": {
-          "name": "typing_access_until",
-          "type": "timestamp",
           "primaryKey": false,
           "notNull": false
         },
@@ -26376,37 +26377,6 @@
       },
       "isRLSEnabled": false
     },
-    "public.provider_response_cache": {
-      "name": "provider_response_cache",
-      "schema": "",
-      "columns": {
-        "key": {
-          "name": "key",
-          "type": "text",
-          "primaryKey": true,
-          "notNull": true
-        },
-        "value": {
-          "name": "value",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "expires_at": {
-          "name": "expires_at",
-          "type": "timestamp",
-          "primaryKey": false,
-          "notNull": true
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {},
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
     "public.push_subscriptions": {
       "name": "push_subscriptions",
       "schema": "",
@@ -34581,49 +34551,6 @@
           "with": {}
         }
       },
-      "foreignKeys": {},
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
-    "public.workflow_owner_profile_cache": {
-      "name": "workflow_owner_profile_cache",
-      "schema": "",
-      "columns": {
-        "user_id": {
-          "name": "user_id",
-          "type": "text",
-          "primaryKey": true,
-          "notNull": true
-        },
-        "found": {
-          "name": "found",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "display_name": {
-          "name": "display_name",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "image_url": {
-          "name": "image_url",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "expires_at": {
-          "name": "expires_at",
-          "type": "timestamp",
-          "primaryKey": false,
-          "notNull": true
-        }
-      },
-      "indexes": {},
       "foreignKeys": {},
       "compositePrimaryKeys": {},
       "uniqueConstraints": {},

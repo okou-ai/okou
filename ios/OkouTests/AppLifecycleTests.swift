@@ -286,8 +286,6 @@ private final class LifecycleHTTPFixture: Sendable {
           state.indicatorWorkspaces.withLock { $0.append(workspace) }
           await beforeIndicators?()
           return ChatHTTPResponse(body: #"{"threads":{},"unreadAt":{}}"#)
-        case "/api/chat-thread-drafts" where request.httpMethod == "GET":
-          return ChatHTTPResponse(body: #"{"draftThreadIds":[]}"#)
         case "/api/projects/events" where request.httpMethod == "GET":
           return ChatHTTPResponse(body: #"{"events":[],"hasMore":false}"#)
         case "/api/projects/snapshot" where request.httpMethod == "GET":

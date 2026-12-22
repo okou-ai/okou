@@ -458,6 +458,89 @@ class OptionsActionModelTest {
     }
 
     @Test
+    fun replyCopyUsesEachFenceSelectionAndReplayedReceiptWithoutActivatingOtherCards() =
+        runWithModel {
+            val thread = request.threadId
+            val message =
+                HistoryMessage(
+                    "reply",
+                    HISTORY_RUN,
+                    HistoryRole.Assistant,
+                    listOf(
+                        HistoryBlock(
+                            HistoryBlockKind.Text,
+                            "Choose\n\n$PlanOptionsFence\n\nThen\n\n$PlanOptionsFence\n\nEnd",
+                        ),
+                    ),
+                )
+            val second = checkNotNull(parseOptionsFence(PlanOptionsJson, thread, "reply/0", 1))
+            suspend fun copy() =
+                listOf(message).copyText("Image", null, null, model.textSnapshot(thread))
+            val brief = "Plan\nBrief\nFirst preview"
+            val bothBrief = "Choose\n\n$brief\n\nThen\n\n$brief\n\nEnd"
+            assertEquals(bothBrief, copy())
+            assertTrue(api.observations.isEmpty())
+
+            model.activate(second)
+            runCurrent()
+            model.selectOption(second, "two")
+            assertEquals("Choose\n\n$brief\n\nThen\n\nPlan\nLong\nHidden detail\n\nEnd", copy())
+            val selection =
+                formatChatOptionsSelectionMessage(second.requestId, "Plan", "one", "Brief")
+            val parts = part("additional_info", selection) + "," + part("text", "Plan\nBrief")
+            val transcript =
+                projectHistory(checkpoint(promptRow(id = second.requestId, parts = parts)))
+            history.value = uiStateWithTranscript(thread, transcript)
+            assertEquals(bothBrief, copy())
+            assertEquals(listOf(thread to second.requestId), api.observations)
+        }
+
+    @Test
+    fun inlineOptionsCopyMatchesTheCardWhenRevocationArrivesBeforeThePrompt() = runWithModel {
+        val thread = request.threadId
+        val inline = checkNotNull(parseOptionsFence(PlanOptionsJson, thread, "reply/0", 0))
+        api.observe = { chat, event -> InputObservation(chat, event, TextDisposition.Revoked) }
+        model.activate(inline)
+        runCurrent()
+
+        // The transcript has received the prompt, but not yet its revocation.
+        val selection = formatChatOptionsSelectionMessage(inline.requestId, "Plan", "two", "Long")
+        val parts = part("additional_info", selection) + "," + part("text", "Plan\nLong")
+        val transcript = projectHistory(checkpoint(promptRow(id = inline.requestId, parts = parts)))
+        history.value = uiStateWithTranscript(thread, transcript)
+        val visible = card(inline)
+        assertEquals(FollowupState.Revoked, visible.followup)
+        assertEquals("Brief", visible.selectedOption.label)
+        assertEquals(
+            "Plan\nBrief\nFirst preview",
+            conversationMarkdownForCopy(
+                PlanOptionsFence,
+                "Image",
+                messageKey = "reply/0",
+                optionsText = model.textSnapshot(thread),
+            ),
+        )
+    }
+
+    @Test
+    fun unavailableInlineOptionsLeaveOnlyTheSurroundingReplyText() = runWithModel {
+        val inline =
+            checkNotNull(parseOptionsFence(PlanOptionsJson, request.threadId, "reply/0", 0))
+        api.observe = { _, _ -> throw ApiFailure.Http(403, null, null, null) }
+        model.activate(inline)
+        runCurrent()
+        val copy =
+            conversationMarkdownForCopy(
+                "Choose\n\n$PlanOptionsFence",
+                "Image",
+                messageKey = "reply/0",
+                optionsText = model.textSnapshot(request.threadId),
+            )
+        assertEquals("Choose", copy)
+        assertEquals(1, api.observations.size)
+    }
+
+    @Test
     fun authoritativeTranscriptSelectionOverridesOptimisticLocalChoice() = runWithModel {
         model.activate(request)
         runCurrent()
