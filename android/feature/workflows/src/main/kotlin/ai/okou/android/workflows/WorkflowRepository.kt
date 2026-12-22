@@ -250,6 +250,8 @@ class WorkflowRepository(
                 val snapshot = mutable.value.snapshot ?: return@withLock
                 val ids = snapshot.workflows.filter { it.name in commands }.map { it.id }
                 if (!authorized() || ids.isEmpty()) return@withLock
+                // Recording returns the full order, superseding even a read still awaiting IDs.
+                recentRead?.cancel()
                 val generation = recentGeneration.incrementAndGet()
                 val recent =
                     try {

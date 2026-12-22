@@ -610,6 +610,7 @@ class ComposerJournalRecoveryTest {
         val refreshStarted = CompletableDeferred<Unit>()
         val refreshResponse = CompletableDeferred<List<ComposerWorkflow>>()
         val writes = mutableListOf<List<String>>()
+        var recentReads = 0
         val file = temporary.newFile()
         // Snapshot persisted when the catalog serialized generated API rows directly.
         file.writeText(
@@ -623,9 +624,13 @@ class ComposerJournalRecoveryTest {
         )
         val service =
             WorkflowService(
+                recent = {
+                    recentReads++
+                    listOf(reviewWorkflow.id)
+                },
                 record = { ids ->
                     writes += ids
-                    ids
+                    ids + reviewWorkflow.id
                 },
             ) {
                 refreshStarted.complete(Unit)
@@ -645,6 +650,9 @@ class ComposerJournalRecoveryTest {
             }
         }
         assertEquals(listOf(listOf(releaseWorkflow.id)), writes)
+        assertEquals(0, recentReads)
+        val saved = Json.decodeFromString<ComposerWorkflowSnapshot>(file.readText())
+        assertEquals(listOf(releaseWorkflow.id, reviewWorkflow.id), saved.recent)
     }
 
     @Test
