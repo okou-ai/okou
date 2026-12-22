@@ -117,7 +117,7 @@ import { now, nowDate } from "../../lib/time";
 import type { AuthContext } from "../../types/auth";
 import type { ProjectFirstInputDestination } from "@okouai/api-contracts/contracts/chat-event-send";
 import { waitUntil } from "../context/wait-until";
-import { publishThreadListChanged } from "../external/realtime";
+import { publishThreadListChanged$ } from "../external/realtime";
 import {
   bestEffort,
   joinAll,
@@ -133,10 +133,6 @@ import {
   type AgentRunContextSignals,
   preloadAgentRunContext$,
 } from "./agent-run-context.signals";
-import {
-  currentRunCatalogBootstrapCapture,
-  type RunCatalogBootstrapCapture,
-} from "./connector-catalog-entries.service";
 import {
   resolveRunSelectionModel,
   type ModelSelectionBootstrap,
@@ -1922,10 +1918,8 @@ function publishedNormalSendLease(args: {
   readonly enqueuedPreparation: ReturnType<
     typeof normalSendPreparedPublication
   >["enqueuedPreparation"];
-  readonly catalogBootstrap: RunCatalogBootstrapCapture | undefined;
 }): PublishedChatThreadLease | undefined {
-  const { row, claimId, requestInput, enqueuedPreparation, catalogBootstrap } =
-    args;
+  const { row, claimId, requestInput, enqueuedPreparation } = args;
   if (row.claimId !== claimId) {
     return undefined;
   }
@@ -1940,12 +1934,11 @@ function publishedNormalSendLease(args: {
         })
       : undefined;
   const environment =
-    preparation && catalogBootstrap && row.environment !== null
+    preparation && row.environment !== null
       ? materializeBootstrapEnvironmentSnapshot({
           orgId: args.orgId,
           userId: args.userId,
           row: row.environment,
-          catalogBootstrap,
         })
       : undefined;
   return {
@@ -1993,9 +1986,7 @@ const appendNormalSendInput$ = command(
     if (!foldEnvironment && input.thread.kind === "existing") {
       set(preloadAgentRunContext$, context, signal);
     }
-    const catalogBootstrap: RunCatalogBootstrapCapture | undefined =
-      foldEnvironment ? currentRunCatalogBootstrapCapture() : undefined;
-    const enqueuedEnvironment = catalogBootstrap
+    const enqueuedEnvironment = foldEnvironment
       ? agentEnvironmentScalarSubquerySql({
           member: {
             userId: args.userId,
@@ -2004,7 +1995,6 @@ const appendNormalSendInput$ = command(
           },
           newThread: false,
           includeExecutionPackages: true,
-          catalogBootstrap,
           at: nowDate(),
         })
       : undefined;
@@ -2043,7 +2033,6 @@ const appendNormalSendInput$ = command(
       orgId: args.orgId,
       requestInput,
       enqueuedPreparation: prepared.enqueuedPreparation,
-      catalogBootstrap,
     });
     return {
       createdAt: row.createdAt,
@@ -2156,7 +2145,7 @@ const publishEnqueuedNormalSend$ = command(
       signal,
     );
     signal.throwIfAborted();
-    await publishThreadListChanged({
+    await set(publishThreadListChanged$, {
       userId: args.userId,
       orgId: args.orgId,
     });

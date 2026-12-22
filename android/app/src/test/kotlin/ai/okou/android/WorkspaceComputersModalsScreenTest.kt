@@ -19,6 +19,7 @@ import ai.okou.android.chat.RemoteDevicePolicyService
 import ai.okou.android.chat.RemoteDeviceResourcePolicy
 import ai.okou.android.chat.RemoteDeviceServicePolicy
 import ai.okou.android.chat.WorkspaceSearchType
+import ai.okou.android.chat.assertTextColor
 import ai.okou.android.entry.AppEntryAction
 import ai.okou.android.entry.AppEntryInbox
 import ai.okou.android.entry.AppEntryRequest
@@ -285,7 +286,11 @@ class WorkspaceComputersModalsScreenTest {
         compose.onNodeWithText("~/.local/bin/okou-node run").performScrollTo().assertIsDisplayed()
         compose.runOnIdle { failed = true }
         compose.onNodeWithText("Check connection").performClick()
-        compose.onNodeWithText("Couldn’t check the connection. Try again.").assertIsDisplayed()
+        val colors = resolvePalette(OkouColorPalette.DEFAULT, dark = true)
+        compose
+            .onNodeWithText("Couldn’t check the connection. Try again.")
+            .assertIsDisplayed()
+            .assertTextColor(colors.onSurfaceVariant)
         compose.onNodeWithText("Linux").assertIsSelected()
         compose.runOnIdle { failed = false }
         compose.onNodeWithText("Check connection").performClick()

@@ -1,32 +1,77 @@
 package ai.okou.android
 
+import ai.okou.android.api.generated.ChatArchiveChatThreadsItemServiceTier
+import ai.okou.android.auth.OpeningWorkspace
+import ai.okou.android.auth.SessionModel
+import ai.okou.android.auth.WorkspaceEntryModels
+import ai.okou.android.chat.ChatListScreen
+import ai.okou.android.chat.ChatListUiState
+import ai.okou.android.chat.ChatRowAction
+import ai.okou.android.chat.ComposerState
+import ai.okou.android.chat.ConfirmedChat
+import ai.okou.android.chat.ForYouEntry
+import ai.okou.android.chat.ProjectExpansionModel
+import ai.okou.android.chat.ProjectMoveFocus
+import ai.okou.android.chat.ProvisionalChat
+import ai.okou.android.chat.WorkspaceRenameTarget
 import android.app.Application
+import android.content.ClipboardManager
+import android.content.Context
 import android.graphics.Bitmap
+import android.graphics.Insets
 import android.os.Build
 import android.os.Looper
+import android.view.View
+import android.view.WindowInsets
 import android.view.WindowManager
+import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.InputConnection
 import android.view.inspector.WindowInspector
 import androidx.activity.ComponentActivity
 import androidx.annotation.StringRes
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.FloatState
+import androidx.compose.runtime.MutableFloatState
+import androidx.compose.runtime.State
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PixelMap
+import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.input.InputModeManager
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.platform.PlatformTextInputInterceptor
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteraction
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.AndroidComposeTestRule
+import androidx.compose.ui.test.junit4.ComposeContentTestRule
 import androidx.compose.ui.test.junit4.ComposeTestRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.unit.DpRect
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.viewModelScope
 import androidx.test.ext.junit.rules.ActivityScenarioRule
@@ -39,12 +84,15 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.withContext
 import okhttp3.mockwebserver.MockResponse
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import org.junit.runners.model.MultipleFailureException
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 
@@ -258,9 +306,10 @@ internal fun testPopupWindows() =
             WindowManager.LayoutParams.TYPE_APPLICATION_SUB_PANEL
     }
 
-internal fun testPngBytes(): ByteArray {
-    val bitmap = Bitmap.createBitmap(2, 2, Bitmap.Config.ARGB_8888)
+internal fun testPngBytes(width: Int = 2, height: Int = 2, color: Int? = null): ByteArray {
+    val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
     try {
+        if (color != null) bitmap.eraseColor(color)
         return ByteArrayOutputStream().use { output ->
             assertTrue(bitmap.compress(Bitmap.CompressFormat.PNG, 100, output))
             output.toByteArray()
@@ -309,4 +358,372 @@ internal fun PixelMap.countColor(expected: Color, tolerance: Float = 0.02f): Int
         }
     }
     return matches
+}
+
+private const val FOCUS_OUTLINE_COLOR_TOLERANCE = 1.01f / 255f
+
+internal fun SemanticsNodeInteraction.bounds(): DpRect = getUnclippedBoundsInRoot()
+
+internal fun SemanticsNodeInteraction.focus(
+    assertSuccess: Boolean = true,
+): SemanticsNodeInteraction =
+    if (assertSuccess) {
+        performSemanticsAction(SemanticsActions.RequestFocus) { assertTrue(it()) }
+    } else {
+        performSemanticsAction(SemanticsActions.RequestFocus)
+    }
+
+internal fun SemanticsNodeInteraction.press(key: Key): SemanticsNodeInteraction = performKeyInput {
+    pressKey(key)
+}
+
+internal fun SemanticsNodeInteraction.selectionRange(): TextRange =
+    fetchSemanticsNode().config[SemanticsProperties.TextSelectionRange]
+
+internal fun assertDisplayed(vararg nodes: SemanticsNodeInteraction) = nodes.forEach {
+    it.assertIsDisplayed()
+}
+
+internal fun assertMissing(vararg nodes: SemanticsNodeInteraction) = nodes.forEach {
+    it.assertDoesNotExist()
+}
+
+internal fun runAllCleanups(vararg cleanups: () -> Unit) = runAllCleanups(cleanups.asList())
+
+internal fun runAllCleanups(cleanups: Iterable<() -> Unit>) {
+    val failures = mutableListOf<Throwable>()
+    for (cleanup in cleanups) {
+        try {
+            cleanup()
+        } catch (error: Throwable) {
+            failures += error
+        }
+    }
+    MultipleFailureException.assertEmpty(failures)
+}
+
+internal fun runWithCleanups(vararg cleanups: () -> Unit, block: () -> Unit) {
+    var testError: Throwable? = null
+    try {
+        block()
+    } catch (error: Throwable) {
+        testError = error
+        throw error
+    } finally {
+        var cleanupError: Throwable? = null
+        for (step in cleanups) {
+            try {
+                step()
+            } catch (error: Throwable) {
+                if (cleanupError == null) cleanupError = error
+                else cleanupError.addSuppressed(error)
+            }
+        }
+        val primary = testError
+        if (primary != null) {
+            cleanupError?.let(primary::addSuppressed)
+        } else {
+            cleanupError?.let { throw it }
+        }
+    }
+}
+
+internal fun AndroidComposeTestRule<ActivityScenarioRule<MainActivity>, MainActivity>
+    .closeAndDrainReadyJobs(timeoutMillis: Long = 10_000) {
+    val jobs = buildList {
+        activityRule.scenario.use { scenario ->
+            scenario.onActivity { activity ->
+                val session = ViewModelProvider(activity)[SessionModel::class.java]
+                val state = session.uiState.value
+                val models =
+                    buildList<ViewModel> {
+                        fun addEntries(entries: WorkspaceEntryModels) {
+                            add(entries.artifacts)
+                            add(entries.chatArtifacts)
+                            add(entries.search)
+                            entries.workflows?.let(::add)
+                            entries.connectors?.let(::add)
+                            entries.computers?.let(::add)
+                            add(entries.settings)
+                            add(entries.instructions)
+                        }
+                        add(session)
+                        state.ready?.let { ready ->
+                            add(ready.preferences)
+                            add(ready.chats)
+                            add(ready.projectExpansion)
+                            add(ready.composer)
+                            add(ready.controls)
+                            add(ready.recovery)
+                            addEntries(ready.entries)
+                            ready.forYou?.let(::add)
+                            ready.actionCards?.let(::add)
+                        }
+                        when (val opening = state.opening) {
+                            is OpeningWorkspace.CheckingAccess -> opening.draftComposer?.let(::add)
+                            is OpeningWorkspace.Cached -> {
+                                add(opening.chats)
+                                add(opening.projectExpansion)
+                                add(opening.draftComposer)
+                                addEntries(opening.entries)
+                                opening.forYou?.let(::add)
+                            }
+                            is OpeningWorkspace.Authorized -> {
+                                add(opening.chats)
+                                add(opening.projectExpansion)
+                                add(opening.composer)
+                                add(opening.controls)
+                                add(opening.recovery)
+                                addEntries(opening.entries)
+                                opening.forYou?.let(::add)
+                                opening.actionCards?.let(::add)
+                            }
+                            null -> Unit
+                        }
+                    }
+                models.mapNotNullTo(this) { it.viewModelScope.coroutineContext[Job] }
+            }
+        }
+    }
+    waitUntil(timeoutMillis) {
+        shadowOf(Looper.getMainLooper()).idle()
+        jobs.all { it.isCompleted }
+    }
+}
+
+internal fun MainActivityComposeFixture.closeAndDrainReadyJobs(timeoutMillis: Long = 10_000) =
+    compose.closeAndDrainReadyJobs(timeoutMillis)
+
+internal class TestMotionDurationScale(private val state: MutableFloatState) : MotionDurationScale {
+    constructor(initial: Float = 1f) : this(mutableFloatStateOf(initial))
+
+    override var scaleFactor by state
+    val scaleState: FloatState
+        get() = state
+}
+
+internal class TestImeController {
+    @Volatile
+    var connection: InputConnection? = null
+        private set
+
+    val interceptor = PlatformTextInputInterceptor { request, _ ->
+        connection = request.createInputConnection(EditorInfo())
+        try {
+            awaitCancellation()
+        } finally {
+            connection = null
+        }
+    }
+}
+
+internal inline fun withQualifiers(block: () -> Unit) {
+    val original = RuntimeEnvironment.getQualifiers()
+    try {
+        block()
+    } finally {
+        RuntimeEnvironment.setQualifiers(original)
+    }
+}
+
+internal inline fun withQualifiers(
+    qualifiers: String,
+    noinline recreate: (() -> Unit)? = null,
+    block: () -> Unit,
+) {
+    withQualifiers {
+        RuntimeEnvironment.setQualifiers(qualifiers)
+        recreate?.invoke()
+        block()
+    }
+}
+
+internal inline fun withCheckedActivities(app: Application, block: () -> Unit) {
+    val shadowApp = shadowOf(app)
+    shadowApp.checkActivities(true)
+    try {
+        block()
+    } finally {
+        shadowApp.checkActivities(false)
+    }
+}
+
+internal fun dispatchImeInsets(
+    decorView: View,
+    imeHeightPx: Int,
+    visible: Boolean = imeHeightPx > 0,
+    statusBarHeightPx: Int? = null,
+    preserveExisting: Boolean = false,
+) {
+    val ime = WindowInsets.Type.ime()
+    val builder =
+        if (preserveExisting) {
+            WindowInsets.Builder(decorView.rootWindowInsets ?: WindowInsets.CONSUMED)
+        } else {
+            WindowInsets.Builder()
+        }
+    if (statusBarHeightPx != null) {
+        val statusBars = WindowInsets.Type.statusBars()
+        builder
+            .setInsets(statusBars, Insets.of(0, statusBarHeightPx, 0, 0))
+            .setVisible(statusBars, statusBarHeightPx > 0)
+    }
+    val insets =
+        builder.setInsets(ime, Insets.of(0, 0, 0, imeHeightPx)).setVisible(ime, visible).build()
+    decorView.dispatchApplyWindowInsets(insets)
+}
+
+internal fun Context.clipboardManager(): ClipboardManager =
+    checkNotNull(getSystemService(ClipboardManager::class.java))
+
+internal fun isColorClose(
+    actual: Color,
+    expected: Color,
+    tolerance: Float = FOCUS_OUTLINE_COLOR_TOLERANCE,
+): Boolean =
+    abs(expected.red - actual.red) <= tolerance &&
+        abs(expected.green - actual.green) <= tolerance &&
+        abs(expected.blue - actual.blue) <= tolerance &&
+        abs(expected.alpha - actual.alpha) <= tolerance
+
+internal fun assertColorClose(
+    actual: Color,
+    expected: Color,
+    tolerance: Float = FOCUS_OUTLINE_COLOR_TOLERANCE,
+    message: String = "Pixel expected $expected but was $actual",
+) {
+    assertTrue(message, isColorClose(actual, expected, tolerance))
+}
+
+internal fun assertFocusOutline(row: SemanticsNodeInteraction, surface: Color, outline: Color) {
+    val pixels = row.captureToImage().toPixelMap()
+    val x = pixels.width / 2
+    assertColorClose(pixels[x, 0], surface)
+    assertColorClose(pixels[x, 2], surface)
+    assertColorClose(pixels[x, 3], outline)
+    assertColorClose(pixels[x, 4], outline)
+    assertColorClose(pixels[x, 5], surface)
+}
+
+internal fun ComposeContentTestRule.setOkouContent(
+    dark: Boolean = false,
+    palette: OkouColorPalette = OkouColorPalette.DEFAULT,
+    content: @Composable () -> Unit,
+) {
+    setContent { OkouTheme(dark = dark, palette = palette, content = content) }
+}
+
+internal inline fun MainActivityComposeFixture.withLargeText(
+    scale: Float = 2f,
+    block: () -> Unit,
+) =
+    withTestFontScale(scale, recreate = { compose.activityRule.scenario.recreate() }) {
+        assertEquals(scale, compose.activity.resources.configuration.fontScale, 0f)
+        block()
+    }
+
+internal fun testConfirmedChat(
+    id: String = CHAT_PERSONAL,
+    title: String? = "Chat",
+    projectId: String? = null,
+    sortAt: String = CHAT_DATE,
+    createdAt: String = sortAt,
+    updatedAt: String = sortAt,
+    pinnedAt: String? = null,
+    pinOrder: String? = null,
+    archived: Boolean = false,
+    hidden: Boolean? = null,
+    muted: Boolean? = false,
+    renamedAt: String? = null,
+    selectedModel: String? = null,
+    serviceTier: ChatArchiveChatThreadsItemServiceTier? = null,
+): ConfirmedChat =
+    ConfirmedChat(
+        id = id,
+        projectId = projectId,
+        title = title,
+        sortAt = sortAt,
+        createdAt = createdAt,
+        updatedAt = updatedAt,
+        pinnedAt = pinnedAt,
+        pinOrder = pinOrder,
+        archived = archived,
+        hidden = hidden,
+        muted = muted,
+        renamedAt = renamedAt,
+        selectedModel = selectedModel,
+        serviceTier = serviceTier,
+    )
+
+@Composable
+internal fun TestChatListScreen(
+    state: ChatListUiState,
+    composer: State<ComposerState>? = null,
+    open: (ConfirmedChat) -> Unit = {},
+    provisionalChats: List<ProvisionalChat> = state.acceptedNewChats,
+    openProvisional: (ProvisionalChat) -> Unit = {},
+    performRowAction: (String, ChatRowAction) -> Boolean = { _, _ -> false },
+    requestMove: (String) -> Unit = {},
+    moveFocus: ProjectMoveFocus? = null,
+    onMoveFocusFinished: (ProjectMoveFocus) -> Unit = {},
+    renameThread: (WorkspaceRenameTarget.Chat, Boolean) -> Unit = { _, _ -> },
+    renameProject: (String, Boolean) -> Unit = { _, _ -> },
+    setProjectArchived: (String, Boolean) -> Boolean = { _, _ -> false },
+    stepProject: (String, Boolean) -> Boolean = { _, _ -> false },
+    renameFocus: WorkspaceRenameTarget? = null,
+    onRenameFocusFinished: (WorkspaceRenameTarget) -> Unit = {},
+    requestDeleteProject: (String) -> Unit = {},
+    confirmingProjectDelete: String? = null,
+    projectExpansion: ProjectExpansionModel? = null,
+    listState: LazyListState = rememberLazyListState(),
+    undoReturnFocus: DirectoryReturnFocus = remember { DirectoryReturnFocus() },
+    newChat: (String?) -> Unit = {},
+    showInbox: () -> Unit = {},
+    selectedChatId: String? = null,
+    wide: Boolean = false,
+    newChatEnabled: Boolean = true,
+    chatActionsEnabled: Boolean = true,
+    cachedRowsOpen: Boolean = false,
+    startupSyncStale: Boolean = false,
+    startupPending: Boolean = false,
+    startupRecovery: @Composable (() -> Unit)? = null,
+    forYou: ForYouEntry? = null,
+    expandProjects: Set<String> = emptySet(),
+    feedback: @Composable () -> Unit = {},
+) {
+    ChatListScreen(
+        state = state,
+        composer = composer,
+        open = open,
+        provisionalChats = provisionalChats,
+        openProvisional = openProvisional,
+        performRowAction = performRowAction,
+        requestMove = requestMove,
+        moveFocus = moveFocus,
+        onMoveFocusFinished = onMoveFocusFinished,
+        renameThread = renameThread,
+        renameProject = renameProject,
+        setProjectArchived = setProjectArchived,
+        stepProject = stepProject,
+        renameFocus = renameFocus,
+        onRenameFocusFinished = onRenameFocusFinished,
+        requestDeleteProject = requestDeleteProject,
+        confirmingProjectDelete = confirmingProjectDelete,
+        projectExpansion = projectExpansion,
+        listState = listState,
+        undoReturnFocus = undoReturnFocus,
+        newChat = newChat,
+        showInbox = showInbox,
+        selectedChatId = selectedChatId,
+        wide = wide,
+        newChatEnabled = newChatEnabled,
+        chatActionsEnabled = chatActionsEnabled,
+        cachedRowsOpen = cachedRowsOpen,
+        startupSyncStale = startupSyncStale,
+        startupPending = startupPending,
+        startupRecovery = startupRecovery,
+        forYou = forYou,
+        expandProjects = expandProjects,
+        feedback = feedback,
+    )
 }

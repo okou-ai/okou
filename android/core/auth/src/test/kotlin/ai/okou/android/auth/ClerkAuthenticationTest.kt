@@ -38,15 +38,11 @@ import org.junit.Test
 
 class ClerkAuthenticationTest {
     @Test
-    fun deterministicWorkspaceSlugMatchesIosSha256Prefix() {
+    fun workspaceSlugSupportsDeterministicRandomAndDisabledModes() {
         assertEquals(
             "workspace-9ef1275adf8c85cf1bb6144d",
             workspaceCreationSlug(userId = "user_2abc", deterministic = true, slugEnabled = true),
         )
-    }
-
-    @Test
-    fun workspaceSlugRespectsSlugEnabledAndRandomFallback() {
         assertNull(
             workspaceCreationSlug(userId = "user_2abc", deterministic = true, slugEnabled = false),
         )
@@ -207,50 +203,48 @@ class ClerkAuthenticationTest {
     }
 
     @Test
-    fun completeClerkReverificationFailsBeforePresentingWhenSessionIsInactive() = runTest {
-        var presented = false
-        var renewed = false
-        val failure =
-            reverifyFailure(
-                requireActiveSession = { throw ApiFailure.Unauthenticated() },
-                renewSessionToken = { renewed = true },
-            ) {
-                presented = true
-                ReverificationOutcome.Verified
-            }
-        assertTrue(failure is ApiFailure.Unauthenticated)
-        assertFalse(presented)
-        assertFalse(renewed)
-    }
+    fun completeClerkReverificationChecksActiveSessionBeforePresentingAndRenewsOnSuccess() =
+        runTest {
+            var presented = false
+            var renewedOnInactive = false
+            val inactiveFailure =
+                reverifyFailure(
+                    requireActiveSession = { throw ApiFailure.Unauthenticated() },
+                    renewSessionToken = { renewedOnInactive = true },
+                ) {
+                    presented = true
+                    ReverificationOutcome.Verified
+                }
+            assertTrue(inactiveFailure is ApiFailure.Unauthenticated)
+            assertFalse(presented)
+            assertFalse(renewedOnInactive)
+
+            var checks = 0
+            var renewed = 0
+            completeClerkReverification(
+                requireActiveSession = { checks++ },
+                present = { ReverificationOutcome.Verified },
+                renewSessionToken = { renewed++ },
+            )
+            assertEquals(2, checks)
+            assertEquals(1, renewed)
+
+            var lostRenewed = false
+            var active = true
+            val lostSession =
+                reverifyFailure(
+                    requireActiveSession = { if (!active) throw ApiFailure.Unauthenticated() },
+                    renewSessionToken = { lostRenewed = true },
+                ) {
+                    active = false
+                    ReverificationOutcome.Verified
+                }
+            assertTrue(lostSession is ApiFailure.Unauthenticated)
+            assertFalse(lostRenewed)
+        }
 
     @Test
-    fun completeClerkReverificationVerifiesSessionAndRenewsTokenOnSuccess() = runTest {
-        var checks = 0
-        var renewed = 0
-        completeClerkReverification(
-            requireActiveSession = { checks++ },
-            present = { ReverificationOutcome.Verified },
-            renewSessionToken = { renewed++ },
-        )
-        assertEquals(2, checks)
-        assertEquals(1, renewed)
-
-        var lostRenewed = false
-        var active = true
-        val lostSession =
-            reverifyFailure(
-                requireActiveSession = { if (!active) throw ApiFailure.Unauthenticated() },
-                renewSessionToken = { lostRenewed = true },
-            ) {
-                active = false
-                ReverificationOutcome.Verified
-            }
-        assertTrue(lostSession is ApiFailure.Unauthenticated)
-        assertFalse(lostRenewed)
-    }
-
-    @Test
-    fun completeClerkReverificationMapsCancellationAndUnavailableBySessionState() = runTest {
+    fun completeClerkReverificationMapsCancellationUnavailableNetworkAndOtherFailures() = runTest {
         assertTrue(reverifyFailure { ReverificationOutcome.Cancelled } is CancellationException)
         assertTrue(reverifyFailure { ReverificationOutcome.Unavailable } is CancellationException)
 
@@ -263,10 +257,7 @@ class ClerkAuthenticationTest {
                 ReverificationOutcome.Unavailable
             }
         assertTrue(signedOut is ApiFailure.Unauthenticated)
-    }
 
-    @Test
-    fun completeClerkReverificationMapsNetworkAndOtherFailures() = runTest {
         val io = IOException("offline")
         val network =
             reverifyFailure { ReverificationOutcome.NetworkFailure(io) } as ApiFailure.Network
@@ -278,12 +269,12 @@ class ClerkAuthenticationTest {
                 as ApiFailure.IncompatibleResponse
         assertSame(cause, incompatible.cause)
 
-        var signedIn = true
+        var stillSignedIn = true
         val failedAfterSignOut =
             reverifyFailure(
-                requireActiveSession = { if (!signedIn) throw ApiFailure.Unauthenticated() },
+                requireActiveSession = { if (!stillSignedIn) throw ApiFailure.Unauthenticated() },
             ) {
-                signedIn = false
+                stillSignedIn = false
                 ReverificationOutcome.Failed(cause)
             }
         assertTrue(failedAfterSignOut is ApiFailure.Unauthenticated)

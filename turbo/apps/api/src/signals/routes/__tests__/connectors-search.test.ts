@@ -79,6 +79,19 @@ describe("GET /api/connectors/search", () => {
     },
   );
 
+  it.each(["git%ub", "git_ub", "%", "\\"])(
+    "reads %j as literal text, not as a pattern",
+    async (keyword) => {
+      const matches = await search(newMember(), keyword);
+      expect(authMethodsOf(matches, "github")).toBeUndefined();
+    },
+  );
+
+  it("finds a connector when only some words of the query match it", async () => {
+    const matches = await search(newMember(), "github zzunmatched");
+    expect(authMethodsOf(matches, "github")).toBeDefined();
+  });
+
   it("limits matches after ranking and reports the visible total", async () => {
     const member = newMember();
     const matches = await search(member, "google");

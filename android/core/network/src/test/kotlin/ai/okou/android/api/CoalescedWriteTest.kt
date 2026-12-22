@@ -1,5 +1,7 @@
 package ai.okou.android.api
 
+import ai.okou.android.chat.isChatId
+import ai.okou.android.chat.isStrictUuid
 import ai.okou.android.updates.compareAndroidVersions
 import ai.okou.android.updates.isAndroidVersion
 import java.net.ConnectException
@@ -16,6 +18,7 @@ import kotlinx.serialization.json.int
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -59,19 +62,14 @@ class CoalescedWriteTest {
     fun attemptCoalescedWriteRetriesUnexecutedFailuresAndHonorsRetryAfter() = runTest {
         val times = mutableListOf<Long>()
         val started = testScheduler.currentTime
-        val result =
-            attemptCoalescedWrite(
-                canWrite = { true },
-                isSuperseded = { false },
-                awaitSuperseded = { MutableStateFlow(false).first { it } },
-            ) {
-                times += testScheduler.currentTime - started
-                when (times.size) {
-                    1 -> throw ApiFailure.Http(429, null, null, 2L)
-                    2 -> throw ApiFailure.Network(ConnectException("Offline"))
-                    else -> "saved"
-                }
+        val result = attemptOnce {
+            times += testScheduler.currentTime - started
+            when (times.size) {
+                1 -> throw ApiFailure.Http(429, null, null, 2L)
+                2 -> throw ApiFailure.Network(ConnectException("Offline"))
+                else -> "saved"
             }
+        }
         assertEquals(CoalescedWriteAttempt.Confirmed("saved"), result)
         assertEquals(listOf(0L, 2_000L, 5_000L), times)
     }
@@ -110,49 +108,31 @@ class CoalescedWriteTest {
     @Test
     fun attemptCoalescedWriteClassifiesRejectedUnresolvedCustomRejectionAndRetirement() = runTest {
         var exhaustedAttempts = 0
-        val exhausted =
-            attemptCoalescedWrite(
-                canWrite = { true },
-                isSuperseded = { false },
-                awaitSuperseded = { MutableStateFlow(false).first { it } },
-            ) {
-                exhaustedAttempts++
-                throw ApiFailure.Network(ConnectException("Offline"))
-            }
+        val exhausted = attemptOnce {
+            exhaustedAttempts++
+            throw ApiFailure.Network(ConnectException("Offline"))
+        }
         assertTrue(exhausted is CoalescedWriteAttempt.Rejected)
         assertEquals(3, exhaustedAttempts)
 
         var rateLimitedAttempts = 0
-        val rateLimited =
-            attemptCoalescedWrite(
-                canWrite = { true },
-                isSuperseded = { false },
-                awaitSuperseded = { MutableStateFlow(false).first { it } },
-            ) {
-                rateLimitedAttempts++
-                throw ApiFailure.Http(429, null, null, null)
-            }
+        val rateLimited = attemptOnce {
+            rateLimitedAttempts++
+            throw ApiFailure.Http(429, null, null, null)
+        }
         assertTrue(rateLimited is CoalescedWriteAttempt.Rejected)
         assertEquals(3, rateLimitedAttempts)
 
         var unresolvedAttempts = 0
-        val unresolved =
-            attemptCoalescedWrite(
-                canWrite = { true },
-                isSuperseded = { false },
-                awaitSuperseded = { MutableStateFlow(false).first { it } },
-            ) {
-                unresolvedAttempts++
-                throw ApiFailure.Network(SocketTimeoutException("Lost"))
-            }
+        val unresolved = attemptOnce {
+            unresolvedAttempts++
+            throw ApiFailure.Network(SocketTimeoutException("Lost"))
+        }
         assertTrue(unresolved is CoalescedWriteAttempt.Unresolved)
         assertEquals(1, unresolvedAttempts)
 
         val customRejected =
-            attemptCoalescedWrite(
-                canWrite = { true },
-                isSuperseded = { false },
-                awaitSuperseded = { MutableStateFlow(false).first { it } },
+            attemptOnce(
                 isDefinitivelyRejected = {
                     it.definitivelyRejectedWrite() ||
                         it is ApiFailure.Http && it.status == 409 && it.code == "CONFLICT"
@@ -164,13 +144,7 @@ class CoalescedWriteTest {
 
         var active = true
         val retiring = async {
-            attemptCoalescedWrite(
-                canWrite = { active },
-                isSuperseded = { false },
-                awaitSuperseded = { MutableStateFlow(false).first { it } },
-            ) {
-                throw ApiFailure.Http(429, null, null, 4L)
-            }
+            attemptOnce(canWrite = { active }) { throw ApiFailure.Http(429, null, null, 4L) }
         }
         runCurrent()
         active = false
@@ -254,30 +228,10 @@ class CoalescedWriteTest {
     }
 
     @Test
-    fun imageVersionIgnoresAwsSignatureQueryParams() {
+    fun imageVersionIgnoresAwsSignatureQueryParamsAndLeavesUnsignedUrlsUntouched() {
         val base = "https://cdn.example.test/icons/calendar.svg?v=2".toHttpUrl()
-        val first =
-            base
-                .newBuilder()
-                .addQueryParameter("X-Amz-Algorithm", "AWS4-HMAC-SHA256")
-                .addQueryParameter("X-Amz-Credential", "cred-1")
-                .addQueryParameter("X-Amz-Date", "20261216T000000Z")
-                .addQueryParameter("X-Amz-Expires", "300")
-                .addQueryParameter("X-Amz-Security-Token", "token-1")
-                .addQueryParameter("X-Amz-Signature", "sig-1")
-                .addQueryParameter("X-Amz-SignedHeaders", "host")
-                .build()
-        val renewed =
-            base
-                .newBuilder()
-                .addQueryParameter("X-Amz-Algorithm", "AWS4-HMAC-SHA256")
-                .addQueryParameter("X-Amz-Credential", "cred-2")
-                .addQueryParameter("X-Amz-Date", "20261216T010000Z")
-                .addQueryParameter("X-Amz-Expires", "600")
-                .addQueryParameter("X-Amz-Security-Token", "token-2")
-                .addQueryParameter("X-Amz-Signature", "sig-2")
-                .addQueryParameter("X-Amz-SignedHeaders", "host")
-                .build()
+        val first = base.signedUrl("cred-1", "20261216T000000Z", "300", "token-1", "sig-1")
+        val renewed = base.signedUrl("cred-2", "20261216T010000Z", "600", "token-2", "sig-2")
 
         assertEquals(base, first.withoutImageSignature())
         assertEquals(imageVersion("connector", first), imageVersion("connector", renewed))
@@ -286,11 +240,89 @@ class CoalescedWriteTest {
             imageVersion("connector", base.newBuilder().setQueryParameter("v", "3").build()),
         )
         assertNotEquals(imageVersion("connector", first), imageVersion("other", first))
-    }
 
-    @Test
-    fun withoutImageSignatureLeavesUnsignedUrlsUntouched() {
         val unsigned = "https://cdn.example.test/icons/calendar.svg?X-Amz-Expires=300".toHttpUrl()
         assertEquals(unsigned, unsigned.withoutImageSignature())
     }
+
+    @Test
+    fun validatesCanonicalUuidShapeExactly() {
+        val valid =
+            listOf(
+                "11111111-1111-4111-8111-111111111111",
+                "ABCDEF01-2345-6789-abcd-ef0123456789",
+                "00000000-0000-0000-0000-000000000000",
+            )
+        for (id in valid) assertTrue(id, isChatId(id))
+
+        val invalid =
+            listOf(
+                "",
+                "11111111-1111-4111-8111-11111111111",
+                "11111111-1111-4111-8111-1111111111110",
+                "11111111_1111_4111_8111_111111111111",
+                "gggggggg-0000-4000-8000-000000000000",
+                "00000000-0000-4000-8000-00000000000-",
+                "000000000000-4000-8000-0000-0000000000000",
+            )
+        for (id in invalid) assertFalse(id, isChatId(id))
+    }
+
+    @Test
+    fun validatesStrictRfc9562NilAndLowercaseMaxUuids() {
+        val valid =
+            listOf(
+                "11111111-1111-1111-8111-111111111111",
+                "11111111-1111-4111-9111-111111111111",
+                "ABCDEF01-2345-7789-AbCd-ef0123456789",
+                "11111111-1111-8111-b111-111111111111",
+                "00000000-0000-0000-0000-000000000000",
+                "ffffffff-ffff-ffff-ffff-ffffffffffff",
+            )
+        for (id in valid) assertTrue(id, isStrictUuid(id))
+
+        val invalid =
+            listOf(
+                null,
+                "",
+                "11111111-1111-0111-8111-111111111111",
+                "11111111-1111-9111-8111-111111111111",
+                "11111111-1111-4111-7111-111111111111",
+                "11111111-1111-4111-c111-111111111111",
+                "FFFFFFFF-FFFF-FFFF-FFFF-FFFFFFFFFFFF",
+                "11111111-1111-4111-8111-11111111111",
+                "11111111-1111-4111-8111-1111111111110",
+            )
+        for (id in invalid) assertFalse(id.toString(), isStrictUuid(id))
+    }
+
+    private suspend fun <T> attemptOnce(
+        canWrite: () -> Boolean = { true },
+        isDefinitivelyRejected: (Exception) -> Boolean = Exception::definitivelyRejectedWrite,
+        send: suspend () -> T,
+    ): CoalescedWriteAttempt<T>? =
+        attemptCoalescedWrite(
+            canWrite = canWrite,
+            isSuperseded = { false },
+            awaitSuperseded = { MutableStateFlow(false).first { it } },
+            isDefinitivelyRejected = isDefinitivelyRejected,
+            send = send,
+        )
+
+    private fun HttpUrl.signedUrl(
+        cred: String,
+        date: String,
+        expires: String,
+        token: String,
+        sig: String,
+    ): HttpUrl =
+        newBuilder()
+            .addQueryParameter("X-Amz-Algorithm", "AWS4-HMAC-SHA256")
+            .addQueryParameter("X-Amz-Credential", cred)
+            .addQueryParameter("X-Amz-Date", date)
+            .addQueryParameter("X-Amz-Expires", expires)
+            .addQueryParameter("X-Amz-Security-Token", token)
+            .addQueryParameter("X-Amz-Signature", sig)
+            .addQueryParameter("X-Amz-SignedHeaders", "host")
+            .build()
 }

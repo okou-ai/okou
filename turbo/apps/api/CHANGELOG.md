@@ -11,6 +11,62 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [3.102.1](https://github.com/okou-ai/okou/compare/api-v3.102.0...api-v3.102.1) (2026-12-22)
+
+
+### Bug Fixes
+
+* **api:** send a user-agent on github rest requests from workers ([#58517](https://github.com/okou-ai/okou/issues/58517)) ([a153d4c](https://github.com/okou-ai/okou/commit/a153d4c8c7bc88afc0d305f3e16b16cd8fdaccce))
+
+
+### Refactoring
+
+* **api:** remove cross-request memory caches ([#58440](https://github.com/okou-ai/okou/issues/58440)) ([3417fa4](https://github.com/okou-ai/okou/commit/3417fa4d35779161d5e2d179549d88d00c030f97))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.97.1
+    * @okouai/connectors bumped to 3.37.3
+    * @okouai/core bumped to 8.1019.2
+    * @okouai/db bumped to 3.50.1
+    * @okouai/pi-agent-runtime bumped to 1.59.29
+
+## [3.102.0](https://github.com/okou-ai/okou/compare/api-v3.101.0...api-v3.102.0) (2026-12-22)
+
+
+### Features
+
+* **mail:** preview emails and move drafts to trash through gmail mcp ([#58489](https://github.com/okou-ai/okou/issues/58489)) ([c3b5bd4](https://github.com/okou-ai/okou/commit/c3b5bd4687fc9b6036c24d3fc61a9893391d4993))
+
+
+### Bug Fixes
+
+* **api:** keep one follow-up result per thread on the latest run ([#58491](https://github.com/okou-ai/okou/issues/58491)) ([22a7bc3](https://github.com/okou-ai/okou/commit/22a7bc3b64c67da049c45b7f1c2838c8625d219d))
+* **api:** route proactive runs through their dedicated OpenRouter preset ([#58530](https://github.com/okou-ai/okou/issues/58530)) ([aa78c10](https://github.com/okou-ai/okou/commit/aa78c10ab1a1c422ea9ba75f895541d91709753f))
+
+
+### Refactoring
+
+* **auth:** keep only conditional permissions in run tokens ([#58481](https://github.com/okou-ai/okou/issues/58481)) ([f7c1a21](https://github.com/okou-ai/okou/commit/f7c1a2191a937a2ae5641cdcfac0f18a4212c72f))
+
+
+### Performance Improvements
+
+* **chat:** replay thread snapshots from events and freeze visibility at creation ([#58480](https://github.com/okou-ai/okou/issues/58480)) ([29212fc](https://github.com/okou-ai/okou/commit/29212fc39209928d531f88d82e6e8b43e44655e9))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.97.0
+    * @okouai/core bumped to 8.1019.1
+    * @okouai/db bumped to 3.50.0
+    * @okouai/pi-agent-runtime bumped to 1.59.28
+
 ## [3.101.0](https://github.com/okou-ai/okou/compare/api-v3.100.0...api-v3.101.0) (2026-12-22)
 
 

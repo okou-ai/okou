@@ -48,9 +48,7 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.WindowInfo
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
-import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertHeightIsEqualTo
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
@@ -60,24 +58,17 @@ import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertWidthIsEqualTo
 import androidx.compose.ui.test.click
-import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.isSelectable
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
-import androidx.compose.ui.test.onNodeWithContentDescription
-import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToIndex
-import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
-import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
@@ -95,8 +86,8 @@ import org.robolectric.annotation.GraphicsMode
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "en-rUS-w360dp-h480dp")
-class SettingsChoiceListTest {
-    @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
+internal class SettingsChoiceListTest : ComposeRuleFixture {
+    @get:Rule override val compose = createAndroidComposeRule<ComponentActivity>()
     private val restoration = StateRestorationTester(compose)
     private val windowWidth = mutableIntStateOf(360)
     private val windowHeight = mutableIntStateOf(480)
@@ -131,20 +122,19 @@ class SettingsChoiceListTest {
             }
         }
 
-        val choiceRow = compose.onNodeWithTag("choice")
-        val settingsRow = compose.onNodeWithTag("setting")
-        val baselineChoice = choiceRow.getUnclippedBoundsInRoot()
-        val baselineSettings = settingsRow.getUnclippedBoundsInRoot()
+        val choiceRow = tag("choice")
+        val settingsRow = tag("setting")
+        val baselineChoice = choiceRow.bounds()
+        val baselineSettings = settingsRow.bounds()
         assertEquals(56.dp, baselineChoice.bottom - baselineChoice.top)
         assertEquals(72.dp, baselineSettings.bottom - baselineSettings.top)
 
         compose.runOnIdle { fontScale.floatValue = 2f }
-        val choiceBounds = choiceRow.getUnclippedBoundsInRoot()
-        val settingsBounds = settingsRow.getUnclippedBoundsInRoot()
-        val choiceLabel =
-            compose.onNodeWithText(choice, useUnmergedTree = true).getUnclippedBoundsInRoot()
-        val title = compose.onNodeWithText(setting).getUnclippedBoundsInRoot()
-        val description = compose.onNodeWithText(supporting).getUnclippedBoundsInRoot()
+        val choiceBounds = choiceRow.bounds()
+        val settingsBounds = settingsRow.bounds()
+        val choiceLabel = text(choice, useUnmergedTree = true).bounds()
+        val title = text(setting).bounds()
+        val description = text(supporting).bounds()
         assertTrue(choiceBounds.bottom - choiceBounds.top > 56.dp)
         assertTrue(settingsBounds.bottom - settingsBounds.top > 72.dp)
         assertEquals(16.dp, choiceLabel.left - choiceBounds.left)
@@ -161,26 +151,29 @@ class SettingsChoiceListTest {
         val submissions = mutableListOf<Int>()
         show(selected) { submissions.add(it) }
         open()
-        compose.onNodeWithText("Choose entry").assertIsDisplayed()
+        text("Choose entry").assertIsDisplayed()
         option(17).assertIsDisplayed().assertIsSelected().assertIsFocused()
         option(0).assertDoesNotExist()
 
         compose.runOnIdle { selected.intValue = 2 }
-        option(17).assertIsDisplayed().assertIsNotSelected().assertIsFocused()
-        option(17).press(Key.DirectionDown)
+        option(17)
+            .assertIsDisplayed()
+            .assertIsNotSelected()
+            .assertIsFocused()
+            .press(Key.DirectionDown)
         option(18).assertIsFocused().assertIsNotSelected()
-        compose.onNodeWithText("Choose entry").assertIsDisplayed()
+        text("Choose entry").assertIsDisplayed()
         compose.runOnIdle { assertEquals(emptyList<Int>(), submissions) }
 
         restoration.emulateSavedInstanceStateRestore()
-        compose.onNodeWithText("Choose entry").assertIsDisplayed()
+        text("Choose entry").assertIsDisplayed()
         option(18).assertIsDisplayed().assertIsFocused()
         option(2).assertDoesNotExist()
         compose.runOnIdle { assertEquals(emptyList<Int>(), submissions) }
 
         option(18).press(Key.Enter)
-        compose.onNodeWithText("Choose entry").assertDoesNotExist()
-        compose.onNodeWithText("Settings entry").assertIsFocused()
+        text("Choose entry").assertDoesNotExist()
+        text("Settings entry").assertIsFocused()
         compose.runOnIdle { assertEquals(listOf(18), submissions) }
     }
 
@@ -198,25 +191,24 @@ class SettingsChoiceListTest {
         val submissions = mutableListOf<Int>()
         show(mutableIntStateOf(17)) { submissions.add(it) }
         open()
-        compose.onNodeWithTag("compact-panel-top-app-bar").assertDoesNotExist()
+        tag("compact-panel-top-app-bar").assertDoesNotExist()
         option(17).assertIsFocused().press(Key.DirectionDown)
         option(18).assertIsFocused()
 
         compose.runOnIdle { windowWidth.intValue = 900 }
 
-        option(18).assertIsDisplayed().assertIsFocused().assertIsNotSelected()
-        option(18).press(Key.DirectionDown)
+        option(18)
+            .assertIsDisplayed()
+            .assertIsFocused()
+            .assertIsNotSelected()
+            .press(Key.DirectionDown)
         option(19).assertIsFocused()
 
         compose.runOnIdle { windowHeight.intValue = 479 }
-        val bar = compose.onNodeWithTag("compact-panel-top-app-bar").assertIsDisplayed()
-        val divider =
-            compose
-                .onNodeWithTag("compact-panel-divider")
-                .assertIsDisplayed()
-                .assertHeightIsEqualTo(1.dp)
-        val barBounds = bar.getUnclippedBoundsInRoot()
-        val dividerBounds = divider.getUnclippedBoundsInRoot()
+        val bar = tag("compact-panel-top-app-bar").assertIsDisplayed()
+        val divider = tag("compact-panel-divider").assertIsDisplayed().assertHeightIsEqualTo(1.dp)
+        val barBounds = bar.bounds()
+        val dividerBounds = divider.bounds()
         assertEquals(barBounds.left, dividerBounds.left)
         assertEquals(barBounds.right, dividerBounds.right)
         option(19).assertIsDisplayed().assertIsFocused().assertIsNotSelected()
@@ -228,7 +220,7 @@ class SettingsChoiceListTest {
         option(19).assertIsDisplayed().assertIsFocused().assertIsNotSelected()
         bar.assertDoesNotExist()
         option(19).press(Key.Enter)
-        compose.onNodeWithText("Settings entry").assertIsFocused()
+        text("Settings entry").assertIsFocused()
         compose.runOnIdle { assertEquals(listOf(19), submissions) }
     }
 
@@ -245,21 +237,21 @@ class SettingsChoiceListTest {
                 TimezonePicker(zone, { selections.add(it) })
             }
         }
-        val trigger = compose.onNode(hasText("Time zone") and hasText("Shanghai (UTC+8)"))
-        trigger.focus().press(Key.Enter)
-        val bar = compose.onNodeWithTag("compact-panel-top-app-bar").assertIsDisplayed()
-        val saved = compose.onNode(hasText("Shanghai (UTC+8)") and isSelectable())
+        val trigger = node(hasText("Time zone") and hasText("Shanghai (UTC+8)"))
+        trigger.focus(assertSuccess = false).press(Key.Enter)
+        val bar = tag("compact-panel-top-app-bar").assertIsDisplayed()
+        val saved = node(hasText("Shanghai (UTC+8)") and isSelectable())
         saved.assertIsDisplayed().assertIsSelected().assertIsFocused()
-        val divider = compose.onNodeWithTag("compact-panel-divider").getUnclippedBoundsInRoot()
-        assertEquals(8.dp, saved.getUnclippedBoundsInRoot().top - divider.bottom)
-        val barBounds = bar.getUnclippedBoundsInRoot()
-        val list = compose.onNode(hasScrollToIndexAction())
+        val divider = tag("compact-panel-divider").bounds()
+        assertEquals(8.dp, saved.bounds().top - divider.bottom)
+        val barBounds = bar.bounds()
+        val list = node(hasScrollToIndexAction())
         val scroll = list.fetchSemanticsNode().config[SemanticsProperties.VerticalScrollAxisRange]
         val initial = scroll.value()
         list.performScrollToIndex(0)
         compose.waitUntil(5_000) { scroll.value() < initial }
-        assertEquals(barBounds, bar.getUnclippedBoundsInRoot())
-        compose.onNodeWithContentDescription("Back").performClick()
+        assertEquals(barBounds, bar.bounds())
+        desc("Back").performClick()
         bar.assertDoesNotExist()
         trigger.assertIsFocused()
         compose.runOnIdle { assertTrue(selections.isEmpty()) }
@@ -288,10 +280,9 @@ class SettingsChoiceListTest {
                 dismiss = {},
             )
         }
-        val firstRow = compose.onNode(hasText(first.label) and isSelectable())
-        val secondRow = compose.onNode(hasText(second.label) and isSelectable())
-        firstRow.assertIsSelected().assertIsFocused()
-        firstRow.press(Key.DirectionDown)
+        val firstRow = node(hasText(first.label) and isSelectable())
+        val secondRow = node(hasText(second.label) and isSelectable())
+        firstRow.assertIsSelected().assertIsFocused().press(Key.DirectionDown)
         secondRow.assertIsFocused().assertIsNotSelected()
 
         compose.runOnIdle { windowWidth.intValue = 900 }
@@ -310,8 +301,10 @@ class SettingsChoiceListTest {
         compose.runOnIdle { assertEquals(emptyList<String?>(), submissions) }
 
         firstRow.press(Key.DirectionUp)
-        val auto = compose.onNode(hasText("Okou") and isSelectable()).assertIsFocused()
-        auto.assertIsNotSelected().press(Key.Enter)
+        node(hasText("Okou") and isSelectable())
+            .assertIsFocused()
+            .assertIsNotSelected()
+            .press(Key.Enter)
         compose.runOnIdle { assertEquals(listOf<String?>(null), submissions) }
     }
 
@@ -344,24 +337,23 @@ class SettingsChoiceListTest {
                 }
             }
 
-            compose.onNodeWithText("Settings entry").focus(assertSuccess = true).assertIsFocused()
+            text("Settings entry").focus().assertIsFocused()
 
             compose.runOnIdle { visible.value = false }
-            compose.onNodeWithText("Settings entry").assertDoesNotExist()
-            compose.onNodeWithText("Related setting").assertDoesNotExist()
+            assertMissing(text("Settings entry"), text("Related setting"))
 
             compose.runOnIdle {
                 fallbackReady.value = true
                 awaitingFallback.value = false
             }
-            compose.onNodeWithText("Related setting").assertIsFocused()
+            text("Related setting").assertIsFocused()
 
             compose.runOnIdle {
                 fallbackReady.value = false
                 awaitingFallback.value = true
                 visible.value = true
             }
-            compose.onNodeWithText("Settings entry").focus(assertSuccess = true).assertIsFocused()
+            text("Settings entry").focus().assertIsFocused()
 
             compose.runOnIdle { visible.value = false }
             compose.runOnIdle { currentMode.value = InputMode.Touch }
@@ -370,7 +362,7 @@ class SettingsChoiceListTest {
                 fallbackReady.value = true
                 awaitingFallback.value = false
             }
-            compose.onNodeWithText("Related setting").assertIsDisplayed().assertIsNotFocused()
+            text("Related setting").assertIsDisplayed().assertIsNotFocused()
         }
 
     @Test
@@ -379,14 +371,14 @@ class SettingsChoiceListTest {
         show(value = "Option 0", enabled = { enabled.value }, options = listOf(0, 1))
 
         open()
-        compose.onNodeWithText("Choose entry").assertIsDisplayed()
+        text("Choose entry").assertIsDisplayed()
 
         compose.runOnIdle { enabled.value = false }
-        compose.onNodeWithText("Choose entry").assertDoesNotExist()
+        text("Choose entry").assertDoesNotExist()
 
         compose.runOnIdle { enabled.value = true }
-        compose.onNodeWithText("Choose entry").assertDoesNotExist()
-        compose.onNodeWithText("Settings entry").assertIsFocused()
+        text("Choose entry").assertDoesNotExist()
+        text("Settings entry").assertIsFocused()
     }
 
     @Test
@@ -398,19 +390,17 @@ class SettingsChoiceListTest {
             )
         val failure = mutableStateOf<FeedbackReceipt<Int>?>(null)
         val snackbar = SnackbarHostState()
-        compose.setContent {
-            OkouTheme {
-                ArtifactExportFeedback(
-                    snackbar,
-                    failure.value,
-                    dismissFailure = { failure.value = null },
-                    saveResult = saved.value,
-                    dismissSaveResult = { if (saved.value == it) saved.value = null },
-                    copyResult = null,
-                    dismissCopied = {},
-                )
-                ArtifactActionFeedback(snackbar)
-            }
+        compose.setOkouContent {
+            ArtifactExportFeedback(
+                snackbar,
+                failure.value,
+                dismissFailure = { failure.value = null },
+                saveResult = saved.value,
+                dismissSaveResult = { if (saved.value == it) saved.value = null },
+                copyResult = null,
+                dismissCopied = {},
+            )
+            ArtifactActionFeedback(snackbar)
         }
         val savedMessage = textOf(MediaR.string.artifact_saved)
         val failureMessage = textOf(MediaR.string.artifact_share_denied)
@@ -420,8 +410,7 @@ class SettingsChoiceListTest {
         failureMessage.assertIsDisplayed()
         savedMessage.assertDoesNotExist()
         compose.runOnIdle { snackbar.currentSnackbarData?.dismiss() }
-        failureMessage.assertDoesNotExist()
-        savedMessage.assertDoesNotExist()
+        assertMissing(failureMessage, savedMessage)
     }
 
     @Test
@@ -430,22 +419,19 @@ class SettingsChoiceListTest {
         val announcements = PaneReadAnnouncements()
         val (older, newer) = readNoticePair()
         val notices = mutableStateOf(listOf(newer, older))
-        compose.setContent {
-            OkouTheme {
-                ConnectorReadFeedbackHost(notices.value, announcements, Modifier)
-            }
+        compose.setOkouContent {
+            ConnectorReadFeedbackHost(notices.value, announcements, Modifier)
         }
         val first = textOf(older.message)
         val second = textOf(newer.message)
         first.assertIsDisplayed()
         second.assertDoesNotExist()
-        compose.mainClock.advanceTimeBy(5_300)
+        advance(5_300)
         second.assertIsDisplayed()
 
         // A successful refresh retires the active notice immediately.
         compose.runOnIdle { notices.value = listOf(older) }
-        first.assertDoesNotExist()
-        second.assertDoesNotExist()
+        assertMissing(first, second)
     }
 
     @Test
@@ -456,31 +442,28 @@ class SettingsChoiceListTest {
         val notices = mutableStateOf(listOf(newer, older))
         val interactive = mutableStateOf(false)
         val childScope = mutableStateOf(0)
-        compose.setContent {
-            OkouTheme {
-                CompositionLocalProvider(LocalDestinationInteractive provides interactive.value) {
-                    key(childScope.value) {
-                        val snackbar =
-                            rememberPaneReadFeedback(
-                                announcements = announcements,
-                                notices = notices.value,
-                                retainOrders = null,
-                            )
-                        WorkspaceFeedbackHost(snackbar, Modifier, manageTimeout = false)
-                    }
+        compose.setOkouContent {
+            CompositionLocalProvider(LocalDestinationInteractive provides interactive.value) {
+                key(childScope.value) {
+                    val snackbar =
+                        rememberPaneReadFeedback(
+                            announcements = announcements,
+                            notices = notices.value,
+                            retainOrders = null,
+                        )
+                    WorkspaceFeedbackHost(snackbar, Modifier, manageTimeout = false)
                 }
             }
         }
         val first = textOf(older.message)
         val second = textOf(newer.message)
-        first.assertDoesNotExist()
-        second.assertDoesNotExist()
+        assertMissing(first, second)
 
         compose.runOnIdle { interactive.value = true }
         first.assertIsDisplayed()
         second.assertDoesNotExist()
 
-        compose.mainClock.advanceTimeBy(5_300)
+        advance(5_300)
         second.assertIsDisplayed()
 
         // Exiting the child scope retires displayed and waiting notices while preserving
@@ -492,8 +475,7 @@ class SettingsChoiceListTest {
         }
         first.assertIsDisplayed()
         compose.runOnIdle { childScope.value++ }
-        first.assertDoesNotExist()
-        second.assertDoesNotExist()
+        assertMissing(first, second)
         compose.runOnIdle {
             assertTrue(announcements.contains(99L))
             assertTrue(announcements.contains(10L))
@@ -512,16 +494,14 @@ class SettingsChoiceListTest {
         val announcements = PaneReadAnnouncements()
         announcements.dismiss(42L)
         val interactive = mutableStateOf(false)
-        compose.setContent {
-            OkouTheme {
-                CompositionLocalProvider(LocalDestinationInteractive provides interactive.value) {
-                    val snackbar =
-                        rememberPaneReadFeedback(
-                            announcements = announcements,
-                            notices = emptyList(),
-                        )
-                    WorkspaceFeedbackHost(snackbar, Modifier, manageTimeout = false)
-                }
+        compose.setOkouContent {
+            CompositionLocalProvider(LocalDestinationInteractive provides interactive.value) {
+                val snackbar =
+                    rememberPaneReadFeedback(
+                        announcements = announcements,
+                        notices = emptyList(),
+                    )
+                WorkspaceFeedbackHost(snackbar, Modifier, manageTimeout = false)
             }
         }
         compose.runOnIdle { assertTrue(announcements.contains(42L)) }
@@ -534,18 +514,16 @@ class SettingsChoiceListTest {
     fun shortProjectFormKeepsItsTitleAndCanSubmitAtLargeTextSize() = largeText {
         val editor = ProjectCreationEditor(restoreFocus = false)
         var submitted: String? = null
-        compose.setContent {
-            OkouTheme {
-                CreateProjectSheet(editor, null, create = { submitted = it }, dismiss = {})
-            }
+        compose.setOkouContent {
+            CreateProjectSheet(editor, null, create = { submitted = it }, dismiss = {})
         }
 
-        val bar = compose.onNodeWithTag("compact-panel-top-app-bar")
-        val before = bar.getUnclippedBoundsInRoot()
-        compose.onNodeWithText("New Project").assertIsDisplayed()
-        compose.onNodeWithContentDescription("Project name").performTextReplacement("Field notes")
-        compose.onNodeWithText("Create").performScrollTo().assertIsDisplayed().performClick()
-        assertEquals(before, bar.getUnclippedBoundsInRoot())
+        val bar = tag("compact-panel-top-app-bar")
+        val before = bar.bounds()
+        text("New Project").assertIsDisplayed()
+        desc("Project name").performTextReplacement("Field notes")
+        text("Create").performScrollTo().assertIsDisplayed().performClick()
+        assertEquals(before, bar.bounds())
         compose.runOnIdle { assertEquals("Field notes", submitted) }
     }
 
@@ -559,32 +537,27 @@ class SettingsChoiceListTest {
                 DefaultModelChoice("model-$it", "Model $it", true, emptyList(), null, null)
             }
         withTouchModeDisabled {
-            compose.setContent {
-                OkouTheme {
-                    if (open.value) {
-                        ModelPickerSheet(
-                            title = "Model",
-                            choices = choices,
-                            selectedId = selected.value,
-                            effort = null,
-                            fast = false,
-                            select = { selected.value = it },
-                            selectEffort = {},
-                            selectFast = {},
-                            dismiss = { open.value = false },
-                        )
-                    }
+            compose.setOkouContent {
+                if (open.value) {
+                    ModelPickerSheet(
+                        title = "Model",
+                        choices = choices,
+                        selectedId = selected.value,
+                        effort = null,
+                        fast = false,
+                        select = { selected.value = it },
+                        selectEffort = {},
+                        selectFast = {},
+                        dismiss = { open.value = false },
+                    )
                 }
             }
-            val back = compose.onNodeWithContentDescription("Back")
+            val back = desc("Back")
             back.assertWidthIsEqualTo(48.dp).assertHeightIsEqualTo(48.dp).assertIsDisplayed()
-            compose.onNodeWithText("Model 12").assertIsSelected().assertIsDisplayed()
-            compose.onNodeWithText("Model").assertIsDisplayed()
-            back
-                .performSemanticsAction(SemanticsActions.RequestFocus)
-                .assertIsFocused()
-                .performKeyInput { pressKey(Key.Enter) }
-            compose.onNodeWithTag("model-picker").assertDoesNotExist()
+            text("Model 12").assertIsSelected().assertIsDisplayed()
+            text("Model").assertIsDisplayed()
+            back.focus(assertSuccess = false).assertIsFocused().press(Key.Enter)
+            tag("model-picker").assertDoesNotExist()
         }
     }
 
@@ -593,13 +566,13 @@ class SettingsChoiceListTest {
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun compactModelSaveFeedbackLeavesShortChoicesAvailable() =
         showModelSaveFeedback { label, fail ->
-            val row = compose.onNodeWithText(label).assertIsDisplayed()
-            val rowBounds = row.getUnclippedBoundsInRoot()
+            val row = text(label).assertIsDisplayed()
+            val rowBounds = row.bounds()
             row.performTouchInput { click() }.assertIsSelected()
-            val notice = compose.onNodeWithText(fail(true)).assertIsDisplayed()
+            val notice = text(fail(true)).assertIsDisplayed()
             row.assertIsNotSelected()
-            assertEquals(rowBounds, row.getUnclippedBoundsInRoot())
-            val noticeBounds = notice.getUnclippedBoundsInRoot()
+            assertEquals(rowBounds, row.bounds())
+            val noticeBounds = notice.bounds()
             row.performTouchInput { click() }.assertIsSelected()
             assertTrue(
                 "Notice $noticeBounds covers the model row $rowBounds",
@@ -612,17 +585,17 @@ class SettingsChoiceListTest {
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun phoneModelSaveFeedbackKeepsSheetBoundsAndScrollsShortChoicesClear() =
         showModelSaveFeedback { label, fail ->
-            val picker = compose.onNodeWithTag("model-picker")
-            val initialPickerBounds = picker.getUnclippedBoundsInRoot()
-            val row = compose.onNodeWithText(label).assertIsDisplayed()
+            val picker = tag("model-picker")
+            val initialPickerBounds = picker.bounds()
+            val row = text(label).assertIsDisplayed()
             row.performTouchInput { click() }.assertIsSelected()
-            val notice = compose.onNodeWithText(fail(true)).assertIsDisplayed()
-            assertEquals(initialPickerBounds, picker.getUnclippedBoundsInRoot())
+            val notice = text(fail(true)).assertIsDisplayed()
+            assertEquals(initialPickerBounds, picker.bounds())
             row.assertIsNotSelected()
             row.performScrollTo().assertIsDisplayed()
             assertTrue(
-                "Notice ${notice.getUnclippedBoundsInRoot()} still covers ${row.getUnclippedBoundsInRoot()}",
-                row.getUnclippedBoundsInRoot().bottom <= notice.getUnclippedBoundsInRoot().top,
+                "Notice ${notice.bounds()} still covers ${row.bounds()}",
+                row.bounds().bottom <= notice.bounds().top,
             )
             row.performTouchInput { click() }.assertIsSelected()
         }
@@ -634,18 +607,18 @@ class SettingsChoiceListTest {
         var dismissed = false
         showModelSaveFeedback(dismiss = { dismissed = true }) { label, fail ->
             val failure = fail(false)
-            val back = compose.onNodeWithContentDescription("Back").assertIsDisplayed()
-            val backBounds = back.getUnclippedBoundsInRoot()
-            val row = compose.onNodeWithText(label)
+            val back = desc("Back").assertIsDisplayed()
+            val backBounds = back.bounds()
+            val row = text(label)
             row.performScrollTo()
                 .assertIsDisplayed()
                 .performTouchInput { click() }
                 .assertIsSelected()
-            val notice = compose.onNodeWithText(failure)
+            val notice = text(failure)
             notice.performScrollTo().assertIsDisplayed()
             assertTrue(
-                "Notice ${notice.getUnclippedBoundsInRoot()} covers Back $backBounds",
-                notice.getUnclippedBoundsInRoot().top >= backBounds.bottom,
+                "Notice ${notice.bounds()} covers Back $backBounds",
+                notice.bounds().top >= backBounds.bottom,
             )
             back.performTouchInput { click() }
             compose.runOnIdle { assertTrue(dismissed) }
@@ -658,54 +631,52 @@ class SettingsChoiceListTest {
         val step = mutableIntStateOf(0)
         var dismissedStep = -1
         val editor = ProjectCreationEditor(restoreFocus = false)
-        compose.setContent {
-            OkouTheme {
-                when (step.intValue) {
-                    0 ->
-                        CreateProjectSheet(
-                            editor = editor,
-                            phase = null,
-                            create = {},
-                            dismiss = { dismissedStep = 0 },
-                            useNameOnly = true,
-                        )
-                    1 ->
-                        PersonalInstructionsSettings(
-                            model = null,
-                            dismiss = { dismissedStep = 1 },
-                        )
-                    2 ->
-                        FirstInputDestinationSheet(
-                            projects =
-                                listOf(
-                                    ConfirmedProject(
-                                        id = "p-1",
-                                        name = "Roadmap",
-                                        createdAt = "2026-01-01T00:00:00Z",
-                                        updatedAt = "2026-01-01T00:00:00Z",
-                                    ),
+        compose.setOkouContent {
+            when (step.intValue) {
+                0 ->
+                    CreateProjectSheet(
+                        editor = editor,
+                        phase = null,
+                        create = {},
+                        dismiss = { dismissedStep = 0 },
+                        useNameOnly = true,
+                    )
+                1 ->
+                    PersonalInstructionsSettings(
+                        model = null,
+                        dismiss = { dismissedStep = 1 },
+                    )
+                2 ->
+                    FirstInputDestinationSheet(
+                        projects =
+                            listOf(
+                                ConfirmedProject(
+                                    id = "p-1",
+                                    name = "Roadmap",
+                                    createdAt = "2026-01-01T00:00:00Z",
+                                    updatedAt = "2026-01-01T00:00:00Z",
                                 ),
-                            selected = DraftSendDestination(),
-                            dismiss = { dismissedStep = 2 },
-                            select = {},
-                            nameProject = {},
-                        )
-                    3 ->
-                        ConversationQueueModal(
-                            entries = emptyList(),
-                            controls = null,
-                            snackbar = null,
-                            position = rememberLazyListState(),
-                            onDismiss = { dismissedStep = 3 },
-                        )
-                    4 ->
-                        SettingsSheet(
-                            title = "Google Calendar",
-                            onDismiss = { dismissedStep = 4 },
-                            pinActions = true,
-                            fullScreenInShortWindow = true,
-                        ) {}
-                }
+                            ),
+                        selected = DraftSendDestination(),
+                        dismiss = { dismissedStep = 2 },
+                        select = {},
+                        nameProject = {},
+                    )
+                3 ->
+                    ConversationQueueModal(
+                        entries = emptyList(),
+                        controls = null,
+                        snackbar = null,
+                        position = rememberLazyListState(),
+                        onDismiss = { dismissedStep = 3 },
+                    )
+                4 ->
+                    SettingsSheet(
+                        title = "Google Calendar",
+                        onDismiss = { dismissedStep = 4 },
+                        pinActions = true,
+                        fullScreenInShortWindow = true,
+                    ) {}
             }
         }
 
@@ -714,8 +685,8 @@ class SettingsChoiceListTest {
                 dismissedStep = -1
                 step.intValue = current
             }
-            compose.onNodeWithTag("compact-panel-top-app-bar").assertIsDisplayed()
-            val back = compose.onNodeWithContentDescription("Back")
+            tag("compact-panel-top-app-bar").assertIsDisplayed()
+            val back = desc("Back")
             back.assertWidthIsEqualTo(48.dp).assertHeightIsEqualTo(48.dp).assertIsDisplayed()
             back.performClick()
             compose.runOnIdle { assertEquals(current, dismissedStep) }
@@ -727,27 +698,25 @@ class SettingsChoiceListTest {
     fun compactFullScreenModalsApplySafeDrawingInsetsOnce() {
         val mode = mutableIntStateOf(0)
         lateinit var panelView: View
-        compose.setContent {
-            OkouTheme {
-                if (mode.intValue == 0) {
-                    SettingsModal(onDismiss = {}, fullScreen = true) {
-                        val view = LocalView.current
-                        SideEffect { panelView = view }
-                        CompactPanelTopAppBar("Queue (0)", back = {})
-                    }
-                } else {
-                    SettingsSheet(
-                        title = "Permissions",
-                        onDismiss = {},
-                        modifier = Modifier.testTag("compact-panel"),
-                        actions = { ConnectorCloseAction({}) },
-                        pinActions = true,
-                        fullScreenInShortWindow = true,
-                    ) {
-                        val view = LocalView.current
-                        SideEffect { panelView = view }
-                        Box(Modifier.fillMaxWidth().height(24.dp).testTag("compact-panel-body"))
-                    }
+        compose.setOkouContent {
+            if (mode.intValue == 0) {
+                SettingsModal(onDismiss = {}, fullScreen = true) {
+                    val view = LocalView.current
+                    SideEffect { panelView = view }
+                    CompactPanelTopAppBar("Queue (0)", back = {})
+                }
+            } else {
+                SettingsSheet(
+                    title = "Permissions",
+                    onDismiss = {},
+                    modifier = Modifier.testTag("compact-panel"),
+                    actions = { ConnectorCloseAction({}) },
+                    pinActions = true,
+                    fullScreenInShortWindow = true,
+                ) {
+                    val view = LocalView.current
+                    SideEffect { panelView = view }
+                    Box(Modifier.fillMaxWidth().height(24.dp).testTag("compact-panel-body"))
                 }
             }
         }
@@ -763,32 +732,27 @@ class SettingsChoiceListTest {
                     .setVisible(status or navigation or cutout, true)
                     .build()
             }
-        val bar = compose.onNodeWithTag("compact-panel-top-app-bar")
+        val bar = tag("compact-panel-top-app-bar")
         for (current in 0..1) {
             compose.runOnIdle { mode.intValue = current }
             compose.runOnIdle { panelView.dispatchApplyWindowInsets(insets) }
-            val window = compose.onNode(isDialog()).getUnclippedBoundsInRoot()
-            val barBounds = bar.getUnclippedBoundsInRoot()
+            val window = node(isDialog()).bounds()
+            val barBounds = bar.bounds()
             assertEquals(window.top + 24.dp, barBounds.top)
             assertEquals(window.left + 36.dp, barBounds.left)
             assertEquals(window.right, barBounds.right)
-            val divider =
-                compose
-                    .onNodeWithTag("compact-panel-divider")
-                    .assertHeightIsEqualTo(1.dp)
-                    .getUnclippedBoundsInRoot()
+            val divider = tag("compact-panel-divider").assertHeightIsEqualTo(1.dp).bounds()
             assertEquals(barBounds.bottom, divider.top)
             assertEquals(barBounds.left, divider.left)
             assertEquals(barBounds.right, divider.right)
-            compose.onNodeWithContentDescription("Back").assertIsDisplayed()
+            desc("Back").assertIsDisplayed()
             if (current == 1) {
-                val bounds = compose.onNodeWithTag("compact-panel").getUnclippedBoundsInRoot()
-                val body = compose.onNodeWithTag("compact-panel-body").getUnclippedBoundsInRoot()
+                val bounds = tag("compact-panel").bounds()
+                val body = tag("compact-panel-body").bounds()
                 assertEquals(barBounds.left + 16.dp, body.left)
                 assertEquals(barBounds.right - 16.dp, body.right)
                 assertTrue(body.top >= divider.bottom)
-                val close =
-                    compose.onNodeWithText("Close").assertIsDisplayed().getUnclippedBoundsInRoot()
+                val close = text("Close").assertIsDisplayed().bounds()
                 assertEquals(window.bottom - 32.dp, bounds.bottom)
                 assertEquals(12.dp, bounds.bottom - close.bottom)
             }
@@ -854,24 +818,15 @@ class SettingsChoiceListTest {
         }
     }
 
-    private fun open() = compose.onNodeWithText("Settings entry").focus().press(Key.Enter)
+    private fun open() = text("Settings entry").focus(assertSuccess = false).press(Key.Enter)
 
-    private fun option(index: Int) = compose.onNode(hasText("Option $index") and isSelectable())
-
-    private fun SemanticsNodeInteraction.focus(assertSuccess: Boolean = false) =
-        if (assertSuccess)
-            performSemanticsAction(SemanticsActions.RequestFocus) { assertTrue(it()) }
-        else performSemanticsAction(SemanticsActions.RequestFocus)
-
-    private fun SemanticsNodeInteraction.press(key: Key) {
-        performKeyInput { pressKey(key) }
-    }
+    private fun option(index: Int) = node(hasText("Option $index") and isSelectable())
 
     private fun readNoticePair() =
         PaneReadNotice(1, ConnectorsR.string.connector_refresh_failed) to
             PaneReadNotice(2, UiR.string.connector_accounts_failed)
 
-    private fun textOf(id: Int) = compose.onNodeWithText(compose.activity.getString(id))
+    private fun textOf(id: Int) = text(compose.activity.getString(id))
 
     private fun showModelSaveFeedback(
         dismiss: () -> Unit = {},
@@ -881,21 +836,19 @@ class SettingsChoiceListTest {
         val selected = mutableStateOf<String?>(null)
         val snackbar = SnackbarHostState()
         val failure = compose.activity.getString(R.string.chat_model_save_failed)
-        compose.setContent {
-            OkouTheme {
-                ModelPickerSheet(
-                    title = "Model",
-                    choices = listOf(choice),
-                    selectedId = selected.value,
-                    effort = null,
-                    fast = false,
-                    select = { selected.value = it },
-                    selectEffort = {},
-                    selectFast = {},
-                    dismiss = dismiss,
-                    snackbar = snackbar,
-                )
-            }
+        compose.setOkouContent {
+            ModelPickerSheet(
+                title = "Model",
+                choices = listOf(choice),
+                selectedId = selected.value,
+                effort = null,
+                fast = false,
+                select = { selected.value = it },
+                selectEffort = {},
+                selectFast = {},
+                dismiss = dismiss,
+                snackbar = snackbar,
+            )
         }
         body(choice.label) { clearSelection ->
             compose.runOnIdle {

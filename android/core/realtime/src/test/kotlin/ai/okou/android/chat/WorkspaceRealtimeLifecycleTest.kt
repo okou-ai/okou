@@ -21,18 +21,32 @@ class WorkspaceRealtimeLifecycleTest {
     @get:Rule val compose = createComposeRule()
 
     @Test
-    fun reportsStartedStateTransitionsAndClearsOnDispose() {
+    fun reportsStartedStateTransitionsAndHandlesStartedOrStoppedDispose() {
         val lifecycle = TestLifecycleOwner(Lifecycle.State.CREATED)
+        val stoppedLifecycle = TestLifecycleOwner(Lifecycle.State.CREATED)
         val events = mutableListOf<Boolean>()
+        val stoppedEvents = mutableListOf<Boolean>()
         var mounted by mutableStateOf(true)
+        var stoppedMounted by mutableStateOf(true)
         val controller = RealtimeForegroundController { events += it }
+        val stoppedController = RealtimeForegroundController { stoppedEvents += it }
 
         compose.setContent {
             CompositionLocalProvider(LocalLifecycleOwner provides lifecycle) {
                 if (mounted) WorkspaceRealtimeLifecycle(controller)
             }
+            CompositionLocalProvider(LocalLifecycleOwner provides stoppedLifecycle) {
+                if (stoppedMounted) WorkspaceRealtimeLifecycle(stoppedController)
+            }
         }
-        compose.runOnIdle { assertEquals(listOf(false), events) }
+        compose.runOnIdle {
+            assertEquals(listOf(false), events)
+            assertEquals(listOf(false), stoppedEvents)
+        }
+
+        // Disposing while stopped must not emit a duplicate background signal.
+        compose.runOnIdle { stoppedMounted = false }
+        compose.runOnIdle { assertEquals(listOf(false), stoppedEvents) }
 
         compose.runOnIdle { lifecycle.currentState = Lifecycle.State.STARTED }
         compose.runOnIdle { assertEquals(listOf(false, true), events) }
@@ -55,24 +69,6 @@ class WorkspaceRealtimeLifecycleTest {
         compose.runOnIdle { lifecycle.currentState = Lifecycle.State.CREATED }
         compose.runOnIdle { lifecycle.currentState = Lifecycle.State.STARTED }
         compose.runOnIdle { assertEquals(listOf(false, true, false, true, false), events) }
-    }
-
-    @Test
-    fun disposingWhileStoppedDoesNotEmitDuplicateBackgroundSignal() {
-        val lifecycle = TestLifecycleOwner(Lifecycle.State.CREATED)
-        val events = mutableListOf<Boolean>()
-        var mounted by mutableStateOf(true)
-        val controller = RealtimeForegroundController { events += it }
-
-        compose.setContent {
-            CompositionLocalProvider(LocalLifecycleOwner provides lifecycle) {
-                if (mounted) WorkspaceRealtimeLifecycle(controller)
-            }
-        }
-        compose.runOnIdle { assertEquals(listOf(false), events) }
-
-        compose.runOnIdle { mounted = false }
-        compose.runOnIdle { assertEquals(listOf(false), events) }
     }
 
     @Test

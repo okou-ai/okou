@@ -47,6 +47,8 @@ const storedSubscriptionUsageCacheSchema = object({
     .optional(),
   subscriptionResetCredits: number().int().nonnegative().nullable().optional(),
   subscriptionResetCreditsNextExpiresAt: string().nullable().optional(),
+  resetCreditExpiryTrustedUntilMs: number().optional(),
+  resetCreditExpiryRetryAfterMs: number().optional(),
 });
 
 function hasPercentage(
@@ -417,6 +419,28 @@ function codexResetCreditExpiry(
     : null;
 }
 
+/**
+ * Trust covers only the exact expiry it was granted for, so a zero credit count
+ * or a later replacement ends it. The provider deadline outlives both.
+ */
+function resetCreditExpiryDeadlines(
+  observed: ModelProviderSubscriptionUsageCache,
+  prior: StoredSnapshot,
+  storedExpiry: string | null,
+) {
+  const source =
+    observed.resetCreditExpiryTrustedUntilMs === undefined ? prior : observed;
+  return {
+    resetCreditExpiryTrustedUntilMs:
+      (source?.subscriptionResetCreditsNextExpiresAt ?? null) === storedExpiry
+        ? source?.resetCreditExpiryTrustedUntilMs
+        : undefined,
+    resetCreditExpiryRetryAfterMs:
+      observed.resetCreditExpiryRetryAfterMs ??
+      prior?.resetCreditExpiryRetryAfterMs,
+  };
+}
+
 function preservedCodexCredits(
   prior: StoredSnapshot,
   observedExpiry: string | null | undefined,
@@ -528,6 +552,12 @@ function measuredQuotaUpdate(ctx: CacheUpdateContext) {
     resetFromWindows(account, fiveHour, weekly, nowMs) ??
     accountResetFields(account, nowMs);
   const resetCredits = observed.snapshot.subscriptionResetCredits ?? null;
+  const resetCreditsNextExpiresAt = codexResetCreditExpiry(
+    resetCredits,
+    observed.snapshot.subscriptionResetCreditsNextExpiresAt,
+    prior?.subscriptionResetCreditsNextExpiresAt,
+    nowMs,
+  );
   const antigravityMetadataObservedAtMs =
     account.type === "antigravity"
       ? planType !== undefined
@@ -552,11 +582,11 @@ function measuredQuotaUpdate(ctx: CacheUpdateContext) {
       observed.snapshot.subscriptionCredits,
     ),
     subscriptionResetCredits: resetCredits,
-    subscriptionResetCreditsNextExpiresAt: codexResetCreditExpiry(
-      resetCredits,
-      observed.snapshot.subscriptionResetCreditsNextExpiresAt,
-      prior?.subscriptionResetCreditsNextExpiresAt,
-      nowMs,
+    subscriptionResetCreditsNextExpiresAt: resetCreditsNextExpiresAt,
+    ...resetCreditExpiryDeadlines(
+      observed.snapshot,
+      prior,
+      resetCreditsNextExpiresAt,
     ),
     lastAttemptId: ctx.readId,
   };
@@ -582,11 +612,17 @@ function metadataOnlyUpdate(ctx: CacheUpdateContext) {
   const reset =
     observedReset ??
     (observed.usage ? accountResetFields(account, nowMs) : undefined);
+  const credits = metadataOnlyCredits(ctx);
   const subscriptionUsageCache: ModelProviderSubscriptionUsageCache = {
     ...prior,
     ...identityFields(observed.snapshot, prior, planType),
     ...reset,
-    ...metadataOnlyCredits(ctx),
+    ...credits,
+    ...resetCreditExpiryDeadlines(
+      observed.snapshot,
+      prior,
+      credits.subscriptionResetCreditsNextExpiresAt,
+    ),
     ...ctx.backoff,
     lastAttemptId: ctx.readId,
   };

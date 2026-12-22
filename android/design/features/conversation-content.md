@@ -1,7 +1,7 @@
 # Conversation content
 
 This chapter specifies rich content rendering shared across conversation
-replies, [Markdown document previews](artifacts-and-viewers.md#markdown-documents),
+replies, [Markdown document previews](document-viewers.md#markdown-documents),
 and (where noted) [Personal Instructions](settings.md#personal-instructions).
 
 ## Markdown formatting
@@ -90,7 +90,7 @@ Personal Instructions, and workflow editors.
   ([color exceptions](../shared/foundations.md#color-exceptions)) over video
   posters (or a playable fallback tile with `videocam` / `Play` when no poster
   exists). Tapping opens the
-  [video viewer](artifacts-and-viewers.md#video-and-audio-playback) and starts
+  [video viewer](media-viewers.md#video-and-audio-playback) and starts
   playback immediately for that opened video.
 - **States:**
 

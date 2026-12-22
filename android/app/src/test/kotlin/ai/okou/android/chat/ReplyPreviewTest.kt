@@ -1,12 +1,17 @@
 package ai.okou.android.chat
 
 import ai.okou.android.ChatListApiFixture
+import ai.okou.android.ComposeRuleFixture
 import ai.okou.android.OkouTheme
 import ai.okou.android.R
 import ai.okou.android.TestOkouApplication
 import ai.okou.android.artifacts.ArtifactPreviewVisit
 import ai.okou.android.artifacts.ArtifactProblem
 import ai.okou.android.artifacts.InlineArtifactImages
+import ai.okou.android.tag
+import ai.okou.android.text
+import ai.okou.android.waitExists
+import ai.okou.android.waitIdle
 import ai.okou.android.withKeyboardInput
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.CompositionLocalProvider
@@ -23,8 +28,6 @@ import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
-import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performFirstLinkClick
 import java.util.Locale
@@ -40,8 +43,8 @@ import org.robolectric.annotation.GraphicsMode
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], application = TestOkouApplication::class, qualifiers = "en-rUS-w412dp-h1000dp")
-internal class ReplyPreviewTest {
-    @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
+internal class ReplyPreviewTest : ComposeRuleFixture {
+    @get:Rule override val compose = createAndroidComposeRule<ComponentActivity>()
 
     private var opened: Pair<ArtifactPreviewVisit, String>? = null
     private var replies by mutableStateOf(emptyList<HistoryMessage>())
@@ -67,21 +70,20 @@ internal class ReplyPreviewTest {
             """
                 .trimIndent()
         val expected = clips + chart + archive
-        ChatListApiFixture().use { api ->
-            showReply(api, earlier, latest)
-            compose.onNodeWithText("Frames").performClick()
+        withReply(earlier, latest) {
+            text("Frames").performClick()
             val (images, imageKey) = awaitVisit(expected, 6)
             assertTrue(images.entries.take(6).all { it.isVideo })
             assertTrue(images.entries[6].isImage)
             assertEquals("latest", imageFocusReply(imageKey))
 
-            compose.onNodeWithText("F").performFirstLinkClick()
+            text("F").performFirstLinkClick()
             val (table, linkKey) = awaitVisit(expected, 5)
             assertEquals("F", table.entries[5].description)
             assertFalse(table.consumeInitialAutoPlay(5))
             assertTrue(linkKey.startsWith("link/latest/"))
 
-            compose.onNodeWithText("Fast").performClick()
+            text("Fast").performClick()
             val (footer, footerKey) = awaitVisit(expected, 5)
             assertEquals("Fast", footer.entries[5].description)
             assertEquals("earlier", artifactCardFocusTurn(footerKey))
@@ -101,17 +103,16 @@ internal class ReplyPreviewTest {
             At <time datetime="2026-02-02T18:30:00Z">start</time> [Frames]($chart) [Clip]($clip) [Again]($clip)
             """
                 .trimIndent()
-        ChatListApiFixture().use { api ->
-            showReply(api, "Checking playback", latest)
-            compose.onNodeWithText("Info · Replay").performFirstLinkClick { it.start > 0 }
+        withReply("Checking playback", latest) {
+            text("Info · Replay").performFirstLinkClick { it.start > 0 }
             val (replay, replayKey) = awaitVisit(listOf(clip, chart), 0)
             assertEquals("Replay", replay.entries.first().description)
-            compose.onNodeWithText("Original clip").performFirstLinkClick()
+            text("Original clip").performFirstLinkClick()
             val (original, originalKey) = awaitVisit(listOf(clip, chart), 0)
             assertEquals("Original clip", original.entries.first().description)
             assertTrue(originalKey != replayKey)
 
-            compose.onNodeWithText("Again", substring = true).performFirstLinkClick()
+            text("Again", substring = true).performFirstLinkClick()
             val (afterCard, _) = awaitVisit(listOf(clip, chart), 0)
             assertEquals("Again", afterCard.entries.first().description)
         }
@@ -123,13 +124,12 @@ internal class ReplyPreviewTest {
         val footer = "/artifacts/detail0001.pdf"
         val chart = "/artifacts/frames0001.png"
         val earlier = "| Result |\n| --- |\n| [Clip]($earlierClip) |\n\n[Details]($footer)"
-        ChatListApiFixture().use { api ->
-            showReply(api, earlier, "[Frames]($chart)")
-            compose.onNodeWithText("Details").performClick()
+        withReply(earlier, "[Frames]($chart)") {
+            text("Details").performClick()
             awaitVisit(listOf(chart, footer), 1)
 
-            compose.onNodeWithTag("conversation_reply_summary").performClick()
-            compose.onNodeWithText("Clip").performFirstLinkClick()
+            tag("conversation_reply_summary").performClick()
+            text("Clip").performFirstLinkClick()
             awaitVisit(listOf(earlierClip, footer), 0)
         }
     }
@@ -139,26 +139,18 @@ internal class ReplyPreviewTest {
     fun returningAfterANewReplyFocusesTheSameLinkWhenTextAroundACardRejoins() {
         val clip = "/artifacts/recording1.mp4"
         compose.withKeyboardInput(recreate = true) {
-            ChatListApiFixture().use { api ->
-                showReply(
-                    api,
-                    "Preparing",
-                    "[Info](https://example.org) [Clip]($clip) [Replay]($clip)",
-                )
-                compose.onNodeWithText("Replay", substring = true).performFirstLinkClick()
+            withReply(
+                "Preparing",
+                "[Info](https://example.org) [Clip]($clip) [Replay]($clip)",
+            ) {
+                text("Replay", substring = true).performFirstLinkClick()
                 val (visit, key) = awaitVisit(listOf(clip), 0)
                 assertEquals("Replay", visit.entries.single().description)
                 compose.runOnIdle {
                     replies += reply("final", "Ready")
                     linkRestoreKey = key.removePrefix("link/")
                 }
-                val links =
-                    SemanticsMatcher.keyIsDefined(SemanticsProperties.LinkTestMarker) and
-                        hasAnyAncestor(hasText("Info Clip Replay"))
-                compose
-                    .onAllNodes(links, useUnmergedTree = true)[1]
-                    .assertIsDisplayed()
-                    .assertIsFocused()
+                assertRestoredLinkFocused(hasText("Info Clip Replay"), index = 1)
             }
         }
     }
@@ -167,17 +159,16 @@ internal class ReplyPreviewTest {
     fun newReplyRefocusesMovedCardWithoutExpandingEarlierMessages() = compose.withKeyboardInput {
         val clip = "/artifacts/recording1.mp4"
         val chart = "/artifacts/frames0001.png"
-        ChatListApiFixture().use { api ->
-            showReply(api, "Preparing", "[Frames]($chart) [Clip]($clip)")
-            compose.onNodeWithText("Clip").performClick()
+        withReply("Preparing", "[Frames]($chart) [Clip]($clip)") {
+            text("Clip").performClick()
             val (_, key) = awaitVisit(listOf(chart, clip), 1)
             compose.runOnIdle {
                 replies += reply("final", "Ready")
                 restoreKey = key
             }
-            compose.onNodeWithText("Ready").assertExists()
-            compose.onNodeWithText("Clip").assertIsFocused()
-            compose.onNodeWithTag("message_latest").assertDoesNotExist()
+            text("Ready").assertExists()
+            text("Clip").assertIsFocused()
+            tag("message_latest").assertDoesNotExist()
         }
     }
 
@@ -185,18 +176,17 @@ internal class ReplyPreviewTest {
     fun movedCardUsesTheArtifactEvenIfTheFooterKeptAnEarlierLink() = compose.withKeyboardInput {
         val clip = "/artifacts/recording1.mp4"
         val excerpt = "$clip#t=30"
-        ChatListApiFixture().use { api ->
-            showReply(api, "[Full recording]($clip)", "[Excerpt]($excerpt)")
-            compose.onNodeWithText("Excerpt").performClick()
+        withReply("[Full recording]($clip)", "[Excerpt]($excerpt)") {
+            text("Excerpt").performClick()
             val (_, key) = awaitVisit(listOf(excerpt), 0)
 
             compose.runOnIdle {
                 replies += reply("final", "Ready")
                 restoreKey = key
             }
-            compose.onNodeWithText("Full recording").assertIsFocused()
-            compose.onNodeWithTag("message_latest").assertDoesNotExist()
-            compose.onNodeWithText("Full recording").performClick()
+            text("Full recording").assertIsFocused()
+            tag("message_latest").assertDoesNotExist()
+            text("Full recording").performClick()
             awaitVisit(listOf(clip), 0)
         }
     }
@@ -205,24 +195,23 @@ internal class ReplyPreviewTest {
     fun siblingCardsWithTheSameStringHashReturnToTheirOwnControl() = compose.withKeyboardInput {
         val first = "/artifacts/recordinan.mp4"
         val second = "/artifacts/recordinc0.mp4"
-        ChatListApiFixture().use { api ->
-            showReply(api, "Preparing", "[First]($first) [Second]($second)")
+        withReply("Preparing", "[First]($first) [Second]($second)") {
             val clips = listOf(first, second)
-            compose.onNodeWithText("First").performClick()
+            text("First").performClick()
             val (_, firstKey) = awaitVisit(clips, 0)
-            compose.onNodeWithText("Second").performClick()
+            text("Second").performClick()
             val (_, secondKey) = awaitVisit(clips, 1)
 
             assertTrue(firstKey != secondKey)
             compose.runOnIdle { restoreKey = firstKey }
-            compose.onNodeWithText("First").assertIsFocused()
+            text("First").assertIsFocused()
             compose.runOnIdle { restoreKey = secondKey }
-            compose.onNodeWithText("Second").assertIsFocused()
+            text("Second").assertIsFocused()
         }
     }
 
     private fun tapClipAndAppend(next: HistoryMessage) {
-        val card = compose.onNodeWithText("Clip").fetchSemanticsNode()
+        val card = text("Clip").fetchSemanticsNode()
         val tap = checkNotNull(card.config[SemanticsActions.OnClick].action)
         compose.runOnIdle {
             assertTrue(tap())
@@ -235,14 +224,13 @@ internal class ReplyPreviewTest {
         val chart = "/artifacts/frames0001.png"
         val clip = "/artifacts/recording1.mp4"
         val archive = "/artifacts/bundle0001.zip"
-        ChatListApiFixture().use { api ->
-            showReply(api, "Preparing", "[Frames]($chart) [Clip]($clip)")
+        withReply("Preparing", "[Frames]($chart) [Clip]($clip)") {
             tapClipAndAppend(reply("final", "[Download]($archive)"))
             val (_, key) = awaitVisit(listOf(chart, clip), 1)
             assertEquals("latest", imageFocusReply(key))
 
-            compose.onNodeWithText("Download").assertIsDisplayed()
-            compose.onNodeWithText("Clip").performClick()
+            text("Download").assertIsDisplayed()
+            text("Clip").performClick()
             awaitVisit(listOf(archive, chart, clip), 2)
         }
     }
@@ -252,15 +240,14 @@ internal class ReplyPreviewTest {
         val chart = "/artifacts/frames0001.png"
         val clip = "/artifacts/recording1.mp4"
         val saved = recapHistory(recapEvent(3, run = "run")).messages.single()
-        ChatListApiFixture().use { api ->
-            showReply(api, "Preparing", "[Frames]($chart) [Clip]($clip)")
+        withReply("Preparing", "[Frames]($chart) [Clip]($clip)") {
             tapClipAndAppend(saved)
-            compose.onNodeWithText("Morning digest").assertIsDisplayed()
+            text("Morning digest").assertIsDisplayed()
             val (_, bodyKey) = awaitVisit(listOf(chart, clip), 1)
             assertEquals("latest", imageFocusReply(bodyKey))
 
             tapClipAndAppend(reply("final", "Saved"))
-            compose.onNodeWithText("Saved").assertIsDisplayed()
+            text("Saved").assertIsDisplayed()
             val (_, footerKey) = awaitVisit(listOf(chart, clip), 1)
             assertEquals("earlier", artifactCardFocusTurn(footerKey))
         }
@@ -270,13 +257,11 @@ internal class ReplyPreviewTest {
     fun escapedDestinationsKeepDistinctLinkLabelsAcrossCards() {
         val clip = "&#47;artifacts/recording1.mp4"
         val chart = "&#47;artifacts/frames0001.png"
-        ChatListApiFixture().use { api ->
-            showReply(
-                api,
-                "Preparing",
-                "[Clip]($clip) [Replay]($clip) [Frames]($chart) [Again]($clip)",
-            )
-            compose.onNodeWithText("Again", substring = true).performFirstLinkClick()
+        withReply(
+            "Preparing",
+            "[Clip]($clip) [Replay]($clip) [Frames]($chart) [Again]($clip)",
+        ) {
+            text("Again", substring = true).performFirstLinkClick()
             val (visit, _) =
                 awaitVisit(listOf("/artifacts/recording1.mp4", "/artifacts/frames0001.png"), 0)
             assertEquals("Again", visit.entries.first().description)
@@ -288,9 +273,8 @@ internal class ReplyPreviewTest {
         val clip = "/artifacts/recording1.mp4"
         val chart = "/artifacts/frames0001.png"
         val row = "| [Clip]($clip) |"
-        ChatListApiFixture().use { api ->
-            showReply(api, "Preparing", row, streaming = true)
-            val card = compose.onNodeWithText("Clip").fetchSemanticsNode()
+        withReply("Preparing", row, streaming = true) {
+            val card = text("Clip").fetchSemanticsNode()
             val tap = checkNotNull(card.config[SemanticsActions.OnClick].action)
             // The next chunk and the tap arrive before the next composition.
             compose.runOnIdle {
@@ -299,8 +283,8 @@ internal class ReplyPreviewTest {
                 assertTrue(tap())
             }
             awaitVisit(listOf(clip), 0)
-            compose.waitUntilExactlyOneExists(hasText("Frames"), 5_000)
-            compose.onNodeWithText("Clip").performFirstLinkClick()
+            waitExists(hasText("Frames"), 5_000)
+            text("Clip").performFirstLinkClick()
             awaitVisit(listOf(clip, chart), 0)
         }
     }
@@ -312,32 +296,47 @@ internal class ReplyPreviewTest {
         val other = "/artifacts/clip000002.mp4"
         val time = """<time datetime="2026-02-02T18:30:00Z">start</time>"""
         compose.withKeyboardInput(recreate = true) {
-            ChatListApiFixture().use { api ->
-                showReply(api, "Preparing", "| Clips |\n| --- |\n| $time [A]($clip) [B]($other) |")
-                compose.onNodeWithText("6:30 PM A B").performFirstLinkClick()
+            withReply("Preparing", "| Clips |\n| --- |\n| $time [A]($clip) [B]($other) |") {
+                text("6:30 PM A B").performFirstLinkClick()
                 val (_, key) = awaitVisit(listOf(clip, other), 0)
                 compose.runOnIdle { clock = clock.copy(pattern = "HH:mm") }
                 // B now occupies A's old position in the displayed text.
                 val cell = hasText("18:30 A B")
-                compose.waitUntilExactlyOneExists(cell, 5_000)
+                waitExists(cell, 5_000)
                 compose.runOnIdle { linkRestoreKey = key.removePrefix("link/") }
-                val links =
-                    SemanticsMatcher.keyIsDefined(SemanticsProperties.LinkTestMarker) and
-                        hasAnyAncestor(cell)
-                compose
-                    .onAllNodes(links, useUnmergedTree = true)[0]
-                    .assertIsDisplayed()
-                    .assertIsFocused()
+                assertRestoredLinkFocused(cell, index = 0)
             }
         }
     }
 
-    private fun reply(id: String, text: String) =
+    private fun withReply(
+        earlier: String,
+        latest: String,
+        streaming: Boolean = false,
+        block: () -> Unit,
+    ) {
+        ChatListApiFixture().use { api ->
+            showReply(api, earlier, latest, streaming = streaming)
+            block()
+        }
+    }
+
+    private fun assertRestoredLinkFocused(ancestor: SemanticsMatcher, index: Int) {
+        val links =
+            SemanticsMatcher.keyIsDefined(SemanticsProperties.LinkTestMarker) and
+                hasAnyAncestor(ancestor)
+        compose
+            .onAllNodes(links, useUnmergedTree = true)[index]
+            .assertIsDisplayed()
+            .assertIsFocused()
+    }
+
+    private fun reply(id: String, body: String) =
         HistoryMessage(
             id,
             "run",
             HistoryRole.Assistant,
-            listOf(HistoryBlock(HistoryBlockKind.Text, text)),
+            listOf(HistoryBlock(HistoryBlockKind.Text, body)),
         )
 
     private fun showReply(
@@ -382,7 +381,7 @@ internal class ReplyPreviewTest {
         sources: List<String>,
         selected: Int,
     ): Pair<ArtifactPreviewVisit, String> {
-        compose.waitUntil(5_000) { compose.runOnIdle { opened != null } }
+        waitIdle(5_000) { opened != null }
         val result = compose.runOnIdle { checkNotNull(opened).also { opened = null } }
         val visit = result.first
         assertEquals(sources, visit.entries.map { it.source })

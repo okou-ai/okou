@@ -2,7 +2,7 @@ import { browserUserActionRequests } from "@okouai/db/schema/browser-user-action
 import { command } from "ccstate";
 import { and, eq, or, sql } from "drizzle-orm";
 import { db$ } from "../external/db";
-import { publishBrowserUserActionChangedSafely } from "../external/realtime";
+import { publishBrowserUserActionChangedSafely$ } from "../external/realtime";
 
 /**
  * A Browser user-action reports its callback as delivered once the callback
@@ -10,7 +10,7 @@ import { publishBrowserUserActionChangedSafely } from "../external/realtime";
  */
 export const notifyBrowserUserActionCallback$ = command(
   async (
-    { get },
+    { get, set },
     args: {
       readonly userId: string;
       readonly threadId: string;
@@ -40,7 +40,8 @@ export const notifyBrowserUserActionCallback$ = command(
       .limit(1);
     signal.throwIfAborted();
     if (callback) {
-      await publishBrowserUserActionChangedSafely(
+      await set(
+        publishBrowserUserActionChangedSafely$,
         { userId: args.userId, orgId: callback.orgId },
         args.threadId,
       );

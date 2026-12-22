@@ -32,7 +32,10 @@ describe("GitHub OAuth", () => {
       http.post(TOKEN_URL, () => {
         return HttpResponse.json(TOKEN);
       }),
-      http.get(PROFILE_URL, () => {
+      http.get(PROFILE_URL, ({ request }) => {
+        if (request.headers.get("user-agent") !== "Okou") {
+          return new HttpResponse(null, { status: 403 });
+        }
         return HttpResponse.json({
           id: 123,
           login: "octocat",

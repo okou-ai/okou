@@ -8,7 +8,7 @@ import {
 import { organizationAuthContext$ } from "../auth/auth-context";
 import { authRoute } from "../auth/auth-route";
 import { bodyResultOf, pathParamsOf } from "../context/request";
-import { publishMemberSignal } from "../external/realtime";
+import { publishMemberSignal$ } from "../external/realtime";
 import { syncArtifactToGoogleDrive$ } from "../services/google-drive-artifact-sync.service";
 import type { RouteEntry } from "../route-entry";
 
@@ -34,7 +34,7 @@ const uploadFromChatInner$ = command(
       signal,
     );
     if (result.status === 200) {
-      await publishMemberSignal(auth, artifactChangedTopic, {
+      await set(publishMemberSignal$, auth, artifactChangedTopic, {
         artifactId,
       } satisfies ArtifactChangedPayload);
     }

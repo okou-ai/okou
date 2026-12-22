@@ -154,13 +154,7 @@ export function createContentBundleUrlSigner(config: BundleSigningConfig) {
     return undefined;
   }
 
-  let current:
-    { readonly at: number; readonly sign: (key: string) => string } | undefined;
   return (keys: readonly string[], signingDate: Date) => {
-    const at = signingDate.getTime();
-    if (current?.at !== at) {
-      current = { at, sign: compileSigner(config, address, signingDate) };
-    }
-    return keys.map(current.sign);
+    return keys.map(compileSigner(config, address, signingDate));
   };
 }

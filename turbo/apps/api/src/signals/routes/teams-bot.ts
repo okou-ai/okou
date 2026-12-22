@@ -296,14 +296,11 @@ const handleTeamsBot$ = command(async ({ get, set }, signal: AbortSignal) => {
     );
   }
 
-  const auth = await verifyTeamsBotAuthorization(
-    {
-      authorization: get(authorization$),
-      serviceUrl,
-      channelId: readTeamsActivityChannelId(body),
-    },
-    signal,
-  );
+  const auth = await verifyTeamsBotAuthorization({
+    authorization: get(authorization$),
+    serviceUrl,
+    channelId: readTeamsActivityChannelId(body),
+  });
   signal.throwIfAborted();
 
   if (!auth.ok) {

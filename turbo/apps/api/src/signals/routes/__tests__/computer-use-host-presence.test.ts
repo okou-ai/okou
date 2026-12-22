@@ -303,6 +303,8 @@ test("computer-use-host-presence-006 removes a revoked host session despite reta
 test("computer-use-host-presence-002 issues current-generation realtime capabilities and rejects a replaced connection", async () => {
   const host = await presentAdminHost();
   const requested = issueAblyTokenRequests();
+  const issuedAt = now();
+  mockNow(issuedAt);
 
   const token = await accept(
     deviceHost().realtimeToken(hostRequest(host)),
@@ -318,6 +320,7 @@ test("computer-use-host-presence-002 issues current-generation realtime capabili
     capability: {
       [hostChannel]: ["subscribe", "presence"],
     },
+    timestamp: issuedAt,
     ttl: 60 * 60 * 1000,
     clientId: host.actor.userId,
   });

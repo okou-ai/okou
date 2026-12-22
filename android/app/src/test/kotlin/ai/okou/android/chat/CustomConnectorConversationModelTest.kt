@@ -512,17 +512,7 @@ class CustomConnectorConversationModelTest {
     @Test
     fun externalInvalidationsRefreshCustomCardsAndHistoryReceiptSettlesWithoutResending() {
         val changes = MutableSharedFlow<ChatChanges>(extraBufferCapacity = 4)
-        val chat =
-            ConfirmedChat(
-                threadId,
-                title = "Custom connector chat",
-                sortAt = CHAT_DATE,
-                createdAt = CHAT_DATE,
-                updatedAt = CHAT_DATE,
-                pinnedAt = null,
-                archived = false,
-                renamedAt = null,
-            )
+        val chat = testConfirmedChat(threadId, title = "Custom connector chat")
         val history = MutableStateFlow(ConversationUiState(thread = chat))
         runCustomTest(
             CustomConnectorTestApi(),
@@ -549,28 +539,11 @@ class CustomConnectorConversationModelTest {
                 ChatChanges(connectorAccountAccess = true),
             )
 
-            val revokeEvent =
-                HistoryEvent.decode(
-                    historyEventWire(
-                        seq = 2,
-                        thread = threadId,
-                        type = "control.revoke",
-                        run = null,
-                        payload = "null",
-                        revoke = id,
-                    ),
-                )
             history.value =
                 ConversationUiState(
                     thread = chat,
                     transcript =
-                        projectHistory(
-                            HistoryCheckpoint(
-                                threadId,
-                                listOf(revokeEvent),
-                                HistoryCursor(revokeEvent.id, revokeEvent.seqId),
-                            ),
-                        ),
+                        projectEvents(revokedInputHistoryEvent(id, threadId), threadId = threadId),
                 )
             model.observeEntry(id).first { it?.followup == FollowupState.Revoked }
         }

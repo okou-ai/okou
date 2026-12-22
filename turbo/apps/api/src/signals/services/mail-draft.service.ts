@@ -84,7 +84,7 @@ import {
 import { logger } from "../../lib/log";
 import { nowDate } from "../../lib/time";
 import { writeDb$, type Db } from "../external/db";
-import { publishMailDraftChangedSafely } from "../external/realtime";
+import { publishMailDraftChangedSafely$ } from "../external/realtime";
 import { safeSync, settle, settleIncludingAbort } from "../utils";
 import {
   chatConnectorExecutionFromRows,
@@ -3367,7 +3367,8 @@ const markDeletedAndPublish$ = command(
   ): Promise<MailDraft> => {
     const deleted = await set(markDeleted$, { row: args.row }, signal);
     signal.throwIfAborted();
-    await publishMailDraftChangedSafely(
+    await set(
+      publishMailDraftChangedSafely$,
       { orgId: args.orgId, userId: args.userId },
       args.row.id,
     );
@@ -3412,7 +3413,8 @@ const markGmailSent$ = command(
       })
       .where(eq(mailDrafts.id, args.row.id));
     signal.throwIfAborted();
-    await publishMailDraftChangedSafely(
+    await set(
+      publishMailDraftChangedSafely$,
       { orgId: args.orgId, userId: args.userId },
       args.row.id,
     );
@@ -3499,7 +3501,8 @@ export const reviewGmailDraft$ = command(
     if (result.kind !== "trashed") {
       return result;
     }
-    await publishMailDraftChangedSafely(
+    await set(
+      publishMailDraftChangedSafely$,
       { orgId: args.orgId, userId: args.userId },
       row.id,
     );
@@ -3630,7 +3633,8 @@ export const sendMailDraft$ = command(
       );
       signal.throwIfAborted();
       if (outlookResult.kind === "ok") {
-        await publishMailDraftChangedSafely(
+        await set(
+          publishMailDraftChangedSafely$,
           { orgId: args.orgId, userId: args.userId },
           row.id,
         );
@@ -3728,7 +3732,8 @@ const revertQueuedDraftStatus$ = command(
           eq(mailDrafts.status, "queued"),
         ),
       );
-    await publishMailDraftChangedSafely(
+    await set(
+      publishMailDraftChangedSafely$,
       { orgId: args.orgId, userId: args.userId },
       args.mailDraftId,
     );
@@ -3791,7 +3796,8 @@ const sendBatchOutlookDraft$ = command(
         message: outlookResult.message,
       };
     }
-    await publishMailDraftChangedSafely(
+    await set(
+      publishMailDraftChangedSafely$,
       { orgId: args.orgId, userId: args.userId },
       args.row.id,
     );
@@ -3983,7 +3989,8 @@ const enqueueGmailDrafts$ = command(
     );
     for (const candidate of args.candidates) {
       if (queuedSet.has(candidate.id.toLowerCase())) {
-        await publishMailDraftChangedSafely(
+        await set(
+          publishMailDraftChangedSafely$,
           { orgId: args.orgId, userId: args.userId },
           candidate.id,
         );
@@ -4887,7 +4894,8 @@ const checkMailDraftBounces$ = command(
       },
       signal,
     );
-    await publishMailDraftChangedSafely(
+    await set(
+      publishMailDraftChangedSafely$,
       { orgId: item.orgId, userId: item.userId },
       row.id,
     );
