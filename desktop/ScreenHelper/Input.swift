@@ -8,34 +8,47 @@ final class Input {
   private let bounds: CGRect
   private let width: Int
   private let height: Int
+  private let doubleClickInterval: TimeInterval
+  private let deliver: (CGEvent) -> Void
+  private var firstPress: TimeInterval?
+  private var clickCount: Int64 = 1
   private var position: CGPoint = .zero
   private var buttons = 0
   private var held: Set<Int> = []
   private let source = CGEventSource(stateID: .privateState)
 
-  init(bounds: CGRect, width: Int, height: Int) {
+  init(
+    bounds: CGRect, width: Int, height: Int, doubleClickInterval: TimeInterval,
+    deliver: @escaping (CGEvent) -> Void = { $0.post(tap: .cghidEventTap) }
+  ) {
     self.bounds = bounds
     self.width = width
     self.height = height
+    self.doubleClickInterval = doubleClickInterval
+    self.deliver = deliver
   }
 
-  func apply(_ line: String) {
+  func apply(_ line: String, at time: TimeInterval = ProcessInfo.processInfo.systemUptime) {
     lock.lock()
     defer { lock.unlock() }
     let fields = line.split(separator: " ")
     let values = fields.dropFirst().compactMap { Int($0) }
     if fields.first == "P", values.count == 3 {
-      position = point(values[1], values[2])
-      pointer(values[0])
+      let next = point(values[1], values[2])
+      if next != position || values[0] & ~1 != 0 { firstPress = nil }
+      position = next
+      pointer(values[0], at: time)
     } else if fields.first == "W", values.count == 4,
       let dx = Int16(exactly: values[2]), let dy = Int16(exactly: values[3])
     {
+      firstPress = nil
       let event = CGEvent(
         scrollWheelEvent2Source: source, units: .pixel, wheelCount: 2,
         wheel1: -Int32(dy), wheel2: -Int32(dx), wheel3: 0)
       event?.location = point(values[0], values[1])
       post(event)
     } else if fields.first == "K", values.count == 2 {
+      firstPress = nil
       key(values[1], down: values[0] == 1)
     }
   }
@@ -49,7 +62,8 @@ final class Input {
   func release() {
     lock.lock()
     defer { lock.unlock() }
-    if buttons != 0 { pointer(0) }
+    firstPress = nil
+    if buttons != 0 { pointer(0, at: ProcessInfo.processInfo.systemUptime) }
     for symbol in held { key(symbol, down: false) }
   }
 
@@ -68,11 +82,12 @@ final class Input {
   }
 
   private func post(_ event: CGEvent?) {
-    event?.flags = flags
-    event?.post(tap: .cghidEventTap)
+    guard let event else { return }
+    event.flags = flags
+    deliver(event)
   }
 
-  private func pointer(_ mask: Int) {
+  private func pointer(_ mask: Int, at time: TimeInterval) {
     let mapping: [(Int, CGMouseButton, CGEventType, CGEventType, CGEventType)] = [
       (1, .left, .leftMouseDown, .leftMouseUp, .leftMouseDragged),
       (2, .center, .otherMouseDown, .otherMouseUp, .otherMouseDragged),
@@ -84,8 +99,20 @@ final class Input {
                    mouseCursorPosition: position, mouseButton: drag?.1 ?? .left))
     }
     for (bit, button, down, up, _) in mapping where (buttons ^ mask) & bit != 0 {
-      post(CGEvent(mouseEventSource: source, mouseType: mask & bit != 0 ? down : up,
-                   mouseCursorPosition: position, mouseButton: button))
+      let pressed = mask & bit != 0
+      let event = CGEvent(mouseEventSource: source, mouseType: pressed ? down : up,
+                          mouseCursorPosition: position, mouseButton: button)
+      // The wire carries button edges. AppKit also needs the same click count
+      // on both edges of the second click to open an item or select a word.
+      if button == .left {
+        if pressed {
+          let repeated = firstPress.map { time - $0 <= doubleClickInterval } ?? false
+          clickCount = repeated ? 2 : 1
+          firstPress = repeated ? nil : time
+        }
+        event?.setIntegerValueField(.mouseEventClickState, value: clickCount)
+      }
+      post(event)
     }
     let wheel = mask & ~buttons
     if wheel & 120 != 0 {

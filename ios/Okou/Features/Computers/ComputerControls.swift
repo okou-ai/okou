@@ -2,9 +2,8 @@ import SwiftUI
 import UIKit
 
 struct ComputerTrackpad: View {
-  let input: ComputerInput
+  let viewport: ComputerViewport?
   let controlling: Bool
-  @State private var previous = CGSize.zero
 
   var body: some View {
     VStack(spacing: OkouSpace.sm) {
@@ -12,7 +11,8 @@ struct ComputerTrackpad: View {
       Text(computerText("Trackpad")).font(.okou(.subheadline))
       Text(
         controlling
-          ? computerText("Slide to move, tap to click, hold for right-click.")
+          ? computerText(
+            "Slide to move, tap to click. With two fingers, slide to scroll or tap to right-click.")
           : computerText("View only")
       )
       .font(.okou(.footnote)).multilineTextAlignment(.center)
@@ -21,27 +21,20 @@ struct ComputerTrackpad: View {
     .padding(OkouSpace.md)
     .frame(maxWidth: .infinity, maxHeight: .infinity)
     .background(OkouColor.nestedFill, in: RoundedRectangle(cornerRadius: OkouRadius.card))
-    .contentShape(Rectangle())
-    .gesture(
-      DragGesture(minimumDistance: 3)
-        .onChanged(move)
-        .onEnded(finish)
-    )
-    .onTapGesture { if controlling { input.send("click") } }
-    .onLongPressGesture { if controlling { input.send("click", "right") } }
+    .overlay {
+      if let viewport {
+        Surface(viewport: viewport).id(ObjectIdentifier(viewport))
+      }
+    }
     .accessibilityElement(children: .combine)
   }
 
-  private func move(_ value: DragGesture.Value) {
-    let translation = value.translation
-    let delta = CGSize(
-      width: translation.width - previous.width,
-      height: translation.height - previous.height)
-    previous = translation
-    input.send("move", delta: delta)
-  }
+  private struct Surface: UIViewRepresentable {
+    let viewport: ComputerViewport
 
-  private func finish(_ value: DragGesture.Value) { previous = .zero }
+    func makeUIView(context: Context) -> UIView { viewport.makeTrackpad() }
+    func updateUIView(_ uiView: UIView, context: Context) {}
+  }
 }
 
 /// Keyboard events and the accessory belong to the same focus period.

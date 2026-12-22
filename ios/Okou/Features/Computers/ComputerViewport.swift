@@ -33,6 +33,32 @@ struct DesktopGeometry {
       x: min(1, max(0, (location.x - rect.minX) / rect.width)),
       y: min(1, max(0, (location.y - rect.minY) / rect.height)))
   }
+
+  /// Keep a picture point under the fingers, even when a second pinch starts
+  /// somewhere else on an already magnified picture. Never pan past an edge.
+  func placing(_ point: CGPoint, at location: CGPoint, magnification: CGFloat) -> Self {
+    let next = min(4, max(1, scale * magnification))
+    guard next > 1, !fitted.isEmpty else {
+      return Self(fitted: fitted, scale: 1, anchor: .zero)
+    }
+    let x = (location.x - fitted.minX) / fitted.width
+    let y = (location.y - fitted.minY) / fitted.height
+    let offset = CGPoint(
+      x: min(1, max(0, (next * point.x - x) / (next - 1))),
+      y: min(1, max(0, (next * point.y - y) / (next - 1))))
+    return Self(fitted: fitted, scale: next, anchor: offset)
+  }
+}
+
+/// Send the first click immediately. UIKit already decides whether the next
+/// contact is a double tap, even when the finger lands a few points away.
+private final class DesktopTap: UITapGestureRecognizer {
+  private(set) var repeated = false
+
+  override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
+    repeated = touches.first?.tapCount == 2
+    super.touchesBegan(touches, with: event)
+  }
 }
 
 @MainActor
@@ -47,7 +73,9 @@ final class ComputerViewport: UIView {
   private var scale: CGFloat = 1
   private var anchor = CGPoint(x: 0.5, y: 0.5)
   private var dragging = false
-  private var scrolling = false
+  private weak var trackpad: UIView?
+  private weak var scrolling: UIPanGestureRecognizer?
+  private var pinchFocus: CGPoint?
 
   init(stream: ComputerStream) {
     self.stream = stream
@@ -65,18 +93,32 @@ final class ComputerViewport: UIView {
     ])
     layerForVideo.videoGravity = .resizeAspect
     layer.addSublayer(layerForVideo)
-    addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(tap)))
+    installGestures(on: self)
+    addGestureRecognizer(UIPinchGestureRecognizer(target: self, action: #selector(pinch)))
+  }
+
+  func makeTrackpad() -> UIView {
+    let pad = UIView()
+    trackpad = pad
+    installGestures(on: pad)
+    return pad
+  }
+
+  private func installGestures(on surface: UIView) {
+    surface.isMultipleTouchEnabled = true
+    surface.addGestureRecognizer(DesktopTap(target: self, action: #selector(tap)))
+    let secondary = UITapGestureRecognizer(target: self, action: #selector(tap))
+    secondary.numberOfTouchesRequired = 2
+    surface.addGestureRecognizer(secondary)
     let drag = UIPanGestureRecognizer(target: self, action: #selector(dragPointer))
     drag.maximumNumberOfTouches = 1
-    addGestureRecognizer(drag)
+    surface.addGestureRecognizer(drag)
     let hold = UILongPressGestureRecognizer(target: self, action: #selector(dragPointer))
-    hold.numberOfTouchesRequired = 1
-    addGestureRecognizer(hold)
-    addGestureRecognizer(UIPinchGestureRecognizer(target: self, action: #selector(pinch)))
+    surface.addGestureRecognizer(hold)
     let wheel = UIPanGestureRecognizer(target: self, action: #selector(scroll))
     wheel.minimumNumberOfTouches = 2
     wheel.maximumNumberOfTouches = 2
-    addGestureRecognizer(wheel)
+    surface.addGestureRecognizer(wheel)
   }
 
   required init?(coder: NSCoder) { nil }
@@ -159,17 +201,22 @@ final class ComputerViewport: UIView {
     input = nil
     dimensions = .zero
     fit()
-    for gesture in gestureRecognizers ?? [] {
-      gesture.isEnabled = false
-      gesture.isEnabled = true
-    }
     layerForVideo.sampleBufferRenderer.flush(removingDisplayedImage: true, completionHandler: nil)
   }
 
-  func fit() {
+  func cancelGestures() {
     dragging = false
-    scrolling = false
+    scrolling = nil
+    pinchFocus = nil
     input?.endDrag()
+    for gesture in (gestureRecognizers ?? []) + (trackpad?.gestureRecognizers ?? []) {
+      gesture.isEnabled = false
+      gesture.isEnabled = true
+    }
+  }
+
+  func fit() {
+    cancelGestures()
     scale = 1
     stream?.zoomed = false
     setNeedsLayout()
@@ -187,13 +234,13 @@ final class ComputerViewport: UIView {
     setNeedsLayout()
   }
 
-  func move(_ delta: CGSize) {
+  private func move(_ delta: CGPoint) {
     let rect = geometry.fitted
-    guard let input, rect.width > 0, rect.height > 0 else { return }
+    guard let input = activeInput, !rect.isEmpty else { return }
     input.move(
       to: CGPoint(
-        x: input.position.x + delta.width / rect.width,
-        y: input.position.y + delta.height / rect.height))
+        x: input.position.x + delta.x / rect.width,
+        y: input.position.y + delta.y / rect.height))
     if scale > 1 {
       anchor = input.position
       setNeedsLayout()
@@ -201,29 +248,56 @@ final class ComputerViewport: UIView {
   }
 
   @objc private func pinch(_ gesture: UIPinchGestureRecognizer) {
-    guard let point = geometry.point(gesture.location(in: self)) else { return }
-    if gesture.state == .began { anchor = point }
-    scale = min(2, max(1, scale * gesture.scale))
+    guard gesture.state == .began || gesture.state == .changed,
+      gesture.numberOfTouches == 2, stream?.acceptsInput == true
+    else {
+      pinchFocus = nil
+      return
+    }
+    let location = gesture.location(in: self)
+    if gesture.state == .began { pinchFocus = geometry.point(location) }
+    guard let pinchFocus else { return }
+    apply(geometry.placing(pinchFocus, at: location, magnification: gesture.scale))
     gesture.scale = 1
+  }
+
+  private func apply(_ next: DesktopGeometry) {
+    scale = next.scale
+    anchor = next.anchor
     stream?.zoomed = scale > 1
     setNeedsLayout()
   }
 
   private var activeInput: ComputerDesktopInput? {
-    guard let stream, stream.isActive(self), !stream.pip.starting, !stream.pip.retainsViewer,
-      let input, input.controlling
+    guard stream?.acceptsInput == true, let input, input.controlling
     else { return nil }
     return input
   }
 
   @objc private func tap(_ gesture: UITapGestureRecognizer) {
-    guard let input = activeInput, let point = geometry.point(gesture.location(in: self))
-    else { return }
-    input.move(to: point)
-    input.click(secondary: false)
+    guard let input = activeInput else { return }
+    let secondary = gesture.numberOfTouchesRequired == 2
+    if gesture.view === self {
+      guard let point = geometry.point(gesture.location(in: self)) else { return }
+      input.tap(
+        at: point, secondary: secondary, repeated: (gesture as? DesktopTap)?.repeated == true)
+    } else if gesture.view === trackpad {
+      input.click(secondary: secondary)
+    }
   }
 
   @objc private func dragPointer(_ gesture: UIGestureRecognizer) {
+    if let pad = trackpad, gesture.view === pad {
+      if let pan = gesture as? UIPanGestureRecognizer {
+        guard pan.state != .cancelled else { return }
+        move(pan.translation(in: pad))
+        pan.setTranslation(.zero, in: pad)
+      } else if gesture.state == .began {
+        activeInput?.click(secondary: true)
+      }
+      return
+    }
+    guard gesture.view === self else { return }
     let location = gesture.location(in: self)
     switch gesture.state {
     case .began:
@@ -246,16 +320,34 @@ final class ComputerViewport: UIView {
   }
 
   @objc private func scroll(_ gesture: UIPanGestureRecognizer) {
-    guard let input = activeInput else { return }
-    if gesture.state == .began {
-      scrolling = false
-      guard let point = geometry.point(gesture.location(in: self)) else { return }
-      scrolling = true
-      input.move(to: point)
+    guard gesture.state == .began || gesture.state == .changed,
+      stream?.acceptsInput == true, let input, let surface = gesture.view,
+      surface === self || surface === trackpad
+    else {
+      if gesture === scrolling { scrolling = nil }
+      return
     }
-    guard scrolling else { return }
-    let delta = gesture.translation(in: self)
-    gesture.setTranslation(.zero, in: self)
-    input.scroll(CGSize(width: -delta.x, height: -delta.y))
+    let delta = gesture.translation(in: surface)
+    if gesture.state == .began {
+      scrolling = nil
+      if surface === self {
+        let location = gesture.location(in: surface)
+        let start = CGPoint(x: location.x - delta.x, y: location.y - delta.y)
+        guard let point = geometry.point(start) else { return }
+        if input.controlling { input.move(to: point) }
+      }
+      scrolling = gesture
+    }
+    guard gesture === scrolling else { return }
+    gesture.setTranslation(.zero, in: surface)
+    if input.controlling {
+      input.scroll(CGSize(width: -delta.x, height: -delta.y))
+    } else if scale > 1 {
+      let picture = geometry
+      let center = CGPoint(x: picture.fitted.midX, y: picture.fitted.midY)
+      guard let point = picture.point(center) else { return }
+      let moved = CGPoint(x: center.x + delta.x, y: center.y + delta.y)
+      apply(picture.placing(point, at: moved, magnification: 1))
+    }
   }
 }

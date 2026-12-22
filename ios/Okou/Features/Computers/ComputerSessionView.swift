@@ -63,17 +63,24 @@ struct ComputerSessionView: View {
         screen
         if mode == .desktop && !wide && sessionState.failure == nil {
           desktopTools
-          ComputerTrackpad(input: input, controlling: sessionState.canType && stream.hasVideo)
-            .id(stream.displays?.epoch)
-            .disabled(!stream.hasVideo)
-            .frame(height: max(100, min(232, proxy.size.height * 0.28)))
-            .padding(.horizontal, OkouSpace.lg)
+          ComputerTrackpad(
+            viewport: stream.viewport, controlling: sessionState.canType && stream.hasVideo
+          )
+          .id(stream.displays?.epoch)
+          .disabled(!stream.hasVideo)
+          .frame(height: max(100, min(232, proxy.size.height * 0.28)))
+          .padding(.horizontal, OkouSpace.lg)
         }
       }
       .overlay(alignment: .topTrailing) {
         if wide {
-          HStack {
+          HStack(spacing: OkouSpace.xs) {
             displayMenu
+            if stream.hasVideo && sessionState.failure == nil {
+              icon("keyboard", computerText("Keyboard")) { keyboard.toggle() }
+                .disabled(!sessionState.canType)
+              icon(controlSymbol, controlTitle, action: toggleControl)
+            }
             pictureButton
             icon("maximize-2", computerText("Portrait")) { rotate(false) }
             icon("x", computerText("Close")) { dismiss() }
@@ -258,18 +265,20 @@ struct ComputerSessionView: View {
     .frame(maxWidth: .infinity, maxHeight: .infinity)
   }
 
+  private var controlSymbol: String { sessionState.canType ? "lock" : "monitor" }
+  private var controlTitle: String {
+    sessionState.canType ? computerText("View only") : computerText("Take control")
+  }
+
   private var desktopTools: some View {
     HStack {
       tool(zoom ? "zoom-out" : "zoom-in", zoom ? computerText("Fit") : computerText("Zoom")) {
         input.send("zoom")
       }
-      tool("terminal", computerText("Keyboard")) { keyboard.toggle() }.disabled(
+      tool("keyboard", computerText("Keyboard")) { keyboard.toggle() }.disabled(
         !sessionState.canType)
       tool("maximize-2", computerText("Landscape")) { rotate(true) }
-      tool(
-        sessionState.canType ? "lock" : "monitor",
-        sessionState.canType ? computerText("View only") : computerText("Take control"),
-        action: toggleControl)
+      tool(controlSymbol, controlTitle, action: toggleControl)
     }
     .disabled(sessionState.phase == "connecting" || !stream.hasVideo)
     .padding(.horizontal, OkouSpace.md)

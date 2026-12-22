@@ -58,6 +58,7 @@ enum OkouIconAssets {
     "image",
     "images",
     "info",
+    "keyboard",
     "languages",
     "layers",
     "layout-grid",
