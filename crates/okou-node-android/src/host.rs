@@ -29,8 +29,8 @@ use crate::transport::Result;
 const COMMAND_CAPACITY: usize = 32;
 const EVENT_CAPACITY: usize = 64;
 const KEY_REQUEST_CAPACITY: usize = 8;
-const DEFAULT_ONLINE_TIMEOUT_MS: u64 = 5_000;
-const MAX_ONLINE_TIMEOUT_MS: u64 = 30_000;
+const DEFAULT_ONLINE_TIMEOUT_MS: u64 = 0;
+const MAX_ONLINE_TIMEOUT_MS: u64 = 5_000;
 
 /// Holds an ephemeral `iroh` identity between registration proof generation and
 /// `HostHandle::start` so private key bytes never cross JNI.
@@ -395,6 +395,7 @@ async fn run_actor(
         }
     }
     clear_replies(&replies);
+    drop(cmd_rx);
     drop(event_tx);
     host.shutdown().await;
 }

@@ -55,6 +55,7 @@ class AndroidNodeHostControllerTest {
         val replies = CopyOnWriteArrayList<Triple<Long, Long, String?>>()
         val relayConfigs = CopyOnWriteArrayList<Pair<List<String>, String?>>()
         val networkWatchersClosed = AtomicInteger(0)
+        var watchNetworkChangesError: Throwable? = null
         private val hostEvents = ConcurrentHashMap<Long, Channel<EmbeddedHostEvent?>>()
         @Volatile private var currentHostHandle = 0L
         var configureRelaysReturn = false
@@ -129,8 +130,9 @@ class AndroidNodeHostControllerTest {
             replies += Triple(hostHandle, replyId, payload?.decodeToString())
         }
 
-        override fun watchNetworkChanges(hostHandle: Long): AutoCloseable = AutoCloseable {
-            networkWatchersClosed.incrementAndGet()
+        override fun watchNetworkChanges(hostHandle: Long): AutoCloseable {
+            watchNetworkChangesError?.let { throw it }
+            return AutoCloseable { networkWatchersClosed.incrementAndGet() }
         }
 
         override suspend fun close(handle: Long) {
@@ -474,6 +476,39 @@ class AndroidNodeHostControllerTest {
             assertEquals(2, engine.startedParams.size)
             controller.close()
         }
+
+        // 4. Mid-session 409 HOST_CONNECTION_INVALID on v3Access tears down without deadlocking.
+        run {
+            val api = FakeHostApi()
+            api.v3AccessHandler = { _, _ ->
+                throw ApiFailure.Http(409, "HOST_CONNECTION_INVALID", "Superseded", null)
+            }
+            val (controller, _, engine) = newController(api = api)
+            controller.start()
+            advanceUntilIdle()
+            engine.sendEvent(EmbeddedHostEvent.Access(replyId = 88L))
+            advanceUntilIdle()
+            assertEquals(AndroidNodeHostStatus.Error, controller.state.value.status)
+            assertEquals(AndroidNodeHostError.ConnectionInvalid, controller.state.value.error)
+            assertEquals(1, engine.closedHandles.size)
+            assertEquals(null, engine.replies.single().third)
+            controller.close()
+        }
+
+        // 5. Startup failure in watchNetworkChanges closes started Rust host and unregisters.
+        run {
+            val api = FakeHostApi()
+            val engine = FakeHostEngine()
+            engine.watchNetworkChangesError = SecurityException("no network callback")
+            val (controller, _, _) = newController(api = api, engine = engine)
+            controller.start()
+            advanceUntilIdle()
+            assertEquals(AndroidNodeHostStatus.Error, controller.state.value.status)
+            assertEquals(AndroidNodeHostError.Network, controller.state.value.error)
+            assertEquals(1, engine.closedHandles.size)
+            assertEquals(listOf("host-1" to 1L), api.unregisterCalls)
+            controller.close()
+        }
     }
 
     @Test
@@ -593,8 +628,16 @@ class AndroidNodeHostControllerTest {
             assertEquals("3", parsedAccess["control"]?.jsonPrimitive?.content)
             assertEquals(1, parsedAccess["members"]?.jsonArray?.size)
 
-            // Exercise CanonicalAndroidNodeHostApi against MockWebServer.
+            assertTrue(parseConfigureRelaysChanged("""{"changed":true}""".encodeToByteArray()))
+            assertFalse(parseConfigureRelaysChanged("""{"changed":false}""".encodeToByteArray()))
+            assertTrue(
+                runCatching { parseConfigureRelaysChanged("not-json".encodeToByteArray()) }
+                    .exceptionOrNull() is IOException,
+            )
+
+            // Exercise all CanonicalAndroidNodeHostApi routes against MockWebServer.
             MockWebServer().use { server ->
+                val hostId = "11111111-1111-4111-8111-111111111111"
                 server.enqueue(
                     MockResponse()
                         .setBody("""{"keys":[{"kid":"k1","publicKey":"${"B".repeat(43)}"}]}"""),
@@ -602,9 +645,30 @@ class AndroidNodeHostControllerTest {
                 server.enqueue(
                     MockResponse()
                         .setBody(
-                            """{"hostId":"11111111-1111-4111-8111-111111111111","connectionGeneration":1,"rendezvous":false,"v3Channel":"ch-1","irohRelays":["https://relay.example"],"irohRelayToken":"okr1.abc"}""",
+                            """{"hostId":"$hostId","connectionGeneration":1,"rendezvous":false,"v3Channel":"ch-1","irohRelays":["https://relay.example"],"irohRelayToken":"okr1.abc"}""",
                         ),
                 )
+                server.enqueue(
+                    MockResponse()
+                        .setBody(
+                            """{"ok":true,"hostId":"$hostId","irohRelays":["https://relay.example"],"irohRelayToken":"okr1.def"}""",
+                        ),
+                )
+                server.enqueue(
+                    MockResponse()
+                        .setBody(
+                            """{"keyName":"app.key","ttl":3600000,"timestamp":1766412345678,"capability":"{}","clientId":"$hostId","nonce":"n1","mac":"m1"}""",
+                        ),
+                )
+                server.enqueue(
+                    MockResponse()
+                        .setBody(
+                            """{"control":2,"network":1,"generation":3,"members":[{"memberId":"u1","control":1,"network":0}]}""",
+                        ),
+                )
+                server.enqueue(MockResponse().setBody("""{"ok":true,"hostId":"$hostId"}"""))
+                server.enqueue(MockResponse().setResponseCode(204))
+
                 ApiTransport(
                         origin = server.url("/"),
                         tokens = WorkspaceTokenProvider { "tok" },
@@ -613,6 +677,13 @@ class AndroidNodeHostControllerTest {
                     )
                     .use { transport ->
                         val api = CanonicalAndroidNodeHostApi(transport)
+                        val transportReg =
+                            AndroidHostTransportRegistration(
+                                endpointId = "c".repeat(64),
+                                endpointProof = "proof",
+                                proofTimestamp = 1_700_000_000L,
+                            )
+
                         val keys = api.fetchTicketKeys()
                         assertEquals(1, keys.size)
                         assertEquals("k1", keys.single().kid)
@@ -626,14 +697,9 @@ class AndroidNodeHostControllerTest {
                                 hostName = "Pixel 9",
                                 appVersion = "0.197.1",
                                 osVersion = "Android 17",
-                                transport =
-                                    AndroidHostTransportRegistration(
-                                        endpointId = "c".repeat(64),
-                                        endpointProof = "proof",
-                                        proofTimestamp = 1_700_000_000L,
-                                    ),
+                                transport = transportReg,
                             )
-                        assertEquals("11111111-1111-4111-8111-111111111111", reg.hostId)
+                        assertEquals(hostId, reg.hostId)
                         val regReq = checkNotNull(server.takeRequest(5, TimeUnit.SECONDS))
                         assertEquals("/api/node-tunnel/v3/register", regReq.path)
                         assertEquals("Bearer tok", regReq.getHeader("Authorization"))
@@ -649,6 +715,48 @@ class AndroidNodeHostControllerTest {
                         assertEquals("false", perms["accessibility"]?.jsonPrimitive?.content)
                         assertEquals("false", perms["screenRecording"]?.jsonPrimitive?.content)
                         assertFalse(perms.containsKey("automation"))
+
+                        val synced =
+                            api.syncState(
+                                hostId = hostId,
+                                connectionGeneration = 1L,
+                                installationId = "22222222-2222-4222-8222-222222222222",
+                                hostName = "Pixel 9",
+                                appVersion = "0.197.1",
+                                osVersion = "Android 17",
+                                transport = transportReg,
+                            )
+                        assertEquals("okr1.def", synced.relayToken)
+                        assertEquals(
+                            "/api/node-tunnel/v3/state",
+                            checkNotNull(server.takeRequest(5, TimeUnit.SECONDS)).path,
+                        )
+
+                        val realtimeBytes = api.realtimeToken(hostId, 1L).decodeToString()
+                        assertTrue(realtimeBytes.contains("\"timestamp\":1766412345678"))
+                        assertTrue(realtimeBytes.contains("\"ttl\":3600000"))
+                        assertEquals(
+                            "/api/node-tunnel/v3/realtime-token",
+                            checkNotNull(server.takeRequest(5, TimeUnit.SECONDS)).path,
+                        )
+
+                        val accessBytes = api.v3Access(hostId, 1L).decodeToString()
+                        assertTrue(accessBytes.contains("\"generation\":3"))
+                        assertEquals(
+                            "/api/computer-use/hosts/$hostId/v3-access",
+                            checkNotNull(server.takeRequest(5, TimeUnit.SECONDS)).path,
+                        )
+
+                        api.unregister(hostId, 1L)
+                        assertEquals(
+                            "/api/node-tunnel/v3/unregister",
+                            checkNotNull(server.takeRequest(5, TimeUnit.SECONDS)).path,
+                        )
+
+                        api.deleteHost(hostId)
+                        val deleteReq = checkNotNull(server.takeRequest(5, TimeUnit.SECONDS))
+                        assertEquals("DELETE", deleteReq.method)
+                        assertEquals("/api/remote-devices/$hostId", deleteReq.path)
                     }
             }
         }

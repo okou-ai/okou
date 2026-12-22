@@ -1,11 +1,16 @@
 use std::time::Duration;
 
-use okou_node::node::iroh::{
-    endpoint::{IrohEndpointConfig, build_endpoint, wait_relay_online},
-    identity::{IrohIdentity, IrohTransportRegistration, verify_endpoint_proof},
-    relay_server::LocalIrohRelay,
+use okou_node::node::{
+    embedded::{Handlers, Host},
+    iroh::{
+        endpoint::{IrohEndpointConfig, build_endpoint, wait_relay_online},
+        identity::{IrohIdentity, IrohTransportRegistration, verify_endpoint_proof},
+        relay_server::LocalIrohRelay,
+    },
+    ticket::TicketKeys,
 };
 use serde_json::json;
+use tokio::sync::{mpsc, oneshot};
 use tokio::time::timeout;
 
 use crate::{
@@ -203,6 +208,62 @@ async fn host_actor_handles_concurrent_commands_events_and_shutdown_alongside_vi
         while next_waiter.as_mut().await.is_some() {
             next_waiter.set(host.next_event());
         }
+        relay.shutdown().await;
+        Ok(())
+    })
+    .await?
+}
+
+#[tokio::test]
+async fn host_actor_routes_ticket_keys_refresh_reply_and_rejects_commands_after_shutdown()
+-> Result<()> {
+    timeout(LIMIT, async {
+        let relay = LocalIrohRelay::spawn("127.0.0.1:0".parse()?, None).await?;
+        let (key_tx, key_rx) = mpsc::channel(4);
+        let keys = TicketKeys::from_fetcher(Default::default(), key_tx.clone());
+        let embedded = Host::start(
+            IrohIdentity::ephemeral(),
+            "44444444-4444-4444-8444-444444444444".into(),
+            "computer-use-host:u:o:host-keys:1".into(),
+            keys,
+            IrohEndpointConfig {
+                relay_urls: vec![relay.url()],
+                relay_only: true,
+                accept_inbound: true,
+                ..Default::default()
+            },
+            Handlers::default(),
+        )
+        .await?;
+        let host = HostHandle::spawn(embedded, key_rx);
+
+        // Request refreshed ticket keys through the actor and deliver a valid JSON reply.
+        let (reply_tx, reply_rx) = oneshot::channel();
+        key_tx.send(reply_tx).await.expect("key_tx open");
+        let mut ticket_keys_reply_id = None;
+        for _ in 0..8 {
+            let raw = host.next_event().await.expect("expected host event");
+            let event: serde_json::Value = serde_json::from_slice(&raw)?;
+            if event["type"] == "ticketKeys" {
+                ticket_keys_reply_id = event["replyId"].as_i64();
+                break;
+            }
+        }
+        let reply_id = ticket_keys_reply_id.expect("expected ticketKeys event");
+        let payload = serde_json::to_vec(&json!({
+            "keys": [{ "kid": "k-new", "publicKey": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA" }]
+        }))?;
+        host.reply(reply_id, Some(&payload));
+        let received = reply_rx.await.expect("expected PublicKeySet reply");
+        assert_eq!(received.keys.len(), 1);
+        assert_eq!(received.keys[0].kid, "k-new");
+
+        host.shutdown().await;
+        assert!(
+            host.registration("22222222-2222-4222-8222-222222222222".into())
+                .await
+                .is_err()
+        );
         relay.shutdown().await;
         Ok(())
     })

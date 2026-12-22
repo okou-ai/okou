@@ -446,7 +446,7 @@ internal fun encodeStartHostConfig(params: EmbeddedHostStartParams): ByteArray =
 internal fun encodeConfigureRelaysConfig(
     relayUrls: List<String>,
     relayToken: String?,
-    onlineTimeoutMs: Long = 5_000L,
+    onlineTimeoutMs: Long = 0L,
 ): ByteArray = buildJsonObject {
     putJsonArray("relayUrls") { relayUrls.forEach { add(JsonPrimitive(it)) } }
     relayToken?.let { put("relayToken", it) }
@@ -459,8 +459,13 @@ internal fun parseConfigureRelaysChanged(raw: ByteArray): Boolean {
     val obj =
         try {
             OkouJson.parseToJsonElement(raw.decodeToString()) as? JsonObject
-        } catch (_: Exception) {
-            return false
-        } ?: return false
-    return (obj["changed"] as? JsonPrimitive)?.content?.toBooleanStrictOrNull() == true
+        } catch (error: Exception) {
+            throw IOException("Invalid configureRelays reply", error)
+        } ?: throw IOException("Invalid configureRelays reply")
+    val changed =
+        (obj["changed"] as? JsonPrimitive)
+            ?.takeIf { !it.isString }
+            ?.content
+            ?.toBooleanStrictOrNull() ?: throw IOException("Invalid configureRelays reply")
+    return changed
 }

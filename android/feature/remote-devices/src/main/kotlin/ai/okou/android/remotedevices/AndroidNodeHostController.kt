@@ -7,7 +7,6 @@ import android.content.Context
 import android.os.Build
 import java.io.File
 import java.io.IOException
-import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.CancellationException
@@ -146,11 +145,16 @@ internal class NativeEmbeddedNodeHostEngine(private val contextProvider: () -> C
     override suspend fun createIdentity(installationId: String): EmbeddedHostIdentityResult {
         ensureInstalled()
         val reply = nodeCall { createHostIdentity(installationId.encodeToByteArray()) }
-        val bytes = reply.bytes ?: throw IOException("Missing host identity registration")
-        return EmbeddedHostIdentityResult(
-            handle = reply.handle,
-            registration = OkouJson.decodeFromString(bytes.decodeToString()),
-        )
+        return try {
+            val bytes = reply.bytes ?: throw IOException("Missing host identity registration")
+            EmbeddedHostIdentityResult(
+                handle = reply.handle,
+                registration = OkouJson.decodeFromString(bytes.decodeToString()),
+            )
+        } catch (error: Throwable) {
+            if (reply.handle > 0L) NodeTransport.discard(reply.handle)
+            throw error
+        }
     }
 
     override suspend fun startHost(
@@ -160,11 +164,16 @@ internal class NativeEmbeddedNodeHostEngine(private val contextProvider: () -> C
         ensureInstalled()
         val config = encodeStartHostConfig(params)
         val reply = nodeCall { startHost(identityHandle, config) }
-        val bytes = reply.bytes ?: throw IOException("Missing initial host registration")
-        return EmbeddedHostStarted(
-            handle = reply.handle,
-            registration = OkouJson.decodeFromString(bytes.decodeToString()),
-        )
+        return try {
+            val bytes = reply.bytes ?: throw IOException("Missing initial host registration")
+            EmbeddedHostStarted(
+                handle = reply.handle,
+                registration = OkouJson.decodeFromString(bytes.decodeToString()),
+            )
+        } catch (error: Throwable) {
+            if (reply.handle > 0L) NodeTransport.discard(reply.handle)
+            throw error
+        }
     }
 
     override suspend fun registration(
@@ -183,7 +192,8 @@ internal class NativeEmbeddedNodeHostEngine(private val contextProvider: () -> C
     ): Boolean {
         val config = encodeConfigureRelaysConfig(relayUrls, relayToken)
         val reply = nodeCall { hostConfigureRelays(hostHandle, config) }
-        return reply.bytes?.let(::parseConfigureRelaysChanged) ?: false
+        val bytes = reply.bytes ?: throw IOException("Missing configureRelays reply")
+        return parseConfigureRelaysChanged(bytes)
     }
 
     override suspend fun nextEvent(hostHandle: Long): EmbeddedHostEvent? {
@@ -268,11 +278,12 @@ class AndroidNodeHostController(
 
     private val scope = CoroutineScope(SupervisorJob() + dispatcher)
     private val lifecycleMutex = Mutex()
+    private val stateLock = Any()
     private val mutableState = MutableStateFlow(AndroidNodeHostState())
     val state: StateFlow<AndroidNodeHostState> = mutableState.asStateFlow()
 
-    private val closed = AtomicBoolean(false)
-    private val generation = AtomicLong(0L)
+    private var closed = false
+    private var generation = 0L
     private val activeHost = AtomicReference<ActiveHost?>(null)
     private val pendingIdentityHandle = AtomicLong(0L)
     @Volatile private var lastKnownHostId: String? = null
@@ -280,15 +291,19 @@ class AndroidNodeHostController(
 
     suspend fun start(relayOnly: Boolean = false) {
         lifecycleMutex.withLock {
-            if (closed.get() || isSessionActive(mutableState.value.status)) return
-            val currentGeneration = generation.incrementAndGet()
-            mutableState.value =
-                AndroidNodeHostState(
-                    status = AndroidNodeHostStatus.Starting,
-                    hostId = lastKnownHostId,
-                    activeSessions = 0,
-                    error = null,
-                )
+            val currentGeneration =
+                synchronized(stateLock) {
+                    if (closed || isSessionActive(mutableState.value.status)) return
+                    generation += 1
+                    mutableState.value =
+                        AndroidNodeHostState(
+                            status = AndroidNodeHostStatus.Starting,
+                            hostId = lastKnownHostId,
+                            activeSessions = 0,
+                            error = null,
+                        )
+                    generation
+                }
             sessionJob = scope.launch {
                 runSession(currentGeneration = currentGeneration, relayOnly = relayOnly)
             }
@@ -304,10 +319,16 @@ class AndroidNodeHostController(
     }
 
     /**
-     * Non-blocking entry for Activity visibility callbacks; no-op unless a host session is active.
+     * Non-blocking entry for Activity visibility callbacks; no-op when host is idle, paused, or in
+     * a terminal error state.
      */
     fun requestBackgroundStop() {
-        if (closed.get() || !isSessionActive(mutableState.value.status)) return
+        val status =
+            synchronized(stateLock) {
+                if (closed) return
+                mutableState.value.status
+            }
+        if (!isSessionActive(status) && status != AndroidNodeHostStatus.Stopping) return
         scope.launch { onAppBackgrounded() }
     }
 
@@ -321,60 +342,84 @@ class AndroidNodeHostController(
 
     suspend fun unlink() {
         lifecycleMutex.withLock {
-            if (closed.get()) return
-            val retired = generation.incrementAndGet()
+            val stoppingHostId = activeHost.get()?.hostId ?: lastKnownHostId
+            val retired =
+                synchronized(stateLock) {
+                    if (closed) return
+                    generation += 1
+                    mutableState.value =
+                        AndroidNodeHostState(
+                            status = AndroidNodeHostStatus.Stopping,
+                            hostId = stoppingHostId,
+                            activeSessions = 0,
+                            error = null,
+                        )
+                    generation
+                }
             val job = detachSessionJobLocked()
             val prevHost = detachActiveHost()
             val prevIdentity = takePendingIdentity()
-            mutableState.value =
-                AndroidNodeHostState(
-                    status = AndroidNodeHostStatus.Stopping,
-                    hostId = prevHost?.hostId ?: lastKnownHostId,
-                    activeSessions = 0,
-                    error = null,
-                )
-            withContext(NonCancellable) {
-                if (prevIdentity != 0L) engine.close(prevIdentity)
-                if (prevHost != null) engine.close(prevHost.hostHandle)
-                job?.join()
-            }
-            val hostId =
-                prevHost?.hostId
-                    ?: lastKnownHostId
-                    ?: withContext(dispatcher) { identityStore.read()?.hostId }
-            if (hostId != null) {
-                try {
-                    api.deleteHost(hostId)
-                } catch (error: ApiFailure.Http) {
-                    if (error.status != 404) {
-                        if (isCurrent(retired)) {
-                            mutableState.value =
+            var finalized = false
+            try {
+                withContext(NonCancellable) {
+                    if (prevIdentity != 0L) engine.close(prevIdentity)
+                    if (prevHost != null) engine.close(prevHost.hostHandle)
+                    job?.join()
+                }
+                val hostId =
+                    prevHost?.hostId
+                        ?: lastKnownHostId
+                        ?: withContext(dispatcher) { identityStore.read()?.hostId }
+                if (hostId != null) {
+                    try {
+                        api.deleteHost(hostId)
+                    } catch (error: ApiFailure.Http) {
+                        if (error.status != 404) {
+                            publishStateIfCurrent(
+                                retired,
                                 AndroidNodeHostState(
                                     status = AndroidNodeHostStatus.Error,
                                     hostId = hostId,
                                     activeSessions = 0,
                                     error = mapError(error),
-                                )
+                                ),
+                            )
+                            finalized = true
+                            return
                         }
-                        return
-                    }
-                } catch (error: ApiFailure) {
-                    if (isCurrent(retired)) {
-                        mutableState.value =
+                    } catch (error: ApiFailure) {
+                        publishStateIfCurrent(
+                            retired,
                             AndroidNodeHostState(
                                 status = AndroidNodeHostStatus.Error,
                                 hostId = hostId,
                                 activeSessions = 0,
                                 error = mapError(error),
-                            )
+                            ),
+                        )
+                        finalized = true
+                        return
                     }
-                    return
                 }
-            }
-            withContext(NonCancellable + dispatcher) { identityStore.clear() }
-            lastKnownHostId = null
-            if (isCurrent(retired)) {
-                mutableState.value = AndroidNodeHostState(status = AndroidNodeHostStatus.Idle)
+                withContext(NonCancellable + dispatcher) { identityStore.clear() }
+                lastKnownHostId = null
+                publishStateIfCurrent(
+                    retired,
+                    AndroidNodeHostState(status = AndroidNodeHostStatus.Idle),
+                )
+                finalized = true
+            } finally {
+                if (!finalized) {
+                    publishStateIfCurrent(
+                        retired,
+                        AndroidNodeHostState(
+                            status = AndroidNodeHostStatus.Idle,
+                            hostId = prevHost?.hostId ?: lastKnownHostId,
+                            activeSessions = 0,
+                            error = null,
+                        ),
+                    )
+                }
             }
         }
     }
@@ -385,14 +430,20 @@ class AndroidNodeHostController(
      * the caller.
      */
     fun close() {
-        if (!closed.compareAndSet(false, true)) return
-        generation.incrementAndGet()
+        val closedNow =
+            synchronized(stateLock) {
+                if (closed) return@synchronized false
+                closed = true
+                generation += 1
+                mutableState.value = AndroidNodeHostState(status = AndroidNodeHostStatus.Idle)
+                true
+            }
+        if (!closedNow) return
         val host = detachActiveHost()
         val identity = takePendingIdentity()
         if (identity != 0L) engine.discard(identity)
         if (host != null) engine.discard(host.hostHandle)
         lastKnownHostId = null
-        mutableState.value = AndroidNodeHostState(status = AndroidNodeHostStatus.Idle)
         scope.cancel()
     }
 
@@ -402,19 +453,24 @@ class AndroidNodeHostController(
         onlyWhenActive: Boolean = false,
     ) {
         lifecycleMutex.withLock {
-            if (closed.get()) return
-            if (onlyWhenActive && !isSessionActive(mutableState.value.status)) return
-            val retired = generation.incrementAndGet()
+            val stoppingHostId = activeHost.get()?.hostId ?: lastKnownHostId
+            val retired =
+                synchronized(stateLock) {
+                    if (closed) return
+                    if (onlyWhenActive && !isSessionActive(mutableState.value.status)) return
+                    generation += 1
+                    mutableState.value =
+                        AndroidNodeHostState(
+                            status = AndroidNodeHostStatus.Stopping,
+                            hostId = stoppingHostId,
+                            activeSessions = 0,
+                            error = error,
+                        )
+                    generation
+                }
             val job = detachSessionJobLocked()
             val prevHost = detachActiveHost()
             val prevIdentity = takePendingIdentity()
-            mutableState.value =
-                AndroidNodeHostState(
-                    status = AndroidNodeHostStatus.Stopping,
-                    hostId = prevHost?.hostId ?: lastKnownHostId,
-                    activeSessions = 0,
-                    error = error,
-                )
             withContext(NonCancellable) {
                 // Local stop MUST finish before server notification; a failed network call
                 // can never extend local access.
@@ -425,15 +481,15 @@ class AndroidNodeHostController(
                     bestEffortUnregister(prevHost.hostId, prevHost.connectionGeneration)
                 }
             }
-            if (isCurrent(retired)) {
-                mutableState.value =
-                    AndroidNodeHostState(
-                        status = targetStatus,
-                        hostId = prevHost?.hostId ?: lastKnownHostId,
-                        activeSessions = 0,
-                        error = error,
-                    )
-            }
+            publishStateIfCurrent(
+                retired,
+                AndroidNodeHostState(
+                    status = targetStatus,
+                    hostId = prevHost?.hostId ?: lastKnownHostId,
+                    activeSessions = 0,
+                    error = error,
+                ),
+            )
         }
     }
 
@@ -493,19 +549,29 @@ class AndroidNodeHostController(
                 return
             }
             val started =
-                engine.startHost(
-                    identityHandle = identityToConsume,
-                    params =
-                        EmbeddedHostStartParams(
-                            installationId = stored.installationId,
-                            nodeId = registered.hostId,
-                            channel = registered.v3Channel,
-                            relayUrls = registered.relayUrls,
-                            relayToken = registered.relayToken,
-                            relayOnly = relayOnly,
-                            ticketKeys = ticketKeys,
-                        ),
-                )
+                try {
+                    engine.startHost(
+                        identityHandle = identityToConsume,
+                        params =
+                            EmbeddedHostStartParams(
+                                installationId = stored.installationId,
+                                nodeId = registered.hostId,
+                                channel = registered.v3Channel,
+                                relayUrls = registered.relayUrls,
+                                relayToken = registered.relayToken,
+                                relayOnly = relayOnly,
+                                ticketKeys = ticketKeys,
+                            ),
+                    )
+                } catch (error: Throwable) {
+                    withContext(NonCancellable) {
+                        // Safe no-op in Rust if take_host_identity already consumed the handle;
+                        // frees it if startHost was cancelled before Rust ran.
+                        engine.close(identityToConsume)
+                        bestEffortUnregister(registered.hostId, registered.connectionGeneration)
+                    }
+                    throw error
+                }
 
             if (!isCurrent(currentGeneration)) {
                 withContext(NonCancellable) {
@@ -515,7 +581,16 @@ class AndroidNodeHostController(
                 return
             }
 
-            val watcher = engine.watchNetworkChanges(started.handle)
+            val watcher =
+                try {
+                    engine.watchNetworkChanges(started.handle)
+                } catch (error: Throwable) {
+                    withContext(NonCancellable) {
+                        engine.close(started.handle)
+                        bestEffortUnregister(registered.hostId, registered.connectionGeneration)
+                    }
+                    throw error
+                }
             val host =
                 ActiveHost(
                     hostHandle = started.handle,
@@ -526,7 +601,17 @@ class AndroidNodeHostController(
                     networkWatcher = watcher,
                 )
             activeHost.set(host)
-            if (!isCurrent(currentGeneration)) {
+            val published =
+                publishStateIfCurrent(
+                    currentGeneration,
+                    AndroidNodeHostState(
+                        status = AndroidNodeHostStatus.Connecting,
+                        hostId = host.hostId,
+                        activeSessions = 0,
+                        error = null,
+                    ),
+                )
+            if (!published) {
                 val retiredHost = detachActiveHost()
                 withContext(NonCancellable) {
                     if (retiredHost != null) engine.close(retiredHost.hostHandle)
@@ -534,23 +619,14 @@ class AndroidNodeHostController(
                 }
                 return
             }
-            mutableState.value =
-                AndroidNodeHostState(
-                    status = AndroidNodeHostStatus.Connecting,
-                    hostId = host.hostId,
-                    activeSessions = 0,
-                    error = null,
-                )
 
-            // Publish initial bound routes once after Host::start.
-            synchronizeStateOnce(
-                currentGeneration,
-                host,
+            // Enter the event loop immediately so Rust's Ably realtime-token request is answered
+            // concurrently with the initial bound-route state sync.
+            driveEventLoop(
+                currentGeneration = currentGeneration,
+                host = host,
                 initialRegistration = started.registration,
             )
-            if (!isCurrent(currentGeneration)) return
-
-            driveEventLoop(currentGeneration, host)
         } catch (error: CancellationException) {
             throw error
         } catch (error: Throwable) {
@@ -566,10 +642,19 @@ class AndroidNodeHostController(
         }
     }
 
-    private suspend fun driveEventLoop(currentGeneration: Long, host: ActiveHost) {
+    private suspend fun driveEventLoop(
+        currentGeneration: Long,
+        host: ActiveHost,
+        initialRegistration: AndroidHostTransportRegistration,
+    ) {
         coroutineScope {
             val syncTrigger = Channel<Unit>(Channel.CONFLATED)
             val syncWorker = launch {
+                synchronizeStateOnce(
+                    currentGeneration = currentGeneration,
+                    host = host,
+                    initialRegistration = initialRegistration,
+                )
                 for (trigger in syncTrigger) {
                     if (!isCurrent(currentGeneration)) break
                     synchronizeStateOnce(currentGeneration, host, initialRegistration = null)
@@ -696,7 +781,7 @@ class AndroidNodeHostController(
                 engine.reply(host.hostHandle, replyId, null)
                 replied = true
                 if (isTerminalAuthorityFailure(error)) {
-                    terminateFromSession(currentGeneration, mapError(error))
+                    requestSessionTermination(currentGeneration, mapError(error))
                 }
             }
         } finally {
@@ -721,7 +806,7 @@ class AndroidNodeHostController(
                 engine.reply(host.hostHandle, replyId, null)
                 replied = true
                 if (isTerminalAuthorityFailure(error)) {
-                    terminateFromSession(currentGeneration, mapError(error))
+                    requestSessionTermination(currentGeneration, mapError(error))
                 }
             }
         } finally {
@@ -768,8 +853,12 @@ class AndroidNodeHostController(
         withContext(NonCancellable) {
             var hostToUnregister: ActiveHost? = null
             lifecycleMutex.withLock {
-                if (!isCurrent(expectedGeneration)) return@withLock
-                val retired = generation.incrementAndGet()
+                val retired =
+                    synchronized(stateLock) {
+                        if (closed || generation != expectedGeneration) return@withLock
+                        generation += 1
+                        generation
+                    }
                 val existingJob = detachSessionJobLocked()
                 val hostToClose = detachActiveHost()
                 val identityToClose = takePendingIdentity()
@@ -777,15 +866,15 @@ class AndroidNodeHostController(
                 if (hostToClose != null) engine.close(hostToClose.hostHandle)
                 existingJob?.join()
                 hostToUnregister = hostToClose
-                if (isCurrent(retired)) {
-                    mutableState.value =
-                        AndroidNodeHostState(
-                            status = AndroidNodeHostStatus.Error,
-                            hostId = hostToClose?.hostId ?: lastKnownHostId,
-                            activeSessions = 0,
-                            error = error,
-                        )
-                }
+                publishStateIfCurrent(
+                    retired,
+                    AndroidNodeHostState(
+                        status = AndroidNodeHostStatus.Error,
+                        hostId = hostToClose?.hostId ?: lastKnownHostId,
+                        activeSessions = 0,
+                        error = error,
+                    ),
+                )
             }
             val unregistered = hostToUnregister
             if (unregistered != null) {
@@ -828,16 +917,25 @@ class AndroidNodeHostController(
     private fun takePendingIdentity(): Long = pendingIdentityHandle.getAndSet(0L)
 
     private fun isCurrent(expectedGeneration: Long): Boolean =
-        !closed.get() && generation.get() == expectedGeneration
+        synchronized(stateLock) { !closed && generation == expectedGeneration }
+
+    private fun publishStateIfCurrent(
+        expectedGeneration: Long,
+        next: AndroidNodeHostState,
+    ): Boolean =
+        synchronized(stateLock) {
+            if (closed || generation != expectedGeneration) return@synchronized false
+            mutableState.value = next
+            true
+        }
 
     private fun updateStateIfCurrent(
         expectedGeneration: Long,
         transform: (AndroidNodeHostState) -> AndroidNodeHostState,
     ) {
-        if (!isCurrent(expectedGeneration)) return
-        val next = transform(mutableState.value)
-        if (isCurrent(expectedGeneration)) {
-            mutableState.value = next
+        synchronized(stateLock) {
+            if (closed || generation != expectedGeneration) return
+            mutableState.value = transform(mutableState.value)
         }
     }
 
