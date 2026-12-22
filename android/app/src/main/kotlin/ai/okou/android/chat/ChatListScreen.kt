@@ -197,6 +197,7 @@ internal fun ChatListScreen(
     startupSyncStale: Boolean,
     startupPending: Boolean,
     startupRecovery: @Composable (() -> Unit)?,
+    openProjectCreation: (() -> Unit)? = null,
     forYou: ForYouEntry? = null,
     expandProjects: Set<String> = emptySet(),
     feedback: @Composable () -> Unit,
@@ -607,6 +608,7 @@ internal fun ChatListScreen(
         filter = state.filter,
         newChatEnabled = newChatEnabled,
         newChat = { newChat(null) },
+        openProjectCreation = openProjectCreation,
         feedback = feedback,
     ) { viewportHeight, bottomSpace, inlineControls ->
         val resumed = rememberDestinationResumed()
