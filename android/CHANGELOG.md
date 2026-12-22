@@ -1,5 +1,22 @@
 # Changelog
 
+## [0.193.0](https://github.com/okou-ai/okou/compare/android-v0.192.0...android-v0.193.0) (2026-12-22)
+
+
+### Features
+
+* **android:** reopen okou after a successful in-app update ([#58394](https://github.com/okou-ai/okou/issues/58394)) ([8767412](https://github.com/okou-ai/okou/commit/8767412c8b4f79aa9682c37eb32029445eb9e4b0))
+
+
+### Refactoring
+
+* **android:** migrate connector and remote-device read slots onto coalesced read ([#58413](https://github.com/okou-ai/okou/issues/58413)) ([b167c56](https://github.com/okou-ai/okou/commit/b167c56bb77b58ada8b71783e4ea80499b2bd085))
+* **android:** move document preview overlays and actions into the artifacts feature ([#58409](https://github.com/okou-ai/okou/issues/58409)) ([5933ab2](https://github.com/okou-ai/okou/commit/5933ab2e85d434271c92152947e0e67f81c3eb90))
+
+### Release Dependencies
+
+* Release of `crates/okou-node-android`
+
 ## [0.192.0](https://github.com/okou-ai/okou/compare/android-v0.191.0...android-v0.192.0) (2026-12-22)
 
 

@@ -17,6 +17,22 @@ Older releases are archived by month:
 - [2025-11](changelog/2025-11/CHANGELOG.md)
 - [2025-08](changelog/2025-08/CHANGELOG.md)
 
+## [8.1018.0](https://github.com/okou-ai/okou/compare/core-v8.1017.1...core-v8.1018.0) (2026-12-22)
+
+
+### Features
+
+* **api:** collect complexity labels for auto run estimates ([#58283](https://github.com/okou-ai/okou/issues/58283)) ([fbbd2d8](https://github.com/okou-ai/okou/commit/fbbd2d8e0a742719286a2679641da3429dcc4a77))
+* **ios:** add a switch for opening computers from the chat attachment menu ([#58406](https://github.com/okou-ai/okou/issues/58406)) ([ec4cde9](https://github.com/okou-ai/okou/commit/ec4cde9e02b4bdf2a6707a0fdfb9d34642c26278))
+* **presentation:** enable native pptx for ambient and cmf styles ([#58295](https://github.com/okou-ai/okou/issues/58295)) ([6c6ba63](https://github.com/okou-ai/okou/commit/6c6ba63e94ac43705482102aa6763ad0e44e5aaa))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.94.0
+
 ## [8.1017.1](https://github.com/okou-ai/okou/compare/core-v8.1017.0...core-v8.1017.1) (2026-12-22)
 
 
