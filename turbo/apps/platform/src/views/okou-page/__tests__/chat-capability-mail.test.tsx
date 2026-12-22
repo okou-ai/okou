@@ -701,9 +701,15 @@ test("Inline, table, and nested mail links keep their labels and open email deta
   expect(location.pathname).toBe(chatPath);
 });
 
-test.each(["DENY_ONCE", "ALLOW_ONCE"] as const)(
+test.each([
+  ["DENY_ONCE", "Send to reviewer@example.com?"],
+  [
+    "ALLOW_ONCE",
+    "To: reviewer@example.com\n\nSubject: Release review\n\nBody:\nPlease check the dates.",
+  ],
+] as const)(
   "the Gmail panel requires a fresh send action after %s ends a review",
-  async (choice) => {
+  async (choice, message) => {
     const id = crypto.randomUUID();
     const draft = gmailDraft({
       subject: "Release review",
@@ -731,7 +737,7 @@ test.each(["DENY_ONCE", "ALLOW_ONCE"] as const)(
           payload: {
             v: 1,
             source: "gmail",
-            message: "Send to reviewer@example.com?",
+            message,
             requestedSchema: {
               type: "object",
               properties: {
@@ -765,7 +771,12 @@ test.each(["DENY_ONCE", "ALLOW_ONCE"] as const)(
     await readyChat();
     const panel = await openMail("Open draft email: Release review");
     click(action("Send", panel));
-    await within(panel).findByText("Send to reviewer@example.com?");
+    await within(panel).findByText(
+      choice === "DENY_ONCE" ? message : "Send email?",
+    );
+    expect(
+      within(panel).getByText(/Please check the dates\./u),
+    ).toBeInTheDocument();
     expect(calls).toHaveLength(1);
     click(action(choice === "DENY_ONCE" ? "Deny" : "Allow once", panel));
     await waitFor(() => {

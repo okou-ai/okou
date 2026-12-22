@@ -1295,7 +1295,7 @@ function MailDraftActions({
     detach(send(pageSignal), Reason.DomCallback);
   };
   if (approval) {
-    return <GmailSendReview compact review$={signals.approval$} />;
+    return <GmailSendReview visibleDraft={draft} review$={signals.approval$} />;
   }
   return (
     <footer className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-t border-border/60 px-4 py-3">
