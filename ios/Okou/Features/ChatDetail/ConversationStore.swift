@@ -293,8 +293,8 @@ final class ConversationStore {
     await reading.reconcileReadState()
   }
 
-  private func markVisibleDeliveryRead() async {
-    await reading.markVisibleDeliveryRead()
+  func didDisplayLatest(_ eventID: String) {
+    reading.didDisplayLatest(eventID)
   }
 
   func setAutomaticReadSuppressed(_ suppressed: Bool, resetReadWatermark: Bool = false) {

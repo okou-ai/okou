@@ -18,6 +18,18 @@ final class TurnContractTests: XCTestCase {
       outputError: type == .outputError ? "Tool failed" : nil)
   }
 
+  func testReadBoundaryUsesTerminalOrderAndTheMaximumTimeInThatPrefix() throws {
+    let prompt = row("ask", .inputPrompt)
+    XCTAssertNil(try ChatEventProjection.history(rows: [prompt]).readBoundary)
+    let history = try ChatEventProjection.history(rows: [
+      prompt, row("done", .runCompleted, at: 5),
+      row("cancelled", .runCancelled, run: "second", at: 4),
+      row("next", .inputPrompt, run: "third", at: 6)
+    ])
+    XCTAssertEqual(history.readBoundary?.eventID, "cancelled")
+    XCTAssertEqual(history.readBoundary?.watermark, Date(timeIntervalSince1970: 5))
+  }
+
   func testQueueOrdersHumanPromptsBeforeAutomationAndHonorsRecallAndClaim() throws {
     let queue = [
       row("plan", .inputAutomation, run: nil, at: 0),
