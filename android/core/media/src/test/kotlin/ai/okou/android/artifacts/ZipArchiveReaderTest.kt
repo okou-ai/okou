@@ -486,7 +486,7 @@ class ZipArchiveReaderTest {
                     "demo.mp4 clip.avi stream.flv mobile.3g2 movie.mpeg clip.ogv capture.m2ts",
                 ZipEntryKind.Audio to "clip.m4a voice.amr track.mka",
                 ZipEntryKind.Zip to
-                    "nested.ZIP archive.tar server.log.gz lib.jar sdk.aar pkg.whl comic.cbz",
+                    "nested.ZIP archive.tar nested.tar.gz server.log.gz lib.jar sdk.aar pkg.whl comic.cbz",
                 ZipEntryKind.Document to
                     "app.ts README.md index.html PAGE.HTM data.csv Main.kt changes.diff fix.patch style.scss native.cxx rules.mk Dockerfile Makefile README LICENSE",
                 ZipEntryKind.Other to
@@ -516,6 +516,7 @@ class ZipArchiveReaderTest {
                 "index.mjs" to "text/javascript",
                 "nested.zip" to "application/zip",
                 "nested.tar" to "application/x-tar",
+                "nested.tar.gz" to "application/gzip",
                 "lib.jar" to "application/java-archive",
                 "comic.cbz" to "application/vnd.comicbook+zip",
                 "server.log.gz" to "application/gzip",
