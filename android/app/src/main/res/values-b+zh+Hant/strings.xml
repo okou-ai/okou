@@ -84,6 +84,8 @@
     <string name="elicitation_cancel_request">取消請求</string>
     <string name="elicitation_submit">提交</string>
     <string name="elicitation_skip_all">全部略過</string>
+    <string name="elicitation_write_in">或直接輸入其他答案</string>
+    <string name="elicitation_add_answer">也可以補充其他答案</string>
     <string name="elicitation_submitted">已提交回覆</string>
     <string name="elicitation_select">請選擇一項</string>
     <string name="elicitation_write_failed">無法提交你的回覆，請重試。</string>

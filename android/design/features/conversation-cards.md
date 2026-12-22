@@ -334,11 +334,23 @@ Ordinary and provider forms use these controls.
 
 - **No fields:** `Submit` and `Decline` on the card.
 - **Single required choice (`<= 4` options):** Labeled native radio rows on the
-  card (`Submit` disabled until selected; submits exact chosen value).
+  card. Disable `Submit` until the user has an answer.
 - **Larger forms:** `Answer` opens a
   [mixed form sheet](../shared/components.md#outlined-fields-forms-and-mixed-form-sheets)
   (`Cancel` / `Submit`) supporting strings, numbers, choices, checkboxes, and
   native date/date-time pickers (applying device time-zone offsets).
+- **Write-in answers.** With ChatForms enabled, ordinary chat questions
+  include a labeled, single-line text field below the radios, dropdown or
+  checkboxes. Keep member and tool confirmations, Google Workspace approvals
+  and other provider forms limited to their supplied options.
+  - For single choice, typing a nonblank answer clears the selection. Deleting
+    the answer leaves the question unanswered. Choosing a preset clears the text.
+  - For multiple choice, keep checked options and append one typed answer.
+    Trim whitespace, resolve exact option labels to their values, and count
+    each distinct answer once when enforcing selection limits.
+  - Ignore blank input. Retain the text and selections after a failed send.
+    Show known answers by label and other answers as trimmed text in the
+    submitted message and conversation history.
 - **Optional chat questions.** Use `Clear` below a selected radio group or
   dropdown to remove only that answer. Keep other edits intact. When all
   questions are optional and the form is valid with no answers, replace

@@ -8,6 +8,7 @@ import ai.okou.android.RecordingChatComposerService
 import ai.okou.android.TestOkouApplication
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.generated.SendRequestVariant1UserMessage
+import ai.okou.android.auth.FeatureSwitchSnapshot
 import ai.okou.android.hasAny
 import ai.okou.android.node
 import ai.okou.android.resolvePalette
@@ -40,10 +41,12 @@ import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
@@ -60,6 +63,7 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
@@ -85,6 +89,7 @@ internal abstract class ElicitationActionCardFixture : ComposeRuleFixture {
 
     private val store = ViewModelStore()
     protected val api = RecordingChatComposerService()
+    protected val switches = MutableStateFlow(FeatureSwitchSnapshot())
     protected val inSheet = hasAnyAncestor(hasTestTag("elicitation-action-sheet"))
     protected val inCard = hasAnyAncestor(hasTestTag("elicitation-action-card"))
 
@@ -125,6 +130,7 @@ internal abstract class ElicitationActionCardFixture : ComposeRuleFixture {
                         {},
                         { throw it },
                         scope,
+                        featureSwitches = switches,
                     ),
             )
         }
@@ -718,7 +724,161 @@ internal class ElicitationActionCardTest : ElicitationActionCardFixture() {
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], application = TestOkouApplication::class, qualifiers = "en-rUS-w412dp-h892dp")
-internal class ElicitationOptionalQuestionTest : ElicitationActionCardFixture() {
+internal class ElicitationQuestionTest : ElicitationActionCardFixture() {
+    private val chatForms = FeatureSwitchSnapshot(full = setOf("chatForms"))
+    private val singleWriteIn =
+        hasSetTextAction() and hasContentDescription("Or type your own answer")
+
+    @Test
+    fun inlineWriteInReplacesTheDefaultAndClearingItLeavesNoSelection() {
+        switches.value = chatForms
+        val form =
+            elicitationFixtureRequest(
+                """"region":{"type":"string","title":"Region","enum":["eu","us"],"enumNames":["Europe","USA"],"default":"eu"}""",
+                """"region"""",
+            )
+        renderQuestion(form)
+        await("Europe")
+        val input = node(singleWriteIn)
+        input.performTextInput("  ")
+        text("Europe").assertIsSelected()
+        input.performTextReplacement("Japan")
+        text("Europe").assertIsNotSelected()
+        input.performTextClearance()
+        text("Submit").assertIsNotEnabled()
+        text("USA").performClick()
+        input.performTextInput("  Canada  ")
+        text("USA").assertIsNotSelected()
+        text("Submit").performClick()
+        checkQuestionReceipt("accept", """{"region":"Canada"}""")
+        text("Canada").assertIsDisplayed()
+    }
+
+    @Test
+    fun choosingADropdownOptionRemovesTheTypedAnswer() {
+        switches.value = chatForms
+        val form =
+            elicitationFixtureRequest(
+                """"region":{"type":"string","title":"Region","enum":["us","eu","ap","sa","af"],"enumNames":["US","EU","APAC","SA","Africa"]}""",
+            )
+        renderQuestion(form)
+        openSheet()
+        node(singleWriteIn).performTextInput("Japan")
+        text("Select an option").performScrollTo().performClick()
+        await("APAC")
+        text("APAC").performClick()
+        text("Japan").assertDoesNotExist()
+        text("Submit").performClick()
+        checkQuestionReceipt("accept", """{"region":"ap"}""")
+        text("APAC").assertIsDisplayed()
+    }
+
+    @Test
+    fun optionalWriteInUsesTheLabelValueAndAnEmptyAnswerCanBeSkipped() {
+        switches.value = chatForms
+        val form =
+            elicitationFixtureRequest(
+                """"region":{"type":"string","title":"Region","enum":["eu","us"],"enumNames":["Europe","USA"]}""",
+            )
+        renderQuestion(form)
+        openSheet()
+        text("Europe").performClick()
+        val input = node(singleWriteIn)
+        input.performTextInput("Canada")
+        text("Europe").assertIsNotSelected()
+        text("Clear").performClick()
+        input.performTextInput("  ")
+        text("Skip all").assertIsDisplayed()
+        input.performTextReplacement("  USA  ")
+        text("Submit").performClick()
+        checkQuestionReceipt("accept", """{"region":"us"}""")
+        text("USA").assertIsDisplayed()
+    }
+
+    @Test
+    fun multipleChoiceCountsDistinctResolvedValuesAndPreservesDraftOnRetry() {
+        switches.value = chatForms
+        val form =
+            elicitationFixtureRequest(
+                """"tags":{"type":"array","title":"Tags","minItems":2,"maxItems":2,"items":{"anyOf":[{"const":"work","title":"Work"},{"const":"home","title":"Home"}]}}""",
+                """"tags"""",
+            )
+        renderQuestion(form)
+        openSheet()
+        text("Work").performClick()
+        val input = node(hasSetTextAction() and hasContentDescription("Add another answer"))
+        input.performTextInput("  Work  ")
+        text("Submit").performClick()
+        text("Select at least 2.").assertExists()
+        input.performTextReplacement("work")
+        text("Select at least 2.").assertExists()
+        text("Home").performClick()
+        text("Select at least 2.").assertDoesNotExist()
+        input.performTextReplacement("  Studio  ")
+        text("Submit").performClick()
+        text("Select at most 2.").assertExists()
+        compose.runOnIdle { assertTrue(api.writes.isEmpty()) }
+        text("Home").performClick()
+        api.send = { throw ApiFailure.Network(IOException("Response lost")) }
+        text("Submit").performClick()
+        await("Couldn’t submit your response. Try again.")
+        input.assert(hasText("  Studio  "))
+        api.send = {}
+        text("Submit").performClick()
+        checkQuestionReceipt("accept", """{"tags":["work","Studio"]}""", attempts = 2)
+        text("Work\nStudio").assertIsDisplayed()
+        compose.runOnIdle {
+            assertEquals(api.writes.first().prompt, api.writes.last().prompt)
+            assertTrue(api.writes.last().prompt.orEmpty().contains("Work, Studio"))
+        }
+    }
+
+    @Test
+    fun disablingChatFormsPreventsSendingAnAlreadyTypedAnswer() {
+        val form =
+            elicitationFixtureRequest(
+                """"region":{"type":"string","title":"Region","enum":["Europe","USA"]}""",
+                """"region"""",
+            )
+        val cards = renderQuestion(form)
+        await("Europe")
+        node(singleWriteIn).assertDoesNotExist()
+        compose.runOnIdle { switches.value = chatForms }
+        node(singleWriteIn).performTextInput("Japan")
+        text("Submit").assertIsEnabled()
+        compose.runOnIdle {
+            switches.value = FeatureSwitchSnapshot(full = emptySet())
+            checkNotNull(cards.elicitationActions).submit(form)
+        }
+        node(singleWriteIn).assertDoesNotExist()
+        text("Submit").assertIsNotEnabled()
+        compose.runOnIdle { assertTrue(api.writes.isEmpty()) }
+        text("USA").performClick()
+        compose.runOnIdle { switches.value = chatForms }
+        text("Japan").assertDoesNotExist()
+        text("Submit").performClick()
+        checkQuestionReceipt("accept", """{"region":"USA"}""")
+    }
+
+    @Test
+    fun workspaceDecisionSheetRejectsAnUnlistedValueEvenWithChatForms() {
+        switches.value = chatForms
+        val question =
+            elicitationFixtureRequest(
+                """"decision":{"type":"string","title":"Access","enum":["Allow","Deny"]}""",
+            )
+        val approval = question.copy(payload = question.payload.copy(source = "google-drive"))
+        val cards = renderQuestion(approval)
+        openSheet()
+        node(hasSetTextAction()).assertDoesNotExist()
+        compose.runOnIdle {
+            checkNotNull(cards.elicitationActions)
+                .submit(approval, mapOf("decision" to JsonPrimitive("custom")))
+        }
+        text("Enter a valid value.").assertExists()
+        compose.runOnIdle { assertTrue(api.writes.isEmpty()) }
+    }
+
     @Test
     fun clearingOptionalRadioPreservesLiveNotes() {
         clearAudienceAndSubmitNotes(dropdown = false)
@@ -807,10 +967,11 @@ internal class ElicitationOptionalQuestionTest : ElicitationActionCardFixture() 
             if (blocks == null) ElicitationActionCard(form) else RenderQaBlocks(blocks)
         }
 
-    private fun checkQuestionReceipt(action: String, content: String?) {
+    private fun checkQuestionReceipt(action: String, content: String?, attempts: Int = 1) {
         await("Response submitted")
         compose.runOnIdle {
-            val sent = api.writes.single()
+            assertEquals(attempts, api.writes.size)
+            val sent = api.writes.last()
             val wire =
                 checkNotNull(sent.prompt).substringAfter("```json\n").substringBefore("\n```")
             val document =

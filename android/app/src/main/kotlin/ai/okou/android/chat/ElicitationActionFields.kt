@@ -14,11 +14,14 @@ import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.InputTransformation
 import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.clearText
 import androidx.compose.foundation.text.input.maxLengthReject
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -31,9 +34,13 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import java.util.TimeZone
+import kotlinx.coroutines.flow.first
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonPrimitive
+
+internal val TextFieldState.hasAnswer: Boolean
+    get() = text.toString().trimElicitation().isNotEmpty()
 
 @Composable
 internal fun ElicitationActionField(
@@ -41,6 +48,7 @@ internal fun ElicitationActionField(
     field: McpElicitationField,
     value: JsonElement?,
     text: TextFieldState?,
+    writeIn: TextFieldState?,
     required: Boolean,
     enabled: Boolean,
     issue: ElicitationIssue?,
@@ -56,7 +64,7 @@ internal fun ElicitationActionField(
     val kind = field.kind
     val outlinedChoice =
         kind is ElicitationFieldKind.SingleChoice && kind.options.size > ElicitationRadioLimit
-    val inlineSupport = text == null && !outlinedChoice
+    val inlineSupport = text == null && !outlinedChoice && writeIn == null
     val inlineIssue = issueText.takeIf { inlineSupport }
     val focusModifier = focusRequester?.let { Modifier.focusRequester(it) } ?: Modifier
     val hasInnerFocusTarget =
@@ -77,10 +85,17 @@ internal fun ElicitationActionField(
     ) {
         when (kind) {
             is ElicitationFieldKind.SingleChoice -> {
+                if (writeIn != null && value != null) {
+                    // Deleting a write-in must not restore the previously selected preset.
+                    LaunchedEffect(writeIn, value) {
+                        snapshotFlow { writeIn.hasAnswer }.first { it }
+                        change(null)
+                    }
+                }
                 ElicitationSingleChoice(
                     label,
                     kind.options,
-                    (value as? JsonPrimitive)?.content,
+                    (value as? JsonPrimitive)?.content?.takeUnless { writeIn?.hasAnswer == true },
                     enabled,
                     issueText,
                     if (hasInnerFocusTarget) focusModifier else Modifier,
@@ -144,13 +159,31 @@ internal fun ElicitationActionField(
                 }
             }
         }
+        if (writeIn != null) {
+            val writeInLabel =
+                stringResource(
+                    if (kind is ElicitationFieldKind.MultipleChoice) R.string.elicitation_add_answer
+                    else R.string.elicitation_write_in,
+                )
+            OkouOutlinedTextField(
+                state = writeIn,
+                label = writeInLabel,
+                enabled = enabled,
+                inputTransformation = InputTransformation.maxLengthReject(ElicitationMaxTextLength),
+                supportingText = issueText.takeUnless { outlinedChoice },
+                isError = issueText != null,
+            )
+        }
         if (
             !required &&
-                value != null &&
+                (value != null || writeIn?.hasAnswer == true) &&
                 (field.kind is ElicitationFieldKind.SingleChoice ||
                     field.kind == ElicitationFieldKind.BooleanValue)
         ) {
-            BrowserClearButton(enabled) { change(null) }
+            BrowserClearButton(enabled) {
+                writeIn?.clearText()
+                change(null)
+            }
         }
         field.description?.let { ConversationActionText(it) }
         if (inlineIssue != null) {

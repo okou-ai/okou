@@ -85,6 +85,8 @@
     <string name="elicitation_cancel_request">Anfrage abbrechen</string>
     <string name="elicitation_submit">Absenden</string>
     <string name="elicitation_skip_all">Alle überspringen</string>
+    <string name="elicitation_write_in">Oder eigene Antwort eingeben</string>
+    <string name="elicitation_add_answer">Weitere Antwort hinzufügen</string>
     <string name="elicitation_submitted">Antwort gesendet</string>
     <string name="elicitation_select">Option auswählen</string>
     <string name="elicitation_write_failed">Ihre Antwort konnte nicht gesendet werden. Bitte versuchen Sie es erneut.</string>
