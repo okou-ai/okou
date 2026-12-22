@@ -53,9 +53,6 @@ internal class MacTouchpadGesture(
         if (pressed < fingers) {
             // Fingers rarely lift together. Never reinterpret the remaining finger as a new tap.
             lifting = true
-            x += dx
-            y += dy
-            if (hypot(x, y) > touchSlop) cancel()
             return
         }
         if (lifting || pressed > 4) return cancel()
@@ -88,7 +85,8 @@ internal class MacTouchpadGesture(
             mode =
                 when {
                     fingers == 1 -> Mode.Point
-                    abs(spread) > distance -> Mode.Pinch
+                    // An anchored pinch moves the centroid and the radius equally.
+                    abs(spread) >= distance -> Mode.Pinch
                     else -> Mode.Scroll
                 }
         } else if (mode == Mode.Pinch) {

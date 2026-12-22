@@ -370,6 +370,8 @@ private suspend fun PointerInputScope.detectMacTouchpad(input: DesktopInput) {
         down.consume()
         val deadline = down.uptimeMillis + viewConfiguration.longPressTimeoutMillis
         val gesture = MacTouchpadGesture(input, density, viewConfiguration.touchSlop)
+        val origins = mutableMapOf(down.id to down.position)
+        var tap = true
         try {
             while (true) {
                 val event =
@@ -386,9 +388,18 @@ private suspend fun PointerInputScope.detectMacTouchpad(input: DesktopInput) {
                 val held = event.changes.first().uptimeMillis >= deadline
                 if (held && gesture.canHold) gesture.hold()
                 val pressed = event.changes.count { it.pressed }
+                // A twist can move both fingers without changing the centroid or the radius.
+                tap =
+                    tap &&
+                        !held &&
+                        pressed <= 2 &&
+                        event.changes.all { change ->
+                            val start = origins.getOrPut(change.id) { change.position }
+                            (change.position - start).getDistance() <= viewConfiguration.touchSlop
+                        }
                 event.changes.forEach { it.consume() }
                 if (pressed == 0) {
-                    if (!held) gesture.finish()
+                    if (tap) gesture.finish()
                     break
                 }
                 val delta = event.calculatePan()

@@ -8,6 +8,18 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
+// Read through an acknowledgement so a missing or coalesced event fails on the actual bytes.
+internal suspend fun DesktopInput.touchpadBytes(wire: WireFixture = WireFixture()): ByteArray {
+    acknowledge()
+    while (true) {
+        val packet = WireFixture()
+        writeNext(packet)
+        val bytes = packet.sent
+        if (bytes.contentEquals(byteArrayOf(0))) return wire.sent
+        wire.write(bytes)
+    }
+}
+
 internal class MacTouchpadTest {
     private val spec = DisplaySpec(200, 200, Avc)
     private val input = DesktopInput(spec, pixelScroll = true)
@@ -62,15 +74,13 @@ internal class MacTouchpadTest {
         scroll.pan(0f, -10f, 2, radiusChange = 1f)
         scroll.pan(0f, 0f, 1)
         scroll.finish()
-        input.acknowledge()
-        repeat(4) { input.writeNext(wire) }
         assertArrayEquals(
             pointer(1) +
                 pointer(0) +
                 pointer(4) +
                 pointer(0) +
-                byteArrayOf(5, 0, 100, 0, 100, 0, 0, 0, 10, 0),
-            wire.sent,
+                byteArrayOf(5, 0, 100, 0, 100, 0, 0, 0, 10),
+            input.touchpadBytes(),
         )
     }
 
@@ -78,14 +88,13 @@ internal class MacTouchpadTest {
     fun pinchLocksOutScrollAndReleasesCommandAfterEachZoomStep() = runTest {
         val pinch = gesture()
         pinch.pan(0f, 0f, 2)
-        pinch.pan(1f, 2f, 2, radiusChange = 15f)
+        // Hold one finger still and move the other 30 pixels away along their shared axis.
+        pinch.pan(15f, 0f, 2, radiusChange = 15f)
         pinch.pan(0f, 20f, 2, radiusChange = -16f)
         pinch.finish()
-        input.acknowledge()
-        repeat(3) { input.writeNext(wire) }
         assertArrayEquals(
-            chord(0xffeb, '='.code) + chord(0xffeb, '-'.code) + byteArrayOf(0),
-            wire.sent,
+            chord(0xffeb, '='.code) + chord(0xffeb, '-'.code),
+            input.touchpadBytes(),
         )
     }
 
@@ -103,15 +112,12 @@ internal class MacTouchpadTest {
         swipe(4, 17f, 0f)
         swipe(3, 0f, -17f)
         swipe(4, 1f, 17f)
-        input.acknowledge()
-        repeat(5) { input.writeNext(wire) }
         assertArrayEquals(
             chord(0xffe3, 0xff53) +
                 chord(0xffe3, 0xff51) +
                 chord(0xffe3, 0xff52) +
-                chord(0xffe3, 0xff54) +
-                byteArrayOf(0),
-            wire.sent,
+                chord(0xffe3, 0xff54),
+            input.touchpadBytes(),
         )
     }
 
@@ -123,11 +129,9 @@ internal class MacTouchpadTest {
         drag.pan(-2f, 1f, 1)
         drag.cancel()
         drag.finish()
-        input.acknowledge()
-        repeat(4) { input.writeNext(wire) }
         assertArrayEquals(
-            pointer(1) + pointer(1, 106, 103) + pointer(0, 106, 103) + byteArrayOf(0),
-            wire.sent,
+            pointer(1) + pointer(1, 106, 103) + pointer(0, 106, 103),
+            input.touchpadBytes(),
         )
     }
 
@@ -135,25 +139,17 @@ internal class MacTouchpadTest {
     fun losingControlDropsUnsentDragMotionButReleasesTheLastDeliveredPress() = runTest {
         val drag = gesture()
         drag.hold()
-        input.writeNext(wire)
         drag.pan(2f, 0f, 1)
-        input.writeNext(wire)
+        input.touchpadBytes(wire)
         drag.pan(6f, 0f, 1)
         input.setControl(false)
         input.setControl(true)
         drag.pan(8f, 0f, 1)
         drag.finish()
         gesture().finish()
-        input.acknowledge()
-        repeat(4) { input.writeNext(wire) }
         assertArrayEquals(
-            pointer(1) +
-                pointer(1, 106) +
-                pointer(0, 106) +
-                pointer(1, 106) +
-                pointer(0, 106) +
-                byteArrayOf(0),
-            wire.sent,
+            pointer(1) + pointer(1, 106) + pointer(0, 106) + pointer(1, 106) + pointer(0, 106),
+            input.touchpadBytes(wire),
         )
     }
 
@@ -161,34 +157,32 @@ internal class MacTouchpadTest {
     fun resumingControlUsesTheTargetDisplaysLastWrittenPosition() = runTest {
         val target = input.forDisplay(DisplaySpec(400, 300, Avc), controlling = true)
         target.move(-80, -20)
-        input.writeNext(wire)
+        input.touchpadBytes(wire)
         target.move(60, 70)
         target.setControl(false)
         target.setControl(true)
         target.move(2, -3)
-        input.acknowledge()
-        repeat(3) { input.writeNext(wire) }
-        assertArrayEquals(pointer(0, 120, 130) + pointer(0, 122, 127) + byteArrayOf(0), wire.sent)
+        assertArrayEquals(pointer(0, 120, 130) + pointer(0, 122, 127), input.touchpadBytes(wire))
     }
 
     @Test
     fun switchingDisplaysAfterLiftStillReleasesBeforeTheSelection() = runTest {
         val drag = gesture()
         drag.hold()
-        input.writeNext(wire)
+        input.touchpadBytes(wire)
         drag.finish()
         input.retire()
         input.selectDisplay(2)
-        repeat(2) { input.writeNext(wire) }
-        assertArrayEquals(pointer(1) + pointer(0) + byteArrayOf(4, 0, 0, 0, 2), wire.sent)
+        assertArrayEquals(
+            pointer(1) + pointer(0) + byteArrayOf(4, 0, 0, 0, 2),
+            input.touchpadBytes(wire),
+        )
     }
 
     @Test
     fun aRetiredUnsentPressNeverMovesOrClicksTheNewDesktop() = runTest {
         gesture().hold()
         input.retire()
-        input.acknowledge()
-        repeat(3) { input.writeNext(wire) }
-        assertArrayEquals(byteArrayOf(0), wire.sent)
+        assertArrayEquals(byteArrayOf(), input.touchpadBytes())
     }
 }

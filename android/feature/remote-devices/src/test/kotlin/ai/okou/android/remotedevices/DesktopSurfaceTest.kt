@@ -149,25 +149,35 @@ internal class DesktopSurfaceTest {
             }
         }
         twoFingerTap()
-        runTest {
-            val wire = WireFixture()
-            input.acknowledge()
-            input.writeNext(wire)
-            assertArrayEquals(byteArrayOf(0), wire.sent)
-        }
+        runTest { assertArrayEquals(byteArrayOf(), input.touchpadBytes()) }
         compose.runOnIdle { mac.value = true }
         twoFingerTap()
         pad.performTouchInput { click(center) }
         runTest {
-            val wire = WireFixture()
-            input.acknowledge()
-            repeat(3) { input.writeNext(wire) }
             assertArrayEquals(
                 byteArrayOf(3, 4, 0, 100, 0, 100, 3, 0, 0, 100, 0, 100) +
-                    byteArrayOf(3, 1, 0, 100, 0, 100, 3, 0, 0, 100, 0, 100, 0),
-                wire.sent,
+                    byteArrayOf(3, 1, 0, 100, 0, 100, 3, 0, 0, 100, 0, 100),
+                input.touchpadBytes(),
             )
         }
+    }
+
+    @Test
+    fun turningTwoFingersAroundTheirCenterDoesNotRightClick() {
+        val input = DesktopInput(DisplaySpec(200, 200, Avc), pixelScroll = true)
+        compose.setContent {
+            OkouTheme(false) { DesktopTouchpad(input, true, Modifier.size(300.dp, 200.dp)) }
+        }
+        compose.onNodeWithContentDescription("Touchpad.", substring = true).performTouchInput {
+            down(0, center - Offset(40f, 0f))
+            down(1, center + Offset(40f, 0f))
+            updatePointerTo(0, center - Offset(0f, 40f))
+            updatePointerTo(1, center + Offset(0f, 40f))
+            move()
+            up(1)
+            up(0)
+        }
+        runTest { assertArrayEquals(byteArrayOf(), input.touchpadBytes()) }
     }
 
     @Test
@@ -183,12 +193,9 @@ internal class DesktopSurfaceTest {
             up()
         }
         runTest {
-            val wire = WireFixture()
-            input.acknowledge()
-            repeat(4) { input.writeNext(wire) }
             assertArrayEquals(
-                byteArrayOf(3, 1, 0, 100, 0, 100, 3, 1, 0, -120, 0, 100, 3, 0, 0, -120, 0, 100, 0),
-                wire.sent,
+                byteArrayOf(3, 1, 0, 100, 0, 100, 3, 1, 0, -120, 0, 100, 3, 0, 0, -120, 0, 100),
+                input.touchpadBytes(),
             )
         }
     }
