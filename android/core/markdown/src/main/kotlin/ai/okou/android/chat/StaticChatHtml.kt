@@ -50,7 +50,12 @@ private fun Element.svgTargets(): Map<String, Element> {
         }
 }
 
-private data class SvgVisit(val node: Element, val visible: Boolean, val inText: Boolean)
+private data class SvgVisit(
+    val node: Element,
+    val visible: Boolean,
+    // Null outside a label. All spans share the repeat decision of their enclosing text.
+    val repeatedLabel: Boolean?,
+)
 
 private fun Element.replaceChartsWithLabels(
     sourceLength: Int,
@@ -67,13 +72,13 @@ private fun Element.replaceChartsWithLabels(
     val seen = mutableSetOf<SvgVisit>()
     val active = mutableSetOf<Element>()
     val labels = StringBuilder()
-    fun visit(node: Element, inherited: Boolean, inText: Boolean = false) =
-        SvgVisit(node, visibility[node] ?: inherited, inText || node.normalName() == "text")
+    fun visit(node: Element, inherited: Boolean, repeatedLabel: Boolean? = null) =
+        SvgVisit(node, visibility[node] ?: inherited, repeatedLabel)
 
     val read =
         DeepRecursiveFunction<SvgVisit, Unit> { current ->
-            val (node, visible, inText) = current
-            val repeated = !seen.add(current)
+            val (node, visible, repeatedLabel) = current
+            val repeated = repeatedLabel ?: !seen.add(current)
             if (repeated) {
                 remaining -= 1 + node.childNodeSize()
                 if (remaining < 0) return@DeepRecursiveFunction
@@ -84,15 +89,17 @@ private fun Element.replaceChartsWithLabels(
                 targets[href]?.let { callRecursive(visit(it, visible)) }
             } else {
                 val start = labels.length
+                val isLabel = node.normalName() == "text"
+                val label = if (isLabel) repeated else repeatedLabel
                 for (child in node.childNodes()) {
                     if (repeated && remaining < 0) break
                     if (child is Element && child.normalName() in containers) {
-                        callRecursive(visit(child, visible, inText))
-                    } else if (child is TextNode && inText && visible) {
+                        callRecursive(visit(child, visible, label))
+                    } else if (child is TextNode && label != null && visible) {
                         labels.append(child.wholeText)
                     }
                 }
-                if (node.normalName() == "text") {
+                if (isLabel) {
                     // A number and its unit can span several tspans. Keep the label whole.
                     if (repeated) remaining -= labels.length - start
                     if (repeated && remaining < 0) labels.setLength(start) else labels.append(' ')

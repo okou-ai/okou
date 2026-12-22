@@ -305,6 +305,29 @@ class HtmlPreviewLayoutTest {
     }
 
     @Test
+    fun firstCompleteChartLabelKeepsTheAmountVisibleInAnEarlierHiddenReference() {
+        val sales = "Sales".repeat(100)
+        val rows = """<use href="#row"/>""".repeat(8)
+        val html =
+            """
+            <svg>
+              <defs>
+                <text id="price"><tspan visibility="visible">1,200</tspan> USD</text>
+                <text id="row">$sales</text>
+              </defs>
+              <use href="#price" visibility="hidden"/>
+              $rows
+              <use href="#price"/>
+              <text>End</text>
+            </svg>
+            """
+                .trimIndent()
+        val text = copy("~~~html-preview\n$html\n~~~")
+        assertTrue(text.matches(Regex("1,200 ($sales )+1,200 USD End")))
+        assertPreviewCopyAndFind(text, html)
+    }
+
+    @Test
     fun chartReferencesCanShareLabelsWithoutExpandingCyclesOrDroppingLaterText() {
         val label = "Sales".repeat(100)
         val html =
