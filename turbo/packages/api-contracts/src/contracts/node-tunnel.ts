@@ -114,16 +114,13 @@ const interactiveStream = object({
 
 const pairingKeySchema = string().regex(/^[A-Za-z0-9_-]{43}$/);
 
-/** Canonical, exact targets only. A TCP wildcard is never a sandbox grant. */
-const sandboxTargetSchema = union([
-  literal("svc:agent:context"),
-  literal("svc:agent"),
-  string()
-    .regex(/^tcp:\/\/127\.0\.0\.1:[1-9][0-9]{0,4}$/)
-    .refine((target) => {
-      return Number(target.split(":").at(-1)) <= 65535;
-    }),
-]);
+// Draining hosts still need the exact loopback target to accept a ticket.
+const legacyTcpTarget = string()
+  .regex(/^tcp:\/\/127\.0\.0\.1:[1-9][0-9]{0,4}$/)
+  .refine((target) => {
+    return Number(target.split(":").at(-1)) <= 65535;
+  })
+  .brand<"ThreadNodeTarget">();
 
 // The API derives the Thread, Run and assignment from the authenticated
 // dispatch. Service publication stays local to the endpoint.
@@ -131,18 +128,30 @@ export const threadNodeRegistrationSchema = object({
   irohTransport: irohHostTransportSchema,
 }).strict();
 
-// A Thread dial names one exact target. It cannot carry device operations,
-// a caller-selected Run, a bridge challenge or a replacement endpoint.
-export const threadNodeConnectSchema = object({
+// Only the endpoint chooses a port for each stream. Keep the exact request
+// form for older CLIs that check the port in Welcome.
+const threadService = object({
   threadId: uuid(),
-  target: sandboxTargetSchema.brand<"ThreadNodeTarget">(),
+  target: union([
+    literal("svc:agent:context"),
+    literal("svc:agent"),
+    legacyTcpTarget,
+  ]),
 }).strict();
+export const threadNodeConnectSchema = union([
+  threadService,
+  object({
+    threadId: uuid(),
+    target: literal("tcp"),
+    legacyTarget: legacyTcpTarget.optional(),
+  }).strict(),
+]);
 
 export type ThreadNodeConnectRequest = zInfer<typeof threadNodeConnectSchema>;
 
 // Select the narrower schema from the authenticated principal, never from
 // a client-provided role. A custom agent publisher cannot serve Context.
-export const threadNodeBrowserConnectSchema = threadNodeConnectSchema.extend({
+export const threadNodeBrowserConnectSchema = threadService.extend({
   target: literal("svc:agent:context"),
 });
 
@@ -287,6 +296,6 @@ export const threadNodeContract = initContract().router({
     query: object({ service: literal("sandbox") }).strict(),
     body: threadNodeConnectSchema,
     responses: { 200: threadNodeConnectResponseSchema, ...threadErrors },
-    summary: "Authorize one exact target on a Thread's current Run",
+    summary: "Authorize a service on a Thread's current Run",
   },
 });

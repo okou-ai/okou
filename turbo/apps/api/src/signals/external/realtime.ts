@@ -187,7 +187,7 @@ export function createComputerUseHostRealtimeToken(
   return createNodePresenceToken(channelName, target.userId, signal);
 }
 
-export async function threadNodeEpoch(
+export async function threadNodePresence(
   channelName: string,
   userId: string,
   signal: AbortSignal,
@@ -199,12 +199,17 @@ export async function threadNodeEpoch(
     signal,
   );
   const data: unknown = items[0]?.data;
-  return data &&
-    typeof data === "object" &&
-    "epoch" in data &&
+  if (!data || typeof data !== "object") {
+    return null;
+  }
+  if ("tcpScope" in data && data.tcpScope === true) {
+    return { legacyEpoch: undefined };
+  }
+  // A draining host still verifies the epoch it advertised.
+  return "epoch" in data &&
     typeof data.epoch === "string" &&
     /^[0-9a-f]{32}$/.test(data.epoch)
-    ? data.epoch
+    ? { legacyEpoch: data.epoch }
     : null;
 }
 

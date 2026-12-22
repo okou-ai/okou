@@ -14,7 +14,7 @@ import { createChatEventsFixture } from "./helpers/chat-events-fixture";
 import { makeIrohTransport, setupOkouRelayEnv } from "./helpers/iroh-host";
 import { createRouteMocks } from "./helpers/route-test";
 
-const epoch = randomUUID().replaceAll("-", "");
+const currentHost = Object.freeze({ tcpScope: true });
 
 describe("Thread node admission", () => {
   const context = testContext();
@@ -166,7 +166,7 @@ describe("Thread node admission", () => {
       [200],
     );
     context.mocks.ably.presenceGet.mockResolvedValue({
-      items: [{ clientId: member.userId, data: { epoch } }],
+      items: [{ clientId: member.userId, data: currentHost }],
     });
     const dial = await accept(
       api.connectV3({
@@ -217,11 +217,12 @@ describe("Thread node admission", () => {
       return Promise.resolve({
         items:
           name === v3Channel
-            ? [{ clientId: actor.userId, data: { epoch } }]
+            ? [{ clientId: actor.userId, data: currentHost }]
             : [],
       });
     });
     await accept(node.dial(session, "svc:agent"), [404]);
+    await accept(node.dial(session, "tcp"), [404]);
     await accept(node.dial(session, "tcp://127.0.0.1:3000"), [404]);
     await accept(node.dial(node.headers), [404]);
     const grant = await accept(node.dial(), [200]);
@@ -235,9 +236,9 @@ describe("Thread node admission", () => {
         "utf8",
       ),
     );
+    expect(claims).not.toHaveProperty("epoch");
     expect(claims).toMatchObject({
       aud: node.threadId,
-      epoch,
       runId: node.runId,
       eid: node.endpointId,
       scope: ["svc:agent:context"],
@@ -258,7 +259,7 @@ describe("Thread node admission", () => {
     const actor = await workspace();
     const first = await start(actor);
     context.mocks.ably.presenceGet.mockResolvedValue({
-      items: [{ clientId: actor.userId, data: { epoch } }],
+      items: [{ clientId: actor.userId, data: currentHost }],
     });
     await accept(first.register(), [200]);
     const replacement = makeIrohTransport(first.binding);
@@ -285,15 +286,50 @@ describe("Thread node admission", () => {
     });
   });
 
-  it("issues one exact peer target and rechecks the caller after presence I/O", async () => {
+  it("only binds TCP to a port and epoch for a draining host", async () => {
+    const actor = await workspace();
+    const node = await start(actor);
+    const peer = await start(actor);
+    await accept(node.register(), [200]);
+    const epoch = randomUUID().replaceAll("-", "");
+    const legacyTarget = "tcp://127.0.0.1:3000";
+    for (const data of [{ epoch }, currentHost]) {
+      context.mocks.ably.presenceGet.mockResolvedValue({
+        items: [{ clientId: actor.userId, data }],
+      });
+      const grant = await accept(
+        api.connectV3({
+          headers: peer.headers,
+          query: { service: "sandbox" },
+          body: { threadId: node.threadId, target: "tcp", legacyTarget },
+        }),
+        [200],
+      );
+      const claims: unknown = JSON.parse(
+        Buffer.from(
+          grant.body.ticket.split(".")[1] ?? "",
+          "base64url",
+        ).toString("utf8"),
+      );
+      if ("epoch" in data) {
+        expect(claims).toMatchObject({ scope: [legacyTarget], epoch });
+        await accept(node.dial(peer.headers, "tcp"), [404]);
+      } else {
+        expect(claims).toMatchObject({ scope: ["tcp"] });
+        expect(claims).not.toHaveProperty("epoch");
+      }
+    }
+  });
+
+  it("issues a peer service grant and rechecks the caller after presence I/O", async () => {
     const actor = await workspace();
     const node = await start(actor);
     const peer = await start(actor);
     await accept(node.register(), [200]);
     context.mocks.ably.presenceGet.mockResolvedValue({
-      items: [{ clientId: actor.userId, data: { epoch } }],
+      items: [{ clientId: actor.userId, data: currentHost }],
     });
-    for (const target of ["svc:agent", "tcp://127.0.0.1:3000"]) {
+    for (const target of ["svc:agent", "tcp", "tcp://127.0.0.1:3000"]) {
       const grant = await accept(node.dial(peer.headers, target), [200]);
       const claims: unknown = JSON.parse(
         Buffer.from(
@@ -309,7 +345,7 @@ describe("Thread node admission", () => {
     }
     context.mocks.ably.presenceGet.mockImplementationOnce(async () => {
       await peer.finish();
-      return { items: [{ clientId: actor.userId, data: { epoch } }] };
+      return { items: [{ clientId: actor.userId, data: currentHost }] };
     });
     await accept(node.dial(peer.headers, "svc:agent"), [404]);
     await accept(node.dial(), [200]);

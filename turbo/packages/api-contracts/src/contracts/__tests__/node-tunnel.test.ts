@@ -99,10 +99,11 @@ describe("Thread node requests", () => {
     );
   });
 
-  it("selects a single exact service on the current instance", () => {
+  it("selects one service and only allows a canonical legacy TCP port", () => {
     for (const target of [
       "svc:agent:context",
       "svc:agent",
+      "tcp",
       "tcp://127.0.0.1:1",
       "tcp://127.0.0.1:65535",
     ]) {
@@ -112,7 +113,6 @@ describe("Thread node requests", () => {
     }
     for (const target of [
       "svc:exec",
-      "tcp",
       "tcp://localhost:80",
       "tcp://127.0.0.1:0",
       "tcp://127.0.0.1:65536",
@@ -120,6 +120,19 @@ describe("Thread node requests", () => {
     ]) {
       expect(
         threadNodeConnectSchema.safeParse({ threadId, target }).success,
+      ).toBe(false);
+    }
+    for (const legacyTarget of [
+      "svc:agent",
+      "svc:agent:context",
+      "tcp://127.0.0.1:65536",
+    ]) {
+      expect(
+        threadNodeConnectSchema.safeParse({
+          threadId,
+          target: "tcp",
+          legacyTarget,
+        }).success,
       ).toBe(false);
     }
     for (const extra of [

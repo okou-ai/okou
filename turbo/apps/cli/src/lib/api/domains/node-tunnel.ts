@@ -56,7 +56,11 @@ export async function connectThreadNode(threadId: string, target: string) {
   const client = initClient(threadNodeContract, await clientConfig());
   const result = await client.connectV3({
     query: { service: "sandbox" },
-    body: threadNodeConnectSchema.parse({ threadId, target }),
+    body: threadNodeConnectSchema.parse(
+      target.startsWith("tcp://")
+        ? { threadId, target: "tcp", legacyTarget: target }
+        : { threadId, target },
+    ),
   });
   if (result.status !== 200)
     handleError(result, "Could not open the Thread service");

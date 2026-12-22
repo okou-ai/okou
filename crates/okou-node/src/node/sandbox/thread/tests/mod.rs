@@ -1,13 +1,16 @@
 use super::*;
 use crate::node::{
-    frame::OpenPayload,
+    frame::{ClientInfo, Control, OpenPayload, read_json, write_json},
+    iroh::CONTROL_VERSION,
     iroh::{
         client::IrohSession,
         endpoint::{IrohEndpointConfig, build_endpoint},
         server::spawn_server,
     },
+    policy::SessionPolicy,
     sandbox::registration_targets,
-    ticket::TICKET_TYPE,
+    session::LinkKind,
+    ticket::{TICKET_TYPE, TicketClaims},
 };
 use aws_lc_rs::signature::{Ed25519KeyPair, KeyPair};
 use tokio::{
@@ -44,7 +47,6 @@ fn token(run: Uuid, thread: Uuid) -> String {
 
 #[tokio::test]
 async fn publishing_over_the_guest_socket_needs_no_api_or_renewal() {
-    use crate::node::frame::{read_json, write_json};
     use tokio::net::UnixStream;
     let run_id = Uuid::new_v4();
     let thread = Uuid::new_v4();
@@ -111,7 +113,7 @@ async fn publishing_over_the_guest_socket_needs_no_api_or_renewal() {
 }
 
 #[tokio::test]
-async fn shared_quic_endpoint_pins_each_connection_to_the_exact_local_owner() {
+async fn tcp_grants_follow_live_ports_and_each_stream_stays_with_its_publisher() {
     let run = Uuid::new_v4();
     let thread = Uuid::new_v4();
     let services = Services::from_token(run, &token(run, thread)).unwrap();
@@ -177,7 +179,7 @@ async fn shared_quic_endpoint_pins_each_connection_to_the_exact_local_owner() {
     let claims = |scope: &str| {
         let iat = now_unix();
         json!({"iss":"okou-api","aud":thread,"runId":run,"sub":"org:user",
-            "epoch":services.epoch.borrow()["epoch"],"eid":identity.endpoint_id_hex(),
+            "eid":identity.endpoint_id_hex(),
             "scope":[scope],"iat":iat,"exp":iat+60,"jti":Uuid::new_v4()})
     };
     for (key, wrong) in [
@@ -185,13 +187,14 @@ async fn shared_quic_endpoint_pins_each_connection_to_the_exact_local_owner() {
         ("runId", json!(Uuid::new_v4())),
         ("sub", json!("other:user")),
         ("eid", json!(IrohIdentity::ephemeral().endpoint_id_hex())),
-        ("epoch", Value::Null),
+        ("exp", json!(now_unix() + 600)),
+        ("scope", json!(["svc:exec"])),
         ("scope", json!(["tcp://127.0.0.1:0"])),
         ("scope", json!(["svc:agent", &target])),
         ("scope", json!(["tcp://127.0.0.1:65535"])),
         ("operations", json!(["tcp"])),
     ] {
-        let mut bad = claims(&target);
+        let mut bad = claims("tcp");
         bad[key] = wrong;
         let result = dial(&signed(&pair, &bad)).await;
         assert!(result.err().unwrap().contains("rejected"), "{key}");
@@ -199,15 +202,14 @@ async fn shared_quic_endpoint_pins_each_connection_to_the_exact_local_owner() {
     let mut device = claims("svc:network");
     device["operations"] = json!(["tcp"]);
     device["runId"] = Value::Null;
-    device["epoch"] = Value::Null;
     assert!(dial(&signed(&pair, &device)).await.is_err());
 
-    let ticket = signed(&pair, &claims(&target));
-    let unused = signed(&pair, &claims(&target));
+    let ticket = signed(&pair, &claims("tcp"));
+    let unused = signed(&pair, &claims("tcp"));
     let custom = signed(&pair, &claims("svc:agent"));
     let readonly = signed(&pair, &claims("svc:agent:context"));
     let (a, b, c, d) = tokio::join!(dial(&ticket), dial(&ticket), dial(&custom), dial(&readonly));
-    let (a, b, mut c, mut d) = (a.unwrap(), b.unwrap(), c.unwrap(), d.unwrap());
+    let (mut a, b, mut c, mut d) = (a.unwrap(), b.unwrap(), c.unwrap(), d.unwrap());
     assert_eq!(a.welcome().node_id, thread.to_string());
     assert!(d.open_target(&open("svc:agent")).await.is_err());
     assert!(c.open_target(&open("svc:agent:context")).await.is_err());
@@ -226,21 +228,44 @@ async fn shared_quic_endpoint_pins_each_connection_to_the_exact_local_owner() {
     let (mut socket, _) = listener.accept().await.unwrap();
     pipe.write_all(b"a").await.unwrap();
     assert_eq!(socket.read_u8().await.unwrap(), b'a');
+    let other = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let other_port = other.local_addr().unwrap().port();
+    let other_target = format!("tcp://127.0.0.1:{other_port}");
+    assert!(a.open_target(&open(&other_target)).await.is_err());
+    let _other_owner = publish(&Registration {
+        ports: vec![other_port],
+        agent_port: None,
+        context: false,
+    })
+    .unwrap();
+    let legacy = dial(&signed(&pair, &claims(&target))).await.unwrap();
+    assert!(legacy.open_target(&open(&other_target)).await.is_err());
+    assert!(c.open_target(&open(&other_target)).await.is_err());
+    assert!(a.reauth(&custom).await.is_err());
+    let mut wrong_run = claims("tcp");
+    wrong_run["runId"] = json!(Uuid::new_v4());
+    assert!(a.reauth(&signed(&pair, &wrong_run)).await.is_err());
+    let mut sibling = a.open_target(&open(&other_target)).await.unwrap();
+    let (mut other_socket, _) = other.accept().await.unwrap();
     drop(publisher);
     timeout(Duration::from_secs(3), async {
-        tokio::join!(a.connection().closed(), b.connection().closed());
+        legacy.connection().closed().await;
         assert!(socket.read_u8().await.is_err());
     })
     .await
     .unwrap();
-    assert!(dial(&unused).await.is_err());
+    assert!(a.open_target(&open(&target)).await.is_err());
+    sibling.write_all(b"b").await.unwrap();
+    assert_eq!(other_socket.read_u8().await.unwrap(), b'b');
+    assert!(b.open_target(&open(&other_target)).await.is_ok());
     let _next = publish(&tcp).unwrap();
-    assert!(dial(&unused).await.is_err());
-    let fresh = dial(&signed(&pair, &claims(&target))).await.unwrap();
-    assert!(c.reauth(&custom).await.is_err());
-    c.reauth(&signed(&pair, &claims("svc:agent")))
-        .await
-        .unwrap();
+    let fresh = dial(&unused).await.unwrap();
+    let mut reopened = a.open_target(&open(&target)).await.unwrap();
+    let (mut replacement, _) = listener.accept().await.unwrap();
+    reopened.write_all(b"r").await.unwrap();
+    assert_eq!(replacement.read_u8().await.unwrap(), b'r');
+    a.reauth(&ticket).await.unwrap();
+    c.reauth(&custom).await.unwrap();
     let mut independent = c.open_target(&open("svc:agent")).await.unwrap();
     let (mut peer, _) = listener.accept().await.unwrap();
     independent.write_all(b"c").await.unwrap();
@@ -256,4 +281,129 @@ async fn shared_quic_endpoint_pins_each_connection_to_the_exact_local_owner() {
         .unwrap();
     server.shutdown().await;
     tokio::fs::remove_file(path).await.unwrap();
+}
+
+async fn run_open(
+    services: Arc<Services>,
+    claims: TicketClaims,
+    draining: bool,
+    target: &str,
+) -> Control {
+    let publisher = services.lookup(&claims.scope[0]);
+    let policy = SessionPolicy::admit(
+        LinkKind::Sandbox {
+            run_id: services.run_id(),
+            subject: services.subject.clone(),
+            endpoint_id: "host".into(),
+            path: "test".into(),
+        },
+        [CONTROL_VERSION; 2],
+        claims,
+        ClientInfo {
+            kind: "web".into(),
+            version: "test".into(),
+        },
+    )
+    .unwrap();
+    let (mut stream, server_io) = tokio::io::duplex(64 * 1024);
+    let server_task = tokio::spawn(async move {
+        services
+            .serve(server_io, policy, publisher, draining, now_unix)
+            .await
+    });
+    let target = target.to_string();
+    write_json(
+        &mut stream,
+        &OpenPayload {
+            authorization: None,
+            operation: None,
+            address: None,
+            target,
+            reason: None,
+            thread_id: None,
+            thread_title: None,
+        },
+    )
+    .await
+    .unwrap();
+    let reply = read_json::<Control>(&mut stream).await.unwrap();
+    drop(stream);
+    server_task.await.unwrap().unwrap();
+    reply
+}
+
+fn test_claims(scope: &str, exp: u64) -> TicketClaims {
+    TicketClaims {
+        run_id: Some(Uuid::nil()),
+        service: None,
+        owner: false,
+        sub: "org:user".into(),
+        scope: vec![scope.into()],
+        exp,
+        access_version: None,
+        access_exp: None,
+        bridge: None,
+        endpoint_id: Some("host".into()),
+    }
+}
+
+#[tokio::test]
+async fn serve_reports_distinct_errors_for_draining_expired_and_refused_targets() {
+    let pub_ctx = Services::from_token(Uuid::nil(), &token(Uuid::nil(), Uuid::new_v4())).unwrap();
+    let registration = Registration {
+        ports: vec![],
+        agent_port: None,
+        context: true,
+    };
+    let _owner = pub_ctx
+        .publish(&registration, &registration_targets(&registration).unwrap())
+        .unwrap();
+
+    let reply = run_open(
+        pub_ctx.clone(),
+        test_claims("svc:agent:context", now_unix() + 60),
+        true,
+        "svc:agent:context",
+    )
+    .await;
+    assert!(
+        matches!(&reply, Control::Error { code, .. } if code == "going_away"),
+        "{reply:?}"
+    );
+
+    let reply = run_open(
+        pub_ctx.clone(),
+        test_claims("svc:agent:context", now_unix().saturating_sub(1)),
+        false,
+        "svc:agent:context",
+    )
+    .await;
+    assert!(
+        matches!(&reply, Control::Error { code, .. } if code == "unauthorized"),
+        "{reply:?}"
+    );
+
+    let reply = run_open(
+        pub_ctx.clone(),
+        test_claims("svc:agent:context", now_unix() + 60),
+        false,
+        "tcp://127.0.0.1:8080",
+    )
+    .await;
+    assert!(
+        matches!(&reply, Control::Error { code, .. } if code == "policy_denied"),
+        "{reply:?}"
+    );
+
+    let reply = run_open(
+        pub_ctx,
+        test_claims("svc:agent:context", now_unix() + 60),
+        false,
+        "svc:agent:context",
+    )
+    .await;
+    assert!(
+        matches!(&reply, Control::Error { code, .. } if code == "refused"),
+        "{reply:?}"
+    );
 }

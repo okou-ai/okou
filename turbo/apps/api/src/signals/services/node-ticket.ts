@@ -133,7 +133,7 @@ export function signNodeTicket(
     | {
         readonly service?: never;
         readonly runId: string;
-        readonly epoch: string;
+        readonly epoch: string | undefined;
         readonly scope: readonly [ThreadNodeConnectRequest["target"]];
       }
   ),

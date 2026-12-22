@@ -24,7 +24,10 @@ import { authRoute } from "../auth/auth-route";
 import { setResHeader$ } from "../context/hono";
 import { bodyResultOf } from "../context/request";
 import { db$, writeDb$ } from "../external/db";
-import { createNodePresenceToken, threadNodeEpoch } from "../external/realtime";
+import {
+  createNodePresenceToken,
+  threadNodePresence,
+} from "../external/realtime";
 import type { RouteEntry } from "../route-entry";
 import {
   resolveIrohRelaySession$,
@@ -233,7 +236,8 @@ export const connectThreadNode$ = command(
         ? !threadNodeBrowserConnectSchema.safeParse(request).success
         : !dispatch ||
           auth.tokenType !== "agent" ||
-          (!request.target.startsWith("tcp://") &&
+          (request.target !== "tcp" &&
+            !request.target.startsWith("tcp://") &&
             !auth.capabilities.includes("chat-event:write"))
     ) {
       return missing;
@@ -269,7 +273,7 @@ export const connectThreadNode$ = command(
       return missing;
     }
     const { endpointId, relayUrls, directAddrs } = node.transport;
-    const epoch = await threadNodeEpoch(
+    const presence = await threadNodePresence(
       channel(node.runId, endpointId, {
         runnerId: node.runnerId,
         heartbeatGeneration: node.generation,
@@ -278,7 +282,16 @@ export const connectThreadNode$ = command(
       signal,
     );
     signal.throwIfAborted();
-    if (!epoch) {
+    if (!presence) {
+      return missing;
+    }
+    const scope =
+      presence.legacyEpoch && request.target === "tcp"
+        ? "legacyTarget" in request
+          ? request.legacyTarget
+          : undefined
+        : request.target;
+    if (!scope) {
       return missing;
     }
     const { orgId, userId } = auth;
@@ -315,8 +328,8 @@ export const connectThreadNode$ = command(
       orgId,
       userId,
       endpointId,
-      epoch,
-      scope: [request.target],
+      epoch: presence.legacyEpoch,
+      scope: [scope],
       maxTtlSeconds: 60,
     });
     return {

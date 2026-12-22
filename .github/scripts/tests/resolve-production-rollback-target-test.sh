@@ -266,6 +266,9 @@ case "${1:-}" in
       "abcdeabcdeabcdeabcdeabcdeabcdeabcdeabcde")
         [ "${4:-}" = origin/main ] || [ "${MOCK_THREAD_NODES_GA_API_VALID:-1}" = "1" ]
         ;;
+      "9eed19eed19eed19eed19eed19eed19eed19eed1")
+        [ "${4:-}" = origin/main ] || [ "${MOCK_THREAD_TCP_SCOPE_API_VALID:-1}" = "1" ]
+        ;;
       "$MOCK_SANDBOX_LEASE_FLOOR")
         case "${4:-}" in
           origin/main) [ "${MOCK_SANDBOX_LEASE_ON_MAIN:-1}" = "1" ] ;;
@@ -882,6 +885,9 @@ case "${1:-}" in
         ;;
       *rollback-floors/thread-nodes-ga-api*)
         printf '%s\n' "${MOCK_THREAD_NODES_GA_COMMIT-abcdeabcdeabcdeabcdeabcdeabcdeabcdeabcde}"
+        ;;
+      *rollback-floors/thread-tcp-scope-api*)
+        printf '%s\n' "${MOCK_THREAD_TCP_SCOPE_COMMIT-9eed19eed19eed19eed19eed19eed19eed19eed1}"
         ;;
       *rollback-floors/workflow-task-fact-reader-api*)
         printf '%s\n' "${MOCK_WORKFLOW_TASK_FACT_READER_COMMIT-facefeedfacefeedfacefeedfacefeedfacefeed}"
@@ -1952,6 +1958,10 @@ queue_rejection "Cannot resolve the Thread nodes GA API floor" '^(curl|ssh) ' ''
   MOCK_THREAD_NODES_GA_COMMIT=
 queue_rejection "Rollback target predates Thread nodes GA" '^(curl|ssh) ' '' '' \
   MOCK_THREAD_NODES_GA_API_VALID=0
+queue_rejection "Cannot resolve the Thread TCP scope API floor" '^(curl|ssh) ' '' '' \
+  MOCK_THREAD_TCP_SCOPE_COMMIT=
+queue_rejection "Rollback target predates Thread TCP scope" '^(curl|ssh) ' '' '' \
+  MOCK_THREAD_TCP_SCOPE_API_VALID=0
 queue_rejection "Cannot resolve the sandbox lease independent API floor" '^(curl|ssh) ' '' '' \
   MOCK_SANDBOX_LEASE_FLOOR=invalid
 queue_rejection "Cannot resolve the sandbox lease independent API floor" '^(curl|ssh) ' '' '' \

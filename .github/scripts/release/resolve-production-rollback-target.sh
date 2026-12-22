@@ -164,6 +164,7 @@ readonly BROWSER_SESSION_MUTATIONS_PATH=.github/rollback-floors/browser-session-
 readonly HOSTED_SITE_URL_ROUTING_PATH=.github/rollback-floors/hosted-site-url-routing
 readonly DESKTOP_MIGRATION_HOP_PATH=turbo/apps/api/src/signals/services/desktop-electron-migration-release.ts
 readonly COMPUTER_USE_COMMAND_NOTIFICATIONS_PATH=.github/rollback-floors/computer-use-command-notifications
+readonly THREAD_TCP_SCOPE_API_PATH=.github/rollback-floors/thread-tcp-scope-api
 readonly THREAD_NODES_GA_API_PATH=.github/rollback-floors/thread-nodes-ga-api
 readonly SANDBOX_LEASE_INDEPENDENT_API_PATH=.github/rollback-floors/sandbox-lease-independent-api
 readonly THREAD_NODES_RUNNER_PATH=.github/rollback-floors/thread-nodes-runner
@@ -1802,6 +1803,17 @@ if [[ ! "$thread_nodes_ga_commit" =~ ^[0-9a-f]{40}$ ]] ||
 fi
 if ! git merge-base --is-ancestor "$thread_nodes_ga_commit" "$TARGET_COMMIT"; then
   fail "Rollback target predates Thread nodes GA: ${thread_nodes_ga_commit}."
+fi
+
+# Active Thread hosts no longer publish an epoch for older API readers.
+thread_tcp_scope_commit=$(git log --reverse --first-parent --diff-filter=A --format=%H \
+  origin/main -- "$THREAD_TCP_SCOPE_API_PATH" | sed -n '1p')
+if [[ ! "$thread_tcp_scope_commit" =~ ^[0-9a-f]{40}$ ]] ||
+  ! git merge-base --is-ancestor "$thread_tcp_scope_commit" origin/main; then
+  fail "Cannot resolve the Thread TCP scope API floor on main."
+fi
+if ! git merge-base --is-ancestor "$thread_tcp_scope_commit" "$TARGET_COMMIT"; then
+  fail "Rollback target predates Thread TCP scope: ${thread_tcp_scope_commit}."
 fi
 
 # The GA API still joins sandbox_nodes during Thread discovery. Rollback

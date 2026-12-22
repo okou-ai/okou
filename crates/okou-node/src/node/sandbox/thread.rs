@@ -1,5 +1,5 @@
 //! A Thread has one ephemeral host. Only the Guest knows the service map.
-use super::{Node, Publication, Registration};
+use super::{Node, Registration};
 use crate::directories::DirectoryBrowser;
 use crate::node::{
     context::{NodeContext, NodeContextOptions, NodeKind},
@@ -7,7 +7,7 @@ use crate::node::{
         host::{HostEvent, IrohHost},
         identity::{IrohIdentity, IrohTransportRegistration},
     },
-    ticket::{PublicKeySet, TicketClaims, TicketKeys, now_unix, parse_key_set},
+    ticket::{PublicKeySet, TicketKeys, now_unix, parse_key_set},
 };
 use ably_subscriber::SubscribeConfig;
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
@@ -22,22 +22,17 @@ use tokio::{io::AsyncWriteExt, sync::watch};
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
-fn new_epoch() -> Value {
-    json!({"epoch": Uuid::new_v4().simple().to_string()})
-}
-
-struct Local {
-    agent_port: Option<u16>,
-    context: bool,
-    cancelled: CancellationToken,
+pub(in crate::node) struct Local {
+    pub(super) agent_port: Option<u16>,
+    pub(super) context: bool,
+    pub(in crate::node) cancelled: CancellationToken,
 }
 
 pub(crate) struct Services {
     pub(super) dispatch: Dispatch,
-    subject: String,
+    pub(crate) subject: String,
     pub(super) stopped: CancellationToken,
     local: Mutex<HashMap<String, Arc<Local>>>,
-    epoch: watch::Sender<Value>,
 }
 
 pub(super) struct Owner {
@@ -67,7 +62,6 @@ impl Services {
                 dispatch,
                 stopped: CancellationToken::new(),
                 local: Mutex::default(),
-                epoch: watch::channel(new_epoch()).0,
             })
         })
     }
@@ -92,45 +86,18 @@ impl Services {
         for target in targets {
             entries.insert(target.clone(), local.clone());
         }
-        // Fence even unused tickets minted before this publication. No clocks,
-        // service names or port inventory cross the presence boundary.
-        self.epoch.send_replace(new_epoch());
         Ok(Owner {
             services: self.clone(),
             local,
         })
     }
 
-    pub(crate) fn resolve(
-        &self,
-        claims: &TicketClaims,
-    ) -> Option<(Publication, CancellationToken)> {
-        let [target] = claims.scope.as_slice() else {
-            return None;
-        };
-        let binding = claims.thread.as_ref()?;
-        let entries = self.local.lock().ok()?;
-        let local = entries.get(target)?;
-        if local.cancelled.is_cancelled()
-            || binding.run_id != self.dispatch.run_id
-            || self.epoch.borrow().get("epoch")?.as_str()? != binding.epoch.simple().to_string()
-        {
-            return None;
-        }
-        Some((
-            Publication {
-                run_id: self.dispatch.run_id,
-                subject: self.subject.clone(),
-                targets: vec![target.clone()],
-                agent_port: local.agent_port,
-                context: local
-                    .context
-                    .then(|| format!("/tmp/okou-context-{}.sock", self.dispatch.run_id)),
-                endpoint_id: None,
-                transport_path: None,
-            },
-            local.cancelled.clone(),
-        ))
+    pub(in crate::node) fn lookup(&self, target: &str) -> Option<Arc<Local>> {
+        self.local.lock().ok()?.get(target).cloned()
+    }
+
+    pub(crate) fn run_id(&self) -> Uuid {
+        self.dispatch.run_id
     }
 }
 
@@ -335,11 +302,7 @@ impl Node {
                 return;
             }
         };
-        let presence = self.presence(
-            registered.v3_channel.clone(),
-            endpoint_id,
-            services.epoch.subscribe(),
-        );
+        let presence = self.presence(registered.v3_channel.clone(), endpoint_id);
         let result = tokio::select! {
             result = self.refresh(&mut host,&services,&binding, initial, registered) => result,
             result = presence => result,
@@ -363,7 +326,6 @@ impl Node {
         self: &Arc<Self>,
         channel: String,
         endpoint_id: String,
-        epoch: watch::Receiver<Value>,
     ) -> Result<(), HostFailure> {
         let node = self.clone();
         let mut config = SubscribeConfig::new(
@@ -377,7 +339,9 @@ impl Node {
         // The signed request supplies its own authorization through the Runner proxy.
         config.token_user_agent = Some("okou-node".into());
         config.enter_presence = true;
-        config.presence_data = Some(epoch);
+        // Advertise the host contract once per attach, independent of local ports.
+        let (_marker, data) = watch::channel(json!({"tcpScope": true}));
+        config.presence_data = Some(data);
         let mut subscription =
             ably_subscriber::subscribe(config)
                 .await
