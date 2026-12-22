@@ -130,6 +130,35 @@ class MarkdownFootnotesTest {
     }
 
     @Test
+    fun searchFollowsDefinitionsMovedOutOfQuotesListsAndOtherNotes() {
+        val source =
+            """
+            > Quoted[^a]
+            >
+            > [^a]: Quoted detail
+
+            - Item[^b]
+
+              [^b]: List detail
+            """
+                .trimIndent()
+        fun checkHit(markdown: String, word: String, path: String) {
+            val start = markdown.indexOf(word)
+            val range = start until start + word.length
+            val excerpt = workspaceSearchMarkdownExcerpt(markdown, listOf(range))
+            assertEquals(word, excerpt.text.substring(excerpt.ranges.single()))
+            assertEquals(
+                path,
+                parseSearchMarkdown(markdown).workspaceSearchReadingBlock(range)?.first,
+            )
+        }
+        checkHit(source, "Quoted detail", "3/0/0")
+        checkHit(source, "List detail", "3/1/0")
+        checkHit(source, "Item", "1/0/0")
+        checkHit("Read[^a]\n\n[^a]: See [^b]\n\n    [^b]: Nested detail", "Nested detail", "2/1/0")
+    }
+
+    @Test
     fun followsReferencesInsideNotesOnceEvenForACycle() {
         val source = "Read[^a]\n\n[^a]: See [^b].\n[^b]: Also [^a]."
         val notes = markdownBlocks(source).last() as MarkdownBlock.ListItems

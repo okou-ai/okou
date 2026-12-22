@@ -73,8 +73,9 @@ subsequent mentions. Keep unmatched markers, escaped syntax and code literal.
   originating link into view and restore focus for keyboard or D-pad users.
 - Include references and notes in rendered Copy and Find. Workspace Search
   excerpts show the same reference numbers and highlight matching source
-  text. Keep Share rows read-only, without return actions. File export
-  retains the original source.
+  text. A match inside a note opens the matching block in the endnotes,
+  even when the definition was written inside a quote or list. Keep Share
+  rows read-only, without return actions. File export retains the original source.
 
 ## Tables
 

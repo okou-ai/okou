@@ -565,26 +565,44 @@ private fun Node.searchExcerptAt(
     return block.searchExcerpt(source, ranges, escapes).takeIf { it.text.isNotBlank() }
 }
 
-fun Node.workspaceSearchReadingBlock(range: IntRange): Pair<String, Node>? =
-    children().containingMatch(range)?.let { (index, node) ->
+fun Node.workspaceSearchReadingBlock(range: IntRange): Pair<String, Node>? {
+    // A quote, list or outer note still spans a definition moved to the end of the document.
+    // Prefer the innermost matching definition, independent of reference order.
+    val notes = lastChild
+    if (notes is MarkdownFootnoteList) {
+        val item =
+            notes
+                .children()
+                .withIndex()
+                .filter { it.value.containsMatch(range) }
+                .maxByOrNull { it.value.sourceSpans.first().inputIndex }
+        if (item != null) {
+            val path = (children().count() - 1).toString()
+            return item.matchedListItem(path, range) ?: (path to notes)
+        }
+    }
+    return children().containingMatch(range)?.let { (index, node) ->
         node.matchedReadingBlock(index.toString(), range)
     }
+}
 
 fun Sequence<Node>.containingMatch(
     range: IntRange,
     escapes: List<Int> = emptyList(),
-): IndexedValue<Node>? =
-    withIndex().firstOrNull { (_, node) ->
-        // Definitions can be interleaved with prose and appear in any source order.
-        if (node is MarkdownFootnoteList) {
-            return@firstOrNull node.children().containingMatch(range, escapes) != null
-        }
-        val spans = node.sourceSpans
-        val first = spans.firstOrNull() ?: return@firstOrNull false
-        val last = spans.last()
-        range.first >= escapes.originalMarkdownIndex(first.inputIndex) &&
-            range.last < escapes.originalMarkdownIndex(last.inputIndex + last.length)
-    }
+): IndexedValue<Node>? = withIndex().firstOrNull { (_, node) -> node.containsMatch(range, escapes) }
+
+private fun Node.containsMatch(range: IntRange, escapes: List<Int> = emptyList()): Boolean {
+    val spans = sourceSpans
+    val first = spans.firstOrNull() ?: return false
+    val last = spans.last()
+    return range.first >= escapes.originalMarkdownIndex(first.inputIndex) &&
+        range.last < escapes.originalMarkdownIndex(last.inputIndex + last.length)
+}
+
+private fun IndexedValue<Node>.matchedListItem(path: String, range: IntRange): Pair<String, Node>? {
+    val (blockIndex, block) = value.listItemContentBlocks().containingMatch(range) ?: return null
+    return block.matchedReadingBlock("$path/$index/$blockIndex", range)
+}
 
 private fun Node.matchedReadingBlock(path: String, range: IntRange): Pair<String, Node> {
     when (this) {
@@ -592,12 +610,8 @@ private fun Node.matchedReadingBlock(path: String, range: IntRange): Pair<String
             val (blockIndex, block) = children().containingMatch(range) ?: return path to this
             return block.matchedReadingBlock("$path/$blockIndex", range)
         }
-        is ListBlock -> {
-            val (itemIndex, item) = children().containingMatch(range) ?: return path to this
-            val (blockIndex, block) =
-                item.listItemContentBlocks().containingMatch(range) ?: return path to this
-            return block.matchedReadingBlock("$path/$itemIndex/$blockIndex", range)
-        }
+        is ListBlock ->
+            return children().containingMatch(range)?.matchedListItem(path, range) ?: (path to this)
         is TableBlock -> {
             val (rowIndex, row) = markdownRows().containingMatch(range) ?: return path to this
             val (cellIndex, cell) =
