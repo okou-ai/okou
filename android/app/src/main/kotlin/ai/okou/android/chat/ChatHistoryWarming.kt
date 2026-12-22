@@ -41,7 +41,7 @@ interface ChatHistoryWarmingService : ConversationHistoryReader {
 class ChatHistoryWarming
 internal constructor(
     private val service: ChatHistoryWarmingService,
-    private val cache: ChatCacheStore.Lease,
+    private val cache: ChatHistoryWarmingCache,
     private val scope: CoroutineScope,
     private val authorized: () -> Boolean,
     private val candidates: suspend () -> List<String>,

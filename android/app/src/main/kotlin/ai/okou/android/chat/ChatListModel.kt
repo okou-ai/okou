@@ -387,11 +387,15 @@ internal sealed interface ThreadResolution {
 }
 
 /** Workspace-retained HTTP observations; no row collector owns synchronization or durable state. */
-class ChatListModel(
+class ChatListModel
+internal constructor(
     private val service: ChatListService,
     historyService: ConversationHistoryService,
     warmingService: ChatHistoryWarmingService,
-    cacheStore: ChatCacheStore,
+    private val cache: ChatListCache,
+    projectCache: ProjectListCache,
+    historyCache: ConversationHistoryCache,
+    warmingCache: ChatHistoryWarmingCache,
     private val identity: WorkspaceIdentity,
     private val authorized: () -> Boolean,
     private val onFailure: (Exception) -> Unit,
@@ -409,7 +413,6 @@ class ChatListModel(
     private val mutable = MutableStateFlow(ChatListUiState(filter = initialFilter))
     val uiState = mutable.asStateFlow()
     @Volatile private var retired = false
-    internal val cache = cacheStore.open(identity) { current() }
     private val artifactChanges = MutableSharedFlow<ChatChanges>()
     internal val artifactCatalogChanges = artifactChanges.asSharedFlow()
     private val feedChanges = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
@@ -444,7 +447,7 @@ class ChatListModel(
     val history: ConversationHistoryModel =
         ConversationHistoryModel(
             historyService,
-            cache,
+            historyCache,
             viewModelScope,
             { current() },
             onFailure,
@@ -543,7 +546,7 @@ class ChatListModel(
     private val projectOwner =
         ProjectListOwner(
             service,
-            cache,
+            projectCache,
             viewModelScope,
             current = ::current,
             onFailure = onFailure,
@@ -639,7 +642,7 @@ class ChatListModel(
     val warming =
         ChatHistoryWarming(
             warmingService,
-            cache,
+            warmingCache,
             viewModelScope,
             { current() },
             candidates = {
@@ -2114,6 +2117,5 @@ class ChatListModel(
         unreadCacheWrites.close()
         chatConfirmationWrites.close()
         history.close()
-        cache.close()
     }
 }

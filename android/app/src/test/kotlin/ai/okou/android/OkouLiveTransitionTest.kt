@@ -6,6 +6,7 @@ import ai.okou.android.artifacts.*
 import ai.okou.android.auth.WorkspaceFeatureSwitches
 import ai.okou.android.auth.WorkspaceIdentity
 import ai.okou.android.chat.*
+import ai.okou.android.chat.openChatCache
 import ai.okou.android.core.media.R as MediaR
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.feature.browser.R as BrowserR
@@ -627,6 +628,7 @@ internal class OkouLiveTransitionTest : OkouLiveTransitionFixture() {
             )
         val state = mutableStateOf(ForYouState(cards = listOf(card), selectedId = card.id))
         withViewModels { viewModels ->
+            val lease = viewModels.openChatCache(cache, testIdentity)
             val chats =
                 viewModels.own(
                     "chats",
@@ -634,7 +636,10 @@ internal class OkouLiveTransitionTest : OkouLiveTransitionFixture() {
                         chatService,
                         historyService = chatService,
                         warmingService = chatService,
-                        cache,
+                        cache = lease,
+                        projectCache = lease,
+                        historyCache = lease,
+                        warmingCache = lease,
                         testIdentity,
                         { true },
                         {},

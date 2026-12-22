@@ -722,6 +722,30 @@ internal class HistoryCacheRevisionTest : HistoryCacheTestFixture() {
     }
 
     @Test
+    fun switchingWorkspacesWhileReadingHistoryRejectsTheOldSnapshot() = runTest {
+        val driver = HistoryDriver()
+        val store = cache(driver)
+        val old = openLease(store)
+        old.saveChecked(history(1..2))
+        val barrier = Barrier()
+        driver.beforePayload = barrier::hold
+        val reader = async { runCatching { old.cachedHistory() } }
+        val replacement = barrier.run {
+            barrier.await()
+            store.open(identity.copy(workspaceId = "other")) { true }
+        }
+        replacement.use { current ->
+            assertTrue(reader.await().exceptionOrNull() is CancellationException)
+            driver.beforePayload = {}
+            assertNull(current.cp())
+            val fresh = history(1..3)
+            current.saveChecked(fresh)
+            old.close()
+            assertEquals(fresh, current.cp())
+        }
+    }
+
+    @Test
     fun closeDrainsAnAdmittedReaderBeforeReopening() = runTest {
         val driver = HistoryDriver()
         val store = cache(driver)

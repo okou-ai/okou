@@ -455,11 +455,15 @@ class ChatCacheStoreTest {
         root.resolve("chats.db-shm").writeText("stale shm")
         root.resolve("chats.db-journal").writeText("stale journal")
 
-        store.withLeaseAndCloseStore {
-            assertNull(it.load())
+        store.withLeaseAndCloseStore { lease ->
+            val chats: ChatListCache = lease
+            val projects: ProjectListCache = lease
+            val before = projects.databaseEpoch
+            assertNull(chats.load())
             assertFalse(root.resolve("chats.db-journal").exists())
-            assertEquals(unread, it.loadUnread())
-            assertTrue(it.save(original, 2345))
+            assertEquals(unread, chats.loadUnread())
+            assertTrue(projects.databaseEpoch > before)
+            assertEquals(projects.databaseEpoch, chats.saveWithEpoch(original, 2345))
         }
         store.withLease {
             assertEquals(original, it.load()?.checkpoint)

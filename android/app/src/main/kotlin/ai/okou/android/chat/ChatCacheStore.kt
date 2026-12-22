@@ -267,7 +267,7 @@ internal constructor(
         }
     }
 
-    fun open(identity: WorkspaceIdentity, authorized: () -> Boolean): Lease {
+    internal fun open(identity: WorkspaceIdentity, authorized: () -> Boolean): Lease {
         val key = identity.workspaceStorageKey()
         val replacement = Lease(key, identity.authorizationScope, authorized)
         active.getAndSet(replacement)?.retired = true
@@ -345,12 +345,17 @@ internal constructor(
         val deletionOverlapIds: MutableSet<String>? = null,
     )
 
-    inner class Lease
-    internal constructor(
+    internal inner class Lease(
         private val key: String,
         private val authorization: String,
         private val authorized: () -> Boolean,
-    ) : AutoCloseable, ArtifactCatalogCache {
+    ) :
+        AutoCloseable,
+        ChatListCache,
+        ProjectListCache,
+        ConversationHistoryCache,
+        ChatHistoryWarmingCache,
+        ArtifactCatalogCache {
         @Volatile internal var retired = false
         private val leaseGuard = Any()
         private val reads = mutableMapOf<Dataset, SnapshotReads>()
@@ -366,7 +371,7 @@ internal constructor(
         private val unreadFile = AtomicFile(directory.resolve("$key-unread.json"))
 
         // Confirmed lists compare this with their last persisted snapshot's epoch.
-        internal val databaseEpoch: Long
+        override val databaseEpoch: Long
             get() = this@ChatCacheStore.databaseEpoch
 
         private fun current() = !retired && active.get() === this && authorized()
@@ -407,7 +412,7 @@ internal constructor(
                 revision.threadId == threadId &&
                 revision in historyRevisions
 
-        internal fun trackPendingHistory(history: CachedHistory, baseline: CachedHistory?) =
+        override fun trackPendingHistory(history: CachedHistory, baseline: CachedHistory?) =
             synchronized(leaseGuard) {
                 val observed =
                     baseline?.cacheRevision ?: historyRevision(history.checkpoint.threadId)
@@ -416,7 +421,7 @@ internal constructor(
 
         // Selection excludes subsequent warming writes. Only the current transaction could
         // already have checked selection and still be invisible to a WAL reader.
-        internal fun pendingWarmWrite(threadId: String): Deferred<Set<String>>? =
+        override fun pendingWarmWrite(threadId: String): Deferred<Set<String>>? =
             writer?.takeIf { it.lease === this && threadId in it.warming }?.finished
 
         private fun historyRevision(threadId: String, previous: HistoryCacheRevision? = null) =
@@ -607,7 +612,7 @@ internal constructor(
             return positions
         }
 
-        internal suspend fun loadReadingAnchor(threadId: String): ConversationAnchor? =
+        override suspend fun loadReadingAnchor(threadId: String): ConversationAnchor? =
             withContext(dispatcher) {
                 readingLock.withLock {
                     checkCurrent()
@@ -620,7 +625,7 @@ internal constructor(
         private suspend fun deleteReadingAnchor(threadId: String) =
             saveReadingAnchor(threadId, null)
 
-        internal suspend fun saveReadingAnchor(
+        override suspend fun saveReadingAnchor(
             threadId: String,
             anchor: ConversationAnchor?,
         ): Boolean =
@@ -666,7 +671,7 @@ internal constructor(
                 }
             }
 
-        internal suspend fun loadUnread(): CachedUnread? =
+        override suspend fun loadUnread(): CachedUnread? =
             withContext(dispatcher) {
                 unreadLock.withLock {
                     checkCurrent()
@@ -689,7 +694,7 @@ internal constructor(
                 }
             }
 
-        internal suspend fun saveUnread(snapshot: CachedUnread): Boolean =
+        override suspend fun saveUnread(snapshot: CachedUnread): Boolean =
             withContext(dispatcher) {
                 unreadLock.withLock {
                     checkCurrent()
@@ -740,15 +745,15 @@ internal constructor(
             }
         }
 
-        internal fun beginDetailRead(threadId: String) =
+        override fun beginDetailRead(threadId: String) =
             registerHistoryRead(listOf(threadId), detailOnly = true, detailThreadId = threadId)
 
-        internal fun beginHistoryRead(threadId: String) =
+        override fun beginHistoryRead(threadId: String) =
             registerHistoryRead(listOf(threadId), detailOnly = false)
 
         // A later page makes a fresh access check. It cannot make an earlier, superseded
         // prefix safe to publish again. Keep the original cursor for overlapping writes.
-        internal fun beginRecoveryRequest(
+        override fun beginRecoveryRequest(
             previous: HistoryWarmBaseline,
             startsSnapshot: Boolean,
         ) =
@@ -764,17 +769,17 @@ internal constructor(
                 )
             }
 
-        internal fun acceptsHistoryRead(threadId: String, request: HistoryReadRequest): Boolean =
+        override fun acceptsHistoryRead(threadId: String, request: HistoryReadRequest): Boolean =
             synchronized(leaseGuard) {
                 threadId in historyReads[request]?.cacheIds.orEmpty()
             }
 
-        internal fun isDetailAccessSuperseded(request: HistoryReadRequest): Boolean =
+        override fun isDetailAccessSuperseded(request: HistoryReadRequest): Boolean =
             synchronized(leaseGuard) { request.detailAccessConfirmed }
 
         // A successful detail check supersedes older detail checks only. It cannot
         // establish that the history endpoint still grants access.
-        internal fun confirmAccess(threadId: String, request: HistoryReadRequest) =
+        override fun confirmAccess(threadId: String, request: HistoryReadRequest) =
             retireHistoryReads(threadId, request, confirmedAccess = true)
 
         // Decide at network confirmation, before SQLite writes. Foreground history
@@ -806,7 +811,7 @@ internal constructor(
 
         private fun removal(threadId: String) = removals.current(key, threadId)
 
-        internal suspend fun restoreHistory(
+        override suspend fun restoreHistory(
             threadId: String,
             retained: CachedHistory?,
             pending: PendingHistory?,
@@ -818,9 +823,9 @@ internal constructor(
             return loadHistory(threadId, pending?.history?.checkpoint?.cursor) ?: pending?.history
         }
 
-        internal suspend fun loadHistory(
+        override suspend fun loadHistory(
             threadId: String,
-            minimum: HistoryCursor? = null,
+            minimum: HistoryCursor?,
         ): CachedHistory? =
             withContext(dispatcher) {
                 checkCurrent()
@@ -855,17 +860,17 @@ internal constructor(
             }
 
         /** Returns the decoded rows when this commit is known to contain the whole checkpoint. */
-        internal suspend fun saveHistory(
+        override suspend fun saveHistory(
             checkpoint: HistoryCheckpoint,
             confirmedAt: Long,
-            baseline: CachedHistory? = null,
+            baseline: CachedHistory?,
         ): CachedHistory? {
             // The server has confirmed access even if the disk write later fails.
             retireHistoryReads(checkpoint.threadId, confirmedAccess = true)
             return writeHistory(checkpoint, confirmedAt, baseline) { true }
         }
 
-        internal suspend fun saveWarmedHistory(
+        override suspend fun saveWarmedHistory(
             checkpoint: HistoryCheckpoint,
             confirmedAt: Long,
             expected: HistoryWarmBaseline,
@@ -894,7 +899,7 @@ internal constructor(
         }
 
         /** Warming only needs scope metadata, even for a batch of 100 histories. */
-        internal suspend fun historyBaselines(
+        override suspend fun historyBaselines(
             threadIds: List<String>,
         ): Map<String, HistoryWarmBaseline> =
             withContext(dispatcher) {
@@ -918,7 +923,7 @@ internal constructor(
             }
 
         /** Compare the request baseline under the same transaction as the append. */
-        internal suspend fun appendWarmedHistories(
+        override suspend fun appendWarmedHistories(
             expected: Map<String, HistoryWarmBaseline>,
             events: Map<String, List<HistoryEvent>>,
             confirmedAt: Long,
@@ -1106,11 +1111,11 @@ internal constructor(
             }
         }
 
-        internal suspend fun deleteHistory(
+        override suspend fun deleteHistory(
             threadId: String,
-            expected: HistoryReadRequest? = null,
-            precedingPositionWrite: Job? = null,
-            onAccepted: () -> Unit = {},
+            expected: HistoryReadRequest?,
+            precedingPositionWrite: Job?,
+            onAccepted: () -> Unit,
         ) {
             checkCurrent()
             val id = HistoryRemovals.id(key, threadId)
@@ -1149,12 +1154,12 @@ internal constructor(
             }
         }
 
-        suspend fun load(): CachedChats? =
+        override suspend fun load(): CachedChats? =
             withContext(dispatcher) {
                 readCheckpoint(Dataset.Chats) { readChats(key, authorization, this@Lease) }
             }
 
-        suspend fun loadProjects(): CachedProjects? =
+        override suspend fun loadProjects(): CachedProjects? =
             withContext(dispatcher) {
                 readCheckpoint(Dataset.Projects) {
                     readSnapshot(this@Lease) { dao ->
@@ -1189,7 +1194,7 @@ internal constructor(
         suspend fun save(checkpoint: ChatCheckpoint, confirmedAt: Long): Boolean =
             saveWithEpoch(checkpoint, confirmedAt) != null
 
-        internal suspend fun saveWithEpoch(checkpoint: ChatCheckpoint, confirmedAt: Long): Long? =
+        override suspend fun saveWithEpoch(checkpoint: ChatCheckpoint, confirmedAt: Long): Long? =
             withContext(dispatcher) {
                 checkpoint.validate()
                 require(confirmedAt > 0)
@@ -1252,7 +1257,7 @@ internal constructor(
                 committedEpoch
             }
 
-        internal suspend fun renewChatConfirmation(saved: CachedChats) {
+        override suspend fun renewChatConfirmation(saved: CachedChats) {
             withContext(dispatcher) {
                 try {
                     // A metadata-only write can leave the already-authorized data in place on
@@ -1280,7 +1285,7 @@ internal constructor(
         suspend fun saveProjects(checkpoint: ProjectCheckpoint, confirmedAt: Long): Boolean =
             saveProjectsWithEpoch(checkpoint, confirmedAt) != null
 
-        internal suspend fun saveProjectsWithEpoch(
+        override suspend fun saveProjectsWithEpoch(
             checkpoint: ProjectCheckpoint,
             confirmedAt: Long,
         ): Long? =

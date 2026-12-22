@@ -377,6 +377,8 @@ private fun ChatListModelTestFixture.interceptedCache(
 internal abstract class ChatListModelTestFixture {
     @get:Rule val temporary = TemporaryFolder()
     private val caches = mutableListOf<ChatCacheStore>()
+    protected lateinit var workspaceCache: ChatCacheStore.Lease
+        private set
 
     protected fun cache(directory: File, dispatcher: CoroutineDispatcher = Dispatchers.IO) =
         ChatCacheStore(ApplicationProvider.getApplicationContext(), directory, dispatcher).also {
@@ -688,11 +690,15 @@ internal abstract class ChatListModelTestFixture {
             store,
             viewModelFactory {
                 initializer {
+                    workspaceCache = store.openChatCache(chatCache, workspace, authorized)
                     ChatListModel(
                         service = object : ChatListService by service {},
                         historyService = service,
                         warmingService = service,
-                        chatCache,
+                        cache = workspaceCache,
+                        projectCache = workspaceCache,
+                        historyCache = workspaceCache,
+                        warmingCache = workspaceCache,
                         workspace,
                         authorized,
                         onFailure,
@@ -1146,9 +1152,9 @@ internal class ChatListModelTest : ChatListModelTestFixture() {
             val position = ConversationAnchor("event", 24f)
             try {
                 withRefreshedModel(service, chatCache = disk, settle = true) { model ->
-                    model.cache.saveHistory(historyCheckpoint(CHAT_PERSONAL), 1234)
-                    model.cache.saveReadingAnchor(CHAT_PERSONAL, position)
-                    model.cache.saveReadingAnchor(CHAT_IN_PROJECT, position)
+                    workspaceCache.saveHistory(historyCheckpoint(CHAT_PERSONAL), 1234)
+                    workspaceCache.saveReadingAnchor(CHAT_PERSONAL, position)
+                    workspaceCache.saveReadingAnchor(CHAT_IN_PROJECT, position)
                     model.history.open(model.singleThread)
                     assertNotNull(
                         model.history.uiState.first { it.phase == HistoryPhase.Ready }.transcript,
@@ -1514,9 +1520,9 @@ internal class ChatListModelTest : ChatListModelTestFixture() {
         withRefreshedModel(service, chatCache = disk) { model ->
             assertEquals(listOf(CHAT_PERSONAL), model.state.threadIds())
             val id = preview.threadId
-            model.cache.saveHistory(historyCheckpoint(id), 1234)
-            model.cache.saveReadingAnchor(id, position)
-            model.cache.saveReadingAnchor(CHAT_PERSONAL, position)
+            workspaceCache.saveHistory(historyCheckpoint(id), 1234)
+            workspaceCache.saveReadingAnchor(id, position)
+            workspaceCache.saveReadingAnchor(CHAT_PERSONAL, position)
             model.retainAcceptedNewChats(listOf(preview), restored = true)
             runCurrent()
             assertEquals(1, detailReads)
@@ -1531,7 +1537,7 @@ internal class ChatListModelTest : ChatListModelTestFixture() {
             complete(previousDetail, ThreadDetail(null))
             assertEquals(listOf(preview), model.state.acceptedNewChats)
             assertEquals(2, detailReads)
-            assertNotNull(model.cache.loadHistory(id))
+            assertNotNull(workspaceCache.loadHistory(id))
             assertEquals(position, model.history.restoreReadingAnchor(id))
 
             reject(replacementDetail, httpError(404))
@@ -1559,16 +1565,16 @@ internal class ChatListModelTest : ChatListModelTestFixture() {
         ) { _, model ->
             val id = CHAT_IN_PROJECT
             val history = historyCheckpoint(id)
-            model.cache.saveHistory(history, 1234)
-            val warming = model.cache.warmBaselineFor(id)
+            workspaceCache.saveHistory(history, 1234)
+            val warming = workspaceCache.warmBaselineFor(id)
             val earlier = async { model.acceptedChatIsMissing(id) }
             started.await()
             assertEquals(false, model.acceptedChatIsMissing(id))
             response.completeExceptionally(httpError(404))
             assertNull(earlier.await())
-            assertEquals(history, model.cache.loadHistory(id)?.checkpoint)
+            assertEquals(history, workspaceCache.loadHistory(id)?.checkpoint)
             model.history.denyWarmRead(warming)
-            assertNull(model.cache.loadHistory(id))
+            assertNull(workspaceCache.loadHistory(id))
         }
     }
 
@@ -1578,25 +1584,25 @@ internal class ChatListModelTest : ChatListModelTestFixture() {
         catchUpModelTest(setup = { detailRead = { throw httpError(status) } }) { _, model ->
             val id = CHAT_IN_PROJECT
             val history = historyCheckpoint(id)
-            model.cache.saveHistory(history, 1234)
+            workspaceCache.saveHistory(history, 1234)
             assertNull(model.acceptedChatIsMissing(id))
-            assertEquals(history, model.cache.loadHistory(id)?.checkpoint)
+            assertEquals(history, workspaceCache.loadHistory(id)?.checkpoint)
 
             status = 403
             // Forbidden revokes cached content without proving that the chat was deleted.
             assertNull(model.acceptedChatIsMissing(id))
             advanceUntilIdle()
-            assertNull(model.cache.loadHistory(id))
+            assertNull(workspaceCache.loadHistory(id))
 
             status = 404
-            model.cache.saveHistory(history, 1234)
+            workspaceCache.saveHistory(history, 1234)
             // forgetDeletedHistory registers the running removal synchronously before yielding IO.
             model.history.forgetDeletedHistory(id)
             val missing =
                 async(start = CoroutineStart.UNDISPATCHED) { model.acceptedChatIsMissing(id) }
             assertEquals(true, missing.await())
             advanceUntilIdle()
-            assertNull(model.cache.loadHistory(id))
+            assertNull(workspaceCache.loadHistory(id))
         }
     }
 
@@ -1679,10 +1685,10 @@ internal class ChatListModelTest : ChatListModelTestFixture() {
             val (fgS, fgR) = details.enqueue()
             val beforeSaveHistory = asyncMissing(undispatched = false)
             fgS.await()
-            model.cache.saveHistory(history, 1234)
+            workspaceCache.saveHistory(history, 1234)
             fgR.completeExceptionally(httpError(404))
             assertNull(beforeSaveHistory.await())
-            assertEquals(history, model.cache.loadHistory(id)?.checkpoint)
+            assertEquals(history, workspaceCache.loadHistory(id)?.checkpoint)
         }
     }
 
@@ -4297,20 +4303,20 @@ internal class ChatListProjectMetadataModelTest : ChatListModelTestFixture() {
             },
         ) { cache ->
             withRefreshedModel(service, chatCache = cache, settle = true) { model ->
-                val chats = checkNotNull(model.cache.load()).checkpoint
-                val projects = checkNotNull(model.cache.loadProjects()).checkpoint
+                val chats = checkNotNull(workspaceCache.load()).checkpoint
+                val projects = checkNotNull(workspaceCache.loadProjects()).checkpoint
 
                 corruptNextHistoryRead = true
-                assertNull(model.cache.loadHistory(CHAT_PERSONAL))
-                assertNull(model.cache.load())
-                assertNull(model.cache.loadProjects())
+                assertNull(workspaceCache.loadHistory(CHAT_PERSONAL))
+                assertNull(workspaceCache.load())
+                assertNull(workspaceCache.loadProjects())
                 assertEquals("Personal chat", model.singleThread.title)
                 assertEquals("Research", model.singleProject.name)
 
                 service.listRead = { EmptyChatEvents }
                 refreshAll(model, settle = true)
-                assertEquals(chats, model.cache.load()?.checkpoint)
-                assertEquals(projects, model.cache.loadProjects()?.checkpoint)
+                assertEquals(chats, workspaceCache.load()?.checkpoint)
+                assertEquals(projects, workspaceCache.loadProjects()?.checkpoint)
             }
         }
     }
@@ -4345,7 +4351,7 @@ internal class ChatListProjectMetadataModelTest : ChatListModelTestFixture() {
                 corruptNextChatWrite = true
                 refreshList(model, settle = true)
                 assertEquals(1, chatScopeInserts)
-                val chats = checkNotNull(model.cache.load()).checkpoint
+                val chats = checkNotNull(workspaceCache.load()).checkpoint
 
                 service.listRead = { EmptyChatEvents }
                 chatScopeInserts = 0
@@ -4355,7 +4361,7 @@ internal class ChatListProjectMetadataModelTest : ChatListModelTestFixture() {
                 corruptNextProjectWrite = true
                 refreshMetadata(model, settle = true)
                 assertEquals(1, projectScopeInserts)
-                val projects = checkNotNull(model.cache.loadProjects()).checkpoint
+                val projects = checkNotNull(workspaceCache.loadProjects()).checkpoint
 
                 projectScopeInserts = 0
                 refreshMetadata(model, settle = true)
@@ -4365,8 +4371,8 @@ internal class ChatListProjectMetadataModelTest : ChatListModelTestFixture() {
                 // sync repopulates chats once and returns to the fast path afterward.
                 refreshList(model, settle = true)
                 assertEquals(1, chatScopeInserts)
-                assertEquals(chats, model.cache.load()?.checkpoint)
-                assertEquals(projects, model.cache.loadProjects()?.checkpoint)
+                assertEquals(chats, workspaceCache.load()?.checkpoint)
+                assertEquals(projects, workspaceCache.loadProjects()?.checkpoint)
 
                 chatScopeInserts = 0
                 refreshList(model, settle = true)
@@ -5129,9 +5135,9 @@ internal class ChatListUnreadReconciliationModelTest : ChatListModelTestFixture(
         withRefreshedModel(source) { model ->
             val chat = model.singleThread
             val checkpoint = historyCheckpoint(chat.id)
-            model.cache.saveHistory(checkpoint, 1234)
+            workspaceCache.saveHistory(checkpoint, 1234)
             val position = ConversationAnchor(HISTORY_LAST_EVENT, 12f)
-            model.cache.saveReadingAnchor(chat.id, position)
+            workspaceCache.saveReadingAnchor(chat.id, position)
             model.history.open(chat)
             model.history.uiState.first {
                 it.phase == HistoryPhase.Ready && it.detailPhase == Phase.Ready
@@ -5146,9 +5152,12 @@ internal class ChatListUnreadReconciliationModelTest : ChatListModelTestFixture(
             )
             assertEquals(
                 if (retained) checkpoint else null,
-                model.cache.loadHistory(chat.id)?.checkpoint,
+                workspaceCache.loadHistory(chat.id)?.checkpoint,
             )
-            assertEquals(if (retained) position else null, model.cache.loadReadingAnchor(chat.id))
+            assertEquals(
+                if (retained) position else null,
+                workspaceCache.loadReadingAnchor(chat.id),
+            )
         }
     }
 

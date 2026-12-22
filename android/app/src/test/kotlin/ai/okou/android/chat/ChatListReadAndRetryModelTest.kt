@@ -367,7 +367,7 @@ internal class ChatListReadAndRetryModelTest : ChatListModelTestFixture() {
     ) = runTest {
         val service = HistoryService(gateHistoryRows = true).apply(setup)
         withRefreshedModel(service, settle = true) { model ->
-            model.cache.saveHistory(cachedCheckpoint(), 100L)
+            workspaceCache.saveHistory(cachedCheckpoint(), 100L)
             beforeOpen(model)
             val chat = model.uiState.value.threads.single { it.id == CHAT_IN_PROJECT }
             model.history.open(chat)

@@ -248,7 +248,7 @@ internal class ChatListAutomaticReadModelTest : ChatListModelTestFixture() {
             assertFalse(model.isProjectChatUnread())
             assertFalse(CHAT_IN_PROJECT in model.uiState.value.projectUnreadChatIds())
             refreshIndicators(model, settle = true)
-            assertEquals(mapOf(CHAT_IN_PROJECT to CHAT_DATE), model.cache.loadUnread()?.unreadAt)
+            assertEquals(mapOf(CHAT_IN_PROJECT to CHAT_DATE), workspaceCache.loadUnread()?.unreadAt)
             assertFalse(model.isProjectChatUnread())
             publishUnread(service, model)
             assertTrue(model.isProjectChatUnread())

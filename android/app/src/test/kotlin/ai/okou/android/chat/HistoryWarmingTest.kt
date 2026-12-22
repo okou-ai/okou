@@ -521,9 +521,9 @@ class HistoryWarmingTest {
     }
 
     private suspend fun ReadyChatListModel.assertWarmedAndAnchorSaved() {
-        assertEquals(55L, model.cache.historySeq(CHAT_IN_PROJECT))
+        assertEquals(55L, workspaceCache.historySeq(CHAT_IN_PROJECT))
         assertTrue(
-            model.cache.saveReadingAnchor(
+            workspaceCache.saveReadingAnchor(
                 CHAT_IN_PROJECT,
                 ConversationAnchor(CHAT_IN_PROJECT, 12f),
             ),
@@ -802,20 +802,20 @@ class HistoryWarmingTest {
         runCurrent()
         val project = thread(CHAT_IN_PROJECT)
         val rows = api.historyRows
-        model.cache.saveReadingAnchor(project.id, ConversationAnchor(CHAT_EVENT, 18f))
+        workspaceCache.saveReadingAnchor(project.id, ConversationAnchor(CHAT_EVENT, 18f))
         api.historyRows = { statusResponse(403) }
         openAndAwait(project.id, HistoryPhase.Missing)
         api.historyRows = rows
         openAndAwait(CHAT_PERSONAL)
         runCurrent()
-        assertNull(model.cache.loadHistory(project.id))
-        assertNull(model.cache.loadReadingAnchor(project.id))
+        assertNull(workspaceCache.loadHistory(project.id))
+        assertNull(workspaceCache.loadReadingAnchor(project.id))
         api.historyCatchUp = { request ->
             assertEquals(mapOf(project.id to 0L), cursors(request))
             batch(55, "Restored reply")
         }
         model.warming.warmThread(project.id)
-        assertEquals(55L, model.cache.historySeq(project.id))
+        assertEquals(55L, workspaceCache.historySeq(project.id))
         val requested = CompletableDeferred<Pair<Long, ConversationUiState>>()
         api.historyRows = { request ->
             val since = request.requestUrl!!.queryParameter("sinceSeqId")!!.toLong()
@@ -935,6 +935,7 @@ internal class ReadyChatListModel(
     val realtime: TestRealtimeService,
     val owners: ViewModelStore,
     val cache: ChatCacheStore,
+    val workspaceCache: ChatCacheStore.Lease,
     val directory: File,
     val errors: MutableList<Exception>,
     val allowed: AtomicBoolean,
@@ -992,12 +993,16 @@ internal fun withReadyChatListModel(
                         val errors = mutableListOf<Exception>()
                         val allowed = AtomicBoolean(true)
                         val realtime = TestRealtimeService()
+                        val lease = owners.openChatCache(cache, api.identity, allowed::get)
                         val model =
                             ChatListModel(
                                     api.service,
                                     historyService = historyService(api.service),
                                     warmingService = warmingService(api.service),
-                                    cache,
+                                    cache = lease,
+                                    projectCache = lease,
+                                    historyCache = lease,
+                                    warmingCache = lease,
                                     api.identity,
                                     allowed::get,
                                     onError ?: { errors += it },
@@ -1053,6 +1058,7 @@ internal fun withReadyChatListModel(
                                 realtime,
                                 owners,
                                 cache,
+                                lease,
                                 directory,
                                 errors,
                                 allowed,

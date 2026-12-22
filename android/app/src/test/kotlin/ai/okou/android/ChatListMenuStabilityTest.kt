@@ -16,6 +16,7 @@ import ai.okou.android.chat.ConfirmedChat
 import ai.okou.android.chat.ConfirmedProject
 import ai.okou.android.chat.ProjectListUiState
 import ai.okou.android.chat.ProvisionalChat
+import ai.okou.android.chat.openChatCache
 import ai.okou.android.updates.UpdateToolbarAction
 import android.view.KeyEvent as AndroidKeyEvent
 import android.view.MotionEvent
@@ -1447,11 +1448,15 @@ internal class ChatListMenuStabilityTest : ChatListInteractionFixture() {
                     store,
                     viewModelFactory {
                         initializer {
+                            val lease = store.openChatCache(cacheStore, identity)
                             ChatListModel(
                                 TestChatService(),
                                 historyService = TestChatService(),
                                 warmingService = TestChatService(),
-                                cacheStore,
+                                cache = lease,
+                                projectCache = lease,
+                                historyCache = lease,
+                                warmingCache = lease,
                                 identity,
                                 authorized = { true },
                                 onFailure = {},

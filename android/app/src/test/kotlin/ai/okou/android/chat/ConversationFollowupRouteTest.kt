@@ -105,11 +105,15 @@ internal abstract class ConversationRouteTestFixture : ComposeRuleFixture {
                 owners,
                 viewModelFactory {
                     initializer {
+                        val lease = owners.openChatCache(storage, fixture.identity)
                         ChatListModel(
                             fixture.service,
                             historyService = fixture.service,
                             warmingService = fixture.service,
-                            storage,
+                            cache = lease,
+                            projectCache = lease,
+                            historyCache = lease,
+                            warmingCache = lease,
                             fixture.identity,
                             { true },
                             {},

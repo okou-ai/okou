@@ -7,6 +7,7 @@ import ai.okou.android.api.WorkspaceTokenProvider
 import ai.okou.android.api.generated.Organization
 import ai.okou.android.api.readWithBoundedRetry
 import ai.okou.android.api.retryContinuousForegroundRead
+import ai.okou.android.artifacts.ArtifactCatalogCache
 import ai.okou.android.artifacts.ArtifactCatalogModel
 import ai.okou.android.chat.AssistantRecoveryModel
 import ai.okou.android.chat.ChatCacheStore
@@ -345,6 +346,9 @@ class SessionModel(
     private var membershipLoadIncludesInvitations = false
     private var membershipsComplete = false
     private var workspace: WorkspaceSession? = null
+    internal var workspaceCache: ChatCacheStore.Lease? = null
+        private set
+
     private var presentation: ViewModelStore? = null
     private var requiredUpdate = false
     private var entrySelection: EntrySelection? = null
@@ -444,6 +448,8 @@ class SessionModel(
         val retiredPresentation = presentation
         workspace = null
         presentation = null
+        workspaceCache?.close()
+        workspaceCache = null
         try {
             retiredWorkspace?.close()
         } finally {
@@ -909,6 +915,9 @@ class SessionModel(
             }
             var preferencesRead =
                 initialIdentity?.takeIf { mutable.value.opening != null }?.let(::restorePreferences)
+            fun openCache(identity: WorkspaceIdentity) =
+                chatCache.open(identity) { current(ticket, snapshot) }.also { workspaceCache = it }
+
             val forYouComposer = CompletableDeferred<ChatComposerModel>()
             try {
                 val initialEntry = initialIdentity == null && checkingFrom == null
@@ -922,7 +931,9 @@ class SessionModel(
                         val gate = CompletableDeferred<Unit>(currentCoroutineContext()[Job])
                         val owner = createWorkspaceSession(preparedIdentity, ticket, snapshot, gate)
                         val store = checkNotNull(presentation)
-                        val chats = store.chatList(owner, preparedIdentity, ticket, snapshot, gate)
+                        val cache = openCache(preparedIdentity)
+                        val chats =
+                            store.chatList(owner, preparedIdentity, cache, ticket, snapshot, gate)
                         val cached =
                             OpeningWorkspace.Cached(
                                 preparedIdentity,
@@ -937,6 +948,7 @@ class SessionModel(
                                     preparedIdentity,
                                     checkNotNull(knownAccess).role,
                                     chats,
+                                    cache,
                                     ticket,
                                     snapshot,
                                 ),
@@ -1063,7 +1075,10 @@ class SessionModel(
                         ?: store.workspaceModel {
                             ProjectExpansionModel(projectExpansionStore, identity)
                         }
-                val chats = cached?.chats ?: store.chatList(owner, identity, ticket, snapshot)
+                val cache =
+                    if (cached != null) checkNotNull(workspaceCache) else openCache(identity)
+                val chats =
+                    cached?.chats ?: store.chatList(owner, identity, cache, ticket, snapshot)
                 val controls = store.workspaceModel {
                     RunControlsModel(
                         owner,
@@ -1110,7 +1125,7 @@ class SessionModel(
                     cached?.forYou ?: store.forYou(owner, chats, forYouComposer, ticket, snapshot)
                 val entries =
                     cached?.entries
-                        ?: store.entryModels(owner, identity, role, chats, ticket, snapshot)
+                        ?: store.entryModels(owner, identity, role, chats, cache, ticket, snapshot)
                 val featureSwitches = store.workspaceFeatureSwitches(owner, ticket, snapshot)
                 val connectorAuthorization =
                     owner.connectors?.let { service ->
@@ -1278,6 +1293,7 @@ class SessionModel(
     private fun ViewModelStore.chatList(
         owner: WorkspaceSession,
         identity: WorkspaceIdentity,
+        cache: ChatCacheStore.Lease,
         ticket: Long,
         snapshot: AuthenticationState,
         verification: CompletableDeferred<Unit>? = null,
@@ -1286,7 +1302,10 @@ class SessionModel(
             service = owner,
             historyService = owner,
             warmingService = owner,
-            cacheStore = chatCache,
+            cache = cache,
+            projectCache = cache,
+            historyCache = cache,
+            warmingCache = cache,
             identity = identity,
             authorized = { current(ticket, snapshot) },
             onFailure = { error -> workspaceFailure(ticket, snapshot, error) },
@@ -1642,6 +1661,7 @@ class SessionModel(
         identity: WorkspaceIdentity,
         role: String,
         chats: ChatListModel,
+        cache: ArtifactCatalogCache,
         ticket: Long,
         snapshot: AuthenticationState,
     ): WorkspaceEntryModels {
@@ -1661,7 +1681,7 @@ class SessionModel(
             workspaceModel("chat-artifacts") {
                 ArtifactCatalogModel(
                     owner.artifacts,
-                    cache = chats.cache,
+                    cache = cache,
                     catalogChanges = chats.artifactCatalogChanges,
                     unavailableThreads = chats.history.unavailableThreads,
                     onCatalogDenied = onCatalogDenied,

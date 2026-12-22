@@ -624,7 +624,7 @@ internal class ConversationUsageRootTest : ArtifactCatalogRootTestFixture() {
         app.responseGate.countDown()
         awaitText(fixture.sourceTitle)
         runBlocking {
-            val store = ready.chats.cache
+            val store = workspaceCache
             val checkpoint =
                 ConversationHistorySync(app.fixture.service).synchronize(CHAT_PERSONAL, null)
             val now = System.currentTimeMillis()

@@ -5,11 +5,13 @@ import ai.okou.android.ChatListApiFixture
 import ai.okou.android.HISTORY_RUN
 import ai.okou.android.RecoveryApiFixture
 import ai.okou.android.api.generated.ChatArchiveChatThreadsItemServiceTier
+import ai.okou.android.auth.WorkspaceIdentity
 import ai.okou.android.historyEventWire
 import ai.okou.android.runWithCleanups
 import ai.okou.android.testConfirmedChat
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.junit4.AndroidComposeTestRule
+import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelStore
 import androidx.room.Room
 import androidx.sqlite.SQLiteConnection
@@ -26,6 +28,15 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.runBlocking
+
+internal fun ViewModelStore.openChatCache(
+    store: ChatCacheStore,
+    identity: WorkspaceIdentity,
+    authorized: () -> Boolean = { true },
+): ChatCacheStore.Lease =
+    store.open(identity, authorized).also { lease ->
+        put("chat-cache", object : ViewModel(lease) {})
+    }
 
 internal class RecoveryUiHarness(
     val remote: RecoveryApiFixture,
