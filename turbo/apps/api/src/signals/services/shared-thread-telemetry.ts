@@ -21,6 +21,7 @@ interface SharedThreadPhase {
  */
 export function recordSharedThreadPhase(phase: SharedThreadPhase): void {
   waitUntil(
+    "record_shared_thread",
     settleIncludingAbort(() => {
       return ingestToAxiom(getDatasetName("web-logs"), [
         {

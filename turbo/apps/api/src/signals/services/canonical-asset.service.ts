@@ -14,23 +14,24 @@ import { WechatMediaDownloadError } from "../external/wechat-media";
 import { FeishuApiError } from "../external/feishu-client";
 import { isTelegramApiError } from "../external/telegram-client";
 import {
-  fetchSlackFile,
   isSlackFileFetchError,
   MAX_SLACK_FILE_SIZE_BYTES,
 } from "../external/slack-file-fetcher";
 import {
   downloadS3BufferWithMaxBytes,
   generatePresignedPutUrl,
-  putS3Object,
   s3MetadataHeaders,
   s3ObjectHead,
   S3ObjectSizeLimitError,
 } from "../external/s3";
-import { settle, settleIncludingAbort } from "../utils";
+import { settle } from "../utils";
+import {
+  InputFileImportError,
+  uploadInputFile$,
+} from "./input-file-upload.service";
 import {
   allocatePrivateArtifact$,
   completePrivateArtifact$,
-  fileStorageBucket,
   privateArtifactRecord$,
   privateArtifactsBucket,
   resolvePrivateArtifactUrl$,
@@ -38,22 +39,6 @@ import {
 } from "./private-artifact-storage.service";
 
 const MAX_INPUT_FILE_SIZE_BYTES = 100 * 1024 * 1024;
-
-export class InputFileImportError extends Error {
-  constructor(
-    readonly code:
-      | "download-failed"
-      | "too-large"
-      | "unsupported-type"
-      | "html-response"
-      | "invalid-url",
-    message: string,
-    readonly statusCode?: number,
-  ) {
-    super(message);
-    this.name = "InputFileImportError";
-  }
-}
 
 export type CanonicalAssetProvenance =
   | {
@@ -243,44 +228,6 @@ function inputMaterializationError(error: unknown): CanonicalInputError {
   };
 }
 
-async function readInputFileChunks(
-  reader: ReadableStreamDefaultReader<Uint8Array>,
-  maxBytes: number,
-): Promise<Buffer> {
-  const chunks: Buffer[] = [];
-  let size = 0;
-  while (true) {
-    const chunk = await reader.read();
-    if (chunk.done) {
-      break;
-    }
-    size += chunk.value.byteLength;
-    if (size > maxBytes) {
-      throw new InputFileImportError("too-large", "File exceeds maximum size");
-    }
-    chunks.push(Buffer.from(chunk.value));
-  }
-  return Buffer.concat(chunks, size);
-}
-
-async function readInputFileBuffer(
-  response: Response,
-  maxBytes: number,
-): Promise<Buffer> {
-  if (!response.body) {
-    return Buffer.alloc(0);
-  }
-  const reader = response.body.getReader();
-  const result = await settleIncludingAbort(
-    readInputFileChunks(reader, maxBytes),
-  );
-  reader.releaseLock();
-  if (!result.ok) {
-    throw result.error;
-  }
-  return result.value;
-}
-
 function immediateInputError(
   contentType: string,
   size: number | undefined,
@@ -427,7 +374,7 @@ const findInputFileRow$ = command(
 /** Read and upload the provider response; no database mutation occurs here. */
 export const storeCanonicalInputFile$ = command(
   async (
-    { get },
+    { set },
     plan: CanonicalInputImportPlan,
     response: Response,
     signal: AbortSignal,
@@ -436,29 +383,18 @@ export const storeCanonicalInputFile$ = command(
       response,
       plan.contentType,
     );
-    if (Number(response.headers.get("content-length")) > plan.maxBytes) {
-      throw new InputFileImportError("too-large", "File exceeds maximum size");
-    }
-    const buffer = await readInputFileBuffer(response, plan.maxBytes);
-    signal.throwIfAborted();
-    if (buffer.length === 0) {
-      throw new InputFileImportError("download-failed", "File is empty");
-    }
-    const checksumSha256 = createHash("sha256").update(buffer).digest("hex");
-    await get(
-      putS3Object(
-        fileStorageBucket(plan.asset.storageKey),
-        plan.asset.storageKey,
-        buffer,
+    const stored = await set(
+      uploadInputFile$,
+      {
+        key: plan.asset.storageKey,
+        metadata: { "artifact-id": plan.asset.id },
         contentType,
-        {
-          signal,
-          metadata: { "artifact-id": plan.asset.id },
-        },
-      ),
+        maxBytes: plan.maxBytes,
+        response,
+      },
+      signal,
     );
-    signal.throwIfAborted();
-    return { sizeBytes: buffer.length, checksumSha256, contentType };
+    return { ...stored, contentType };
   },
 );
 
@@ -658,7 +594,7 @@ type PreparedSlackInput =
       readonly download: { readonly url: string; readonly botToken: string };
     };
 
-const prepareCanonicalSlackInputFile$ = command(
+export const prepareCanonicalSlackInputFile$ = command(
   async (
     { set },
     args: CanonicalSlackInputFileArgs,
@@ -728,82 +664,6 @@ const prepareCanonicalSlackInputFile$ = command(
       plan: prepared.plan,
       download: { url: downloadUrl, botToken: args.botToken },
     };
-  },
-);
-
-const importCanonicalSlackInputFile$ = command(
-  async (
-    { set },
-    prepared: Extract<PreparedSlackInput, { kind: "import" }>,
-    signal: AbortSignal,
-  ): Promise<CanonicalInputImportReady> => {
-    const response = await fetchSlackFile(
-      prepared.download.url,
-      prepared.download.botToken,
-      signal,
-    );
-    signal.throwIfAborted();
-    return await set(storeCanonicalInputFile$, prepared.plan, response, signal);
-  },
-);
-
-const materializeCanonicalSlackInputFile$ = command(
-  async (
-    { set },
-    args: CanonicalSlackInputFileArgs,
-    signal: AbortSignal,
-  ): Promise<CanonicalSlackInputAsset | null> => {
-    const prepared = await set(prepareCanonicalSlackInputFile$, args, signal);
-    signal.throwIfAborted();
-    if (!prepared) {
-      return null;
-    }
-    if (prepared.kind === "complete") {
-      return prepared.asset;
-    }
-    const { importController, importSignal } =
-      canonicalInputImportSignals(signal);
-    const imported = await settleIncludingAbort(
-      set(importCanonicalSlackInputFile$, prepared, importSignal),
-    );
-    signal.throwIfAborted();
-    const outcome = canonicalInputImportOutcome(imported, importSignal);
-    if (!imported.ok) {
-      // Abort the fetch without awaiting cancellation of a tee'd response stream.
-      importController.abort();
-    }
-    const asset = await set(
-      completeCanonicalInputFile$,
-      prepared.plan,
-      outcome,
-      signal,
-    );
-    signal.throwIfAborted();
-    return { ...asset, slackFileId: prepared.slackFileId };
-  },
-);
-
-export const materializeCanonicalSlackInputAssets$ = command(
-  async (
-    { set },
-    args: Omit<CanonicalSlackInputFileArgs, "file"> & {
-      readonly files: readonly SlackFile[];
-    },
-    signal: AbortSignal,
-  ): Promise<readonly CanonicalSlackInputAsset[]> => {
-    const assets: CanonicalSlackInputAsset[] = [];
-    for (const file of args.files) {
-      const asset = await set(
-        materializeCanonicalSlackInputFile$,
-        { ...args, file },
-        signal,
-      );
-      signal.throwIfAborted();
-      if (asset) {
-        assets.push(asset);
-      }
-    }
-    return assets;
   },
 );
 

@@ -20,7 +20,10 @@ import {
 } from "@aws-sdk/client-s3";
 import { FetchHttpHandler } from "@smithy/fetch-http-handler";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
-import type { R2Bucket } from "@cloudflare/workers-types";
+import type {
+  R2Bucket,
+  ReadableStream as R2ReadableStream,
+} from "@cloudflare/workers-types";
 import {
   CURRENT_LINK_LAYOUT,
   linkLayoutSegment,
@@ -1155,6 +1158,33 @@ export function s3MetadataHeaders(
   );
 }
 
+interface MultipartDestination {
+  readonly bucket: string;
+  readonly key: string;
+  readonly contentType: string;
+  readonly metadata?: Readonly<Record<string, string>>;
+}
+
+async function startMultipartUpload(
+  client: S3Client,
+  { bucket, key, contentType, metadata }: MultipartDestination,
+  signal?: AbortSignal,
+): Promise<string> {
+  const response = await client.send(
+    new CreateMultipartUploadCommand({
+      Bucket: bucket,
+      Key: key,
+      ContentType: contentType,
+      Metadata: metadata,
+    }),
+    { abortSignal: signal },
+  );
+  if (!response.UploadId) {
+    throw new Error("R2 did not return a multipart upload ID");
+  }
+  return response.UploadId;
+}
+
 export function createMultipartS3Upload(
   bucket: string,
   key: string,
@@ -1171,19 +1201,11 @@ export function createMultipartS3Upload(
         signal,
       ),
     );
-    const response = await client.send(
-      new CreateMultipartUploadCommand({
-        Bucket: bucket,
-        Key: key,
-        ContentType: contentType,
-        Metadata: metadata,
-      }),
-      { abortSignal: signal },
+    return await startMultipartUpload(
+      client,
+      { bucket, key, contentType, metadata },
+      signal,
     );
-    if (!response.UploadId) {
-      throw new Error("R2 did not return a multipart upload ID");
-    }
-    return response.UploadId;
   });
 }
 
@@ -1208,32 +1230,45 @@ export function generatePresignedUploadPartUrl(
   });
 }
 
+interface MultipartLocation {
+  readonly bucket: string;
+  readonly key: string;
+  readonly uploadId: string;
+}
+
+interface MultipartPartInput extends MultipartLocation {
+  readonly partNumber: number;
+  readonly body: Uint8Array;
+}
+
+async function sendMultipartPart(
+  client: S3Client,
+  args: MultipartPartInput,
+  signal?: AbortSignal,
+): Promise<MultipartS3Part> {
+  const result = await client.send(
+    new UploadPartCommand({
+      Bucket: args.bucket,
+      Key: args.key,
+      UploadId: args.uploadId,
+      PartNumber: args.partNumber,
+      Body: args.body,
+    }),
+    { abortSignal: signal },
+  );
+  if (!result.ETag) {
+    throw new Error("R2 did not return a multipart part ETag");
+  }
+  return { partNumber: args.partNumber, etag: result.ETag };
+}
+
 export function uploadMultipartS3Part(
-  args: {
-    readonly bucket: string;
-    readonly key: string;
-    readonly uploadId: string;
-    readonly partNumber: number;
-    readonly body: Uint8Array;
-  },
+  args: MultipartPartInput,
   signal?: AbortSignal,
 ): Computed<Promise<MultipartS3Part>> {
   return computed(async (get): Promise<MultipartS3Part> => {
     const client = get(s3ClientForBucket(args.bucket));
-    const result = await client.send(
-      new UploadPartCommand({
-        Bucket: args.bucket,
-        Key: args.key,
-        UploadId: args.uploadId,
-        PartNumber: args.partNumber,
-        Body: args.body,
-      }),
-      { abortSignal: signal },
-    );
-    if (!result.ETag) {
-      throw new Error("R2 did not return a multipart part ETag");
-    }
-    return { partNumber: args.partNumber, etag: result.ETag };
+    return await sendMultipartPart(client, args, signal);
   });
 }
 
@@ -1296,6 +1331,27 @@ export function tryListMultipartS3Parts(
   });
 }
 
+async function finishMultipartUpload(
+  client: S3Client,
+  { bucket, key, uploadId }: MultipartLocation,
+  parts: readonly MultipartS3Part[],
+  signal?: AbortSignal,
+): Promise<void> {
+  await client.send(
+    new CompleteMultipartUploadCommand({
+      Bucket: bucket,
+      Key: key,
+      UploadId: uploadId,
+      MultipartUpload: {
+        Parts: parts.map((part) => {
+          return { ETag: part.etag, PartNumber: part.partNumber };
+        }),
+      },
+    }),
+    { abortSignal: signal },
+  );
+}
+
 export function completeMultipartS3Upload(
   bucket: string,
   key: string,
@@ -1305,20 +1361,28 @@ export function completeMultipartS3Upload(
 ): Computed<Promise<void>> {
   return computed(async (get): Promise<void> => {
     const client = get(s3ClientForBucket(bucket));
-    await client.send(
-      new CompleteMultipartUploadCommand({
-        Bucket: bucket,
-        Key: key,
-        UploadId: uploadId,
-        MultipartUpload: {
-          Parts: parts.map((part) => {
-            return { ETag: part.etag, PartNumber: part.partNumber };
-          }),
-        },
-      }),
-      { abortSignal: signal },
+    await finishMultipartUpload(
+      client,
+      { bucket, key, uploadId },
+      parts,
+      signal,
     );
   });
+}
+
+async function cancelMultipartUpload(
+  client: S3Client,
+  { bucket, key, uploadId }: MultipartLocation,
+  signal?: AbortSignal,
+): Promise<void> {
+  await client.send(
+    new AbortMultipartUploadCommand({
+      Bucket: bucket,
+      Key: key,
+      UploadId: uploadId,
+    }),
+    { abortSignal: signal },
+  );
 }
 
 export function abortMultipartS3Upload(
@@ -1329,14 +1393,7 @@ export function abortMultipartS3Upload(
 ): Computed<Promise<void>> {
   return computed(async (get): Promise<void> => {
     const client = get(s3ClientForBucket(bucket));
-    await client.send(
-      new AbortMultipartUploadCommand({
-        Bucket: bucket,
-        Key: key,
-        UploadId: uploadId,
-      }),
-      { abortSignal: signal },
-    );
+    await cancelMultipartUpload(client, { bucket, key, uploadId }, signal);
   });
 }
 
@@ -1872,9 +1929,107 @@ async function verifyExistingAttachment(
 
 // Workers derives Content-Length from the body, ignoring the signed header.
 // The SDK's checksum stream can lose the source stream's known length.
-declare const FixedLengthStream: new (
-  size: number,
-) => TransformStream<Uint8Array, Uint8Array>;
+declare const FixedLengthStream: new (size: number) => TransformStream<
+  Uint8Array,
+  Uint8Array
+> & {
+  readonly readable: R2ReadableStream;
+};
+
+/** Preserve the credential check when selecting the native private binding. */
+function privateInputBinding(bucket: string) {
+  if (s3ClientForBucket(bucket) !== privateArtifactsS3Client$) {
+    throw new Error("Invalid private input bucket");
+  }
+  return boundBucket(privateArtifactsS3Client$, bucket);
+}
+
+export interface PrivateInputMultipart {
+  uploadPart(partNumber: number, body: Uint8Array): Promise<MultipartS3Part>;
+  complete(parts: MultipartS3Part[]): Promise<unknown>;
+  abort(): Promise<void>;
+}
+
+/** One provider upload per import. Only the caller owns its part buffers. */
+export const startPrivateInputMultipart$ = command(
+  async (
+    { get },
+    input: MultipartDestination,
+    signal: AbortSignal,
+  ): Promise<PrivateInputMultipart> => {
+    const { bucket, key, contentType, metadata } = input;
+    const binding = privateInputBinding(bucket);
+    if (binding) {
+      // The caller must own the handle before checking for cancellation so it
+      // can abort this upload if the request ended during creation.
+      return await binding.createMultipartUpload(key, {
+        httpMetadata: { contentType },
+        customMetadata: metadata,
+      });
+    }
+    const client = get(privateArtifactsS3Client$);
+    const uploadId = await startMultipartUpload(client, input, signal);
+    const location = { bucket, key, uploadId };
+    return {
+      uploadPart(partNumber, body) {
+        return sendMultipartPart(
+          client,
+          { ...location, partNumber, body },
+          signal,
+        );
+      },
+      complete(parts) {
+        return finishMultipartUpload(client, location, parts, signal);
+      },
+      abort() {
+        // Cancellation of the transfer must not prevent cleanup.
+        return cancelMultipartUpload(
+          client,
+          location,
+          AbortSignal.timeout(15_000),
+        );
+      },
+    };
+  },
+);
+
+export const putPrivateInputStream$ = command(
+  async (
+    { get },
+    args: {
+      readonly bucket: string;
+      readonly key: string;
+      readonly contentType: string;
+      readonly metadata: Readonly<Record<string, string>>;
+      readonly body: ReadableStream<Uint8Array>;
+      readonly size: number;
+    },
+    signal: AbortSignal,
+  ) => {
+    const binding = privateInputBinding(args.bucket);
+    const fixed = new FixedLengthStream(args.size);
+    const body = args.body.pipeThrough(fixed, { signal });
+    if (binding) {
+      await binding.put(args.key, fixed.readable, {
+        customMetadata: args.metadata,
+        httpMetadata: { contentType: args.contentType },
+      });
+      signal.throwIfAborted();
+      return;
+    }
+    await get(privateStreamWriter$).send(
+      new PutObjectCommand({
+        Bucket: args.bucket,
+        Key: args.key,
+        Body: body,
+        ContentLength: args.size,
+        ContentType: args.contentType,
+        Metadata: args.metadata,
+      }),
+      { abortSignal: signal },
+    );
+  },
+);
 
 export const streamPrivateAttachment$ = command(
   async ({ get }, args: AttachmentTransfer, signal: AbortSignal) => {

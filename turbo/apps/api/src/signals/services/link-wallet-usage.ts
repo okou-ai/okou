@@ -8,6 +8,7 @@ import { settleIncludingAbort } from "../utils";
 /** The request telemetry boundary owns the flush; never delay wallet operations. */
 function recordUsage(fields: Readonly<Record<string, string | boolean>>): void {
   waitUntil(
+    "record_link_wallet_usage",
     settleIncludingAbort(() => {
       return ingestToAxiom(getDatasetName("web-logs"), [
         {

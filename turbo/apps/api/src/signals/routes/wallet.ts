@@ -272,6 +272,7 @@ const createSpend$ = walletRoute(
         ["wait_for_user", "retrieve_credentials"].includes(spend.nextAction)
       ) {
         waitUntil(
+          "start_link_approval_workflow",
           tapError(
             startLinkApprovalWorkflow(
               {

@@ -471,6 +471,7 @@ const connectV3Inner$ = command(async ({ get, set }, signal: AbortSignal) => {
     userId: auth.userId,
     scope: body.data.services,
     service,
+    chromeRunId: access.runId,
     ownerSession: access.ownerSession === true,
     maxTtlSeconds: access.maxTtlSeconds,
     accessDeadline: access.accessDeadline,

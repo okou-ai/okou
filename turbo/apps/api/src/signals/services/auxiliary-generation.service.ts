@@ -101,7 +101,10 @@ async function deliverResult(result: AuxiliaryResult): Promise<void> {
 function recordResult(result: AuxiliaryResult): void {
   // A title/callback may finish after the response's flush. Register its own
   // flush with the same request lifetime; exporter failure is never business failure.
-  waitUntil(Promise.allSettled([deliverResult(result)]));
+  waitUntil(
+    "record_auxiliary_generation",
+    Promise.allSettled([deliverResult(result)]),
+  );
 }
 
 /**

@@ -1524,6 +1524,7 @@ export const telegramWebhook$ = command(
         return okText();
       }
       waitUntil(
+        "process_telegram_webhook",
         tapError(
           set(
             processOfficialWebhookMessage$,

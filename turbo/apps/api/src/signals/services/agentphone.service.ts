@@ -1306,6 +1306,7 @@ export const handleAgentPhoneMessage$ = command(
       // Ingress has verified the sender and persisted/deduplicated the message.
       // Start typing before agent/context reads, without delaying run dispatch.
       waitUntil(
+        "send_agentphone_typing",
         tapError(
           sendAgentPhoneRunTyping(
             {

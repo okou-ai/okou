@@ -63,9 +63,9 @@ import {
   completeCanonicalInputFile$,
   type CanonicalInputImportPlan,
   type CanonicalInputImportReady,
-  InputFileImportError,
   type CanonicalInputAsset,
 } from "./canonical-asset.service";
+import { InputFileImportError } from "./input-file-upload.service";
 import { createChatEventSourcePart } from "./chat-event-annotation.service";
 import {
   type DiscordChatEventContext,

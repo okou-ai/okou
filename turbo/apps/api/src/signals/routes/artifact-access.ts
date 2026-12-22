@@ -239,7 +239,10 @@ const addShare$ = command(async ({ get, set }, signal: AbortSignal) => {
       return notFound("Artifact not found");
     }
     if (pending.email) {
-      waitUntil(set(sendEmail$, pending.email, signal));
+      waitUntil(
+        "send_artifact_access_email",
+        set(sendEmail$, pending.email, signal),
+      );
     }
     return { status: 202 as const, body: { invitation: pending.invitation } };
   }
@@ -258,7 +261,10 @@ const addShare$ = command(async ({ get, set }, signal: AbortSignal) => {
     return notFound("Artifact not found");
   }
   if (result.invitation) {
-    waitUntil(set(sendEmail$, result.invitation, signal));
+    waitUntil(
+      "send_artifact_invitation",
+      set(sendEmail$, result.invitation, signal),
+    );
   }
   return { status: 200 as const, body: { share: result.share } };
 });

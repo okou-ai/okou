@@ -20,6 +20,7 @@ export function recordIosNotificationFact(
   }>,
 ): void {
   waitUntil(
+    "record_ios_notification",
     settleIncludingAbort(async () => {
       const queued = ingestToAxiom(getDatasetName("web-logs"), [
         { _time: nowDate().toISOString(), type: "ios_notification", ...fact },

@@ -295,7 +295,7 @@ function startPreCommitOffer(
         settled = encoded;
         return encoded;
       })();
-      waitUntil(wire);
+      waitUntil("encode_dispatch_body", wire);
       return {
         target,
         isFirstRun: args.optimisticIsFirstRun,
@@ -316,7 +316,7 @@ function startPreCommitOffer(
     });
     return outcome.ok ? outcome.value : null;
   })();
-  waitUntil(prepared);
+  waitUntil("prepare_direct_dispatch", prepared);
   return { prepared };
 }
 
@@ -834,6 +834,7 @@ function firstOwnerSnapshotScheduler({ contextSnapshot }: PreparedRunDelivery) {
     }
     pendingRecordedAt = undefined;
     waitUntil(
+      "record_run_context_snapshot",
       (async () => {
         // Let the transport advance before building the diagnostic payload.
         await setImmediate();

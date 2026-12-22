@@ -656,6 +656,7 @@ export const runWorkflowAutomationNow$ = command(
     if (enqueued) {
       if (enqueueCommit?.getStartedTaskEventId) {
         waitUntil(
+          "refresh_get_started_task",
           set(
             refreshGetStartedTask$,
             enqueueCommit.getStartedTaskEventId,
@@ -664,6 +665,7 @@ export const runWorkflowAutomationNow$ = command(
         );
       }
       waitUntil(
+        "publish_enqueued_workflow_input",
         set(
           publishEnqueuedWorkflowInput$,
           {
@@ -675,7 +677,10 @@ export const runWorkflowAutomationNow$ = command(
           signal,
         ),
       );
-      waitUntil(set(notifyRunningChatRunOfPendingInput$, chatThreadId, signal));
+      waitUntil(
+        "notify_pending_input",
+        set(notifyRunningChatRunOfPendingInput$, chatThreadId, signal),
+      );
     }
     return workflowEnqueueResult(claimsRecurringSchedule, enqueued);
   },

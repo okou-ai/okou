@@ -124,6 +124,7 @@ function recordOperationTimings(
   }
 
   waitUntil(
+    "record_sandbox_operation",
     tapError(Promise.resolve(ingestResult.ok), (error) => {
       L.warn("Failed to ingest sandbox operation log", { error });
     }),

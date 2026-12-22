@@ -740,6 +740,7 @@ const completeOAuth2Callback$ = command(
     }
     if (persistence.getStartedTaskEventId) {
       waitUntil(
+        "refresh_get_started_task",
         set(refreshGetStartedTask$, persistence.getStartedTaskEventId, signal),
       );
     }

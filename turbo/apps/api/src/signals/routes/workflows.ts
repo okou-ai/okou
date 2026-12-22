@@ -574,6 +574,7 @@ const prepareAndCreateWorkflow$ = command(
     // Import observation follows the committed outcome even after request abort.
     if (args.importSource) {
       waitUntil(
+        "publish_skill_import",
         publishSkillImportAfterCommit(pendingPublication, {
           userId: args.member.userId,
           orgId: args.orgId,

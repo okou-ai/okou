@@ -131,6 +131,7 @@ function completeTelegramConnection(args: {
   const text = `✅ Account linked.\nSend me a message to start chatting with ${BRAND_PRESENTATION.assistantName}.`;
 
   waitUntil(
+    "send_telegram_welcome",
     tapError(
       deliverConnectSuccessMessage({
         botToken: args.botToken,

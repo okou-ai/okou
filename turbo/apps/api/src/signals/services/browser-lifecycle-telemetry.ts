@@ -27,6 +27,7 @@ interface BrowserLifecycleFact {
 /** Queue before the native effect; the request lifecycle owns the final flush. */
 export function recordBrowserLifecycleFact(fact: BrowserLifecycleFact): void {
   waitUntil(
+    "record_browser_lifecycle",
     settleIncludingAbort(() => {
       return ingestToAxiom(getDatasetName("web-logs"), [
         {

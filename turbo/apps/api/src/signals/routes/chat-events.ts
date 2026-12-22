@@ -151,7 +151,7 @@ export const sendValidatedChatEvent$ = command(
           )
         : undefined;
     if (suggestionRead) {
-      waitUntil(suggestionRead);
+      waitUntil("read_chat_suggestion", suggestionRead);
     }
     const hasArtifactReferences =
       document && userMessageReferences(document).artifacts.length > 0;

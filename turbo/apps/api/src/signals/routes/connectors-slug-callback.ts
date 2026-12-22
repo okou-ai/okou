@@ -465,6 +465,7 @@ const persistAndFinishBuiltinCallback$ = command(
     }
     if (result.getStartedTaskEventId) {
       waitUntil(
+        "refresh_get_started_task",
         set(refreshGetStartedTask$, result.getStartedTaskEventId, signal),
       );
     }

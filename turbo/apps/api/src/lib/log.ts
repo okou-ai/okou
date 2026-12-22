@@ -134,6 +134,15 @@ export function writeNativeTelemetry(
     return;
   }
 
+  writeWorkerTelemetry(dataset, event, level);
+}
+
+/** Scheduled Worker invocations have no HTTP request runtime. */
+export function writeWorkerTelemetry(
+  dataset: string,
+  event: Readonly<Record<string, unknown>>,
+  level: Level = Level.Info,
+): void {
   const record = {
     ...event,
     axiom_dataset: dataset,

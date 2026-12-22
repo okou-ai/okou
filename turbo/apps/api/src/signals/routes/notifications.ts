@@ -32,7 +32,7 @@ const mail$ = command(async ({ get, set }, signal: AbortSignal) => {
   );
   signal.throwIfAborted();
   if (outbound) {
-    waitUntil(set(sendEmail$, outbound, signal));
+    waitUntil("send_notification_email", set(sendEmail$, outbound, signal));
   }
   return response;
 });

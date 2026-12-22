@@ -341,6 +341,7 @@ const handleTeamsBot$ = command(async ({ get, set }, signal: AbortSignal) => {
   if (installation?.orgId && teamsInstallWelcomeActivity(normalized.activity)) {
     const { orgId, teamsTenantId: tenantId } = installation;
     waitUntil(
+      "notify_teams_connect",
       set(notifyPendingTeamsConnectWelcomes$, { orgId, tenantId }, signal),
     );
   }
@@ -352,6 +353,7 @@ const handleTeamsBot$ = command(async ({ get, set }, signal: AbortSignal) => {
   );
   if (normalized.activity.kind === "message") {
     waitUntil(
+      "dispatch_teams_message",
       tapError(
         set(
           dispatchTeamsMessageAndReply$,
@@ -375,6 +377,7 @@ const handleTeamsBot$ = command(async ({ get, set }, signal: AbortSignal) => {
     activityResult.kind === "upserted"
   ) {
     waitUntil(
+      "send_teams_install_welcome",
       tapError(
         set(
           sendTeamsInstallWelcome$,

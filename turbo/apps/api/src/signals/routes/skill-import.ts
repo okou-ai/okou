@@ -115,6 +115,7 @@ const createSessionInner$ = command(
       sessionId,
     );
     waitUntil(
+      "record_skill_import",
       recordSkillImportFact({
         event: "session_created",
         userId: auth.userId,

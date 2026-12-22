@@ -379,6 +379,7 @@ async fn run_open(
 
 fn test_claims(scope: &str, exp: u64) -> TicketClaims {
     TicketClaims {
+        chrome_run: None,
         run_id: Some(Uuid::nil()),
         epoch: None,
         service: None,
