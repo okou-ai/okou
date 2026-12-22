@@ -45,7 +45,6 @@ import { createFrameRateSignals } from "./frame-rate.ts";
 import {
   createViewerRecovery,
   sameRecoveryBinding,
-  type RecoveryIntent,
   type RecoveryTarget,
   type RecoveryView,
 } from "./recovery.ts";
@@ -194,14 +193,14 @@ function createFrameRateSource(
 function createRecoveryIntent(model: ReturnType<typeof createViewerSignals>) {
   const resetAutomatic$ = resetSignal();
   const recoveryTarget$ = state<RecoveryTarget | null>(null);
-  // Bootstrap's own selections must not renew a spent recovery episode.
-  const recoveryIntent$ = state<RecoveryIntent>({ retiredFailure: null });
+  // Cancelling a pending operation retires the current fault. It does not
+  // start a new acquisition when a tab action leaves the selection intact.
+  const retiredFailure$ = state<object | null>(null);
   const cancelAutomatic$ = command(({ get, set }) => {
-    // Intent replacement and old-fault retirement are one publication.
-    set(recoveryIntent$, {
-      retiredFailure:
-        get(model.imageRecovery$)?.owner ?? get(model.snapshot$).error,
-    });
+    set(
+      retiredFailure$,
+      get(model.imageRecovery$)?.owner ?? get(model.snapshot$).error,
+    );
     set(resetAutomatic$);
     set(recoveryTarget$, null);
   });
@@ -215,7 +214,7 @@ function createRecoveryIntent(model: ReturnType<typeof createViewerSignals>) {
   return {
     resetAutomatic$,
     recoveryTarget$,
-    recoveryIntent$,
+    retiredFailure$,
     acquisition$,
     beginAcquisition$,
     cancelAutomatic$,
@@ -905,6 +904,9 @@ function createConnectionPublication(
       }
       const existing = get(installed$);
       if (existing && sameIdentity(existing.identity, get(identity$))) {
+        // Keeping the same controller may leave the snapshot unchanged.
+        // Reconsider failures that were waiting for descriptor confirmation.
+        set(context.recoveryChanged$);
         await set(existing.controller.refreshAuthority$, signal);
       } else {
         await set(lifecycle.install$, signal);
@@ -1154,7 +1156,7 @@ function createRootObservation(
         set(context.cancelAutomatic$);
       } else {
         // Resuming explicitly permits retrying the retained failure.
-        set(context.recoveryIntent$, { retiredFailure: null });
+        set(context.retiredFailure$, null);
       }
       // Suspend the request observation, not the native owner or the caller's
       // recovery receipt. Resume rejoins that same root's readiness work.
@@ -1746,7 +1748,7 @@ function createRuntimeRecovery(
       pending: get(context.pending$),
       nodes: get(graph.nodes$),
       binding: get(context.liveConnection$),
-      intent: get(context.recoveryIntent$),
+      retiredFailure: get(context.retiredFailure$),
       acquisition: get(context.acquisition$),
       targetId: intent.targetId,
       authorized,

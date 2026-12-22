@@ -430,6 +430,17 @@ test("browser-automatic-recovery-086 Selecting Other during backoff preserves a 
   await expectStreamingAt(sibling.url);
   expect(live.errors.reports).toMatchObject([crashReport]);
 });
+async function closeOther() {
+  click(screen.getByLabelText("Close Other"));
+  await waitFor(() => {
+    expect(screen.queryByLabelText("Close Other")).toBeNull();
+  });
+}
+async function rejectLedgerClose(live: Live) {
+  live.cdp.failNext("Target.closeTarget", "Tab is busy");
+  click(screen.getByLabelText("Close Ledger"));
+  await screen.findByText(/The browser action could not be completed/);
+}
 async function reloadAfterClose(live: Live) {
   const reload = screen.getByText("Reload", { selector: "button" });
   await waitFor(() => {
@@ -441,18 +452,13 @@ async function reloadAfterClose(live: Live) {
 }
 test("browser-automatic-recovery-083 Closing Other during a retry delay preserves one crash report for Ledger", async () => {
   const live = await crashDuringRetryDelay();
-  click(screen.getByLabelText("Close Other"));
-  await waitFor(() => {
-    expect(screen.queryByLabelText("Close Other")).toBeNull();
-  });
+  await closeOther();
   await reloadAfterClose(live);
   expect(live.errors.reports).toMatchObject([crashReport]);
 });
 test("browser-automatic-recovery-084 A rejected close during a retry delay preserves one crash report for Ledger", async () => {
   const live = await crashDuringRetryDelay();
-  live.cdp.failNext("Target.closeTarget", "Tab is busy");
-  click(screen.getByLabelText("Close Ledger"));
-  await screen.findByText(/The browser action could not be completed/);
+  await rejectLedgerClose(live);
   await reloadAfterClose(live);
   expect(live.errors.reports).toMatchObject([crashReport]);
 });
@@ -684,6 +690,9 @@ test("browser-automatic-recovery-090 Disconnecting after exhaustion replaces the
 });
 async function disconnectAfterCrash(live: Live) {
   live.cdp.disconnect({ code: 1006 });
+  await reconnectCrashedTab(live);
+}
+async function reconnectCrashedTab(live: Live) {
   await screen.findByText("Browser disconnected");
   expect(live.cdp.connections()).toBe(1);
   expect(screen.getByRole("status")).not.toHaveTextContent(
@@ -709,6 +718,98 @@ test("browser-automatic-recovery-093 A confirmed crash stops the pending retry e
   live.time(1000);
   await disconnectAfterCrash(live);
   expect(live.errors.reports).toMatchObject([crashReport, crashReport]);
+});
+test("browser-automatic-recovery-094 Closing another tab cannot renew retries for the crashed tab", async () => {
+  const live = await crashDuringRetryDelay();
+  await closeOther();
+  await waitFor(() => {
+    expect(screen.getByText("Reload", { selector: "button" })).toBeEnabled();
+  });
+  await disconnectAfterCrash(live);
+  expect(live.errors.reports).toMatchObject([crashReport, crashReport]);
+});
+test("browser-automatic-recovery-095 A rejected close cannot renew retries for the crashed tab", async () => {
+  const live = await online();
+  live.cdp.crash(primary.targetId, "session");
+  await screen.findByText("Reload", { selector: "button" });
+  await rejectLedgerClose(live);
+  await disconnectAfterCrash(live);
+  expect(live.errors.reports).toMatchObject([crashReport, crashReport]);
+});
+async function refreshWhileStreaming(live: Live, destination: Endpoint) {
+  const descriptor = refresh(live, destination);
+  await descriptor.arrived;
+  await waitFor(() => {
+    expect(proxy()).toBeDisabled();
+  });
+  return descriptor;
+}
+test("browser-automatic-recovery-096 Disconnecting during revalidation preserves a confirmed crash without starting a retry", async () => {
+  const live = await online();
+  const descriptor = await refreshWhileStreaming(live, "same");
+  live.cdp.crash(primary.targetId, "session");
+  live.cdp.disconnect({ code: 1006 });
+  await descriptor.release();
+  await reconnectCrashedTab(live);
+  expect(live.errors.reports).toMatchObject([crashReport, crashReport]);
+});
+test("browser-automatic-recovery-097 A replacement endpoint selecting Ledger preserves Other's crash during revalidation", async () => {
+  const live = await online();
+  click(pageTab(sibling.title));
+  await expectStreamingAt(sibling.url);
+  const descriptor = await refreshWhileStreaming(live, "replacement");
+  live.cdp.crash(sibling.targetId, "session");
+  await descriptor.release();
+  await expectStreamingAt(primary.url);
+  expect(live.errors.reports).toMatchObject([crashReport]);
+});
+test("browser-automatic-recovery-098 Reconnecting on foreground return keeps one report for the retained crash", async () => {
+  const visibility = context.mocks.browser.visibilityState("visible");
+  const live = await online();
+  live.cdp.crash(primary.targetId, "session");
+  await screen.findByText("Reload", { selector: "button" });
+  visibility.changeTo("hidden");
+  await screen.findByText("Viewing paused");
+  live.cdp.disconnect({ code: 1006 });
+  visibility.changeTo("visible");
+  live.time(0, 16);
+  const reload = await screen.findByText("Reload", { selector: "button" });
+  await waitFor(() => {
+    expect(reload).toBeEnabled();
+  });
+  expect(live.cdp.connections()).toBe(2);
+  click(reload);
+  await expectStreamingAt(primary.url);
+  expect(live.errors.reports).toMatchObject([crashReport]);
+});
+test("browser-automatic-recovery-099 A transient disconnect during revalidation can retry after the same endpoint is confirmed", async () => {
+  const live = await online();
+  const descriptor = await refreshWhileStreaming(live, "same");
+  live.cdp.disconnect({ code: 1006 });
+  await descriptor.release();
+  await screen.findByText("Reconnecting…");
+  live.time(0, 16);
+  await expectStreamingAt(primary.url);
+  expect(live.cdp.connections()).toBe(2);
+  expect(live.errors.reports).toStrictEqual([]);
+});
+test("browser-automatic-recovery-100 A refresh superseding Reconnect leaves the original capability error reported once", async () => {
+  const live = await online();
+  await failCapability(live, "replacement");
+  const reconnect = await reconnectButton(unsupported.message);
+  const requested = context.mocks.deferred<void>();
+  const reply = context.mocks.deferred<void>();
+  context.mocks.api(browserContract.get, async ({ respond }) => {
+    requested.resolve();
+    await reply.promise;
+    return respond(200, { browser: live.viewer.browser, viewer: live.viewer });
+  });
+  click(reconnect);
+  await requested.promise;
+  await replaceEndpoint(live, "same");
+  reply.resolve();
+  await expectStreamingAt(primary.url);
+  expect(live.errors.reports).toMatchObject([unsupported.report]);
 });
 test("browser-automatic-recovery-073 An empty reconnected window offers New tab and excludes Foreign", async () => {
   const live = await online();
