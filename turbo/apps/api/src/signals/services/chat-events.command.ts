@@ -8,8 +8,8 @@ import {
 } from "@okouai/db/operations/chat-thread-mutation";
 import { sandboxNodeSources } from "./run-execution-defaults";
 import {
+  workflowAdmissionProgressInsert,
   workflowTaskQueuedEventInsert,
-  workflowTaskSourceEventId,
 } from "./workflow-task-events";
 import { createHash, randomUUID } from "node:crypto";
 import {
@@ -20,7 +20,6 @@ import {
   publishChatThreadMessageCreated$,
   publishCommittedChatThreadEvents$,
 } from "./chat-event-publication.service";
-import { refreshGetStartedTask$ } from "./get-started-task-facts.service";
 import { organizationAuthContext$ } from "../auth/auth-context";
 import { apiStartTime$ } from "../context/hono";
 import { db$, writeDb$ } from "../external/db";
@@ -1751,7 +1750,11 @@ function normalSendFinalWrites(
         normalChatInputWriteGate(after),
       ),
     });
-    after = "normal_send_workflow_source";
+    writes.push({
+      name: "normal_send_workflow_progress",
+      statement: workflowAdmissionProgressInsert("normal_send_workflow_source"),
+    });
+    after = "normal_send_workflow_progress";
   }
   const queue = queuedChatThreadPublicationPlan({
     ...input.queueInput,
@@ -2045,9 +2048,6 @@ const appendNormalSendInput$ = command(
       syncThroughSeqId: row.seqId,
       enqueueCommit,
       publishedLease,
-      getStartedTaskEventId: args.getStartedWorkflowId
-        ? workflowTaskSourceEventId("queued", row.id)
-        : null,
     };
   },
 );
@@ -2713,10 +2713,7 @@ const publishPreparedNormalSend$ = command(
         signal,
       ),
     );
-    return {
-      createdAt,
-      getStartedTaskEventId: committed.getStartedTaskEventId,
-    };
+    return { createdAt };
   },
 );
 
@@ -2926,12 +2923,6 @@ export const sendNormalEvent$ = command(
     const accepted = enqueued.value;
     if (accepted) {
       args.onAcceptedDocument?.(publication.input.event.userMessage);
-    }
-    if (accepted?.getStartedTaskEventId) {
-      waitUntil(
-        "refresh_get_started_task",
-        set(refreshGetStartedTask$, accepted.getStartedTaskEventId, signal),
-      );
     }
     return settledNormalSendResponse(
       thread.threadId,

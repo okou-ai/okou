@@ -1,3 +1,4 @@
+import { GET_STARTED_REWARDS_CHANGED_EVENT } from "@okouai/api-contracts/contracts/get-started";
 import { webhookWorkflowAutomationContract } from "@okouai/api-contracts/contracts/webhooks";
 import {
   workflowAutomationsContract,
@@ -21,6 +22,7 @@ import { createWorkflowsBddApi } from "./helpers/api-bdd-workflows";
 import { taskProgress } from "./helpers/get-started-progress";
 import { createPublicAutomationRunApi } from "./helpers/public-automation-run";
 import { publicChatActor } from "./helpers/public-chat-actor";
+import { channelsPublishedTo } from "./helpers/realtime-publications";
 import { createRouteMocks } from "./helpers/route-test";
 
 const context = testContext();
@@ -37,6 +39,11 @@ const webhook = setupApp({
   context,
   routes: webhooksWorkflowAutomationsRoutes,
 })(webhookWorkflowAutomationContract);
+
+async function progressNotifications() {
+  await flushWaitUntilForTest();
+  return channelsPublishedTo(context.mocks, GET_STARTED_REWARDS_CHANGED_EVENT);
+}
 
 function session(actor: ApiTestUser) {
   createRouteMocks(context).clerk.session(
@@ -145,8 +152,12 @@ test(
       name: "member-workflow",
       instruction: "Summarize the private workspace planning notes.",
     });
+    const beforeRun = await progressNotifications();
     const { runId, threadId } = await runWorkflow(member, workflowId);
     const execution = await runs.executionInput(runId);
+    // Progress is readable immediately. Only the durable consumer should
+    // notify the creator, even after all request background work has settled.
+    await expect(progressNotifications()).resolves.toStrictEqual(beforeRun);
     await expect(
       taskProgress(context, owner.actor, "workflow"),
     ).resolves.toMatchObject({
@@ -196,8 +207,16 @@ test(
     const owner = await publicChatActor(context, { tier: "team" });
     const { actor } = owner;
     const event = await createEventWorkflow(actor);
+    const beforeTrigger = await progressNotifications();
     const failedRunId = await triggerEvent(actor, event);
     const failedExecution = await runs.executionInput(failedRunId);
+    await expect(progressNotifications()).resolves.toStrictEqual(beforeTrigger);
+    await expect(
+      taskProgress(context, actor, "workflow"),
+    ).resolves.toMatchObject({
+      completedCount: 0,
+      pendingCount: 1,
+    });
     await createWebhookCallbackApi(context).requestAgentComplete(
       {
         runId: failedRunId,
@@ -221,8 +240,7 @@ test(
       { authorization: `Bearer ${chatExecution.sandboxToken}` },
       [200],
     );
-    await flushWaitUntilForTest();
-
+    await expect(progressNotifications()).resolves.toStrictEqual(beforeTrigger);
     await expect(
       runs.readThreadRunOutcome(actor, event.threadId, failedRunId),
     ).resolves.toMatchObject({

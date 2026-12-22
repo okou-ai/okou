@@ -2,7 +2,6 @@ import { isAutoSelectedModel } from "@okouai/core/auto-run-model";
 import { skipUnfundedCron$ } from "./workflow-schedule-queue.service";
 import { visibleWorkflowCondition } from "./workflow-visibility";
 import { publishChatThreadMessageCreated$ } from "./chat-event-publication.service";
-import { refreshGetStartedTask$ } from "./get-started-task-facts.service";
 import {
   threadModelReplacementWritePlan,
   resolveEnqueuedChatInputModel$,
@@ -342,16 +341,12 @@ function recordWorkflowInputCommitTiming({
   });
 }
 
-interface WorkflowInputCommit extends ChatInputEnqueueCommit {
-  readonly getStartedTaskEventId?: string | null;
-}
-
 const commitWorkflowInput$ = command(
   async (
     { set },
     input: PreparedWorkflowInputCommit,
     signal: AbortSignal,
-  ): Promise<WorkflowInputCommit | "credit_skipped" | null> => {
+  ): Promise<ChatInputEnqueueCommit | "credit_skipped" | null> => {
     signal.throwIfAborted();
     const { args, plan, source, replacePendingTicks, model, timing } = input;
     const { automation, chatThreadId } = args;
@@ -405,10 +400,7 @@ const commitWorkflowInput$ = command(
         if (row.eventId === null) {
           return "credit_skipped" as const;
         }
-        return {
-          eventId: row.eventId,
-          getStartedTaskEventId: row.getStartedTaskEventId,
-        };
+        return { eventId: row.eventId };
       })().finally(() => {
         recordWorkflowInputCommitTiming({
           timing,
@@ -594,7 +586,7 @@ export const runWorkflowAutomationNow$ = command(
     const schedulePath =
       automation.kind === "schedule" ? "unjournaled_schedule" : "non_schedule";
     let admissionOutcome: WorkflowAdmissionOutcome = "failed";
-    let enqueueCommit: WorkflowInputCommit | undefined;
+    let enqueueCommit: ChatInputEnqueueCommit | undefined;
     const enqueued = await flushWorkflowAdmission(
       censusWorkflowAdmission(
         schedulePath,
@@ -676,16 +668,6 @@ export const runWorkflowAutomationNow$ = command(
       return { kind: "skipped" };
     }
     if (enqueued) {
-      if (enqueueCommit?.getStartedTaskEventId) {
-        waitUntil(
-          "refresh_get_started_task",
-          set(
-            refreshGetStartedTask$,
-            enqueueCommit.getStartedTaskEventId,
-            signal,
-          ),
-        );
-      }
       waitUntil(
         "publish_enqueued_workflow_input",
         set(

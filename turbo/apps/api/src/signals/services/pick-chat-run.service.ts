@@ -1,6 +1,5 @@
 import { occupiesOrgSlot } from "./org-concurrency-entitlements.service";
 import { proactiveSchedules } from "@okouai/db/schema/proactive-schedule";
-import { refreshGetStartedTask$ } from "./get-started-task-facts.service";
 import { computed, command, state, type Computed } from "ccstate";
 import {
   count,
@@ -621,12 +620,6 @@ function createPickObjects() {
       signal.throwIfAborted();
       if (pending?.kind === "org-full") {
         return await set(releaseFullClaim$, claim, cursor, signal);
-      }
-      if (pending?.getStartedTaskEventId) {
-        waitUntil(
-          "refresh_get_started_task",
-          set(refreshGetStartedTask$, pending.getStartedTaskEventId, signal),
-        );
       }
       if (!admitted || !pending) {
         await set(releaseUncommittedClaim$, claim, admitted !== null, signal);
