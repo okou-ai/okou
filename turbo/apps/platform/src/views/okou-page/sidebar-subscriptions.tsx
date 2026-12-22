@@ -238,7 +238,9 @@ function AccountMenuSubscriptionProviderSection({
               );
             })}
           </div>
-          <SubscriptionUsageUpdatedAt timestamp={row.usageCachedAt} />
+          {windows.length > 0 && (
+            <SubscriptionUsageUpdatedAt timestamp={row.usageCachedAt} />
+          )}
           {creditBalance !== null && (
             <div className="flex items-center justify-between gap-2">
               <span className="text-muted-foreground">

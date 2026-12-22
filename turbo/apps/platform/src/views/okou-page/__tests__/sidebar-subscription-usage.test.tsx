@@ -454,6 +454,7 @@ test("A ChatGPT plan without a weekly window reports usage unavailable", async (
   expect(rail).toHaveAccessibleDescription("ChatGPT: —");
   const codex = within(panel).getByRole("region", { name: "ChatGPT usage" });
   expect(within(codex).getByText("Usage unavailable")).toBeInTheDocument();
+  expect(within(codex).queryByText(/^Updated at /)).toBeNull();
 });
 
 test.each(["hourly", "daily", "5-hour window"] as const)(
