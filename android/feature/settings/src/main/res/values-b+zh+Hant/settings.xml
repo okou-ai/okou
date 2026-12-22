@@ -76,6 +76,8 @@
     <string name="settings_weekly_quota">周額度</string>
     <string name="settings_model_weekly_quota">%1$s 周額度</string>
     <string name="settings_quota_unavailable">配額暫不可用</string>
+    <string name="settings_quota_updated_today">更新於今天 %1$s</string>
+    <string name="settings_quota_updated">更新於 %1$s %2$s</string>
     <string name="settings_quota_resets_today">今天 %1$s 重設</string>
     <string name="settings_quota_resets">%1$s %2$s 重設</string>
     <string name="settings_provider_credit_balance">%1$s 點數</string>

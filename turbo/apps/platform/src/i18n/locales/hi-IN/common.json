@@ -5495,6 +5495,7 @@
         "lowUsage": "सदस्यता का उपयोग: 20% से कम शेष",
         "modelWeeklyLimit": "{{model}} साप्ताहिक सीमा",
         "resetTimeUnavailable": "रीसेट समय अनुपलब्ध",
+        "updated": "{{date}} को अपडेट किया गया",
         "usage": "{{provider}} उपयोग",
         "usageRemaining": "{{provider}} {{window}} शेष",
         "usageUnavailable": "उपयोग की जानकारी उपलब्ध नहीं है",

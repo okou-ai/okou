@@ -13,7 +13,7 @@ export const thirdPartySubscriptionsMainContract = c.router({
     query: object({
       refresh: string()
         .describe(
-          'Set to "true" to bypass the cached subscription usage snapshot and refresh from upstream.',
+          "Deprecated. Ignored for compatibility. Usage comes from the latest Run observation.",
         )
         .optional(),
     }),

@@ -25352,6 +25352,47 @@
         }
       }
     },
+    "Updated at %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": { "state": "translated", "value": "Aktualisiert %@" }
+        },
+        "en": {
+          "stringUnit": { "state": "translated", "value": "Updated at %@" }
+        },
+        "es": {
+          "stringUnit": { "state": "translated", "value": "Actualizado el %@" }
+        },
+        "fr": {
+          "stringUnit": { "state": "translated", "value": "Mis à jour le %@" }
+        },
+        "hi": {
+          "stringUnit": { "state": "translated", "value": "%@ को अपडेट किया गया" }
+        },
+        "id": {
+          "stringUnit": { "state": "translated", "value": "Diperbarui %@" }
+        },
+        "it": {
+          "stringUnit": { "state": "translated", "value": "Aggiornato %@" }
+        },
+        "ja": {
+          "stringUnit": { "state": "translated", "value": "%@ に更新" }
+        },
+        "ko": {
+          "stringUnit": { "state": "translated", "value": "업데이트됨 %@" }
+        },
+        "pt-BR": {
+          "stringUnit": { "state": "translated", "value": "Atualizado em %@" }
+        },
+        "zh-Hans": {
+          "stringUnit": { "state": "translated", "value": "更新于 %@" }
+        },
+        "zh-Hant": {
+          "stringUnit": { "state": "translated", "value": "更新於 %@" }
+        }
+      }
+    },
     "Usage unavailable": {
       "extractionState": "manual",
       "localizations": {

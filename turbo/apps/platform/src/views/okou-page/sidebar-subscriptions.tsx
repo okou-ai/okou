@@ -32,6 +32,7 @@ import {
   subscriptionUsageWindowRemainingPercent,
   type SubscriptionUsageDisplayWindow,
 } from "../../lib/subscription-usage-windows.ts";
+import { SubscriptionUsageUpdatedAt } from "./components/preferences/subscription-usage-rings.tsx";
 import { ProviderIcon } from "./components/settings/provider-icons.tsx";
 import { formatSubscriptionUsageReset } from "./subscription-usage-format.ts";
 import { formatSubscriptionCredits } from "./subscription-credits-format.ts";
@@ -237,6 +238,7 @@ function AccountMenuSubscriptionProviderSection({
               );
             })}
           </div>
+          <SubscriptionUsageUpdatedAt timestamp={row.usageCachedAt} />
           {creditBalance !== null && (
             <div className="flex items-center justify-between gap-2">
               <span className="text-muted-foreground">

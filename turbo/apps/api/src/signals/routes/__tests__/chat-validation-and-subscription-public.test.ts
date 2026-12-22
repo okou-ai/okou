@@ -6,12 +6,10 @@ import {
   personalModelProvidersMainContract,
 } from "@okouai/api-contracts/contracts/personal-model-providers";
 import { runModelsMainContract } from "@okouai/api-contracts/contracts/run-models";
-import { http, HttpResponse } from "msw";
 import { describe, expect, it } from "vitest";
 
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
-import { server } from "../../../mocks/server";
 import { flushApiTasksForTest } from "../../../__tests__/api-task-host";
 import { meModelProvidersDeleteRoutes } from "../me-model-providers-delete";
 import { meModelProvidersUpsertRoutes } from "../me-model-providers-upsert";
@@ -287,11 +285,6 @@ describe("Chat template validation and personal subscription admission", () => {
   it("personal-subscription-run-identity-033 requires the configured codex-oauth-token subscription", async () => {
     const actor = bdd.user();
     await publicPlanLifecycle(context, actor, "pro").update("active");
-    server.use(
-      http.get("https://chatgpt.com/backend-api/wham/usage", () => {
-        return HttpResponse.json({ plan_type: "pro" });
-      }),
-    );
     await accept(
       providersMain.upsert({
         headers: signIn(actor),

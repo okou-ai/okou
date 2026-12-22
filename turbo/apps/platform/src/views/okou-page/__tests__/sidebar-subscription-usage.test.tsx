@@ -47,6 +47,7 @@ function account(
     updatedAt: timestamp,
     accountEmail: "robin@example.org",
     subscriptionUsage: usage,
+    subscriptionUsageCachedAt: usage ? timestamp : null,
     ...extra,
   };
 }
@@ -86,6 +87,10 @@ test("Opening the subscription usage popover refreshes usage on every click with
   click(rail);
   const firstPanel = await screen.findByRole("dialog", { name: ordinary });
   await within(firstPanel).findByText("64% left");
+  expect(within(firstPanel).getByText(/^Updated at /)).toHaveAttribute(
+    "datetime",
+    timestamp,
+  );
 
   click(rail);
   await waitFor(() => {

@@ -219,23 +219,6 @@ export function personalModelProviderAccounts(
   });
 }
 
-function hasMeasuredSubscriptionUsage(
-  cache: PersonalProviderAccountMetadata["subscriptionUsageCache"],
-): boolean {
-  const usage = cache?.subscriptionUsage;
-  if (!usage) {
-    return false;
-  }
-  return [usage.fiveHour, usage.weekly, ...(usage.modelWindows ?? [])].some(
-    (window) => {
-      return (
-        window !== null &&
-        (window.remainingPercent !== null || window.usedPercent !== null)
-      );
-    },
-  );
-}
-
 function subscriptionMetadataValues(
   type: PersonalSubscriptionProviderType,
   metadata: PersonalProviderAccountMetadata | undefined,
@@ -243,19 +226,12 @@ function subscriptionMetadataValues(
   // Unread Google metadata must survive a same-identity update. On insert,
   // omitting these nullable columns starts the new identity without a plan.
   const missing = type === ANTIGRAVITY_TYPE ? undefined : null;
-  const subscriptionUsageCache = metadata?.subscriptionUsageCache ?? null;
   return {
     planType: normalizedText(metadata?.planType) ?? missing,
-    subscriptionResetPeriod:
-      normalizedText(metadata?.subscriptionResetPeriod) ?? missing,
-    subscriptionNextResetAt: metadata?.subscriptionNextResetAt ?? missing,
-    subscriptionUsageCache,
-    subscriptionUsageCachedAt:
-      subscriptionUsageCache &&
-      subscriptionUsageCache.usageRetryAfterMs === undefined &&
-      hasMeasuredSubscriptionUsage(subscriptionUsageCache)
-        ? nowDate()
-        : null,
+    subscriptionResetPeriod: null,
+    subscriptionNextResetAt: null,
+    subscriptionUsageCache: null,
+    subscriptionUsageCachedAt: null,
   };
 }
 
@@ -1532,78 +1508,6 @@ export interface PersonalSubscriptionAccountCiphertexts {
     readonly name: string;
     readonly encryptedValue: string;
   }[];
-}
-
-/** One non-locking statement for a set of member accounts and their whole
- * ciphertext bundles. Callers execute it once before fan-out so concurrent
- * usage refreshes reuse one pooled connection instead of opening N connections. */
-export function personalSubscriptionAccountsCiphertextsReadPlan(args: {
-  readonly orgId: string;
-  readonly userId: string;
-  readonly accountIds: readonly string[];
-}) {
-  return personalSubscriptionCiphertextsReadPlan(
-    and(
-      inArray(modelProviderAccounts.id, [...args.accountIds]),
-      personalSubscriptionAccountAccessCondition(),
-      eq(modelProviderAccounts.orgId, args.orgId),
-      eq(modelProviderAccounts.userId, args.userId),
-    ),
-  );
-}
-
-export function personalSubscriptionAccountsCiphertextsByIdFromRows(
-  rows: readonly {
-    readonly account: AccountRow;
-    readonly secret: {
-      readonly name: string;
-      readonly encryptedValue: string;
-    } | null;
-  }[],
-): ReadonlyMap<string, PersonalSubscriptionAccountCiphertexts> {
-  const byId = new Map<
-    string,
-    {
-      readonly account: AccountRow;
-      readonly secrets: {
-        readonly name: string;
-        readonly encryptedValue: string;
-      }[];
-    }
-  >();
-  for (const row of rows) {
-    let entry = byId.get(row.account.id);
-    if (!entry) {
-      entry = {
-        account: row.account,
-        secrets: [],
-      };
-      byId.set(row.account.id, entry);
-    }
-    if (row.secret) {
-      entry.secrets.push(row.secret);
-    }
-  }
-  return byId;
-}
-
-export function matchingPersonalSubscriptionAccountCiphertexts(
-  prefetched: PersonalSubscriptionAccountCiphertexts | null,
-  scope: {
-    readonly orgId: string;
-    readonly userId: string;
-    readonly type: PersonalSubscriptionProviderType;
-    readonly sourceId: string;
-  },
-): PersonalSubscriptionAccountCiphertexts | null {
-  return prefetched &&
-    prefetched.account.id === scope.sourceId &&
-    prefetched.account.orgId === scope.orgId &&
-    prefetched.account.userId === scope.userId &&
-    prefetched.account.type === scope.type &&
-    prefetched.account.disconnectedAt === null
-    ? prefetched
-    : null;
 }
 
 export function personalSubscriptionAccountCiphertextsFromRows(

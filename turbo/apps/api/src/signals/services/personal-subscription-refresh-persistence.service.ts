@@ -155,7 +155,7 @@ function encryptedSecretValuesSql(
 
 function clearedUsageReadStateSql() {
   const cache = modelProviderAccounts.subscriptionUsageCache;
-  return sql`CASE WHEN ${cache} IS NULL THEN NULL ELSE nullif(${cache} - ARRAY['pendingRead', 'usageRetryAfterMs', 'usageAuthRejected', 'resetCreditExpiryTrustedUntilMs', 'resetCreditExpiryRetryAfterMs']::text[], '{}'::jsonb) END`;
+  return sql`CASE WHEN ${cache} IS NULL THEN NULL ELSE nullif(${cache} - ARRAY['usageRetryAfterMs', 'usageAuthRejected']::text[], '{}'::jsonb) END`;
 }
 
 /**

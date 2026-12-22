@@ -105,6 +105,32 @@ function usageTone(remainingPercent: number | null) {
   };
 }
 
+export function SubscriptionUsageUpdatedAt({
+  timestamp,
+}: {
+  readonly timestamp: string | null | undefined;
+}) {
+  const { t } = useTranslation();
+  const format = useGet(zonedDateTimeFormat$);
+  if (!timestamp) {
+    return null;
+  }
+  const date = new Date(timestamp);
+  if (Number.isNaN(date.getTime())) {
+    return null;
+  }
+  return (
+    <time dateTime={timestamp} className="text-xs text-muted-foreground">
+      {t(
+        ($) => {
+          return $.settings.accountMenu.subscriptions.updated;
+        },
+        { date: format.format(date) },
+      )}
+    </time>
+  );
+}
+
 export function SubscriptionUsageRings({
   className,
   identity,

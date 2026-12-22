@@ -5550,6 +5550,7 @@
         "lowUsage": "Utilisation des abonnements : moins de 20 % restants",
         "modelWeeklyLimit": "Limite hebdomadaire {{model}}",
         "resetTimeUnavailable": "Réinitialisation du temps indisponible",
+        "updated": "Mis à jour le {{date}}",
         "usage": "Utilisation de {{provider}}",
         "usageRemaining": "Il reste {{provider}} {{window}}",
         "usageUnavailable": "Utilisation indisponible",

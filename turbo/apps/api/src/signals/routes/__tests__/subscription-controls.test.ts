@@ -6,13 +6,10 @@ import {
   personalSubscriptionsContract,
 } from "@okouai/api-contracts/contracts/personal-model-providers";
 import { thirdPartySubscriptionsMainContract } from "@okouai/api-contracts/contracts/third-party-subscriptions";
-import { http, HttpResponse } from "msw";
 import { describe, expect, it } from "vitest";
 
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
-import { now } from "../../../lib/time";
-import { server } from "../../../mocks/server";
 import { meModelProviderAccountRoutes } from "../me-model-provider-accounts";
 import { meThirdPartySubscriptionsListRoutes } from "../me-model-providers-list";
 import { meModelProvidersUpsertRoutes } from "../me-model-providers-upsert";
@@ -40,9 +37,6 @@ const subscription = app(personalSubscriptionsContract);
 const accounts = app(personalModelProviderAccountsByIdContract);
 const providers = app(personalModelProvidersMainContract);
 
-const FIVE_HOURS = 5 * 60 * 60;
-const WEEK = 7 * 24 * 60 * 60;
-
 function user(overrides: Partial<ApiTestUser> = {}): ApiTestUser {
   const userId = overrides.userId ?? `user_${randomUUID()}`;
   return {
@@ -58,63 +52,6 @@ function signIn(actor: ApiTestUser): void {
     actor.userId,
     actor.orgId,
     actor.orgRole,
-  );
-}
-
-function chatgptUsage(fiveHourUsed: number, weeklyUsed: number): void {
-  const resetAt = Math.floor(now() / 1000) + 3600;
-  server.use(
-    http.get("https://chatgpt.com/backend-api/wham/usage", () => {
-      return HttpResponse.json({
-        plan_type: "pro",
-        rate_limit: {
-          primary_window: {
-            used_percent: fiveHourUsed,
-            limit_window_seconds: FIVE_HOURS,
-            reset_at: resetAt,
-          },
-          secondary_window: {
-            used_percent: weeklyUsed,
-            limit_window_seconds: WEEK,
-            reset_at: resetAt + 2 * 86_400,
-          },
-        },
-      });
-    }),
-  );
-}
-
-function chatgptUsageWithResetCredits(available: number): void {
-  const resetAt = Math.floor(now() / 1000) + 3600;
-  server.use(
-    http.get("https://chatgpt.com/backend-api/wham/usage", () => {
-      return HttpResponse.json({
-        plan_type: "pro",
-        rate_limit: {
-          primary_window: {
-            used_percent: 75,
-            limit_window_seconds: FIVE_HOURS,
-            reset_at: resetAt,
-          },
-          secondary_window: {
-            used_percent: 40,
-            limit_window_seconds: WEEK,
-            reset_at: resetAt + 2 * 86_400,
-          },
-        },
-        rate_limit_reset_credits: { available_count: available },
-      });
-    }),
-    http.get(
-      "https://chatgpt.com/backend-api/wham/rate-limit-reset-credits",
-      () => {
-        return HttpResponse.json({
-          credits: Array.from({ length: available }, () => {
-            return { status: "available", expires_at: null };
-          }),
-        });
-      },
-    ),
   );
 }
 
@@ -170,7 +107,6 @@ async function listSubscriptions(actor: ApiTestUser, refresh = false) {
 }
 
 async function ownerWithTwoCodexSubscriptions() {
-  chatgptUsage(10, 20);
   const owner = user();
   const owned = await connectCodex(owner, `acct_${randomUUID()}`);
   await connectCodex(owner, `acct_${randomUUID()}`);
@@ -248,8 +184,7 @@ describe("personal subscription controls", () => {
     expect(seen.ownedActivation).toStrictEqual(seen.randomActivation);
   });
 
-  it("subscription-controls-010 keeps Codex usage and Claude account identity on forced refresh", async () => {
-    chatgptUsage(75, 40);
+  it("subscription-controls-010 keeps connected accounts visible before their first Run", async () => {
     const member = user();
     await connectCodex(member, `acct_${randomUUID()}`);
     await connectCodex(member, `acct_${randomUUID()}`);
@@ -262,37 +197,15 @@ describe("personal subscription controls", () => {
     });
     expect(codex).toHaveLength(2);
     for (const entry of codex) {
-      expect(entry.subscriptionUsage).toMatchObject({
-        fiveHour: { usedPercent: 75 },
-        weekly: { usedPercent: 40 },
-      });
+      expect(entry.subscriptionUsage).toBeNull();
+      expect(entry.subscriptionUsageCachedAt).toBeNull();
     }
     const claude = first.find((entry) => {
       return entry.type === "claude-code-oauth-token";
     });
     expect(claude).toMatchObject({ planType: "pro", subscriptionUsage: null });
     const second = await listSubscriptions(member, true);
-    expect(
-      second.map((entry) => {
-        return entry.id;
-      }),
-    ).toStrictEqual(
-      first.map((entry) => {
-        return entry.id;
-      }),
-    );
-    expect(
-      second.filter((entry) => {
-        return entry.type === "codex-oauth-token";
-      }),
-    ).toStrictEqual(
-      codex.map((entry) => {
-        return expect.objectContaining({
-          ...entry,
-          subscriptionUsageCachedAt: expect.any(String),
-        });
-      }),
-    );
+    expect(second).toStrictEqual(first);
     const unavailable = second.find((entry) => {
       return entry.id === claude?.id;
     });
@@ -304,7 +217,6 @@ describe("personal subscription controls", () => {
   });
 
   it("subscription-controls-007 rejects resets of foreign, logical-provider and disconnected IDs without changing the remaining account", async () => {
-    chatgptUsageWithResetCredits(3);
     const owner = user();
     const kept = await connectCodex(owner, `acct_${randomUUID()}`);
     const removed = await connectCodex(owner, `acct_${randomUUID()}`);
@@ -349,12 +261,11 @@ describe("personal subscription controls", () => {
 
     const remaining = await listSubscriptions(owner);
     expect(remaining).toHaveLength(1);
-    expect(original.subscriptionResetCredits).toBe(3);
+    expect(original.subscriptionResetCredits).toBeUndefined();
     expect(remaining[0]).toMatchObject({
       id: kept.id,
       isActive: true,
       modelProviderId: original.modelProviderId,
-      subscriptionResetCredits: original.subscriptionResetCredits,
       subscriptionUsage: original.subscriptionUsage,
     });
   });

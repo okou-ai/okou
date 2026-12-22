@@ -5,12 +5,10 @@ import {
   chatThreadsContract,
 } from "@okouai/api-contracts/contracts/chat-threads";
 import { personalModelProvidersMainContract } from "@okouai/api-contracts/contracts/personal-model-providers";
-import { http, HttpResponse } from "msw";
 import { describe, expect, it } from "vitest";
 
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
-import { server } from "../../../mocks/server";
 import { chatThreadRoutes } from "../chat-threads";
 import { meModelProvidersUpsertRoutes } from "../me-model-providers-upsert";
 import { createBddApi, type ApiTestUser } from "./helpers/api-bdd";
@@ -50,11 +48,6 @@ async function connectClaude(user: ApiTestUser): Promise<void> {
 }
 
 async function connectCodex(user: ApiTestUser): Promise<void> {
-  server.use(
-    http.get("https://chatgpt.com/backend-api/wham/usage", () => {
-      return HttpResponse.json({ plan_type: "pro" });
-    }),
-  );
   await accept(
     providersApi.upsert({
       headers: signIn(user),

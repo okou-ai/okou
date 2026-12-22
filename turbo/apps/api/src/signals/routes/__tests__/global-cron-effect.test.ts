@@ -3684,7 +3684,6 @@ describe("Connector tool catalog promotion", () => {
 describe("GET /api/cron/refresh-codex-tokens", () => {
   const context = testContext();
   const {
-    CODEX_USAGE_URL,
     HOUR_MS,
     DAY_MS,
     BASE_TIME,
@@ -3707,9 +3706,10 @@ describe("GET /api/cron/refresh-codex-tokens", () => {
       orgId: `org_blank_rt_${randomUUID()}`,
       userId: `user_blank_rt_${randomUUID()}`,
     };
+    const expSoon = Math.floor((BASE_TIME + 4 * HOUR_MS) / 1000);
     const exp7Days = Math.floor((BASE_TIME + 7 * DAY_MS) / 1000);
     const revokedAccessToken = encodeJwt({
-      exp: exp7Days,
+      exp: expSoon,
       jti: "at_blank_rt",
     });
 
@@ -3719,7 +3719,7 @@ describe("GET /api/cron/refresh-codex-tokens", () => {
       email: "blank-rt@example.test",
       accessToken: revokedAccessToken,
       refreshToken: "   ",
-      expSeconds: exp7Days,
+      expSeconds: expSoon,
     });
 
     // The blank token is handled before HTTP. Check the exact global totals
@@ -3727,7 +3727,6 @@ describe("GET /api/cron/refresh-codex-tokens", () => {
     const sharedRefreshToken = `rt_retry_${randomUUID()}`;
     const sharedAccountId = `acct_retry_${randomUUID()}`;
     const revokedRefreshToken = `rt_revoked_${randomUUID()}`;
-    const expSoon = Math.floor((BASE_TIME + 4 * HOUR_MS) / 1000);
     for (const token of [
       sharedRefreshToken,
       sharedRefreshToken,
@@ -3748,9 +3747,6 @@ describe("GET /api/cron/refresh-codex-tokens", () => {
     const attempts: unknown[] = [];
     let retryAttempts = 0;
     server.use(
-      http.get(CODEX_USAGE_URL, () => {
-        return HttpResponse.json({ detail: "revoked" }, { status: 401 });
-      }),
       http.post(CODEX_REFRESH_URL, async ({ request }) => {
         const body = (await request.json()) as { refresh_token?: unknown };
         attempts.push(body.refresh_token);
@@ -3772,9 +3768,6 @@ describe("GET /api/cron/refresh-codex-tokens", () => {
         });
       }),
     );
-
-    // Observe 401 while token expiry is 7 days away to arm early refresh.
-    await listCodexProviders(app, member);
 
     mockNow(BASE_TIME + HOUR_MS);
     const cronRun = await accept(

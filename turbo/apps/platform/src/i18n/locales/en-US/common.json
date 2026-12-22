@@ -5495,6 +5495,7 @@
         "lowUsage": "Subscription usage: less than 20% remaining",
         "modelWeeklyLimit": "{{model}} weekly limit",
         "resetTimeUnavailable": "Reset time unavailable",
+        "updated": "Updated at {{date}}",
         "usage": "{{provider}} usage",
         "usageRemaining": "{{provider}} {{window}} remaining",
         "usageUnavailable": "Usage unavailable",

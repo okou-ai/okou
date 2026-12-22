@@ -34,6 +34,7 @@ import { ChatCard } from "./components/chat-card.tsx";
 import {
   formatAccountUsageReset,
   SubscriptionUsageRings,
+  SubscriptionUsageUpdatedAt,
 } from "./components/preferences/subscription-usage-rings.tsx";
 import { ConnectorEntryStatus } from "./components/settings/connector-entry-card.tsx";
 import { ProviderIcon } from "./components/settings/provider-icons.tsx";
@@ -405,6 +406,9 @@ function SubscriptionResetDetails({
       {identity ? (
         <div className="break-all font-medium">{identity}</div>
       ) : null}
+      <SubscriptionUsageUpdatedAt
+        timestamp={account.subscriptionUsageCachedAt}
+      />
       {resetSupported(account) ? <div>{credits}</div> : null}
       {expiry ? (
         <div className="text-muted-foreground">

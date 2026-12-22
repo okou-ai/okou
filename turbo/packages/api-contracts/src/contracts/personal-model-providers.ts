@@ -44,7 +44,7 @@ export const personalModelProvidersMainContract = c.router({
     query: object({
       refresh: string()
         .describe(
-          'Set to "true" to bypass the cached subscription usage snapshot and refresh from upstream.',
+          "Deprecated. Ignored for compatibility. Usage comes from the latest Run observation.",
         )
         .optional(),
     }),
@@ -125,7 +125,7 @@ export const personalModelProvidersByTypeContract = c.router({
 export type PersonalModelProvidersByTypeContract =
   typeof personalModelProvidersByTypeContract;
 
-/** Read one owned subscription and its live usage. */
+/** Read one owned subscription and its last observed usage. */
 export const personalSubscriptionsContract = c.router({
   get: {
     method: "GET",
@@ -139,7 +139,7 @@ export const personalSubscriptionsContract = c.router({
       500: apiErrorSchema,
       403: apiErrorSchema,
     },
-    summary: "Read one personal subscription and its live usage",
+    summary: "Read one personal subscription and its last observed usage",
   },
 });
 

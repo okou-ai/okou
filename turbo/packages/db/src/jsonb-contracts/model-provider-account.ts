@@ -1,18 +1,7 @@
 import type { ModelProviderResponse } from "@okouai/api-contracts/contracts/model-providers";
 
 export interface ModelProviderSubscriptionUsageCache {
-  // Short-lived claim coordinating overlapping refreshes for one account.
-  // Replacing or clearing the snapshot revokes the claim.
-  readonly pendingRead?: {
-    readonly id: string;
-    readonly startedAtMs: number;
-    readonly expiresAtMs: number;
-  };
-  // Last completed refresh attempt ID, so waiting callers stop polling when
-  // an attempt finishes without advancing subscriptionUsageCachedAt.
-  readonly lastAttemptId?: string;
-  // Shared by automatic API and Guest reads, including failed attempts.
-  // Unlike pendingRead this does not block the host's quota reports.
+  // Time of the last Guest grant, including failed attempts.
   readonly lastUsageRequestAtMs?: number;
   // Timestamp of the last non-quota metadata observation (such as a
   // credits-only Codex response) when subscriptionUsageCachedAt did not move.
@@ -33,8 +22,6 @@ export interface ModelProviderSubscriptionUsageCache {
   readonly subscriptionCredits?: ModelProviderResponse["subscriptionCredits"];
   readonly subscriptionResetCredits?: number | null;
   readonly subscriptionResetCreditsNextExpiresAt?: string | null;
-  // How long the expiry above may be reused, and the deadline before which the
-  // provider must not be asked for it again (epoch ms).
-  readonly resetCreditExpiryTrustedUntilMs?: number;
-  readonly resetCreditExpiryRetryAfterMs?: number;
+  // The two Codex responses arrive independently, in either order.
+  readonly resetCreditExpiryObservedAtMs?: number;
 }

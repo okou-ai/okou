@@ -20,6 +20,7 @@ final class PersonalSubscriptionsTests: XCTestCase {
           "isActive":true,
           "needsReconnect":false,
           "lastRefreshErrorCode":null,
+          "subscriptionUsageCachedAt":"2026-10-20T00:00:00.000Z",
           "subscriptionUsage":{
             "fiveHour":{
               "usedPercent":20,
@@ -56,6 +57,8 @@ final class PersonalSubscriptionsTests: XCTestCase {
     XCTAssertEqual(accounts.count, 2)
 
     let omitted = accounts[0]
+    XCTAssertEqual(omitted.subscriptionUsageCachedAt?.formatted(.iso8601), "2026-10-20T00:00:00Z")
+    XCTAssertNil(accounts[1].subscriptionUsageCachedAt)
     XCTAssertNil(omitted.subscriptionUsage?.modelWindows)
     XCTAssertTrue(omitted.modelUsageWindows.isEmpty)
     XCTAssertEqual(omitted.usageWindows.map(\.id), ["fiveHour", "week"])

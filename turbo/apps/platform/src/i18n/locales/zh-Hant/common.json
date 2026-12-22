@@ -5466,6 +5466,7 @@
         "lowUsage": "訂閱用量：剩餘額度低於 20%",
         "modelWeeklyLimit": "{{model}} 每週額度",
         "resetTimeUnavailable": "重置時間不可用",
+        "updated": "更新於 {{date}}",
         "usage": "{{provider}}用量",
         "usageRemaining": "{{provider}}{{window}}剩餘用量",
         "usageUnavailable": "暫無用量資料",

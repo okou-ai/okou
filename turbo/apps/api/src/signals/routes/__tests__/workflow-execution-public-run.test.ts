@@ -4,7 +4,6 @@ import { getStartedContract } from "@okouai/api-contracts/contracts/get-started"
 import { personalModelProvidersMainContract } from "@okouai/api-contracts/contracts/personal-model-providers";
 import type { ExecutionContext } from "@okouai/api-contracts/contracts/runners";
 import { workflowsDetailContract } from "@okouai/api-contracts/contracts/workflows";
-import { http, HttpResponse } from "msw";
 import { describe, expect, it, onTestFinished } from "vitest";
 
 import { accept, testContext } from "../../../__tests__/test-context";
@@ -14,7 +13,6 @@ import {
   TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
 } from "../../../__tests__/test-timeouts";
 import { mockOptionalEnv } from "../../../lib/env";
-import { server } from "../../../mocks/server";
 import { flushApiTasksForTest } from "../../../__tests__/api-task-host";
 import { meModelProvidersUpsertRoutes } from "../me-model-providers-upsert";
 import { workflowsRoutes } from "../workflows";
@@ -150,11 +148,6 @@ describe("workflow execution public run", () => {
       const { actor: admin } = await workflowsBdd.setupWorkflowOrg({
         tier: "pro",
       });
-      server.use(
-        http.get("https://chatgpt.com/backend-api/wham/usage", () => {
-          return HttpResponse.json({ plan_type: "pro" });
-        }),
-      );
       await accept(
         personalProvidersApi.upsert({
           headers: asUser(admin),

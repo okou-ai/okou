@@ -929,6 +929,18 @@ private fun ModelAccountRow(
                         }
                     }
             }
+            val observedAt = account.subscriptionUsageCachedAt?.let { Instant.parseOrNull(it) }
+            if (observedAt != null && quotas.isNotEmpty()) {
+                SettingsDetailStatus(
+                    formatRelativeDateTime(
+                        observedAt,
+                        LocalLocale.current.platformLocale,
+                        currentTime,
+                        todayRes = R.string.settings_quota_updated_today,
+                        otherRes = R.string.settings_quota_updated,
+                    ),
+                )
+            }
             val providerCredits = account.subscriptionCredits
             if (providerCredits is CanonicalOptional.Present) {
                 val credits = providerCredits.value

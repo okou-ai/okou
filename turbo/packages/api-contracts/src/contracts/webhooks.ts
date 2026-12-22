@@ -808,6 +808,7 @@ const webhookSubscriptionUsageBodySchema = object({
   endpoint: zEnum([
     "claude_code_usage",
     "codex_usage",
+    "codex_reset_credits",
     "antigravity_load_code_assist",
     "antigravity_quota_summary",
   ]),

@@ -233,8 +233,8 @@ a heartbeat failure that loses to a terminal CLI result leaves that result intac
 
 The control heartbeat can also request a subscription usage read for the
 personal account bound to the Run. The API grants at most one automatic
-attempt per account every five minutes across Runs and settings reads. A
-manual refresh can bypass the interval. Claude Code and Codex send
+attempt per account every five minutes across Runs. Settings and CLI reads, including
+manual refreshes, only return the stored snapshot. Claude Code and Codex send
 `checkSubscriptionUsage: true` from the first heartbeat. Antigravity checks
 quota at session startup, so the Guest waits until the second heartbeat to
 request a check. Pi never requests one.
@@ -249,9 +249,17 @@ The heartbeat loop owns a single background task for these reads. It sends
 fixed HTTPS requests with placeholders through the host proxy, which injects
 credentials and reports responses through the subscription usage webhook.
 For a 429 with a Retry-After header, the proxy forwards the bounded header
-without the error body. The API applies the same account backoff as for
-direct reads. Host reports can update quota during a cooldown, but cannot
-shorten it. A successful manual refresh can clear it.
+without the error body. The API applies an account cooldown. Host reports can update
+quota during a cooldown without shortening it. Each window stays visible
+with its observation time until its reset. An account without a measurement
+has unknown usage.
+
+Codex sends parallel GETs to `/backend-api/wham/usage` and
+`/backend-api/wham/rate-limit-reset-credits`. The second request has a
+five-second deadline. The host reports the responses independently. The
+API uses the first for quota and reset credit count and the second for the
+earliest future expiry among available credits. A missing detail response
+does not prevent an update to the count.
 The whole read has an eight-second deadline, including both Antigravity
 requests. All reads run in process. Failures leave the control heartbeat
 result unchanged. Dropping the loop cancels the task.

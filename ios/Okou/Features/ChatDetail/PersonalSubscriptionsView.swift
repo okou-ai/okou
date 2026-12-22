@@ -202,10 +202,14 @@ private struct PersonalSubscriptionsContent: View {
         .okouSectionHeader()
       }
     } footer: {
-      Group {
+      VStack(alignment: .leading, spacing: OkouSpace.xs) {
         if account.needsReconnect {
           Text("Okou can't read usage or run tasks with this account until you sign in again.")
-        } else if type == .codex, let expiry = account.subscriptionResetCreditsNextExpiresAt,
+        } else {
+          SubscriptionUsageUpdatedAt(account: account)
+        }
+        if !account.needsReconnect, type == .codex,
+          let expiry = account.subscriptionResetCreditsNextExpiresAt,
           expiry > Date(), (account.subscriptionResetCredits ?? 0) > 0
         {
           Text(
@@ -421,5 +425,18 @@ private struct SubscriptionAuthorizationContent: View {
     }
     .presentationDetents([.medium, .large])
     .onDisappear { store.cancelAuth() }
+  }
+}
+
+struct SubscriptionUsageUpdatedAt: View {
+  let account: PersonalSubscription
+  @Environment(\.locale) private var locale
+
+  var body: some View {
+    if let observedAt = account.subscriptionUsageCachedAt {
+      Text(
+        "Updated at \(observedAt.formatted(Date.FormatStyle(date: .abbreviated, time: .shortened).locale(locale)))"
+      )
+    }
   }
 }

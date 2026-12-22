@@ -82,7 +82,7 @@ _TARGETS_BY_FIREWALL: dict[str, tuple[_TargetSpec, ...]] = {
             status_only_statuses=frozenset(),
         ),
     ),
-    "model-provider:codex-oauth-token": (
+    "model-provider:codex-oauth-token": tuple(
         _TargetSpec(
             firewall_name="model-provider:codex-oauth-token",
             provider_type="codex-oauth-token",
@@ -90,12 +90,18 @@ _TARGETS_BY_FIREWALL: dict[str, tuple[_TargetSpec, ...]] = {
             require_metadata_map_entries=True,
             method="GET",
             host="chatgpt.com",
-            path="/backend-api/wham/usage",
-            endpoint="codex_usage",
+            path=path,
+            endpoint=endpoint,
             body_statuses=frozenset({_HTTP_STATUS_OK}),
             optional_body_statuses=frozenset(),
-            status_only_statuses=frozenset({_HTTP_STATUS_UNAUTHORIZED}),
-        ),
+            status_only_statuses=frozenset({_HTTP_STATUS_UNAUTHORIZED})
+            if endpoint == "codex_usage"
+            else frozenset(),
+        )
+        for path, endpoint in (
+            ("/backend-api/wham/usage", "codex_usage"),
+            ("/backend-api/wham/rate-limit-reset-credits", "codex_reset_credits"),
+        )
     ),
     "model-provider:antigravity": (
         _TargetSpec(

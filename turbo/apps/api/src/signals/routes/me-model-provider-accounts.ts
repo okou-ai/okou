@@ -20,7 +20,7 @@ import {
 } from "../services/model-provider-account.service";
 import {
   consumePersonalCodexRateLimitResetCredit$,
-  refreshPersonalModelProviderSubscriptionUsage$,
+  readPersonalSubscriptions$,
 } from "../services/model-provider-subscription-usage.service";
 import { resetDisconnectedMemberModelSelection } from "../services/member-subscription-models.service";
 
@@ -32,17 +32,16 @@ const getSubscriptionInner$ = command(
   async ({ get, set }, signal: AbortSignal) => {
     const auth = get(organizationAuthContext$);
     const params = get(pathParamsOf(personalSubscriptionsContract.get));
-    const refreshed = await set(
-      refreshPersonalModelProviderSubscriptionUsage$,
+    const result = await set(
+      readPersonalSubscriptions$,
       {
         orgId: auth.orgId,
         userId: auth.userId,
         accountId: params.id,
-        forceRefresh: true,
       },
       signal,
     );
-    const response = refreshed.modelProviders[0];
+    const response = result.modelProviders[0];
     if (!response) {
       return notFound("Resource not found");
     }

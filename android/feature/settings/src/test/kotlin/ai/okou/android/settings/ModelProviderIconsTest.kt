@@ -287,6 +287,7 @@ class ModelProviderIconsTest {
     fun claudeAccountDisplaysModelWeeklyWindowFullWidthBelowOverallRow() {
         val state =
             claudeState(
+                cachedAt = "2025-12-06T05:46:40Z",
                 fiveHour = fiveHour(20.0, "2025-12-06T08:46:40Z"),
                 weekly = weekly(40.0, "2025-12-09T12:00:00Z"),
                 modelWindows = listOf(modelWindow("fable", "Fable", 55.0, "2025-12-10T10:00:00Z")),
@@ -297,6 +298,7 @@ class ModelProviderIconsTest {
             compose.onNodeWithText(it).assertIsDisplayed()
         }
         compose.onAllNodesWithText("Resets", substring = true).assertCountEquals(3)
+        compose.onNodeWithText("Updated today at", substring = true).assertIsDisplayed()
 
         val shortBar =
             compose.onNodeWithContentDescription("5-hour quota").getUnclippedBoundsInRoot()
@@ -578,6 +580,7 @@ class ModelProviderIconsTest {
         )
 
     private fun claudeState(
+        cachedAt: String? = null,
         fiveHour: SubscriptionQuotaWindow? = fiveHour(),
         weekly: SubscriptionQuotaWindow? = weekly(),
         modelWindows: List<SubscriptionModelWindow>? = null,
@@ -587,18 +590,19 @@ class ModelProviderIconsTest {
                 SettingsRead(
                     listOf(
                         accountItem(
-                            id = "claude-active",
-                            type = ModelAccountType.CLAUDE_CODE_OAUTH_TOKEN,
-                            framework = ModelAccountFramework.CLAUDE_CODE,
-                            email = "claude@example.test",
-                            planType = "max",
-                            subscriptionUsage =
-                                SubscriptionUsage(
-                                    fiveHour = fiveHour,
-                                    weekly = weekly,
-                                    modelWindows = modelWindows,
-                                ),
-                        ),
+                                id = "claude-active",
+                                type = ModelAccountType.CLAUDE_CODE_OAUTH_TOKEN,
+                                framework = ModelAccountFramework.CLAUDE_CODE,
+                                email = "claude@example.test",
+                                planType = "max",
+                                subscriptionUsage =
+                                    SubscriptionUsage(
+                                        fiveHour = fiveHour,
+                                        weekly = weekly,
+                                        modelWindows = modelWindows,
+                                    ),
+                            )
+                            .copy(subscriptionUsageCachedAt = cachedAt),
                     ),
                 ),
         )

@@ -2,12 +2,10 @@ import { randomUUID } from "node:crypto";
 import { modelsV2Contract } from "@okouai/api-contracts/contracts/models";
 import { personalModelProvidersMainContract } from "@okouai/api-contracts/contracts/personal-model-providers";
 import { runModelsMainContract } from "@okouai/api-contracts/contracts/run-models";
-import { http, HttpResponse } from "msw";
 import { expect, test } from "vitest";
 
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
-import { server } from "../../../mocks/server";
 import { createUniqueStaffOrgIdFixture } from "../../../test-fixtures/staff-org";
 import { meModelProvidersListRoutes } from "../me-model-providers-list";
 import { meModelProvidersUpsertRoutes } from "../me-model-providers-upsert";
@@ -37,16 +35,6 @@ test("lists the published subscription models and speeds through both model APIs
     throw new Error("Expected a workspace member");
   }
   createRouteMocks(context).clerk.session(actor.userId, actor.orgId);
-  server.use(
-    http.get("https://chatgpt.com/backend-api/wham/usage", () => {
-      return HttpResponse.json({
-        plan_type: "free",
-        rate_limit: {
-          primary_window: { used_percent: 100, limit_window_seconds: 18_000 },
-        },
-      });
-    }),
-  );
 
   await accept(
     app(personalModelProvidersMainContract).upsert({

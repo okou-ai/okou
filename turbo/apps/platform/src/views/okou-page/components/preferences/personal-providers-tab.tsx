@@ -57,7 +57,10 @@ import { detach, Reason } from "../../../../signals/utils.ts";
 import { ConnectorEntryStatus } from "../settings/connector-entry-card.tsx";
 import { ProviderIcon } from "../settings/provider-icons.tsx";
 import { formatSubscriptionCredits } from "../../subscription-credits-format.ts";
-import { SubscriptionUsageRings } from "./subscription-usage-rings.tsx";
+import {
+  SubscriptionUsageRings,
+  SubscriptionUsageUpdatedAt,
+} from "./subscription-usage-rings.tsx";
 import {
   CodexResetCreditsButton,
   CodexResetUsageDialog,
@@ -537,11 +540,16 @@ function OAuthAccountTableRow({
           </Button>
         ) : !account.needsReconnect &&
           subscriptionUsageDisplayWindows(usage).length > 0 ? (
-          <SubscriptionUsageRings
-            identity={accessibleIdentity}
-            usage={usage}
-            className="ml-0 justify-start"
-          />
+          <div className="flex min-w-0 flex-col gap-1">
+            <SubscriptionUsageRings
+              identity={accessibleIdentity}
+              usage={usage}
+              className="ml-0 justify-start"
+            />
+            <SubscriptionUsageUpdatedAt
+              timestamp={account.subscriptionUsageCachedAt}
+            />
+          </div>
         ) : (
           <span className="text-xs text-muted-foreground">—</span>
         )}

@@ -104,7 +104,9 @@ heading).
   windows, while a zero model-scoped weekly window leaves overall windows
   intact; model-scoped windows display `%1$s weekly quota`). Show
   `Quota temporarily unavailable` when missing (reserving `0%` for confirmed
-  zero) and display provider credits using
+  zero). Show the last Run observation time below measured windows. Settings
+  reads the latest snapshot, and each window drops out at its reset on the
+  next read. Display provider credits using
   [read-only detail cards](../shared/components.md#read-only-detail-cards).
 - **Usage resets:** For eligible healthy accounts with `>= 1` remaining reset
   credit, show `Resets available`, aligned count, tabular expiration time

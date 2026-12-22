@@ -13,10 +13,7 @@ import {
   isCodexAuthJsonShapeError,
   isCodexAuthJsonFreePlanError,
 } from "./codex-auth-json-parser";
-import { fetchCodexUsageMetadata } from "./codex-usage.service";
-import { usageBackoffForError } from "./model-provider-subscription-usage.service";
 import { logger } from "../../lib/log";
-import { now } from "../../lib/time";
 import { settle, throwIfAbort } from "../utils";
 
 const L = logger("api:personal-model-providers");
@@ -38,24 +35,6 @@ export const importCodexAuthJson$ = command(
     const pasteResult = await settle(
       (async () => {
         const parsed = parseCodexAuthJson(args.rawAuthJson);
-        const usageResult = await settle(
-          fetchCodexUsageMetadata(
-            {
-              accessToken: parsed.accessToken,
-              accountId: parsed.accountId,
-              idToken: parsed.idToken,
-              usageCache: null,
-            },
-            signal,
-          ),
-          signal,
-        );
-        signal.throwIfAborted();
-        const usageMetadata = usageResult.ok ? usageResult.value : null;
-        const backoff = usageResult.ok
-          ? undefined
-          : usageBackoffForError("codex-oauth-token", usageResult.error, now());
-
         const upserted = await set(
           upsertPersonalModelProviderAccount$,
           {
@@ -74,18 +53,10 @@ export const importCodexAuthJson$ = command(
             },
             metadata: {
               externalAccountId: parsed.accountId,
-              accountEmail:
-                usageMetadata?.accountEmail ??
-                extractCodexAccountEmailFromIdToken(parsed.idToken),
-              tokenExpiresAt: backoff?.usageAuthRejected
-                ? null
-                : parsed.tokenExpiresAt,
-              workspaceName:
-                usageMetadata?.workspaceName ?? parsed.workspaceName,
-              planType: usageMetadata?.planType ?? parsed.planType,
-              subscriptionResetPeriod: usageMetadata?.subscriptionResetPeriod,
-              subscriptionNextResetAt: usageMetadata?.subscriptionNextResetAt,
-              subscriptionUsageCache: backoff,
+              accountEmail: extractCodexAccountEmailFromIdToken(parsed.idToken),
+              tokenExpiresAt: parsed.tokenExpiresAt,
+              workspaceName: parsed.workspaceName,
+              planType: parsed.planType,
             },
           },
           signal,

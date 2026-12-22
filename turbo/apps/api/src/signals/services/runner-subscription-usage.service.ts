@@ -1,4 +1,3 @@
-import { randomUUID } from "node:crypto";
 import type {
   WebhookSubscriptionUsageRequest,
   WebhookSubscriptionUsageResponse,
@@ -13,12 +12,12 @@ import { now } from "../../lib/time";
 import type { FirewallAuth } from "../../types/auth";
 import { db$, writeDb$ } from "../external/db";
 import {
-  AntigravityCloudCodeForbiddenError,
   parseAntigravityCloudCodeForbiddenReason,
   parseAntigravityLoadCodeAssistJson,
   parseAntigravityQuotaSummaryJson,
 } from "./antigravity-usage.service";
 import { parseClaudeCodeUsageResponseJson } from "./claude-code-usage.service";
+import { parseCodexResetCreditExpiry } from "./codex-reset-credit-expiry.service";
 import { parseCodexUsageResponseJson } from "./codex-usage.service";
 import {
   activeUsageBackoff,
@@ -27,8 +26,6 @@ import {
 } from "./subscription-usage-backoff";
 import { connectedPersonalAccounts } from "./model-provider-account.service";
 import {
-  SUBSCRIPTION_USAGE_CACHE_TTL_MS,
-  readInProgress,
   storedSubscription,
   subscriptionCacheUpdate,
   type ObservedSubscription,
@@ -36,6 +33,7 @@ import {
 
 const L = logger("runner-subscription-usage.service");
 
+const GUEST_REFRESH_INTERVAL_MS = 5 * 60 * 1000;
 const MAX_OBSERVATION_AGE_MS = 5 * 60 * 1000;
 const MAX_FUTURE_CLOCK_SKEW_MS = 60_000;
 // Bounded retry handles concurrent startup webhooks (e.g. repeated
@@ -53,12 +51,13 @@ const ENDPOINT_PROVIDER_TYPES: Readonly<
 > = {
   claude_code_usage: "claude-code-oauth-token",
   codex_usage: "codex-oauth-token",
+  codex_reset_credits: "codex-oauth-token",
   antigravity_load_code_assist: "antigravity",
   antigravity_quota_summary: "antigravity",
 };
 
 type AccountRow = typeof modelProviderAccounts.$inferSelect;
-type FreshnessScope = "quota" | "metadata" | "both";
+type FreshnessScope = "quota" | "metadata" | "expiry" | "both";
 
 interface EligibleRunScope {
   readonly orgId: string;
@@ -84,7 +83,7 @@ export const claimRunSubscriptionUsage$ = command(
     const db = set(writeDb$);
     const cache = modelProviderAccounts.subscriptionUsageCache;
     const cachedAt = modelProviderAccounts.subscriptionUsageCachedAt;
-    const cutoff = nowMs - SUBSCRIPTION_USAGE_CACHE_TTL_MS;
+    const cutoff = nowMs - GUEST_REFRESH_INTERVAL_MS;
     const due = db
       .select({ id: modelProviderAccounts.id })
       .from(modelProviderAccounts)
@@ -96,7 +95,6 @@ export const claimRunSubscriptionUsage$ = command(
           or(isNull(cachedAt), lte(cachedAt, new Date(cutoff))),
           sql`coalesce((${cache}->>'lastUsageRequestAtMs')::bigint, 0) <= ${cutoff}`,
           sql`coalesce((${cache}->>'usageRetryAfterMs')::bigint, 0) <= ${nowMs}`,
-          sql`coalesce((${cache}->'pendingRead'->>'expiresAtMs')::bigint, 0) <= ${nowMs}`,
         ),
       )
       .for("no key update", { skipLocked: true });
@@ -154,6 +152,7 @@ function parseAuthRejectedWebhook(
   effectiveObservedAtMs: number,
 ): ParsedUsageObservation | null {
   switch (body.endpoint) {
+    case "codex_reset_credits":
     case "claude_code_usage": {
       return null;
     }
@@ -174,17 +173,21 @@ function parseAuthRejectedWebhook(
         return null;
       }
       const isLoadCodeAssist = body.endpoint === "antigravity_load_code_assist";
-      const forbidden = new AntigravityCloudCodeForbiddenError(
-        isLoadCodeAssist ? "loadCodeAssist" : "retrieveUserQuotaSummary",
-        parseAntigravityCloudCodeForbiddenReason(body.responseBody),
-      );
       return {
         kind: "auth_rejected",
         effectiveObservedAtMs,
         freshnessScope: isLoadCodeAssist ? "both" : "quota",
         warnLog: {
           message: "antigravity cloud code returned 403 during sandbox run",
-          fields: forbidden.logFields,
+          fields: {
+            upstreamStatus: 403,
+            upstreamMethod: isLoadCodeAssist
+              ? "loadCodeAssist"
+              : "retrieveUserQuotaSummary",
+            upstreamReason: parseAntigravityCloudCodeForbiddenReason(
+              body.responseBody,
+            ),
+          },
         },
       };
     }
@@ -210,6 +213,25 @@ function parsePublishedWebhook(
         observed: {
           snapshot: {},
           usage,
+          startedAtMs: effectiveObservedAtMs,
+        },
+      };
+    }
+    case "codex_reset_credits": {
+      const expiry = parseCodexResetCreditExpiry(responseBody, nowMs);
+      if (expiry === undefined) {
+        return null;
+      }
+      return {
+        kind: "published",
+        effectiveObservedAtMs,
+        freshnessScope: "expiry",
+        observed: {
+          snapshot: {
+            subscriptionResetCreditsNextExpiresAt: expiry,
+            resetCreditExpiryObservedAtMs: effectiveObservedAtMs,
+          },
+          usage: undefined,
           startedAtMs: effectiveObservedAtMs,
         },
       };
@@ -287,10 +309,12 @@ function parseUsageWebhook(
       kind: "rate_limited",
       effectiveObservedAtMs,
       freshnessScope:
-        body.endpoint === "antigravity_load_code_assist" ||
-        body.endpoint === "codex_usage"
-          ? "both"
-          : "quota",
+        body.endpoint === "codex_reset_credits"
+          ? "expiry"
+          : body.endpoint === "antigravity_load_code_assist" ||
+              body.endpoint === "codex_usage"
+            ? "both"
+            : "quota",
       retryAfterMs: usageRateLimitRetryAfterMs(
         retryAfter,
         effectiveObservedAtMs,
@@ -392,10 +416,14 @@ function freshnessWatermarkMs(
   scope: FreshnessScope,
   quotaCachedAtMs: number,
   metadataObservedAtMs: number,
+  expiryObservedAtMs: number,
 ): number {
   switch (scope) {
     case "quota": {
       return quotaCachedAtMs;
+    }
+    case "expiry": {
+      return expiryObservedAtMs;
     }
     case "metadata": {
       return metadataObservedAtMs;
@@ -412,11 +440,6 @@ function shouldIgnoreRunObservation(
   nowMs: number,
   backoff: ReturnType<typeof activeUsageBackoff>,
 ): boolean {
-  // A rate limit only extends the deadline. It leaves the active reader
-  // in charge of the quota and credentials.
-  if (parsed.kind !== "rate_limited" && readInProgress(account, nowMs)) {
-    return true;
-  }
   // Ignore observations captured before the latest account mutation
   // (reconnect, token rotation, Reset Credit invalidation, disconnect).
   if (parsed.effectiveObservedAtMs < account.updatedAt.getTime()) {
@@ -431,10 +454,12 @@ function shouldIgnoreRunObservation(
   ) {
     return true;
   }
+  const { snapshot } = storedSubscription(account);
   const watermarkMs = freshnessWatermarkMs(
     parsed.freshnessScope,
     account.subscriptionUsageCachedAt?.getTime() ?? 0,
-    storedSubscription(account).snapshot?.metadataObservedAtMs ?? 0,
+    snapshot?.metadataObservedAtMs ?? 0,
+    snapshot?.resetCreditExpiryObservedAtMs ?? 0,
   );
   return watermarkMs > 0 && parsed.effectiveObservedAtMs <= watermarkMs;
 }
@@ -496,7 +521,6 @@ const persistUsageObservation$ = command(
             }
           : subscriptionCacheUpdate({
               account,
-              readId: randomUUID(),
               nowMs,
               observed:
                 parsed.kind === "published" ? parsed.observed : undefined,
