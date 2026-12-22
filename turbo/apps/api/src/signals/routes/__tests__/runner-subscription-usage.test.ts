@@ -590,6 +590,7 @@ describe("Passive MITM subscription usage webhook (Codex)", () => {
     );
     const account = await createCodexAccount(actor, "ws-throttled");
     const run = await launchCodexRun(actor, tokens, "Throttled account");
+    const other = await launchCodexRun(actor, tokens, "Overlapping CLI read");
     const grant = { ok: true, fetchSubscriptionUsage: true };
     await expect(heartbeat(run)).resolves.toStrictEqual(grant);
     calls = 0;
@@ -612,13 +613,30 @@ describe("Passive MITM subscription usage webhook (Codex)", () => {
       );
       return res.body.status;
     };
+    const throttledAt = start + 1000;
+    mockNow(throttledAt);
     await expect(report("1800")).resolves.toBe("published");
+    // A CLI read completed before the 429, but its webhook arrived later.
+    await expect(
+      publishUsage(other.execution.firewallToken, {
+        accountId: account.providerId,
+        endpoint: "codex_usage",
+        observedAtMs: start,
+        httpStatus: 200,
+        responseBody: makeChatgptUsageJson({ baseMs: start }),
+      }),
+    ).resolves.toStrictEqual({ status: "published" });
+    await expect(
+      listSubscription(actor, account.providerId),
+    ).resolves.toMatchObject({
+      subscriptionUsage: { fiveHour: { usedPercent: 45 } },
+    });
     mockNow(start + FIVE_MINUTES_MS);
-    await expect(report("60")).resolves.toBe("ignored");
     await expect(heartbeat(run)).resolves.toStrictEqual({ ok: true });
+    await expect(report("60")).resolves.toBe("ignored");
     await listSubscription(actor, account.providerId);
     expect(calls).toBe(0);
-    mockNow(start + 1_800_000);
+    mockNow(throttledAt + 30 * 60_000);
     await expect(heartbeat(run)).resolves.toStrictEqual(grant);
   });
 
@@ -882,6 +900,23 @@ describe("Passive MITM subscription usage webhook (Codex)", () => {
           httpStatus: 401,
         }),
       ).resolves.toStrictEqual({ status: "auth_rejected" });
+      // A later credits-only response can update the display during backoff.
+      mockNow(start + FIVE_MINUTES_MS + 3000);
+      await expect(
+        publishUsage(run1.execution.firewallToken, {
+          accountId: account.providerId,
+          endpoint: "codex_usage",
+          observedAtMs: now(),
+          httpStatus: 200,
+          responseBody: JSON.stringify({
+            rate_limit_reset_credits: { available_count: 4 },
+          }),
+        }),
+      ).resolves.toStrictEqual({ status: "published" });
+      expect(
+        (await listSubscription(actor, account.providerId))
+          ?.subscriptionResetCredits,
+      ).toBe(4);
       mockNow(start + 2 * FIVE_MINUTES_MS + 3000);
       directCalls = 0;
       const duringCooldown = await listSubscription(actor, account.providerId);

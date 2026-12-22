@@ -351,7 +351,6 @@ export interface ObservedSubscription {
   readonly snapshot: ModelProviderSubscriptionUsageCache;
   readonly usage: SubscriptionUsageMetadata | null | undefined;
   readonly startedAtMs: number;
-  readonly preserveUsageRetryAfter?: boolean;
 }
 
 type StoredSnapshot = ReturnType<typeof storedSubscription>["snapshot"];
@@ -537,6 +536,7 @@ function measuredQuotaUpdate(ctx: CacheUpdateContext) {
   const subscriptionUsageCache: ModelProviderSubscriptionUsageCache = {
     ...identityFields(observed.snapshot, prior, planType),
     lastUsageRequestAtMs: ctx.prior?.lastUsageRequestAtMs,
+    usageRetryAfterMs: ctx.usageRetryAfterMs,
     ...reset,
     ...(antigravityMetadataObservedAtMs !== undefined
       ? { metadataObservedAtMs: antigravityMetadataObservedAtMs }
@@ -586,12 +586,7 @@ function metadataOnlyUpdate(ctx: CacheUpdateContext) {
     ...identityFields(observed.snapshot, prior, planType),
     ...reset,
     ...metadataOnlyCredits(ctx),
-    // A 200 response clears any prior usage retry-after cooldown unless this
-    // partial metadata observation recorded a new backoff or did not verify
-    // quota availability.
-    usageRetryAfterMs:
-      ctx.usageRetryAfterMs ??
-      (observed.preserveUsageRetryAfter ? prior?.usageRetryAfterMs : undefined),
+    usageRetryAfterMs: ctx.usageRetryAfterMs,
     lastAttemptId: ctx.readId,
   };
   return {

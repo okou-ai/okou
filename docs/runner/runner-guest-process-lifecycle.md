@@ -248,7 +248,8 @@ fixed HTTPS requests with placeholders through the host proxy, which injects
 credentials and reports responses through the subscription usage webhook.
 For a 429 with a Retry-After header, the proxy forwards the bounded header
 without the error body. The API applies the same account backoff as for
-direct reads. A shorter retry hint cannot reduce an existing deadline.
+direct reads. Host reports can update quota during a cooldown, but cannot
+shorten it. A successful manual refresh can clear it.
 The whole read has an eight-second deadline, including both Antigravity
 requests. All reads run in process. Failures leave the control heartbeat
 result unchanged. Dropping the loop cancels the task.

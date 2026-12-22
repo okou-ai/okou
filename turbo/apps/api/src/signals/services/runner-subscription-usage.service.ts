@@ -256,7 +256,6 @@ function parsePublishedWebhook(
           },
           usage: undefined,
           startedAtMs: effectiveObservedAtMs,
-          preserveUsageRetryAfter: true,
         },
       };
     }
@@ -510,7 +509,10 @@ const persistUsageObservation$ = command(
         readId: randomUUID(),
         nowMs,
         observed,
-        usageRetryAfterMs: retryAfterMs,
+        // Webhooks can arrive out of order. Publish quota without lifting
+        // an automatic read cooldown, even when a delayed 200 arrives last.
+        usageRetryAfterMs:
+          retryAfterMs ?? account.subscriptionUsageCache?.usageRetryAfterMs,
       });
 
       const [updated] = await set(writeDb$)
