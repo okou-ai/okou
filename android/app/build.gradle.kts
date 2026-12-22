@@ -156,6 +156,10 @@ android {
         sourceSets["androidTest"].kotlin.directories.add(directory.resolve("src").absolutePath)
     }
     lint {
+        // Debug lint checks all Android modules with warningsAsErrors = true; avoid duplicating
+        // fatal-only release lint during assembleRelease so PR and publishing builds stay fast
+        // and identical.
+        checkReleaseBuilds = false
         // Direct-distribution Release APKs intentionally exclude x86/x86_64 ABIs.
         informational += "ChromeOsAbiSupport"
     }

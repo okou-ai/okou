@@ -436,8 +436,10 @@ reuse the local Gradle daemon and size the daemon heap to available host/cgroup 
 `-Dorg.gradle.jvmargs=...` argument to override it, and run `bash android/scripts/gradle.sh --stop`
 before switching to unrelated heavy toolchains in a small sandbox. CI passes `--no-daemon`
 explicitly, sets a 6 GiB workflow heap with `-Dorg.gradle.parallel=true` and
-`-Dorg.gradle.workers.max=4` via `GRADLE_OPTS` (capped at 2 workers on Release APK builds so
-parallel `lintVital` tasks do not oversubscribe multi-threaded R8), and also verifies generated
+`-Dorg.gradle.workers.max=4` via `GRADLE_OPTS` across all Android CI and Release APK builds
+(`:app` sets `lint.checkReleaseBuilds = false` so `assembleRelease` skips redundant fatal-only
+release lint and R8 runs without lint contention, while `check.sh --ci-lint` enforces full Debug
+lint with `warningsAsErrors = true` across every Android module), and also verifies generated
 palettes using the pinned Node and pnpm toolchain. CI runs `check.sh --ci-build` and
 `check.sh --ci-lint` on separate runners, each with its own four workers and heap, so Debug lint
 analysis runs alongside module tests. The default local `check.sh` still runs the full suite in
