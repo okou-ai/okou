@@ -11,18 +11,21 @@ import ai.okou.android.api.generated.remotedevices.NodeHostV3AccessMembersItem
 import java.io.File
 import java.io.IOException
 import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonArray
@@ -52,9 +55,14 @@ class AndroidNodeHostControllerTest {
         val replies = CopyOnWriteArrayList<Triple<Long, Long, String?>>()
         val relayConfigs = CopyOnWriteArrayList<Pair<List<String>, String?>>()
         val networkWatchersClosed = AtomicInteger(0)
-        val events = Channel<EmbeddedHostEvent?>(Channel.UNLIMITED)
+        private val hostEvents = ConcurrentHashMap<Long, Channel<EmbeddedHostEvent?>>()
+        @Volatile private var currentHostHandle = 0L
         var configureRelaysReturn = false
         var registrationCounter = AtomicInteger(0)
+
+        suspend fun sendEvent(event: EmbeddedHostEvent) {
+            checkNotNull(hostEvents[currentHostHandle]) { "No active fake host handle" }.send(event)
+        }
 
         override suspend fun createIdentity(installationId: String): EmbeddedHostIdentityResult {
             createdIdentities += installationId
@@ -76,6 +84,8 @@ class AndroidNodeHostControllerTest {
         ): EmbeddedHostStarted {
             startedParams += params
             val handle = nextHandle.incrementAndGet()
+            hostEvents[handle] = Channel(Channel.UNLIMITED)
+            currentHostHandle = handle
             return EmbeddedHostStarted(
                 handle = handle,
                 registration =
@@ -112,7 +122,8 @@ class AndroidNodeHostControllerTest {
             return configureRelaysReturn
         }
 
-        override suspend fun nextEvent(hostHandle: Long): EmbeddedHostEvent? = events.receive()
+        override suspend fun nextEvent(hostHandle: Long): EmbeddedHostEvent? =
+            hostEvents[hostHandle]?.receive()
 
         override fun reply(hostHandle: Long, replyId: Long, payload: ByteArray?) {
             replies += Triple(hostHandle, replyId, payload?.decodeToString())
@@ -124,12 +135,12 @@ class AndroidNodeHostControllerTest {
 
         override suspend fun close(handle: Long) {
             closedHandles += handle
-            events.trySend(null)
+            hostEvents[handle]?.trySend(null)
         }
 
         override fun discard(handle: Long) {
             discardedHandles += handle
-            events.trySend(null)
+            hostEvents[handle]?.trySend(null)
         }
     }
 
@@ -282,11 +293,11 @@ class AndroidNodeHostControllerTest {
         // Initial state sync + follow-up state sync because configureRelays returned true.
         assertEquals(2, api.syncStateCalls.size)
 
-        engine.events.send(EmbeddedHostEvent.Ready)
-        engine.events.send(EmbeddedHostEvent.ActiveSessions(2))
-        engine.events.send(EmbeddedHostEvent.RealtimeToken(replyId = 101L))
-        engine.events.send(EmbeddedHostEvent.Access(replyId = 102L))
-        engine.events.send(EmbeddedHostEvent.TicketKeys(replyId = 103L))
+        engine.sendEvent(EmbeddedHostEvent.Ready)
+        engine.sendEvent(EmbeddedHostEvent.ActiveSessions(2))
+        engine.sendEvent(EmbeddedHostEvent.RealtimeToken(replyId = 101L))
+        engine.sendEvent(EmbeddedHostEvent.Access(replyId = 102L))
+        engine.sendEvent(EmbeddedHostEvent.TicketKeys(replyId = 103L))
         advanceUntilIdle()
 
         assertEquals(AndroidNodeHostStatus.Online, controller.state.value.status)
@@ -299,7 +310,7 @@ class AndroidNodeHostControllerTest {
         assertEquals(103L, engine.replies[2].second)
         assertTrue(engine.replies[2].third!!.contains("\"kid\":\"k1\""))
 
-        engine.events.send(EmbeddedHostEvent.Offline)
+        engine.sendEvent(EmbeddedHostEvent.Offline)
         advanceUntilIdle()
         assertEquals(AndroidNodeHostStatus.Offline, controller.state.value.status)
 
@@ -310,6 +321,11 @@ class AndroidNodeHostControllerTest {
         assertEquals(0, controller.state.value.activeSessions)
         assertEquals(1, engine.networkWatchersClosed.get())
         assertEquals(listOf("host-1" to 1L), api.unregisterCalls)
+
+        // Backgrounding while already paused must preserve Paused.
+        controller.onAppBackgrounded()
+        advanceUntilIdle()
+        assertEquals(AndroidNodeHostStatus.Paused, controller.state.value.status)
 
         // Restarting after pause reuses the same persisted installationId.
         val firstInstallId = api.registerCalls.single()
@@ -331,14 +347,14 @@ class AndroidNodeHostControllerTest {
     fun lateRegistrationAndLateRepliesFromRetiredGenerationsAreIgnoredAndCleanedUp() = runTest {
         val registerGate = CompletableDeferred<AndroidHostRegistered>()
         val api = FakeHostApi()
-        api.registerHandler = { _, _ -> registerGate.await() }
+        api.registerHandler = { _, _ -> withContext(NonCancellable) { registerGate.await() } }
         val (controller, _, engine) = newController(api = api)
 
         controller.start()
         advanceUntilIdle()
         assertEquals(AndroidNodeHostStatus.Starting, controller.state.value.status)
 
-        // Stop while register is still in flight.
+        // Stop while register is completing in flight.
         val stopJob = launch { controller.stop() }
         advanceUntilIdle()
 
@@ -358,6 +374,32 @@ class AndroidNodeHostControllerTest {
 
         assertTrue(engine.startedParams.isEmpty())
         assertEquals(listOf("late-host" to 9L), api.unregisterCalls)
+        assertEquals(AndroidNodeHostStatus.Idle, controller.state.value.status)
+
+        // Also verify a late realtimeToken response from a retired session never calls reply().
+        val tokenGate = CompletableDeferred<ByteArray>()
+        api.registerHandler = { _, _ ->
+            AndroidHostRegistered(
+                hostId = "host-2",
+                connectionGeneration = 2L,
+                v3Channel = "ch-2",
+                relayUrls = listOf("https://relay.example"),
+                relayToken = "okr1.token",
+            )
+        }
+        api.realtimeTokenHandler = { _, _ -> withContext(NonCancellable) { tokenGate.await() } }
+        controller.start()
+        advanceUntilIdle()
+        engine.sendEvent(EmbeddedHostEvent.RealtimeToken(replyId = 55L))
+        advanceUntilIdle()
+
+        val stopSecond = launch { controller.stop() }
+        advanceUntilIdle()
+        tokenGate.complete("""{"keyName":"k"}""".encodeToByteArray())
+        advanceUntilIdle()
+        stopSecond.join()
+
+        assertTrue(engine.replies.isEmpty())
         assertEquals(AndroidNodeHostStatus.Idle, controller.state.value.status)
         controller.close()
     }
@@ -396,19 +438,40 @@ class AndroidNodeHostControllerTest {
             controller.close()
         }
 
-        // 3. Mid-session 401 on realtimeToken tears down the active local host
+        // 3. Mid-session 401 on realtimeToken tears down the active local host, preserves Error
+        // across backgrounding, and allows an immediate clean retry without handle theft.
         run {
             val api = FakeHostApi()
-            api.realtimeTokenHandler = { _, _ -> throw ApiFailure.Http(401, null, "expired", null) }
+            var failRealtime = true
+            api.realtimeTokenHandler = { _, _ ->
+                if (failRealtime) {
+                    throw ApiFailure.Http(401, null, "expired", null)
+                }
+                """{"keyName":"k","timestamp":1700000000000,"capability":"{}","nonce":"n","mac":"m"}"""
+                    .encodeToByteArray()
+            }
             val (controller, _, engine) = newController(api = api)
             controller.start()
             advanceUntilIdle()
-            engine.events.send(EmbeddedHostEvent.RealtimeToken(replyId = 77L))
+            engine.sendEvent(EmbeddedHostEvent.RealtimeToken(replyId = 77L))
             advanceUntilIdle()
             assertEquals(AndroidNodeHostStatus.Error, controller.state.value.status)
             assertEquals(AndroidNodeHostError.Authentication, controller.state.value.error)
             assertEquals(1, engine.closedHandles.size)
             assertEquals(null, engine.replies.single().third)
+
+            // Backgrounding while already in Error must not wipe the error state.
+            controller.onAppBackgrounded()
+            advanceUntilIdle()
+            assertEquals(AndroidNodeHostStatus.Error, controller.state.value.status)
+            assertEquals(AndroidNodeHostError.Authentication, controller.state.value.error)
+
+            // Immediate retry after terminal failure starts a fresh host cleanly.
+            failRealtime = false
+            controller.start()
+            advanceUntilIdle()
+            assertEquals(AndroidNodeHostStatus.Connecting, controller.state.value.status)
+            assertEquals(2, engine.startedParams.size)
             controller.close()
         }
     }
@@ -447,7 +510,7 @@ class AndroidNodeHostControllerTest {
         tracker.windowStarted()
         controller.start()
         advanceUntilIdle()
-        engine.events.send(EmbeddedHostEvent.Ready)
+        engine.sendEvent(EmbeddedHostEvent.Ready)
         advanceUntilIdle()
         assertEquals(AndroidNodeHostStatus.Online, controller.state.value.status)
 

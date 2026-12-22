@@ -1,15 +1,11 @@
 use std::time::Duration;
 
-use okou_node::node::{
-    iroh::{
-        endpoint::{IrohEndpointConfig, build_endpoint, wait_relay_online},
-        identity::{IrohIdentity, IrohTransportRegistration, verify_endpoint_proof},
-        relay_server::LocalIrohRelay,
-    },
-    ticket::{PublicKeyEntry, PublicKeySet, TICKET_TYPE, TicketKeys},
+use okou_node::node::iroh::{
+    endpoint::{IrohEndpointConfig, build_endpoint, wait_relay_online},
+    identity::{IrohIdentity, IrohTransportRegistration, verify_endpoint_proof},
+    relay_server::LocalIrohRelay,
 };
 use serde_json::json;
-use tokio::sync::mpsc;
 use tokio::time::timeout;
 
 use crate::{
@@ -211,58 +207,4 @@ async fn host_actor_handles_concurrent_commands_events_and_shutdown_alongside_vi
         Ok(())
     })
     .await?
-}
-
-#[tokio::test]
-async fn ticket_keys_fetcher_refreshes_unknown_kid() -> Result<()> {
-    let (tx, mut rx) = mpsc::channel(4);
-    let keys = TicketKeys::from_fetcher(Default::default(), tx);
-    // Construct a syntactically valid compact JWS with header kid="k-rot" and typ=okou-node-ticket.
-    // Verification will trigger the fetcher once for unknown kid "k-rot", then fail signature
-    // check cleanly because the dummy key does not match the dummy signature.
-    let header = base64_url(br#"{"alg":"EdDSA","typ":"okou-node-ticket","kid":"k-rot"}"#);
-    let payload = base64_url(br#"{"iss":"okou-api","aud":"node-1","sub":"u1","scope":["svc:control"],"operations":["fs"],"exp":9999999999,"jti":"j1"}"#);
-    let sig = base64_url(&[0u8; 64]);
-    let ticket = format!("{header}.{payload}.{sig}");
-    let _ = TICKET_TYPE;
-
-    let dummy_pub = base64_url(&[7u8; 32]);
-    let verify = keys.verify(&ticket, "node-1");
-    let responder = async {
-        let reply = rx.recv().await.expect("expected key refresh request");
-        reply
-            .send(PublicKeySet {
-                keys: vec![PublicKeyEntry {
-                    kid: "k-rot".to_string(),
-                    public_key: dummy_pub,
-                }],
-            })
-            .ok();
-    };
-    let (result, ()) = tokio::join!(verify, responder);
-    assert!(result.is_err());
-    // Second call within 60s finds the cached kid (no second fetch request).
-    let _ = keys.verify(&ticket, "node-1").await;
-    assert!(rx.try_recv().is_err());
-    Ok(())
-}
-
-fn base64_url(bytes: &[u8]) -> String {
-    const TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
-    let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);
-    for chunk in bytes.chunks(3) {
-        let b0 = chunk[0] as u32;
-        let b1 = *chunk.get(1).unwrap_or(&0) as u32;
-        let b2 = *chunk.get(2).unwrap_or(&0) as u32;
-        let n = (b0 << 16) | (b1 << 8) | b2;
-        out.push(TABLE[((n >> 18) & 0x3f) as usize] as char);
-        out.push(TABLE[((n >> 12) & 0x3f) as usize] as char);
-        if chunk.len() > 1 {
-            out.push(TABLE[((n >> 6) & 0x3f) as usize] as char);
-        }
-        if chunk.len() > 2 {
-            out.push(TABLE[(n & 0x3f) as usize] as char);
-        }
-    }
-    out
 }

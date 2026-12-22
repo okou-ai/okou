@@ -709,4 +709,42 @@ mod tests {
         assert_eq!(hits.load(Ordering::SeqCst), 2);
         server.await.unwrap();
     }
+
+    #[tokio::test]
+    async fn from_fetcher_refreshes_unknown_kid_and_recovers_from_transient_drop() {
+        let (ticket, pub_key) = sign_test_ticket(&[11u8; 32], "k-rot", "node-3");
+        let (tx, mut rx) = mpsc::channel(4);
+        let keys = TicketKeys::from_fetcher(HashMap::new(), tx);
+
+        // First attempt drops the reply sender (simulating transient API error): verify fails
+        // without setting last_fetch, so the next verify immediately triggers a fresh fetch.
+        let first_verify = keys.verify(&ticket, "node-3");
+        let drop_once = async {
+            let reply = rx.recv().await.expect("expected first refresh request");
+            drop(reply);
+        };
+        let (first_res, ()) = tokio::join!(first_verify, drop_once);
+        assert_eq!(first_res.unwrap_err(), TicketError::Invalid);
+
+        // Second attempt supplies the rotated Ed25519 key and succeeds.
+        let second_verify = keys.verify(&ticket, "node-3");
+        let supply_key = async {
+            let reply = rx.recv().await.expect("expected second refresh request");
+            reply
+                .send(PublicKeySet {
+                    keys: vec![PublicKeyEntry {
+                        kid: "k-rot".to_string(),
+                        public_key: pub_key,
+                    }],
+                })
+                .ok();
+        };
+        let (second_res, ()) = tokio::join!(second_verify, supply_key);
+        let claims = second_res.expect("expected ticket to verify after key refresh");
+        assert_eq!(claims.sub, "org_1:user_1");
+
+        // Third verify hits the cached key without emitting another refresh request.
+        assert!(keys.verify(&ticket, "node-3").await.is_ok());
+        assert!(rx.try_recv().is_err());
+    }
 }
