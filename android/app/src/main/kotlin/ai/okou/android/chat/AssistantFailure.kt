@@ -149,6 +149,7 @@ internal fun classifyRunFailure(
         KnownRunFailureReason.GUEST_ROOT_FILESYSTEM_FULL,
         KnownRunFailureReason.GUEST_HOME_FILESYSTEM_FULL,
         KnownRunFailureReason.GUEST_MEMORY_OOM_KILLED,
+        KnownRunFailureReason.SANDBOX_DNS_READINESS_FAILED,
         KnownRunFailureReason.CODEX_ACCESS_PROGRAM_UNAVAILABLE ->
             FailureClassification(FailureKind.Retryable)
         KnownRunFailureReason.PROVIDER_RATE_LIMITED,

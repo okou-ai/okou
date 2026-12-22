@@ -1500,25 +1500,27 @@ async fn execute_new_sandbox_stops_after_two_dns_unready_attachments() {
         "second attachment failed",
     )));
     let factory = MockSandboxFactory::with_overrides(Arc::clone(&overrides));
-    let ctx = minimal_context();
-    let mut telemetry = test_telemetry(&config, &ctx);
-
-    let (result, events) = capture_sandbox_run_events(execute_new_sandbox(
+    let ((outcome, telemetry), events) = capture_sandbox_run_events(execute_job(
         &factory,
-        &ctx,
+        minimal_context(),
         NewSandboxDispatch {
             id: SandboxId::new_v4(),
             reuse_result: SandboxReuseResult::PoolMiss,
         },
         &config,
         &default_params(),
-        &mut telemetry,
         tokio_util::sync::CancellationToken::new(),
     ))
     .await;
 
-    let error = result.err().expect("second DNS failure must be returned");
-    assert!(error.to_string().contains("second attachment failed"));
+    let failure = outcome
+        .failure
+        .expect("second DNS failure must be returned");
+    assert_eq!(
+        failure.kind,
+        ExecutionFailureKind::SandboxDnsReadinessFailed
+    );
+    assert!(failure.error.contains("second attachment failed"));
     assert_eq!(overrides.create_configs().len(), 2);
     assert_eq!(overrides.destroy_call_count(), 2);
     assert!(overrides.start_process_calls().is_empty());
@@ -1545,27 +1547,24 @@ async fn execute_new_sandbox_does_not_retry_an_unrelated_start_failure() {
         message: "boot failed".into(),
     }));
     let factory = MockSandboxFactory::with_overrides(Arc::clone(&overrides));
-    let ctx = minimal_context();
-    let mut telemetry = test_telemetry(&config, &ctx);
-
-    let (result, events) = capture_sandbox_run_events(execute_new_sandbox(
+    let ((outcome, telemetry), events) = capture_sandbox_run_events(execute_job(
         &factory,
-        &ctx,
+        minimal_context(),
         NewSandboxDispatch {
             id: SandboxId::new_v4(),
             reuse_result: SandboxReuseResult::PoolMiss,
         },
         &config,
         &default_params(),
-        &mut telemetry,
         tokio_util::sync::CancellationToken::new(),
     ))
     .await;
 
-    let error = result
-        .err()
+    let failure = outcome
+        .failure
         .expect("ordinary start failure must be returned");
-    assert!(error.to_string().contains("boot failed"));
+    assert_eq!(failure.kind, ExecutionFailureKind::Generic);
+    assert!(failure.error.contains("boot failed"));
     assert_eq!(overrides.create_configs().len(), 1);
     assert_eq!(overrides.destroy_call_count(), 1);
     assert_no_telemetry_action(&telemetry, "runner_fresh_sandbox_dns_readiness_retry");

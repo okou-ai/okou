@@ -294,6 +294,7 @@ secondary is `OutlinedButton` (`8dp` wrapping gaps).
 | ------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
 | Execution timeout / Reply length limit                  | Explain limit; keep produced content and offer `Continue`.                                                                  |
 | Run storage full / Run out of memory                    | Explain interruption; keep content and offer `Retry`.                                                                       |
+| Sandbox DNS readiness failed                            | Offer `Retry` in the same chat. Keep the selected model.                                                                    |
 | Codex temporarily unavailable                           | Explain temporary issue; `Retry` in the same chat.                                                                          |
 | Model rate limit, timeout, provider error, interrupted  | Explain condition; offer `Retry` or `Change model`.                                                                         |
 | Selected model unavailable or restricted                | Offer `Change model`; expose `Retry` once an eligible replacement saves.                                                    |

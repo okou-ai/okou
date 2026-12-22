@@ -4354,6 +4354,7 @@ function hasAssistantRecoveryModelPicker(
       recovery.failureReason !== "guest_root_filesystem_full" &&
       recovery.failureReason !== "guest_home_filesystem_full" &&
       recovery.failureReason !== "guest_memory_oom_killed" &&
+      recovery.failureReason !== "sandbox_dns_readiness_failed" &&
       recovery.failureReason !== "codex_access_program_unavailable")
   );
 }
@@ -4728,6 +4729,7 @@ const failureCards = Object.freeze({
   guest_root_filesystem_full: filesystemFull,
   guest_home_filesystem_full: filesystemFull,
   guest_memory_oom_killed: transientFailure(Coffee),
+  sandbox_dns_readiness_failed: transientFailure(Coffee),
   execution_timeout: recoveryCard(Clock, "timeoutTitle", "timeoutDescription"),
   insufficient_credits: () => {
     return {
