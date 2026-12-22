@@ -1,4 +1,5 @@
 import Foundation
+import GhosttyTerminal
 import XCTest
 
 @testable import Okou
@@ -27,6 +28,61 @@ private actor TerminalPeer {
 final class ComputerTerminalTests: XCTestCase {
   private let id = UUID().uuidString
   private let peer = TerminalPeer()
+
+  func testTerminalChordsSendSemanticKeysAndLeaveOrdinaryTextToGhostty() {
+    var sent: [TerminalKeyPress] = []
+    let keys = ComputerTerminalKeys { sent.append($0) }
+
+    keys.tap(.control)
+    XCTAssertFalse(keys.handle("中文"))
+    XCTAssertFalse(keys.handle("paste"))
+    XCTAssertTrue(keys.handle("C"))
+    XCTAssertFalse(keys.handle("c"))
+    keys.tap(.shift)
+    XCTAssertTrue(keys.handle("a"))
+    keys.tap(.command)
+    keys.tap(.shift)
+    XCTAssertTrue(keys.handle("z"))
+
+    XCTAssertEqual(
+      sent,
+      [
+        TerminalKeyPress(.c, modifiers: .ctrl),
+        TerminalKeyPress(.a, modifiers: .shift),
+        TerminalKeyPress(.z, modifiers: [.super_, .shift])
+      ])
+  }
+
+  func testLockedTerminalKeysSpanNavigationAndCannotSurviveDismissal() {
+    var sent: [TerminalKeyPress] = []
+    let keys = ComputerTerminalKeys { sent.append($0) }
+
+    keys.shortcut("Escape")
+    keys.lock(.option)
+    keys.toggleArrows()
+    keys.shortcut("ArrowLeft")
+    keys.tap(.shift)
+    keys.shortcut("Tab")
+    keys.toggleArrows()
+    XCTAssertTrue(keys.handle("\u{7f}"))
+    keys.release()
+    XCTAssertFalse(keys.handle("x"))
+    keys.shortcut("PageDown")
+    keys.lock(.control)
+    keys.close()
+    keys.shortcut("Tab")
+    XCTAssertFalse(keys.handle("c"))
+
+    XCTAssertEqual(
+      sent,
+      [
+        TerminalKeyPress(.escape),
+        TerminalKeyPress(.arrowLeft, modifiers: .alt),
+        TerminalKeyPress(.tab, modifiers: [.alt, .shift]),
+        TerminalKeyPress(.backspace, modifiers: .alt),
+        TerminalKeyPress(.pageDown)
+      ])
+  }
 
   private func makeTerminalSession(resume: String = "") -> ComputerTerminalSession {
     ComputerTerminalSession(

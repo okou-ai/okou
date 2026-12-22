@@ -4,6 +4,9 @@ import ai.okou.android.CopyFeedbackNotice
 import ai.okou.android.LaunchedWhenInteractive
 import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.LocalPagerSettled
+import ai.okou.android.OkouActionSurface
+import ai.okou.android.OkouActionTreatment
+import ai.okou.android.OkouSkeletonBlock
 import ai.okou.android.chat.ConversationHtmlViewport
 import ai.okou.android.chat.ConversationTextAction
 import ai.okou.android.chat.LocalHtmlViewport
@@ -27,7 +30,6 @@ import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.ScrollState
-import androidx.compose.foundation.background
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
@@ -37,7 +39,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -50,7 +51,6 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.text.selection.SelectionState
 import androidx.compose.foundation.verticalScroll
@@ -58,7 +58,6 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -100,8 +99,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import java.text.NumberFormat
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 
 const val PreviewAspectRatio = 16f / 9f
 
@@ -347,7 +344,8 @@ fun ArtifactPreview(
         afterHeader =
             browserUrl?.let { url ->
                 {
-                    OutlinedButton(
+                    OkouActionSurface(
+                        treatment = OkouActionTreatment.Outline,
                         onClick = {
                             if (active) {
                                 browserFocus.launch(
@@ -784,8 +782,6 @@ fun ArtifactTextPreviewBody(
     }
 }
 
-private data class PlainTextFindState(val query: String, val matches: TextFindMatches)
-
 @Composable
 private fun ArtifactPlainTextPreview(
     text: String,
@@ -793,70 +789,24 @@ private fun ArtifactPlainTextPreview(
     active: Boolean,
     find: PreviewFindController?,
 ) {
-    val colors = MaterialTheme.colorScheme
-    BindPreviewFindMode(
-        find = find,
-        enabled = active && find != null && text.isNotEmpty(),
-        mode = PreviewFindMode.NavigateMatches,
-    )
-    val activeFind = find?.takeIf { active && it.isOpen }
-    val findOpen = activeFind != null
-    val findQuery = activeFind?.debouncedQuery.orEmpty()
-    var findState by
-        remember(text) { mutableStateOf(PlainTextFindState("", TextFindMatches(emptyList()))) }
-    LaunchedEffect(text, activeFind, findQuery) {
-        if (activeFind == null || findQuery.isBlank()) {
-            findState = PlainTextFindState("", TextFindMatches(emptyList()))
-            activeFind?.updateStatus(PreviewFindStatus.Idle)
-            return@LaunchedEffect
-        }
-        val found = withContext(Dispatchers.Default) { findTextMatchesSuspend(text, findQuery) }
-        findState = PlainTextFindState(findQuery, found)
-        val activeIdx =
-            if (found.ranges.isEmpty()) 0
-            else activeFind.activeMatchIndex.coerceIn(0, found.ranges.lastIndex)
-        activeFind.updateStatus(
-            PreviewFindStatus.Matches(
-                activeIndex = activeIdx,
-                count = found.ranges.size,
-                hasMore = found.hasMore,
-            ),
-        )
-    }
-    val currentMatches =
-        if (findOpen && findState.query == findQuery) findState.matches.ranges else emptyList()
-    val activeMatchIndex = activeFind?.activeMatchIndex ?: 0
     val baseText = remember(text) { AnnotatedString(text) }
-    val shownText =
-        remember(baseText, currentMatches, activeMatchIndex, colors) {
-            if (currentMatches.isEmpty()) {
-                baseText
-            } else {
-                applyTextFindHighlights(
-                    base = baseText,
-                    matches = currentMatches,
-                    activeIndex = activeMatchIndex,
-                    matchBackground = colors.secondaryContainer,
-                    matchForeground = colors.onSecondaryContainer,
-                    activeBackground = colors.primary,
-                    activeForeground = colors.onPrimary,
-                )
-            }
-        }
+    val textFind =
+        rememberSingleTextFind(
+            searchText = text,
+            baseText = baseText,
+            active = active,
+            find = find,
+        )
     val bringIntoView = remember { BringIntoViewRequester() }
-    var textLayout by remember { mutableStateOf<TextLayoutResult?>(null) }
-    val activeRange =
-        if (currentMatches.isNotEmpty()) {
-            currentMatches.getOrNull(activeMatchIndex.coerceIn(0, currentMatches.lastIndex))
-        } else null
+    var textLayout by remember(text) { mutableStateOf<TextLayoutResult?>(null) }
     BringTextRangeIntoView(
         bringIntoView = bringIntoView,
         textLayout = textLayout,
-        activeRange = activeRange,
-        navigationKey = Triple(findQuery, activeMatchIndex, activeFind?.navigationEpoch ?: 0),
+        activeRange = textFind.activeRange,
+        navigationKey = textFind.navigationKey,
     )
     Text(
-        text = shownText,
+        text = textFind.shownText,
         modifier =
             Modifier.fillMaxWidth()
                 .bringIntoViewRequester(bringIntoView)
@@ -930,11 +880,7 @@ fun PreviewLoading(
                 }
                 .testTag("artifact_preview_loading")
         } else Modifier
-    Spacer(
-        modifier
-            .background(MaterialTheme.colorScheme.surfaceContainerHigh, RoundedCornerShape(8.dp))
-            .then(accessibility),
-    )
+    OkouSkeletonBlock(modifier.then(accessibility))
 }
 
 @Composable
@@ -964,7 +910,8 @@ fun PreviewStatus(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 if (onOpenWith != null) {
-                    OutlinedButton(
+                    OkouActionSurface(
+                        treatment = OkouActionTreatment.Outline,
                         onClick = { if (openWithFocusable) onOpenWith() },
                         enabled = openWithEnabled,
                         modifier =

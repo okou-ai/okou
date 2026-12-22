@@ -23,6 +23,7 @@ import ai.okou.android.feature.artifacts.R
 import ai.okou.android.rememberContentPresentationSkeleton
 import ai.okou.android.rememberLocalActivityDates
 import ai.okou.android.restoreDirectoryFocus
+import ai.okou.android.restoreFocusIfKeyboard
 import ai.okou.android.retainSearchResultsWhileComposing
 import ai.okou.android.workspaceHubListBottomPadding
 import ai.okou.android.workspaceSearchEmptyBottomPadding
@@ -62,6 +63,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -122,6 +124,7 @@ fun ArtifactCatalogBody(
     modifier: Modifier = Modifier,
     startupRecovery: (@Composable () -> Unit)? = null,
 ) {
+    val inputMode = LocalInputModeManager.current
     val filter = query.filter
     val returnRequest = returnFocus.pending
     val current = state.takeIf { it.query == query }
@@ -225,7 +228,7 @@ fun ArtifactCatalogBody(
                             onClear = onClearQuery,
                             onShowAll = {
                                 onFilter(ArtifactFilter.All)
-                                filterFocus.requestFocus()
+                                filterFocus.restoreFocusIfKeyboard(inputMode)
                             },
                         )
                     }

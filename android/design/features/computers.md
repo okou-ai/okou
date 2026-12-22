@@ -208,6 +208,10 @@ touch targets:
 
 ### Sharing, rename, and delete
 
+Keep the open `Sharing` or `Rename` panel, edits and selection when the window
+resizes or the device rotates. An active save continues once. Close the panel
+when leaving the computer or losing the permission needed to edit it.
+
 - **Sharing panel:** Mixed form sheet with leading-control `RadioButton` rows
   for `Only me`, `Whole organization`, and `Specific members` (expanding a
   multi-select leading-control `Checkbox` list of other workspace members loaded
@@ -241,6 +245,8 @@ touch targets:
   Mac/Linux tabs, quota limit, baseline comparison, concurrent registrations,
   `OnSurfaceVariant` check failure, loss of directory access) and `System usage`
   (`OnSurfaceVariant` failure + `Try again` + pause cleanup) and `New chat`.
+- Verify rotation while editing a name or sharing audience, including a save
+  that finishes after rotation and a failed save that leaves the edits intact.
 - Verify owner host presence probing and isolated per-host degradation,
   remote/manual updates, `Agent access` dynamic durations/reverification,
   `Sharing` expansion-only reverification, `Rename`, `Delete`, strict

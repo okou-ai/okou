@@ -225,16 +225,23 @@ The single Playwright chat smoke owns its account; no unused global account is
 created. Failed checkouts report HTTP status, request ID, and Retry-After for
 runner account preparation, and the chat smoke retains a trace on failure.
 
-Runner credential sign-in failures upload `runner-e2e-sign-in-diagnostics` for
-one day, separately from payment diagnostics and credentials. This upload is
-best-effort: upload failure does not change the original test result; credential
-generation and token upload still must succeed. Each account's
-JSON report records document milestones, the first 64 requests (origin/path,
+If sign-in fails during Runner credential preparation, CI retains
+`runner-e2e-sign-in-diagnostics` for one day, separately from payment diagnostics
+and credentials. This best-effort upload preserves the original test result.
+Credential generation and token upload still must succeed.
+
+The Postmark permission refresh test signs in separately for each permission
+change. If sign-in fails, the shard's `e2e-runner-junit-<index>` artifact retains
+`postmark-deny-sign-in.json` or `postmark-allow-sign-in.json` for seven days.
+The shard has no expected app build SHA, so it cannot compare build identities.
+
+Each JSON report records document milestones, the first 64 requests (origin/path,
 resource type, status, elapsed timings and finished/failed/pending outcome),
 omitted-record counts, and best-effort page/Clerk readiness. Status and response
 timing are present only once the browser reports them; their absence is not
 proof that the server sent nothing. Pending script requests can explain a
 missing `DOMContentLoaded` milestone.
+
 The additional Chromium CDP `network` section retains the first 64 request hops
 independently, including separate redirect responses with the same CDP request
 ID. It aggregates `dataEvents`, `decodedDataBytes`, `encodedDataBytes`, and

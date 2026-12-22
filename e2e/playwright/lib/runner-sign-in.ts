@@ -64,7 +64,7 @@ async function capturePageState(page: Page) {
   }
 }
 
-/** Failure-only evidence for the standalone Runner credential preparation. */
+/** Capture sanitized diagnostics only when Runner E2E sign-in fails. */
 export async function signInRunnerWithDiagnostics(
   page: Page,
   email: string,

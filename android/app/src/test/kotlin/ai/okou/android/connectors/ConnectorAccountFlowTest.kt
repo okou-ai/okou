@@ -519,44 +519,43 @@ class ConnectorAccountFlowTest {
         }
 
     @Test
-    fun disconnectKeepsFeedbackInTheConfirmationAndReturnsToTheSelectedAccount() =
-        withKeyboard(recreate = false) {
-            withCalendar { fixture, _ ->
-                awaitNode(hasText("Add account") and isEnabled())
-                click("工作日历")
-                val inConfirm = hasAnyAncestor(isDialog()) and !onSheet
-                fun confirmNode(text: String) = compose.onNode(hasText(text) and inConfirm)
-                val trigger = sheet("Disconnect account")
-                val confirm = confirmNode("Disconnect account")
-                val cancel = confirmNode("Cancel")
-                val impact = "2 chats have explicitly selected this account."
-                trigger.assertIsEnabled().performClick()
-                compose.waitText(impact)
-                fixture.rejectConnection = true
+    fun disconnectKeepsFeedbackInTheConfirmationAndReturnsToTheSelectedAccount() = withKeyboard {
+        withCalendar { fixture, _ ->
+            awaitNode(hasText("Add account") and isEnabled())
+            click("工作日历")
+            val inConfirm = hasAnyAncestor(isDialog()) and !onSheet
+            fun confirmNode(text: String) = compose.onNode(hasText(text) and inConfirm)
+            val trigger = sheet("Disconnect account")
+            val confirm = confirmNode("Disconnect account")
+            val cancel = confirmNode("Cancel")
+            val impact = "2 chats have explicitly selected this account."
+            trigger.assertIsEnabled().performClick()
+            compose.waitText(impact)
+            fixture.rejectConnection = true
+            confirm.assertIsEnabled().performClick()
+            compose.waitText(NET_FAIL)
+            compose.onAllNodes(hasText(NET_FAIL)).assertCountEquals(1)
+            confirmNode(NET_FAIL).assertIsDisplayed()
+            cancel.assertIsEnabled().performClick()
+            trigger.assertIsEnabled().assertIsFocused()
+            absent(NET_FAIL)
+            assertEquals(0, fixture.disconnectRequests.get())
+            fixture.rejectConnection = false
+            trigger.performClick()
+            compose.waitText(impact)
+            withLatch({ fixture.disconnectReplyGate = it }) {
                 confirm.assertIsEnabled().performClick()
-                compose.waitText(NET_FAIL)
-                compose.onAllNodes(hasText(NET_FAIL)).assertCountEquals(1)
-                confirmNode(NET_FAIL).assertIsDisplayed()
-                cancel.assertIsEnabled().performClick()
-                trigger.assertIsEnabled().assertIsFocused()
-                absent(NET_FAIL)
-                assertEquals(0, fixture.disconnectRequests.get())
-                fixture.rejectConnection = false
-                trigger.performClick()
-                compose.waitText(impact)
-                withLatch({ fixture.disconnectReplyGate = it }) {
-                    confirm.assertIsEnabled().performClick()
-                    val submitting = "Submitting…"
-                    compose.waitText(submitting)
-                    compose.onAllNodes(hasText(submitting)).assertCountEquals(1)
-                    disabled(confirmNode(submitting), cancel)
-                    confirmNode("工作日历").assertIsDisplayed()
-                }
-                compose.waitUntilDoesNotExist(hasText("工作日历"), 10_000)
-                shown("协作日历")
-                assertEquals(1, fixture.disconnectRequests.get())
+                val submitting = "Submitting…"
+                compose.waitText(submitting)
+                compose.onAllNodes(hasText(submitting)).assertCountEquals(1)
+                disabled(confirmNode(submitting), cancel)
+                confirmNode("工作日历").assertIsDisplayed()
             }
+            compose.waitUntilDoesNotExist(hasText("工作日历"), 10_000)
+            shown("协作日历")
+            assertEquals(1, fixture.disconnectRequests.get())
         }
+    }
 
     private fun withCalendar(exercise: (ConnectorApiFixture, ConnectorModel) -> Unit) =
         withDirectory(awaitCalendar = true) { fixture, model ->
@@ -581,6 +580,5 @@ class ConnectorAccountFlowTest {
             exercise(fixture, model)
         }
 
-    private fun withKeyboard(recreate: Boolean = true, exercise: () -> Unit) =
-        compose.withKeyboardInput(recreate = recreate, block = exercise)
+    private fun withKeyboard(exercise: () -> Unit) = compose.withKeyboardInput(block = exercise)
 }

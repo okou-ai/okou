@@ -4819,7 +4819,7 @@
       },
       "sources": {
         "copy": "Verbinde ein Tool für eine erste Aufgabe aus deinem Arbeitsalltag – oder überspringe diesen Schritt und verbinde es später.",
-        "permissions": "Okou nutzt eine kleine Auswahl an Informationen, um deine erste Aufgabe vorzuschlagen. Du entscheidest, worauf Okou zugreifen darf und wie lange.",
+        "permissions": "Okou nutzt eine kleine Stichprobe für deine erste Aufgabe und bei aktivierten Vorschlägen auch für eine Karte in „Für dich“. Du entscheidest, worauf Okou wie lange zugreifen darf.",
         "securityLink": "So schützt Okou deine Daten",
         "skipDialog": {
           "connect": "Tool verbinden",

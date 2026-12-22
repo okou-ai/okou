@@ -1,6 +1,8 @@
 package ai.okou.android.artifacts
 
 import ai.okou.android.CopyFeedbackNotice
+import ai.okou.android.OkouActionButton
+import ai.okou.android.OkouActionTreatment
 import ai.okou.android.SettingsSheet
 import ai.okou.android.chat.CodeIconButton
 import ai.okou.android.core.ui.R as UiR
@@ -22,7 +24,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.PrimaryTabRow
 import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -207,31 +208,31 @@ internal fun StructureRows(
                     textDirection = TextDirection.Ltr,
                 )
             Text(node.path, style = codeStyle)
-            TextButton(
+            OkouActionButton(
+                label = stringResource(R.string.artifact_structure_copy_path),
                 onClick = {
                     copy { node.path }
                     dismiss()
                 },
-            ) {
-                Text(stringResource(R.string.artifact_structure_copy_path))
-            }
+                treatment = OkouActionTreatment.Text,
+            )
             node.value?.let { Text(it, style = codeStyle) }
-            TextButton(
+            OkouActionButton(
+                label = stringResource(R.string.artifact_structure_copy_node),
                 onClick = {
                     copy(node.copy)
                     dismiss()
                 },
-            ) {
-                Text(stringResource(R.string.artifact_structure_copy_node))
-            }
-            TextButton(
+                treatment = OkouActionTreatment.Text,
+            )
+            OkouActionButton(
+                label = stringResource(R.string.artifact_structure_locate),
                 onClick = {
                     inspection = null
                     onSource(node)
                 },
-            ) {
-                Text(stringResource(R.string.artifact_structure_locate))
-            }
+                treatment = OkouActionTreatment.Text,
+            )
         }
     }
 }

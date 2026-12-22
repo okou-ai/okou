@@ -105,3 +105,35 @@ struct NewChatSubmissionView: View {
     .messageAttachmentPreview(viewer: submission.viewer)
   }
 }
+
+struct FirstInputRecovery: View {
+  let store: WorkspaceStore
+  let attempt: WorkspaceStore.FirstInputAttempt
+  @State private var confirming = false
+
+  var body: some View {
+    VStack(spacing: 8) {
+      Text("Delivery not confirmed").font(.subheadline.bold())
+      if !attempt.message.text.isEmpty {
+        Text(verbatim: attempt.message.text).lineLimit(2).font(.caption)
+      } else if let attachment = attempt.message.attachments.first {
+        Text(verbatim: attachment.filename).lineLimit(1).font(.caption)
+      }
+      HStack {
+        Button("Keep editing") { confirming = true }
+        if attempt.canRetry {
+          Button("Check and retry") { Task { await store.checkFirstInput(retry: true) } }
+        } else {
+          Button("Check status") { Task { await store.checkFirstInput(retry: false) } }
+        }
+      }
+      .buttonStyle(.bordered)
+    }
+    .alert("Delivery not confirmed", isPresented: $confirming) {
+      Button("Cancel", role: .cancel) {}
+      Button("Keep editing") { store.keepFirstInputDraft() }
+    } message: {
+      Text("Sending again may create a duplicate chat.", tableName: "FirstInput")
+    }
+  }
+}

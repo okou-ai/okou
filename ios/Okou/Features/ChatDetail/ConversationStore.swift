@@ -633,3 +633,14 @@ extension ConversationStore {
     recommendedFollowup.demand(projection.currentValue.followupKey)
   }
 }
+
+extension ConversationStore {
+  /// The first POST already published this input. Bridge the optimistic bubble until history arrives.
+  func acceptFirstInput(_ message: PendingMessage) {
+    guard !closed, !projection.isPersisted(message.id),
+      !pending.contains(where: { $0.id == message.id })
+    else { return }
+    pending.append(message)
+    reconcileProjection()
+  }
+}

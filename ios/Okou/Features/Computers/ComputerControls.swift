@@ -46,9 +46,11 @@ struct ComputerTrackpad: View {
 
 /// Keyboard events and the accessory belong to the same focus period.
 @MainActor @Observable
-final class ComputerKeyInput {
+final class ComputerKeyInput: ComputerKeyActions {
   let desktop: ComputerDesktopInput
   let isMac: Bool
+  var showsModifiers: Bool { isMac }
+  var modifiers: [DesktopModifier: DesktopModifier.Hold] { desktop.modifiers }
   private(set) var arrows = false
   private var active: (() -> Bool)?
 
@@ -134,9 +136,6 @@ struct ComputerKeyboard: UIViewRepresentable {
     let keys: ComputerKeyInput
     var close: (() -> Void)?
     private var composing = false
-    private let bar = UIInputView(
-      frame: CGRect(x: 0, y: 0, width: 0, height: OkouControl.largeHeight),
-      inputViewStyle: .keyboard)
 
     init(keys: ComputerKeyInput, close: @escaping () -> Void) {
       self.keys = keys
@@ -155,41 +154,9 @@ struct ComputerKeyboard: UIViewRepresentable {
       tintColor = .clear
       isAccessibilityElement = false
       addTarget(self, action: #selector(commitText), for: .editingChanged)
-      inputAccessoryView = bar
-      bar.autoresizingMask = .flexibleWidth
-      bar.overrideUserInterfaceStyle = .dark
-      bar.backgroundColor = UIColor(OkouColor.background)
-      let content = UIHostingConfiguration {
-        ComputerKeys(
-          keys: keys, close: { [weak self] in _ = self?.resignFirstResponder() },
-          showPanel: { [weak self] show in self?.showPanel(show) })
+      inputAccessoryView = ComputerKeyBar(keys: keys, responder: self) { [weak self] panel in
+        self?.inputView = panel
       }
-      .margins(.horizontal, 0)
-      .margins(.vertical, OkouSpace.xs)
-      .makeContentView()
-      content.frame = bar.bounds
-      content.autoresizingMask = [.flexibleWidth, .flexibleHeight]
-      bar.addSubview(content)
-    }
-
-    // Match the keyboard height when explicitly switching to navigation.
-    private func showPanel(_ show: Bool) {
-      guard isFirstResponder, let window, show != (inputView != nil) else { return }
-      if show {
-        let edge = bar.convert(bar.bounds, to: window as any UICoordinateSpace).maxY
-        let height = max(OkouControl.minimumTarget * 5, window.bounds.maxY - edge)
-        let content = UIHostingConfiguration { [keys] in ComputerKeyPanel(keys: keys) }
-          .margins(.all, 0)
-          .makeContentView()
-        content.frame = CGRect(x: 0, y: 0, width: bar.bounds.width, height: height)
-        content.autoresizingMask = .flexibleWidth
-        content.overrideUserInterfaceStyle = .dark
-        content.backgroundColor = UIColor(OkouColor.background)
-        inputView = content
-      } else {
-        inputView = nil
-      }
-      reloadInputViews()
     }
 
     required init?(coder: NSCoder) { nil }
