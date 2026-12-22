@@ -190,12 +190,16 @@ final class ApprovalCardRegistry {
       key, state: lifecycleState,
       make: {
         ElicitationStore(
-          form: form, commands: commands, graph: graph,
+          form: form, commands: commands, graph: graph, gmailReviewEnabled: gmailReviewEnabled,
           persistedEventIDs: persistedEventIDs, didFail: didFail, didContinue: didContinue,
           retain: { [weak self] card in self?.elicitations.retain(card, for: key) },
           release: { [weak self] in self?.elicitations.release(key) })
       },
       activate: { $0.activate() }, close: { $0.close() })
+    // Member links carry a target, not a draft. JSON key order doesn't change that target.
+    if form.requiresMemberConfirmation, card.form.requiresMemberConfirmation {
+      return card.form.grant == form.grant ? card : nil
+    }
     // One event ID cannot safely stand for two different prompts.
     return card.form == form ? card : nil
   }
