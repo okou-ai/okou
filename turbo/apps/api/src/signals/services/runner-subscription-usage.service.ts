@@ -22,7 +22,8 @@ import { parseClaudeCodeUsageResponseJson } from "./claude-code-usage.service";
 import { invalidateCodexResetCreditExpiry } from "./codex-reset-credit-expiry.service";
 import { parseCodexUsageResponseJson } from "./codex-usage.service";
 import {
-  usageAuthRetryAfterMs,
+  activeUsageBackoff,
+  usageAuthBackoff,
   usageRateLimitRetryAfterMs,
 } from "./subscription-usage-backoff";
 import { connectedPersonalAccounts } from "./model-provider-account.service";
@@ -412,6 +413,7 @@ function shouldIgnoreRunObservation(
   account: AccountRow,
   parsed: ParsedUsageObservation,
   nowMs: number,
+  backoff: ReturnType<typeof activeUsageBackoff>,
 ): boolean {
   // A rate limit only extends the deadline. It leaves the active reader
   // in charge of the quota and credentials.
@@ -423,27 +425,19 @@ function shouldIgnoreRunObservation(
   if (parsed.effectiveObservedAtMs < account.updatedAt.getTime()) {
     return true;
   }
-  const stored = storedSubscription(account);
-  const retryAfterMs = stored.snapshot?.usageRetryAfterMs ?? 0;
-  // A 429 does not expire the Codex token. Process the first 401 so the
-  // refresh cron can replace that credential even during a rate limit.
-  if (
-    parsed.kind === "auth_rejected" &&
-    retryAfterMs > nowMs &&
-    !(parsed.clearTokenExpiresAt && account.tokenExpiresAt !== null)
-  ) {
+  if (parsed.kind === "auth_rejected" && backoff.usageAuthRejected) {
     return true;
   }
   if (
     parsed.kind === "rate_limited" &&
-    parsed.retryAfterMs <= Math.max(nowMs, retryAfterMs)
+    parsed.retryAfterMs <= (backoff.usageRetryAfterMs ?? nowMs)
   ) {
     return true;
   }
   const watermarkMs = freshnessWatermarkMs(
     parsed.freshnessScope,
     account.subscriptionUsageCachedAt?.getTime() ?? 0,
-    stored.snapshot?.metadataObservedAtMs ?? 0,
+    storedSubscription(account).snapshot?.metadataObservedAtMs ?? 0,
   );
   return watermarkMs > 0 && parsed.effectiveObservedAtMs <= watermarkMs;
 }
@@ -501,15 +495,19 @@ const persistUsageObservation$ = command(
         attempt === 0
           ? initialAccount
           : await set(loadConnectedProviderAccount$, scope, signal);
-      if (!account || shouldIgnoreRunObservation(account, parsed, nowMs)) {
+      if (!account) {
         return { status: "ignored" };
       }
-
+      const backoff = activeUsageBackoff(account.subscriptionUsageCache, nowMs);
+      if (shouldIgnoreRunObservation(account, parsed, nowMs, backoff)) {
+        return { status: "ignored" };
+      }
       const cacheUpdate =
         parsed.kind === "rate_limited"
           ? {
               subscriptionUsageCache: {
                 ...account.subscriptionUsageCache,
+                ...backoff,
                 usageRetryAfterMs: parsed.retryAfterMs,
               },
             }
@@ -519,11 +517,10 @@ const persistUsageObservation$ = command(
               nowMs,
               observed:
                 parsed.kind === "published" ? parsed.observed : undefined,
-              // Delayed quota reports cannot lift a provider cooldown.
-              usageRetryAfterMs:
+              backoff:
                 parsed.kind === "auth_rejected"
-                  ? usageAuthRetryAfterMs(nowMs)
-                  : account.subscriptionUsageCache?.usageRetryAfterMs,
+                  ? usageAuthBackoff(nowMs)
+                  : backoff,
             });
 
       const [updated] = await set(writeDb$)

@@ -19,7 +19,8 @@ import {
   subscriptionUsageDue,
 } from "./subscription-usage-cache";
 import {
-  usageAuthRetryAfterMs,
+  activeUsageBackoff,
+  usageAuthBackoff,
   usageRateLimitRetryAfterMs,
 } from "./subscription-usage-backoff";
 import {
@@ -401,17 +402,11 @@ const refreshSubscription$ = command(
       logRefreshProviderError(account, providerError);
     }
     const nowMs = now();
+    const backoff = ineligible
+      ? usageAuthBackoff(nowMs)
+      : usageBackoffForError(account.type, providerError, nowMs);
     const codexAuthRejected =
-      !result.ok &&
-      account.type === "codex-oauth-token" &&
-      isCodexUsageRequestError(result.error) &&
-      result.error.status === 401;
-    const usageRetryAfterMs =
-      providerError !== undefined
-        ? resolveUsageRetryAfterMs(account.type, providerError, nowMs)
-        : ineligible
-          ? usageAuthRetryAfterMs(nowMs)
-          : undefined;
+      account.type === "codex-oauth-token" && backoff?.usageAuthRejected;
     const observed =
       metadata && !ineligible
         ? {
@@ -420,25 +415,32 @@ const refreshSubscription$ = command(
             startedAtMs: pendingRead.startedAtMs,
           }
         : undefined;
+    const clearBackoff = request.forceRefresh && observed !== undefined;
     const { subscriptionUsageCache: snapshot, ...columns } =
       subscriptionCacheUpdate({
         account,
         readId: pendingRead.id,
         nowMs,
         observed,
+        backoff: {
+          ...activeUsageBackoff(
+            clearBackoff ? null : account.subscriptionUsageCache,
+            nowMs,
+          ),
+          ...backoff,
+        },
       });
     const cache = modelProviderAccounts.subscriptionUsageCache;
     const update = {
       ...columns,
       // The host can extend the deadline during provider I/O. Merge against
       // the live row unless a successful manual refresh clears the cooldown.
-      subscriptionUsageCache:
-        request.forceRefresh && observed
-          ? snapshot
-          : sql`${sql.param(snapshot, cache)}::jsonb || jsonb_strip_nulls(jsonb_build_object(
+      subscriptionUsageCache: clearBackoff
+        ? snapshot
+        : sql`${sql.param(snapshot, cache)}::jsonb || jsonb_strip_nulls(jsonb_build_object(
               'usageRetryAfterMs', greatest(
                 (${cache}->>'usageRetryAfterMs')::bigint,
-                ${usageRetryAfterMs ?? null}::bigint
+                ${backoff?.usageRetryAfterMs ?? null}::bigint
               )
             ))`,
       // Clear tokenExpiresAt on Codex 401 so the hourly grouped refresh cron
@@ -472,31 +474,39 @@ const refreshSubscription$ = command(
   },
 );
 
-function resolveUsageRetryAfterMs(
+// Account connection and settings refresh use the same provider responses.
+export function usageBackoffForError(
   providerType: AccountRow["type"],
   error: unknown,
   nowMs: number,
-): number | undefined {
+):
+  | Pick<
+      ModelProviderSubscriptionUsageCache,
+      "usageRetryAfterMs" | "usageAuthRejected"
+    >
+  | undefined {
   if (providerType === "codex-oauth-token" && isCodexUsageRequestError(error)) {
     if (error.status === 401) {
-      return usageAuthRetryAfterMs(nowMs);
+      return usageAuthBackoff(nowMs);
     }
     if (error.status === 429) {
-      return usageRateLimitRetryAfterMs(error.retryAfter, nowMs);
+      return {
+        usageRetryAfterMs: usageRateLimitRetryAfterMs(error.retryAfter, nowMs),
+      };
     }
-    return undefined;
   }
   if (providerType === "antigravity") {
     if (error instanceof AntigravityCloudCodeForbiddenError) {
-      return usageAuthRetryAfterMs(nowMs);
+      return usageAuthBackoff(nowMs);
     }
     if (error instanceof HttpStatusError && error.status === 429) {
-      return usageRateLimitRetryAfterMs(
-        error.response.headers.get("retry-after"),
-        nowMs,
-      );
+      return {
+        usageRetryAfterMs: usageRateLimitRetryAfterMs(
+          error.response.headers.get("retry-after"),
+          nowMs,
+        ),
+      };
     }
-    return undefined;
   }
   return undefined;
 }

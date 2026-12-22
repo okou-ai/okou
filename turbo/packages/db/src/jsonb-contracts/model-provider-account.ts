@@ -21,6 +21,9 @@ export interface ModelProviderSubscriptionUsageCache {
   // across providers and backoff states instead of adding provider-specific
   // retry fields.
   readonly usageRetryAfterMs?: number;
+  // Suppress repeat 401/403 reports only after an authorization rejection
+  // during this cooldown. A 429 alone does not establish that.
+  readonly usageAuthRejected?: boolean;
   readonly accountEmail?: string | null;
   readonly workspaceName?: string | null;
   readonly planType?: string | null;

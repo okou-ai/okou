@@ -1823,9 +1823,26 @@ describe("Passive MITM subscription usage webhook (Antigravity)", () => {
         planType: "pro",
       });
 
-      // 403 on quota_summary arms 60m cooldown without clearing cached quota; duplicate 403 is ignored.
+      // A rate limit from another Run is not a prior authorization failure.
       t += 1000;
       mockNow(t);
+      await expect(
+        publishUsage(
+          run1.execution.firewallToken,
+          {
+            accountId,
+            endpoint: "antigravity_load_code_assist",
+            observedAtMs: t,
+            httpStatus: 429,
+          },
+          "60",
+        ),
+      ).resolves.toStrictEqual({ status: "published" });
+
+      // The first 403 starts a full hour. Repeated 403s do not extend it.
+      t += 1000;
+      mockNow(t);
+      const authRetryAt = t + 60 * 60_000;
       await expect(
         publishUsage(run2.execution.firewallToken, {
           accountId,
@@ -1891,9 +1908,19 @@ describe("Passive MITM subscription usage webhook (Antigravity)", () => {
         subscriptionUsage: null,
       });
 
-      // After 60m cooldown expires, direct list reads resume.
+      // A plan update must retain the fact that a 403 was already recorded.
+      await expect(
+        publishUsage(run1.execution.firewallToken, {
+          accountId,
+          endpoint: "antigravity_load_code_assist",
+          observedAtMs: now(),
+          httpStatus: 403,
+        }),
+      ).resolves.toStrictEqual({ status: "ignored" });
+      mockNow(authRetryAt - 1);
+      await expect(heartbeat(run1)).resolves.toStrictEqual({ ok: true });
       directSucceeds = true;
-      mockNow(t + 65 * 60_000);
+      mockNow(authRetryAt);
       const directAfterCooldown = await listSubscription(actor, accountId);
       expect(directCalls).toBe(2);
       expect(directAfterCooldown).toMatchObject({

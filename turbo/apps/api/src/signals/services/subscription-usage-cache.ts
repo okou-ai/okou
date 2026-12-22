@@ -7,6 +7,7 @@ import type { ModelProviderSubscriptionUsageCache } from "@okouai/db/jsonb-contr
 import type { modelProviderAccounts } from "@okouai/db/schema/model-provider-account";
 import { number, object, string } from "zod";
 
+import type { activeUsageBackoff } from "./subscription-usage-backoff";
 import { accountResponse } from "./model-provider-account.service";
 import type {
   SubscriptionModelUsageWindowMetadata,
@@ -500,7 +501,7 @@ interface CacheUpdateContext {
   readonly obsModelWindows: readonly ModelUsageWindow[];
   readonly planType: string | undefined;
   readonly nowMs: number;
-  readonly usageRetryAfterMs: number | undefined;
+  readonly backoff: ReturnType<typeof activeUsageBackoff>;
 }
 
 function measuredQuotaUpdate(ctx: CacheUpdateContext) {
@@ -536,7 +537,7 @@ function measuredQuotaUpdate(ctx: CacheUpdateContext) {
   const subscriptionUsageCache: ModelProviderSubscriptionUsageCache = {
     ...identityFields(observed.snapshot, prior, planType),
     lastUsageRequestAtMs: ctx.prior?.lastUsageRequestAtMs,
-    usageRetryAfterMs: ctx.usageRetryAfterMs,
+    ...ctx.backoff,
     ...reset,
     ...(antigravityMetadataObservedAtMs !== undefined
       ? { metadataObservedAtMs: antigravityMetadataObservedAtMs }
@@ -586,7 +587,7 @@ function metadataOnlyUpdate(ctx: CacheUpdateContext) {
     ...identityFields(observed.snapshot, prior, planType),
     ...reset,
     ...metadataOnlyCredits(ctx),
-    usageRetryAfterMs: ctx.usageRetryAfterMs,
+    ...ctx.backoff,
     lastAttemptId: ctx.readId,
   };
   return {
@@ -602,7 +603,7 @@ export function subscriptionCacheUpdate(args: {
   readonly readId: string;
   readonly observed?: ObservedSubscription;
   readonly nowMs: number;
-  readonly usageRetryAfterMs?: number;
+  readonly backoff: ReturnType<typeof activeUsageBackoff>;
 }) {
   const { account, observed, nowMs } = args;
   const { snapshot: prior } = storedSubscription(account);
@@ -614,7 +615,7 @@ export function subscriptionCacheUpdate(args: {
       subscriptionUsageCache: {
         ...prior,
         lastAttemptId: args.readId,
-        usageRetryAfterMs: args.usageRetryAfterMs ?? prior?.usageRetryAfterMs,
+        ...args.backoff,
       },
       subscriptionUsageCachedAt: account.subscriptionUsageCachedAt,
     };
@@ -646,7 +647,7 @@ export function subscriptionCacheUpdate(args: {
     obsModelWindows,
     planType,
     nowMs,
-    usageRetryAfterMs: args.usageRetryAfterMs,
+    backoff: args.backoff,
   };
   if (
     hasPercentage(obsFiveHour) ||
