@@ -786,51 +786,47 @@ private class SlotHarness(
     var finishObservedRunning = false
     val results = mutableListOf<String>()
     val failures = mutableListOf<Pair<Exception, Boolean>>()
-    private lateinit var slot: CoalescedRead<String>
-
-    init {
-        slot =
-            CoalescedRead(
-                scope = scope,
-                canRead = canRead,
-                isAccessDenied = isAccessDenied,
-                retryDelay = retryDelay,
-                onStart = {
-                    starts++
-                    onStart?.invoke(this)
-                },
-                onFinish = {
-                    if (slot.running) finishObservedRunning = true
-                    finishes++
-                    onFinish?.invoke(this)
-                },
-                onSessionFailure = {
-                    sessionCalls++
-                    onSessionFailure?.invoke(this)
-                },
-                read = {
-                    attempts++
-                    read(this, attempts)
-                },
-                onSuccess = { value ->
-                    if (failOnSuccess) throw AssertionError("Unexpected success")
-                    if (onSuccess != null) {
-                        onSuccess(this, value)
-                    } else {
-                        results += value
-                    }
-                },
-                onFailure = { error, denied ->
-                    if (onFailure != null) {
-                        onFailure(this, error, denied)
-                    } else if (allowFailure) {
-                        failures += error to denied
-                    } else {
-                        throw AssertionError("Unexpected failure: $error")
-                    }
-                },
-            )
-    }
+    private val slot: CoalescedRead<String> =
+        CoalescedRead(
+            scope = scope,
+            canRead = canRead,
+            isAccessDenied = isAccessDenied,
+            retryDelay = retryDelay,
+            onStart = {
+                starts++
+                onStart?.invoke(this)
+            },
+            onFinish = {
+                if (running) finishObservedRunning = true
+                finishes++
+                onFinish?.invoke(this)
+            },
+            onSessionFailure = {
+                sessionCalls++
+                onSessionFailure?.invoke(this)
+            },
+            read = {
+                attempts++
+                read(this, attempts)
+            },
+            onSuccess = { value ->
+                if (failOnSuccess) throw AssertionError("Unexpected success")
+                if (onSuccess != null) {
+                    onSuccess(this, value)
+                } else {
+                    results += value
+                }
+            },
+            onFailure = { error, denied ->
+                if (onFailure != null) {
+                    onFailure(this, error, denied)
+                } else if (allowFailure) {
+                    failures += error to denied
+                } else {
+                    throw AssertionError("Unexpected failure: $error")
+                }
+            },
+        )
 
     val running: Boolean
         get() = slot.running

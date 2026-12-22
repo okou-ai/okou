@@ -1,5 +1,6 @@
 package ai.okou.android
 
+import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Intent
 import android.net.Uri
@@ -28,9 +29,11 @@ import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
+import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.json.Json
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.RecordedRequest
+import okhttp3.mockwebserver.SocketPolicy
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -39,6 +42,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.shadow.api.Shadow
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "en-rUS-w400dp-h800dp", application = ChatListApplication::class)
@@ -93,6 +97,48 @@ internal class ArtifactLinkRootTest : ArtifactCatalogRootTestFixture() {
         }
         assertEquals(listOf(fixture.checklist.id, fixture.image.id), reads)
         assertNull(shadowOf(compose.activity).nextStartedActivity)
+    }
+
+    @Test
+    @Config(sdk = [32], shadows = [ConversationClipboardShadow::class])
+    fun overflowCopyFailurePreemptsConfirmationAndCanBeRetried() {
+        prepareTestApplicationPermissions(app)
+        val fixture = installFixture()
+        interceptVisibility(fixture.checklist.id) { policy(fixture.checklist.id, "public") }
+        openArtifact(fixture, fixture.checklist.title)
+        val clipboard = testClipboard()
+        val shadow = Shadow.extract<ConversationClipboardShadow>(clipboard)
+        val confirmation = text("Link copied")
+        val error =
+            compose.onNode(
+                hasText("Couldn’t copy link.") and
+                    hasAnyAncestor(hasTestTag("artifact_action_feedback")),
+            )
+        fun assertLinkCopied() {
+            openMenu("Copy link", awaitButton = true)
+            assertEquals(sharedLink, clipboardText(clipboard))
+            confirmation.assertIsDisplayed()
+        }
+
+        assertLinkCopied()
+        compose.runOnIdle {
+            clipboard.setPrimaryClip(ClipData.newPlainText(null, "previous"))
+            shadow.rejection = CancellationException("Copy cancelled")
+        }
+        openMenu("Copy link", awaitButton = true)
+        error.assertDoesNotExist()
+        confirmation.assertIsDisplayed()
+        assertEquals("previous", clipboardText(clipboard))
+        compose.runOnIdle { shadow.rejection = SecurityException("Clipboard write rejected") }
+        openMenu("Copy link", awaitButton = true)
+        error.assertIsDisplayed()
+        confirmation.assertDoesNotExist()
+        assertEquals("previous", clipboardText(clipboard))
+        advance(5_500)
+        error.assertDoesNotExist()
+        confirmation.assertDoesNotExist()
+        compose.runOnIdle { shadow.rejection = null }
+        assertLinkCopied()
     }
 
     @Test
@@ -266,6 +312,37 @@ internal class ArtifactLinkRootTest : ArtifactCatalogRootTestFixture() {
         failNextRead.set(true)
         assertSaveReportsRestricted()
         assertEquals(patch("organization", "organization", "editor"), parse(writes.single()))
+    }
+
+    @Test
+    fun unknownAccessSaveKeepsTheDraftAndReenablesSave() {
+        val fixture = installFixture()
+        val calls = CopyOnWriteArrayList<String>()
+        interceptVisibility(fixture.checklist.id) { request ->
+            if (request.method == "GET") {
+                calls += "read"
+                policy(fixture.checklist.id, if ("write" in calls) "public" else "private")
+            } else {
+                calls += "write"
+                MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AFTER_REQUEST)
+            }
+        }
+        openAccess(fixture)
+        text(ANYONE).performClick()
+        saveAndAwait("Couldn’t confirm access.")
+        text("Current access · $INVITED").assertDoesNotExist()
+        text("Last confirmed access · $INVITED").assertIsDisplayed()
+        text(ANYONE).assertIsSelected()
+        text("Save").assertIsEnabled()
+        pick(INVITED)
+        text("Last confirmed access · $INVITED").assertExists()
+        text("Save").assertIsEnabled()
+        assertEquals(listOf("read", "write"), calls)
+
+        desc("Back").performClick()
+        openMenu("Share link")
+        awaitText("Current access · $ANYONE")
+        assertEquals(listOf("read", "write", "read"), calls)
     }
 
     @Test

@@ -230,31 +230,6 @@ internal class SecondaryPredictiveBackRootTest : ArtifactCatalogRootTestFixture(
         }
     }
 
-    private fun assertSettingsBackRevealsWidePane(
-        tag: String,
-        label: String = "underlay pane",
-        checkGoneInSettings: Boolean = true,
-        whileDragging: () -> Unit = {},
-    ) {
-        val pane = tag(tag)
-        val bounds = pane.bounds()
-        compose.openChatListSettings()
-        val settings = text("Settings").assertIsDisplayed()
-        if (checkGoneInSettings) pane.assertDoesNotExist()
-        val back = PredictiveBackGesture(compose)
-        back.assertSlides(settings)
-        val revealedBounds = tag(tag, useUnmergedTree = true).bounds()
-        assertParallax(
-            bounds,
-            revealedBounds,
-            "Expected $label to parallax left of $bounds, saw $revealedBounds",
-        )
-        if (checkGoneInSettings) pane.assertDoesNotExist()
-        whileDragging()
-        back.commit()
-        assertEquals(bounds, pane.bounds())
-    }
-
     @Test
     @Config(qualifiers = "en-rUS-w1000dp-h800dp")
     fun wideSearchOwnsPredictiveBackWithFindResultsAndWithAnOpenMatch() {
@@ -425,14 +400,21 @@ internal class SecondaryPredictiveBackRootTest : ArtifactCatalogRootTestFixture(
     @Config(qualifiers = "en-rUS-w1000dp-h800dp")
     fun wideArtifactSourceBackFromSettingsKeepsTheChatListInTheUnderlay() {
         openHubSummarySource()
-        tag("chat_list").assertIsDisplayed()
-        assertSettingsBackRevealsWidePane(
-            "chat_list",
-            "chat list underlay",
-            checkGoneInSettings = false,
-        ) {
-            tag("chat_search", useUnmergedTree = true).assertDoesNotExist()
-        }
+        val pane = tag("chat_list").assertIsDisplayed()
+        val bounds = pane.bounds()
+        compose.openChatListSettings()
+        val settings = text("Settings").assertIsDisplayed()
+        val back = PredictiveBackGesture(compose)
+        back.assertSlides(settings)
+        val revealedBounds = tag("chat_list", useUnmergedTree = true).bounds()
+        assertParallax(
+            bounds,
+            revealedBounds,
+            "Expected chat list underlay to parallax left of $bounds, saw $revealedBounds",
+        )
+        tag("chat_search", useUnmergedTree = true).assertDoesNotExist()
+        back.commit()
+        assertEquals(bounds, pane.bounds())
     }
 
     private fun SemanticsNodeInteraction.bounds() = getUnclippedBoundsInRoot()

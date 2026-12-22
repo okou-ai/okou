@@ -54,6 +54,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -75,6 +76,8 @@ internal class WorkspacePageMotionTest : ComposeRuleFixture {
     @get:Rule
     override val compose = createAndroidComposeRule<ComponentActivity>(ComposeUiTestConfig(motion))
     private val page = mutableStateOf(false)
+    private val hostEnabled = mutableStateOf(true)
+    @Volatile private var activeDetail = false
 
     @Test
     fun reversingAfterATitleUpdateKeepsTheLatestDepartingTitle() {
@@ -198,6 +201,21 @@ internal class WorkspacePageMotionTest : ComposeRuleFixture {
             compose.runOnIdle { keepSaved.value = false }
             roundTrip()
             val _ = text("Count 0").assertExists()
+        }
+    }
+
+    @Test
+    fun disabledHostSettlesImmediatelyAndResumesAnimatingWhenEnabled() {
+        hostEnabled.value = false
+        withRenderedMotion { settled ->
+            navigate(toDetail = true)
+            advanceFrame()
+            assertSettled(detail = true, expected = Marker(settled.center, 1f))
+            resumeMotionAndCheck(detail = true, settled.center) { hostEnabled.value = true }
+            navigate(toDetail = false)
+            assertOpaqueRightOf(settled.center, label = "pop opaque exiting detail")
+            advance(250)
+            assertSettled(detail = false, expected = Marker(settled.center, 1f))
         }
     }
 
@@ -520,16 +538,21 @@ internal class WorkspacePageMotionTest : ComposeRuleFixture {
         }
     }
 
+    private val viewportModifier =
+        Modifier.size(320.dp, 240.dp).background(Color.White).testTag("motion viewport")
+
     @Composable
     private fun BooleanNavDisplay(
         detail: Boolean,
         modifier: Modifier = Modifier,
+        enabled: Boolean = true,
         onTransition: () -> Unit = {},
         content: @Composable (Boolean) -> Unit,
     ) =
         OkouNavDisplay(
             backStack = if (detail) listOf(false, true) else listOf(false),
             modifier = modifier,
+            enabled = enabled,
             transition = { _, to, _ ->
                 onTransition()
                 WorkspacePageTransition(
@@ -540,14 +563,105 @@ internal class WorkspacePageMotionTest : ComposeRuleFixture {
         )
 
     @Composable
+    private fun MarkerDot(color: Color) {
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            Box(Modifier.size(12.dp).background(color))
+        }
+    }
+
+    @Composable
     private fun PageToggle(tag: String, onClick: () -> Unit) =
         Box(Modifier.size(48.dp).testTag(tag).clickable(onClick = onClick))
+
+    private fun render() = compose.setContent {
+        val detail = page.value
+        MaterialTheme(colorScheme = lightColorScheme(background = Color.White)) {
+            Column {
+                BooleanNavDisplay(
+                    detail,
+                    modifier = viewportModifier,
+                    enabled = hostEnabled.value,
+                ) {
+                    Page(it)
+                }
+                PageToggle("change page") { page.value = !detail }
+            }
+        }
+    }
+
+    @Composable
+    private fun Page(detail: Boolean) {
+        val interactive = LocalDestinationInteractive.current
+        SideEffect { if (interactive) activeDetail = detail }
+        MarkerDot(color = if (detail) Color.Blue else Color.Red)
+    }
+
+    private fun withRenderedMotion(block: (Marker) -> Unit) {
+        render()
+        val settled = checkNotNull(marker(detail = false))
+        compose.runWithManualClock { block(settled) }
+    }
 
     private fun pumpFrames(count: Int) =
         repeat(count) {
             advanceFrame()
             compose.waitForIdle()
         }
+
+    private fun assertSettled(detail: Boolean, expected: Marker) {
+        assertEquals(expected, marker(detail = detail))
+        assertNull(marker(detail = !detail))
+    }
+
+    private fun assertOpaqueRightOf(center: Float, label: String) {
+        val sample = markerInMotion(detail = true, center)
+        assertTrue(
+            "Expected $label right of $center, saw $sample",
+            sample.center > center && sample.strength > 0.98f,
+        )
+    }
+
+    private fun resumeMotionAndCheck(detail: Boolean, center: Float, update: () -> Unit) {
+        compose.runOnIdle(update)
+        compose.waitForIdle()
+        pumpFrames(1)
+        assertEquals(Marker(center, 1f), marker(detail))
+    }
+
+    private fun navigate(toDetail: Boolean) {
+        tag("change page").performClick()
+        repeat(6) {
+            advanceFrame()
+            compose.waitForIdle()
+            if (activeDetail == toDetail) return
+        }
+        error("Expected detail=$toDetail, requested=${page.value}, active=$activeDetail")
+    }
+
+    private data class Marker(val center: Float, val strength: Float)
+
+    private fun markerInMotion(detail: Boolean, settledCenter: Float): Marker {
+        var last: Marker? = null
+        repeat(16) {
+            val sample = marker(detail)
+            if (sample != null && sample.center != settledCenter) return sample
+            last = sample
+            advanceFrame()
+        }
+        error("No intermediate frame for detail=$detail, settled center=$settledCenter, last=$last")
+    }
+
+    private fun marker(detail: Boolean): Marker? {
+        val frame = pixels("motion viewport")
+        val samples =
+            (0 until frame.width).mapNotNull { x ->
+                val pixel = frame[x, frame.height / 2]
+                val strength = (if (detail) pixel.blue else pixel.red) - pixel.green
+                (x to strength).takeIf { strength > 0.05f }
+            }
+        return if (samples.isEmpty()) null
+        else Marker(samples.map { it.first }.average().toFloat(), samples.maxOf { it.second })
+    }
 
     private fun sampleFrames(tag: String) = buildList {
         repeat(14) {

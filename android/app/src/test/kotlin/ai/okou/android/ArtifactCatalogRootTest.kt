@@ -1141,18 +1141,43 @@ internal class ArtifactCatalogPreviewReturnRootTest : ArtifactCatalogRootTestFix
     }
 
     @Test
-    fun firstCatalogReadFailureShowsPoliteCenteredLayoutAndRecoversOnResume() {
+    fun firstCatalogReadRespectsRetryAfterAndReportsExhaustedRetries() {
+        val release = CountDownLatch(1)
+        val releaseRetry = CountDownLatch(1)
+        val attempts = CopyOnWriteArrayList<Long>()
         val fixture = installAndOpen()
-        val respond = failPath("/api/artifacts/catalog", 400)
+        val respond =
+            interceptPath("/api/artifacts/catalog") { _, _ ->
+                attempts.add(SystemClock.uptimeMillis())
+                when (attempts.size) {
+                    1 -> httpStatusResponse(503, "4").also { release.await() }
+                    2 -> httpStatusResponse(503).also { releaseRetry.await() }
+                    else -> httpStatusResponse(503)
+                }
+            }
         val failureText = "Couldn’t load"
-        openArtifactsHub()
-        awaitText(failureText)
+        releaseLatches(release, releaseRetry) {
+            openArtifactsHub()
+            waitUntilMainIdle { attempts.size == 1 && hasSkeletons() }
+            text(failureText).assertDoesNotExist()
+            release.countDown()
+            compose.waitThroughRetries {
+                assertTrue(hasSkeletons())
+                attempts.size == 2
+            }
+        }
+        compose.waitForRetryError(failureText)
         desc("Search artifacts").assertIsDisplayed()
         assertFalse(hasSkeletons())
+        assertEquals(3, attempts.size)
+        assertTrue(attempts[1] - attempts[0] >= 4_000)
+        assertTrue(attempts[2] - attempts[1] >= 3_000)
         val bounds = tag("artifact_read_failure").assertIsDisplayed().bounds()
         val label = text(failureText).assertIsDisplayed().assertPoliteLiveRegion().bounds()
         assertTrue(abs(((label.left - bounds.left) - (bounds.right - label.right)).value) <= 1f)
         assertTrue(label.top > bounds.top)
+        shadowOf(Looper.getMainLooper()).idleFor(12, TimeUnit.SECONDS)
+        assertEquals(3, attempts.size)
         app.fixture.commandResponse = respond
         resumeArtifactRoute()
         awaitText(fixture.summary.title)
@@ -3426,6 +3451,23 @@ internal class ArtifactPresentationRootTest : ArtifactCatalogRootTestFixture() {
             assertEquals(actionsBounds, actions.assertIsFocused().bounds())
             assertActionsEnabled("Open in browser", "View source conversation")
         }
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w720dp-h360dp")
+    fun presentationPreviewKeepsTheReadingPositionInAShortWindow() {
+        installAndOpen(openHub = true, filter = "Presentations", clickItem = { it.slides.title })
+        awaitUrl(::loadedWebsiteUrl)
+        val initialBounds = assertSurfaceFillsPreviewBelowToolbar()
+        val initialView = checkNotNull(websiteView())
+        commitWebsite(initialView, scrollToY = 48, expectedScrollY = 48)
+        failWebsiteDocument(initialView, 404)
+        awaitText("Source unavailable")
+        assertEquals(initialBounds, surfaceBounds())
+        resumeArtifactRoute()
+        awaitUrl(::loadedWebsiteUrl)
+        commitWebsite(expectedScrollY = 48)
+        assertEquals(initialBounds, surfaceBounds())
     }
 
     private fun openSite(

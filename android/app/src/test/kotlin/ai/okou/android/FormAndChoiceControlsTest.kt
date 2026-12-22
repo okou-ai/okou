@@ -804,6 +804,43 @@ internal class FormAndChoiceControlsTest : ComposeRuleFixture {
         assertFalse(enabledAppearance.sameAs(confirm.bitmap()))
     }
 
+    @Test
+    fun okouOutlineActionButtonRetainsDisabledFocusAndSupportsDestructiveColor() =
+        compose.withKeyboardInput {
+            val enabled = mutableStateOf(true)
+            var calls = 0
+            val colors = lightColorScheme(error = Color(0xFFB3261E))
+            compose.setContent {
+                MaterialTheme(colorScheme = colors) {
+                    OkouActionButton(
+                        "Decline",
+                        onClick = { calls++ },
+                        enabled = enabled.value,
+                        treatment = OkouActionTreatment.Outline,
+                        pending = !enabled.value,
+                        destructive = true,
+                    )
+                }
+            }
+            val button = text("Decline")
+            assertEquals(colors.error, textColor("Decline"))
+            button.focus(assertSuccess = false).assertIsFocused().performClick()
+            compose.runOnIdle {
+                assertEquals(1, calls)
+                enabled.value = false
+            }
+            button
+                .assertIsNotEnabled()
+                .assertIsFocused()
+                .performSemanticsAction(SemanticsActions.OnClick)
+            compose.runOnIdle {
+                assertEquals(1, calls)
+                enabled.value = true
+            }
+            button.assertIsEnabled().assertIsFocused().performClick()
+            compose.runOnIdle { assertEquals(2, calls) }
+        }
+
     private fun defaultLightPalette() = resolvePalette(OkouColorPalette.DEFAULT, dark = false)
 
     private fun dialogText(label: String) = node(hasText(label) and hasAnyAncestor(isDialog()))
@@ -860,4 +897,7 @@ internal class FormAndChoiceControlsTest : ComposeRuleFixture {
     private fun PixelMap.assertHasColor(target: Color, label: String = "node") {
         assertTrue("Expected $target in $label", containsColor(target, COLOR_TOLERANCE))
     }
+
+    private fun textColor(label: String): Color =
+        text(label, useUnmergedTree = true).textLayoutResult().layoutInput.style.color
 }

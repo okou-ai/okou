@@ -1,5 +1,8 @@
 package ai.okou.android
 
+import ai.okou.android.artifacts.ArtifactActionFeedback
+import ai.okou.android.artifacts.ArtifactExportFeedback
+import ai.okou.android.artifacts.ArtifactSaveResult
 import ai.okou.android.chat.ConfirmedProject
 import ai.okou.android.chat.ConversationQueueModal
 import ai.okou.android.chat.CreateProjectSheet
@@ -7,6 +10,7 @@ import ai.okou.android.chat.DraftSendDestination
 import ai.okou.android.chat.FirstInputDestinationSheet
 import ai.okou.android.chat.ProjectCreationEditor
 import ai.okou.android.connectors.ConnectorCloseAction
+import ai.okou.android.core.media.R as MediaR
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.feature.connectors.R as ConnectorsR
 import ai.okou.android.instructions.PersonalInstructionsSettings
@@ -374,6 +378,38 @@ internal class SettingsChoiceListTest : ComposeRuleFixture {
         compose.runOnIdle { enabled.value = true }
         text("Choose entry").assertDoesNotExist()
         text("Settings entry").assertIsFocused()
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w440dp-h800dp")
+    fun artifactExportRejectionPreemptsSavedAndDoesNotRequeueIt() {
+        val saved =
+            mutableStateOf<Pair<String, ArtifactSaveResult>?>(
+                "preview" to ArtifactSaveResult.Saved,
+            )
+        val failure = mutableStateOf<FeedbackReceipt<Int>?>(null)
+        val snackbar = SnackbarHostState()
+        compose.setOkouContent {
+            ArtifactExportFeedback(
+                snackbar,
+                failure.value,
+                dismissFailure = { failure.value = null },
+                saveResult = saved.value,
+                dismissSaveResult = { if (saved.value == it) saved.value = null },
+                copyResult = null,
+                dismissCopied = {},
+            )
+            ArtifactActionFeedback(snackbar)
+        }
+        val savedMessage = textOf(MediaR.string.artifact_saved)
+        val failureMessage = textOf(MediaR.string.artifact_share_denied)
+        savedMessage.assertIsDisplayed()
+
+        compose.runOnIdle { failure.value = FeedbackReceipt(MediaR.string.artifact_share_denied) }
+        failureMessage.assertIsDisplayed()
+        savedMessage.assertDoesNotExist()
+        compose.runOnIdle { snackbar.currentSnackbarData?.dismiss() }
+        assertMissing(failureMessage, savedMessage)
     }
 
     @Test

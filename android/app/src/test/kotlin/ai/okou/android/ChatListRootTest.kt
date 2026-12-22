@@ -17,7 +17,9 @@ import ai.okou.android.share.IncomingShare
 import android.content.Intent
 import android.os.Looper
 import android.view.ViewConfiguration
+import android.view.accessibility.AccessibilityManager
 import androidx.annotation.StringRes
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.toPixelMap
@@ -3614,6 +3616,44 @@ internal class ChatSearchRootTest : ChatListRootTestFixture() {
         assertMissing(tag("conversation_find"), text("Native history reply"), tag("message_input"))
         text(missing).assertIsDisplayed()
     }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w320dp-h800dp")
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun findKeepsTheMatchedTextVisibleWhenTheExcerptWraps() {
+        val fixture = chatApp.fixture
+        val term = "M".repeat(38)
+        val reply = "W".repeat(26) + " " + term
+        fixture.setEmptyCatchUp()
+        fixture.historyRows = { request ->
+            val after = request.queryParam("sinceSeqId")?.toLong() ?: 0
+            val thread = checkNotNull(request.requestUrl).pathSegments[2]
+            val rows =
+                if (after >= 37) ""
+                else
+                    historyEventWire(
+                        thread = thread,
+                        payload = """{"content":"$reply"}""",
+                        run = null,
+                    )
+            historyRowsResponse(rows)
+        }
+        startList()
+        scrollListTo(hasText("Personal chat"))
+        openPersonalChat()
+        waitText(reply)
+        openFind(term)
+        waitOne(hasFindMatchCount(1))
+
+        val layout =
+            node(hasText(term, substring = true) and !hasSetTextAction(), useUnmergedTree = true)
+                .textLayoutResult()
+        val match = layout.layoutInput.text.spanStyles.single()
+        assertTrue(
+            "The bold match must fit in the two-line result excerpt",
+            layout.getLineEnd(layout.lineCount - 1, visibleEnd = true) >= match.end,
+        )
+    }
 }
 
 @RunWith(RobolectricTestRunner::class)
@@ -3906,6 +3946,24 @@ internal class ChatListRowActionsRootTest : ChatListRootTestFixture() {
         startList()
         val row = chatRow()
         scrollListTo(hasChatRow())
+        val left = row.bounds().left
+        row.performTouchInput { swipe(center, center.copy(x = centerX - 44.dp.toPx())) }
+        row.assertIsDisplayed()
+        assertEquals(left, row.bounds().left)
+        row.performTouchInput {
+            swipe(center, center.copy(x = centerX - 90.dp.toPx(), y = centerY - 120.dp.toPx()))
+        }
+        assertEquals(left, row.bounds().left)
+        row.performTouchInput {
+            down(center)
+            moveTo(center + Offset(-104.dp.toPx(), 0f))
+            moveTo(center + Offset(-96.dp.toPx(), 72.dp.toPx()))
+            up()
+        }
+        row.assertIsDisplayed()
+        assertEquals(left, row.bounds().left)
+        assertTrue(commands.isEmpty())
+
         row.swipeArchive()
         waitAnyText("Chat archived")
         row.assertDoesNotExist()
@@ -4262,6 +4320,31 @@ internal class ChatListRowActionsRootTest : ChatListRootTestFixture() {
         waitOne(hasChatRow())
     }
 
+    @Test
+    @Config(qualifiers = "en-rUS")
+    fun archiveUndoRetainsTheAccessibilityTimeoutAcrossActivityRecreation() {
+        val accessibility =
+            checkNotNull(compose.activity.getSystemService(AccessibilityManager::class.java))
+        try {
+            shadowOf(accessibility).setInteractiveUiTimeout(8_000)
+            chatApp.fixture.installArchiveCommands()
+            startList()
+            chooseRowAction("Archive chat")
+            waitOne(hasText("Undo") and isEnabled())
+            val undo = text("Undo")
+            advanceUndoTimeBy(5_500)
+            undo.assertIsDisplayed()
+            recreate()
+            undo.assertIsDisplayed()
+            advance(1_500)
+            undo.assertIsDisplayed()
+            advance(1_400)
+            undo.assertDoesNotExist()
+        } finally {
+            shadowOf(accessibility).setInteractiveUiTimeout(0)
+        }
+    }
+
     private fun advanceUndoTimeBy(millis: Long) {
         // The Compose test clock advances coroutines, while elapsed Android uptime tracks pauses.
         compose.runOnIdle { ShadowSystemClock.advanceBy(Duration.ofMillis(millis)) }
@@ -4351,6 +4434,27 @@ internal class ChatListRowActionsRootTest : ChatListRootTestFixture() {
             scrollListTo(target)
             row.performClick()
             waitAnyText("Native history", substring = true)
+            row.performTouchInput {
+                val second = center.copy(x = width * 0.45f)
+                down(0, center.copy(x = width * 0.8f))
+                down(1, second)
+                up(0)
+                moveTo(1, second.copy(x = second.x - 20.dp.toPx()))
+                up(1)
+            }
+            row.assertIsDisplayed()
+            row.performTouchInput {
+                val first = center.copy(x = width * 0.8f)
+                val second = center.copy(x = width * 0.55f)
+                down(0, first)
+                moveTo(0, first.copy(x = first.x - 24.dp.toPx()))
+                down(1, second)
+                up(0)
+                moveTo(1, second.copy(x = second.x - 84.dp.toPx()))
+                up(1)
+            }
+            row.assertIsDisplayed()
+            assertTrue(commands.isEmpty())
             chooseRowAction("Archive chat")
             waitLatch(readback)
             row.assertDoesNotExist()

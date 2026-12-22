@@ -527,6 +527,21 @@ internal class ConversationShareRootTest : ArtifactCatalogRootTestFixture() {
         }
     }
 
+    @Test
+    fun aDeletedLinkClearsLinkActionsAndKeepsTheChatDraftAvailable() {
+        val sharing = startSelection(selectAll = true)
+        createAndAwaitLink()
+        openAccess()
+        sharing.linkAvailable = false
+        scrollClick("Workspace members")
+        text("Save").performClick()
+        awaitText("Link access is unavailable.")
+        text("Copy link").assertDoesNotExist()
+        closeToDraft()
+        desc("Chat actions").assertIsDisplayed()
+        assertTrue(sharing.edits.isEmpty())
+    }
+
     private val inPanel = hasAnyAncestor(hasTestTag("conversation_share_panel"))
 
     private fun panelBack() = node(hasContentDescription("Back") and inPanel)

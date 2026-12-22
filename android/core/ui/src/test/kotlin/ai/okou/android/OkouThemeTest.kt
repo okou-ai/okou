@@ -9,6 +9,7 @@ import androidx.compose.ui.text.font.createFontFamilyResolver
 import androidx.test.core.app.ApplicationProvider
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -47,6 +48,11 @@ class OkouThemeTest {
             assertEquals(weight >= FontWeight.SemiBold, italic.isBold)
             assertTrue(italic.isItalic)
         }
+        val first = GeistVariableFont(1, FontWeight.Medium)
+        val same = GeistVariableFont(1, FontWeight.Medium)
+        assertEquals(first, same)
+        assertEquals(first.hashCode(), same.hashCode())
+        assertNotEquals(first, GeistVariableFont(1, FontWeight.Bold))
     }
 
     @Test

@@ -206,8 +206,7 @@ internal class RemoteDeviceDirectoryCacheTest : RemoteDeviceDirectoryFixture() {
     }
 
     @Test
-    fun orgMembersExpireWithDirectoryTtlAndSupersededReadsCannotPublishStaleState() =
-        runHarness { h ->
+    fun supersededAndCancelledReadsCannotPublishStaleState() = runHarness { h ->
             val device = ownedDevice()
             h.service.listDevicesHandler = { listOf(device) }
             h.model.setOpen(open = true, catalogOpen = true)

@@ -22,6 +22,7 @@ import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -119,6 +120,46 @@ internal class ChatListReadSwipeTest : ChatListInteractionFixture() {
             assertEquals(outgoingBounds.top, neighbor.bounds().top)
             outgoing.assertDoesNotExist()
         }
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun unreadMarkReadSwipeExitsTowardStartEdgeInRtl() {
+        showUnreadList(
+            chat(MENU_CHAT_A, "Chat A"),
+            chat(MENU_CHAT_B, "Chat B"),
+            layoutDirection = LayoutDirection.Rtl,
+        )
+        val outgoing = chatNode(MENU_CHAT_A)
+        val neighbor = chatNode(MENU_CHAT_B)
+        val listBounds = chatList().bounds()
+        val outgoingBounds = outgoing.bounds()
+        val armed = resolvePalette(OkouColorPalette.DEFAULT, dark = false).primary.toArgb()
+
+        val positions = compose.runWithManualClockResult {
+            outgoing.performTouchInput {
+                down(center)
+                moveTo(center - Offset(96.dp.toPx(), 0f))
+            }
+            compose.waitForIdle()
+            advance(180)
+            outgoing.performTouchInput { up() }
+            compose.waitForIdle()
+            advanceFrame()
+            outgoing.assertDoesNotExist()
+            val pixels = chatList().captureToImage().toPixelMap()
+            val sampleX = (outgoingBounds.right - listBounds.left - 48.dp).toPxInt()
+            val sampleY = (outgoingBounds.top - listBounds.top + 5.dp).toPxInt()
+            assertEquals(armed, pixels[sampleX, sampleY].toArgb())
+            val samples = mutableListOf(neighbor.bounds().top)
+            repeat(20) {
+                advanceFrame()
+                samples.add(neighbor.bounds().top)
+            }
+            samples
+        }
+        assertSmoothClose(positions, outgoingBounds.top)
+        outgoing.assertDoesNotExist()
     }
 
     @Test
@@ -286,16 +327,49 @@ internal class ChatListReadSwipeTest : ChatListInteractionFixture() {
     }
 
     @Test
-    fun projectHeaderNewChatSwipeStartsProjectChatAndReturnsInPlace() {
+    fun projectHeaderNewChatSwipeReturnsSmoothlyAndSnapsAtReducedMotion() {
+        assertProjectHeaderNewChatSwipe(animationScale = null)
+        assertProjectHeaderNewChatSwipe(animationScale = 0f)
+    }
+
+    private fun assertProjectHeaderNewChatSwipe(animationScale: Float?) {
         val destinations = mutableListOf<String?>()
         val uiState =
             mutableStateOf(projectList(chat(MENU_CHAT_A, "Child", projectId = MENU_PROJECT)))
-        setChatListContent(uiState, newChat = { destinations += it })
+        setChatListContent(
+            uiState,
+            animationScale = animationScale,
+            newChat = { destinations += it },
+        )
         val header = text("Research")
         val restingStart = header.bounds().left
-        header.swipeRight()
-        compose.runOnIdle { assertEquals(listOf(MENU_PROJECT), destinations) }
-        assertEquals(restingStart, header.bounds().left)
+        compose.runWithManualClock {
+            header.performTouchInput {
+                down(center)
+                moveTo(center + Offset(96.dp.toPx(), 0f))
+            }
+            if (animationScale == 0f) compose.waitForIdle()
+            advance(48)
+            val releaseStart = header.bounds().left
+            assertTrue("Expected displaced header: $releaseStart", releaseStart > restingStart)
+            header.performTouchInput { up() }
+            if (animationScale == 0f) {
+                compose.waitForIdle()
+                advance(32)
+                assertEquals(listOf(MENU_PROJECT), destinations)
+                assertEquals(restingStart, header.bounds().left)
+            } else {
+                advance(96)
+                val returningStart = header.bounds().left
+                assertEquals(listOf(MENU_PROJECT), destinations)
+                assertTrue(
+                    "Expected smooth return: $releaseStart -> $returningStart -> $restingStart",
+                    returningStart > restingStart && returningStart < releaseStart,
+                )
+                advance(200)
+                assertEquals(restingStart, header.bounds().left)
+            }
+        }
     }
 
     @Test
@@ -337,6 +411,7 @@ internal class ChatListReadSwipeTest : ChatListInteractionFixture() {
     private fun showUnreadList(
         vararg threads: ConfirmedChat,
         includeProject: Boolean = false,
+        layoutDirection: LayoutDirection? = null,
         animationScale: Float? = null,
         performRowAction: ((MutableState<ChatListUiState>) -> (String, ChatRowAction) -> Boolean)? =
             null,
@@ -351,6 +426,7 @@ internal class ChatListReadSwipeTest : ChatListInteractionFixture() {
         setChatListContent(
             state,
             expandProjects = if (includeProject) setOf(MENU_PROJECT) else emptySet(),
+            layoutDirection = layoutDirection,
             animationScale = animationScale,
             performRowAction = performRowAction?.invoke(state) ?: markReadOnSwipe(state),
         )

@@ -11,12 +11,14 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.unit.dp
 import androidx.navigationevent.DirectNavigationEventInput
@@ -39,6 +41,30 @@ internal class WorkspacePagePredictiveBackTest : ComposeRuleFixture {
     private var page by mutableIntStateOf(0)
     private var hostWidth by mutableStateOf(400.dp)
     private var primary by mutableStateOf(Color.Green)
+
+    @Test
+    fun imageViewerKeepsPageGestureCompletionTimingAfterAShortDrag() {
+        render(pageMotion = WorkspacePageMotion.ImageViewer)
+        navigate(1)
+        compose.runWithManualClock {
+            drag(progress = 0.05f)
+            compose.runOnIdle { back.backCompleted() }
+            awaitLivePage(0)
+            val releaseCenter = pixel(0.5f)
+            assertTrue(
+                "Expected exiting blue page on release frame, saw $releaseCenter",
+                releaseCenter.blue > 0.75f,
+            )
+
+            advance(160)
+            assertRed(pixel(0.5f))
+            assertEquals(Color.Blue, pixel(0.85f))
+
+            advance(96)
+            assertEquals(Color.Red, pixel(0.5f))
+            assertEquals(Color.Red, pixel(0.85f))
+        }
+    }
 
     @Test
     fun noOpBackReboundsAndAnotherGestureCanTakeOver() {
@@ -84,7 +110,46 @@ internal class WorkspacePagePredictiveBackTest : ComposeRuleFixture {
         compose.runOnIdle { back.backCancelled() }
     }
 
-    private fun render(allowPop: Boolean = true, useThemeColor: Boolean = false) {
+    @Test
+    fun zeroProgressEdgeStartCommitStillSlidesSmoothlyBeforeRemoval() {
+        render()
+        navigate(1)
+        compose.runWithManualClock {
+            compose.runOnIdle {
+                back.backStarted(NavigationEvent(swipeEdge = NavigationEvent.EDGE_LEFT))
+                Snapshot.sendApplyNotifications()
+            }
+            repeat(3) {
+                advanceFrame()
+                compose.waitForIdle()
+            }
+            tag("page-0", useUnmergedTree = true).assertExists()
+
+            compose.runOnIdle {
+                back.backCompleted()
+                Snapshot.sendApplyNotifications()
+            }
+            var sawSlideMidFlight = false
+            repeat(25) {
+                advanceFrame()
+                compose.waitForIdle()
+                if (isRed(pixel(0.02f)) && pixel(0.85f) == Color.Blue) {
+                    sawSlideMidFlight = true
+                }
+            }
+            assertTrue("Expected zero-progress edge commit to slide smoothly", sawSlideMidFlight)
+            advance(200)
+            compose.waitForIdle()
+            assertEquals(Color.Red, pixel(0.5f))
+            tag("page-1", useUnmergedTree = true).assertDoesNotExist()
+        }
+    }
+
+    private fun render(
+        allowPop: Boolean = true,
+        useThemeColor: Boolean = false,
+        pageMotion: WorkspacePageMotion = WorkspacePageMotion.Standard,
+    ) {
         compose.runOnUiThread { compose.activity.navigationEventDispatcher.addInput(back) }
         compose.setContent {
             MaterialTheme(
@@ -99,6 +164,7 @@ internal class WorkspacePagePredictiveBackTest : ComposeRuleFixture {
                         WorkspacePageTransition(
                             if (to > from) WorkspacePageDirection.Push
                             else WorkspacePageDirection.Pop,
+                            pageMotion,
                         )
                     },
                     onBack =
@@ -131,6 +197,15 @@ internal class WorkspacePagePredictiveBackTest : ComposeRuleFixture {
         }
         if (!compose.mainClock.autoAdvance) advance(64)
         compose.waitForIdle()
+    }
+
+    private fun awaitLivePage(index: Int) {
+        repeat(5) {
+            advanceFrame()
+            compose.waitForIdle()
+            if (hasAny(hasTestTag("page-$index"))) return
+        }
+        error("Page $index did not become live after Back")
     }
 
     private fun pixel(x: Float): Color {

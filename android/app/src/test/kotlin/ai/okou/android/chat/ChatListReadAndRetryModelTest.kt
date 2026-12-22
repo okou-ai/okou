@@ -10,6 +10,7 @@ import ai.okou.android.api.generated.ReadState
 import ai.okou.android.api.generated.ThreadDetail
 import ai.okou.android.chatEventWire
 import ai.okou.android.historyEventWire
+import java.net.ConnectException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.first
@@ -168,6 +169,21 @@ internal class ChatListReadAndRetryModelTest : ChatListModelTestFixture() {
         }
 
     @Test
+    fun leavingAfterCachedDisplayKeepsProjectionThroughRetriesAndRollsBackOnTerminalFailure() =
+        cachedVisitTest(setup = { mark = { throw ApiFailure.Network(ConnectException("Offline")) } }) {
+            confirm()
+            assertReadState(1, unread = false)
+            model.history.endVisit(visit)
+            scope.advance(3_000)
+            assertReadState(2, unread = false)
+            scope.advance(3_000)
+            assertReadState(3, unread = true)
+            assertEquals(List(3) { HISTORY_LAST_EVENT }, service.readBoundaries)
+            assertTrue(model.uiState.value.rowActionFailures.isEmpty())
+            service.syncGate.complete(Unit)
+        }
+
+    @Test
     fun staleCacheLocallyReadChatAndPendingManualUnreadRejectCachedAdmission() {
         cachedVisitTest(
             setup = {
@@ -249,6 +265,62 @@ internal class ChatListReadAndRetryModelTest : ChatListModelTestFixture() {
             scope.advanceUntilIdle()
             assertReadState(2, unread = false)
         }
+
+    @Test
+    fun sameMillisecondNewerTerminalOrMissingAccessWithdrawsPendingCachedProjection() {
+        val firstReceipt = CompletableDeferred<ReadState>()
+        cachedVisitTest(
+            setup = {
+                followingTerminal = CHAT_DATE
+                mark = {
+                    if (submissions == 1) firstReceipt.await()
+                    else {
+                        statusRead = { readIndicators }
+                        ReadState(CHAT_DATE)
+                    }
+                }
+            },
+        ) {
+            confirm()
+            assertFalse(unread())
+            service.syncGate.complete(Unit)
+            val synced = awaitSynced()
+            assertTrue(unread())
+            firstReceipt.completeExceptionally(
+                ApiFailure.Http(
+                    400,
+                    "BAD_REQUEST",
+                    "Read boundary overlaps a later terminal event",
+                    null,
+                ),
+            )
+            scope.runCurrent()
+            assertTrue(unread())
+            confirm(checkNotNull(synced.confirmation), settle = true)
+            assertEquals(listOf(HISTORY_LAST_EVENT, nextTerminalId), service.readBoundaries)
+            assertFalse(unread())
+        }
+
+        val missingReceipt = CompletableDeferred<ReadState>()
+        cachedVisitTest(
+            setup = {
+                beforeHistoryRows = {
+                    syncGate.await()
+                    throw ApiFailure.Http(403, null, null, null)
+                }
+                mark = { missingReceipt.await() }
+            },
+        ) {
+            confirm()
+            assertFalse(unread())
+            service.syncGate.complete(Unit)
+            assertNull(
+                model.history.uiState.first { it.phase == HistoryPhase.Missing }.cachedConfirmation,
+            )
+            assertTrue(unread())
+            missingReceipt.completeExceptionally(ApiFailure.Http(403, null, null, null))
+        }
+    }
 
     @Test
     fun inMemoryRecentCacheAdmitsImmediateReadWhenUnreadWhileKeepingNetworkConfirmationNull() =

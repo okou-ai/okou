@@ -553,6 +553,7 @@ class BuiltInToolsSettingsTest {
 
         suspend fun cachedImage() =
             checkNotNull(cache).load(testIdentity, "image-generation-model", String.serializer())
+
         val ui
             get() = settings.state.value
 

@@ -74,7 +74,7 @@ class BrowserApiModelsTest {
     }
 
     @Test
-    fun browserSessionAndAuthorizationWireModelsAndQueryDecode() {
+    fun browserSessionWireModelsAndQueryDecode() {
         val active =
             json.decodeFromString<BrowserSessionResponse>(
                 """

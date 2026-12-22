@@ -119,6 +119,7 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.unit.dp
 import androidx.core.view.allViews
@@ -718,11 +719,13 @@ internal class StartedLifecycleSideEffectsTest {
     }
 
     @Test
-    fun confirmationDialogDefersWhileStartedAndKeepsMountedWhenPaused() {
+    fun confirmationDialogAndWorkspaceMenuDeferWhileStartedAndStopBackWhenPaused() {
+        var showMenu by mutableStateOf(true)
         var showDialog by mutableStateOf(true)
         var dialogMountCount = 0
         val lifecycle =
             mountScoped(ScopedTheme.Okou) {
+                WorkspaceMenu(showMenu, listOf(WorkspaceMenuItem("Reset action") {}), close = {})
                 if (showDialog) {
                     OkouConfirmationDialog(
                         "Delete item?",
@@ -738,19 +741,31 @@ internal class StartedLifecycleSideEffectsTest {
                     }
                 }
             }
+        val action = compose.onNodeWithText("Reset action")
+        val popup = compose.onNodeWithTag("workspace_popup")
         val dialog = compose.onNodeWithText("Delete item?")
         compose.waitForIdle()
-        dialog.assertDoesNotExist()
-        lifecycle.onIdleThenResume { assertEquals(0, dialogMountCount) }
+        listOf(action, popup, dialog).forEach { it.assertDoesNotExist() }
+        lifecycle.onIdleThenResume {
+            assertTrue(testPopupWindows().isEmpty())
+            assertEquals(0, dialogMountCount)
+        }
         compose.waitForIdle()
-        dialog.assertIsDisplayed()
+        listOf(action, popup, dialog).forEach { it.assertIsDisplayed() }
         compose.runOnIdle {
+            assertEquals(1, testPopupWindows().size)
             assertEquals(1, dialogMountCount)
             showDialog = false
         }
         compose.waitForIdle()
         lifecycle.pauseAndWait()
-        lifecycle.onIdleThenResume { showDialog = true }
+        action.assertDoesNotExist()
+        popup.assertDoesNotExist()
+        lifecycle.onIdleThenResume {
+            assertTrue(testPopupWindows().isEmpty())
+            showMenu = false
+            showDialog = true
+        }
         compose.waitForIdle()
         dialog.assertIsDisplayed()
         compose.runOnIdle {

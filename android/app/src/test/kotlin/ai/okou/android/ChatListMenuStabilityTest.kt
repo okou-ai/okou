@@ -371,6 +371,37 @@ internal class ChatListSwipeMotionTest : ChatListInteractionFixture() {
     }
 
     @Test
+    fun declinedArchiveSlidesBackFromTheReleasePosition() {
+        val state = mutableStateOf(projectList(chat(MENU_CHAT_A, "Chat")))
+        val opened = mutableListOf<String>()
+        setChatListContent(state, performRowAction = { _, _ -> false }, open = { opened += it.id })
+        val row = chatNode(MENU_CHAT_A)
+        val start = row.bounds().left
+        compose.runWithManualClock {
+            row.performTouchInput {
+                down(center)
+                moveTo(center - Offset(96.dp.toPx(), 0f))
+            }
+            advance(48)
+            val release = row.bounds().left
+            assertTrue(release < start)
+            row.performTouchInput { up() }
+            advance(96)
+            val during = row.bounds().left
+            assertTrue(
+                "Expected return: $release, $during, $start",
+                release < during && during < start,
+            )
+            row.swipeLeft(durationMillis = 48)
+            advance(200)
+            assertEquals(start, row.bounds().left)
+            assertIdleEmpty("Return swipe opened", opened)
+        }
+        row.tap()
+        compose.runOnIdle { assertEquals(listOf(MENU_CHAT_A), opened) }
+    }
+
+    @Test
     fun aDragStartedDuringAShortSwipeReturnCannotOpenOrArchiveTheChat() {
         val opened = mutableListOf<String>()
         setChatListContent(
