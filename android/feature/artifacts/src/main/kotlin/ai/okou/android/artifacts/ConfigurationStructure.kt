@@ -10,6 +10,7 @@ import org.snakeyaml.engine.v2.events.DocumentEndEvent
 import org.snakeyaml.engine.v2.events.DocumentStartEvent
 import org.snakeyaml.engine.v2.events.Event
 import org.snakeyaml.engine.v2.events.MappingEndEvent
+import org.snakeyaml.engine.v2.events.MappingStartEvent
 import org.snakeyaml.engine.v2.events.NodeEvent
 import org.snakeyaml.engine.v2.events.ScalarEvent
 import org.snakeyaml.engine.v2.events.SequenceEndEvent
@@ -44,7 +45,20 @@ internal fun StructureBuilder.yaml() {
         return position
     }
 
-    fun children(parent: DocumentNode?, container: Event) {
+    fun CollectionStartEvent.blockIndent(): Int {
+        val end = endMark.get()
+        // For a sequence aligned with its key, the mark is just after the first dash.
+        if (
+            this is SequenceStartEvent &&
+                end.column > 0 &&
+                source[offset(end.line, end.column) - 1] == '-'
+        ) {
+            return end.column - 1
+        }
+        return end.column
+    }
+
+    fun children(parent: DocumentNode?, container: Event, implicitPair: Boolean = false) {
         val array = container is SequenceStartEvent
         require(container is CollectionStartEvent)
         var index = 0
@@ -53,7 +67,7 @@ internal fun StructureBuilder.yaml() {
             if (first is MappingEndEvent || first is SequenceEndEvent) {
                 // Block end marks point past the following indentation. Keep the last
                 // token's end so block scalars retain their significant final newlines.
-                if (container.isFlow) mark(first.endMark.get().index)
+                if (container.isFlow && !implicitPair) mark(first.endMark.get().index)
                 return
             }
             require(array || first is ScalarEvent)
@@ -63,6 +77,10 @@ internal fun StructureBuilder.yaml() {
             val from = mark(event.startMark.get().index)
             val segment = if (array) key else keySegment(key)
             var until = mark(event.endMark.get().index)
+            // In [x: 1, y: 2], the implicit mapping ends at the sequence's comma or bracket.
+            // Copy just the pair and supply its own braces so even ["x":1] stays a mapping.
+            val pair =
+                event is MappingStartEvent && event.isFlow && source.getOrNull(until - 1) != '{'
             val scalar =
                 when (event) {
                     is ScalarEvent ->
@@ -76,9 +94,9 @@ internal fun StructureBuilder.yaml() {
             // or folded scalar's explicit indentation is relative to its enclosing block.
             val indent =
                 when {
-                    event is CollectionStartEvent && !event.isFlow -> event.endMark.get().column
+                    event is CollectionStartEvent && !event.isFlow -> event.blockIndent()
                     event is ScalarEvent && (event.isLiteral || event.isFolded) ->
-                        container.endMark.get().column
+                        container.blockIndent()
                     else -> 0
                 }
             val node =
@@ -92,12 +110,13 @@ internal fun StructureBuilder.yaml() {
                     val raw = source.substring(from, until)
                     when {
                         raw.isEmpty() -> "null"
+                        pair -> "{$raw}"
                         indent == 0 -> raw
                         else -> raw.replace("\n" + " ".repeat(indent), "\n")
                     }
                 }
             if (scalar == null) {
-                children(node, event)
+                children(node, event, pair)
                 until = position
                 if (!node.isBranch) node.value = if (event is SequenceStartEvent) "[]" else "{}"
             }

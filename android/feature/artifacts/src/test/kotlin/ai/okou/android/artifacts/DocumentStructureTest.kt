@@ -154,6 +154,29 @@ class DocumentStructureTest {
     }
 
     @Test
+    fun copiedYamlSequenceAlignedWithItsKeyKeepsItemsAndBlockIndentation() {
+        val raw = "job:\n  tags:\n  - alpha\n  - beta\n  - |2-\n    line\n      indented\n"
+        val tree = checkNotNull(documentStructure("yaml", raw))
+        val tags = tree.nodes.single { it.path == "$.job.tags" }
+        val pasted = checkNotNull(documentStructure("yaml", tags.copy()))
+        assertEquals(listOf("alpha", "beta", "line\n  indented"), pasted.nodes.map { it.value })
+        val last = checkNotNull(documentStructure("yaml", "value: " + tree.nodes.last().copy()))
+        assertEquals("line\n  indented", last.nodes.single().value)
+    }
+
+    @Test
+    fun copiedYamlPairsInFlowSequencesExcludeTheOuterSeparator() {
+        val tree = checkNotNull(documentStructure("yaml", """pairs: [x: 1, "y":[2, 3], z: 4]"""))
+        val pairs = tree.nodes.filter { it.depth == 1 }
+        val copies = pairs.map { checkNotNull(documentStructure("yaml", it.copy())) }
+        assertEquals(listOf("x", "y", "z"), copies.map { it.nodes.first().label })
+        assertEquals(
+            listOf("1", "2", "3", "4"),
+            copies.flatMap { it.nodes }.mapNotNull { it.value },
+        )
+    }
+
+    @Test
     fun truncatedCompleteLookingPrefixesNeverOfferStructure() {
         val json = """{"a": 1}"""
         val prepared =

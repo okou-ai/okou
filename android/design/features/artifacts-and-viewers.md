@@ -314,7 +314,9 @@ only when original export is authorized (omitting export guidance when
   Provide a keyboard-accessible action for branches. Use the shared adaptive
   panel for Copy path, Copy node and View in source. Use zero-based array
   indices, quote ambiguous keys and number repeated XML elements from one.
-  Copy the selected value or subtree. TOML uses normalized spelling.
+  Copy the selected value or subtree. Preserve YAML list boundaries and
+  relative indentation. When copied separately, a key-value pair from an
+  inline YAML list includes its own braces. TOML uses normalized spelling.
   View in source closes Find and brings the corresponding source into view.
   Clear that highlight when Find opens or the page becomes inactive. Closing
   Find or returning to the page must not repeat the earlier jump.
