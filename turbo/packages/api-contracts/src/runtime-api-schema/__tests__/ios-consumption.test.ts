@@ -80,6 +80,22 @@ describe("iOS API consumption CLI", () => {
     );
   });
 
+  it("does not count dynamic endpoint choices as IDs beside literal endpoints", async () => {
+    await source(String.raw`
+      let endpoint = useSnapshot ? "snapshot" : "events"
+      try await client.data("/api/chat-threads/\(endpoint)")
+      try await client.data(#"/api/chat-threads/\#(useSnapshot ? "snapshot" : "events")"#)
+      try await client.data("/api/chat-threads/prefix-\(id)")
+      try await client.data("/api/chat-threads/\(threadID)")
+      try await client.data("/api/connector-catalog/\(slug)")
+    `);
+    expect(await lint()).toBe(1);
+    expect(errors).toHaveLength(3);
+    expect(errors[0]).toContain("line=3");
+    expect(errors[1]).toContain("line=4");
+    expect(errors[2]).toContain("line=5");
+  });
+
   it("rejects endpoint selectors hidden in interpolated path segments", async () => {
     await source(String.raw`
       try await client.data("/api/chat-threads/\(id)/\(action)", method: "POST")
