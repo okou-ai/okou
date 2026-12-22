@@ -151,16 +151,10 @@ const abortMultipartInner$ = command(
 export const uploadsMultipartRoutes: readonly RouteEntry[] = [
   {
     route: uploadsContract.completeMultipart,
-    handler: authRoute(
-      { requiredCapability: "file:write" },
-      completeMultipartInner$,
-    ),
+    handler: authRoute({ agentAccess: true }, completeMultipartInner$),
   },
   {
     route: uploadsContract.abortMultipart,
-    handler: authRoute(
-      { requiredCapability: "file:write" },
-      abortMultipartInner$,
-    ),
+    handler: authRoute({ agentAccess: true }, abortMultipartInner$),
   },
 ];

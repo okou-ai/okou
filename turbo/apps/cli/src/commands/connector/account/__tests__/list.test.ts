@@ -731,7 +731,7 @@ describe("okou connector account list command", () => {
   });
 
   it("reports the current and disabled saved accounts of this Chat", async () => {
-    const token = capturedRunToken(["connector:read"]);
+    const token = capturedRunToken();
     vi.stubEnv("OKOU_TOKEN", token);
     const target = { kind: "builtin", connectorSlug: "github" } as const;
     const primary = connectorAccount({

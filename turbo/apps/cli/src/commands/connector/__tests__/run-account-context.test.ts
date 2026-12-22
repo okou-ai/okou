@@ -86,7 +86,7 @@ describe("run connector account inspection", () => {
     contextPath = join(directory, "context.json");
     chalk.level = 0;
     vi.stubEnv("OKOU_API_BACKEND_URL", "http://localhost:3000");
-    vi.stubEnv("OKOU_TOKEN", capturedRunToken(["connector:read"]));
+    vi.stubEnv("OKOU_TOKEN", capturedRunToken());
     vi.stubEnv("OKOU_CONNECTOR_ACCOUNT_CONTEXT_FILE", contextPath);
     listCommand.setOptionValue("json", false);
     statusCommand.setOptionValue("json", false);

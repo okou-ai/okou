@@ -15,5 +15,4 @@
     <string name="options_action_write_failed">Não foi possível enviar sua seleção. Tente novamente.</string>
     <string name="gmail_attachment_title">Adicionar anexo do Gmail</string>
     <string name="gmail_attachment_hint">Escolha um arquivo salvo e confira no chat antes de enviar.</string>
-    <string name="gmail_attachment_choose_file">Escolher arquivo</string>
 </resources>

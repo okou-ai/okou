@@ -180,7 +180,7 @@ const download$ = command(async ({ get, set }, signal: AbortSignal) => {
 const writeAuth = {
   requireOrganization: true,
   missingOrganizationStatus: 401,
-  requiredCapability: "wechat:write",
+  agentAccess: "wechat:write",
 } as const;
 
 export const integrationsWechatFileRoutes: readonly RouteEntry[] = [
@@ -194,9 +194,6 @@ export const integrationsWechatFileRoutes: readonly RouteEntry[] = [
   },
   {
     route: integrationsWechatDownloadFileContract.download,
-    handler: authRoute(
-      { ...writeAuth, requiredCapability: "wechat:read" },
-      download$,
-    ),
+    handler: authRoute({ ...writeAuth, agentAccess: "wechat:read" }, download$),
   },
 ];

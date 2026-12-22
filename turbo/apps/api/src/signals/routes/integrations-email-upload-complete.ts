@@ -101,7 +101,7 @@ export const integrationsEmailUploadCompleteRoutes: readonly RouteEntry[] = [
       {
         requireOrganization: true,
         missingOrganizationStatus: 401,
-        requiredCapability: "email:write",
+        agentAccess: true,
       },
       complete$,
     ),

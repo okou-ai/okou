@@ -1,7 +1,6 @@
 package ai.okou.android.updates
 
 import ai.okou.android.api.ApiFailure
-import ai.okou.android.api.generated.AndroidUpdates
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -23,7 +22,7 @@ class AppUpdateDiscoveryTest {
         val store = MemoryUpdateStore()
         val original =
             ControlledUpdates().apply {
-                response = AndroidUpdates(null, updateRelease(installedVersion))
+                response = UpdateInfo(null, updateRelease(installedVersion))
             }
         createOwner(original, store).use { owner ->
             owner.windowStarted()
@@ -51,7 +50,7 @@ class AppUpdateDiscoveryTest {
             assertEquals("0.13.0", owner.state.value.displayedRelease?.version)
             assertTrue(owner.state.value.canDownload)
 
-            service.response = AndroidUpdates(null, updateRelease("0.14.0"))
+            service.response = UpdateInfo(null, updateRelease("0.14.0"))
             advanceClockBy(tenMinutes - 1)
             assertEquals(1, service.checks)
             advanceClockBy(1)
@@ -143,7 +142,7 @@ class AppUpdateDiscoveryTest {
     fun exhaustedRetriesRetainVersionUntilTenMinutesOrLaterRetryAfter() = runTest {
         val delays = listOf(null to tenMinutes, 8L to tenMinutes, 1_200L to 1_200_000L)
         for ((retryAfter, nextDelay) in delays) {
-            val known = AndroidUpdates(null, updateRelease())
+            val known = UpdateInfo(null, updateRelease())
             val store = MemoryUpdateStore(UpdateRecord(installedVersion, known, checkedAt = 1))
             val service =
                 ControlledUpdates().apply {
@@ -159,7 +158,7 @@ class AppUpdateDiscoveryTest {
                 assertEquals(UpdateCheck.Failed, owner.state.value.check)
 
                 service.checkRejection = null
-                service.response = AndroidUpdates(null, updateRelease("0.14.0"))
+                service.response = UpdateInfo(null, updateRelease("0.14.0"))
                 owner.windowStopped()
                 owner.windowStarted()
                 advanceClockBy(nextDelay - 1)
@@ -181,7 +180,7 @@ class AppUpdateDiscoveryTest {
         val saved =
             UpdateRecord(
                 installedVersion,
-                AndroidUpdates(null, updateRelease(installedVersion)),
+                UpdateInfo(null, updateRelease(installedVersion)),
                 checkedAt = 999_000,
             )
         val initialization = CompletableDeferred<Unit>()
@@ -203,13 +202,13 @@ class AppUpdateDiscoveryTest {
         val saved =
             UpdateRecord(
                 installedVersion,
-                AndroidUpdates(null, updateRelease()),
+                UpdateInfo(null, updateRelease()),
                 blocked = true,
                 minimum = "0.14.0",
                 checkedAt = 999_000,
             )
         val service =
-            ControlledUpdates().apply { response = AndroidUpdates(null, updateRelease("0.14.0")) }
+            ControlledUpdates().apply { response = UpdateInfo(null, updateRelease("0.14.0")) }
         createOwner(service, MemoryUpdateStore(saved)).use { owner ->
             runCurrent()
             assertTrue(owner.state.value.required)

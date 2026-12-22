@@ -4,7 +4,7 @@ import {
   modelSettingsPatchSchema,
   modelSettingsSchema,
 } from "@okouai/api-contracts/contracts/model-reasoning-effort";
-import { and, asc, eq, gt, notExists, sql } from "drizzle-orm";
+import { and, asc, eq, gt, lte, notExists, sql } from "drizzle-orm";
 import { alias, unionAll } from "drizzle-orm/pg-core";
 import type { SelectResultFields } from "drizzle-orm/query-builders/select.types";
 import { chatThreadWorkspaceSchema } from "@okouai/api-contracts/validators/chat-threads";
@@ -17,7 +17,7 @@ import type {
 import { chatThreadEvents } from "@okouai/db/schema/chat-thread-event";
 import { chatThreadSnapshots } from "@okouai/db/schema/chat-thread-snapshot";
 
-import { computed } from "ccstate";
+import { command, computed } from "ccstate";
 
 const CHAT_THREAD_EVENTS_PAGE_SIZE = 1000;
 const cursorChatThreadEvent = alias(
@@ -163,6 +163,37 @@ function toApiChatThreadEvent(row: ChatThreadEventRow): ChatThreadEvent {
     kind: row.kind === "agent_reassigned" ? "sort_touched" : row.kind,
   };
 }
+
+/** Read the same wire events as Web, bounded by the selected compaction frontier. */
+export const chatThreadReplayPage$ = command(
+  async (
+    { get },
+    args: {
+      readonly userId: string;
+      readonly orgId: string;
+      readonly after: number;
+      readonly through: number;
+    },
+    signal: AbortSignal,
+  ) => {
+    signal.throwIfAborted();
+    const rows = await get(db$)
+      .select(chatThreadEventSelection)
+      .from(chatThreadEvents)
+      .where(
+        and(
+          eq(chatThreadEvents.userId, args.userId),
+          eq(chatThreadEvents.orgId, args.orgId),
+          gt(chatThreadEvents.seqId, args.after),
+          lte(chatThreadEvents.seqId, args.through),
+        ),
+      )
+      .orderBy(asc(chatThreadEvents.seqId))
+      .limit(CHAT_THREAD_EVENTS_PAGE_SIZE);
+    signal.throwIfAborted();
+    return rows.map(toApiChatThreadEvent);
+  },
+);
 
 function chatThreadEventRowsAfterCursor(args: {
   readonly userId: string;

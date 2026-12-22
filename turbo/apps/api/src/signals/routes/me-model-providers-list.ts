@@ -41,7 +41,7 @@ const listSubscriptionsInner$ = command(
 const listAuthOptions = {
   requireOrganization: true,
   missingOrganizationStatus: 401,
-  requiredCapability: "subscription:read",
+  agentAccess: true,
 } as const;
 
 export const meModelProvidersListRoutes: readonly RouteEntry[] = [

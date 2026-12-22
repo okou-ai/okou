@@ -39,11 +39,7 @@ interface ConversationShareService {
 }
 
 internal fun conversationShareUrl(id: String) =
-    BuildConfig.WEB_ORIGIN.toHttpUrl()
-        .newBuilder()
-        .addPathSegments("share/threads")
-        .addPathSegment(id)
-        .build()
+    BuildConfig.WEB_ORIGIN.toHttpUrl().threadShareUrl(id)
 
 internal enum class ConversationShareProgress {
     Preparing,

@@ -1212,7 +1212,7 @@ fun ConnectorFilterButton(
     val filterStateLabel =
         when {
             scope == ConnectorDirectoryScope.Connected && categoryLabel != null ->
-                stringResource(UiR.string.artifact_metadata, connectedOnlyLabel, categoryLabel)
+                stringResource(UiR.string.okou_metadata, connectedOnlyLabel, categoryLabel)
             scope == ConnectorDirectoryScope.Connected -> connectedOnlyLabel
             scope == ConnectorDirectoryScope.Custom -> customLabel
             categoryLabel != null -> categoryLabel
@@ -1324,7 +1324,7 @@ fun customConnectorSubtitle(entry: ConnectorEntry): String? {
         } else {
             primary
         }
-    return stringResource(UiR.string.artifact_metadata, kindLabel, targetText)
+    return stringResource(UiR.string.okou_metadata, kindLabel, targetText)
 }
 
 internal fun formatCustomTargetDisplay(raw: String): String =

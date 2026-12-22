@@ -224,7 +224,7 @@ const toolRoutes = [
     handler: authRoute(
       {
         requireOrganization: true,
-        requiredCapability: "chat-thread:read",
+        agentAccess: true,
         oauthScope: "okou:chat:read",
       },
       mcpThreadSnapshot$,
@@ -235,7 +235,7 @@ const toolRoutes = [
     handler: authRoute(
       {
         requireOrganization: true,
-        requiredCapability: "chat-event:write",
+        agentAccess: true,
         oauthScope: "okou:chat:send",
       },
       mcpSendChat$,
@@ -246,7 +246,7 @@ const toolRoutes = [
     handler: authRoute(
       {
         requireOrganization: true,
-        requiredCapability: "chat-event:write",
+        agentAccess: true,
         oauthScope: "okou:run:cancel",
       },
       mcpRevokeChat$,
@@ -259,7 +259,7 @@ const toolRoutes = [
       {
         requireOrganization: true,
         missingOrganizationStatus: 401,
-        requiredCapability: "chat-event:read",
+        agentAccess: true,
         oauthScope: "okou:chat:read",
       },
       searchResponse$,

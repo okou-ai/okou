@@ -41,7 +41,6 @@
     <string name="browser_input_file_limits">Jumlah file maksimum: %1$d · total 10 MiB</string>
     <string name="browser_input_no_files">Tidak ada file yang dipilih</string>
     <string name="browser_input_choose_files">Pilih beberapa file</string>
-    <string name="browser_input_choose_file">Pilih file</string>
     <string name="browser_input_keep_files">Pertahankan file di situs web</string>
     <string name="browser_input_choose_date">Pilih tanggal</string>
     <string name="browser_input_choose_time">Pilih waktu</string>

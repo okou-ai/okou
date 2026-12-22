@@ -125,16 +125,10 @@ import {
   OFFICIAL_WORKFLOW_READ_ONLY_MESSAGE,
 } from "../services/official-workflow-constants";
 
-const workflowReadAuth = {
+const workflowAuth = {
   requireOrganization: true,
   missingOrganizationStatus: 401,
-  requiredCapability: "agent:read",
-} as const;
-
-const workflowWriteAuth = {
-  requireOrganization: true,
-  missingOrganizationStatus: 401,
-  requiredCapability: "agent:write",
+  agentAccess: true,
 } as const;
 
 function memberFromAuth(auth: {
@@ -1593,67 +1587,71 @@ const updateWorkflowAccessInner$ = command(
 export const workflowsRoutes: readonly RouteEntry[] = [
   {
     route: workflowVisibilityContract.getAccess,
-    handler: authRoute(workflowReadAuth, getWorkflowAccessInner$),
+    handler: authRoute(workflowAuth, getWorkflowAccessInner$),
   },
   {
     route: workflowVisibilityContract.updateAccess,
-    handler: authRoute(workflowWriteAuth, updateWorkflowAccessInner$),
+    handler: authRoute(workflowAuth, updateWorkflowAccessInner$),
   },
   {
     route: workflowsDetailContract.ownerProfile,
-    handler: authRoute(workflowReadAuth, getWorkflowOwnerProfileInner$),
+    handler: authRoute(workflowAuth, getWorkflowOwnerProfileInner$),
   },
   {
     route: workflowsCollectionContract.list,
-    handler: authRoute(workflowReadAuth, listWorkflowsInner$),
+    handler: authRoute(workflowAuth, listWorkflowsInner$),
   },
   // Registered before the `/:workflowId` routes so the static path wins.
   ...workflowRecencyRoutes,
   {
     route: workflowsCollectionContract.ownedSummaries,
     handler: authRoute(
-      { ...workflowReadAuth, accept: ["session"] },
+      {
+        requireOrganization: true,
+        missingOrganizationStatus: 401,
+        accept: ["session"],
+      },
       ownedSummaries$,
     ),
   },
   {
     route: workflowsCollectionContract.composer,
-    handler: authRoute(workflowReadAuth, listComposerWorkflowsInner$),
+    handler: authRoute(workflowAuth, listComposerWorkflowsInner$),
   },
   {
     route: workflowsCollectionContract.create,
-    handler: authRoute(workflowWriteAuth, createWorkflowInner$),
+    handler: authRoute(workflowAuth, createWorkflowInner$),
   },
   {
     route: workflowsDetailContract.get,
-    handler: authRoute(workflowReadAuth, getWorkflowDetailInner$),
+    handler: authRoute(workflowAuth, getWorkflowDetailInner$),
   },
   {
     route: workflowsDetailContract.update,
-    handler: authRoute(workflowWriteAuth, updateWorkflowInner$),
+    handler: authRoute(workflowAuth, updateWorkflowInner$),
   },
   {
     route: workflowsDetailContract.delete,
-    handler: authRoute(workflowWriteAuth, deleteWorkflowInner$),
+    handler: authRoute(workflowAuth, deleteWorkflowInner$),
   },
   {
     route: workflowsDetailContract.copy,
-    handler: authRoute(workflowWriteAuth, copyWorkflowInner$),
+    handler: authRoute(workflowAuth, copyWorkflowInner$),
   },
   {
     route: workflowsDetailContract.chatThread,
-    handler: authRoute(workflowReadAuth, prepareWorkflowChatThreadInner$),
+    handler: authRoute(workflowAuth, prepareWorkflowChatThreadInner$),
   },
   {
     route: workflowsDetailContract.run,
-    handler: authRoute(workflowWriteAuth, runWorkflowInner$),
+    handler: authRoute(workflowAuth, runWorkflowInner$),
   },
   {
     route: workflowVisibilityContract.publish,
-    handler: authRoute(workflowWriteAuth, publishInner$),
+    handler: authRoute(workflowAuth, publishInner$),
   },
   {
     route: workflowVisibilityContract.demote,
-    handler: authRoute(workflowWriteAuth, demoteInner$),
+    handler: authRoute(workflowAuth, demoteInner$),
   },
 ];

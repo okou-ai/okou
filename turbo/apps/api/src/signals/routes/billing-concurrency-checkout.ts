@@ -370,7 +370,7 @@ const quoteConcurrency$ = command(
 );
 
 const concurrencyCheckoutRouteOptions = {
-  requiredCapability: "billing:write",
+  agentAccess: true,
   adminMessage: "Only org admins can add cloud computers",
 } as const;
 

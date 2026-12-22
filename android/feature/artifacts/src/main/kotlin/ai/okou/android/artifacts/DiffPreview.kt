@@ -112,7 +112,7 @@ private fun DiffNavigationBar(navigation: DiffNavigation, interactive: Boolean) 
             numbers.format(selected + 1),
             numbers.format(changes.size),
         )
-    val description = stringResource(UiR.string.artifact_metadata, file.path, position)
+    val description = stringResource(UiR.string.okou_metadata, file.path, position)
     val trigger = remember { FocusRequester() }
     val inputMode = LocalInputModeManager.current
     var open by remember(navigation, interactive) { mutableStateOf(false) }
@@ -153,13 +153,13 @@ private fun DiffNavigationBar(navigation: DiffNavigation, interactive: Boolean) 
                 )
             }
             CodeIconButton(
-                R.drawable.ic_keyboard_arrow_up,
+                R.drawable.okou_ic_keyboard_arrow_up,
                 R.string.artifact_diff_previous,
                 { navigation.select(selected - 1) },
                 enabled = selected > 0,
             )
             CodeIconButton(
-                R.drawable.ic_keyboard_arrow_down,
+                R.drawable.okou_ic_keyboard_arrow_down,
                 R.string.artifact_diff_next,
                 { navigation.select(selected + 1) },
                 enabled = selected < changes.lastIndex,
@@ -181,7 +181,7 @@ private fun DiffNavigationBar(navigation: DiffNavigation, interactive: Boolean) 
             val group = change.file
             val fileLabel =
                 stringResource(
-                    UiR.string.artifact_metadata,
+                    UiR.string.okou_metadata,
                     group.path,
                     stringResource(R.string.artifact_diff_lines, group.added, group.removed),
                 )

@@ -29,7 +29,6 @@
     <string name="artifact_open_package_message">%1$s は Android アプリのパッケージであり、お使いのデバイスにアプリをインストールする可能性があります。信頼できる送信元の場合のみ開いてください。</string>
     <string name="artifact_open_package_title">アプリパッケージを開きますか？</string>
     <string name="artifact_open_preparing">開く準備をしています…</string>
-    <string name="artifact_open_website">ブラウザで開く</string>
     <string name="artifact_open_with">別のアプリで開く</string>
     <string name="artifact_pause">一時停止</string>
     <string name="artifact_pdf_loading">PDF を読み込み中…</string>

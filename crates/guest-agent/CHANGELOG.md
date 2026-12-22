@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.143.0](https://github.com/okou-ai/okou/compare/guest-agent-v0.142.1...guest-agent-v0.143.0) (2026-12-22)
+
+
+### Features
+
+* refresh personal subscription usage from run heartbeats ([#58360](https://github.com/okou-ai/okou/issues/58360)) ([2add2c6](https://github.com/okou-ai/okou/commit/2add2c6fc8093a119b5a26d9998e97cf2f61441e))
+
+
+### Performance Improvements
+
+* **runner:** reclaim temporary shared memory files before sandbox reuse ([#58451](https://github.com/okou-ai/okou/issues/58451)) ([35b1e38](https://github.com/okou-ai/okou/commit/35b1e386d560f99a016be6c119d9f5eed68921df))
+
 ## [0.142.1](https://github.com/okou-ai/okou/compare/guest-agent-v0.142.0...guest-agent-v0.142.1) (2026-12-22)
 
 

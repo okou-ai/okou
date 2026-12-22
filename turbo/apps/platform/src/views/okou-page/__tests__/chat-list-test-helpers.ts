@@ -52,8 +52,7 @@ export function chatListThread(
   title: string,
   overrides: Partial<ChatThreadSnapshotProjection> = {},
 ): ChatThreadSnapshotProjection {
-  const minute = index.toString().padStart(2, "0");
-  const timestamp = `2026-08-01T00:${minute}:00.000Z`;
+  const timestamp = new Date(Date.UTC(2026, 7, 1, 0, index)).toISOString();
   return {
     id: chatListThreadId(index),
     title,

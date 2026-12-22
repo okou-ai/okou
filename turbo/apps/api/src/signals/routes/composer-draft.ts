@@ -18,7 +18,6 @@ import { bodyResultOf } from "../context/request";
 import { db$, writeDb$ } from "../external/db";
 import { nowDate } from "../../lib/time";
 import { badRequestMessage, notFound } from "../../lib/error";
-import { canWriteProjectReferences } from "../services/project-reference.service";
 import type { RouteEntry } from "../route-entry";
 
 const getComposerDraft$ = command(async ({ get, set }, signal: AbortSignal) => {
@@ -69,14 +68,6 @@ const syncComposerDraft$ = command(
       return badRequestMessage("Reload the draft before editing");
     }
     signal.throwIfAborted();
-    if (
-      !canWriteProjectReferences(
-        get(organizationAuthContext$),
-        result.data.draftUserMessage,
-      )
-    ) {
-      return notFound("Projects unavailable");
-    }
     return set(commitDraft$, { threadId: null }, result.data, signal);
   },
 );
@@ -89,9 +80,6 @@ const patchComposerDraft$ = command(
     signal.throwIfAborted();
     if (!bodyResult.ok) {
       return bodyResult.response;
-    }
-    if (!canWriteProjectReferences(auth, bodyResult.data.draftUserMessage)) {
-      return notFound("Projects unavailable");
     }
     signal.throwIfAborted();
 

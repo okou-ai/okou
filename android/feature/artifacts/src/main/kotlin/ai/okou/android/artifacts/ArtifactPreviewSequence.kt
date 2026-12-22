@@ -7,6 +7,7 @@ import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.OkouCircularProgressIndicator
 import ai.okou.android.chat.ConversationLink
 import ai.okou.android.chat.LocalMarkdownHtmlPreview
+import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.feature.artifacts.R
 import ai.okou.android.rememberDestinationActivated
 import ai.okou.android.rememberPagerSettlement
@@ -703,7 +704,7 @@ private fun PreviewEdgeFeedback(edge: ArtifactPreviewEdge, modifier: Modifier) {
         }
         ArtifactPreviewEdge.Failed -> {
             Text(
-                stringResource(R.string.artifact_catalog_page_failed),
+                stringResource(UiR.string.okou_load_more_failed),
                 modifier
                     .then(
                         if (interactive) {

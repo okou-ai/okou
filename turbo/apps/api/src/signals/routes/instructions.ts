@@ -197,7 +197,7 @@ export const instructionsRoutes: readonly RouteEntry[] = [
       {
         requireOrganization: true,
         missingOrganizationStatus: 401,
-        requiredCapability: "instructions:read",
+        agentAccess: true,
         accept: ["session", "pat", "agent"],
       },
       readInstructions$,
@@ -209,7 +209,7 @@ export const instructionsRoutes: readonly RouteEntry[] = [
       {
         requireOrganization: true,
         missingOrganizationStatus: 401,
-        requiredCapability: "instructions:write",
+        agentAccess: true,
         accept: ["session", "pat", "agent"],
       },
       updateInstructions$,

@@ -26,12 +26,9 @@
     <string name="connector_permissions_other_endpoints">Andere Endpunkte</string>
     <string name="connector_permissions_other_endpoints_copy">Anfragen, die keiner aufgeführten Berechtigung entsprechen.</string>
     <string name="connector_permissions_all">Alle Berechtigungen</string>
-    <string name="connector_permissions_ask">Jedes Mal fragen</string>
     <string name="connector_permissions_allowed">Erlaubt</string>
     <string name="connector_permissions_denied">Verweigert</string>
     <string name="connector_permissions_mixed">Gemischt</string>
-    <string name="connector_permissions_expanded">Ausgeklappt</string>
-    <string name="connector_permissions_collapsed">Eingeklappt</string>
     <string name="connector_permissions_group_actions">Richtlinien für %1$s ändern</string>
     <string name="connector_permissions_reset">Auf Standard zurücksetzen</string>
     <string name="connector_permissions_apply">Anwenden</string>
@@ -129,11 +126,6 @@
     <string name="connector_device_failed">Die Geräteautorisierung konnte nicht abgeschlossen werden.</string>
     <string name="connector_access_scope">Zugriffsrichtlinien gelten für alle deine Chats in diesem Arbeitsbereich.</string>
     <string name="connector_access_policy">Zugriffsrichtlinie</string>
-    <string name="connector_access_timed">Erlaubt · noch %1$s</string>
-    <string name="connector_access_allow_always">Immer zulassen</string>
-    <string name="connector_access_allow_hour">1 Stunde zulassen</string>
-    <string name="connector_access_allow_day">24 Stunden zulassen</string>
-    <string name="connector_access_allow_week">7 Tage zulassen</string>
     <string name="connector_field_configured">Konfiguriert</string>
     <string name="connector_custom">Benutzerdefiniert</string>
     <string name="connector_empty_custom">Noch keine benutzerdefinierten Konnektoren</string>

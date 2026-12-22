@@ -58,6 +58,14 @@ enum class MailReviewDraftStatus {
 }
 
 @Serializable
+enum class MailReviewDraftGmailReview {
+    @SerialName("ready") READY,
+    @SerialName("approval") APPROVAL,
+    @SerialName("trashing") TRASHING,
+    @SerialName("trashed") TRASHED,
+}
+
+@Serializable
 enum class MailReviewDraftBouncesItemReason {
     @SerialName("address_not_found") ADDRESS_NOT_FOUND,
     @SerialName("domain_not_found") DOMAIN_NOT_FOUND,
@@ -84,6 +92,8 @@ data class MailReviewDraft(
     val `accessStatus`: MailReviewDraftAccessStatus? = null,
     val `status`: MailReviewDraftStatus,
     val `detailAvailable`: Boolean,
+    val `gmailReview`: MailReviewDraftGmailReview? = null,
+    val `gmailMessageId`: String? = null,
     val `bounces`: List<MailReviewDraftBouncesItem>? = null,
 )
 
@@ -142,6 +152,22 @@ data class MailDraftResponseMailDraftAttachmentsItem(
 )
 
 @Serializable
+data class MailDraftResponseMailDraftGmailAttachmentMetadataItem(
+    val `id`: String? = null,
+    val `filename`: String? = null,
+    val `mimeType`: String? = null,
+    val `partId`: String? = null,
+)
+
+@Serializable
+enum class MailDraftResponseMailDraftGmailReview {
+    @SerialName("ready") READY,
+    @SerialName("approval") APPROVAL,
+    @SerialName("trashing") TRASHING,
+    @SerialName("trashed") TRASHED,
+}
+
+@Serializable
 enum class MailDraftResponseMailDraftProvider {
     @SerialName("gmail") GMAIL,
     @SerialName("outlook") OUTLOOK,
@@ -165,6 +191,9 @@ data class MailDraftResponseMailDraft(
     val `bounces`: List<MailDraftResponseMailDraftBouncesItem>? = null,
     val `attachments`: List<MailDraftResponseMailDraftAttachmentsItem>,
     val `gmailDraftId`: String? = null,
+    val `gmailAttachmentMetadata`: List<MailDraftResponseMailDraftGmailAttachmentMetadataItem>? =
+        null,
+    val `gmailReview`: MailDraftResponseMailDraftGmailReview? = null,
     val `gmailThreadId`: String? = null,
     val `gmailMessageId`: String? = null,
     val `provider`: MailDraftResponseMailDraftProvider,

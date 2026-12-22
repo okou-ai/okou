@@ -50,6 +50,7 @@ import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performScrollToKey
 import androidx.compose.ui.test.performSemanticsAction
@@ -1027,7 +1028,8 @@ internal class ChatListMenuStabilityTest : ChatListInteractionFixture() {
                     ProjectListUiState(rows = listOf(project()), source = ChatListSource.Network),
             )
         }
-        assertDisplayed(text("Pin chat"), text("Mark as read"), text("Move chat"))
+        assertDisplayed(text("Pin chat"), text("Mark as read"), text("Manage chat"))
+        text("Move chat").assertDoesNotExist()
 
         // Same-group reorder finishing adds Pin into an already-open menu without closing it.
         uiState.update {
@@ -1037,10 +1039,25 @@ internal class ChatListMenuStabilityTest : ChatListInteractionFixture() {
             )
         }
         text("Pin chat").assertDoesNotExist()
-        text("Rename chat").assertIsDisplayed()
+        text("Manage chat").assertIsDisplayed()
 
         uiState.update { copy(activePinOrderLocks = emptyMap()) }
-        assertDisplayed(text("Pin chat"), text("Rename chat"))
+        assertDisplayed(text("Pin chat"), text("Manage chat"))
+        text("Manage chat").performClick()
+        assertDisplayed(text("Rename chat"), text("Move chat"))
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w320dp-h270dp")
+    fun manageChatStartsAtTheTopAfterScrollingTheRowMenuAtLargeFontSize() {
+        setChatListContent(mutableStateOf(networkList(chat(MENU_CHAT_A, "Chat A"))), fontScale = 2f)
+        longClickChat(MENU_CHAT_A)
+        text("Rename chat").assertDoesNotExist()
+        text("Delete chat").assertDoesNotExist()
+        text("Manage chat").performScrollTo().assertIsDisplayed().performClick()
+        text("Pin chat").assertDoesNotExist()
+        text("Rename chat").assertIsDisplayed()
+        text("Delete chat").performScrollTo().assertIsDisplayed()
     }
 
     @Test
@@ -1048,6 +1065,7 @@ internal class ChatListMenuStabilityTest : ChatListInteractionFixture() {
         val uiState = mutableStateOf(networkList(chat(MENU_CHAT_A, " ")))
         setChatListContent(uiState)
         longClickChat(MENU_CHAT_A)
+        text("Manage chat").performClick()
         text("Rename chat").assertIsDisplayed()
         text("Chat status").assertDoesNotExist()
         uiState.setOnIdle(networkList(chat(MENU_CHAT_A, " \uFEFF ")))
@@ -1119,8 +1137,10 @@ internal class ChatListMenuStabilityTest : ChatListInteractionFixture() {
         val pin = text("Pin chat")
         longClickChat(MENU_CHAT_A)
         pin.assertIsDisplayed()
+        text("Manage chat").performClick()
+        text("Rename chat").assertIsDisplayed()
         assertClosesWithoutReopening(
-            pin,
+            text("Rename chat"),
             {
                 uiState.update {
                     copy(pendingRowActions = mapOf(MENU_CHAT_A to ChatRowAction.Mute))
@@ -1392,6 +1412,7 @@ internal class ChatListMenuStabilityTest : ChatListInteractionFixture() {
         val confirmTitle = text("Delete chat?")
         fun openDeleteConfirm() {
             longClickChat(MENU_CHAT_A)
+            text("Manage chat").performClick()
             text("Delete chat").performClick()
             confirmTitle.assertIsDisplayed()
         }

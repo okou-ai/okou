@@ -1866,7 +1866,6 @@ function normalSendPublicationQuery(
             events: [
               {
                 kind: "created",
-                hidden: created.values.hidden,
                 eventId: prepared.createdEventId,
               },
             ],

@@ -242,11 +242,7 @@ export const connectThreadNode$ = command(
     if (
       browser
         ? !threadNodeBrowserConnectSchema.safeParse(request).success
-        : !dispatch ||
-          auth.tokenType !== "agent" ||
-          (request.target !== "svc:network" &&
-            !request.target.startsWith("tcp://") &&
-            !auth.capabilities.includes("chat-event:write"))
+        : !dispatch || auth.tokenType !== "agent"
     ) {
       return missing;
     }
@@ -358,7 +354,7 @@ export const connectThreadNode$ = command(
 const hostAuth = {
   requireOrganization: true,
   accept: ["agent"],
-  requiredCapability: "sandbox-node:publish",
+  agentAccess: "sandbox-node:publish",
 } as const;
 const threadHostHandlers: Readonly<typeof deviceHostHandlers> = {
   register: authRoute(hostAuth, registration("register")),

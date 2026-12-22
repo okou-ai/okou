@@ -2213,6 +2213,7 @@ internal class WorkflowReturnRootTest : WorkflowRootTestFixture() {
 
     private fun confirmChatDeletion() {
         desc("Chat actions").performClick()
+        text("Manage chat").performClick()
         text("Delete chat").performClick()
         text("Delete chat").performClick()
     }

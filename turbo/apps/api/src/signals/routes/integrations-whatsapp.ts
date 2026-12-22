@@ -562,7 +562,7 @@ export const integrationsWhatsappRoutes: readonly RouteEntry[] = [
   {
     route: contract.sendUploadedFile,
     handler: authRoute(
-      { ...authOptions, requiredCapability: "whatsapp:file:write" },
+      { ...authOptions, agentAccess: true },
       sendUploadedFile$,
     ),
   },
@@ -577,9 +577,6 @@ export const integrationsWhatsappRoutes: readonly RouteEntry[] = [
   { route: contract.unlink, handler: authRoute(authOptions, unlink$) },
   {
     route: contract.sendMessage,
-    handler: authRoute(
-      { ...authOptions, requiredCapability: "whatsapp:write" },
-      sendMessage$,
-    ),
+    handler: authRoute({ ...authOptions, agentAccess: true }, sendMessage$),
   },
 ];

@@ -96,13 +96,13 @@ const ownerAuth = {
 const runAuth = {
   ...ownerAuth,
   accept: ["agent"],
-  requiredCapability: "connector:read",
+  agentAccess: true,
 } as const;
 
 const updateAuth = {
   ...ownerAuth,
   accept: ["session", "agent"],
-  requiredCapability: "computer-use:update",
+  agentAccess: "computer-use:update",
 } as const;
 
 function directoryItem({ services, ...device }: RemoteDeviceDirectoryItem) {
@@ -194,7 +194,7 @@ const listForRun$ = command(async ({ get, set }, signal: AbortSignal) => {
         {
           active,
           inspect: get(queryOf(remoteDevicesContract.listForRun)).inspect,
-          includeSoftware: capabilities.includes(updateAuth.requiredCapability),
+          includeSoftware: capabilities.includes(updateAuth.agentAccess),
         },
         signal,
       )
@@ -619,7 +619,7 @@ const updateComputer$ = command(async ({ get, set }, signal: AbortSignal) => {
 const manageAuth = {
   ...ownerAuth,
   accept: ["session", "agent"],
-  requiredCapability: "computer-use:write",
+  agentAccess: "computer-use:write",
 } as const;
 function managedConnection(
   owner: RemoteDeviceOwner & { tokenType: string; runId?: string },

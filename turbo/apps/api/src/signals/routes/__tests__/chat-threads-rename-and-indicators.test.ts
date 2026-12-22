@@ -909,7 +909,7 @@ describe("chat-thread-indicators", () => {
 
 describe("chat-threads-rename", () => {
   it(
-    "chat-threads-rename-001 renames a thread with an Okou run token carrying chat-thread:write",
+    "chat-threads-rename-001 renames a thread with an Okou run token",
     { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const { actor, owner } = await prepareLimitedFreeActor();

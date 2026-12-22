@@ -793,7 +793,7 @@ export const customConnectorOAuth2Routes: readonly RouteEntry[] = [
         requireOrganization: true,
         reverify: "connectorAuthorization",
         missingOrganizationStatus: 401,
-        requiredCapability: "connector:write",
+        agentAccess: true,
       },
       startOAuth2Inner$,
     ),

@@ -30,7 +30,6 @@
     <string name="artifact_open_package_message">%1$s is an Android app package and may install an app on your device. Only open it if you trust the source.</string>
     <string name="artifact_open_package_title">Open app package?</string>
     <string name="artifact_open_preparing">Preparing to open…</string>
-    <string name="artifact_open_website">Open in browser</string>
     <string name="artifact_open_with">Open with</string>
     <string name="artifact_pause">Pause</string>
     <string name="artifact_pdf_loading">Loading PDF…</string>

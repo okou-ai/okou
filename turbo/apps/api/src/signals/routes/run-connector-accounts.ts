@@ -213,6 +213,7 @@ const select$ = command(async ({ get, set }, signal: AbortSignal) => {
 });
 const runAuth = {
   accept: ["agent"],
+  agentAccess: true,
   requireOrganization: true,
   missingOrganizationStatus: 401,
 } as const;
@@ -231,17 +232,11 @@ const retiredApproval$ = command(() => {
 export const runConnectorAccountRoutes: readonly RouteEntry[] = [
   {
     route: runConnectorAccountsContract.list,
-    handler: authRoute(
-      { ...runAuth, requiredCapability: "connector:read" },
-      list$,
-    ),
+    handler: authRoute(runAuth, list$),
   },
   {
     route: runConnectorAccountsContract.select,
-    handler: authRoute(
-      { ...runAuth, requiredCapability: "connector:write" },
-      select$,
-    ),
+    handler: authRoute(runAuth, select$),
   },
   {
     route: runConnectorAccountsContract.approve,

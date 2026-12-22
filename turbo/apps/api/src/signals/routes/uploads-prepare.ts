@@ -227,7 +227,7 @@ export const uploadsPrepareRoutes: readonly RouteEntry[] = [
   {
     route: uploadsContract.preparePrivate,
     handler: authRoute(
-      { requiredCapability: "file:write", oauthScope: "okou:chat:send" },
+      { agentAccess: true, oauthScope: "okou:chat:send" },
       command(({ set }, signal: AbortSignal) => {
         return set(prepareUploadInner$, true, signal);
       }),
@@ -236,7 +236,7 @@ export const uploadsPrepareRoutes: readonly RouteEntry[] = [
   {
     route: uploadsContract.prepare,
     handler: authRoute(
-      { requiredCapability: "file:write" },
+      { agentAccess: true },
       command(({ set }, signal: AbortSignal) => {
         return set(prepareUploadInner$, false, signal);
       }),

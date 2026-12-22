@@ -25,7 +25,6 @@ import { db$, writeDb$, type ReadonlyDb } from "../external/db";
 import { publishChatDatabaseSignal$ } from "../external/realtime";
 import { createUserFeatureSwitchContext } from "./feature-switches.service";
 import { persistChatThreadDraft$ } from "./chat-thread-draft-write.service";
-import { canWriteProjectReferences } from "./project-reference.service";
 import { repairUserMessageText } from "./chat-user-message.service";
 import { iosDraftReadSignature$ } from "./ios-composer-draft.service";
 
@@ -253,13 +252,7 @@ const publishDraftChanged$ = command(
 );
 
 const writeDraft$ = command(
-  async (
-    { get, set },
-    target: Target,
-    edit: DraftEdit,
-    signal: AbortSignal,
-  ) => {
-    const auth = get(organizationAuthContext$);
+  async ({ set }, target: Target, edit: DraftEdit, signal: AbortSignal) => {
     const sent = edit.kind === "sync" && edit.sent;
     const db = set(writeDb$);
     // Compare-and-swap the projection and its full document in the same row.
@@ -297,9 +290,6 @@ const writeDraft$ = command(
         sent ? emptyDraft() : Buffer.from(ydoc, "base64"),
         branch,
       );
-      if (!canWriteProjectReferences(auth, merged.content.draftUserMessage)) {
-        return badRequestMessage("Projects unavailable");
-      }
       const fields = {
         draftEpoch: sent ? epoch + 1 : epoch,
         draftRevision: revision + 1,

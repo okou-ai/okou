@@ -941,10 +941,8 @@ private fun workflowValidation(
     val lengthMessage =
         if (limit == null) null
         else {
-            val formatted =
-                remember(locale, limit) {
-                    NumberFormat.getIntegerInstance(locale).format(limit)
-                }
+            val number = remember(locale) { NumberFormat.getIntegerInstance(locale) }
+            val formatted = remember(number, limit) { number.format(limit) }
             stringResource(R.string.workflow_field_too_long, formatted)
         }
     return WorkflowValidation(limit, lengthMessage, requiredMessage, trim)

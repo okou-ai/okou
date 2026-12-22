@@ -393,16 +393,10 @@ export function visiblePresentationTemplatesWhere(auth: {
   );
 }
 
-export const templateReadAuth = {
+export const templateAuth = {
   requireOrganization: true,
   missingOrganizationStatus: 401,
-  requiredCapability: "agent:read",
-} as const;
-
-export const templateWriteAuth = {
-  requireOrganization: true,
-  missingOrganizationStatus: 401,
-  requiredCapability: "agent:write",
+  agentAccess: true,
 } as const;
 
 export const publishTemplateCatalogChangedSafely$ = command(

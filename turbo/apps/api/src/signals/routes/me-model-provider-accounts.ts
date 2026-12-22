@@ -141,17 +141,11 @@ const auth = {
 export const meModelProviderAccountRoutes: readonly RouteEntry[] = [
   {
     route: personalSubscriptionsContract.get,
-    handler: authRoute(
-      { ...auth, requiredCapability: "subscription:read" },
-      getSubscriptionInner$,
-    ),
+    handler: authRoute({ ...auth, agentAccess: true }, getSubscriptionInner$),
   },
   {
     route: personalModelProviderAccountsByIdContract.activate,
-    handler: authRoute(
-      { ...auth, requiredCapability: "subscription:switch" },
-      activateInner$,
-    ),
+    handler: authRoute({ ...auth, agentAccess: true }, activateInner$),
   },
   {
     route: personalModelProviderAccountsByIdContract.delete,

@@ -112,7 +112,7 @@ fun sqliteDatabaseSummaryText(index: SqliteDatabaseIndex): String {
     parts += Formatter.formatShortFileSize(context, index.fileSizeBytes)
     var summary = parts.first()
     for (i in 1 until parts.size) {
-        summary = stringResource(UiR.string.artifact_metadata, summary, parts[i])
+        summary = stringResource(UiR.string.okou_metadata, summary, parts[i])
     }
     return summary
 }
@@ -142,7 +142,7 @@ private fun sqliteObjectSubtitle(schemaObject: SqliteSchemaObject): String {
     if (schemaObject.kind == SqliteObjectKind.View) {
         val viewLabel = stringResource(R.string.artifact_sqlite_view_label)
         return if (columnsPart != null) {
-            stringResource(UiR.string.artifact_metadata, columnsPart, viewLabel)
+            stringResource(UiR.string.okou_metadata, columnsPart, viewLabel)
         } else {
             viewLabel
         }
@@ -165,7 +165,7 @@ private fun sqliteObjectSubtitle(schemaObject: SqliteSchemaObject): String {
         }
     return when {
         columnsPart != null && rowsPart != null ->
-            stringResource(UiR.string.artifact_metadata, columnsPart, rowsPart)
+            stringResource(UiR.string.okou_metadata, columnsPart, rowsPart)
         columnsPart != null -> columnsPart
         rowsPart != null -> rowsPart
         else -> ""
@@ -208,7 +208,7 @@ fun ArtifactSqliteOverviewBody(
                 heading = stringResource(R.string.artifact_sqlite_tables_section),
                 sectionTag = "artifact_sqlite_section_tables",
                 objects = index.tables,
-                iconRes = R.drawable.ic_table_chart,
+                iconRes = R.drawable.okou_ic_table_chart,
                 enabled = true,
                 active = active,
                 interactiveActive = interactiveActive,
@@ -804,7 +804,7 @@ private fun SqliteSchemaSheet(
                     when {
                         column.declaredType.isNotEmpty() && column.isPrimaryKey ->
                             stringResource(
-                                UiR.string.artifact_metadata,
+                                UiR.string.okou_metadata,
                                 column.declaredType,
                                 pkLabel,
                             )
@@ -911,7 +911,7 @@ private fun sqliteTableDetailSubtitle(
                 numberFormat.format(page.rows.size),
             )
         }
-    return stringResource(UiR.string.artifact_metadata, columnsPart, rowsPart)
+    return stringResource(UiR.string.okou_metadata, columnsPart, rowsPart)
 }
 
 @Composable

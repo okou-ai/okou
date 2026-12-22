@@ -475,7 +475,7 @@ const slackReadAuth = {
 
 const slackDownloadAuth = {
   ...slackReadAuth,
-  requiredCapability: "slack:read",
+  agentAccess: true,
 } as const;
 
 export const integrationsSlackRoutes: readonly RouteEntry[] = [

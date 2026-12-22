@@ -35,7 +35,7 @@ Notes:
   - Defaults --thread-id to OKOU_CHAT_THREAD_ID
   - Does not change the chat title
   - List archived chats with okou chat list --archived
-  - Authenticates via OKOU_TOKEN (requires chat-thread:write capability)`,
+  - Authenticates via OKOU_TOKEN`,
     )
     .action(
       withErrorHandler(async (options: ArchiveOptions) => {

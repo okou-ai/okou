@@ -2,6 +2,7 @@ package ai.okou.android.chat
 
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.ApiTransport
+import ai.okou.android.api.FALLBACK_BINARY_MIME_TYPE
 import ai.okou.android.api.SignedTransferClient
 import ai.okou.android.api.generated.browser.BrowserApi
 import ai.okou.android.api.generated.browser.BrowserUserActionEmptyRequest
@@ -234,7 +235,7 @@ class BrowserInputFileSource(
     suspend fun uploadBody(file: PickedBrowserFile): RequestBody {
         val owner = currentCoroutineContext()
         return object : RequestBody() {
-            override fun contentType() = "application/octet-stream".toMediaType()
+            override fun contentType() = FALLBACK_BINARY_MIME_TYPE.toMediaType()
 
             override fun contentLength() = file.size
 

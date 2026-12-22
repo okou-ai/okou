@@ -4,6 +4,7 @@ import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.SignedTransferHttpException
 import ai.okou.android.api.continuousRetryDelayMillis
 import ai.okou.android.api.continuousRetryDelays
+import ai.okou.android.api.isTransientHttpStatus
 import ai.okou.android.api.nextContinuousRetryIndex
 import ai.okou.android.api.retryAfterSeconds
 import kotlinx.coroutines.CancellationException
@@ -31,8 +32,7 @@ internal fun chatReadRetryDelayMillis(error: Exception, retries: Int): Long? =
         else -> null
     }
 
-private fun retryableChatReadStatus(status: Int) =
-    status == 408 || status == 410 || status == 429 || status in 500..599
+private fun retryableChatReadStatus(status: Int) = status == 410 || isTransientHttpStatus(status)
 
 internal fun dependencyRetryDelayMillis(error: Exception, retries: Int): Long? =
     if (error is ApiFailure.IncompatibleResponse) null else chatReadRetryDelayMillis(error, retries)

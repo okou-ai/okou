@@ -32,7 +32,6 @@ const directUploadResponseShape = {
  * POST /api/integrations/slack/message
  *
  * Sends a Slack message via the org's installed bot token.
- * Requires `slack:write` capability (via OKOU_TOKEN).
  */
 const sendSlackMessageBodySchema = object({
   channel: string().min(1, "Channel ID is required").optional(),
@@ -84,7 +83,6 @@ export type IntegrationsSlackMessageContract =
  * POST /api/integrations/feishu/message
  *
  * Sends a Feishu message via an org-owned custom app.
- * Requires `feishu:write` capability (via OKOU_TOKEN).
  */
 const feishuCardSchema = record(string(), zUnknown());
 
@@ -165,8 +163,6 @@ export const FEISHU_FILE_UPLOAD_MAX_BYTES = 30 * 1024 * 1024;
 
 /**
  * Integration Feishu message resource download contract.
- * Requires `feishu:write` because Feishu currently uses one capability for
- * bot-backed messaging and file access.
  */
 const feishuResourceTypeSchema = zEnum(["file", "image"]);
 
@@ -334,7 +330,6 @@ export const integrationsFeishuUploadCompleteContract = c.router({
  * `chatId` may be `"me"` to target the caller's private chat with the bot
  * (resolved from the caller's official Telegram link in the current org); the response
  * `chatId` is the resolved chat.
- * Requires `telegram:write` capability (via OKOU_TOKEN).
  */
 const sendTelegramMessageBodySchema = object({
   botId: string().min(1, "Bot ID is required"),
@@ -385,7 +380,6 @@ export type IntegrationsTelegramMessageContract =
  * POST /api/integrations/teams/message
  *
  * Sends a Microsoft Teams message via the org's installed Teams bot.
- * Requires `teams:write` capability (via OKOU_TOKEN).
  */
 const teamsAdaptiveCardSchema = object({
   type: literal("AdaptiveCard"),
@@ -467,7 +461,6 @@ export type IntegrationsTeamsMessageContract =
  * POST /api/integrations/phone/message
  *
  * Sends an AgentPhone text message to the caller's own linked phone handle.
- * Requires `phone:write` capability (via OKOU_TOKEN).
  */
 const sendPhoneMessageBodySchema = object({
   agentphoneAgentId: string().min(1, "Phone agent ID is required").optional(),
@@ -566,7 +559,7 @@ export type IntegrationsPhoneDownloadFileContract =
 
 /**
  * Integration Slack file download contract.
- * Requires `slack:write` because Slack's file APIs are reached through the
+ * Slack file requests use the
  * org bot token that also posts messages.
  */
 export const integrationsSlackDownloadFileContract = c.router({
@@ -604,7 +597,6 @@ export type IntegrationsSlackDownloadFileContract =
  * A canonical destination names exactly one of `channel` or `user` (a Slack
  * user ID or `"me"`); a user is resolved to a DM channel, which is persisted
  * and returned as `channel`.
- * Requires `slack:write` capability (via OKOU_TOKEN).
  */
 const slackUploadInitBodySchema = object({
   filename: string().min(1, "Filename is required"),
@@ -730,7 +722,7 @@ export const integrationsSlackUploadMaterializeContract = c.router({
 
 /**
  * Integration Telegram file download contract.
- * Requires `telegram:read`: the bot token it resolves belongs to the org
+ * The bot token belongs to the org
  * installation named by `bot_id`.
  */
 export const integrationsTelegramDownloadFileContract = c.router({
@@ -768,7 +760,6 @@ export type IntegrationsTelegramDownloadFileContract =
  * Requests a pre-signed upload URL for a temporary hosted file. The CLI
  * uploads the file body directly to R2, then the complete route asks Telegram
  * to fetch that file URL with the org-owned bot token.
- * Requires `telegram:write` capability (via OKOU_TOKEN).
  */
 const telegramUploadInitBodySchema = object({
   filename: string().min(1, "Filename is required").max(255),
@@ -812,8 +803,6 @@ export const integrationsTelegramUploadInitContract = c.router({
 
 /**
  * Integration Microsoft Teams file download contract.
- * Requires `teams:write` because Teams currently uses one capability for
- * bot-backed messaging and file access.
  */
 export const integrationsTeamsDownloadFileContract = c.router({
   download: {
@@ -850,7 +839,6 @@ export type IntegrationsTeamsDownloadFileContract =
  * Prepares a private canonical asset and delivery operation. The CLI uploads
  * the file body directly to R2 when needed, then the complete route sends
  * the Teams attachment using that operation.
- * Requires `teams:write` capability (via OKOU_TOKEN).
  */
 const teamsUploadInitBodySchema = object({
   checksumSha256: string()
@@ -924,7 +912,6 @@ export const integrationsTeamsUploadInitContract = c.router({
  * official shared Okou bot token. `chatId` may be `"me"` to target the
  * caller's private chat with the bot; the response `chatId` is the resolved
  * chat.
- * Requires `telegram:write` capability (via OKOU_TOKEN).
  */
 const telegramUploadCompleteBodySchema = object({
   uploadId: string().check(uuid("Upload ID must be a UUID")),
@@ -980,7 +967,6 @@ export const integrationsTelegramUploadCompleteContract = c.router({
  * installed Teams bot. The target is exactly one of `conversationId` or `user`
  * (a Teams user ID or `"me"`, resolved to a personal conversation); the
  * response `conversationId` is the resolved conversation.
- * Requires `teams:write` capability (via OKOU_TOKEN).
  */
 const teamsUploadCompleteBodySchema = object({
   uploadId: string().check(uuid("Upload ID must be a UUID")),
@@ -1048,8 +1034,7 @@ export const integrationsTeamsUploadCompleteContract = c.router({
 
 /**
  * Integration GitHub file download contract.
- * Requires `github:read`: the URL is fetched anonymously, so the capability
- * gates who may ask the API to reach a GitHub attachment host at all.
+ * The API authenticates the caller and fetches the attachment anonymously.
  */
 export const integrationsGithubDownloadFileContract = c.router({
   fileUrl: {
@@ -1084,7 +1069,6 @@ export type IntegrationsGithubDownloadFileContract =
  * Requests a pre-signed upload URL for a temporary hosted file. The CLI
  * uploads the file body directly to R2, then the complete route posts the file
  * URL back to a GitHub issue or pull request comment.
- * Requires `github:write` capability (via OKOU_TOKEN).
  */
 const githubUploadInitBodySchema = object({
   filename: string().min(1, "Filename is required").max(255),
@@ -1133,7 +1117,6 @@ export const integrationsGithubUploadInitContract = c.router({
  *
  * Posts an uploaded file URL to a GitHub issue or pull request comment using
  * the organization GitHub App installation token.
- * Requires `github:write` capability (via OKOU_TOKEN).
  */
 const githubUploadCompleteBodySchema = object({
   uploadId: string().check(uuid("Upload ID must be a UUID")),
@@ -1191,7 +1174,6 @@ export const integrationsGithubUploadCompleteContract = c.router({
  * Requests a pre-signed upload URL for a hosted file. The CLI uploads the
  * file body directly to R2, then complete sends the public file URL through
  * AgentPhone.
- * Requires `phone:write` capability (via OKOU_TOKEN).
  */
 const phoneUploadInitBodySchema = object({
   filename: string().min(1, "Filename is required").max(255),
@@ -1236,7 +1218,7 @@ export const integrationsPhoneUploadInitContract = c.router({
  * POST /api/integrations/phone/upload-file/complete
  *
  * Sends an uploaded file URL to the caller's own linked phone handle through
- * AgentPhone. Requires `phone:write` capability (via OKOU_TOKEN).
+ * AgentPhone.
  */
 export const PHONE_UPLOAD_RATE_LIMIT_STATUS_HEADER =
   "X-Okou-Phone-Upload-Rate-Limit-Status";
@@ -1323,7 +1305,6 @@ export const integrationsPhoneUploadCompleteContract = c.router({
  * Direct completions name exactly one of `channel` or `user` (a Slack user ID
  * or `"me"`, resolved to a DM channel). Canonical completions deliver to the
  * destination persisted at init and ignore `channel`/`user`.
- * Requires `slack:write` capability (via OKOU_TOKEN).
  */
 const slackUploadCompleteBodySchema = object({
   fileId: string().min(1, "File ID is required"),

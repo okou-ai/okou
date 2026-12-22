@@ -100,7 +100,7 @@ export const chatResponseFeedbackRoutes: readonly RouteEntry[] = [
       {
         requireOrganization: true,
         missingOrganizationStatus: 401,
-        requiredCapability: "chat-thread:read",
+        agentAccess: true,
         oauthScope: "okou:chat:read",
       },
       list$,
@@ -112,7 +112,7 @@ export const chatResponseFeedbackRoutes: readonly RouteEntry[] = [
       {
         requireOrganization: true,
         missingOrganizationStatus: 401,
-        requiredCapability: "chat-thread:write",
+        agentAccess: true,
         oauthScope: "okou:chat:manage",
       },
       upsert$,
@@ -124,7 +124,7 @@ export const chatResponseFeedbackRoutes: readonly RouteEntry[] = [
       {
         requireOrganization: true,
         missingOrganizationStatus: 401,
-        requiredCapability: "chat-thread:write",
+        agentAccess: true,
         oauthScope: "okou:chat:manage",
       },
       remove$,
