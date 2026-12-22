@@ -470,7 +470,7 @@ fun ComputerDetailHost(
                             feedback = detailSnackbar,
                             onDismiss = { if (!sharingPending) closeEditor(editor) },
                             onSave = { audience ->
-                                model?.saveSharing(device.id, audience) { editor.result = it }
+                                model.saveSharing(device.id, audience) { editor.result = it }
                             },
                         )
                     }
@@ -484,7 +484,7 @@ fun ComputerDetailHost(
                             feedback = detailSnackbar,
                             onDismiss = { if (!renamePending) closeEditor(editor) },
                             onSave = { nextName ->
-                                model?.renameDevice(device.id, nextName) {
+                                model.renameDevice(device.id, nextName) {
                                     editor.finish(nextName, it)
                                 }
                             },
