@@ -57,7 +57,6 @@ internal fun RenameListItemSheet(
     val submitted = editor.submitted
     val saving = status == RenameStatus.Saving
     val form = editor.form(confirmedName, enabled && !saving)
-    val name = form.name
     val acknowledgement = submitted?.takeIf { it.eventId == confirmedEventId }
     LaunchedEffect(editor, confirmedName, saving, acknowledgement) {
         if (acknowledgement == null) {
@@ -86,10 +85,11 @@ internal fun RenameListItemSheet(
     val label = stringResource(labelRes)
     val saveLabel = stringResource(UiR.string.instructions_save)
     val savingLabel = stringResource(UiR.string.settings_saving)
-    fun submit() {
-        if (!form.canSave) return
-        val submittedName = if (projectName) editor.field.submitProjectName() else name
-        submittedName?.let(save)?.let { editor.submitted = it }
+    val submit: () -> Unit = {
+        if (form.canSave) {
+            val submittedName = if (projectName) editor.field.submitProjectName() else form.name
+            submittedName?.let(save)?.let { editor.submitted = it }
+        }
     }
     SettingsSheet(
         title = stringResource(titleRes),
@@ -104,7 +104,7 @@ internal fun RenameListItemSheet(
                 cancelLabel = stringResource(UiR.string.settings_cancel),
                 confirmLabel = if (saving) savingLabel else saveLabel,
                 cancel = dismiss,
-                confirm = ::submit,
+                confirm = submit,
                 confirmEnabled = form.canSave,
                 cancelEnabled = !saving,
                 confirmLayoutLabels = listOf(saveLabel, savingLabel),
@@ -121,7 +121,7 @@ internal fun RenameListItemSheet(
             projectName = projectName,
             notice = notice,
             noticeIsError = notice == UiR.string.chat_rename_save_failed,
-            submit = ::submit,
+            submit = submit,
             saveFailure = stringResource(UiR.string.chat_rename_save_failed),
         )
     }
@@ -156,9 +156,8 @@ internal fun CreateProjectSheet(
         )
     val creatingLabel = stringResource(UiR.string.okou_action_creating)
     val checkingLabel = stringResource(UiR.string.chat_project_checking)
-    fun submit() {
-        if (!confirmEnabled) return
-        field.submitProjectName()?.let(create)
+    val submit: () -> Unit = {
+        if (confirmEnabled) field.submitProjectName()?.let(create)
     }
     SettingsSheet(
         title = stringResource(R.string.chat_project_create),
@@ -171,7 +170,7 @@ internal fun CreateProjectSheet(
         actions = {
             if (useNameOnly) {
                 Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
-                    OkouActionButton(idleLabel, ::submit, enabled = confirmEnabled)
+                    OkouActionButton(idleLabel, submit, enabled = confirmEnabled)
                 }
             } else {
                 OkouFormActions(
@@ -184,7 +183,7 @@ internal fun CreateProjectSheet(
                             else -> idleLabel
                         },
                     cancel = dismiss,
-                    confirm = ::submit,
+                    confirm = submit,
                     cancelEnabled = !busy,
                     confirmEnabled = confirmEnabled,
                     confirmLayoutLabels = listOf(idleLabel, creatingLabel, checkingLabel),
@@ -202,7 +201,7 @@ internal fun CreateProjectSheet(
             projectName = true,
             notice = notice,
             noticeIsError = failed,
-            submit = ::submit,
+            submit = submit,
             inputTransformation = ComposerProjectNameInput.takeIf { useNameOnly },
         )
     }

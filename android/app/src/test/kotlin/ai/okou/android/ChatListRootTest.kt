@@ -4899,7 +4899,8 @@ internal class ChatListProjectsRootTest : ChatListRootTestFixture() {
             val editor = desc("Project name")
             editor.performTextReplacement("Submitted name")
             editor.assertTextContains("Submitted name")
-            text("Save").assertIsEnabled().performClick()
+            text("Save").assertIsEnabled()
+            editor.performImeAction()
             waitText("Newer name")
 
             assertMissing(editor, text("Project name saved"))
