@@ -176,96 +176,113 @@ internal fun JsonObject.mentionTarget(): ComposerMentionTarget? =
 internal fun ComposerMentionTarget.messagePart() =
     Json.encodeToJsonElement<ComposerMentionTarget>(this).jsonObject
 
+/** The editor's visible text and its resource bindings form one value, including in quote notes. */
+internal data class ComposerInlineContent(
+    val text: String = "",
+    val mentions: List<ComposerInlineMention> = emptyList(),
+) {
+    val hasContent: Boolean
+        get() = mentions.isNotEmpty() || !text.isBlankWebDraft()
+
+    fun startsWithCommand(command: String): Boolean {
+        val existing = text.trimStart()
+        val start = text.length - existing.length
+        return existing.startsWith(command) &&
+            (existing.length == command.length || existing[command.length].isWhitespace()) &&
+            !mentions.overlaps(start, start + command.length)
+    }
+
+    fun plainLineStart(prompt: String): Int? {
+        var start = text.indexOf(prompt)
+        while (start in text.indices) {
+            val end = start + prompt.length
+            if (
+                (start == 0 || text[start - 1] == '\n') &&
+                    (end == text.length || text[end] == '\n') &&
+                    !mentions.overlaps(start, end)
+            )
+                return start
+            start = text.indexOf(prompt, start + 1)
+        }
+        return null
+    }
+
+    fun append(other: ComposerInlineContent, separator: String): ComposerInlineContent {
+        if (text.isEmpty()) return other
+        if (other.text.isEmpty()) return this
+        val offset = text.length + separator.length
+        return ComposerInlineContent(
+            text + separator + other.text,
+            mentions + other.mentions.map { it.shiftedBy(offset) },
+        )
+    }
+
+    fun parts(
+        trimEdges: Boolean = false,
+        structuredParts: List<JsonObject>? = null,
+    ): List<JsonObject> {
+        val spans = normalizeMentions(text, mentions)
+        if (spans.isEmpty()) {
+            val plain = if (trimEdges) text.trimWebWhitespace() else text
+            return structuredParts?.replaceDraftText(plain)
+                ?: if (plain.isEmpty()) emptyList() else listOf(textDraftPart(plain))
+        }
+        // A handoff may keep opaque parts between editable runs. Mentions use offsets in
+        // the visible text stream, so a binding can cross a run boundary.
+        return buildList {
+            var cursor = 0
+            var index = 0
+            fun plainUntil(end: Int) {
+                if (cursor >= end) return
+                var part = text.substring(cursor, end)
+                if (trimEdges && cursor == 0) part = part.trimStartWebWhitespace()
+                if (trimEdges && end == text.length) part = part.trimEndWebWhitespace()
+                if (part.isNotEmpty()) add(textDraftPart(part))
+                cursor = end
+            }
+            fun runUntil(end: Int) {
+                while (index < spans.size && spans[index].start < end) {
+                    val mention = spans[index++]
+                    plainUntil(mention.start)
+                    add(mention.target.messagePart())
+                    cursor = mention.end
+                }
+                plainUntil(end)
+            }
+            if (structuredParts == null) runUntil(text.length)
+            else {
+                var end = 0
+                for (part in structuredParts.replaceDraftText(text)) {
+                    if (part.stringField("type") == "text") {
+                        end += checkNotNull(part.stringField("text")).length
+                        runUntil(end)
+                    } else add(part)
+                }
+            }
+        }
+    }
+}
+
 internal fun composerMessageParts(
     text: String,
     mentions: List<ComposerInlineMention>,
     attachments: List<ChatAttachmentReference> = emptyList(),
     structuredParts: List<JsonObject>? = null,
 ): List<JsonObject> {
-    if (attachments.any { it.voice }) {
-        val (clips, files) = attachments.partition { it.voice }
-        return listOf(voicePart(clips)) +
-            composerMessageParts(text, mentions, files, structuredParts)
-    }
-    if (structuredParts == null && mentions.isEmpty())
-        return buildList {
-            if (!text.isBlankWebDraft()) add(textDraftPart(text))
-            attachments.forEach { add(it.draftPart()) }
-        }
-    val spans = normalizeMentions(text, mentions)
-    // Only the binding tells a whitespace-only title apart from an empty edit.
-    val body = if (spans.isEmpty() && text.isBlankWebDraft()) "" else text
-    val layout =
-        structuredParts?.replaceDraftText(body)
-            ?: if (body.isEmpty()) emptyList() else listOf(textDraftPart(body))
-    if (spans.isEmpty()) return layout.withDraftFiles(attachments)
-    // A handoff may keep opaque parts between editable runs. Use offsets in the visible
-    // text stream so binding a new reference preserves the existing parts in their order.
-    val bound = buildList {
-        var offset = 0
-        var index = 0
-        var consumedThrough = 0
-        for (part in layout) {
-            if (part.stringField("type") != "text") {
-                add(part)
-                continue
-            }
-            val run = checkNotNull(part.stringField("text"))
-            val end = offset + run.length
-            var cursor = maxOf(offset, consumedThrough)
-            while (index < spans.size && spans[index].start < end) {
-                val mention = spans[index++]
-                if (cursor < mention.start)
-                    add(textDraftPart(text.substring(cursor, mention.start)))
-                add(mention.target.messagePart())
-                cursor = mention.end
-                consumedThrough = cursor
-            }
-            if (cursor < end) add(textDraftPart(text.substring(cursor, end)))
-            offset = end
+    val inline = ComposerInlineContent(text, mentions)
+    // A whitespace-only title is meaningful when it is bound to a resource.
+    val body = if (inline.hasContent) inline else ComposerInlineContent()
+    val parts = body.parts(structuredParts = structuredParts)
+    if (attachments.isEmpty() && structuredParts == null) return parts
+    val (clips, files) = attachments.partition { it.voice }
+    return buildList {
+        if (clips.isNotEmpty()) add(voicePart(clips))
+        if (structuredParts != null) addAll(parts.withDraftFiles(files))
+        else {
+            addAll(parts)
+            files.forEach { add(it.draftPart()) }
         }
     }
-    return bound.withDraftFiles(attachments)
-}
-
-internal fun inlineTextAndMentionParts(
-    text: String,
-    mentions: List<ComposerInlineMention>,
-    trimEdges: Boolean,
-): List<JsonObject> {
-    if (text.isEmpty() && mentions.isEmpty()) return emptyList()
-    val spans = normalizeMentions(text, mentions)
-    val parts =
-        if (spans.isEmpty()) {
-            val resolved = if (trimEdges) text.trimWebWhitespace() else text
-            if (resolved.isEmpty()) emptyList() else listOf(textDraftPart(resolved))
-        } else {
-            buildList {
-                var cursor = 0
-                for (mention in spans) {
-                    if (cursor < mention.start) {
-                        add(textDraftPart(text.substring(cursor, mention.start)))
-                    }
-                    add(mention.target.messagePart())
-                    cursor = mention.end
-                }
-                if (cursor < text.length) {
-                    add(textDraftPart(text.substring(cursor, text.length)))
-                }
-            }
-        }
-    if (!trimEdges || parts.isEmpty() || spans.isEmpty()) return parts
-    val mutable = parts.toMutableList()
-    if (mutable.first().stringField("type") == "text") {
-        val trimmed = checkNotNull(mutable.first().stringField("text")).trimStartWebWhitespace()
-        if (trimmed.isEmpty()) mutable.removeAt(0) else mutable[0] = textDraftPart(trimmed)
-    }
-    if (mutable.isNotEmpty() && mutable.last().stringField("type") == "text") {
-        val trimmed = checkNotNull(mutable.last().stringField("text")).trimEndWebWhitespace()
-        if (trimmed.isEmpty()) mutable.removeAt(mutable.lastIndex)
-        else mutable[mutable.lastIndex] = textDraftPart(trimmed)
-    }
-    return mutable
 }
 
 internal fun composerPromptText(text: String, mentions: List<ComposerInlineMention>): String {

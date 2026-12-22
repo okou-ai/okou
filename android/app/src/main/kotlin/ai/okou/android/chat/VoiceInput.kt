@@ -116,7 +116,7 @@ internal class VoiceInput(
         val currentEditor = activeEditor()
         currentEditor.synchronize()
         val state = model.uiState.value
-        val mentions = currentEditor.committedMentions(state, target)
+        val mentions = currentEditor.committedContent(state, target).mentions
         val entry = state.entry(target)
         val voiceKey = entry.voiceKey(state.draftKey(target))
         return VoiceEditorSnapshot(
@@ -295,7 +295,8 @@ internal class VoiceInput(
                 !currentEditor.editingEnabled ||
                     destination == null ||
                     currentEditor.blockId != input.blockId ||
-                    currentEditor.committedText(current, destination) != input.text ||
+                    currentEditor.committedContent(current, destination) !=
+                        ComposerInlineContent(input.text, input.mentions) ||
                     snapshot(destination) != input ||
                     (clip != null && current.attachments(destination).none { it.key == clip.key })
             ) {

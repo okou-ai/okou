@@ -130,13 +130,11 @@ import kotlinx.coroutines.withContext
 
 internal data class ComposerDraftPosition(val text: String, val selection: TextRange)
 
-internal data class ComposerSnapshot(
-    val text: String,
+private data class ComposerSnapshot(
+    val content: ComposerInlineContent,
     val selection: TextRange,
     val composition: TextRange?,
     val revision: Int,
-    // Another device can bind existing text without changing the editor's text or selection.
-    val mentions: List<ComposerInlineMention>,
 )
 
 internal fun JournalEditor.draftPosition(): ComposerDraftPosition =
@@ -165,22 +163,42 @@ internal class ComposerTextController(
     private var dirtyText: String? = null
     private var dirtyExternalRevision: Int = editor.externalRevision
 
-    val revision: Int
-        get() = editRevision
+    // A refresh can bind existing text without changing the text or selection.
+    suspend fun observeEdits(
+        mentions: State<List<ComposerInlineMention>>,
+        onPositionChanged: (ComposerDraftPosition) -> Unit,
+    ) =
+        withContext(Dispatchers.Main.immediate) {
+            snapshotFlow {
+                ComposerSnapshot(
+                    ComposerInlineContent(editor.text, mentions.value),
+                    editor.selection,
+                    editor.composition,
+                    editRevision,
+                )
+            }
+                .collect {
+                    synchronize()
+                    val selection = editor.selection
+                    val snapped =
+                        snapMentionSelection(
+                            selection,
+                            editor.composition,
+                            committedMentions(model.uiState.value),
+                        )
+                    if (editingEnabled && snapped != selection) editor.select(snapped)
+                    onPositionChanged(editor.draftPosition())
+                }
+        }
 
-    internal fun committedText(
+    internal fun committedContent(
         state: ComposerState,
         target: ComposerTarget = this.target,
-    ): String =
-        if (blockId == null) state.entry(target).text
-        else state.draft(target)?.blockContent(blockId)?.first.orEmpty()
+    ): ComposerInlineContent =
+        if (blockId == null) state.inlineContent(target)
+        else state.draft(target)?.blockContent(blockId) ?: ComposerInlineContent()
 
-    internal fun committedMentions(
-        state: ComposerState,
-        target: ComposerTarget = this.target,
-    ): List<ComposerInlineMention> =
-        if (blockId == null) state.mentions(target)
-        else state.draft(target)?.blockContent(blockId)?.second.orEmpty()
+    internal fun committedMentions(state: ComposerState) = committedContent(state).mentions
 
     internal fun commitEdit(
         text: String,
@@ -199,8 +217,8 @@ internal class ComposerTextController(
         if (hasPendingUserEdit() && editor.text == dirtyText) {
             return pendingMentions ?: committed
         }
-        val current = model.uiState.value
-        return if (committedText(current) == editor.text) committedMentions(current) else committed
+        val current = committedContent(model.uiState.value)
+        return if (current.text == editor.text) current.mentions else committed
     }
 
     fun handleMentionArrow(event: KeyEvent): Boolean {
@@ -636,35 +654,10 @@ internal fun ChatComposerField(
     var dismissedSuggestionInput by
         remember(target.key) { mutableStateOf<ComposerDraftPosition?>(null) }
     LaunchedEffect(controller) {
-        withContext(Dispatchers.Main.immediate) {
-            snapshotFlow {
-                ComposerSnapshot(
-                    controller.editor.text,
-                    controller.editor.selection,
-                    controller.editor.composition,
-                    controller.revision,
-                    committedMentionsState.value,
-                )
+        controller.observeEdits(committedMentionsState) { position ->
+            if (controller.editingEnabled && position != dismissedSuggestionInput) {
+                dismissedSuggestionInput = null
             }
-                .collect {
-                    controller.synchronize()
-                    val currentSelection = controller.editor.selection
-                    val currentComposition = controller.editor.composition
-                    val currentMentions = controller.committedMentions(model.uiState.value)
-                    val snapped =
-                        snapMentionSelection(currentSelection, currentComposition, currentMentions)
-                    if (controller.editingEnabled && snapped != currentSelection) {
-                        controller.editor.select(snapped)
-                    }
-                    val position = controller.editor.draftPosition()
-                    if (
-                        controller.editingEnabled &&
-                            dismissedSuggestionInput != null &&
-                            position != dismissedSuggestionInput
-                    ) {
-                        dismissedSuggestionInput = null
-                    }
-                }
         }
     }
     var workflowAnchor by remember(target.key) { mutableStateOf(IntRect.Zero) }
@@ -824,14 +817,13 @@ internal fun ChatComposerField(
         val currentController = latestActiveController
         currentController.synchronize()
         val editor = currentController.editor
-        val current = model.uiState.value
-        val spans = currentController.committedMentions(current)
+        val content = currentController.committedContent(model.uiState.value)
         if (
-            currentController.committedText(current) != editor.text ||
-                editor.state.activeMentionToken(spans) != token
+            content.text != editor.text ||
+                editor.state.activeMentionToken(content.mentions) != token
         )
             return
-        val updated = insertMention(editor.text, spans, token, item)
+        val updated = insertMention(editor.text, content.mentions, token, item)
         dismissedSuggestionInput = ComposerDraftPosition(updated.text, updated.selection)
         editor.replace(updated.text, updated.selection)
         currentController.commitEdit(updated.text, updated.mentions)
@@ -1950,14 +1942,8 @@ internal fun insertConversationFollowup(
     prompt: String,
     mentions: List<ComposerInlineMention> = emptyList(),
 ): ComposerDraftText {
-    var start = text.indexOf(prompt)
-    while (start in text.indices) {
-        val end = start + prompt.length
-        val wholeLines =
-            (start == 0 || text[start - 1] == '\n') && (end == text.length || text[end] == '\n')
-        if (wholeLines && !mentions.overlaps(start, end))
-            return ComposerDraftText(text, TextRange(start, end))
-        start = text.indexOf(prompt, start + 1)
+    ComposerInlineContent(text, mentions).plainLineStart(prompt)?.let { start ->
+        return ComposerDraftText(text, TextRange(start, start + prompt.length))
     }
     val separator = if (text.isEmpty() || text.endsWith('\n')) "" else "\n"
     val result = text + separator + prompt

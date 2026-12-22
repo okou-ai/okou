@@ -412,15 +412,18 @@ class ComposerJournalRecoveryTest {
             Json.parseToJsonElement(
                 """{"epoch":1,"revision":4,"ydoc":"AAA=","signature":"${"a".repeat(64)}"}""",
             )
-        fun snapshot(suffix: String) =
+        val first =
+            """{"type":"file","fileId":"first","filenameSnapshot":"Notes","contentType":"text/plain"}"""
+        fun snapshot(suffix: String, leadingFile: Boolean) =
             Json.parseToJsonElement(
                     """{"draftUserMessage":{"version":1,"parts":[
-                {"type":"file","fileId":"first","filenameSnapshot":"Notes","contentType":"text/plain"},
+                ${if (leadingFile) "$first," else ""}
                 {"type":"artifact","artifactId":"$CHAT_EVENT","titleSnapshot":"Spec"},
                 {"type":"feedback","quote":"Check","note":[
                     {"type":"workspace_skill","workspaceId":"$CHAT_PROJECT","name":"review","path":"review/SKILL.md","scope":"workspace"},
                     {"type":"text","text":"$suffix"}
                 ]},
+                ${if (leadingFile) "" else "$first,"}
                 {"type":"file","fileId":"last","filenameSnapshot":"Plan","contentType":"text/plain"}
             ]},"draftAttachments":[
                 {"id":"first","filename":"Notes","contentType":"text/plain","size":8,"url":"/artifacts/notes"},
@@ -428,7 +431,7 @@ class ComposerJournalRecoveryTest {
             ]}""",
                 )
                 .jsonObject
-        f.api.drafts[path] = JsonObject(snapshot(" it") + ("sync" to sync))
+        f.api.drafts[path] = JsonObject(snapshot(" it", leadingFile = true) + ("sync" to sync))
         f.api.chats.interceptCommandPath(path, "PUT") { request ->
             f.api.requests += request
             MockResponse()
@@ -442,7 +445,7 @@ class ComposerJournalRecoveryTest {
         assertEquals("/review it", block.noteText)
         model.editBlock(target, block.id, block.noteText + "!", block.noteMentions)
         model.awaitSync(durable = true)
-        val expected = snapshot(" it!")
+        val expected = snapshot(" it!", leadingFile = false)
         val put = f.api.requests.single { it.method == "PUT" }.jsonBody()
         // The API models attachment sizes as Double, while the journal stores byte counts as Long.
         assertEquals(

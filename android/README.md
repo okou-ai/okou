@@ -1388,9 +1388,9 @@ saves cannot replace newer local input.
 
 When the server supplies a signed `sync` snapshot, Android sends it with the
 draft in a PUT, keeps the returned snapshot for the next edit and reads the
-draft again when the receipt requests a refresh. The journal records which
-uploads precede the message body so editing text or a quote note preserves
-their position during realtime merges. Without a snapshot, Android
+draft again when the receipt requests a refresh. The server accounts for
+different upload positions across clients and merges each quote's editable
+note independently. Without a snapshot, Android
 uses PATCH with a 500 ms debounce for edits and immediate explicit clears.
 
 Format 3 stores canonical editable drafts, dirty intent and assistant recovery

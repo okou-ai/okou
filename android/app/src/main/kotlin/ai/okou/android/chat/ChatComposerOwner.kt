@@ -382,12 +382,7 @@ internal class ChatComposerOwner(
                             if (value.drafts[key]?.hasFeedback == true) value
                             else {
                                 serverTarget(key)?.threadId?.let(openingThreadDrafts::add)
-                                value.editDraft(
-                                    key,
-                                    action.target.key,
-                                    action.text,
-                                    action.mentions,
-                                )
+                                value.editDraft(key, action.target.key, action.content)
                             }
                         }
                         is OpeningComposerAction.AddFeedback -> {
@@ -540,30 +535,21 @@ internal class ChatComposerOwner(
         val current = mutable.value
         val draft = current.draft(target)
         val gap = draft?.takeIf { it.hasFeedback }?.normalizedTextGaps()?.first()
-        val text = gap?.text ?: current.entry(target).text
-        val mentions = gap?.mentions ?: current.mentions(target)
-        val existing = text.trimStart()
-        val command = prefix.trimEnd()
+        val content = gap?.inlineContent ?: current.inlineContent(target)
         val alreadyPrefilled =
             if (computer != null) {
-                mentions.any {
+                content.mentions.any {
                     (it.target as? ComposerMentionTarget.Computer)?.deviceId == computer.deviceId
                 }
-            } else {
-                val start = text.length - existing.length
-                existing.startsWith(command) &&
-                    (existing.length == command.length ||
-                        existing[command.length].isWhitespace()) &&
-                    !mentions.overlaps(start, start + command.length)
-            }
+            } else content.startsWithCommand(prefix.trimEnd())
         if (!alreadyPrefilled) {
             val updated = buildList {
                 if (computer != null)
                     add(ComposerInlineMention(0, computer.displayToken().length, computer))
-                mentions.mapTo(this) { it.shiftedBy(prefix.length) }
+                content.mentions.mapTo(this) { it.shiftedBy(prefix.length) }
             }
-            if (gap != null) editBlock(connection, target, gap.id, prefix + text, updated)
-            else edit(connection, target, prefix + text, updated)
+            if (gap != null) editBlock(connection, target, gap.id, prefix + content.text, updated)
+            else edit(connection, target, prefix + content.text, updated)
         }
         return ComposerPrefillResult.Ready
     }
@@ -878,10 +864,10 @@ internal class ChatComposerOwner(
         mentions: List<ComposerInlineMention> = emptyList(),
     ) {
         if (!connection.current()) return
-        val normalized = normalizeMentions(text, mentions)
+        val content = ComposerInlineContent(text, normalizeMentions(text, mentions))
         val journal = mutable.value.journal
         if (journal == null) {
-            queueOpening(OpeningComposerAction.Edit(target, text, normalized))
+            queueOpening(OpeningComposerAction.Edit(target, content))
             return
         }
         val key = target.draftKey(journal)
@@ -889,8 +875,8 @@ internal class ChatComposerOwner(
         if (previous?.hasFeedback == true) return
         if (target.fork != null && (previous == null || journal.entries[key]?.pending != null))
             return
-        if (previous?.text.orEmpty() == text && previous?.mentions.orEmpty() == normalized) return
-        val updated = journal.editDraft(key, target.key, text, normalized)
+        if ((previous?.inlineContent ?: ComposerInlineContent()) == content) return
+        val updated = journal.editDraft(key, target.key, content)
         if (target.fork != null) {
             mutable.value = mutable.value.copy(journal = updated)
             return
@@ -1002,12 +988,11 @@ internal class ChatComposerOwner(
     private fun ComposerJournal.editDraft(
         key: String,
         source: String,
-        text: String,
-        mentions: List<ComposerInlineMention>,
+        content: ComposerInlineContent,
     ): ComposerJournal {
         val draft = drafts[key] ?: EditableComposerDraft()
         if (key == "new:") followUp?.editedFrom(source)
-        return copy(drafts = drafts + (key to draft.editedText(text, mentions)))
+        return copy(drafts = drafts + (key to draft.editedText(content)))
     }
 
     fun receiveShare(connection: Connection, text: String, uris: List<Uri>) {
@@ -1454,7 +1439,10 @@ internal class ChatComposerOwner(
                 legacyDrafts = journal.legacyDrafts - key,
                 drafts =
                     journal.drafts +
-                        (draftKey to draft.editedText(journal.legacyDrafts.getValue(key))),
+                        (draftKey to
+                            draft.editedText(
+                                ComposerInlineContent(journal.legacyDrafts.getValue(key)),
+                            )),
             ),
         )
     }
@@ -1695,7 +1683,7 @@ internal class ChatComposerOwner(
             }
         }
         val attachments = uploaded.filterNot { it.voice }.map { checkNotNull(it.reference) }
-        val hasBody = !entry.text.isBlankWebDraft() || draft.mentions.isNotEmpty()
+        val hasBody = ComposerInlineContent(entry.text, draft.mentions).hasContent
         val hasText = hasBody || hasVoice || draft.hasFeedback || draft.hasStructuredContent
         val structuredMessage =
             if (

@@ -147,7 +147,6 @@ internal class ServerDraftSynchronizer(
                                                     structuredParts = remote.structuredParts,
                                                     feedbackBlocks = remote.feedbackBlocks,
                                                     textGaps = remote.textGaps,
-                                                    leadingFileIds = remote.leadingFileIds,
                                                 )),
                                 ),
                             )

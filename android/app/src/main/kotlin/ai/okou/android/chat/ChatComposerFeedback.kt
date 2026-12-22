@@ -35,7 +35,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.snapshots.SnapshotStateMap
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -61,8 +60,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 
 @OptIn(ExperimentalFoundationApi::class)
 internal class ComposerBlockHandle(
@@ -106,7 +103,6 @@ internal fun ChatComposerFeedbackBlocks(
     val notePlaceholder = stringResource(R.string.composer_quote_note_hint)
     val removeLabel = stringResource(R.string.composer_quote_remove)
     val minimumBlockHeight = maxOf(40.dp, lineHeight + 12.dp)
-    val latestEditingEnabled by rememberUpdatedState(editingEnabled)
     val latestOnPositionChanged by rememberUpdatedState(onBlockPositionChanged)
     Column(
         Modifier.fillMaxWidth()
@@ -148,33 +144,8 @@ internal fun ChatComposerFeedbackBlocks(
                 }
                 val latestMentions = rememberUpdatedState(block.mentions)
                 LaunchedEffect(controller) {
-                    withContext(Dispatchers.Main.immediate) {
-                        snapshotFlow {
-                            ComposerSnapshot(
-                                controller.editor.text,
-                                controller.editor.selection,
-                                controller.editor.composition,
-                                controller.revision,
-                                latestMentions.value,
-                            )
-                        }
-                            .collect {
-                                controller.synchronize()
-                                val currentSelection = controller.editor.selection
-                                val currentComposition = controller.editor.composition
-                                val currentMentions =
-                                    controller.committedMentions(model.uiState.value)
-                                val snapped =
-                                    snapMentionSelection(
-                                        currentSelection,
-                                        currentComposition,
-                                        currentMentions,
-                                    )
-                                if (latestEditingEnabled && snapped != currentSelection) {
-                                    controller.editor.select(snapped)
-                                }
-                                latestOnPositionChanged(block.id, controller.editor.draftPosition())
-                            }
+                    controller.observeEdits(latestMentions) { position ->
+                        latestOnPositionChanged(block.id, position)
                     }
                 }
                 val inputTransformation =

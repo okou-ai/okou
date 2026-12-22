@@ -152,7 +152,9 @@ boundaries even when the visible text stays the same.
 Keep each reference tied to its original item, including the skill's scope and
 the template's settings, through edits around it, reopening and failed sends.
 When editing on two devices, typing beside a reference must not bring back
-a reference or attachment removed on the other device.
+a reference or attachment removed on the other device. Edits within a quote
+note stay in that note. Removing the quote also removes its note, even if
+another device was editing the note.
 Opening a draft does not request access to those items. As on Web, omit retired
 video and avatar selections from editable drafts while keeping the surrounding
 content and sent history intact.

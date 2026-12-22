@@ -45,7 +45,6 @@ internal class ComposerResourceDraftTest {
             feedbackBlocks = content.feedbackBlocks,
             textGaps = content.textGaps,
             attachments = content.restoreAttachments(emptyList()),
-            leadingFileIds = content.leadingFileIds,
         )
     }
 
@@ -59,8 +58,10 @@ internal class ComposerResourceDraftTest {
         val prefix = "看看 "
         val draft =
             original.editedText(
-                prefix + original.text,
-                original.mentions.afterTextEdit(0, 0, prefix.length),
+                ComposerInlineContent(
+                    prefix + original.text,
+                    original.mentions.afterTextEdit(0, 0, prefix.length),
+                ),
             )
         val expected = document("""{"type":"text","text":"$prefix"},$refs""")
         val saved = draft.draftDocument()
@@ -81,38 +82,6 @@ internal class ComposerResourceDraftTest {
             "看看 Report🚀 @src/main.kt @docs/设计 notes /review Select Style presentation template",
             composerPromptText(draft.text, draft.mentions),
         )
-    }
-
-    @Test
-    fun realtimeEditsLeaveFilesOnTheSameSideOfTheReferences() {
-        val upload =
-            """{"type":"file","fileId":"file-1","filenameSnapshot":"note","contentType":"text/plain"}"""
-        val voice = """{"type":"voice","clips":[{"fileId":"$id"}]}"""
-        val quote = """{"type":"feedback","quote":"Review","note":[$skill]}"""
-        val edit = """{"type":"text","text":"!"}"""
-        for (leading in listOf(true, false)) {
-            fun snapshot(body: String): JsonObject {
-                val parts = if (leading) "$upload,$body" else "$body,$upload"
-                return Json.parseToJsonElement(
-                        """{"draftUserMessage":{"version":1,"parts":[$voice,$parts]},
-                        "draftAttachments":[{"id":"file-1","filename":"note","contentType":"text/plain","size":8,"url":"/artifacts/note"}]}""",
-                    )
-                    .jsonObject
-            }
-            val draft = snapshot(artifact).restore().copy(sync = JsonObject(emptyMap()))
-            val edited = draft.editedText(draft.text + "!", draft.mentions)
-            assertEquals(snapshot("$artifact,$edit"), edited.draftDocument())
-            val quoted = snapshot("$artifact,$quote").restore().copy(sync = draft.sync)
-            val note = quoted.feedbackBlocks.single()
-            val updated =
-                checkNotNull(
-                    quoted.withEditedBlock(note.id, note.noteText + "!", note.noteMentions),
-                )
-            assertEquals(
-                snapshot("$artifact," + quote.replace(skill, "$skill,$edit")),
-                updated.draftDocument(),
-            )
-        }
     }
 
     @Test
@@ -183,14 +152,23 @@ internal class ComposerResourceDraftTest {
                     mentions = content.mentions,
                     structuredParts = content.structuredParts,
                 )
-            val edited = draft.editedText(draft.text.drop(3), draft.mentions.afterTextEdit(0, 3, 0))
+            val edited =
+                draft.editedText(
+                    ComposerInlineContent(
+                        draft.text.drop(3),
+                        draft.mentions.afterTextEdit(0, 3, 0),
+                    ),
+                )
             val expected = document("$context,$ref")
             assertEquals(expected, edited.draftDocument())
             assertEquals(
                 expected["draftUserMessage"],
                 Json.encodeToJsonElement(wireMessage(edited.sendMessageParts())),
             )
-            assertEquals(document(context), edited.editedText(" ").draftDocument())
+            assertEquals(
+                document(context),
+                edited.editedText(ComposerInlineContent(" ")).draftDocument(),
+            )
         }
     }
 
@@ -201,13 +179,33 @@ internal class ComposerResourceDraftTest {
         val first = draft.mentions.first()
         val edited =
             draft.editedText(
-                draft.text.drop(first.end),
-                draft.mentions.afterTextEdit(0, first.end, 0),
+                ComposerInlineContent(
+                    draft.text.drop(first.end),
+                    draft.mentions.afterTextEdit(0, first.end, 0),
+                ),
             )
         assertEquals(document(other), edited.draftDocument())
         assertEquals(
             document("""{"type":"text","text":"Report🚀"}"""),
-            edited.editedText(edited.text).draftDocument(),
+            edited.editedText(ComposerInlineContent(edited.text)).draftDocument(),
+        )
+    }
+
+    @Test
+    fun deletingAQuoteAndRecoveringARejectedSendPreserveNeighboringBindings() {
+        val quote = """{"type":"feedback","quote":"Review","note":[$skill]}"""
+        val rejected = document("$artifact,$quote,$directory").restore()
+        val block = rejected.feedbackBlocks.single()
+        val (plain, _) = checkNotNull(rejected.withRemovedFeedback(block.id, block.id))
+        val recovered = plain.mergeRejectedWith(document("$skill,$deck").restore())
+        val expected =
+            document(
+                """$artifact,{"type":"text","text":"\n"},$directory,{"type":"text","text":"\n\n"},$skill,$deck""",
+            )
+        assertEquals(expected, recovered.draftDocument())
+        assertEquals(
+            expected["draftUserMessage"],
+            Json.encodeToJsonElement(wireMessage(recovered.sendMessageParts())),
         )
     }
 
