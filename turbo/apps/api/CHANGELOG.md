@@ -11,6 +11,34 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [3.99.0](https://github.com/okou-ai/okou/compare/api-v3.98.0...api-v3.99.0) (2026-12-22)
+
+
+### Features
+
+* **api:** collect complexity labels for auto run estimates ([#58283](https://github.com/okou-ai/okou/issues/58283)) ([fbbd2d8](https://github.com/okou-ai/okou/commit/fbbd2d8e0a742719286a2679641da3429dcc4a77))
+
+
+### Bug Fixes
+
+* **api:** retain safe diagnostics for codex reset credit expiry failures ([#58418](https://github.com/okou-ai/okou/issues/58418)) ([07d1634](https://github.com/okou-ai/okou/commit/07d1634bac1297a72e7cc8bec39a8b99514a552b))
+
+
+### Refactoring
+
+* **api:** keep credit expiration sql inside transaction owners ([#58398](https://github.com/okou-ai/okou/issues/58398)) ([82c2661](https://github.com/okou-ai/okou/commit/82c266124176d0f64f1d97cc4fdad696741371fb))
+* **node:** share the host runtime and prepare v3 network grants ([#58373](https://github.com/okou-ai/okou/issues/58373)) ([60c4cb4](https://github.com/okou-ai/okou/commit/60c4cb40e7b4109ffee3f9e0b03e8ae20a9cce7a))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.94.0
+    * @okouai/core bumped to 8.1018.0
+    * @okouai/db bumped to 3.48.0
+    * @okouai/pi-agent-runtime bumped to 1.59.25
+
 ## [3.98.0](https://github.com/okou-ai/okou/compare/api-v3.97.0...api-v3.98.0) (2026-12-22)
 
 

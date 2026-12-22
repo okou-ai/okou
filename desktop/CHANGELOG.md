@@ -1,5 +1,16 @@
 # Changelog
 
+## [1.39.1](https://github.com/okou-ai/okou/compare/desktop-v1.39.0...desktop-v1.39.1) (2026-12-22)
+
+
+### Bug Fixes
+
+* **desktop:** bundle the unpacked Chrome extension for developer mode ([#58415](https://github.com/okou-ai/okou/issues/58415)) ([56be0e4](https://github.com/okou-ai/okou/commit/56be0e42f5fadfed9d7c68819b7e41ef1f637875))
+
+### Release Dependencies
+
+* Release of `crates/okou-node`
+
 ## [1.39.0](https://github.com/okou-ai/okou/compare/desktop-v1.38.0...desktop-v1.39.0) (2026-12-22)
 
 
