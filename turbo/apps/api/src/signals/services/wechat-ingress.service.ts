@@ -379,6 +379,7 @@ export const receiveWechatMessage$ = command(
         success: true,
       });
       waitUntil(
+        "reconcile_wechat_typing",
         set(
           reconcileWechatThreadTyping$,
           {

@@ -207,6 +207,7 @@ export function recordRunCompletionSnapshots(
     return;
   }
   waitUntil(
+    "record_completion_snapshot",
     (async () => {
       await setImmediate();
       safeSync(() => {

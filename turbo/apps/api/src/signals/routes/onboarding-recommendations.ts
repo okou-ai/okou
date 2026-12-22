@@ -53,6 +53,7 @@ const start$ = command(async ({ get, set }, signal: AbortSignal) => {
   );
   signal.throwIfAborted();
   waitUntil(
+    "execute_onboarding_recommendations",
     observeImmediateWork(
       result.jobId,
       set(

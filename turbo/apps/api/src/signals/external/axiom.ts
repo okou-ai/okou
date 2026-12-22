@@ -68,7 +68,10 @@ export function ingestToAxiom(
     if (dataset === getDatasetName("run-context")) {
       // Snapshots contain prompts and belong only in their private store.
       // A Worker cannot share an SDK batch or an in-flight flush across requests.
-      waitUntil(writePrivateSnapshots(dataset, events, runtime.signal));
+      waitUntil(
+        "write_private_snapshots",
+        writePrivateSnapshots(dataset, events, runtime.signal),
+      );
       return true;
     }
     if (

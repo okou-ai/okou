@@ -392,6 +392,7 @@ function publishChannelEventSafely(
   warningMessage: string,
 ): void {
   waitUntil(
+    "publish_realtime_event",
     tapError(
       ablyClient().channels.get(channelName).publish(event, payload),
       (error) => {
@@ -525,7 +526,10 @@ function scheduleSignal(
   topic: string,
   payload: unknown,
 ): Promise<void> {
-  waitUntil(bestEffort(publishSignalNow(channelName, topic, payload)));
+  waitUntil(
+    "publish_realtime_signal",
+    bestEffort(publishSignalNow(channelName, topic, payload)),
+  );
   return Promise.resolve();
 }
 
@@ -637,7 +641,7 @@ export function publishOnboardingRecommendationChangedSafely(
 }
 
 function publishOrgSignalSafely(orgId: string, topic: string): Promise<void> {
-  waitUntil(bestEffort(publishOrgSignal(orgId, topic)));
+  waitUntil("publish_org_signal", bestEffort(publishOrgSignal(orgId, topic)));
   return Promise.resolve();
 }
 

@@ -114,14 +114,13 @@ const handleDiscordMessage$ = command(
       if (previous) {
         return previousMessageResponse(previous, message);
       }
-      const receiptMessageId = message.id;
       const [receipt] = await db
         .select({ eventDigest: discordGatewayReceipts.eventDigest })
         .from(discordGatewayReceipts)
         .where(
           eq(
             discordGatewayReceipts.eventDigest,
-            discordMessageReceiptDigest(applicationId, receiptMessageId),
+            discordMessageReceiptDigest(applicationId, messageId),
           ),
         )
         .limit(1);
@@ -153,6 +152,7 @@ const handleDiscordMessage$ = command(
     signal.throwIfAborted();
     if (!selection) {
       waitUntil(
+        "send_discord_admission_notice",
         tapError(
           set(
             sendDiscordAdmissionNotice$,
@@ -197,6 +197,7 @@ const handleDiscordMessage$ = command(
       // sweep resumes any unfinished attempt after the deadline or a crash.
       const processingSignal = AbortSignal.timeout(60_000);
       waitUntil(
+        "process_discord_ingress",
         tapError(
           set(
             processCanonicalDiscordIngress$,

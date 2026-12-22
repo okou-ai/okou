@@ -54,6 +54,9 @@ export function buildEmailChannelOutbound(
 
 export const sendEmailText$ = command(
   ({ set }, args: EmailChannelMessage, signal: AbortSignal) => {
-    waitUntil(set(sendEmail$, buildEmailChannelOutbound(args), signal));
+    waitUntil(
+      "send_channel_email",
+      set(sendEmail$, buildEmailChannelOutbound(args), signal),
+    );
   },
 );

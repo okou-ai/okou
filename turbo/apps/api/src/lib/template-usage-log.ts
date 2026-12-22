@@ -70,6 +70,7 @@ export function recordTemplateUsage(
     return;
   }
   waitUntil(
+    "record_template_usage",
     settleIncludingAbort(() => {
       return ingestToAxiom(
         getDatasetName("web-logs"),

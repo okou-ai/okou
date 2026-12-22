@@ -38,6 +38,7 @@ const markUnreadInner$ = command(async ({ get, set }, signal: AbortSignal) => {
     return notFound("Chat thread not found");
   }
   waitUntil(
+    "sync_push_badge",
     set(synchronizeUserPushBadge$, auth.userId, new AbortController().signal),
   );
   await publishChatThreadReadCursorUpdatedSafely(

@@ -140,6 +140,7 @@ export const handleSlackModelRecovery$ = command(
     signal.throwIfAborted();
     if (openedView.viewId) {
       waitUntil(
+        "populate_slack_model_recovery",
         set(
           populateSlackModelRecovery$,
           {

@@ -423,6 +423,7 @@ export const processEmailChannelMessage$ = command(
         .where(eq(emailChannelMessages.id, message.id));
       signal.throwIfAborted();
       waitUntil(
+        "pick_enqueued_thread",
         set(
           pickEnqueuedChatThread$,
           { orgId: link.orgId, chatThreadId: route.chatThreadId },
@@ -430,6 +431,7 @@ export const processEmailChannelMessage$ = command(
         ),
       );
       waitUntil(
+        "notify_pending_input",
         set(notifyRunningChatRunOfPendingInput$, route.chatThreadId, signal),
       );
     }

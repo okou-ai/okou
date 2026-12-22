@@ -607,6 +607,7 @@ const resolveSlackAgentRouteAdmission$ = command(
     if (!connection) {
       if (!args.isRetry) {
         waitUntil(
+          "post_slack_connection_notice",
           tapError(
             set(postSlackConnectionNotice$, {
               installation,
@@ -770,6 +771,7 @@ export const handleSlackCommands$ = command(
       await deleteSlackConnection(db, connection.id);
       signal.throwIfAborted();
       waitUntil(
+        "refresh_slack_home",
         tapError(
           set(refreshOrgAppHome$, installation, payload.user_id),
           (error) => {
@@ -933,6 +935,7 @@ const handleEventCallback$ = command(
     if (event.type === "app_home_opened") {
       if (event.tab === "home") {
         waitUntil(
+          "handle_slack_home_opened",
           tapError(
             set(handleAppHomeOpened$, payload.team_id, event.user),
             (error) => {
@@ -942,6 +945,7 @@ const handleEventCallback$ = command(
         );
       } else {
         waitUntil(
+          "handle_slack_messages_opened",
           tapError(
             set(handleMessagesTabOpened$, {
               workspaceId: payload.team_id,
@@ -962,6 +966,7 @@ const handleEventCallback$ = command(
       (event.type === "tokens_revoked" && event.tokens.bot?.length)
     ) {
       waitUntil(
+        "cleanup_slack_installation",
         tapError(
           set(cleanupWorkspaceInstallation$, payload.team_id, signal),
           (error) => {
@@ -1007,6 +1012,7 @@ const scheduleSlackLinkUnfurl$ = command(
     // chat.unfurl updates the same message/URL on redelivery. Acknowledge
     // before loading previews; waitUntil owns completion beyond the response.
     waitUntil(
+      "unfurl_slack_artifact_links",
       tapError(
         set(
           unfurlSlackArtifactLinks$,
@@ -1028,6 +1034,7 @@ const scheduleSlackLinkUnfurl$ = command(
       !get(request$).header("x-slack-retry-num")
     ) {
       waitUntil(
+        "prompt_slack_artifact_sharing",
         tapError(
           set(
             promptSlackArtifactChannelSharing$,
@@ -1200,6 +1207,7 @@ export const handleSlackEvents$ = command(
             // Admission is durable and already acknowledged to Slack. Keep the
             // processor alive if the request signal is cancelled afterward.
             waitUntil(
+              "process_slack_ingress",
               tapError(
                 set(
                   processCanonicalSlackIngress$,
@@ -1287,6 +1295,7 @@ export const handleSlackInteractive$ = command(
     }
     if (artifactSharing?.kind === "action") {
       waitUntil(
+        "process_slack_artifact_sharing",
         tapError(
           set(
             processSlackArtifactSharingAction$,
