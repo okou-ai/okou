@@ -31,9 +31,11 @@ import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.job
@@ -102,6 +104,7 @@ internal constructor(
     private val composerReady: Deferred<ChatComposerModel>,
     private val authorized: () -> Boolean,
     private val sessionFailure: (Exception) -> Unit,
+    realtimeInvalidations: Flow<Unit> = emptyFlow(),
 ) : ViewModel() {
     private val mutable = MutableStateFlow(ForYouState())
     internal val state = mutable.asStateFlow()
@@ -119,7 +122,7 @@ internal constructor(
     private val feedbackIds = mutableMapOf<Pair<String, ForYouFeedbackRequestKind>, String>()
 
     init {
-        viewModelScope.launch { chats.forYouChanges.collect { refresh() } }
+        viewModelScope.launch { realtimeInvalidations.collect { refresh() } }
     }
 
     internal fun foreground(value: Boolean) {
@@ -151,7 +154,7 @@ internal constructor(
         }
     }
 
-    private fun refresh() {
+    internal fun refresh() {
         refreshSummary()
         if (visible) load()
     }

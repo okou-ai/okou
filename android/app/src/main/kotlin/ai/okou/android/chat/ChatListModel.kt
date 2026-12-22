@@ -414,8 +414,6 @@ internal constructor(
     private val mutable = MutableStateFlow(ChatListUiState(filter = initialFilter))
     val uiState = mutable.asStateFlow()
     @Volatile private var retired = false
-    private val feedChanges = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
-    internal val forYouChanges = feedChanges.asSharedFlow()
     private val mutableChatChanges = MutableSharedFlow<ChatChanges>(extraBufferCapacity = 16)
     internal val chatChanges = mutableChatChanges.asSharedFlow()
 
@@ -670,7 +668,6 @@ internal constructor(
         ) { changes ->
             if (current()) {
                 changes.draftTargets.forEach { onDraftChanged?.invoke(it) }
-                if (changes.resync || changes.forYou) invalidateForYou()
                 if (!mutableChatChanges.tryEmit(changes)) {
                     viewModelScope.launch { mutableChatChanges.emit(changes) }
                 }
@@ -1338,10 +1335,6 @@ internal constructor(
 
     internal fun dismissConversationModelFailure(threadId: String, receipt: FeedbackReceipt<Int>) =
         modelEdits.dismissFailure(threadId, receipt)
-
-    internal fun invalidateForYou() {
-        if (current()) feedChanges.tryEmit(Unit)
-    }
 
     internal fun refreshAfterSendFailure(sortEventId: String?, rejected: Boolean) {
         if (!current()) return
