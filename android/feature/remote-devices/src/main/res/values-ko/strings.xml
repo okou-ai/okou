@@ -144,4 +144,5 @@
     <string name="computer_viewer_keyboard">키보드</string>
     <string name="computer_viewer_touchpad">터치패드</string>
     <string name="computer_viewer_touchpad_help">탭하여 클릭하고 길게 눌러 오른쪽 클릭하거나 두 손가락으로 스크롤하세요.</string>
+    <string name="computer_viewer_mac_touchpad_help">길게 눌러 드래그하고, 두 손가락으로 탭해 우클릭하세요. 세 손가락으로 좌우로 쓸어 데스크탑을 전환하세요.</string>
 </resources>

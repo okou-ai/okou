@@ -8,6 +8,7 @@ import androidx.compose.foundation.AndroidEmbeddedExternalSurface
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.calculateCentroidSize
 import androidx.compose.foundation.gestures.calculatePan
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
@@ -58,6 +59,7 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerInputScope
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
@@ -184,7 +186,12 @@ internal fun DesktopViewer(
                     }
                 }
                 if (portrait && !fullscreen && controls != null && controlling && !keyboard) {
-                    DesktopTouchpad(controls, Modifier.weight(0.7f).fillMaxWidth().padding(16.dp))
+                    val mac by session.isMac.collectAsStateWithLifecycle()
+                    DesktopTouchpad(
+                        controls,
+                        mac,
+                        Modifier.weight(0.7f).fillMaxWidth().padding(16.dp),
+                    )
                 }
             }
             if (keys != null) {
@@ -300,9 +307,13 @@ internal fun DesktopSurface(
 }
 
 @Composable
-private fun DesktopTouchpad(input: DesktopInput, modifier: Modifier) {
+internal fun DesktopTouchpad(input: DesktopInput, isMac: Boolean, modifier: Modifier) {
     val label = stringResource(R.string.computer_viewer_touchpad)
-    val help = stringResource(R.string.computer_viewer_touchpad_help)
+    val help =
+        stringResource(
+            if (isMac) R.string.computer_viewer_mac_touchpad_help
+            else R.string.computer_viewer_touchpad_help,
+        )
     Column(
         modifier
             .background(MaterialTheme.colorScheme.surfaceContainer, MaterialTheme.shapes.extraLarge)
@@ -317,13 +328,15 @@ private fun DesktopTouchpad(input: DesktopInput, modifier: Modifier) {
                     true
                 }
             }
-            .pointerInput(input) {
+            .pointerInput(input, isMac) {
+                if (isMac) return@pointerInput
                 detectTapGestures(
                     onTap = { input.click(false) },
                     onLongPress = { input.click(true) },
                 )
             }
-            .pointerInput(input) {
+            .pointerInput(input, isMac) {
+                if (isMac) return@pointerInput detectMacTouchpad(input)
                 awaitEachGesture {
                     awaitFirstDown(requireUnconsumed = false)
                     val gesture =
@@ -348,6 +361,47 @@ private fun DesktopTouchpad(input: DesktopInput, modifier: Modifier) {
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
+    }
+}
+
+private suspend fun PointerInputScope.detectMacTouchpad(input: DesktopInput) {
+    awaitEachGesture {
+        val down = awaitFirstDown()
+        down.consume()
+        val deadline = down.uptimeMillis + viewConfiguration.longPressTimeoutMillis
+        val gesture = MacTouchpadGesture(input, density, viewConfiguration.touchSlop)
+        try {
+            while (true) {
+                val event =
+                    if (gesture.canHold) {
+                        val remaining = deadline - currentEvent.changes.first().uptimeMillis
+                        withTimeoutOrNull(remaining) { awaitPointerEvent() }
+                    } else awaitPointerEvent()
+                if (event == null) {
+                    gesture.hold()
+                    continue
+                }
+                if (event.changes.any { it.isConsumed }) break
+                // Input can be batched across the long-press deadline.
+                val held = event.changes.first().uptimeMillis >= deadline
+                if (held && gesture.canHold) gesture.hold()
+                val pressed = event.changes.count { it.pressed }
+                event.changes.forEach { it.consume() }
+                if (pressed == 0) {
+                    if (!held) gesture.finish()
+                    break
+                }
+                val delta = event.calculatePan()
+                val spread =
+                    if (pressed == 2)
+                        event.calculateCentroidSize() -
+                            event.calculateCentroidSize(useCurrent = false)
+                    else 0f
+                gesture.pan(delta.x, delta.y, pressed, spread)
+            }
+        } finally {
+            gesture.cancel()
+        }
     }
 }
 

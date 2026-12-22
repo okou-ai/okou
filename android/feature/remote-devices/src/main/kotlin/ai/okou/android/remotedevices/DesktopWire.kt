@@ -128,12 +128,20 @@ private constructor(
     private class Outgoing {
         val packets = Channel<Packet>(128)
         var lastMotion: Packet? = null
+        // Only the stream writer knows which drag positions actually reached the host.
+        var lastDrag: Packet? = null
+    }
+
+    private enum class Drag {
+        Hold,
+        Release,
     }
 
     private class Packet(
         var bytes: ByteArray,
         val control: Any?,
         val source: DesktopInput? = null,
+        val drag: Drag? = null,
     ) {
         // Only adjacent unsent moves or pixel scrolls can share a packet. Keep
         // the latest position, and split scrolls if either sum exceeds i16.
@@ -157,6 +165,7 @@ private constructor(
     }
 
     private var retired = false
+    private var dragging = false
     // A new control period must never authorize input queued by its predecessor.
     private val mutableControl = MutableStateFlow<Any?>(Any())
     val control = mutableControl.asStateFlow()
@@ -167,6 +176,7 @@ private constructor(
     // and queued packets retain the retired input and can never target its successor.
     @Synchronized
     fun retire() {
+        endDrag()
         retired = true
         mutableControl.value = null
     }
@@ -187,6 +197,7 @@ private constructor(
     @Synchronized
     fun setControl(enabled: Boolean) {
         if (retired) return
+        if (!enabled) endDrag()
         mutableControl.value = if (enabled) control.value ?: Any() else null
     }
 
@@ -197,6 +208,7 @@ private constructor(
                 motion &&
                     last != null &&
                     last.control === packet.control &&
+                    last.drag == packet.drag &&
                     last.mergeMotion(packet.bytes)
             ) {
                 return true
@@ -205,9 +217,9 @@ private constructor(
             outgoing.packets.trySend(packet).isSuccess
         }
 
-    private fun submit(data: ByteArray, motion: Boolean = false) {
+    private fun submit(data: ByteArray, motion: Boolean = false, drag: Drag? = null) {
         val owner = control.value ?: return
-        if (!offer(Packet(data, owner, this), motion)) {
+        if (!offer(Packet(data, owner, this, drag), motion)) {
             outgoing.packets.close(SessionException(ViewerFailure.Disconnected))
         }
     }
@@ -223,8 +235,18 @@ private constructor(
         synchronized(outgoing) {
             if (outgoing.lastMotion === packet) outgoing.lastMotion = null
         }
-        if (packet.control == null || packet.control === packet.source?.control?.value)
-            stream.write(packet.bytes)
+        if (packet.drag == Drag.Release) {
+            // View only or a display change can discard pending moves, even after lift.
+            // Release at the last sent position. An unsent press needs no release.
+            val last = outgoing.lastDrag ?: return
+            if (last.control !== packet.control) return
+            outgoing.lastDrag = null
+            stream.write(last.bytes.copyOf().apply { this[1] = 0 })
+            return
+        }
+        if (packet.control != null && packet.control !== packet.source?.control?.value) return
+        if (packet.drag == Drag.Hold) outgoing.lastDrag = packet
+        stream.write(packet.bytes)
     }
 
     private fun position(px: Int, py: Int) {
@@ -243,17 +265,38 @@ private constructor(
             y.toByte(),
         )
 
-    fun move(dx: Int, dy: Int) {
-        position(x + dx, y + dy)
-        submit(pointer(0), motion = true)
+    @Synchronized
+    fun beginDrag() {
+        if (dragging || control.value == null) return
+        dragging = true
+        submit(pointer(1), drag = Drag.Hold)
     }
 
+    @Synchronized
+    fun endDrag() {
+        if (!dragging) return
+        dragging = false
+        submit(pointer(0), drag = Drag.Release)
+    }
+
+    @Synchronized
+    fun move(dx: Int, dy: Int) {
+        position(x + dx, y + dy)
+        if (dragging) submit(pointer(1), motion = true, drag = Drag.Hold)
+        else submit(pointer(0), motion = true)
+    }
+
+    @Synchronized
     fun tap(px: Int, py: Int, secondary: Boolean) {
+        if (dragging) return
         position(px, py)
         click(secondary)
     }
 
-    fun click(secondary: Boolean) = pulse(if (secondary) 4 else 1)
+    @Synchronized
+    fun click(secondary: Boolean) {
+        if (!dragging) pulse(if (secondary) 4 else 1)
+    }
 
     private fun pulse(mask: Int) = submit(pointer(mask) + pointer(0))
 
@@ -283,6 +326,15 @@ private constructor(
 
     fun key(symbol: Int) {
         submit(ByteBuffer.allocate(12).apply { stroke(symbol) }.array())
+    }
+
+    // Queue the full chord as one transition so control changes cannot strand a modifier.
+    fun shortcut(modifier: Int, symbol: Int) {
+        val keys = ByteBuffer.allocate(24)
+        keys.put(2).put(1).putInt(modifier)
+        keys.stroke(symbol)
+        keys.put(2).put(0).putInt(modifier)
+        submit(keys.array())
     }
 
     fun text(text: String) {

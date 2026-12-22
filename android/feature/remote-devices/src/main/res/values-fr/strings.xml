@@ -150,4 +150,5 @@
     <string name="computer_viewer_keyboard">Clavier</string>
     <string name="computer_viewer_touchpad">Pavé tactile</string>
     <string name="computer_viewer_touchpad_help">Touchez pour cliquer, appuyez longuement pour un clic droit ou faites défiler avec deux doigts.</string>
+    <string name="computer_viewer_mac_touchpad_help">Appui long pour faire glisser. Touchez à deux doigts pour le clic droit. Balayez à trois doigts pour changer de bureau.</string>
 </resources>

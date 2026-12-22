@@ -147,4 +147,5 @@
     <string name="computer_viewer_keyboard">कीबोर्ड</string>
     <string name="computer_viewer_touchpad">टचपैड</string>
     <string name="computer_viewer_touchpad_help">क्लिक करने के लिए टैप करें, राइट क्लिक के लिए दबाकर रखें या दो उंगलियों से स्क्रोल करें।</string>
+    <string name="computer_viewer_mac_touchpad_help">खींचने के लिए दबाकर रखें। राइट क्लिक के लिए दो उंगलियों से टैप करें। डेस्कटॉप बदलने के लिए तीन उंगलियों से स्वाइप करें।</string>
 </resources>

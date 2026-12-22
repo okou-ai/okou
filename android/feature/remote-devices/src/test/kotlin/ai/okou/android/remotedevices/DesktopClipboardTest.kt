@@ -25,6 +25,8 @@ internal class DesktopClipboardTest {
 
         override fun path(): DesktopPath? = null
 
+        override suspend fun isMac() = false
+
         override suspend fun withClipboard(use: suspend (ComputerStream) -> Unit) {
             opens++
             use(this)

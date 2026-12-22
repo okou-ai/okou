@@ -144,4 +144,5 @@
     <string name="computer_viewer_keyboard">Keyboard</string>
     <string name="computer_viewer_touchpad">Touchpad</string>
     <string name="computer_viewer_touchpad_help">Ketuk untuk mengeklik, tahan untuk klik kanan, atau gulir dengan dua jari.</string>
+    <string name="computer_viewer_mac_touchpad_help">Tahan untuk menyeret. Ketuk dengan dua jari untuk klik kanan. Usap dengan tiga jari untuk beralih desktop.</string>
 </resources>

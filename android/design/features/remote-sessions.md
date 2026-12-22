@@ -28,12 +28,20 @@ Keep `Connecting…` visible while the host waits for screen-sharing permission
 its aspect ratio. Support pinch-to-zoom, panning the enlarged display, and
 `Fit to screen` reset.
 
-- **Pointer & touchpad:** A single tap on the display targets that pixel. In
-  portrait, offer a separate touchpad for relative movement, tap for left-click,
-  long press for right-click, and two-finger scrolling (continuing drags across
-  direction reversals and retaining fractional movement during slow scrolls).
-  Two-finger gestures on the display or touchpad never click, even if both
-  fingers lift before zooming or scrolling begins.
+- **Pointer & touchpad:** A single tap on the display targets that pixel. Two
+  fingers on the display never click, even if both lift before zooming. In
+  portrait, offer a separate touchpad for relative movement, tap for left-click
+  and two-finger scrolling. Track direction reversals and retain fractional
+  movement during slow scrolls. On Linux or when the host system is unknown,
+  long press for right-click and never click from a two-finger gesture.
+- On the **Mac touchpad**, hold one finger to press the left button, move to drag and
+  lift to release. Release on cancellation, entering view-only mode or switching
+  displays. Tap with two fingers for right-click, slide to scroll or pinch to
+  zoom in steps in apps that support Mac zoom shortcuts. Swipe with three or
+  four fingers left or right to bring in the adjacent desktop, up for Mission
+  Control or down for the current app's windows. Trigger one action per swipe
+  using the standard Mac shortcuts. Lifting fingers in sequence never adds a click.
+  Display gestures continue to zoom and pan the local picture.
 - **Window, keyboard & control mode:** Expose the display to accessibility
   services as `Remote desktop`. Prioritize the display in short windows and
   keep zoomed bounds valid across window or keyboard resizes. Offer keyboard
@@ -126,7 +134,8 @@ recovery screen returns to computer detail.
 - Verify per-connection mode availability, owner vs. shared access checks,
   reverification, mode switching, revocation, and explicit `Reconnect` without
   stale frames or replayed input.
-- Verify desktop zoom/pan/pointer accuracy, portrait touchpad gestures,
+- Verify desktop zoom/pan/pointer accuracy, portrait touchpad gestures on Mac
+  and Linux, drag release during control changes,
   multi-display switching (including fullscreen picker, rapid switch, and
   display removal/reconnect), resolution changes, live connection statistics,
   and clipboard privacy/cancellation/retry.

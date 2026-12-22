@@ -5,6 +5,7 @@ import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.assertIsSelected
@@ -129,6 +130,67 @@ internal class DesktopSurfaceTest {
                 byteArrayOf(2, 1, 0, 0, -1, 13, 2, 0, 0, 0, -1, 13, 0),
             wire.sent,
         )
+    }
+
+    @Test
+    fun twoFingerTapRightClicksOnlyOnTheMacTouchpad() {
+        val input = DesktopInput(DisplaySpec(200, 200, Avc), pixelScroll = true)
+        val mac = mutableStateOf(false)
+        compose.setContent {
+            OkouTheme(false) { DesktopTouchpad(input, mac.value, Modifier.size(300.dp, 200.dp)) }
+        }
+        val pad = compose.onNodeWithContentDescription("Touchpad.", substring = true)
+        fun twoFingerTap() {
+            pad.performTouchInput {
+                down(0, center.copy(x = width * 0.25f))
+                down(1, center.copy(x = width * 0.75f))
+                up(1)
+                up(0)
+            }
+        }
+        twoFingerTap()
+        runTest {
+            val wire = WireFixture()
+            input.acknowledge()
+            input.writeNext(wire)
+            assertArrayEquals(byteArrayOf(0), wire.sent)
+        }
+        compose.runOnIdle { mac.value = true }
+        twoFingerTap()
+        pad.performTouchInput { click(center) }
+        runTest {
+            val wire = WireFixture()
+            input.acknowledge()
+            repeat(3) { input.writeNext(wire) }
+            assertArrayEquals(
+                byteArrayOf(3, 4, 0, 100, 0, 100, 3, 0, 0, 100, 0, 100) +
+                    byteArrayOf(3, 1, 0, 100, 0, 100, 3, 0, 0, 100, 0, 100, 0),
+                wire.sent,
+            )
+        }
+    }
+
+    @Test
+    fun macHoldDragsFromTheCurrentPointerAndReleasesOnLift() {
+        val input = DesktopInput(DisplaySpec(200, 200, Avc), pixelScroll = true)
+        compose.setContent {
+            OkouTheme(false) { DesktopTouchpad(input, true, Modifier.size(300.dp, 200.dp)) }
+        }
+        compose.onNodeWithContentDescription("Touchpad.", substring = true).performTouchInput {
+            down(center)
+            advanceEventTime(viewConfiguration.longPressTimeoutMillis + 1)
+            moveBy(Offset(12f, 0f))
+            up()
+        }
+        runTest {
+            val wire = WireFixture()
+            input.acknowledge()
+            repeat(4) { input.writeNext(wire) }
+            assertArrayEquals(
+                byteArrayOf(3, 1, 0, 100, 0, 100, 3, 1, 0, -120, 0, 100, 3, 0, 0, -120, 0, 100, 0),
+                wire.sent,
+            )
+        }
     }
 
     @Test

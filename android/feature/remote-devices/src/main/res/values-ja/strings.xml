@@ -144,4 +144,5 @@
     <string name="computer_viewer_keyboard">キーボード</string>
     <string name="computer_viewer_touchpad">タッチパッド</string>
     <string name="computer_viewer_touchpad_help">タップでクリック、長押しで右クリック、2 本指でスクロールできます。</string>
+    <string name="computer_viewer_mac_touchpad_help">長押しでドラッグ、2 本指でタップして右クリック、3 本指で左右にスワイプしてデスクトップを切り替えます。</string>
 </resources>
