@@ -469,7 +469,7 @@ class MemberConfirmationElicitationModelTest {
     }
 
     @Test
-    fun post404And409ReconcileImmediatelyToAnsweredUnavailableOrPendingFailure() {
+    fun post404And409RecoverASavedDecisionOrMarkItUnavailable() {
         runWithModel {
             val payload = memberPayload(fields = "", required = "")
             val callback = MemberConfirmationCallback("Answered elsewhere", refused = true)
@@ -528,13 +528,45 @@ class MemberConfirmationElicitationModelTest {
             backend.onAnswer = { _, _, _, _ -> throw ApiFailure.Http(409, null, null, null) }
             model.submit(request)
             runCurrent()
-            val afterConflict = card()
-            assertEquals(Failed, afterConflict.entry)
-            assertFalse(
-                (afterConflict.memberConfirmation as MemberConfirmationState.Pending)
-                    .answerUnconfirmed,
+            assertTrue(card().isUnavailable)
+            model.submit(request)
+            runCurrent()
+            assertEquals(1, backend.answers.size)
+        }
+    }
+
+    @Test
+    fun changedTokenAfterAnAmbiguousWriteDoesNotAuthorizeASecondAnswer() = runWithModel {
+        val grant = activateGrant()
+        backend.onAnswer = { _, _, _, _ -> throw ApiFailure.Network(IOException("Dropped")) }
+        model.submit(grant)
+        runCurrent()
+        backend.onRead = { _, _ ->
+            memberGrantForm().copy(token = "22222222-3333-4444-8444-555555555555")
+        }
+        model.submit(grant)
+        runCurrent()
+        assertTrue(card(grant).isUnavailable)
+        assertEquals(1, backend.answers.size)
+    }
+
+    @Test
+    fun savedDecisionChecksForAChatReceiptOutsideLoadedHistory() = runWithModel {
+        backend.onRead = { _, _ ->
+            MemberConfirmationForm.Answered(
+                memberPayload(),
+                MemberConfirmationCallback("Saved", false),
             )
         }
+        composer.observe = { threadId, eventId ->
+            InputObservation(threadId, eventId, TextDisposition.Queued)
+        }
+        model.activate(request)
+        runCurrent()
+        assertEquals(Sent, card().entry)
+        model.notifySavedDecision(request)
+        runCurrent()
+        assertTrue(composer.writes.isEmpty())
     }
 
     @Test

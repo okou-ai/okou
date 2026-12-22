@@ -1,6 +1,413 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    "Allow and continue": {
+      "localizations": {
+        "de": {
+          "stringUnit": { "state": "translated", "value": "Erlauben und fortfahren" }
+        },
+        "es": {
+          "stringUnit": { "state": "translated", "value": "Permitir y continuar" }
+        },
+        "fr": {
+          "stringUnit": { "state": "translated", "value": "Autoriser et continuer" }
+        },
+        "hi": {
+          "stringUnit": { "state": "translated", "value": "अनुमति दें और जारी रखें" }
+        },
+        "id": {
+          "stringUnit": { "state": "translated", "value": "Izinkan dan lanjutkan" }
+        },
+        "it": {
+          "stringUnit": { "state": "translated", "value": "Consenti e continua" }
+        },
+        "ja": {
+          "stringUnit": { "state": "translated", "value": "許可して続行" }
+        },
+        "ko": {
+          "stringUnit": { "state": "translated", "value": "허용하고 계속" }
+        },
+        "pt-BR": {
+          "stringUnit": { "state": "translated", "value": "Permitir e continuar" }
+        },
+        "zh-Hans": {
+          "stringUnit": { "state": "translated", "value": "允许并继续" }
+        },
+        "zh-Hant": {
+          "stringUnit": { "state": "translated", "value": "允許並繼續" }
+        }
+      }
+    },
+    "Decline": {
+      "localizations": {
+        "de": {
+          "stringUnit": { "state": "translated", "value": "Ablehnen" }
+        },
+        "es": {
+          "stringUnit": { "state": "translated", "value": "Rechazar" }
+        },
+        "fr": {
+          "stringUnit": { "state": "translated", "value": "Refuser" }
+        },
+        "hi": {
+          "stringUnit": { "state": "translated", "value": "अस्वीकार करें" }
+        },
+        "id": {
+          "stringUnit": { "state": "translated", "value": "Tolak" }
+        },
+        "it": {
+          "stringUnit": { "state": "translated", "value": "Rifiuta" }
+        },
+        "ja": {
+          "stringUnit": { "state": "translated", "value": "拒否" }
+        },
+        "ko": {
+          "stringUnit": { "state": "translated", "value": "거절" }
+        },
+        "pt-BR": {
+          "stringUnit": { "state": "translated", "value": "Recusar" }
+        },
+        "zh-Hans": {
+          "stringUnit": { "state": "translated", "value": "拒绝" }
+        },
+        "zh-Hant": {
+          "stringUnit": { "state": "translated", "value": "拒絕" }
+        }
+      }
+    },
+    "Applies to all your accounts and chats in this workspace, including every route with this tool name.": {
+      "localizations": {
+        "de": {
+          "stringUnit": { "state": "translated", "value": "Gilt für alle deine Konten und Chats in diesem Arbeitsbereich und alle Routen mit diesem Toolnamen." }
+        },
+        "es": {
+          "stringUnit": { "state": "translated", "value": "Se aplica a todas tus cuentas y chats de este espacio de trabajo y a todas las rutas con este nombre de herramienta." }
+        },
+        "fr": {
+          "stringUnit": { "state": "translated", "value": "S’applique à tous vos comptes et chats de cet espace de travail et à toutes les routes portant ce nom d’outil." }
+        },
+        "hi": {
+          "stringUnit": { "state": "translated", "value": "इस वर्कस्पेस में आपके सभी खातों और चैट के साथ-साथ इस टूल नाम वाले सभी रूट पर लागू होगा।" }
+        },
+        "id": {
+          "stringUnit": { "state": "translated", "value": "Berlaku untuk semua akun dan obrolan Anda di ruang kerja ini, termasuk semua rute dengan nama alat ini." }
+        },
+        "it": {
+          "stringUnit": { "state": "translated", "value": "Si applica a tutti i tuoi account e a tutte le chat di questo spazio di lavoro, inclusi tutti i percorsi con questo nome di strumento." }
+        },
+        "ja": {
+          "stringUnit": { "state": "translated", "value": "このワークスペースのすべてのアカウントとチャット、およびこのツール名を使うすべての経路に適用されます。" }
+        },
+        "ko": {
+          "stringUnit": { "state": "translated", "value": "이 워크스페이스의 모든 내 계정과 채팅, 이 도구 이름을 사용하는 모든 경로에 적용됩니다." }
+        },
+        "pt-BR": {
+          "stringUnit": { "state": "translated", "value": "Vale para todas as suas contas e conversas neste espaço de trabalho, incluindo todas as rotas com este nome de ferramenta." }
+        },
+        "zh-Hans": {
+          "stringUnit": { "state": "translated", "value": "适用于当前工作区中你的所有账号和聊天，包括所有使用该工具名的调用路径。" }
+        },
+        "zh-Hant": {
+          "stringUnit": { "state": "translated", "value": "適用於此工作區中你的所有帳號和聊天，包括所有使用此工具名稱的呼叫路徑。" }
+        }
+      }
+    },
+    "Allow %@ to use %@?": {
+      "localizations": {
+        "de": {
+          "stringUnit": { "state": "translated", "value": "Darf %@ das Tool %@ verwenden?" }
+        },
+        "es": {
+          "stringUnit": { "state": "translated", "value": "¿Permitir que %@ use %@?" }
+        },
+        "fr": {
+          "stringUnit": { "state": "translated", "value": "Autoriser %@ à utiliser %@ ?" }
+        },
+        "hi": {
+          "stringUnit": { "state": "translated", "value": "%@ को %@ इस्तेमाल करने दें?" }
+        },
+        "id": {
+          "stringUnit": { "state": "translated", "value": "Izinkan %@ menggunakan %@?" }
+        },
+        "it": {
+          "stringUnit": { "state": "translated", "value": "Consentire a %@ di usare %@?" }
+        },
+        "ja": {
+          "stringUnit": { "state": "translated", "value": "%@ に %@ の使用を許可しますか？" }
+        },
+        "ko": {
+          "stringUnit": { "state": "translated", "value": "%@에서 %@ 사용을 허용할까요?" }
+        },
+        "pt-BR": {
+          "stringUnit": { "state": "translated", "value": "Permitir que %@ use %@?" }
+        },
+        "zh-Hans": {
+          "stringUnit": { "state": "translated", "value": "允许 %@ 使用 %@？" }
+        },
+        "zh-Hant": {
+          "stringUnit": { "state": "translated", "value": "允許 %@ 使用 %@？" }
+        }
+      }
+    },
+    "Send saved approval to chat": {
+      "localizations": {
+        "de": {
+          "stringUnit": { "state": "translated", "value": "Gespeicherte Zustimmung an den Chat senden" }
+        },
+        "es": {
+          "stringUnit": { "state": "translated", "value": "Enviar la aprobación guardada al chat" }
+        },
+        "fr": {
+          "stringUnit": { "state": "translated", "value": "Envoyer l’accord enregistré dans la discussion" }
+        },
+        "hi": {
+          "stringUnit": { "state": "translated", "value": "सेव की गई मंज़ूरी चैट में भेजें" }
+        },
+        "id": {
+          "stringUnit": { "state": "translated", "value": "Kirim persetujuan tersimpan ke obrolan" }
+        },
+        "it": {
+          "stringUnit": { "state": "translated", "value": "Invia l’approvazione salvata alla chat" }
+        },
+        "ja": {
+          "stringUnit": { "state": "translated", "value": "保存済みの承認をチャットに送信" }
+        },
+        "ko": {
+          "stringUnit": { "state": "translated", "value": "저장된 승인 결정을 채팅으로 보내기" }
+        },
+        "pt-BR": {
+          "stringUnit": { "state": "translated", "value": "Enviar a aprovação salva ao chat" }
+        },
+        "zh-Hans": {
+          "stringUnit": { "state": "translated", "value": "将已保存的同意决定发送到对话" }
+        },
+        "zh-Hant": {
+          "stringUnit": { "state": "translated", "value": "將已儲存的同意決定傳送至對話" }
+        }
+      }
+    },
+    "Send saved refusal to chat": {
+      "localizations": {
+        "de": {
+          "stringUnit": { "state": "translated", "value": "Gespeicherte Ablehnung an den Chat senden" }
+        },
+        "es": {
+          "stringUnit": { "state": "translated", "value": "Enviar el rechazo guardado al chat" }
+        },
+        "fr": {
+          "stringUnit": { "state": "translated", "value": "Envoyer le refus enregistré dans la discussion" }
+        },
+        "hi": {
+          "stringUnit": { "state": "translated", "value": "सेव की गई अस्वीकृति चैट में भेजें" }
+        },
+        "id": {
+          "stringUnit": { "state": "translated", "value": "Kirim penolakan tersimpan ke obrolan" }
+        },
+        "it": {
+          "stringUnit": { "state": "translated", "value": "Invia il rifiuto salvato alla chat" }
+        },
+        "ja": {
+          "stringUnit": { "state": "translated", "value": "保存済みの拒否をチャットに送信" }
+        },
+        "ko": {
+          "stringUnit": { "state": "translated", "value": "저장된 거절 결정을 채팅으로 보내기" }
+        },
+        "pt-BR": {
+          "stringUnit": { "state": "translated", "value": "Enviar a recusa salva ao chat" }
+        },
+        "zh-Hans": {
+          "stringUnit": { "state": "translated", "value": "将已保存的拒绝决定发送到对话" }
+        },
+        "zh-Hant": {
+          "stringUnit": { "state": "translated", "value": "將已儲存的拒絕決定傳送至對話" }
+        }
+      }
+    },
+    "Your organization requires approval before Okou can read these emails.": {
+      "localizations": {
+        "de": {
+          "stringUnit": { "state": "translated", "value": "Deine Organisation verlangt eine Genehmigung, bevor Okou diese E-Mails lesen kann." }
+        },
+        "es": {
+          "stringUnit": { "state": "translated", "value": "Tu organización requiere aprobación para que Okou pueda leer estos correos." }
+        },
+        "fr": {
+          "stringUnit": { "state": "translated", "value": "Votre organisation exige une autorisation avant qu’Okou puisse lire ces e-mails." }
+        },
+        "hi": {
+          "stringUnit": { "state": "translated", "value": "आपके संगठन की नीति के अनुसार, Okou को ये ईमेल पढ़ने के लिए आपकी मंज़ूरी चाहिए।" }
+        },
+        "id": {
+          "stringUnit": { "state": "translated", "value": "Organisasi Anda memerlukan persetujuan sebelum Okou dapat membaca email ini." }
+        },
+        "it": {
+          "stringUnit": { "state": "translated", "value": "La tua organizzazione richiede l’approvazione prima che Okou possa leggere queste email." }
+        },
+        "ja": {
+          "stringUnit": { "state": "translated", "value": "組織の方針により、Okou がこれらのメールを読むには承認が必要です。" }
+        },
+        "ko": {
+          "stringUnit": { "state": "translated", "value": "조직 정책에 따라 Okou가 이 이메일을 읽으려면 승인이 필요합니다." }
+        },
+        "pt-BR": {
+          "stringUnit": { "state": "translated", "value": "Sua organização exige aprovação antes que o Okou possa ler estes e-mails." }
+        },
+        "zh-Hans": {
+          "stringUnit": { "state": "translated", "value": "根据组织的要求，Okou 读取这些邮件前需要你允许。" }
+        },
+        "zh-Hant": {
+          "stringUnit": { "state": "translated", "value": "根據組織的要求，Okou 讀取這些郵件前需要你允許。" }
+        }
+      }
+    },
+    "Read an email conversation": {
+      "localizations": {
+        "de": {
+          "stringUnit": { "state": "translated", "value": "Eine E-Mail-Unterhaltung lesen" }
+        },
+        "es": {
+          "stringUnit": { "state": "translated", "value": "Leer una conversación de correo" }
+        },
+        "fr": {
+          "stringUnit": { "state": "translated", "value": "Lire une conversation par e-mail" }
+        },
+        "hi": {
+          "stringUnit": { "state": "translated", "value": "ईमेल की बातचीत पढ़ें" }
+        },
+        "id": {
+          "stringUnit": { "state": "translated", "value": "Baca percakapan email" }
+        },
+        "it": {
+          "stringUnit": { "state": "translated", "value": "Leggi una conversazione email" }
+        },
+        "ja": {
+          "stringUnit": { "state": "translated", "value": "メールの会話を読む" }
+        },
+        "ko": {
+          "stringUnit": { "state": "translated", "value": "이메일 대화 읽기" }
+        },
+        "pt-BR": {
+          "stringUnit": { "state": "translated", "value": "Ler uma conversa por e-mail" }
+        },
+        "zh-Hans": {
+          "stringUnit": { "state": "translated", "value": "阅读邮件对话" }
+        },
+        "zh-Hant": {
+          "stringUnit": { "state": "translated", "value": "閱讀郵件對話" }
+        }
+      }
+    },
+    "Read an email": {
+      "localizations": {
+        "de": {
+          "stringUnit": { "state": "translated", "value": "Eine E-Mail lesen" }
+        },
+        "es": {
+          "stringUnit": { "state": "translated", "value": "Leer un correo" }
+        },
+        "fr": {
+          "stringUnit": { "state": "translated", "value": "Lire un e-mail" }
+        },
+        "hi": {
+          "stringUnit": { "state": "translated", "value": "ईमेल पढ़ें" }
+        },
+        "id": {
+          "stringUnit": { "state": "translated", "value": "Baca email" }
+        },
+        "it": {
+          "stringUnit": { "state": "translated", "value": "Leggi un’email" }
+        },
+        "ja": {
+          "stringUnit": { "state": "translated", "value": "メールを読む" }
+        },
+        "ko": {
+          "stringUnit": { "state": "translated", "value": "이메일 읽기" }
+        },
+        "pt-BR": {
+          "stringUnit": { "state": "translated", "value": "Ler um e-mail" }
+        },
+        "zh-Hans": {
+          "stringUnit": { "state": "translated", "value": "阅读邮件" }
+        },
+        "zh-Hant": {
+          "stringUnit": { "state": "translated", "value": "閱讀郵件" }
+        }
+      }
+    },
+    "Review this Gmail request": {
+      "localizations": {
+        "de": {
+          "stringUnit": { "state": "translated", "value": "Diese Gmail-Anfrage prüfen" }
+        },
+        "es": {
+          "stringUnit": { "state": "translated", "value": "Revisar esta solicitud de Gmail" }
+        },
+        "fr": {
+          "stringUnit": { "state": "translated", "value": "Examiner cette demande Gmail" }
+        },
+        "hi": {
+          "stringUnit": { "state": "translated", "value": "Gmail के इस अनुरोध की समीक्षा करें" }
+        },
+        "id": {
+          "stringUnit": { "state": "translated", "value": "Tinjau permintaan Gmail ini" }
+        },
+        "it": {
+          "stringUnit": { "state": "translated", "value": "Controlla questa richiesta di Gmail" }
+        },
+        "ja": {
+          "stringUnit": { "state": "translated", "value": "Gmail のリクエストを確認" }
+        },
+        "ko": {
+          "stringUnit": { "state": "translated", "value": "Gmail 요청 확인" }
+        },
+        "pt-BR": {
+          "stringUnit": { "state": "translated", "value": "Revisar esta solicitação do Gmail" }
+        },
+        "zh-Hans": {
+          "stringUnit": { "state": "translated", "value": "确认这次 Gmail 请求" }
+        },
+        "zh-Hant": {
+          "stringUnit": { "state": "translated", "value": "確認這次 Gmail 請求" }
+        }
+      }
+    },
+    "Search your emails": {
+      "localizations": {
+        "de": {
+          "stringUnit": { "state": "translated", "value": "E-Mails durchsuchen" }
+        },
+        "es": {
+          "stringUnit": { "state": "translated", "value": "Buscar en tus correos" }
+        },
+        "fr": {
+          "stringUnit": { "state": "translated", "value": "Rechercher dans vos e-mails" }
+        },
+        "hi": {
+          "stringUnit": { "state": "translated", "value": "अपने ईमेल खोजें" }
+        },
+        "id": {
+          "stringUnit": { "state": "translated", "value": "Telusuri email Anda" }
+        },
+        "it": {
+          "stringUnit": { "state": "translated", "value": "Cerca nelle tue email" }
+        },
+        "ja": {
+          "stringUnit": { "state": "translated", "value": "メールを検索" }
+        },
+        "ko": {
+          "stringUnit": { "state": "translated", "value": "이메일 검색" }
+        },
+        "pt-BR": {
+          "stringUnit": { "state": "translated", "value": "Pesquisar seus e-mails" }
+        },
+        "zh-Hans": {
+          "stringUnit": { "state": "translated", "value": "搜索邮件" }
+        },
+        "zh-Hant": {
+          "stringUnit": { "state": "translated", "value": "搜尋郵件" }
+        }
+      }
+    },
     "Couldn’t confirm your response. Check status before trying again.": {
       "localizations": {
         "de": {

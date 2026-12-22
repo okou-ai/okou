@@ -285,6 +285,13 @@ for expired or mismatched requests.
   Only an explicit grant runs native reverification.
 - **Service confirmations** take their question, context and choices from
   the authenticated response. They never grant tool access.
+- **Google approvals** with verified tool context and a recognized
+  `approval_choice` field show direct native actions for Gmail MCP, and for
+  other Workspace sources when `_googleOAuthRemediation` is enabled. Show the
+  Gmail account and requested operation. Preserve specific prompts and any
+  unfamiliar context. Order the supplied options as allow once, available
+  persistent scopes, then deny once. A tap submits that exact choice, including
+  denial, without a separate Submit step. Other schemas keep normal form controls.
 
 Save member decisions before sending the server callback to Chat. Recover
 an interrupted notification with `Send saved approval to chat` or
@@ -309,7 +316,8 @@ Ordinary and provider forms use these controls.
   realtime resync (showing the `250ms` skeleton while loading, resolving `404`
   to `Action unavailable`, settling recorded dispositions, and surfacing a
   non-error supporting note while keeping controls usable on transient read
-  failures). Member cards skip this input-status request. Accepting or
+  failures). Member cards check input status only when recovering a saved
+  decision whose receipt is missing from the transcript. Accepting or
   declining an eligible chat question (non-member with fields, excluding Google
   Workspace `decision` / `approval_choice` approvals) sends the compatible
   two-part `Okou question answer v1:` (`additional_info` + plain-text fallback)

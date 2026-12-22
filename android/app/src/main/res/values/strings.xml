@@ -54,6 +54,11 @@
         <item quantity="one">%1$d attachment will be removed from this draft before sending:</item>
         <item quantity="other">%1$d attachments will be removed from this draft before sending:</item>
     </plurals>
+    <string name="elicitation_gmail_policy_reason">Your organization requires approval before Okou can read these emails.</string>
+    <string name="elicitation_gmail_read_conversation">Read an email conversation</string>
+    <string name="elicitation_gmail_read_email">Read an email</string>
+    <string name="elicitation_gmail_review_request">Review this Gmail request</string>
+    <string name="elicitation_gmail_search_emails">Search your emails</string>
     <string name="elicitation_grant_title">Allow %1$s to use %2$s?</string>
     <string name="elicitation_grant_scope">Applies to all your accounts and chats in this workspace, including every route with this tool name.</string>
     <string name="elicitation_allow">Allow and continue</string>

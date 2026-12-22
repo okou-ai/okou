@@ -53,6 +53,11 @@
     <plurals name="composer_skip_attachments_message">
         <item quantity="other">%1$d lampiran akan dihapus dari draf sebelum dikirim:</item>
     </plurals>
+    <string name="elicitation_gmail_policy_reason">Organisasi Anda memerlukan persetujuan sebelum Okou dapat membaca email ini.</string>
+    <string name="elicitation_gmail_read_conversation">Baca percakapan email</string>
+    <string name="elicitation_gmail_read_email">Baca email</string>
+    <string name="elicitation_gmail_review_request">Tinjau permintaan Gmail ini</string>
+    <string name="elicitation_gmail_search_emails">Telusuri email Anda</string>
     <string name="elicitation_grant_title">Izinkan %1$s menggunakan %2$s?</string>
     <string name="elicitation_grant_scope">Berlaku untuk semua akun dan obrolan Anda di ruang kerja ini, termasuk semua rute dengan nama alat ini.</string>
     <string name="elicitation_allow">Izinkan dan lanjutkan</string>

@@ -6,6 +6,7 @@ import ai.okou.android.R
 import ai.okou.android.connectors.MemberToolGrant
 import ai.okou.android.connectors.PermissionDuration
 import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.feature.mail.R as MailR
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -44,6 +45,7 @@ internal fun ElicitationActionCard(
             else -> null
         }
     val grant = request.payload.grant
+    val approval = state.workspaceApproval
     val sending = entry == FollowupState.Sending
     val savedDecision =
         (memberState as? MemberConfirmationState.Answered)?.takeUnless {
@@ -55,12 +57,20 @@ internal fun ElicitationActionCard(
         null,
         modifier,
         testTag = "elicitation-action-card",
-        titleText = grant?.let { grantTitle(it) } ?: payload?.title,
+        titleText =
+            when {
+                grant != null -> grantTitle(grant)
+                approval != null && payload?.source == GmailMcp ->
+                    stringResource(MailR.string.mail_review_gmail)
+                else -> payload?.title
+            },
     ) {
         val actionsEnabled = state.editor == null && entry.canSend && !state.isCheckingStatus
         if (grant != null) {
             ConversationActionText(stringResource(R.string.elicitation_grant_scope))
             if (showInput) GrantDuration(request, model, state, actionsEnabled)
+        } else if (approval != null && payload != null) {
+            WorkspaceApprovalSummary(payload, approval)
         } else if (payload != null) {
             payload.source?.let { ConversationActionText(it) }
             payload.toolContext?.let { ConversationActionText(it) }
@@ -68,6 +78,13 @@ internal fun ElicitationActionCard(
         }
         if (payload == null) {
             MemberConfirmationStatus(request, model, state)
+            return@ConversationActionCard
+        }
+        if (approval != null && showInput) {
+            if (!sending) ElicitationStatus(entry)
+            WorkspaceApprovalButtons(approval, state, actionsEnabled) {
+                model.chooseApproval(request, it)
+            }
             return@ConversationActionCard
         }
         val focus =

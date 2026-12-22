@@ -6,6 +6,7 @@ import ai.okou.android.OkouTheme
 import ai.okou.android.RecordingChatComposerService
 import ai.okou.android.TestOkouApplication
 import ai.okou.android.api.ApiFailure
+import ai.okou.android.auth.FeatureSwitchSnapshot
 import ai.okou.android.connectors.MemberConfirmationCallback
 import ai.okou.android.connectors.MemberConfirmationForm
 import ai.okou.android.connectors.MemberConfirmationSource
@@ -160,6 +161,62 @@ class MemberConfirmationElicitationCardTest {
                 response.content["approval_choice"],
             )
             assertEquals(1, composer.writes.size)
+        }
+    }
+
+    @Test
+    fun gmailReadShowsAccountAndSubmitsDenialAsTheSelectedProviderValue() {
+        backend.onRead = { _, _ ->
+            MemberConfirmationForm.Pending(
+                memberPayload(
+                    source = "google-gmail-mcp",
+                    toolContext = "google-gmail-mcp · get_thread · primary · inbox@example.org",
+                    message = "Check the latest reply?",
+                    fields =
+                        """"approval_choice":{"type":"string","title":"Allow Okou to use get_thread?","enum":["DENY_ONCE","ALLOW_TOOL_ALWAYS","ALLOW_ONCE"],"enumNames":["Don't allow","Always allow this tool","Allow once"]}""",
+                ),
+                MemberConfirmationTestToken,
+                MemberConfirmationSource.Provider,
+            )
+        }
+        backend.onAnswer = { _, _, _, _ ->
+            MemberConfirmationCallback("Refused by the member.", refused = true)
+        }
+        render { ElicitationActionCard(request) }
+        await("Read an email conversation")
+        compose.onNodeWithText("inbox@example.org").assertIsDisplayed()
+        compose.onNodeWithText("Check the latest reply?").assertIsDisplayed()
+        val once = compose.onNodeWithText("Allow once").getUnclippedBoundsInRoot()
+        val always = compose.onNodeWithText("Always allow this tool").getUnclippedBoundsInRoot()
+        val deny = compose.onNodeWithText("Don't allow")
+        assertTrue(
+            once.bottom <= always.top && always.bottom <= deny.getUnclippedBoundsInRoot().top,
+        )
+        deny.assertIsEnabled().performClick()
+        await("Response submitted")
+        compose.runOnIdle {
+            val answer = backend.answers.single()
+            assertEquals(MemberConfirmationTestToken, answer.token)
+            val response = answer.response as ElicitationResponse.Accept
+            assertEquals(JsonPrimitive("DENY_ONCE"), response.content["approval_choice"])
+            assertEquals("Refused by the member.", composer.writes.single().prompt)
+            assertEquals(request.requestId, composer.writes.single().clientEventId)
+        }
+    }
+
+    @Test
+    fun workspaceSwitchEnablesDirectActionsForTheScopesOfferedByThisForm() {
+        val switches = MutableStateFlow(FeatureSwitchSnapshot())
+        render(switches = switches) { ElicitationActionCard(request) }
+        await("Share file?")
+        compose.onNodeWithText("Submit").assertIsNotEnabled()
+        switches.value = FeatureSwitchSnapshot(full = setOf("_googleOAuthRemediation"))
+        compose.waitUntilDoesNotExist(hasText("Submit"), 5_000)
+        compose.onNodeWithText("Always allow this file").performClick()
+        await("Response submitted")
+        compose.runOnIdle {
+            val answer = backend.answers.single().response as ElicitationResponse.Accept
+            assertEquals(JsonPrimitive("ALLOW_RESOURCE_ALWAYS"), answer.content["approval_choice"])
         }
     }
 
@@ -651,6 +708,8 @@ class MemberConfirmationElicitationCardTest {
         history: MutableStateFlow<ConversationUiState> = MutableStateFlow(ConversationUiState()),
         fontScale: Float = 1f,
         onFollowup: ((String) -> Unit)? = null,
+        switches: MutableStateFlow<FeatureSwitchSnapshot> =
+            MutableStateFlow(FeatureSwitchSnapshot()),
         content: @Composable () -> Unit,
     ) {
         val cards = ConversationActionCards.forTesting { scope ->
@@ -663,6 +722,7 @@ class MemberConfirmationElicitationCardTest {
                         onSessionFailure = { throw it },
                         scope = scope,
                         memberConfirmations = backend.service(),
+                        featureSwitches = switches,
                     ),
                 optionsActions =
                     OptionsActionModel(
