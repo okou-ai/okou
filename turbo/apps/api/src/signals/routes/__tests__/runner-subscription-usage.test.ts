@@ -927,6 +927,49 @@ describe("Passive MITM subscription usage webhook (Codex)", () => {
     await expect(heartbeat(run)).resolves.toStrictEqual(grant);
   });
 
+  it("honors a delayed Codex details rate limit after a zero reset count", async () => {
+    const start = Date.UTC(2030, 6, 8);
+    mockNow(start);
+    const { actor, tokens } = await setupSubscriptionRunEnvironment();
+    const { providerId: accountId } = await createCodexAccount(
+      actor,
+      "ws-throttled-details",
+    );
+    const run = await launchCodexRun(actor, tokens, "Throttled details");
+    const token = run.execution.firewallToken;
+    const grant = { ok: true, fetchSubscriptionUsage: true };
+    await expect(heartbeat(run)).resolves.toStrictEqual(grant);
+
+    // The summary finished later, but its webhook arrived first.
+    const limitedAt = start + 1000;
+    mockNow(limitedAt + 5);
+    await publishUsage(token, {
+      accountId,
+      endpoint: "codex_usage",
+      observedAtMs: now(),
+      httpStatus: 200,
+      responseBody: makeChatgptUsageJson({ baseMs: now(), availableCount: 0 }),
+    });
+    await publishUsage(
+      token,
+      {
+        accountId,
+        endpoint: "codex_reset_credits",
+        observedAtMs: limitedAt,
+        httpStatus: 429,
+      },
+      "1800",
+    );
+    await expect(listSubscription(actor, accountId)).resolves.toMatchObject({
+      subscriptionResetCredits: 0,
+      subscriptionUsage: { fiveHour: { usedPercent: 45 } },
+    });
+    mockNow(limitedAt + 30 * 60_000 - 1);
+    await expect(heartbeat(run)).resolves.toStrictEqual({ ok: true });
+    mockNow(limitedAt + 30 * 60_000);
+    await expect(heartbeat(run)).resolves.toStrictEqual(grant);
+  });
+
   it("shares a Guest cooldown across concurrent runs even if a request fails", async () => {
     const start = Date.UTC(2030, 6, 2);
     mockNow(start);

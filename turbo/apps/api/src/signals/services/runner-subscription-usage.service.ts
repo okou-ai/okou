@@ -120,7 +120,6 @@ type ParsedUsageObservation =
   | {
       readonly kind: "rate_limited";
       readonly effectiveObservedAtMs: number;
-      readonly freshnessScope: FreshnessScope;
       readonly retryAfterMs: number;
     }
   | {
@@ -311,13 +310,6 @@ function parseUsageWebhook(
     return {
       kind: "rate_limited",
       effectiveObservedAtMs,
-      freshnessScope:
-        body.endpoint === "codex_reset_credits"
-          ? "expiry"
-          : body.endpoint === "antigravity_load_code_assist" ||
-              body.endpoint === "codex_usage"
-            ? "both"
-            : "quota",
       retryAfterMs: usageRateLimitRetryAfterMs(
         retryAfter,
         effectiveObservedAtMs,
@@ -451,11 +443,10 @@ function shouldIgnoreRunObservation(
   if (parsed.kind === "auth_rejected" && backoff.usageAuthRejected) {
     return true;
   }
-  if (
-    parsed.kind === "rate_limited" &&
-    parsed.retryAfterMs <= (backoff.usageRetryAfterMs ?? nowMs)
-  ) {
-    return true;
+  if (parsed.kind === "rate_limited") {
+    // A parallel read can publish newer usage before the 429 arrives.
+    // The 429 only extends the account cooldown and never replaces usage.
+    return parsed.retryAfterMs <= (backoff.usageRetryAfterMs ?? nowMs);
   }
   const { snapshot } = storedSubscription(account);
   const watermarkMs = freshnessWatermarkMs(
