@@ -11,6 +11,35 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [3.104.1](https://github.com/okou-ai/okou/compare/api-v3.104.0...api-v3.104.1) (2026-12-22)
+
+
+### Bug Fixes
+
+* **api:** commit run outcomes with slot release and queue workflow progress refreshes ([#58611](https://github.com/okou-ai/okou/issues/58611)) ([2740b13](https://github.com/okou-ai/okou/commit/2740b1388a17a762a27390d2f9fb6d5bdb4c2d07)) [#58524](https://github.com/okou-ai/okou/issues/58524)
+* **billing:** settle data router usage by signed request receipt ([#58562](https://github.com/okou-ai/okou/issues/58562)) ([bc54c77](https://github.com/okou-ai/okou/commit/bc54c776f29d9ca6687498e5654cd36034a64cae))
+* **ios:** preserve artifact references in cross-device drafts ([#58598](https://github.com/okou-ai/okou/issues/58598)) ([59ffa35](https://github.com/okou-ai/okou/commit/59ffa35c659e119b840976f8031ece368ae94d74))
+
+
+### Refactoring
+
+* **api:** decouple email run context from connector snapshots ([#58570](https://github.com/okou-ai/okou/issues/58570)) ([d8ee440](https://github.com/okou-ai/okou/commit/d8ee440b0b6de7e775f4a60105139f04fb5e07b1))
+
+
+### Performance Improvements
+
+* **api:** serialize chat event snapshot processing ([#58607](https://github.com/okou-ai/okou/issues/58607)) ([519836c](https://github.com/okou-ai/okou/commit/519836cb4ef5b6708f6ba3b6370e00090ffc710e))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.97.5
+    * @okouai/core bumped to 8.1023.0
+    * @okouai/db bumped to 3.50.5
+    * @okouai/pi-agent-runtime bumped to 1.59.33
+
 ## [3.104.0](https://github.com/okou-ai/okou/compare/api-v3.103.1...api-v3.104.0) (2026-12-22)
 
 

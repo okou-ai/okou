@@ -1,5 +1,22 @@
 # Changelog
 
+## [1.44.0](https://github.com/okou-ai/okou/compare/desktop-v1.43.1...desktop-v1.44.0) (2026-12-22)
+
+
+### Features
+
+* **ios,desktop:** complete remote desktop gestures and landscape controls ([#58591](https://github.com/okou-ai/okou/issues/58591)) ([07373ba](https://github.com/okou-ai/okou/commit/07373ba43325bb7e1ca8118d063eaccfa0459bbd))
+
+
+### Refactoring
+
+* **desktop:** version the desktop browser extension independently ([#58609](https://github.com/okou-ai/okou/issues/58609)) ([4a4a06b](https://github.com/okou-ai/okou/commit/4a4a06b8874479f3d96121248200804cbdd3041c))
+
+### Release Dependencies
+
+* Release of `crates/okou-node`
+* Release of `turbo/apps/desktop-browser-extension`
+
 ## [1.43.1](https://github.com/okou-ai/okou/compare/desktop-v1.43.0...desktop-v1.43.1) (2026-12-22)
 
 

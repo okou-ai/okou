@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.39.2](https://github.com/okou-ai/okou/compare/okou-node-v1.39.1...okou-node-v1.39.2) (2026-12-22)
+
+
+### Bug Fixes
+
+* **android:** use bundled webpki roots for iroh relay connections ([#58588](https://github.com/okou-ai/okou/issues/58588)) ([13d866a](https://github.com/okou-ai/okou/commit/13d866a0b05e6fd21a139054c1a5f5861dfc311e))
+
 ## [1.39.1](https://github.com/okou-ai/okou/compare/okou-node-v1.39.0...okou-node-v1.39.1) (2026-12-22)
 
 

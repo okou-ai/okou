@@ -17,6 +17,20 @@ Older releases are archived by month:
 - [2025-11](changelog/2025-11/CHANGELOG.md)
 - [2025-08](changelog/2025-08/CHANGELOG.md)
 
+## [8.1023.0](https://github.com/okou-ai/okou/compare/core-v8.1022.0...core-v8.1023.0) (2026-12-22)
+
+
+### Features
+
+* **core:** enable markdown html previews by default for everyone ([#58620](https://github.com/okou-ai/okou/issues/58620)) ([a99192e](https://github.com/okou-ai/okou/commit/a99192eb27ecd7d4be08fd09fe1afd879c3b4e13))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.97.5
+
 ## [8.1022.0](https://github.com/okou-ai/okou/compare/core-v8.1021.0...core-v8.1022.0) (2026-12-22)
 
 
