@@ -1155,7 +1155,7 @@ const startGmailWorkflowRun$ = command(
       }
       throw started.error;
     }
-    return "dispatched";
+    return started.value.kind === "skipped" ? "skipped" : "dispatched";
   },
 );
 

@@ -7,14 +7,72 @@ import {
 import { chatThreads } from "@okouai/db/runtime/chat-thread";
 import { workflowAutomations } from "@okouai/db/runtime/workflow-automation";
 import { command } from "ccstate";
-import { and, asc, eq, notExists } from "drizzle-orm";
+import { and, asc, desc, eq, exists, inArray, notExists } from "drizzle-orm";
 import { alias, QueryBuilder } from "drizzle-orm/pg-core";
 import { parseRawRows } from "../../lib/db-raw-rows";
 import { writeDb$ } from "../external/db";
 
-import { canonicalChatInputModelSelection } from "./canonical-chat-event-read.service";
+import {
+  canonicalChatEventError,
+  canonicalChatInputModelSelection,
+} from "./canonical-chat-event-read.service";
 import { chatEventCommandResultSchema } from "./chat-event-append.service";
 import { chatEventReplacementInsertSql } from "./chat-event.service";
+import { workflowAutomationAccountConnectorSlug } from "./workflow-automation-account-classification.service";
+
+/**
+ * A rejection and its notice commit together. Only a later decision for this
+ * rule can end the streak. Manual runs and sibling rules can share the thread.
+ */
+export function priorGoogleEventCreditNotice(
+  event: Pick<
+    typeof chatAutomationContext.$inferSelect,
+    "automationId" | "chatThreadId" | "eventType"
+  >,
+) {
+  const connector = workflowAutomationAccountConnectorSlug(event.eventType);
+  if (
+    !event.eventType ||
+    (connector !== "gmail" && connector !== "google-calendar")
+  ) {
+    return undefined;
+  }
+  const builder = new QueryBuilder();
+  const latest = builder
+    .select({
+      type: chatEvents.eventType,
+      error: canonicalChatEventError().as("error"),
+    })
+    .from(chatEvents)
+    .innerJoin(
+      chatAutomationContext,
+      eq(chatAutomationContext.id, chatEvents.revokesEventId),
+    )
+    .where(
+      and(
+        eq(chatEvents.chatThreadId, event.chatThreadId),
+        eq(chatEvents.contextType, "automation"),
+        inArray(chatEvents.eventType, ["input.prompt", "input.rejected"]),
+        eq(chatAutomationContext.chatThreadId, event.chatThreadId),
+        eq(chatAutomationContext.automationId, event.automationId),
+        eq(chatAutomationContext.eventType, event.eventType),
+      ),
+    )
+    .orderBy(desc(chatEvents.seqId))
+    .limit(1)
+    .as("last_google_event");
+  return exists(
+    builder
+      .select({ type: latest.type })
+      .from(latest)
+      .where(
+        and(
+          eq(latest.type, "input.rejected"),
+          eq(latest.error, "insufficient_credits"),
+        ),
+      ),
+  );
+}
 
 /** Deletion retires pending inputs; a winning run claim keeps its provenance. */
 export const revokeDeletedWorkflowAutomationInputs$ = command(
