@@ -55,8 +55,8 @@ interface RunMcpConnectorScope {
   readonly orgId: string;
   readonly userId: string;
   readonly runId: string;
-  readonly customConnectorSourceIds?: Readonly<Record<string, string>>;
-  readonly builtinConnectorSourceIds?: Readonly<Record<string, string>>;
+  readonly customAccounts: ReadonlyMap<string, string>;
+  readonly builtinAccounts: ReadonlyMap<string, string>;
 }
 
 async function readToolOverrides(
@@ -88,8 +88,8 @@ async function readToolOverrides(
 function builtinMcpAccounts(scope$: Computed<Promise<RunMcpConnectorScope>>) {
   return computed(async (get) => {
     const args = await get(scope$);
-    const sourceIds = args.builtinConnectorSourceIds ?? {};
-    if (Object.keys(sourceIds).length === 0) {
+    const { builtinAccounts } = args;
+    if (builtinAccounts.size === 0) {
       return [];
     }
     const rows = await get(db$)
@@ -109,7 +109,7 @@ function builtinMcpAccounts(scope$: Computed<Promise<RunMcpConnectorScope>>) {
         and(
           eq(connectors.orgId, args.orgId),
           eq(connectors.userId, args.userId),
-          inArray(connectors.id, Object.values(sourceIds)),
+          inArray(connectors.id, [...builtinAccounts.values()]),
         ),
       )
       .where(
@@ -120,7 +120,7 @@ function builtinMcpAccounts(scope$: Computed<Promise<RunMcpConnectorScope>>) {
         ),
       );
     return rows.flatMap((row) => {
-      return row.slug !== null && sourceIds[row.slug] === row.id
+      return row.slug !== null && builtinAccounts.get(row.slug) === row.id
         ? [{ ...row, slug: row.slug }]
         : [];
     });
@@ -264,8 +264,8 @@ function runMcpAccountMetadata(
       orgId: args.orgId,
       userId: args.userId,
       connectionIds: [
-        ...Object.values(args.builtinConnectorSourceIds ?? {}),
-        ...Object.values(args.customConnectorSourceIds ?? {}),
+        ...args.builtinAccounts.values(),
+        ...args.customAccounts.values(),
       ],
     };
   });
@@ -314,15 +314,12 @@ function withAccountMetadata(
 function runCustomMcpScope(scope$: Computed<Promise<RunMcpConnectorScope>>) {
   return computed(async (get) => {
     const args = await get(scope$);
-    const memberConnectorIdsByCustomConnectorId = new Map(
-      Object.entries(args.customConnectorSourceIds ?? {}),
-    );
     return {
       orgId: args.orgId,
       userId: args.userId,
       runId: args.runId,
-      memberConnectorIdsByCustomConnectorId,
-      connectorIds: [...memberConnectorIdsByCustomConnectorId.keys()],
+      memberConnectorIdsByCustomConnectorId: args.customAccounts,
+      connectorIds: [...args.customAccounts.keys()],
     };
   });
 }

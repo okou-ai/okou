@@ -282,17 +282,39 @@ describe("okou connector permission-request command", () => {
     },
   );
 
+  it("keeps settings guidance for a slug-shaped custom label without a URL", async () => {
+    const custom = customConnector({ displayName: "acme" });
+    server.use(stubCustomConnectors([custom], "https://app.okou.ai"));
+    await expect(
+      permissionRequestCommand.parseAsync([
+        "node",
+        "okou",
+        "acme",
+        "--permission",
+        "items:write",
+      ]),
+    ).rejects.toThrow("process.exit called");
+    const output = mockConsoleError.mock.calls.flat().join("\n");
+    expect(output).toContain(custom.id);
+    expect(output).toContain("review Permissions");
+    expect(mockConsoleLog).not.toHaveBeenCalled();
+  });
+
   it("outputs an allow grant link without choosing the user's duration", async () => {
     vi.stubEnv("OKOU_API_BACKEND_URL", "https://app.okou.ai");
-    let diagnosticRequest:
-      | ReturnType<typeof connectorCheckTargetAwareUrlRequestSchema.parse>
-      | undefined;
+    const calls: unknown[] = [];
     stubDiagnostic(
       resolvedUrlDiagnostic(),
       "https://app.okou.ai",
       (request) => {
-        diagnosticRequest = request;
+        calls.push(request);
       },
+    );
+    server.use(
+      http.get("https://app.okou.ai/api/connector-catalog/:slug", () => {
+        calls.push("detail");
+        return HttpResponse.error();
+      }),
     );
 
     await permissionRequestCommand.parseAsync([
@@ -305,12 +327,14 @@ describe("okou connector permission-request command", () => {
       `${SLACK_READ_URL}?token=secret#fragment`,
     ]);
 
-    expect(diagnosticRequest).toStrictEqual({
-      mode: "url",
-      method: "GET",
-      url: SLACK_READ_URL,
-      target: { kind: "builtin", connectorSlug: "slack" },
-    });
+    expect(calls).toStrictEqual([
+      {
+        mode: "url",
+        method: "GET",
+        url: SLACK_READ_URL,
+        target: { kind: "builtin", connectorSlug: "slack" },
+      },
+    ]);
     const logCalls = mockConsoleLog.mock.calls.flat().join("\n");
     expect(logCalls).toContain(
       `You can allow the "${SLACK_READ_PERMISSION}" permission for your connector access`,

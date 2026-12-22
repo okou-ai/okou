@@ -247,12 +247,6 @@ const agentAuth$ = command(
         ? { nodeAssignment: agentAuth.nodeAssignment }
         : {}),
       capabilities: [...agentAuth.capabilities],
-      ...(agentAuth.customConnectorSourceIds
-        ? { customConnectorSourceIds: agentAuth.customConnectorSourceIds }
-        : {}),
-      ...(agentAuth.builtinConnectorSourceIds
-        ? { builtinConnectorSourceIds: agentAuth.builtinConnectorSourceIds }
-        : {}),
     };
 
     const membership = await set(

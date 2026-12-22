@@ -131,6 +131,11 @@ export function signNodeTicket(
         readonly scope: readonly NodeTunnelService[];
       }
     | {
+        readonly service: "network";
+        readonly runId: string;
+        readonly scope: readonly ["tcp"];
+      }
+    | {
         readonly service?: never;
         readonly runId: string;
         readonly epoch: string;
@@ -175,7 +180,8 @@ export function signNodeTicket(
     ...(params.ownerSession ? { owner: true } : {}),
     bridge: params.bridge,
     eid: params.endpointId,
-    ...("runId" in params ? { runId: params.runId, epoch: params.epoch } : {}),
+    ...("runId" in params ? { runId: params.runId } : {}),
+    ...("epoch" in params ? { epoch: params.epoch } : {}),
     iat,
     exp,
     access_exp: params.accessDeadline,

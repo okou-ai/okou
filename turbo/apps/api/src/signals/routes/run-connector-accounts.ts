@@ -19,11 +19,7 @@ import { connectorAccountTargetFromRow } from "../services/connector-account-res
 import { and, eq } from "drizzle-orm";
 import { command, computed } from "ccstate";
 
-import {
-  badRequestMessage,
-  notFound,
-  resourceUnavailable,
-} from "../../lib/error";
+import { badRequestMessage, notFound } from "../../lib/error";
 import { authRoute } from "../auth/auth-route";
 import { bodyResultOf, queryOf } from "../context/request";
 import { nowDate } from "../../lib/time";
@@ -169,13 +165,6 @@ const list$ = command(async ({ get, set }, signal: AbortSignal) => {
   if (!get(queryOf(runConnectorAccountsContract.list)).include) {
     return { status: 200 as const, body: inventory };
   }
-  const auth = get(organizationAuthContext$);
-  if (
-    auth.tokenType !== "agent" ||
-    !auth.capabilities.includes("connector:read")
-  ) {
-    return resourceUnavailable("Missing required capability: connector:read");
-  }
   const metadata = await settleConnectorCatalogRead(
     get(permissionMetadata$),
     signal,
@@ -226,7 +215,6 @@ const runAuth = {
   accept: ["agent"],
   requireOrganization: true,
   missingOrganizationStatus: 401,
-  requiredCapability: "connector-account:switch",
 } as const;
 
 const ownerAuth = {
@@ -243,11 +231,17 @@ const retiredApproval$ = command(() => {
 export const runConnectorAccountRoutes: readonly RouteEntry[] = [
   {
     route: runConnectorAccountsContract.list,
-    handler: authRoute(runAuth, list$),
+    handler: authRoute(
+      { ...runAuth, requiredCapability: "connector:read" },
+      list$,
+    ),
   },
   {
     route: runConnectorAccountsContract.select,
-    handler: authRoute(runAuth, select$),
+    handler: authRoute(
+      { ...runAuth, requiredCapability: "connector:write" },
+      select$,
+    ),
   },
   {
     route: runConnectorAccountsContract.approve,

@@ -1,10 +1,7 @@
 import { chatEventCommandResultSchema } from "./chat-event-append.service";
 import { parseRawRows } from "../../lib/db-raw-rows";
 import { command } from "ccstate";
-import {
-  runStatusSchema,
-  type RunStatus,
-} from "@okouai/api-contracts/contracts/runs";
+import { runStatusSchema } from "@okouai/api-contracts/contracts/runs";
 import {
   readPresentationPreferenceContext,
   type PresentationPreferenceContext,
@@ -14,6 +11,7 @@ import {
   chatEvents,
   chatEventTerminalPredicate,
 } from "@okouai/db/schema/chat-event";
+import { lastThreadRunMeta } from "@okouai/db/schema/last-thread-run-meta";
 import { and, desc, eq, inArray, isNotNull } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 
@@ -63,7 +61,7 @@ interface ActiveInputDeliveryScope {
   readonly chatThreadId: string;
   readonly userId: string;
   readonly orgId: string;
-  readonly status: RunStatus;
+  readonly running: boolean;
 }
 
 interface ActiveInputRunThread {
@@ -111,6 +109,7 @@ const loadActiveInputDeliveryScope$ = command(
       readonly runId: string;
       readonly userId: string;
       readonly orgId: string;
+      readonly readThreadId?: string;
     },
     signal: AbortSignal,
   ): Promise<ActiveInputDeliveryScope | null> => {
@@ -141,16 +140,11 @@ const loadActiveInputDeliveryScope$ = command(
       return {
         ...row,
         chatThreadId: row.chatThreadId,
-        status: runStatusSchema.parse(row.status ?? "pending"),
+        running: runStatusSchema.parse(row.status ?? "pending") === "running",
       };
     }
-    const [terminal] = await db
-      .select({
-        chatThreadId: chatEvents.chatThreadId,
-        userId: chatEvents.userId,
-        orgId: chatEvents.orgId,
-        eventType: chatEvents.eventType,
-      })
+    const terminalEvent = db
+      .select({ chatThreadId: chatEvents.chatThreadId })
       .from(chatEvents)
       .where(
         and(
@@ -159,8 +153,26 @@ const loadActiveInputDeliveryScope$ = command(
           eq(chatEvents.orgId, args.orgId),
           chatEventTerminalPredicate(chatEvents.eventType),
         ),
-      )
-      .limit(1);
+      );
+    // Slot release records the last Run before the callback appends its event.
+    // Only a read with the signed thread ID can use that proof of retirement.
+    const retired = args.readThreadId
+      ? terminalEvent.unionAll(
+          db
+            .select({ chatThreadId: lastThreadRunMeta.chatThreadId })
+            .from(lastThreadRunMeta)
+            .where(
+              and(
+                eq(lastThreadRunMeta.chatThreadId, args.readThreadId),
+                eq(lastThreadRunMeta.lastRunId, args.runId),
+                eq(lastThreadRunMeta.userId, args.userId),
+                eq(lastThreadRunMeta.orgId, args.orgId),
+                isNotNull(lastThreadRunMeta.completedAt),
+              ),
+            ),
+        )
+      : terminalEvent;
+    const [terminal] = await retired.limit(1);
     signal.throwIfAborted();
     if (!terminal) {
       return null;
@@ -168,14 +180,9 @@ const loadActiveInputDeliveryScope$ = command(
     return {
       runId: args.runId,
       chatThreadId: terminal.chatThreadId,
-      userId: terminal.userId,
-      orgId: terminal.orgId,
-      status:
-        terminal.eventType === "run.completed"
-          ? "completed"
-          : terminal.eventType === "run.cancelled"
-            ? "cancelled"
-            : "failed",
+      userId: args.userId,
+      orgId: args.orgId,
+      running: false,
     };
   },
 );
@@ -305,6 +312,7 @@ export const loadNextSteerableInput$ = command(
       readonly runId: string;
       readonly userId: string;
       readonly orgId: string;
+      readonly readThreadId: string | undefined;
     },
     signal: AbortSignal,
   ): Promise<NextSteerableInputResult> => {
@@ -313,7 +321,7 @@ export const loadNextSteerableInput$ = command(
     if (!scope) {
       return { outcome: "forbidden" };
     }
-    if (scope.status !== "running") {
+    if (!scope.running) {
       return { outcome: "found", input: null };
     }
     const anchor = await set(steeringAnchor$, scope);
@@ -398,7 +406,7 @@ export const declareSteeredInput$ = command(
     if (!scope) {
       return { outcome: "forbidden" };
     }
-    const running = scope.status === "running";
+    const { running } = scope;
     const sourceEventId = args.eventId;
     const append = running;
     const consumed = await (async (): Promise<ActiveInputConsumption> => {

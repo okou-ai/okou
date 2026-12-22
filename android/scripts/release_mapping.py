@@ -26,9 +26,13 @@ def read_release_mapping(apk, mapping_gz):
             if re.fullmatch(r"classes\d*\.dex", name)
             for marker in re.findall(rb"~~R8(\{[^\x00]*?\})", archive.read(name))
         ]
-    if not markers or any(
-        marker.get("pg-map-id") != map_id or marker.get("version") != compiler
-        for marker in markers
+    # Dependencies can retain R8 markers from their earlier class-file builds.
+    output_markers = [marker for marker in markers if marker.get("backend") != "cf"]
+    if not output_markers or any(
+        marker.get("backend") != "dex"
+        or marker.get("pg-map-id") != map_id
+        or marker.get("version") != compiler
+        for marker in output_markers
     ):
         raise ValueError("APK and R8 mapping identities do not match")
     return mapping, compiler, map_id

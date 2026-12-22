@@ -36,8 +36,7 @@ import {
   customUnknownEndpointPolicyGuidance,
 } from "./custom-connector-guidance";
 import { printConnectorCheckJson } from "./check-json";
-import { resolveDiagnosticConnectorSelector } from "./diagnostic-connector-selector";
-import { diagnoseConnectorCheckWithContext } from "../../lib/api/domains/connectors";
+import { diagnoseWithConnectorSelector } from "./diagnostic-connector-selector";
 import { withErrorHandler } from "../../lib/command/with-error-handler";
 import { toPlatformUrl } from "../../lib/platform-url";
 import {
@@ -733,15 +732,15 @@ Permission recovery:
         }
         return;
       }
-      const method = opts.method.toUpperCase();
-      const connector =
-        opts.connector === undefined
-          ? undefined
-          : await resolveDiagnosticConnectorSelector(opts.connector);
-      const request = buildDiagnosticRequest({ ...opts, connector }, method);
       const runBound = isRunBoundConnectorContext();
-      const { diagnostic, awsContextIncomplete, allowedChatAccount } =
-        await diagnoseConnectorCheckWithContext(request, runBound);
+      const { request, diagnostic, awsContextIncomplete, allowedChatAccount } =
+        await diagnoseWithConnectorSelector(
+          opts,
+          (connector) => {
+            return buildDiagnosticRequest({ ...opts, connector }, opts.method);
+          },
+          runBound,
+        );
       if (opts.json) {
         await printConnectorCheckJson(
           request,

@@ -1793,12 +1793,18 @@
       "decline": "Tolak",
       "declineAnswer": "Tolak menjawab",
       "gmail": {
+        "allowAnyRecipient": "Selalu izinkan untuk semua penerima",
+        "allowOnce": "Izinkan sekali",
+        "allowRecipient": "Selalu izinkan hanya untuk penerima ini",
+        "allowRecipients": "Selalu izinkan hanya untuk para penerima ini",
+        "denySend": "Jangan izinkan",
         "name": "Gmail",
         "policyReason": "Organisasi Anda memerlukan persetujuan sebelum Okou dapat membaca email ini.",
         "readConversation": "Baca percakapan email",
         "readEmail": "Baca email",
         "reviewRequest": "Tinjau permintaan Gmail ini",
-        "searchEmails": "Telusuri email Anda"
+        "searchEmails": "Telusuri email Anda",
+        "sendEmail": "Izinkan Okou mengirim email ini melalui Gmail?"
       },
       "grantScope": "Berlaku untuk semua akun dan obrolan Anda di ruang kerja ini, termasuk semua rute dengan nama alat ini.",
       "grantTitle": "Izinkan {{slug}} menggunakan {{toolName}}?",
