@@ -56,7 +56,7 @@ private fun HistoryWorkflowRecap.searchFields() = buildList {
 
 // The decoders own validation and display text. Only attach offsets to unambiguous
 // verbatim field values. Searching the whole JSON for a label can match an ID or preview.
-private val literalField = Regex(""""(\w+)"\s*:\s*"([^"\\]*)"""")
+private val literalField = Regex("\"(\\w+)\"\\s*:\\s*\"([^\"\\\\]*)\"")
 
 private fun FencedCodeBlock.searchParagraph(
     source: String,
