@@ -178,6 +178,7 @@
     "sameDay": "Hari ini pada {{ date | timeString('id-ID') }}"
   },
   "dividerText": "atau",
+  "footerActionLink__alternativePhoneCodeProvider": "Kirim kode lewat SMS",
   "footerActionLink__useAnotherMethod": "Gunakan metode lain",
   "footerPageLink__help": "Bantuan",
   "footerPageLink__privacy": "Privasi",
@@ -185,14 +186,31 @@
   "formButtonPrimary": "Lanjutkan",
   "formButtonPrimary__verify": "Verifikasi",
   "formFieldAction__forgotPassword": "Lupa kata sandi?",
+  "formFieldAction__hidePassword": "Sembunyikan kata sandi",
+  "formFieldAction__showPassword": "Tampilkan kata sandi",
   "formFieldError__matchingPasswords": "Kata sandi cocok.",
   "formFieldError__notMatchingPasswords": "Kata sandi tidak cocok.",
   "formFieldError__verificationLinkExpired": "Tautan verifikasi telah kedaluwarsa. Silakan minta tautan baru.",
   "formFieldHintText__optional": "Opsional",
   "formFieldHintText__slug": "Slug adalah ID yang mudah dibaca dan harus unik. Biasanya digunakan dalam URL.",
+  "formFieldInputPlaceholder__apiKeyDescription": "Jelaskan alasan Anda membuat kunci ini",
+  "formFieldInputPlaceholder__apiKeyExpirationDate": "Pilih tanggal",
+  "formFieldInputPlaceholder__apiKeyName": "Masukkan nama kunci rahasia Anda",
+  "formFieldInputPlaceholder__backupCode": "Masukkan kode cadangan",
   "formFieldInputPlaceholder__confirmDeletionUserAccount": "Hapus akun",
+  "formFieldInputPlaceholder__emailAddress": "Masukkan alamat email Anda",
+  "formFieldInputPlaceholder__emailAddress_username": "Masukkan email atau nama pengguna",
   "formFieldInputPlaceholder__emailAddresses": "contoh@email.com, contoh2@email.com",
+  "formFieldInputPlaceholder__firstName": "Nama depan",
+  "formFieldInputPlaceholder__lastName": "Nama belakang",
+  "formFieldInputPlaceholder__organizationDomain": "example.com",
+  "formFieldInputPlaceholder__organizationDomainEmailAddress": "you@example.com",
+  "formFieldInputPlaceholder__organizationName": "Nama organisasi",
   "formFieldInputPlaceholder__organizationSlug": "organisasi-saya",
+  "formFieldInputPlaceholder__password": "Masukkan kata sandi Anda",
+  "formFieldInputPlaceholder__phoneNumber": "Masukkan nomor telepon Anda",
+  "formFieldInputPlaceholder__signUpPassword": "Buat kata sandi",
+  "formFieldInputPlaceholder__username": "Masukkan nama pengguna Anda",
   "formFieldLabel__apiKey": "Kunci API",
   "formFieldLabel__apiKeyDescription": "Deskripsi",
   "formFieldLabel__apiKeyExpiration": "Kedaluwarsa",
@@ -220,6 +238,9 @@
   "formFieldLabel__role": "Peran",
   "formFieldLabel__signOutOfOtherSessions": "Keluar dari semua perangkat lain",
   "formFieldLabel__username": "Nama pengguna",
+  "identityPreviewEditButton__emailAddress": "Ubah alamat email",
+  "identityPreviewEditButton__identifier": "Ubah ID masuk",
+  "identityPreviewEditButton__phoneNumber": "Ubah nomor telepon",
   "impersonationFab": {
     "action__signOut": "Keluar",
     "title": "Masuk sebagai {{identifier}}"
@@ -402,10 +423,12 @@
     }
   },
   "organizationSwitcher": {
+    "accountListLabel": "Daftar semua akun",
     "action__createOrganization": "Buat organisasi",
     "action__invitationAccept": "Gabung",
     "action__manageOrganization": "Kelola",
     "action__suggestionsAccept": "Minta bergabung",
+    "membershipListLabel": "Daftar semua keanggotaan organisasi",
     "notSelected": "Tidak ada organisasi dipilih",
     "personalWorkspace": "Akun pribadi",
     "suggestionsAcceptedLabel": "Menunggu persetujuan"
@@ -419,7 +442,8 @@
       "actionLink": "Dapatkan bantuan",
       "actionText": "Tidak memiliki salah satu dari ini?",
       "blockButton__backupCode": "Gunakan kode cadangan",
-      "blockButton__emailCode": "Kirim kode ke {{identifier}}",
+      "blockButton__emailCode": "Kirim kode lewat email ke {{identifier}}",
+      "blockButton__passkey": "Gunakan passkey",
       "blockButton__password": "Lanjutkan dengan kata sandi Anda",
       "blockButton__phoneCode": "Kirim kode SMS ke {{identifier}}",
       "blockButton__totp": "Gunakan aplikasi autentikator Anda",
@@ -446,11 +470,28 @@
       "subtitle": "Terjadi kesalahan",
       "title": "Tidak dapat memverifikasi akun Anda"
     },
-    "passkey": {},
+    "passkey": {
+      "blockButton__passkey": "Gunakan passkey",
+      "subtitle": "Gunakan passkey untuk memverifikasi identitas Anda. Perangkat mungkin meminta sidik jari, pengenalan wajah, atau kunci layar.",
+      "title": "Gunakan passkey"
+    },
+    "passkeyMfa": {
+      "blockButton__passkey": "Gunakan passkey",
+      "subtitle": "Gunakan passkey untuk memverifikasi identitas Anda. Perangkat mungkin meminta sidik jari, pengenalan wajah, atau kunci layar.",
+      "title": "Verifikasi diperlukan"
+    },
     "password": {
       "actionLink": "Gunakan metode lain",
       "subtitle": "Masukkan kata sandi akun Okou Anda untuk melanjutkan",
       "title": "Verifikasi diperlukan"
+    },
+    "passwordCompromised": {
+      "subtitle__saveNewPassword": "Kata sandi Anda saat ini tidak dapat digunakan lagi. Verifikasi identitas Anda untuk menyimpan kata sandi baru.",
+      "title": "Kata sandi tidak aman"
+    },
+    "passwordPwned": {
+      "subtitle__saveNewPassword": "Kata sandi Anda saat ini ditemukan dalam kebocoran data. Verifikasi identitas Anda untuk menyimpan kata sandi baru.",
+      "title": "Kata sandi bocor"
     },
     "phoneCode": {
       "formTitle": "Kode verifikasi",
@@ -464,9 +505,25 @@
       "subtitle": "Masukkan kode yang dikirim ke telepon Anda untuk melanjutkan",
       "title": "Verifikasi diperlukan"
     },
+    "resetPassword": {
+      "formButtonPrimary": "Lanjutkan",
+      "title": "Atur kata sandi baru"
+    },
+    "resetPasswordAlternativeMethods": {
+      "blockButton__resetPassword": "Reset kata sandi",
+      "label__alternativeMethods": "Atau verifikasi dengan cara lain"
+    },
+    "resetPasswordCode": {
+      "formTitle": "Kode reset kata sandi",
+      "resendButton": "Tidak menerima kode? Kirim ulang",
+      "subtitle__saveNewPassword_email": "Masukkan kode yang dikirim ke email Anda untuk menyimpan kata sandi baru.",
+      "subtitle__saveNewPassword_phone": "Masukkan kode yang dikirim ke ponsel Anda untuk menyimpan kata sandi baru.",
+      "title__saveNewPassword_email": "Periksa email Anda",
+      "title__saveNewPassword_phone": "Periksa telepon Anda"
+    },
     "totpMfa": {
       "formTitle": "Kode verifikasi",
-      "subtitle": "Masukkan kode yang dihasilkan oleh aplikasi autentikator Anda untuk melanjutkan",
+      "subtitle": "Masukkan kode dari aplikasi autentikator Anda untuk melanjutkan.",
       "title": "Verifikasi diperlukan"
     }
   },
@@ -482,9 +539,9 @@
       "actionLink": "Dapatkan bantuan",
       "actionText": "Tidak memiliki metode ini?",
       "blockButton__backupCode": "Gunakan kode cadangan",
-      "blockButton__emailCode": "Kirim kode ke {{identifier}}",
+      "blockButton__emailCode": "Kirim kode lewat email ke {{identifier}}",
       "blockButton__emailLink": "Kirim tautan ke {{identifier}}",
-      "blockButton__passkey": "Masuk dengan passkey Anda",
+      "blockButton__passkey": "Masuk dengan passkey",
       "blockButton__password": "Masuk dengan kata sandi",
       "blockButton__phoneCode": "Kirim kode SMS ke {{identifier}}",
       "blockButton__totp": "Gunakan aplikasi autentikator",
@@ -496,7 +553,12 @@
       "subtitle": "Mengalami masalah? Anda dapat menggunakan salah satu metode ini untuk masuk.",
       "title": "Gunakan metode lain"
     },
-    "alternativePhoneCodeProvider": {},
+    "alternativePhoneCodeProvider": {
+      "formTitle": "Kode verifikasi",
+      "resendButton": "Tidak menerima kode? Kirim ulang",
+      "subtitle": "untuk melanjutkan ke {{applicationName}}",
+      "title": "Periksa {{provider}}"
+    },
     "backupCodeMfa": {
       "subtitle": "Kode cadangan Anda adalah yang Anda dapatkan saat menyiapkan verifikasi dua langkah.",
       "title": "Masukkan kode cadangan"
@@ -544,6 +606,10 @@
         "subtitle": "Kembali ke tab asal untuk melanjutkan",
         "subtitleNewTab": "Kembali ke tab yang baru dibuka untuk melanjutkan",
         "titleNewTab": "Masuk di tab lain"
+      },
+      "verifiedTransferable": {
+        "subtitle": "Kembali ke tab awal untuk melanjutkan.",
+        "title": "Email terverifikasi"
       }
     },
     "emailLinkMfa": {
@@ -552,7 +618,11 @@
       "subtitle": "untuk melanjutkan ke {{applicationName}}",
       "title": "Periksa email Anda"
     },
-    "enterpriseConnections": {},
+    "enterpriseConnections": {
+      "subtitle": "Pilih akun perusahaan untuk melanjutkan.",
+      "title": "Pilih akun"
+    },
+    "enterpriseSSO": { "formButtonPrimary": "Lanjutkan dengan SSO" },
     "forgotPassword": {
       "formTitle": "Kode reset kata sandi",
       "resendButton": "Tidak menerima kode? Kirim ulang",
@@ -573,17 +643,21 @@
       "title": "Tidak dapat masuk"
     },
     "passkey": {
-      "subtitle": "Menggunakan passkey mengonfirmasi bahwa ini adalah Anda. Perangkat Anda mungkin meminta sidik jari, wajah, atau kunci layar.",
-      "title": "Gunakan passkey Anda"
+      "subtitle": "Gunakan passkey untuk memverifikasi identitas Anda. Perangkat mungkin meminta sidik jari, pengenalan wajah, atau kunci layar.",
+      "title": "Gunakan passkey"
+    },
+    "passkeyMfa": {
+      "subtitle": "Gunakan passkey untuk memverifikasi identitas Anda. Perangkat mungkin meminta sidik jari, pengenalan wajah, atau kunci layar.",
+      "title": "Gunakan passkey"
     },
     "password": {
       "actionLink": "Gunakan metode lain",
       "subtitle": "Masukkan kata sandi yang terkait dengan akun Anda",
       "title": "Masukkan kata sandi Anda"
     },
-    "passwordCompromised": {},
-    "passwordPwned": { "title": "Kata sandi terkompromi" },
-    "passwordUntrusted": {},
+    "passwordCompromised": { "title": "Kata sandi tidak aman" },
+    "passwordPwned": { "title": "Kata sandi bocor" },
+    "passwordUntrusted": { "title": "Kata sandi tidak tepercaya" },
     "phoneCode": {
       "formTitle": "Kode verifikasi",
       "resendButton": "Tidak menerima kode? Kirim ulang",
@@ -596,7 +670,12 @@
       "subtitle": "Untuk melanjutkan, masukkan kode verifikasi yang dikirim ke telepon Anda",
       "title": "Periksa telepon Anda"
     },
-    "protectCheck": {},
+    "protectCheck": {
+      "loading": "Memuat…",
+      "retryButton": "Coba lagi",
+      "subtitle": "Tunggu sebentar selagi kami memverifikasi permintaan Anda.",
+      "title": "Memverifikasi permintaan Anda"
+    },
     "resetPassword": {
       "formButtonPrimary": "Reset Kata Sandi",
       "requiredMessage": "Untuk alasan keamanan, Anda harus mereset kata sandi.",
@@ -605,6 +684,15 @@
     },
     "resetPasswordMfa": {
       "detailsLabel": "Kami perlu memverifikasi identitas Anda sebelum mereset kata sandi."
+    },
+    "ssoBypass": {
+      "actionLink": "Tidak bisa menggunakan SSO?",
+      "code": {
+        "resendButton": "Tidak menerima kode? Kirim ulang",
+        "subtitle": "untuk melanjutkan ke {{applicationName}}",
+        "title": "Periksa email Anda"
+      },
+      "notice": "Organisasi Anda mewajibkan akses masuk tunggal (SSO). Jika Anda melanjutkan tanpa SSO, tindakan ini akan dicatat."
     },
     "start": {
       "actionLink": "Daftar",
@@ -616,13 +704,19 @@
       "actionLink__use_username": "Gunakan nama pengguna",
       "actionText": "Belum punya akun?",
       "actionText__join_waitlist": "Ingin akses awal?",
-      "alternativePhoneCodeProvider": {},
+      "alternativePhoneCodeProvider": {
+        "actionLink": "Gunakan metode lain",
+        "label": "Nomor telepon {{provider}}",
+        "subtitle": "Masukkan nomor telepon Anda untuk menerima kode verifikasi melalui {{provider}}.",
+        "title": "Masuk ke {{applicationName}} dengan {{provider}}"
+      },
       "subtitle": "Selamat datang kembali! Silakan masuk untuk melanjutkan",
-      "title": "Masuk ke {{applicationName}}"
+      "title": "Masuk ke {{applicationName}}",
+      "titleCombined": "Lanjutkan ke {{applicationName}}"
     },
     "totpMfa": {
       "formTitle": "Kode verifikasi",
-      "subtitle": "Untuk melanjutkan, masukkan kode verifikasi yang dihasilkan oleh aplikasi autentikator Anda",
+      "subtitle": "Masukkan kode dari aplikasi autentikator Anda untuk melanjutkan.",
       "title": "Verifikasi dua langkah"
     },
     "web3Solana": {
@@ -632,7 +726,11 @@
   },
   "signInEnterPasswordTitle": "Masukkan kata sandi Anda",
   "signUp": {
-    "alternativePhoneCodeProvider": {},
+    "alternativePhoneCodeProvider": {
+      "resendButton": "Tidak menerima kode? Kirim ulang",
+      "subtitle": "Masukkan kode verifikasi yang dikirim melalui {{provider}}.",
+      "title": "Verifikasi akun {{provider}} Anda"
+    },
     "continue": {
       "actionLink": "Masuk",
       "actionText": "Sudah punya akun?",
@@ -664,7 +762,10 @@
         "title": "Berhasil memverifikasi email"
       }
     },
-    "enterpriseConnections": {},
+    "enterpriseConnections": {
+      "subtitle": "Pilih akun perusahaan untuk melanjutkan.",
+      "title": "Pilih akun"
+    },
     "legalConsent": {
       "checkbox": {
         "label__onlyPrivacyPolicy": "Saya menyetujui {{ privacyPolicyLink || link(\"Kebijakan Privasi\") }}",
@@ -683,7 +784,12 @@
       "subtitle": "Masukkan kode verifikasi yang dikirim ke telepon Anda",
       "title": "Verifikasi telepon Anda"
     },
-    "protectCheck": {},
+    "protectCheck": {
+      "loading": "Memuat…",
+      "retryButton": "Coba lagi",
+      "subtitle": "Tunggu sebentar selagi kami memverifikasi permintaan Anda.",
+      "title": "Memverifikasi permintaan Anda"
+    },
     "restrictedAccess": {
       "actionLink": "Masuk",
       "actionText": "Sudah punya akun?",
@@ -698,7 +804,12 @@
       "actionLink__use_email": "Gunakan email sebagai gantinya",
       "actionLink__use_phone": "Gunakan telepon sebagai gantinya",
       "actionText": "Sudah punya akun?",
-      "alternativePhoneCodeProvider": {},
+      "alternativePhoneCodeProvider": {
+        "actionLink": "Gunakan metode lain",
+        "label": "Nomor telepon {{provider}}",
+        "subtitle": "Masukkan nomor telepon Anda untuk menerima kode verifikasi melalui {{provider}}.",
+        "title": "Daftar ke {{applicationName}} dengan {{provider}}"
+      },
       "subtitle": "Selamat datang! Silakan isi detail untuk memulai.",
       "subtitleCombined": "Selamat datang! Silakan isi detail untuk memulai.",
       "title": "Buat akun Anda",
@@ -751,30 +862,38 @@
     "totpCode": { "addAuthenticatorApp": {}, "success": {}, "verifyTotp": {} }
   },
   "unstable__errors": {
+    "action_blocked": "Tindakan tidak dapat diselesaikan. Coba lagi nanti atau hubungi dukungan jika masalah berlanjut.",
     "already_a_member_in_organization": "{{email}} sudah menjadi anggota organisasi.",
     "avatar_file_size_exceeded": "Ukuran file melebihi batas maksimum 10MB. Silakan pilih file yang lebih kecil.",
     "avatar_file_type_invalid": "Jenis file tidak didukung. Silakan unggah gambar JPG, PNG, GIF, atau WEBP.",
     "captcha_invalid": "Pendaftaran gagal karena validasi keamanan gagal. Silakan muat ulang halaman untuk mencoba lagi atau hubungi dukungan untuk bantuan lebih lanjut.",
     "captcha_unavailable": "Pendaftaran gagal karena validasi bot gagal. Silakan muat ulang halaman untuk mencoba lagi atau hubungi dukungan untuk bantuan lebih lanjut.",
+    "external_account_not_found": "Akun tidak ditemukan. Daftar atau coba masuk dengan akun lain.",
     "form_email_address_blocked": "Layanan email sementara tidak didukung. Silakan gunakan alamat email reguler Anda untuk membuat akun.",
     "form_identifier_exists__email_address": "Alamat email ini sudah digunakan. Silakan coba yang lain.",
     "form_identifier_exists__phone_number": "Nomor telepon ini sudah digunakan. Silakan coba yang lain.",
     "form_identifier_exists__username": "Nama pengguna ini sudah digunakan. Silakan coba yang lain.",
     "form_identifier_not_found": "Kami tidak dapat menemukan akun dengan detail tersebut.",
+    "form_new_password_matches_current": "Kata sandi baru harus berbeda dari kata sandi saat ini.",
     "form_param_format_invalid__email_address": "Alamat email harus berupa alamat email yang valid.",
     "form_param_format_invalid__phone_number": "Nomor telepon harus dalam format internasional yang valid",
     "form_param_max_length_exceeded__first_name": "Nama depan tidak boleh lebih dari 256 karakter.",
     "form_param_max_length_exceeded__last_name": "Nama belakang tidak boleh lebih dari 256 karakter.",
     "form_param_max_length_exceeded__name": "Nama tidak boleh lebih dari 256 karakter.",
+    "form_password_length_too_short": "Kata sandi terlalu pendek. Gunakan setidaknya 8 karakter.",
+    "form_password_matches_identifier": "Kata sandi tidak boleh sama dengan alamat email, nomor telepon, atau nama pengguna Anda. Gunakan kata sandi lain demi keamanan akun.",
     "form_password_not_strong_enough": "Kata sandi Anda tidak cukup kuat.",
     "form_password_or_identifier_incorrect": "Kata sandi atau alamat email salah. Coba lagi atau gunakan metode lain.",
     "form_password_pwned": "Kata sandi ini telah ditemukan sebagai bagian dari kebocoran data dan tidak dapat digunakan, silakan coba kata sandi lain.",
     "form_password_pwned__sign_in": "Kata sandi ini telah ditemukan sebagai bagian dari kebocoran data dan tidak dapat digunakan, silakan reset kata sandi Anda.",
     "form_password_size_in_bytes_exceeded": "Kata sandi Anda telah melebihi jumlah byte maksimum yang diizinkan, silakan persingkat atau hapus beberapa karakter khusus.",
+    "form_password_untrusted__sign_in": "Kata sandi Anda mungkin telah bocor. Untuk melindungi akun, masuk dengan cara lain. Setelah masuk, Anda harus mereset kata sandi.",
     "form_password_validation_failed": "Kata Sandi Salah",
+    "form_username_invalid_length": "Nama pengguna harus berisi {{min_length}} hingga {{max_length}} karakter.",
     "form_username_needs_non_number_char": "Nama pengguna Anda harus berisi setidaknya satu karakter non-numerik.",
     "identification_deletion_failed": "Anda tidak dapat menghapus identifikasi terakhir Anda.",
     "not_allowed_access": "Alamat email atau nomor telepon tidak diizinkan untuk mendaftar. Ini mungkin disebabkan oleh penggunaan '+', '=', '#' atau '.' dalam alamat email Anda, penggunaan domain yang terhubung dengan layanan email sementara, atau pengecualian eksplisit. Jika Anda menganggap ini sebagai kesalahan, silakan hubungi dukungan.",
+    "oauth_access_denied": "Anda belum memberikan izin akses ke akun Anda.",
     "organization_domain_blocked": "Ini adalah domain penyedia email yang diblokir. Silakan gunakan yang lain.",
     "organization_domain_common": "Ini adalah domain penyedia email umum. Silakan gunakan yang lain.",
     "organization_membership_quota_exceeded": "Anda telah mencapai batas keanggotaan organisasi, termasuk undangan yang belum selesai.",
@@ -793,8 +912,23 @@
       "requireUppercase": "huruf besar",
       "sentencePrefix": "Kata sandi Anda harus mengandung"
     },
+    "password_confirmation_attempt_remaining": "Kata sandi salah. Anda memiliki 1 percobaan tersisa.",
+    "password_confirmation_attempts_remaining": "Kata sandi salah. Anda memiliki {{remainingAttempts}} percobaan tersisa.",
+    "password_confirmation_session_ended": "Sesi Anda telah berakhir karena Anda mencapai batas percobaan konfirmasi kata sandi. Masuk kembali untuk melanjutkan.",
     "phone_number_exists": "Nomor telepon ini sudah digunakan. Silakan coba yang lain.",
+    "protect_check_execution_failed": "Verifikasi tidak selesai. Coba lagi.",
+    "protect_check_invalid_script": "Verifikasi tidak dapat dimuat. Hubungi dukungan jika masalah berlanjut.",
+    "protect_check_invalid_sdk_url": "Verifikasi tidak dapat dimulai. Hubungi dukungan.",
+    "protect_check_required": "Proses masuk ini memerlukan verifikasi tambahan yang tidak dapat ditampilkan di sini. Coba lagi atau gunakan cara masuk lain.",
+    "protect_check_script_load_failed": "Verifikasi gagal dimuat. Mungkin ada masalah jaringan atau kebijakan keamanan konten yang memblokir skrip verifikasi. Coba lagi atau hubungi dukungan.",
+    "protect_check_timed_out": "Waktu verifikasi habis. Coba lagi.",
+    "protect_check_unsupported_environment": "Verifikasi tidak didukung di lingkungan ini. Gunakan browser standar atau hubungi dukungan.",
     "session_exists": "Anda sudah masuk.",
+    "signup_rate_limit_exceeded": "Terlalu banyak permintaan. Coba lagi sebentar lagi.",
+    "something_went_wrong": "Terjadi kesalahan. Coba lagi.",
+    "ticket_expired_code": "Tautan ini sudah kedaluwarsa. Mulai lagi atau minta tautan baru.",
+    "ticket_invalid_code": "Tautan ini tidak berlaku lagi atau sudah digunakan. Mulai lagi atau minta tautan baru.",
+    "too_many_requests": "Terlalu banyak permintaan. Coba lagi sebentar lagi.",
     "web3_signature_request_rejected": "Anda menolak permintaan tanda tangan. Silakan coba lagi untuk melanjutkan.",
     "web3_solana_signature_generation_failed": "Terjadi kesalahan saat membuat tanda tangan. Silakan coba lagi untuk melanjutkan.",
     "zxcvbn": {
