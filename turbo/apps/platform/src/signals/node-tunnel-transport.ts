@@ -30,7 +30,6 @@ import type {
 import { apiClient$ } from "./api-client.ts";
 import { authenticatedSessionKey$ } from "./auth.ts";
 import { rootVersion$ } from "./root-signal.ts";
-import { requestDeadline } from "./utils.ts";
 
 import { createControlPool } from "@okouai/core/node-tunnel/control-pool";
 
@@ -179,13 +178,11 @@ export const listChromeProfiles$ = command(
     if (!switches[FeatureSwitchKey.OkouChromeExtension]) {
       return [];
     }
-    using deadline = requestDeadline(15_000, signal);
-    const owner = deadline.signal;
     const session = await acquireControlV3({
       api: get(apiClient$)(nodeTunnelContract),
       connectionId,
       started: monotonicNow(),
-      owner,
+      owner: signal,
       existing: undefined,
       pureBrowserDialer: get(pureBrowserIrohDialer$),
       chromeProfiles: true,
@@ -194,7 +191,7 @@ export const listChromeProfiles$ = command(
       session.close("Chrome profile discovery cancelled");
     }
     signal.throwIfAborted();
-    return await readChromeProfiles(session, owner).finally(() => {
+    return await readChromeProfiles(session, signal).finally(() => {
       session.close("Chrome profile discovery finished");
     });
   },
