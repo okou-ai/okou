@@ -134,7 +134,7 @@ fun ArtifactCatalogBody(
     val returnRequest = returnFocus.pending
     val current = state.takeIf { it.query == query }
     val listState = ArtifactCatalogListState(current?.page, current?.failedRead, current?.reading)
-    val (page, failure, reading) =
+    val (displayedPage, failure, reading) =
         when (state.failedRead) {
             ArtifactCatalogFailure.Denied,
             ArtifactCatalogFailure.Missing,
@@ -143,6 +143,19 @@ fun ArtifactCatalogBody(
                 key(query) {
                     retainSearchResultsWhileComposing(listState, hasPendingInput)
                 }
+        }
+    // Hold the order while the IME composes, but only show rows the current catalog allows.
+    val page =
+        remember(displayedPage, current?.page) {
+            val latest = current?.page
+            when {
+                latest == null || displayedPage == null -> null
+                displayedPage === latest -> displayedPage
+                else -> {
+                    val rows = latest.items.associateBy { it.id }
+                    displayedPage.copy(items = displayedPage.items.mapNotNull { rows[it.id] })
+                }
+            }
         }
     val localDates = rememberLocalActivityDates()
     val groups =

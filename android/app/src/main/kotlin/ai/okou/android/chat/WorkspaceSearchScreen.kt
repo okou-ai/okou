@@ -282,7 +282,7 @@ internal fun WorkspaceSearchScreen(
         )
     val (
         resultList,
-        resultRemote,
+        displayedRemote,
         resultWorkflows,
         resultConnectors,
         resultComputers,
@@ -304,6 +304,20 @@ internal fun WorkspaceSearchScreen(
             computerResults == SearchRead.AccessLost,
         ) {
             retainSearchResultsWhileComposing(incomingResults, search.hasPendingInput)
+        }
+    // A revoked artifact must also disappear from the held count and preview sequence.
+    val resultRemote =
+        remember(displayedRemote, remote?.artifacts) {
+            val displayed = displayedRemote?.artifacts
+            val latest = remote?.artifacts
+            if (displayed !is SearchRead.Ready || displayed === latest) displayedRemote
+            else {
+                val ids =
+                    (latest as? SearchRead.Ready)?.rows.orEmpty().mapTo(mutableSetOf()) { it.id }
+                displayedRemote.copy(
+                    artifacts = displayed.copy(rows = displayed.rows.filter { it.id in ids }),
+                )
+            }
         }
     val keyword = search.keyword
     val untitled = stringResource(UiR.string.composer_new)

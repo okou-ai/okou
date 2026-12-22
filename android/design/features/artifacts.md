@@ -41,6 +41,9 @@ in the trailing `filter_list`
   offers only `Remove from favorites`. When any page confirms lost access,
   including during continuous preview browsing, clear the previous metadata
   and content across views immediately, even if a later page fails to load.
+  While the input method composes a search, keep the displayed order but
+  remove withdrawn results from All and Artifacts immediately. In Favorites,
+  show only the unavailable row where the saved relation remains.
 - **Chat previews:** Keep the server-confirmed artifact ID with each retained
   preview, including links opened by readers who cannot manage sharing.
   On deletion or loss of access, clear all previews confirmed to reference
