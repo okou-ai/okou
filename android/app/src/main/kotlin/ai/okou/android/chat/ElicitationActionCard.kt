@@ -6,7 +6,6 @@ import ai.okou.android.R
 import ai.okou.android.connectors.MemberToolGrant
 import ai.okou.android.connectors.PermissionDuration
 import ai.okou.android.core.ui.R as UiR
-import ai.okou.android.feature.mail.R as MailR
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -60,8 +59,7 @@ internal fun ElicitationActionCard(
         titleText =
             when {
                 grant != null -> grantTitle(grant)
-                approval != null && payload?.source == GmailMcp ->
-                    stringResource(MailR.string.mail_review_gmail)
+                approval != null && payload?.source == GmailMcp -> null
                 else -> payload?.title
             },
     ) {

@@ -11,9 +11,13 @@ import ai.okou.android.connectors.MemberConfirmationCallback
 import ai.okou.android.connectors.MemberConfirmationForm
 import ai.okou.android.connectors.MemberConfirmationSource
 import ai.okou.android.resolvePalette
+import ai.okou.android.textLayoutResult
 import ai.okou.android.withKeyboardInput
 import androidx.activity.ComponentActivity
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -44,6 +48,7 @@ import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performFirstLinkClick
 import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.pressKey
@@ -217,13 +222,12 @@ internal class MemberConfirmationElicitationCardTest : ConversationActionCardTes
         }
     }
 
-    @Test
-    fun gmailReadShowsAccountAndSubmitsDenialAsTheSelectedProviderValue() {
+    private fun gmailRead(account: String) {
         backend.onRead = { _, _ ->
             MemberConfirmationForm.Pending(
                 memberPayload(
                     source = "google-gmail-mcp",
-                    toolContext = "google-gmail-mcp · get_thread · primary · inbox@example.org",
+                    toolContext = "google-gmail-mcp · get_thread · primary · $account",
                     message = "Check the latest reply?",
                     fields =
                         """"approval_choice":{"type":"string","title":"Allow Okou to use get_thread?","enum":["DENY_ONCE","ALLOW_TOOL_ALWAYS","ALLOW_ONCE"],"enumNames":["Don't allow","Always allow this tool","Allow once"]}""",
@@ -232,14 +236,58 @@ internal class MemberConfirmationElicitationCardTest : ConversationActionCardTes
                 MemberConfirmationSource.Provider,
             )
         }
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w320dp-h568dp")
+    fun longGmailAccountWrapsAtLargeTextWithoutHidingActions() {
+        val account = "project-updates-and-notifications@example.org"
+        gmailRead(account)
+        render(fontScale = 2f) {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                ElicitationActionCard(request)
+            }
+        }
+        await("Read an email conversation")
+        val address = compose.onNodeWithText("Gmail · $account").textLayoutResult()
+        assertTrue(address.lineCount > 1)
+        assertFalse(address.hasVisualOverflow)
+        compose.onNodeWithText("Check the latest reply?").performScrollTo().assertIsDisplayed()
+        compose
+            .onNodeWithText("Don't allow")
+            .performScrollTo()
+            .assertIsDisplayed()
+            .assertIsEnabled()
+    }
+
+    @Test
+    fun gmailReadShowsAccountAndSubmitsDenialAsTheSelectedProviderValue() {
+        gmailRead("inbox@example.org")
         backend.onAnswer = { _, _, _, _ ->
             MemberConfirmationCallback("Refused by the member.", refused = true)
         }
         render { ElicitationActionCard(request) }
         await("Read an email conversation")
-        compose.onNodeWithText("inbox@example.org").assertIsDisplayed()
-        compose.onNodeWithText("Check the latest reply?").assertIsDisplayed()
+        val title =
+            compose
+                .onNodeWithText("Read an email conversation")
+                .assert(SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading))
+                .getUnclippedBoundsInRoot()
+        val account =
+            compose
+                .onNodeWithText("Gmail · inbox@example.org")
+                .assertIsDisplayed()
+                .getUnclippedBoundsInRoot()
+        val reason =
+            compose
+                .onNodeWithText("Check the latest reply?")
+                .assertIsDisplayed()
+                .getUnclippedBoundsInRoot()
+        assertEquals(title.left, account.left)
+        assertEquals(title.left, reason.left)
+        assertTrue(title.bottom <= account.top && account.bottom < reason.top)
         val once = compose.onNodeWithText("Allow once").getUnclippedBoundsInRoot()
+        assertTrue(reason.bottom <= once.top)
         val always = compose.onNodeWithText("Always allow this tool").getUnclippedBoundsInRoot()
         val deny = compose.onNodeWithText("Don't allow")
         assertTrue(

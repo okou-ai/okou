@@ -298,9 +298,12 @@ for expired or mismatched requests.
   the authenticated response. They never grant tool access.
 - **Google approvals** with verified tool context and a recognized
   `approval_choice` field show direct native actions for Gmail MCP, and for
-  other Workspace sources when `_googleOAuthRemediation` is enabled. Show the
-  Gmail account and requested operation. Preserve specific prompts and any
-  unfamiliar context. Order the supplied options as allow once, available
+  other Workspace sources when `_googleOAuthRemediation` is enabled. For Gmail,
+  use the requested operation as the single heading alongside a mail icon.
+  Align the wrapping `Gmail · account` metadata and the approval reason with
+  the heading. Separate the reason from the account with an `8dp` gap.
+  Preserve specific prompts and any unfamiliar context.
+  Order the supplied options as allow once, available
   persistent scopes, then deny once. A tap submits that exact choice, including
   denial, without a separate Submit step. Other schemas keep normal form controls.
 
@@ -459,3 +462,5 @@ in chat before sending.`), and a primary filled `Choose file` button:
 - Verify error vs. supporting color roles, passive chat-history follow-up
   settlement, and wrapping/reachability across light/dark, compact height, and
   `320dp` at `200%` font scale.
+- Check that a long Gmail address wraps below the operation without hiding
+  the reason or overlapping any approval action.

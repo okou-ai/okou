@@ -23,12 +23,7 @@ struct WorkspaceApprovalCard<Status: View>: View {
           if let title = approval.title {
             Text(verbatim: title).font(.okou(.body).weight(.medium))
           }
-        }
-        if let description = approval.description {
-          Text(verbatim: description).foregroundStyle(OkouColor.mutedForeground)
-        }
-        if pending, let error = state.error {
-          Text(verbatim: error).foregroundStyle(OkouColor.destructive)
+          supportingDetails
         }
       }
       .font(.okou(.subheadline))
@@ -36,7 +31,7 @@ struct WorkspaceApprovalCard<Status: View>: View {
       .textSelection(.enabled)
     } actions: {
       if pending || state.submittingChoice != nil {
-        VStack(spacing: OkouSpace.xs) {
+        VStack(spacing: OkouSpace.sm) {
           button(approval.allow, emphasis: .primary)
           ForEach(approval.persistent) { choice in
             button(choice, emphasis: .standard)
@@ -47,6 +42,15 @@ struct WorkspaceApprovalCard<Status: View>: View {
       } else {
         status()
       }
+    }
+  }
+
+  @ViewBuilder private var supportingDetails: some View {
+    if let description = approval.description {
+      Text(verbatim: description).foregroundStyle(OkouColor.mutedForeground)
+    }
+    if pending, let error = state.error {
+      Text(verbatim: error).foregroundStyle(OkouColor.destructive)
     }
   }
 
@@ -71,12 +75,19 @@ struct WorkspaceApprovalCard<Status: View>: View {
     let parts = context.components(separatedBy: " · ")
     let known = parts.count == 4 && parts.first == "google-gmail-mcp"
     let tool = known ? parts[1] : nil
-    ChatCardHeader(title: String(localized: "Gmail"), icon: "mail") {
-      Text(verbatim: known ? parts[3] : context)
+    let account = known ? parts[3] : context
+    ChatCardHeader(title: gmailTitle(tool), icon: "mail", titleAccessibilityTraits: .isHeader) {
+      Text(verbatim: [String(localized: "Gmail"), account].joined(separator: " · "))
+      VStack(alignment: .leading, spacing: OkouSpace.sm) {
+        gmailReason
+        supportingDetails
+      }
+      .lineSpacing(OkouSpace.two)
+      .padding(.top, OkouSpace.sm)
     }
-    Text(verbatim: gmailTitle(tool))
-      .font(.okou(.body).weight(.medium))
-      .accessibilityAddTraits(.isHeader)
+  }
+
+  @ViewBuilder private var gmailReason: some View {
     if form.message.replacingOccurrences(of: "’", with: "'")
       == "This agent needs your permission to read content from outside its approved list based on your organization's policy. Do you want to allow this?"
     {
