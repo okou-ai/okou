@@ -1061,6 +1061,36 @@ describe("Native Computer Use session authentication", () => {
     expect(rejected.body.error.code).toBe("INVALID_HOST_PROFILE");
   });
 
+  it("rejects a phone as a local project folder target even by connection ID", async () => {
+    setupOkouRelayEnv();
+    signInAndroid(createBddApi(context).user({ orgRole: "org:admin" }));
+    const headers = sessionHeaders;
+    const host = sessionHosts();
+    const phone = await accept(
+      host.register({ headers, body: androidBody() }),
+      [200],
+    );
+    const { hostId: connectionId } = phone.body;
+    await accept(
+      host.workspaces({ headers, params: { hostId: connectionId } }),
+      [404],
+    );
+
+    const projects = setupApp({ context, routes: projectRoutes })(
+      projectsContract,
+    );
+    const id = v7({ msecs: nowDate().getTime() });
+    await accept(
+      projects.create({
+        headers,
+        body: { id, eventId: id, name: "Dev", path: "/dev", connectionId },
+      }),
+      [404],
+    );
+    const list = await accept(projects.list({ headers }), [200]);
+    expect(list.body.projects).toStrictEqual([]);
+  });
+
   it("lists a restricted Android host beside a desktop for its owner and Run without authorizing access", async () => {
     setupOkouRelayEnv();
     const { owner } = standaloneOwner();
