@@ -95,6 +95,12 @@ async function exchangeCommand(
 // Never expose arbitrary debugger errors, which can contain private page data.
 function driverError(reason?: string) {
   switch (reason) {
+    case "NUMBER_REQUIRES_FILL":
+      return "Cannot append to a number field. Use fill with the complete number if replacing the value is intended.";
+    case "INVALID_NUMBER":
+      return "Invalid number. Supply a complete number.";
+    case "NUMBER_CHANGED":
+      return "Number changed during input. Check the page before continuing.";
     case "SNAPSHOT_TOO_LARGE":
       return "SNAPSHOT_TOO_LARGE. The page snapshot exceeds 16 MiB.";
     case "SNAPSHOT_EXPIRED":
