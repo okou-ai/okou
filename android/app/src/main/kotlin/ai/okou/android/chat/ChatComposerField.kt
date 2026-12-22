@@ -135,6 +135,8 @@ internal data class ComposerSnapshot(
     val selection: TextRange,
     val composition: TextRange?,
     val revision: Int,
+    // Another device can bind existing text without changing the editor's text or selection.
+    val mentions: List<ComposerInlineMention>,
 )
 
 internal fun JournalEditor.draftPosition(): ComposerDraftPosition =
@@ -641,6 +643,7 @@ internal fun ChatComposerField(
                     controller.editor.selection,
                     controller.editor.composition,
                     controller.revision,
+                    committedMentionsState.value,
                 )
             }
                 .collect {

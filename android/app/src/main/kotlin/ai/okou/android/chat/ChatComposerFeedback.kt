@@ -146,6 +146,7 @@ internal fun ChatComposerFeedbackBlocks(
                         }
                     }
                 }
+                val latestMentions = rememberUpdatedState(block.mentions)
                 LaunchedEffect(controller) {
                     withContext(Dispatchers.Main.immediate) {
                         snapshotFlow {
@@ -154,6 +155,7 @@ internal fun ChatComposerFeedbackBlocks(
                                 controller.editor.selection,
                                 controller.editor.composition,
                                 controller.revision,
+                                latestMentions.value,
                             )
                         }
                             .collect {
@@ -175,7 +177,6 @@ internal fun ChatComposerFeedbackBlocks(
                             }
                     }
                 }
-                val latestMentions = rememberUpdatedState(block.mentions)
                 val inputTransformation =
                     remember(controller) { controller.inputTransformationFor(false) }
                 val outputTransformation =

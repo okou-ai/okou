@@ -1,5 +1,6 @@
 package ai.okou.android.chat
 
+import ai.okou.android.CHAT_PROJECT
 import ai.okou.android.ComposeRuleFixture
 import ai.okou.android.ComposerApiFixture
 import ai.okou.android.ComposerWorkflowApiFixture
@@ -57,8 +58,10 @@ import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextInputSelection
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.pressKey
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
@@ -372,6 +375,44 @@ internal class ComposerWorkflowPresentationTest : ComposeRuleFixture {
     }
 
     @Test
+    fun aRemoteSkillReplacingIdenticalPlainTextMovesTheCaretOutsideTheBinding() {
+        withComposer { model, _ ->
+            val target = ComposerTarget()
+            val path = "/api/chat-drafts/composer"
+            val text = "/release-check"
+            drafts[path] = plainDraftDocument(text)
+            compose.runOnIdle { model.open(target) }
+            awaitMain { model.uiState.value.entry(target).text == text }
+            val input = tag("message_input")
+            input.performClick().performTextInputSelection(TextRange(3))
+            waitTag("composer-workflow-popup", 5_000)
+            fun selection() =
+                input.fetchSemanticsNode().config[SemanticsProperties.TextSelectionRange]
+            assertEquals(TextRange(3), selection())
+
+            val skill =
+                ComposerMentionTarget.WorkspaceSkill(
+                    CHAT_PROJECT,
+                    "release-check",
+                    "release-check/SKILL.md",
+                    "workspace",
+                )
+            val binding = ComposerInlineMention(0, text.length, skill)
+            drafts[path] = plainDraftDocument(text, mentions = listOf(binding))
+            compose.runOnIdle { model.open(target) }
+            awaitMain { model.uiState.value.mentions(target).isNotEmpty() }
+            tag("composer-workflow-popup").assertDoesNotExist()
+            assertEquals(TextRange(0), selection())
+            input.performTextInput("Use ")
+            input.assertTextContains("Use $text")
+            assertEquals(
+                listOf(ComposerInlineMention(4, 4 + text.length, skill)),
+                model.uiState.value.mentions(target),
+            )
+        }
+    }
+
+    @Test
     fun enterKeepsTheHighlightedTargetDuringAVisibleRefresh() {
         withComposer { model, _ ->
             val input = tag("message_input")
@@ -619,7 +660,7 @@ internal class ComposerWorkflowPresentationTest : ComposeRuleFixture {
 
     private fun withComposer(
         prepare: (ComposerApiFixture, WorkflowModel, File) -> Unit = { _, _, _ -> },
-        test: (ChatComposerModel, SnackbarHostState) -> Unit,
+        test: ComposerApiFixture.(ChatComposerModel, SnackbarHostState) -> Unit,
     ) {
         ComposerApiFixture().use { fixture ->
             ComposerWorkflowApiFixture(fixture).apply { recent = emptyList() }
@@ -674,7 +715,7 @@ internal class ComposerWorkflowPresentationTest : ComposeRuleFixture {
                     }
                 }
                 awaitMain { model.uiState.value.journal != null }
-                test(model, feedback)
+                fixture.test(model, feedback)
             } finally {
                 try {
                     compose.activityRule.scenario.close()

@@ -145,7 +145,9 @@ artifacts and templates by their saved title, workspace files and folders as
 highlight, selection and deletion behavior. A bound skill does not open workflow
 suggestions. When inserting a workflow command or follow-up, only matching
 plain text counts as already inserted. Keep any same-label reference intact.
-Typing the same label as ordinary text does not select a resource.
+Typing the same label as ordinary text does not select a resource. If a
+refresh binds that text to a reference, snap the caret or selection to its
+boundaries even when the visible text stays the same.
 
 Keep each reference tied to its original item, including the skill's scope and
 the template's settings, through edits around it, reopening and failed sends.
