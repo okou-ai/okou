@@ -435,7 +435,7 @@ internal constructor(
             id = id,
             request = entry.request,
             onStarted = { book.put(id, applying) },
-        ) {
+        ) { watch ->
             try {
                 when (action) {
                     is MemberApproval -> {
@@ -469,7 +469,7 @@ internal constructor(
                         )
                 }
                 val applied = entries.value.getValue(id)
-                if (book.publishRecorded(id, applied)) return@launchExclusive
+                if (book.publishRecorded(id, applied, watch?.outcome)) return@launchExclusive
                 val active = applied.withActivePermissions(clock.now())
                 if (active.needsPolicyChange) {
                     book.put(id, active.withDuration(null).copy(phase = Phase.Ready))
@@ -484,21 +484,21 @@ internal constructor(
                         id,
                         target.copy(phase = Phase.Applied, followup = FollowupState.Sending),
                     )
-                    book.sendFollowup(id, target, prompt)
+                    book.sendFollowup(id, target, prompt, watch)
                 }
             } catch (cancelled: CancellationException) {
                 val current = entries.value[id]
                 if (
                     current != null &&
                         current.phase == Phase.Applying &&
-                        !book.publishRecorded(id, current)
+                        !book.publishRecorded(id, current, watch?.outcome)
                 ) {
                     book.put(id, current.copy(phase = Phase.Ready))
                 }
                 throw cancelled
             } catch (error: ApiFailure) {
                 val current = entries.value.getValue(id)
-                if (!book.publishRecorded(id, current)) {
+                if (!book.publishRecorded(id, current, watch?.outcome)) {
                     val phase =
                         if (error.isConnectorUnavailable()) Phase.Unavailable else Phase.ApplyFailed
                     book.put(id, current.copy(phase = phase))

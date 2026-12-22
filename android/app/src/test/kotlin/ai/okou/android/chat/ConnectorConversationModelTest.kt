@@ -576,6 +576,75 @@ class ConnectorConversationModelTest {
     }
 
     @Test
+    fun switchingChatsAfterReceiptDuringWriteDoesNotRepeatTheFollowup() {
+        val history = chatHistory()
+        val id = "30000000-0000-4000-8000-000000000030"
+        val request = permissionRequest(listOf(calendarPermission), prompt = "Check meetings")
+        val (sent, composer) = recordingComposer()
+        fixtureTest(composer = composer, history = history) { fixture, env ->
+            val policy = env.policy
+            val ready = policy.activateReady(id, request)
+            val reply = CountDownLatch(1)
+            fixture.firewallWriteGate = reply
+            try {
+                policy.confirmPolicy(id, ready)
+                awaitLatch(fixture.firewallWriteStarted)
+                history.record(promptInput(id, "Check meetings"))
+                runCurrent()
+                assertEquals(Phase.Applying, policy.currentEntry(id)?.phase)
+                policy.deactivate(id)
+                history.value = ConversationUiState(thread = testConfirmedChat(CHAT_PERSONAL))
+                runCurrent()
+            } finally {
+                reply.countDown()
+            }
+            policy.entries.awaitConnectorFollowup(id, FollowupState.Sent)
+            policy.retryFollowup(id)
+            runCurrent()
+            assertEquals(1, fixture.firewallWrites.size)
+            assertTrue(sent.isEmpty())
+        }
+    }
+
+    @Test
+    fun acceptedFollowupSurvivesSwitchingChatsBeforeTheSendFails() {
+        val id = "30000000-0000-4000-8000-000000000029"
+        val history = chatHistory()
+        val sending = CompletableDeferred<Unit>()
+        val reply = CompletableDeferred<Unit>()
+        val (sent, composer) =
+            recordingComposer {
+                sending.complete(Unit)
+                reply.await()
+                throw ApiFailure.Http(503, null, null, null)
+            }
+        fixtureTest(
+            composer = composer,
+            history = history,
+            configureFixture = {
+                it.authorizeGmail()
+                it.selectDefaultAccount(CONNECTOR_GMAIL_ACCOUNT)
+            },
+        ) { _, env ->
+            val model = env.auth
+            val ready = model.activateReady(id, authorizeRequest("gmail", "Continue"))
+            model.openAuthorization(id, ready.account)
+            sending.await()
+            history.record(promptInput(id, "Continue"))
+            runCurrent()
+            model.deactivate(id)
+            history.value = ConversationUiState(thread = testConfirmedChat(CHAT_PERSONAL))
+            runCurrent()
+            reply.complete(Unit)
+            runCurrent()
+            assertEquals(FollowupState.Sent, model.currentEntry(id)?.followup)
+            model.retryFollowup(id)
+            runCurrent()
+            assertEquals(listOf(id), sent.map { it.clientEventId })
+        }
+    }
+
+    @Test
     fun historyReceiptSettlesFailedMemberFollowupAndKeepsTheGrant() = runConnectorTest {
         for (status in listOf(503, 403)) {
             val label = "status=$status"

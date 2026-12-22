@@ -128,6 +128,7 @@ internal constructor(
     val entries = book.entries
     private val panel = MutableStateFlow<AuthorizationPanel?>(null)
     val authorizing = panel.asStateFlow()
+    private var panelReceipt: ConnectorReceiptWatch? = null
 
     fun currentEntry(id: String): Entry? = book.currentEntry(id)
 
@@ -174,8 +175,8 @@ internal constructor(
                         verified.target.slug == requested.slug &&
                         (panel.connectionId == null || connectionId == panel.connectionId)
                 ) {
-                    clearAuthorizationPanel()
-                    completeFollowup(id, entry)
+                    val receipt = clearAuthorizationPanel()
+                    completeFollowup(id, entry, receipt)
                     pruneInactive(id)
                 } else if (!panel.presented) {
                     closeAuthorization(returnFocus = false)
@@ -198,8 +199,8 @@ internal constructor(
                         (panel.connectionId == null ||
                             connectionId.equals(panel.connectionId, ignoreCase = true))
                 ) {
-                    clearAuthorizationPanel()
-                    completeFollowup(id, entry)
+                    val receipt = clearAuthorizationPanel()
+                    completeFollowup(id, entry, receipt)
                     refreshSiblingCustomCards(
                         completedId = id,
                         connectorId =
@@ -338,6 +339,7 @@ internal constructor(
         ) {
             return false
         }
+        panelReceipt = book.watchReceipt(id, entry.request)
         panel.update { AuthorizationPanel(id, entry.account?.id, builtinSlug = action.slug) }
         return true
     }
@@ -382,6 +384,7 @@ internal constructor(
             return false
         }
         customAuthorization.open(connector, account, targetConnectionId)
+        panelReceipt = book.watchReceipt(id, entry.request)
         panel.update { AuthorizationPanel(id, targetConnectionId) }
         return true
     }
@@ -421,13 +424,17 @@ internal constructor(
         id?.let(::pruneInactive)
     }
 
-    private fun clearAuthorizationPanel(returnFocus: Boolean = false) {
+    private fun clearAuthorizationPanel(returnFocus: Boolean = false): FollowupState? {
+        val receipt = panelReceipt?.outcome
+        panelReceipt?.close()
+        panelReceipt = null
         customAuthorization.clear()
         panel.update { null }
         overlayAuthorization.release(
             ConversationAuthorizationOwner.ConnectorCard,
             returnFocus = returnFocus,
         )
+        return receipt
     }
 
     fun hideAuthorizationForNavigation() {
@@ -447,13 +454,13 @@ internal constructor(
         }
     }
 
-    private fun completeFollowup(id: String, entry: Entry) {
+    private fun completeFollowup(id: String, entry: Entry, receipt: FollowupState? = null) {
         val prompt = entry.request.prompt
         if (prompt == null) {
             book.put(id, entry.copy(phase = Phase.Applied))
             return
         }
-        if (book.publishRecorded(id, entry)) return
+        if (book.publishRecorded(id, entry, receipt)) return
         book.launchFollowup(id, entry, prompt)
     }
 

@@ -554,6 +554,39 @@ class ConversationActionCardsTest {
         }
 
     @Test
+    fun hiddenAuthorizationKeepsTheOriginalChatsRevocationAfterNavigation() =
+        runCardsWithFixture(::ConnectorApiFixture) { fixture, harness ->
+            val connector = harness.connectorModel("shared", fixture)
+            val overlay = harness.connectorAuthorization(connector)
+            val history = MutableStateFlow(ConversationUiState())
+            val model = harness.connectorAuthStore(fixture, overlay, history)
+            val id = "30000000-0000-4000-8000-000000000023"
+            val request =
+                ConnectorConversationRequest(
+                    threadId,
+                    "Continue",
+                    ConnectorConversationAction.Authorize("gmail", null),
+                )
+            model.activate(id, request)
+            val ready = model.entries.awaitConnectorPhase(id, ConnectorCardPhase.Ready)
+            assertTrue(model.openAuthorization(id, ready.account))
+            connector.startAndHoldGmailVerification(fixture) {
+                history.value = historyWithInput(threadId, id, FollowupDelivery.Revoked)
+                runCurrent()
+                model.hideAuthorizationForNavigation()
+                assertEquals(false, model.authorizing.value?.presented)
+                model.deactivate(id)
+                history.value = historyWithInput(otherThreadId, id)
+                runCurrent()
+            }
+
+            val settled = model.entries.awaitConnectorPhase(id, ConnectorCardPhase.Applied)
+            assertEquals(FollowupState.Revoked, settled.followup)
+            assertNull(model.authorizing.value)
+            assertNull(overlay.owner.value)
+        }
+
+    @Test
     fun hiddenNonDismissibleMailReconnectBlocksConnectorCardUntilReleased() =
         runCardsWithFixture(::ConnectorApiFixture) { fixture, harness ->
             val sharedConnector = harness.connectorModel("shared", fixture)
