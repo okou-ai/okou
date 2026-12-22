@@ -74,13 +74,13 @@ final class APIClientTokenWaitTests: XCTestCase, @unchecked Sendable {
       baseURL: URL(string: "https://api.example.test")!, version: "0.56.3", session: session)
     do {
       _ = try await api.authenticatedRequest(
-        ApiRoutes.computerUseHostState(hostId: "host"), timeout: 0.15,
+        ApiRoutes.nodeV3State, timeout: 0.15,
         tokenProvider: { _ in "session" })
       XCTFail("The pending HTTP request must expire")
     } catch {
       XCTAssertEqual((error as? DesktopFailure)?.code, "network_error")
       XCTAssertEqual(error.localizedDescription,
-        "Desktop API request timed out (POST /api/computer-use/hosts/host/state)")
+        "Desktop API request timed out (POST /api/node-tunnel/v3/state)")
     }
   }
 
@@ -123,7 +123,7 @@ final class APIClientTokenWaitTests: XCTestCase, @unchecked Sendable {
     let call = Task {
       do {
         _ = try await api.authenticatedRequest(
-          ApiRoutes.computerUseHostState(hostId: "host"), body: .object([:]),
+          ApiRoutes.nodeV3State, body: .object([:]),
           timeout: callerCancels ? 30 : 1, trace: diagnostics ? trace : nil,
           tokenProvider: { force in
             if refresh && !force { return "cached-session" }
@@ -139,7 +139,7 @@ final class APIClientTokenWaitTests: XCTestCase, @unchecked Sendable {
           XCTAssertEqual((error as? DesktopFailure)?.code, "network_error")
           let operation = refresh ? "refresh" : "lookup"
           XCTAssertEqual(error.localizedDescription,
-            "Desktop session token \(operation) timed out (POST /api/computer-use/hosts/host/state)")
+            "Desktop session token \(operation) timed out (POST /api/node-tunnel/v3/state)")
         }
       }
       returned.fulfill()
@@ -182,7 +182,7 @@ final class APIClientTokenWaitTests: XCTestCase, @unchecked Sendable {
     let trace = APIRequestTrace()
     do {
       _ = try await api.authenticatedRequest(
-        ApiRoutes.computerUseHostState(hostId: "host"), timeout: 30, trace: trace,
+        ApiRoutes.nodeV3State, timeout: 30, trace: trace,
         tokenProvider: { _ in throw URLError(.secureConnectionFailed) })
       XCTFail("The SDK error must reach the caller")
     } catch {

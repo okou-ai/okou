@@ -256,7 +256,7 @@ final class HostRequestDiagnosticsTests: XCTestCase {
     XCTAssertEqual(events.count, 2)
     let recovered = try XCTUnwrap(events.first { $0["tags"]["hostRequestOutcome"].string == "recovered" })
     XCTAssertEqual(recovered["contexts"]["hostRequest"]["pathTemplate"].string,
-      "/api/computer-use/hosts/:hostId/state")
+      "/api/node-tunnel/v3/state")
     XCTAssertEqual(Set(events.compactMap { $0["tags"]["hostRequestEpisodeId"].string }).count, 1)
   }
 

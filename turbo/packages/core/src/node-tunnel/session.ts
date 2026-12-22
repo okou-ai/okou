@@ -104,7 +104,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 function streamRoute(welcome: NodeTunnelWelcome, target: string) {
   const [service] = welcome.services;
-  if (welcome.kind === "sandbox") {
+  if (welcome.kind === "sandbox" && service !== "svc:network") {
     if (target !== service) {
       throw new NodeTunnelError("policy_denied", "Unexpected Sandbox target");
     }
