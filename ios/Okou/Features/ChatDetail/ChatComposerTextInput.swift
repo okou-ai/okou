@@ -102,8 +102,9 @@ struct ChatComposerTextInput: UIViewRepresentable {
       view.isApplyingDocument = false
     }
     view.followup = followup
-    view.placeholder.text = followup ?? placeholder
-    view.placeholder.numberOfLines = expanded && followup != nil ? 2 : 1
+    view.placeholder.text = placeholder
+    container.followupHint.configure(followup, lineLimit: expanded ? 2 : 1)
+    container.followupHint.isEnabled = isEnabled
     view.accessibilityLabel = placeholder.isEmpty ? String(localized: "Message Okou") : placeholder
     view.accessibilityIdentifier = identifier
     view.isEditable = isEnabled
@@ -117,7 +118,7 @@ struct ChatComposerTextInput: UIViewRepresentable {
           UTType.image.identifier
         ]
         : [ComposerAttributedDocument.pasteboardType, UTType.plainText.identifier])
-    view.placeholder.isHidden = !view.text.isEmpty
+    view.refreshHints()
     container.expandsOnTap = isEnabled && !isFocused && !expanded
     view.prepareFocus(isFocused)
     view.notifyInputReady()
@@ -130,7 +131,7 @@ struct ChatComposerTextInput: UIViewRepresentable {
     guard let width = proposal.width else { return nil }
     let line = uiView.textView.font?.lineHeight ?? 20
     if followup != nil, uiView.textView.textStorage.length == 0 {
-      let hint = uiView.textView.placeholder.sizeThatFits(
+      let hint = uiView.followupHint.sizeThatFits(
         CGSize(width: width, height: .greatestFiniteMagnitude))
       return CGSize(width: width, height: max(expanded ? line * 2 : line, ceil(hint.height)))
     }
@@ -180,7 +181,7 @@ struct ChatComposerTextInput: UIViewRepresentable {
       } else {
         input.text = textView.text
       }
-      (textView as? ComposerTextView)?.placeholder.isHidden = !textView.text.isEmpty
+      (textView as? ComposerTextView)?.refreshHints()
       textView.invalidateIntrinsicContentSize()
       input.editor?.updateMention(in: view, textChanged: true)
       view.updateWorkflows(true)
@@ -267,6 +268,8 @@ final class ComposerTextView: UITextView {
   var pasteImages: ([NSItemProvider]) -> Void = { _ in }
   let placeholder = UILabel()
   var followup: String?
+  /// Drawn by the container above this editor; shown in place of the placeholder.
+  weak var followupHint: ComposerFollowupHint?
   var composerDocument = ChatDraftDocument()
   var usesStructuredDocument = false
   var isApplyingDocument = false
@@ -333,6 +336,13 @@ final class ComposerTextView: UITextView {
     typingAttributes = composerTextAttributes
     delegate?.textViewDidChange?(self)
     delegate?.textViewDidChangeSelection?(self)
+  }
+
+  /// An empty editor shows its recommended follow-up, or else the placeholder.
+  func refreshHints() {
+    let isEmpty = text.isEmpty
+    placeholder.isHidden = !isEmpty || followup != nil
+    followupHint?.isHidden = !isEmpty || followup == nil
   }
 
   private var canAcceptFollowup: Bool {
