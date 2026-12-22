@@ -259,6 +259,9 @@ async function recurringSchedule(schedule: WorkflowSchedule) {
       return (await accept(client.get({ headers: session(), params }), [200]))
         .body;
     },
+    async disable() {
+      await accept(client.disable({ headers: session(), params }), [200]);
+    },
     async edit(replacement: WorkflowSchedule) {
       return (
         await accept(
@@ -343,6 +346,31 @@ test.each([
         schedule.type === "loop"
           ? "2019-01-01T12:17:00.000Z"
           : "2019-01-01T12:15:00.000Z",
+    });
+  },
+);
+
+test(
+  "a late skip and the following scheduler tick leave a disabled loop stopped",
+  { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+  async () => {
+    const scene = await recurringSchedule(loop);
+    const active = await scene.startManual();
+    await scene.tick();
+    const skip = await scene.pending(active.threadId);
+    await scene.disable();
+    scene.at(1);
+    await skip();
+    await expect(scene.read()).resolves.toMatchObject({
+      enabled: false,
+      nextRunAt: null,
+    });
+    await active.finish();
+    scene.at(10);
+    await scene.tick();
+    await expect(scene.read()).resolves.toMatchObject({
+      enabled: false,
+      nextRunAt: null,
     });
   },
 );
