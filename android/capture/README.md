@@ -9,11 +9,14 @@ Run [Android Capture](https://github.com/okou-ai/okou/actions/workflows/android-
 recipe come from that commit. The workflow must first be registered on the default branch;
 it is also callable by another workflow with the same two inputs.
 Reusable callers can pass the repository secrets `R2_ACCESS_KEY_ID` and
-`R2_SECRET_ACCESS_KEY` to share the verified development caches (native JNI libraries
-via `android-node.yml`, Gradle dependencies, Gradle Build Cache for compilation/KSP,
-and the clean Pixel 2 API 35 Quick Boot snapshot). Without that grant, the capture
-skips R2, builds the native libraries in parallel across the four ABIs, downloads
-Gradle dependencies online, and uses a cold managed device.
+`R2_SECRET_ACCESS_KEY` to read the verified development caches (read-only native JNI
+libraries via `android-node.yml`, Gradle dependencies, and the clean Pixel 2 API 35
+Quick Boot snapshot, plus read-only Gradle Build Cache and `r2-sccache` when
+`commit_sha` is verified on `main` or a non-Dependabot branch in this repository).
+Captures never publish back into `node-jni-v1`, Actions Cache, or `gradle-cache-v1`.
+Without an R2 secret grant, the capture skips R2, builds the native libraries in
+parallel across the four ABIs, downloads Gradle dependencies online, and uses a
+cold managed device.
 
 Each PR uses its own directory, with no shared scenario registry:
 

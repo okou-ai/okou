@@ -632,6 +632,21 @@ if endpoint.startswith('repos/owner/repo/contents/android/scripts/gradle-cache.p
         f'print("trusted restore:{ref}")'
     )
     sys.exit(0)
+if endpoint.startswith('repos/owner/repo/compare/'):
+    if config.get('compare_exit', 0):
+        sys.exit(config['compare_exit'])
+    sys.stdout.write(json.dumps(config.get('compare_json', {'status': 'diverged', 'ahead_by': 1, 'behind_by': 1})))
+    sys.exit(0)
+if endpoint.startswith('repos/owner/repo/commits/') and endpoint.endswith('/branches-where-head'):
+    if config.get('branches_exit', 0):
+        sys.exit(config['branches_exit'])
+    sys.stdout.write(json.dumps(config.get('branches_json', [])))
+    sys.exit(0)
+if endpoint.startswith('repos/owner/repo/commits/'):
+    if config.get('target_commit_exit', 0):
+        sys.exit(config['target_commit_exit'])
+    sys.stdout.write(json.dumps(config.get('target_commit_json', {'author': {'login': 'alice'}, 'committer': {'login': 'alice'}})))
+    sys.exit(0)
 if endpoint.startswith('repos/owner/repo/contents/android/scripts/r2-ci-cache.py?ref='):
     assert 'Accept: application/vnd.github.raw+json' in sys.argv, sys.argv
     ref = endpoint.split('?ref=', 1)[1]
@@ -641,8 +656,9 @@ if endpoint.startswith('repos/owner/repo/contents/android/scripts/r2-ci-cache.py
     if config.get('empty_content'):
         sys.exit(0)
     print(
-        'import sys; '
+        'import os, sys; '
         'assert sys.argv[1:] == ["start-gradle-proxy"]; '
+        'assert "GH_TOKEN" not in os.environ, "GH_TOKEN leaked to proxy"; '
         f'print("trusted r2-proxy:{ref}")'
     )
     sys.exit(0)
@@ -810,15 +826,61 @@ raise AssertionError(f'unexpected gh api endpoint: {endpoint}')
     assert '::warning::Unable to fetch the Android cache helper' in out, out
     assert calls == [], calls
 
-    # Capture's R2 Gradle build cache proxy must use the same trusted driver resolution
-    # and workflow_call optional-secret gate without ever executing TARGET_SHA's script.
-    out, calls = run_restore(capture_proxy['run'], capture_checkout, pr_env | capture_caller_env,
+    # Capture's R2 Gradle build cache proxy must use the same trusted driver resolution,
+    # workflow_call optional-secret gate, cross-SHA repository-branch provenance verification,
+    # GH_TOKEN scrubbing, and read-only push override without ever executing TARGET_SHA's script.
+    gh_env_log = work / 'capture-proxy-env'
+    gh_env_log.write_text('')
+    capture_proxy_env = pr_env | capture_caller_env | dict(
+        TARGET_SHA=merge_sha, GH_TOKEN='sample-gh-token', GITHUB_ENV=str(gh_env_log),
+    )
+    out, calls = run_restore(capture_proxy['run'], capture_checkout, capture_proxy_env,
                              {'commit_stdout': valid_merge_json, 'expected_ref': tested_base})
     assert out == f'trusted r2-proxy:{tested_base}', out
     assert calls == [
         f'repos/owner/repo/git/commits/{merge_sha}',
         f'repos/owner/repo/contents/android/scripts/r2-ci-cache.py?ref={tested_base}',
     ], calls
+    assert 'OKOU_GRADLE_REMOTE_CACHE_PUSH=false' in gh_env_log.read_text().splitlines()
+
+    # Cross-SHA capture proxy: allow main ancestors and non-Dependabot repo branch heads;
+    # reject fork commits, behind/unmerged commits, Dependabot branches/commits, and dependabot GITHUB_REF.
+    cross_target = '9' * 40
+    cross_env = dict(
+        GITHUB_REF='refs/heads/main', GITHUB_SHA=main_sha, TARGET_SHA=cross_target,
+        CACHE_DRIVER=main_sha, PULL_REQUEST_HEAD_SHA='',
+        GITHUB_WORKFLOW_REF='owner/repo/.github/workflows/android-capture.yml@refs/heads/main',
+        AWS_ACCESS_KEY_ID='key', AWS_SECRET_ACCESS_KEY='secret', GH_TOKEN='sample-gh-token',
+    )
+    for label, cfg, extra_override, allowed in [
+        ('main-ancestor', {'compare_json': {'status': 'ahead', 'behind_by': 0}, 'expected_ref': main_sha}, {}, True),
+        ('main-identical', {'compare_json': {'status': 'identical', 'behind_by': 0}, 'expected_ref': main_sha}, {}, True),
+        ('repo-branch-head', {
+            'compare_json': {'status': 'diverged', 'behind_by': 1},
+            'branches_json': [{'name': 'feat/android-ui'}],
+            'target_commit_json': {'author': {'login': 'alice'}, 'committer': {'login': 'alice'}},
+            'expected_ref': main_sha,
+        }, {}, True),
+        ('fork-pr-behind', {'compare_json': {'status': 'behind', 'behind_by': 1}, 'branches_json': [], 'expected_ref': main_sha}, {}, False),
+        ('fork-pr-diverged', {'compare_json': {'status': 'diverged', 'behind_by': 2}, 'branches_json': [], 'expected_ref': main_sha}, {}, False),
+        ('dependabot-branch', {
+            'compare_json': {'status': 'diverged', 'behind_by': 1},
+            'branches_json': [{'name': 'dependabot/gradle/foo'}],
+            'expected_ref': main_sha,
+        }, {}, False),
+        ('dependabot-author-on-other-branch', {
+            'compare_json': {'status': 'diverged', 'behind_by': 1},
+            'branches_json': [{'name': 'mirror/dep'}],
+            'target_commit_json': {'author': {'login': 'dependabot[bot]'}, 'committer': {'login': 'alice'}},
+            'expected_ref': main_sha,
+        }, {}, False),
+        ('dependabot-ref-same-sha', {'expected_ref': main_sha},
+         {'GITHUB_REF': 'refs/heads/dependabot/gradle/foo', 'TARGET_SHA': main_sha}, False),
+    ]:
+        out, calls = run_restore(capture_proxy['run'], capture_checkout, cross_env | extra_override, cfg)
+        assert (f'trusted r2-proxy:{main_sha}' in out) == allowed, (label, out, calls)
+        if not allowed:
+            assert all('/contents/' not in c for c in calls), (label, calls)
 
     for workflow_name, access, secret, selected in [
         ('android-capture', '', '', True),
@@ -829,7 +891,7 @@ raise AssertionError(f'unexpected gh api endpoint: {endpoint}')
         caller = f'owner/repo/.github/workflows/{workflow_name}.yml@refs/heads/main'
         out, calls = run_restore(
             capture_proxy['run'], capture_checkout,
-            pr_env | dict(GITHUB_WORKFLOW_REF=caller, AWS_ACCESS_KEY_ID=access, AWS_SECRET_ACCESS_KEY=secret),
+            capture_proxy_env | dict(GITHUB_WORKFLOW_REF=caller, AWS_ACCESS_KEY_ID=access, AWS_SECRET_ACCESS_KEY=secret),
             {'commit_stdout': valid_merge_json, 'expected_ref': tested_base},
         )
         assert (f'trusted r2-proxy:{tested_base}' in out) == selected, (workflow_name, access, secret, out)
@@ -840,13 +902,14 @@ raise AssertionError(f'unexpected gh api endpoint: {endpoint}')
         {'commit_stdout': valid_merge_json, 'expected_ref': tested_base, 'content_exit': 1},
         {'commit_stdout': valid_merge_json, 'expected_ref': tested_base, 'empty_content': True},
     ):
-        out, calls = run_restore(capture_proxy['run'], capture_checkout, pr_env | capture_caller_env, fail_cfg)
+        out, calls = run_restore(capture_proxy['run'], capture_checkout, capture_proxy_env, fail_cfg)
         assert '::warning::Unable to fetch the Android build cache helper' in out, out
         assert not (runner_temp / 'r2-ci-cache.py').exists()
 
     out, calls = run_restore(
         capture_proxy['run'], capture_checkout,
-        dict(GITHUB_REF='refs/heads/main', GITHUB_SHA=main_sha, CACHE_DRIVER='main', PULL_REQUEST_HEAD_SHA='',
+        dict(GITHUB_REF='refs/heads/main', GITHUB_SHA=main_sha, TARGET_SHA=main_sha, CACHE_DRIVER='main',
+             PULL_REQUEST_HEAD_SHA='', GH_TOKEN='sample-gh-token',
              GITHUB_WORKFLOW_REF='owner/repo/.github/workflows/android-capture.yml@refs/heads/main',
              AWS_ACCESS_KEY_ID='key', AWS_SECRET_ACCESS_KEY='secret'),
         {'expected_ref': 'main'},
@@ -855,7 +918,11 @@ raise AssertionError(f'unexpected gh api endpoint: {endpoint}')
     assert calls == [], calls
 
     for extra, config in bad_pr_cases[:3]:
-        out, calls = run_restore(capture_proxy['run'], capture_checkout, extra | capture_caller_env, config)
+        out, calls = run_restore(
+            capture_proxy['run'], capture_checkout,
+            extra | capture_caller_env | dict(TARGET_SHA=extra['GITHUB_SHA'], GH_TOKEN='sample-gh-token'),
+            config,
+        )
         assert '::warning::Unable to resolve the trusted Android build cache helper revision' in out, out
         assert all('/contents/' not in call for call in calls), calls
 
@@ -920,6 +987,7 @@ assert capture_node['uses'] == './.github/workflows/android-node.yml'
 assert capture_node['with'] == {
     'source_sha': '${{ inputs.commit_sha }}',
     'allow_missing_r2_secrets': "${{ !startsWith(github.workflow_ref, format('{0}/.github/workflows/android-capture.yml@', github.repository)) }}",
+    'read_only_cache': True,
 }
 assert capture_node['secrets'] == {
     'R2_ACCESS_KEY_ID': '${{ secrets.R2_ACCESS_KEY_ID }}',
@@ -932,6 +1000,7 @@ assert 'r2-ci-cache.py' not in str(native_workflow)
 assert 'OKOU_GRADLE_REMOTE_CACHE_URL' not in str(native_workflow)
 assert set(native_workflow['on']) == {'workflow_call'}
 assert native_workflow['on']['workflow_call']['inputs']['allow_missing_r2_secrets']['default'] is False
+assert native_workflow['on']['workflow_call']['inputs']['read_only_cache']['default'] is False
 assert native_workflow['permissions'] == {'contents': 'read'}
 node = native_workflow['jobs']['build']
 assert 'environment' not in node
@@ -959,7 +1028,7 @@ save_checksum, = (s for s in node_steps if s.get('uses', '').startswith('actions
 install_sccache, = (s for s in node_steps if s.get('name') == 'Install sccache')
 setup_sccache = by_id['sccache']
 build_node, = (s for s in node_steps if s.get('name') == 'Build viewer and host together')
-report_sccache, = (s for s in node_steps if s.get('run') == '.github/scripts/report-sccache-stats.sh')
+report_sccache, = (s for s in node_steps if s.get('name') == 'Report sccache statistics')
 node_upload, = (s for s in node_steps if s.get('uses', '').startswith('actions/upload-artifact@'))
 assert (
     node_steps.index(validate_source)
@@ -978,6 +1047,7 @@ assert (
 )
 inputs = node_key['env']['INPUTS']
 assert "'android/ndk-version.txt'" in inputs and "'android/scripts/build-node.py'" in inputs
+assert "'.cargo/**'" in inputs and "'crates/.cargo/**'" in inputs
 assert 'android/app/build.gradle.kts' not in inputs and ndk_version_text not in inputs
 assert "github.actor != 'dependabot[bot]'" in node_key['if']
 assert "github.event.pull_request.user.login != 'dependabot[bot]'" in node_key['if']
@@ -994,18 +1064,20 @@ assert node_checksum['with']['path'] == save_checksum['with']['path'] == '${{ ru
 assert credentials.items() <= node_cache['env'].items() and node_cache['env'] == node_publish['env']
 assert [s for s in node_steps if 'secrets.R2_' in str(s)] == [node_key, node_cache, setup_sccache, node_publish]
 assert 'secrets.' not in str(trusted_sccache)
-for step in (node_checksum, node_cache, node_publish, save_checksum):
+for step in (node_checksum, node_cache, report_sccache, node_publish, save_checksum):
     assert step['continue-on-error'] is True
 assert install_sccache['with']['tool'] == 'sccache@0.18.0'
 assert setup_sccache['uses'] == './.github/actions/setup-r2-sccache'
 assert setup_sccache['with']['architecture'] == 'x86_64'
 assert build_node['if'] == "steps.node-cache.outcome != 'success'"
-for step in (trusted_sccache, node_publish):
-    assert step['if'] == node_checksum['if'] + ' && ' + build_node['if']
+assert trusted_sccache['if'] == node_checksum['if'] + ' && ' + build_node['if']
+assert node_publish['if'] == '!inputs.read_only_cache && ' + node_checksum['if'] + ' && ' + build_node['if']
 for step in (install_sccache, setup_sccache):
     assert step['if'] == "steps.trusted-sccache.outputs.ready == 'true'"
 assert 'android/ndk-version.txt' in build_node['run'] and ndk_version_text not in build_node['run'], build_node['run']
 assert report_sccache['if'] == "always() && steps.sccache.outputs.started == 'true'"
+assert '.github/scripts/report-sccache-stats.sh' in report_sccache['run']
+assert 'if [[ -x .github/scripts/report-sccache-stats.sh ]]' in report_sccache['run']
 assert node_upload['with']['name'] == 'node-jni-${{ matrix.abi }}'
 assert node_upload['with']['path'] == '${{ runner.temp }}/node-jni/'
 assert node_upload['with']['if-no-files-found'] == 'error'
@@ -1096,7 +1168,8 @@ else:
     run_native(node_publish, False, R2_BUCKET_NAME='unavailable-dev')
     assert not receipt.exists() and library.read_bytes() == b'rebuilt library'
 
-    # Exercise trusted-sccache action refresh across same-SHA, cross-SHA, PR merge, symlink, and failure paths.
+    # Exercise trusted-sccache provenance gate and action refresh across same-SHA, cross-SHA
+    # (main ancestor, repo branch head, fork/Dependabot rejections), PR merge, symlink, and failure paths.
     sccache_bin = runner / 'sccache-bin'
     sccache_bin.mkdir()
     mock_gh = sccache_bin / 'gh'
@@ -1106,6 +1179,21 @@ endpoint = sys.argv[-1]
 with open(os.environ['MOCK_GH_LOG'], 'a', encoding='utf-8') as log:
     log.write(endpoint + '\\n')
 cfg = json.loads(os.environ['MOCK_GH_CONFIG'])
+if endpoint.startswith('repos/owner/repo/compare/'):
+    if cfg.get('compare_exit', 0):
+        sys.exit(cfg['compare_exit'])
+    sys.stdout.write(json.dumps(cfg.get('compare_json', {'status': 'diverged', 'ahead_by': 1, 'behind_by': 1})))
+    sys.exit(0)
+if endpoint.startswith('repos/owner/repo/commits/') and endpoint.endswith('/branches-where-head'):
+    if cfg.get('branches_exit', 0):
+        sys.exit(cfg['branches_exit'])
+    sys.stdout.write(json.dumps(cfg.get('branches_json', [])))
+    sys.exit(0)
+if endpoint.startswith('repos/owner/repo/commits/'):
+    if cfg.get('target_commit_exit', 0):
+        sys.exit(cfg['target_commit_exit'])
+    sys.stdout.write(json.dumps(cfg.get('target_commit_json', {'author': {'login': 'alice'}, 'committer': {'login': 'alice'}})))
+    sys.exit(0)
 if endpoint.startswith('repos/owner/repo/git/commits/'):
     if cfg.get('commit_exit', 0):
         sys.exit(cfg['commit_exit'])
@@ -1154,13 +1242,14 @@ raise AssertionError(endpoint)
     pr_merge_sha = '4' * 40
     pr_head_sha = '5' * 40
     base_sha = '6' * 40
+    trusted_main_cfg = {'compare_json': {'status': 'ahead', 'behind_by': 0}, 'expected_ref': driver_sha}
 
     def seed_untrusted(ws):
         p = ws / '.github/actions/setup-r2-sccache'
         p.mkdir(parents=True)
         (p / 'action.yml').write_text('name: untrusted-target\n')
 
-    # Same SHA keeps local checkout without network calls.
+    # Same SHA keeps local checkout without network calls (except on dependabot/* refs).
     _, out_kv, calls = run_trusted_sccache(
         dict(SOURCE_SHA=same_sha, GITHUB_SHA=same_sha, CACHE_DRIVER=driver_sha),
         {}, seed_untrusted,
@@ -1168,25 +1257,64 @@ raise AssertionError(endpoint)
     assert out_kv == 'ready=true' and calls == []
     assert (ts_ws / '.github/actions/setup-r2-sccache/action.yml').read_text() == 'name: untrusted-target\n'
 
-    # Cross SHA replaces target action with trusted driver revision.
+    stdout, out_kv, calls = run_trusted_sccache(
+        dict(SOURCE_SHA=same_sha, GITHUB_SHA=same_sha, GITHUB_REF='refs/heads/dependabot/cargo/x', CACHE_DRIVER=driver_sha),
+        {}, seed_untrusted,
+    )
+    assert out_kv == '' and calls == [] and 'Dependabot branch' in stdout
+
+    # Cross SHA on main ancestor replaces target action with trusted driver revision.
     _, out_kv, calls = run_trusted_sccache(
         dict(SOURCE_SHA=target_sha, GITHUB_SHA=driver_sha, CACHE_DRIVER=driver_sha),
-        {'expected_ref': driver_sha}, seed_untrusted,
+        trusted_main_cfg, seed_untrusted,
     )
     assert out_kv == 'ready=true'
-    assert calls == [f'repos/owner/repo/contents/.github/actions/setup-r2-sccache/action.yml?ref={driver_sha}']
+    assert calls == [
+        f'repos/owner/repo/compare/{target_sha}...main',
+        f'repos/owner/repo/contents/.github/actions/setup-r2-sccache/action.yml?ref={driver_sha}',
+    ]
     assert (ts_ws / '.github/actions/setup-r2-sccache/action.yml').read_text().strip() == f'name: trusted-{driver_sha}'
+
+    # Cross SHA on non-Dependabot repo branch head replaces target action and emits ready=true.
+    _, out_kv, calls = run_trusted_sccache(
+        dict(SOURCE_SHA=target_sha, GITHUB_SHA=driver_sha, CACHE_DRIVER=driver_sha),
+        {'compare_json': {'status': 'diverged', 'behind_by': 1},
+         'branches_json': [{'name': 'feat/node'}],
+         'target_commit_json': {'author': {'login': 'alice'}, 'committer': {'login': 'alice'}},
+         'expected_ref': driver_sha},
+        seed_untrusted,
+    )
+    assert out_kv == 'ready=true'
+    assert calls[-1] == f'repos/owner/repo/contents/.github/actions/setup-r2-sccache/action.yml?ref={driver_sha}'
+
+    # Cross SHA from fork PR or Dependabot is rejected before touching .github or fetching action.yml.
+    for reject_cfg in (
+        {'compare_json': {'status': 'behind', 'behind_by': 1}, 'branches_json': [], 'expected_ref': driver_sha},
+        {'compare_json': {'status': 'diverged', 'behind_by': 1}, 'branches_json': [], 'expected_ref': driver_sha},
+        {'compare_json': {'status': 'diverged', 'behind_by': 1}, 'branches_json': [{'name': 'dependabot/cargo/x'}], 'expected_ref': driver_sha},
+        {'compare_json': {'status': 'diverged', 'behind_by': 1}, 'branches_json': [{'name': 'mirror/x'}],
+         'target_commit_json': {'author': {'login': 'dependabot[bot]'}, 'committer': {'login': 'alice'}}, 'expected_ref': driver_sha},
+    ):
+        stdout, out_kv, calls = run_trusted_sccache(
+            dict(SOURCE_SHA=target_sha, GITHUB_SHA=driver_sha, CACHE_DRIVER=driver_sha),
+            reject_cfg, seed_untrusted,
+        )
+        assert out_kv == '' and 'not on main or a non-Dependabot repository branch' in stdout
+        assert all('/contents/' not in c for c in calls), calls
 
     # Cross SHA on PR merge resolves parent[0] (tested base) rather than stale CACHE_DRIVER.
     _, out_kv, calls = run_trusted_sccache(
         dict(SOURCE_SHA=pr_head_sha, GITHUB_SHA=pr_merge_sha, GITHUB_REF='refs/pull/99/merge',
              CACHE_DRIVER=driver_sha, PULL_REQUEST_HEAD_SHA=pr_head_sha),
-        {'commit_stdout': json.dumps({'sha': pr_merge_sha, 'parents': [{'sha': base_sha}, {'sha': pr_head_sha}]}),
+        {'compare_json': {'status': 'diverged', 'behind_by': 1},
+         'branches_json': [{'name': 'feat/pr'}],
+         'target_commit_json': {'author': {'login': 'alice'}, 'committer': {'login': 'alice'}},
+         'commit_stdout': json.dumps({'sha': pr_merge_sha, 'parents': [{'sha': base_sha}, {'sha': pr_head_sha}]}),
          'expected_ref': base_sha},
         seed_untrusted,
     )
     assert out_kv == 'ready=true'
-    assert calls == [
+    assert calls[-2:] == [
         f'repos/owner/repo/git/commits/{pr_merge_sha}',
         f'repos/owner/repo/contents/.github/actions/setup-r2-sccache/action.yml?ref={base_sha}',
     ]
@@ -1201,18 +1329,41 @@ raise AssertionError(endpoint)
     ):
         stdout, out_kv, calls = run_trusted_sccache(
             dict(SOURCE_SHA=target_sha, GITHUB_SHA=driver_sha, CACHE_DRIVER=driver_sha),
-            {'expected_ref': driver_sha}, link_setup,
+            trusted_main_cfg, link_setup,
         )
-        assert out_kv == '' and calls == [] and 'unsafe .github paths' in stdout
+        assert out_kv == '' and all('/contents/' not in c for c in calls) and 'unsafe .github paths' in stdout
 
     # Failed or empty fetch warns, omits ready=true, and removes setup-r2-sccache dir.
-    for fail_cfg in ({'expected_ref': driver_sha, 'content_exit': 1}, {'expected_ref': driver_sha, 'empty_content': True}):
+    for fail_cfg in (trusted_main_cfg | {'content_exit': 1}, trusted_main_cfg | {'empty_content': True}):
         stdout, out_kv, _ = run_trusted_sccache(
             dict(SOURCE_SHA=target_sha, GITHUB_SHA=driver_sha, CACHE_DRIVER=driver_sha),
             fail_cfg, seed_untrusted,
         )
         assert out_kv == '' and 'Unable to fetch the trusted sccache action' in stdout
         assert not (ts_ws / '.github/actions/setup-r2-sccache').exists()
+
+    # Guarded report-sccache-stats step exits 0 even when older source_sha lacks the script.
+    empty_ws = runner / 'no-report-script'
+    empty_ws.mkdir()
+    subprocess.run(['bash', '-c', report_sccache['run']], cwd=empty_ws, check=True)
+
+# Prevent silent drift between setup-sdk.sh, release_avd.py, test-instrumentation.sh,
+# android.yml (instrumentation-avd), and android-capture.yml emulator staging.
+setup_sdk_text = (root / 'android/scripts/setup-sdk.sh').read_text()
+tools_ver = next(line.split('=', 1)[1].strip() for line in setup_sdk_text.splitlines() if line.startswith('tools_version='))
+release_avd_text = (root / 'android/scripts/release_avd.py').read_text()
+gmd_image = next(
+    line.split('=', 1)[1].strip().strip('"')
+    for line in release_avd_text.splitlines()
+    if line.startswith('GMD_IMAGE = ')
+)
+for label, body in (
+    ('test-instrumentation.sh', (root / 'android/scripts/test-instrumentation.sh').read_text()),
+    ('android.yml:instrumentation-avd', prepare_gmd_avd['run']),
+    ('android-capture.yml:prepare-gmd', capture_prepare_gmd['run']),
+):
+    assert f'cmdline-tools/{tools_ver}' in body, (label, tools_ver)
+    assert gmd_image in body, (label, gmd_image)
 
 for native in validation_jobs:
     if native in ('instrumentation', 'release-smoke'):

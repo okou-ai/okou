@@ -12,6 +12,11 @@ on:
         required: false
         type: boolean
         default: false
+      read_only_cache:
+        description: Read R2 native cache without publishing new R2 objects or Actions cache checksums
+        required: false
+        type: boolean
+        default: false
     secrets:
       R2_ACCESS_KEY_ID:
         required: false
@@ -52,7 +57,7 @@ jobs:
           (github.event.pull_request.user.login != 'dependabot[bot]' &&
           github.event.pull_request.head.repo.full_name == github.repository))
         env:
-          INPUTS: ${{ hashFiles('rust-toolchain.toml', 'crates/Cargo.toml', 'crates/Cargo.lock', 'crates/okou-node-android/**', 'crates/okou-node/src/**', 'crates/okou-node/build.rs', 'crates/okou-node/Cargo.toml', 'crates/ably-subscriber/src/**', 'crates/ably-subscriber/Cargo.toml', 'crates/ably-subscriber/build.rs', 'android/ndk-version.txt', 'android/scripts/build-node.py') }}
+          INPUTS: ${{ hashFiles('rust-toolchain.toml', '.cargo/**', 'crates/.cargo/**', 'crates/Cargo.toml', 'crates/Cargo.lock', 'crates/okou-node-android/**', 'crates/okou-node/src/**', 'crates/okou-node/build.rs', 'crates/okou-node/Cargo.toml', 'crates/ably-subscriber/src/**', 'crates/ably-subscriber/Cargo.toml', 'crates/ably-subscriber/build.rs', 'android/ndk-version.txt', 'android/scripts/build-node.py') }}
           R2_ACCOUNT_ID: ${{ vars.R2_ACCOUNT_ID }}
           R2_BUCKET_NAME: ${{ vars.R2_USER_STORAGES_BUCKET_NAME }}
           ALLOW_MISSING_R2_SECRETS: ${{ inputs.allow_missing_r2_secrets }}
@@ -110,7 +115,7 @@ jobs:
           zstd -qd "$archive" -o "$RUNNER_TEMP/node-jni/$ABI/libokou_node_android.so"
       - name: Verify trusted sccache action
         id: trusted-sccache
-        if: &compile-with-cache steps.node-key.outputs.prefix != '' && steps.node-cache.outcome != 'success'
+        if: steps.node-key.outputs.prefix != '' && steps.node-cache.outcome != 'success'
         env:
           SOURCE_SHA: ${{ inputs.source_sha }}
           GH_TOKEN: ${{ github.token }}
@@ -118,8 +123,28 @@ jobs:
           PULL_REQUEST_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
           set -euo pipefail
+          if [[ "${GITHUB_REF:-}" == refs/heads/dependabot/* ]]; then
+            echo "::warning::Skipping R2 sccache on Dependabot branch"
+            exit 0
+          fi
           if [[ "$SOURCE_SHA" == "$GITHUB_SHA" ]]; then
             echo "ready=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          # Only start a live credentialed sccache daemon when source_sha belongs to main
+          # or the head of a non-Dependabot branch in this repository.
+          source_trusted=false
+          if compare_json=$(timeout 10s gh api "repos/$GITHUB_REPOSITORY/compare/$SOURCE_SHA...main" 2>/dev/null) &&
+             jq -e '(.status == "ahead" or .status == "identical") and .behind_by == 0' <<< "$compare_json" >/dev/null 2>&1; then
+            source_trusted=true
+          elif branches_json=$(timeout 10s gh api "repos/$GITHUB_REPOSITORY/commits/$SOURCE_SHA/branches-where-head" 2>/dev/null) &&
+               jq -e 'arrays and any(.[]; (.name | type == "string") and (.name | startswith("dependabot/") | not))' <<< "$branches_json" >/dev/null 2>&1 &&
+               source_commit_json=$(timeout 10s gh api "repos/$GITHUB_REPOSITORY/commits/$SOURCE_SHA" 2>/dev/null) &&
+               jq -e '(.author.login // "") != "dependabot[bot]" and (.committer.login // "") != "dependabot[bot]"' <<< "$source_commit_json" >/dev/null 2>&1; then
+            source_trusted=true
+          fi
+          if [[ "$source_trusted" != true ]]; then
+            echo "::warning::Skipping R2 sccache because target commit is not on main or a non-Dependabot repository branch"
             exit 0
           fi
           if [[ -L .github || -L .github/actions || (-e .github && ! -d .github) || (-e .github/actions && ! -d .github/actions) ]]; then
@@ -174,10 +199,14 @@ jobs:
           python3 android/scripts/build-node.py "$ANDROID_HOME/ndk/$ndk" "$RUNNER_TEMP/node-jni" "$ABI"
       - name: Report sccache statistics
         if: always() && steps.sccache.outputs.started == 'true'
-        run: .github/scripts/report-sccache-stats.sh
+        continue-on-error: true
+        run: |
+          if [[ -x .github/scripts/report-sccache-stats.sh ]]; then
+            .github/scripts/report-sccache-stats.sh
+          fi
       - name: Cache the compiled native library in R2
         id: node-publish
-        if: *compile-with-cache
+        if: "!inputs.read_only_cache && steps.node-key.outputs.prefix != '' && steps.node-cache.outcome != 'success'"
         continue-on-error: true
         env: *node-r2
         run: |

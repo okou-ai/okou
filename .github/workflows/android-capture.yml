@@ -39,6 +39,7 @@ jobs:
     with:
       source_sha: ${{ inputs.commit_sha }}
       allow_missing_r2_secrets: ${{ !startsWith(github.workflow_ref, format('{0}/.github/workflows/android-capture.yml@', github.repository)) }}
+      read_only_cache: true
     secrets:
       R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
       R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
@@ -171,7 +172,29 @@ jobs:
             echo "Android R2 Gradle build cache: caller did not grant R2 access"
             exit 0
           fi
-          # Keep the repository credentials out of the target revision's code.
+          if [[ "${GITHUB_REF:-}" == refs/heads/dependabot/* ]]; then
+            echo "::warning::Skipping R2 Gradle build cache proxy on Dependabot branch"
+            exit 0
+          fi
+          # Only start a live credentialed R2 proxy when TARGET_SHA belongs to main
+          # or the head of a non-Dependabot branch in this repository.
+          if [[ "$TARGET_SHA" != "$GITHUB_SHA" ]]; then
+            target_trusted=false
+            if compare_json=$(timeout 10s gh api "repos/$GITHUB_REPOSITORY/compare/$TARGET_SHA...main" 2>/dev/null) &&
+               jq -e '(.status == "ahead" or .status == "identical") and .behind_by == 0' <<< "$compare_json" >/dev/null 2>&1; then
+              target_trusted=true
+            elif branches_json=$(timeout 10s gh api "repos/$GITHUB_REPOSITORY/commits/$TARGET_SHA/branches-where-head" 2>/dev/null) &&
+                 jq -e 'arrays and any(.[]; (.name | type == "string") and (.name | startswith("dependabot/") | not))' <<< "$branches_json" >/dev/null 2>&1 &&
+                 target_commit_json=$(timeout 10s gh api "repos/$GITHUB_REPOSITORY/commits/$TARGET_SHA" 2>/dev/null) &&
+                 jq -e '(.author.login // "") != "dependabot[bot]" and (.committer.login // "") != "dependabot[bot]"' <<< "$target_commit_json" >/dev/null 2>&1; then
+              target_trusted=true
+            fi
+            if [[ "$target_trusted" != true ]]; then
+              echo "::warning::Skipping R2 Gradle build cache proxy because target commit is not on main or a non-Dependabot repository branch"
+              exit 0
+            fi
+          fi
+          # Fetch the proxy helper from the trusted driver revision so older target commits work too.
           driver="${CACHE_DRIVER:-}"
           if [[ "${GITHUB_REF:-}" =~ ^refs/pull/[0-9]+/merge$ ]]; then
             if [[ ! "${GITHUB_SHA:-}" =~ ^[0-9a-f]{40}$ || ! "${PULL_REQUEST_HEAD_SHA:-}" =~ ^[0-9a-f]{40}$ ]] ||
@@ -191,7 +214,12 @@ jobs:
             echo "::warning::Unable to fetch the Android build cache helper"
             exit 0
           fi
+          # Do not leak GH_TOKEN into the detached proxy daemon's environment; keep capture read-only.
+          unset GH_TOKEN
           python3 -I "$RUNNER_TEMP/r2-ci-cache.py" start-gradle-proxy
+          if [[ -n "${GITHUB_ENV:-}" ]]; then
+            echo "OKOU_GRADLE_REMOTE_CACHE_PUSH=false" >> "$GITHUB_ENV"
+          fi
       - name: Restore the Instrumentation emulator snapshot receipt
         id: gmd-avd-receipt
         continue-on-error: true
@@ -244,6 +272,9 @@ jobs:
           merge-multiple: true
           path: ${{ runner.temp }}/node-jni
       - name: Prepare managed emulator and restore snapshot
+        # Keep staging inline to mirror android/scripts/test-instrumentation.sh without
+        # mutating its hash (which keys gmd-avd-v1) or breaking older target commits;
+        # android-release-workflow-test.sh enforces tools_version and image parity.
         shell: bash
         env:
           OKOU_AVD_ROOT: ${{ runner.temp }}/okou-gmd
