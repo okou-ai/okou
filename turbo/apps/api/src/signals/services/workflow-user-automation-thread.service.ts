@@ -197,7 +197,7 @@ export const ensureWorkflowUserAutomationThread$ = command(
       name: "inserted_thread",
       values: { ...values, id: sql`accepted_binding.chat_thread_id` },
       source: sql`FROM accepted_binding`,
-      events: [{ kind: "created", hidden: values.hidden }],
+      events: [{ kind: "created" }],
     });
     const publication = sql`WITH accepted_binding AS (${binding.getSQL()}), ${mutation.sql} SELECT id FROM inserted_thread`;
     signal.throwIfAborted();

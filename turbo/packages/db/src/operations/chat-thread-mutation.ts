@@ -11,9 +11,11 @@ type Thread = typeof chatThreads.$inferInsert;
 type Values<T> = { readonly [K in keyof T]: T[K] | SQL };
 export type ChatThreadInsertValues = Values<Thread>;
 type Update = Pick<PgUpdateConfig, "from"> & { readonly where: SQL };
+type ImmutableVisibility = { readonly hidden?: never };
 type RuntimeUpdate = Update & {
   readonly kind: "runtime";
-  readonly set: Values<Pick<Thread, "lastReadAt" | "lastTerminalAt">>;
+  readonly set: Values<Pick<Thread, "lastReadAt" | "lastTerminalAt">> &
+    ImmutableVisibility;
 };
 interface Deletion {
   readonly kind: "delete";
@@ -34,14 +36,14 @@ export interface ThreadListEvent {
   readonly pinOrder?: string | null;
   readonly muted?: boolean;
   readonly hasDraft?: boolean;
-  readonly hidden?: boolean;
   readonly visibleOnly?: boolean;
   readonly onUnarchive?: boolean;
 }
 
 export type ThreadUpdateValues = Values<
-  Partial<Omit<Thread, "id" | "userId" | "orgId">>
->;
+  Partial<Omit<Thread, "id" | "userId" | "orgId" | "hidden">>
+> &
+  ImmutableVisibility;
 type Publication = {
   readonly name: string;
   readonly eventName?: string;
@@ -136,7 +138,7 @@ function eventRow(event: ThreadListEvent, index: number) {
     ${event.pinOrder === undefined ? null : sql`t.pin_order`}::text,
     ${event.muted === undefined ? null : sql`t.muted`}::boolean,
     ${event.hasDraft === undefined ? null : sql`t.has_draft`}::boolean,
-    ${event.hidden === undefined ? null : sql`t.hidden`}::boolean,
+    ${created ? sql`t.hidden` : null}::boolean,
     ${created || model ? sql`t.selected_model` : null}::text,
     ${created ? sql`t.model_settings` : null}::jsonb,
     ${event.modelSettingsPatch === undefined ? null : JSON.stringify(event.modelSettingsPatch)}::jsonb,
@@ -205,9 +207,7 @@ function publication(input: Publication) {
     input.events.some((event) => {
       return event.visibleOnly;
     }) &&
-    (input.kind !== "update" ||
-      input.set.lastMessageAt === undefined ||
-      input.set.hidden !== undefined)
+    (input.kind !== "update" || input.set.lastMessageAt === undefined)
   ) {
     throw new Error("Only activity touches may skip hidden threads");
   }
@@ -291,6 +291,9 @@ export function chatThreadMutation(
       ${input.threadId}::uuid, ${input.userId}, ${input.orgId},
       ${input.eventId ?? null}, ${input.automationUpdatedAt}
     ) AS result`;
+  }
+  if (input.kind !== "insert" && "hidden" in input.set) {
+    throw new Error("Chat thread visibility can only be set at creation");
   }
   if (input.kind === "runtime") {
     const { lastReadAt, lastTerminalAt } = input.set;

@@ -45,7 +45,6 @@ export function chatThreadInitializationCtes(args: {
         {
           kind: "created",
           eventId: args.eventId,
-          hidden: args.thread.hidden,
           createdAt: args.thread.createdAt,
         },
       ],
