@@ -9,9 +9,7 @@ and debug-only diagnostics live in [Developer options](developer-options.md).
 
 Open from Settings in the Home toolbar (or More when Update is visible). Back
 restores the prior scroll position and focus; leaving Settings preserves the
-active chat, draft, or list. Web account management uses
-[Authenticated first-party in-app WebView](../shared/layout-and-navigation.md#authenticated-first-party-in-app-webview)
-(falling back to Custom Tabs).
+active chat, draft, or list.
 
 | Group          | Contents                                                                                                                   |
 | -------------- | -------------------------------------------------------------------------------------------------------------------------- |
@@ -21,7 +19,7 @@ active chat, draft, or list. Web account management uses
 | My Okou        | Personal Instructions and Proactive services (`auto_awesome`).                                                             |
 | Appearance     | Display mode (`brightness_6`) and palette (`palette`; `24dp` circular `Primary` swatches in the active display mode, `8dp` gaps, single column when narrow). |
 | Region         | Language (`translate`) and time zone (`schedule`).                                                                         |
-| Account        | Account and security (`verified_user`; signed-in email, Web security entry, native sign-out confirmation with `logout`) and Email updates. |
+| Account        | [Account and security](#account-and-security) (`verified_user`) with the current email, [Email updates](#email-updates), and [Sign out](workspace.md#sign-out-and-reauthenticate) (`logout`). |
 | On this device | [Notifications](notifications.md), [App updates](app-updates.md), and [Developer options](developer-options.md) (when debug access is enabled). |
 | About          | Open source licenses (`description`; always available, including during cold start or after workspace read failure).       |
 
@@ -140,6 +138,23 @@ when unconfirmed or ineligible (displaying `Nano Banana 3` while retaining the
 stored choice if the plan disallows it). Image model saves independently of
 text model settings.
 
+## Account and security
+
+Show the signed-in user's primary email below `Account and security` when
+available. Tapping the row or the email help action opens the same page
+immediately. During [workspace preparation](workspace.md#cold-start-entry-and-readiness),
+show the shared delayed skeleton, or the shared read failure if preparation
+fails. Keep that loading or error state through access verification and
+preference loading. Show Clerk's native profile in place once the workspace
+is ready for edits and account switching. The profile uses
+the current theme and owns its toolbar, account details and security
+controls. Keep the profile scrollable in short windows and at large font
+sizes. Available actions depend on the account and provider
+configuration. Back navigates within the profile first. Closing the profile
+returns to Settings and restores focus to the initiating row for keyboard users.
+The Settings overview's confirmed [Sign out](workspace.md#sign-out-and-reauthenticate)
+applies only to the current account on this device.
+
 ## Email updates
 
 Account-level toggle across workspaces hosted in the shared adaptive panel
@@ -147,7 +162,8 @@ showing recipient address and confirmed state (refreshed on open and foreground
 return). Follows the optimistic coalescing switch rules above, reporting
 `Couldn’t confirm the email subscription change.` in the panel or Settings
 Snackbar on failure, or `Email unavailable` when no verified deliverable
-address exists.
+address exists. In that case, `Check your account email` closes the panel and
+opens the same native profile. Return focus to `Email updates` on dismissal.
 
 ## Open source licenses
 
@@ -167,6 +183,8 @@ ID is absent).
 
 ## Verification
 
+- Verify profile entry and focus restoration from both account rows, including
+  Back during entry. Check that the email belongs to the current user.
 - Verify all 8 palettes in light/dark modes, live language switching without
   losing drafts/routes, and optimistic preference rollback Snackbars.
 - Verify Proactive services partial-Suggestions panel, independent source

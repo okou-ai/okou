@@ -68,6 +68,38 @@ dispatch and closes idle sockets without aborting active exchanges. Connection
 retirement does not replay requests: OAuth refresh and Data Router registration
 keep their existing execution and uncertain-delivery contracts.
 
+## Data Router receipts
+
+The App adds `X-Okou-Data-Usage: v1` to the trusted Data Router authorization
+template on new Runs. A supporting proxy advertises `dataRouterReceipts: true`
+only for that billable template. The first firewall authorization pins the
+protocol for the Run. The App saves an opaque billing reference with its owner
+before returning a scoped `Okou-Data-v1` authorization header. The service
+credential stays in the proxy. A legacy claim or proxy keeps the bearer flow
+and `/api/webhooks/run/data-request` until that Run ends. A legacy proxy
+cannot downgrade an already scoped Run.
+
+For scoped requests, strip caller-supplied accounting headers. Forward the
+signed `X-Okou-Data-Receipt` verbatim in `{ runId, dataRouterReceipt }` to
+`POST /api/webhooks/run/usage-event` with the sandbox credential. Run this once
+before releasing the response or error hook. A status read may carry the
+original purchase ID even though the HTTP request ID is new. Never parse
+vendor results for billing or resubmit a paid call on delivery failure.
+
+The Router also delivers `{ dataRouterReceipt }` directly after final pricing,
+including when the Run has ended or MITM missed the response. Both paths use the
+[same signed receipt](https://github.com/okou-ai/okou-data-router/blob/main/docs/api/router.md).
+The App verifies its signature, destination and original attribution. Pending
+has no amount. Explicit zero is final. The first positive final amount and its
+usage event commit atomically. The request row survives event compaction.
+The local sum limits further authorizations. Normal usage processing handles
+wallet deductions, including late arrivals.
+
+Deploy the Router migration and Worker first, then the App migration and API,
+then receipt-capable Runner hosts. Preserve the receipt endpoint and the Router
+schedule while draining or rolling back hosts. Do not replay historical Run
+aggregates as individual charges.
+
 ## Cooperative response inspection
 
 Model HTTP JSON inspectors, SSE scanners and all connector response parsers use

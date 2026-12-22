@@ -5213,8 +5213,15 @@
     {
       "idx": 1823,
       "version": "7",
-      "when": 1797935348725,
-      "tag": "1823_retire_task_link_storage",
+      "when": 1797935160956,
+      "tag": "1823_data_router_receipts",
+      "breakpoints": true
+    },
+    {
+      "idx": 1824,
+      "version": "7",
+      "when": 1797937241648,
+      "tag": "1824_retire_task_link_storage",
       "breakpoints": true
     }
   ]

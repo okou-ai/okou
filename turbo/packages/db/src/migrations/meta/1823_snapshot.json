@@ -1,5 +1,5 @@
 {
-  "id": "8ed20c92-5a9c-4834-bd10-06781a85de05",
+  "id": "140c7369-b2a0-4414-bc3b-6042883b52c9",
   "prevId": "23c57504-8508-4978-9a52-9232332d9a5e",
   "version": "7",
   "dialect": "postgresql",
@@ -11652,6 +11652,57 @@
       },
       "isRLSEnabled": false
     },
+    "public.data_router_billing_runs": {
+      "name": "data_router_billing_runs",
+      "schema": "",
+      "columns": {
+        "run_id": {
+          "name": "run_id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "billing_ref": {
+          "name": "billing_ref",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "org_id": {
+          "name": "org_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "user_id": {
+          "name": "user_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "thread_id": {
+          "name": "thread_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "data_router_billing_runs_billing_ref_unique": {
+          "name": "data_router_billing_runs_billing_ref_unique",
+          "nullsNotDistinct": false,
+          "columns": [
+            "billing_ref"
+          ]
+        }
+      },
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
     "public.data_router_requests": {
       "name": "data_router_requests",
       "schema": "",
@@ -11677,6 +11728,18 @@
         "user_id": {
           "name": "user_id",
           "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "billing_ref": {
+          "name": "billing_ref",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "credits": {
+          "name": "credits",
+          "type": "bigint",
           "primaryKey": false,
           "notNull": false
         },
@@ -20965,6 +21028,119 @@
           "with": {}
         }
       },
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.marketing_content_grants": {
+      "name": "marketing_content_grants",
+      "schema": "",
+      "columns": {
+        "resource_type": {
+          "name": "resource_type",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "resource_hash": {
+          "name": "resource_hash",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "subject": {
+          "name": "subject",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "expires_at": {
+          "name": "expires_at",
+          "type": "timestamp",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "verified_manifest_bucket": {
+          "name": "verified_manifest_bucket",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {
+        "marketing_content_grants_resource_type_resource_hash_subject_pk": {
+          "name": "marketing_content_grants_resource_type_resource_hash_subject_pk",
+          "columns": [
+            "resource_type",
+            "resource_hash",
+            "subject"
+          ]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "marketing_content_grant_type": {
+          "name": "marketing_content_grant_type",
+          "value": "\"marketing_content_grants\".\"resource_type\" IN ('manifest', 'file')"
+        },
+        "marketing_content_grant_hash": {
+          "name": "marketing_content_grant_hash",
+          "value": "\"marketing_content_grants\".\"resource_hash\" ~ '^[a-f0-9]{64}$'"
+        },
+        "marketing_content_grant_subject": {
+          "name": "marketing_content_grant_subject",
+          "value": "\"marketing_content_grants\".\"subject\" = 'public' OR \"marketing_content_grants\".\"subject\" LIKE 'user:%' OR \"marketing_content_grants\".\"subject\" LIKE 'session:%'"
+        },
+        "marketing_content_grant_manifest_bucket": {
+          "name": "marketing_content_grant_manifest_bucket",
+          "value": "\"marketing_content_grants\".\"verified_manifest_bucket\" IS NULL OR (\"marketing_content_grants\".\"resource_type\" = 'manifest' AND length(\"marketing_content_grants\".\"verified_manifest_bucket\") > 0)"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.marketing_handoff_limits": {
+      "name": "marketing_handoff_limits",
+      "schema": "",
+      "columns": {
+        "subject": {
+          "name": "subject",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "window_start": {
+          "name": "window_start",
+          "type": "timestamp",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "requests": {
+          "name": "requests",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "bytes": {
+          "name": "bytes",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {},
       "foreignKeys": {},
       "compositePrimaryKeys": {},
       "uniqueConstraints": {},

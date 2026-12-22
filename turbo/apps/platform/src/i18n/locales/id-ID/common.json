@@ -90,8 +90,8 @@
         "blurComposer": "Kaburkan composer",
         "changeIcon": "Ubah ikon",
         "clearIcon": "Hapus ikon",
-        "collapseProject": "Ciutkan Project",
-        "expandProject": "Luaskan Project",
+        "collapseProject": "Ciutkan proyek",
+        "expandProject": "Luaskan proyek",
         "newChat": "Chat baru",
         "nextThread": "Thread berikutnya",
         "openFirstThread": "Buka thread pertama",
@@ -221,7 +221,7 @@
       "loading": "Memuat artefak"
     },
     "customDomain": {
-      "addressHint": "Choose the full address used when you share this website.",
+      "addressHint": "Pilih alamat lengkap untuk membagikan situs web ini.",
       "automaticHint": "Konfirmasikan TXT kepemilikan dan CNAME situs di penyedia DNS. HTTPS dikonfigurasi otomatis. Lalu kembali ke sini dan klik Verifikasi.",
       "backgroundHint": "Anda dapat menutup jendela ini. Verifikasi akan berlanjut di latar belakang.",
       "checkFailed": "Perlu ditangani",
@@ -230,50 +230,50 @@
       "checkPending": "Menunggu",
       "checks": {
         "certificate": "HTTPS",
-        "dns": "DNS connection",
-        "ownership": "Ownership",
+        "dns": "Koneksi DNS",
+        "ownership": "Kepemilikan domain",
         "provider": "Aktivasi domain",
         "route": "Perutean situs"
       },
       "configureProvider": "Konfigurasi dengan {{provider}}",
-      "connect": "Connect a domain",
+      "connect": "Hubungkan domain",
       "connecting": "Menghubungkan domain",
       "connection": "Koneksi domain",
-      "continue": "Continue",
-      "copyFailed": "Could not copy. Select the value to copy it.",
+      "continue": "Lanjutkan",
+      "copyFailed": "Gagal menyalin. Pilih nilainya lalu salin secara manual.",
       "copyRecordName": "Salin nama {{type}} {{name}}",
       "copyRecordValue": "Salin nilai {{type}} {{name}}",
-      "disconnectConfirm": "This domain will be disconnected from this website.",
+      "disconnectConfirm": "Koneksi domain ini ke situs web akan diputus.",
       "dnsConfigured": "DNS sudah dikonfigurasi",
-      "dnsHelp": "Add these records at your DNS provider, then click Verify",
+      "dnsHelp": "Tambahkan catatan ini di penyedia DNS Anda, lalu klik “Verifikasi”.",
       "domain": "Domain",
       "findingProvider": "Mencari opsi pengaturan DNS…",
       "hostnameExample": "www.example.com",
-      "httpsReady": "HTTPS ready",
+      "httpsReady": "HTTPS siap",
       "keepTxtValues": "Pertahankan nilai TXT yang ada dengan nama yang sama. Tambahkan setiap nilai sebagai catatan TXT terpisah.",
-      "manage": "Manage {{hostname}}",
+      "manage": "Kelola {{hostname}}",
       "manualHint": "Salin catatan ke pengaturan DNS Anda, lalu kembali untuk memverifikasi.",
-      "needsSetup": "Finish setup",
-      "okouUrl": "Okou URL",
+      "needsSetup": "Selesaikan penyiapan",
+      "okouUrl": "URL Okou",
       "openDns": "Buka DNS {{provider}}",
-      "ownDomain": "Enter a domain you own",
+      "ownDomain": "Masukkan domain milik Anda",
       "ready": "Domain siap",
       "recordName": "Nama",
       "recordValue": "Nilai",
-      "remove": "Remove",
-      "removeConfirm": "Your sharing link will return to {{url}}.",
-      "removeHostname": "Remove {{hostname}}",
-      "removeTitle": "Remove custom domain?",
-      "removing": "This domain is disconnected. Click Remove to finish cleaning up its configuration.",
+      "remove": "Hapus",
+      "removeConfirm": "Tautan berbagi akan kembali ke {{url}}.",
+      "removeHostname": "Hapus {{hostname}}",
+      "removeTitle": "Hapus domain kustom?",
+      "removing": "Koneksi domain ini sudah diputus. Klik “Hapus” untuk menghapus sisa konfigurasi.",
       "setUpDns": "Atur catatan DNS",
       "setupStages": "Tahapan pengaturan domain",
       "timedOut": "Waktu verifikasi habis",
-      "title": "Custom domain",
+      "title": "Domain kustom",
       "verificationChecks": "Pemeriksaan verifikasi domain",
-      "verify": "Verify",
+      "verify": "Verifikasi",
       "verifyAgain": "Periksa lagi",
       "verifyFailed": "Domain Anda tidak dapat diverifikasi. Coba lagi.",
-      "yourDomains": "Connected domains"
+      "yourDomains": "Domain yang terhubung"
     },
     "deletion": {
       "cancel": "Batal",
@@ -1011,7 +1011,7 @@
       "selectedPlan": "paket yang dipilih",
       "team": {
         "description": "Kapasitas dan kontrol tim lebih besar.",
-        "name": "Tim"
+        "name": "Team"
       },
       "upgrade": "Tingkatkan",
       "upgradeTo": "Tingkatkan ke {{plan}}",
@@ -1112,7 +1112,7 @@
     },
     "sidebar": {
       "description": "Lebih banyak kredit dan komputer cloud",
-      "getPlan": "Dapatkan {{plan}}",
+      "getPlan": "Tingkatkan ke {{plan}}",
       "topUpFrom": "Isi saldo mulai {{amount}}"
     },
     "toasts": {
@@ -1303,17 +1303,17 @@
       "title": "Tindakan tidak tersedia"
     },
     "agentSuggestions": {
-      "addReason": "Add a reason",
-      "closeFeedback": "Close feedback",
+      "addReason": "Tambahkan alasan",
+      "closeFeedback": "Tutup masukan",
       "customDirection": "Saya ingin…",
       "customDirectionDescription": "Ajukan pertanyaan atau jelaskan apa yang ingin Anda lakukan.",
       "customPlaceholder": "Apa yang Anda pikirkan?",
       "dismiss": "Abaikan",
-      "dismissRecorded": "Suggestion dismissed",
+      "dismissRecorded": "Saran diabaikan",
       "done": "Selesai",
       "doneRecorded": "Dicatat, ini sudah selesai",
       "editDraft": "Siapkan draf di chat yang ada",
-      "editReason": "Edit reason",
+      "editReason": "Edit alasan",
       "feedbackPrompt": "Bagaimana saran ini?",
       "feedLabel": "Feed",
       "forYou": {
@@ -1333,11 +1333,11 @@
           "title": "Sumber Untuk Anda",
           "whatsNew": "Yang baru"
         },
-        "subtitle": "Pilihan Okou untuk ditangani",
+        "subtitle": "Tugas pilihan Okou untuk Anda",
         "title": "Untuk Anda"
       },
       "homeCard": {
-        "completeDescription": "Okou akan membawa hal berikutnya ke sini saat ada sesuatu yang layak untuk waktumu.",
+        "completeDescription": "Saran baru dari Okou akan muncul di sini.",
         "completeTitle": "Semua beres",
         "feedback": "Tindakan saran",
         "reflection": "Lihat dirimu di mata Okou"
@@ -1349,14 +1349,14 @@
       "lessRecorded": "Anda akan melihat lebih sedikit saran seperti ini.",
       "messageSent": "Pesan terkirim",
       "openChat": "Buka chat",
-      "reasonLabel": "Add a reason (optional)",
-      "saveReason": "Save",
+      "reasonLabel": "Tambahkan alasan (opsional)",
+      "saveReason": "Simpan",
       "sending": "Mengirim…",
       "sendNew": "Kirim ke chat baru",
       "sent": "Dikirim ke chat baru",
       "sentToChat": "Terkirim ke chat",
       "unavailable": "Saran itu sudah tidak tersedia. Daftar saran telah diperbarui.",
-      "undoFeedback": "Undo",
+      "undoFeedback": "Urungkan",
       "viewSource": "Lihat sumber",
       "wontDo": "Tidak akan saya lakukan",
       "wontDoRecorded": "Dicatat, Anda tidak akan melakukannya"
@@ -1584,16 +1584,16 @@
     },
     "capabilityHome": {
       "back": "Semua kemampuan",
-      "capabilities": "Jelajahi kemampuan Okou",
+      "capabilities": "Apa yang bisa dilakukan Okou?",
       "create": {
-        "description": "Dari ide pertama hingga hasil yang siap dibagikan.",
-        "documentFormats": "Doc · PDF · Sheet",
+        "description": "Wujudkan ide Anda dalam karya yang siap dibagikan.",
+        "documentFormats": "Dokumen · PDF · Spreadsheet",
         "title": "Buat"
       },
-      "explore": "Jelajahi",
-      "exploreWhatsNew": "Lihat yang baru",
+      "explore": "Lihat contoh",
+      "exploreWhatsNew": "Lihat fitur baru",
       "research": {
-        "description": "Trafik, iklan, produk, topik",
+        "description": "Trafik web, iklan, produk, dan topik",
         "items": {
           "ads": "Jelajahi materi iklan",
           "products": "Riset produk",
@@ -1606,7 +1606,7 @@
         "title": "Riset"
       },
       "search": {
-        "description": "Pelanggan, kreator, pengambil keputusan",
+        "description": "Calon pelanggan, kreator, dan pengambil keputusan",
         "items": {
           "affiliates": "Program afiliasi",
           "creators": "Kemitraan kreator",
@@ -1616,7 +1616,7 @@
           "speakers": "Pembicara acara"
         },
         "prompt": "Bantu saya menemukan: {{task}}. Tanyakan target, kriteria, dan cakupan saya terlebih dahulu. Berikan daftar pilihan dengan detail relevan dan tautan sumber.",
-        "title": "Temukan orang"
+        "title": "Cari orang"
       },
       "workflow": {
         "advanced": {
@@ -1624,7 +1624,7 @@
           "shortTitle": "Lanjutan",
           "title": "Alur kerja lanjutan"
         },
-        "description": "Sedikit pengaturan. Banyak pekerjaan terselesaikan.",
+        "description": "Cukup atur sekali untuk mengotomatiskan tugas rutin.",
         "scheduled": {
           "description": "Jalankan pada waktu yang tepat.",
           "items": {
@@ -1637,7 +1637,7 @@
           "title": "Tugas terjadwal"
         },
         "suggestions": "Mulai dari saran, lalu sesuaikan dengan kebutuhan Anda.",
-        "summary": "Berjalan sesuai jadwal atau pemicu",
+        "summary": "Sesuai jadwal atau saat ada peristiwa",
         "triggers": {
           "description": "Mulai saat suatu peristiwa terjadi.",
           "eventPrompt": "Bantu saya menyiapkan {{task}} menggunakan {{source}}. Alur: {{event}} → {{action}} → {{result}}. Tanyakan sumber, filter, dan tujuan hasil. Siapkan draf alur kerja dan konfirmasi pengaturan sebelum mengaktifkannya.",
@@ -1746,7 +1746,7 @@
       },
       "temporarilySwitchTo": "Beralih sementara ke",
       "thisChatOnly": "Hanya chat ini",
-      "ultrafastTemporary": "Ultrafast tidak dapat dijadikan default.",
+      "ultrafastTemporary": "“Supercepat” tidak dapat dijadikan mode default.",
       "useForFutureChats": "Gunakan ini untuk chat berikutnya",
       "useSuggestion": "Gunakan saran ini",
       "workflows": {
@@ -1956,7 +1956,7 @@
       "sourcePartsHeading_other": "{{count}} bagian dikutip dari {{description}}"
     },
     "fork": {
-      "action": "Fork",
+      "action": "Buat cabang",
       "description": "Mulai obrolan baru dengan pilihan ini",
       "from": "Cabang dari {{title}}",
       "fromHere": "Buat cabang dari sini",
@@ -2004,28 +2004,28 @@
           "connector": {
             "confirm": "Lihat semua konektor",
             "connected": "Terhubung",
-            "description": "Pilih satu dan {{assistantName}} mulai bekerja di dalamnya.",
+            "description": "Setelah terhubung, {{assistantName}} dapat bekerja sesuai izin yang Anda berikan.",
             "notConnected": "Belum terhubung",
             "pickerFailed": "Konektor gagal dimuat.",
             "pickerLoading": "Memuat konektor…",
-            "title": "{{assistantName}} bekerja di dalam alat yang sudah Anda pakai"
+            "title": "Hubungkan alat Anda ke {{assistantName}}"
           },
           "invite": {
             "confirm": "Undang tim",
             "description": "Undang rekan-rekan Anda ke ruang kerja ini.",
-            "note": "Yang Anda siapkan sekali berhenti jadi milik Anda sendiri. Orang yang bergabung pagi ini bisa menjalankannya sore ini, tanpa bertanya caranya.",
-            "title": "Yang diketahui satu orang bisa dijalankan semua orang"
+            "note": "Tim dapat langsung menjalankan alur kerja yang Anda bagikan tanpa harus mengaturnya lagi.",
+            "title": "Bagikan alur kerja dengan tim Anda"
           },
           "later": "Nanti saja",
           "slack": {
             "confirm": "Tambahkan ke Slack",
             "description": "Tambahkan {{assistantName}} ke ruang kerja Slack tim Anda.",
-            "note": "Rekan-rekan tidak perlu lewat Anda dulu. Mereka minta di kanal, dan hasilnya kembali di thread itu, di depan semua orang.",
-            "title": "Bekerja dengan {{assistantName}} di tempat tim Anda sudah berbicara"
+            "note": "Tim dapat bertanya di kanal dan melihat jawabannya di utas yang sama.",
+            "title": "Bekerja bersama {{assistantName}} di Slack"
           },
           "workflow": {
             "description": "Ubah pekerjaan yang Anda ulang menjadi alur kerja yang bisa dijalankan tim.",
-            "title": "Satu jalan yang berhasil menjadi milik tim seterusnya"
+            "title": "Otomatiskan tugas rutin tim Anda"
           }
         },
         "invite": {
@@ -2353,7 +2353,7 @@
         "minutes": "{{range}} menit"
       },
       "expandWorkHistory": "Kembangkan riwayat kerja",
-      "fastModelName": "{{model}} Fast",
+      "fastModelName": "{{model}} · Cepat",
       "fastModeOff": "Mode cepat nonaktif",
       "fastModeOn": "Mode cepat aktif",
       "fastModeWillBeOff": "Mode cepat akan nonaktif",
@@ -2370,7 +2370,7 @@
       "thinking": {
         "default": "Sedang berpikir..."
       },
-      "ultrafastModelName": "{{model}} · Ultrafast",
+      "ultrafastModelName": "{{model}} · Supercepat",
       "viewLogs": "Lihat log eksekusi",
       "workedFor": "Dikerjakan selama {{duration}}",
       "workingFor": "Bekerja selama {{duration}}"
@@ -2434,9 +2434,9 @@
     },
     "subscriptionReset": {
       "account": "{{provider}} · {{account}} · {{plan}}",
-      "alreadyRedeemed": "Permintaan reset ini sudah digunakan.",
+      "alreadyRedeemed": "Permintaan reset ini sudah diproses.",
       "confirm_other": "{{count}} reset",
-      "confirmation": "Reset memakai satu kredit. Permintaan hanya dikirim saat Anda mengeklik Reset.",
+      "confirmation": "Mereset penggunaan memerlukan satu kredit reset. Permintaan hanya dikirim saat Anda mengeklik tombol.",
       "confirmUnknown": "— reset",
       "credits_other": "Sisa reset: {{count}}",
       "creditsUnknown": "Sisa reset: tidak diketahui",
@@ -2445,14 +2445,14 @@
       "loadFailed": "Tidak dapat membaca penggunaan langganan.",
       "loading": "Memuat langganan…",
       "noCredit": "Tidak ada kredit reset yang tersedia.",
-      "nothingToReset": "Tidak ada periode penggunaan yang habis untuk direset.",
+      "nothingToReset": "Anda belum mencapai batas penggunaan apa pun. Belum ada yang perlu direset.",
       "reconnect": "Hubungkan kembali langganan ini di Setelan > Model.",
       "reset": "Penggunaan berhasil direset.",
       "resetting": "Mereset…",
-      "title": "Reset card",
+      "title": "Reset penggunaan langganan",
       "unavailable": "Langganan ini tidak tersedia di ruang kerja saat ini.",
       "unknown": "Tidak diketahui",
-      "unsupported": "Reset manual tidak didukung; penggunaan akan pulih secara otomatis."
+      "unsupported": "Penggunaan direset otomatis. Reset manual tidak tersedia."
     },
     "taskChips": {
       "colorPlay": "Permainan Warna",
@@ -2472,183 +2472,183 @@
         "document": "Dokumen",
         "image": "Gambar",
         "presentation": "Slide",
-        "visualization": "Visualisasi",
+        "visualization": "Grafik",
         "website": "Situs web",
         "workflow": "Alur kerja"
       },
       "visualization": {
-        "allCharts": "Semua bagan",
-        "back": "Back to visualization options",
+        "allCharts": "Semua grafik",
+        "back": "Kembali ke opsi grafik",
         "categories": {
-          "all": "All",
-          "comparison": "Comparison",
-          "composition": "Composition",
-          "distribution": "Distribution",
-          "map": "Maps",
-          "metric": "Metrics",
-          "more": "More",
-          "relationship": "Relationships",
-          "trend": "Trends"
+          "all": "Semua",
+          "comparison": "Perbandingan",
+          "composition": "Komposisi",
+          "distribution": "Distribusi",
+          "map": "Peta",
+          "metric": "Metrik",
+          "more": "Lainnya",
+          "relationship": "Hubungan",
+          "trend": "Tren"
         },
-        "chartCategories": "Chart categories",
+        "chartCategories": "Kategori grafik",
         "charts": {
-          "3d-bar": "3D bar chart",
-          "3d-line": "3D line chart",
-          "3d-scatter": "3D scatter plot",
-          "3d-surface": "3D surface chart",
-          "animated-timeline": "Animated timeline",
-          "area": "Area chart",
-          "bar": "Bar chart",
-          "bar-race": "Bar chart race",
-          "box-plot": "Box plot",
-          "bubble": "Bubble chart",
-          "bullet": "Bullet chart",
-          "calendar-heatmap": "Calendar heatmap",
-          "candlestick": "Candlestick chart",
-          "chord": "Chord diagram",
-          "choropleth-map": "Choropleth map",
-          "comparison-funnel": "Comparison funnel",
-          "diverging-bar": "Diverging bar chart",
-          "donut": "Donut chart",
-          "flowchart": "Flowchart",
-          "funnel": "Funnel chart",
-          "gantt": "Gantt chart",
-          "gauge": "Gauge chart",
-          "geo-scatter": "Geographic scatter plot",
-          "grade-gauge": "Grade gauge",
-          "grouped-bar": "Grouped bar chart",
-          "heatmap": "Heatmap",
+          "3d-bar": "Grafik batang 3D",
+          "3d-line": "Grafik garis 3D",
+          "3d-scatter": "Diagram pencar 3D",
+          "3d-surface": "Grafik permukaan 3D",
+          "animated-timeline": "Linimasa animasi",
+          "area": "Grafik area",
+          "bar": "Grafik batang",
+          "bar-race": "Peringkat batang animasi",
+          "box-plot": "Diagram kotak garis",
+          "bubble": "Grafik gelembung",
+          "bullet": "Grafik peluru",
+          "calendar-heatmap": "Peta panas kalender",
+          "candlestick": "Grafik lilin",
+          "chord": "Diagram tali busur",
+          "choropleth-map": "Peta koroplet",
+          "comparison-funnel": "Corong perbandingan",
+          "diverging-bar": "Grafik batang divergen",
+          "donut": "Grafik donat",
+          "flowchart": "Diagram alur",
+          "funnel": "Grafik corong",
+          "gantt": "Bagan Gantt",
+          "gauge": "Grafik pengukur",
+          "geo-scatter": "Peta sebaran geografis",
+          "grade-gauge": "Pengukur tingkat",
+          "grouped-bar": "Grafik batang berkelompok",
+          "heatmap": "Peta panas",
           "histogram": "Histogram",
-          "horizontal-bar": "Horizontal bar chart",
-          "kpi-card": "KPI card",
-          "kpi-sparkline": "KPI card with sparkline",
-          "line": "Line chart",
-          "liquid-fill": "Liquid fill gauge",
-          "lollipop": "Lollipop chart",
-          "nested-donut": "Nested donut chart",
-          "network": "Network graph",
-          "parallel-coordinates": "Parallel coordinates",
-          "percent-stacked-bar": "100% stacked bar chart",
-          "pictorial-bar": "Pictorial bar chart",
-          "pie": "Pie chart",
-          "polar-bar": "Polar bar chart",
-          "progress-ring": "Progress ring",
-          "radar": "Radar chart",
-          "radial-tree": "Radial tree",
-          "ripple-scatter": "Ripple scatter plot",
-          "rose": "Rose chart",
-          "route-map": "Route map",
-          "sankey": "Sankey diagram",
-          "scatter": "Scatter plot",
-          "scatter-trendline": "Scatter plot with trendline",
-          "small-multiples": "Small multiples",
-          "smooth-line": "Smooth line chart",
-          "stacked-area": "Stacked area chart",
-          "stacked-bar": "Stacked bar chart",
-          "step-line": "Step line chart",
-          "strip-plot": "Strip plot",
-          "sunburst": "Sunburst chart",
-          "theme-river": "Theme river",
-          "threshold-line": "Threshold line chart",
-          "tree": "Tree diagram",
-          "treemap": "Treemap",
-          "waterfall": "Waterfall chart",
-          "word-cloud": "Word cloud"
+          "horizontal-bar": "Grafik batang horizontal",
+          "kpi-card": "Kartu KPI",
+          "kpi-sparkline": "Kartu KPI dengan grafik mini",
+          "line": "Grafik garis",
+          "liquid-fill": "Pengukur level cairan",
+          "lollipop": "Grafik lolipop",
+          "nested-donut": "Grafik donat bertingkat",
+          "network": "Grafik jaringan",
+          "parallel-coordinates": "Koordinat paralel",
+          "percent-stacked-bar": "Grafik batang bertumpuk 100%",
+          "pictorial-bar": "Grafik batang bergambar",
+          "pie": "Diagram lingkaran",
+          "polar-bar": "Grafik batang polar",
+          "progress-ring": "Cincin progres",
+          "radar": "Grafik radar",
+          "radial-tree": "Pohon radial",
+          "ripple-scatter": "Diagram pencar dengan efek riak",
+          "rose": "Diagram mawar",
+          "route-map": "Peta rute",
+          "sankey": "Diagram Sankey",
+          "scatter": "Diagram pencar",
+          "scatter-trendline": "Diagram pencar dengan garis tren",
+          "small-multiples": "Grafik kecil berdampingan",
+          "smooth-line": "Grafik garis halus",
+          "stacked-area": "Grafik area bertumpuk",
+          "stacked-bar": "Grafik batang bertumpuk",
+          "step-line": "Grafik garis bertangga",
+          "strip-plot": "Diagram titik berjalur",
+          "sunburst": "Grafik semburat matahari",
+          "theme-river": "Grafik aliran tema",
+          "threshold-line": "Grafik garis dengan ambang batas",
+          "tree": "Diagram pohon",
+          "treemap": "Peta pohon",
+          "waterfall": "Grafik air terjun",
+          "word-cloud": "Awan kata"
         },
-        "chooseAny": "Choose any",
-        "chooseCharts": "Choose charts",
-        "chooseOne": "Choose one",
-        "close": "Close",
-        "description": "Choose only when you have a preference.",
+        "chooseAny": "Boleh pilih lebih dari satu",
+        "chooseCharts": "Pilih grafik",
+        "chooseOne": "Pilih satu",
+        "close": "Tutup",
+        "description": "Pilih hanya jika Anda punya preferensi.",
         "done": "Selesai",
         "featuredCharts": {
-          "bar": "Bar",
-          "donut": "Donut",
-          "line": "Line",
-          "scatter": "Scatter"
+          "bar": "Batang",
+          "donut": "Donat",
+          "line": "Garis",
+          "scatter": "Pencar"
         },
-        "libraryHint": "No chart is selected until you choose it.",
-        "libraryResult": "Menampilkan {{visible}} / {{total}} jenis bagan · Preferensi, bukan keharusan",
+        "libraryHint": "Secara default, belum ada grafik yang dipilih.",
+        "libraryResult": "Menampilkan {{visible}} dari {{total}} jenis grafik · Pilihan ini hanya sebagai acuan",
         "messageCharts": "Grafik",
-        "methodHint": "Choose at least one · Combine as needed",
+        "methodHint": "Pilih minimal satu · Bisa dikombinasikan",
         "methods": {
-          "data-charts": "Data charts",
-          "diagrams": "Diagrams",
-          "key-numbers": "Key numbers",
-          "maps": "Maps"
+          "data-charts": "Grafik data",
+          "diagrams": "Diagram",
+          "key-numbers": "Angka penting",
+          "maps": "Peta"
         },
-        "more": "More",
-        "noCharts": "No matching charts",
-        "outputFormat": "Output format",
+        "more": "Lainnya",
+        "noCharts": "Tidak ada grafik yang cocok",
+        "outputFormat": "Format keluaran",
         "outputs": {
-          "presentation": "Presentation",
-          "report": "Report",
+          "presentation": "Presentasi",
+          "report": "Laporan",
           "spreadsheet": "Spreadsheet",
-          "website": "Website"
+          "website": "Situs web"
         },
-        "panelLabel": "Opsi visualisasi",
-        "preferredCharts": "Preferred charts",
-        "recommendedForData": "Matched to your data",
+        "panelLabel": "Opsi grafik",
+        "preferredCharts": "Grafik pilihan",
+        "recommendedForData": "Sesuai dengan data Anda",
         "recommendedFrom": "Direkomendasikan dari {{filename}}",
-        "searchCharts": "Search 62 chart types",
+        "searchCharts": "Cari grafik",
         "selectedCount_one": "{{count}} dipilih",
         "selectedCount_other": "{{count}} dipilih",
-        "summary": "{{output}} · Metode {{methodCount}} · Bagan {{chartCount}}",
-        "useWhenSuitable": "Use when suitable",
-        "visualMethods": "Visual methods"
+        "summary": "{{output}} · Metode {{methodCount}} · Grafik {{chartCount}}",
+        "useWhenSuitable": "Gunakan jika sesuai",
+        "visualMethods": "Jenis visualisasi"
       },
       "workflows": {
         "browse": "Jelajahi workflow",
         "items": {
           "competitors": {
-            "description": "Pantau perubahan harga dan fitur di situs kompetitor, simpan temuannya di Notion, dan beri tahu Slack.",
-            "prompt": "Bantu saya menyiapkan workflow ini: Pemantau kompetitor. Memeriksa halaman pesaing pilihan secara terjadwal. Menemukan perubahan penting pada harga, paket, atau pesan. Menyimpan temuan dan sumber ke Notion serta memberi tahu Slack jika diinginkan. Buat draf terlebih dahulu. Konfirmasikan sumber, cakupan, waktu, dan tujuan sebelum mengaktifkannya.",
-            "title": "Ketahui perubahan pesaing"
+            "description": "Lacak perubahan harga, fitur, dan pesan pemasaran beserta tautan sumbernya.",
+            "prompt": "Pantau perubahan penting pada harga, fitur, dan pesan pemasaran pesaing saya. Simpan perbandingan sebelum dan sesudah beserta tautan sumber di Notion. Sebelum mulai, konfirmasikan halaman yang perlu dipantau, frekuensi pemeriksaan, dan apakah saya ingin menerima notifikasi di Slack.",
+            "title": "Pantau perubahan pesaing"
           },
           "inbox": {
-            "description": "Sortir inbox Anda dan buat draf balasan untuk email yang membutuhkannya.",
-            "prompt": "Bantu saya menyiapkan workflow ini: Sortir Gmail dan buat draf balasan. Membaca pesan dalam cakupan kotak masuk pilihan. Mengurutkan berdasarkan urgensi dan aturan yang disepakati. Menyimpan saran balasan sebagai draf Gmail. Buat draf terlebih dahulu. Konfirmasikan sumber, cakupan, waktu, dan tujuan sebelum mengaktifkannya. Balasan email hanya berupa draf yang akan saya tinjau dan kirim sendiri.",
-            "templateTitle": "Sortir Gmail dan buat draf balasan",
-            "title": "Tindak lanjuti email penting"
+            "description": "Urutkan email dan siapkan draf balasan untuk ditinjau.",
+            "prompt": "Urutkan email masuk di Gmail berdasarkan urgensi dan siapkan draf balasan untuk email yang perlu dijawab. Saya sendiri yang akan meninjau dan mengirim balasannya. Sebelum mengaktifkan alur kerja, konfirmasikan email yang perlu disertakan dan aturan pengurutannya dengan saya.",
+            "templateTitle": "Atur Gmail dan siapkan draf balasan",
+            "title": "Prioritaskan email penting"
           },
           "invoices": {
-            "description": "Simpan email invoice ke Drive dan catat semuanya di Sheet.",
-            "prompt": "Bantu saya menyiapkan workflow ini: Simpan invoice Gmail ke Google Drive. Mengidentifikasi faktur dari label Gmail pilihan. Menyimpan lampiran faktur di folder Drive yang disepakati. Mencatat detail di Google Sheets jika diinginkan. Buat draf terlebih dahulu. Konfirmasikan sumber, cakupan, waktu, dan tujuan sebelum mengaktifkannya.",
-            "templateTitle": "Simpan invoice Gmail ke Google Drive",
-            "title": "Jaga faktur tetap rapi"
+            "description": "Arsipkan faktur berlabel ke Drive dan catat jika diperlukan.",
+            "prompt": "Saat saya memberi label faktur pada email di Gmail, simpan fakturnya ke Google Drive. Tanyakan apakah saya juga ingin mencatatnya di Google Sheets. Sebelum mengaktifkan alur kerja, konfirmasikan label, folder tujuan, dan aturan penamaan file dengan saya.",
+            "templateTitle": "Arsipkan faktur Gmail ke Google Drive",
+            "title": "Rapikan faktur"
           },
           "meetings": {
-            "description": "Teliti orang yang akan Anda temui sebelum setiap event kalender.",
-            "prompt": "Bantu saya menyiapkan workflow ini: Teliti meeting kalender Anda. Membaca peserta dan detail acara kalender baru. Meneliti konteks profesional dan perusahaan. Menyiapkan ringkasan dengan sumber dan topik diskusi. Buat draf terlebih dahulu. Konfirmasikan sumber, cakupan, waktu, dan tujuan sebelum mengaktifkannya.",
-            "templateTitle": "Teliti meeting kalender Anda",
-            "title": "Hadiri rapat dengan persiapan matang"
+            "description": "Kenali peserta rapat dan siapkan pertanyaan yang relevan.",
+            "prompt": "Bantu saya mempersiapkan rapat eksternal mendatang. Cari informasi tentang orang dan perusahaan yang akan saya temui, sertakan tautan sumber, dan sarankan topik diskusi. Konfirmasikan kalender yang akan digunakan, rapat yang perlu disertakan, dan waktu pengiriman setiap ringkasan dengan saya.",
+            "templateTitle": "Siapkan bahan rapat dari kalender",
+            "title": "Siapkan bahan rapat"
           },
           "metrics": {
-            "description": "Posting jumlah pengunjung, signup, dan aktivasi harian ke Slack.",
-            "prompt": "Bantu saya menyiapkan workflow ini: Posting metrik harian ke Slack. Membaca metrik situs dan pendaftaran yang disepakati. Menyusun ringkasan harian dengan periode yang jelas. Membagikannya ke tujuan Slack pilihan. Buat draf terlebih dahulu. Konfirmasikan sumber, cakupan, waktu, dan tujuan sebelum mengaktifkannya.",
-            "title": "Pantau perkembangan bisnis Anda"
+            "description": "Lihat jumlah pengunjung, pendaftaran, dan aktivasi dalam satu ringkasan.",
+            "prompt": "Buat ringkasan harian di Slack tentang pengunjung, pendaftaran, dan aktivasi berdasarkan data PostHog saya. Cantumkan periode laporan dengan jelas. Sebelum mulai, konfirmasikan metrik yang tersedia, waktu pengiriman, dan tujuan di Slack dengan saya.",
+            "title": "Metrik harian di Slack"
           },
           "morning": {
-            "description": "Ubah update Gmail, Calendar, dan Notion jadi rencana harian singkat di Slack.",
-            "prompt": "Bantu saya menyiapkan workflow ini: Ringkasan pagi. Membaca email penting dan rapat hari ini. Memprioritaskan keputusan, tindak lanjut, dan waktu fokus. Mengirim rencana pagi singkat ke Slack. Buat draf terlebih dahulu. Konfirmasikan sumber, cakupan, waktu, dan tujuan sebelum mengaktifkannya.",
+            "description": "Lihat email penting, rapat, dan prioritas hari ini.",
+            "prompt": "Siapkan rencana singkat di Slack setiap pagi yang berisi email penting, rapat hari ini, prioritas, dan hal yang perlu ditindaklanjuti. Sebelum mengaktifkannya, konfirmasikan sumber dan jam pengiriman pada pagi hari dengan saya.",
             "templateTitle": "Ringkasan pagi",
-            "title": "Mulai hari dengan rencana yang jelas"
+            "title": "Awali hari dengan rencana"
           },
           "recap": {
-            "description": "Bagikan rangkuman berisi keputusan dan item aksi setelah setiap rapat.",
-            "prompt": "Bantu saya menyiapkan workflow ini: Dapatkan rangkuman rapat di Slack. Membaca transkrip rapat baru. Mengambil keputusan, tindakan, penanggung jawab, dan tanggal yang disebutkan. Mengirim rangkuman singkat ke tujuan pilihan. Buat draf terlebih dahulu. Konfirmasikan sumber, cakupan, waktu, dan tujuan sebelum mengaktifkannya.",
-            "title": "Ubah rapat menjadi langkah berikutnya"
+            "description": "Ringkas keputusan, tugas, dan penanggung jawab.",
+            "prompt": "Rangkum transkrip baru Google Meet secara singkat. Cantumkan keputusan, tugas, penanggung jawab, dan tenggat. Tandai informasi yang tidak disebutkan. Konfirmasikan seberapa sering catatan baru perlu diperiksa dan ke mana ringkasan harus dikirim.",
+            "title": "Tindak lanjuti hasil rapat"
           },
           "reply": {
-            "description": "Pantau satu percakapan dan dapatkan poin penting balasan baru serta langkah berikutnya.",
-            "prompt": "Bantu saya menyiapkan workflow ini: Pemantauan balasan email. Mengikuti satu percakapan email dan pengirim yang disepakati. Mendeteksi balasan baru dan merangkum poin penting. Memberi tahu sekali dan menyiapkan draf jika diperlukan. Buat draf terlebih dahulu. Konfirmasikan sumber, cakupan, waktu, dan tujuan sebelum mengaktifkannya. Balasan email hanya berupa draf yang akan saya tinjau dan kirim sendiri.",
-            "title": "Jangan lewatkan balasan yang ditunggu"
+            "description": "Pantau satu percakapan dan dapatkan ringkasan balasan serta langkah berikutnya.",
+            "prompt": "Pantau satu percakapan Gmail dan beri tahu saya satu kali untuk setiap balasan baru dari orang yang saya tunggu. Ringkas poin penting dan langkah berikutnya. Siapkan draf tindak lanjut jika berguna. Saya sendiri yang akan mengirim balasan. Konfirmasikan percakapan yang dipantau dan tujuan notifikasi dengan saya.",
+            "title": "Ketahui saat balasan tiba"
           },
           "weekly": {
-            "description": "Rangkum aktivitas GitHub, Gmail, dan Calendar jadi satu update mingguan di Slack.",
-            "prompt": "Bantu saya menyiapkan workflow ini: Ringkasan mingguan pribadi. Mengumpulkan aktivitas dari sumber pilihan. Mengelompokkan pencapaian, keputusan tertunda, dan tindak lanjut. Membagikan rangkuman mingguan ke tujuan Slack pilihan. Buat draf terlebih dahulu. Konfirmasikan sumber, cakupan, waktu, dan tujuan sebelum mengaktifkannya.",
+            "description": "Lihat pekerjaan yang selesai, keputusan tertunda, dan prioritas minggu depan.",
+            "prompt": "Buat ringkasan mingguan singkat di Slack tentang pencapaian, keputusan tertunda, tindak lanjut, dan komitmen mendatang. Gunakan sumber kerja yang saya pilih. Konfirmasikan sumber, hari dan jam pengiriman mingguan, serta tujuan pengiriman dengan saya.",
             "templateTitle": "Ringkasan mingguan pribadi",
-            "title": "Tutup pekan kerja dengan rangkuman jelas"
+            "title": "Tinjau hasil kerja minggu ini"
           }
         }
       }
@@ -2702,7 +2702,7 @@
       "removeWebsite": "Hapus template situs web {{title}}",
       "removeWorkflow": "Hapus template alur kerja {{title}}",
       "search": "Cari template",
-      "searchCharts": "Cari bagan",
+      "searchCharts": "Cari grafik",
       "socialFormats": {
         "articleCover": "Sampul artikel",
         "cover": "Sampul halaman",
@@ -3068,9 +3068,8 @@
       "addAccount": "Tambah akun",
       "connected": "Terhubung",
       "disconnectAccount": "Putuskan akun",
-      "disconnectDescription": "Ini memutuskan akun dari Okou. Thread yang menggunakannya akan kembali ke pewarisan default. Akun di penyedia tidak akan dihapus.",
-      "disconnectDescriptionWithCount": "Ini memutuskan akun dari Okou. {{value}} thread akan kembali ke pewarisan default. Akun di penyedia tidak akan dihapus.",
-      "disconnectDescriptionWithCount_other": "",
+      "disconnectDescription": "Memutuskan koneksi akun ini dari Okou tidak akan menghapusnya dari layanan asal. Chat terkait akan menggunakan akun default jika tersedia.",
+      "disconnectDescriptionWithCount_other": "Memutuskan koneksi akun ini dari Okou tidak akan menghapusnya dari layanan asal. {{count}} chat akan menggunakan akun default jika tersedia.",
       "disconnectTitle": "Putuskan {{account}}?",
       "fallbackByMethod": {
         "api": "Kunci API",
@@ -3145,9 +3144,9 @@
       "githubLabel": "GitHub",
       "invalidUrl": "URL callback konektor tidak valid.",
       "linkLabel": "Link",
-      "mercuryAttribution": "Powered by Mercury",
-      "mercuryDisclosure": "Mercury is a fintech company, not an FDIC-insured bank. Banking services provided through Choice Financial Group and Column N.A., Members FDIC.",
-      "mercuryDisclosureLabel": "Mercury banking disclosure",
+      "mercuryAttribution": "Didukung oleh Mercury",
+      "mercuryDisclosure": "Mercury adalah perusahaan teknologi finansial. Mercury bukan bank yang dijamin oleh FDIC. Layanan perbankan disediakan melalui Choice Financial Group dan Column N.A. Keduanya merupakan anggota FDIC.",
+      "mercuryDisclosureLabel": "Informasi layanan perbankan Mercury",
       "mercuryLabel": "Mercury",
       "nativeConnectedAs": "Terhubung sebagai {{username}}. Kembali ke Okou…",
       "nativeConnectedDescription": "Akun Anda telah terhubung. Kembali ke Okou…",
@@ -5141,56 +5140,56 @@
     }
   },
   "projects": {
-    "back": "Back",
+    "back": "Kembali",
     "clearLocalFolder": "Hapus folder",
-    "close": "Close",
+    "close": "Tutup",
     "collapse": "Ciutkan",
-    "confirmDeleteThreads": "Permanently delete",
-    "create": "Create Project",
+    "confirmDeleteThreads": "Hapus permanen",
+    "create": "Buat proyek",
     "createAction": "Buat proyek",
-    "delete": "Delete",
-    "deleteChoiceDescription": "Delete just the Project to keep your threads, or delete it together with its threads.",
-    "deleteProjectAndThreads_other": "Delete project and {{count}} threads",
-    "deleteProjectOnly": "Delete project only",
-    "deleteThreadsDescription_other": "Permanently delete this Project and {{count}} threads, including archived threads and their histories. Running tasks will stop and linked automations will be paused. This cannot be undone.",
-    "deleteThreadsError": "Deletion stopped. Some threads may already be permanently deleted. Check the Project and remaining threads before continuing.",
-    "deleteThreadsTitle": "Delete project and threads?",
-    "deleteTitle": "Delete Project?",
-    "deletingThreads": "Deleting…",
+    "delete": "Hapus",
+    "deleteChoiceDescription": "Anda dapat menghapus proyek saja dan menyimpan chat, atau menghapus proyek beserta semua chat di dalamnya.",
+    "deleteProjectAndThreads_other": "Hapus proyek dan {{count}} chat",
+    "deleteProjectOnly": "Hapus proyek saja",
+    "deleteThreadsDescription_other": "Proyek ini dan {{count}} chat akan dihapus secara permanen, termasuk chat yang diarsipkan dan seluruh riwayatnya. Tugas yang sedang berjalan akan dihentikan dan otomatisasi terkait akan dijeda. Tindakan ini tidak dapat dibatalkan.",
+    "deleteThreadsError": "Penghapusan terhenti. Beberapa chat mungkin sudah terhapus secara permanen. Periksa proyek dan chat yang tersisa sebelum melanjutkan.",
+    "deleteThreadsTitle": "Hapus proyek dan chat di dalamnya?",
+    "deleteTitle": "Hapus proyek?",
+    "deletingThreads": "Menghapus…",
     "description": "Kelompokkan percakapan yang berkaitan.",
-    "empty": "No chats here yet",
+    "empty": "Belum ada chat",
     "expand": "Luaskan",
-    "fromChat": "Create a Project from this chat",
+    "fromChat": "Buat proyek dari chat ini",
     "hidePath": "Sembunyikan jalur",
     "localFolder": "Folder lokal (opsional)",
-    "move": "Move to Project",
-    "moveError": "Could not move chat",
-    "moveTitle": "Move chat",
+    "move": "Pindahkan ke proyek",
+    "moveError": "Chat tidak dapat dipindahkan",
+    "moveTitle": "Pindahkan chat",
     "moveTo": "Pindahkan ke {{name}}",
-    "name": "Project name",
+    "name": "Nama proyek",
     "new": "Proyek baru",
     "noMatches": "Tidak ada proyek yang ditemukan",
     "noProject": "Tanpa proyek",
     "openHome": "Chat baru di {{name}}",
-    "options": "Options for {{name}}",
-    "project": "Project",
-    "projects": "Projects",
-    "remove": "Remove from Project",
-    "rename": "Rename",
-    "renameProject": "Rename Project",
-    "save": "Save",
-    "saveError": "Could not save Project",
-    "saving": "Saving…",
-    "search": "Search projects…",
+    "options": "Opsi untuk “{{name}}”",
+    "project": "Proyek",
+    "projects": "Proyek",
+    "remove": "Keluarkan dari proyek",
+    "rename": "Ganti nama",
+    "renameProject": "Ganti nama proyek",
+    "save": "Simpan",
+    "saveError": "Proyek tidak dapat disimpan",
+    "saving": "Menyimpan…",
+    "search": "Cari proyek…",
     "searchLocation": "Cari proyek, perangkat, atau folder",
     "selectFolder": "Pilih folder",
     "selectNamedFolder": "Pilih “{{name}}”",
     "selectProject": "Pilih proyek",
     "showPath": "Tampilkan jalur lengkap",
-    "threadsChanged": "The threads in this Project have changed. Review the updated list and confirm again.",
-    "toggle": "Show or hide chats in {{name}}",
-    "unavailable": "Project unavailable",
-    "untitledThread": "Untitled thread"
+    "threadsChanged": "Daftar chat dalam proyek ini berubah. Periksa daftar terbaru dan konfirmasikan lagi.",
+    "toggle": "Tampilkan atau sembunyikan chat di “{{name}}”",
+    "unavailable": "Proyek tidak tersedia",
+    "untitledThread": "Chat tanpa judul"
   },
   "queue": {
     "perMonth": "/bulan",
@@ -5230,7 +5229,7 @@
     "bannerTitle": "Cara menggunakan akses jarak jauh"
   },
   "remoteControlSetup": {
-    "computerUse": "Computer use",
+    "computerUse": "Kontrol komputer",
     "resourceUnavailable": "Konfigurasi ini tidak tersedia atau Anda tidak lagi memiliki akses."
   },
   "remoteDesktop": {
@@ -5373,7 +5372,7 @@
     "updating": "Memperbarui…",
     "usage": {
       "browser": "Browser",
-      "computer": "Computer",
+      "computer": "Komputer",
       "cpuLabel": "CPU",
       "cpuUsage": "Penggunaan CPU",
       "direct": "Langsung",
@@ -5728,7 +5727,7 @@
         "pro": "Pro",
         "speed": "Kecepatan",
         "standard": "Standar",
-        "ultrafast": "Ultrafast",
+        "ultrafast": "Supercepat",
         "ultrafastUsage": "Menggunakan lebih banyak kuota Codex Anda."
       },
       "reset": {
@@ -5791,14 +5790,14 @@
         "colorTheme": {
           "description": "Terapkan palet yang cerah dan lembut ke setiap lapisan antarmuka.",
           "options": {
-            "berryBlush": "Berry blush",
-            "blueHorizon": "Blue horizon",
-            "citrusSpark": "Citrus spark",
-            "cottonSky": "Cotton sky",
-            "daydream": "Daydream",
-            "deepLagoon": "Deep lagoon",
+            "berryBlush": "Merah muda beri",
+            "blueHorizon": "Cakrawala biru",
+            "citrusSpark": "Kilau jeruk",
+            "cottonSky": "Awan kapas",
+            "daydream": "Lamunan",
+            "deepLagoon": "Laguna dalam",
             "default": "Default",
-            "goldenHour": "Golden hour"
+            "goldenHour": "Waktu keemasan"
           },
           "title": "Tema warna"
         },
@@ -6557,7 +6556,7 @@
         "workflowRunTitle": "Workflow GitHub selesai",
         "workflows": "Workflow GitHub",
         "workflowsPlaceholder": "Turbo, .github/workflows/release.yml",
-        "workflowsShortPlaceholder": "Turbo, rilis",
+        "workflowsShortPlaceholder": "Turbo, release",
         "workflowsSummary": "Workflow {{values}}"
       },
       "gmail": {

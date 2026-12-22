@@ -1,6 +1,7 @@
 package ai.okou.android
 
 import ai.okou.android.artifacts.ArtifactCatalogModel
+import ai.okou.android.auth.SessionStage
 import ai.okou.android.chat.AssistantRecoveryModel
 import ai.okou.android.chat.ChatCameraCapture
 import ai.okou.android.chat.ChatComposerModel
@@ -73,7 +74,7 @@ internal data class OkouAppModels(
 
 @Stable
 internal data class OkouAppConfig(
-    val workspaceReady: Boolean = false,
+    val sessionStage: SessionStage = SessionStage.LoadingWorkspace,
     val workflowDirectoryReadAnnouncements: PaneReadAnnouncements? = null,
     val workflowDetailReadAnnouncements: PaneReadAnnouncements? = null,
     val workflowTimezone: String? = null,
@@ -213,7 +214,7 @@ internal fun OkouApp(
                 )
                     WorkspaceTarget.NewChat(null)
                 else WorkspaceTarget.List,
-            workspaceReady = config.workspaceReady,
+            sessionStage = config.sessionStage,
             hasPendingNotification =
                 config.pendingNotification != null || config.pendingAppEntry != null,
             workflowDirectoryReadAnnouncements = config.workflowDirectoryReadAnnouncements,
@@ -221,9 +222,10 @@ internal fun OkouApp(
             dismissHostOverlays = dismissHostOverlays,
             cancelNotificationRouting = cancelNotificationRouting,
         )
+    val workspaceReady = config.sessionStage == SessionStage.Ready
     val voicePlayback =
-        remember(models.composer, config.workspaceReady) {
-            if (config.workspaceReady)
+        remember(models.composer, workspaceReady) {
+            if (workspaceReady)
                 models.composer?.voiceService?.let {
                     VoicePlayback(
                         it,

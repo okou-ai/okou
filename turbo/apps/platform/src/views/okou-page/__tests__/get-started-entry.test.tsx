@@ -501,7 +501,9 @@ test("get-started-entry-018 browsing connectors leaves the quest dialog for the 
   await home();
   await open();
   const dialog = await intro("connector");
-  await within(dialog).findByText(/Pick one and Okou starts working in it/);
+  await within(dialog).findByText(
+    "Once connected, Okou can work with the permissions you grant.",
+  );
   await within(dialog).findByText("Gmail");
   expect(location.pathname).toBe("/");
   click(await findFastControl("link", "Browse all connectors", dialog));

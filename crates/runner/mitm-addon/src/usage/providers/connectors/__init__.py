@@ -91,12 +91,8 @@ def report_connector_usage(flow: http.HTTPFlow, run_id: str) -> None:
       this firewall is not platform-billable for this run).
     - The firewall name starts with ``model-provider:``.
       :func:`report_model_provider_usage` handles these flows separately.
-    - The firewall is ``data-router``. The platform accounts for credits using
-      request IDs registered by the addon. During firewall authorization, the
-      platform may read current spend repeatedly to enforce the Run budget.
-      These reads do not settle usage. The platform makes one best-effort
-      settlement attempt when the Run first enters a terminal state, including
-      cancellation.
+    - The ``data-router`` response hook forwards a signed receipt or, for a
+      legacy Run, registers the request ID. The App owns wallet settlement.
     - The billable connector has no registered handler in this addon version.
     """
     if not run_id:

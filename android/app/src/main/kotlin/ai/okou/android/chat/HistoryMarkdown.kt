@@ -651,20 +651,20 @@ private fun HistoryMarkdownBlocks(
                 )
             }
         }
-    val renderImage: (@Composable (MarkdownInsert.Image, String) -> Unit)? =
+    val renderImage: MarkdownImageSlot? =
         if (artifacts == null || artifacts.images == null) null
         else {
             { insert, path ->
-                val imagePath = "$path/${insert.ordinal}"
+                val imagePath = path?.let { "$it/${insert.ordinal}" }
                 key(insert.ordinal, insert.source) {
                     ConversationInlineImage(
                         insert.description,
                         insert.source,
                         insert.outerLink,
-                        imageFocusKey(focusPrefix, imagePath, insert.source),
+                        imagePath?.let { imageFocusKey(focusPrefix, it, insert.source) },
                         artifacts,
                         links,
-                        highlight.takeIf { findImage == imagePath },
+                        highlight.takeIf { imagePath != null && findImage == imagePath },
                     )
                 }
             }

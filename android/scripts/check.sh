@@ -65,6 +65,7 @@ check_logs=$(mktemp -d)
 checks_running=true
 
 start_python_check scripts/gradle.test.py
+start_python_check scripts/r2-ci-cache.test.py
 start_python_check scripts/release-signing.test.py
 start_python_check scripts/release-diagnostics.test.py
 start_python_check scripts/retrace-release.test.py

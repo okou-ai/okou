@@ -172,8 +172,8 @@ credentials in the browser's session and verifying outcomes by server receipt.
 ### Authenticated In-App WebView
 
 First-party `WEB_ORIGIN` destinations that require the signed-in Okou web
-session (such as Cloud Browser sessions, Web account/billing/computer
-management, and shared conversation pages) open in a transient, non-exported
+session (such as Cloud Browser sessions, billing pages, computer management
+pages, and shared conversation pages) open in a transient, non-exported
 `AuthenticatedWebActivity` when AndroidX WebKit `MULTI_PROFILE` is supported and
 the system WebView runs Chromium `>= 138`; older WebViews fall back directly to
 Custom Tabs.

@@ -125,9 +125,7 @@ internal fun SessionEntryScreen(
             !state.entryReadFailed &&
             (accessRemoved || noWorkspace)
     val canSignOut =
-        !state.signingOut &&
-            state.stage != SessionStage.LoadingWorkspace &&
-            state.stage != SessionStage.UpdateRequired
+        choosing || accessRemoved || (!state.signingOut && state.stage == SessionStage.Unavailable)
     val restoredRow = activatedRow?.takeIf { target ->
         choosing &&
             target.pageGeneration == state.entryPageGeneration &&
@@ -252,7 +250,9 @@ internal fun SessionEntryScreen(
                     workspacesGroup()
                 }
             }
-            if (canCheckWorkspace || canSignOut || showCreateWorkspace) {
+            if (state.stage == SessionStage.InitializationFailed) {
+                SessionPrimaryAction(UiR.string.okou_retry, retry)
+            } else if (canSignOut) {
                 Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     if (noWorkspace && showCreateWorkspace) {
                         SessionPrimaryAction(
@@ -288,20 +288,18 @@ internal fun SessionEntryScreen(
                                 enabled = !state.checkingWorkspace,
                             )
                         }
-                        if (canSignOut) {
-                            SessionTextAction(
-                                if (accessRemoved) R.string.auth_sign_in_again
-                                else R.string.auth_sign_out,
-                                onClick = {
-                                    restoreSignOutFocus = signOutFocused
-                                    confirmSignOut = true
+                        SessionTextAction(
+                            if (accessRemoved) R.string.auth_sign_in_again
+                            else R.string.auth_sign_out,
+                            onClick = {
+                                restoreSignOutFocus = signOutFocused
+                                confirmSignOut = true
+                            },
+                            modifier =
+                                Modifier.focusRequester(signOutFocus).onFocusChanged {
+                                    signOutFocused = it.isFocused
                                 },
-                                modifier =
-                                    Modifier.focusRequester(signOutFocus).onFocusChanged {
-                                        signOutFocused = it.isFocused
-                                    },
-                            )
-                        }
+                        )
                     }
                     val feedback =
                         when (state.entryFailure) {

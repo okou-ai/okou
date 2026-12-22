@@ -9,6 +9,11 @@ import { chatEvents } from "@okouai/db/schema/chat-event";
 import { chatThreads } from "@okouai/db/runtime/chat-thread";
 import { db$ } from "../external/db";
 import {
+  chatConnectorExecutionFromRows,
+  chatMailboxExecutionReadPlan,
+} from "./chat-connector-execution";
+import type { EmailMailboxConnection } from "./email-prompt";
+import {
   chatEventContextJoinCondition,
   chatEventLaunchWhere,
   chatThreadOwnerJoinCondition,
@@ -135,6 +140,37 @@ export function createEmailThreadContext(
         ),
       )
       .limit(1);
-    return row ?? null;
+    if (!row) {
+      return null;
+    }
+    const accounts = await get(db$)
+      .select()
+      .from(
+        chatMailboxExecutionReadPlan({
+          ...owner,
+          kind: "chat",
+          chatThreadId: event.chatThreadId,
+        }).as("email_launch_accounts"),
+      );
+    // Select first so a mailbox that needs reconnection cannot expose a sibling.
+    const { selections } = chatConnectorExecutionFromRows(accounts);
+    const mailboxes = accounts.flatMap<EmailMailboxConnection>((account) => {
+      const { connectorSlug, connectionId, emailAddress, displayName } =
+        account;
+      if (
+        (connectorSlug !== "gmail" && connectorSlug !== "outlook-mail") ||
+        account.needsReconnect ||
+        !selections.some((selection) => {
+          return selection.connectionId === connectionId;
+        })
+      ) {
+        return [];
+      }
+      return [{ connectorSlug, connectionId, emailAddress, displayName }];
+    });
+    mailboxes.sort((left, right) => {
+      return left.connectorSlug.localeCompare(right.connectorSlug);
+    });
+    return { ...row, mailboxes };
   });
 }

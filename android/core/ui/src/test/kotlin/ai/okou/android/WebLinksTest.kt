@@ -70,12 +70,12 @@ class WebLinksTest {
                 open = { target, title -> openedInApp += target to title },
             )
 
-        val firstPartyUrl = "https://app.okou.ai/?settings=preference".toHttpUrl()
-        assertTrue(openWebLink(context, firstPartyUrl, opener, "Manage account on Web"))
+        val firstPartyUrl = "https://app.okou.ai/?settings=billing&billingView=plans".toHttpUrl()
+        assertTrue(openWebLink(context, firstPartyUrl, opener, "Upgrade workspace plan"))
         assertTrue(openWebLink(context, "https://app.okou.ai/computers", opener, "Cloud Computers"))
         assertEquals(
             listOf(
-                firstPartyUrl to "Manage account on Web",
+                firstPartyUrl to "Upgrade workspace plan",
                 "https://app.okou.ai/computers".toHttpUrl() to "Cloud Computers",
             ),
             openedInApp,

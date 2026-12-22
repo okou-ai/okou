@@ -90,8 +90,8 @@
         "blurComposer": "कंपोज़र धुंधला करें",
         "changeIcon": "आइकन बदलें",
         "clearIcon": "आइकन साफ़ करें",
-        "collapseProject": "Project संक्षिप्त करें",
-        "expandProject": "Project विस्तृत करें",
+        "collapseProject": "प्रोजेक्ट समेटें",
+        "expandProject": "प्रोजेक्ट फैलाएँ",
         "newChat": "नई चैट",
         "nextThread": "अगला थ्रेड",
         "openFirstThread": "पहला थ्रेड खोलें",
@@ -222,7 +222,7 @@
       "loading": "आर्टिफ़ैक्ट लोड हो रहे हैं"
     },
     "customDomain": {
-      "addressHint": "Choose the full address used when you share this website.",
+      "addressHint": "इस वेबसाइट को शेयर करने के लिए पूरा वेब पता चुनें।",
       "automaticHint": "अपने DNS प्रदाता पर स्वामित्व TXT और वेबसाइट CNAME की पुष्टि करें। HTTPS अपने आप कॉन्फ़िगर हो जाता है। फिर यहाँ लौटकर सत्यापित करें पर क्लिक करें।",
       "backgroundHint": "आप यह विंडो बंद कर सकते हैं। जाँच बैकग्राउंड में जारी रहेगी।",
       "checkFailed": "कार्रवाई आवश्यक",
@@ -231,50 +231,50 @@
       "checkPending": "प्रतीक्षा में",
       "checks": {
         "certificate": "HTTPS",
-        "dns": "DNS connection",
-        "ownership": "Ownership",
+        "dns": "DNS कनेक्शन",
+        "ownership": "डोमेन का स्वामित्व",
         "provider": "डोमेन सक्रियण",
         "route": "वेबसाइट रूटिंग"
       },
       "configureProvider": "{{provider}} से सेटअप करें",
-      "connect": "Connect a domain",
+      "connect": "डोमेन कनेक्ट करें",
       "connecting": "डोमेन कनेक्ट हो रहा है",
       "connection": "डोमेन कनेक्शन",
-      "continue": "Continue",
-      "copyFailed": "Could not copy. Select the value to copy it.",
+      "continue": "जारी रखें",
+      "copyFailed": "कॉपी नहीं हो सका। मान चुनें और उसे मैन्युअल रूप से कॉपी करें।",
       "copyRecordName": "{{type}} नाम {{name}} कॉपी करें",
       "copyRecordValue": "{{type}} मान {{name}} कॉपी करें",
-      "disconnectConfirm": "This domain will be disconnected from this website.",
+      "disconnectConfirm": "यह डोमेन इस वेबसाइट से डिसकनेक्ट हो जाएगा।",
       "dnsConfigured": "DNS कॉन्फ़िगर हो गया है",
-      "dnsHelp": "Add these records at your DNS provider, then click Verify",
-      "domain": "Domain",
+      "dnsHelp": "अपने DNS प्रदाता की सेटिंग में ये रिकॉर्ड जोड़ें, फिर “सत्यापित करें” पर क्लिक करें।",
+      "domain": "डोमेन",
       "findingProvider": "DNS सेटअप विकल्प खोजे जा रहे हैं…",
       "hostnameExample": "www.example.com",
-      "httpsReady": "HTTPS ready",
+      "httpsReady": "HTTPS तैयार है",
       "keepTxtValues": "एक ही नाम वाले मौजूदा TXT मान रखें। हर मान को अलग TXT रिकॉर्ड के रूप में जोड़ें।",
-      "manage": "Manage {{hostname}}",
+      "manage": "{{hostname}} मैनेज करें",
       "manualHint": "रिकॉर्ड अपनी DNS सेटिंग में कॉपी करें, फिर वापस आकर सत्यापन करें।",
-      "needsSetup": "Finish setup",
-      "okouUrl": "Okou URL",
+      "needsSetup": "सेटअप पूरा करें",
+      "okouUrl": "Okou का यूआरएल",
       "openDns": "{{provider}} DNS खोलें",
-      "ownDomain": "Enter a domain you own",
+      "ownDomain": "अपना डोमेन दर्ज करें",
       "ready": "डोमेन तैयार है",
       "recordName": "नाम",
       "recordValue": "मान",
-      "remove": "Remove",
-      "removeConfirm": "Your sharing link will return to {{url}}.",
-      "removeHostname": "Remove {{hostname}}",
-      "removeTitle": "Remove custom domain?",
-      "removing": "This domain is disconnected. Click Remove to finish cleaning up its configuration.",
+      "remove": "हटाएँ",
+      "removeConfirm": "शेयर करने का लिंक फिर से {{url}} हो जाएगा।",
+      "removeHostname": "{{hostname}} हटाएँ",
+      "removeTitle": "कस्टम डोमेन हटाएँ?",
+      "removing": "यह डोमेन डिसकनेक्ट हो चुका है। बची हुई सेटिंग मिटाने के लिए “हटाएँ” पर क्लिक करें।",
       "setUpDns": "DNS रिकॉर्ड सेट करें",
       "setupStages": "डोमेन सेटअप के चरण",
       "timedOut": "जाँच का समय समाप्त हो गया",
-      "title": "Custom domain",
+      "title": "कस्टम डोमेन",
       "verificationChecks": "डोमेन सत्यापन जाँच",
-      "verify": "Verify",
+      "verify": "सत्यापित करें",
       "verifyAgain": "फिर से जाँचें",
       "verifyFailed": "आपके डोमेन की पुष्टि नहीं हो सकी। फिर से कोशिश करें।",
-      "yourDomains": "Connected domains"
+      "yourDomains": "कनेक्ट किए गए डोमेन"
     },
     "deletion": {
       "cancel": "रद्द करें",
@@ -604,7 +604,7 @@
       "devices": "डिवाइस"
     },
     "connectionKinds": {
-      "desktop": "Desktop",
+      "desktop": "डेस्कटॉप",
       "ios": "iOS",
       "ssh": "SSH",
       "vnc": "VNC"
@@ -1007,7 +1007,7 @@
       "pricePerMonth": "{{price}}/माह",
       "pro": {
         "description": "आपका रोज़ का काम, संभाल लिया।",
-        "name": "प्रो"
+        "name": "Pro"
       },
       "renews": "{{date}} को नवीनीकृत होगा",
       "restorePlan": "योजना पुनर्स्थापित करें",
@@ -1015,10 +1015,10 @@
       "selectedPlan": "चयनित योजना",
       "team": {
         "description": "टीम के लिए अधिक क्षमता और नियंत्रण।",
-        "name": "टीम"
+        "name": "Team"
       },
       "upgrade": "अपग्रेड",
-      "upgradeTo": "{{plan}} में अपग्रेड करें",
+      "upgradeTo": "{{plan}} पर अपग्रेड करें",
       "usagePacks": {
         "bonusCredits": "बोनस क्रेडिट",
         "bonusIncluded": "{{credits}} बोनस शामिल",
@@ -1116,7 +1116,7 @@
     },
     "sidebar": {
       "description": "ज़्यादा क्रेडिट और क्लाउड कंप्यूटर",
-      "getPlan": "{{plan}} प्राप्त करें",
+      "getPlan": "{{plan}} पर अपग्रेड करें",
       "topUpFrom": "{{amount}} से टॉप-अप करें"
     },
     "toasts": {
@@ -1124,7 +1124,7 @@
       "cancellationScheduledDate": "रद्दीकरण शेड्यूल किया गया. आपकी वर्तमान योजना {{date}} तक सक्रिय रहती है।",
       "cancellationScheduledPeriod": "रद्दीकरण शेड्यूल किया गया. आपकी वर्तमान योजना बिलिंग अवधि समाप्त होने तक सक्रिय रहती है।",
       "checkoutCompleted": "{{plan}} चेकआउट पूरा हुआ। चालान का भुगतान करने के बाद क्रेडिट जोड़ दिया जाएगा।",
-      "concurrencyAdded": "क्लाउड कंप्यूटर जोड़ा गया. स्ट्राइप द्वारा सदस्यता की पुष्टि करने के बाद आपके नए क्लाउड कंप्यूटर उपलब्ध हो जाएंगे।",
+      "concurrencyAdded": "क्लाउड कंप्यूटर जोड़ दिए गए हैं। Stripe से सदस्यता की पुष्टि होते ही वे उपलब्ध हो जाएँगे।",
       "concurrencyCanceled": "क्लाउड कंप्यूटर सदस्यता रद्द कर दी गई.",
       "concurrencyCanceledDate": "क्लाउड कंप्यूटर सदस्यता रद्द कर दी गई. क्लाउड कंप्यूटर {{date}} तक सक्रिय रहते हैं।",
       "concurrencyChanged": "क्लाउड कंप्यूटर की संख्या में बदलाव की पुष्टि हो गई है। Stripe द्वारा बदलाव संसाधित करने के बाद क्लाउड कंप्यूटर संख्या अपडेट होगी।",
@@ -1307,17 +1307,17 @@
       "title": "कार्रवाई उपलब्ध नहीं है"
     },
     "agentSuggestions": {
-      "addReason": "Add a reason",
-      "closeFeedback": "Close feedback",
+      "addReason": "वजह बताएँ",
+      "closeFeedback": "फ़ीडबैक बंद करें",
       "customDirection": "मैं चाहता हूँ…",
       "customDirectionDescription": "कोई सवाल पूछें या बताएँ कि आप क्या करना चाहते हैं।",
       "customPlaceholder": "आपके मन में क्या है?",
       "dismiss": "खारिज करें",
-      "dismissRecorded": "Suggestion dismissed",
+      "dismissRecorded": "सुझाव खारिज किया गया",
       "done": "हो गया",
       "doneRecorded": "नोट कर लिया, यह काम हो चुका है",
       "editDraft": "मौजूदा चैट में ड्राफ़्ट तैयार करें",
-      "editReason": "Edit reason",
+      "editReason": "वजह बदलें",
       "feedbackPrompt": "यह सुझाव कैसा लगा?",
       "feedLabel": "फ़ीड",
       "forYou": {
@@ -1337,11 +1337,11 @@
           "title": "आपके लिए स्रोत",
           "whatsNew": "नया क्या है"
         },
-        "subtitle": "Okou के चुने काम",
+        "subtitle": "Okou ने आपके लिए ये काम चुने हैं",
         "title": "आपके लिए"
       },
       "homeCard": {
-        "completeDescription": "जब कुछ आपके समय के लायक होगा, Okou अगली चीज़ यहाँ ले आएगा।",
+        "completeDescription": "Okou के नए सुझाव यहाँ दिखेंगे।",
         "completeTitle": "सब पूरा हो गया",
         "feedback": "सुझाव के विकल्प",
         "reflection": "जानें कि Okou आपको कैसे देखता है"
@@ -1353,14 +1353,14 @@
       "lessRecorded": "आपको ऐसे सुझाव कम दिखेंगे।",
       "messageSent": "संदेश भेजा गया",
       "openChat": "चैट खोलें",
-      "reasonLabel": "Add a reason (optional)",
-      "saveReason": "Save",
+      "reasonLabel": "वजह बताएँ (ज़रूरी नहीं)",
+      "saveReason": "सेव करें",
       "sending": "भेजा जा रहा है…",
       "sendNew": "नई चैट में भेजें",
       "sent": "नई चैट में भेजा गया",
       "sentToChat": "चैट में भेजा गया",
       "unavailable": "यह सुझाव अब उपलब्ध नहीं है। सुझाव रीफ़्रेश कर दिए गए हैं।",
-      "undoFeedback": "Undo",
+      "undoFeedback": "पहले जैसा करें",
       "viewSource": "स्रोत देखें",
       "wontDo": "नहीं करना है",
       "wontDoRecorded": "नोट कर लिया, आपको यह नहीं करना है"
@@ -1590,16 +1590,16 @@
     },
     "capabilityHome": {
       "back": "सभी क्षमताएँ",
-      "capabilities": "Okou की क्षमताएँ देखें",
+      "capabilities": "Okou क्या कर सकता है?",
       "create": {
-        "description": "आपके पहले विचार से साझा करने के लिए तैयार परिणाम तक।",
-        "documentFormats": "Doc · PDF · शीट",
+        "description": "अपने आइडिया को ऐसा रूप दें जिसे आप शेयर कर सकें।",
+        "documentFormats": "दस्तावेज़ · PDF · स्प्रेडशीट",
         "title": "बनाएँ"
       },
-      "explore": "एक्सप्लोर करें",
-      "exploreWhatsNew": "देखें क्या नया है",
+      "explore": "उदाहरण देखें",
+      "exploreWhatsNew": "नई सुविधाएँ देखें",
       "research": {
-        "description": "ट्रैफ़िक, विज्ञापन, उत्पाद, विषय",
+        "description": "वेब ट्रैफ़िक, विज्ञापन, प्रोडक्ट और विषय",
         "items": {
           "ads": "विज्ञापन सामग्री देखें",
           "products": "उत्पादों पर शोध करें",
@@ -1609,10 +1609,10 @@
           "traffic": "वेबसाइट ट्रैफ़िक की तुलना करें"
         },
         "prompt": "{{task}}। पहले स्पष्ट करें कि मैं क्या जानना चाहता हूँ, फिर साक्ष्यों की तुलना करें और स्रोतों के साथ मुख्य निष्कर्ष बताएँ।",
-        "title": "शोध"
+        "title": "शोध करें"
       },
       "search": {
-        "description": "ग्राहक, क्रिएटर, निर्णयकर्ता",
+        "description": "संभावित ग्राहक, क्रिएटर और फ़ैसले लेने वाले लोग",
         "items": {
           "affiliates": "अफ़िलिएट कार्यक्रम",
           "creators": "क्रिएटर साझेदारी",
@@ -1630,7 +1630,7 @@
           "shortTitle": "उन्नत",
           "title": "उन्नत वर्कफ़्लो"
         },
-        "description": "थोड़ा-सा सेटअप। बहुत-सा काम आसान।",
+        "description": "एक बार सेट करें और बार-बार होने वाले काम अपने आप चलाएँ।",
         "scheduled": {
           "description": "सही समय पर चलाएँ।",
           "items": {
@@ -1643,7 +1643,7 @@
           "title": "निर्धारित कार्य"
         },
         "suggestions": "एक सुझाव से शुरू करें और उसे अपनी ज़रूरत के मुताबिक बदलें।",
-        "summary": "शेड्यूल या ट्रिगर पर चलता है",
+        "summary": "तय समय या इवेंट पर अपने आप चलाएँ",
         "triggers": {
           "description": "किसी घटना के होने पर शुरू करें।",
           "eventPrompt": "{{source}} के साथ {{task}} सेट करने में मदद करें। क्रम: {{event}} → {{action}} → {{result}}। स्रोत, फ़िल्टर और परिणाम का स्थान पूछें। वर्कफ़्लो का मसौदा तैयार करें और चालू करने से पहले सेटिंग की पुष्टि करें।",
@@ -1752,7 +1752,7 @@
       },
       "temporarilySwitchTo": "अस्थायी रूप से इस पर स्विच करें",
       "thisChatOnly": "सिर्फ़ इस चैट में",
-      "ultrafastTemporary": "Ultrafast को डिफ़ॉल्ट नहीं बनाया जा सकता।",
+      "ultrafastTemporary": "“बेहद तेज़” को डिफ़ॉल्ट नहीं बनाया जा सकता।",
       "useForFutureChats": "भविष्य की चैट के लिए इस मॉडल का इस्तेमाल करें",
       "useSuggestion": "इस सुझाव का उपयोग करें",
       "workflows": {
@@ -1962,7 +1962,7 @@
       "sourcePartsHeading_other": "{{description}} से {{count}} भाग उद्धृत"
     },
     "fork": {
-      "action": "Fork",
+      "action": "नई शाखा बनाएँ",
       "description": "चुने गए हिस्से से नई चैट शुरू करें",
       "from": "{{title}} से बनी शाखा",
       "fromHere": "यहाँ से नई शाखा बनाएँ",
@@ -2010,28 +2010,28 @@
           "connector": {
             "confirm": "सभी कनेक्टर देखें",
             "connected": "कनेक्टेड",
-            "description": "एक चुनें और {{assistantName}} उसी में काम करना शुरू कर देगा।",
+            "description": "कनेक्ट होने के बाद {{assistantName}} आपकी दी हुई अनुमतियों के दायरे में काम कर सकता है।",
             "notConnected": "कनेक्टेड नहीं",
             "pickerFailed": "कनेक्टर लोड नहीं हो सके।",
             "pickerLoading": "कनेक्टर लोड हो रहे हैं…",
-            "title": "{{assistantName}} उन्हीं टूल्स के भीतर काम करता है जो आप पहले से इस्तेमाल करते हैं"
+            "title": "अपने टूल {{assistantName}} से जोड़ें"
           },
           "invite": {
             "confirm": "टीम को बुलाएँ",
             "description": "अपने साथियों को इस वर्कस्पेस में बुलाइए।",
-            "note": "जो आपने एक बार बना दिया, वह सिर्फ़ आपका नहीं रहता। आज सुबह जुड़ा साथी दोपहर तक उसे चला सकता है, आपसे तरीका पूछे बिना।",
-            "title": "जो एक व्यक्ति जानता है, वह पूरी टीम चला सकती है"
+            "note": "टीम के सदस्य आपके शेयर किए हुए वर्कफ़्लो दोबारा सेट किए बिना चला सकते हैं।",
+            "title": "अपनी टीम के साथ वर्कफ़्लो शेयर करें"
           },
           "later": "बाद में",
           "slack": {
             "confirm": "Slack में जोड़ें",
             "description": "अपनी टीम के Slack वर्कस्पेस में {{assistantName}} को जोड़िए।",
-            "note": "साथियों को हर बार आपके पास आने की ज़रूरत नहीं रहती। वे चैनल में कह देते हैं और काम उसी थ्रेड में लौट आता है, जहाँ सब देख सकते हैं।",
-            "title": "जहाँ आपकी टीम पहले से बात करती है, वहीं {{assistantName}} के साथ काम करें"
+            "note": "टीम के सदस्य चैनल में सवाल पूछ सकते हैं और उसी थ्रेड में जवाब देख सकते हैं।",
+            "title": "Slack में {{assistantName}} के साथ काम करें"
           },
           "workflow": {
             "description": "जो काम बार-बार करते हैं उसे ऐसा वर्कफ़्लो बना दीजिए जिसे टीम चला सके।",
-            "title": "एक अच्छा रन टीम की स्थायी पूँजी बन जाता है"
+            "title": "टीम के बार-बार होने वाले काम अपने आप चलाएँ"
           }
         },
         "invite": {
@@ -2370,11 +2370,11 @@
         "minutes": "{{range}} मि॰"
       },
       "expandWorkHistory": "कार्य इतिहास का विस्तार करें",
-      "fastModelName": "{{model}} Fast",
-      "fastModeOff": "फ़ास्ट मोड बंद",
-      "fastModeOn": "फ़ास्ट मोड चालू",
-      "fastModeWillBeOff": "फ़ास्ट मोड बंद होगा",
-      "fastModeWillBeOn": "फ़ास्ट मोड चालू होगा",
+      "fastModelName": "{{model}} · तेज़",
+      "fastModeOff": "तेज़ मोड बंद",
+      "fastModeOn": "तेज़ मोड चालू",
+      "fastModeWillBeOff": "तेज़ मोड बंद होगा",
+      "fastModeWillBeOn": "तेज़ मोड चालू होगा",
       "justNow": "बस अब",
       "keepGoing": "जारी रखें",
       "keepGoingAt": "चलते रहें · {{timestamp}}",
@@ -2387,7 +2387,7 @@
       "thinking": {
         "default": "सोच रहा हूँ..."
       },
-      "ultrafastModelName": "{{model}} · Ultrafast",
+      "ultrafastModelName": "{{model}} · बेहद तेज़",
       "viewLogs": "रन लॉग देखें",
       "workedFor": "{{duration}} के लिए काम किया",
       "workingFor": "{{duration}} से काम जारी"
@@ -2453,10 +2453,10 @@
     },
     "subscriptionReset": {
       "account": "{{provider}} · {{account}} · {{plan}}",
-      "alreadyRedeemed": "यह रीसेट अनुरोध पहले ही इस्तेमाल किया जा चुका है।",
+      "alreadyRedeemed": "इस रीसेट अनुरोध पर पहले ही कार्रवाई हो चुकी है।",
       "confirm_one": "{{count}} रीसेट",
       "confirm_other": "{{count}} रीसेट",
-      "confirmation": "रीसेट करने में एक क्रेडिट लगता है। अनुरोध केवल रीसेट करें पर क्लिक करने से भेजा जाता है।",
+      "confirmation": "उपयोग रीसेट करने में एक रीसेट क्रेडिट लगता है। अनुरोध तभी भेजा जाएगा जब आप बटन दबाएँगे।",
       "confirmUnknown": "— रीसेट",
       "credits_one": "शेष रीसेट: {{count}}",
       "credits_other": "शेष रीसेट: {{count}}",
@@ -2466,14 +2466,14 @@
       "loadFailed": "सदस्यता का उपयोग पढ़ा नहीं जा सका।",
       "loading": "सदस्यता लोड हो रही है…",
       "noCredit": "कोई रीसेट क्रेडिट उपलब्ध नहीं है।",
-      "nothingToReset": "रीसेट करने के लिए कोई समाप्त उपयोग अवधि नहीं है।",
+      "nothingToReset": "अभी किसी भी उपयोग सीमा तक नहीं पहुँचे हैं। रीसेट करने की ज़रूरत नहीं है।",
       "reconnect": "सेटिंग्स > मॉडल में इस सदस्यता को फिर से कनेक्ट करें।",
       "reset": "उपयोग सफलतापूर्वक रीसेट किया गया।",
       "resetting": "रीसेट हो रहा है…",
-      "title": "Reset card",
+      "title": "सदस्यता का उपयोग रीसेट करें",
       "unavailable": "यह सदस्यता वर्तमान कार्यक्षेत्र में उपलब्ध नहीं है।",
       "unknown": "अज्ञात",
-      "unsupported": "मैन्युअल रीसेट समर्थित नहीं है; उपयोग अपने आप पुनः उपलब्ध होगा।"
+      "unsupported": "उपयोग अपने आप रीसेट होता है। मैन्युअल रीसेट उपलब्ध नहीं है।"
     },
     "taskChips": {
       "colorPlay": "रंगों का खेल",
@@ -2493,183 +2493,183 @@
         "document": "दस्तावेज़",
         "image": "चित्र",
         "presentation": "स्लाइड",
-        "visualization": "विज़ुअलाइज़ेशन",
+        "visualization": "चार्ट",
         "website": "वेबसाइट",
         "workflow": "वर्कफ़्लो"
       },
       "visualization": {
         "allCharts": "सभी चार्ट",
-        "back": "Back to visualization options",
+        "back": "चार्ट के विकल्पों पर वापस जाएँ",
         "categories": {
-          "all": "All",
-          "comparison": "Comparison",
-          "composition": "Composition",
-          "distribution": "Distribution",
-          "map": "Maps",
-          "metric": "Metrics",
-          "more": "More",
-          "relationship": "Relationships",
-          "trend": "Trends"
+          "all": "सभी",
+          "comparison": "तुलना",
+          "composition": "संरचना",
+          "distribution": "वितरण",
+          "map": "मैप",
+          "metric": "मेट्रिक",
+          "more": "और देखें",
+          "relationship": "संबंध",
+          "trend": "रुझान"
         },
-        "chartCategories": "Chart categories",
+        "chartCategories": "चार्ट की श्रेणियाँ",
         "charts": {
-          "3d-bar": "3D bar chart",
-          "3d-line": "3D line chart",
-          "3d-scatter": "3D scatter plot",
-          "3d-surface": "3D surface chart",
-          "animated-timeline": "Animated timeline",
-          "area": "Area chart",
-          "bar": "Bar chart",
-          "bar-race": "Bar chart race",
-          "box-plot": "Box plot",
-          "bubble": "Bubble chart",
-          "bullet": "Bullet chart",
-          "calendar-heatmap": "Calendar heatmap",
-          "candlestick": "Candlestick chart",
-          "chord": "Chord diagram",
-          "choropleth-map": "Choropleth map",
-          "comparison-funnel": "Comparison funnel",
-          "diverging-bar": "Diverging bar chart",
-          "donut": "Donut chart",
-          "flowchart": "Flowchart",
-          "funnel": "Funnel chart",
-          "gantt": "Gantt chart",
-          "gauge": "Gauge chart",
-          "geo-scatter": "Geographic scatter plot",
-          "grade-gauge": "Grade gauge",
-          "grouped-bar": "Grouped bar chart",
-          "heatmap": "Heatmap",
-          "histogram": "Histogram",
-          "horizontal-bar": "Horizontal bar chart",
-          "kpi-card": "KPI card",
-          "kpi-sparkline": "KPI card with sparkline",
-          "line": "Line chart",
-          "liquid-fill": "Liquid fill gauge",
-          "lollipop": "Lollipop chart",
-          "nested-donut": "Nested donut chart",
-          "network": "Network graph",
-          "parallel-coordinates": "Parallel coordinates",
-          "percent-stacked-bar": "100% stacked bar chart",
-          "pictorial-bar": "Pictorial bar chart",
-          "pie": "Pie chart",
-          "polar-bar": "Polar bar chart",
-          "progress-ring": "Progress ring",
-          "radar": "Radar chart",
-          "radial-tree": "Radial tree",
-          "ripple-scatter": "Ripple scatter plot",
-          "rose": "Rose chart",
-          "route-map": "Route map",
-          "sankey": "Sankey diagram",
-          "scatter": "Scatter plot",
-          "scatter-trendline": "Scatter plot with trendline",
-          "small-multiples": "Small multiples",
-          "smooth-line": "Smooth line chart",
-          "stacked-area": "Stacked area chart",
-          "stacked-bar": "Stacked bar chart",
-          "step-line": "Step line chart",
-          "strip-plot": "Strip plot",
-          "sunburst": "Sunburst chart",
-          "theme-river": "Theme river",
-          "threshold-line": "Threshold line chart",
-          "tree": "Tree diagram",
-          "treemap": "Treemap",
-          "waterfall": "Waterfall chart",
-          "word-cloud": "Word cloud"
+          "3d-bar": "3D बार चार्ट",
+          "3d-line": "3D लाइन चार्ट",
+          "3d-scatter": "3D स्कैटर प्लॉट",
+          "3d-surface": "3D सरफ़ेस चार्ट",
+          "animated-timeline": "ऐनिमेटेड टाइमलाइन",
+          "area": "एरिया चार्ट",
+          "bar": "बार चार्ट",
+          "bar-race": "बार चार्ट रेस",
+          "box-plot": "बॉक्स प्लॉट",
+          "bubble": "बबल चार्ट",
+          "bullet": "बुलेट चार्ट",
+          "calendar-heatmap": "कैलेंडर हीटमैप",
+          "candlestick": "कैंडलस्टिक चार्ट",
+          "chord": "कॉर्ड डायग्राम",
+          "choropleth-map": "कोरोप्लेथ मानचित्र",
+          "comparison-funnel": "तुलनात्मक फ़नल",
+          "diverging-bar": "द्विदिश बार चार्ट",
+          "donut": "डोनट चार्ट",
+          "flowchart": "फ़्लोचार्ट",
+          "funnel": "फ़नल चार्ट",
+          "gantt": "गैंट चार्ट",
+          "gauge": "गेज चार्ट",
+          "geo-scatter": "भौगोलिक स्कैटर प्लॉट",
+          "grade-gauge": "स्तर सूचक",
+          "grouped-bar": "समूहित बार चार्ट",
+          "heatmap": "हीटमैप",
+          "histogram": "हिस्टोग्राम",
+          "horizontal-bar": "क्षैतिज बार चार्ट",
+          "kpi-card": "KPI कार्ड",
+          "kpi-sparkline": "स्पार्कलाइन वाला KPI कार्ड",
+          "line": "लाइन चार्ट",
+          "liquid-fill": "तरल स्तर सूचक",
+          "lollipop": "लॉलीपॉप चार्ट",
+          "nested-donut": "बहुस्तरीय डोनट चार्ट",
+          "network": "नेटवर्क ग्राफ़",
+          "parallel-coordinates": "समानांतर निर्देशांक",
+          "percent-stacked-bar": "100% स्टैक्ड बार चार्ट",
+          "pictorial-bar": "चित्रयुक्त बार चार्ट",
+          "pie": "पाई चार्ट",
+          "polar-bar": "ध्रुवीय बार चार्ट",
+          "progress-ring": "प्रगति चक्र",
+          "radar": "रडार चार्ट",
+          "radial-tree": "रेडियल ट्री",
+          "ripple-scatter": "तरंग प्रभाव वाला स्कैटर प्लॉट",
+          "rose": "रोज़ चार्ट",
+          "route-map": "मार्ग का नक्शा",
+          "sankey": "सैंकी डायग्राम",
+          "scatter": "स्कैटर प्लॉट",
+          "scatter-trendline": "ट्रेंडलाइन वाला स्कैटर प्लॉट",
+          "small-multiples": "छोटे तुलनात्मक चार्ट",
+          "smooth-line": "स्मूद लाइन चार्ट",
+          "stacked-area": "स्टैक्ड एरिया चार्ट",
+          "stacked-bar": "स्टैक्ड बार चार्ट",
+          "step-line": "स्टेप लाइन चार्ट",
+          "strip-plot": "स्ट्रिप प्लॉट",
+          "sunburst": "सनबर्स्ट चार्ट",
+          "theme-river": "थीम रिवर चार्ट",
+          "threshold-line": "सीमा रेखा वाला लाइन चार्ट",
+          "tree": "वृक्ष आरेख",
+          "treemap": "ट्रीमैप",
+          "waterfall": "वॉटरफ़ॉल चार्ट",
+          "word-cloud": "शब्दों का बादल"
         },
-        "chooseAny": "Choose any",
-        "chooseCharts": "Choose charts",
-        "chooseOne": "Choose one",
-        "close": "Close",
-        "description": "Choose only when you have a preference.",
+        "chooseAny": "एक से ज़्यादा चुन सकते हैं",
+        "chooseCharts": "चार्ट चुनें",
+        "chooseOne": "एक चुनें",
+        "close": "बंद करें",
+        "description": "अगर आपकी कोई पसंद है तो ही चुनें।",
         "done": "हो गया",
         "featuredCharts": {
-          "bar": "Bar",
-          "donut": "Donut",
-          "line": "Line",
-          "scatter": "Scatter"
+          "bar": "बार",
+          "donut": "डोनट",
+          "line": "लाइन",
+          "scatter": "स्कैटर"
         },
-        "libraryHint": "No chart is selected until you choose it.",
+        "libraryHint": "डिफ़ॉल्ट रूप से कोई चार्ट नहीं चुना गया है।",
         "libraryResult": "{{visible}} / {{total}} चार्ट प्रकार दिखाए जा रहे हैं · ये पसंद हैं, अनिवार्य नहीं",
         "messageCharts": "चार्ट",
-        "methodHint": "Choose at least one · Combine as needed",
+        "methodHint": "कम से कम एक चुनें · कई विकल्प साथ चुन सकते हैं",
         "methods": {
-          "data-charts": "Data charts",
-          "diagrams": "Diagrams",
-          "key-numbers": "Key numbers",
-          "maps": "Maps"
+          "data-charts": "डेटा चार्ट",
+          "diagrams": "डायग्राम",
+          "key-numbers": "मुख्य आँकड़े",
+          "maps": "मैप"
         },
-        "more": "More",
-        "noCharts": "No matching charts",
-        "outputFormat": "Output format",
+        "more": "और देखें",
+        "noCharts": "कोई मेल खाता चार्ट नहीं मिला",
+        "outputFormat": "आउटपुट फ़ॉर्मैट",
         "outputs": {
-          "presentation": "Presentation",
-          "report": "Report",
-          "spreadsheet": "Spreadsheet",
-          "website": "Website"
+          "presentation": "प्रस्तुति",
+          "report": "रिपोर्ट",
+          "spreadsheet": "स्प्रेडशीट",
+          "website": "वेबसाइट"
         },
-        "panelLabel": "विज़ुअलाइज़ेशन विकल्प",
-        "preferredCharts": "Preferred charts",
-        "recommendedForData": "Matched to your data",
+        "panelLabel": "चार्ट के विकल्प",
+        "preferredCharts": "पसंदीदा चार्ट",
+        "recommendedForData": "आपके डेटा के मुताबिक",
         "recommendedFrom": "{{filename}} के आधार पर सुझाया गया",
-        "searchCharts": "Search 62 chart types",
+        "searchCharts": "चार्ट खोजें",
         "selectedCount_one": "{{count}} चुना गया",
         "selectedCount_other": "{{count}} चुने गए",
         "summary": "{{output}} · तरीके {{methodCount}} · चार्ट {{chartCount}}",
-        "useWhenSuitable": "Use when suitable",
-        "visualMethods": "Visual methods"
+        "useWhenSuitable": "ज़रूरत के अनुसार इस्तेमाल करें",
+        "visualMethods": "डेटा दिखाने के तरीके"
       },
       "workflows": {
         "browse": "वर्कफ़्लो देखें",
         "items": {
           "competitors": {
-            "description": "प्रतिस्पर्धियों की साइट पर कीमत और फ़ीचर बदलाव देखें, Notion में सहेजें और Slack में सूचित करें।",
-            "prompt": "यह वर्कफ़्लो सेट अप करने में मेरी मदद करें: प्रतिस्पर्धी निगरानी. चुने हुए प्रतिस्पर्धी पेज नियमित रूप से जाँचें. कीमत, पैकेज या संदेश के ज़रूरी बदलाव पहचानें. स्रोतों सहित नतीजे Notion में सहेजें और चाहें तो Slack पर बताएं. पहले ड्राफ़्ट बनाएं। चालू करने से पहले स्रोत, दायरा, समय और भेजने की जगह की पुष्टि करें।",
-            "title": "प्रतिस्पर्धियों के बदलाव जानें"
+            "description": "स्रोत के लिंक के साथ कीमतों, सुविधाओं और प्रचार में बदलाव देखें।",
+            "prompt": "मेरे प्रतिस्पर्धियों की कीमतों, सुविधाओं और प्रचार संदेशों में अहम बदलावों पर नज़र रखें। पहले और अब की तुलना स्रोत के लिंक के साथ Notion में सेव करें। शुरू करने से पहले मुझसे तय करें कि किन पेजों को कितनी बार देखना है और क्या मुझे Slack पर अलर्ट चाहिए।",
+            "title": "प्रतिस्पर्धियों के बदलावों पर नज़र रखें"
           },
           "inbox": {
-            "description": "अपने इनबॉक्स को क्रमबद्ध करें और उन ईमेल के उत्तर ड्राफ्ट करें जिन्हें उनकी आवश्यकता है।",
-            "prompt": "यह वर्कफ़्लो सेट अप करने में मेरी मदद करें: Gmail को क्रमबद्ध करें और उत्तरों का मसौदा तैयार करें. चुने गए इनबॉक्स दायरे के संदेश पढ़ें. तात्कालिकता और तय नियमों के अनुसार छाँटें. सुझाए गए जवाब Gmail ड्राफ़्ट में सहेजें. पहले ड्राफ़्ट बनाएं। चालू करने से पहले स्रोत, दायरा, समय और भेजने की जगह की पुष्टि करें। ईमेल के जवाब केवल ड्राफ़्ट रहें, जिन्हें मैं खुद जाँचकर भेजूँगा।",
-            "templateTitle": "Gmail को क्रमबद्ध करें और उत्तरों का मसौदा तैयार करें",
-            "title": "ज़रूरी ईमेल पर काम आगे बढ़ाएं"
+            "description": "ईमेल को प्राथमिकता के हिसाब से लगाएँ और समीक्षा के लिए जवाबों के ड्राफ़्ट बनाएँ।",
+            "prompt": "Gmail में आने वाले ईमेल को इस हिसाब से क्रम में लगाएँ कि किस पर कितनी जल्दी कार्रवाई करनी है। जिनका जवाब देना है उनके ड्राफ़्ट तैयार करें। जवाबों की समीक्षा और उन्हें भेजने का काम मेरा है। शुरू करने से पहले मुझसे तय करें कि कौन से ईमेल शामिल करने हैं और उन्हें कैसे छाँटना है।",
+            "templateTitle": "Gmail व्यवस्थित करें और जवाबों के ड्राफ़्ट बनाएँ",
+            "title": "ज़रूरी ईमेल पहले देखें"
           },
           "invoices": {
-            "description": "इनवॉइस ईमेल को ड्राइव में फ़ाइल करें और प्रत्येक को एक शीट में लॉग करें।",
-            "prompt": "यह वर्कफ़्लो सेट अप करने में मेरी मदद करें: Gmail चालान को Google Drive पर फ़ाइल करें. चुने हुए Gmail लेबल से इनवॉइस पहचानें. इनवॉइस अटैचमेंट तय Drive फ़ोल्डर में रखें. चाहें तो विवरण Google Sheets में दर्ज करें. पहले ड्राफ़्ट बनाएं। चालू करने से पहले स्रोत, दायरा, समय और भेजने की जगह की पुष्टि करें।",
-            "templateTitle": "Gmail चालान को Google Drive पर फ़ाइल करें",
+            "description": "लेबल वाले इनवॉइस Drive में सेव करें और चाहें तो उनका रिकॉर्ड रखें।",
+            "prompt": "जब मैं Gmail में किसी ईमेल पर इनवॉइस का लेबल लगाऊँ, तो इनवॉइस Google Drive में सेव करें। मुझसे पूछें कि क्या Google Sheets में भी रिकॉर्ड रखना है। शुरू करने से पहले मुझसे लेबल, फ़ोल्डर और फ़ाइलों के नाम के नियम तय कर लें।",
+            "templateTitle": "Gmail से इनवॉइस Google Drive में सेव करें",
             "title": "इनवॉइस व्यवस्थित रखें"
           },
           "meetings": {
-            "description": "प्रत्येक कैलेंडर ईवेंट से पहले उन लोगों पर शोध करें जिनसे आप मिल रहे हैं।",
-            "prompt": "यह वर्कफ़्लो सेट अप करने में मेरी मदद करें: अपनी कैलेंडर बैठकों पर शोध करें. नए कैलेंडर इवेंट के प्रतिभागियों और विवरण को पढ़ें. पेशेवर और कंपनी की पृष्ठभूमि पर शोध करें. स्रोतों और चर्चा के बिंदुओं के साथ सार तैयार करें. पहले ड्राफ़्ट बनाएं। चालू करने से पहले स्रोत, दायरा, समय और भेजने की जगह की पुष्टि करें।",
-            "templateTitle": "अपनी कैलेंडर बैठकों पर शोध करें",
-            "title": "तैयारी के साथ मीटिंग में जाएं"
+            "description": "जानें कि आप किससे मिलेंगे और कौन से सवाल पूछ सकते हैं।",
+            "prompt": "बाहरी लोगों के साथ मेरी आने वाली मीटिंग के लिए लोगों और कंपनियों के बारे में पता करें। स्रोत के लिंक दें और बातचीत के विषय सुझाएँ। मुझसे तय करें कि कौन सा कैलेंडर और कौन सी मीटिंग शामिल करनी हैं और हर मीटिंग का सारांश कब भेजना है।",
+            "templateTitle": "कैलेंडर की मीटिंग के लिए तैयारी करें",
+            "title": "मीटिंग की तैयारी करें"
           },
           "metrics": {
-            "description": "Slack पर दैनिक विज़िटर, साइनअप और सक्रियण संख्या पोस्ट करें।",
-            "prompt": "यह वर्कफ़्लो सेट अप करने में मेरी मदद करें: Slack पर दैनिक मेट्रिक्स पोस्ट करें. तय वेबसाइट और साइनअप मेट्रिक्स पढ़ें. स्पष्ट समयावधि के साथ दैनिक सार तैयार करें. चुनी हुई Slack जगह पर साझा करें. पहले ड्राफ़्ट बनाएं। चालू करने से पहले स्रोत, दायरा, समय और भेजने की जगह की पुष्टि करें।",
-            "title": "अपने व्यवसाय की स्थिति देखें"
+            "description": "विज़िटर, साइनअप और ऐक्टिवेशन एक ही रिपोर्ट में देखें।",
+            "prompt": "मेरे PostHog डेटा से विज़िटर, साइनअप और ऐक्टिवेशन का सारांश रोज़ Slack पर भेजें। रिपोर्ट की अवधि साफ़ लिखें। पहले मुझसे तय करें कि उपलब्ध आँकड़ों में से क्या शामिल करना है और रिपोर्ट Slack पर कब और कहाँ भेजनी है।",
+            "title": "Slack पर रोज़ के आँकड़े"
           },
           "morning": {
-            "description": "Gmail, कैलेंडर और Notion के अपडेट को Slack पर दिन की छोटी योजना में बदलें।",
-            "prompt": "यह वर्कफ़्लो सेट अप करने में मेरी मदद करें: सुबह की ब्रीफ़. ज़रूरी ईमेल और आज की मीटिंग पढ़ें. फ़ैसलों, फ़ॉलो-अप और ध्यान केंद्रित करने के समय को प्राथमिकता दें. सुबह की छोटी योजना Slack में भेजें. पहले ड्राफ़्ट बनाएं। चालू करने से पहले स्रोत, दायरा, समय और भेजने की जगह की पुष्टि करें।",
+            "description": "ज़रूरी ईमेल, मीटिंग और प्राथमिकताएँ एक साथ देखें।",
+            "prompt": "हर सुबह ज़रूरी ईमेल, आज की मीटिंग, प्राथमिकताओं और फ़ॉलो-अप के साथ दिन की एक छोटी योजना Slack पर भेजें। शुरू करने से पहले मुझसे जानकारी के स्रोत और सुबह भेजने का समय तय कर लें।",
             "templateTitle": "सुबह की ब्रीफ़",
-            "title": "स्पष्ट योजना के साथ दिन शुरू करें"
+            "title": "दिन की शुरुआत एक योजना से करें"
           },
           "recap": {
-            "description": "प्रत्येक बैठक के बाद निर्णयों और कार्रवाई मदों का सारांश साझा करें।",
-            "prompt": "यह वर्कफ़्लो सेट अप करने में मेरी मदद करें: Slack में मीटिंग पुनर्कथन प्राप्त करें. मीटिंग का नया ट्रांसक्रिप्ट पढ़ें. बताए गए फ़ैसले, काम, ज़िम्मेदार लोग और तारीखें निकालें. चुनी हुई जगह पर छोटा सार भेजें. पहले ड्राफ़्ट बनाएं। चालू करने से पहले स्रोत, दायरा, समय और भेजने की जगह की पुष्टि करें।",
-            "title": "मीटिंग को अगले कदमों में बदलें"
+            "description": "फ़ैसले, काम और ज़िम्मेदार लोगों की सूची पाएँ।",
+            "prompt": "Google Meet की नई ट्रांसक्रिप्ट से फ़ैसले, काम, ज़िम्मेदार लोग और समय सीमाएँ लेकर एक छोटा सारांश बनाएँ। जो बातें नहीं बताई गईं उन्हें साफ़ चिह्नित करें। मुझसे तय करें कि नए नोट कितनी बार देखने हैं और सारांश कहाँ भेजना है।",
+            "title": "मीटिंग के बाद के काम तय करें"
           },
           "reply": {
-            "description": "एक बातचीत को ट्रैक करें और नए जवाबों के मुख्य बिंदु तथा अगले कदम पाएं।",
-            "prompt": "यह वर्कफ़्लो सेट अप करने में मेरी मदद करें: ईमेल जवाबों पर नज़र. एक ईमेल बातचीत और तय भेजने वालों को ट्रैक करें. नया जवाब पहचानकर मुख्य बातें संक्षेप में बताएं. एक बार सूचित करें और ज़रूरत पर जवाब का ड्राफ़्ट बनाएं. पहले ड्राफ़्ट बनाएं। चालू करने से पहले स्रोत, दायरा, समय और भेजने की जगह की पुष्टि करें। ईमेल के जवाब केवल ड्राफ़्ट रहें, जिन्हें मैं खुद जाँचकर भेजूँगा।",
-            "title": "जिस जवाब का इंतज़ार है उसे न चूकें"
+            "description": "एक बातचीत पर नज़र रखें और जवाब का सारांश व अगले कदम पाएँ।",
+            "prompt": "Gmail की एक बातचीत पर नज़र रखें। जिस व्यक्ति के जवाब का मुझे इंतज़ार है, उसके हर नए जवाब पर सिर्फ़ एक बार सूचना दें। मुख्य बातें और अगले कदम बताएँ और ज़रूरत हो तो फ़ॉलो-अप का ड्राफ़्ट बनाएँ। जवाब भेजने का काम मेरा है। मुझसे तय करें कि कौन सी बातचीत देखनी है और सूचना कहाँ भेजनी है।",
+            "title": "ज़रूरी जवाब आते ही जानें"
           },
           "weekly": {
-            "description": "GitHub, Gmail और कैलेंडर की गतिविधि को एक साप्ताहिक Slack अपडेट में समेटें।",
-            "prompt": "यह वर्कफ़्लो सेट अप करने में मेरी मदद करें: व्यक्तिगत साप्ताहिक डाइजेस्ट. चुने गए स्रोतों से गतिविधि इकट्ठा करें. उपलब्धियों, लंबित फ़ैसलों और फ़ॉलो-अप को समूह में रखें. चुनी हुई Slack जगह पर साप्ताहिक सार साझा करें. पहले ड्राफ़्ट बनाएं। चालू करने से पहले स्रोत, दायरा, समय और भेजने की जगह की पुष्टि करें।",
+            "description": "पूरे हुए काम, बाकी फ़ैसले और अगले हफ़्ते की प्राथमिकताएँ देखें।",
+            "prompt": "मेरे चुने हुए काम के स्रोतों से उपलब्धियों, बाकी फ़ैसलों, फ़ॉलो-अप और आने वाली ज़िम्मेदारियों का छोटा साप्ताहिक सारांश Slack के लिए तैयार करें। मुझसे स्रोत, हर हफ़्ते भेजने का दिन, समय और जगह तय कर लें।",
             "templateTitle": "व्यक्तिगत साप्ताहिक डाइजेस्ट",
-            "title": "हफ़्ते के काम का स्पष्ट सार पाएं"
+            "title": "हफ़्ते के काम की समीक्षा करें"
           }
         }
       }
@@ -3090,10 +3090,9 @@
       "addAccount": "खाता जोड़ें",
       "connected": "कनेक्टेड",
       "disconnectAccount": "खाता डिस्कनेक्ट करें",
-      "disconnectDescription": "यह खाते को Okou से डिस्कनेक्ट करता है। इसका उपयोग करने वाले थ्रेड डिफ़ॉल्ट इनहेरिटेंस पर लौट जाएँगे। प्रदाता का खाता हटाया नहीं जाएगा।",
-      "disconnectDescriptionWithCount": "यह खाते को Okou से डिस्कनेक्ट करता है। {{value}} थ्रेड डिफ़ॉल्ट इनहेरिटेंस पर लौट जाएँगे। प्रदाता का खाता हटाया नहीं जाएगा।",
-      "disconnectDescriptionWithCount_one": "",
-      "disconnectDescriptionWithCount_other": "",
+      "disconnectDescription": "Okou से यह खाता डिसकनेक्ट करने पर मूल सेवा से खाता नहीं मिटेगा। इसे इस्तेमाल करने वाली चैट में डिफ़ॉल्ट खाता उपलब्ध होने पर उसका इस्तेमाल होगा।",
+      "disconnectDescriptionWithCount_one": "Okou से यह खाता डिसकनेक्ट करने पर मूल सेवा से खाता नहीं मिटेगा। डिफ़ॉल्ट खाता उपलब्ध होने पर {{count}} चैट में उसका इस्तेमाल होगा।",
+      "disconnectDescriptionWithCount_other": "Okou से यह खाता डिसकनेक्ट करने पर मूल सेवा से खाता नहीं मिटेगा। डिफ़ॉल्ट खाता उपलब्ध होने पर {{count}} चैट में उसका इस्तेमाल होगा।",
       "disconnectTitle": "{{account}} को डिस्कनेक्ट करें?",
       "fallbackByMethod": {
         "api": "API कुंजी",
@@ -3168,9 +3167,9 @@
       "githubLabel": "GitHub",
       "invalidUrl": "अमान्य कनेक्टर कॉलबैक URL.",
       "linkLabel": "Link",
-      "mercuryAttribution": "Powered by Mercury",
-      "mercuryDisclosure": "Mercury is a fintech company, not an FDIC-insured bank. Banking services provided through Choice Financial Group and Column N.A., Members FDIC.",
-      "mercuryDisclosureLabel": "Mercury banking disclosure",
+      "mercuryAttribution": "Mercury द्वारा संचालित",
+      "mercuryDisclosure": "Mercury एक वित्तीय प्रौद्योगिकी कंपनी है। यह FDIC से बीमित बैंक नहीं है। बैंकिंग सेवाएँ Choice Financial Group और Column N.A. के ज़रिए दी जाती हैं। दोनों FDIC के सदस्य हैं।",
+      "mercuryDisclosureLabel": "Mercury की बैंकिंग सेवाओं से जुड़ी जानकारी",
       "mercuryLabel": "Mercury",
       "nativeConnectedAs": "{{username}} के रूप में कनेक्ट हो गया। Okou पर वापस जा रहे हैं…",
       "nativeConnectedDescription": "आपका खाता कनेक्ट हो गया है। Okou पर वापस जा रहे हैं…",
@@ -3530,7 +3529,7 @@
         "connectTitle": "फ़ोन नंबर कनेक्ट करें",
         "documentTitle": "संदेश कनेक्ट करें",
         "errorFallback": "हम इस फ़ोन नंबर को कनेक्ट नहीं कर सके. अपने टेक्स्ट संदेशों से पुनः प्रयास करें.",
-        "incompleteDescription": "अपने टेक्स्ट संदेशों से एक ताज़ा /कनेक्ट लिंक खोलें।",
+        "incompleteDescription": "अपने टेक्स्ट मैसेज में मिला नया /connect लिंक खोलें।",
         "invalidSignature": "इस लिंक पर हस्ताक्षर मान्य नहीं है.",
         "invalidTimestamp": "इस लिंक पर टाइमस्टैम्प मान्य नहीं है.",
         "keepPhone": "{{phone}} बनाए रखें",
@@ -3647,7 +3646,7 @@
         "invalidTitle": "कनेक्ट लिंक अमान्य है",
         "invalidUser": "इस लिंक पर Telegram उपयोगकर्ता मान्य नहीं है।",
         "invalidUsername": "इस लिंक पर Telegram उपयोगकर्ता नाम मान्य नहीं है।",
-        "linkIncomplete": "Telegram से एक नया /कनेक्ट लिंक खोलें और पुनः प्रयास करें।",
+        "linkIncomplete": "Telegram में मिला नया /connect लिंक खोलें और फिर से कोशिश करें।",
         "linkIncompleteTitle": "कनेक्ट लिंक अधूरा है",
         "manageConnection": "जुड़ा खाता प्रबंधित करें",
         "open": "Telegram खोलें",
@@ -3992,11 +3991,11 @@
         "cases": {
           "cloudinary-media-optimizer": {
             "description": "छवियों को थोक में अनुकूलित और रूपांतरित करें",
-            "title": "क्लाउडिनरी मीडिया ऑप्टिमाइज़र"
+            "title": "Cloudinary पर मीडिया ऑप्टिमाइज़ करें"
           },
           "fal-ai-image-generation": {
             "description": "Notion में विवरण से उत्पाद छवियां बनाएं",
-            "title": "फाल AI छवि निर्माण"
+            "title": "Fal AI से इमेज बनाएँ"
           }
         },
         "title": "रचनात्मक"
@@ -4009,11 +4008,11 @@
           },
           "browserbase-web-testing": {
             "description": "आपके वेब ऐप के लिए स्वचालित ब्राउज़र परीक्षण",
-            "title": "ब्राउज़रबेस वेब परीक्षण"
+            "title": "Browserbase से वेबसाइट की जाँच"
           },
           "cloudflare-traffic-security-report": {
             "description": "साप्ताहिक Slack यातायात और सुरक्षा घटनाओं का पुनर्कथन",
-            "title": "क्लाउडफ्लेयर ट्रैफ़िक और सुरक्षा रिपोर्ट"
+            "title": "Cloudflare की ट्रैफ़िक और सुरक्षा रिपोर्ट"
           },
           "codebase-investigation": {
             "description": "एक URL दें और {{assistantName}} रेपो के माध्यम से बग का पता लगाता है",
@@ -4044,8 +4043,8 @@
             "title": "Jira ↔ GitHub इश्यू समन्वयन"
           },
           "make-scenario-builder": {
-            "description": "मल्टी-स्टेप डिज़ाइन करें विवरण से परिदृश्य बनाएं",
-            "title": "परिदृश्य निर्माता बनाएं"
+            "description": "अपने विवरण से Make में कई चरणों वाले सिनेरियो बनाएँ",
+            "title": "Make में सिनेरियो बनाएँ"
           },
           "security-dependency-alert-digest": {
             "description": "GitHub से साप्ताहिक सुरक्षा और निर्भरता अलर्ट",
@@ -4053,15 +4052,15 @@
           },
           "sentry-issue-digest": {
             "description": "गंभीरता के आधार पर समूहीकृत मुद्दों का मॉर्निंग डाइजेस्ट",
-            "title": "संतरी मुद्दा डाइजेस्ट"
+            "title": "Sentry की समस्याओं का सारांश"
           },
           "vercel-deploy-digest": {
             "description": "यह प्रत्येक परिनियोजन को उसकी प्रतिबद्धता से जोड़ता है और परिनियोजन विफल होने पर Slack को सचेत करता है",
-            "title": "वर्सेल परिनियोजन डाइजेस्ट"
+            "title": "Vercel डिप्लॉयमेंट का सारांश"
           },
           "zapier-okou-migration": {
             "description": "अपने Zapier वर्कफ़्लो को {{brandName}} में फिर से बनाएँ",
-            "title": "जैपियर → {{brandName}} माइग्रेशन"
+            "title": "Zapier से {{brandName}} पर माइग्रेशन"
           }
         },
         "title": "इंजीनियरिंग"
@@ -4078,19 +4077,19 @@
           },
           "calendly-booking-sync": {
             "description": "Slack पिंग के साथ आपके कैलेंडर पर नई बुकिंग",
-            "title": "कैलेंडली बुकिंग सिंक"
+            "title": "Calendly बुकिंग सिंक करें"
           },
           "email-assistant": {
             "description": "सुझाए गए अगले चरणों के साथ सुबह का इनबॉक्स सारांश",
             "title": "ईमेल सहायक"
           },
           "granola-notes-to-notion": {
-            "description": "ग्रेनोला मीटिंग नोट्स को Notion डेटाबेस से समन्वयित किया गया",
-            "title": "ग्रैनोला Notion को नोट करता है"
+            "description": "Granola के मीटिंग नोट्स को Notion डेटाबेस से सिंक करें",
+            "title": "Granola से Notion में मीटिंग नोट्स"
           },
           "lark-slack-message-relay": {
-            "description": "लार्क और Slack के बीच दोनों तरह से संदेश अग्रेषित करता है",
-            "title": "लार्क ↔ Slack संदेश रिले"
+            "description": "Lark और Slack के बीच दोनों दिशाओं में मैसेज फ़ॉरवर्ड करें",
+            "title": "Lark और Slack के बीच मैसेज भेजें"
           },
           "line-message-relay": {
             "description": "LINE संदेशों को Slack पर अग्रेषित करें और इसके विपरीत",
@@ -4106,7 +4105,7 @@
           },
           "perplexity-deep-research": {
             "description": "AI-संचालित अनुसंधान सारांश Notion में सहेजे गए",
-            "title": "उलझन गहन शोध"
+            "title": "Perplexity से गहराई से शोध करें"
           },
           "personal-weekly-digest": {
             "description": "एक Slack अपडेट में पुल रिक्वेस्ट, ईमेल और कैलेंडर",
@@ -4118,15 +4117,15 @@
           },
           "strava-team-fitness-digest": {
             "description": "साप्ताहिक टीम गतिविधि सारांश Slack पर पोस्ट किया गया",
-            "title": "स्ट्रावा टीम फिटनेस डाइजेस्ट"
+            "title": "Strava पर टीम की फ़िटनेस का सारांश"
           },
           "tavily-web-research-pipeline": {
             "description": "वेब पर खोजें और निष्कर्षों को Notion में संकलित करें",
-            "title": "टैविली वेब अनुसंधान पाइपलाइन"
+            "title": "Tavily से वेब रिसर्च का वर्कफ़्लो"
           },
           "tl-dv-meeting-recap": {
             "description": "मीटिंग रिकॉर्डिंग को कार्रवाई आइटम के साथ Notion में संक्षेपित किया गया है",
-            "title": "टीएल;डीवी मीटिंग पुनर्कथन"
+            "title": "tl;dv की मीटिंग का सारांश"
           }
         },
         "title": "सब लोग"
@@ -4135,11 +4134,11 @@
         "cases": {
           "apify-web-scraper-to-sheets": {
             "description": "Apify साइटों को संरचित Google शीट पंक्तियों में स्क्रैप करता है",
-            "title": "शीट्स के लिए वेब स्क्रैपर को एपीफाई करें"
+            "title": "Apify से वेब डेटा Google Sheets में लाएँ"
           },
           "brevo-email-nurture-sequence": {
             "description": "CRM घटनाओं से स्वचालित ईमेल अनुक्रम",
-            "title": "ब्रेवो ईमेल पोषण अनुक्रम"
+            "title": "Brevo पर फ़ॉलो-अप ईमेल की शृंखला"
           },
           "competitive-intel-scraper": {
             "description": "फायरक्रॉल प्रतिस्पर्धी साइटों पर नज़र रखता है और Notion में परिवर्तन लॉग करता है",
@@ -4158,16 +4157,16 @@
             "title": "Dev.to स्वत: प्रकाशक"
           },
           "discord-community-insights": {
-            "description": "साप्ताहिक Slack डाइजेस्ट के साथ Notion में डिसॉर्डर फीडबैक",
-            "title": "Discord समुदाय अंतर्दृष्टि"
+            "description": "Discord का फ़ीडबैक Notion में रखें और हर हफ़्ते Slack पर उसका सारांश पाएँ",
+            "title": "Discord कम्युनिटी की राय"
           },
           "instagram-engagement-tracker": {
             "description": "साप्ताहिक Slack सारांश के साथ शीट्स में संलग्नता",
             "title": "Instagram सगाई ट्रैकर"
           },
           "loops-email-campaign": {
-            "description": "लूप्स के माध्यम से लेन-देन संबंधी ईमेल ड्राफ्ट करें और भेजें",
-            "title": "लूप्स ईमेल अभियान"
+            "description": "Loops से लेन-देन से जुड़े ईमेल के ड्राफ़्ट बनाएँ और भेजें",
+            "title": "Loops पर ईमेल कैंपेन"
           },
           "marketing-content-planning": {
             "description": "योजनाएं Slack, साक्षात्कार और प्रतिस्पर्धियों से कहानियां लॉन्च करती हैं",
@@ -4179,11 +4178,11 @@
           },
           "serpapi-keyword-tracker": {
             "description": "साप्ताहिक रूप से कीवर्ड रैंकिंग ट्रैक करें और शीट्स पर लॉग इन करें",
-            "title": "सर्पएपीआई कीवर्ड ट्रैकर"
+            "title": "SerpAPI से कीवर्ड ट्रैक करें"
           },
           "similarweb-traffic-comparison": {
             "description": "ट्रैफ़िक बेंचमार्क बनाम प्रतिस्पर्धियों को Notion में सहेजा गया",
-            "title": "समानवेब ट्रैफ़िक तुलना"
+            "title": "SimilarWeb से ट्रैफ़िक की तुलना"
           },
           "social-media-content-calendar": {
             "description": "प्रत्येक नेटवर्क के लिए शीट कैलेंडर को पोस्ट में बदल देता है",
@@ -4204,11 +4203,11 @@
         "cases": {
           "agentmail-inbox": {
             "description": "AgentMail API के साथ इनबॉक्स बनाएं और प्रबंधित करें",
-            "title": "एजेंटमेल इनबॉक्स"
+            "title": "AgentMail इनबॉक्स"
           },
           "clickup-slack-standups": {
-            "description": "दैनिक क्लिकअप कार्यों को Slack में स्टैंडअप के रूप में पोस्ट किया गया",
-            "title": "क्लिकअप → Slack स्टैंडअप"
+            "description": "ClickUp के रोज़ के कामों का स्टैंडअप अपडेट Slack पर पोस्ट करें",
+            "title": "ClickUp से Slack पर स्टैंडअप अपडेट"
           },
           "google-docs-notion-migrator": {
             "description": "Google डॉक्स लेआउट संरक्षित के साथ Notion में बैच हो जाता है",
@@ -4220,11 +4219,11 @@
           },
           "jotform-intake-to-notion": {
             "description": "प्रपत्र उत्तर Slack अधिसूचनाओं के साथ Notion में आते हैं",
-            "title": "जोटफॉर्म सेवन से Notion"
+            "title": "Jotform से Notion में जवाब लाएँ"
           },
           "monday-com-weekly-digest": {
-            "description": "Slack में सोमवार.कॉम से साप्ताहिक बोर्ड प्रगति",
-            "title": "सोमवार.कॉम साप्ताहिक डाइजेस्ट"
+            "description": "Monday.com बोर्ड की साप्ताहिक प्रगति Slack पर देखें",
+            "title": "Monday.com का साप्ताहिक सारांश"
           },
           "pdf-contract-processor": {
             "description": "समाप्ति से पहले अनुस्मारक के साथ Notion में अनुबंध फ़ील्ड",
@@ -4232,19 +4231,19 @@
           },
           "revenuecat-subscription-digest": {
             "description": "Slack में मंथन अलर्ट के साथ शीट्स में सदस्यता मेट्रिक्स",
-            "title": "रेवेन्यूकैट सदस्यता डाइजेस्ट"
+            "title": "RevenueCat की सदस्यताओं का सारांश"
           },
           "todoist-notion-task-sync": {
-            "description": "टोडोइस्ट कार्यों को टीम के लिए Notion में प्रतिबिंबित किया गया",
-            "title": "टोडोइस्ट → Notion कार्य सिंक"
+            "description": "अपनी टीम के लिए Todoist के काम Notion में भी दिखाएँ",
+            "title": "Todoist के काम Notion से सिंक करें"
           },
           "wrike-project-reporter": {
-            "description": "Slack में साप्ताहिक व्रीके प्रगति सारांश",
-            "title": "व्रीके प्रोजेक्ट रिपोर्टर"
+            "description": "हर हफ़्ते Wrike की प्रगति का सारांश Slack पर पाएँ",
+            "title": "Wrike प्रोजेक्ट की रिपोर्ट"
           },
           "xero-financial-summary": {
-            "description": "Slack में ज़ीरो से साप्ताहिक लाभ और नकदी प्रवाह",
-            "title": "Xero वित्तीय सारांश"
+            "description": "Xero से मुनाफ़े और नकदी प्रवाह का साप्ताहिक सारांश Slack पर पाएँ",
+            "title": "Xero की वित्तीय रिपोर्ट"
           }
         },
         "title": "ऑप्स"
@@ -4252,16 +4251,16 @@
       "product": {
         "cases": {
           "asana-notion-project-sync": {
-            "description": "आसन के मील के पत्थर और कार्य Notion में प्रतिबिंबित होते हैं",
-            "title": "आसन → Notion प्रोजेक्ट सिंक"
+            "description": "Asana के पड़ाव और काम Notion में भी दिखाएँ",
+            "title": "Asana प्रोजेक्ट को Notion से सिंक करें"
           },
           "feedback-router": {
             "description": "Slack फीडबैक आपके नियमों के अनुसार सही स्थान पर भेजा गया",
             "title": "फीडबैक राउटर"
           },
           "linear-prd-implementer": {
-            "description": "Notion स्पेक्स रैखिक परियोजनाएं और मुद्दे बन जाते हैं",
-            "title": "रैखिक PRD कार्यान्वयनकर्ता"
+            "description": "Notion में लिखी ज़रूरतों से Linear में प्रोजेक्ट और इश्यू बनाएँ",
+            "title": "PRD से Linear में काम बनाएँ"
           },
           "metabase-dashboard-digest": {
             "description": "डैशबोर्ड स्नैपशॉट स्वचालित रूप से Slack पर पोस्ट किए गए",
@@ -4282,7 +4281,7 @@
         "cases": {
           "airtable-deal-tracker": {
             "description": "डील बंद होने पर शीट्स और Slack के साथ सिंक हो जाती हैं",
-            "title": "एयरटेबल डील ट्रैकर"
+            "title": "Airtable में डील ट्रैक करें"
           },
           "bitrix24-lead-nurture": {
             "description": "नए बिट्रिक्स लीड को फॉलो-अप कार्य और Slack पिंग मिलते हैं",
@@ -4297,12 +4296,12 @@
             "title": "लीड फॉलो-अप पाइपलाइन"
           },
           "salesforce-pipeline-digest": {
-            "description": "Slack में साप्ताहिक सेल्सफोर्स अवसर अपडेट",
-            "title": "सेल्सफोर्स पाइपलाइन डाइजेस्ट"
+            "description": "Salesforce की संभावित डील के साप्ताहिक अपडेट Slack पर पाएँ",
+            "title": "Salesforce सेल्स पाइपलाइन का सारांश"
           },
           "streak-pipeline-report": {
             "description": "Slack में Gmail से साप्ताहिक CRM पाइपलाइन आँकड़े",
-            "title": "स्ट्रीक पाइपलाइन रिपोर्ट"
+            "title": "Streak सेल्स पाइपलाइन की रिपोर्ट"
           },
           "win-loss-reporter": {
             "description": "Slack में पाइपलाइन से जीत और हार के रुझान",
@@ -4315,15 +4314,15 @@
         "cases": {
           "chatwoot-notion-support-log": {
             "description": "ग्राहक वार्तालापों को लॉग किया गया और Notion में वर्गीकृत किया गया",
-            "title": "चैटवूट → Notion समर्थन लॉग"
+            "title": "Chatwoot की सहायता बातचीत Notion में दर्ज करें"
           },
           "customer-support-bot": {
             "description": "ज्ञान के आधार से उत्तर और अंतराल के लिए कार्य",
             "title": "ग्राहक सहायता बॉट"
           },
           "intercom-conversation-triager": {
-            "description": "इंटरकॉम चैट प्राथमिकता वाले Notion कार्य बन जाते हैं",
-            "title": "इंटरकॉम वार्तालाप ट्राइएजर"
+            "description": "Intercom चैट से Notion में काम बनाएँ और उनकी प्राथमिकता तय करें",
+            "title": "Intercom की बातचीत को प्राथमिकता दें"
           },
           "support-ticket-router": {
             "description": "टिकट Notion पर जाते हैं और अत्यावश्यक टिकट Slack पर पिंग करते हैं",
@@ -4785,7 +4784,7 @@
         },
         "hideFullPrompt": "पूरा प्रॉम्प्ट छिपाएँ",
         "importedCopy": "Okou workflow के रूप में इम्पोर्ट हुआ।",
-        "importedCount_one": "1 इम्पोर्ट हुई · और का इंतज़ार",
+        "importedCount_one": "{{count}} इम्पोर्ट हुई · और का इंतज़ार",
         "importedCount_other": "{{count}} इम्पोर्ट हुईं · और का इंतज़ार",
         "importedLabel": "इम्पोर्ट हुई skills",
         "importedTitle": "आपकी skills Okou में आ गईं",
@@ -5167,58 +5166,58 @@
     }
   },
   "projects": {
-    "back": "Back",
+    "back": "वापस",
     "clearLocalFolder": "फ़ोल्डर हटाएँ",
-    "close": "Close",
+    "close": "बंद करें",
     "collapse": "संक्षिप्त करें",
-    "confirmDeleteThreads": "Permanently delete",
-    "create": "Create Project",
+    "confirmDeleteThreads": "हमेशा के लिए मिटाएँ",
+    "create": "प्रोजेक्ट बनाएँ",
     "createAction": "प्रोजेक्ट बनाएँ",
-    "delete": "Delete",
-    "deleteChoiceDescription": "Delete just the Project to keep your threads, or delete it together with its threads.",
-    "deleteProjectAndThreads_one": "Delete project and {{count}} thread",
-    "deleteProjectAndThreads_other": "Delete project and {{count}} threads",
-    "deleteProjectOnly": "Delete project only",
-    "deleteThreadsDescription_one": "Permanently delete this Project and {{count}} thread, including archived threads and their histories. Running tasks will stop and linked automations will be paused. This cannot be undone.",
-    "deleteThreadsDescription_other": "Permanently delete this Project and {{count}} threads, including archived threads and their histories. Running tasks will stop and linked automations will be paused. This cannot be undone.",
-    "deleteThreadsError": "Deletion stopped. Some threads may already be permanently deleted. Check the Project and remaining threads before continuing.",
-    "deleteThreadsTitle": "Delete project and threads?",
-    "deleteTitle": "Delete Project?",
-    "deletingThreads": "Deleting…",
+    "delete": "मिटाएँ",
+    "deleteChoiceDescription": "आप सिर्फ़ प्रोजेक्ट मिटाकर चैट रख सकते हैं या प्रोजेक्ट के साथ उसकी चैट भी मिटा सकते हैं।",
+    "deleteProjectAndThreads_one": "प्रोजेक्ट और {{count}} चैट मिटाएँ",
+    "deleteProjectAndThreads_other": "प्रोजेक्ट और {{count}} चैट मिटाएँ",
+    "deleteProjectOnly": "सिर्फ़ प्रोजेक्ट मिटाएँ",
+    "deleteThreadsDescription_one": "यह प्रोजेक्ट और {{count}} चैट उसके पूरे इतिहास के साथ हमेशा के लिए मिट जाएँगे, भले ही चैट संग्रहित हो। चल रहे काम रोक दिए जाएँगे और जुड़े हुए ऑटोमेशन अस्थायी रूप से रोक दिए जाएँगे। इसे पहले जैसा नहीं किया जा सकता।",
+    "deleteThreadsDescription_other": "यह प्रोजेक्ट और {{count}} चैट हमेशा के लिए मिट जाएँगे। इनमें संग्रहित चैट और उनका इतिहास भी शामिल है। चल रहे काम रोक दिए जाएँगे और जुड़े हुए ऑटोमेशन अस्थायी रूप से रोक दिए जाएँगे। इसे पहले जैसा नहीं किया जा सकता।",
+    "deleteThreadsError": "मिटाने की प्रक्रिया रुक गई। कुछ चैट शायद हमेशा के लिए मिट चुकी हैं। आगे बढ़ने से पहले प्रोजेक्ट और बची हुई चैट देख लें।",
+    "deleteThreadsTitle": "प्रोजेक्ट और उसकी चैट मिटाएँ?",
+    "deleteTitle": "प्रोजेक्ट मिटाएँ?",
+    "deletingThreads": "मिटाया जा रहा है…",
     "description": "संबंधित चैट को एक साथ रखें।",
-    "empty": "No chats here yet",
+    "empty": "अभी कोई चैट नहीं है",
     "expand": "विस्तृत करें",
-    "fromChat": "Create a Project from this chat",
+    "fromChat": "इस चैट से प्रोजेक्ट बनाएँ",
     "hidePath": "पाथ छिपाएँ",
     "localFolder": "स्थानीय फ़ोल्डर (वैकल्पिक)",
-    "move": "Move to Project",
-    "moveError": "Could not move chat",
-    "moveTitle": "Move chat",
+    "move": "प्रोजेक्ट में ले जाएँ",
+    "moveError": "चैट को ले जाया नहीं जा सका",
+    "moveTitle": "चैट को दूसरी जगह ले जाएँ",
     "moveTo": "{{name}} में ले जाएँ",
-    "name": "Project name",
+    "name": "प्रोजेक्ट का नाम",
     "new": "नया प्रोजेक्ट",
     "noMatches": "कोई प्रोजेक्ट नहीं मिला",
     "noProject": "कोई प्रोजेक्ट नहीं",
     "openHome": "{{name}} में नई चैट",
-    "options": "Options for {{name}}",
-    "project": "Project",
-    "projects": "Projects",
-    "remove": "Remove from Project",
-    "rename": "Rename",
-    "renameProject": "Rename Project",
-    "save": "Save",
-    "saveError": "Could not save Project",
-    "saving": "Saving…",
-    "search": "Search projects…",
+    "options": "“{{name}}” के विकल्प",
+    "project": "प्रोजेक्ट",
+    "projects": "प्रोजेक्ट",
+    "remove": "प्रोजेक्ट से हटाएँ",
+    "rename": "नाम बदलें",
+    "renameProject": "प्रोजेक्ट का नाम बदलें",
+    "save": "सेव करें",
+    "saveError": "प्रोजेक्ट सेव नहीं हो सका",
+    "saving": "सेव किया जा रहा है…",
+    "search": "प्रोजेक्ट खोजें…",
     "searchLocation": "प्रोजेक्ट, डिवाइस या फ़ोल्डर खोजें",
     "selectFolder": "फ़ोल्डर चुनें",
     "selectNamedFolder": "“{{name}}” चुनें",
     "selectProject": "प्रोजेक्ट चुनें",
     "showPath": "पूरा पाथ दिखाएँ",
-    "threadsChanged": "The threads in this Project have changed. Review the updated list and confirm again.",
-    "toggle": "Show or hide chats in {{name}}",
-    "unavailable": "Project unavailable",
-    "untitledThread": "Untitled thread"
+    "threadsChanged": "इस प्रोजेक्ट की चैट बदल गई हैं। अपडेट की गई सूची देखकर फिर से पुष्टि करें।",
+    "toggle": "“{{name}}” की चैट दिखाएँ या छिपाएँ",
+    "unavailable": "प्रोजेक्ट उपलब्ध नहीं है",
+    "untitledThread": "शीर्षकहीन चैट"
   },
   "queue": {
     "perMonth": "/महीना",
@@ -5258,7 +5257,7 @@
     "bannerTitle": "रिमोट एक्सेस का उपयोग कैसे करें"
   },
   "remoteControlSetup": {
-    "computerUse": "Computer use",
+    "computerUse": "कंप्यूटर कंट्रोल",
     "resourceUnavailable": "यह कॉन्फ़िगरेशन उपलब्ध नहीं है या अब आपके पास इसकी पहुँच नहीं है।"
   },
   "remoteDesktop": {
@@ -5402,7 +5401,7 @@
     "updating": "अपडेट हो रहा है…",
     "usage": {
       "browser": "ब्राउज़र",
-      "computer": "Computer",
+      "computer": "कंप्यूटर",
       "cpuLabel": "CPU",
       "cpuUsage": "CPU उपयोग",
       "direct": "सीधा",
@@ -5757,7 +5756,7 @@
         "pro": "प्रो",
         "speed": "गति",
         "standard": "मानक",
-        "ultrafast": "Ultrafast",
+        "ultrafast": "बेहद तेज़",
         "ultrafastUsage": "आपके Codex कोटे का अधिक उपयोग होता है।"
       },
       "reset": {
@@ -5821,14 +5820,14 @@
         "colorTheme": {
           "description": "हर इंटरफ़ेस परत में एक चमकदार और हल्का रंग पैलेट लागू करें।",
           "options": {
-            "berryBlush": "Berry blush",
-            "blueHorizon": "Blue horizon",
-            "citrusSpark": "Citrus spark",
-            "cottonSky": "Cotton sky",
-            "daydream": "Daydream",
-            "deepLagoon": "Deep lagoon",
+            "berryBlush": "बेरी गुलाबी",
+            "blueHorizon": "नीला क्षितिज",
+            "citrusSpark": "संतरी चमक",
+            "cottonSky": "रुई से बादल",
+            "daydream": "दिवास्वप्न",
+            "deepLagoon": "गहरी लैगून",
             "default": "डिफ़ॉल्ट",
-            "goldenHour": "Golden hour"
+            "goldenHour": "सुनहरी शाम"
           },
           "title": "कलर थीम"
         },
@@ -6452,7 +6451,7 @@
       },
       "github": {
         "actors": "अभिनेताओं",
-        "actorsPlaceholder": "ऑक्टोकैट, डिपेंडबॉट[बॉट]",
+        "actorsPlaceholder": "octocat, dependabot[bot]",
         "addWebhookAction": "ऑटोमेशन जोड़ें",
         "addWebhookAria": "{{title}} ऑटोमेशन जोड़ें",
         "addWebhookDescription": "मेल खाने वाला GitHub वेबहुक इवेंट आने पर इस वर्कफ़्लो को चलाएँ।",
@@ -6471,19 +6470,19 @@
         "anyReviewState": "कोई भी समीक्षा स्थिति",
         "anyWorkflow": "कोई भी वर्कफ़्लो",
         "apps": "GitHub ऐप्स",
-        "appsPlaceholder": "वर्सेल, 12345",
-        "authorsPlaceholder": "ऑक्टोकैट, e7h4n",
+        "appsPlaceholder": "vercel, 12345",
+        "authorsPlaceholder": "octocat, e7h4n",
         "authorsSummary": "लेखक {{values}}",
         "aWorkflow": "एक GitHub वर्कफ़्लो",
         "baseBranches": "आधार शाखाएँ",
         "branches": "शाखाएँ",
-        "branchesPlaceholder": "मुख्य, रिहाई",
+        "branchesPlaceholder": "main, release",
         "commentPrefixes": "टिप्पणी उपसर्ग",
         "commentPrefixesPlaceholder": "/okou, /verify, /deploy",
         "conclusions": "निष्कर्ष",
         "conclusionsSummary": "निष्कर्ष {{values}}",
         "creators": "रचनाकारों",
-        "creatorsPlaceholder": "ऑक्टोकैट, 12345",
+        "creatorsPlaceholder": "octocat, 12345",
         "deploymentStates": "परिनियोजन स्थितियाँ",
         "deploymentStatesSummary": "परिनियोजन स्थिति {{values}} है",
         "deploymentStatusDescription": "मिलान परिनियोजन स्थिति बनने पर चलाएँ।",
@@ -6492,13 +6491,13 @@
         "editWebhookFilters": "{{title}} फ़िल्टर संपादित करें",
         "editWorkflowFilters": "GitHub वर्कफ़्लो फ़िल्टर संपादित करें",
         "environments": "वातावरण",
-        "environmentsPlaceholder": "पूर्वावलोकन, उत्पादन",
+        "environmentsPlaceholder": "Preview, Production",
         "environmentsSummary": "वातावरण {{values}}",
         "events": "प्रेरक घटनाएँ",
-        "eventsPlaceholder": "पुश, पुल_रिक्वेस्ट, वर्कफ़्लो_डिस्पैच",
+        "eventsPlaceholder": "push, pull_request, workflow_dispatch",
         "filterHelp": "किसी भी मान से मिलान करने के लिए फ़िल्टर को खाली छोड़ दें। एकाधिक मानों को अल्पविराम से अलग करें.",
         "headBranches": "प्रमुख शाखाएँ",
-        "headBranchesPlaceholder": "फीचर/, डिपेंडबॉट/",
+        "headBranchesPlaceholder": "feature/, dependabot/",
         "installAdminRequired": "किसी संगठन व्यवस्थापक से इसे इंस्टॉल करने के लिए कहें.",
         "installApp": "GitHub ऐप इंस्टॉल करें",
         "installedRequired": "इस वर्कस्पेस के लिए GitHub स्थापित नहीं है।",
@@ -6508,7 +6507,7 @@
         "issuesAndPullRequests": "इश्यू और पुल रिक्वेस्ट",
         "issuesOnly": "केवल मुद्दे",
         "jobs": "कार्य",
-        "jobsPlaceholder": "परीक्षण, निर्माण",
+        "jobsPlaceholder": "test, build",
         "jobsSummary": "नौकरियाँ {{values}}",
         "loadError": "GitHub सेटिंग्स लोड नहीं की जा सकीं.",
         "nonProductionOnly": "केवल गैर-उत्पादन",
@@ -6558,9 +6557,9 @@
         "pullRequestsOnly": "केवल पुल रिक्वेस्ट",
         "pullRequestTitle": "GitHub पुल रिक्वेस्ट",
         "refs": "रेफरी",
-        "refsPlaceholder": "मुख्य, v1.0.0",
+        "refsPlaceholder": "main, v1.0.0",
         "repositories": "डेटा संग्रह स्थान",
-        "repositoriesPlaceholder": "okou-ai/okou, मालिक/अन्य-रेपो",
+        "repositoriesPlaceholder": "okou-ai/okou, owner/another-repo",
         "repositoriesSummary": "रिपोजिटरीज़ {{values}}",
         "repository": "रिपॉज़िटरी",
         "repositoryPlaceholder": "owner/name",
@@ -6569,9 +6568,9 @@
         "reviewStates": "राज्यों की समीक्षा करें",
         "reviewTitle": "GitHub पुल रिक्वेस्ट समीक्षा सबमिट की गई",
         "runnerGroups": "रनर समूह",
-        "runnerGroupsPlaceholder": "डिफ़ॉल्ट, उत्पादन",
+        "runnerGroupsPlaceholder": "Default, production",
         "runnerLabels": "रनर लेबल",
-        "runnerLabelsPlaceholder": "स्व-होस्टेड, लिनक्स",
+        "runnerLabelsPlaceholder": "self-hosted, linux",
         "saveFilters": "फ़िल्टर सहेजें",
         "selectNoneAny": "किसी भी मान से मेल खाने के लिए कोई नहीं चुनें.",
         "selectNoneConclusion": "किसी भी पूर्ण निष्कर्ष से मेल खाने के लिए कोई नहीं चुनें।",
@@ -6587,8 +6586,8 @@
         "workflowRunRule": "जब {{workflows}} पूरा हो जाता है{{conclusions}}",
         "workflowRunTitle": "GitHub वर्कफ़्लो पूरा हुआ",
         "workflows": "GitHub वर्कफ़्लो",
-        "workflowsPlaceholder": "टर्बो, .github/workflows/release.yml",
-        "workflowsShortPlaceholder": "टर्बो, रिलीज",
+        "workflowsPlaceholder": "Turbo, .github/workflows/release.yml",
+        "workflowsShortPlaceholder": "Turbo, release",
         "workflowsSummary": "वर्कफ़्लोज़ {{values}}"
       },
       "gmail": {
@@ -6855,7 +6854,7 @@
         "saved": "वर्कफ़्लो सहेजा गया",
         "slug": "स्लग",
         "slugHelp": "छोटे अक्षर, संख्याएँ, और - केवल। इस वर्कफ़्लो का उपयोग करने के लिए चैट में {{command}} का उपयोग करें।",
-        "slugPlaceholder": "वर्कफ़्लो-स्लग",
+        "slugPlaceholder": "workflow-slug",
         "slugTitle": "केवल छोटे अक्षरों, संख्याओं और हाइफ़न का उपयोग करें"
       },
       "notFound": "वर्कफ़्लो नहीं मिला.",

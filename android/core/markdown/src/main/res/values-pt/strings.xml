@@ -1,5 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="markdown_footnote">Nota de rodapé %1$d</string>
+    <string name="markdown_footnote_back">Voltar à referência</string>
+    <string name="markdown_footnote_back_number">Voltar à referência %1$d</string>
     <string name="conversation_code_generic">Código</string>
     <string name="conversation_mermaid_show_source">Mostrar código-fonte</string>
     <string name="conversation_mermaid_hide_source">Ocultar código-fonte</string>

@@ -75,6 +75,7 @@ final class ComputerDesktopInput {
   @ObservationIgnored private var remainder = CGSize.zero
   private(set) var controlling: Bool
   @ObservationIgnored private(set) var position = CGPoint(x: 0.5, y: 0.5)
+  @ObservationIgnored private var previousTouch: CGPoint?
 
   init(
     format: DesktopFormat, watching: Bool,
@@ -99,6 +100,7 @@ final class ComputerDesktopInput {
         }
       }
       endDrag()
+      previousTouch = nil
       releaseModifiers()
       remainder = .zero
     }
@@ -216,6 +218,7 @@ final class ComputerDesktopInput {
 
   func move(to point: CGPoint) {
     guard point.x.isFinite, point.y.isFinite else { return }
+    previousTouch = nil
     position = CGPoint(x: min(1, max(0, point.x)), y: min(1, max(0, point.y)))
     if controlling { enqueue(.move(pointer(dragging ? 1 : 0))) }
   }
@@ -233,13 +236,23 @@ final class ComputerDesktopInput {
     enqueue(.release(pointer(0)))
   }
 
+  func tap(at point: CGPoint, secondary: Bool, repeated: Bool) {
+    guard controlling, !dragging else { return }
+    let target = repeated && !secondary ? previousTouch ?? point : point
+    move(to: target)
+    click(secondary: secondary)
+    if !secondary && !repeated { previousTouch = target }
+  }
+
   func click(secondary: Bool) {
     guard controlling, !dragging else { return }
+    previousTouch = nil
     perform(pointer(secondary ? 4 : 1) + pointer(0))
   }
 
   func scroll(_ delta: CGSize) {
     guard controlling, !dragging, delta.width.isFinite, delta.height.isFinite else { return }
+    previousTouch = nil
     let x = max(-32767, min(32767, delta.width + remainder.width))
     let y = max(-32767, min(32767, delta.height + remainder.height))
     let dx = Int(x)

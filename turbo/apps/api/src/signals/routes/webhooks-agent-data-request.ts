@@ -1,6 +1,9 @@
 import { runDataRouterRequestContract } from "@okouai/api-contracts/contracts/data-router";
 import { activeAgentRuns } from "@okouai/db/schema/active-agent-run";
-import { dataRouterRequests } from "@okouai/db/schema/data-router-request";
+import {
+  dataRouterBillingRuns,
+  dataRouterRequests,
+} from "@okouai/db/schema/data-router-request";
 import { and, eq } from "drizzle-orm";
 import { command } from "ccstate";
 import { conflict, notFound } from "../../lib/error";
@@ -26,8 +29,15 @@ const register$ = command(async ({ get, set }, signal: AbortSignal) => {
   }
   const db = set(writeDb$);
   const [run] = await db
-    .select({ id: activeAgentRuns.runId })
+    .select({
+      id: activeAgentRuns.runId,
+      billingRef: dataRouterBillingRuns.billingRef,
+    })
     .from(activeAgentRuns)
+    .leftJoin(
+      dataRouterBillingRuns,
+      eq(dataRouterBillingRuns.runId, activeAgentRuns.runId),
+    )
     .where(
       and(
         eq(activeAgentRuns.runId, auth.runId),
@@ -39,6 +49,9 @@ const register$ = command(async ({ get, set }, signal: AbortSignal) => {
   signal.throwIfAborted();
   if (!run) {
     return notFound("Active Run not found");
+  }
+  if (run.billingRef) {
+    return conflict("This Run requires signed Data Router receipts");
   }
   const registered = await db
     .insert(dataRouterRequests)

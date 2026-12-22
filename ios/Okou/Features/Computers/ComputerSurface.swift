@@ -63,8 +63,8 @@ final class ComputerInput {
     orientation.rotate(view, landscape: landscape, failed: failed)
   }
 
-  func send(_ action: String, _ value: String = "", delta: CGSize = .zero) {
-    stream?.send(action, value: value, delta: delta)
+  func send(_ action: String, _ value: String = "") {
+    stream?.send(action, value: value)
   }
 }
 
@@ -105,6 +105,7 @@ struct ComputerFrame: Equatable {
 struct ComputerSurface: UIViewRepresentable {
   @Environment(\.computerOrientation) private var orientation
   let stream: ComputerStream
+  let keyboard: Bool
 
   func makeCoordinator() -> ComputerStream { stream }
 
@@ -113,6 +114,7 @@ struct ComputerSurface: UIViewRepresentable {
   }
 
   func updateUIView(_ view: UIView, context: Context) {
+    stream.viewport?.avoidKeyboard(keyboard)
     (view as? ComputerTerminalContainer)?.update(stream.frame)
   }
 
@@ -438,7 +440,7 @@ final class ComputerStream: Identifiable {
     return isActive(view) && !pip.starting && !pip.retainsViewer
   }
 
-  fileprivate func send(_ action: String, value: String, delta: CGSize) {
+  fileprivate func send(_ action: String, value: String) {
     guard acceptsInput else { return }
     if let terminal {
       terminal.send(action, value)
@@ -447,12 +449,10 @@ final class ComputerStream: Identifiable {
     guard hasVideo, let desktop else { return }
     switch action {
     case "control":
+      viewport?.cancelGestures()
       desktop.control(!desktop.controlling)
-      viewport?.fit()
       update(ComputerFrame(phase: desktop.controlling ? "controlling" : "watching"))
     case "zoom": viewport?.toggleZoom()
-    case "move": viewport?.move(delta)
-    case "click": desktop.click(secondary: value == "right")
     default: break
     }
   }

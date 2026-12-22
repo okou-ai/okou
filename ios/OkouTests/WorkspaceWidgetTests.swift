@@ -34,15 +34,16 @@ final class WorkspaceWidgetTests: XCTestCase {
 
     let started = expectation(description: "WidgetKit is still checking the initial configuration")
     let gate = HTTPResponseGate()
-    defer { gate.open() }
     system.configurations = {
       started.fulfill()
       await gate.wait()
       return ["ai.okou.controls.new-chat", "ai.okou.controls.voice"]
     }
     let startup = widgets.setPhase(.inactive)
+    defer { await finishCheck(startup, releasing: gate) }
     await fulfillment(of: [started], timeout: 3)
     let activation = widgets.setPhase(.active)
+    defer { await finishCheck(activation, releasing: gate) }
     await store.refresh([.threadList])
     store.selectChat(storeThreadID)
     let chat = try XCTUnwrap(store.selectedConversation)
@@ -139,16 +140,14 @@ final class WorkspaceWidgetTests: XCTestCase {
     let gate = HTTPResponseGate()
     // WidgetKit can deliver a result after the waiting task has been cancelled.
     let reply = Task { await gate.wait() }
-    defer {
-      gate.open()
-      await reply.value
-    }
+    defer { await finishCheck(reply, releasing: gate) }
     system.configurations = {
       started.fulfill()
       await reply.value
       return []
     }
     let first = widgets.setPhase(.active)
+    defer { await finishCheck(first, releasing: gate) }
     await fulfillment(of: [started], timeout: 3)
     widgets.setPhase(.background)
     system.configurations = { ["ai.okou.widgets.status"] }
@@ -179,7 +178,6 @@ final class WorkspaceWidgetTests: XCTestCase {
 
     let started = expectation(description: "The previous workspace is waiting for WidgetKit")
     let gate = HTTPResponseGate()
-    defer { gate.open() }
     system.configurations = {
       started.fulfill()
       await gate.wait()
@@ -187,6 +185,7 @@ final class WorkspaceWidgetTests: XCTestCase {
     }
     old.setPhase(.background)
     let pending = old.setPhase(.active)
+    defer { await finishCheck(pending, releasing: gate) }
     await fulfillment(of: [started], timeout: 3)
     old.clear()
     XCTAssertNil(system.snapshot)
@@ -200,6 +199,12 @@ final class WorkspaceWidgetTests: XCTestCase {
     old.publish(privateChat, for: previous)
     XCTAssertNil(old.publicationID)
     XCTAssertEqual(system.snapshot, replacement)
+  }
+
+  private func finishCheck(_ check: Task<Void, Never>?, releasing gate: HTTPResponseGate) async {
+    check?.cancel()
+    gate.open()
+    await check?.value
   }
 
   private func snapshot(_ title: String) -> OkouWidgetSnapshot {

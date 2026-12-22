@@ -17,6 +17,21 @@ Older releases are archived by month:
 - [2025-11](changelog/2025-11/CHANGELOG.md)
 - [2025-08](changelog/2025-08/CHANGELOG.md)
 
+## [8.1022.0](https://github.com/okou-ai/okou/compare/core-v8.1021.0...core-v8.1022.0) (2026-12-22)
+
+
+### Features
+
+* **connectors:** support google oauth for the chrome web store ([#58542](https://github.com/okou-ai/okou/issues/58542)) ([06c109e](https://github.com/okou-ai/okou/commit/06c109e1c980bae7e3cca69a398bd06da93078e6))
+* **website:** add 13 website templates and motion covers to both create entry points ([#58205](https://github.com/okou-ai/okou/issues/58205)) ([80e0c8e](https://github.com/okou-ai/okou/commit/80e0c8e58e035ee988aa18768e32ef41a74840ef))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.97.4
+
 ## [8.1021.0](https://github.com/okou-ai/okou/compare/core-v8.1020.0...core-v8.1021.0) (2026-12-22)
 
 

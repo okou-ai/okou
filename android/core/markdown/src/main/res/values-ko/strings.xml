@@ -1,5 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="markdown_footnote">각주 %1$d</string>
+    <string name="markdown_footnote_back">참조 위치로 돌아가기</string>
+    <string name="markdown_footnote_back_number">%1$d번째 참조 위치로 돌아가기</string>
     <string name="conversation_code_generic">코드</string>
     <string name="conversation_mermaid_show_source">소스 보기</string>
     <string name="conversation_mermaid_hide_source">소스 숨기기</string>

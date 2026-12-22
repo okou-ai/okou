@@ -90,8 +90,8 @@
         "blurComposer": "退出输入框",
         "changeIcon": "更换图标",
         "clearIcon": "清除图标",
-        "collapseProject": "收起 Project",
-        "expandProject": "展开 Project",
+        "collapseProject": "收起项目",
+        "expandProject": "展开项目",
         "newChat": "新建聊天",
         "nextThread": "下一个对话",
         "openFirstThread": "打开第一个对话",
@@ -222,7 +222,7 @@
     },
     "customDomain": {
       "addressHint": "选择分享此网站时使用的网址。",
-      "automaticHint": "在 DNS 服务商处确认归属 TXT 和网站 CNAME。HTTPS 将自动配置，完成后返回这里点击验证。",
+      "automaticHint": "在 DNS 服务商处确认用于验证域名所有权的 TXT 记录和指向网站的 CNAME 记录。HTTPS 会自动配置，完成后请回到这里点击「验证」。",
       "backgroundHint": "可以关闭此窗口，系统会在后台继续检查。",
       "checkFailed": "需要处理",
       "checking": "验证中…",
@@ -245,14 +245,14 @@
       "copyRecordValue": "复制 {{type}} 值 {{name}}",
       "disconnectConfirm": "此域名将与网站断开连接。",
       "dnsConfigured": "DNS 已配置",
-      "dnsHelp": "在 DNS 服务商处配置这些记录，然后点击验证",
+      "dnsHelp": "在 DNS 服务商处添加以下记录，然后点击「验证」。",
       "domain": "域名",
       "findingProvider": "正在查找 DNS 配置方式…",
       "hostnameExample": "www.example.com",
       "httpsReady": "HTTPS 已就绪",
       "keepTxtValues": "保留同名的已有 TXT 值，每个值分别添加为一条 TXT 记录。",
       "manage": "管理 {{hostname}}",
-      "manualHint": "将记录复制到 DNS 设置，完成后回来点验证。",
+      "manualHint": "将以下记录复制到 DNS 设置中，然后回到这里点击「验证」。",
       "needsSetup": "继续设置",
       "okouUrl": "Okou 网址",
       "openDns": "打开 {{provider}} DNS",
@@ -264,7 +264,7 @@
       "removeConfirm": "分享链接将恢复为 {{url}}。",
       "removeHostname": "移除 {{hostname}}",
       "removeTitle": "移除自定义域名？",
-      "removing": "此域名已断开连接。点击移除以完成配置清理。",
+      "removing": "此域名已断开连接。点击「移除」即可清除剩余配置。",
       "setUpDns": "设置 DNS 记录",
       "setupStages": "域名设置步骤",
       "timedOut": "检查超时",
@@ -603,7 +603,7 @@
       "devices": "设备"
     },
     "connectionKinds": {
-      "desktop": "Desktop",
+      "desktop": "桌面",
       "ios": "iOS",
       "ssh": "SSH",
       "vnc": "VNC"
@@ -1014,7 +1014,7 @@
         "name": "Team"
       },
       "upgrade": "升级",
-      "upgradeTo": "升级到{{plan}}",
+      "upgradeTo": "升级到 {{plan}}",
       "usagePacks": {
         "bonusCredits": "赠送积分",
         "bonusIncluded": "含 {{credits}} 赠送积分",
@@ -1112,7 +1112,7 @@
     },
     "sidebar": {
       "description": "更多积分和云电脑",
-      "getPlan": "获取{{plan}}",
+      "getPlan": "升级到 {{plan}}",
       "topUpFrom": "{{amount}} 起充值"
     },
     "toasts": {
@@ -1333,11 +1333,11 @@
           "title": "为你推荐的来源",
           "whatsNew": "新功能"
         },
-        "subtitle": "Okou 为你挑出的待处理事项",
+        "subtitle": "Okou 为你挑选的待办事项",
         "title": "为你推荐"
       },
       "homeCard": {
-        "completeDescription": "有值得你花时间的事时，Okou 会把下一件带到这里。",
+        "completeDescription": "有新的推荐时，Okou 会在这里告诉你。",
         "completeTitle": "全部处理完了",
         "feedback": "建议操作",
         "reflection": "看看 Okou 眼中的你"
@@ -1348,13 +1348,13 @@
       "lessLikeThis": "少推荐这类内容",
       "lessRecorded": "会少推荐类似的建议",
       "messageSent": "消息已发送",
-      "openChat": "打开聊天",
+      "openChat": "打开对话",
       "reasonLabel": "补充原因（选填）",
       "saveReason": "保存",
       "sending": "正在发送…",
       "sendNew": "发送到新对话",
-      "sent": "已发送到新聊天",
-      "sentToChat": "已发送到该聊天",
+      "sent": "已发送到新对话",
+      "sentToChat": "已发送到该对话",
       "unavailable": "这条建议已不可用，建议列表已刷新。",
       "undoFeedback": "撤销",
       "viewSource": "查看来源",
@@ -1583,39 +1583,39 @@
       "uncertainDescription": "浏览器可能已收到这些信息。请让代理检查结果。"
     },
     "capabilityHome": {
-      "back": "所有能力",
-      "capabilities": "探索 Okou 的能力",
+      "back": "返回全部功能",
+      "capabilities": "Okou 能做什么",
       "create": {
-        "description": "从一个想法，到可以分享的作品。",
+        "description": "把想法变成可分享的作品",
         "documentFormats": "文档 · PDF · 表格",
         "title": "创作"
       },
-      "explore": "探索",
-      "exploreWhatsNew": "看看有什么新功能",
+      "explore": "查看示例",
+      "exploreWhatsNew": "了解新功能",
       "research": {
-        "description": "流量、广告、产品、话题",
+        "description": "分析流量和广告，调研产品和话题",
         "items": {
-          "ads": "探索广告创意",
+          "ads": "分析广告创意",
           "products": "研究产品",
-          "searchOpportunities": "发现搜索机会",
-          "tools": "比较工具",
-          "topic": "研究一个主题",
-          "traffic": "比较网站流量"
+          "searchOpportunities": "挖掘搜索机会",
+          "tools": "对比不同工具",
+          "topic": "深入了解某个话题",
+          "traffic": "对比网站流量"
         },
-        "prompt": "{{task}}。先确认我想了解什么，再比较证据并总结关键发现，附上来源。",
+        "prompt": "{{task}}。先确认我想了解什么，再对比各方资料，归纳主要发现并注明来源。",
         "title": "研究"
       },
       "search": {
-        "description": "客户、创作者、决策者",
+        "description": "筛选潜在客户、创作者和决策者",
         "items": {
           "affiliates": "联盟营销计划",
-          "creators": "创作者合作",
+          "creators": "适合合作的创作者",
           "customers": "潜在客户",
           "decisionMakers": "决策者",
-          "podcasts": "可投稿的播客",
+          "podcasts": "适合投稿的播客",
           "speakers": "活动嘉宾"
         },
-        "prompt": "帮我寻找{{task}}。先向我确认目标、筛选条件和范围，再提供包含相关信息和来源链接的精选名单。",
+        "prompt": "帮我找{{task}}。先确认我的目标、筛选条件和范围，再列出推荐名单，附上相关资料和来源链接。",
         "title": "找人"
       },
       "workflow": {
@@ -1632,12 +1632,12 @@
             "recurring": "按计划重复执行"
           },
           "prompt": "{{task}}。先确认要做什么、执行时间和时区。",
-          "setupTitle": "安排任务",
-          "shortTitle": "定时",
+          "setupTitle": "设置定时任务",
+          "shortTitle": "定时任务",
           "title": "定时任务"
         },
         "suggestions": "从一条建议开始，按你的需要调整。",
-        "summary": "按计划或触发器自动运行",
+        "summary": "按计划运行，或由事件触发",
         "triggers": {
           "description": "事件发生时自动开始。",
           "eventPrompt": "帮我使用 {{source}} 设置「{{task}}」。流程：{{event}} → {{action}} → {{result}}。先确认具体来源、筛选条件和输出位置，准备工作流草稿，确认设置后再启用。",
@@ -1680,8 +1680,8 @@
             }
           },
           "monitorPrompt": "帮我使用 {{source}} 设置「{{task}}」。流程：{{event}} → {{action}} → {{result}}。先确认要关注的订阅源、主题或账号、检查频率和摘要保存位置。定期检查，只处理未处理过的新内容，确认设置后再启用。",
-          "shortTitle": "触发",
-          "title": "触发器"
+          "shortTitle": "事件触发",
+          "title": "事件触发"
         }
       }
     },
@@ -1746,7 +1746,7 @@
       },
       "temporarilySwitchTo": "临时切换到",
       "thisChatOnly": "仅本次对话",
-      "ultrafastTemporary": "Ultrafast 不能设为默认。",
+      "ultrafastTemporary": "无法将极速模式设为默认模式。",
       "useForFutureChats": "以后的对话都用这个",
       "useSuggestion": "使用这条建议",
       "workflows": {
@@ -1956,7 +1956,7 @@
       "sourcePartsHeading_other": "从{{description}}引用了 {{count}} 段内容"
     },
     "fork": {
-      "action": "Fork",
+      "action": "新建分支",
       "description": "以选中内容创建新聊天",
       "from": "分支自「{{title}}」",
       "fromHere": "从这里分支",
@@ -2008,7 +2008,7 @@
             "notConnected": "未连接",
             "pickerFailed": "连接器加载失败。",
             "pickerLoading": "正在加载连接器…",
-            "title": "连接你常用的工具"
+            "title": "将常用工具连接到 {{assistantName}}"
           },
           "invite": {
             "confirm": "邀请同事",
@@ -2020,8 +2020,8 @@
           "slack": {
             "confirm": "添加到 Slack",
             "description": "把 {{assistantName}} 添加到团队的 Slack 工作区。",
-            "note": "同事可以直接在频道里用 @ 提问，不用先来找你。频道成员都能在同一条讨论串里看到回复。",
-            "title": "在 Slack 里协作"
+            "note": "同事可以直接在频道里提问，在同一条讨论串里查看回复。",
+            "title": "在 Slack 里和 {{assistantName}} 协作"
           },
           "workflow": {
             "description": "把常做的事保存为工作流，团队就能反复使用。比如，你可以设定每天早上自动整理邮件。",
@@ -2353,7 +2353,7 @@
         "minutes": "{{range}} 分钟"
       },
       "expandWorkHistory": "展开工作记录",
-      "fastModelName": "{{model}}快速模式",
+      "fastModelName": "{{model}} · 快速",
       "fastModeOff": "快速模式已关闭",
       "fastModeOn": "快速模式已开启",
       "fastModeWillBeOff": "快速模式将关闭",
@@ -2370,7 +2370,7 @@
       "thinking": {
         "default": "思考中…"
       },
-      "ultrafastModelName": "{{model}} · Ultrafast",
+      "ultrafastModelName": "{{model}} · 极速",
       "viewLogs": "查看运行日志",
       "workedFor": "共工作 {{duration}}",
       "workingFor": "已工作 {{duration}}"
@@ -2434,32 +2434,32 @@
     },
     "subscriptionReset": {
       "account": "{{provider}} · {{account}} · {{plan}}",
-      "alreadyRedeemed": "此重置请求已经兑换。",
+      "alreadyRedeemed": "这次重置请求已处理。",
       "confirm_other": "{{count}} 次重置",
-      "confirmation": "重置会消耗一次重置额度。只有点击重置才会提交请求。",
+      "confirmation": "重置用量会消耗 1 次重置额度。点击按钮后才会提交请求。",
       "confirmUnknown": "— 次重置",
       "credits_other": "剩余重置次数：{{count}}",
       "creditsUnknown": "剩余重置次数：未知",
       "error": "无法确认重置结果。",
-      "expiresAt": "重置次数到期：{{time}}",
+      "expiresAt": "重置额度将于 {{time}} 到期",
       "loadFailed": "无法读取订阅用量。",
       "loading": "正在读取订阅…",
       "noCredit": "没有可用的重置次数。",
-      "nothingToReset": "没有需要重置的已耗尽用量窗口。",
+      "nothingToReset": "用量还没达到上限，暂时无需重置。",
       "reconnect": "请在「设置 > 模型」中重新连接此订阅。",
       "reset": "用量已成功重置。",
       "resetting": "正在重置…",
-      "title": "Reset card",
+      "title": "重置订阅用量",
       "unavailable": "当前工作区无法访问此订阅。",
       "unknown": "未知",
-      "unsupported": "不支持手动重置；用量将自然恢复。"
+      "unsupported": "可用额度会自动恢复，不支持手动重置。"
     },
     "taskChips": {
       "colorPlay": "随心换色",
       "inMotion": "流动光影",
       "motionBadge": "动态",
-      "presentationTemplates": "演示文稿模板",
-      "removeTask": "移除{{task}}",
+      "presentationTemplates": "演示稿模板",
+      "removeTask": "移除「{{task}}」",
       "shelf": {
         "document": "文档模板",
         "image": "图片风格",
@@ -2470,15 +2470,15 @@
       "signatureStyles": "风格精选",
       "tasks": {
         "document": "文档",
-        "image": "图片",
-        "presentation": "演示文稿",
-        "visualization": "可视化",
+        "image": "图片生成",
+        "presentation": "演示稿",
+        "visualization": "图表",
         "website": "网站",
         "workflow": "工作流"
       },
       "visualization": {
         "allCharts": "全部图表",
-        "back": "返回可视化选项",
+        "back": "返回图表选项",
         "categories": {
           "all": "全部",
           "comparison": "对比",
@@ -2559,7 +2559,7 @@
         "chooseCharts": "选择图表",
         "chooseOne": "选一项",
         "close": "关闭",
-        "description": "只有你有偏好时再选。",
+        "description": "可按需选择。",
         "done": "完成",
         "featuredCharts": {
           "bar": "柱状图",
@@ -2567,8 +2567,8 @@
           "line": "折线图",
           "scatter": "散点图"
         },
-        "libraryHint": "在你选择之前，不会使用任何图表。",
-        "libraryResult": "显示 {{visible}}/{{total}} 种图表类型 · 只是偏好，不是硬性要求",
+        "libraryHint": "默认不选中任何图表。",
+        "libraryResult": "显示 {{visible}}/{{total}} 种图表 · 所选图表仅供参考",
         "messageCharts": "图表",
         "methodHint": "至少选一项 · 可自由组合",
         "methods": {
@@ -2581,16 +2581,16 @@
         "noCharts": "没有匹配的图表",
         "outputFormat": "输出格式",
         "outputs": {
-          "presentation": "演示文稿",
+          "presentation": "演示稿",
           "report": "报告",
           "spreadsheet": "电子表格",
           "website": "网站"
         },
-        "panelLabel": "可视化选项",
-        "preferredCharts": "偏好的图表",
+        "panelLabel": "图表选项",
+        "preferredCharts": "首选图表",
         "recommendedForData": "匹配你的数据",
         "recommendedFrom": "根据 {{filename}} 推荐",
-        "searchCharts": "搜索 62 种图表类型",
+        "searchCharts": "搜索图表",
         "selectedCount_one": "已选 {{count}} 项",
         "selectedCount_other": "已选 {{count}} 项",
         "summary": "{{output}} · 方式 {{methodCount}} · 图表 {{chartCount}}",
@@ -2609,7 +2609,7 @@
             "description": "给收到的邮件分类，并准备好回复草稿供你确认。",
             "prompt": "帮我按紧急程度整理 Gmail 里收到的邮件，并为需要回复的邮件准备草稿。回复由我自己确认后发送。开启之前，帮我确定收件箱范围和分类规则。",
             "templateTitle": "整理 Gmail 并起草回复",
-            "title": "让重要邮件不卡住"
+            "title": "优先处理重要邮件"
           },
           "invoices": {
             "description": "把打了标签的发票邮件归档到 Drive，并留下清晰记录。",
@@ -2620,8 +2620,8 @@
           "meetings": {
             "description": "提前了解你要见的人、他们的背景，以及该问什么。",
             "prompt": "帮我为接下来的外部会议做准备。调研我要见的人和公司，附上来源链接，并给出有价值的交流话题。帮我选择要包含的日历和会议，以及每份简报的发送时间。",
-            "templateTitle": "调研你的日历会议",
-            "title": "带着准备走进会议"
+            "templateTitle": "为日历中的会议做准备",
+            "title": "准备外部会议"
           },
           "metrics": {
             "description": "访客、注册和激活，汇成每天一份好读的快照。",
@@ -2641,14 +2641,14 @@
           },
           "reply": {
             "description": "盯住一个对话，回复一到就告诉你要点和下一步。",
-            "prompt": "帮我盯住一个 Gmail 对话，等我在等的那个人回复。每有一封新回复就提醒我一次，总结要点和下一步，必要时准备一封跟进草稿。回复由我自己发送。帮我选择要盯的对话，以及提醒的接收位置。",
-            "title": "不错过你在等的那封回复"
+            "prompt": "请跟踪 Gmail 中的一个邮件会话。指定联系人每次发来新回复时，只提醒我一次，概括要点和下一步行动。需要跟进时，请准备一份草稿，由我自己发送。先和我确认要跟踪哪个会话，以及在哪里接收提醒。",
+            "title": "新回复到达时提醒我"
           },
           "weekly": {
             "description": "已完成的工作、待定的决定，以及下周的优先事项。",
-            "prompt": "帮我生成每周工作小结，包含完成的成果、待定的决定、跟进事项和接下来的承诺。使用我选择的工作数据源，整理成简洁的 Slack 更新。帮我选择数据源、每周发送时间和接收位置。",
+            "prompt": "请根据我选定的工作资料，整理一份简短的 Slack 周报，列出本周成果、待定事项、需要跟进的工作和接下来的安排。先和我确认资料来源、每周发送的时间和接收位置。",
             "templateTitle": "个人周报",
-            "title": "清清爽爽收尾一周"
+            "title": "回顾本周工作"
           }
         }
       }
@@ -2688,7 +2688,7 @@
         "brandGuides": "品牌指南",
         "illustration": "插画",
         "poster": "海报",
-        "presentation": "演示文稿",
+        "presentation": "演示稿",
         "productMaterial": "产品与材质",
         "social": "社媒",
         "technical": "3D 与技术",
@@ -3069,8 +3069,7 @@
       "connected": "已连接",
       "disconnectAccount": "断开账号连接",
       "disconnectDescription": "断开后，原先使用此账号的对话将改用默认账号（如有）。你在原平台上的账号不会被删除。",
-      "disconnectDescriptionWithCount": "断开后，原先使用此账号的 {{value}} 个对话将改用默认账号（如有）。你在原平台上的账号不会被删除。",
-      "disconnectDescriptionWithCount_other": "",
+      "disconnectDescriptionWithCount_other": "断开后，原先使用此账号的 {{count}} 个对话将改用默认账号（如有）。你在原平台上的账号不会被删除。",
       "disconnectTitle": "断开{{account}}的连接？",
       "fallbackByMethod": {
         "api": "API 密钥",
@@ -4762,7 +4761,7 @@
         "importedCopy": "已导入为 Okou 工作流。",
         "importedCount_other": "已导入 {{count}} 个 · 继续等待",
         "importedLabel": "已导入的技能",
-        "importedTitle": "你的工作流已就绪",
+        "importedTitle": "工作流已导入 Okou",
         "loadingResults": "正在加载已导入的技能…",
         "preparing": "正在打开导入会话…",
         "promptCopy": "它会读取你本机上的技能，并写入 Okou。",
@@ -5143,53 +5142,53 @@
   "projects": {
     "back": "返回",
     "clearLocalFolder": "清除文件夹",
-    "close": "Close",
+    "close": "关闭",
     "collapse": "收起",
     "confirmDeleteThreads": "永久删除",
-    "create": "创建 Project",
+    "create": "创建项目",
     "createAction": "创建项目",
     "delete": "删除",
-    "deleteChoiceDescription": "可以只删除 Project 并保留对话，也可以同时删除其中的对话。",
-    "deleteProjectAndThreads_other": "删除 Project 和 {{count}} 个对话",
-    "deleteProjectOnly": "仅删除 Project",
-    "deleteThreadsDescription_other": "永久删除此 Project 和 {{count}} 个对话，包括归档对话及其历史记录。正在运行的任务会停止，关联的自动化会暂停。此操作无法撤销。",
-    "deleteThreadsError": "删除已停止。部分对话可能已被永久删除，请检查 Project 和剩余对话后再继续。",
-    "deleteThreadsTitle": "删除 Project 及其中的对话？",
-    "deleteTitle": "删除 Project？",
+    "deleteChoiceDescription": "可以只删除项目并保留对话，也可以同时删除其中的对话。",
+    "deleteProjectAndThreads_other": "删除项目和 {{count}} 个对话",
+    "deleteProjectOnly": "仅删除项目",
+    "deleteThreadsDescription_other": "永久删除此项目和 {{count}} 个对话，包括归档对话及其历史记录。正在运行的任务会停止，关联的自动化会暂停。此操作无法撤销。",
+    "deleteThreadsError": "删除已停止。部分对话可能已被永久删除，请检查项目和剩余对话后再继续。",
+    "deleteThreadsTitle": "删除项目及其中的对话？",
+    "deleteTitle": "删除项目？",
     "deletingThreads": "正在删除…",
     "description": "将相关聊天归入同一项目。",
     "empty": "暂无聊天",
     "expand": "展开",
-    "fromChat": "从此聊天创建 Project",
+    "fromChat": "从当前聊天创建项目",
     "hidePath": "隐藏路径",
     "localFolder": "本地文件夹（可选）",
-    "move": "移至 Project",
+    "move": "移至项目",
     "moveError": "无法移动聊天",
     "moveTitle": "移动聊天",
     "moveTo": "移至 {{name}}",
-    "name": "Project 名称",
+    "name": "项目名称",
     "new": "新建项目",
     "noMatches": "未找到匹配的项目",
     "noProject": "不关联项目",
     "openHome": "在 {{name}} 中新建聊天",
-    "options": "Options for {{name}}",
-    "project": "Project",
-    "projects": "Projects",
-    "remove": "移出 Project",
+    "options": "「{{name}}」的选项",
+    "project": "项目",
+    "projects": "项目",
+    "remove": "移出项目",
     "rename": "重命名",
-    "renameProject": "重命名 Project",
+    "renameProject": "重命名项目",
     "save": "保存",
-    "saveError": "无法保存 Project",
+    "saveError": "无法保存项目",
     "saving": "正在保存…",
-    "search": "Search projects…",
+    "search": "搜索项目…",
     "searchLocation": "搜索项目、设备或目录",
     "selectFolder": "选择文件夹",
     "selectNamedFolder": "选择“{{name}}”",
     "selectProject": "选择项目",
     "showPath": "显示完整路径",
-    "threadsChanged": "此 Project 中的对话已发生变化，请检查更新后的列表并再次确认。",
-    "toggle": "Show or hide chats in {{name}}",
-    "unavailable": "Project 不可用",
+    "threadsChanged": "此项目中的对话已发生变化，请检查更新后的列表并再次确认。",
+    "toggle": "展开或收起「{{name}}」中的聊天",
+    "unavailable": "项目不可用",
     "untitledThread": "未命名对话"
   },
   "queue": {
@@ -5230,7 +5229,7 @@
     "bannerTitle": "如何使用远程访问"
   },
   "remoteControlSetup": {
-    "computerUse": "Computer use",
+    "computerUse": "电脑操作",
     "resourceUnavailable": "此配置已不可用，或你没有访问权限。"
   },
   "remoteDesktop": {
@@ -5373,7 +5372,7 @@
     "updating": "正在升级…",
     "usage": {
       "browser": "浏览器",
-      "computer": "Computer",
+      "computer": "电脑",
       "cpuLabel": "CPU",
       "cpuUsage": "CPU 使用率",
       "direct": "直连",
@@ -5728,7 +5727,7 @@
         "pro": "Pro",
         "speed": "速度",
         "standard": "标准",
-        "ultrafast": "Ultrafast",
+        "ultrafast": "极速",
         "ultrafastUsage": "会消耗更多 Codex 额度。"
       },
       "reset": {

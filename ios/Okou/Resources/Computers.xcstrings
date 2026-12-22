@@ -1977,19 +1977,19 @@
         }
       }
     },
-    "Slide to move, tap to click, hold for right-click.": {
+    "Slide to move, tap to click. With two fingers, slide to scroll or tap to right-click.": {
       "extractionState": "manual",
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "滑动移动指针，轻点单击，长按右键。"
+            "value": "单指滑动移动指针，轻点单击。双指滑动滚动页面，轻点右击。"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "滑動移動指標，輕點單擊，長按右鍵。"
+            "value": "單指滑動移動指標，輕點一下。雙指滑動捲動頁面，輕點按右鍵。"
           }
         }
       }

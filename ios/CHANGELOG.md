@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.124.1](https://github.com/okou-ai/okou/compare/ios-v0.124.0...ios-v0.124.1) (2026-12-22)
+
+
+### Performance Improvements
+
+* **ios:** connect to the selected computer without waiting for other hosts ([#58579](https://github.com/okou-ai/okou/issues/58579)) ([1ae93fc](https://github.com/okou-ai/okou/commit/1ae93fce66eada340c2b48af266e7347b006de1a))
+* **ios:** reuse unchanged chat list snapshots during sync ([#58581](https://github.com/okou-ai/okou/issues/58581)) ([4090cd3](https://github.com/okou-ai/okou/commit/4090cd3712db1cbcad62ab72ffc49ad7da33bf6e))
+* **ios:** submit the first message with its new chat ([#58545](https://github.com/okou-ai/okou/issues/58545)) ([114b040](https://github.com/okou-ai/okou/commit/114b040dbc10a55d31a0e687c8828b9b49d558fa))
+
 ## [0.124.0](https://github.com/okou-ai/okou/compare/ios-v0.123.2...ios-v0.124.0) (2026-12-22)
 
 
