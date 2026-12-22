@@ -1,11 +1,5 @@
 // Both native input helpers use X11 keysyms and display pixels.
-function keyboardInput(
-  canvas: HTMLCanvasElement,
-  send: (data: Uint8Array<ArrayBuffer>) => void,
-  enabled: () => boolean,
-  signal: AbortSignal,
-) {
-  let clipboard = false;
+function createKeysymLookup() {
   const keys = new Map<string, number>([
     ["Backspace", 0xff_08],
     ["Tab", 0xff_09],
@@ -32,7 +26,7 @@ function keyboardInput(
     keys.set(`F${n}`, 0xff_bd + n);
   }
 
-  function keysym(event: KeyboardEvent) {
+  return (event: KeyboardEvent) => {
     const key = event.key;
     if (event.code === "NumpadEnter") {
       return 0xff_8d;
@@ -48,19 +42,23 @@ function keyboardInput(
       return point <= 255 ? point : point + 0x01_00_00_00;
     }
     return undefined;
-  }
+  };
+}
 
+interface PendingPaste {
+  keys: KeyboardEvent[] | undefined;
+}
+
+function keyboardInput(
+  canvas: HTMLCanvasElement,
+  send: (data: Uint8Array<ArrayBuffer>) => void,
+  enabled: () => boolean,
+  signal: AbortSignal,
+) {
+  const keysym = createKeysymLookup();
+  let clipboard = false;
   const held = new Map<string, number>();
-  let pending: KeyboardEvent[] | undefined;
-  function flush() {
-    const events = pending;
-    pending = undefined;
-    if (events) {
-      for (const e of events) {
-        applyKey(e);
-      }
-    }
-  }
+  const pending: PendingPaste[] = [];
   function key(down: boolean, symbol: number) {
     const bytes = new Uint8Array(6);
     bytes.set([2, Number(down)]);
@@ -78,12 +76,14 @@ function keyboardInput(
       return;
     }
     event.preventDefault();
-    if (pending) {
-      if (pending.length < 128) {
-        pending.push(event);
-        return;
+    const paste = pending.at(-1);
+    if (paste) {
+      // A partial sequence can submit incomplete text or leave a key down.
+      if (paste.keys?.length === 128) {
+        paste.keys = undefined;
       }
-      flush();
+      paste.keys?.push(event);
+      return;
     }
     applyKey(event);
   }
@@ -105,28 +105,44 @@ function keyboardInput(
   canvas.addEventListener("keydown", keyboard, { signal });
   canvas.addEventListener("keyup", keyboard, { signal });
   function release() {
-    pending = undefined;
+    pending.length = 0;
     for (const symbol of held.values()) {
       key(false, symbol);
     }
     held.clear();
   }
+  function cancelPaste() {
+    if (pending.length) {
+      release();
+    }
+  }
   return {
     clipboard(enabled: boolean) {
       clipboard = enabled;
-      if (!enabled && pending) {
-        release();
+      if (!enabled) {
+        cancelPaste();
       }
     },
     holdPaste() {
-      pending ??= [];
-    },
-    finishPaste(modifier?: number) {
-      if (enabled() && pending && modifier !== undefined) {
+      // A late acknowledgement must never consume a newer paste's keys.
+      const paste: PendingPaste = { keys: [] };
+      pending.push(paste);
+      return (modifier: number) => {
+        if (pending[0] !== paste || !enabled()) {
+          return;
+        }
+        pending.shift();
         pasteShortcut(key, held, modifier);
-      }
-      flush();
+        if (!paste.keys) {
+          release();
+          return;
+        }
+        for (const event of paste.keys) {
+          applyKey(event);
+        }
+      };
     },
+    cancelPaste,
     release,
   };
 }
@@ -303,7 +319,7 @@ export function desktopInput(
     }
     event.preventDefault();
     if (event.type === "pointerdown") {
-      keyboard.finishPaste();
+      keyboard.cancelPaste();
       canvas.focus({ preventScroll: true });
       canvas.setPointerCapture(event.pointerId);
     }
@@ -357,7 +373,7 @@ export function desktopInput(
   return {
     clipboard: keyboard.clipboard,
     holdPaste: keyboard.holdPaste,
-    finishPaste: keyboard.finishPaste,
+    cancelPaste: keyboard.cancelPaste,
     control(enabled: boolean) {
       active = enabled;
       canvas.tabIndex = enabled ? 0 : -1;
