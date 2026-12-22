@@ -122,8 +122,9 @@ final class ChatComposerMentionTests: XCTestCase {
     fixture.state.value.withLock {
       $0.composerDrafts["/api/chat-drafts/composer"] = ComposerDraft(document: draft)
     }
-    let workspace = fixture.http.workspace()
+    let workspace = fixture.http.workspace(draftsIn: CacheTestDirectory(owner: self))
     defer { await workspace.close().value }
+    workspace.setPhase(.active)
     await workspace.prepareWorkspaceComposer()
     try await waitForBusinessResult(watching: workspace.newComposer) {
       workspace.newComposer.document == draft
