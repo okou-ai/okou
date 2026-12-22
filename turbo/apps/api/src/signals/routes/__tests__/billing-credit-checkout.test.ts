@@ -80,6 +80,26 @@ function stripeCustomer(orgId: string, couponId?: string): void {
   );
 }
 
+function creditPromotion(): void {
+  context.mocks.stripe.promotionCodes.list.mockResolvedValue({
+    data: [
+      {
+        id: "promo_credit",
+        code: "SAVE",
+        customer: null,
+        promotion: {
+          coupon: {
+            valid: true,
+            percent_off: 25,
+            duration: "once",
+            duration_in_months: null,
+          },
+        },
+      },
+    ],
+  });
+}
+
 function subscriptionPaymentMethod(paymentMethod: string | null): void {
   context.mocks.stripe.subscriptions.retrieve.mockImplementation(
     (subscriptionId: unknown) => {
@@ -99,7 +119,7 @@ function metadataOf(params: unknown): unknown {
 }
 
 /** Stripe echoes the requested invoice items as preview lines. */
-function stripePreview(amountCents: number): void {
+function stripePreview(amountCents: number, discountCents = 0): void {
   context.mocks.stripe.invoices.createPreview.mockImplementation(
     (params: unknown) => {
       const items =
@@ -112,6 +132,24 @@ function stripePreview(amountCents: number): void {
       return Promise.resolve({
         currency: "usd",
         amount_due: amountCents,
+        subtotal: amountCents + discountCents,
+        total_discount_amounts: discountCents
+          ? [
+              {
+                amount: discountCents,
+                discount: {
+                  id: "di_credit",
+                  source: {
+                    coupon: {
+                      name: "Loyalty",
+                      duration: "once",
+                      duration_in_months: null,
+                    },
+                  },
+                },
+              },
+            ]
+          : [],
         lines: {
           data: items.map((item) => {
             return { metadata: metadataOf(item) };
@@ -125,6 +163,7 @@ function stripePreview(amountCents: number): void {
 /** A Stripe invoice that is drafted, finalized open, then paid or held for authentication. */
 function stripeSavedBillingInvoice(args: {
   readonly amountCents: number;
+  readonly discountCents?: number;
   readonly payment: "succeeds" | "requires_action";
   readonly hostedInvoiceUrl?: string;
 }): void {
@@ -136,6 +175,9 @@ function stripeSavedBillingInvoice(args: {
       id,
       status,
       amount_due: args.amountCents,
+      total_discount_amounts: args.discountCents
+        ? [{ amount: args.discountCents, discount: "di_credit" }]
+        : [],
       currency: "usd",
       hosted_invoice_url: args.hostedInvoiceUrl ?? null,
       lines: { data: [...lines] },
@@ -171,6 +213,8 @@ function stripeSavedBillingInvoice(args: {
 
 async function requestCheckout(options: {
   readonly previewExistingBilling?: boolean;
+  readonly supportsInAppPreview?: boolean;
+  readonly promotionCode?: string;
 }) {
   return await creditCheckoutApi().create({
     headers,
@@ -269,19 +313,27 @@ describe("POST /api/billing/credit-checkout", () => {
     const coupon = "coupon_credit_checkout_preview";
     stripeCustomer(admin.orgId ?? "", coupon);
     subscriptionPaymentMethod(SAVED_CARD);
-    stripePreview(1800);
-    stripeSavedBillingInvoice({ amountCents: 1800, payment: "succeeds" });
+    stripePreview(1800, 200);
+    stripeSavedBillingInvoice({
+      amountCents: 1800,
+      discountCents: 200,
+      payment: "succeeds",
+    });
     const previewedAt = Date.parse("2026-03-02T10:00:00.000Z");
     mockNow(previewedAt);
 
     const preview = await accept(
-      requestCheckout({ previewExistingBilling: true }),
+      requestCheckout({ supportsInAppPreview: true }),
       [200],
     );
     expect(preview.body).toMatchObject({
       status: "preview",
       credits: 20_000,
       amountCents: 1800,
+      subtotalCents: 2000,
+      appliedDiscounts: [
+        { name: "Loyalty", amountCents: 200, duration: "once" },
+      ],
       currency: "usd",
       expiresAt: expect.any(String),
       previewToken: expect.any(String),
@@ -295,7 +347,11 @@ describe("POST /api/billing/credit-checkout", () => {
     ).not.toHaveBeenCalled();
     const previewRequest =
       context.mocks.stripe.invoices.createPreview.mock.calls[0]?.[0];
-    expect(previewRequest).toMatchObject({ discounts: [{ coupon }] });
+    expect(preview.body).not.toHaveProperty("promotionCodesEnabled");
+    expect(previewRequest).toMatchObject({
+      discounts: [{ coupon }],
+      expand: ["total_discount_amounts.discount.source.coupon"],
+    });
     expect(previewRequest).not.toHaveProperty("customer");
     expect(previewRequest).not.toHaveProperty("subscription");
 
@@ -348,6 +404,150 @@ describe("POST /api/billing/credit-checkout", () => {
       { idempotencyKey: expect.stringMatching(/^credit-purchase:/) },
     );
   });
+
+  it("uses the reviewed promotion on the standalone credit invoice without reducing credits", async () => {
+    const admin = await proWorkspace();
+    stripeCustomer(admin.orgId ?? "");
+    subscriptionPaymentMethod(SAVED_CARD);
+    stripePreview(2000);
+    const original = await accept(
+      requestCheckout({ supportsInAppPreview: true }),
+      [200],
+    );
+    expect(original.body).toMatchObject({
+      amountCents: 2000,
+      promotionCodesEnabled: true,
+    });
+
+    creditPromotion();
+    stripePreview(1500, 500);
+    const preview = await accept(
+      requestCheckout({ supportsInAppPreview: true, promotionCode: " save " }),
+      [200],
+    );
+    expect(preview.body).toMatchObject({
+      credits: 20_000,
+      amountCents: 1500,
+      promotionCodesEnabled: true,
+      promotion: {
+        code: "SAVE",
+        percentOff: 25,
+        subtotalCents: 2000,
+        discountCents: 500,
+      },
+    });
+    const discounts = [{ promotion_code: "promo_credit" }];
+    expect(
+      context.mocks.stripe.invoices.createPreview,
+    ).toHaveBeenLastCalledWith(expect.objectContaining({ discounts }));
+    if (!("previewToken" in preview.body)) {
+      throw new Error("Expected a credit purchase preview");
+    }
+    stripeSavedBillingInvoice({
+      amountCents: 1500,
+      discountCents: 500,
+      payment: "succeeds",
+    });
+    const confirmed = await accept(
+      creditCheckoutApi().confirm({
+        headers,
+        body: { previewToken: preview.body.previewToken },
+      }),
+      [200],
+    );
+    expect(confirmed.body.status).toBe("completed");
+    expect(context.mocks.stripe.invoices.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        discounts,
+        metadata: expect.objectContaining({
+          requestedCreditsAmount: "20000",
+          creditsAmountMode: "amount_subtotal",
+        }),
+      }),
+      expect.anything(),
+    );
+  });
+
+  it("stops before finalization when customer balance masks a missing credit discount", async () => {
+    const admin = await proWorkspace();
+    stripeCustomer(admin.orgId ?? "");
+    subscriptionPaymentMethod(SAVED_CARD);
+    creditPromotion();
+    stripePreview(1500, 500);
+    const preview = await accept(
+      requestCheckout({ supportsInAppPreview: true, promotionCode: "SAVE" }),
+      [200],
+    );
+    if (!("previewToken" in preview.body)) {
+      throw new Error("Expected a credit purchase preview");
+    }
+    // A $5 balance makes the amount due look correct even without the code.
+    stripeSavedBillingInvoice({ amountCents: 1500, payment: "succeeds" });
+    await accept(
+      creditCheckoutApi().confirm({
+        headers,
+        body: { previewToken: preview.body.previewToken },
+      }),
+      [400],
+    );
+    expect(context.mocks.stripe.invoices.del).toHaveBeenCalledOnce();
+    expect(
+      context.mocks.stripe.invoices.finalizeInvoice,
+    ).not.toHaveBeenCalled();
+  });
+
+  it("rejects a code with no credit discount and never replaces a customer coupon", async () => {
+    const admin = await proWorkspace();
+    stripeCustomer(admin.orgId ?? "");
+    subscriptionPaymentMethod(SAVED_CARD);
+    creditPromotion();
+    stripePreview(2000);
+    const request = { supportsInAppPreview: true, promotionCode: "SAVE" };
+    await accept(requestCheckout(request), [400]);
+
+    stripeCustomer(admin.orgId ?? "", "coupon_loyalty");
+    stripePreview(1500, 500);
+    await accept(requestCheckout(request), [400]);
+    expect(
+      context.mocks.stripe.checkout.sessions.create,
+    ).not.toHaveBeenCalled();
+  });
+
+  it.each(["expired code", "removed payment method"])(
+    "rejects a discounted credit quote with an unavailable promotion or card (%s)",
+    async (change) => {
+      const admin = await proWorkspace();
+      stripeCustomer(admin.orgId ?? "");
+      subscriptionPaymentMethod(SAVED_CARD);
+      creditPromotion();
+      stripePreview(1500, 500);
+      const preview = await accept(
+        requestCheckout({ supportsInAppPreview: true, promotionCode: "SAVE" }),
+        [200],
+      );
+      if (!("previewToken" in preview.body)) {
+        throw new Error("Expected a credit purchase preview");
+      }
+      if (change === "expired code") {
+        context.mocks.stripe.promotionCodes.list.mockResolvedValue({
+          data: [],
+        });
+      } else {
+        subscriptionPaymentMethod(null);
+      }
+      await accept(
+        creditCheckoutApi().confirm({
+          headers,
+          body: { previewToken: preview.body.previewToken },
+        }),
+        [400],
+      );
+      expect(context.mocks.stripe.invoices.create).not.toHaveBeenCalled();
+      expect(
+        context.mocks.stripe.checkout.sessions.create,
+      ).not.toHaveBeenCalled();
+    },
+  );
 
   it("billing-credit-checkout-008 returns the hosted invoice when the saved card needs authentication", async () => {
     const admin = await proWorkspace();
