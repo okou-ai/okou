@@ -443,23 +443,6 @@ describe("okou connector permission-request command", () => {
     },
   );
 
-  it("requires a next step before requesting browser authorization in Web Chat", async () => {
-    vi.stubEnv("OKOU_TOKEN", capturedRunToken([]));
-    vi.stubEnv("OKOU_CHAT_THREAD_ID", CHAT_THREAD_ID);
-    await expect(
-      permissionRequestCommand.parseAsync([
-        "node",
-        "cli",
-        "browser",
-        "--permission",
-        "browser:write",
-      ]),
-    ).rejects.toThrow("process.exit called");
-    expect(mockConsoleError.mock.calls.flat().join("\n")).toContain(
-      "--callback-prompt",
-    );
-  });
-
   it("includes the current thread and callback prompt in the Run member grant URL", async () => {
     vi.stubEnv("OKOU_TOKEN", capturedRunToken());
     vi.stubEnv("OKOU_API_BACKEND_URL", "https://app.okou.ai");
@@ -1008,110 +991,41 @@ describe("okou connector permission-request command", () => {
     expect(mockConsoleError).not.toHaveBeenCalled();
   });
 
-  it("explains thread access for cloud browser permission changes", async () => {
-    vi.stubEnv("OKOU_TOKEN", "");
+  it.each([
+    { context: "outside a Run", token: "", thread: "", args: [] },
+    {
+      context: "in Web Chat",
+      token: capturedRunToken(),
+      thread: CHAT_THREAD_ID,
+      args: [],
+    },
+    {
+      context: "in Web Chat with a callback prompt",
+      token: capturedRunToken(),
+      thread: CHAT_THREAD_ID,
+      args: ["--callback-prompt", "Recheck access and continue."],
+    },
+  ])(
+    "shows how to open the browser $context without waiting for approval",
+    async ({ token, thread, args }) => {
+      vi.stubEnv("OKOU_TOKEN", token);
+      vi.stubEnv("OKOU_CHAT_THREAD_ID", thread);
 
-    await permissionRequestCommand.parseAsync([
-      "node",
-      "cli",
-      "browser",
-      "--permission",
-      "browser:write",
-    ]);
+      await permissionRequestCommand.parseAsync([
+        "node",
+        "cli",
+        "browser",
+        "--permission",
+        "browser:write",
+        ...args,
+      ]);
 
-    const logCalls = mockConsoleLog.mock.calls.flat().join("\n");
-    expect(logCalls).toContain(
-      "Cloud browser access is controlled by the current chat thread",
-    );
-    expect(logCalls).toContain("under Your computer in the chat composer");
-    expect(logCalls).toContain("Existing run tokens cannot be upgraded");
-    expect(logCalls).not.toContain("[Manage");
-    expect(mockConsoleError).not.toHaveBeenCalled();
-  });
-
-  it("outputs a delegated authorization link for cloud browser enable", async () => {
-    vi.stubEnv("OKOU_API_BACKEND_URL", "http://localhost:3000");
-    vi.stubEnv("OKOU_TOKEN", "run-token");
-
-    server.use(
-      http.post(
-        "http://localhost:3000/api/browser/authorization-requests",
-        ({ request }) => {
-          expect(request.headers.get("authorization")).toBe("Bearer run-token");
-          return HttpResponse.json({
-            authorizationUrl:
-              "https://app.okou.ai/browser/authorize/vm0_browser_authorization_request_test",
-            expiresAt: "2026-07-27T13:00:00.000Z",
-          });
-        },
-      ),
-    );
-
-    await permissionRequestCommand.parseAsync([
-      "node",
-      "cli",
-      "browser",
-      "--permission",
-      "browser:write",
-    ]);
-
-    const logCalls = mockConsoleLog.mock.calls.flat().join("\n");
-    expect(logCalls).toContain(
-      "Cloud browser needs to be enabled for this chat thread",
-    );
-    expect(logCalls).toContain(
-      "https://app.okou.ai/browser/authorize/vm0_browser_authorization_request_test",
-    );
-    expect(logCalls).toContain("This link expires at 2026-07-27T13:00:00.000Z");
-    expect(logCalls).not.toContain(
-      "Cloud browser authorization link unavailable",
-    );
-    expect(mockConsoleError).not.toHaveBeenCalled();
-  });
-
-  it("adds the required Web Chat callback to browser authorization", async () => {
-    vi.stubEnv("OKOU_API_BACKEND_URL", "http://localhost:3000");
-    vi.stubEnv("OKOU_TOKEN", capturedRunToken([]));
-    vi.stubEnv("OKOU_CHAT_THREAD_ID", CHAT_THREAD_ID);
-    const original = "https://app.okou.ai/browser/authorize/request-token";
-    server.use(
-      http.post(
-        "http://localhost:3000/api/browser/authorization-requests",
-        () => {
-          return HttpResponse.json({
-            authorizationUrl: original,
-            source: "chat",
-            expiresAt: "2026-11-10T00:00:00.000Z",
-          });
-        },
-      ),
-    );
-    await permissionRequestCommand.parseAsync([
-      "node",
-      "cli",
-      "browser",
-      "--permission",
-      "browser:write",
-      "--callback-prompt",
-      "Recheck access and continue.",
-    ]);
-    const output = mockConsoleLog.mock.calls.flat().join("\n");
-    const link = output.split("\n").find((line) => {
-      return line.startsWith(original);
-    });
-    expect(link).toBeDefined();
-    const url = new URL(link ?? "");
-    expect(url.searchParams.get("threadId")).toBe(
-      "20000000-0000-4000-8000-000000000001",
-    );
-    expect(url.searchParams.get("callbackPrompt")).toBe(
-      "Recheck access and continue.",
-    );
-    expect(url.searchParams.toString()).toMatch(
-      /threadId=20000000-0000-4000-8000-000000000001$/u,
-    );
-    expect(output).toContain("Then end the current turn");
-  });
+      const output = mockConsoleLog.mock.calls.flat().join("\n");
+      expect(output).toContain("okou browser use");
+      expect(output).not.toMatch(/https?:\/\/|end the current turn/u);
+      expect(mockConsoleError).not.toHaveBeenCalled();
+    },
+  );
 
   it.each(["computer-use", "browser"])(
     "rejects a %s callback without a web chat before requesting access",

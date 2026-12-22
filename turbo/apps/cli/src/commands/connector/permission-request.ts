@@ -2,22 +2,18 @@ import { Command, Option } from "commander";
 import { UNKNOWN_PERMISSION_GRANT } from "@okouai/connectors/firewall-types";
 import { withErrorHandler } from "../../lib/command/with-error-handler";
 import {
+  computerUsePermissionGuidance,
   isComputerUsePermissionTarget,
-  printComputerUsePermissionGuidance,
 } from "./computer-use-guidance";
-import {
-  isBrowserPermissionTarget,
-  printBrowserPermissionGuidance,
-} from "./browser-guidance";
-import { ApiRequestError } from "../../lib/api/core/client-factory";
-import { createBrowserAuthorizationRequest } from "../../lib/api/domains/browser";
-import { getOkouToken } from "../../lib/okou-env";
 import {
   currentPermissionCallbackThread,
   finalizePermissionActionUrl,
   permissionActionUrl,
 } from "./permission-action-url";
-import { CALLBACK_PROMPT_MAX_LENGTH } from "./action-url";
+import {
+  CALLBACK_PROMPT_MAX_LENGTH,
+  resolveActionCallback,
+} from "./action-url";
 import {
   printCallbackTurnInstruction,
   printLinkInstruction,
@@ -41,8 +37,7 @@ interface AwsDiagnosticOptionValues {
 }
 
 function assertAwsDiagnosticOptionsSupported(args: {
-  readonly selector: string;
-  readonly permission: string;
+  readonly isConnector: boolean;
   readonly url: string | undefined;
   readonly options: AwsDiagnosticOptionValues;
 }): void {
@@ -57,16 +52,7 @@ function assertAwsDiagnosticOptionsSupported(args: {
   if (args.url === undefined) {
     throw new Error("AWS diagnostic selectors can only be used with --url.");
   }
-  if (
-    isBrowserPermissionTarget({
-      connectorSlug: args.selector,
-      permission: args.permission,
-    }) ||
-    isComputerUsePermissionTarget({
-      connectorSlug: args.selector,
-      permission: args.permission,
-    })
-  ) {
+  if (!args.isConnector) {
     throw new Error(
       "AWS diagnostic selectors are only supported for connector URL permission checks.",
     );
@@ -117,65 +103,19 @@ function printSensitivePermissionGuidance(
   }
 }
 
-function printComputerUsePermissionRequestMessage(
-  callbackPrompt: string | undefined,
-): void {
-  if (callbackPrompt !== undefined) {
-    finalizePermissionActionUrl(new URL("https://app.okou.ai"), callbackPrompt);
+function accessGuidance(
+  connectorSlug: string,
+  permission: string,
+): readonly string[] | undefined {
+  if (connectorSlug === "browser") {
+    return [
+      "Cloud browser access requires no connector grant. Read `okou browser use --help` and run `okou browser use` to open or resume the browser.",
+    ];
   }
-  printComputerUsePermissionGuidance();
-}
-
-function printBrowserAuthorizationLink(args: {
-  readonly authorizationUrl: string;
-  readonly expiresAt: string;
-}): void {
-  console.log(
-    "Cloud browser needs to be enabled for this chat thread before a run starts.",
-  );
-  console.log(
-    "Ask the user to enable the cloud browser for future runs in this thread:",
-  );
-  console.log(args.authorizationUrl);
-  console.log(
-    `This link expires at ${args.expiresAt}. Existing run tokens cannot be upgraded in place; start a new run after authorization.`,
-  );
-}
-
-async function printBrowserPermissionRequestMessage(
-  callbackPrompt: string | undefined,
-): Promise<void> {
-  finalizePermissionActionUrl(new URL("https://app.okou.ai"), callbackPrompt);
-  if (!getOkouToken()) {
-    printBrowserPermissionGuidance();
-    return;
+  if (isComputerUsePermissionTarget({ connectorSlug, permission })) {
+    return computerUsePermissionGuidance;
   }
-  try {
-    const request = await createBrowserAuthorizationRequest();
-    printBrowserAuthorizationLink({
-      ...request,
-      authorizationUrl: finalizePermissionActionUrl(
-        new URL(request.authorizationUrl),
-        callbackPrompt,
-      ),
-    });
-    if (callbackPrompt !== undefined) {
-      printCallbackTurnInstruction();
-    } else {
-      printLinkInstruction({ endTurn: true });
-    }
-  } catch (error) {
-    if (error instanceof ApiRequestError) {
-      console.log(
-        `Cloud browser authorization link unavailable: ${error.message}`,
-      );
-      printBrowserPermissionGuidance();
-      return;
-    }
-    const message = error instanceof Error ? error.message : "Unknown error";
-    console.log(`Cloud browser authorization link unavailable: ${message}`);
-    printBrowserPermissionGuidance();
-  }
+  return undefined;
 }
 
 async function outputPermissionRequestMessage(
@@ -212,7 +152,7 @@ export const permissionRequestCommand = addAwsDiagnosticOptions(
   new Command()
     .name("permission-request")
     .description(
-      "Request builtin permissions or Browser/Computer Use authorization",
+      "Request builtin permissions or get Browser and Computer Use guidance",
     )
     .argument(
       "[selector]",
@@ -265,7 +205,8 @@ Use one approval link per turn. Batch related permissions with --batch-file
 or request separate actions in successive turns.
 Return the URL verbatim with all query parameters and end the turn.
 Accounts and authorization resolve from your workspace execution context; switching
-accounts never resets permissions. Browser/Computer Use consent remains separate.
+accounts never resets permissions. For cloud browser access use okou browser use.
+Browser input requests and Computer Use access have separate approval flows.
 `,
   )
   .action(
@@ -352,28 +293,20 @@ accounts never resets permissions. Browser/Computer Use consent remains separate
         if (opts.url !== undefined) {
           validateDiagnosticUrl(opts.url);
         }
+        const guidance = accessGuidance(selector, opts.permission);
         assertAwsDiagnosticOptionsSupported({
-          selector,
-          permission: opts.permission,
+          isConnector: guidance === undefined,
           url: opts.url,
           options: opts,
         });
-        if (
-          isBrowserPermissionTarget({
-            connectorSlug: selector,
-            permission: opts.permission,
-          })
-        ) {
-          await printBrowserPermissionRequestMessage(opts.callbackPrompt);
-          return;
-        }
-        if (
-          isComputerUsePermissionTarget({
-            connectorSlug: selector,
-            permission: opts.permission,
-          })
-        ) {
-          printComputerUsePermissionRequestMessage(opts.callbackPrompt);
+        if (guidance !== undefined) {
+          if (opts.callbackPrompt !== undefined) {
+            resolveActionCallback(
+              opts.callbackPrompt,
+              currentPermissionCallbackThread,
+            );
+          }
+          for (const line of guidance) console.log(line);
           return;
         }
 
