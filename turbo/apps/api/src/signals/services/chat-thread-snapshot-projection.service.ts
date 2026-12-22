@@ -113,6 +113,7 @@ export const loadChatThreadSnapshotProjection$ = command(
           archived: chatThreads.archived,
           hidden: chatThreads.hidden,
           muted: chatThreads.muted,
+          hasDraft: chatThreads.hasDraft,
           renamedAt: nullableJsonTimestamp(chatThreads.renamedAt),
           selectedModel: chatThreads.selectedModel,
           modelSettings: chatThreads.modelSettings,
@@ -157,6 +158,7 @@ export const loadChatThreadSnapshotProjection$ = command(
             archived: thread.archived,
             hidden: thread.hidden,
             muted: thread.muted,
+            hasDraft: thread.hasDraft,
             renamedAt: thread.renamedAt,
             selectedModel: thread.selectedModel,
             modelSettings: modelSettingsSchema.parse(

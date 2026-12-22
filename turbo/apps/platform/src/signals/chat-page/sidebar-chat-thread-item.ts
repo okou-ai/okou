@@ -21,7 +21,6 @@ import {
 import { markChatThreadUnread$ } from "./chat-thread-mark-unread.ts";
 import { setChatThreadArchivedWithFeedback$ } from "./chat-thread-archive.ts";
 import { setChatThreadMutedWithFeedback$ } from "./chat-thread-mute.ts";
-import { sidebarDraftThreadIds$ } from "./sidebar-draft-threads.ts";
 import { sidebarUnreadThreadIds$ } from "./sidebar-unread-threads.ts";
 import { rootSignal$ } from "../root-signal.ts";
 import { detach, onRef, Reason } from "../utils.ts";
@@ -226,10 +225,7 @@ function createSidebarChatThreadItemSignals(
         if (await get(unread$)) {
           return "unread";
         }
-        return (await get(sidebarDraftThreadIds$)).has(threadId) &&
-          !get(highlighted$)
-          ? "draft"
-          : null;
+        return get(meta$)?.hasDraft && !get(highlighted$) ? "draft" : null;
       },
     ),
     select$: createThreadSelectionCommand(threadId),

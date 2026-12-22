@@ -492,7 +492,6 @@ internal abstract class ChatListModelTestFixture {
         var createProjectWrite: (suspend (String, String, String?) -> ConfirmedProject)? = null
         var projectDetailRead: (suspend (String) -> ConfirmedProject)? = null
         var deleteProjectWrite: (suspend (String, String) -> Unit)? = null
-        var draftThreadIdsRead: (suspend () -> List<String>)? = null
 
         override suspend fun chatSnapshot() = chatSnapshotRead?.invoke() ?: EmptyChatSnapshot
 
@@ -566,9 +565,6 @@ internal abstract class ChatListModelTestFixture {
         override suspend fun deleteProject(projectId: String, eventId: String) =
             deleteProjectWrite?.invoke(projectId, eventId)
                 ?: super.deleteProject(projectId, eventId)
-
-        override suspend fun draftThreadIds() =
-            draftThreadIdsRead?.invoke() ?: super.draftThreadIds()
     }
 
     protected inner class ArchiveService : Service() {
@@ -1820,29 +1816,6 @@ internal class ChatListModelTest : ChatListModelTestFixture() {
             assertTrue(model.isCacheStale(confirmedAt))
             now = confirmedAt - 1L
             assertTrue(model.isCacheStale(confirmedAt))
-        }
-    }
-
-    @Test
-    fun draftIndex404DoesNotInvokeWorkspaceFailureCallback() = runTest {
-        val failures = mutableListOf<Exception>()
-        var failStatus = 404
-        val service =
-            object : Service() {
-                override suspend fun draftThreadIds(): List<String> {
-                    throw ApiFailure.Http(failStatus, null, null, null)
-                }
-            }
-        withCatchUpModel(service, onFailure = { failures += it }) { model ->
-            model.refresh()
-            runCurrent()
-            assertTrue(failures.isEmpty())
-
-            failStatus = 401
-            model.refresh()
-            runCurrent()
-            assertEquals(1, failures.size)
-            assertEquals(401, (failures.single() as ApiFailure.Http).status)
         }
     }
 }
@@ -6075,38 +6048,6 @@ internal class ChatListIndicatorReadBatchModelTest : ChatListModelTestFixture() 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], application = TestOkouApplication::class)
 internal class ChatListRefreshModelTest : ChatListModelTestFixture() {
-    @Test
-    fun draftIndexDoesNotGateRowsAndKeepsSavesMadeDuringTheRead() {
-        val reply = deferred<List<String>>()
-        var requests = 0
-        catchUpModelTest(
-            setup = {
-                draftThreadIdsRead = {
-                    if (++requests == 1) reply.await() else throw lostResponse("No response")
-                }
-            },
-        ) { _, model ->
-            val earlierDetailRead = model.draftIndexRequestVersion
-            refreshAll(model)
-            assertTrue(model.state.threads.isNotEmpty())
-            assertNull(model.state.draftThreadIds)
-            refreshAll(model)
-            assertEquals(1, requests)
-
-            model.confirmDraftPresence(CHAT_PERSONAL, true)
-            model.confirmDraftPresence(CHAT_IN_PROJECT, false)
-            model.confirmDraftPresence("opened-thread", true, model.draftIndexRequestVersion)
-            complete(reply, listOf(CHAT_IN_PROJECT, "unrelated-thread"))
-            model.confirmDraftPresence("unrelated-thread", false, earlierDetailRead)
-            val expectedDrafts = setOf(CHAT_PERSONAL, "opened-thread", "unrelated-thread")
-            assertEquals(expectedDrafts, model.state.draftThreadIds)
-
-            refreshAll(model)
-            assertEquals(2, requests)
-            assertEquals(expectedDrafts, model.state.draftThreadIds)
-        }
-    }
-
     @Test
     fun listRetriesUseTheDesignScheduleAndResetAfterSuccess() {
         var now = 1_000L

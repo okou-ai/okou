@@ -201,13 +201,23 @@ internal fun ChatListScreen(
     expandProjects: Set<String> = emptySet(),
     feedback: @Composable () -> Unit,
 ) {
+    val confirmedDraftIds = remember(state.threads) { state.threads.confirmedDraftIds() }
     val draftIds by
-        remember(composer, state.draftThreadIds) {
+        remember(composer, confirmedDraftIds, selectedChatId) {
             derivedStateOf(structuralEqualityPolicy()) {
-                draftThreadIdsForList(
-                    state.draftThreadIds,
-                    composer?.value?.journal?.drafts.orEmpty(),
-                )
+                val local = composer?.value
+                val drafts = local?.journal?.drafts.orEmpty()
+                val ids = draftThreadIdsForList(confirmedDraftIds, drafts)
+                // A loaded composer can be ahead of the list event stream.
+                val key = "thread:$selectedChatId"
+                val opened = drafts[key]
+                if (
+                    selectedChatId != null &&
+                        opened != null &&
+                        local?.synchronization?.get(key) == ComposerSync.Saved
+                ) {
+                    if (opened.hasContent) ids + selectedChatId else ids - selectedChatId
+                } else ids
             }
         }
     var deletingId by remember { mutableStateOf<String?>(null) }

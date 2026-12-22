@@ -20,6 +20,7 @@ public struct ChatThread: Identifiable, Equatable, Sendable {
   public var isHidden = false
   public var indicator: ChatIndicator?
   public var unreadAt: Date?
+  public var hasDraft: Bool
   public var isMuted: Bool
   public var isUnread: Bool { unreadAt != nil && !isMuted }
 
@@ -42,7 +43,8 @@ public struct ChatThread: Identifiable, Equatable, Sendable {
     isHidden: Bool = false,
     indicator: ChatIndicator? = nil,
     unreadAt: Date? = nil,
-    isMuted: Bool = false
+    isMuted: Bool = false,
+    hasDraft: Bool = false
   ) {
     self.id = id
     self.projectId = projectId
@@ -63,6 +65,7 @@ public struct ChatThread: Identifiable, Equatable, Sendable {
     self.indicator = indicator
     self.unreadAt = unreadAt
     self.isMuted = isMuted
+    self.hasDraft = hasDraft
   }
 
   public var displayTitle: String { title.isEmpty ? "New chat" : title }
