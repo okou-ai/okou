@@ -57,33 +57,41 @@ private fun accountProfileHeight(widthPx: Int): Dp {
     val title = remember { Typography().titleLarge.copy(fontWeight = FontWeight.Medium) }
     val label = type.bodyLarge.copy(fontWeight = FontWeight.Medium)
 
-    fun textHeight(text: String, style: TextStyle, reserved: Dp = 0.dp): Dp =
-        with(density) {
-            val width = (widthPx - reserved.roundToPx()).coerceAtLeast(1)
-            measurer
-                .measure(text, style, constraints = Constraints(maxWidth = width))
-                .size
-                .height
-                .toDp()
-        }
+    // Compose rounds each spacer, padding edge and divider separately. Rounding their sum
+    // moves the difference into Clerk's weighted gap and can change where labels wrap.
+    fun px(size: Dp) = with(density) { size.roundToPx() }
 
-    // The centered title has an 80dp slot on either side. The avatar is 96dp.
+    fun textHeight(text: String, style: TextStyle, reservedPx: Int = 0): Int {
+        val width = (widthPx - reservedPx).coerceAtLeast(1)
+        return measurer
+            .measure(text, style, constraints = Constraints(maxWidth = width))
+            .size
+            .height
+    }
+
+    // Clerk splits the trailing slot into the action and a separate spacer.
+    val titleInsets = px(80.dp) + px(74.dp) + px(6.dp)
     val toolbar =
-        16.dp + maxOf(48.dp, textHeight(stringResource(ClerkR.string.account), title, 160.dp))
+        2 * px(8.dp) +
+            maxOf(px(48.dp), textHeight(stringResource(ClerkR.string.account), title, titleInsets))
     val name = user?.fullName()?.takeIf { it.isNotBlank() }
     val username = user?.username?.takeIf { it.isNotBlank() }
-    val header = 32.dp + 96.dp + 12.dp + 32.dp + 1.dp
-    val identity = (name ?: username)?.let { textHeight(it, title) } ?: 0.dp
+    val divider = px(1.dp)
+    val header = px(32.dp) + px(96.dp) + px(12.dp) + px(32.dp) + divider
+    val identity = (name ?: username)?.let { textHeight(it, title) } ?: 0
     val subtitle =
-        if (name != null && username != null) 4.dp + textHeight(username, type.bodyMedium) else 0.dp
-    val edit = 8.dp + 48.dp
+        if (name != null && username != null) px(4.dp) + textHeight(username, type.bodyMedium)
+        else 0
+    val edit = px(8.dp) + px(48.dp)
 
-    // Each row has two 24dp gutters, an 18dp icon, a 16dp gap, vertical padding and a divider.
-    fun row(text: String) = 32.dp + maxOf(18.dp, textHeight(text, label, 82.dp)) + 1.dp
+    val icon = px(18.dp)
+    val labelInsets = 2 * px(24.dp) + icon + px(16.dp)
+    fun row(text: String) =
+        2 * px(16.dp) + maxOf(icon, textHeight(text, label, labelInsets)) + divider
     val profile =
         row(stringResource(ClerkR.string.manage_account)) +
             row(stringResource(ClerkR.string.security))
-    var accounts = row(stringResource(ClerkR.string.sign_out)) + 1.dp
+    var accounts = row(stringResource(ClerkR.string.sign_out)) + divider
     if (multiSession) {
         accounts += row(stringResource(ClerkR.string.add_account))
         if (sessions.size > 1) accounts += row(stringResource(ClerkR.string.switch_account))
@@ -93,20 +101,16 @@ private fun accountProfileHeight(widthPx: Int): Dp {
         when {
             Clerk.shouldShowDevelopmentModeWarning -> {
                 val bottom = with(density) { WindowInsets.navigationBars.getBottom(this).toDp() }
-                118.dp + maxOf(0.dp, bottom - 26.dp)
+                px(118.dp + maxOf(0.dp, bottom - 26.dp))
             }
             Clerk.isBranded ->
-                maxOf(14.dp, textHeight(stringResource(ClerkR.string.secured_by), type.bodyMedium))
-            else -> 0.dp
+                maxOf(
+                    px(14.dp),
+                    textHeight(stringResource(ClerkR.string.secured_by), type.bodyMedium),
+                )
+            else -> 0
         }
-    return toolbar +
-        header +
-        identity +
-        subtitle +
-        edit +
-        profile +
-        16.dp +
-        accounts +
-        32.dp +
-        footer
+    val actions = profile + px(16.dp) + accounts
+    val height = toolbar + header + identity + subtitle + edit + actions + 2 * px(16.dp) + footer
+    return with(density) { height.toDp() }
 }

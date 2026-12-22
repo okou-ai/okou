@@ -90,7 +90,7 @@ class AccountClerkShadow {
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(
     sdk = [35],
-    qualifiers = "en-rUS-w360dp-h800dp",
+    qualifiers = "en-rUS-w360dp-h800dp-384dpi",
     application = AccountProfileApplication::class,
     shadows = [AccountClerkShadow::class],
 )
@@ -113,8 +113,9 @@ class NativeAccountProfileTest {
             val pixels = compose.onRoot().captureToImage().toPixelMap()
             val background = resolvePalette(palette, mode).background
             with(compose.density) {
-                // The gap includes a 1dp divider at each edge.
-                assertEquals(18.dp.toPx(), add.top - security.bottom, 3.dp.toPx())
+                // At 384 dpi each divider rounds to 2px and the section gap to 38px.
+                val spacing = 16.dp.roundToPx() + 2 * 1.dp.roundToPx()
+                assertEquals(spacing.toFloat(), add.top - security.bottom, 1f)
                 for (y in
                     listOf(
                         name.center.y,
