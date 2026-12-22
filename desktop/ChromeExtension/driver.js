@@ -19,7 +19,10 @@ const scalar = (value) => ({ result: { type: typeof value, value } });
 const normalize = (code) =>
   typeof code === "string" ? code.replace(/\s+/g, " ").trim() : "";
 
-function field() {
+// The browser has only one focused control. Keep agent-browser's focus and
+// select steps virtual and commit the edit on the resolved node in one turn.
+// No intermediate clear, field contents or keystrokes go to the user's caret.
+function field(text, replace) {
   if (
     !this.isConnected ||
     !this.matches("input,textarea") ||
@@ -29,23 +32,23 @@ function field() {
   ) {
     throw new Error("Use native input");
   }
-  this.focus({ preventScroll: true });
-  return this.ownerDocument.activeElement === this;
-}
-
-function clearField() {
-  if (
-    this !== this.ownerDocument.activeElement ||
-    !this.matches("input,textarea") ||
-    this.matches(
-      "input[type=password],input[autocomplete=one-time-code],:disabled,[readonly]",
-    )
-  ) {
-    throw new Error("Not an editable field");
-  }
-  this.select();
-  this.value = "";
-  this.dispatchEvent(new Event("input", { bubbles: true }));
+  if (this.matches(":focus,:user-valid,:user-invalid")) return false;
+  if (text === undefined) return true;
+  const { x, y, width, height } = this.getBoundingClientRect();
+  const prototype = this.matches("textarea")
+    ? HTMLTextAreaElement.prototype
+    : HTMLInputElement.prototype;
+  const setter = Object.getOwnPropertyDescriptor(prototype, "value").set;
+  setter.call(this, replace ? text : this.value + text);
+  this.dispatchEvent(
+    new InputEvent("input", {
+      bubbles: true,
+      composed: true,
+      inputType: "insertText",
+      data: text,
+    }),
+  );
+  return { x, y, width, height };
 }
 
 function hitTest(x, y) {
@@ -54,13 +57,18 @@ function hitTest(x, y) {
     !hit || !(this === hit || this.contains(hit) || hit.control === this);
   const disabled =
     !this.isConnected || this.matches(":disabled,[aria-disabled=true]");
+  const active = this.ownerDocument.activeElement;
+  const editing =
+    active?.matches("input,textarea,select,iframe") ||
+    active?.isContentEditable;
   return {
+    editing,
     blocker: blocked ? "another element" : null,
     reason: disabled ? "disabled" : null,
   };
 }
 
-function clickBackground(x, y) {
+function clickWithoutFocus(x, y) {
   const hit = this.ownerDocument.elementFromPoint(x, y);
   if (
     !this.isConnected ||
@@ -70,7 +78,7 @@ function clickBackground(x, y) {
     typeof this.click !== "function"
   )
     return false;
-  // Hidden renderers may acknowledge Input without delivering a mouse event.
+  // Preserve a live editor. Hidden tabs can also acknowledge Input without delivery.
   // Choose a single strategy up front. Never replay a possibly delivered click.
   let delivered = false;
   const receive = () => {
@@ -124,7 +132,7 @@ function pageNode(node) {
   };
 }
 
-export function controller(tabId, current) {
+export function controller(tabId, current, show) {
   let documentVersion = 0;
   const nodes = new Set();
   const objects = new Set();
@@ -216,6 +224,7 @@ export function controller(tabId, current) {
         for (const node of result.nodes) {
           if (node.backendDOMNodeId) nodes.add(node.backendDOMNodeId);
         }
+        show?.({ kind: "read" });
         return { nodes: result.nodes.map(pageNode) };
       }
       case "Page.navigate": {
@@ -302,15 +311,21 @@ export function controller(tabId, current) {
         if (code === "function() { this.focus(); }") {
           editable = undefined;
           const result = await call(p.objectId, field);
-          if (!result.result.value) break;
-          editable = p.objectId;
+          if (!result.result.value) {
+            show?.({ kind: "skip" });
+            break;
+          }
+          editable = { id: p.objectId, replace: false };
           return result;
         }
         if (
           code.startsWith("function() { this.select && this.select();") &&
-          editable === p.objectId
-        )
-          return call(p.objectId, clearField);
+          editable &&
+          editable.id === p.objectId
+        ) {
+          editable.replace = true;
+          return { result: { type: "undefined" } };
+        }
         if (
           code.startsWith("function(x, y) { let topDoc = this.ownerDocument")
         ) {
@@ -318,31 +333,32 @@ export function controller(tabId, current) {
           const coords = p.arguments?.map((a) => a.value);
           if (coords?.length !== 2 || !coords.every(Number.isFinite)) break;
           const result = await call(p.objectId, hitTest, coords);
-          if (!result.result.value.blocker && !result.result.value.reason)
+          const { blocker, reason } = result.result.value;
+          if (!blocker && !reason) {
             candidate = { objectId: p.objectId, coords };
-          return result;
+            show?.({ kind: "move", x: coords[0], y: coords[1] });
+          }
+          return scalar({ blocker, reason });
         }
         break;
       }
-      case "Input.insertText":
+      case "Input.insertText": {
         if (!editable || typeof p.text !== "string") break;
-        if (
-          !(
-            await call(editable, function () {
-              return (
-                this.isConnected &&
-                this.ownerDocument.activeElement === this &&
-                this.matches("input,textarea") &&
-                !this.matches(
-                  "input[type=password],input[type=file],input[autocomplete~=one-time-code],:disabled,[readonly]",
-                )
-              );
-            })
-          ).result.value
-        )
-          break;
+        const { id, replace } = editable;
         editable = undefined;
-        return send(method, { text: p.text });
+        const rect = (await call(id, field, [p.text, replace])).result.value;
+        if (!rect) {
+          show?.({ kind: "skip" });
+          break;
+        }
+        show?.({
+          kind: "type",
+          x: rect.x + rect.width / 2,
+          y: rect.y + rect.height / 2,
+          rect,
+        });
+        return {};
+      }
       case "Input.dispatchMouseEvent": {
         if (
           !candidate ||
@@ -360,10 +376,14 @@ export function controller(tabId, current) {
         const target = candidate;
         candidate = pressed = undefined;
         const tab = await chrome.tabs.get(tabId);
-        if (!tab.active) {
+        const hit = (await call(target.objectId, hitTest, target.coords)).result
+          .value;
+        if (hit.blocker || hit.reason) break;
+        show?.({ kind: "click", x: p.x, y: p.y });
+        if (!tab.active || hit.editing) {
           const outcome = await call(
             target.objectId,
-            clickBackground,
+            clickWithoutFocus,
             target.coords,
           );
           if (!outcome.result.value) throw new Error("Click not confirmed");

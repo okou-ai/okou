@@ -140,6 +140,63 @@ test("only snapshot elements on the selected tab can reach the debugger", async 
   assert.equal(calls.length, 2);
 });
 
+test("a shared edit stays on its resolved node and is consumed even if the user starts typing", async (t) => {
+  const points = [];
+  const writes = [];
+  let inUse = false;
+  globalThis.chrome = {
+    debugger: {
+      async sendCommand(_target, method, params) {
+        if (method === "Accessibility.getFullAXTree")
+          return { nodes: [{ backendDOMNodeId: 5 }] };
+        if (method === "DOM.resolveNode")
+          return { object: { objectId: "field" } };
+        assert.equal(method, "Runtime.callFunctionOn");
+        assert.equal(params.objectId, "field");
+        if (inUse) return { result: { value: false } };
+        if (!params.arguments.length) return { result: { value: true } };
+        writes.push(params.arguments.map(({ value }) => value));
+        return { result: { value: { x: 20, y: 30, width: 80, height: 20 } } };
+      },
+    },
+  };
+  t.after(() => {
+    delete globalThis.chrome;
+  });
+  const { execute } = controller(
+    8,
+    () => true,
+    (point) => points.push(point),
+  );
+  await execute("Accessibility.getFullAXTree");
+  const { object } = await execute("DOM.resolveNode", { backendNodeId: 5 });
+  async function select() {
+    for (const functionDeclaration of [
+      "function() { this.focus(); }",
+      "function() { this.select && this.select(); this.value = ''; }",
+    ])
+      await execute("Runtime.callFunctionOn", {
+        objectId: object.objectId,
+        functionDeclaration,
+      });
+  }
+  await select();
+  inUse = true;
+  await assert.rejects(execute("Input.insertText", { text: "overwrite" }));
+  assert.deepEqual(points.at(-1), { kind: "skip" });
+  inUse = false;
+  await assert.rejects(execute("Input.insertText", { text: "unbound" }));
+  await select();
+  assert.deepEqual(await execute("Input.insertText", { text: "new" }), {});
+  assert.deepEqual(writes, [["new", true]]);
+  assert.deepEqual(points.at(-1), {
+    kind: "type",
+    x: 60,
+    y: 40,
+    rect: { x: 20, y: 30, width: 80, height: 20 },
+  });
+});
+
 async function chromeId(variant) {
   const pem = await readFile(new URL(`chrome-${variant}.pub`, import.meta.url));
   const publicKey = createPublicKey(pem).export({
@@ -224,7 +281,7 @@ for (const [variant, host] of [
   ["production", "ai.okou.chrome"],
   ["development", "ai.okou.chrome.dev"],
 ]) {
-  const title = `the ${variant} worker connects to ${host} and releases tabs on takeover`;
+  const title = `the ${variant} worker connects to ${host} and keeps shared tabs until explicitly stopped`;
   test(title, { timeout: 5000 }, async (t) => {
     const tabs = [
       {
@@ -237,6 +294,9 @@ for (const [variant, host] of [
       { id: 3, url: "chrome://extensions" },
     ];
     const detached = [];
+    const activity = [];
+    let documentId = "document";
+    let hidden = false;
     const pending = new Map();
     const ready = Promise.withResolvers();
     const port = {
@@ -264,6 +324,7 @@ for (const [variant, host] of [
     globalThis.chrome = {
       runtime: {
         id: await chromeId(variant),
+        onConnect: event(),
         onStartup: event(),
         onInstalled: event(),
         onMessage: event(),
@@ -285,17 +346,35 @@ for (const [variant, host] of [
         updateSessionRules: async (options) => rules.push(options),
       },
       webNavigation: {
+        onCommitted: event(),
         getFrame: async () => ({
           url: tabs[0].url,
-          documentId: "document",
+          documentId,
           errorOccurred: navigationError,
         }),
       },
       scripting: {
         async executeScript({ target, world, func, args }) {
-          assert.deepEqual(target, { tabId: 1, documentIds: ["document"] });
+          assert.deepEqual(target, { tabId: 1, documentIds: [documentId] });
           assert.equal(world, "ISOLATED");
           let result;
+          if (func.name === "installActivity") {
+            const channel = {
+              name: args[0],
+              sender: { tab: tabs[0], documentId, frameId: 0 },
+              onDisconnect: event(),
+              messages: [],
+              postMessage(point) {
+                this.messages.push(point);
+              },
+              disconnect() {
+                this.closed = true;
+              },
+            };
+            activity.push(channel);
+            chrome.runtime.onConnect.emit(channel);
+          }
+          if (func.name === "setCaptureMode") hidden = args[0];
           if (func.name === "documentAction")
             result = { text: "A design document" };
           if (func.name === "fileFields")
@@ -305,7 +384,7 @@ for (const [variant, host] of [
             uploadCalls++;
             result = { attached: true };
           }
-          return [{ documentId: "document", result }];
+          return [{ documentId, result }];
         },
       },
       history: {
@@ -341,8 +420,10 @@ for (const [variant, host] of [
         async sendCommand({ tabId }, method) {
           assert.equal(tabId, 1);
           if (method === "Accessibility.getFullAXTree") return tree;
-          if (method === "Page.captureScreenshot")
+          if (method === "Page.captureScreenshot") {
+            assert.equal(hidden, true);
             return { data: largeImage.toString("base64") };
+          }
           assert.ok(["Page.enable", "Log.enable"].includes(method));
         },
         async attach({ tabId }) {
@@ -381,7 +462,29 @@ for (const [variant, host] of [
       "oversized snapshots keep their tab and document binding",
       () => verifySnapshotTransfer(send, tree),
     );
+    tabs[0].active = true;
     chrome.tabs.onActivated.emit({ tabId: 1 });
+    chrome.windows.onFocusChanged.emit(2);
+    assert.equal((await send("tabs")).tabs[0].busy, true);
+    assert.deepEqual(detached, []);
+    assert.deepEqual(activity[0].messages[0], { kind: "read" });
+    documentId = "next";
+    chrome.webNavigation.onCommitted.emit({
+      tabId: 1,
+      frameId: 0,
+      url: tabs[0].url,
+      documentId,
+    });
+    assert.equal(activity[0].closed, true);
+    tree.nodes = [];
+    assert.deepEqual(
+      await send("cdp", "a", { method: "Accessibility.getFullAXTree" }),
+      { result: { nodes: [] } },
+    );
+    assert.deepEqual(activity[1].messages, [{ kind: "read" }]);
+    await send("release", "a");
+    assert.equal(activity[1].closed, true);
+    tabs[0].active = false;
     assert.equal(
       (await send("cdp", "a", { method: "Runtime.enable" })).closed,
       true,
@@ -396,6 +499,7 @@ for (const [variant, host] of [
       "https://example.org",
     );
     chrome.debugger.onDetach.emit({ tabId: 1 }, "canceled_by_user");
+    assert.equal(activity.at(-1).closed, true);
     assert.equal(
       (await send("cdp", "c", { method: "Runtime.enable" })).closed,
       true,
@@ -547,6 +651,7 @@ for (const [variant, host] of [
       resourceTypes: ["image"],
     });
     const screenshot = await action("page.screenshot", { tab: live }, "png");
+    assert.equal(hidden, false);
     let part = screenshot;
     const bytes = [];
     while (true) {
@@ -599,25 +704,42 @@ for (const [variant, host] of [
         .error,
     );
     assert.equal(uploadCalls, 1);
-    await action("uploads.attach", upload, "takeover");
-    await decide("takeover", true);
-    await send("continue", "takeover");
+    await action("uploads.attach", upload, "shared");
+    await decide("shared", true);
+    await send("continue", "shared");
+    tabs[0].active = true;
     chrome.tabs.onActivated.emit({ tabId: 1 });
-    await new Promise((resolve) => setImmediate(resolve));
+    chrome.windows.onFocusChanged.emit(2);
+    assert.deepEqual((await action("task.status")).result.held, [live]);
+    assert.ok(
+      (await send("bind", "intruder", { tab: live, run: randomUUID() })).error,
+    );
     assert.equal(
-      (await send("bind", "new-owner", { tab: live, run })).background,
+      (await send("continue", "shared", { chunk: btoa("notes"), offset: 0 }))
+        .result.attached,
       true,
     );
+    assert.equal(uploadCalls, 2);
+    await action("uploads.attach", upload, "stopped");
+    await decide("stopped", true);
+    await send("continue", "stopped");
+    assert.deepEqual((await action("tabs.release", { tab: live })).result, {
+      released: true,
+    });
+    assert.equal(activity.at(-1).closed, true);
+    assert.deepEqual(rules.at(-1), { removeRuleIds: [2] });
+    assert.equal(
+      (await send("bind", "new-owner", { tab: live, run })).background,
+      false,
+    );
     assert.ok(
-      (await send("continue", "takeover", { chunk: btoa("notes"), offset: 0 }))
+      (await send("continue", "stopped", { chunk: btoa("notes"), offset: 0 }))
         .error,
     );
-    assert.equal(uploadCalls, 1);
-    await action("task.handoff");
-    assert.deepEqual(rules.at(-1), { removeRuleIds: [2] });
-    assert.ok((await action("tabs.read", { tab: live })).error);
-    assert.ok((await action("task.resume")).error);
-    await panel({ kind: "resume", run });
+    assert.equal(uploadCalls, 2);
+    assert.deepEqual((await action("task.finish")).result, { released: true });
+    assert.equal(activity.at(-1).closed, true);
+    assert.equal((await send("tabs")).tabs[0].busy, false);
     assert.equal(
       (await action("tabs.read", { tab: live })).result.text,
       "A design document",
