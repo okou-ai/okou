@@ -118,6 +118,17 @@ and status.
   write failures/rejections and actionable account errors. Browser launch
   failures show `Couldn’t open a browser.` in the conversation Snackbar without
   altering card height or status.
+- **Input status for Options and non-member questions.** Check unanswered
+  requests on activation and realtime resync. Duplicate cards share one
+  [bounded read](../shared/state-and-feedback.md#automatic-retries). Stop
+  retrying when the last card or panel leaves, submission starts, or a
+  receipt settles the request. If temporary failures exhaust the retries,
+  keep choices and drafts and politely announce
+  `Couldn’t check this request. You can still submit.`
+  If access is denied or the request is gone, cancel queued checks, dismiss
+  its panel, discard the selection or draft and show `Action unavailable`.
+  Keep it unavailable through failed checks until access is confirmed or
+  a receipt settles the request.
 - **Deterministic follow-up contract:** Every action-card follow-up belongs to
   one request in one chat (a later message with identical text starts a
   separate request) and submits under a deterministic event identity so
@@ -303,13 +314,9 @@ Ordinary and provider forms use these controls.
   dismisses it without answering. Neither sends field values. Show
   `Response submitted`, `Follow-up rejected`, or `Follow-up revoked` on
   settlement. Preserve drafts for retry when a write fails.
-- **Non-member input-status reconciliation & structured Q&A receipts:**
-  Unanswered non-member cards query
-  `GET /api/chat-threads/{threadId}/inputs/{eventId}/status` on activation and
-  realtime resync (showing the `250ms` skeleton while loading, resolving `404`
-  to `Action unavailable`, settling recorded dispositions, and surfacing a
-  non-error supporting note while keeping controls usable on transient read
-  failures). Member cards skip this input-status request. Accepting or
+- **Non-member questions and structured receipts.** Apply the
+  [input status rules](#conversation-action-cards) to ordinary questions.
+  Member approvals use their own verified form. Accepting or
   declining an eligible chat question (non-member with fields, excluding Google
   Workspace `decision` / `approval_choice` approvals) sends the compatible
   two-part `Okou question answer v1:` (`additional_info` + plain-text fallback)
@@ -340,17 +347,18 @@ table links inline):
   any optional `note` in `bodySmall` `OnSurfaceVariant`.
 - **Actions, prefill, and reconciliation:** While checking uncached input
   status for the request, keep the preview visible with the `250ms` footer
-  skeleton; missing/unavailable requests resolve to `Action unavailable` and
-  transient read failures show an `OnSurfaceVariant` note while keeping
-  controls usable (re-checking on realtime resync). Pending cards show the
+  skeleton. Apply the [shared input status rules](#conversation-action-cards)
+  to retries, failures and access changes. Pending cards show the
   primary filled `confirm` button first and any optional secondary outlined
   `prefill` button second (`8dp` wrapping gaps); `prefill` replaces
   `{{option}}` with the active option label and inserts/focuses the composer
   without auto-sending. Confirming submits the deterministic
-  `requestId`-keyed selection message; settled cards lock controls and display
-  the confirmed option label (or `Selection submitted` / `Follow-up rejected` /
-  `Follow-up revoked`), while failed writes show an `Error` live-region note
-  and keep the chosen option ready for retry.
+  `requestId`-keyed selection message. Settled cards lock controls. Pair the
+  submitted label (or `Selection submitted`) with a
+  [decorative check](../shared/foundations.md#color-exceptions) in a single
+  polite live region. Rejected and revoked receipts use shared follow-up
+  notes. Failed writes show an `Error` live-region note and keep the chosen
+  option ready for retry.
 - **Confirmation message:** Show the original title above the selected label
   using the question-and-answer bubble. Keep the callback in hidden context.
   Copy, Find and Share use the visible title and answer. When a chat reopens,
@@ -422,6 +430,10 @@ in chat before sending.`), and a primary filled `Choose file` button:
 - Verify streaming bare URL boundaries, table inline link preservation,
   `Action unavailable` cards (including retired Desktop Shell / Computer Use
   links), and cold-start skeleton placeholders on cached history.
+- With an Options picker or question form open, check that temporary failures
+  preserve input and announce the failure. Losing access closes the panel.
+  Confirm that a later failed refresh leaves the card locked and restoring
+  access starts with fresh input.
 - Verify a single grant and a mixed batch when the last online connection
   drops and reconnects during review. Check that an unknown connection does
   not count as offline and completed receipts stay settled.
