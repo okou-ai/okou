@@ -143,6 +143,7 @@ export interface RunContentOwnership {
 export interface PreparedRunOutputOwnership {
   readonly ownership: RunContentOwnership;
   readonly modelProvider: string | null;
+  readonly shouldAttemptFirstAssistantEventClaim: boolean;
 }
 
 /** Preserve timeout disposition before potentially remote history preparation.
@@ -171,6 +172,9 @@ export const prepareRunOutputOwnership$ = command(
               orgId: activeAgentRuns.orgId,
               chatThreadId: activeAgentRuns.chatThreadId,
               triggerSource: activeAgentRuns.triggerSource,
+              apiStartedAt: activeAgentRuns.apiStartedAt,
+              firstAssistantEventAcknowledgedAt:
+                activeAgentRuns.firstAssistantEventAcknowledgedAt,
             })
             .from(activeAgentRuns)
             .where(eq(activeAgentRuns.runId, runId));
@@ -202,6 +206,9 @@ export const prepareRunOutputOwnership$ = command(
               thread: thread ? Object.freeze(thread) : null,
             }),
             modelProvider: run.modelProvider,
+            shouldAttemptFirstAssistantEventClaim:
+              run.apiStartedAt !== null &&
+              run.firstAssistantEventAcknowledgedAt === null,
           };
         })(),
         diagnostics,
