@@ -48,6 +48,19 @@ def gmd_snapshot(home):
     return home / f"{GMD_AVD_NAME}.avd/snapshots/default_boot/snapshot.pb"
 
 
+def _gmd_snapshot_marker(home):
+    # Quick Boot rewrites the load count in snapshot.pb even on a warm hit.
+    # It opens ram.bin read-only on load and writes it on every snapshot save.
+    snapshot = gmd_snapshot(home)
+    ram = snapshot.with_name("ram.bin")
+    if not snapshot.is_file() or not snapshot.stat().st_size or not ram.is_file():
+        return None
+    info = ram.stat()
+    if not info.st_size:
+        return None
+    return f"{info.st_ino}:{info.st_size}:{info.st_mtime_ns}"
+
+
 def gmd_agp_version(versions_toml=None):
     catalog = Path(versions_toml) if versions_toml else Path(__file__).resolve().parents[1] / "gradle/libs.versions.toml"
     match = re.search(r'(?m)^agp\s*=\s*"([^"]+)"\s*$', catalog.read_text(encoding="utf-8"))
@@ -133,7 +146,9 @@ def _restore_directory(root, receipt_path, request_path, expected_inputs, resolv
             ["tar", "--zstd", "--no-same-owner", "-xf", archive, "-C", home],
             check=True, timeout=90,
         )
-        marker = ready_value(home, name) if ready_value else name
+        marker = ready_value(home) if ready_value else name
+        if marker is None:
+            raise ValueError("incomplete Quick Boot snapshot")
         print(f"{label} restored {archive.stat().st_size} bytes in {time.monotonic() - start:.1f}s "
               f"(download {downloaded - start:.1f}s)")
         if age >= 7 * DAY:
@@ -168,6 +183,8 @@ def restore(root):
 def pack_gmd(root, sdk_runtime, *, versions_toml=None):
     """Only the dedicated clean GMD producer calls this, after pixel2Api35Setup exits."""
     home = gmd_home(root)
+    if _gmd_snapshot_marker(home) is None:
+        raise ValueError("incomplete Quick Boot snapshot")
     snapshot_pb = gmd_snapshot(home)
     inputs = gmd_fingerprint(root, sdk_runtime, sdk_runtime, versions_toml=versions_toml)
     _pack_directory(
@@ -184,35 +201,29 @@ def restore_gmd(root, sdk_runtime, sdk_packages, *, versions_toml=None):
             raise ValueError("invalid GMD AVD name")
         return gmd_home(root)
 
-    def snapshot_digest(home, _name):
-        snap = gmd_snapshot(home)
-        if not snap.stat().st_size:
-            raise ValueError("missing Quick Boot metadata")
-        return digest(snap)
-
     _restore_directory(
         root, root.parent / "gmd-avd-receipt", root.parent / "gmd-avd-url",
-        inputs, resolve_home, "Instrumentation AVD", ready_value=snapshot_digest,
+        inputs, resolve_home, "Instrumentation AVD", ready_value=_gmd_snapshot_marker,
     )
 
 
 def check_gmd_refresh(root, output_path=None):
     ready = root / "ready"
-    snap = gmd_snapshot(gmd_home(root))
-    if not snap.is_file():
-        print(f"::warning::Instrumentation AVD snapshot not found at {snap}")
+    marker = _gmd_snapshot_marker(gmd_home(root))
+    if marker is None:
+        print("::warning::Instrumentation AVD snapshot missing or incomplete")
         needs_refresh = True
     elif not ready.is_file():
-        print(f"Instrumentation AVD snapshot miss ({snap.stat().st_size} bytes)")
+        print("Instrumentation AVD snapshot miss")
         needs_refresh = True
     elif (root / "refresh").exists():
-        print(f"Instrumentation AVD snapshot age refresh ({snap.stat().st_size} bytes)")
+        print("Instrumentation AVD snapshot age refresh")
         needs_refresh = True
-    elif digest(snap) != ready.read_text(encoding="ascii").strip():
-        print(f"Instrumentation AVD snapshot regenerated ({snap.stat().st_size} bytes)")
+    elif marker != ready.read_text(encoding="ascii").strip():
+        print("Instrumentation AVD snapshot regenerated")
         needs_refresh = True
     else:
-        print(f"Instrumentation AVD snapshot hit ({snap.stat().st_size} bytes)")
+        print("Instrumentation AVD snapshot hit")
         needs_refresh = False
     if needs_refresh and output_path is not None:
         with Path(output_path).open("a", encoding="ascii") as output:
