@@ -27,6 +27,7 @@
     <string name="chat_pinned">Fijado</string>
     <string name="chat_active">Activo</string>
     <string name="chat_actions">Acciones del chat</string>
+    <string name="chat_manage">Gestionar chat</string>
     <string name="chat_mark_read">Marcar como leído</string>
     <string name="chat_mark_unread">Marcar como no leído</string>
     <string name="chat_read_action_pending">Actualizando el estado de lectura…</string>

@@ -14,8 +14,9 @@ end actions (Queue when non-empty, then More listing `Find messages`,
 `Chat resources`, `Automations`, `Open browser` for confirmed chats once
 workspace access is ready—opening `${WEB_ORIGIN}/browsers/<threadId>` via the
 [authenticated in-app WebView](../shared/layout-and-navigation.md#authenticated-first-party-in-app-webview)
-or Custom Tabs fallback—eligible `Share conversation`, divider, and management
-actions including the shared [chat status](inbox.md#chat-status) action).
+or Custom Tabs fallback—and eligible `Share conversation`). Keep these tools
+on the first level and group chat actions under the shared
+[`Manage chat` submenu](inbox.md#manage-chat).
 
 - **Title typography exception:** Use `18/24sp` Medium (`500`, `0sp` tracking)
   for the single-line chat title and default `labelMedium` for the subtitle
@@ -531,6 +532,9 @@ state when no rules deliver here.
   selectable, sharing stays read-only and the row fits in both themes at
   `320dp` with `200%` text.
 
+- Check that More lists the available tools followed by `Manage chat` when
+  applicable. Verify that Back from management returns to the tools and
+  that a pending chat action does not disable the tools.
 - Verify rating placement through live replies and additional instructions,
   cancellation, replacement, removal, failed saves, and share selection.
   Reopen the same chat during a read and during a write. Check that unchanged

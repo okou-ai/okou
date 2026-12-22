@@ -476,6 +476,7 @@ internal class ChatListProjectOrganizationRootTest : ChatListRootTestFixture() {
         val chat = chatRow()
         fun openMoveCreation() {
             chat.performTouchInput { longClick() }
+            text("Manage chat").performClick()
             text("Move chat").performClick()
             node(hasText("Outside Projects") and hasAnyAncestor(isDialog())).assertDoesNotExist()
             node(hasText("New Project") and hasAnyAncestor(isDialog())).performClick()

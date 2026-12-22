@@ -27,6 +27,7 @@
     <string name="chat_pinned">Angeheftet</string>
     <string name="chat_active">Aktiv</string>
     <string name="chat_actions">Chataktionen</string>
+    <string name="chat_manage">Chat verwalten</string>
     <string name="chat_mark_read">Als gelesen markieren</string>
     <string name="chat_mark_unread">Als ungelesen markieren</string>
     <string name="chat_read_action_pending">Lesestatus wird aktualisiert…</string>
