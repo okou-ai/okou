@@ -30,8 +30,7 @@ struct ComputerDetails: View {
       case .hasError: ComputerLoadError(resources: resources)
       case .hasData(let snapshot):
         if let entry = snapshot.entry(id) {
-          ComputerPresence(entry: entry, refreshing: refresh == .loading, request: request) {
-            computer, checking in
+          ComputerPresence(entry, refresh: refresh, request: request) { computer, checking in
             content(computer, checking: checking, entry: entry)
           }
         } else {

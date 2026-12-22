@@ -12,11 +12,11 @@ struct ComputerPresence<Content: View>: View {
   @LoadableValue private var result: Loadable<ChatComputer>
 
   init(
-    entry: ComputerRead, refreshing: Bool, request: ComputerRequest?,
+    _ entry: ComputerRead, refresh: LoadableState, request: ComputerRequest?,
     @ViewBuilder content: @escaping (ChatComputer, Bool) -> Content
   ) {
     self.entry = entry
-    self.refreshing = refreshing
+    refreshing = refresh == .loading
     expired = request?.deviceID == entry.id && request?.expired == true
     self.content = content
     _result = LoadableValue(task: entry.value)

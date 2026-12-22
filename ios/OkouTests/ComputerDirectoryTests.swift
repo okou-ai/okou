@@ -79,7 +79,7 @@ final class ComputerDirectoryTests: XCTestCase {
     slow.open()
     allowance.open()
     let grant = try await work.value
-    XCTAssertEqual(String(decoding: grant, as: UTF8.self), #"{"ticket":"terminal"}"#)
+    XCTAssertEqual(grant, Data(#"{"ticket":"terminal"}"#.utf8))
     let count = try await limit.value
     XCTAssertEqual(count, 20)
     XCTAssertEqual(connections.withLock { $0 }, (2...19).map(host))

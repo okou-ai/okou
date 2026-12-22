@@ -128,8 +128,7 @@ struct ComputersView: View {
       .foregroundStyle(OkouColor.mutedForeground)
       .padding(.horizontal, OkouSpace.md)
       ForEach(entries) { entry in
-        ComputerPresence(entry: entry, refreshing: refresh == .loading, request: request) {
-          computer, checking in
+        ComputerPresence(entry, refresh: refresh, request: request) { computer, checking in
           VStack(spacing: OkouSpace.md) {
             Button {
               request = nil
