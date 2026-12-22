@@ -9,6 +9,7 @@ import ai.okou.android.chat.ConversationMessageRow
 import ai.okou.android.chat.ConversationTextAction
 import ai.okou.android.chat.CreateProjectSheet
 import ai.okou.android.chat.DraftSendDestination
+import ai.okou.android.chat.EditorPanel
 import ai.okou.android.chat.FirstInputDestinationSheet
 import ai.okou.android.chat.HistoryBlock
 import ai.okou.android.chat.HistoryBlockKind
@@ -16,8 +17,8 @@ import ai.okou.android.chat.HistoryMarkdown
 import ai.okou.android.chat.HistoryMessage
 import ai.okou.android.chat.HistoryRole
 import ai.okou.android.chat.ProjectCreationEditor
-import ai.okou.android.chat.ProjectMovePicker
 import ai.okou.android.chat.WorkspaceSearchType
+import ai.okou.android.chat.projectMovePage
 import ai.okou.android.connectors.ConnectorAccountTarget
 import ai.okou.android.connectors.ConnectorAction
 import ai.okou.android.connectors.ConnectorAuthGrantKind
@@ -410,13 +411,14 @@ internal class FormAndChoiceControlsTest : ComposeRuleFixture {
         compose.withKeyboardInput {
             var movedTo: String? = "unset"
             compose.setOkouContent {
-                ProjectMovePicker(
-                    projects = listOf(confirmedProject("p-1", "Operations")),
-                    canMoveOutside = true,
-                    dismiss = {},
-                    move = { movedTo = it },
-                    nameProject = {},
-                )
+                val page =
+                    projectMovePage(
+                        projects = listOf(confirmedProject("p-1", "Operations")),
+                        canMoveOutside = true,
+                        move = { movedTo = it },
+                        nameProject = {},
+                    )
+                EditorPanel(page, dismiss = {}, back = {})
             }
 
             val moveRow =

@@ -40,8 +40,8 @@ internal enum class RenameStatus {
 }
 
 @Composable
-internal fun RenameListItemSheet(
-    editor: ChatRenameEditor,
+internal fun renamePage(
+    editor: RenameEditor,
     confirmedName: String,
     confirmedEventId: String?,
     @StringRes titleRes: Int,
@@ -52,7 +52,7 @@ internal fun RenameListItemSheet(
     saved: () -> Unit,
     save: (String) -> RenameSubmission?,
     projectName: Boolean = false,
-) {
+): EditorPage? {
     val input = editor.field.input
     val submitted = editor.submitted
     val saving = status == RenameStatus.Saving
@@ -71,7 +71,8 @@ internal fun RenameListItemSheet(
             }
         }
     }
-    if (acknowledgement != null && normalizedRenameName(input.text) == acknowledgement.name) return
+    if (acknowledgement != null && normalizedRenameName(input.text) == acknowledgement.name)
+        return null
 
     val validation = form.error ?: if (projectName) projectNameError(editor.field) else null
     val notice =
@@ -91,13 +92,8 @@ internal fun RenameListItemSheet(
             submittedName?.let(save)?.let { editor.submitted = it }
         }
     }
-    SettingsSheet(
-        title = stringResource(titleRes),
-        onDismiss = dismiss,
-        actionSpacing = OkouFormLayout.GroupGap,
-        pinActions = true,
-        animateSize = true,
-        fullScreenInShortWindow = true,
+    return EditorPage(
+        title = titleRes,
         dismissible = !saving,
         actions = {
             OkouFormActions(

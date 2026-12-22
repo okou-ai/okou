@@ -177,6 +177,59 @@ internal class ChatRenameFormRootTest : ChatListRootTestFixture() {
         chatApp.fixture.interceptThread("rename", handler = handler)
 
     @Test
+    fun rowManagementIdentifiesTheChatAndReturnsFromEachEditorWithoutReopeningTheMenu() {
+        startList()
+        chooseRowAction("Manage chat")
+        val target = node(hasText("Personal chat") and inDialog())
+        val back = node(hasContentDescription("Back") and inDialog())
+        target.assertIsDisplayed()
+        assertMissing(text("Archive chat"), text("Mute chat"), text("Pin chat"))
+
+        text("Rename chat").performClick()
+        renameEditor().assertIsFocused()
+        back.performClick()
+        target.assertIsDisplayed()
+        text("Chat status").performClick()
+        text("Urgent").assertIsDisplayed()
+        back.performClick()
+        text("Move chat").performClick()
+        node(hasText("Research") and inDialog()).assertIsDisplayed()
+        back.performClick()
+        target.assertIsDisplayed()
+        text("Delete chat").assertIsDisplayed()
+        assertMissing(back, text("Archive chat"))
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun conversationManagementGroupsQuickActionsAboveEdits() {
+        startList()
+        chatRow().performClick()
+        waitText("Hello history")
+        openChatAction("Manage chat")
+        val mute = text("Mute chat").assertIsDisplayed().bounds()
+        val archive = text("Archive chat").assertIsDisplayed().bounds()
+        assertEquals(mute.top, archive.top)
+        assertTrue(mute.right <= archive.left)
+        assertTrue(archive.bottom <= text("Rename chat").bounds().top)
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w320dp-h600dp")
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun conversationManagementUsesReachableRowsForLargeLabels() = withLargeText {
+        startList()
+        chatRow().performClick()
+        waitText("Hello history")
+        desc("Chat actions").performClick()
+        text("Manage chat").performScrollTo().assertIsDisplayed().performClick()
+        val mute = text("Mute chat").bounds()
+        val archive = text("Archive chat").bounds()
+        assertTrue(mute.bottom <= archive.top)
+        text("Delete chat").performScrollTo().assertIsDisplayed().assertHasClickAction()
+    }
+
+    @Test
     fun chatStatusRetriesFromTheListAndClearsFromTheConversation() = withKeyboardMode {
         val events = chatApp.fixture.rowEventTail()
         val writes = AtomicInteger()

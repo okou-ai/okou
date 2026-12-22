@@ -546,7 +546,10 @@ fun SettingsRadioRow(
                 .fillMaxWidth()
                 .heightIn(min = if (supportingText == null) 56.dp else 72.dp)
                 .clip(shape)
-                .updateFocusOutline(shape, baseForeground)
+                .updateFocusOutline(
+                    shape,
+                    if (selected) colors.onSecondaryContainer else colors.onSurface,
+                )
                 .then(if (selected) Modifier.background(colors.secondaryContainer) else Modifier)
                 .selectable(
                     selected,
@@ -621,11 +624,18 @@ fun SettingsChoiceRow(
     trailing: (@Composable (Color) -> Unit)? = null,
     selectionIndicator: (@Composable (Color) -> Unit)? = null,
     selectable: Boolean = true,
+    destructive: Boolean = false,
 ) {
     val colors = MaterialTheme.colorScheme
-    val baseForeground = if (selected) colors.onSecondaryContainer else colors.onSurface
+    val baseForeground =
+        when {
+            destructive -> colors.error
+            selected -> colors.onSecondaryContainer
+            else -> colors.onSurface
+        }
     val foreground = if (enabled) baseForeground else disabledSettingsContentColor()
-    val leadingColor = if (enabled && !selected) colors.onSurfaceVariant else foreground
+    val leadingColor =
+        if (enabled && !selected && !destructive) colors.onSurfaceVariant else foreground
     val shape = RoundedCornerShape(12.dp)
     val interaction =
         if (selectable) {

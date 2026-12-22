@@ -294,7 +294,6 @@ internal fun WorkspaceListPaneHost(
                 onOpenChat = actions::openListChat,
                 onOpenProvisionalChat = actions::openProvisionalChat,
                 onRowAction = { id, action -> actions.rowAction(id, action) },
-                onRequestMove = { actions.requestMove(it, fromList = true) },
                 onMoveFocusFinished = { request ->
                     if (chrome.moveFocus == request) chrome.moveFocus = null
                 },

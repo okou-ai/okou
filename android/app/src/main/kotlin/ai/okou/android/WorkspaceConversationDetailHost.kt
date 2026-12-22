@@ -446,11 +446,7 @@ internal fun WorkspaceDetailActionsHost(state: WorkspaceState, frame: WorkspaceF
     ConversationToolbarActions(
         listState = models.listState,
         thread = actionableThread.takeIf { models.chats != null },
-        onRowAction = { id, action -> actions.rowAction(id, action, fromConversation = true) },
-        onMove = { actions.requestMove(it, fromList = false) },
-        onRename = { target, restore ->
-            models.namePresentation?.openChat(target, restore, models.listState.value)
-        },
+        onManage = { target, restore -> models.namePresentation?.manageChat(target, restore) },
         renameFocus =
             (models.namePresentation?.focusReturn as? WorkspaceRenameTarget.Chat)?.takeIf {
                 it.fromConversation && it.id == session.visibleConversationId

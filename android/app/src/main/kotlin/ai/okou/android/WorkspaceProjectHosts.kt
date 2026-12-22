@@ -137,7 +137,6 @@ internal fun WorkspaceChatListPane(
     onOpenChat: (ConfirmedChat) -> Unit,
     onOpenProvisionalChat: (ProvisionalChat) -> Unit,
     onRowAction: (String, ChatRowAction) -> Boolean,
-    onRequestMove: (String) -> Unit,
     onMoveFocusFinished: (ProjectMoveFocus) -> Unit,
     onRenameFocusFinished: (WorkspaceRenameTarget) -> Unit,
     onConfirmProjectDelete: (String) -> Unit,
@@ -191,12 +190,9 @@ internal fun WorkspaceChatListPane(
             list.acceptedNewChats,
             onOpenProvisionalChat,
             onRowAction,
-            onRequestMove,
             moveFocus = moveFocus,
             onMoveFocusFinished = onMoveFocusFinished,
-            renameThread = { target, restore ->
-                namePresentation?.openChat(target, restore, listState.value)
-            },
+            manageChat = { target, restore -> namePresentation?.manageChat(target, restore) },
             renameProject = { id, restore ->
                 namePresentation?.openProject(id, restore, listState.value)
             },
