@@ -19,6 +19,9 @@ import ai.okou.android.chat.ProjectMoveFocus
 import ai.okou.android.chat.ProvisionalChat
 import ai.okou.android.chat.WorkspaceNamePresentation
 import ai.okou.android.chat.WorkspaceRenameTarget
+import ai.okou.android.chat.confirmedDraftIds
+import ai.okou.android.chat.draftThreadIdsFromFlags
+import ai.okou.android.chat.listDraftFlags
 import ai.okou.android.chat.projectChildStatus
 import ai.okou.android.chat.unconfirmedProjectChildren
 import ai.okou.android.foryou.ForYouState
@@ -86,6 +89,26 @@ internal fun WorkspaceProjectDraftRecovery(
                 }
             else null
         onDispose { observing?.cancel() }
+    }
+}
+
+@Composable
+internal fun rememberChatDraftIds(
+    threads: List<ConfirmedChat>,
+    composer: State<ComposerState>?,
+    selectedChatId: String?,
+): State<Set<String>> {
+    val confirmed = remember(threads) { threads.confirmedDraftIds() }
+    val flags =
+        remember(composer, selectedChatId) {
+            derivedStateOf(structuralEqualityPolicy()) {
+                composer?.value?.listDraftFlags(selectedChatId).orEmpty()
+            }
+        }
+    return remember(confirmed, flags) {
+        derivedStateOf(structuralEqualityPolicy()) {
+            draftThreadIdsFromFlags(confirmed, flags.value)
+        }
     }
 }
 
@@ -163,7 +186,7 @@ internal fun WorkspaceChatListPane(
     key(shareEpoch) {
         ChatListScreen(
             list,
-            composerInput,
+            rememberChatDraftIds(list.threads, composerInput, selectedChatId),
             onOpenChat,
             list.acceptedNewChats,
             onOpenProvisionalChat,

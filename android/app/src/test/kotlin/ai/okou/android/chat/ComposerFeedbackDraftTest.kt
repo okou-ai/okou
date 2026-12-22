@@ -324,14 +324,20 @@ internal class ComposerFeedbackDraftTest {
         assertTrue(quoted.hasContent)
         assertEquals(
             setOf(CHAT_PERSONAL),
-            draftThreadIdsForList(emptySet(), mapOf("thread:$CHAT_PERSONAL" to quoted)),
+            draftThreadIdsFromFlags(
+                emptySet(),
+                threadDraftFlags(mapOf("thread:$CHAT_PERSONAL" to quoted)),
+            ),
         )
         val cleared = quoted.cleared()
         assertFalse(cleared.hasContent)
         assertFalse(cleared.hasFeedback)
         assertEquals(
             emptySet<String>(),
-            draftThreadIdsForList(setOf(CHAT_PERSONAL), mapOf("thread:$CHAT_PERSONAL" to cleared)),
+            draftThreadIdsFromFlags(
+                setOf(CHAT_PERSONAL),
+                threadDraftFlags(mapOf("thread:$CHAT_PERSONAL" to cleared)),
+            ),
         )
     }
 
