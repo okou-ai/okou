@@ -28,13 +28,7 @@ function isDegradedReason(reason: Reason): boolean {
 
 const log = logger("api:auxiliary-generation");
 
-/**
- * The finite reason and error kind carry the whole signal. This deliberately
- * reports no source locations: production runs a bundle whose frames are
- * `file:///var/task/index.js:...`, so a first-party stack filter matched
- * nothing there while remaining a standing risk of admitting a provider
- * message or a file path into the diagnostic.
- */
+// Keep provider messages, stack frames and raw routing metadata out of logs.
 function diagnose(
   feature: AuxiliaryFeature,
   reason: Reason,
@@ -53,7 +47,9 @@ function diagnose(
           : error instanceof SyntaxError
             ? "syntax_error"
             : "unknown",
-    ...(error instanceof OpenRouterTextError ? { status: error.status } : {}),
+    ...(error instanceof OpenRouterTextError
+      ? { status: error.status, ...error.forbidden }
+      : {}),
   };
   log.warn("Auxiliary generation failed", fields);
 }

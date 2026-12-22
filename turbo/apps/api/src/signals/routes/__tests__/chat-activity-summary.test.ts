@@ -63,6 +63,7 @@ describe("thread activity summary", () => {
   function mockSummaryModel(
     handler: (
       request: ReturnType<typeof openRouterTextRequest>,
+      headers: Headers,
     ) => Response | Promise<Response>,
   ) {
     const requests: ReturnType<typeof openRouterTextRequest>[] = [];
@@ -77,7 +78,7 @@ describe("thread activity summary", () => {
           return openRouterTextResponse("Launch checklist");
         }
         requests.push(parsed);
-        return await handler(parsed);
+        return await handler(parsed, request.headers);
       }),
     );
     return requests;
@@ -1040,12 +1041,65 @@ describe("thread activity summary", () => {
     },
   );
 
-  it(
-    "chat-activity-summary-028 absorbs a rate limit before any summary exists",
-    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
-    async () => {
-      const requests = mockSummaryModel(() => {
+  it.each([
+    {
+      failure: "a rate limit",
+      respond: () => {
         return new HttpResponse("private-rate-limit-detail", { status: 429 });
+      },
+    },
+    {
+      failure: "an OpenRouter guardrail rejection",
+      respond: () => {
+        return HttpResponse.json(
+          {
+            error: {
+              code: 403,
+              message: "private-provider-message",
+              metadata: {
+                error_type: "permission_denied",
+                flagged_input: "private-input",
+              },
+            },
+            openrouter_metadata: {
+              attempt: 1,
+              pipeline: [
+                {
+                  type: "guardrail",
+                  data: { action: "blocked", patterns: ["private-pattern"] },
+                },
+              ],
+            },
+          },
+          { status: 403, headers: { "cf-ray": "0123456789abcdef-SEA" } },
+        );
+      },
+    },
+    {
+      failure: "a Cloudflare challenge",
+      respond: () => {
+        return HttpResponse.html("<p>private-challenge</p>", {
+          status: 403,
+          headers: { "cf-mitigated": "challenge" },
+        });
+      },
+    },
+    {
+      failure: "a 403 with a stalled response body",
+      respond: () => {
+        return new HttpResponse(new ReadableStream<Uint8Array>(), {
+          status: 403,
+        });
+      },
+    },
+  ])(
+    "chat-activity-summary-028 absorbs $failure before any summary exists",
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async ({ respond }) => {
+      const metadataHeaders: (string | null)[] = [];
+      const requests = mockSummaryModel((_request, headers) => {
+        metadataHeaders.push(headers.get("x-openrouter-metadata"));
+        return respond();
       });
       const run = await startTrackedRun();
 
@@ -1072,7 +1126,13 @@ describe("thread activity summary", () => {
         status: "available",
         messages: [],
       });
+      expect(second.body).toStrictEqual({
+        runId: run.runId,
+        status: "unavailable",
+        messages: [],
+      });
       expect(requests).toHaveLength(1);
+      expect(metadataHeaders).toStrictEqual(["enabled"]);
     },
   );
   it(

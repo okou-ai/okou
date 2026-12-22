@@ -185,6 +185,7 @@ function mockGmailInbox() {
 }
 
 interface CapturedModelRequest {
+  routerMetadataHeader: string | null;
   body: unknown;
   raw: string;
 }
@@ -204,7 +205,11 @@ function mockRecommendationModel(forYou?: ModelCard) {
   server.use(
     http.post(OPENROUTER_URL, async ({ request }) => {
       const raw = await request.text();
-      captured.latest = { body: JSON.parse(raw), raw };
+      captured.latest = {
+        routerMetadataHeader: request.headers.get("x-openrouter-metadata"),
+        body: JSON.parse(raw),
+        raw,
+      };
       return openRouterTextResponse(
         JSON.stringify({ ...expectedRecommendation(), forYou }),
       );
@@ -291,6 +296,7 @@ test("onboarding-recommendations-002 (2/2) sends redacted Gmail context and unav
     throw new Error("Expected recommendation model request");
   }
   const wire = openRouterTextRequest(model.body);
+  expect(model.routerMetadataHeader).toBeNull();
   expect(wire.model).toBe("google/gemini-3.1-flash-lite");
   expect(wire.reasoning.effort).toBe("minimal");
   expect(wire.response_format?.type).toBe("json_schema");

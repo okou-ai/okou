@@ -229,6 +229,7 @@ describe("auxiliary generation outcomes", () => {
           `Bearer ${DEV_SEED_SENTINEL_MANAGED_MODEL_KEY}`,
         );
         expect(headers.get("content-type")).toBe("application/json");
+        expect(headers.get("x-openrouter-metadata")).toBe("enabled");
         expect(headers.get("cf-region")).toBeNull();
         expect(headers.get("cf-region-code")).toBeNull();
         expect(headers.get("cf-ipcountry")).toBeNull();
