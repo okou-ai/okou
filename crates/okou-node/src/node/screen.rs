@@ -31,7 +31,7 @@ type Size = (u16, u16);
 
 pub(super) fn features() -> Vec<String> {
     vec![
-        "displaySwitchV1".into(),
+        "displaySwitch".into(),
         "resolution".into(),
         #[cfg(target_os = "macos")]
         "pixelScroll".into(),
@@ -452,7 +452,7 @@ mod tests {
     }
     #[test]
     fn display_extension_preserves_the_ceiling_and_reserved_bits() {
-        assert!(features().contains(&"displaySwitchV1".into()));
+        assert!(features().contains(&"displaySwitch".into()));
         assert!(validate_flags(0x1f).is_ok());
         assert!(validate_flags(SWITCH | 0x1f).is_ok());
         assert!(validate_flags(SWITCH).is_err());

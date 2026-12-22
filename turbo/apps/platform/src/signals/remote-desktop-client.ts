@@ -535,7 +535,7 @@ export async function runDesktopClient(
     const channel = interactiveChannel(stream);
     const { resolution } = options;
     const switching =
-      session.welcome.screenFeatures?.includes("displaySwitchV1") ?? false;
+      session.welcome.screenFeatures?.includes("displaySwitch") ?? false;
     const { codec, width, height, localCursor } = await negotiate(
       channel,
       resolution,

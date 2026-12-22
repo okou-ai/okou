@@ -333,7 +333,7 @@ async function switchingDesktop(shared: boolean) {
       }
       return undefined;
     },
-    ["displaySwitchV1"],
+    ["displaySwitch"],
   );
   await setupPage({
     context,

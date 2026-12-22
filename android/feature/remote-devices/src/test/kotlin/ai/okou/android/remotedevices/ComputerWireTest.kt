@@ -181,7 +181,7 @@ internal class ComputerWireTest : RemoteDeviceDirectoryFixture() {
     fun acceptsOnlyExpectedPeerAndControlServiceAndReadsOpenedBeforePayload() = runTest {
         val message =
             json(
-                """{"type":"welcome","version":3,"nodeId":"host","endpointId":"peer","kind":"desktop","sessionId":"id","services":["svc:control"],"streamGrants":true,"screenFeatures":["pixelScroll","displaySwitchV1"]}""",
+                """{"type":"welcome","version":3,"nodeId":"host","endpointId":"peer","kind":"desktop","sessionId":"id","services":["svc:control"],"streamGrants":true,"screenFeatures":["pixelScroll","displaySwitch"]}""",
             )
         val wire = WireFixture()
         wire.writeFrame(message)

@@ -72,7 +72,7 @@ struct ComputerTunnel: Sendable {
     try Task.checkCancellation()
     let grant = try await authorize(welcome.sessionId)
     try Task.checkCancellation()
-    let switching = welcome.screenFeatures?.contains("displaySwitchV1") == true
+    let switching = welcome.screenFeatures?.contains("displaySwitch") == true
     let channel = try await handshake(abort: close) {
       let channel = try await ComputerChannel(connection.openBi())
       try await channel.open(grant, operation: viewer.operation, displaySwitch: switching)

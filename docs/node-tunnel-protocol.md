@@ -346,7 +346,7 @@ codec must be offered. Bits 3–4 select the capture ceiling. Zero preserves
 the automatic choice, 1 requests 1920 × 1080, 2 requests 2560 × 1440 and 3
 requests 3840 × 2160. Fit the source within both bounds without upscaling
 or changing the host display. Bit 5 opts into display switching only when
-`welcome.screenFeatures` includes `displaySwitchV1`. Keep bits 6–7 zero.
+`welcome.screenFeatures` includes `displaySwitch`. Keep bits 6–7 zero.
 Changing the ceiling requires a fresh desktop stream.
 
 The node replies with

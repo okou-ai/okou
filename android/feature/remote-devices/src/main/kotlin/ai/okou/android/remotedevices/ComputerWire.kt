@@ -152,8 +152,7 @@ internal suspend fun ComputerStream.hello(
         welcome["screenFeatures"]?.jsonArray?.contains(JsonPrimitive("pixelScroll")) == true,
         welcome["screenFeatures"]?.jsonArray?.contains(JsonPrimitive("clipboard")) == true,
         displaySwitch =
-            welcome["screenFeatures"]?.jsonArray?.contains(JsonPrimitive("displaySwitchV1")) ==
-                true,
+            welcome["screenFeatures"]?.jsonArray?.contains(JsonPrimitive("displaySwitch")) == true,
     )
 }
 
