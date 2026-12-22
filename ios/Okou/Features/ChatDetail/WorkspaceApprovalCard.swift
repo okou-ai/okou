@@ -106,8 +106,10 @@ struct WorkspaceApprovalCard<Status: View>: View {
 
   private func gmailTitle(_ tool: String?) -> String {
     let generic =
-      tool.map { approval.title?.hasSuffix(" to use \($0)?") == true } == true
-      && approval.title?.hasPrefix("Allow ") == true
+      tool.map { name in
+        approval.title == "Allow Okou to use \(name)?"
+          || approval.title == "Allow okou-cli to use \(name)?"
+      } == true
     if approval.title == nil || generic, let name = WorkspaceApprovalAction.gmailName(tool) {
       return name
     }

@@ -292,7 +292,7 @@ for expired or mismatched requests.
 - **Tool grants** show the connector and tool name, workspace scope and
   duration selector immediately. Keep the menu open and preserve the selection
   when the matching form loads. Never display arguments or account IDs.
-  Enable `Allow and continue` and `Decline` only after the saved target matches.
+  Enable `Allow and continue` and `Don't allow` only after the saved target matches.
   Only an explicit grant runs native reverification.
 - **Service confirmations** take their question, context and choices from
   the authenticated response. They never grant tool access.
@@ -302,14 +302,17 @@ for expired or mismatched requests.
   use the requested operation as the single heading alongside a mail icon.
   Align the wrapping `Gmail · account` metadata and the approval reason with
   the heading. Separate the reason from the account with an `8dp` gap.
-  Preserve specific prompts and any unfamiliar context.
+  Describe each standard choice using the verified action, value and label.
+  Distinguish draft reads from sends and the selected recipients from any
+  recipient. Preserve custom prompts, policy text and unfamiliar choices.
   Order the supplied options as allow once, available
   persistent scopes, then deny once. A tap submits that exact choice, including
   denial, without a separate Submit step. Other schemas keep normal form controls.
 
-Save member decisions before sending the server callback to Chat. Recover
-an interrupted notification with `Send saved approval to chat` or
-`Send saved refusal to chat` without re-submitting the answer.
+Save member decisions before sending the server callback to Chat. Keep the
+callback in the assistant context and show the saved decision in the chat
+bubble. Use `Tell Okou I approved` or `Tell Okou I declined` to resume an
+interrupted notification without resubmitting the answer.
 
 Ordinary and provider forms use these controls.
 

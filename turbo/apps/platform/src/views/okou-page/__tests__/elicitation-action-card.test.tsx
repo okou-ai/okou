@@ -1139,6 +1139,7 @@ test.each([
     const requestId = crypto.randomUUID();
     mockElicitationReceipt(requestId);
     const payload = workspaceApprovalPayload(true, "google-gmail-mcp");
+    const question = `Allow only the compliance team to use ${tool}?`;
     context.mocks.api(mcpConnectorsContract.toolForm, ({ respond }) => {
       return respond(200, {
         token: crypto.randomUUID(),
@@ -1157,7 +1158,7 @@ test.each([
             properties: {
               approval_choice: {
                 type: "string",
-                title: "Allow access to the project update?",
+                title: question,
                 enum: [
                   "ALLOW_ONCE",
                   "ALLOW_TOOL_ALWAYS",
@@ -1186,9 +1187,7 @@ test.each([
       card,
     );
     const view = within(card);
-    expect(
-      view.getByText("Allow access to the project update?"),
-    ).toBeInTheDocument();
+    expect(view.getByText(question)).toBeInTheDocument();
     expect(
       view.getByText("Review the confidential mail policy."),
     ).toBeInTheDocument();

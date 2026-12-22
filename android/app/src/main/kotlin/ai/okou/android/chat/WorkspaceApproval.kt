@@ -157,7 +157,8 @@ private fun GmailApprovalSummary(payload: McpElicitationPayload, approval: Works
 private fun gmailTitle(tool: String?, prompt: String?): String {
     if (
         prompt == null ||
-            (tool != null && prompt.startsWith("Allow ") && prompt.endsWith(" to use $tool?"))
+            (tool != null &&
+                (prompt == "Allow Okou to use $tool?" || prompt == "Allow okou-cli to use $tool?"))
     ) {
         gmailActionName(tool)?.let {
             return it

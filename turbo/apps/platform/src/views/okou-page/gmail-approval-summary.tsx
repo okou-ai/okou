@@ -28,10 +28,9 @@ export function GmailApprovalSummary({
   const account = gmailContext ? parts[3] : context;
   const toolTitle = gmailActionName(tool, t);
   const genericPrompt =
-    prompt !== undefined &&
     tool !== undefined &&
-    prompt.endsWith(` to use ${tool}?`) &&
-    prompt.startsWith("Allow ");
+    (prompt === `Allow Okou to use ${tool}?` ||
+      prompt === `Allow okou-cli to use ${tool}?`);
   const title =
     (toolTitle && (!prompt || genericPrompt) ? toolTitle : prompt) ??
     t(($) => {
