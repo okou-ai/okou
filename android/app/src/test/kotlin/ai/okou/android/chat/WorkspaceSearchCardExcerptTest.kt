@@ -25,6 +25,44 @@ class WorkspaceSearchCardExcerptTest {
     }
 
     @Test
+    fun splitPropertiesKeepTheVisiblePickerAndWorkflowStepOffsets() {
+        val source = card.replace("\"label\":\"Brief\"", "\"label\"\r\n  :\r\n  \"Brief\"")
+        val matches = Regex("Brief").findAll(source).map { it.range }.toList()
+        assertEquals(
+            SearchMessageExcerpt("📋 Plan Brief Long", listOf(8..12), matches.last()),
+            workspaceSearchMessageExcerpt(source, matches),
+        )
+
+        val saved = recap.replace("\"title\":", "\"title\":\n    ")
+        val range = saved.match("changes")
+        val excerpt = workspaceSearchMessageExcerpt(saved, listOf(range))
+        assertEquals(listOf("changes"), excerpt.ranges.map { excerpt.text.substring(it) })
+        assertEquals(range, excerpt.sourceRange)
+    }
+
+    @Test
+    fun anOverwrittenPropertyCannotSupplyOffsetsForTheDecodedTitle() {
+        for (key in listOf("title", "\\u0074itle")) {
+            val source =
+                card.replace("\"📋 Plan\"", "\"Old\",\"$key\":\"\\u004Fld\"") + "\n\nOld plan."
+            val matches = Regex("Old").findAll(source).map { it.range }.toList()
+            assertEquals(
+                SearchMessageExcerpt("Old plan.", listOf(0..2), matches.last()),
+                workspaceSearchMessageExcerpt(source, matches),
+            )
+        }
+    }
+
+    @Test
+    fun savedTitleKeepsTheSpacingUsedByTheRecapDecoder() {
+        val source = recap.replace("Morning digest", " Morning digest ")
+        val range = source.match("digest")
+        val excerpt = workspaceSearchMessageExcerpt(source, listOf(range))
+        assertEquals(listOf("digest"), excerpt.ranges.map { excerpt.text.substring(it) })
+        assertEquals(range, excerpt.sourceRange)
+    }
+
+    @Test
     fun decodedFenceNamesAndEscapedTitlesUseTheValidatedCardText() {
         val source =
             card.replace("okou-options", "okou&#45;options").replace("Plan", "A \\\"Plan\\\"")
