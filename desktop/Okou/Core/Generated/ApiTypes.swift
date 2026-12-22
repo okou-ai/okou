@@ -4,7 +4,7 @@
 
 import Foundation
 
-/// `POST /api/computer-use/hosts/register` success body.
+/// `POST /api/node-tunnel/v3/register` success body.
 public struct ComputerUseHostRegistration: Codable, Equatable, Sendable {
   public let connectionGeneration: Int
   public let hostId: String
@@ -27,7 +27,7 @@ public struct ComputerUseHostRegistration: Codable, Equatable, Sendable {
   }
 }
 
-/// `POST /api/computer-use/hosts/:hostId/state` success body.
+/// `POST /api/node-tunnel/v3/state` success body.
 public struct ComputerUseHostState: Codable, Equatable, Sendable {
   public let ok: Bool
   public let hostId: String

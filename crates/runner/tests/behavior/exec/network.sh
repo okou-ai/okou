@@ -586,10 +586,35 @@ OUTPUT=$(sudo "$BIN_DIR/runner" exec --sandbox "$SANDBOX_ID" --sudo -- getent ho
   || fail "root DNS resolution failed: $OUTPUT"
 echo "  root: $OUTPUT"
 
-# Force DNS over TCP to a TEST-NET destination with no resolver. A
-# valid response proves PREROUTING redirected the connection to the
-# runner-managed dnsmasq instead of mitmproxy raw TCP passthrough.
-TCP_DNS_SCRIPT="import socket,struct; q=bytes.fromhex('123401000001000000000000077463702d646e7307696e76616c69640000010001'); s=socket.create_connection(('192.0.2.1',53),5); s.sendall(struct.pack('!H',len(q))+q); f=s.makefile('rb'); h=f.read(2); assert len(h)==2; n=struct.unpack('!H',h)[0]; r=f.read(n); assert len(r)==n and r[:2]==q[:2] and r[2]&128; print('TCP_DNS_OK=true')"
+# The first answer proves TCP/53 was redirected to Runner's resolver.
+# Keep that connection open across a local UDP probe. Debug-mode dnsmasq
+# blocks on the next TCP request and cannot answer the UDP probe.
+TCP_DNS_SCRIPT='
+import socket
+import struct
+
+server = ("192.0.2.1", 53)
+query = bytes.fromhex("123401000001000000000000") + b"\x0dvm0-readiness\x07invalid\x00\x00\x01\x00\x01"
+
+def check_answer(reply):
+    assert reply[:2] == query[:2] and reply[2] & 0x80 and not reply[3] & 0x0f
+    assert reply[6:8] == b"\x00\x01" and reply.endswith(socket.inet_aton("192.0.2.1"))
+
+def query_tcp():
+    tcp.sendall(struct.pack("!H", len(query)) + query)
+    size, = struct.unpack("!H", stream.read(2))
+    check_answer(stream.read(size))
+
+with socket.create_connection(server, timeout=5) as tcp, tcp.makefile("rb") as stream:
+    query_tcp()
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as udp:
+        udp.settimeout(2)
+        udp.connect(server)
+        udp.send(query)
+        check_answer(udp.recv(512))
+    query_tcp()
+print("TCP_DNS_OK=true")
+'
 OUTPUT=$(sudo "$BIN_DIR/runner" exec --sandbox "$SANDBOX_ID" -- python3 -c "$TCP_DNS_SCRIPT") \
   || fail "TCP DNS resolution failed: $OUTPUT"
 [ "$OUTPUT" = "TCP_DNS_OK=true" ] || fail "unexpected TCP DNS output: $OUTPUT"

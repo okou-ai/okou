@@ -205,9 +205,10 @@ visible; Back returns to the batch at the same scroll position and row focus
 
 - Verify standalone and inline batch routing across enabled, disabled, failed,
   and unavailable states, plus queued/bounced card and panel summaries.
-- Verify Gmail draft read-timeout `Try again` recovery on both conversation card
-  and review panel (shared in-flight loading state, duplicate-tap prevention,
-  recovery on success, and no retry button on non-timeout errors).
+- Verify that a timed-out draft opens from the entire header while `Try again`
+  retries independently. Check shared in-flight loading state, duplicate-tap
+  prevention, recovery to the fully rounded target and no retry button on
+  non-timeout errors.
 - Verify progressive batch summary streaming without eager full-draft loads for
   unopened rows, lazy detail load on row open with Back return, isolated row
   failures/unavailability, and clean stream cancellation on pause or dismissal.

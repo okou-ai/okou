@@ -289,6 +289,7 @@ fun MailReviewCard(
         modifier,
         contentModifier = Modifier.focusRequester(focus).testTag("mail-review-card"),
         onClick = if (enabled) onOpen else null,
+        headerOnly = timeoutId != null,
     ) { cardContent ->
         val header: @Composable () -> Unit = {
             ConversationResourceCardHeader(

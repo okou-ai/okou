@@ -1,5 +1,5 @@
 {
-  "id": "408ec172-0c65-4e01-b4b9-375856b4972a",
+  "id": "903dae68-0e5f-4f20-baab-f4bf9f50ed58",
   "prevId": "e4e47acd-5402-4ca1-8c93-4ad01fcbc588",
   "version": "7",
   "dialect": "postgresql",
@@ -7882,6 +7882,12 @@
           "primaryKey": false,
           "notNull": false
         },
+        "has_draft": {
+          "name": "has_draft",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": false
+        },
         "hidden": {
           "name": "hidden",
           "type": "boolean",
@@ -8490,6 +8496,13 @@
         },
         "muted": {
           "name": "muted",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
+        "has_draft": {
+          "name": "has_draft",
           "type": "boolean",
           "primaryKey": false,
           "notNull": true,
@@ -19782,12 +19795,6 @@
         },
         "activity": {
           "name": "activity",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "followup": {
-          "name": "followup",
           "type": "jsonb",
           "primaryKey": false,
           "notNull": false

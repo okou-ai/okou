@@ -16,6 +16,13 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 
+internal fun OptionsActionModel?.textFor(threadId: String, enabled: Boolean): OptionsText? =
+    when {
+        !enabled -> null
+        this == null -> OptionsText(threadId, hasModel = false)
+        else -> textSnapshot(threadId)
+    }
+
 internal data class OptionsReceiptKey(val threadId: String, val requestId: String)
 
 internal val OptionsActionRequest.receiptKey: OptionsReceiptKey
@@ -81,6 +88,32 @@ internal constructor(
     internal fun currentCard(request: OptionsActionRequest): OptionsCardState {
         val key = request.receiptKey
         return project(request, currentEntry(key), transcriptReceipt(key, history.value))
+    }
+
+    /** Take one passive snapshot for a copy, Find session or local share preview. */
+    internal fun textSnapshot(threadId: String): OptionsText {
+        val state = history.value
+        val transcript =
+            state.takeIf { it.thread?.id.equals(threadId, ignoreCase = true) }?.transcript
+        val selected =
+            transcript?.optionsSelections.orEmpty().mapValuesTo(mutableMapOf()) {
+                it.value.optionId
+            }
+        val unavailable = mutableSetOf<String>()
+        for ((key, entry) in entries.value) {
+            if (!key.threadId.equals(threadId, ignoreCase = true)) continue
+            val receipt = transcriptReceipt(key, state)
+            val followup = entry.followup.reconcile(receipt.delivery)
+            if (entry.readStatus == OptionsReadStatus.Unavailable && !followup.isReceipt) {
+                unavailable.add(key.requestId)
+            }
+            // A rejection or revocation can arrive before history catches up. With no local
+            // choice, the card shows the first option even if history still has a selection.
+            val choice =
+                entry.confirmedSelection(followup, receipt)?.optionId ?: entry.selectedOptionId
+            if (choice == null) selected.remove(key.requestId) else selected[key.requestId] = choice
+        }
+        return OptionsText(threadId, selected, unavailable)
     }
 
     internal fun observe(request: OptionsActionRequest): Flow<OptionsCardState> {
@@ -240,6 +273,9 @@ internal constructor(
         }
     }
 
+    private fun Entry.confirmedSelection(followup: FollowupState, receipt: TranscriptReceipt) =
+        if (followup == FollowupState.Sent) receipt.selection ?: localConfirmed else null
+
     private fun project(
         request: OptionsActionRequest,
         entry: Entry,
@@ -247,12 +283,9 @@ internal constructor(
     ): OptionsCardState {
         val followup = entry.followup.reconcile(receipt.delivery)
         val readStatus = if (followup.isReceipt) OptionsReadStatus.Pending else entry.readStatus
-        val confirmedSelection =
-            if (followup == FollowupState.Sent) receipt.selection ?: entry.localConfirmed else null
+        val confirmedSelection = entry.confirmedSelection(followup, receipt)
         val targetOptionId = confirmedSelection?.optionId ?: entry.selectedOptionId
-        val selectedOption =
-            targetOptionId?.let { id -> request.payload.options.firstOrNull { it.id == id } }
-                ?: request.payload.options.first()
+        val selectedOption = request.payload.selectedOption(targetOptionId)
         return OptionsCardState(
             readStatus = readStatus,
             followup = followup,

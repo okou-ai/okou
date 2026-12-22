@@ -346,7 +346,8 @@ function createAwsDpopPrivateKey(): string {
   const { privateKey } = generateKeyPairSync("ec", {
     namedCurve: AWS_DPOP_KEY_CURVE,
   });
-  return privateKey.export({ type: "sec1", format: "pem" }).toString();
+  // workerd omits the curve identifier from SEC1, so it cannot reimport its own key.
+  return privateKey.export({ type: "pkcs8", format: "pem" }).toString();
 }
 
 function buildAwsDpopHeader(args: {
@@ -363,7 +364,8 @@ function buildAwsDpopHeader(args: {
   };
   const signingInput = `${base64UrlJson(header)}.${base64UrlJson(payload)}`;
   const signature = sign("sha256", Buffer.from(signingInput), {
-    key: privateKey,
+    // workerd accepts PEM here but rejects the KeyObject used to derive the JWK.
+    key: args.privateKeyPem,
     dsaEncoding: "ieee-p1363",
   });
   return `${signingInput}.${signature.toString("base64url")}`;

@@ -222,11 +222,6 @@ final class ComposerEditor {
     return input?.blockID
   }
 
-  @discardableResult func acceptFollowup(_ prompt: String) -> Bool {
-    guard let view, view.followup == prompt else { return false }
-    return view.acceptFollowup()
-  }
-
   func selectOrAppendText(_ value: String) {
     let prompt = value.trimmingCharacters(in: .whitespacesAndNewlines)
     guard !prompt.isEmpty else { return }

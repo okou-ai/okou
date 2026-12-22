@@ -1,10 +1,9 @@
 package ai.okou.android.chat
 
 import ai.okou.android.LaunchedWhenInteractive
-import ai.okou.android.R
+import ai.okou.android.connectors.ConnectorEntry
+import ai.okou.android.connectors.ConnectorUiState
 import ai.okou.android.core.ui.R as UiR
-import ai.okou.android.feature.settings.R as SettingsR
-import ai.okou.android.feature.workflows.R as WorkflowsR
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -19,7 +18,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
@@ -30,6 +31,33 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.flow.StateFlow
+
+internal val LocalWorkflowRecapCatalog =
+    staticCompositionLocalOf<StateFlow<ConnectorUiState>?> { null }
+
+@Composable
+private fun recapConnectorNames(slugs: List<String>): Map<String, String> {
+    if (slugs.isEmpty()) return emptyMap()
+    val catalog = LocalWorkflowRecapCatalog.current
+    val state = key(catalog) { catalog?.collectAsStateWithLifecycle()?.value }
+    return remember(slugs, state) {
+        val names = slugs.associateWithTo(mutableMapOf(), ::connectorLabel)
+        // Recaps identify public services by slug. A custom connector can use the same slug.
+        fun useName(entry: ConnectorEntry) {
+            if (!entry.isCustom && entry.slug in names && entry.name.isNotBlank()) {
+                names[entry.slug] = entry.name
+            }
+        }
+        state?.selectedPreview?.let(::useName)
+        state?.connected?.data?.values?.forEach { useName(it.entry) }
+        state?.browse?.data?.entries?.forEach(::useName)
+        state?.matches?.entries?.data?.entries?.forEach(::useName)
+        state?.detail?.data?.entry?.let(::useName)
+        names
+    }
+}
 
 @Composable
 internal fun WorkflowRecapCard(
@@ -54,6 +82,7 @@ internal fun WorkflowRecapCard(
         modifier = Modifier.fillMaxWidth().conversationFrame(),
         contentModifier = Modifier.focusRequester(focus),
         onClick = open,
+        headerOnly = true,
     ) { header ->
         Column {
             ConversationResourceCardHeader(
@@ -62,7 +91,6 @@ internal fun WorkflowRecapCard(
                         painterResource(workflowIcon(recap.icon)),
                         contentDescription = null,
                         modifier = Modifier.size(20.dp),
-                        tint = MaterialTheme.colorScheme.primary,
                     )
                 },
                 trailing = {
@@ -85,16 +113,14 @@ internal fun WorkflowRecapCard(
                 Modifier.padding(start = 12.dp, end = 12.dp, bottom = 12.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                if (recap.connectors.isNotEmpty()) RecapLabels(recap.connectors)
+                val names = recapConnectorNames(recap.connectors)
+                if (names.isNotEmpty()) RecapLabels(names.values.toList())
                 for ((index, step) in recap.steps.withIndex()) {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text(
                             "${index + 1}.",
-                            style =
-                                MaterialTheme.typography.bodyMedium.copy(
-                                    fontFeatureSettings = "tnum",
-                                ),
-                            color = MaterialTheme.colorScheme.primary,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                         Column(
                             Modifier.weight(1f),
@@ -106,7 +132,9 @@ internal fun WorkflowRecapCard(
                                 fontWeight = FontWeight.SemiBold,
                             )
                             val connectors = step.connectors
-                            if (!connectors.isNullOrEmpty()) RecapLabels(connectors, compact = true)
+                            if (!connectors.isNullOrEmpty()) {
+                                RecapLabels(connectors.map(names::getValue), compact = true)
+                            }
                             step.description?.let {
                                 Text(
                                     it,
@@ -136,9 +164,8 @@ private fun RecapLabels(values: List<String>, compact: Boolean = false, outputs:
         for (value in values) {
             Surface(
                 shape = MaterialTheme.shapes.small,
-                color = if (outputs) colors.secondaryContainer else colors.surfaceContainerHigh,
-                contentColor =
-                    if (outputs) colors.onSecondaryContainer else colors.onSurfaceVariant,
+                color = colors.surfaceContainerHigh,
+                contentColor = colors.onSurface,
             ) {
                 Row(
                     Modifier.padding(
@@ -155,7 +182,7 @@ private fun RecapLabels(values: List<String>, compact: Boolean = false, outputs:
                             Modifier.size(16.dp),
                         )
                     Text(
-                        if (outputs) value else connectorLabel(value),
+                        value,
                         style =
                             if (compact) MaterialTheme.typography.bodySmall
                             else MaterialTheme.typography.labelMedium,
@@ -170,21 +197,21 @@ private fun RecapLabels(values: List<String>, compact: Boolean = false, outputs:
 private fun workflowIcon(icon: String?): Int =
     when (icon) {
         "bell" -> UiR.drawable.okou_ic_notifications
-        "bot" -> R.drawable.ic_smart_toy
+        "bot" -> UiR.drawable.okou_ic_smart_toy
         "calendar" -> UiR.drawable.okou_ic_event
-        "chart-column" -> SettingsR.drawable.ic_bar_chart
-        "code" -> R.drawable.ic_code
+        "chart-column" -> UiR.drawable.okou_ic_bar_chart
+        "code" -> UiR.drawable.okou_ic_code
         "database" -> UiR.drawable.okou_ic_database
         "file-text" -> UiR.drawable.okou_ic_description
         "globe" -> UiR.drawable.okou_ic_language
-        "layout-grid" -> R.drawable.ic_grid_view
+        "layout-grid" -> UiR.drawable.okou_ic_grid_view
         "mail" -> UiR.drawable.okou_ic_mail
         "message-square" -> UiR.drawable.okou_ic_chat_bubble
-        "palette" -> SettingsR.drawable.ic_palette
+        "palette" -> UiR.drawable.okou_ic_palette
         "search" -> UiR.drawable.okou_ic_search
-        "sparkles" -> R.drawable.ic_auto_awesome
+        "sparkles" -> UiR.drawable.okou_ic_auto_awesome
         "trending-up" -> UiR.drawable.okou_ic_monitoring
         "users" -> UiR.drawable.okou_ic_group
-        "zap" -> WorkflowsR.drawable.ic_bolt
+        "zap" -> UiR.drawable.okou_ic_bolt
         else -> UiR.drawable.okou_ic_account_tree
     }

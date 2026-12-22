@@ -213,7 +213,6 @@ final class ConversationStore {
     },
     draftRepository: ChatDraftRepository? = nil, draftStorage: ChatDraftStorage? = nil,
     voiceCapture: (any VoiceAudioCapture)? = nil,
-    didSaveDraft: @escaping @MainActor (ComposerDraft) async -> Void = { _ in },
     measurementScope: ChatCacheScope? = nil,
     didRequestNewChat: @escaping @MainActor () -> Void = {},
     readRetrySleep: @escaping @Sendable (Duration) async throws -> Void = {
@@ -251,7 +250,7 @@ final class ConversationStore {
     composer = ComposerDraftStore(
       target: draftTarget, commands: commands, graph: graph,
       repository: draftRepository, storage: draftStorage, didFail: didFail,
-      didSave: didSaveDraft, voiceCapture: voiceCapture,
+      voiceCapture: voiceCapture,
       syncSleep: readRetrySleep, lifecycleTasks: lifecycleTasks)
     self.sync = sync
     self.commands = commands
@@ -293,8 +292,8 @@ final class ConversationStore {
     await reading.reconcileReadState()
   }
 
-  private func markVisibleDeliveryRead() async {
-    await reading.markVisibleDeliveryRead()
+  func didDisplayLatest(_ eventID: String) {
+    reading.didDisplayLatest(eventID)
   }
 
   func setAutomaticReadSuppressed(_ suppressed: Bool, resetReadWatermark: Bool = false) {

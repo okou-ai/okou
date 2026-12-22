@@ -99,8 +99,6 @@ internal class ServerDraftSynchronizer(
                         val before = journal.drafts[target.key] ?: EditableComposerDraft()
                         readableDrafts.remove(target.key)
                         syncStatus(target.key, ComposerSync.Loading)
-                        val list = connection.chatList
-                        val indexVersion = list?.draftIndexRequestVersion
                         val document =
                             ChatDependencyRetry().read(isCurrent = ::current) {
                                 connection.service.composerDraft(target)
@@ -114,9 +112,6 @@ internal class ServerDraftSynchronizer(
                             syncStatus(target.key, ComposerSync.Unsupported)
                             return@launch
                         }
-                        val threadId = target.threadId
-                        if (threadId != null && indexVersion != null)
-                            list.confirmDraftPresence(threadId, remote.hasContent, indexVersion)
                         readableDrafts += target.key
                         journal = state.value.journal ?: return@launch
                         val local = journal.drafts[target.key] ?: EditableComposerDraft()
@@ -254,12 +249,6 @@ internal class ServerDraftSynchronizer(
                                         )
                                     replace(now.copy(drafts = now.drafts + (target.key to updated)))
                                     if (receipt.refresh) work.refresh = true
-                                    target.threadId?.let {
-                                        connection.chatList?.confirmDraftPresence(
-                                            it,
-                                            updated.hasContent,
-                                        )
-                                    }
                                     break
                                 } else if (
                                     draft.structuredParts != null ||
@@ -295,12 +284,6 @@ internal class ServerDraftSynchronizer(
                         currentCoroutineContext().ensureActive()
                         if (!current()) return@launch
                         if (state.value.journal?.drafts?.get(target.key) != draft) continue
-                        target.threadId?.let {
-                            connection.chatList?.confirmDraftPresence(
-                                it,
-                                draft.hasContent,
-                            )
-                        }
                         journal = state.value.journal ?: return@launch
                         if (journal.drafts[target.key] == draft)
                             replace(

@@ -1,3 +1,4 @@
+import { backfillThreadDraftIndicators } from "./migration-replays/thread-draft-indicators";
 import { readMigrationFiles } from "drizzle-orm/migrator";
 import { readFileSync } from "node:fs";
 import path from "node:path";
@@ -279,6 +280,10 @@ export async function applyPendingMigrations(
               continue;
             }
             await transaction.unsafe(statement);
+          }
+
+          if (file === "1815_thread_draft_indicator.sql") {
+            await backfillThreadDraftIndicators(transaction);
           }
 
           progress = {

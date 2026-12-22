@@ -6,8 +6,7 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/clerk/clerk-ios.git",
       "state" : {
-        "revision" : "a8f0b9ff10995fa2ae985914bdf1a9d1cbf93ff6",
-        "version" : "1.8.2"
+        "revision" : "15e0e7339ce2dd85d355197c49b7f91ba6f33358"
       }
     },
     {

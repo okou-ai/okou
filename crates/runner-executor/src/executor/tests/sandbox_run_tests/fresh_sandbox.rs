@@ -1536,6 +1536,16 @@ async fn execute_new_sandbox_stops_after_two_dns_unready_attachments() {
     assert_eq!(completion.len(), 1, "events={events:#?}");
     assert_captured_field(completion[0], "success", "false");
     assert_captured_field(completion[0], "home_fallback", "false");
+    let observations =
+        captured_events_named(&events, "guest DNS readiness network log observation");
+    assert_eq!(observations.len(), 2, "events={events:#?}");
+    for observation in observations {
+        assert_captured_field(observation, "query_count", "0");
+        assert_captured_field(observation, "result_count", "0");
+        assert_captured_field(observation, "query_observed", "false");
+        assert_captured_field(observation, "result_observed", "false");
+        assert_captured_field(observation, "scan_status", "complete");
+    }
 }
 
 #[tokio::test]

@@ -8,7 +8,6 @@ import ai.okou.android.api.generated.Indicators
 import ai.okou.android.api.generated.IndicatorsThreadsValue
 import ai.okou.android.api.isWorkspaceSessionFailure
 import ai.okou.android.api.nextContinuousRetryIndex
-import ai.okou.android.api.readWithBoundedRetry
 import ai.okou.android.api.retryAfterSeconds
 import ai.okou.android.auth.WorkspaceIdentity
 import ai.okou.android.connectors.ConnectorPermissionInvalidation
@@ -151,7 +150,6 @@ data class ChatListUiState(
     val source: ChatListSource? = null,
     val projectList: ProjectListUiState = ProjectListUiState(),
     val indicators: Indicators? = null,
-    internal val draftThreadIds: Set<String>? = null,
     val indicatorsPhase: ChatReadPhase = ChatReadPhase.Idle,
     internal val indicatorsNonRetryableFailure: Boolean = false,
     internal val indicatorsConfirmedAt: Long? = null,
@@ -575,21 +573,12 @@ class ChatListModel(
     private var cacheRead = false
     private var restoreJob: Job? = null
     private var indicatorsJob: Job? = null
-    private var draftIndexRead: DraftIndexRead? = null
-    internal var draftIndexRequestVersion = 0L
-        private set
-
-    private var confirmedDraftIndexVersion = 0L
     private var indicatorsRetry: ChatDependencyRetry? = null
     private var indicatorFailures = 0
     private var indicatorRetryIndex = 0
     private var indicatorRetryAt: Long? = null
 
     private val writes = Mutex()
-
-    private class DraftIndexRead {
-        val presenceOverrides = mutableMapOf<String, Boolean>()
-    }
 
     private class ListReadBatch {
         var refresh = false
@@ -688,7 +677,6 @@ class ChatListModel(
         ) { changes ->
             if (current()) {
                 changes.draftTargets.forEach { onDraftChanged?.invoke(it) }
-                if (changes.draftTargets.any { it != "new" }) refreshDraftIndex()
                 if (changes.resync || changes.forYou) invalidateForYou()
                 if (!mutableChatChanges.tryEmit(changes)) {
                     viewModelScope.launch { mutableChatChanges.emit(changes) }
@@ -1391,7 +1379,6 @@ class ChatListModel(
         requestListRead(resetCompletedActivity = true)
         if (listInForeground) refreshMetadata()
         refreshIndicators()
-        refreshDraftIndex()
     }
 
     internal fun activityForegroundChanged(foreground: Boolean) {
@@ -1419,7 +1406,6 @@ class ChatListModel(
             }
             val state = mutable.value
             if (state.projectsPhase == ChatReadPhase.Failed) refreshMetadata()
-            refreshDraftIndex()
         } else {
             endListReadScope()
         }
@@ -1963,49 +1949,6 @@ class ChatListModel(
         indicatorFailures = 0
         indicatorRetryIndex = 0
         indicatorRetryAt = null
-    }
-
-    private fun refreshDraftIndex() {
-        if (!current() || draftIndexRead != null) return
-        val read = DraftIndexRead()
-        val version = ++draftIndexRequestVersion
-        draftIndexRead = read
-        viewModelScope.launch {
-            try {
-                val ids =
-                    readWithBoundedRetry(::current) { service.draftThreadIds() }.toMutableSet()
-                requireCurrent()
-                for ((id, present) in read.presenceOverrides) {
-                    if (present) ids.add(id) else ids.remove(id)
-                }
-                confirmedDraftIndexVersion = version
-                mutable.value = mutable.value.copy(draftThreadIds = ids)
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (error: Exception) {
-                requireCurrent()
-                if (error !is ApiFailure.Http || error.status != 404) onFailure(error)
-            } finally {
-                if (draftIndexRead === read) draftIndexRead = null
-            }
-        }
-    }
-
-    internal fun confirmDraftPresence(
-        threadId: String,
-        present: Boolean,
-        indexVersionAtStart: Long = draftIndexRequestVersion,
-    ) {
-        if (!current() || indexVersionAtStart < confirmedDraftIndexVersion) return
-        // Compare reads by request start. Acknowledged saves use the latest version on completion.
-        if (indexVersionAtStart == draftIndexRequestVersion)
-            draftIndexRead?.presenceOverrides?.set(threadId, present)
-        val state = mutable.value
-        val ids = state.draftThreadIds ?: return
-        if ((threadId in ids) != present) {
-            val updated = if (present) ids + threadId else ids - threadId
-            mutable.value = state.copy(draftThreadIds = updated)
-        }
     }
 
     private fun readIndicators(
