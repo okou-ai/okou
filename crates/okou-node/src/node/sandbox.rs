@@ -399,6 +399,7 @@ mod tests {
 
     fn test_claims(scope: &str, exp: u64) -> TicketClaims {
         TicketClaims {
+            chrome_run: None,
             thread: Some(ThreadBinding {
                 run_id: Uuid::nil(),
                 epoch: Uuid::new_v4(),

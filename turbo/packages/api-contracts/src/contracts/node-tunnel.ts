@@ -85,7 +85,7 @@ export const NODE_TERMINAL_CAPABILITY = "node.terminal.v1";
 export const NODE_RESOURCES_CAPABILITY = "node.resources.v1";
 
 /** Advertised only by the bundled node supervised by Okou Desktop on macOS. */
-export const NODE_CHROME_CAPABILITY = "node.chrome.v1";
+export const NODE_CHROME_CAPABILITY = "node.chrome.v2";
 
 const nodeTunnelServiceSchema = zEnum([
   "svc:resources",

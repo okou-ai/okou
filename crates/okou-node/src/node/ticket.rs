@@ -73,6 +73,7 @@ pub struct BridgeGrant {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TicketClaims {
+    pub chrome_run: Option<uuid::Uuid>,
     pub thread: Option<ThreadBinding>,
     pub service: Option<Service>,
     pub owner: bool,
@@ -143,6 +144,7 @@ pub struct ThreadBinding {
 
 #[derive(Debug, Deserialize)]
 struct Payload {
+    chrome_run: Option<uuid::Uuid>,
     #[serde(rename = "runId")]
     run_id: Option<uuid::Uuid>,
     epoch: Option<uuid::Uuid>,
@@ -318,6 +320,7 @@ fn check_claims(payload: Payload, node_id: &str, now: u64) -> Result<TicketClaim
         _ => return Err(TicketError::Invalid),
     };
     Ok(TicketClaims {
+        chrome_run: payload.chrome_run,
         thread,
         service,
         owner: payload.owner,

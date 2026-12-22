@@ -155,6 +155,7 @@ impl SessionPolicy {
     /// initial grant boundary.
     pub fn apply_reauth(&mut self, next: TicketClaims) -> Result<u64, PolicyError> {
         if next.service != self.claims.service
+            || next.chrome_run != self.claims.chrome_run
             || next.scope != self.claims.scope
             || !self.claims.same_grant(&next)
         {
@@ -240,6 +241,7 @@ mod tests {
 
     fn claims(owner: bool, sub: &str, scope: &[&str]) -> TicketClaims {
         TicketClaims {
+            chrome_run: None,
             thread: None,
             service: Some(Service::Control),
             owner,

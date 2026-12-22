@@ -18,7 +18,7 @@ function event() {
   };
 }
 
-test("the manifest exposes only the extension UI and native bridge", async () => {
+test("the installed package declares the exact browser task permissions", async () => {
   const manifest = JSON.parse(
     await readFile(
       new URL("../ChromeExtension/manifest.json", import.meta.url),
@@ -27,13 +27,28 @@ test("the manifest exposes only the extension UI and native bridge", async () =>
   assert.equal(manifest.manifest_version, 3);
   assert.deepEqual(manifest.permissions.slice().sort(), [
     "alarms",
+    "bookmarks",
+    "contextMenus",
     "debugger",
+    "declarativeNetRequestWithHostAccess",
+    "downloads",
+    "favicon",
+    "history",
     "nativeMessaging",
+    "notifications",
+    "offscreen",
+    "scripting",
+    "sessions",
+    "sidePanel",
     "storage",
     "tabGroups",
     "tabs",
+    "topSites",
+    "webNavigation",
   ]);
-  assert.equal(manifest.host_permissions, undefined);
+  assert.deepEqual(manifest.host_permissions, ["<all_urls>"]);
+  assert.deepEqual(manifest.optional_permissions, ["downloads.open"]);
+  assert.equal(manifest.content_scripts, undefined);
   assert.equal(manifest.externally_connectable, undefined);
   assert.equal(
     webOrigin("https://example.org/a?private=1#fragment"),
@@ -173,23 +188,74 @@ for (const [variant, host] of [
       port.onMessage.emit({ id, kind, binding, ...body });
       return p.promise;
     };
+    const largeImage = Buffer.alloc(1100000, 23);
+    const rules = [];
+    let siteAccess = true;
+    let historyCalls = 0;
+    let uploadCalls = 0;
     globalThis.chrome = {
       runtime: {
         id: await chromeId(variant),
         onStartup: event(),
         onInstalled: event(),
         onMessage: event(),
-        getManifest: () => ({ version: "1" }),
+        getManifest: () => ({ version: "2", permissions: ["tabs"] }),
+        getURL: (file) => "chrome-extension://test/" + file,
         connectNative(name) {
           assert.equal(name, host);
           return port;
         },
       },
       extension: { inIncognitoContext: false },
+      action: { setBadgeText() {} },
+      permissions: {
+        getAll: async () => ({ permissions: ["tabs"] }),
+        contains: async () => siteAccess,
+      },
+      contextMenus: { onClicked: event() },
+      declarativeNetRequest: {
+        getSessionRules: async () => [],
+        updateSessionRules: async (options) => rules.push(options),
+      },
+      webNavigation: {
+        getFrame: async () => ({ url: tabs[0].url, documentId: "document" }),
+      },
+      scripting: {
+        async executeScript({ target, world, func, args }) {
+          assert.deepEqual(target, { tabId: 1, documentIds: ["document"] });
+          assert.equal(world, "ISOLATED");
+          let result;
+          if (func.name === "documentAction")
+            result = { text: "A design document" };
+          if (func.name === "fileFields")
+            result = [{ label: "Attachment", index: 0 }];
+          if (func.name === "attachFile") {
+            assert.equal(atob(args[2]), "notes");
+            uploadCalls++;
+            result = { attached: true };
+          }
+          return [{ documentId: "document", result }];
+        },
+      },
+      history: {
+        async search(options) {
+          historyCalls++;
+          assert.equal(options.text, "Design");
+          return [
+            { title: "Design", url: "https://example.org/?private" },
+            { url: "chrome://settings" },
+          ];
+        },
+      },
       storage: { local: { get: async () => ({}), set: async () => {} } },
       tabs: {
         query: async () => tabs,
         get: async (id) => tabs.find((tab) => tab.id === id),
+        update: async (id, args) =>
+          Object.assign(
+            tabs.find((tab) => tab.id === id),
+            args,
+          ),
         onUpdated: event(),
         onActivated: event(),
         onRemoved: event(),
@@ -199,6 +265,13 @@ for (const [variant, host] of [
       alarms: { onAlarm: event(), create() {} },
       debugger: {
         onDetach: event(),
+        onEvent: event(),
+        async sendCommand({ tabId }, method) {
+          assert.equal(tabId, 1);
+          if (method === "Page.captureScreenshot")
+            return { data: largeImage.toString("base64") };
+          assert.ok(["Page.enable", "Log.enable"].includes(method));
+        },
         async attach({ tabId }) {
           assert.equal(tabId, 1);
         },
@@ -211,7 +284,7 @@ for (const [variant, host] of [
       delete globalThis.chrome;
     });
     await import(`../ChromeExtension/worker.js?${variant}`);
-    assert.equal((await ready.promise).protocol, 1);
+    assert.equal((await ready.promise).protocol, 2);
     const result = await send("tabs");
     assert.equal(result.tabs.length, 1);
     const tab = result.tabs[0].id;
@@ -239,5 +312,192 @@ for (const [variant, host] of [
       true,
     );
     assert.deepEqual(detached, [1]);
+    const run = randomUUID();
+    const action = (op, args = {}, binding = randomUUID(), owner = run) =>
+      send("action", binding, { op, args, run: owner });
+    const panel = (message) =>
+      new Promise((resolve) => {
+        chrome.runtime.onMessage.emit(
+          message,
+          { id: chrome.runtime.id, url: chrome.runtime.getURL("panel.html") },
+          resolve,
+        );
+      });
+    const decide = (id, approve) => panel({ kind: "decision", id, approve });
+    const capabilities = (await action("capabilities.get")).result;
+    assert.equal(capabilities.protocol, 2);
+    assert.equal(capabilities.operations["tabs.readMany"], "tabs limit?");
+    assert.equal(capabilities.operations["Runtime.evaluate"], undefined);
+    assert.ok((await action("toString")).error);
+    assert.ok((await action("tabs.search", { incognito: true })).error);
+    assert.ok((await action("page.read", { tab: "invented" })).error);
+
+    const search = { query: "Design" };
+    assert.equal(
+      (await action("history.search", search, "query")).next,
+      "approve",
+    );
+    assert.equal((await panel("status")).pending.length, 1);
+    chrome.runtime.onMessage.emit(
+      { kind: "decision", id: "query", approve: true },
+      { id: chrome.runtime.id, url: "https://example.org/" },
+      () => assert.fail("Unauthorized UI message"),
+    );
+    assert.equal((await send("continue", "query")).next, "approve");
+    assert.equal(historyCalls, 0);
+    await decide("query", false);
+    assert.match((await send("continue", "query")).error, /declined/);
+    assert.equal(historyCalls, 0);
+    await action("history.search", search, "query2");
+    await decide("query2", true);
+    const history = await send("continue", "query2");
+    assert.equal(historyCalls, 1);
+    assert.equal(history.result.items.length, 1);
+    assert.equal(history.result.items[0].origin, "https://example.org");
+    assert.ok(!JSON.stringify(history).includes("private"));
+    const { ref } = history.result.items[0];
+    assert.match(
+      (await action("tabs.create", { ref }, "other", randomUUID())).error,
+      /expired/,
+    );
+    assert.ok((await send("continue", "query2")).error);
+    assert.equal(historyCalls, 1);
+    await action("clipboard.write", { text: "task draft" });
+    assert.deepEqual(
+      (await action("clipboard.read", {}, "second", randomUUID())).result,
+      { text: "" },
+    );
+    assert.equal((await action("clipboard.read")).result.text, "task draft");
+    const batch = await action("tabs.readMany", { tabs: [fresh, "stale"] });
+    assert.equal(batch.result.items[0].result.text, "A design document");
+    assert.ok(batch.result.items[1].error);
+    siteAccess = false;
+    assert.match(
+      (await action("tabs.read", { tab: fresh })).error,
+      /Allow this website/,
+    );
+    siteAccess = true;
+    const preview = await action("changes.preview", {
+      op: "tabs.update",
+      args: { tabs: [fresh], pinned: true },
+    });
+    assert.equal(
+      (
+        await action(
+          "changes.apply",
+          { preview: preview.result.preview },
+          "apply",
+        )
+      ).next,
+      "approve",
+    );
+    await decide("apply", true);
+    const edited = await send("continue", "apply");
+    assert.equal(edited.result.items.length, 1);
+    assert.equal(tabs[0].pinned, true);
+    assert.equal(
+      (await action("changes.list")).result.items[0].op,
+      "tabs.update",
+    );
+    assert.ok(
+      (await action("changes.apply", { preview: preview.result.preview }))
+        .error,
+    );
+    await action("tabs.remove", { tabs: [fresh] }, "close");
+    chrome.tabs.onUpdated.emit(1, { status: "loading" });
+    await decide("close", true);
+    assert.match((await send("continue", "close")).error, /expired/);
+    const live = (await send("tabs")).tabs[0].id;
+    await send("bind", "held", { tab: live, run });
+    assert.ok(
+      (
+        await action(
+          "network.policy",
+          { tab: live, block: ["image"] },
+          "intruder",
+          randomUUID(),
+        )
+      ).error,
+    );
+    assert.equal(rules.length, 0);
+    assert.ok(
+      (await action("network.policy", { tab: live, block: ["main_frame"] }))
+        .error,
+    );
+    assert.deepEqual(
+      (await action("network.policy", { tab: live, block: ["image"] })).result,
+      { blocked: ["image"] },
+    );
+    assert.deepEqual(rules[0].addRules[0].condition, {
+      tabIds: [1],
+      resourceTypes: ["image"],
+    });
+    const screenshot = await action("page.screenshot", { tab: live }, "png");
+    let part = screenshot;
+    const bytes = [];
+    while (true) {
+      bytes.push(Buffer.from(part.chunk, "base64"));
+      if (!part.next) break;
+      assert.equal(part.next, "read");
+      part = await send("continue", "png", {
+        offset: part.offset + bytes.at(-1).length,
+      });
+    }
+    assert.equal(part.result.size, largeImage.length);
+    assert.deepEqual(Buffer.concat(bytes), largeImage);
+    await action("page.screenshot", { tab: live }, "bad-offset");
+    assert.ok((await send("continue", "bad-offset", { offset: 1 })).error);
+    const fields = await action("uploads.choose", { tab: live });
+    const upload = {
+      field: fields.result.items[0].field,
+      file: { name: "notes.txt", size: 5 },
+    };
+    assert.equal(
+      (await action("uploads.attach", upload, "upload")).next,
+      "approve",
+    );
+    await decide("upload", false);
+    assert.match((await send("continue", "upload")).error, /declined/);
+    assert.equal(uploadCalls, 0);
+    await action("uploads.attach", upload, "upload2");
+    await decide("upload2", true);
+    assert.deepEqual(await send("continue", "upload2"), {
+      next: "write",
+      offset: 0,
+    });
+    assert.deepEqual(
+      await send("continue", "upload2", { chunk: btoa("no"), offset: 0 }),
+      { next: "write", offset: 2 },
+    );
+    assert.equal(uploadCalls, 0);
+    assert.equal(
+      (await send("continue", "upload2", { chunk: btoa("tes"), offset: 2 }))
+        .result.attached,
+      true,
+    );
+    assert.equal(uploadCalls, 1);
+    await action("uploads.attach", upload, "lost");
+    await decide("lost", true);
+    await send("continue", "lost");
+    await send("release", "lost");
+    assert.ok(
+      (await send("continue", "lost", { chunk: btoa("notes"), offset: 0 }))
+        .error,
+    );
+    assert.equal(uploadCalls, 1);
+    await action("task.handoff");
+    assert.deepEqual(rules.at(-1), { removeRuleIds: [2] });
+    assert.ok((await action("tabs.read", { tab: live })).error);
+    assert.ok((await action("task.resume")).error);
+    await panel({ kind: "resume", run });
+    assert.equal(
+      (await action("tabs.read", { tab: live })).result.text,
+      "A design document",
+    );
+    await action("history.search", search, "cancel");
+    await panel("stop");
+    assert.ok((await send("continue", "cancel")).error);
+    assert.deepEqual((await action("clipboard.read")).result, { text: "" });
+    assert.equal(historyCalls, 1);
   });
 }

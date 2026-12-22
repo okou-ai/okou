@@ -160,7 +160,7 @@ with Network available through the CLI and explicit requests.
 Each Chrome session has a single signed Control operation. Web clients may
 only request `chrome-profiles`. Both operations use the effective agent grant,
 including its original deadline and revocation version. The API checks
-`okouChromeExtension` and `node.chrome.v1` on issue and renewal. A Desktop
+`okouChromeExtension` and `node.chrome.v2` on issue and renewal. A Desktop
 that has both system permissions advertises this capability after the
 bundled Node acknowledges the local Native Messaging listener. The Node
 closes active Chrome streams on ticket expiry even if the grant is longer.
@@ -168,12 +168,36 @@ closes active Chrome streams on ticket expiry even if the grant is longer.
 After `opened`, frames contain a four-byte big-endian length and UTF-8 JSON.
 The maximum request size is 64 KiB and the maximum reply size is 1 MiB.
 `chrome-profiles` sends one array of profile summaries and ends. A `chrome`
-stream starts with `tabs` for one profile or `bind` with its profile ID and
+stream starts with `tabs` for one profile, `action` for one operation, or
+`bind` with its profile ID and
 either an opaque tab handle or a request for a new tab. Binding pins the
 stream to one connection generation. Further frames are method and parameter
 pairs with one outstanding request at a time. The extension reconstructs
 supported actions on that tab. Closing the stream releases the debugger
 without closing the tab. A reconnect requires a new binding.
+
+The Native Messaging protocol version is 2. The API includes `chrome_run` in
+the signed agent ticket for `svc:chrome`. Renewals must preserve this identity.
+The Node supplies it to the extension for both bindings and actions. A stream
+label or caller-provided thread ID cannot authorize access to task state.
+
+An action begins with `{kind: "action", profileId, op, args}`. Node assigns
+a binding and pins it to this profile connection. The extension validates
+the operation and fields before dispatch. A reply ends with `result` or
+`error`, or includes one continuation in `next`.
+
+| next | Caller frame | Meaning |
+| --- | --- | --- |
+| `approve` | `{}` | Wait for a decision from the extension panel |
+| `wait` | `{}` | Poll the outstanding operation |
+| `write` | `{offset, chunk}` | Send base64 bytes at the requested byte offset |
+| `read` | `{offset}` | Acknowledge bytes received and request more |
+
+Only the offset and chunk pass through on continuations. The final read
+includes a byte count. Closing a stream cancels pending consent and frees
+transfer state. The action channel cannot invoke arbitrary debugger methods,
+supply executable code, or read a Mac path. Use `capabilities.get` to list
+the available actions and their fields.
 
 ## Session
 
