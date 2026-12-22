@@ -99,7 +99,9 @@ access revocation) and the
   backgrounding; keep one active player on the settled page and preserve
   per-item visit position, speed, and mute across pager swipes, configuration
   changes, and URL renewal (resetting on a fresh preview visit without leaking
-  mute across items).
+  mute across items). Block input to the entire bar during a swipe. Keep using
+  the current playback and track state, including when the player pauses or
+  finishes loading. Release a departing player on schedule.
 
 ## PDF viewer
 

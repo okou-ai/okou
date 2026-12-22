@@ -275,9 +275,11 @@ private fun VoiceComposerStatus(input: VoiceInput?, state: VoicePanel) {
                 color = MaterialTheme.colorScheme.error,
             )
             if (failure == R.string.voice_permission) {
+                val interactive = LocalDestinationInteractive.current
                 OkouActionButton(
                     label = stringResource(R.string.updates_open_settings),
                     onClick = {
+                        if (!interactive) return@OkouActionButton
                         input?.error = 0
                         val intent =
                             Intent(
@@ -287,7 +289,6 @@ private fun VoiceComposerStatus(input: VoiceInput?, state: VoicePanel) {
                         if (intent.resolveActivity(context.packageManager) != null)
                             context.startActivity(intent)
                     },
-                    enabled = LocalDestinationInteractive.current,
                     treatment = OkouActionTreatment.Text,
                 )
             } else if (failure != 0) {
@@ -317,7 +318,7 @@ internal fun VoiceDrafts(
     onConvert: () -> Unit,
 ) {
     if (clips.isEmpty()) return
-    val canEdit = enabled && input?.busy != true && LocalDestinationInteractive.current
+    val canEdit = enabled && input?.busy != true
     Column(
         Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp),
@@ -400,7 +401,7 @@ private fun VoiceUploadFailure(
     val action =
         if (clip.canRetryUpload)
             Modifier.clickable(
-                    enabled = enabled,
+                    enabled = enabled && LocalDestinationInteractive.current,
                     role = Role.Button,
                     onClickLabel = retry,
                     onClick = onRetry,
@@ -433,9 +434,10 @@ private fun VoiceUploadFailure(
 
 @Composable
 private fun VoiceButton(icon: Int, label: Int, enabled: Boolean = true, onClick: () -> Unit) {
+    val interactive = LocalDestinationInteractive.current
     IconButton(
-        onClick = onClick,
-        enabled = enabled && LocalDestinationInteractive.current,
+        onClick = { if (interactive) onClick() },
+        enabled = enabled,
         modifier = Modifier.size(48.dp),
     ) {
         Icon(painterResource(icon), stringResource(label))

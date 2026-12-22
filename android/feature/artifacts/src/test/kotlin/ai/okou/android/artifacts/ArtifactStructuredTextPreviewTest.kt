@@ -1,6 +1,7 @@
 package ai.okou.android.artifacts
 
 import ai.okou.android.CopyFeedbackNotice
+import ai.okou.android.LocalPagerSettled
 import ai.okou.android.OkouTheme
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.feature.artifacts.R
@@ -18,6 +19,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
@@ -27,6 +29,9 @@ import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsOn
+import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.down
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasAnyAncestor
@@ -608,6 +613,40 @@ class ArtifactStructuredTextPreviewTest {
 
         val sourceNode = compose.onNodeWithText("\"k\": 1", substring = true).assertIsDisplayed()
         assertEquals(ResolvedTextDirection.Ltr, textLayoutOf(sourceNode).getParagraphDirection(0))
+    }
+
+    @Test
+    fun pagingKeepsCheckedWrapAndDiffJumpVisibleWithoutAcceptingInput() {
+        val raw = "--- a/one\n+++ b/one\n@@ -1 +1 @@\n-before\n+after\n"
+        val code = parseStructured(ArtifactDocumentFormat.Code("diff"), raw)
+        val settled = mutableStateOf(true)
+        setThemedContent {
+            CompositionLocalProvider(LocalPagerSettled provides settled.value) {
+                StructuredPreview("patch", "sample.patch", raw, code)
+            }
+        }
+        val wrap = compose.onNodeWithContentDescription("Wrap lines")
+        val jump = compose.onNodeWithContentDescription("Jump to change")
+        // Set up the checked state without a touch ripple in the reference image.
+        wrap.performSemanticsAction(SemanticsActions.OnClick) { assertTrue(it()) }
+        wrap.assertIsOn()
+        val wrapIcon = compose.onNodeWithContentDescription("Wrap lines", useUnmergedTree = true)
+        val jumpAction =
+            compose.onNodeWithContentDescription("Jump to change", useUnmergedTree = true)
+        val wrapped = wrapIcon.captureToImage().asAndroidBitmap()
+        val chooser = jumpAction.captureToImage().asAndroidBitmap()
+
+        compose.runOnIdle { settled.value = false }
+        wrap.assertDoesNotExist()
+        jump.assertDoesNotExist()
+        assertTrue(wrapped.sameAs(wrapIcon.captureToImage().asAndroidBitmap()))
+        assertTrue(chooser.sameAs(jumpAction.captureToImage().asAndroidBitmap()))
+        wrapIcon.performTouchInput { click() }
+        jumpAction.performTouchInput { click() }
+        compose.runOnIdle { settled.value = true }
+        wrap.assertIsOn()
+        jump.assertIsDisplayed().performClick()
+        compose.onNodeWithText("one · +1 −1").assertIsDisplayed()
     }
 
     @Test

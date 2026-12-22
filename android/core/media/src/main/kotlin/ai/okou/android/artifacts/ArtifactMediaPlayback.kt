@@ -1,5 +1,6 @@
 package ai.okou.android.artifacts
 
+import ai.okou.android.InputLayer
 import ai.okou.android.LaunchedWhenInteractive
 import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.OkouCircularProgressIndicator
@@ -15,7 +16,6 @@ import android.content.Context
 import android.net.Uri
 import androidx.annotation.OptIn
 import androidx.compose.foundation.background
-import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -55,7 +55,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.LocalContext
@@ -158,12 +157,13 @@ fun rememberArtifactMediaPlayer(
         }
     val playerActivated = rememberDestinationActivated(mediaKey, active, enabled = active)
 
-    var player by remember { mutableStateOf<Player?>(null) }
+    var player by remember(mediaKey) { mutableStateOf<Player?>(null) }
     var startRequested by remember { mutableStateOf(false) }
     var autoPlayPending by remember(autoPlay) { mutableStateOf(autoPlay) }
     var playbackState by remember { mutableIntStateOf(Player.STATE_IDLE) }
-    var durationMs by remember { mutableLongStateOf(C.TIME_UNSET) }
-    var hasAudioTrack by remember { mutableStateOf<Boolean?>(null) }
+    var durationMs by remember(mediaKey) { mutableLongStateOf(C.TIME_UNSET) }
+    // Track availability belongs to the media item across player instances.
+    var hasAudioTrack by remember(mediaKey) { mutableStateOf<Boolean?>(null) }
     var renewing by remember { mutableStateOf(false) }
 
     val context = LocalContext.current
@@ -230,7 +230,6 @@ fun rememberArtifactMediaPlayer(
             player = mediaPlayer
             playbackState = mediaPlayer.playbackState
             durationMs = mediaPlayer.duration
-            hasAudioTrack = null
             renewing = false
 
             var disposed = false
@@ -369,7 +368,6 @@ fun rememberArtifactMediaPlayer(
                 if (player === mediaPlayer) player = null
                 playbackState = Player.STATE_IDLE
                 durationMs = C.TIME_UNSET
-                hasAudioTrack = null
                 renewing = false
                 startRequested = false
             }
@@ -384,7 +382,7 @@ fun rememberArtifactMediaPlayer(
                 playbackState == Player.STATE_BUFFERING)
 
     return ArtifactMediaController(
-        player = player,
+        player = if (playerMounted) player else null,
         opened = opened,
         preparing = preparing,
         durationMs = durationMs,
@@ -508,7 +506,7 @@ fun MediaPlaybackControlBar(
             playPauseSlot {
                 IconButton(
                     onClick = controller.requestPlay,
-                    enabled = active && !controller.preparing,
+                    enabled = !controller.preparing,
                 ) {
                     Icon(
                         painterResource(R.drawable.okou_ic_play_arrow),
@@ -532,7 +530,7 @@ fun MediaPlaybackControlBar(
                         )
                     },
                     onClick = {
-                        if (active) {
+                        if (interactive) {
                             if (!showPlay) {
                                 controller.savePosition()
                                 onClick()
@@ -595,7 +593,6 @@ fun MediaPlaybackControlBar(
                         speedMenuOpen = true
                     }
                 },
-                enabled = active,
                 modifier =
                     Modifier.sizeIn(minWidth = reservedSpeedWidth, minHeight = 48.dp)
                         .focusRequester(speedFocusRequester)
@@ -656,7 +653,7 @@ fun MediaPlaybackControlBar(
             )
         IconButton(
             onClick = controller.toggleMuted,
-            enabled = active && !audioTrackMissing,
+            enabled = !audioTrackMissing,
             modifier = Modifier.testTag("artifact_media_mute"),
         ) {
             Icon(
@@ -668,70 +665,69 @@ fun MediaPlaybackControlBar(
         }
     }
 
-    BoxWithConstraints(
-        modifier
-            .fillMaxWidth()
-            .focusProperties {
-                canFocus = false
-                if (!active) onEnter = { cancelFocusChange() }
-            }
-            .focusGroup(),
-    ) {
-        val singleRowSliderWidth =
-            maxWidth - 48.dp - 48.dp - reservedTimeWidth - reservedSpeedWidth - ControlBarGap * 4
-        val twoRowActionsWidth =
-            48.dp + reservedTimeWidth + reservedSpeedWidth + 48.dp + ControlBarGap * 4
-        when {
-            singleRowSliderWidth >= SingleRowMinSliderWidth ->
-                Row(
-                    Modifier.fillMaxWidth().heightIn(min = 48.dp),
-                    horizontalArrangement = Arrangement.spacedBy(ControlBarGap),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    playPauseAction()
-                    sliderControl(Modifier.weight(1f))
-                    if (player != null && controller.hasDuration) {
-                        durationControl(player)
-                    }
-                    speedControl()
-                    muteControl()
-                }
-            twoRowActionsWidth <= maxWidth ->
-                Column(Modifier.fillMaxWidth()) {
-                    sliderControl(Modifier.fillMaxWidth())
+    InputLayer(interactive, modifier.fillMaxWidth()) {
+        BoxWithConstraints(Modifier.fillMaxWidth()) {
+            val singleRowSliderWidth =
+                maxWidth -
+                    48.dp -
+                    48.dp -
+                    reservedTimeWidth -
+                    reservedSpeedWidth -
+                    ControlBarGap * 4
+            val twoRowActionsWidth =
+                48.dp + reservedTimeWidth + reservedSpeedWidth + 48.dp + ControlBarGap * 4
+            when {
+                singleRowSliderWidth >= SingleRowMinSliderWidth ->
                     Row(
                         Modifier.fillMaxWidth().heightIn(min = 48.dp),
                         horizontalArrangement = Arrangement.spacedBy(ControlBarGap),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         playPauseAction()
+                        sliderControl(Modifier.weight(1f))
                         if (player != null && controller.hasDuration) {
                             durationControl(player)
                         }
-                        Spacer(Modifier.weight(1f))
                         speedControl()
                         muteControl()
                     }
-                }
-            else ->
-                Column(Modifier.fillMaxWidth()) {
-                    sliderControl(Modifier.fillMaxWidth())
-                    Row(
-                        Modifier.fillMaxWidth().heightIn(min = 48.dp),
-                        horizontalArrangement = Arrangement.spacedBy(ControlBarGap),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        playPauseAction()
-                        Spacer(Modifier.weight(1f))
-                        speedControl()
-                        muteControl()
-                    }
-                    if (player != null && controller.hasDuration) {
-                        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterStart) {
-                            durationControl(player)
+                twoRowActionsWidth <= maxWidth ->
+                    Column(Modifier.fillMaxWidth()) {
+                        sliderControl(Modifier.fillMaxWidth())
+                        Row(
+                            Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                            horizontalArrangement = Arrangement.spacedBy(ControlBarGap),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            playPauseAction()
+                            if (player != null && controller.hasDuration) {
+                                durationControl(player)
+                            }
+                            Spacer(Modifier.weight(1f))
+                            speedControl()
+                            muteControl()
                         }
                     }
-                }
+                else ->
+                    Column(Modifier.fillMaxWidth()) {
+                        sliderControl(Modifier.fillMaxWidth())
+                        Row(
+                            Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                            horizontalArrangement = Arrangement.spacedBy(ControlBarGap),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            playPauseAction()
+                            Spacer(Modifier.weight(1f))
+                            speedControl()
+                            muteControl()
+                        }
+                        if (player != null && controller.hasDuration) {
+                            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterStart) {
+                                durationControl(player)
+                            }
+                        }
+                    }
+            }
         }
     }
 }

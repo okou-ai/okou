@@ -1,5 +1,6 @@
 package ai.okou.android.artifacts
 
+import ai.okou.android.InputLayer
 import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.LocalOkouDarkMode
 import ai.okou.android.LocalPagerSettled
@@ -93,9 +94,7 @@ internal fun DiffReadingArea(
             content(Modifier.weight(1f))
         }
         val interactive = active && LocalDestinationInteractive.current && LocalPagerSettled.current
-        CompositionLocalProvider(LocalDestinationInteractive provides interactive) {
-            DiffNavigationBar(navigation, interactive)
-        }
+        InputLayer(interactive) { DiffNavigationBar(navigation, interactive) }
     }
 }
 
@@ -120,16 +119,13 @@ private fun DiffNavigationBar(navigation: DiffNavigation, interactive: Boolean) 
     Column(Modifier.widthIn(max = 768.dp).fillMaxWidth()) {
         HorizontalDivider()
         Row(
-            Modifier.fillMaxWidth()
-                .padding(horizontal = 4.dp)
-                .then(if (interactive) Modifier else Modifier.clearAndSetSemantics {}),
+            Modifier.fillMaxWidth().padding(horizontal = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             OkouActionSurface(
                 treatment = OkouActionTreatment.Text,
                 onClick = { open = true },
-                enabled = interactive,
                 modifier =
                     Modifier.weight(1f).heightIn(min = 48.dp).focusRequester(trigger).semantics {
                         contentDescription = title

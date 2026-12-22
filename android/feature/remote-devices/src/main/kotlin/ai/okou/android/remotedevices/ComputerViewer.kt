@@ -88,7 +88,7 @@ internal fun ComputerSessionActions(
     val interactive = enabled && LocalDestinationInteractive.current
     val viewer = remember(model, device.id, interactive) { ComputerViewerState() }
     val resumed = rememberDestinationResumed()
-    var chatFailed by remember(viewer) { mutableStateOf(false) }
+    var chatFailed by remember(model, device.id) { mutableStateOf(false) }
     var openingChat by remember(viewer) { mutableStateOf(false) }
     FlowRow(
         Modifier.fillMaxWidth().padding(top = 16.dp),
@@ -98,27 +98,24 @@ internal fun ComputerSessionActions(
         modes.forEachIndexed { index, mode ->
             OkouActionButton(
                 label = stringResource(mode.label),
-                enabled =
-                    interactive &&
-                        resumed &&
-                        !openingChat &&
-                        state.sessionHost(device, mode) != null,
+                enabled = enabled && !openingChat && state.sessionHost(device, mode) != null,
                 treatment =
                     if (index == 0) OkouActionTreatment.Primary else OkouActionTreatment.Outline,
                 leadingIcon = { Icon(painterResource(mode.icon), null, Modifier.size(18.dp)) },
-                onClick = { viewer.open(mode) },
+                onClick = { if (resumed) viewer.open(mode) },
             )
         }
-        if (usage) ComputerUsageAction(device, state, model, interactive && !openingChat, resumed)
+        if (usage) ComputerUsageAction(device, state, model, enabled && !openingChat, resumed)
         if (chat != null) {
             key(viewer) {
                 val scope = rememberCoroutineScope()
                 OkouActionButton(
                     stringResource(R.string.computer_new_chat),
-                    enabled = interactive && resumed && !openingChat,
+                    enabled = enabled,
                     pending = openingChat,
                     treatment = OkouActionTreatment.Outline,
                     onClick = {
+                        if (!resumed) return@OkouActionButton
                         openingChat = true
                         chatFailed = false
                         scope.launch {

@@ -40,8 +40,12 @@ import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeLeft
@@ -60,6 +64,7 @@ import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -186,6 +191,84 @@ internal class ArtifactMediaControlsRootTest : ComposeRuleFixture {
     }
 
     @Test
+    fun audioBarStopsWithThePlayerAndRestoresItsPositionWithoutReplaying() {
+        val players = FakeMediaPlayerRegistry()
+        app.mediaPlayerFactory = players.factory()
+        val media = ArtifactPreviewMediaState()
+        val interactive = mutableStateOf(true)
+        val source = audioSource("https://cdn.example.test/first.mp3", "first")
+        setMediaContent {
+            CompositionLocalProvider(LocalDestinationInteractive provides interactive.value) {
+                AudioArtifactPreview(
+                    source = source,
+                    active = true,
+                    playerOpened = media.opened,
+                    playbackPosition = media.position,
+                    onPlaybackFailure = {},
+                )
+            }
+        }
+        val player = playAndAwaitPlayer(players)
+        compose.runOnIdle { player.seekTo(3_750L) }
+        text("00:03 / 00:12").assertIsDisplayed()
+        compose.runOnIdle { interactive.value = false }
+        compose.runOnIdle {
+            assertTrue(player.released)
+            assertEquals(0, players.activeCount)
+            assertEquals(3_750L, media.position.longValue)
+        }
+        tag("artifact_media_speed").assertDoesNotExist()
+        tag("artifact_media_mute").assertDoesNotExist()
+        compose.onNodeWithText("00:03 / 00:12", useUnmergedTree = true).assertDoesNotExist()
+        compose.onNodeWithTag("artifact_media_mute", useUnmergedTree = true).assertIsEnabled()
+        compose.runOnIdle { interactive.value = true }
+        desc(string(MediaR.string.artifact_play)).assertIsEnabled()
+        text("00:03 / 00:12").assertIsDisplayed()
+        compose.runOnIdle { assertFalse(checkNotNull(players.current).playWhenReady) }
+    }
+
+    @Test
+    fun pagingBlocksSeekingAndMuteWithoutDimmingControls() {
+        val players = FakeMediaPlayerRegistry()
+        app.mediaPlayerFactory = players.factory()
+        val media = ArtifactPreviewMediaState()
+        val paging = mutableStateOf(false)
+        val source = audioSource("https://cdn.example.test/first.mp3", "first")
+        setMediaContent {
+            AudioArtifactPreview(
+                source = source,
+                active = true,
+                paging = paging.value,
+                playerOpened = media.opened,
+                playbackPosition = media.position,
+                onPlaybackFailure = {},
+            )
+        }
+        val player = playAndAwaitPlayer(players)
+        compose.runOnIdle { player.seekTo(3_750L) }
+        val sliderLabel = string(MediaR.string.artifact_play_media)
+        desc(sliderLabel).assertIsEnabled()
+        compose.runOnIdle { paging.value = true }
+        desc(sliderLabel).assertDoesNotExist()
+        tag("artifact_media_mute").assertDoesNotExist()
+        compose
+            .onNodeWithTag("artifact_media_mute", useUnmergedTree = true)
+            .assertIsEnabled()
+            .performTouchInput { click() }
+        compose
+            .onNodeWithContentDescription(sliderLabel, useUnmergedTree = true)
+            .performTouchInput { click() }
+        compose.runOnIdle {
+            assertEquals(3_750L, player.currentPosition)
+            assertEquals(1f, player.volume, 0f)
+            paging.value = false
+        }
+        desc(sliderLabel).assertIsEnabled()
+        tag("artifact_media_mute").performClick()
+        compose.runOnIdle { assertEquals(0f, player.volume, 0f) }
+    }
+
+    @Test
     fun silentVideoWithoutAudioTrackDisablesMuteControlOnceReady() {
         val players =
             mountVideo(
@@ -209,6 +292,44 @@ internal class ArtifactMediaControlsRootTest : ComposeRuleFixture {
         noAudio.assertIsDisplayed().assertIsNotEnabled()
         compose.runOnIdle { player.emitReady() }
         noAudio.assertIsDisplayed().assertIsNotEnabled()
+    }
+
+    @Test
+    fun muteReflectsNewTrackInformationDuringPaging() {
+        val players = FakeMediaPlayerRegistry(autoReady = false, hasAudioTrack = false)
+        app.mediaPlayerFactory = players.factory()
+        val paging = mutableStateOf(false)
+        val source =
+            mutableStateOf(videoSource("https://cdn.example.test/silent-loop.mp4", "video:silent"))
+        val active = mutableStateOf(true)
+        setMediaContent {
+            VideoViewerPage(
+                source = source.value,
+                description = "Silent loop",
+                modifier = Modifier.size(360.dp, 640.dp),
+                active = active.value,
+                paging = paging.value,
+                autoPlay = false,
+            )
+        }
+        val player = playAndAwaitPlayer(players)
+        val mute = desc(string(MediaR.string.artifact_mute))
+        mute.assertIsEnabled()
+        compose.runOnIdle { paging.value = true }
+        mute.assertDoesNotExist()
+        compose.runOnIdle { player.emitReady() }
+        compose.onNodeWithTag("artifact_media_mute", useUnmergedTree = true).assertIsNotEnabled()
+
+        compose.runOnIdle { paging.value = false }
+        desc(string(MediaR.string.artifact_no_audio_track)).assertIsDisplayed().assertIsNotEnabled()
+        compose.runOnIdle { active.value = false }
+        val button = compose.onNodeWithTag("artifact_media_mute", useUnmergedTree = true)
+        button.assertIsNotEnabled()
+        compose.runOnIdle {
+            assertTrue(player.released)
+            source.value = videoSource("https://cdn.example.test/new.mp4", "video:new")
+        }
+        button.assertIsEnabled()
     }
 
     @Test

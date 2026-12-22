@@ -50,6 +50,10 @@ import androidx.lifecycle.compose.currentStateAsState
 import kotlin.math.abs
 import kotlinx.coroutines.CoroutineScope
 
+/**
+ * Gates input and effects. A passive page is still drawn through the transition. Keep control
+ * colors, opacity and layout tied to the underlying action's availability.
+ */
 val LocalDestinationInteractive = compositionLocalOf { true }
 
 val LocalPagerSettled = compositionLocalOf { true }
@@ -101,7 +105,10 @@ private fun rememberEffectiveLifecycleState(
     }
 }
 
-/** True while this destination is both interactive and at least [Lifecycle.State.RESUMED]. */
+/**
+ * True while this destination is both interactive and at least [Lifecycle.State.RESUMED]. Use this
+ * to gate actions that require a resumed host, keeping their visual state independent.
+ */
 @Composable
 fun rememberDestinationResumed(): Boolean =
     LocalDestinationInteractive.current &&
@@ -297,6 +304,26 @@ fun LiveTransitionLayer(
     content: (@Composable () -> Unit)?,
 ) {
     val interactive = active && LocalDestinationInteractive.current
+    InputLayer(interactive, modifier, contentAlignment) {
+        if (content != null) {
+            ScopedEntryLifecycleOwner(maxLifecycle, parentOwner = parentLifecycleOwner) {
+                CompositionLocalProvider(
+                    LocalDestinationInteractive provides interactive,
+                    content = content,
+                )
+            }
+        }
+    }
+}
+
+/** Block input for a group of controls without changing their layout or enabled state. */
+@Composable
+fun InputLayer(
+    interactive: Boolean,
+    modifier: Modifier = Modifier,
+    contentAlignment: Alignment = Alignment.TopStart,
+    content: @Composable () -> Unit,
+) {
     val focus = LocalFocusManager.current
     val focusPresence = remember { FocusPresence() }
     LaunchedEffect(interactive) {
@@ -316,14 +343,7 @@ fun LiveTransitionLayer(
             .focusGroup(),
         contentAlignment = contentAlignment,
     ) {
-        if (content != null) {
-            ScopedEntryLifecycleOwner(maxLifecycle, parentOwner = parentLifecycleOwner) {
-                CompositionLocalProvider(
-                    LocalDestinationInteractive provides interactive,
-                    content = content,
-                )
-            }
-        }
+        content()
         // Stop hit testing at this layer's surface, before its controls, without consuming the hit.
         if (!interactive) Spacer(Modifier.matchParentSize().then(LayerHitTarget))
     }

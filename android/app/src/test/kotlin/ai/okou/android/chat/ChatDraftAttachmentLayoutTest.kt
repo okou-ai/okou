@@ -23,6 +23,7 @@ import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
@@ -275,6 +276,45 @@ internal class ChatDraftAttachmentLayoutTest : ComposeRuleFixture {
     }
 
     @Test
+    fun voiceDraftButtonsFollowTranscriptionEvenWhileInputIsBlocked() {
+        val clip = restoredVoiceClip()
+        val result = CompletableDeferred<String>()
+        withDraft(EditableComposerDraft(attachments = listOf(clip)), result) { model ->
+            val service = checkNotNull(model.voiceService)
+            val playback = VoicePlayback(service, "test")
+            val controller =
+                ComposerTextController(JournalEditor(TextFieldState()), model, ComposerTarget())
+            val input = VoiceInput(controller, ServerDraftTarget().key, service, playback) { false }
+            restoration.setContent {
+                OkouTheme {
+                    CompositionLocalProvider(
+                        LocalVoicePlayback provides playback,
+                        LocalDestinationInteractive provides interactive.value,
+                    ) {
+                        VoiceDrafts(input, model, listOf(clip), true, null) {}
+                    }
+                }
+            }
+            desc("To text").performClick()
+            val play = desc("Play voice message")
+            val delete = desc("Delete voice draft")
+            val disabledPlay = play.assertIsNotEnabled().captureToImage().asAndroidBitmap()
+            val disabledDelete = delete.assertIsNotEnabled().captureToImage().asAndroidBitmap()
+
+            compose.runOnIdle { interactive.value = false }
+            assertTrue(disabledPlay.sameAs(play.captureToImage().asAndroidBitmap()))
+            assertTrue(disabledDelete.sameAs(delete.captureToImage().asAndroidBitmap()))
+
+            compose.runOnIdle {
+                val _ = result.complete("")
+            }
+            compose.runOnIdle { assertFalse(input.converting) }
+            play.assertIsEnabled()
+            delete.assertIsEnabled()
+        }
+    }
+
+    @Test
     fun voiceRetryReplacesTheWaveformWithoutMovingTheControls() {
         val clip = voiceClip((VoiceHeaderBytes + VoiceBytesPerSecond).toLong())
         val current = mutableStateOf(clip)
@@ -367,9 +407,23 @@ internal class ChatDraftAttachmentLayoutTest : ComposeRuleFixture {
                 val convert = compose.onAllNodesWithContentDescription("To text")
                 play[0].assertIsEnabled()
                 convert[0].assertIsEnabled()
+                // The transition layer hides the actions in the merged tree while drawing them.
+                fun firstIcon(label: String) =
+                    compose
+                        .onAllNodesWithContentDescription(
+                            label,
+                            useUnmergedTree = true,
+                        )[0]
+                        .captureToImage()
+                        .asAndroidBitmap()
+                val playable = firstIcon("Play voice message")
+                val convertible = firstIcon("To text")
 
                 compose.runOnIdle { interactive.value = false }
-                compose.waitForIdle()
+                play.assertCountEquals(0)
+                convert.assertCountEquals(0)
+                assertTrue(playable.sameAs(firstIcon("Play voice message")))
+                assertTrue(convertible.sameAs(firstIcon("To text")))
                 assertTrue(local.delete())
                 compose.runOnIdle { interactive.value = true }
                 waitExists(hasText("Upload failed"))

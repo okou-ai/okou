@@ -219,7 +219,6 @@ internal fun rememberVoicePlayer(
             enabled &&
                 playback != null &&
                 !playback.recording &&
-                interactive &&
                 (ids.isNotEmpty() || local != null),
         active = active,
         failed = failed,
@@ -229,7 +228,7 @@ internal fun rememberVoicePlayer(
         controller = media,
         toggle = {
             if (active) stop()
-            else if (playback != null && !playback.recording) {
+            else if (interactive && playback != null && !playback.recording) {
                 failed = false
                 playback.active = owner
             }
