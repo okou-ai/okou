@@ -575,6 +575,9 @@ test("me-model-providers-upsert-019 keeps the Codex provider through an upstream
 
   const imported = await importCodex(credentials().raw);
   const during = await imported.list();
+  await imported.list();
+  expect(seen.usageTokens).toHaveLength(2);
+  mockNow(now() + 5 * 60_000);
   const recovered = await imported.list();
 
   const id = imported.created.body.provider.id;

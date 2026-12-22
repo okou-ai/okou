@@ -142,8 +142,9 @@ or override is recorded here or in
   width cap (shrinking on narrow windows while keeping `>= 12dp` screen margin
   and `4dp` from anchor). Menu items use `>= 48dp` height, `labelLarge`, `12dp`
   horizontal padding, `24dp` leading icon (`12dp` gap), and internal scroll
-  when constrained. Arrow keys skip disabled entries; Tab or Escape dismisses
-  and restores origin focus.
+  when constrained. Arrow keys skip disabled entries. Back or Escape returns
+  from a submenu to its parent and dismisses the menu at the first level.
+  Tab dismisses the entire menu. Restore origin focus on dismissal.
 - **Shared adaptive panel:** Adapts automatically by window size before IME:
   - *Regular-height phones (`>= 480dp`):* Material 3 `ModalBottomSheet`
     (`SurfaceContainerLow`, `28dp` top corners, visible drag handle when drag

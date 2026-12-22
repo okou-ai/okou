@@ -13,18 +13,12 @@ import {
   isCodexAuthJsonShapeError,
   isCodexAuthJsonFreePlanError,
 } from "./codex-auth-json-parser";
-import {
-  fetchCodexUsageMetadata,
-  isCodexUsageRequestError,
-} from "./codex-usage.service";
+import { fetchCodexUsageMetadata } from "./codex-usage.service";
 import {
   invalidateCodexResetCreditExpiry,
   prepareCodexResetCreditExpiryRead,
 } from "./codex-reset-credit-expiry.service";
-import {
-  usageAuthRetryAfterMs,
-  usageRateLimitRetryAfterMs,
-} from "./subscription-usage-backoff";
+import { usageBackoffForError } from "./model-provider-subscription-usage.service";
 import { logger } from "../../lib/log";
 import { now } from "../../lib/time";
 import { settle, throwIfAbort } from "../utils";
@@ -71,21 +65,9 @@ export const importCodexAuthJson$ = command(
         );
         signal.throwIfAborted();
         const usageMetadata = usageResult.ok ? usageResult.value : null;
-        const usageAuthRejected =
-          !usageResult.ok &&
-          isCodexUsageRequestError(usageResult.error) &&
-          usageResult.error.status === 401;
-        const usageRetryAfterMs =
-          !usageResult.ok && isCodexUsageRequestError(usageResult.error)
-            ? usageResult.error.status === 401
-              ? usageAuthRetryAfterMs(now())
-              : usageResult.error.status === 429
-                ? usageRateLimitRetryAfterMs(
-                    usageResult.error.retryAfter,
-                    now(),
-                  )
-                : undefined
-            : undefined;
+        const backoff = usageResult.ok
+          ? undefined
+          : usageBackoffForError("codex-oauth-token", usageResult.error, now());
 
         const upserted = await set(
           upsertPersonalModelProviderAccount$,
@@ -108,24 +90,15 @@ export const importCodexAuthJson$ = command(
               accountEmail:
                 usageMetadata?.accountEmail ??
                 extractCodexAccountEmailFromIdToken(parsed.idToken),
-              tokenExpiresAt: usageAuthRejected ? null : parsed.tokenExpiresAt,
+              tokenExpiresAt: backoff?.usageAuthRejected
+                ? null
+                : parsed.tokenExpiresAt,
               workspaceName:
                 usageMetadata?.workspaceName ?? parsed.workspaceName,
               planType: usageMetadata?.planType ?? parsed.planType,
-              ...(usageMetadata
-                ? {
-                    subscriptionResetPeriod:
-                      usageMetadata.subscriptionResetPeriod,
-                    subscriptionNextResetAt:
-                      usageMetadata.subscriptionNextResetAt,
-                  }
-                : usageRetryAfterMs !== undefined
-                  ? {
-                      subscriptionUsageCache: {
-                        usageRetryAfterMs,
-                      },
-                    }
-                  : {}),
+              subscriptionResetPeriod: usageMetadata?.subscriptionResetPeriod,
+              subscriptionNextResetAt: usageMetadata?.subscriptionNextResetAt,
+              subscriptionUsageCache: backoff,
             },
           },
           signal,

@@ -86,6 +86,7 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import java.text.NumberFormat
+import kotlin.time.Instant
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filter
 
@@ -367,7 +368,7 @@ private fun MyCreditUsageBody(
                 pluralStringResource(
                     R.plurals.settings_credit_usage_thread_count,
                     count,
-                    NumberFormat.getIntegerInstance(locale).format(count),
+                    remember(locale) { NumberFormat.getIntegerInstance(locale) }.format(count),
                 )
 
             SettingsGroup {
@@ -390,7 +391,7 @@ private fun MyCreditUsageBody(
                             }
                         val timestamp =
                             remember(row.lastActivityAt, dates) {
-                                parseIsoInstantOrNull(row.lastActivityAt)?.let {
+                                Instant.parseOrNull(row.lastActivityAt)?.let {
                                     dates.timestamp(it.toEpochMilliseconds())
                                 }
                             }
@@ -434,7 +435,7 @@ private fun MyCreditUsageBody(
                 } else if (loadMoreFailed) {
                     HorizontalDivider()
                     Text(
-                        stringResource(R.string.settings_credit_usage_load_more_failed),
+                        stringResource(UiR.string.okou_load_more_failed),
                         modifier =
                             Modifier.fillMaxWidth()
                                 .padding(horizontal = 16.dp, vertical = 14.dp)
@@ -502,7 +503,7 @@ private fun TeamCreditUsageBody(
                 pluralStringResource(
                     R.plurals.settings_credit_usage_member_count,
                     count,
-                    NumberFormat.getIntegerInstance(locale).format(count),
+                    remember(locale) { NumberFormat.getIntegerInstance(locale) }.format(count),
                 )
 
             SettingsGroup {
@@ -565,7 +566,7 @@ private fun CreditUsageSummaryHeader(
             verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             Text(
-                stringResource(R.string.settings_credit_usage_total),
+                stringResource(UiR.string.okou_total_credits),
                 modifier = Modifier.fillMaxWidth(),
                 style = typography.labelMedium,
                 color = colors.onSurfaceVariant,
@@ -821,7 +822,7 @@ private fun CreditUsageBreakdownSheet(
             )
         }
         SettingsDetailRow(
-            stringResource(R.string.settings_credit_usage_total),
+            stringResource(UiR.string.okou_total_credits),
             formatBalance(detail.totalCredits),
         )
         detail.segments.forEach { segment ->
@@ -917,22 +918,19 @@ private val CreditUsageKind.labelRes: Int
         }
 
 @Composable
-private fun resolveCreditUsageDisplayLabel(label: CreditUsageDisplayLabel): String =
+fun resolveCreditUsageDisplayLabel(label: CreditUsageDisplayLabel): String =
     when (label) {
         is CreditUsageDisplayLabel.Name -> label.value
         is CreditUsageDisplayLabel.Managed ->
             stringResource(
                 when (label.label) {
                     CreditUsageManagedLabel.AppName -> UiR.string.app_name
-                    CreditUsageManagedLabel.Avatar -> R.string.settings_credit_usage_provider_avatar
-                    CreditUsageManagedLabel.DataSearch ->
-                        R.string.settings_credit_usage_provider_data_search
+                    CreditUsageManagedLabel.Avatar -> UiR.string.okou_usage_avatar
+                    CreditUsageManagedLabel.DataSearch -> UiR.string.okou_usage_data_search
                     CreditUsageManagedLabel.ImageRecognition ->
-                        R.string.settings_credit_usage_provider_image_recognition
-                    CreditUsageManagedLabel.Translation ->
-                        R.string.settings_credit_usage_provider_translation
-                    CreditUsageManagedLabel.Unspecified ->
-                        R.string.settings_credit_usage_provider_unspecified
+                        UiR.string.okou_usage_image_recognition
+                    CreditUsageManagedLabel.Translation -> UiR.string.okou_usage_translation
+                    CreditUsageManagedLabel.Unspecified -> UiR.string.okou_usage_unspecified
                 },
             )
     }

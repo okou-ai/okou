@@ -8,6 +8,7 @@ import {
   isSingleSelectEnumField,
   mcpElicitationFieldOptions,
   parseElicitationActionUrlParts,
+  readToolCallback,
   validateElicitationContent,
   type ElicitationContentValidationResult,
   type McpElicitationAction,
@@ -24,9 +25,14 @@ import { detach, Reason } from "../utils.ts";
 import { DEFAULT_USER_PERMISSION_GRANT_EXPIRES_IN } from "../permission-allow/permission-grant-expiration.ts";
 import { accept } from "../../lib/accept.ts";
 import { reverify$ } from "../reverification.ts";
+import {
+  createWorkspaceApproval,
+  type WorkspaceApproval,
+} from "./workspace-approval.ts";
 import { apiClient$ } from "../api-client.ts";
 import {
   type CardInputReceipts,
+  type CardReceipt,
   runChatActionCallback$,
 } from "./action-callback.ts";
 import {
@@ -38,6 +44,11 @@ import {
   createCardSignalsRegistry,
   type CardSignalsRegistry,
 } from "./card-signal-map.ts";
+import {
+  permissionGrantsForConnectors,
+  permissionMetadataForApproval,
+} from "../permission-allow/permission-allow-signals.ts";
+import type { ChatEvent } from "./chat-event-types.ts";
 import { questionAnswerDocument } from "./chat-question-answer.ts";
 import type { TrustedPlatformLink } from "./trusted-platform-url.ts";
 
@@ -57,11 +68,49 @@ interface ElicitationForm {
   };
 }
 
-function createGrant(target: ToolGrant) {
+type ToolReceipt = NonNullable<ReturnType<typeof readToolCallback>>;
+type ToolReceipts = Computed<ReadonlyMap<string, ToolReceipt>>;
+
+interface GrantStatus {
+  readonly locked: boolean;
+  readonly decided: boolean;
+  readonly approved: boolean;
+  readonly verify: boolean;
+}
+
+export const idleGrantStatus$ = computed((): GrantStatus | null => {
+  return null;
+});
+
+function createGrant(
+  target: ToolGrant,
+  receipt$: Computed<ToolReceipt | undefined>,
+) {
   const duration$ = state<UserPermissionGrantExpiresIn>(
     DEFAULT_USER_PERMISSION_GRANT_EXPIRES_IN,
   );
-  return { target, duration$ };
+  const grants$ = permissionGrantsForConnectors([target.slug]);
+  const expiresAt$ = computed(async (get) => {
+    const grants = await get(grants$);
+    return grants.find((grant) => {
+      return grant.permission === target.toolName && grant.action === "allow";
+    })?.expiresAt;
+  });
+  return {
+    target,
+    duration$,
+    history$: computed((get): GrantStatus => {
+      const receipt = get(receipt$);
+      return {
+        locked: false,
+        decided: !!receipt,
+        approved: receipt?.refused === false,
+        verify: false,
+      };
+    }),
+    expiresAt$,
+    metadata$: permissionMetadataForApproval(target.slug),
+  };
 }
 
 type FormResult = ElicitationFormSignals | null;
@@ -69,6 +118,9 @@ type FormResult = ElicitationFormSignals | null;
 export interface ElicitationActionSignals {
   readonly questionDescriptor?: ElicitationActionDescriptor;
   readonly member: boolean;
+  readonly followup$: Computed<CardReceipt | null>;
+  readonly toolReceipt$: Computed<ToolReceipt | undefined>;
+  readonly providerMetadata$: ReturnType<typeof permissionMetadataForApproval>;
   readonly grant?: ReturnType<typeof createGrant>;
   readonly form$: Computed<FormResult | Promise<FormResult> | undefined>;
   readonly answeredInTranscript$: Computed<boolean>;
@@ -96,8 +148,8 @@ export interface ElicitationFormSignals {
   readonly moveStep$: Command<boolean, ["previous" | "next" | "auto" | "skip"]>;
   readonly answeredInTranscript$: Computed<boolean>;
   readonly receipt$: Computed<Promise<ElicitationCardReceiptState>>;
-  readonly locked$: Computed<boolean>;
-  readonly decided$: Computed<boolean>;
+  readonly grantStatus$: Computed<GrantStatus>;
+  readonly workspaceApproval: WorkspaceApproval | undefined;
   readonly savedDecision$: Computed<"approved" | "refused" | null>;
   readonly draft$: Computed<
     Readonly<Record<string, McpElicitationContentValue | undefined>>
@@ -417,7 +469,7 @@ function createElicitationCallbackSignals(descriptor: ElicitationForm) {
     },
   );
 
-  return { savedDecision$, prepareCallback$ };
+  return { savedDecision$, prepareCallback$, answerUnconfirmed$ };
 }
 
 export const WORKSPACE_SOURCE =
@@ -435,18 +487,42 @@ function isChatQuestion(payload: McpElicitationPayload): boolean {
   );
 }
 
+function createToolReceipt(
+  requestId: string,
+  grant: ToolGrant | undefined,
+  answered$: Computed<boolean>,
+  callbacks$?: ToolReceipts,
+) {
+  return computed((get) => {
+    if (!callbacks$ || !get(answered$)) {
+      return;
+    }
+    const receipt = get(callbacks$).get(requestId);
+    if (
+      grant &&
+      (receipt?.slug !== grant.slug || receipt.toolName !== grant.toolName)
+    ) {
+      return;
+    }
+    return receipt;
+  });
+}
+
 export function createElicitationActionSignals(
   descriptor: ElicitationActionDescriptor,
   receipts$?: CardInputReceipts,
+  callbacks$?: ToolReceipts,
 ): ElicitationActionSignals {
   const { threadId, requestId } = descriptor;
-  const answeredInTranscript$ = computed((get): boolean => {
-    return receipts$ ? get(receipts$).has(requestId) : false;
+  const followup$ = computed((get) => {
+    return receipts$ ? (get(receipts$).get(requestId) ?? null) : null;
+  });
+  const answeredInTranscript$ = computed((get) => {
+    return get(followup$) !== null;
   });
   const { payload } = descriptor;
   const member = "confirmation" in payload;
-  const grant =
-    member && payload.grant ? createGrant(payload.grant) : undefined;
+  const target = member ? payload.grant : undefined;
   const formState$ = state<FormResult | Promise<FormResult> | undefined>(
     member
       ? undefined
@@ -455,6 +531,18 @@ export function createElicitationActionSignals(
           answeredInTranscript$,
         ),
   );
+  const toolReceipt$ = createToolReceipt(
+    requestId,
+    target,
+    answeredInTranscript$,
+    callbacks$,
+  );
+  const grant = target ? createGrant(target, toolReceipt$) : undefined;
+  const providerMetadata$ = computed(async (get) => {
+    const form = await get(formState$);
+    const slug = form?.payload.source ?? get(toolReceipt$)?.slug;
+    return slug ? get(permissionMetadataForApproval(slug)) : null;
+  });
   const readConfirmation$ = command(
     async ({ get }, signal: AbortSignal): Promise<ToolConfirmation | null> => {
       const response = await accept(
@@ -536,6 +624,9 @@ export function createElicitationActionSignals(
   return {
     member,
     grant,
+    toolReceipt$,
+    followup$,
+    providerMetadata$,
     questionDescriptor:
       !member && isChatQuestion(payload) ? descriptor : undefined,
     form$: computed((get) => {
@@ -678,7 +769,7 @@ function createElicitationFormSignals(
   const draft = createElicitationDraftSignals(payload, chatQuestion);
   const { setFieldValue$, ...draftSignals } = draft;
   const inFlightActionState$ = state<ElicitationInFlightAction>(null);
-  const { savedDecision$, prepareCallback$ } =
+  const { savedDecision$, prepareCallback$, answerUnconfirmed$ } =
     createElicitationCallbackSignals(descriptor);
   const submitted$ = state(false);
   const answered$ = computed((get) => {
@@ -773,9 +864,23 @@ function createElicitationFormSignals(
     toolContext: descriptor.confirmation?.payload.toolContext,
     answeredInTranscript$,
     receipt$,
-    locked$,
-    decided$: computed((get) => {
-      return get(answered$) || get(savedDecision$) !== null;
+    workspaceApproval: descriptor.confirmation?.payload.toolContext
+      ? createWorkspaceApproval(payload)
+      : undefined,
+    grantStatus$: computed((get): GrantStatus => {
+      const locked = get(locked$);
+      const decision = get(savedDecision$);
+      const decided =
+        get(answered$) ||
+        (decision !== null &&
+          (!locked || get(inFlightActionState$) === "notify"));
+      return {
+        locked,
+        decided,
+        approved: decided && decision === "approved",
+        // A lost write response requires a fresh read before offering another decision.
+        verify: !locked && !decision && get(answerUnconfirmed$),
+      };
     }),
     savedDecision$,
     ...draftSignals,
@@ -791,12 +896,30 @@ function createElicitationFormSignals(
 }
 
 export function createElicitationActionCardSignalsRegistry(
-  receipts$?: CardInputReceipts,
+  receipts$: CardInputReceipts,
+  chatEvents$: Computed<readonly ChatEvent[]>,
 ): ElicitationActionCardSignalsRegistry {
+  const callbacks$ = computed((get) => {
+    const callbacks = new Map<string, ToolReceipt>();
+    for (const event of get(chatEvents$)) {
+      if (event.seqId === undefined || event.eventType !== "input.prompt") {
+        continue;
+      }
+      const [part] = event.userMessage.parts;
+      if (event.userMessage.parts.length === 1 && part?.type === "text") {
+        const requestId = event.id.toLowerCase();
+        const receipt = readToolCallback(part.text, requestId);
+        if (receipt) {
+          callbacks.set(requestId, receipt);
+        }
+      }
+    }
+    return callbacks;
+  });
   return createCardSignalsRegistry(
     elicitationActionResourceKey,
     (descriptor) => {
-      return createElicitationActionSignals(descriptor, receipts$);
+      return createElicitationActionSignals(descriptor, receipts$, callbacks$);
     },
     (signals) => {
       return signals.load$;

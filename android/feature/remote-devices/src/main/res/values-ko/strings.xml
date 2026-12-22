@@ -1,6 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="conversation_action_allow_hour">1시간 동안 허용</string>
     <string name="chat_remote_access">원격 기기 접근</string>
     <string name="chat_remote_approval_failed">접근을 허용할 수 없습니다.</string>
     <string name="chat_remote_allowed">접근 허용됨</string>
@@ -85,20 +84,14 @@
     <string name="computers_update_manual_desktop">이 컴퓨터의 Okou Desktop 앱에서 직접 업데이트하세요.</string>
     <string name="computers_update_manual_node">이 컴퓨터에서 직접 Okou Node를 업데이트하세요.</string>
     <string name="computers_agent_access">에이전트 접근</string>
-    <string name="computers_policy_ask">매번 확인</string>
     <string name="computers_policy_stop_and_ask">접근 중지 후 매번 확인</string>
-    <string name="computers_policy_allow_always">항상 허용</string>
-    <string name="computers_policy_allow_24h">24시간 동안 허용</string>
-    <string name="computers_policy_allow_7d">7일 동안 허용</string>
     <string name="computers_policy_allow_14d">14일 동안 허용</string>
     <string name="computers_policy_allow_30d">30일 동안 허용</string>
-    <string name="computers_policy_allowed_remaining">허용됨 · %1$s 남음</string>
     <string name="computers_policy_active">접근 활성화됨</string>
     <string name="computers_policy_blocked">차단됨</string>
     <string name="computers_policy_block">접근 차단</string>
     <string name="computers_policy_stop_network">네트워크 접근 중지</string>
     <string name="computers_sharing">공유</string>
-    <string name="computers_sharing_only_me">나만 보기</string>
     <string name="computers_sharing_organization">전체 조직</string>
     <string name="computers_sharing_specific_members">특정 멤버</string>
     <string name="computers_sharing_choose_members">멤버 선택</string>
@@ -109,13 +102,10 @@
     <string name="computers_connections_empty">연결 없음</string>
     <string name="computers_rename">이름 변경</string>
     <string name="computers_rename_label">컴퓨터 이름</string>
-    <string name="computers_rename_required">이름을 입력하세요.</string>
     <string name="computers_rename_too_long">이름이 너무 깁니다.</string>
     <string name="computers_delete">컴퓨터 삭제</string>
     <string name="computers_delete_title">컴퓨터를 삭제할까요?</string>
     <string name="computers_delete_body">“%1$s”을(를) 삭제하면 이 워크스페이스의 에이전트 접근 권한이 취소됩니다.</string>
-    <string name="computers_delete_confirm">삭제</string>
-    <string name="computers_deleting">삭제 중…</string>
     <string name="computers_feedback_access_limit">더 짧은 접근 기간을 선택하세요.</string>
     <string name="computers_feedback_revocation_pending">이전 접근을 종료하는 중입니다. 잠시 후 다시 시도하세요.</string>
     <string name="computers_feedback_policy_failed">접근 정책 변경 사항을 저장하지 못했습니다.</string>

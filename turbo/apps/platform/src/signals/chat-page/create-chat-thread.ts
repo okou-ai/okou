@@ -1523,7 +1523,10 @@ function createPagedEventResources({
   const browserUserActionCardSignals =
     createBrowserUserActionCardSignalsRegistry();
   const elicitationActionCardSignals =
-    createElicitationActionCardSignalsRegistry(receipts$);
+    createElicitationActionCardSignalsRegistry(
+      receipts$,
+      chatEvents.chatEvents$,
+    );
   const optionsSelections$ = createOptionsSelectionReceipts(
     chatEvents.chatEvents$,
   );

@@ -4,6 +4,7 @@ import ai.okou.android.BuildConfig
 import ai.okou.android.api.ApiClient
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.ApiTransport
+import ai.okou.android.api.OkouJson
 import ai.okou.android.api.RequiredUpdate
 import ai.okou.android.api.SignedTransferClient
 import ai.okou.android.api.SignedTransferHttpException
@@ -687,7 +688,7 @@ private constructor(
 
     @OptIn(ExperimentalSerializationApi::class)
     private suspend inline fun <reified T> archive(url: String): T =
-        downloadArchive(url) { transport.json.decodeFromStream<T>(it) }
+        downloadArchive(url) { OkouJson.decodeFromStream<T>(it) }
 
     private suspend fun <T> downloadArchive(url: String, read: (InputStream) -> T): T =
         withContext(Dispatchers.IO) {

@@ -1,5 +1,6 @@
 package ai.okou.android.artifacts
 
+import ai.okou.android.api.parseHttpsUrl
 import ai.okou.android.chat.TrustedPlatformUrls
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import org.junit.Assert.assertEquals
@@ -147,7 +148,7 @@ class MessageArtifactLinkTest {
         }
         val signed =
             "https://files.example.org/user@example.org/photo.png?signature=a%2Bb&to=you@example.org#page=2"
-        assertEquals(signed, artifactHttpsUrl(signed)?.toString())
+        assertEquals(signed, parseHttpsUrl(signed)?.toString())
         for (bad in
             listOf(
                 "https://@files.example.org/photo.png",
@@ -157,7 +158,7 @@ class MessageArtifactLinkTest {
                 "//files.example.org/photo.png",
                 "http://files.example.org/photo.png",
             )) {
-            assertNull(bad, artifactHttpsUrl(bad))
+            assertNull(bad, parseHttpsUrl(bad))
         }
     }
 

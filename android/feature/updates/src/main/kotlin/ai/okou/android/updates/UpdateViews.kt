@@ -10,7 +10,6 @@ import ai.okou.android.SettingsIcon
 import ai.okou.android.SettingsRow
 import ai.okou.android.SettingsSheet
 import ai.okou.android.WithButtonFocusOutline
-import ai.okou.android.api.generated.AndroidUpdatesRelease
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.currentWindowSizeDp
 import ai.okou.android.entrySpacing
@@ -130,8 +129,8 @@ private val UpdateUiState.requiresNewerAndroid
 @Composable
 fun updateToolbarAction(
     state: UpdateUiState,
-    download: (AndroidUpdatesRelease) -> Unit,
-    install: (AndroidUpdatesRelease) -> Unit,
+    download: (UpdateRelease) -> Unit,
+    install: (UpdateRelease) -> Unit,
     @StringRes installProgress: Int?,
     openDetails: () -> Unit,
 ): UpdateToolbarAction? {
@@ -236,8 +235,8 @@ fun UpdateToolbarButton(action: UpdateToolbarAction, height: Dp) {
 fun UpdateHost(
     state: UpdateUiState,
     check: () -> Unit,
-    download: (AndroidUpdatesRelease) -> Unit,
-    install: (AndroidUpdatesRelease) -> Unit,
+    download: (UpdateRelease) -> Unit,
+    install: (UpdateRelease) -> Unit,
     @StringRes installProgress: Int?,
     detailsOpen: MutableState<Boolean>,
     content: @Composable (openUpdates: () -> Unit) -> Unit,
@@ -331,8 +330,8 @@ fun AppUpdateSettings(
 fun UpdateSheet(
     state: UpdateUiState,
     check: () -> Unit,
-    download: (AndroidUpdatesRelease) -> Unit,
-    install: (AndroidUpdatesRelease) -> Unit,
+    download: (UpdateRelease) -> Unit,
+    install: (UpdateRelease) -> Unit,
     @StringRes installProgress: Int?,
     close: () -> Unit,
 ) {
@@ -413,8 +412,8 @@ fun UpdateSheet(
 private fun RequiredUpdateScreen(
     state: UpdateUiState,
     check: () -> Unit,
-    download: (AndroidUpdatesRelease) -> Unit,
-    install: (AndroidUpdatesRelease) -> Unit,
+    download: (UpdateRelease) -> Unit,
+    install: (UpdateRelease) -> Unit,
     @StringRes installProgress: Int?,
 ) {
     val windowHeight = currentWindowSizeDp().height
@@ -561,7 +560,7 @@ private fun RequiredUpdateContent(
 }
 
 @Composable
-private fun UpdateMetadata(release: AndroidUpdatesRelease, compact: Boolean = false) {
+private fun UpdateMetadata(release: UpdateRelease, compact: Boolean = false) {
     UpdateCopy(stringResource(R.string.updates_version, release.version), muted = true)
     val size = Formatter.formatShortFileSize(LocalContext.current, release.size)
     val packageSize = stringResource(R.string.updates_package_size, size)
@@ -641,8 +640,8 @@ private fun UpdateCopy(label: String, modifier: Modifier = Modifier, muted: Bool
 private fun UpdateAction(
     state: UpdateUiState,
     check: () -> Unit,
-    download: (AndroidUpdatesRelease) -> Unit,
-    install: (AndroidUpdatesRelease) -> Unit,
+    download: (UpdateRelease) -> Unit,
+    install: (UpdateRelease) -> Unit,
     @StringRes installProgress: Int?,
     modifier: Modifier,
 ) {

@@ -357,7 +357,7 @@ class AuthenticatedWebScreenTest {
             Snapshot.sendApplyNotifications()
         }
         compose.waitUntilAtLeastOneExists(hasTestTag("authenticated-web-error"), 5_000)
-        compose.onNodeWithText("Couldn’t load page.").assertIsDisplayed()
+        compose.onNodeWithText("Couldn’t load page").assertIsDisplayed()
 
         // Retry creates a fresh WebView, clears profile storage again, and starts a new transfer.
         compose.onNodeWithTag("authenticated-web-retry").performClick()
@@ -545,7 +545,7 @@ class AuthenticatedWebScreenTest {
                 .fetchSemanticsNode()
                 .touchBoundsInRoot
         assertTrue(moreTouch.width >= minTouchPx && moreTouch.height >= minTouchPx)
-        compose.onNodeWithText("Couldn’t load page.").assertIsDisplayed()
+        compose.onNodeWithText("Couldn’t load page").assertIsDisplayed()
         val retryTouch =
             compose
                 .onNodeWithTag("authenticated-web-retry")

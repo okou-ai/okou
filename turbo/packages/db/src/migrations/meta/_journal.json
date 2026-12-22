@@ -5171,8 +5171,15 @@
     {
       "idx": 1817,
       "version": "7",
-      "when": 1797920074965,
-      "tag": "1817_pause_stranded_recurring_schedules",
+      "when": 1797920081212,
+      "tag": "1817_thread_run_followup",
+      "breakpoints": true
+    },
+    {
+      "idx": 1818,
+      "version": "7",
+      "when": 1797922566160,
+      "tag": "1818_pause_stranded_recurring_schedules",
       "breakpoints": true
     }
   ]

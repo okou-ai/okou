@@ -2,7 +2,6 @@ package ai.okou.android.updates
 
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.RequiredUpdate
-import ai.okou.android.api.generated.AndroidUpdates
 import java.io.File
 import java.io.IOException
 import kotlinx.coroutines.CompletableDeferred
@@ -24,14 +23,14 @@ class AppUpdateRecoveryTest {
     fun strongerRejectionSurvivesRestartBeforeApkVerificationFinishes() = runTest {
         val selected = updateRelease()
         val latest = updateRelease("0.14.0")
-        val saved = UpdateRecord("0.12.0", AndroidUpdates(null, selected), target = selected)
+        val saved = UpdateRecord("0.12.0", UpdateInfo(null, selected), target = selected)
         val store = MemoryUpdateStore(saved)
         val verification = CompletableDeferred<Unit>()
         val service =
             ControlledUpdates().apply {
                 heldRecovery = verification
                 downloaded = File("verified.apk")
-                response = AndroidUpdates(null, latest)
+                response = UpdateInfo(null, latest)
             }
         createOwner(service, store).use { owner ->
             runCurrent()
@@ -74,7 +73,7 @@ class AppUpdateRecoveryTest {
         val latest = updateRelease("0.14.0")
         val store =
             MemoryUpdateStore(
-                UpdateRecord("0.12.0", AndroidUpdates(null, latest), target = selected),
+                UpdateRecord("0.12.0", UpdateInfo(null, latest), target = selected),
             )
         val verification = CompletableDeferred<Unit>()
         val service =
@@ -102,7 +101,7 @@ class AppUpdateRecoveryTest {
         val optional =
             UpdateRecord(
                 "0.12.0",
-                AndroidUpdates(null, selected),
+                UpdateInfo(null, selected),
                 checkedAt = 123,
                 target = selected,
             )
@@ -144,7 +143,7 @@ class AppUpdateRecoveryTest {
         val saved =
             UpdateRecord(
                 "0.12.0",
-                AndroidUpdates(null, selected),
+                UpdateInfo(null, selected),
                 checkedAt = 999_000,
                 target = selected,
             )

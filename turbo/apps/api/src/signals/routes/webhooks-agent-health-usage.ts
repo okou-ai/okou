@@ -1,4 +1,5 @@
 import { command } from "ccstate";
+import { isPersonalSubscriptionProviderType } from "@okouai/api-contracts/contracts/model-providers";
 import {
   runWebhookContract,
   webhookHeartbeatContract,
@@ -20,6 +21,7 @@ import {
 } from "../services/cron-steer-run-time-budget.service";
 import { settle, tapError } from "../utils";
 import { recordRunnerUsageBatch$ } from "../services/provider-usage-publication.service";
+import { claimRunSubscriptionUsage$ } from "../services/runner-subscription-usage.service";
 import {
   getSandboxAuthForRun,
   unauthorizedRunMismatch,
@@ -60,6 +62,11 @@ const heartbeat$ = command(async ({ get, set }, signal: AbortSignal) => {
     )
     .returning({
       status: activeAgentRuns.status,
+      orgId: activeAgentRuns.orgId,
+      modelProvider: activeAgentRuns.modelProvider,
+      modelProviderId: activeAgentRuns.modelProviderId,
+      modelProviderCredentialScope:
+        activeAgentRuns.modelProviderCredentialScope,
       triggerSource: activeAgentRuns.triggerSource,
       chatThreadId: activeAgentRuns.chatThreadId,
       startedAt: activeAgentRuns.startedAt,
@@ -96,10 +103,42 @@ const heartbeat$ = command(async ({ get, set }, signal: AbortSignal) => {
     );
   }
 
-  return {
-    status: 200 as const,
-    body: { ok: true },
-  };
+  if (
+    body.checkSubscriptionUsage &&
+    run.status === "running" &&
+    run.orgId === auth.orgId &&
+    run.modelProviderCredentialScope === "member" &&
+    run.modelProviderId &&
+    isPersonalSubscriptionProviderType(run.modelProvider)
+  ) {
+    const claimed = await tapError(
+      set(
+        claimRunSubscriptionUsage$,
+        {
+          orgId: auth.orgId,
+          userId: auth.userId,
+          accountId: run.modelProviderId,
+          providerType: run.modelProvider,
+        },
+        heartbeatAt.getTime(),
+        signal,
+      ),
+      (error) => {
+        L.warn("Run heartbeat subscription usage claim failed", {
+          runId: body.runId,
+          error,
+        });
+      },
+    );
+    signal.throwIfAborted();
+    if (claimed) {
+      return {
+        status: 200 as const,
+        body: { ok: true, fetchSubscriptionUsage: true },
+      };
+    }
+  }
+  return { status: 200 as const, body: { ok: true } };
 });
 
 const usageEvent$ = command(async ({ get, set }, signal: AbortSignal) => {

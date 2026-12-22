@@ -336,8 +336,8 @@ fun MarkdownBlocks(
                                         Icon(
                                             painter =
                                                 painterResource(
-                                                    if (taskChecked) R.drawable.ic_check_box
-                                                    else R.drawable.ic_check_box_outline_blank,
+                                                    if (taskChecked) R.drawable.okou_ic_check_box
+                                                    else R.drawable.okou_ic_check_box_outline_blank,
                                                 ),
                                             contentDescription =
                                                 stringResource(

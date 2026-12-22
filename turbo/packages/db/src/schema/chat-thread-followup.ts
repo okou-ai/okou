@@ -10,13 +10,8 @@ import {
 
 import { chatThreads } from "./chat-thread";
 
-/**
- * The one recommended follow-up suggested for a thread's completed user input,
- * generated on demand when a client asks for it and kept so later views of the
- * same turn show the same suggestion. `user_event_id` is the input event's id;
- * it is not a foreign key because chat events are archived and expired
- * independently of this row.
- */
+// Retain both event-keyed tables for older API builds during rollout and rollback.
+// Current builds store the latest result in last_thread_run_meta.followup.
 export const chatThreadFollowups = pgTable(
   "chat_thread_followups",
   {
@@ -57,13 +52,6 @@ export const chatThreadFollowups = pgTable(
   },
 );
 
-/**
- * Negative cache for completed user inputs whose follow-up evaluation
- * intentionally returned no suggestion (`none`), avoiding repeated model calls
- * when the member revisits the thread. Kept separate from
- * `chat_thread_followups` so rolling deployments and rollbacks never expose
- * non-suggestion rows to older readers.
- */
 export const chatThreadFollowupOmissions = pgTable(
   "chat_thread_followup_omissions",
   {

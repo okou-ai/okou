@@ -1,6 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="conversation_action_allow_hour">Consenti per 1 ora</string>
     <string name="chat_remote_access">Accesso a un dispositivo remoto</string>
     <string name="chat_remote_approval_failed">Impossibile consentire l’accesso.</string>
     <string name="chat_remote_allowed">Accesso consentito</string>
@@ -89,20 +88,14 @@
     <string name="computers_update_manual_desktop">Aggiorna Okou Desktop direttamente dall’app su questo computer.</string>
     <string name="computers_update_manual_node">Aggiorna Okou Node direttamente su questo computer.</string>
     <string name="computers_agent_access">Accesso agente</string>
-    <string name="computers_policy_ask">Chiedi ogni volta</string>
     <string name="computers_policy_stop_and_ask">Interrompi accesso e chiedi ogni volta</string>
-    <string name="computers_policy_allow_always">Consenti sempre</string>
-    <string name="computers_policy_allow_24h">Consenti per 24 ore</string>
-    <string name="computers_policy_allow_7d">Consenti per 7 giorni</string>
     <string name="computers_policy_allow_14d">Consenti per 14 giorni</string>
     <string name="computers_policy_allow_30d">Consenti per 30 giorni</string>
-    <string name="computers_policy_allowed_remaining">Consentito · %1$s rimanenti</string>
     <string name="computers_policy_active">Accesso attivo</string>
     <string name="computers_policy_blocked">Bloccato</string>
     <string name="computers_policy_block">Blocca accesso</string>
     <string name="computers_policy_stop_network">Interrompi accesso di rete</string>
     <string name="computers_sharing">Condivisione</string>
-    <string name="computers_sharing_only_me">Solo io</string>
     <string name="computers_sharing_organization">Tutta l’organizzazione</string>
     <string name="computers_sharing_specific_members">Membri specifici</string>
     <string name="computers_sharing_choose_members">Scegli membri</string>
@@ -113,13 +106,10 @@
     <string name="computers_connections_empty">Nessuna connessione</string>
     <string name="computers_rename">Rinomina</string>
     <string name="computers_rename_label">Nome computer</string>
-    <string name="computers_rename_required">Inserisci un nome.</string>
     <string name="computers_rename_too_long">Il nome è troppo lungo.</string>
     <string name="computers_delete">Elimina computer</string>
     <string name="computers_delete_title">Eliminare il computer?</string>
     <string name="computers_delete_body">L’eliminazione di “%1$s” revoca l’accesso dell’agente da questo workspace.</string>
-    <string name="computers_delete_confirm">Elimina</string>
-    <string name="computers_deleting">Eliminazione…</string>
     <string name="computers_feedback_access_limit">Scegli una durata di accesso più breve.</string>
     <string name="computers_feedback_revocation_pending">Chiusura dell’accesso precedente ancora in corso. Riprova tra poco.</string>
     <string name="computers_feedback_policy_failed">Impossibile salvare la modifica ai criteri di accesso.</string>

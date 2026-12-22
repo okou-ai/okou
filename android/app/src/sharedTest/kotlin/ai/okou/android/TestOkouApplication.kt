@@ -1,8 +1,6 @@
 package ai.okou.android
 
 import ai.okou.android.api.WorkspaceTokenProvider
-import ai.okou.android.api.generated.AndroidUpdates
-import ai.okou.android.api.generated.AndroidUpdatesRelease
 import ai.okou.android.api.generated.Organization
 import ai.okou.android.api.generated.OrganizationRole
 import ai.okou.android.api.generated.SendRequest
@@ -46,7 +44,9 @@ import ai.okou.android.settings.EnabledFeatureSwitches
 import ai.okou.android.settings.ModelUsageRange
 import ai.okou.android.settings.UserModelCatalog
 import ai.okou.android.updates.AppUpdates
+import ai.okou.android.updates.UpdateInfo
 import ai.okou.android.updates.UpdateRecord
+import ai.okou.android.updates.UpdateRelease
 import ai.okou.android.updates.UpdateService
 import ai.okou.android.updates.UpdateStore
 import ai.okou.android.widget.StatusChatsWidgetPublisher
@@ -221,15 +221,15 @@ open class TestOkouApplication : OkouApplication() {
     private val testUpdates by lazy {
         val service =
             object : UpdateService {
-                override suspend fun initialize(retainedRelease: AndroidUpdatesRelease?) {
+                override suspend fun initialize(retainedRelease: UpdateRelease?) {
                     updateService?.initialize(retainedRelease)
                 }
 
                 override suspend fun check() =
                     updateService?.check()
-                        ?: AndroidUpdates(
+                        ?: UpdateInfo(
                             null,
-                            AndroidUpdatesRelease(
+                            UpdateRelease(
                                 installedVersion.name,
                                 24,
                                 1,
@@ -239,11 +239,11 @@ open class TestOkouApplication : OkouApplication() {
                             ),
                         )
 
-                override suspend fun recover(release: AndroidUpdatesRelease) =
+                override suspend fun recover(release: UpdateRelease) =
                     updateService?.recover(release)
 
                 override suspend fun download(
-                    release: AndroidUpdatesRelease,
+                    release: UpdateRelease,
                     progress: (Long) -> Unit,
                 ): File = checkNotNull(updateService).download(release, progress)
 

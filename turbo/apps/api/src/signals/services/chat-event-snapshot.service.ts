@@ -2,10 +2,10 @@ import {
   assertValidSnapshotCursor,
   chatEventRowFromDbRow,
   chatEventRowSelection,
-  currentSnapshotPointer$,
   isCurrentChatEventSnapshotObjectKey,
   isLegacyChatEventSnapshotObjectKey,
-  ownedThread,
+  ownedSnapshotPointer,
+  type OwnedThreadArgs,
 } from "./chat-event-row-read.service";
 import type { ChatEventRow } from "@okouai/api-contracts/contracts/chat-event-rows";
 import { CURRENT_CHAT_EVENT_SCHEMA_VERSION } from "@okouai/api-contracts/contracts/chat-event-schema-version";
@@ -223,31 +223,16 @@ export function catchUpChatThreadEvents(args: {
 }
 
 /** Resolve the current persisted Snapshot pointer. */
-export function chatThreadEventSnapshot(args: {
-  readonly threadId: string;
-  readonly userId: string;
-  readonly orgId: string;
-}) {
+export function chatThreadEventSnapshot(args: OwnedThreadArgs) {
   return command(
     async (
       { get, set },
       signal: AbortSignal,
     ): Promise<ChatEventSnapshotDownload> => {
-      const db = get(db$);
-      const [owned] = await db
-        .select({ id: chatThreads.id })
-        .from(chatThreads)
-        .where(ownedThread(args.threadId, args.userId, args.orgId))
-        .limit(1);
+      let pointer = await get(ownedSnapshotPointer(args));
       signal.throwIfAborted();
-      if (!owned) {
-        return { kind: "thread-not-found" } as const;
-      }
-
-      let pointer = await set(currentSnapshotPointer$, args.threadId);
-      signal.throwIfAborted();
-      if (pointer === null) {
-        return { kind: "snapshot-not-found" };
+      if (pointer.kind !== "ok") {
+        return pointer;
       }
       if (!isCurrentChatEventSnapshotObjectKey(pointer.objectKey)) {
         if (!isLegacyChatEventSnapshotObjectKey(pointer.objectKey)) {
@@ -256,10 +241,11 @@ export function chatThreadEventSnapshot(args: {
           );
         }
         await set(refreshChatEventSnapshotThread$, args.threadId, signal);
-        pointer = await set(currentSnapshotPointer$, args.threadId);
+        // Read the published pointer through a fresh computed after repair.
+        pointer = await get(ownedSnapshotPointer(args));
         signal.throwIfAborted();
         if (
-          pointer === null ||
+          pointer.kind !== "ok" ||
           !isCurrentChatEventSnapshotObjectKey(pointer.objectKey)
         ) {
           throw new Error(

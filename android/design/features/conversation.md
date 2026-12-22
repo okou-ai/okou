@@ -14,8 +14,9 @@ end actions (Queue when non-empty, then More listing `Find messages`,
 `Chat resources`, `Automations`, `Open browser` for confirmed chats once
 workspace access is ready—opening `${WEB_ORIGIN}/browsers/<threadId>` via the
 [authenticated in-app WebView](../shared/layout-and-navigation.md#authenticated-first-party-in-app-webview)
-or Custom Tabs fallback—eligible `Share conversation`, divider, and management
-actions including the shared [chat status](inbox.md#chat-status) action).
+or Custom Tabs fallback—and eligible `Share conversation`). Keep these tools
+on the first level and group chat actions under the shared
+[`Manage chat` submenu](inbox.md#manage-chat).
 
 - **Title typography exception:** Use `18/24sp` Medium (`500`, `0sp` tracking)
   for the single-line chat title and default `labelMedium` for the subtitle
@@ -282,6 +283,14 @@ to the composer (or selects an existing identical line), focuses the editor,
 and waits for explicit Send. Remove the completion footer as soon as the next
 send, queued trigger, or turn starts.
 
+Keep the finish row but omit the suggested reply when the latest completed
+turn contains an [Options card](conversation-cards.md#options-preview-and-confirmation),
+including one in a collapsed earlier message. A fixed suggestion could name
+the wrong choice after the reader switches previews. Do not request or show
+one, even from cache or a late response. The card's own actions still use
+the selected choice. Examples and links that stay ordinary text or code do
+not suppress suggestions. The next eligible turn can offer one again.
+
 ## Inline text actions
 
 Shared compact text-action style for turn summary expansion, navigable trigger
@@ -531,6 +540,9 @@ state when no rules deliver here.
   selectable, sharing stays read-only and the row fits in both themes at
   `320dp` with `200%` text.
 
+- Check that More lists the available tools followed by `Manage chat` when
+  applicable. Verify that Back from management returns to the tools and
+  that a pending chat action does not disable the tools.
 - Verify rating placement through live replies and additional instructions,
   cancellation, replacement, removal, failed saves, and share selection.
   Reopen the same chat during a read and during a write. Check that unchanged
@@ -549,6 +561,8 @@ state when no rules deliver here.
   access-loss history clearing.
 - Verify that a late-confirmed follow-up appears once above the final reply
   with the completion mark below it, both on refresh and after reopening.
+- Switch Options previews and reopen the chat. Verify the completion mark
+  stays visible without a suggestion, then check a plain reply can offer one.
 - Verify turn timelines, completion mark & cached follow-ups, failure recovery
   cards (including Codex idempotent reset and Google AI renewal display),
   compact `32dp` reply action bar, selection `Quote`/`Fork`, Find date grouping,

@@ -27,6 +27,7 @@
     <string name="chat_pinned">Épinglée</string>
     <string name="chat_active">Active</string>
     <string name="chat_actions">Actions de la discussion</string>
+    <string name="chat_manage">Gérer la discussion</string>
     <string name="chat_mark_read">Marquer comme lu</string>
     <string name="chat_mark_unread">Marquer comme non lu</string>
     <string name="chat_read_action_pending">Mise à jour du statut de lecture…</string>
@@ -87,7 +88,6 @@
     <string name="chat_project_delete_rejected">Impossible de supprimer le projet.</string>
     <string name="chat_row_action_rejected_named">Impossible de terminer «\u00A0%1$s\u00A0».</string>
     <string name="chat_row_action_offline_named">Impossible de terminer «\u00A0%1$s\u00A0». Vérifiez votre connexion, puis réessayez.</string>
-    <string name="chat_rename_required">Saisissez un nom.</string>
     <string name="inline_image_loading_short">Chargement</string>
     <string name="inline_image_no_thumbnail">Miniature indisponible</string>
     <string name="inline_image_view_original">Voir l’original</string>

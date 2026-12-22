@@ -5,6 +5,7 @@ import ai.okou.android.chat.ReplyPhase.*
 import androidx.annotation.StringRes
 import androidx.compose.ui.text.TextRange
 import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -195,6 +196,20 @@ class ConversationTurnsTest {
         assertCompletionAnchor(turns, answer.id)
         assertEquals(delivered.id, turns.completion?.followupKey)
         assertEquals(completed.seqId, history.readBoundary?.seqId)
+    }
+
+    @Test
+    fun optionsInFoldedOutputsOnlyAffectTheirOwnDisplayTurn() {
+        val context = ConversationActionContext(CHAT_PERSONAL, chatFormsEnabled = true)
+        val card = row(2, payload = """{"content":${JsonPrimitive(PlanOptionsFence)}}""")
+        val withCard = checkNotNull(content(prompt(1), card, row(3), done(4)).completion)
+        assertTrue(withCard.replies.any { it.hasOptionsCard(context) })
+
+        // The new input starts a separate turn even though it steers the very same run.
+        val steer = prompt(3)
+        val plain = checkNotNull(content(prompt(1), card, steer, row(4), done(5)).completion)
+        assertEquals(steer.id, plain.followupKey)
+        assertFalse(plain.replies.any { it.hasOptionsCard(context) })
     }
 
     @Test

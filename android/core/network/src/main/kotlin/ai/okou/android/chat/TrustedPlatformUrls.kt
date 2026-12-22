@@ -13,7 +13,7 @@ const val OptionsPath = "/options/"
 const val BankingAccessPath = "/banking/access"
 const val RemoteBatchPath = "/remote/permissions/batch"
 const val GmailAttachmentFragment = "gmail-attachment"
-val remoteDeviceApprovalPath = Regex("^/chats/([^/]+)/?$")
+val chatThreadPath = Regex("^/chats/([^/]+)/?$")
 
 private const val ComputerUseAuthorizationPath = "/computer-use/authorize/"
 private const val DesktopShellAuthorizationPath = "/computer-use/shell/authorize/"
@@ -234,6 +234,9 @@ object TrustedPlatformUrls {
     }
 }
 
+fun HttpUrl.threadShareUrl(id: String): HttpUrl =
+    newBuilder().addPathSegments("share/threads").addPathSegment(id).build()
+
 fun HttpUrl.withFormQuerySpaces(): HttpUrl {
     val rawQuery = encodedQuery ?: return this
     if ('+' !in rawQuery) return this
@@ -255,7 +258,7 @@ fun isRetiredRemoteAuthorizationUrl(url: HttpUrl): Boolean =
 fun isRemoteDeviceApprovalUrl(url: HttpUrl): Boolean {
     val path = url.encodedPath
     if (path == RemoteBatchPath) return true
-    if (!remoteDeviceApprovalPath.matches(path)) return false
+    if (!chatThreadPath.matches(path)) return false
     val params = url.withFormQuerySpaces().queryParameterNames
     return "remoteConnectionApproval" in params || "remoteDeviceApproval" in params
 }

@@ -3,7 +3,6 @@ package ai.okou.android.updates
 import ai.okou.android.api.ApiClient
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.WorkspaceTokenProvider
-import ai.okou.android.api.generated.AndroidUpdates
 import ai.okou.android.requireRequest
 import android.content.Context
 import android.content.pm.PackageInfo
@@ -58,13 +57,13 @@ class AndroidUpdateClientTest {
             val notes = "\uD83D\uDE80".repeat(8_000)
             val release = updateRelease().copy(notes = notes)
             server.enqueue(
-                MockResponse().setBody(Json.encodeToString(AndroidUpdates(null, release))),
+                MockResponse().setBody(Json.encodeToString(UpdateInfo(null, release))),
             )
             server.enqueue(
                 MockResponse()
                     .setBody(
                         Json.encodeToString(
-                            AndroidUpdates(null, release.copy(notes = notes + "!")),
+                            UpdateInfo(null, release.copy(notes = notes + "!")),
                         ),
                     ),
             )
@@ -84,7 +83,7 @@ class AndroidUpdateClientTest {
     @OptIn(ExperimentalCoroutinesApi::class)
     fun discoveryRetryUsesTheServerDelayThroughThePublicClient() = runTest {
         withUpdateServer { server, directory ->
-            val info = AndroidUpdates(null, updateRelease())
+            val info = UpdateInfo(null, updateRelease())
             server.enqueue(MockResponse().setResponseCode(429).setHeader("Retry-After", "1"))
             server.enqueue(MockResponse().setBody(Json.encodeToString(info)))
             val client = updateClient(server, directory)
@@ -137,7 +136,7 @@ class AndroidUpdateClientTest {
         withUpdateServer { server, directory ->
             val release = releaseOn(server)
             server.enqueue(
-                MockResponse().setBody(Json.encodeToString(AndroidUpdates(null, release))),
+                MockResponse().setBody(Json.encodeToString(UpdateInfo(null, release))),
             )
             server.enqueue(response)
             val client = updateClient(server, directory, useServerArtifacts = true)
@@ -174,7 +173,7 @@ class AndroidUpdateClientTest {
                         ),
                 )
                 server.enqueue(
-                    MockResponse().setBody(Json.encodeToString(AndroidUpdates("0.13.0", release))),
+                    MockResponse().setBody(Json.encodeToString(UpdateInfo("0.13.0", release))),
                 )
                 val requirements = mutableListOf<String?>()
                 ApiClient(
@@ -190,7 +189,7 @@ class AndroidUpdateClientTest {
                             fail("Expected exclusion")
                         } catch (_: ApiFailure.UpdateRequired) {}
                         updateClient(server, directory, useServerArtifacts = true).use { updater ->
-                            assertEquals("0.13.0", updater.check().release.version)
+                            assertEquals(UpdateInfo("0.13.0", release), updater.check())
                         }
                         assertEquals(listOf("0.13.0"), requirements)
                         assertEquals(
@@ -239,7 +238,7 @@ class AndroidUpdateClientTest {
         val record =
             UpdateRecord(
                 installedVersion = "0.12.0",
-                info = AndroidUpdates(null, updateRelease()),
+                info = UpdateInfo(null, updateRelease()),
                 blocked = true,
                 minimum = "0.13.0",
                 checkedAt = 12345,
@@ -247,6 +246,13 @@ class AndroidUpdateClientTest {
             )
         val store = FileUpdateStore(directory)
         val stateFile = File(directory, "state.json")
+        val digest = "a".repeat(64)
+        val previousRelease =
+            """{"version":"0.13.0","minimumSdk":24,"size":1234,"sha256":"$digest","url":"https://static.okou.io/android-updates/releases/0.13.0/$digest.apk","notes":"A useful update"}"""
+        stateFile.writeText(
+            """{"installedVersion":"0.12.0","info":{"minimumSupportedVersion":null,"release":$previousRelease},"blocked":true,"minimum":"0.13.0","checkedAt":12345,"target":$previousRelease}""",
+        )
+        assertEquals(record, store.load())
         store.save(record)
         assertEquals(record, store.load())
         stateFile.writeText(stateFile.readText().replaceFirst("{", "{\"deferred\":\"0.13.0\","))

@@ -1,6 +1,7 @@
 package ai.okou.android.foryou
 
 import ai.okou.android.api.ApiFailure
+import ai.okou.android.api.OkouJson
 import ai.okou.android.api.generated.ComposerDraft
 import ai.okou.android.api.generated.ForYouCardSnapshot
 import ai.okou.android.chat.ChatAttachmentReference
@@ -9,15 +10,12 @@ import ai.okou.android.chat.messageParts
 import ai.okou.android.chat.stringField
 import ai.okou.android.chat.withDraftFiles
 import kotlinx.serialization.Serializable
-import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.decodeFromJsonElement
 import kotlinx.serialization.json.put
-
-private val feedJson = Json { ignoreUnknownKeys = true }
 
 internal sealed interface ForYouCard {
     val id: String
@@ -128,16 +126,16 @@ internal fun ForYouCardSnapshot.toForYouCard(): ForYouCard? {
         "suggestion" ->
             ForYouCard.Suggestion(
                 id,
-                feedJson.decodeFromJsonElement(content),
+                OkouJson.decodeFromJsonElement(content),
                 takeIf { item.stringField("consumeToken") != null },
                 item.stringField("customContextVersion"),
             )
         "event" ->
             when (content.stringField("eventType")) {
                 "automation-disabled" ->
-                    ForYouCard.Automation(id, feedJson.decodeFromJsonElement(content))
+                    ForYouCard.Automation(id, OkouJson.decodeFromJsonElement(content))
                 "purchased-credit-expiry" ->
-                    ForYouCard.CreditExpiry(id, feedJson.decodeFromJsonElement(content))
+                    ForYouCard.CreditExpiry(id, OkouJson.decodeFromJsonElement(content))
                 else -> null
             }
         else -> null

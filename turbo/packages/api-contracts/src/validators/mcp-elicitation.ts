@@ -523,6 +523,44 @@ export const toolGrantSchema = strictObject({
 });
 export type ToolGrant = zInfer<typeof toolGrantSchema>;
 
+// The member callback is also the durable, plain-text receipt in Chat.
+// Keep old transcripts readable when a consumed tool form is gone.
+export function toolCallbackMessage(
+  { slug, toolName }: ToolGrant,
+  requestId: string,
+  refused: boolean,
+): string {
+  return refused
+    ? `Declined the ${slug} tool ${toolName}. Do not retry.`
+    : "Do not start a new call. Resume the saved operation once with " +
+        `okou mcp call --elicitation-id ${requestId} -- builtin:${slug} ${toolName}`;
+}
+
+/** Read a historical decision for display only. A receipt never authorizes a tool call. */
+export function readToolCallback(message: string, requestId: string) {
+  const refused = message.startsWith("Declined the ");
+  if (!refused && !message.startsWith("Do not start a new call.")) {
+    return;
+  }
+  const parts = refused
+    ? /^Declined the (\S+) tool (\S+)\. Do not retry\.$/u.exec(message)
+    : / -- builtin:(\S+) (\S+)$/u.exec(message);
+  if (!parts) {
+    return;
+  }
+  const target = toolGrantSchema.safeParse({
+    slug: parts[1],
+    toolName: parts[2],
+  });
+  if (
+    !target.success ||
+    message !== toolCallbackMessage(target.data, requestId, refused)
+  ) {
+    return;
+  }
+  return { ...target.data, refused };
+}
+
 const elicitationActionPayloadSchema = union([
   mcpElicitationPayloadSchema,
   strictObject({

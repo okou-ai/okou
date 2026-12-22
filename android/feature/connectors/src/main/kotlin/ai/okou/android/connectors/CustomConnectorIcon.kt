@@ -30,7 +30,6 @@ import coil3.request.ImageRequest
 import java.security.MessageDigest
 import java.util.Base64
 import java.util.Locale
-import kotlin.math.abs
 
 internal const val MAX_CUSTOM_CONNECTOR_ICON_BYTES = 131_072
 private const val MAX_CUSTOM_CONNECTOR_ICON_BASE64_CHARS =
@@ -79,24 +78,13 @@ private fun readBigEndianInt(bytes: ByteArray, offset: Int): Int =
 
 internal data class CustomConnectorMonogramColors(val container: Color, val content: Color)
 
-internal fun customConnectorMonogramColorIndex(id: String): Int {
-    if (id.isEmpty()) return (0x811c9dc5L % OkouCategoricalPalette.size.toLong()).toInt()
-    var hash = 0x811c9dc5.toInt()
-    for (index in id.indices) {
-        hash = hash xor id[index].code
-        hash *= 0x01000193
-    }
-    return (abs(hash.toLong()) % OkouCategoricalPalette.size.toLong()).toInt()
-}
-
 internal fun customConnectorMonogramColors(
     id: String,
     dark: Boolean,
     colorScheme: ColorScheme,
 ): CustomConnectorMonogramColors {
-    val index = customConnectorMonogramColorIndex(id)
     return CustomConnectorMonogramColors(
-        container = OkouCategoricalPalette.colorForIndex(index, dark),
+        container = OkouCategoricalPalette.monogramColor(id, dark),
         content = OkouCategoricalPalette.foregroundColor(dark, colorScheme),
     )
 }

@@ -15,28 +15,28 @@ import androidx.compose.ui.unit.dp
 internal fun modelProviderIcon(provider: ModelProvider): Int =
     when (provider) {
         ModelProvider.BUILT_IN -> UiR.drawable.okou_logomark
-        ModelProvider.CLAUDE -> R.drawable.ic_brand_anthropic
-        ModelProvider.CODEX -> R.drawable.ic_brand_openai
-        ModelProvider.ANTIGRAVITY -> R.drawable.ic_brand_gemini
+        ModelProvider.CLAUDE -> R.drawable.okou_ic_brand_anthropic
+        ModelProvider.CODEX -> R.drawable.okou_ic_brand_openai
+        ModelProvider.ANTIGRAVITY -> R.drawable.okou_ic_brand_gemini
     }
 
 @DrawableRes
 internal fun imageToolVendorIcon(vendor: ImageToolVendor): Int =
     when (vendor) {
-        ImageToolVendor.OPEN_AI -> R.drawable.ic_brand_openai
-        ImageToolVendor.GOOGLE -> R.drawable.ic_brand_gemini
-        ImageToolVendor.BYTE_DANCE -> R.drawable.ic_brand_bytedance
-        ImageToolVendor.RECRAFT -> R.drawable.ic_brand_recraft
-        ImageToolVendor.ALIBABA -> R.drawable.ic_brand_qwen
-        ImageToolVendor.BLACK_FOREST_LABS -> R.drawable.ic_brand_flux
+        ImageToolVendor.OPEN_AI -> R.drawable.okou_ic_brand_openai
+        ImageToolVendor.GOOGLE -> R.drawable.okou_ic_brand_gemini
+        ImageToolVendor.BYTE_DANCE -> R.drawable.okou_ic_brand_bytedance
+        ImageToolVendor.RECRAFT -> R.drawable.okou_ic_brand_recraft
+        ImageToolVendor.ALIBABA -> R.drawable.okou_ic_brand_qwen
+        ImageToolVendor.BLACK_FOREST_LABS -> R.drawable.okou_ic_brand_flux
     }
 
 @DrawableRes
 internal fun modelAccountProviderIcon(provider: ModelAccountProvider): Int =
     when (provider) {
-        ModelAccountProvider.ChatGPT -> R.drawable.ic_brand_openai
-        ModelAccountProvider.Claude -> R.drawable.ic_brand_anthropic
-        ModelAccountProvider.GoogleAi -> R.drawable.ic_brand_gemini
+        ModelAccountProvider.ChatGPT -> R.drawable.okou_ic_brand_openai
+        ModelAccountProvider.Claude -> R.drawable.okou_ic_brand_anthropic
+        ModelAccountProvider.GoogleAi -> R.drawable.okou_ic_brand_gemini
     }
 
 @Composable

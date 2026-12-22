@@ -15,5 +15,4 @@
     <string name="options_action_write_failed">无法提交你的选择，请重试。</string>
     <string name="gmail_attachment_title">添加 Gmail 附件</string>
     <string name="gmail_attachment_hint">选择已保存的文件，在聊天框确认后发送。</string>
-    <string name="gmail_attachment_choose_file">选择文件</string>
 </resources>

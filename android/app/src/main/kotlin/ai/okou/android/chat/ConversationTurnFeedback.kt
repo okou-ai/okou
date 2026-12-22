@@ -98,7 +98,7 @@ internal fun ConversationReplySummary(
     val label =
         when {
             elapsedLabel != null && stepLabel != null ->
-                stringResource(UiR.string.artifact_metadata, elapsedLabel, stepLabel)
+                stringResource(UiR.string.okou_metadata, elapsedLabel, stepLabel)
             elapsedLabel != null -> elapsedLabel
             stepLabel != null -> stepLabel
             else ->
@@ -129,8 +129,7 @@ internal fun ConversationReplySummary(
     if (steps > 0) {
         val disclosure =
             stringResource(
-                if (expanded) R.string.conversation_replies_expanded
-                else R.string.conversation_replies_collapsed,
+                if (expanded) UiR.string.okou_expanded else UiR.string.okou_collapsed,
             )
         ConversationTextAction(
             onClick = onToggle,

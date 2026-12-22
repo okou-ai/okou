@@ -1,6 +1,5 @@
 package ai.okou.android
 
-import ai.okou.android.api.generated.AndroidUpdatesRelease
 import ai.okou.android.auth.SessionModel
 import ai.okou.android.auth.SessionRoot
 import ai.okou.android.auth.SessionStage
@@ -22,6 +21,7 @@ import ai.okou.android.state.rememberUpdateDetailsOpen
 import ai.okou.android.updates.AppUpdateSettings
 import ai.okou.android.updates.InstallAttempt
 import ai.okou.android.updates.UpdateHost
+import ai.okou.android.updates.UpdateRelease
 import ai.okou.android.updates.updateToolbarAction
 import android.Manifest
 import android.app.Activity
@@ -526,7 +526,7 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun confirmInstallation(release: AndroidUpdatesRelease, intent: Intent) {
+    private fun confirmInstallation(release: UpdateRelease, intent: Intent) {
         try {
             startActivity(intent)
         } catch (_: ActivityNotFoundException) {

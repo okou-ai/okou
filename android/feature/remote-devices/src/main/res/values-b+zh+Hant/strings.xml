@@ -1,6 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="conversation_action_allow_hour">允許存取 1 小時</string>
     <string name="chat_remote_access">遠端裝置存取</string>
     <string name="chat_remote_approval_failed">無法允許存取。</string>
     <string name="chat_remote_allowed">已授權存取</string>
@@ -85,20 +84,14 @@
     <string name="computers_update_manual_desktop">請直接在此電腦上的 Okou Desktop 應用程式中更新。</string>
     <string name="computers_update_manual_node">請直接在此電腦上更新 Okou Node。</string>
     <string name="computers_agent_access">Agent 存取權限</string>
-    <string name="computers_policy_ask">每次詢問</string>
     <string name="computers_policy_stop_and_ask">停止存取並改為每次詢問</string>
-    <string name="computers_policy_allow_always">一律允許</string>
-    <string name="computers_policy_allow_24h">允許 24 小時</string>
-    <string name="computers_policy_allow_7d">允許 7 天</string>
     <string name="computers_policy_allow_14d">允許 14 天</string>
     <string name="computers_policy_allow_30d">允許 30 天</string>
-    <string name="computers_policy_allowed_remaining">已允許 · 剩餘 %1$s</string>
     <string name="computers_policy_active">已啟用存取</string>
     <string name="computers_policy_blocked">已封鎖</string>
     <string name="computers_policy_block">封鎖存取</string>
     <string name="computers_policy_stop_network">停止網路存取</string>
     <string name="computers_sharing">共享</string>
-    <string name="computers_sharing_only_me">僅限自己</string>
     <string name="computers_sharing_organization">整個組織</string>
     <string name="computers_sharing_specific_members">特定成員</string>
     <string name="computers_sharing_choose_members">選擇成員</string>
@@ -109,13 +102,10 @@
     <string name="computers_connections_empty">無連線</string>
     <string name="computers_rename">重新命名</string>
     <string name="computers_rename_label">電腦名稱</string>
-    <string name="computers_rename_required">請輸入名稱。</string>
     <string name="computers_rename_too_long">名稱過長。</string>
     <string name="computers_delete">刪除電腦</string>
     <string name="computers_delete_title">刪除電腦？</string>
     <string name="computers_delete_body">刪除「%1$s」將會撤銷此工作區的 Agent 存取權限。</string>
-    <string name="computers_delete_confirm">刪除</string>
-    <string name="computers_deleting">正在刪除…</string>
     <string name="computers_feedback_access_limit">請選擇較短的存取時長。</string>
     <string name="computers_feedback_revocation_pending">正在關閉先前的存取權限，請稍後再試。</string>
     <string name="computers_feedback_policy_failed">無法儲存存取原則變更。</string>
