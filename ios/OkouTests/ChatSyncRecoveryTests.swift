@@ -210,11 +210,11 @@ private final class SyncRecoveryFixture: Sendable {
         if result.1 {
           throw URLError(.networkConnectionLost)
         }
-        return ChatHTTPResponse(
-          body: """
+        return ChatHTTPResponse.threadSnapshot(
+          archive: """
             {"chatThreads":[{"id":"\(Self.threadID)",\
             "title":"\(result.0)","sortAt":"\(Self.date)","createdAt":"\(Self.date)",\
-            "updatedAt":"\(Self.date)"}],"latestEventId":null,"latestSeqId":null}
+            "updatedAt":"\(Self.date)","pinnedAt":null,"renamedAt":null,"archived":false}]}
             """)
       case "/api/chat-threads/events":
         return ChatHTTPResponse(body: #"{"events":[],"hasMore":false}"#)

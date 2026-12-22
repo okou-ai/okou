@@ -6,6 +6,7 @@ public struct ChatHTTPResponse: Sendable {
   public var status = 200
   fileprivate var didDeliver: (@Sendable () -> Void)?
   public var body: String
+  var threadCursor: ThreadSnapshotCursor?
   public var headers = ["Content-Type": "application/json"]
 
   public init(
@@ -71,7 +72,8 @@ public final class ChatHTTPFixture: Sendable {
     baseURL = URL(string: "https://" + fixtureHost)!
     ChatFixtureURLProtocol.handlers.withLock {
       $0[fixtureHost] = ChatFixtureURLProtocol.Route(
-        handler: handler, report: onUnhandledRequest, onHandled: onHandledRequest)
+        handler: Self.servingThreadSnapshots(version: clientVersion, handler: handler),
+        report: onUnhandledRequest, onHandled: onHandledRequest)
     }
     let configuration = URLSessionConfiguration.ephemeral
     configuration.protocolClasses = [ChatFixtureURLProtocol.self]

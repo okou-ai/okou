@@ -94,10 +94,10 @@ final class ChatClientTests: XCTestCase {
       switch request.url?.path {
       case "/api/chat-threads/snapshot":
         try requireListSnapshotRead(request)
-        return ChatHTTPResponse(
-          body: """
-            {"chatThreads":[\(threadJSON(id: fixtureThread, date: "2026-09-17T10:00:00.123456")),\(threadJSON(id: deletedThread, date: "2026-09-17T10:00:00"))],"latestEventId":"\(eventIdentity(10))","latestSeqId":10}
-            """)
+        return ChatHTTPResponse.threadSnapshot(
+          archive: """
+            {"chatThreads":[\(threadJSON(id: fixtureThread, date: "2026-09-17T10:00:00.123456")),\(threadJSON(id: deletedThread, date: "2026-09-17T10:00:00"))]}
+            """, cursor: (eventIdentity(10), 10))
       case "/api/chat-threads/events":
         return try listEventsResponse(
           request, path: "/api/chat-threads/events",
@@ -137,7 +137,7 @@ final class ChatClientTests: XCTestCase {
         case "/api/chat-threads/snapshot":
           return ChatHTTPResponse(
             body: """
-              {"url":"https://\(request.url!.host!)/list-snapshot","latestEventId":"\(eventIdentity(10))","latestSeqId":10}
+              {"url":"https://\(request.url!.host!)/list-snapshot","expiresInSeconds":60,"latestEventId":"\(eventIdentity(10))","latestSeqId":10}
               """)
         case "/list-snapshot" where request.httpMethod == "GET" && request.url?.query == nil:
           return ChatHTTPResponse(body: "{\"chatThreads\":[\(threadJSON(id: fixtureThread))]}")
@@ -233,7 +233,7 @@ final class ChatCursorRecoveryTests: XCTestCase {
           let sequence = current == 1 ? 10 : 20
           return ChatHTTPResponse(
             body: """
-              {"url":"https://\(request.url!.host!)/list-snapshot","latestEventId":"\(eventIdentity(sequence))","latestSeqId":\(sequence)}
+              {"url":"https://\(request.url!.host!)/list-snapshot","expiresInSeconds":60,"latestEventId":"\(eventIdentity(sequence))","latestSeqId":\(sequence)}
               """)
         case "/list-snapshot" where request.httpMethod == "GET" && request.url?.query == nil:
           let title = current == 1 ? "Old title" : "Rebased title"

@@ -34,9 +34,9 @@ final class ChatModelCommandTests: XCTestCase {
           return ChatHTTPResponse(
             status: 201, body: "{\"threadId\":\"\(first)\",\"createdAt\":\"2026-10-20T00:00:00Z\"}")
         case "/api/chat-threads/snapshot" where request.httpMethod == "GET":
-          return ChatHTTPResponse(
-            body: """
-              {"chatThreads":[{"id":"\(id)","title":null,"selectedModel":"\(model)","createdAt":"2026-10-20T00:00:00Z","updatedAt":"2026-10-20T00:00:00Z","sortAt":"2026-10-20T00:00:00Z"}],"latestEventId":null,"latestSeqId":null}
+          return ChatHTTPResponse.threadSnapshot(
+            archive: """
+              {"chatThreads":[{"id":"\(id)","title":null,"selectedModel":"\(model)","createdAt":"2026-10-20T00:00:00Z","updatedAt":"2026-10-20T00:00:00Z","sortAt":"2026-10-20T00:00:00Z","pinnedAt":null,"renamedAt":null,"archived":false}]}
               """)
         case "/api/chat-threads/events" where request.httpMethod == "GET":
           return ChatHTTPResponse(body: "{\"events\":[],\"hasMore\":false}")

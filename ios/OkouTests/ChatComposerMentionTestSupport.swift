@@ -72,10 +72,8 @@ final class MentionNavigationFixture: Sendable {
             Self.row(
               id: Self.thread(35), title: "Pinned recent", day: 2,
               pinOrder: "a1"))
-          return ChatHTTPResponse(
-            body: try JSONSerialization.string(withJSONObject: [
-              "chatThreads": threads, "latestEventId": NSNull(), "latestSeqId": 0
-            ]))
+          return ChatHTTPResponse.threadSnapshot(
+            archive: try JSONSerialization.string(withJSONObject: ["chatThreads": threads]))
         case "/api/chat-threads/events":
           return ChatHTTPResponse(body: "{\"events\":[],\"hasMore\":false}")
         case "/api/indicators":
@@ -92,7 +90,7 @@ final class MentionNavigationFixture: Sendable {
     let date = String(format: "2026-10-%02dT10:00:00Z", day)
     return [
       "id": id, "title": title, "createdAt": date, "updatedAt": date,
-      "sortAt": date,
+      "sortAt": date, "renamedAt": NSNull(),
       "archived": archived, "hidden": hidden, "pinnedAt": pinOrder == nil ? NSNull() : date as Any,
       "pinOrder": pinOrder as Any? ?? NSNull()
     ]

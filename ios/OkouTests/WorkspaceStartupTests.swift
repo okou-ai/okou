@@ -168,15 +168,15 @@ final class WorkspaceStartupTests: XCTestCase {
   }
 
   private static func cachedSnapshot(archivedID: String, projectID: String) -> ChatHTTPResponse {
-    ChatHTTPResponse(
-      body: """
+    ChatHTTPResponse.threadSnapshot(
+      archive: """
         {"chatThreads":[
           {"id":"\(storeThreadID)","projectId":"\(projectID)",\
         "title":"Recent cached chat",\
-        "sortAt":"\(storeDate)","createdAt":"\(storeDate)","updatedAt":"\(storeDate)","archived":false},
+        "sortAt":"\(storeDate)","createdAt":"\(storeDate)","updatedAt":"\(storeDate)","pinnedAt":null,"renamedAt":null,"archived":false},
           {"id":"\(archivedID)","title":"Archived cached chat",\
-        "sortAt":"\(storeDate)","createdAt":"\(storeDate)","updatedAt":"\(storeDate)","archived":true}
-        ],"latestEventId":null,"latestSeqId":null}
+        "sortAt":"\(storeDate)","createdAt":"\(storeDate)","updatedAt":"\(storeDate)","pinnedAt":null,"renamedAt":null,"archived":true}
+        ]}
         """)
   }
 

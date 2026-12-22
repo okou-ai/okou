@@ -90,11 +90,11 @@ final class SearchUnreadFixture: Sendable {
       case ("GET", "/api/chat-threads/snapshot"):
         let threads = (1...40).map { index in
           """
-          {"id":"\(Self.id(index))","title":"Chat \(index)","createdAt":"\(Self.timestamp)","updatedAt":"\(Self.timestamp)","sortAt":"\(Self.timestamp)","muted":\(index == 3),"archived":\(index == 5)}
+          {"id":"\(Self.id(index))","title":"Chat \(index)","createdAt":"\(Self.timestamp)","updatedAt":"\(Self.timestamp)","sortAt":"\(Self.timestamp)","pinnedAt":null,"renamedAt":null,"muted":\(index == 3),"archived":\(index == 5)}
           """
         }.joined(separator: ",")
-        return ChatHTTPResponse(
-          body: "{\"chatThreads\":[\(threads)],\"latestEventId\":null,\"latestSeqId\":null}")
+        return ChatHTTPResponse.threadSnapshot(
+          archive: "{\"chatThreads\":[\(threads)]}")
       case ("GET", "/api/chat-threads/events"):
         return ChatHTTPResponse(body: "{\"events\":[],\"hasMore\":false}")
       case ("GET", "/api/indicators"):

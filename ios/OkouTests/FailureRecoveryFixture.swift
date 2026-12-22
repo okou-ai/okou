@@ -90,9 +90,9 @@ final class FailureRecoveryFixture: Sendable {
       switch (request.httpMethod, path) {
       case ("GET", "/api/chat-threads/snapshot"):
         try requireListSnapshotRead(request)
-        return ChatHTTPResponse(
-          body: """
-            {"chatThreads":[{"id":"\(ModelHTTPFixtures.threadID)","title":"Failure recovery","selectedModel":"codex-model","modelSettings":{"codex-model":{"effort":"max"}},"createdAt":"2026-10-20T00:00:00Z","updatedAt":"2026-10-20T00:00:00Z","sortAt":"2026-10-20T00:00:00Z"}],"latestEventId":null,"latestSeqId":0}
+        return ChatHTTPResponse.threadSnapshot(
+          archive: """
+            {"chatThreads":[{"id":"\(ModelHTTPFixtures.threadID)","title":"Failure recovery","selectedModel":"codex-model","modelSettings":{"codex-model":{"effort":"max"}},"createdAt":"2026-10-20T00:00:00Z","updatedAt":"2026-10-20T00:00:00Z","sortAt":"2026-10-20T00:00:00Z","pinnedAt":null,"renamedAt":null,"archived":false}]}
             """)
       case ("GET", "/api/chat-threads/events"):
         return try await Self.threadEventsResponse(request, state: state)
