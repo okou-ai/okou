@@ -48,12 +48,6 @@ export interface FeatureSwitchContext {
  * Registry of all feature switches
  */
 const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
-  [FeatureSwitchKey.ProactiveActivityCadence]: {
-    maintainer: "lancy@okou.ai",
-    description:
-      "Run Proactive Suggestions and Learning less often when you have not sent a message recently.",
-    enabled: false,
-  },
   [FeatureSwitchKey.ForYouReflection]: {
     maintainer: "ethan@okou.ai",
     description:

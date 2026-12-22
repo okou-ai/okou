@@ -14,8 +14,6 @@ import {
   type ProactiveTask,
 } from "@okouai/api-contracts/contracts/proactive";
 import { userLocaleSchema } from "@okouai/api-contracts/contracts/user-preferences";
-import { isFeatureEnabled } from "@okouai/core/feature-switch";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import {
   chatEvents,
   chatEventTerminalPredicate,
@@ -141,16 +139,10 @@ export function createProactiveInput(
       return null;
     }
     const identity = { ...bootstrap, id: event.id };
-    const activityCadence = isFeatureEnabled(
-      FeatureSwitchKey.ProactiveActivityCadence,
-      await get(bootstrap.featureSwitches$),
-    );
-    const previous = activityCadence
-      ? sql`(${previousSuggestionsCheck(identity, event.createdAt)})`
-      : sql`NULL`;
+    const previous = previousSuggestionsCheck(identity, event.createdAt);
     const [input] = await get(db$)
       .select({
-        previousCheckAt: previous.mapWith(
+        previousCheckAt: sql`(${previous})`.mapWith(
           nullableDriverValueDecoder(chatEvents.createdAt),
         ),
         scheduledAt: sql`source.scheduled_at`.mapWith(
@@ -181,7 +173,7 @@ export function createProactiveInput(
     return {
       ...source,
       discoveryWindow:
-        activityCadence && source.task === "suggestions"
+        source.task === "suggestions"
           ? suggestionsDiscoveryWindow(source.previousCheckAt, event.createdAt)
           : null,
     };

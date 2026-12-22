@@ -48,7 +48,6 @@ describe("isFeatureEnabled", () => {
 
   it.each([
     [FeatureSwitchKey.OkouChromeExtension, "okouChromeExtension"],
-    [FeatureSwitchKey.ProactiveActivityCadence, "_proactiveActivityCadence"],
     [FeatureSwitchKey.IosComposerComputers, "iosComposerComputers"],
   ] as const)("requires opt-in for %s even for staff", (key, name) => {
     const orgId = "org_3ANttyrbWYJk6JKRSTRLEsbsDLe";

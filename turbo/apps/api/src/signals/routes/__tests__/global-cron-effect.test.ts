@@ -4626,19 +4626,22 @@ describe("proactive billing", () => {
 
       // Establish recent member activity so proactive dispatch considers the owner active
       const estimatePrompts = mockClassifier({ kind: "report" });
-      await accept(
-        chats.requestSendEvent(
-          actor,
-          {
-            prompt: "Check active workspace status",
-            clientEventId: randomUUID(),
-            model: "claude-fable-5-1",
-          },
+      async function sendManualMessage() {
+        await accept(
+          chats.requestSendEvent(
+            actor,
+            {
+              prompt: "Check active workspace status",
+              clientEventId: randomUUID(),
+              model: "claude-fable-5-1",
+            },
+            [201],
+          ),
           [201],
-        ),
-        [201],
-      );
-      await flushWaitUntilForTest();
+        );
+        await flushWaitUntilForTest();
+      }
+      await sendManualMessage();
       const activityRun = await runs.nextReceivedExecution(group);
       const telemetryApi = setupApp({
         context,
@@ -4798,10 +4801,6 @@ describe("proactive billing", () => {
       );
 
       // At zero credits, platform-paid Suggestions still follow the owner's activity.
-      const member = { userId: actor.userId, orgId: actor.orgId };
-      await updateFeatureSwitchesForUser(context, member, {
-        [FeatureSwitchKey.ProactiveActivityCadence]: true,
-      });
       await accept(
         setupApp({ context, routes: proactiveSuggestionsRoutes })(
           proactiveSuggestionsContract,
@@ -4833,10 +4832,9 @@ describe("proactive billing", () => {
         balanceBeforeProactive,
       );
 
-      // Opting out restores the original hourly slot within the first day.
-      await updateFeatureSwitchesForUser(context, member, {
-        [FeatureSwitchKey.ProactiveActivityCadence]: false,
-      });
+      // A manual message restores hourly checks at the next slot.
+      mockNow(Date.parse("2020-01-01T12:05:00Z"));
+      await sendManualMessage();
       mockNow(Date.parse("2020-01-01T13:00:00Z"));
       await expect(dispatch()).resolves.toMatchObject({ enqueued: 1 });
     },
@@ -5323,7 +5321,6 @@ describe("Nightly Learning", () => {
       async function enable(member: Member) {
         await updateFeatureSwitchesForUser(context, member, {
           [FeatureSwitchKey.ForYouReflection]: true,
-          [FeatureSwitchKey.ProactiveActivityCadence]: true,
         });
         await accept(
           app(proactiveSuggestionsContract).update({

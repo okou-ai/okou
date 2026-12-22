@@ -40,7 +40,6 @@ export function shouldServeProactiveSlot(
   schedule: typeof proactiveSchedules.$inferSelect,
   lastInputAt: Date | null,
   at: Date,
-  activityCadence: boolean,
 ): boolean {
   // The activity query only returns manual inputs in the past seven days.
   if (!lastInputAt) {
@@ -51,7 +50,7 @@ export function shouldServeProactiveSlot(
     return true;
   }
   if (task === "learning") {
-    if (!activityCadence || lastInputAt > lastRunAt) {
+    if (lastInputAt > lastRunAt) {
       return true;
     }
     return (
@@ -61,7 +60,7 @@ export function shouldServeProactiveSlot(
     );
   }
   const age = at.getTime() - lastInputAt.getTime();
-  if (activityCadence ? age < 3 * HOUR_MS : age <= DAY_MS) {
+  if (age < 3 * HOUR_MS) {
     return true;
   }
   const interval = age < DAY_MS ? 4 * HOUR_MS : DAY_MS;

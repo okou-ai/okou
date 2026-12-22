@@ -1,6 +1,3 @@
-import { isFeatureEnabled } from "@okouai/core/feature-switch";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
-import { userFeatureSwitches } from "@okouai/db/schema/user-feature-switches";
 import { publishReflections } from "./proactive-reflection";
 import { chatThreadMutation } from "@okouai/db/operations/chat-thread-mutation";
 import { revokeStaleProactiveInputs$ } from "./proactive-queued-input.service";
@@ -433,17 +430,9 @@ export const dispatchProactiveSchedules$ = command(
       .select({
         schedule: proactiveSchedules,
         lastInputAt: activity.createdAt,
-        overrides: userFeatureSwitches.switches,
       })
       .from(proactiveSchedules)
       .leftJoinLateral(activity, sql`true`)
-      .leftJoin(
-        userFeatureSwitches,
-        and(
-          eq(userFeatureSwitches.orgId, proactiveSchedules.orgId),
-          eq(userFeatureSwitches.userId, proactiveSchedules.userId),
-        ),
-      )
       .where(
         and(
           eq(proactiveSchedules.enabled, true),
@@ -465,22 +454,9 @@ export const dispatchProactiveSchedules$ = command(
       .limit(100);
     signal.throwIfAborted();
     const counts = { enqueued: 0, expired: 0, inactive: 0, contended: 0 };
-    for (const { schedule, lastInputAt, overrides } of due) {
+    for (const { schedule, lastInputAt } of due) {
       signal.throwIfAborted();
-      const activityCadence = isFeatureEnabled(
-        FeatureSwitchKey.ProactiveActivityCadence,
-        {
-          orgId: schedule.orgId,
-          userId: schedule.userId,
-          overrides: overrides ?? undefined,
-        },
-      );
-      const active = shouldServeProactiveSlot(
-        schedule,
-        lastInputAt,
-        at,
-        activityCadence,
-      );
+      const active = shouldServeProactiveSlot(schedule, lastInputAt, at);
       counts[await set(dispatchSlot$, schedule, at, active, signal)]++;
     }
     return {
