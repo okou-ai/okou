@@ -1,5 +1,26 @@
 # Changelog
 
+## [11.57.1](https://github.com/okou-ai/okou/compare/cli-v11.57.0...cli-v11.57.1) (2026-12-22)
+
+
+### Bug Fixes
+
+* skip unfunded auto cron slots and show the last trigger outcome ([#58493](https://github.com/okou-ai/okou/issues/58493)) ([5fac48d](https://github.com/okou-ai/okou/commit/5fac48dbff8f42e3136470cbcacc553f5adb5965))
+
+
+### Refactoring
+
+* **node:** share v3 host handlers and retire exact tcp grants ([#58516](https://github.com/okou-ai/okou/issues/58516)) ([ff793af](https://github.com/okou-ai/okou/commit/ff793af32b67b44b2054fcf2c6e203ce2fbd8f77))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @okouai/api-contracts bumped to 3.97.3
+    * @okouai/core bumped to 8.1021.0
+    * @okouai/pi-agent-runtime bumped to 1.59.31
+
 ## [11.57.0](https://github.com/okou-ai/okou/compare/cli-v11.56.2...cli-v11.57.0) (2026-12-22)
 
 

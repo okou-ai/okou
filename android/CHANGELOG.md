@@ -1,5 +1,21 @@
 # Changelog
 
+## [0.196.3](https://github.com/okou-ai/okou/compare/android-v0.196.2...android-v0.196.3) (2026-12-22)
+
+
+### Bug Fixes
+
+* skip unfunded auto cron slots and show the last trigger outcome ([#58493](https://github.com/okou-ai/okou/issues/58493)) ([5fac48d](https://github.com/okou-ai/okou/commit/5fac48dbff8f42e3136470cbcacc553f5adb5965))
+
+
+### Performance Improvements
+
+* **android:** parallelize native libraries for signed release apks ([#58525](https://github.com/okou-ai/okou/issues/58525)) ([756c0cd](https://github.com/okou-ai/okou/commit/756c0cdaa5707f2aa6d50ff17c88e1395a8408b1))
+
+### Release Dependencies
+
+* Release of `crates/okou-node-android`
+
 ## [0.196.2](https://github.com/okou-ai/okou/compare/android-v0.196.1...android-v0.196.2) (2026-12-22)
 
 
