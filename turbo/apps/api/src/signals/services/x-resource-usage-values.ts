@@ -1,4 +1,4 @@
-import type { webhookUsageEventContract } from "@okouai/api-contracts/contracts/webhooks";
+import type { WebhookUsageBatch } from "@okouai/api-contracts/contracts/webhooks";
 import { usageEvent } from "@okouai/db/runtime/usage-event";
 import { activeAgentRuns } from "@okouai/db/schema/active-agent-run";
 import {
@@ -8,10 +8,9 @@ import {
 import { xResourceReads } from "@okouai/db/schema/x-resource-usage";
 import { and, eq, inArray, notExists, sql } from "drizzle-orm";
 import { alias, QueryBuilder } from "drizzle-orm/pg-core";
-import type { output } from "zod";
 import { nullableDriverValueDecoder } from "../../lib/db-structured-result";
 
-export type UsageBody = output<typeof webhookUsageEventContract.send.body>;
+export type UsageBody = WebhookUsageBatch;
 type UsageObservation = UsageBody["events"][number];
 type Owner = {
   readonly orgId: string;

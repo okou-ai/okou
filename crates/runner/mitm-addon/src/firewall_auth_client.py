@@ -110,6 +110,9 @@ class FirewallAuthRequest:
             body["vars"] = self.vars_map
         if self.firewall_billable:
             body["firewallBillable"] = True
+            # The Run claim and the host must both support signed receipts.
+            if self.auth_headers.get("X-Okou-Data-Usage") == "v1":
+                body["dataRouterReceipts"] = True
         if self.mcp_request is not None:
             body["mcpRequest"] = self.mcp_request
         if self.matched_firewall is not None:

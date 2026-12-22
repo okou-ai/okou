@@ -41,7 +41,7 @@ import {
   processOrgUsageEvents$,
   publishVisibleChatUsage$,
 } from "./credit-usage.service";
-import { settleDataRouterRun$ } from "./data-router-billing.service";
+import { settleLegacyDataRouterRun$ } from "./data-router-billing.service";
 import type { MemoryWarmSource } from "./member-memory";
 import { disconnectedPersonalAccountCleanupSql } from "./model-provider-account.service";
 
@@ -481,7 +481,7 @@ export const reconcileTerminalRunBilling$ = command(
     if (args.settleDataRouter) {
       await tapError(
         set(
-          settleDataRouterRun$,
+          settleLegacyDataRouterRun$,
           {
             runId: args.runId,
             orgId: args.orgId,
