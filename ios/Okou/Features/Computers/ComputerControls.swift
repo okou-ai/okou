@@ -58,8 +58,6 @@ final class ComputerKeyInput {
     self.active = active
   }
 
-  var showsPanel: Bool { isMac && (arrows || !desktop.modifiers.isEmpty) }
-
   func toggleArrows() {
     guard isMac, active?() == true else { return }
     arrows.toggle()
@@ -91,13 +89,25 @@ final class ComputerKeyInput {
     desktop.key(key)
   }
 
-  func type(_ text: String) {
+  func type(_ text: String, direct: Bool = false) {
     guard active?() == true else { return }
-    if text == "\u{7F}" { shortcut("Backspace") } else { desktop.text(text) }
+    guard direct, isMac, !desktop.modifiers.isEmpty, text.utf8.count == 1,
+      let byte = text.utf8.first
+    else {
+      desktop.text(text)
+      return
+    }
+    switch byte {
+    case 8, 127: desktop.key("Backspace")
+    case 9: desktop.key("Tab")
+    case 10, 13: desktop.key("Enter")
+    case 32...126: desktop.key(text.lowercased())
+    default: desktop.text(text)
+    }
   }
 }
 
-/// Do not retain a local transcript of the user's keys.
+/// Only an in-progress IME composition needs local storage.
 struct ComputerKeyboard: UIViewRepresentable {
   let stream: ComputerStream
   let desktop: ComputerDesktopInput
@@ -120,10 +130,9 @@ struct ComputerKeyboard: UIViewRepresentable {
     _ = view.resignFirstResponder()
   }
 
-  final class Receiver: UIView, UIKeyInput {
+  final class Receiver: UITextField, UITextFieldDelegate, UITextPasteDelegate {
     let keys: ComputerKeyInput
     var close: (() -> Void)?
-    private var panel: UIView?
     private let bar = UIInputView(
       frame: CGRect(x: 0, y: 0, width: 0, height: OkouControl.largeHeight),
       inputViewStyle: .keyboard)
@@ -132,6 +141,20 @@ struct ComputerKeyboard: UIViewRepresentable {
       self.keys = keys
       self.close = close
       super.init(frame: .zero)
+      delegate = self
+      pasteDelegate = self
+      autocapitalizationType = .none
+      autocorrectionType = .no
+      spellCheckingType = .no
+      smartQuotesType = .no
+      smartDashesType = .no
+      smartInsertDeleteType = .no
+      inlinePredictionType = .no
+      textColor = .clear
+      tintColor = .clear
+      isAccessibilityElement = false
+      addTarget(self, action: #selector(commitText), for: .editingChanged)
+      inputAccessoryView = bar
       bar.autoresizingMask = .flexibleWidth
       bar.overrideUserInterfaceStyle = .dark
       bar.backgroundColor = UIColor(OkouColor.background)
@@ -148,10 +171,9 @@ struct ComputerKeyboard: UIViewRepresentable {
       bar.addSubview(content)
     }
 
-    // Match the current software keyboard so the accessory stays under the
-    // finger during a double tap. Keep the same responder and input language.
+    // Match the keyboard height when explicitly switching to navigation.
     private func showPanel(_ show: Bool) {
-      guard isFirstResponder, let window, show != (panel != nil) else { return }
+      guard isFirstResponder, let window, show != (inputView != nil) else { return }
       if show {
         let edge = bar.convert(bar.bounds, to: window as any UICoordinateSpace).maxY
         let height = max(OkouControl.minimumTarget * 5, window.bounds.maxY - edge)
@@ -162,24 +184,58 @@ struct ComputerKeyboard: UIViewRepresentable {
         content.autoresizingMask = .flexibleWidth
         content.overrideUserInterfaceStyle = .dark
         content.backgroundColor = UIColor(OkouColor.background)
-        panel = content
+        inputView = content
       } else {
-        panel = nil
+        inputView = nil
       }
       reloadInputViews()
     }
 
     required init?(coder: NSCoder) { nil }
-    override var inputView: UIView? { panel }
-    override var inputAccessoryView: UIView? { bar }
-    override var canBecomeFirstResponder: Bool { true }
-    var hasText: Bool { true }
-    var autocapitalizationType: UITextAutocapitalizationType = .none
-    var autocorrectionType: UITextAutocorrectionType = .no
-    var smartQuotesType: UITextSmartQuotesType = .no
-    var smartDashesType: UITextSmartDashesType = .no
-    func insertText(_ text: String) { keys.type(text) }
-    func deleteBackward() { keys.type("\u{7F}") }
+    override var undoManager: UndoManager? { nil }
+
+    // Only a direct insertion can complete a shortcut. Keep marked input with
+    // UIKit and forward the final text even if the candidate is a single letter.
+    override func insertText(_ text: String) {
+      guard markedTextRange == nil else {
+        super.insertText(text)
+        commitText()
+        return
+      }
+      keys.type(text, direct: UITextInputContext.current()?.isDictationInputExpected != true)
+    }
+
+    override func deleteBackward() {
+      if markedTextRange != nil {
+        super.deleteBackward()
+      } else {
+        keys.shortcut("Backspace")
+      }
+    }
+
+    func textFieldShouldReturn(_ textField: UITextField) -> Bool {
+      if markedTextRange == nil { keys.shortcut("Enter") }
+      return false
+    }
+
+    override func unmarkText() {
+      super.unmarkText()
+      commitText()
+    }
+
+    @objc private func commitText() {
+      guard markedTextRange == nil, let text, !text.isEmpty else { return }
+      self.text = ""
+      keys.type(text)
+    }
+
+    func textPasteConfigurationSupporting(
+      _ textPasteConfigurationSupporting: any UITextPasteConfigurationSupporting,
+      performPasteOf attributedString: NSAttributedString, to textRange: UITextRange
+    ) -> UITextRange {
+      keys.type(attributedString.string)
+      return textRange
+    }
 
     override func didMoveToWindow() {
       super.didMoveToWindow()

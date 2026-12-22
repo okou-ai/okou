@@ -73,7 +73,7 @@ struct ComputerKeys: View {
     .foregroundStyle(OkouColor.foreground)
     .buttonStyle(.plain)
     .lineLimit(1)
-    .onChange(of: keys.showsPanel) { _, show in showPanel(show) }
+    .onChange(of: keys.arrows) { _, show in showPanel(show) }
   }
 
   private func key(_ label: String, _ code: String) -> some View {
@@ -133,45 +133,26 @@ extension View {
   }
 }
 
-/// Only explicit taps on this panel generate printable shortcuts. The system
-/// keyboard remains responsible for all ordinary text and marked input.
+/// Navigation is the only surface that replaces the system keyboard.
 struct ComputerKeyPanel: View {
   let keys: ComputerKeyInput
-  @State private var numbers = false
 
   var body: some View {
     VStack(spacing: 0) {
-      if keys.arrows {
-        HStack(spacing: 0) {
-          key("Home")
-          key("↑", "ArrowUp")
-          key("End")
-        }
-        HStack(spacing: 0) {
-          key("←", "ArrowLeft")
-          button("ABC", action: keys.toggleArrows)
-          key("→", "ArrowRight")
-        }
-        HStack(spacing: 0) {
-          key("PgUp", "PageUp")
-          key("↓", "ArrowDown")
-          key("PgDn", "PageDown")
-        }
-      } else {
-        row(numbers ? "1234567890" : "qwertyuiop")
-        row(numbers ? #"-=[]\;'`"# : "asdfghjkl")
-          .padding(.horizontal, OkouSpace.xl)
-        HStack(spacing: 0) {
-          button("⇧") { keys.tap(.shift) }
-            .accessibilityLabel(Text(verbatim: "Shift"))
-          characters(numbers ? ",./" : "zxcvbnm")
-          key("⌫", "Backspace").accessibilityLabel(computerText("Backspace"))
-        }
-        HStack(spacing: 0) {
-          button(numbers ? "ABC" : "123") { numbers.toggle() }
-          key(computerText("Space"), " ").frame(minWidth: OkouControl.minimumTarget * 3)
-          key(computerText("Return"), "Enter")
-        }
+      HStack(spacing: 0) {
+        key("Home")
+        key("↑", "ArrowUp")
+        key("End")
+      }
+      HStack(spacing: 0) {
+        key("←", "ArrowLeft")
+        button("ABC", action: keys.toggleArrows)
+        key("→", "ArrowRight")
+      }
+      HStack(spacing: 0) {
+        key("PgUp", "PageUp")
+        key("↓", "ArrowDown")
+        key("PgDn", "PageDown")
       }
       if !keys.desktop.modifiers.isEmpty {
         Button {
@@ -203,16 +184,6 @@ struct ComputerKeyPanel: View {
     if !selected.isEmpty {
       Text(verbatim: selected.map(\.glyph).joined())
       Text(verbatim: title)
-    }
-  }
-
-  private func row(_ text: String) -> some View {
-    HStack(spacing: 0) { characters(text) }
-  }
-
-  private func characters(_ text: String) -> some View {
-    ForEach(Array(text), id: \.self) { character in
-      key(character.uppercased(), String(character))
     }
   }
 

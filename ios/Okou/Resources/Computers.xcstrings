@@ -347,23 +347,6 @@
         }
       }
     },
-    "Backspace": {
-      "extractionState": "manual",
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "退格"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "退格"
-          }
-        }
-      }
-    },
     "Block access": {
       "extractionState": "manual",
       "localizations": {
@@ -1773,23 +1756,6 @@
         }
       }
     },
-    "Return": {
-      "extractionState": "manual",
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "换行"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "換行"
-          }
-        }
-      }
-    },
     "Running commands will stop. Closing the viewer keeps the terminal running.": {
       "extractionState": "manual",
       "localizations": {
@@ -1905,23 +1871,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "滑動移動指標，輕點單擊，長按右鍵。"
-          }
-        }
-      }
-    },
-    "Space": {
-      "extractionState": "manual",
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "空格"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "空白鍵"
           }
         }
       }

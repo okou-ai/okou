@@ -1,4 +1,5 @@
 import Foundation
+import UIKit
 import XCTest
 
 @testable import Okou
@@ -401,6 +402,64 @@ extension ComputerDesktopTests {
     let redo = down(0xffeb) + down(0xffe1) + stroke(90) + up(0xffe1) + up(0xffeb)
     let bytes = await peer.received
     XCTAssertEqual(bytes, address + stroke(0xff09) + redo + stroke(0xff51))
+  }
+
+  func testNativeKeystrokesCompleteShortcutsAndResumePlainTyping() async {
+    let peer = DesktopPeer()
+    let desktop = input(peer)
+    defer { desktop.close() }
+    let keys = ComputerKeyInput(desktop: desktop, isMac: true) { true }
+    let receiver = ComputerKeyboard.Receiver(keys: keys, close: {})
+    keys.tap(.command)
+    receiver.insertText("L")
+    receiver.insertText("a")
+    keys.tap(.command)
+    keys.tap(.shift)
+    receiver.insertText("z")
+    keys.tap(.option)
+    receiver.deleteBackward()
+    keys.tap(.command)
+    receiver.insertText("ab")
+    await desktop.flush()
+
+    let address = down(0xffeb) + stroke(108) + up(0xffeb)
+    let redo = down(0xffeb) + down(0xffe1) + stroke(90) + up(0xffe1) + up(0xffeb)
+    let erase = down(0xffe9) + stroke(0xff08) + up(0xffe9)
+    let bytes = await peer.received
+    XCTAssertEqual(bytes, address + stroke(97) + redo + erase + stroke(97) + stroke(98))
+  }
+
+  func testNativeCompositionAndSingleLetterPasteStayLiteralWithModifiers() async throws {
+    let peer = DesktopPeer()
+    let desktop = input(peer)
+    defer { desktop.close() }
+    let keys = ComputerKeyInput(desktop: desktop, isMac: true) { true }
+    let receiver = ComputerKeyboard.Receiver(keys: keys, close: {})
+    let host = UIViewController()
+    let window = try await mountNativeHost(host)
+    defer { unmount(window) }
+    host.view.addSubview(receiver)
+
+    keys.tap(.command)
+    receiver.setMarkedText("zhong", selectedRange: NSRange(location: 5, length: 0))
+    receiver.setMarkedText("中", selectedRange: NSRange(location: 1, length: 0))
+    await desktop.flush()
+    let pending = await peer.received
+    XCTAssertTrue(pending.isEmpty)
+    receiver.unmarkText()
+    keys.tap(.command)
+    receiver.setMarkedText("a", selectedRange: NSRange(location: 1, length: 0))
+    receiver.unmarkText()
+    keys.lock(.command)
+    keys.shortcut("Tab")
+    receiver.paste(itemProviders: [NSItemProvider(object: "v" as NSString)])
+    try await waitForBusinessResult { desktop.modifiers.isEmpty }
+    await desktop.flush()
+
+    let chinese = Data([2, 1, 1, 0, 78, 45, 2, 0, 1, 0, 78, 45])
+    let tab = down(0xffeb) + stroke(0xff09) + up(0xffeb)
+    let bytes = await peer.received
+    XCTAssertEqual(bytes, chinese + stroke(97) + tab + stroke(118))
   }
 
   func testDoubleTapHoldsCommandAcrossTabsAndReleasesOnlyShiftAfterReverseTab() async {

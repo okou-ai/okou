@@ -322,7 +322,6 @@ final class ComputerDesktopInput {
     if let symbol = symbols[name] {
       data.appendStroke(symbol)
     } else {
-      // Only explicit shortcut keycaps can generate printable chords.
       guard !modifiers.isEmpty, name.utf8.count == 1, let code = name.utf8.first,
         (32...126).contains(code)
       else { return }
