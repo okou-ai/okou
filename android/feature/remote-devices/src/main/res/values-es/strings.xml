@@ -150,4 +150,5 @@
     <string name="computer_viewer_keyboard">Teclado</string>
     <string name="computer_viewer_touchpad">Panel táctil</string>
     <string name="computer_viewer_touchpad_help">Toca para hacer clic, mantén pulsado para el clic derecho o desliza dos dedos para desplazarte.</string>
+    <string name="computer_viewer_mac_touchpad_help">Mantén pulsado para arrastrar. Toca con dos dedos para hacer clic derecho. Desliza tres dedos para cambiar de escritorio.</string>
 </resources>

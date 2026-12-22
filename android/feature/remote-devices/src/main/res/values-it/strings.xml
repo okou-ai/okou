@@ -150,4 +150,5 @@
     <string name="computer_viewer_keyboard">Tastiera</string>
     <string name="computer_viewer_touchpad">Touchpad</string>
     <string name="computer_viewer_touchpad_help">Tocca per fare clic, tieni premuto per il clic destro o scorri con due dita.</string>
+    <string name="computer_viewer_mac_touchpad_help">Tieni premuto per trascinare. Tocca con due dita per il clic destro. Scorri con tre dita per cambiare scrivania.</string>
 </resources>

@@ -152,4 +152,5 @@
     <string name="computer_viewer_keyboard">Keyboard</string>
     <string name="computer_viewer_touchpad">Touchpad</string>
     <string name="computer_viewer_touchpad_help">Tap to click, hold to right-click, or scroll with two fingers.</string>
+    <string name="computer_viewer_mac_touchpad_help">Hold to drag. Tap with two fingers to right-click. Swipe with three to switch desktops.</string>
 </resources>

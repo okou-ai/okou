@@ -115,6 +115,14 @@ private class ActiveDesktop(private val connection: Long, private val grantId: S
     DesktopLink {
     override fun path(): DesktopPath? = NodeTransport.selectedPath(connection)
 
+    override suspend fun isMac(): Boolean = handshake {
+        connection.withStream { stream ->
+            stream.requestMetadata()
+            stream.finishRequest()
+            readMacHost(stream::readChunk)
+        }
+    }
+
     override suspend fun withClipboard(use: suspend (ComputerStream) -> Unit) {
         connection.withStream { stream ->
             handshake { stream.openClipboard(grantId) }

@@ -150,4 +150,5 @@
     <string name="computer_viewer_keyboard">Teclado</string>
     <string name="computer_viewer_touchpad">Touchpad</string>
     <string name="computer_viewer_touchpad_help">Toque para clicar, mantenha pressionado para clicar com o botão direito ou role com dois dedos.</string>
+    <string name="computer_viewer_mac_touchpad_help">Mantenha pressionado para arrastar. Toque com dois dedos para clicar com o botão direito. Deslize três dedos para alternar mesas.</string>
 </resources>

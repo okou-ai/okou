@@ -124,10 +124,10 @@ internal suspend fun ComputerConnectionTarget.withConnection(use: suspend (Long)
     NodeTransport.withViewer(nodeOffer(), use)
 }
 
-internal suspend fun Long.withStream(block: suspend (QuicStream) -> Unit) {
+internal suspend fun <T> Long.withStream(block: suspend (QuicStream) -> T): T {
     val id = nodeCall { open(this@withStream) }.handle
     try {
-        block(QuicStream(id))
+        return block(QuicStream(id))
     } finally {
         closeNode(id)
     }

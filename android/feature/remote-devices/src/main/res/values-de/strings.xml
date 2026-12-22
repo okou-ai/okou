@@ -147,4 +147,5 @@
     <string name="computer_viewer_keyboard">Tastatur</string>
     <string name="computer_viewer_touchpad">Touchpad</string>
     <string name="computer_viewer_touchpad_help">Zum Klicken tippen, für Rechtsklick gedrückt halten, mit zwei Fingern scrollen.</string>
+    <string name="computer_viewer_mac_touchpad_help">Zum Ziehen gedrückt halten. Für Rechtsklick mit zwei Fingern tippen. Mit drei Fingern den Schreibtisch wechseln.</string>
 </resources>

@@ -144,4 +144,5 @@
     <string name="computer_viewer_keyboard">鍵盤</string>
     <string name="computer_viewer_touchpad">觸控板</string>
     <string name="computer_viewer_touchpad_help">輕點以按一下，長按以按右鍵，雙指滑動以捲動。</string>
+    <string name="computer_viewer_mac_touchpad_help">按住拖移，雙指輕點以按右鍵，三指左右滑動切換桌面。</string>
 </resources>
