@@ -3,6 +3,7 @@ import {
   type ConnectorAccountTarget,
 } from "@okouai/api-contracts/contracts/connector-accounts";
 import { connectors } from "@okouai/db/runtime/connector";
+import type { connectorPermissionGrants } from "@okouai/db/schema/connector-permission-grant";
 import { and, eq, inArray, isNotNull, or, type SQL } from "drizzle-orm";
 
 import { logger } from "../../lib/log";
@@ -95,8 +96,9 @@ function normalizeRequests(
   return normalized;
 }
 
-function targetCondition(
+export function connectorAccountTargetCondition(
   targets: readonly ConnectorAccountTarget[],
+  table: typeof connectors | typeof connectorPermissionGrants = connectors,
 ): SQL | undefined {
   const connectorSlugs = targets.flatMap((target) => {
     return target.kind === "builtin" ? [target.connectorSlug] : [];
@@ -107,14 +109,14 @@ function targetCondition(
   return or(
     connectorSlugs.length > 0
       ? and(
-          isNotNull(connectors.connectorSlug),
-          inArray(connectors.connectorSlug, connectorSlugs),
+          isNotNull(table.connectorSlug),
+          inArray(table.connectorSlug, connectorSlugs),
         )
       : undefined,
     customConnectorIds.length > 0
       ? and(
-          isNotNull(connectors.customConnectorId),
-          inArray(connectors.customConnectorId, customConnectorIds),
+          isNotNull(table.customConnectorId),
+          inArray(table.customConnectorId, customConnectorIds),
         )
       : undefined,
   );
@@ -164,7 +166,7 @@ export function connectorAccountResolutionReadPlan(args: {
             eq(connectors.orgId, args.orgId),
             eq(connectors.userId, args.userId),
             eq(connectors.isDefault, true),
-            targetCondition(targets),
+            connectorAccountTargetCondition(targets),
           )
         : undefined,
   };

@@ -15,7 +15,6 @@ import {
   literal,
   number,
   object,
-  record,
   string,
   uuid,
   type input,
@@ -23,7 +22,6 @@ import {
 } from "zod";
 
 import { runnerHeartbeatGenerationSchema } from "@okouai/api-contracts/contracts/runner-primitives";
-import { connectorSlugSchema } from "@okouai/api-contracts/contracts/connector-identity";
 
 import { env } from "../../lib/env";
 import { now } from "../../lib/time";
@@ -69,8 +67,6 @@ interface OkouTokenOptions {
   readonly personalExecution?: boolean;
   readonly nodeAccess?: boolean;
   readonly dataSearchEnabled?: boolean;
-  readonly customConnectorSourceIds?: Readonly<Record<string, string>>;
-  readonly builtinConnectorSourceIds?: Readonly<Record<string, string>>;
 }
 
 const jwtBaseSchema = object({
@@ -132,8 +128,6 @@ const okouTokenPayloadSchema = jwtBaseSchema.extend({
   }).optional(),
   capabilities: agentCapabilitiesSchema,
   cloudBrowserEnabled: literal(true).optional(),
-  customConnectorSourceIds: record(uuid(), uuid()).optional(),
-  builtinConnectorSourceIds: record(connectorSlugSchema, uuid()).optional(),
 });
 
 const cliTokenPayloadSchema = jwtBaseSchema.extend({
@@ -398,12 +392,6 @@ export function verifyOkouToken(token: string): AgentAuth | null {
     ...(parsed.data.cloudBrowserEnabled
       ? { cloudBrowserEnabled: parsed.data.cloudBrowserEnabled }
       : {}),
-    ...(parsed.data.customConnectorSourceIds
-      ? { customConnectorSourceIds: parsed.data.customConnectorSourceIds }
-      : {}),
-    ...(parsed.data.builtinConnectorSourceIds
-      ? { builtinConnectorSourceIds: parsed.data.builtinConnectorSourceIds }
-      : {}),
   };
 }
 
@@ -491,12 +479,6 @@ export function generateOkouToken(
     capabilities,
     ...(capabilities.includes("browser:write")
       ? { cloudBrowserEnabled: true as const }
-      : {}),
-    ...(options?.customConnectorSourceIds
-      ? { customConnectorSourceIds: options.customConnectorSourceIds }
-      : {}),
-    ...(options?.builtinConnectorSourceIds
-      ? { builtinConnectorSourceIds: options.builtinConnectorSourceIds }
       : {}),
     iat: nowSeconds,
     exp: nowSeconds + 2 * 60 * 60,

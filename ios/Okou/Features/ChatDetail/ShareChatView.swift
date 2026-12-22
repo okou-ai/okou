@@ -61,6 +61,7 @@ struct ShareChatView: View {
           pasteImages: draft.importImages,
           editor: draft.editor,
           document: Binding(get: { draft.snapshot.document }, set: { draft.edit($0) }),
+          startsAtEnd: true,
           placeholder: String(localized: "What can I help with?"), expanded: isFocused
         )
         .disabled(!current.canEdit)
@@ -93,7 +94,7 @@ struct SharePreparationView: View {
         if let error {
           Text(verbatim: error).font(.okou(.body)).foregroundStyle(OkouColor.destructive)
         } else {
-          ProgressView("Preparing attachments…").font(.okou(.body))
+          ProgressView("Loading Okou…").font(.okou(.body))
         }
       }
       .padding(OkouControl.pageInset)

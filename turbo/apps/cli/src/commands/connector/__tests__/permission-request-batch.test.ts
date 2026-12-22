@@ -9,10 +9,6 @@ import {
 import { HttpResponse, http } from "msw";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { server } from "../../../mocks/server";
-import {
-  catalogStatusItem,
-  stubConnectorCatalogDetail,
-} from "../../__tests__/helpers/connector-catalog";
 import { permissionRequestCommand } from "../permission-request";
 
 const CHAT_THREAD_ID = "20000000-0000-4000-8000-000000000001";
@@ -37,13 +33,6 @@ function diagnostics(
 ) {
   let index = 0;
   server.use(
-    stubConnectorCatalogDetail(
-      [
-        catalogStatusItem({ connectorSlug: "slack", label: "Slack" }),
-        catalogStatusItem({ connectorSlug: "gmail", label: "Gmail" }),
-      ],
-      "https://app.okou.ai",
-    ),
     http.post(
       "https://app.okou.ai/api/connectors/diagnostics/check",
       async ({ request }) => {

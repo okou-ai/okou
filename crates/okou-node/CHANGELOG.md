@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.37.1](https://github.com/okou-ai/okou/compare/okou-node-v1.37.0...okou-node-v1.37.1) (2026-12-22)
+
+
+### Refactoring
+
+* **node:** share the host runtime and prepare v3 network grants ([#58373](https://github.com/okou-ai/okou/issues/58373)) ([60c4cb4](https://github.com/okou-ai/okou/commit/60c4cb40e7b4109ffee3f9e0b03e8ae20a9cce7a))
+
 ## [1.37.0](https://github.com/okou-ai/okou/compare/okou-node-v1.36.0...okou-node-v1.37.0) (2026-12-22)
 
 

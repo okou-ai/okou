@@ -37,7 +37,7 @@ export const admitMcpFirewallRequest$ = command(
       ...auth,
       slug,
       connectionId,
-      liveSelection: "chat" as const,
+      allowThreadlessRun: true as const,
     };
     const account = await set(runningToolAccount$, owner, undefined);
     signal.throwIfAborted();
