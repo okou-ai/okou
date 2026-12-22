@@ -23,6 +23,7 @@ import ai.okou.android.artifacts.InlineArtifactImages
 import ai.okou.android.artifacts.InlineImageRequest
 import ai.okou.android.artifacts.LoadNextArtifactPage
 import ai.okou.android.artifacts.PresentationViewerPage
+import ai.okou.android.artifacts.rememberArtifactPreviewActions
 import ai.okou.android.auth.WorkspaceChooser
 import ai.okou.android.auth.WorkspaceFeatureSwitches
 import ai.okou.android.auth.WorkspaceIdentity
@@ -242,7 +243,13 @@ internal class StartedLifecycleSideEffectsTest {
             ) { model ->
                 val lifecycle = mountScoped {
                     ArtifactVisibilityLifecycle(model)
-                    ChatArtifactSequence(model, visit, wide = false, onBack = {})
+                    ChatArtifactSequence(
+                        model,
+                        visit,
+                        wide = false,
+                        onBack = {},
+                        actions = rememberArtifactPreviewActions(),
+                    )
                 }
                 lifecycle.onIdleThenResume {
                     assertFalse(model.active)

@@ -429,6 +429,7 @@ private fun applyChatEvent(
         rows[id] =
             when {
                 event.hidden != null -> row.copy(hidden = event.hidden)
+                event.hasDraft != null -> row.copy(hasDraft = event.hasDraft)
                 event.muted != null -> row.copy(muted = event.muted)
                 event.pinOrder != null ->
                     row.copy(

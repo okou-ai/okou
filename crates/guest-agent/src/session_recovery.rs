@@ -19,7 +19,7 @@ use std::os::unix::fs::{DirBuilderExt, MetadataExt, chown};
 use std::path::Path;
 
 const MEMORY: &str = "dev/shm";
-const OBSERVATION: &str = ".okou-current-session";
+pub(crate) const OBSERVATION: &str = ".okou-current-session";
 const RECOVERY: &str = "run/okou-home-recovery";
 const MAX_FACTS_BYTES: usize = 4096;
 

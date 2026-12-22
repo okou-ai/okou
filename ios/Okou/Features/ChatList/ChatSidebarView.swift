@@ -672,17 +672,12 @@ private struct ChatSidebarThreadLabel: View, Equatable {
   let thread: ChatThread
   let workspace: WorkspaceStore
   let showsStatusColumn: Bool
-  /// The API's draft list and the selected chat's owner, kept in the workspace session's Store.
-  @ResolvedValue private var listedDrafts: Set<String>?
   @ResolvedValue private var selected: ConversationStore??
 
   init(thread: ChatThread, workspace: WorkspaceStore, showsStatusColumn: Bool) {
     self.thread = thread
     self.workspace = workspace
     self.showsStatusColumn = showsStatusColumn
-    let id = thread.id
-    _listedDrafts = ResolvedValue(
-      workspace.listedDraftIDs, equals: { $0.contains(id) == $1.contains(id) })
     _selected = ResolvedValue(workspace.selectedConversationValue, equals: { $0 === $1 })
   }
 
@@ -696,10 +691,9 @@ private struct ChatSidebarThreadLabel: View, Equatable {
       row: workspace.sidebar.row(for: thread),
       composer: workspace.residentComposer(
         thread.id, selected: selected ?? workspace.selectedConversation),
-      listedDraft: listedDrafts?.contains(thread.id) ?? workspace.hasListedDraft(thread.id),
+      listedDraft: thread.hasDraft,
       showsStatusColumn: showsStatusColumn
     )
-    .task { await workspace.activateDrafts() }
   }
 }
 

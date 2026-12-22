@@ -55,39 +55,6 @@ const entries = singleton(() => {
   return new Map<string, Entry>();
 });
 const L = logger("codex-reset-credit-expiry.service");
-const observation = singleton(() => {
-  return {
-    since: now(),
-    counts: {
-      cached: 0,
-      coalesced: 0,
-      cooldown: 0,
-      success: 0,
-      unauthorized: 0,
-      rate_limited: 0,
-      unavailable: 0,
-      unexpected_failure: 0,
-    },
-  };
-});
-
-function record(outcome: keyof ReturnType<typeof observation>["counts"]): void {
-  const summary = observation();
-  summary.counts[outcome] = Math.min(
-    Number.MAX_SAFE_INTEGER,
-    summary.counts[outcome] + 1,
-  );
-  if (now() - summary.since >= COOLDOWN_MS) {
-    // Demand-driven, at most one aggregate per minute per warm instance. Never
-    // include owner keys, account IDs, credentials, or per-waiter log records.
-    L.info("codex reset credit expiry outcomes", {
-      windowMs: now() - summary.since,
-      ...summary.counts,
-    });
-    observation.reset();
-  }
-}
-
 function digest(parts: readonly unknown[]): string {
   return createHash("sha256").update(JSON.stringify(parts)).digest("hex");
 }
@@ -286,7 +253,6 @@ async function load(
     : result.error instanceof HttpStatusError
       ? failedDetails("http_status", "HttpStatusError", result.error.status)
       : failedDetails("transport", readErrorClass(result.error));
-  record(details.outcome);
   if (details.outcome === "success") {
     entry.expiresAt = details.expiresAt;
     entry.trustedUntil = now() + TTL_MS;
@@ -384,17 +350,13 @@ function readerForEntry(cache: Map<string, Entry>, key: string, entry: Entry) {
       entry.accountKey = digest([args.accountId]);
     }
     if (entry.cooldownUntil > now()) {
-      record("cooldown");
       return value;
     }
     if (entry.trustedUntil > now()) {
-      record("cached");
       return value;
     }
     let flight = entry.flight;
-    if (flight) {
-      record("coalesced");
-    } else {
+    if (!flight) {
       const controller = new AbortController();
       flight = {
         controller,

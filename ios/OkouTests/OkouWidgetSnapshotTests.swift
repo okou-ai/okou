@@ -38,7 +38,7 @@ final class OkouWidgetSnapshotTests: XCTestCase {
         sortAt: earlier, pinnedAt: now, indicator: .unread)
     ]
     let snapshot = OkouWidgetPublishing.snapshot(
-      workspaceID: "workspace", threads: threads, name: name, hasDraft: { $0 != "plain" })
+      workspaceID: "workspace", threads: threads, name: name, hasDraft: { $0.id != "plain" })
 
     XCTAssertEqual(
       snapshot,
@@ -89,7 +89,7 @@ final class OkouWidgetSnapshotTests: XCTestCase {
     threads.append(contentsOf: [chat("a-last", 5), hidden, archived, pinned, working, unread])
 
     let snapshot = OkouWidgetPublishing.snapshot(
-      workspaceID: "workspace", threads: threads, name: "", hasDraft: { $0 == "recent-4" })
+      workspaceID: "workspace", threads: threads, name: "", hasDraft: { $0.id == "recent-4" })
 
     XCTAssertEqual(
       snapshot.chats.map(\.id),

@@ -31,6 +31,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   accept,
+  androidClientCompatibility,
   desktopCompatibility,
   nodeCompatibility,
   shippedDesktopMinimumVersion,
@@ -834,6 +835,360 @@ describe("Native Computer Use session authentication", () => {
     );
     await accept(v3.unregister({ headers, body: grant }), [200]);
     await accept(v3.realtimeToken({ headers, body: grant }), [409]);
+  });
+
+  function androidBody(installationId = randomUUID()) {
+    return {
+      installationId,
+      hostName: "Pixel",
+      appVersion: "0.191.0",
+      osVersion: "Android 17",
+      supportedCapabilities: [
+        "node.tunnel.v3",
+        "node.v3.presence.v1",
+        "node.service.v1",
+        "node.android.v1",
+      ],
+      permissions: { accessibility: false, screenRecording: false },
+      irohTransport: {
+        ...makeIrohTransport(installationId).transport,
+        directAddrs: [],
+      },
+    };
+  }
+
+  function signInAndroid(owner: ApiTestUser) {
+    androidClientCompatibility.minimumSupportedVersion = "0.191.0";
+    signInDesktop(owner);
+  }
+
+  it("requires a signed-in session, Android version, restricted capabilities and signed endpoint for a phone", async () => {
+    const { owner, oauthHeaders } = standaloneOwner();
+    signInAndroid(owner);
+    const host = sessionHosts();
+    const body = androidBody();
+    const headers = sessionHeaders;
+    await accept(host.enroll({ headers: oauthHeaders, body }), [403]);
+    await accept(
+      host.register({ headers, body: { ...body, appVersion: "bad" } }),
+      [403],
+    );
+    const old = await accept(
+      host.register({ headers, body: { ...body, appVersion: "0.190.9" } }),
+      [426],
+    );
+    expect(old.body).toMatchObject({
+      error: { code: "ANDROID_UPDATE_REQUIRED" },
+      minimumSupportedVersion: "0.191.0",
+    });
+    for (const supportedCapabilities of [
+      ["node.android.v1"],
+      [...body.supportedCapabilities, "node.resources.v1"],
+      [...body.supportedCapabilities, "node.team.v1"],
+    ]) {
+      await accept(
+        host.register({ headers, body: { ...body, supportedCapabilities } }),
+        [403],
+      );
+    }
+    await accept(
+      host.register({
+        headers,
+        body: {
+          ...body,
+          permissions: { accessibility: true, screenRecording: true },
+        },
+      }),
+      [403],
+    );
+    for (const irohTransport of [
+      undefined,
+      makeIrohTransport(randomUUID()).transport,
+    ]) {
+      const invalid = await accept(
+        host.register({ headers, body: { ...body, irohTransport } }),
+        [403],
+      );
+      expect(invalid.body.error.code).toBe("INVALID_IROH_TRANSPORT");
+    }
+    const node = await accept(
+      host.enroll({
+        headers: oauthHeaders,
+        body: runtimeBody({ appVersion: supportedNodeVersion }),
+      }),
+      [200],
+    );
+    await accept(
+      host.register({
+        headers: { authorization: "Bearer " + node.body.hostCredential },
+        body,
+      }),
+      [403],
+    );
+  });
+
+  it("preserves phone identity and quota across installed and v3 routes until unlink", async () => {
+    setupOkouRelayEnv();
+    const { owner, oauthHeaders } = standaloneOwner();
+    signInAndroid(owner);
+    const host = sessionHosts();
+    const v3 = setupApp({ context, routes: nodeTunnelRoutes })(
+      deviceNodeContract,
+    );
+    const api = createComputerUseBddApi(context);
+    const devices = setupApp({ context, routes: remoteDevicesRoutes })(
+      remoteDevicesContract,
+    );
+    const headers = sessionHeaders;
+    const body = androidBody();
+    const desktop = runtimeBody({ installationId: body.installationId });
+    const first = await accept(host.register({ headers, body }), [200]);
+    const { hostId } = first.body;
+    const params = { hostId };
+    for (const result of [
+      await accept(host.register({ headers, body: desktop }), [403]),
+      await accept(
+        host.enroll({ headers: oauthHeaders, body: desktop }),
+        [403],
+      ),
+    ]) {
+      expect(result.body.error.code).toBe("INVALID_HOST_PROFILE");
+    }
+    const full = await accept(
+      host.register({ headers, body: runtimeBody() }),
+      [403],
+    );
+    expect(full.body.error.code).toBe("COMPUTER_LIMIT_REACHED");
+    const second = await accept(v3.register({ headers, body }), [200]);
+    expect(second.body).toMatchObject({
+      hostId,
+      connectionGeneration: first.body.connectionGeneration + 1,
+    });
+    const generation = {
+      connectionGeneration: second.body.connectionGeneration,
+    };
+    await accept(
+      host.state({
+        headers,
+        params,
+        body: {
+          ...body,
+          connectionGeneration: first.body.connectionGeneration,
+        },
+      }),
+      [409],
+    );
+    await accept(
+      host.state({ headers, params, body: { ...desktop, ...generation } }),
+      [403],
+    );
+    await accept(
+      host.state({
+        headers,
+        params,
+        body: { ...androidBody(), ...generation },
+      }),
+      [403],
+    );
+    await accept(
+      host.state({
+        headers,
+        params,
+        body: { ...body, ...generation, irohTransport: null },
+      }),
+      [403],
+    );
+    await accept(
+      host.state({ headers, params, body: { ...body, ...generation } }),
+      [200],
+    );
+    expect((await readListedHost(api, owner, hostId)).status).toBe("online");
+    androidClientCompatibility.minimumSupportedVersion = "0.192.0";
+    expect((await readListedHost(api, owner, hostId)).status).toBe("offline");
+    signInDesktop(owner);
+    const old = await accept(
+      host.state({ headers, params, body: { ...body, ...generation } }),
+      [426],
+    );
+    expect(old.body.error.code).toBe("ANDROID_UPDATE_REQUIRED");
+    const v3State = { ...body, hostId, ...generation };
+    const oldV3 = await accept(v3.state({ headers, body: v3State }), [426]);
+    expect(oldV3.body.error.code).toBe("ANDROID_UPDATE_REQUIRED");
+    await accept(
+      v3.state({ headers, body: { ...v3State, appVersion: "0.192.0" } }),
+      [200],
+    );
+    const updated = await api.readComputerUseHost(owner, hostId);
+    expect(updated).toMatchObject({ id: hostId, appVersion: "0.192.0" });
+    signInDesktop(owner);
+    const access = await accept(
+      host.v3Access({ headers, params, body: generation }),
+      [200],
+    );
+    expect(access.body.generation).toBe(generation.connectionGeneration);
+    context.mocks.ably.createTokenRequest.mockResolvedValue({
+      keyName: "test.key",
+      timestamp: nowDate().getTime(),
+      capability: "{}",
+      clientId: owner.userId,
+      nonce: randomUUID(),
+      mac: randomUUID(),
+    });
+    await accept(
+      host.realtimeToken({ headers, params, body: generation }),
+      [200],
+    );
+    await accept(
+      v3.realtimeToken({ headers, body: { hostId, ...generation } }),
+      [200],
+    );
+    await accept(host.stop({ headers, params, body: generation }), [200]);
+    await accept(host.v3Access({ headers, params, body: generation }), [409]);
+    const stopped = await accept(
+      host.register({ headers, body: runtimeBody() }),
+      [403],
+    );
+    expect(stopped.body.error.code).toBe("COMPUTER_LIMIT_REACHED");
+    await accept(
+      devices.delete({ headers, params: { deviceId: hostId } }),
+      [204],
+    );
+    await accept(host.register({ headers, body: desktop }), [200]);
+    const rejected = await accept(
+      host.register({ headers, body: { ...body, appVersion: "0.192.0" } }),
+      [403],
+    );
+    expect(rejected.body.error.code).toBe("INVALID_HOST_PROFILE");
+  });
+
+  it("rejects a phone as a local project folder target even by connection ID", async () => {
+    setupOkouRelayEnv();
+    signInAndroid(createBddApi(context).user({ orgRole: "org:admin" }));
+    const headers = sessionHeaders;
+    const host = sessionHosts();
+    const phone = await accept(
+      host.register({ headers, body: androidBody() }),
+      [200],
+    );
+    const { hostId: connectionId } = phone.body;
+    await accept(
+      host.workspaces({ headers, params: { hostId: connectionId } }),
+      [404],
+    );
+
+    const projects = setupApp({ context, routes: projectRoutes })(
+      projectsContract,
+    );
+    const id = v7({ msecs: nowDate().getTime() });
+    await accept(
+      projects.create({
+        headers,
+        body: { id, eventId: id, name: "Dev", path: "/dev", connectionId },
+      }),
+      [404],
+    );
+    const list = await accept(projects.list({ headers }), [200]);
+    expect(list.body.projects).toStrictEqual([]);
+  });
+
+  it("lists a restricted Android host beside a desktop for its owner and Run without authorizing access", async () => {
+    setupOkouRelayEnv();
+    const { owner } = standaloneOwner();
+    const chat = await publicChatActor(context, {
+      actor: owner,
+      tier: "team",
+      skipPersonalModel: true,
+    });
+    await chat.requestSendEvent(
+      owner,
+      { prompt: "List devices", model: null, clientEventId: randomUUID() },
+      [201],
+    );
+    const execution = await createRunsApi(context).nextReceivedExecution(
+      chat.runnerGroup,
+    );
+    chat.rememberExecution(execution.runId, execution.sandboxToken);
+    const agentHeaders = {
+      authorization: "Bearer " + okouTokenFromExecution(execution),
+    };
+    signInAndroid(owner);
+    const headers = sessionHeaders;
+    const host = sessionHosts();
+    const desktop = await accept(
+      host.register({ headers, body: runtimeBody() }),
+      [200],
+    );
+    const phone = androidBody();
+    const {
+      body: { hostId: connectionId },
+    } = await accept(host.register({ headers, body: phone }), [200]);
+    const devices = setupApp({ context, routes: remoteDevicesRoutes })(
+      remoteDevicesContract,
+    );
+    const node = setupApp({ context, routes: nodeTunnelRoutes })(
+      nodeTunnelContract,
+    );
+    const params = { deviceId: connectionId };
+    for (const directory of [
+      (await accept(devices.list({ headers }), [200])).body,
+      (
+        await accept(
+          devices.listForRun({ headers: agentHeaders, query: {} }),
+          [200],
+        )
+      ).body,
+    ]) {
+      expect(directory.devices).toStrictEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            id: desktop.body.hostId,
+            connections: [expect.objectContaining({ hostKind: "desktop" })],
+          }),
+          expect.objectContaining({
+            id: connectionId,
+            accessAllowed: false,
+            services: [],
+            connections: [
+              expect.objectContaining({
+                id: connectionId,
+                hostKind: "android",
+              }),
+            ],
+          }),
+        ]),
+      );
+      const android = directory.devices.find((device) => {
+        return device.id === connectionId;
+      });
+      expect(android?.software).toBeUndefined();
+      expect(android?.ownerAccess).toBeUndefined();
+      expect(android?.sharing).toBeUndefined();
+    }
+    await accept(
+      devices.setServiceAccess({
+        headers,
+        params,
+        body: { service: "fs", action: "allow", expiresIn: "1h" },
+      }),
+      [404],
+    );
+    const control = {
+      query: { service: "control" as const },
+      body: { connectionId, services: ["svc:fs" as const] },
+    };
+    await accept(node.connectV3({ headers, ...control }), [404]);
+    await accept(node.connectV3({ headers: agentHeaders, ...control }), [403]);
+    await accept(
+      node.connectV3({
+        headers: agentHeaders,
+        query: {
+          service: "network",
+          renewEndpoint: phone.irohTransport.endpointId,
+        },
+        body: { connectionId, services: ["tcp"] },
+      }),
+      [403],
+    );
   });
 
   it("shares the free computer limit across Desktop and Node and releases it on revocation", async () => {

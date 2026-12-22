@@ -4,7 +4,7 @@
 
 import Foundation
 
-/// `POST /api/computer-use/hosts/register` success body.
+/// `POST /api/node-tunnel/v3/register` success body.
 public struct ComputerUseHostRegistration: Codable, Equatable, Sendable {
   public let connectionGeneration: Int
   public let hostId: String
@@ -27,7 +27,7 @@ public struct ComputerUseHostRegistration: Codable, Equatable, Sendable {
   }
 }
 
-/// `POST /api/computer-use/hosts/:hostId/state` success body.
+/// `POST /api/node-tunnel/v3/state` success body.
 public struct ComputerUseHostState: Codable, Equatable, Sendable {
   public let ok: Bool
   public let hostId: String
@@ -385,10 +385,31 @@ public struct RemoteDeviceDirectory: Codable, Equatable, Sendable {
         ]
       }
 
+      /// Known wire values are constants; unknown values decode with their raw string.
+      public struct HostKind: RawRepresentable, Codable, Hashable, Sendable {
+        public let rawValue: String
+
+        public init(rawValue: String) {
+          self.rawValue = rawValue
+        }
+
+        public static let desktop = Self(rawValue: "desktop")
+        public static let standalone = Self(rawValue: "standalone")
+        public static let android = Self(rawValue: "android")
+
+        /// Every value the contract declared when this file was generated.
+        public static let knownValues: [HostKind] = [
+          .desktop,
+          .standalone,
+          .android,
+        ]
+      }
+
       public let supportsTerminal: Bool?
       public let supportsRemoteDesktop: Bool?
       public let id: String
       public let kind: Kind
+      public let hostKind: HostKind?
       public let displayName: String
       public let lastSeenAt: String?
       public let sshDependencyIds: [String]
@@ -398,6 +419,7 @@ public struct RemoteDeviceDirectory: Codable, Equatable, Sendable {
         supportsRemoteDesktop: Bool? = nil,
         id: String,
         kind: Kind,
+        hostKind: HostKind? = nil,
         displayName: String,
         lastSeenAt: String?,
         sshDependencyIds: [String]
@@ -406,6 +428,7 @@ public struct RemoteDeviceDirectory: Codable, Equatable, Sendable {
         self.supportsRemoteDesktop = supportsRemoteDesktop
         self.id = id
         self.kind = kind
+        self.hostKind = hostKind
         self.displayName = displayName
         self.lastSeenAt = lastSeenAt
         self.sshDependencyIds = sshDependencyIds
@@ -416,6 +439,7 @@ public struct RemoteDeviceDirectory: Codable, Equatable, Sendable {
         case supportsRemoteDesktop = "supportsRemoteDesktop"
         case id = "id"
         case kind = "kind"
+        case hostKind = "hostKind"
         case displayName = "displayName"
         case lastSeenAt = "lastSeenAt"
         case sshDependencyIds = "sshDependencyIds"
@@ -428,6 +452,7 @@ public struct RemoteDeviceDirectory: Codable, Equatable, Sendable {
           Bool.self, forKey: .supportsRemoteDesktop)
         id = try container.decode(String.self, forKey: .id)
         kind = try container.decode(Kind.self, forKey: .kind)
+        hostKind = try container.decodeIfPresent(HostKind.self, forKey: .hostKind)
         displayName = try container.decode(String.self, forKey: .displayName)
         guard container.contains(.lastSeenAt) else {
           throw DecodingError.keyNotFound(
@@ -446,6 +471,7 @@ public struct RemoteDeviceDirectory: Codable, Equatable, Sendable {
         try container.encodeIfPresent(supportsRemoteDesktop, forKey: .supportsRemoteDesktop)
         try container.encode(id, forKey: .id)
         try container.encode(kind, forKey: .kind)
+        try container.encodeIfPresent(hostKind, forKey: .hostKind)
         try container.encode(displayName, forKey: .displayName)
         try container.encode(lastSeenAt, forKey: .lastSeenAt)
         try container.encode(sshDependencyIds, forKey: .sshDependencyIds)

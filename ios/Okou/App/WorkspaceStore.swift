@@ -31,7 +31,6 @@ final class WorkspaceStore {
       guard let self else { return false }
       return !closed && !needsUpgrade && !refreshSuspended
     }, generation: { [weak self] in self?.refreshGeneration },
-    didRelease: { [weak self] in self?.sidebarDrafts.noteReleased($0, hasDraft: $1) },
     didFail: { [weak self] in self?.handle($0) })
   private lazy var navigation = WorkspaceChatActions(
     workspace: self, client: client, sync: sync, commands: commands, lifecycleTasks: lifecycleTasks,
@@ -109,9 +108,6 @@ final class WorkspaceStore {
   private let draftRepository: ChatDraftRepository?
   private var composerSyncTask: Task<Void, Never>?
   private var unverifiedDraftThreads = Set<String>()
-  private lazy var sidebarDrafts = SidebarDraftStore(
-    resources: resources, lifecycleTasks: lifecycleTasks,
-    didFail: { [weak self] in self?.handle($0) })
   var connectionStatus: RealtimeConnectionStatus { synchronization.connectionStatus }
 
   var synchronizationState: ChatSynchronizationState? {
@@ -136,17 +132,14 @@ final class WorkspaceStore {
   func retrySynchronization() async {
     guard !closed, !needsUpgrade, !Task.isCancelled else { return }
     realtime?.retry()
-    do { try resources.retrySidebarDrafts() } catch { handle(error) }
-    async let drafts: Void = activateDrafts()
     await refresh()
-    await drafts
   }
 
   lazy var modelStore = ChatModelStore(
     client: client, webURL: webURL, resources: resources, readRetrySleep: readRetrySleep,
     didFail: { [weak self] in self?.handle($0) })
   lazy var composerWorkflows = ComposerWorkflowSource(
-    client: client, storage: draftStorage, didFail: { [weak self] in self?.handle($0) })
+    client: client, didFail: { [weak self] in self?.handle($0) })
   lazy var newModelSelection = ChatModelSelectionStore(
     models: modelStore, lifecycleTasks: lifecycleTasks)
   lazy var search = ChatSearchStore(
@@ -266,9 +259,6 @@ final class WorkspaceStore {
     await synchronization.start(userID: userID, workspaceID: workspaceID)
   }
 
-  /// The chats the API's list marks as having a draft, kept in the workspace session's Store.
-  var listedDraftIDs: Computed<Set<String>> { sidebarDrafts.threadIDsValue }
-
   func conversation(for id: String) -> ConversationStore? {
     guard !closed, let thread = list.threads.first(where: { $0.id == id }) else { return nil }
     return conversations.retain(id) {
@@ -288,8 +278,6 @@ final class WorkspaceStore {
         workflowSource: composerWorkflows,
         draftRepository: draftRepository, draftStorage: draftStorage,
         voiceCapture: voiceCapture?(.thread(id)),
-        didSaveDraft: { [weak self] draft in await self?.sidebarDrafts.didSave(draft, threadID: id)
-        },
         measurementScope: measurementScope,
         didRequestNewChat: { [weak self] in self?.startNewChat() },
         readRetrySleep: readRetrySleep, sharesContent: sharesContent,
@@ -305,7 +293,6 @@ final class WorkspaceStore {
   @discardableResult
   func close() -> Task<Void, Never> {
     navigation.close()
-    sidebarDrafts.close()
     closed = true
     sidebar.close()
     synchronization.cancelRefresh()
@@ -670,12 +657,10 @@ extension WorkspaceStore {
     }
   }
 
-  /// Whether a chat holds text or files the user has not sent. A chat still in memory answers
-  /// from its own composer, so leaving a chat marks it at once; others use the API's list. A
-  /// view passes the list it resolved from `listedDraftIDs`.
-  func hasDraft(_ threadID: String, listed: Set<String>? = nil) -> Bool {
+  /// Prefer local input while a composer is resident, including edits awaiting a save.
+  func hasDraft(_ threadID: String) -> Bool {
     if let composer = residentComposer(threadID) { return composer.hasContent }
-    return (listed ?? sidebarDrafts.threadIDs).contains(threadID)
+    return list.threads.first { $0.id == threadID }?.hasDraft == true
   }
 
   /// The composer of a chat held in memory. Views read its `unsentContent` from the session graph.
@@ -689,9 +674,6 @@ extension WorkspaceStore {
     }
     return conversations[threadID]?.composer
   }
-
-  /// Whether the API's list marks a chat that is not held in memory as having a draft.
-  func hasListedDraft(_ threadID: String) -> Bool { sidebarDrafts.threadIDs.contains(threadID) }
 }
 
 extension WorkspaceStore {
@@ -739,7 +721,6 @@ extension WorkspaceStore {
     conversations.discardDeletedThread(id)
     if wasSelected { selectedThreadID = nil }
     navigation.threadUnavailable(id, wasSelected: wasSelected)
-    sidebarDrafts.noteReleased(id, hasDraft: false)
     guard let draftStorage else { return true }
     do {
       try ComposerDraftStore.removeStoredDraft(id, from: draftStorage)
@@ -761,11 +742,4 @@ extension WorkspaceStore {
       conversations[id]?.composer.remoteDraftChanged(version)
     }
   }
-
-  /// Sidebar activation observes the cached draft resource without invalidating it.
-  func activateDrafts() async {
-    guard !closed, !needsUpgrade, !Task.isCancelled, draftRepository != nil else { return }
-    await sidebarDrafts.activate()
-  }
-
 }

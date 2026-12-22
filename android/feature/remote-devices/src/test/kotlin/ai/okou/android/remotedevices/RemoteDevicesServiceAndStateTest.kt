@@ -113,6 +113,44 @@ class RemoteDevicesServiceAndStateTest {
     }
 
     @Test
+    fun phoneSharesTheDeviceLimitWithoutDesktopSessionsOrUpdateActions() =
+        withDirectoryService(CloudComputersUsage(limit = 3, active = 1, available = 2)) {
+            server,
+            service,
+            _ ->
+            server.enqueue(
+                MockResponse()
+                    .setBody(
+                        """
+                    {"devices":[
+                      {"id":"$deviceId","displayName":"Mac","accessAllowed":false,"accessExpiresAt":null,
+                       "connections":[{"id":"$deviceId","kind":"desktop","hostKind":"desktop",
+                         "displayName":"Mac","lastSeenAt":null,"sshDependencyIds":[]}]},
+                      {"id":"$hostId","displayName":"Pixel","accessAllowed":false,"accessExpiresAt":null,
+                       "supportsTunnelV3":true,"services":[],
+                       "connections":[{"id":"$hostId","kind":"desktop","hostKind":"android",
+                         "displayName":"Pixel","lastSeenAt":null,"sshDependencyIds":[]}]}
+                    ]}
+                    """
+                            .trimIndent(),
+                    ),
+            )
+            val devices = service.listDevices()
+            assertEquals(listOf(false, true), devices.map { it.isAndroidHost })
+            val phone = devices.last()
+            assertNull(phone.software)
+            assertEquals(false, phone.canShare)
+            assertEquals(false, ComputerMode.entries.any { it.supportedBy(phone) })
+            val state =
+                RemoteDeviceDirectoryUiState(
+                    devices = devices,
+                    setup = ComputerSetupState(initialHostIds = emptySet()),
+                )
+            assertEquals(2, state.linkedComputerCount)
+            assertEquals(listOf(devices.first()), state.newComputers)
+        }
+
+    @Test
     fun canonicalServiceReadsReleasesPresenceAndRunsMutations() =
         withDirectoryService(CloudComputersUsage(limit = 3, active = 1, available = 2)) {
             server,

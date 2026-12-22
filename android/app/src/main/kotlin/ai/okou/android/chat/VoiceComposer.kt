@@ -330,16 +330,10 @@ internal fun VoiceDrafts(
                 Box {
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                         val file = if (clip.staged) model.attachmentFile(clip.key) else null
-                        val seconds =
-                            clip.size?.let {
-                                ((it - VoiceHeaderBytes + VoiceBytesPerSecond - 1) /
-                                        VoiceBytesPerSecond)
-                                    .toInt()
-                            }
-                        VoicePlayer(
+                        VoiceDraftPlayer(
                             listOfNotNull(clip.reference?.id),
                             file,
-                            seconds,
+                            clip.voiceDurationSeconds,
                             Modifier.weight(1f),
                             enabled = input?.capture == null && input?.converting != true,
                             status =

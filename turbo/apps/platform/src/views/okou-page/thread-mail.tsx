@@ -594,6 +594,7 @@ function ThreadMailConfirmation({
 }) {
   const { t } = useTranslation();
   const pending = useGet(thread.mail.pending$);
+  const reviewing = useGet(thread.mail.approval$) !== null;
   const cancel = useSet(thread.mail.cancel$);
   const [confirmation, confirm] = useLoadableSet(thread.mail.confirm$);
   const busy = confirmation.state === "loading";
@@ -667,42 +668,44 @@ function ThreadMailConfirmation({
           </DialogDescription>
         </DialogHeader>
         <GmailSendReview review$={thread.mail.approval$} />
-        <DialogFooter>
-          <Button variant="outline" disabled={busy} onClick={cancel}>
-            {t(($) => {
-              return $.chat.mail.manager.cancel;
-            })}
-          </Button>
-          <Button
-            variant={sending ? "default" : "destructive"}
-            disabled={busy}
-            onClick={() => {
-              detach(confirm(signal), Reason.DomCallback);
-            }}
-          >
-            {busy ? (
-              <Loader2
-                size={16}
-                className="animate-spin motion-reduce:animate-none"
-              />
-            ) : sending ? (
-              <Send size={16} />
-            ) : (
-              <Trash size={16} />
-            )}
-            {sending
-              ? t(($) => {
-                  return $.chat.actions.send;
-                })
-              : onlyTrash
+        {!reviewing && (
+          <DialogFooter>
+            <Button variant="outline" disabled={busy} onClick={cancel}>
+              {t(($) => {
+                return $.chat.mail.manager.cancel;
+              })}
+            </Button>
+            <Button
+              variant={sending ? "default" : "destructive"}
+              disabled={busy}
+              onClick={() => {
+                detach(confirm(signal), Reason.DomCallback);
+              }}
+            >
+              {busy ? (
+                <Loader2
+                  size={16}
+                  className="animate-spin motion-reduce:animate-none"
+                />
+              ) : sending ? (
+                <Send size={16} />
+              ) : (
+                <Trash size={16} />
+              )}
+              {sending
                 ? t(($) => {
-                    return $.chat.mail.gmailTrash;
+                    return $.chat.actions.send;
                   })
-                : t(($) => {
-                    return $.chat.actions.delete;
-                  })}
-          </Button>
-        </DialogFooter>
+                : onlyTrash
+                  ? t(($) => {
+                      return $.chat.mail.gmailTrash;
+                    })
+                  : t(($) => {
+                      return $.chat.actions.delete;
+                    })}
+            </Button>
+          </DialogFooter>
+        )}
       </DialogContent>
     </Dialog>
   );

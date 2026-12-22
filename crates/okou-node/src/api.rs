@@ -121,6 +121,7 @@ pub struct HostRegisterBody {
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct HostRuntimeBody {
+    pub host_id: String,
     pub installation_id: String,
     pub connection_generation: i64,
     pub host_name: String,
@@ -430,17 +431,16 @@ impl ApiClient {
         &self,
         body: &HostRegisterBody,
     ) -> Result<HostRegisterResponse, ApiError> {
-        let url = format!("{}/api/computer-use/hosts/register", self.base_url);
+        let url = format!("{}/api/node-tunnel/v3/register", self.base_url);
         self.authed_post_json(&url, body, Duration::from_secs(10))
             .await
     }
 
     pub(crate) async fn publish_state(
         &self,
-        host_id: &str,
         body: &HostRuntimeBody,
     ) -> Result<HostStateResponse, ApiError> {
-        let url = format!("{}/api/computer-use/hosts/{host_id}/state", self.base_url);
+        let url = format!("{}/api/node-tunnel/v3/state", self.base_url);
         self.authed_post_json(&url, body, Duration::from_secs(10))
             .await
     }
@@ -451,14 +451,17 @@ impl ApiClient {
         generation: i64,
         request: crate::node::v3_presence::Request,
     ) -> Result<(), ApiError> {
-        if !matches!(request.route, "realtime-token" | "v3-access") {
-            return Ok(());
-        }
-        let url = format!(
-            "{}/api/computer-use/hosts/{id}/{}",
-            self.base_url, request.route
-        );
-        let body = serde_json::json!({"connectionGeneration":generation});
+        let (url, body) = match request.route {
+            "realtime-token" => (
+                format!("{}/api/node-tunnel/v3/realtime-token", self.base_url),
+                serde_json::json!({"hostId":id, "connectionGeneration":generation}),
+            ),
+            "v3-access" => (
+                format!("{}/api/computer-use/hosts/{id}/v3-access", self.base_url),
+                serde_json::json!({"connectionGeneration":generation}),
+            ),
+            _ => return Ok(()),
+        };
         let response = self
             .authed_post_json(&url, &body, Duration::from_secs(10))
             .await?;
@@ -471,8 +474,9 @@ impl ApiClient {
         host_id: &str,
         connection_generation: i64,
     ) -> Result<(), ApiError> {
-        let url = format!("{}/api/computer-use/hosts/{host_id}/stop", self.base_url);
+        let url = format!("{}/api/node-tunnel/v3/unregister", self.base_url);
         let payload = serde_json::json!({
+            "hostId": host_id,
             "connectionGeneration": connection_generation,
         });
         let (status, bytes) = self

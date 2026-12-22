@@ -810,7 +810,7 @@ internal class ArtifactSelectionQuoteUiTest {
                 val provider = renderWithContextMenu {
                     val page = rememberArtifactPageState().also { rootPage = it }
                     val saveLauncher = rememberArtifactSaveLauncher(model, page)
-                    ArtifactPreviewSequence(
+                    ArtifactDocumentHost(
                         model = model,
                         visit = rootVisit,
                         wide = false,
@@ -818,8 +818,11 @@ internal class ArtifactSelectionQuoteUiTest {
                         backLabel = ai.okou.android.core.ui.R.string.okou_back,
                         page = page,
                         saveLauncher = saveLauncher,
-                        quoteHandler = stubHandler,
-                        forwardQuoteToDocumentOverlay = forwardOverlay.value,
+                        actions =
+                            rememberArtifactPreviewActions(
+                                quoteHandler = stubHandler,
+                                forwardQuoteToDocumentOverlay = forwardOverlay.value,
+                            ),
                     )
                 }
                 await {

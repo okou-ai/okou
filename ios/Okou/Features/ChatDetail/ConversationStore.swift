@@ -213,7 +213,6 @@ final class ConversationStore {
     },
     draftRepository: ChatDraftRepository? = nil, draftStorage: ChatDraftStorage? = nil,
     voiceCapture: (any VoiceAudioCapture)? = nil,
-    didSaveDraft: @escaping @MainActor (ComposerDraft) async -> Void = { _ in },
     measurementScope: ChatCacheScope? = nil,
     didRequestNewChat: @escaping @MainActor () -> Void = {},
     readRetrySleep: @escaping @Sendable (Duration) async throws -> Void = {
@@ -251,7 +250,7 @@ final class ConversationStore {
     composer = ComposerDraftStore(
       target: draftTarget, commands: commands, graph: graph,
       repository: draftRepository, storage: draftStorage, didFail: didFail,
-      didSave: didSaveDraft, voiceCapture: voiceCapture,
+      voiceCapture: voiceCapture,
       syncSleep: readRetrySleep, lifecycleTasks: lifecycleTasks)
     self.sync = sync
     self.commands = commands
@@ -293,8 +292,8 @@ final class ConversationStore {
     await reading.reconcileReadState()
   }
 
-  private func markVisibleDeliveryRead() async {
-    await reading.markVisibleDeliveryRead()
+  func didDisplayLatest(_ eventID: String) {
+    reading.didDisplayLatest(eventID)
   }
 
   func setAutomaticReadSuppressed(_ suppressed: Bool, resetReadWatermark: Bool = false) {
@@ -363,19 +362,13 @@ final class ConversationStore {
         sendTask = nil
         didSettle()
       }
-      var submitted = false
       do {
-        let workflowIDs =
-          try await workflowSource?.prepareUse(
-            in: message.text, document: message.document) ?? []
-        submitted = true
         _ = try await commands.send(
           thread: thread, text: message.text, attachments: message.attachments,
           document: message.document,
           clientEventID: message.id, computerAccess: message.computerAccess)
         try Task.checkCancellation()
         guard !closed else { return false }
-        workflowSource?.recordUse(workflowIDs)
         if let index = pending.firstIndex(where: { $0.id == message.id }) {
           pending[index].needsRetry = false
         }
@@ -391,9 +384,7 @@ final class ConversationStore {
         }
         let status = (error as? APIClientError)?.statusCode
         let failure: DeliveryFailure
-        if !submitted
-          || status.map({ (400..<500).contains($0) && ![408, 409].contains($0) }) == true
-        {
+        if status.map({ (400..<500).contains($0) && ![408, 409].contains($0) }) == true {
           failure = .notSent(
             String(localized: "Message not sent. ") + ChatRequestFailure.message(for: error))
         } else {

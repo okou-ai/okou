@@ -119,6 +119,7 @@ http-body = { version = "1", default-features = false }
 http-body-util = { version = "0.1", default-features = false }
 httpmock = { version = "0.9", default-features = false }
 hyper = { version = "1", default-features = false }
+hyper-rustls = { version = "0.27.11", default-features = false }
 hyper-util = { version = "0.1", default-features = false }
 idna = { version = "1", default-features = false }
 ignore = { version = "0.4", default-features = false }
@@ -130,8 +131,8 @@ js-sys = { version = "0.3", default-features = false }
 libc = { version = "0.2", default-features = false }
 log = { version = "0.4", default-features = false }
 netlink-packet-core = { version = "0.9", default-features = false }
-netlink-packet-route = { version = "0.33", default-features = false }
-netlink-proto = { version = "0.13", default-features = false }
+netlink-packet-route = { version = "0.34", default-features = false }
+netlink-proto = { version = "0.14", default-features = false }
 nix = { version = "0.32", default-features = false }
 noq-proto = { version = "1.7", default-features = false }
 nucleo-matcher = { version = "0.3", default-features = false }
@@ -171,6 +172,7 @@ toml_edit = { version = "0.25", default-features = false }
 tracing = { version = "0.1", default-features = false }
 tracing-appender = { version = "0.2", default-features = false }
 tracing-subscriber = { version = "0.3", default-features = false }
+tower = { version = "0.5", default-features = false }
 tower-layer = { version = "0.3", default-features = false }
 tower-service = { version = "0.3", default-features = false }
 trybuild = { version = "1", default-features = false }

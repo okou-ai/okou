@@ -372,7 +372,12 @@ test.each(["lost", "unrecognized"])(
       [200],
     );
     expect(list.body.mails).toMatchObject([
-      { mailDraftId: box.params.mailDraftId, gmailReview: "trashing" },
+      {
+        mailDraftId: box.params.mailDraftId,
+        provider: "gmail",
+        gmailMessageId: messageId,
+        gmailReview: "trashing",
+      },
     ]);
     expect(
       box.calls.filter((t) => {

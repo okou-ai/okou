@@ -1,5 +1,8 @@
 import { authContract } from "../contracts/auth";
-import { computerUseSessionHostsContract } from "../contracts/computer-use";
+import {
+  computerUseSessionHostsContract,
+  deviceNodeContract,
+} from "../contracts/computer-use";
 import { desktopUpdatesContract } from "../contracts/desktop-updates";
 import { featureSwitchesContract } from "../contracts/feature-switches";
 import { orgContract } from "../contracts/org-routes";
@@ -24,6 +27,12 @@ export interface SwiftRouteBinding {
  * become functions.
  */
 export const swiftRouteBindings = [
+  { swiftName: "nodeV3Register", route: deviceNodeContract.register },
+  { swiftName: "nodeV3State", route: deviceNodeContract.state },
+  { swiftName: "nodeV3RealtimeToken", route: deviceNodeContract.realtimeToken },
+  { swiftName: "nodeV3Unregister", route: deviceNodeContract.unregister },
+  // Keep installed Desktop routes in the compatibility inventory until
+  // the supported floor excludes their callers (#58366).
   {
     swiftName: "computerUseHostRegister",
     route: computerUseSessionHostsContract.register,

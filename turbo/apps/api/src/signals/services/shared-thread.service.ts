@@ -19,10 +19,6 @@ import { command, state } from "ccstate";
 import { isUniqueViolation } from "../../lib/pg-errors";
 import { nowDate } from "../../lib/time";
 import {
-  recordSharedThreadPhase,
-  measureSharedThreadPhase,
-} from "./shared-thread-telemetry";
-import {
   sharedThreadArtifactAuthorUserId,
   sharedThreadArtifactLogicalKey,
 } from "../../lib/shared-thread-artifact";
@@ -451,7 +447,6 @@ const prepareAndPersistSharedThread$ = command(
     signal: AbortSignal,
   ) => {
     const { id, title, input } = snapshot;
-    const preparationStartedAt = performance.now();
     const preparation = await settle(
       set(
         prepareSharedThreadArtifacts$,
@@ -460,12 +455,6 @@ const prepareAndPersistSharedThread$ = command(
       ),
       signal,
     );
-    recordSharedThreadPhase({
-      shareId: id,
-      phase: "prepare",
-      durationMs: Math.round(performance.now() - preparationStartedAt),
-      status: preparation.ok ? "success" : "failed",
-    });
     if (!preparation.ok) {
       if (preparation.error instanceof SharedThreadArtifactUnavailable) {
         return { kind: "artifact-unavailable" } as const;
@@ -520,7 +509,6 @@ export const createSharedThread$ = command(
     args: CreateSharedThreadArgs,
     signal: AbortSignal,
   ): Promise<CreateSharedThreadResult> => {
-    const startedAt = performance.now();
     const db = get(db$);
     const [thread] = await db
       .select({ id: chatThreads.id })
@@ -584,28 +572,22 @@ export const createSharedThread$ = command(
       return { kind: "too-large" };
     }
 
-    const title = measureSharedThreadPhase(
-      { shareId, phase: "title" },
-      generateSharedThreadTitle(await get(openRouterKey$), messages, signal),
+    const title = generateSharedThreadTitle(
+      await get(openRouterKey$),
+      messages,
+      signal,
     );
     // Join every started branch even when preparation fails or the request is
     // cancelled; no copy may outlive rollback and write into a revoked share.
-    const [, result] = await measureSharedThreadPhase(
-      { shareId, phase: "total" },
-      joinAll([
-        title,
-        set(
-          prepareAndPersistSharedThread$,
-          args,
-          { id: shareId, input: prepared.input, title },
-          signal,
-        ),
-      ]),
-      ([, publication]) => {
-        return publication.kind;
-      },
-      startedAt,
-    );
+    const [, result] = await joinAll([
+      title,
+      set(
+        prepareAndPersistSharedThread$,
+        args,
+        { id: shareId, input: prepared.input, title },
+        signal,
+      ),
+    ]);
     signal.throwIfAborted();
     return result;
   },

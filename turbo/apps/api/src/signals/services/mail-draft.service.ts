@@ -674,6 +674,7 @@ export const listThreadMail$ = command(
     const rows = await set(writeDb$)
       .select({
         mailDraftId: mailDrafts.id,
+        provider: mailDrafts.provider,
         gmailMessageId: mailDrafts.gmailMessageId,
         boundConnectorSlug: mailDrafts.boundConnectorSlug,
         status: mailDrafts.status,

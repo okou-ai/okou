@@ -612,6 +612,7 @@ dependencies {
     implementation(platform(libs.compose.bom))
     implementation(libs.compose.material3)
     implementation(libs.compose.foundation)
+    implementation(libs.media3.ui.compose)
     implementation(libs.vectordrawable.seekable)
     implementation(libs.activity.compose)
     implementation(libs.lifecycle.viewmodel.compose)

@@ -4,7 +4,7 @@ import type {
   PreparedExecutionContext,
 } from "@okouai/api-contracts/contracts/runners";
 import { command } from "ccstate";
-import { monotonicNow, nowDate } from "../../lib/time";
+import { nowDate } from "../../lib/time";
 import { generateFirewallToken, generateSandboxToken } from "../auth/tokens";
 import { createSessionOutputPublisher } from "../external/realtime";
 import type { ExecutionContextRun } from "./execution-runtime-context";
@@ -27,12 +27,6 @@ export interface ExecutionPublicationRun extends ExecutionContextRun {
 
 export interface PreparedExecutionNetworkPolicy {
   readonly inputs: PreparedNetworkPolicyRefreshInputs | null;
-  readonly timing: {
-    readonly timestamp: string;
-    readonly startedAt: number;
-    readonly readyAt: number;
-    readonly builtinConnectorCount: number;
-  };
 }
 
 export const prepareExecutionNetworkPolicy$ = command(
@@ -43,8 +37,6 @@ export const prepareExecutionNetworkPolicy$ = command(
       readonly networkPolicyInputs: ExecutionNetworkPolicyInputs | null;
     },
   ): Promise<PreparedExecutionNetworkPolicy> => {
-    const timestamp = nowDate().toISOString();
-    const startedAt = monotonicNow();
     const builtinConnectorSlugs = args.connectorRuntimeTargets.flatMap(
       (target) => {
         return target.kind === "builtin" ? [target.connectorSlug] : [];
@@ -53,12 +45,6 @@ export const prepareExecutionNetworkPolicy$ = command(
     if (builtinConnectorSlugs.length === 0) {
       return {
         inputs: null,
-        timing: {
-          timestamp,
-          startedAt,
-          readyAt: startedAt,
-          builtinConnectorCount: 0,
-        },
       };
     }
     if (args.networkPolicyInputs === null) {
@@ -72,12 +58,6 @@ export const prepareExecutionNetworkPolicy$ = command(
     });
     return {
       inputs,
-      timing: {
-        timestamp,
-        startedAt,
-        readyAt: monotonicNow(),
-        builtinConnectorCount: builtinConnectorSlugs.length,
-      },
     };
   },
 );

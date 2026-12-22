@@ -181,6 +181,8 @@ export const threadMailSummarySchema = object({
   gmailReview: literal("trashing").optional(),
   gmailMessageId: string().optional(),
   mailDraftId: uuid(),
+  // The manager can route a selection to Gmail review without loading every draft.
+  provider: mailProviderSchema.optional(),
   status: zEnum(["draft", "queued", "sending", "sent"]),
   subject: string(),
   from: string(),

@@ -226,6 +226,7 @@ impl Host for Device {
         state: &Self::State,
     ) -> Result<Option<Relays>, String> {
         let body = HostRuntimeBody {
+            host_id: grant.host_id.clone(),
             installation_id: self.options.installation_id.clone(),
             connection_generation: grant.generation,
             host_name: self.options.host_name.clone(),
@@ -235,7 +236,7 @@ impl Host for Device {
             permissions: state.1.clone(),
             iroh_transport: Some(transport.clone()),
         };
-        match self.api.publish_state(&grant.host_id, &body).await {
+        match self.api.publish_state(&body).await {
             Ok(response) => Ok(Some(Relays {
                 urls: response.iroh_relays,
                 token: response.iroh_relay_token,

@@ -10,7 +10,6 @@ import {
   usageCashQueries,
   usageCashExpiryLotsQuery,
   requireUsageCashWallet,
-  usageCashWork,
 } from "./usage-credit-deduction.service";
 import { usagePackOverdraftTransferSql as packDebtSql } from "@okouai/db/operations/usage-pack-overdraft-transfer";
 import {
@@ -40,7 +39,6 @@ import { nowDate } from "../../lib/time";
 import { writeDb$ } from "../external/db";
 import {
   claimUsageWhere as claimWhere,
-  settlementObservation,
   emptySettlementReceipt,
   settledEventsSql,
   freeUsageSettlementSql,
@@ -50,7 +48,6 @@ import {
   expiryLotDeductionsSql,
   requireConditionalDeductions,
   orgDebitPlan,
-  completeSettlementReceipt,
   settlementDefaultPlan,
   settlementReceipt,
 } from "./credit-usage-settlement-plan";
@@ -97,7 +94,6 @@ const commitFreeUsageBatch$ = command(
     signal: AbortSignal,
   ) => {
     const { orgId, batch, financial } = args;
-    const { startedAt, work } = settlementObservation(batch.prices.length);
     const { rowCount } = await set(writeDb$).execute(
       freeUsageSettlementSql(
         orgId,
@@ -108,13 +104,12 @@ const commitFreeUsageBatch$ = command(
     );
     signal.throwIfAborted();
     requireCompleteUsageClaim(batch.events.length, rowCount ?? 0);
-    Object.assign(work, { pendingEvents: batch.events.length });
     const result = settlementReceipt(orgId, financial.priced, {
       amount: 0,
-      work,
+      pendingEvents: batch.events.length,
       afterCredits: 0,
     });
-    return { result, startedAt };
+    return result;
   },
 );
 
@@ -128,7 +123,6 @@ const commitFreeUsageBatch$ = command(
 const commitUsageBatch$ = command(
   async ({ set }, args: SettlementBatchArgs, signal: AbortSignal) => {
     const { orgId, batch, financial, at } = args;
-    const { startedAt, work } = settlementObservation(batch.prices.length);
     // eslint-disable-next-line api/no-db-transaction -- Billing atomicity: usage claims, credit deductions and debt audit must commit together; single-statement alternative: the dependent validated cash plan and later fresh expiration snapshot require precommit whole-batch rollback.
     const result = await set(writeDb$).transaction(async (tx) => {
       const events = await tx
@@ -136,9 +130,8 @@ const commitUsageBatch$ = command(
         .set({ status: "processed", creditsCharged: 0, processedAt: at })
         .where(claimWhere(orgId, batch.events));
       requireCompleteUsageClaim(batch.events.length, events.rowCount ?? 0);
-      Object.assign(work, { pendingEvents: events.rowCount ?? 0 });
       if ((events.rowCount ?? 0) === 0) {
-        return emptySettlementReceipt(work);
+        return emptySettlementReceipt();
       }
       const { priced, charges } = financial;
       let afterCredits = 0;
@@ -182,7 +175,6 @@ const commitUsageBatch$ = command(
       const lotSql = expiryLotDeductionsSql(expiry.updates);
       const lotted = (await tx.execute(lotSql)).rowCount;
       requireConditionalDeductions("expiry lot", expiry.updates, lotted);
-      Object.assign(work, usageCashWork(deduction, expiry));
       if (amount > 0) {
         const debit = orgDebitPlan(orgId, amount, expiry.expired, at);
         const [debited] = await tx
@@ -201,10 +193,14 @@ const commitUsageBatch$ = command(
         afterCredits = metadata.credits;
       }
       signal.throwIfAborted();
-      return settlementReceipt(orgId, priced, { amount, work, afterCredits });
+      return settlementReceipt(orgId, priced, {
+        amount,
+        pendingEvents: events.rowCount ?? 0,
+        afterCredits,
+      });
     });
     signal.throwIfAborted();
-    return { result, startedAt };
+    return result;
   },
 );
 
@@ -241,10 +237,10 @@ export const settleOrgUsage$ = command(
       }
       throw outcome.error;
     }
-    const { result, startedAt } = outcome.value;
-    if (result.work.pendingEvents) {
+    const result = outcome.value;
+    if (result.pendingEvents) {
       priceUsageEvents(batch.records, batch.prices, args.orgId);
     }
-    return completeSettlementReceipt(result, startedAt);
+    return result;
   },
 );

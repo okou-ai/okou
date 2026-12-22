@@ -5,6 +5,8 @@ import Textual
 /// Presentation revisions include every input that can change a row's measured size.
 struct ConversationCollectionRow: Equatable, Identifiable {
   let content: Content
+  /// Only the footer carries the terminal represented by this window. It has no layout cost.
+  var readEventID: String?
   var animatesAvatar = false
   var htmlPreviewEnabled = false
   /// The first message owns the visible row. Reading positions can still target any member.
@@ -104,6 +106,7 @@ struct ConversationCollectionMetrics: Equatable {
   let offset: CGFloat
   let isNearTop: Bool
   let isAwayFromBottom: Bool
+  let readEventID: String?
 }
 
 extension ConversationRowMarker {

@@ -187,7 +187,6 @@ final class ComposerDraftStore {
   private let repository: ChatDraftRepository?
   private let storage: ChatDraftStorage?
   private let didFail: @MainActor (Error) -> Void
-  private let didSave: @MainActor (ComposerDraft) async -> Void
   private var metadata: [ComposerDraft.DraftAttachment] = []
   private var baseline: ComposerDraft?
   private var dirty = false
@@ -214,7 +213,6 @@ final class ComposerDraftStore {
     voiceStorage: VoiceDraftStorage? = nil,
     allowsVoiceMessages: Bool = true,
     didFail: @escaping @MainActor (Error) -> Void,
-    didSave: @escaping @MainActor (ComposerDraft) async -> Void = { _ in },
     voiceCapture: (any VoiceAudioCapture)? = nil,
     syncSleep: @escaping @Sendable (Duration) async throws -> Void = {
       try await Task.sleep(for: $0)
@@ -228,7 +226,6 @@ final class ComposerDraftStore {
     self.repository = repository
     self.storage = storage
     self.didFail = didFail
-    self.didSave = didSave
     let store = graph
     self.store = store
     editor = ComposerEditor(graph: store)
@@ -731,6 +728,5 @@ extension ComposerDraftStore {
     conflictingRemote = nil
     syncError = nil
     persist()
-    await didSave(sent)
   }
 }

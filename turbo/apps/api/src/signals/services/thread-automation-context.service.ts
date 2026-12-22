@@ -10,7 +10,7 @@ import {
 } from "../../lib/db-structured-result";
 import { db$ } from "../external/db";
 import type { AgentRunContextSignals } from "./agent-run-context.signals";
-import type { ApiDispatchTimingCollector } from "./api-dispatch-timing.service";
+
 import {
   executionPackageSourcesSchema,
   executionPackageSourcesSql,
@@ -71,7 +71,6 @@ interface ThreadAutomationSnapshot {
 export function createThreadAutomationSnapshot(
   pickedEvent$: Computed<Promise<PickedThreadInputEvent | null>>,
   bootstrap: AgentRunContextSignals,
-  dispatchTiming$: Computed<ApiDispatchTimingCollector>,
 ): Computed<Promise<ThreadAutomationSnapshot | null>> {
   return computed(async (get) => {
     const pickedEvent = await get(pickedEvent$);
@@ -128,13 +127,7 @@ export function createThreadAutomationSnapshot(
           eq(chatAutomationContext.chatThreadId, pickedEvent.chatThreadId),
         ),
       );
-    const [row] = await get(dispatchTiming$).measure(
-      "api_dispatch_prepare_execution_package_sources",
-      "nested",
-      () => {
-        return query;
-      },
-    );
+    const [row] = await query;
     if (!row) {
       return null;
     }

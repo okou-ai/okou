@@ -18,8 +18,6 @@ import {
   currentRequestRuntime,
   type RequestQuerySpan,
 } from "./request-runtime";
-import { now } from "./time";
-import { safeSync } from "../signals/utils";
 
 const POOL_QUERY_SPAN_KEY = createContextKey("vm0.pg.pool-query-span");
 const POOL_ACQUIRE_DURATION_ATTRIBUTE = "vm0.db.pool.acquire.duration_ms";
@@ -44,48 +42,6 @@ const scopedRuntimePoolQuerySpan = singleton(() => {
 type AnyArgs = readonly unknown[];
 type PgQuery = (...args: AnyArgs) => unknown;
 type PoolAcquirePath = "idle" | "new" | "queued";
-export interface PgPoolAcquisition {
-  readonly durationMs: number;
-  readonly path: PoolAcquirePath;
-  readonly finishedAt: number;
-}
-
-export interface PgPoolAcquisitionCapture {
-  readonly acquisitions: PgPoolAcquisition[];
-}
-
-const scopedPgPoolAcquisitionCapture = singleton(() => {
-  return new AsyncLocalStorage<PgPoolAcquisitionCapture | undefined>();
-});
-
-export async function withPgPoolAcquisitionCapture<T>(
-  capture: PgPoolAcquisitionCapture,
-  operation: () => Promise<T>,
-): Promise<T> {
-  return await scopedPgPoolAcquisitionCapture().run(capture, operation);
-}
-
-export interface PgQueryExecution {
-  // Client-call wall includes network and driver decoding, not just server SQL.
-  readonly durationMs: number;
-  readonly finishedAt: number;
-}
-
-export interface PgQueryExecutionCapture {
-  readonly executions: PgQueryExecution[];
-}
-
-const scopedPgQueryExecutionCapture = singleton(() => {
-  return new AsyncLocalStorage<PgQueryExecutionCapture | undefined>();
-});
-
-export async function withPgQueryExecutionCapture<T>(
-  capture: PgQueryExecutionCapture,
-  operation: () => Promise<T>,
-): Promise<T> {
-  return await scopedPgQueryExecutionCapture().run(capture, operation);
-}
-
 type PoolRelease = (error?: Error | boolean) => void;
 type PoolConnectCallback = (
   error: Error | undefined,
@@ -266,39 +222,13 @@ function instrumentQuery(
   markPoolQuery: boolean,
 ): PgQuery {
   return function instrumentedQuery(this: unknown, ...args: AnyArgs): unknown {
-    // Only client calls own execution; the outer pool call includes acquisition.
-    // Capture the request scope at entry, including callback-style pool queries.
-    const capture = markPoolQuery
-      ? undefined
-      : scopedPgQueryExecutionCapture.peek()?.getStore();
-    const startedAt = capture ? performance.now() : undefined;
-    const recordExecution = (): void => {
-      if (capture && startedAt !== undefined) {
-        safeSync(() => {
-          capture.executions.push({
-            durationMs: performance.now() - startedAt,
-            finishedAt: now(),
-          });
-        });
-      }
-    };
     // pg query is overloaded: when the caller passes a trailing callback
     // (pool.query does this internally to drive client.query), the result is
     // undefined and the callback is the only completion signal. The outer
     // pool query already produced a span, so do not create another client span.
     const callback = args[args.length - 1];
     if (typeof callback === "function") {
-      if (!capture) {
-        return Reflect.apply(original, target, args);
-      }
-      const wrappedCallback = function (this: unknown, ...result: AnyArgs) {
-        recordExecution();
-        return Reflect.apply(callback, this, result);
-      };
-      return Reflect.apply(original, target, [
-        ...args.slice(0, -1),
-        wrappedCallback,
-      ]);
+      return Reflect.apply(original, target, args);
     }
 
     const sql = extractSql(args);
@@ -308,18 +238,16 @@ function instrumentQuery(
       // Native Workers spans inherit the platform's active request span, not
       // an unrelated Node SDK provider. Callback-style pool internals above
       // remain untraced so each query is counted only once.
-      return runtime
-        .traceQuery(spanName, async (span) => {
-          const execute = (): Promise<unknown> => {
-            return Reflect.apply(original, target, args) as Promise<unknown>;
-          };
-          const result = await (markPoolQuery
-            ? scopedRuntimePoolQuerySpan().run(span, execute)
-            : execute());
-          span.setAttributes(queryResultAttributes(result));
-          return result;
-        })
-        .finally(recordExecution);
+      return runtime.traceQuery(spanName, async (span) => {
+        const execute = (): Promise<unknown> => {
+          return Reflect.apply(original, target, args) as Promise<unknown>;
+        };
+        const result = await (markPoolQuery
+          ? scopedRuntimePoolQuerySpan().run(span, execute)
+          : execute());
+        span.setAttributes(queryResultAttributes(result));
+        return result;
+      });
     }
     return tracer.startActiveSpan(
       spanName,
@@ -372,7 +300,6 @@ function instrumentQuery(
             },
           )
           .finally(() => {
-            recordExecution();
             span.end();
           });
       },
@@ -381,10 +308,6 @@ function instrumentQuery(
 }
 
 export function instrumentPgPool(pool: Pool, tracer: Tracer): Pool {
-  // Establish the scope before any checkout is queued. Otherwise a callback
-  // registered before the first capture could inherit that later request's
-  // scope when its connection is delivered by the request's release.
-  const queryCaptureStorage = scopedPgQueryExecutionCapture();
   const originalQuery = pool.query.bind(pool) as PgQuery;
   pool.query = instrumentQuery(
     pool,
@@ -415,9 +338,6 @@ export function instrumentPgPool(pool: Pool, tracer: Tracer): Pool {
       // Capture before enqueueing: another request can release the client
       // that eventually delivers this checkout.
       const runtimeSpan = scopedRuntimePoolQuerySpan.peek()?.getStore();
-      const capture = scopedPgPoolAcquisitionCapture.peek()?.getStore();
-      const queryCapture = queryCaptureStorage.getStore();
-
       const startedAt = performance.now();
       const path = acquisitionPath(pool);
       const wrappedCallback: PoolConnectCallback = (error, client, release) => {
@@ -432,56 +352,18 @@ export function instrumentPgPool(pool: Pool, tracer: Tracer): Pool {
           [POOL_ACQUIRE_DURATION_ATTRIBUTE]: durationMs,
           [POOL_ACQUIRE_PATH_ATTRIBUTE]: path,
         });
-        if (capture) {
-          // Optional diagnostics must not interrupt delivery of the client or
-          // its original acquisition error to the query owner.
-          safeSync(() => {
-            capture.acquisitions.push({ durationMs, path, finishedAt: now() });
-          });
-        }
-        if (client && queryCapture) {
-          instrumentClient(client);
-        }
-        // A queued checkout can be delivered by another request's release.
-        // Its client query must use the checkout owner's capture, not that
-        // releasing request's currently active AsyncLocalStorage context.
-        queryCaptureStorage.run(queryCapture, () => {
-          callback(error, client, release);
-        });
+        callback(error, client, release);
       };
       const wrappedArgs = [...args.slice(0, -1), wrappedCallback] as const;
       return Reflect.apply(originalConnect, pool, wrappedArgs);
     }
 
-    const capture = scopedPgPoolAcquisitionCapture.peek()?.getStore();
-    const startedAt = capture ? performance.now() : undefined;
-    const path = capture ? acquisitionPath(pool) : undefined;
-    const recordAcquisition = (): void => {
-      if (capture && startedAt !== undefined && path) {
-        safeSync(() => {
-          capture.acquisitions.push({
-            durationMs: performance.now() - startedAt,
-            path,
-            finishedAt: now(),
-          });
-        });
-      }
-    };
     const promise = Reflect.apply(
       originalConnect,
       pool,
       args,
     ) as Promise<PoolClient>;
-    return promise.then(
-      (client) => {
-        recordAcquisition();
-        return instrumentClient(client);
-      },
-      (error: unknown) => {
-        recordAcquisition();
-        throw error;
-      },
-    );
+    return promise.then(instrumentClient);
   } as Pool["connect"];
 
   return pool;

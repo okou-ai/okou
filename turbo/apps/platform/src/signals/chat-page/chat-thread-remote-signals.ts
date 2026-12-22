@@ -49,10 +49,6 @@ import {
 import { logger } from "../log.ts";
 import { pageVersion$ } from "../page-signal.ts";
 import {
-  reloadSidebarDraftThreads$,
-  sidebarDraftThreadIds$,
-} from "./sidebar-draft-threads.ts";
-import {
   chatThreadMetaMap$,
   optimisticChatThreadCreateUnsettled,
   registerOptimisticChatThreadEvent$,
@@ -357,9 +353,6 @@ function createDraftReader(draft: DraftSignals, threadId: string | null) {
       } else if (previous || get(draft.hasLocalInput$)) {
         set(draft.clear$);
       }
-      if (threadId) {
-        set(reloadSidebarDraftThreads$);
-      }
     },
   );
 
@@ -573,9 +566,6 @@ function createLiveDraft(draft: DraftSignals, threadId: string | null) {
           await set(receive$, queued, signal);
         }
       }
-      if (threadId) {
-        set(reloadSidebarDraftThreads$);
-      }
     },
   );
   return { withRealtime, publish$, pendingWrite$, changes$, dirty$, creating$ };
@@ -669,12 +659,6 @@ export function createDraftSync(draft: DraftSignals, threadId: string | null) {
       const params = { id: threadId };
       await accept(client.patch({ params, body, fetchOptions }), [204], signal);
       signal.throwIfAborted();
-      // Editing an already listed draft does not change the sidebar indicator.
-      const listed = await get(sidebarDraftThreadIds$);
-      signal.throwIfAborted();
-      if (listed.has(threadId) !== (body.draftUserMessage !== null)) {
-        set(reloadSidebarDraftThreads$);
-      }
     },
   );
   return {

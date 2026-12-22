@@ -13,26 +13,24 @@ import org.junit.Test
 @OptIn(ExperimentalCoroutinesApi::class)
 internal class ComputerSetupTest : RemoteDeviceDirectoryFixture() {
     @Test
-    fun setupRequiresTheWorkspaceSwitchAndEndsWhenItIsRevoked() = runHarness { h ->
+    fun losingWorkspaceAccessPreventsCheckingAndReopeningSetup() = runHarness { h ->
         h.model.setOpen(true)
-        runCurrent()
-        h.model.openComputerSetup()
-        assertNull(h.model.uiState.value.setup)
-        h.model.refreshSessionSwitches()
         h.model.openComputerSetup()
         runCurrent()
-        assertTrue(h.model.uiState.value.setup != null)
-        h.switches.markDisabled("computers")
-        runCurrent()
-        assertNull(h.model.uiState.value.setup)
+        val state = h.model.uiState
+        assertEquals(emptySet<String>(), state.value.setup?.initialHostIds)
+
+        h.authorized = false
+        h.model.checkComputerConnection()
+        assertFalse(state.value.setup?.checked == true)
+        h.model.dismissComputerSetup()
         h.model.openComputerSetup()
-        assertNull(h.model.uiState.value.setup)
+        assertNull(state.value.setup)
     }
 
     @Test
     fun setupWaitsForLiveDirectoryAndMatchesEveryOwnedConnectionAcrossRefreshes() =
         runHarness { h ->
-            h.model.refreshSessionSwitches()
             val existing = ownedDevice(hostIds = listOf("first", "second"))
             val empty = ownedDevice(id = "unlinked", hostIds = emptyList())
             val other = ownedDevice(id = "linux", hostIds = listOf("node"))
@@ -87,7 +85,6 @@ internal class ComputerSetupTest : RemoteDeviceDirectoryFixture() {
     @Test
     fun failedBaselineAndCheckCanRetryWithoutLosingTheVisitAndDeniedAccessClearsIt() =
         runHarness { h ->
-            h.model.refreshSessionSwitches()
             val existing = ownedDevice()
             val added = ownedDevice(id = "new", hostIds = listOf("new-host"))
             h.service.listDevicesHandler = { listOf(existing) }
@@ -127,7 +124,6 @@ internal class ComputerSetupTest : RemoteDeviceDirectoryFixture() {
 
     @Test
     fun leavingCatalogDuringCheckRetiresSetupEvenIfDetailKeepsDirectoryOpen() = runHarness { h ->
-        h.model.refreshSessionSwitches()
         h.model.setOpen(true)
         h.model.openComputerSetup()
         runCurrent()
@@ -146,7 +142,6 @@ internal class ComputerSetupTest : RemoteDeviceDirectoryFixture() {
 
     @Test
     fun openSetupAndRepeatedChecksJoinPendingDirectoryReadBeforeDispatch() = runHarness { h ->
-        h.model.refreshSessionSwitches()
         val existing = ownedDevice(hostIds = listOf("host-1"))
         val firstGate = CompletableDeferred<List<RemoteDeviceItem>>()
         h.service.listDevicesHandler = { firstGate.await() }

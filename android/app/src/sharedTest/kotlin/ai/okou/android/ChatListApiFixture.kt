@@ -249,7 +249,6 @@ class ChatListApiFixture : Closeable {
     }
     val identity: WorkspaceIdentity
     val service: CanonicalWorkspaceSession
-    @Volatile var draftIndex: () -> MockResponse = { jsonResponse("""{"draftThreadIds":[]}""") }
 
     private val composerDrafts = ConcurrentHashMap<String, JsonObject>()
 
@@ -325,7 +324,6 @@ class ChatListApiFixture : Closeable {
                         "/api/chat/events/catch-up" -> historyCatchUp(request)
                         "/api/chat-threads/snapshot" -> snapshot()
                         "/api/chat-threads/events" -> events(request)
-                        "/api/chat-thread-drafts" -> draftIndex()
                         "/api/onboarding/status" ->
                             jsonResponse(
                                 """{"needsOnboarding":false,"onboardingComplete":true,"isAdmin":false,"hasOrg":true}""",

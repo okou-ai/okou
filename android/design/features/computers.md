@@ -41,15 +41,13 @@ conversation approval card changes.
 
 ## Connect a computer
 
-Use the same workspace Computers switch as
-[personal remote sessions](#personal-remote-sessions) for setup and Mac
-permission help. Hide both and close setup when the switch turns off.
-
-With a blank query in `All` or `My devices`, offer a trailing `Connect`
+When the member can access the workspace directory and the query is blank
+in `All` or `My devices`, offer a trailing `Connect`
 [`TextButton`](../shared/components.md#tool-directories-and-actions) with
 `add` beside the `My devices` heading. Keep this heading when only shared
 computers exist in `All`. In the empty directory, offer `Connect a computer`
-below the existing empty message instead. Keep search and `Shared with me`
+below the existing empty message instead. Keep either action visible but
+disabled until the workspace is ready. Keep search and `Shared with me`
 focused on their results.
 
 Open `Connect a computer` in the
@@ -81,7 +79,8 @@ restores focus to the entry action.
   filled the last slot. Use the directory’s status and rows. A linked computer
   may still be offline. Reconnecting an existing computer or receiving a share
   does not count. Selecting a result closes setup and opens its detail without
-  granting access. Leaving Computers ends the check.
+  granting access. Leaving the catalog or losing access to the directory
+  closes setup.
 
 ## Okou Cloud Computers
 
@@ -125,6 +124,11 @@ unfiltered `Computers` tab when the search query is empty:
   status` inside the Cloud Computers card while keeping linked computers fully
   usable (no manual retry button).
 
+A linked Android host uses the `smartphone` glyph in the directory and detail
+header. It counts toward the owner's device limit. Show presence, last seen,
+rename and delete. Keep desktop sessions, New chat, computer updates, sharing
+and general computer access controls off the phone entry.
+
 ## Computer detail
 
 Selecting a computer opens its detail screen (full screen on phone with
@@ -144,9 +148,9 @@ strictly hide Rename, Delete, Sharing, Software updates, and owner host probes.
 
 ### New chat and system usage
 
-Use the workspace Computers switch for both actions. Group them with the
-session actions below the identity header. Use wrapping, outlined buttons and
-the same minimum touch targets as the session actions.
+Group both actions with the session actions below the identity header. Use
+wrapping, outlined buttons and the same minimum touch targets as the session
+actions.
 
 - **New chat** opens the current workspace’s new chat with a removable
   [computer mention](composer.md#at-sign-mention-suggestions). Offer it for
@@ -166,10 +170,9 @@ the same minimum touch targets as the session actions.
 Under the identity header, place a filled `Remote desktop` button
 (`desktop_windows`) and an outlined `Remote terminal` button (`terminal`).
 Use a filled button when only one mode is available. Wrap actions when needed.
-Show these actions only while the workspace’s existing `computers` switch is
-enabled. Retire the viewer if the switch is turned off. Show only modes
-advertised by a connection on a computer supporting interactive service
-sessions. Enable each owned mode only for a matching online connection.
+Show only modes advertised by a connection on a computer supporting
+interactive service sessions. Enable each owned mode only for a matching
+online connection.
 For a shared computer, confirm reachability and membership on open. Personal
 access leaves Agent access unchanged.
 
@@ -331,9 +334,10 @@ the screen private in system previews.
 
 ## Verification
 
-- Check first and additional computer setup, shared-only and filtered lists,
-  both systems, Mac permission help, quota, retry, concurrent registrations,
-  offline results and return to the original directory.
+- Check setup before and after workspace preparation, first and additional
+  computers, shared-only and filtered lists, both systems, offline Mac
+  permission help, quota, retry, concurrent registrations, loss of directory
+  access and return to the original directory.
 - Exercise new chat with a draft, offline and shared computers, resource
   updates and missing disk data, capture changes in view-only, performance
   samples, clipboard privacy, upload failures and superseded file offers.

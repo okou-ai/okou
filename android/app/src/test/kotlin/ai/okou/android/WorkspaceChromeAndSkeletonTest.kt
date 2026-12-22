@@ -10,9 +10,11 @@ import ai.okou.android.artifacts.ArtifactPage
 import ai.okou.android.artifacts.ArtifactPreviewMode
 import ai.okou.android.artifacts.ArtifactQuery
 import ai.okou.android.artifacts.ArtifactRowPlaceholder
-import ai.okou.android.artifacts.ChatArtifactResources
+import ai.okou.android.artifacts.ChatResourcesScreen
 import ai.okou.android.artifacts.ConfirmedArtifactCatalog
 import ai.okou.android.artifacts.ImageViewerToolbar
+import ai.okou.android.artifacts.rememberArtifactPreviewActions
+import ai.okou.android.artifacts.resourceHistory
 import ai.okou.android.chat.ChatListUiState
 import ai.okou.android.chat.ChatModelSubtitle
 import ai.okou.android.chat.ComposerWorkflowCatalog
@@ -33,6 +35,7 @@ import ai.okou.android.connectors.ConnectorDirectorySkeleton
 import ai.okou.android.connectors.ConnectorUiState
 import ai.okou.android.core.media.R as MediaR
 import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.feature.artifacts.R as ArtifactsR
 import ai.okou.android.settings.EffectiveFeatureSwitches
 import ai.okou.android.settings.FeatureSwitchContent
 import ai.okou.android.settings.FeatureSwitchRolloutStage
@@ -861,7 +864,7 @@ class WorkspaceChromeAndSkeletonTest {
                         }
                         Box(Modifier.testTag("image_viewer_toolbar_host")) {
                             ImageViewerToolbar(
-                                backLabel = R.string.artifact_return_list,
+                                backLabel = ArtifactsR.string.artifact_return_list,
                                 onBack = {},
                                 wide = false,
                                 expanded = false,
@@ -900,7 +903,7 @@ class WorkspaceChromeAndSkeletonTest {
             hostTag = "image_viewer_toolbar_host",
             target =
                 compose.onNodeWithContentDescription(
-                    compose.activity.getString(R.string.artifact_return_list),
+                    compose.activity.getString(ArtifactsR.string.artifact_return_list),
                 ),
             targetArgb = onSurfaceArgb,
             message = "ImageViewerButton should draw a keyboard focus outline",
@@ -1117,10 +1120,9 @@ class WorkspaceChromeAndSkeletonTest {
                 openingMode = openingMode,
                 wide = false,
                 saveLauncher = null,
-                threads = emptyList(),
                 onBack = {},
-                onSource = {},
                 startupRecovery = {},
+                actions = rememberArtifactPreviewActions(onSource = {}),
             )
         }
     }
@@ -1227,23 +1229,22 @@ internal fun AndroidComposeTestRule<*, ComponentActivity>.withForwardedChatArtif
             setContent {
                 OkouTheme(false) {
                     val resources: @Composable () -> Unit = {
-                        ChatArtifactResources(
+                        ChatResourcesScreen(
                             model = model,
                             threadId = CHAT_PERSONAL,
                             wide = wide,
                             onClose = {},
                             history =
                                 ConversationUiState(
-                                    transcript = transcript,
-                                    phase = HistoryPhase.Ready,
-                                ),
+                                        transcript = transcript,
+                                        phase = HistoryPhase.Ready,
+                                    )
+                                    .resourceHistory(onOpenWorkflow = null),
                             resourceFocusKey = null,
                             availableRelatedChats = mapOf(CHAT_IN_PROJECT to "Origin chat"),
-                            threads = emptyList(),
-                            onSource = {},
+                            actions = rememberArtifactPreviewActions(onSource = {}),
                             onResourceFocusTaken = {},
                             onOpenLink = { _, _ -> },
-                            onOpenWorkflow = null,
                         )
                     }
                     if (extraContent == null) {

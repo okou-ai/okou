@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.142.1](https://github.com/okou-ai/okou/compare/guest-agent-v0.142.0...guest-agent-v0.142.1) (2026-12-22)
+
+
+### Bug Fixes
+
+* use catalog routes for native models and reasoning efforts ([#58452](https://github.com/okou-ai/okou/issues/58452)) ([1953480](https://github.com/okou-ai/okou/commit/19534805fc5f4b77682624d2e6ac7f90a73901ca))
+
 ## [0.142.0](https://github.com/okou-ai/okou/compare/guest-agent-v0.141.6...guest-agent-v0.142.0) (2026-12-22)
 
 

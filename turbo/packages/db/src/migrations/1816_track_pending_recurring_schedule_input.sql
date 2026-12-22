@@ -1,0 +1,1 @@
+ALTER TABLE "workflow_automations" ADD COLUMN "pending_schedule_event_id" uuid;

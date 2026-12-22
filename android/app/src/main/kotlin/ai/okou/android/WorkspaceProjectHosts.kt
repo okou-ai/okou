@@ -190,6 +190,10 @@ internal fun WorkspaceChatListPane(
             expandProjects = expandProjects,
             undoReturnFocus = listUndoFocus,
             newChat = onNewChat,
+            openProjectCreation =
+                namePresentation?.let { names ->
+                    { names.openProjectCreation(restoreFocus = false) }
+                },
             showInbox = { listOwner?.selectFilter(ChatListFilter.Inbox) },
             selectedChatId = selectedChatId,
             wide = wide,

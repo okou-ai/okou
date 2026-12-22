@@ -497,8 +497,6 @@ private constructor(
 
     override suspend fun indicators() = api.indicators()
 
-    override suspend fun draftThreadIds() = api.draftThreadIds()
-
     override suspend fun newChatReady(): Boolean = api.onboardingStatus().hasOrg
 
     override suspend fun createThread(request: CreateThreadRequest) = api.createThread(request)

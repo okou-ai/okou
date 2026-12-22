@@ -130,10 +130,12 @@ Agent, Context and exact-port tickets name the authorized target directly.
 
 For a new dial, native agents and verified loopback adapters can use registered
 direct addresses if the relay directory is unavailable. Browser WASM needs a
-current relay grant. Renew on the same connection with the original service
-and `renewEndpoint=<endpoint ID>`. The API verifies current access and the
-endpoint again and returns a ticket without fetching new routes or relay
-credentials.
+current relay grant. Device clients renew on the same connection with the
+original service and `renewEndpoint=<endpoint ID>`. The API verifies current
+access and the endpoint again and returns a ticket without fetching new
+routes or relay credentials. Thread clients repeat the original Sandbox dial
+request on demand and check the Thread, Run and endpoint before sending
+`reauth` on the existing connection.
 
 | Service       | Operations                                                                            | Example stream header                                                   |
 | ------------- | ------------------------------------------------------------------------------------- | ----------------------------------------------------------------------- |
@@ -248,9 +250,15 @@ opening target streams. On failure the node sends `error` and closes the link.
 }
 ```
 
-`kind` is `desktop`, `standalone` or `sandbox`. The `services` array contains
-one entry. A device advertises `svc:control` or `svc:network`. A Sandbox
-advertises its authorized service.
+`kind` is `desktop`, `standalone`, `android` or `sandbox`. The directory's
+`hostKind` identifies the host independently of its connection category.
+The `services` array contains one entry unless an Android host has no matching
+handler, in which case it is empty. A device advertises `svc:control` or
+`svc:network`. A Sandbox advertises its authorized service.
+
+The `node.android.v1` profile requires `node.tunnel.v3`, `node.v3.presence.v1`
+and `node.service.v1`. The profile does not authorize operations or imply
+desktop resources.
 
 ```json
 { "type": "error", "code": "ticket_expired", "message": "Ticket expired" }
@@ -397,11 +405,13 @@ authorized by a ticket, the application protocol starts immediately after
 The first application bytes from the node are ASCII `OKS2`. The browser sends a capability
 byte (bit 0 AVC, bit 1 HEVC, bit 2 direct video). At least one video
 codec must be offered. Bits 3–4 select the capture ceiling. Zero preserves
-the automatic choice, 1 requests 1920 × 1080, 2 requests 2560 × 1440 and 3
+the legacy transport default, 1 requests 1920 × 1080, 2 requests 2560 × 1440 and 3
 requests 3840 × 2160. Fit the source within both bounds without upscaling
 or changing the host display. Bit 5 opts into display switching only when
-`welcome.screenFeatures` includes `displaySwitch`. Keep bits 6–7 zero.
-Changing the ceiling requires a fresh desktop stream.
+`welcome.screenFeatures` includes `displaySwitch`. Bit 6 requires bit 5
+and the advertised `videoFeedback` feature. Keep bit 7 zero.
+The viewer defaults to 1080p and offers 1080p, 1440p and 4K. Changing the
+ceiling requires a fresh desktop stream. Bandwidth feedback never changes it.
 
 The node replies with
 big-endian u16 width and height, u8 codec (1 AVC, 2 HEVC) and u8 local
@@ -439,7 +449,23 @@ stay fixed for the session.
 The V3 host selects mode V on the private helper pipe. After the first
 picture, each G command permits one more encode of the latest raw frame.
 Input processing continues while the encoder waits. These commands stay
-local to the host. The browser continues to use command 0.
+local to the host.
+
+With bit 6, downstream kind 5 carries one timed delta. Its payload is a
+big-endian u32 access unit length, the access unit and enough trailing
+zeroes to bring the body after the length to at least 28 KiB. Only the
+access unit reaches the decoder. Measure from reading the length to
+receiving the body, including padding. On decode, send command 7 with
+the elapsed time in big-endian u32 microseconds in place of command 0.
+Both commands retire one picture in FIFO order. A timed delta consumes
+one ordinary picture credit.
+
+The sender samples deltas of at least 8 KiB, at most one probe outstanding.
+It normally waits 1.35 seconds between probes. A low sample schedules a
+retest after 130 ms. Two low samples within 950 ms temporarily cap the
+encoder budget at the higher reading. Ignore zero duration and buffered
+reads at or above 90 Mbps. The cap expires after 2.7 seconds and clears
+when the selected path or capture epoch changes.
 
 The tunnel `welcome` advertises `resolution` and `clipboard`
 in `screenFeatures` for screen sessions. These are baseline capabilities.
@@ -500,6 +526,14 @@ even when a single display remains.
   The first picture must be a key frame with decoder parameters. Enable
   input only after the replacement picture is displayed, retaining view-only
   mode. Display packets do not consume picture credits.
+
+With bit 6 the host can extend the periodic key-frame interval to 30
+nominal seconds. On a decoder error or 750 ms without output while pictures
+are pending, the viewer sends one SELECT for the active source. It pauses
+input and discards old pictures without ACK until the matching epoch.
+READY reclaims outstanding credits. Reuse the canvas and reset the decoder
+only for an unchanged source and size. Recreate a closed decoder. A failed
+replacement key frame or a 10-second recovery timeout ends the stream.
 
 ### Clipboard
 
@@ -820,8 +854,9 @@ device, replacing the installation ID in the signed message with
 `thread:<threadId>:<runId>:<runnerId>:<heartbeatGeneration>` from the signed
 Run claims. The API checks those claims against the currently running,
 attached Run. `POST /api/node-tunnel/v3/state` accepts the same signed body
-and updates only a currently registered endpoint. A repeated `register` can
-also refresh hints for the same endpoint. Withdraw an
+and updates only a currently registered endpoint. Use it for address and
+relay credential changes. Older Guests can still repeat `register` to
+refresh hints for the same endpoint. Withdraw an
 endpoint by sending its `endpointId` to `POST /api/node-tunnel/v3/unregister`
 before registering a replacement. Reassignment clears the binding.
 
@@ -865,7 +900,8 @@ data after reconnect and never receives any port inventory.
 In the target Run, keep `okou remote publish --port 3000 --json` running.
 In the calling Run, use the returned Thread ID in
 `okou remote pipe 4000 --thread-id <thread-id> --remote-port 3000 --reason "Preview"`.
-New TCP connections share the session. A new stream near ticket expiry
+The CLI requests `svc:network` once and sends the destination port only
+when opening a stream. New TCP connections share the session. A new stream near ticket expiry
 requests a fresh ticket on demand. A different Run or endpoint requires
 a new pipe. With `--thread-id`, `--service svc:agent` addresses only a
 custom agent port. `--service svc:agent:context` selects the built-in

@@ -22,7 +22,7 @@ class OfflineHostAPI(BaseHTTPRequestHandler):
 
     def do_POST(self):
         body = self.rfile.read(int(self.headers.get("Content-Length", 0)))
-        if self.path.endswith("/state"):
+        if self.path == "/api/node-tunnel/v3/state":
             state = json.loads(body)
             recording = state["permissions"]["screenRecording"]
             advertised = "node.screen.v2" in state["supportedCapabilities"]
@@ -35,7 +35,7 @@ class OfflineHostAPI(BaseHTTPRequestHandler):
             self.end_headers()
             self.wfile.write(b'{"ok":true,"hostId":"761421e8-1741-43be-9581-e90f45709e0c"}')
             return
-        if self.path != "/api/computer-use/hosts/register":
+        if self.path != "/api/node-tunnel/v3/register":
             self.send_response(503)
             self.end_headers()
             return

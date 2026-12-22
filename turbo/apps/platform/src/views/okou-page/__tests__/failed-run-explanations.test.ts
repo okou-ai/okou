@@ -14,6 +14,13 @@ const diagnostic = "Underlying upstream diagnostic (private detail)";
 const examples = [
   ["chat-run-models-001", "unknown", "Something went wrong", null, false],
   [
+    "chat-run-models-057",
+    "sandbox_dns_readiness_failed",
+    "This run couldn't finish",
+    "Try again",
+    false,
+  ],
+  [
     "chat-run-models-003",
     "guest_root_filesystem_full",
     "This run ran out of space",

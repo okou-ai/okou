@@ -17,6 +17,13 @@ import { loopbackChallengeSchema } from "../validators/computer-use";
 import { ablyTokenRequestSchema } from "./realtime";
 import { apiErrorSchema } from "./errors";
 
+/** Restricted session host profile. This conveys no operation grants. */
+export const NODE_ANDROID_CAPABILITY = "node.android.v1";
+
+export function isAndroidHost(capabilities: readonly string[]) {
+  return capabilities.includes(NODE_ANDROID_CAPABILITY);
+}
+
 export const NODE_SERVICE_CAPABILITY = "node.service.v1";
 
 /** Capability a Desktop/Node host advertises when it runs Okou Tunnel v3 (native iroh + QUIC). */

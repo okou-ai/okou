@@ -458,6 +458,7 @@ async fn finalizer_reports_severe_memory_retention_once_at_info() {
             available_inodes: 4096,
         },
         removed_entries: 7,
+        shm_cleanup: None,
         home: runner_lifecycle::idle_reuse_preparation::healthy_reuse_preparation_report().home,
     };
     let overrides = Arc::new(MockSandboxOverrides::new());
@@ -605,6 +606,7 @@ async fn finalizer_preserves_success_when_reuse_preparation_rejects_guest() {
                 available_inodes: 4096,
             },
             removed_entries: 0,
+            shm_cleanup: None,
             home: runner_lifecycle::idle_reuse_preparation::healthy_reuse_preparation_report().home,
         })
         .unwrap(),

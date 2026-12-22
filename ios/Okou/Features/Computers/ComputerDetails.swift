@@ -175,6 +175,7 @@ struct ComputerDetails: View {
   }
 
   private func help(_ computer: ChatComputer) -> String? {
+    if computer.isAndroid { return nil }
     if computer.needsUpdate { return computerText("Update Okou on this computer to connect.") }
     if !computer.reachable {
       return computerText(

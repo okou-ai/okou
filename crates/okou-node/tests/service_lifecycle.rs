@@ -41,7 +41,7 @@ fn registration_uses_a_bounded_name_without_changing_enrollment() {
 
     let run = |name: &str, expected: &str| {
         let registration = api.mock(|when, then| {
-            when.path("/api/computer-use/hosts/register")
+            when.path("/api/node-tunnel/v3/register")
                 .json_body_includes(
                     serde_json::json!({
                         "hostName": expected,
@@ -132,7 +132,7 @@ fn upgrade_keeps_the_runtime_path_while_the_previous_updater_waits_for_reconnect
     let updater = okou_node::update::lifecycle_lock(&legacy).unwrap();
     let api = httpmock::MockServer::start();
     let register = api.mock(|when, then| {
-        when.path("/api/computer-use/hosts/register")
+        when.path("/api/node-tunnel/v3/register")
             .header("authorization", "Bearer test")
             .body_includes("local-test");
         then.status(403);
@@ -201,12 +201,12 @@ mod linux {
         enrolled(home.path());
         let api = httpmock::MockServer::start();
         let remote = api.mock(|when, then| {
-            when.path("/api/computer-use/hosts/register")
+            when.path("/api/node-tunnel/v3/register")
                 .body_includes("node.update.v1");
             then.status(403);
         });
         let local = api.mock(|when, then| {
-            when.path("/api/computer-use/hosts/register")
+            when.path("/api/node-tunnel/v3/register")
                 .body_excludes("node.update.v1");
             then.status(403);
         });
@@ -247,12 +247,12 @@ mod linux {
             let api = httpmock::MockServer::start();
             // A terminal response ends the foreground process after registration.
             let screen = api.mock(|when, then| {
-                when.path("/api/computer-use/hosts/register")
+                when.path("/api/node-tunnel/v3/register")
                     .body_includes("node.screen.v2");
                 then.status(403);
             });
             let headless = api.mock(|when, then| {
-                when.path("/api/computer-use/hosts/register")
+                when.path("/api/node-tunnel/v3/register")
                     .body_excludes("node.screen.v2");
                 then.status(403);
             });
@@ -302,7 +302,7 @@ mod linux {
             config.api_url = api.base_url();
             config.save(&path).unwrap();
             let registration = api.mock(|when, then| {
-                when.path("/api/computer-use/hosts/register")
+                when.path("/api/node-tunnel/v3/register")
                     .header("authorization", "Bearer test")
                     .body_includes("container-node");
                 then.status(403);
