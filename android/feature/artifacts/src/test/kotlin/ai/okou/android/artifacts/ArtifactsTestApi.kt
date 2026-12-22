@@ -57,6 +57,7 @@ import retrofit2.http.Query
 
 internal const val TEST_CHAT_PERSONAL = "11111111-1111-4111-8111-111111111111"
 internal const val TEST_CHAT_IN_PROJECT = "55555555-5555-4555-8555-555555555555"
+private const val TEST_WEB_ORIGIN = "https://app.okou.ai"
 
 internal fun TemporaryFolder.tempPdf(name: String, content: String = "%PDF-1.7"): File =
     newFile(name).apply { writeText(content) }
@@ -76,6 +77,7 @@ internal fun withArtifactCatalogModel(
     cache: ArtifactCatalogCache? = null,
     authorized: () -> Boolean = { true },
     configureApi: (ArtifactsTestApi) -> Unit = {},
+    webOrigin: String = TEST_WEB_ORIGIN,
     block: suspend TestScope.(ArtifactsTestApi, ArtifactCatalogModel, ViewModelStore) -> Unit,
 ) =
     runTest(timeout = 15.seconds) {
@@ -83,7 +85,7 @@ internal fun withArtifactCatalogModel(
         val owners = ViewModelStore()
         var scopeJob: Job? = null
         try {
-            ArtifactsTestApi().use { api ->
+            ArtifactsTestApi(webOrigin).use { api ->
                 configureApi(api)
                 val model =
                     ArtifactCatalogModel(
@@ -175,7 +177,7 @@ private fun visibilityPolicy(
     )
 }
 
-internal class ArtifactsTestApi : Closeable {
+internal class ArtifactsTestApi(webOrigin: String = TEST_WEB_ORIGIN) : Closeable {
     private val https = FixtureHttpsServer()
     val server: MockWebServer
         get() = https.server
@@ -278,7 +280,7 @@ internal class ArtifactsTestApi : Closeable {
             transfers = transfers,
             apiOrigin = server.url("/").toString().removeSuffix("/"),
             context = ::artifactsTestContext,
-            webOrigin = "https://app.okou.ai",
+            webOrigin = webOrigin,
             parseMarkdown = { TestArtifactMarkdownContent(it) },
         )
 

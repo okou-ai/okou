@@ -44,10 +44,10 @@ class ArtifactActionsTest {
         }
     }
 
-    private fun ArtifactsTestApi.siteAddress() {
+    private fun ArtifactsTestApi.siteAddress(address: String = siteRoot) {
         onPath("/api/host/sites/fixture/url") {
             artifactJsonResponse(
-                """{"siteId":"$siteId","artifactId":"$id","publicSlug":"fixture","url":"$siteRoot","isActive":true}""",
+                """{"siteId":"$siteId","artifactId":"$id","publicSlug":"fixture","url":"$address","isActive":true}""",
             )
         }
     }
@@ -449,6 +449,33 @@ class ArtifactActionsTest {
             model.setActive(true, favorites)
             model.observeCatalog(favorites).first { it.page != null }
             assertNull(preview.value)
+        }
+
+    @Test
+    fun revocationClearsThePreviewIdentifiedByAReadOnlySiteLink() =
+        withArtifactCatalogModel(webOrigin = "https://app.vm7.io") { api, model, _ ->
+            val link = "https://fixture.sites.vm7.io/"
+            api.onPath("/api/host/sites/fixture/preview") {
+                artifactJsonResponse("""{"url":"$link","expiresAt":null,"previewImageUrl":null}""")
+            }
+            api.siteAddress(link)
+            api.onPath("/api/artifact-favorites") {
+                artifactJsonResponse("""{"favorites":[$revokedRelation],"nextCursor":null}""")
+            }
+            model.setActive(true, showCatalog = false)
+            val editor = model.linkEditor(checkNotNull(model.openSite(link).linkSource))
+            editor.refresh()
+            val access = editor.state.first { it.usable != null }
+            assertFalse(access.canEdit)
+            model.select(null)
+            val preview = model.observePreview(link)
+            assertTrue(preview.value?.content is ArtifactContent.WebsiteCover)
+
+            val favorites = ArtifactQuery(ArtifactFilter.Favorites)
+            model.setActive(true, favorites)
+            model.observeCatalog(favorites).first { it.page != null }
+            assertNull(preview.value)
+            assertNull(editor.state.value.usable)
         }
 
     @Test

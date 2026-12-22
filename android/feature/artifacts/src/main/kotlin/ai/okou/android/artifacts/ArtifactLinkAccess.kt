@@ -254,14 +254,16 @@ internal constructor(
             else
                 parseHttpsUrl(site.effectiveUrl ?: site.url)
                     ?: throw ApiFailure.IncompatibleResponse()
-        if (legacyHost) {
-            // The owner lookup verifies that this is a published legacy site.
-            return ArtifactLink(address, ArtifactAudience.PUBLIC, version = version)
+        val artifactId = knownArtifactId ?: site.artifactId
+        if (legacyHost || artifactId == null) {
+            // A read-only link can still identify its preview for revocation.
+            return ArtifactLink(
+                address,
+                ArtifactAudience.PUBLIC,
+                version = version,
+                artifactId = artifactId,
+            )
         }
-        val artifactId =
-            knownArtifactId
-                ?: site.artifactId
-                ?: return ArtifactLink(address, ArtifactAudience.PUBLIC, version = version)
         // The site lookup already identified the artifact even if the policy read fails.
         onArtifactId(artifactId)
         return withPolicy("site:${site.siteId}") {
