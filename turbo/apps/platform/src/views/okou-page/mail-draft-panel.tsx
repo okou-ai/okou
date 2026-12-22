@@ -22,13 +22,13 @@ import type {
   MailInlineImage,
 } from "@okouai/api-contracts/contracts/mail";
 import { Button, buttonVariants, cn } from "@okouai/ui";
-import type { Command } from "ccstate";
 import { useGet, useLastLoadable, useLoadable, useSet } from "ccstate-react";
 import { useLoadableSet } from "ccstate-react/experimental";
 import type { CSSProperties, ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import {
   deleteStandaloneMailDraft$,
+  gmailReviewId,
   isGmailDraftTimeout,
   type MailDraftSignals,
   type MailInlineImagePreview,
@@ -49,10 +49,7 @@ export function mailSendClass(google: boolean) {
   return google ? "min-w-28" : undefined;
 }
 
-type DeleteMailDraftCommand = Command<
-  Promise<void>,
-  [MailDraftSignals, AbortSignal]
->;
+type DeleteMailDraftCommand = typeof deleteStandaloneMailDraft$;
 
 interface MailDraftPanelProps {
   readonly signals: MailDraftSignals;
@@ -1341,10 +1338,13 @@ function MailDraftActions({
   const openInProvider = getMailDraftProviderUrl(draft);
 
   const onDelete = () => {
-    detach(deleteDraft(signals, pageSignal), Reason.DomCallback);
+    detach(
+      deleteDraft(signals, gmailReviewId(draft), pageSignal),
+      Reason.DomCallback,
+    );
   };
   const onSend = () => {
-    detach(send(pageSignal), Reason.DomCallback);
+    detach(send(gmailReviewId(draft), pageSignal), Reason.DomCallback);
   };
   if (approval) {
     return (

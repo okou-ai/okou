@@ -381,6 +381,45 @@ test("an unconfirmed Gmail trash stays visible without being selectable for a ne
   ).toBeEnabled();
 });
 
+test("a Gmail trash selection cannot become a direct delete when review mode changes", async () => {
+  await mount();
+  const deleted: string[] = [];
+  context.mocks.api(mailContract.listThreadMail, ({ respond }) => {
+    return respond(200, {
+      mails: [
+        {
+          mailDraftId: id(1),
+          subject: "Proposal 1",
+          from: "studio@example.invalid",
+          createdAt: stamp,
+          status: "draft",
+          gmailMessageId: "message-1",
+        },
+      ],
+    });
+  });
+  // The detail read has the same revision, but no longer advertises MCP review.
+  context.mocks.api(mailContract.deleteDraft, ({ params, respond }) => {
+    deleted.push(params.mailDraftId);
+    return respond(204);
+  });
+  await manage();
+  const select = await within(list()).findByRole("checkbox", {
+    name: "Select email: Proposal 1",
+  });
+  click(select);
+  await press("Move to Trash", list());
+  const dialog = await screen.findByRole("dialog", { name: "Move to Trash" });
+  await press("Move to Trash", dialog);
+  await waitFor(() => {
+    expect(dialog).not.toBeInTheDocument();
+  });
+  await expect(
+    within(list()).findByText("Proposal 1"),
+  ).resolves.toBeInTheDocument();
+  expect(deleted).toStrictEqual([]);
+});
+
 test("Recipient-less registered drafts remain deletable in Manage emails", async () => {
   const mail = mailbox();
   const deleted: string[] = [];

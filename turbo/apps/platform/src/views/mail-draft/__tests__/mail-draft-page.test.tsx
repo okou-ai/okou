@@ -500,6 +500,67 @@ test("resumes a Gmail preview without a second GET or a MIME part preload", asyn
   ]);
 });
 
+test.each(["revision", "mode"])(
+  "a click on a retained Gmail preview cannot trash a replacement after a %s change",
+  async (change) => {
+    const refresh = context.mocks.deferred<void>();
+    const started = context.mocks.deferred<void>();
+    const writes: string[] = [];
+    let current = gmailDraft({ gmailReview: "ready" });
+    context.mocks.api(mailContract.getDraft, async ({ respond }) => {
+      if (current.subject === "Replacement") {
+        started.resolve();
+        await refresh.promise;
+      }
+      return respond(200, {
+        mailDraftId: DRAFT_ID,
+        mailDraftUrl: "http://localhost" + DRAFT_PATH,
+        mailDraft: current,
+      });
+    });
+    context.mocks.api(mailContract.trashReviewedDraft, ({ body, respond }) => {
+      writes.push(body.messageId);
+      return body.answer
+        ? respond(204)
+        : respond(202, googlePrompt("Move this revision to Trash?"));
+    });
+    context.mocks.api(mailContract.deleteDraft, ({ respond }) => {
+      writes.push("delete");
+      current = gmailDraft({ status: "deleted", detailAvailable: false });
+      return respond(204);
+    });
+    await openDraftPage();
+    const move = await findEnabledButton("Move to Trash");
+    current = gmailDraft({
+      subject: "Replacement",
+      ...(change === "revision"
+        ? { gmailMessageId: "replacement-id", gmailReview: "ready" as const }
+        : {}),
+    });
+    context.mocks.ably.triggerOnChannel(
+      "user-org:test-user-123:org_default",
+      `mailDraftChanged:${DRAFT_ID}`,
+    );
+    await started.promise;
+    try {
+      expect(screen.getByText("Budget review")).toBeInTheDocument();
+      click(move);
+    } finally {
+      refresh.resolve();
+    }
+    await screen.findByText("Replacement");
+    await findEnabledButton(change === "revision" ? "Move to Trash" : "Delete");
+    expect(writes).toStrictEqual([]);
+    if (change === "mode") {
+      return;
+    }
+    click(await findEnabledButton("Move to Trash"));
+    click(await findEnabledButton("Deny"));
+    await findEnabledButton("Move to Trash");
+    expect(writes).toStrictEqual(["replacement-id", "replacement-id"]);
+  },
+);
+
 test("a declined Gmail move stays editable and only a confirmed move shows Trash", async () => {
   const server = mockDraft(gmailDraft({ gmailReview: "ready" }));
   const calls: unknown[] = [];

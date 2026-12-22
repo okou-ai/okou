@@ -132,14 +132,19 @@ function isMailRateLimitedError(error: unknown): boolean {
   );
 }
 
-type MailDraftMutationRequest =
-  | "send"
-  | "delete"
-  | {
-      readonly action: "send" | "delete";
-      readonly canProceed: () => boolean;
-      readonly reviewedMessageId?: string;
-    };
+interface MailDraftMutationRequest {
+  readonly action: "send" | "delete";
+  readonly canProceed?: () => boolean;
+  readonly reviewedMessageId: string | undefined;
+}
+
+// A regular Gmail draft also has a message ID. Only a reviewed preview binds
+// that ID to the MCP action the user saw.
+export function gmailReviewId(
+  draft: Pick<MailReviewDraft, "gmailReview" | "gmailMessageId">,
+) {
+  return draft.gmailReview === "ready" ? draft.gmailMessageId : undefined;
+}
 
 export interface MailDraftSignals extends MailDraftDescriptor {
   /** Present only when the mail is displayed inside a chat. */
@@ -169,9 +174,12 @@ export interface MailDraftSignals extends MailDraftDescriptor {
     [SendMailDraftBatchItem]
   >;
   readonly markBatchSendInterrupted$: Command<void, []>;
-  readonly delete$: Command<Promise<boolean>, [AbortSignal]>;
+  readonly delete$: Command<
+    Promise<boolean>,
+    [string | undefined, AbortSignal]
+  >;
   readonly readGmail$: Command<Promise<void>, [AbortSignal]>;
-  readonly send$: Command<Promise<void>, [AbortSignal]>;
+  readonly send$: Command<Promise<void>, [string | undefined, AbortSignal]>;
 }
 
 export type MailDraftCardSignalsRegistry = CardSignalsRegistry<
@@ -181,10 +189,17 @@ export type MailDraftCardSignalsRegistry = CardSignalsRegistry<
 
 export const deleteStandaloneMailDraft$: Command<
   Promise<void>,
-  [MailDraftSignals, AbortSignal]
-> = command(async ({ set }, draft: MailDraftSignals, signal: AbortSignal) => {
-  await set(draft.delete$, signal);
-});
+  [MailDraftSignals, string | undefined, AbortSignal]
+> = command(
+  async (
+    { set },
+    draft: MailDraftSignals,
+    reviewedMessageId: string | undefined,
+    signal: AbortSignal,
+  ) => {
+    await set(draft.delete$, reviewedMessageId, signal);
+  },
+);
 
 function createAttachmentPreviews(
   descriptor: MailDraftDescriptor,
@@ -349,15 +364,6 @@ function classifyMutationRejection(
   };
 }
 
-function unpackMutationRequest(request: MailDraftMutationRequest): {
-  readonly action: "send" | "delete";
-  readonly canProceed: (() => boolean) | undefined;
-} {
-  return typeof request === "string"
-    ? { action: request, canProceed: undefined }
-    : { action: request.action, canProceed: request.canProceed };
-}
-
 function isLockedOutcome(outcome: MailDraftOutcome | null): boolean {
   return outcome === "unknown" || outcome === "queued" || outcome === "deleted";
 }
@@ -437,7 +443,7 @@ function createPerformMutationCommand(
       request: MailDraftMutationRequest,
       signal: AbortSignal,
     ): Promise<MailDraftMutationResult> => {
-      const { action, canProceed } = unpackMutationRequest(request);
+      const { action, canProceed } = request;
       const [read] = await Promise.allSettled([get(draft$)]);
       if (signal.aborted) {
         clearInFlight();
@@ -458,9 +464,7 @@ function createPerformMutationCommand(
       if (
         !read.value ||
         !canMutateDraft(read.value, action) ||
-        (typeof request !== "string" &&
-          request.reviewedMessageId &&
-          request.reviewedMessageId !== read.value.gmailMessageId)
+        request.reviewedMessageId !== gmailReviewId(read.value)
       ) {
         clearInFlight();
         return { action, outcome: "skipped" };
@@ -580,7 +584,7 @@ function createMailDraftMutations(context: MailDraftMutationContext) {
       signal: AbortSignal,
     ): Promise<MailDraftMutationResult> => {
       signal.throwIfAborted();
-      const { action, canProceed } = unpackMutationRequest(request);
+      const { action, canProceed } = request;
       if (canProceed && !canProceed()) {
         return Promise.resolve({ action, outcome: "not_started" });
       }
@@ -596,8 +600,16 @@ function createMailDraftMutations(context: MailDraftMutationContext) {
   );
 
   const delete$ = command(
-    async ({ set }, signal: AbortSignal): Promise<boolean> => {
-      const result = await set(mutate$, "delete", signal);
+    async (
+      { set },
+      reviewedMessageId: string | undefined,
+      signal: AbortSignal,
+    ): Promise<boolean> => {
+      const result = await set(
+        mutate$,
+        { action: "delete", reviewedMessageId },
+        signal,
+      );
       if (result.error) {
         throw result.error;
       }
@@ -605,19 +617,29 @@ function createMailDraftMutations(context: MailDraftMutationContext) {
     },
   );
 
-  const send$ = command(async ({ set }, signal: AbortSignal): Promise<void> => {
-    const result = await set(mutate$, "send", signal);
-    if (result.error) {
-      throw result.error;
-    }
-    if (result.outcome === "sent") {
-      toast.success(
-        i18n.t(($) => {
-          return $.chat.mail.sentToast;
-        }),
+  const send$ = command(
+    async (
+      { set },
+      reviewedMessageId: string | undefined,
+      signal: AbortSignal,
+    ): Promise<void> => {
+      const result = await set(
+        mutate$,
+        { action: "send", reviewedMessageId },
+        signal,
       );
-    }
-  });
+      if (result.error) {
+        throw result.error;
+      }
+      if (result.outcome === "sent") {
+        toast.success(
+          i18n.t(($) => {
+            return $.chat.mail.sentToast;
+          }),
+        );
+      }
+    },
+  );
 
   return {
     ready$,

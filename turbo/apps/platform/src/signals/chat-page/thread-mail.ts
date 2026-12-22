@@ -8,6 +8,7 @@ import {
   type State,
 } from "ccstate";
 import { mailContract } from "@okouai/api-contracts/client/mail";
+import type { MailReviewDraft } from "@okouai/api-contracts/validators/mail";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import type {
   MailDraftStatus,
@@ -20,9 +21,10 @@ import { apiClient$ } from "../api-client.ts";
 import { featureSwitches$ } from "../external/feature-switch.ts";
 import { onRef, resetSignal } from "../utils.ts";
 import { hash$, replaceSearchParams$, searchParams$ } from "../route.ts";
-import type {
-  MailDraftCardSignalsRegistry,
-  MailDraftSignals,
+import {
+  gmailReviewId,
+  type MailDraftCardSignalsRegistry,
+  type MailDraftSignals,
 } from "./mail-draft.ts";
 import {
   closeThreadMailLocation$,
@@ -37,10 +39,10 @@ export interface MailSelectionItem {
   readonly provider?: string | null;
   readonly gmailReview?: "trashing";
   readonly gmailMessageId?: string;
-  readonly draft?: {
-    readonly provider: string;
-    readonly gmailMessageId?: string;
-  } | null;
+  readonly draft?: Pick<
+    MailReviewDraft,
+    "provider" | "gmailMessageId" | "gmailReview"
+  > | null;
   readonly mailDraftId: string;
   readonly status: MailDraftStatus | null;
   readonly ready?: boolean;
@@ -63,6 +65,10 @@ export interface MailResult {
 export interface MailConfirmation<Row extends MailSelectionItem> {
   readonly action: ThreadMailAction;
   readonly mails: readonly Row[];
+}
+
+function selectedGmailReviewId(mail: MailSelectionItem) {
+  return mail.draft ? gmailReviewId(mail.draft) : mail.gmailMessageId;
 }
 
 function isReadyMail(mail: MailSelectionItem): boolean {
@@ -446,8 +452,7 @@ function createSequentialBulkCommand<Row extends MailSelectionItem>({
             {
               action: target.action,
               canProceed: canDispatch,
-              reviewedMessageId:
-                mail.draft?.gmailMessageId ?? mail.gmailMessageId,
+              reviewedMessageId: selectedGmailReviewId(mail),
             },
             signal,
           ),
@@ -516,14 +521,6 @@ function createMailBulkConfirmCommand<Row extends MailSelectionItem>(options: {
       skipped: 0,
       notStarted: 0,
     };
-    const hasGmail =
-      target.action === "send" &&
-      target.mails.some((mail) => {
-        return (
-          !!mail.gmailMessageId ||
-          (mail.provider ?? mail.draft?.provider) === "gmail"
-        );
-      });
     const retire = () => {
       running = false;
       set(activeDraft$, null);
@@ -539,9 +536,18 @@ function createMailBulkConfirmCommand<Row extends MailSelectionItem>(options: {
       target.mails,
       ownerSignal,
     );
+    // A stale browser switch must never downgrade a server-reviewed selection.
     const review =
-      hasGmail &&
-      (await get(featureSwitches$))[FeatureSwitchKey.GoogleOAuthRemediation];
+      target.action === "send" &&
+      (target.mails.some((mail) => {
+        return selectedGmailReviewId(mail) !== undefined;
+      }) ||
+        (target.mails.some((mail) => {
+          return (mail.provider ?? mail.draft?.provider) === "gmail";
+        }) &&
+          (await get(featureSwitches$))[
+            FeatureSwitchKey.GoogleOAuthRemediation
+          ]));
     signal.throwIfAborted();
 
     const [settled] = await Promise.allSettled([

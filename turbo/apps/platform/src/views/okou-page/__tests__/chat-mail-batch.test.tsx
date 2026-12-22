@@ -1775,6 +1775,36 @@ function gmailApproval(id: string, message: string): GmailApproval {
   };
 }
 
+test("reviewed Gmail headers keep the batch on the reviewed endpoint when the browser switch is stale", async () => {
+  const id = batchMailId(1);
+  const mailbox = installBatchMailApi(context, [
+    [id, batchGmailDraft(1, { gmailReview: "ready" })],
+  ]);
+  context.mocks.api(mailContract.sendReviewedDraft, ({ body, respond }) => {
+    return body.answer
+      ? respond(204)
+      : respond(202, gmailApproval(id, "Confirm this Gmail revision"));
+  });
+  installCapabilityChat({
+    events: completedConversation(batchMailUrl(context, [id], "Review emails")),
+  });
+  await setupPage({
+    context,
+    path: RUN_PATH,
+    host: "app.okou.ai",
+    ...batchMailPageFixture(),
+    featureSwitches: { [FeatureSwitchKey.GoogleOAuthRemediation]: false },
+  });
+  await readyChat();
+  const panel = await openBatch();
+  click(await findBatchSendButton(panel, "Send 1 email"));
+  click(await findMailButton("Send", await sendConfirmation(1)));
+  await within(panel).findByText("Confirm this Gmail revision");
+  click(await findMailButton("Deny", panel));
+  await within(panel).findByText("0 completed · 0 failed");
+  expect(mailbox.sends).toStrictEqual([]);
+});
+
 test("Gmail pauses the batch on each Google approval and resumes only that draft", async () => {
   const first = batchMailId(1);
   const second = batchMailId(2);

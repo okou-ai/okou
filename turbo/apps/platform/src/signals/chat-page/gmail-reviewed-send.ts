@@ -243,8 +243,8 @@ export function createGmailReview(mailDraftId: string) {
       const params = { mailDraftId };
       if (
         draft.provider === "gmail" &&
-        ((action === "delete" &&
-          (draft.gmailReview || draft.connectorSlug === "google-gmail-mcp")) ||
+        (draft.gmailReview ||
+          draft.connectorSlug === "google-gmail-mcp" ||
           (await get(featureSwitches$))[
             FeatureSwitchKey.GoogleOAuthRemediation
           ])
