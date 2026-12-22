@@ -11,6 +11,39 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [3.97.0](https://github.com/okou-ai/okou/compare/api-v3.96.1...api-v3.97.0) (2026-12-22)
+
+
+### Features
+
+* **desktop:** control selected chrome profiles through okou desktop ([#58272](https://github.com/okou-ai/okou/issues/58272)) ([7f1b4ce](https://github.com/okou-ai/okou/commit/7f1b4ce7da156d72b1eede6aa092b63bb0b9ed7e))
+* passively report claude code oauth usage through the runner ([#58261](https://github.com/okou-ai/okou/issues/58261)) ([3d4f23d](https://github.com/okou-ai/okou/commit/3d4f23d785390f2e664781aaef4dff15a509e022))
+
+
+### Bug Fixes
+
+* **runner:** upgrade claude code to 2.1.354 for opus and sonnet 5.6 ([#58361](https://github.com/okou-ai/okou/issues/58361)) ([3a15a3e](https://github.com/okou-ai/okou/commit/3a15a3e303cd690c4b3a7a9f5e48ec99b34696ca))
+
+
+### Refactoring
+
+* remove mail batch send and bounce status feature switches ([#58094](https://github.com/okou-ai/okou/issues/58094)) ([11d16d6](https://github.com/okou-ai/okou/commit/11d16d6c1055b23c762a57ff08b96cee2a68a7d7))
+
+
+### Performance Improvements
+
+* **cli:** reduce round trips for connector checks ([#58328](https://github.com/okou-ai/okou/issues/58328)) ([f0e07c0](https://github.com/okou-ai/okou/commit/f0e07c014ca8a3b9850ba89417f687fcfdb8211f))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.92.0
+    * @okouai/core bumped to 8.1017.0
+    * @okouai/db bumped to 3.47.10
+    * @okouai/pi-agent-runtime bumped to 1.59.23
+
 ## [3.96.1](https://github.com/okou-ai/okou/compare/api-v3.96.0...api-v3.96.1) (2026-12-21)
 
 

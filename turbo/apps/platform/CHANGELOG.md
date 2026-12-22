@@ -14,6 +14,32 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [0.1339.0](https://github.com/okou-ai/okou/compare/app-v0.1338.1...app-v0.1339.0) (2026-12-22)
+
+
+### Features
+
+* **desktop:** control selected chrome profiles through okou desktop ([#58272](https://github.com/okou-ai/okou/issues/58272)) ([7f1b4ce](https://github.com/okou-ai/okou/commit/7f1b4ce7da156d72b1eede6aa092b63bb0b9ed7e))
+
+
+### Bug Fixes
+
+* **platform:** recover the browser capture clock after navigation ([#58340](https://github.com/okou-ai/okou/issues/58340)) ([35d7067](https://github.com/okou-ai/okou/commit/35d7067b3aaa8d711cc16e789a6dd9b1681d9d31))
+
+
+### Refactoring
+
+* remove mail batch send and bounce status feature switches ([#58094](https://github.com/okou-ai/okou/issues/58094)) ([11d16d6](https://github.com/okou-ai/okou/commit/11d16d6c1055b23c762a57ff08b96cee2a68a7d7))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.92.0
+    * @okouai/core bumped to 8.1017.0
+    * @okouai/ui bumped to 1.33.9
+
 ## [0.1338.1](https://github.com/okou-ai/okou/compare/app-v0.1338.0...app-v0.1338.1) (2026-12-21)
 
 

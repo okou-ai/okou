@@ -1,5 +1,17 @@
 # Changelog
 
+## [1.36.0](https://github.com/okou-ai/okou/compare/okou-node-v1.35.0...okou-node-v1.36.0) (2026-12-22)
+
+
+### Features
+
+* **desktop:** control selected chrome profiles through okou desktop ([#58272](https://github.com/okou-ai/okou/issues/58272)) ([7f1b4ce](https://github.com/okou-ai/okou/commit/7f1b4ce7da156d72b1eede6aa092b63bb0b9ed7e))
+
+
+### Bug Fixes
+
+* **okou-node:** release both instance locks on drop ([#58307](https://github.com/okou-ai/okou/issues/58307)) ([2660759](https://github.com/okou-ai/okou/commit/26607590df93b63f8f3099725c07f0cc21a56494))
+
 ## [1.35.0](https://github.com/okou-ai/okou/compare/okou-node-v1.34.2...okou-node-v1.35.0) (2026-12-21)
 
 
