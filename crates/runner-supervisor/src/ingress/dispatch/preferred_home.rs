@@ -12,7 +12,7 @@ use tokio::time::{Instant, timeout_at};
 
 use crate::home_image_cache::HomeImageCache;
 use crate::idle_lifecycle::SharedIdlePool;
-use crate::job_acceptance::supplied_finalizing_predecessor;
+use crate::job_acceptance::supplied_handoff_source;
 
 // Cap the consumer's remaining preference and the single filesystem probe.
 pub(super) const MAX_WAIT_MS: u64 = 1_000;
@@ -66,12 +66,12 @@ impl PreferredHomeProbe {
         {
             return None;
         }
-        // Avoid a probe after the exact source has already been observed. The
-        // actual checkout still revalidates it under the entry lock.
+        // A local handoff can carry the Home while its entry lock is held.
+        // A disk checkout still validates the selected source under that lock.
         if self
             .snapshot
             .has_source_home_hint(reuse_key, profile, predecessor)
-            || supplied_finalizing_predecessor(context, profile, &self.active_runs).is_some()
+            || supplied_handoff_source(context, profile, &self.active_runs).is_some()
             || self.idle_pool.try_lock().ok()?.has_reusable(
                 reuse_key,
                 profile,

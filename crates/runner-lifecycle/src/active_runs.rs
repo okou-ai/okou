@@ -386,8 +386,9 @@ impl ActiveRuns {
         proof.state().can_publish_exact().then_some(proof)
     }
 
-    /// Observe a local producer for ordinary resource reuse without native history.
-    pub fn unique_finalizing_reuse_source(
+    /// A direct successor can arrive before host cleanup starts. Only one
+    /// local producer may still be able to hand off this Home.
+    pub fn unique_handoff_source(
         &self,
         successor: RunId,
         reuse_key: &str,
@@ -398,10 +399,7 @@ impl ActiveRuns {
             **run_id != successor
                 && entry.reuse_key.as_deref() == Some(reuse_key)
                 && entry.profile_name == profile_name
-                && matches!(
-                    *entry.reuse_state.borrow(),
-                    ActiveRunReuseState::Finalizing { .. }
-                )
+                && entry.reuse_state.borrow().can_publish_exact()
         });
         let (run_id, entry) = matches.next()?;
         if matches.next().is_some() {
