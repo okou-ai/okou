@@ -98,12 +98,16 @@ class CaptureScenario {
                     row("sent", voice(first)),
                     row("previous", voice(second)),
                     row("clips", voice(second, third, first)),
-                    row("mixed", textBlock("补充一条"), voice(first)),
+                    row("mixed", textBlock("补充一条"), voice(second)),
                 )
             val screen = ActivityScenario.launch(ComponentActivity::class.java)
             onCleanup { screen.close() }
             val nav = CaptureNavigation(instrumentation)
             val play = By.descContains("播放语音消息")
+            fun duration() =
+                nav.await(By.text("0:05")) {
+                    it.parent?.let { row -> row.isClickable && row.isEnabled } == true
+                }
             fun render(name: String, dark: Boolean, big: Boolean = false) {
                 screen.onActivity { activity ->
                     val config =
@@ -138,12 +142,13 @@ class CaptureScenario {
                 }
                 instrumentation.waitForIdleSync()
                 nav.await(By.text("补充一条"))
-                nav.await(play) { it.isEnabled && it.isClickable }
+                duration()
+                nav.await(play)
                 ScreenCapture.takeScreenshot(name)
             }
             render("dark.png", true)
-            val firstRow = nav.await(play) { it.isClickable && it.isEnabled }.visibleBounds
-            check(device.click(firstRow.right - firstRow.width() / 7, firstRow.centerY()))
+            val time = duration().visibleBounds
+            check(device.click(time.centerX(), time.centerY()))
             val pause = By.descContains("暂停语音消息")
             nav.await(pause)
             check(
@@ -158,8 +163,9 @@ class CaptureScenario {
             )
             ScreenCapture.takeScreenshot("playing.png")
             nav.await(pause).click()
-            check(device.waitCondition { !hasObject(pause) })
-            nav.await(play)
+            nav.await(play) {
+                it.visibleBounds.contains(it.visibleBounds.centerX(), time.centerY())
+            }
             ScreenCapture.takeScreenshot("paused.png")
             render("light.png", false)
             render("large.png", false, true)
