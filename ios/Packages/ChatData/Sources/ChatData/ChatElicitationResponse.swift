@@ -42,6 +42,61 @@ extension ChatElicitation {
     return Validation(issues: issues, content: content)
   }
 
+  /// Workspace decisions and authenticated tool confirmations keep their own approval UI.
+  public var isChatQuestion: Bool {
+    guard !requiresMemberConfirmation, !fields.isEmpty else { return false }
+    guard let source, fields.contains(where: { $0.id == "decision" || $0.id == "approval_choice" })
+    else { return true }
+    return source.wholeMatch(
+      of:
+        #/gmail|google-(?:gmail-mcp|workspace|drive|calendar|contacts|docs|sheets|forms|meet|slides|tasks|chat|people)/#
+    ) == nil
+  }
+
+  private func answerContent(_ values: [String: Input]) throws -> [String: Value] {
+    let result = validate(values)
+    guard result.issues.isEmpty,
+      values.keys.allSatisfy({ key in fields.contains { $0.id.utf8.elementsEqual(key.utf8) } })
+    else { throw Issue.invalid }
+    return result.content
+  }
+
+  /// The agent reads the typed result. All clients can display the adjacent plain transcript.
+  public func questionAnswer(
+    _ action: Action, values: [String: Input], yes: String, no: String, skipped: String
+  ) throws -> ChatDraftDocument {
+    guard isChatQuestion, action != .cancel else { throw Issue.invalid }
+    let content = action == .accept ? try answerContent(values) : [:]
+    var lines: [String] = []
+    let items = fields.map { field -> Value in
+      let answers: [String]
+      switch content[field.id] {
+      case .bool(let flag): answers = [flag ? yes : no]
+      case .array(let options) where !options.isEmpty:
+        answers = options.map { field.display(.array([$0])) }
+      case .array, nil: answers = [skipped]
+      case .some(let value): answers = [field.display(value)]
+      }
+      lines.append(([field.title] + answers).joined(separator: "\n"))
+      return .object([
+        "key": .string(field.id), "question": .string(field.title),
+        "answers": .array(answers.map(Value.string))
+      ])
+    }
+    var wire: [String: Value] = [
+      "type": .string("ai_question_answer"), "elicitationId": .string(requestID),
+      "action": .string(action.rawValue), "items": .array(items)
+    ]
+    if action == .accept { wire["content"] = .object(content) }
+    let json = String(decoding: try JSONEncoder().encode(wire), as: UTF8.self)
+    return ChatDraftDocument(parts: [
+      .object([
+        "type": .string("additional_info"), "text": .string("Okou question answer v1:\n" + json)
+      ]),
+      .object(["type": .string("text"), "text": .string(lines.joined(separator: "\n\n"))])
+    ])
+  }
+
   /// Only explicit submission includes content, even if a provider's selected value is "deny".
   public func response(_ action: Action, values: [String: Input]) throws -> String {
     guard !requiresMemberConfirmation else { throw Issue.invalid }
@@ -52,17 +107,12 @@ extension ChatElicitation {
     let summary: String
     switch action {
     case .accept:
-      let result = validate(values)
-      guard result.issues.isEmpty,
-        values.keys.allSatisfy({ key in fields.contains { $0.id.utf8.elementsEqual(key.utf8) } })
-      else {
-        throw Issue.invalid
-      }
-      wire["content"] = .object(result.content)
+      let content = try answerContent(values)
+      wire["content"] = .object(content)
       let details = fields.compactMap { field -> String? in
-        guard let value = result.content[field.id] else { return nil }
+        guard let value = content[field.id] else { return nil }
         let display = field.display(value).formSummary
-        return result.content.count == 1 ? display : "\(field.title.formSummary): \(display)"
+        return content.count == 1 ? display : "\(field.title.formSummary): \(display)"
       }
       let suffix = details.isEmpty ? "" : ": " + details.joined(separator: "; ")
       summary = "Submitted response for \"\(subject)\"\(suffix)."

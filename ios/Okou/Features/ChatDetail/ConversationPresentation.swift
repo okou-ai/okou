@@ -23,7 +23,7 @@ final class ConversationPresentation {
   private let isVisible: @MainActor () -> Bool
   private let didMarkRead: @MainActor (Date?) -> Void
   private let didSettle: @MainActor () -> Void
-  private let confirmHistory: @MainActor (ChatHistory?) -> Void
+  private let confirmHistory: @MainActor (ChatHistory, ConversationQuestions) -> Void
   private let replacePending: @MainActor ([PendingMessage]) -> Void
   private let didReconcileProjection: @MainActor () -> Void
   private let cancelRecoverySend: @MainActor () -> Void
@@ -32,10 +32,7 @@ final class ConversationPresentation {
   private var needsUpgrade: Bool { conversation?.needsUpgrade != false }
   private var items: [ConversationItem] { projection.items }
   private var messages: [ChatMessage] { projection.messages }
-  private var history: ChatHistory? {
-    get { projection.history }
-    set { confirmHistory(newValue) }
-  }
+  private var history: ChatHistory? { projection.history }
   private var pending: [PendingMessage] {
     get { projection.pending }
     set { replacePending(newValue) }
@@ -46,7 +43,7 @@ final class ConversationPresentation {
     liveOutput: ConversationLiveOutput, isClosed: @escaping @MainActor () -> Bool,
     isVisible: @escaping @MainActor () -> Bool, didMarkRead: @escaping @MainActor (Date?) -> Void,
     didSettle: @escaping @MainActor () -> Void,
-    confirmHistory: @escaping @MainActor (ChatHistory?) -> Void,
+    confirmHistory: @escaping @MainActor (ChatHistory, ConversationQuestions) -> Void,
     replacePending: @escaping @MainActor ([PendingMessage]) -> Void,
     reconcileProjection: @escaping @MainActor () -> Void,
     cancelRecoverySend: @escaping @MainActor () -> Void,
@@ -139,11 +136,11 @@ final class ConversationPresentation {
     guard let cached = await sync.cachedHistory(threadID: thread.id),
       previousIDs != cached.persistedEventIDs
     else { return }
-    await messageMarkdown.prepareLatest(cached.messages)
+    let questions = await messageMarkdown.prepareTranscript(cached, threadID: thread.id)
     guard !closed, !Task.isCancelled, refreshGeneration == generation,
       history?.persistedEventIDs == previousIDs
     else { return }
-    history = cached
+    confirmHistory(cached, questions)
     pending.removeAll { cached.persistedEventIDs.contains($0.id) }
     reconcileProjection()
   }
@@ -182,10 +179,16 @@ final class ConversationPresentation {
             try await readResources.confirmThreadAvailable()
             throw error
           }
-          await messageMarkdown.prepareLatest(result.messages)
           try Task.checkCancellation()
           guard !closed, refreshGeneration == generation else { return }
-          if history != result { history = result }
+          if history != result {
+            let questions = await messageMarkdown.prepareTranscript(
+              result, threadID: conversation.thread.id, previous: history,
+              questions: projection.questions)
+            try Task.checkCancellation()
+            guard !closed, refreshGeneration == generation else { return }
+            confirmHistory(result, questions)
+          }
           pending.removeAll { result.persistedEventIDs.contains($0.id) }
           reconcileProjection()
           historySyncError = nil

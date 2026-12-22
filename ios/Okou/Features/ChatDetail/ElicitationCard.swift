@@ -14,11 +14,12 @@ struct ElicitationUnavailableCard: View {
 struct ElicitationCard: View {
   let store: ElicitationStore
   let loadsState: Bool
+  var isQuestion = false
   @Environment(\.scenePhase) private var scenePhase
 
   var body: some View {
     StoreProvider(store.graph) {
-      ElicitationCardPhase(store: store, loadsState: loadsState)
+      ElicitationCardPhase(store: store, loadsState: loadsState, isQuestion: isQuestion)
     }
     .onChange(of: scenePhase) { _, phase in
       if phase == .active && loadsState { store.refresh() }
@@ -31,9 +32,11 @@ struct ElicitationCard: View {
 private struct ElicitationCardPhase: View {
   let store: ElicitationStore
   let loadsState: Bool
+  let isQuestion: Bool
   @LoadableValue private var presentation: Loadable<ElicitationStore.Presentation>
 
-  init(store: ElicitationStore, loadsState: Bool) {
+  init(store: ElicitationStore, loadsState: Bool, isQuestion: Bool) {
+    self.isQuestion = isQuestion
     self.store = store
     self.loadsState = loadsState
     _presentation = LoadableValue(store.presentation)
@@ -41,12 +44,14 @@ private struct ElicitationCardPhase: View {
 
   var body: some View {
     if let state = presentation.data {
-      if state.submitted {
+      if state.submitted && isQuestion {
+        EmptyView()
+      } else if state.submitted {
         ChatCardSummary(
           title: store.form.heading, icon: "circle-check", subtitle: store.form.source,
           status: String(localized: "Response submitted"), showsDisclosure: false)
       } else if loadsState && state.active {
-        ElicitationReview(store: store, state: state)
+        ElicitationReview(store: store, state: state, isQuestion: isQuestion)
       } else {
         ChatCardSummary(
           title: store.form.heading, icon: "file-text", subtitle: store.form.source,
@@ -75,11 +80,13 @@ private struct ElicitationReview: View {
   @Environment(\.aiDataSharingGate) private var requireAIDataSharing
   let store: ElicitationStore
   let state: ElicitationStore.Presentation
+  let isQuestion: Bool
   @LoadableValue private var receipt: Loadable<Bool>
   @State private var editing = false
   @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
-  init(store: ElicitationStore, state: ElicitationStore.Presentation) {
+  init(store: ElicitationStore, state: ElicitationStore.Presentation, isQuestion: Bool) {
+    self.isQuestion = isQuestion
     self.store = store
     self.state = state
     _receipt = LoadableValue(task: store.receipt)
@@ -299,10 +306,19 @@ private struct ElicitationReview: View {
   }
 
   @ViewBuilder private var alternativeActions: some View {
-    Button("Decline to answer") { respond(.decline) }
-      .accessibilityIdentifier("elicitation-decline")
-    Button("Cancel request") { respond(.cancel) }
-      .accessibilityIdentifier("elicitation-cancel")
+    if isQuestion {
+      Button {
+        respond(.decline)
+      } label: {
+        Text("Skip", tableName: "ElicitationFeedback")
+      }
+      .accessibilityIdentifier("elicitation-skip")
+    } else {
+      Button("Decline to answer") { respond(.decline) }
+        .accessibilityIdentifier("elicitation-decline")
+      Button("Cancel request") { respond(.cancel) }
+        .accessibilityIdentifier("elicitation-cancel")
+    }
   }
 
   @ViewBuilder private var status: some View {
@@ -332,6 +348,8 @@ private struct ElicitationReview: View {
 
   private func respond(_ action: ChatElicitation.Action, choice: ChatElicitation.Option? = nil) {
     let member = state.pending
-    requireAIDataSharing { Task { await store.respond(action, member: member, choice: choice) } }
+    requireAIDataSharing {
+      Task { await store.respond(action, member: member, choice: choice, isQuestion: isQuestion) }
+    }
   }
 }

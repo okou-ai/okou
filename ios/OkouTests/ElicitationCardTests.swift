@@ -639,3 +639,136 @@ extension ElicitationCardTests {
     XCTAssertTrue(card.current.submitted)
   }
 }
+
+extension ElicitationCardTests {
+  func testChatQuestionKeepsTheFinalReplyAndRetiresOnFreeTextOrFailure() async throws {
+    let cache = MessageMarkdownCache(baseURL: web)
+    defer { cache.clear() }
+    let enabled = CCState.State(true)
+    let graph = makeTestWorkspaceGraph()
+    let projection = ConversationProjection(
+      store: graph,
+      featureSwitches: Computed { get in
+        let on = try get(enabled)
+        return WorkspaceFeatureSwitches.Confirmed(
+          switches: SidebarFeatureSwitches(enabled: on ? ["chatForms"] : []), revision: on ? 1 : 2)
+      })
+    defer { projection.close() }
+    let run = UUID().uuidString.lowercased()
+    func event(_ type: ChatEventType, _ text: String = "") -> ChatEvent {
+      ChatEvent(
+        id: UUID().uuidString.lowercased(), runId: run, createdAt: .now,
+        eventType: type, payload: .init(content: text))
+    }
+    let other = UUID().uuidString.lowercased()
+    let work = event(.outputMessage, "Checked the devices.")
+    let earlier = event(.outputMessage, link().replacingOccurrences(of: id, with: other))
+    let reply = event(.outputMessage, "Two people share the device.")
+    let last = event(.outputMessage, "[Choose](\(link()))")
+    let events = [work, earlier, reply, last]
+    let history = try ChatEventProjection.history(rows: events)
+    let questions = await cache.prepareTranscript(history, threadID: thread)
+    projection.confirmHistory(history, questions: questions)
+    XCTAssertEqual(projection.currentValue.pendingQuestion?.requestID, id)
+    XCTAssertEqual(projection.items.compactMap(\.message).map(\.id), [reply.id])
+    let section = try XCTUnwrap(history.workSections.first)
+    projection.toggleWorkHistory(section.id)
+    XCTAssertEqual(projection.items.compactMap(\.message).map(\.id), [work.id, reply.id])
+    XCTAssertEqual(projection.currentValue.pendingQuestion?.requestID, id)
+    try graph.set(enabled, false)
+    XCTAssertNil(projection.currentValue.pendingQuestion)
+    XCTAssertEqual(projection.items.compactMap(\.message).map(\.id), events.map(\.id))
+    try graph.set(enabled, true)
+    let progress = event(.outputMessage, "The backup is ready.")
+    let updated = try ChatEventProjection.history(rows: events + [progress])
+    let afterProgress = await cache.prepareTranscript(
+      updated, threadID: thread, previous: history, questions: questions)
+    projection.confirmHistory(updated, questions: afterProgress)
+    XCTAssertEqual(projection.currentValue.pendingQuestion?.requestID, id)
+    XCTAssertEqual(projection.items.compactMap(\.message).last?.id, progress.id)
+    projection.replacePending([
+      .init(id: UUID().uuidString, text: "Use mine", createdAt: .now, attachments: [])
+    ])
+    XCTAssertNil(projection.currentValue.pendingQuestion)
+    projection.replacePending([])
+    let freeText = ChatEvent(
+      id: UUID().uuidString.lowercased(), runId: run, createdAt: .now, eventType: .inputPrompt,
+      payload: .init(userMessage: .init(parts: [.init(type: "text", text: "Use mine")])))
+    let answered = try ChatEventProjection.history(rows: events + [freeText])
+    projection.confirmHistory(
+      answered, questions: await cache.prepareTranscript(answered, threadID: thread))
+    XCTAssertNil(projection.currentValue.pendingQuestion)
+    XCTAssertEqual(projection.items.compactMap(\.message).last?.text, "Use mine")
+    let failed = try ChatEventProjection.history(rows: events + [event(.runFailed)])
+    projection.confirmHistory(
+      failed, questions: await cache.prepareTranscript(failed, threadID: thread))
+    XCTAssertNil(projection.currentValue.pendingQuestion)
+    XCTAssertNotNil(projection.items.compactMap(\.message).last?.failure)
+  }
+
+  func testQuestionPreservesProseAndLeavesWorkspaceApprovalsInline() async throws {
+    let cache = MessageMarkdownCache(baseURL: web)
+    defer { cache.clear() }
+    let approval = actionLink(
+      UUID().uuidString.lowercased(),
+      payload: """
+        {"v":1,"source":"google-drive","message":"Allow access?","requestedSchema":{
+        "type":"object","properties":{"decision":{"type":"string","enum":["yes","no"]}}}}
+        """)
+    let source = "Choose below. [Question](\(link()))\n\n\(approval)"
+    let history = ChatHistory(
+      messages: [
+        ChatMessage(
+          id: "reply", role: .assistant, text: source, createdAt: .now, isQueued: false,
+          isError: false)
+      ], executionState: .completed, activeRunIDs: [], queuedEventIDs: [])
+    let questions = await cache.prepareTranscript(history, threadID: thread)
+    XCTAssertEqual(questions.pending(in: history)?.requestID, id)
+    XCTAssertTrue(questions.standalone.isEmpty)
+    let context = MessageRenderPlan.Context(
+      webURL: web, action: MessageActionContext(threadID: thread, separatesQuestions: true),
+      permissionMember: nil, artifacts: nil)
+    let plan = await cache.renderPlan(for: source, context: context)
+    guard case .group(let units, _) = plan?.root else { return XCTFail("Missing message") }
+    let remaining = units.compactMap { unit -> String? in
+      guard case .elicitation(let form) = unit else { return nil }
+      return form?.source
+    }
+    XCTAssertEqual(remaining, ["google-drive"])
+  }
+
+  func testQuestionReplyShowsLabelsAndSkipSendsNoDraft() async throws {
+    for action in [ChatElicitation.Action.accept, .decline] {
+      let scope = try setup(
+        schema: """
+          {"type":"object","properties":{"target":{"type":"string","title":"Which platform?",
+          "enum":["ios","android"],"enumNames":["iOS","Android"]}},"required":["target"]}
+          """)
+      let field = try XCTUnwrap(scope.card.form.inlineChoice)
+      scope.card.edit(field, value: .string("ios"))
+      await scope.card.respond(action, isQuestion: true)
+      let sent = scope.server.state.withLock { $0.parts }
+      guard case .array(let parts) = try XCTUnwrap(sent.first) else {
+        return XCTFail("Missing question answer")
+      }
+      XCTAssertEqual(sent.count, 1)
+      let context = try XCTUnwrap(parts.first?["text"]?.string)
+      let prefix = "Okou question answer v1:\n"
+      XCTAssertTrue(context.hasPrefix(prefix))
+      let result = try JSONDecoder().decode(
+        MessageJSON.self, from: Data(context.dropFirst(prefix.count).utf8))
+      XCTAssertEqual(result["type"], .string("ai_question_answer"))
+      XCTAssertEqual(result["elicitationId"], .string(id))
+      XCTAssertEqual(result["action"], .string(action.rawValue))
+      let answer =
+        action == .accept ? "iOS" : String(localized: "Skipped", table: "ElicitationFeedback")
+      XCTAssertEqual(parts.last?["text"], .string("Which platform?\n\(answer)"))
+      if action == .accept {
+        XCTAssertEqual(result["content"]?["target"], .string("ios"))
+      } else {
+        XCTAssertNil(result["content"])
+        XCTAssertFalse(context.contains("iOS"))
+      }
+    }
+  }
+}

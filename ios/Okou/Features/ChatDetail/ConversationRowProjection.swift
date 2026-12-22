@@ -25,8 +25,10 @@ struct ConversationRowProjection {
       if case .footer = row.content, window.readEventID == history.readBoundary?.eventID {
         row.readEventID = window.readEventID
       }
-      if previews, let message = row.message, message.role == .assistant {
-        row.htmlPreviewEnabled = message.text.contains("html-preview")
+      if let message = row.message, message.role == .assistant {
+        row.htmlPreviewEnabled = previews && message.text.contains("html-preview")
+        row.separatesQuestions =
+          transcript.chatFormsEnabled && message.text.contains("/elicitation/")
       }
       let image = Self.imageOnlyMessage(in: row)
       if let image, let previousImage,
@@ -171,6 +173,9 @@ struct ConversationRowProjection {
         || message.runID == history.latestRunID
     }
     let statusNeedsAvatar = transcript.streamed.isEmpty && lastRunMessage?.role != .assistant
+    if let question = transcript.pendingQuestion {
+      rows.append(.question(question))
+    }
     if let completion = transcript.completion {
       rows.append(
         .finished(label: timeline.finishedLabel(completion), showsAvatar: statusNeedsAvatar))

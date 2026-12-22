@@ -173,6 +173,9 @@ struct ChatDetailView: View {
       .padding(.bottom, feedbackClearance + OkouSpace.sm)
     }
     .task(id: displayedMessages.last) { await scrolling.latestMessageChanged() }
+    .onChange(of: transcript.chatFormsEnabled, initial: true) { _, _ in
+      conversation.reconcileQuestionLayout()
+    }
     .onChange(of: window.items) { _, _ in scrolling.messagesChanged() }
     .onChange(of: navigation.readingMessageID) { previousID, id in
       scrolling.readingPositionChanged(previousID: previousID, currentID: id)
@@ -277,12 +280,15 @@ struct ChatDetailView: View {
     )
     .task(id: thread.id) { await conversation.refresh() }
   }
+}
 
+extension ChatDetailView {
   private func messageActionContext(_ message: ChatMessage) -> MessageActionContext {
     MessageActionContext(
       threadID: conversation.thread.id,
       isStreaming: transcript.streamed.contains { $0.eventID == message.id },
-      htmlPreviewEnabled: models?.snapshot.switches?.isEnabled("markdownHtmlPreview") == true)
+      htmlPreviewEnabled: models?.snapshot.switches?.isEnabled("markdownHtmlPreview") == true,
+      separatesQuestions: transcript.chatFormsEnabled && message.text.contains("/elicitation/"))
   }
 
   private func renderContext(_ message: ChatMessage) -> MessageRenderPlan.Context {
@@ -322,6 +328,10 @@ struct ChatDetailView: View {
         if let anchor { ConversationRowAnchor(messageID: message.id, anchor: anchor) }
       }
       .padding(EdgeInsets(top: topSpacing, leading: 20, bottom: 0, trailing: 20))
+    case .question(let form):
+      questionCard(form, loadsState: anchor != nil)
+        .padding(.horizontal, ConversationCollectionRow.messageHorizontalInset)
+        .padding(.top, OkouSpace.lg)
     case .finished(let label, let showsAvatar):
       finishedRow(label: label, avatar: showsAvatar ? motion : nil)
     case .earlier:
@@ -522,6 +532,16 @@ struct ChatDetailView: View {
 }
 
 extension ChatDetailView {
+  @ViewBuilder
+  private func questionCard(_ form: ChatElicitation, loadsState: Bool) -> some View {
+    if let store = conversation.approvals.elicitation(form) {
+      ElicitationCard(store: store, loadsState: loadsState, isQuestion: true)
+        .id(ObjectIdentifier(store))
+    } else {
+      ElicitationUnavailableCard()
+    }
+  }
+
   private func deliveryFailure(_ message: ChatMessage, isSending: Bool) -> some View {
     HStack {
       Text(conversation.deliveryFailureText(message.id))

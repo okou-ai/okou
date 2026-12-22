@@ -127,3 +127,23 @@ enum ChatWorkProjection {
     type == .inputPrompt || type == .inputAutomation || type == .inputRejected
   }
 }
+
+extension ChatHistory {
+  /// Outputs presented separately from the answer must neither bury the last reply
+  /// nor count as work steps. Preserve section identity across expansion changes.
+  public func workSections(excludingOutputs excluded: Set<String>) -> [ChatWorkSection] {
+    guard !excluded.isEmpty else { return workSections }
+    let outputs = Set(messages.lazy.filter { $0.role == .assistant }.map(\.id))
+    return workSections.compactMap { section in
+      let ids = section.hiddenMessageIDs + [section.anchorMessageID]
+      let remaining = ids.filter { !excluded.contains($0) }
+      guard remaining.count != ids.count else { return section }
+      guard let index = remaining.lastIndex(where: outputs.contains) else { return nil }
+      let hidden = remaining.prefix(index)
+      return ChatWorkSection(
+        id: section.id, anchorMessageID: remaining[index], hiddenMessageIDs: Array(hidden),
+        stepCount: hidden.count(where: outputs.contains), startTime: section.startTime,
+        endTime: section.endTime)
+    }
+  }
+}
