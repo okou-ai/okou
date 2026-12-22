@@ -6,6 +6,8 @@ export interface ModelProviderSubscriptionUsageCache {
   // Timestamp of the last non-quota metadata observation (such as a
   // credits-only Codex response) when subscriptionUsageCachedAt did not move.
   readonly metadataObservedAtMs?: number;
+  // A Codex profile can be newer than both the quota and the credit count.
+  readonly profileObservedAtMs?: number;
   // Generic automatic usage-read backoff deadline (epoch ms). Reuse this key
   // across providers and backoff states instead of adding provider-specific
   // retry fields.

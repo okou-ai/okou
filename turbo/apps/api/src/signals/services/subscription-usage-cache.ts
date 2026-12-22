@@ -33,6 +33,7 @@ const SUBSCRIPTION_RESET_PERIOD_MAX_LENGTH = 64;
 
 const storedSubscriptionUsageCacheSchema = object({
   metadataObservedAtMs: number().optional(),
+  profileObservedAtMs: number().optional(),
   lastUsageRequestAtMs: number().optional(),
   usageRetryAfterMs: number().optional(),
   accountEmail: string().nullable().optional(),
@@ -285,14 +286,15 @@ export interface ObservedSubscription {
 type StoredSnapshot = ReturnType<typeof storedSubscription>["snapshot"];
 
 function identityFields(
-  observed: ModelProviderSubscriptionUsageCache,
+  profile: ModelProviderSubscriptionUsageCache | undefined,
   prior: StoredSnapshot,
   planType: string | undefined,
 ) {
   return {
-    accountEmail: observed.accountEmail ?? prior?.accountEmail ?? null,
-    workspaceName: observed.workspaceName ?? prior?.workspaceName ?? null,
+    accountEmail: profile?.accountEmail ?? prior?.accountEmail ?? null,
+    workspaceName: profile?.workspaceName ?? prior?.workspaceName ?? null,
     planType: planType ?? prior?.planType ?? null,
+    profileObservedAtMs: prior?.profileObservedAtMs,
   };
 }
 
@@ -364,7 +366,7 @@ function liveResetCredits(snapshot: StoredSnapshot, nowMs: number) {
   };
 }
 
-function metadataOnlyCredits(ctx: CacheUpdateContext) {
+function metadataOnlyFields(ctx: CacheUpdateContext) {
   const { account, observed, planType } = ctx;
   if (account.type === "antigravity" && planType !== undefined) {
     return { metadataObservedAtMs: observed.startedAtMs };
@@ -384,14 +386,20 @@ function metadataOnlyCredits(ctx: CacheUpdateContext) {
       ...liveResetCredits(ctx.prior, ctx.nowMs),
     };
   }
+  if (account.type !== "codex-oauth-token") {
+    return {};
+  }
   if (
-    account.type === "codex-oauth-token" &&
-    (isPresent(snapshot.subscriptionCredits) ||
-      isPresent(snapshot.subscriptionResetCredits))
+    isPresent(snapshot.subscriptionCredits) ||
+    isPresent(snapshot.subscriptionResetCredits)
   ) {
     return { ...codexCredits(ctx), metadataObservedAtMs: observed.startedAtMs };
   }
-  return {};
+  // A profile-only report must not advance the quota or credit timestamp.
+  if (planType !== undefined || ctx.profile?.workspaceName) {
+    return { profileObservedAtMs: observed.startedAtMs };
+  }
+  return observed.usage ? {} : null;
 }
 
 interface CacheUpdateContext {
@@ -402,6 +410,7 @@ interface CacheUpdateContext {
   readonly obsWeekly: UsageWindow | null;
   readonly obsModelWindows: readonly ModelUsageWindow[];
   readonly planType: string | undefined;
+  readonly profile: ModelProviderSubscriptionUsageCache | undefined;
   readonly nowMs: number;
   readonly backoff: ReturnType<typeof activeUsageBackoff>;
 }
@@ -436,7 +445,7 @@ function measuredQuotaUpdate(ctx: CacheUpdateContext) {
         : prior?.metadataObservedAtMs
       : undefined;
   const subscriptionUsageCache: ModelProviderSubscriptionUsageCache = {
-    ...identityFields(observed.snapshot, prior, planType),
+    ...identityFields(ctx.profile, prior, planType),
     lastUsageRequestAtMs: ctx.prior?.lastUsageRequestAtMs,
     ...ctx.backoff,
     ...reset,
@@ -469,12 +478,15 @@ function metadataOnlyUpdate(ctx: CacheUpdateContext) {
   const reset =
     observedReset ??
     (observed.usage ? accountResetFields(account, nowMs) : undefined);
-  const credits = metadataOnlyCredits(ctx);
+  const metadata = metadataOnlyFields(ctx);
+  if (metadata === null) {
+    return null;
+  }
   const subscriptionUsageCache: ModelProviderSubscriptionUsageCache = {
     ...prior,
-    ...identityFields(observed.snapshot, prior, planType),
+    ...identityFields(ctx.profile, prior, planType),
     ...reset,
-    ...credits,
+    ...metadata,
     ...ctx.backoff,
   };
   return {
@@ -516,10 +528,12 @@ export function subscriptionCacheUpdate(args: {
     observed.usage?.modelWindows,
     observed.startedAtMs,
   );
-  const planType = boundedText(
-    observed.snapshot.planType,
-    PLAN_TYPE_MAX_LENGTH,
-  );
+  // A late summary can still supply a missing measurement.
+  const profile =
+    prior?.profileObservedAtMs !== undefined &&
+    observed.startedAtMs <= prior.profileObservedAtMs
+      ? undefined
+      : observed.snapshot;
   const ctx: CacheUpdateContext = {
     account,
     prior,
@@ -527,7 +541,8 @@ export function subscriptionCacheUpdate(args: {
     obsFiveHour,
     obsWeekly,
     obsModelWindows,
-    planType,
+    profile,
+    planType: boundedText(profile?.planType, PLAN_TYPE_MAX_LENGTH),
     nowMs,
     backoff: args.backoff,
   };

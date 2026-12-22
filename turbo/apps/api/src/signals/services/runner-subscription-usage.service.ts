@@ -524,6 +524,9 @@ const persistUsageObservation$ = command(
                   : backoff,
             });
 
+      if (!cacheUpdate) {
+        return { status: "ignored" };
+      }
       const [updated] = await set(writeDb$)
         .update(modelProviderAccounts)
         .set(

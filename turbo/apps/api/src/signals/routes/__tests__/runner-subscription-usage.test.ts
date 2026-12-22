@@ -691,6 +691,68 @@ describe("Passive MITM subscription usage webhook (Codex)", () => {
     });
   });
 
+  it("keeps a newer Codex profile when quota and credit details arrive out of order", async () => {
+    const start = Date.UTC(2030, 6, 8);
+    mockNow(start);
+    const { actor, tokens } = await setupSubscriptionRunEnvironment();
+    const { providerId: accountId } = await createCodexAccount(
+      actor,
+      "ws-profile",
+    );
+    const { execution } = await launchCodexRun(
+      actor,
+      tokens,
+      "Observe profile",
+    );
+    const token = execution.firewallToken;
+    const summary = (observedAtMs: number, responseBody: string) => {
+      return publishUsage(token, {
+        accountId,
+        endpoint: "codex_usage",
+        observedAtMs,
+        httpStatus: 200,
+        responseBody,
+      });
+    };
+
+    mockNow(start + 3000);
+    await summary(
+      now(),
+      JSON.stringify({ plan_type: "pro", workspace_name: "New workspace" }),
+    );
+    await summary(
+      start + 1000,
+      makeChatgptUsageJson({
+        baseMs: start,
+        planType: "plus",
+        availableCount: 2,
+      }),
+    );
+    await expect(
+      summary(
+        start + 2000,
+        JSON.stringify({ plan_type: "plus", workspace_name: "Old workspace" }),
+      ),
+    ).resolves.toStrictEqual({ status: "ignored" });
+    await expect(listSubscription(actor, accountId)).resolves.toMatchObject({
+      planType: "pro",
+      workspaceName: "New workspace",
+      subscriptionUsageCachedAt: new Date(start + 1000).toISOString(),
+      subscriptionResetCredits: 2,
+    });
+
+    // The profile is newer than the expiry, but the count is older.
+    await publishDetails(
+      token,
+      accountId,
+      start,
+      new Date(start + 2000).toISOString(),
+    );
+    const expired = await listSubscription(actor, accountId);
+    expect(expired?.subscriptionResetCredits).toBeUndefined();
+    expect(expired?.subscriptionUsage?.fiveHour?.usedPercent).toBe(45);
+  });
+
   it("expires counts from before a credit deadline even when details arrive late", async () => {
     const start = Date.UTC(2030, 6, 7);
     mockNow(start);
