@@ -1299,6 +1299,39 @@ internal class WorkflowRootTest : WorkflowRootTestFixture() {
     application = WorkflowRootApplication::class,
 )
 internal class WorkflowManagementRootTest : WorkflowRootTestFixture() {
+    private fun chooseZone(key: String, label: String) {
+        tag("workflow_timezone").performScrollTo().performClick()
+        node(hasScrollToIndexAction() and hasAnyAncestor(isDialog())).performScrollToKey(key)
+        node(hasText(label) and isSelectable()).performClick()
+    }
+
+    @Test
+    fun returningToUtcReleasesTheZoneForLaterRefreshes() {
+        val fixture = app.fixture
+        fixture.additionalRules =
+            listOf(fixture.schedule("weekly", cron = "0 9 * * 1", timezone = "UTC"))
+        openAutomations()
+        ruleNode("weekly", "Edit").performClick()
+        val save = tag("workflow_save")
+        save.assertIsNotEnabled()
+
+        // Abidjan also uses UTC+0, but it is a distinct choice.
+        chooseZone("Africa/Abidjan", "Abidjan (UTC+0)")
+        save.assertIsEnabled()
+        chooseZone("Etc/UTC", "Coordinated Universal Time (UTC+0)")
+        save.assertIsNotEnabled()
+
+        val scenario = compose.activityRule.scenario
+        scenario.moveToState(Lifecycle.State.CREATED)
+        fixture.additionalRules =
+            listOf(fixture.schedule("weekly", cron = "0 9 * * 1", timezone = "Asia/Shanghai"))
+        scenario.moveToState(Lifecycle.State.RESUMED)
+        awaitAny(hasText("Shanghai (UTC+8)"))
+        save.assertIsNotEnabled()
+        text("Cancel").performClick()
+        waitForTag("workflow_rule_weekly")
+    }
+
     @Test
     fun weeklyEditorAcceptsANewDayOnResumeAndRetainsOnlyTheEditedTime() {
         val fixture = app.fixture
@@ -1350,6 +1383,14 @@ internal class WorkflowManagementRootTest : WorkflowRootTestFixture() {
         desc("Time").performScrollTo().performClick()
         confirmWorkflowTime(1, 15)
         text("UTC+1").assertIsSelected()
+        tag("workflow_save").assertIsNotEnabled()
+        chooseZone("Asia/Tokyo", "Tokyo (UTC+9)")
+        tag("workflow_save").assertIsEnabled()
+        chooseZone("Europe/London", first)
+        text("UTC+1").assertIsNotSelected()
+        text("UTC+0").assertIsNotSelected()
+        tag("workflow_save").assertIsNotEnabled()
+        text("UTC+1").performScrollTo().performClick()
         tag("workflow_save").assertIsNotEnabled()
         text("UTC+0").performScrollTo().performClick()
         zone.assertTextContains(second)

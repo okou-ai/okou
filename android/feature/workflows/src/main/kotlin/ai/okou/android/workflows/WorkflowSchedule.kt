@@ -18,6 +18,7 @@ import ai.okou.android.api.generated.workflows.WorkflowAutomationVariant1Schedul
 import ai.okou.android.api.generated.workflows.WorkflowAutomationVariant1ScheduleVariant1
 import ai.okou.android.api.generated.workflows.WorkflowAutomationVariant1ScheduleVariant2
 import ai.okou.android.api.generated.workflows.WorkflowAutomationVariant1ScheduleVariant3
+import ai.okou.android.preferences.timezoneOptionId
 import java.time.DateTimeException
 import java.time.Instant
 import java.time.LocalDate
@@ -40,12 +41,29 @@ internal fun scheduleZone(id: String): ZoneId? =
     }
 
 // Each frequency starts with its own defaults until the first confirmed value arrives.
-internal data class ScheduleDraft(
-    val baseline: ScheduleFields,
-    val input: ScheduleFields = baseline,
-) {
+internal class ScheduleDraft(val baseline: ScheduleFields, input: ScheduleFields = baseline) {
+    val input: ScheduleFields
+
+    init {
+        // Returning to a picker row can produce a different ID (UTC -> Etc/UTC).
+        // Use the confirmed spelling on both local edits and incoming confirmations.
+        val aligned =
+            if (input.timezone != baseline.timezone && input.matchesZone(baseline))
+                input.copy(timezone = baseline.timezone)
+            else input
+        this.input =
+            if (aligned.frequency == RuleFrequency.Once && aligned.sameEditorInput(baseline))
+                baseline
+            else aligned
+    }
+
+    private fun ScheduleFields.matchesZone(other: ScheduleFields): Boolean {
+        val option = timezoneOptionId(scheduleZone(timezone)?.id ?: timezone) ?: return false
+        return option == timezoneOptionId(scheduleZone(other.timezone)?.id ?: other.timezone)
+    }
+
     fun edit(next: ScheduleFields): ScheduleDraft {
-        if (next.frequency != RuleFrequency.Once) return copy(input = next)
+        if (next.frequency != RuleFrequency.Once) return ScheduleDraft(baseline, next)
         val clockChanged = next.date != input.date || next.time != input.time
         val edited =
             when {
@@ -53,7 +71,7 @@ internal data class ScheduleDraft(
                 next.timezone != input.timezone -> next.copy(offset = null)
                 else -> next
             }
-        return copy(input = if (edited.sameEditorInput(baseline)) baseline else edited)
+        return ScheduleDraft(baseline, edited)
     }
 }
 
@@ -113,8 +131,7 @@ internal data class ScheduleFields(
         val zone = if (timezone == before.timezone) next.timezone else timezone
         return when (frequency) {
             RuleFrequency.Interval -> if (!composing && sameEditorInput(before)) next else this
-            RuleFrequency.Once ->
-                if (sameEditorInput(before) || sameEditorInput(next)) next else this
+            RuleFrequency.Once -> if (sameEditorInput(before)) next else this
             RuleFrequency.Custom ->
                 next.copy(
                     timezone = zone,

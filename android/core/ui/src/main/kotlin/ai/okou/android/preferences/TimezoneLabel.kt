@@ -28,14 +28,19 @@ private val locationTimezones by lazy {
 
 data class TimezoneOption(val id: String, val name: String?, val offsetMinutes: Int?)
 
+// The picker has one row per canonical location and a single UTC/GMT row.
+fun timezoneOptionId(id: String): String? {
+    val canonical = TimeZone.getCanonicalID(id)
+    return if (isUtcTimezone(canonical)) utcTimezone else canonical
+}
+
 fun timezoneOptions(
     current: String,
     locale: Locale,
     utcName: String,
     atMillis: Long = System.currentTimeMillis(),
 ): List<TimezoneOption> {
-    val canonical = TimeZone.getCanonicalID(current)
-    val selectedZone = if (isUtcTimezone(canonical)) utcTimezone else canonical
+    val selectedZone = timezoneOptionId(current)
     val regions = locationTimezones.map { if (it == selectedZone) current else it }
     val ids = if (current in regions) regions else regions + current
     val names = TimeZoneNames.getInstance(locale)
