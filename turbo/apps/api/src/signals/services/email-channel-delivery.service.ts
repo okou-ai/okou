@@ -1,5 +1,4 @@
 import { command } from "ccstate";
-import { waitUntil } from "../context/wait-until";
 import { sendEmail$, type OutboundEmail } from "./email-common.service";
 
 const EMAIL_CHANNEL_ADDRESS = "okou@okou.io";
@@ -53,10 +52,7 @@ export function buildEmailChannelOutbound(
 }
 
 export const sendEmailText$ = command(
-  ({ set }, args: EmailChannelMessage, signal: AbortSignal) => {
-    waitUntil(
-      "send_channel_email",
-      set(sendEmail$, buildEmailChannelOutbound(args), signal),
-    );
+  async ({ set }, args: EmailChannelMessage, signal: AbortSignal) => {
+    await set(sendEmail$, buildEmailChannelOutbound(args), signal);
   },
 );

@@ -21,7 +21,7 @@ import {
 } from "../../lib/error";
 import { now } from "../../lib/time";
 import { bodyResultOf } from "../context/request";
-import { waitUntil } from "../context/wait-until";
+import { requestIO } from "../context/wait-until";
 import { settleIncludingAbort } from "../utils";
 import type { RouteEntry } from "../route-entry";
 import {
@@ -137,7 +137,7 @@ export const sendValidatedChatEvent$ = command(
           )
         : undefined;
     if (suggestionRead) {
-      waitUntil("read_chat_suggestion", suggestionRead);
+      requestIO().prefetch(suggestionRead);
     }
     const hasArtifactReferences =
       document && userMessageReferences(document).artifacts.length > 0;

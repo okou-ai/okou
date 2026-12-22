@@ -91,7 +91,68 @@ export function observeWaitUntilTask(
   );
 }
 
+/**
+ * Per-invocation concurrency for speculative reads and disposable I/O only.
+ * Start work alongside the critical path, observe rejection immediately and
+ * join every branch before returning. Business delivery needs a durable owner.
+ */
+class RequestIO {
+  private readonly reads = new Set<Promise<unknown>>();
+  private readonly pending: Promise<unknown>[] = [];
+  private hintFailures = 0;
+  private telemetryFailures = 0;
+
+  get failures() {
+    return { hints: this.hintFailures, telemetry: this.telemetryFailures };
+  }
+
+  prefetch(read: Promise<unknown>) {
+    // The consumer still observes the original value or rejection. An unused
+    // read (e.g. lost admission) must also finish before releasing its pool.
+    const owner = waitUntilLifecycle().getStore()?.pickReads ?? this;
+    if (!owner.reads.has(read)) {
+      owner.reads.add(read);
+      owner.pending.push(settleIncludingAbort(read));
+    }
+  }
+
+  hint(publication: Promise<unknown>) {
+    this.pending.push(this.observe("hint", publication));
+  }
+
+  telemetry(write: Promise<unknown>) {
+    this.pending.push(this.observe("telemetry", write));
+  }
+
+  private async observe(kind: "hint" | "telemetry", work: Promise<unknown>) {
+    const result = await settleIncludingAbort(work);
+    if (!result.ok && !isAbortError(result.error)) {
+      if (kind === "hint") {
+        this.hintFailures++;
+      } else {
+        this.telemetryFailures++;
+      }
+    }
+  }
+
+  async drain(): Promise<void> {
+    while (this.pending.length) {
+      await Promise.all(this.pending.splice(0));
+    }
+    this.reads.clear();
+  }
+}
+
+export function requestIO() {
+  const scope = waitUntilLifecycle().getStore();
+  if (!scope) {
+    throw new Error("Request I/O outside an invocation");
+  }
+  return scope.lifecycle.io;
+}
+
 interface WaitUntilLifecycle {
+  readonly io: RequestIO;
   readonly tasks: WaitUntilTask[];
   readonly onSlow: (task: WaitUntilTask) => void;
   taskCount: number;
@@ -102,11 +163,35 @@ export interface WaitUntilLifecycleResult {
   readonly taskCount: number;
   readonly tasks: readonly WaitUntilTask[];
   readonly failureCount: number;
+  readonly joinTimeMs: number;
+  readonly ioFailures: RequestIO["failures"];
 }
 
 const waitUntilLifecycle = singleton(() => {
-  return new AsyncLocalStorage<WaitUntilLifecycle>();
+  return new AsyncLocalStorage<{
+    readonly lifecycle: WaitUntilLifecycle;
+    readonly pickReads?: RequestIO;
+  }>();
 });
+
+// A pick can overlap the response that published its queue head. Join its
+// signer reads to the pick: holding the POST open for a cold signature can
+// prevent the client from cancelling a pending Run.
+export function joinPickReads<T>(pick: () => Promise<T>): Promise<T> {
+  const scope = waitUntilLifecycle().getStore();
+  if (!scope) {
+    throw new Error("Queue pick outside an invocation");
+  }
+  const pickReads = new RequestIO();
+  return waitUntilLifecycle().run({ ...scope, pickReads }, async () => {
+    const result = await settleIncludingAbort(pick);
+    await pickReads.drain();
+    if (!result.ok) {
+      throw result.error;
+    }
+    return result.value;
+  });
+}
 
 function registerWaitUntil(work: Promise<unknown>): void {
   currentRequestRuntime()?.waitUntil(work);
@@ -116,7 +201,7 @@ function registerWaitUntil(work: Promise<unknown>): void {
 
 /** Use a static operation name. Never include request data or identifiers. */
 export function waitUntil(name: string, work: Promise<unknown>): void {
-  const lifecycle = waitUntilLifecycle().getStore();
+  const lifecycle = waitUntilLifecycle().getStore()?.lifecycle;
   if (lifecycle) {
     lifecycle.pending.push(work);
     const taskId = ++lifecycle.taskCount;
@@ -141,14 +226,20 @@ export async function observeWaitUntilLifecycle(
   onComplete: (result: WaitUntilLifecycleResult) => void | Promise<void>,
 ): Promise<void> {
   const lifecycle: WaitUntilLifecycle = {
+    io: new RequestIO(),
     pending: [],
     tasks: [],
     onSlow,
     taskCount: 0,
   };
-  const result = await waitUntilLifecycle().run(lifecycle, () => {
+  const result = await waitUntilLifecycle().run({ lifecycle }, () => {
     return settleIncludingAbort(work);
   });
+
+  // Finish request-owned work even when the handler failed or was cancelled.
+  const joinStarted = monotonicNow();
+  await lifecycle.io.drain();
+  const joinTimeMs = Math.max(0, monotonicNow() - joinStarted);
 
   // The foreground is still owned by the awaited HTTP handler. Register its
   // finalizer only once that work finishes, so background drains do not wait
@@ -165,7 +256,11 @@ export async function observeWaitUntilLifecycle(
         }).length;
         // A background task can itself register more waitUntil work.
       }
+      // A legacy handler can start additional reads after the HTTP response.
+      await lifecycle.io.drain();
       await onComplete({
+        joinTimeMs,
+        ioFailures: lifecycle.io.failures,
         taskCount: lifecycle.taskCount,
         tasks: lifecycle.tasks,
         failureCount,

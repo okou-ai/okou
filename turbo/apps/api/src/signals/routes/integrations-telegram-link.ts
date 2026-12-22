@@ -10,7 +10,6 @@ import type { infer as zInfer } from "zod";
 
 import { organizationAuthContext$ } from "../auth/auth-context";
 import { authRoute } from "../auth/auth-route";
-import { waitUntil } from "../context/wait-until";
 import { bodyResultOf, queryOf } from "../context/request";
 import { writeDb$ } from "../external/db";
 import {
@@ -20,7 +19,7 @@ import {
 import { sendMessage } from "../external/telegram-client";
 import { publishMemberSignal$ } from "../external/realtime";
 import { logger } from "../../lib/log";
-import { tapError } from "../utils";
+import { bestEffort, tapError } from "../utils";
 import {
   formatTelegramUserDisplayName,
   linkOfficialTelegramUser$,
@@ -123,15 +122,14 @@ async function deliverConnectSuccessMessage(args: {
   }
 }
 
-function completeTelegramConnection(args: {
+async function completeTelegramConnection(args: {
   readonly botToken: string;
   readonly botUsername: string;
   readonly telegramUserId: string;
 }) {
   const text = `✅ Account linked.\nSend me a message to start chatting with ${BRAND_PRESENTATION.assistantName}.`;
 
-  waitUntil(
-    "send_telegram_welcome",
+  await bestEffort(
     tapError(
       deliverConnectSuccessMessage({
         botToken: args.botToken,

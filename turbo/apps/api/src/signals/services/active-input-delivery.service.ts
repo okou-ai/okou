@@ -17,7 +17,7 @@ import { and, desc, eq, inArray, isNotNull } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 
 import { logger } from "../../lib/log";
-import { waitUntil } from "../context/wait-until";
+import { requestIO } from "../context/wait-until";
 import {
   captureTemplateUsage$,
   steeredTemplates,
@@ -450,8 +450,7 @@ export const declareSteeredInput$ = command(
               ? steeredTemplates(source.userMessage)
               : [];
           if (templates.length > 0) {
-            waitUntil(
-              "capture_template_usage",
+            requestIO().telemetry(
               set(
                 captureTemplateUsage$,
                 {

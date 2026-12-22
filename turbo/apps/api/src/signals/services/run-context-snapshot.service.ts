@@ -14,7 +14,7 @@ import {
   piModelConfigObservation,
   type PiModelConfigObservation,
 } from "../../lib/pi-model-config-observation";
-import { waitUntil } from "../context/wait-until";
+import { requestIO } from "../context/wait-until";
 import { getDatasetName, ingestToAxiom } from "../external/axiom";
 import { safeSync } from "../utils";
 
@@ -206,8 +206,7 @@ export function recordRunCompletionSnapshots(
   if (snapshots.length === 0) {
     return;
   }
-  waitUntil(
-    "record_completion_snapshot",
+  requestIO().telemetry(
     (async () => {
       await setImmediate();
       safeSync(() => {

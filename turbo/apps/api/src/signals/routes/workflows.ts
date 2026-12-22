@@ -54,7 +54,6 @@ import {
 import { organizationAuthContext$ } from "../auth/auth-context";
 import { authRoute } from "../auth/auth-route";
 import { setResHeader$ } from "../context/hono";
-import { waitUntil } from "../context/wait-until";
 import { publishChatThreadMessageCreated$ } from "../services/chat-event-publication.service";
 import {
   prepareRecapWrite$,
@@ -104,7 +103,7 @@ import {
   mintWorkflowWebhookToken,
 } from "../services/workflow-webhook-automation-config.service";
 import { childAutonomyBudget } from "../services/autonomy-budget.service";
-import { settle, settleIncludingAbort } from "../utils";
+import { settle } from "../utils";
 import {
   loadVisibleWorkflowById$,
   type VisibleWorkflow,
@@ -568,22 +567,6 @@ const prepareAndCreateWorkflow$ = command(
       { ...args, workflowId, ...prepared, contentBundle },
       signal,
     );
-    // Refresh the member even if the request is cancelled during commit.
-    if (args.importSource) {
-      waitUntil(
-        "publish_skill_import",
-        (async () => {
-          const result = await settleIncludingAbort(pendingPublication);
-          if (result.ok && result.value.kind === "created") {
-            await set(
-              publishMemberSignal$,
-              { userId: args.member.userId, orgId: args.orgId },
-              "skillImportChanged",
-            );
-          }
-        })(),
-      );
-    }
     const publication = await settle(pendingPublication, signal);
     if (!publication.ok) {
       if (!isOrdinaryWorkflowNameConflict(publication.error, args.visibility)) {
@@ -593,6 +576,13 @@ const prepareAndCreateWorkflow$ = command(
         kind: "error" as const,
         response: workflowSlugConflict(args.visibility, args.body.name),
       };
+    }
+    if (args.importSource && publication.value.kind === "created") {
+      await set(
+        publishMemberSignal$,
+        { userId: args.member.userId, orgId: args.orgId },
+        "skillImportChanged",
+      );
     }
     signal.throwIfAborted();
     return publication.value;

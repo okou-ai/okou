@@ -115,7 +115,7 @@ import {
 import { now, nowDate } from "../../lib/time";
 import type { AuthContext } from "../../types/auth";
 import type { ProjectFirstInputDestination } from "@okouai/api-contracts/contracts/chat-event-send";
-import { waitUntil } from "../context/wait-until";
+import { requestIO, waitUntil } from "../context/wait-until";
 import { publishThreadListChanged$ } from "../external/realtime";
 import {
   bestEffort,
@@ -2458,7 +2458,7 @@ const startNormalSendAttachmentPreparation$ = command(
       { ...args, attachmentRecords },
       signal,
     );
-    waitUntil("authorize_chat_send", authorize);
+    requestIO().prefetch(authorize);
     if (!attachmentRecords) {
       return {
         authorize,
@@ -2466,7 +2466,7 @@ const startNormalSendAttachmentPreparation$ = command(
         attachments: undefined,
       };
     }
-    waitUntil("read_attachment_records", attachmentRecords.rows);
+    requestIO().prefetch(attachmentRecords.rows);
     const stop = new AbortController();
     let finished = false;
     const result = set(
@@ -2488,7 +2488,7 @@ const startNormalSendAttachmentPreparation$ = command(
           if (!finished) {
             // An early exit cancels speculative I/O and retains its cleanup.
             stop.abort();
-            waitUntil("cleanup_attachment_read", result);
+            requestIO().prefetch(result);
           }
         },
       },
@@ -2526,13 +2526,13 @@ const startNormalSendReads$ = command(
     const { context } = graph;
     const existingThread =
       body.threadId === undefined ? undefined : get(graph.existingThread$);
-    waitUntil("read_model_facts", settle(get(context.modelFacts$)));
+    requestIO().prefetch(get(context.modelFacts$));
     // Existing sends normally fold the environment into input publication.
     if (existingThread === undefined) {
       set(preloadAgentRunContext$, context, signal);
     }
     const memberMetadata = get(context.memberMetadata$);
-    waitUntil("read_member_metadata", settle(memberMetadata));
+    requestIO().prefetch(memberMetadata);
     // A forwarded or agent-token send also awaits its source Run. The read is
     // scoped to the caller's user and organization, and its outcome is used
     // only after authorization.
@@ -2548,7 +2548,7 @@ const startNormalSendReads$ = command(
         signal,
       ),
     );
-    waitUntil("read_chat_run_source", chatRunSource);
+    requestIO().prefetch(chatRunSource);
     const attachmentPreparation = set(
       startNormalSendAttachmentPreparation$,
       { ...args, context, existingThread, chatRunSource, templates },
@@ -2602,7 +2602,7 @@ const prepareNormalSendContext$ = command(
     } = bootstrap;
     const args = request;
     const models = settle(set(prepareNormalSendModels$, context, signal));
-    waitUntil("read_models", models);
+    requestIO().prefetch(models);
     const existing = await existingThread;
     signal.throwIfAborted();
     const authorization = await authorize;

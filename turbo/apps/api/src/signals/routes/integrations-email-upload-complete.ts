@@ -11,7 +11,6 @@ import {
 import { organizationAuthContext$ } from "../auth/auth-context";
 import { authRoute } from "../auth/auth-route";
 import { bodyResultOf } from "../context/request";
-import { waitUntil } from "../context/wait-until";
 import { sendEmail$ } from "../services/email-common.service";
 import { prepareEmailFile$ } from "../services/email-file-delivery.service";
 import { emailRunSource$ } from "../services/email-run-source.service";
@@ -73,10 +72,7 @@ const complete$ = command(async ({ get, set }, signal: AbortSignal) => {
     return result;
   }
   if (result.outbound) {
-    waitUntil(
-      "send_upload_confirmation",
-      set(sendEmail$, result.outbound, signal),
-    );
+    await set(sendEmail$, result.outbound, signal);
   }
   return {
     status: 200 as const,

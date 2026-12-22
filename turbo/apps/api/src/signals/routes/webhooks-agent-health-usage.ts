@@ -12,14 +12,13 @@ import { logger } from "../../lib/log";
 import { nowDate } from "../../lib/time";
 import { authorization$, request$ } from "../context/hono";
 import { bodyResultOf } from "../context/request";
-import { waitUntil } from "../context/wait-until";
 import { writeDb$ } from "../external/db";
 import type { RouteEntry } from "../route-entry";
 import {
   RUN_TIME_BUDGET_STEER_AT_MS,
   steerRunNearTimeBudget$,
 } from "../services/cron-steer-run-time-budget.service";
-import { settle, tapError } from "../utils";
+import { bestEffort, settle, tapError } from "../utils";
 import { recordRunnerUsageBatch$ } from "../services/provider-usage-publication.service";
 import { claimRunSubscriptionUsage$ } from "../services/runner-subscription-usage.service";
 import {
@@ -86,8 +85,7 @@ const heartbeat$ = command(async ({ get, set }, signal: AbortSignal) => {
   ) {
     // A healthy Run should receive its warning even when the fleet cron is late.
     // Eligibility and the deterministic event ID are rechecked by the append.
-    waitUntil(
-      "steer_run_time_budget",
+    await bestEffort(
       tapError(
         set(
           steerRunNearTimeBudget$,

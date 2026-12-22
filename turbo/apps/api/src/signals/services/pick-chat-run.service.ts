@@ -25,7 +25,7 @@ import {
 } from "./agent-run-context.signals";
 import { queuedChatThreads } from "@okouai/db/schema/queued-chat-thread";
 import { db$, writeDb$ } from "../external/db";
-import { waitUntil } from "../context/wait-until";
+import { joinPickReads, requestIO, waitUntil } from "../context/wait-until";
 import { publishDesktopShellAuthorizationChangedSafely$ } from "../external/realtime";
 import { nowDate } from "../../lib/time";
 import type { EnqueuedChatInputFacts } from "./chat-run-preparation-facts";
@@ -48,7 +48,7 @@ import {
   createThreadClaimRunObjects,
   type ThreadClaim,
 } from "./thread-claim-run.service";
-import { joinAllInOrder, settle, settleIncludingAbort } from "../utils";
+import { joinAllInOrder, settleIncludingAbort } from "../utils";
 
 export interface OrgPickCursor {
   readonly queuedAt: Date;
@@ -314,15 +314,12 @@ async function awaitPendingAdmission(
   if (!admitted) {
     return null;
   }
-  waitUntil("read_memory", settle(admitted.resources.memory));
-  waitUntil(
-    "read_network_policy_inputs",
-    settle(admitted.resources.networkPolicyInputs),
-  );
+  requestIO().prefetch(admitted.resources.memory);
+  requestIO().prefetch(admitted.resources.networkPolicyInputs);
   const pending = await settleIncludingAbort(admitted.pending);
   // Dispatch joins successful preparation. An abandoned read has no consumer.
   if (admitted.early && (!pending.ok || pending.value?.kind !== "pending")) {
-    waitUntil("prepare_early_dispatch", admitted.early);
+    requestIO().prefetch(admitted.early);
   }
   if (!pending.ok) {
     throw pending.error;
@@ -524,8 +521,7 @@ function createPickObjects() {
       } else {
         // Signed URLs are already in the payload. Persisting reusable URLs can
         // proceed independently of ownership and delivery.
-        waitUntil(
-          "publish_direct_run_cache",
+        requestIO().hint(
           set(publishDirectRunCache$, preparation.cachePublication, signal),
         );
         dispatched = await set(
@@ -587,7 +583,7 @@ function createPickObjects() {
       }
       // Load the run context only when this claim has work and capacity.
       set(preloadAgentRunContext$, claimed.context, signal);
-      waitUntil("read_input_resources", settle(get(claimed.inputResources$)));
+      requestIO().prefetch(get(claimed.inputResources$));
       signal.throwIfAborted();
       const preparation = set(claimed.prepareRunAdmission$, signal);
       const bundleUrls = set(
@@ -596,15 +592,9 @@ function createPickObjects() {
         signal,
       );
       // The pick owns preparation even if admission loses.
-      waitUntil("read_bundle_urls", settle(bundleUrls));
-      waitUntil(
-        "read_memory_archive",
-        settle(preparation.resources.memoryArchive),
-      );
-      waitUntil(
-        "read_candidate_snapshot",
-        settle(preparation.resources.candidateSnapshot),
-      );
+      requestIO().prefetch(bundleUrls);
+      requestIO().prefetch(preparation.resources.memoryArchive);
+      requestIO().prefetch(preparation.resources.candidateSnapshot);
       const prepared = await preparation.context;
       signal.throwIfAborted();
       const admitted = prepared
@@ -661,7 +651,14 @@ function createPickObjects() {
 }
 
 /** Stable entry; successful write receipts own per-Store memoized child graphs. */
-export const pickChatThread$ = createPickObjects().pick$;
+const { pick$ } = createPickObjects();
+export const pickChatThread$ = command(
+  async ({ set }, input: PickInput, signal: AbortSignal) => {
+    return await joinPickReads(() => {
+      return set(pick$, input, signal);
+    });
+  },
+);
 
 /**
  * A finite organization pass visits at most the queued-thread count captured

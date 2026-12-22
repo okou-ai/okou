@@ -7,7 +7,7 @@ import { env, optionalEnv } from "../../lib/env";
 import { logger, writeNativeTelemetry } from "../../lib/log";
 import { currentRequestRuntime } from "../../lib/request-runtime";
 import { singleton } from "../../lib/singleton";
-import { waitUntil } from "../context/wait-until";
+import { requestIO } from "../context/wait-until";
 import {
   awaitWithSignal,
   settleIncludingAbort,
@@ -68,9 +68,12 @@ export function ingestToAxiom(
     if (dataset === getDatasetName("run-context")) {
       // Snapshots contain prompts and belong only in their private store.
       // A Worker cannot share an SDK batch or an in-flight flush across requests.
-      waitUntil(
-        "write_private_snapshots",
-        writePrivateSnapshots(dataset, events, runtime.signal),
+      requestIO().telemetry(
+        writePrivateSnapshots(
+          dataset,
+          events,
+          AbortSignal.any([runtime.signal, AbortSignal.timeout(2000)]),
+        ),
       );
       return true;
     }

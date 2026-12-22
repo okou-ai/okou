@@ -206,7 +206,7 @@ const activityRoute$ = command(async ({ get, set }, signal: AbortSignal) => {
   }
   const terminal = auth.tokenType === "sandbox";
   const timeout = AbortSignal.timeout(8000);
-  const work = settleIncludingAbort(
+  const result = await settleIncludingAbort(
     set(
       updateActivity$,
       {
@@ -221,11 +221,6 @@ const activityRoute$ = command(async ({ get, set }, signal: AbortSignal) => {
       terminal ? timeout : AbortSignal.any([signal, timeout]),
     ),
   );
-  // Keep the terminal submission alive even if the Guest disconnects.
-  if (terminal) {
-    waitUntil("update_run_activity", work);
-  }
-  const result = await work;
   signal.throwIfAborted();
   return {
     status: 200 as const,

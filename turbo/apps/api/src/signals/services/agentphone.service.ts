@@ -29,7 +29,7 @@ import {
   timingSafeTextEqual,
 } from "../../lib/signed-token";
 import { now } from "../../lib/time";
-import { waitUntil } from "../context/wait-until";
+import { requestIO } from "../context/wait-until";
 import {
   isAgentPhoneApiError,
   sendAgentPhoneMessage$,
@@ -1305,8 +1305,7 @@ export const handleAgentPhoneMessage$ = command(
     ) {
       // Ingress has verified the sender and persisted/deduplicated the message.
       // Start typing before agent/context reads, without delaying run dispatch.
-      waitUntil(
-        "send_agentphone_typing",
+      requestIO().hint(
         tapError(
           sendAgentPhoneRunTyping(
             {

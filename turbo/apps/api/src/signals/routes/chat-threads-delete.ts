@@ -6,7 +6,7 @@ import { chatThreadByIdContract } from "@okouai/api-contracts/contracts/chat-thr
 import { organizationAuthContext$ } from "../auth/auth-context";
 import { authRoute } from "../auth/auth-route";
 import { pathParamsOf, queryOf } from "../context/request";
-import { waitUntil } from "../context/wait-until";
+import { requestIO, waitUntil } from "../context/wait-until";
 import {
   publishChatIndicatorsChangedSafely$,
   publishThreadListChanged$,
@@ -56,8 +56,7 @@ const deleteAndCleanUp$ = command(
       return chatThreadNotFound();
     }
 
-    waitUntil(
-      "sync_push_badge",
+    requestIO().hint(
       set(synchronizeUserPushBadge$, args.userId, new AbortController().signal),
     );
 

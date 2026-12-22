@@ -66,7 +66,7 @@ import { DatabaseError } from "pg";
 
 import { logger } from "../../lib/log";
 import { safeSqlStateCode } from "../../lib/pg-errors";
-import { waitUntil } from "../context/wait-until";
+import { requestIO, waitUntil } from "../context/wait-until";
 import {
   publishChatIndicatorsChangedSafely$,
   publishThreadListChanged$,
@@ -519,8 +519,7 @@ const deliverQueuedAdmissionFailureToChannel$ = command(
     );
     signal.throwIfAborted();
     if (channel.kind === "Wechat") {
-      waitUntil(
-        "reconcile_wechat_typing",
+      requestIO().hint(
         set(
           reconcileWechatThreadTyping$,
           { chatThreadId: channel.chatThreadId, target: channel.target },
@@ -607,8 +606,7 @@ export const recordQueuedPromptRunLaunch$ = command(
       });
     }
     if (channel?.kind === "Wechat") {
-      waitUntil(
-        "reconcile_wechat_typing",
+      requestIO().hint(
         set(
           reconcileWechatThreadTyping$,
           { chatThreadId: threadId, target: channel.target },
@@ -687,8 +685,7 @@ const prepareCompletedTerminalChatCallbackWork$ = command(
       lastEventSequence: args.run.lastEventSequence,
     });
     signal.throwIfAborted();
-    waitUntil(
-      "record_last_event_to_complete",
+    requestIO().telemetry(
       tapError(
         set(recordLastEventToComplete$, args.runId, args.run.completedAt),
         (error) => {

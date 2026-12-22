@@ -1,3 +1,4 @@
+import { bestEffort } from "../utils";
 import { command } from "ccstate";
 import type { LinkLayout } from "@okouai/api-contracts/contracts/link-layout";
 import { uploadsContract } from "@okouai/api-contracts/contracts/uploads";
@@ -7,7 +8,6 @@ import { authContext$ } from "../auth/auth-context";
 import { authRoute } from "../auth/auth-route";
 import { setArtifactUploadLog$ } from "../context/hono";
 import { bodyResultOf } from "../context/request";
-import { waitUntil } from "../context/wait-until";
 import {
   isDeviceVoiceUpload,
   normalizeWebUploadContentType,
@@ -180,8 +180,7 @@ const completeInner$ = command(async ({ get, set }, signal: AbortSignal) => {
       );
   signal.throwIfAborted();
   if (createdArtifactId) {
-    waitUntil(
-      "artifact_upload_format",
+    await bestEffort(
       set(
         setArtifactUploadLog$,
         auth,

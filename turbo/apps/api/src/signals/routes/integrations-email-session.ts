@@ -4,7 +4,6 @@ import { conflict, resourceUnavailable } from "../../lib/error";
 import { organizationAuthContext$ } from "../auth/auth-context";
 import { authRoute } from "../auth/auth-route";
 import { bodyResultOf } from "../context/request";
-import { waitUntil } from "../context/wait-until";
 import { clerk$ } from "../external/clerk";
 import { listAllUserOrganizationMemberships } from "../external/clerk-organization-lists";
 import { emailRunSource$ } from "../services/email-run-source.service";
@@ -92,7 +91,7 @@ const switchWorkspace$ = command(async ({ get, set }, signal: AbortSignal) => {
       "The Email binding changed. Continue in a new email conversation.",
     );
   }
-  waitUntil("send_session_confirmation", set(sendEmail$, confirmation, signal));
+  await set(sendEmail$, confirmation, signal);
   return {
     status: 200 as const,
     body: { emailAddress: session.source.emailAddress, workspace },
@@ -114,7 +113,7 @@ const logout$ = command(async ({ set }, signal: AbortSignal) => {
       "The Email binding changed. Continue in a new email conversation.",
     );
   }
-  waitUntil("send_session_confirmation", set(sendEmail$, confirmation, signal));
+  await set(sendEmail$, confirmation, signal);
   return {
     status: 200 as const,
     body: { emailAddress: session.source.emailAddress },

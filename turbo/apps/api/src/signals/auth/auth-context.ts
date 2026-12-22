@@ -13,8 +13,7 @@ import {
   verifyClerkOAuthAccessToken,
   type ClerkOAuthIdentity,
 } from "../external/clerk";
-import { settle } from "../utils";
-import { waitUntil } from "../context/wait-until";
+import { bestEffort, joinAll, settle } from "../utils";
 import {
   isPatToken,
   isSandboxToken,
@@ -161,17 +160,19 @@ const cliAuth$ = command(
       return null;
     }
 
-    waitUntil(
-      "update_cli_token_last_used",
-      set(updateCliTokenLastUsedAt$, cliAuth.tokenId, signal),
-    );
-
-    const membership = await set(
-      getMemberRoleAndUpdateCache$,
-      resolved.orgId,
-      resolved.userId,
-      signal,
-    );
+    const [membership] = await joinAll([
+      set(
+        getMemberRoleAndUpdateCache$,
+        resolved.orgId,
+        resolved.userId,
+        signal,
+      ),
+      bestEffort(
+        set(updateCliTokenLastUsedAt$, cliAuth.tokenId, signal),
+        signal,
+      ),
+    ]);
+    signal.throwIfAborted();
     // A deleted Clerk identity must not degrade into the user-only context a
     // non-member legitimately receives; returning null reaches the existing
     // 401 result instead.
