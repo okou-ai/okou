@@ -1799,13 +1799,19 @@
       "decline": "Ablehnen",
       "declineAnswer": "Antwort verweigern",
       "gmail": {
+        "allowAnyRecipient": "Für alle Empfänger immer erlauben",
+        "allowOnce": "Einmal erlauben",
+        "allowRecipient": "Nur für diesen Empfänger immer erlauben",
+        "allowRecipients": "Nur für diese Empfänger immer erlauben",
         "createDraft": "E-Mail-Entwürfe erstellen",
+        "denySend": "Nicht erlauben",
         "name": "Gmail",
         "policyReason": "Deine Organisation verlangt eine Genehmigung, bevor Okou diese E-Mails lesen kann.",
         "readConversation": "Eine E-Mail-Unterhaltung lesen",
         "readEmail": "Eine E-Mail lesen",
         "reviewRequest": "Diese Gmail-Anfrage prüfen",
-        "searchEmails": "E-Mails durchsuchen"
+        "searchEmails": "E-Mails durchsuchen",
+        "sendEmail": "Darf Okou diese E-Mail über Gmail senden?"
       },
       "grantAnswered": "Anfrage beantwortet",
       "grantScope": "Gilt für alle deine Konten und Chats in diesem Arbeitsbereich und alle Routen mit diesem Toolnamen.",

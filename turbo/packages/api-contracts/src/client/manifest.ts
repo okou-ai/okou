@@ -208,6 +208,7 @@ export const clientDescriptorManifest = [
       "computerUseAuthorizationRequestsContract",
       "computerUseHostsContract",
       "computerUseSessionHostsContract",
+      "deviceNodeContract",
     ],
   },
   {
@@ -528,10 +529,6 @@ export const clientDescriptorManifest = [
   {
     module: "mail",
     contracts: ["mailContract"],
-  },
-  {
-    module: "marketing-handoffs",
-    contracts: ["marketingHandoffsContract"],
   },
   {
     module: "mcp-chat-search",

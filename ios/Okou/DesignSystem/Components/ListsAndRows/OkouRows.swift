@@ -172,14 +172,14 @@ struct OkouChatStatusMark: View {
 /// text, 48 pt tall on the page's 16 pt edge, the whole row tappable. A destructive role turns
 /// it red; an optional trailing note sits at the row's end ("Confirm settings").
 struct OkouActionRow<Trailing: View>: View {
-  let title: LocalizedStringKey
+  let title: LocalizedStringResource
   let icon: String
   var role: ButtonRole?
   let action: () -> Void
   let trailing: Trailing
 
   init(
-    _ title: LocalizedStringKey, icon: String, role: ButtonRole? = nil,
+    _ title: LocalizedStringResource, icon: String, role: ButtonRole? = nil,
     action: @escaping () -> Void, @ViewBuilder trailing: () -> Trailing
   ) {
     self.title = title
@@ -192,7 +192,7 @@ struct OkouActionRow<Trailing: View>: View {
   var body: some View {
     Button(role: role, action: action) {
       HStack(spacing: OkouSpace.sm) {
-        OkouRowLabel(title, okouSymbol: icon)
+        OkouRowLabel(Text(title)) { OkouIcon(icon, size: OkouIconSize.standard) }
         Spacer(minLength: 0)
         trailing
       }
@@ -208,7 +208,7 @@ struct OkouActionRow<Trailing: View>: View {
 
 extension OkouActionRow where Trailing == EmptyView {
   init(
-    _ title: LocalizedStringKey, icon: String, role: ButtonRole? = nil,
+    _ title: LocalizedStringResource, icon: String, role: ButtonRole? = nil,
     action: @escaping () -> Void
   ) {
     self.init(title, icon: icon, role: role, action: action) { EmptyView() }

@@ -8,14 +8,16 @@ func computerText(_ key: String.LocalizationValue) -> String {
 
 struct ComputersView: View {
   let resources: RemoteDeviceResources
+  let close: (() -> Void)?
   @LoadableValue private var directory: Loadable<ChatComputerDirectory>
   @Environment(\.scenePhase) private var scenePhase
   @State private var detail: UUID?
   @State private var guide = false
   @State private var session: ComputerSelection?
 
-  init(resources: RemoteDeviceResources) {
+  init(resources: RemoteDeviceResources, close: (() -> Void)? = nil) {
     self.resources = resources
+    self.close = close
     _directory = LoadableValue(task: resources.computers, keepLast: true)
   }
 
@@ -61,6 +63,10 @@ struct ComputersView: View {
         }
         .accessibilityLabel(computerText("Connect a computer"))
         .accessibilityIdentifier("computers-add")
+      }
+      if let close {
+        ToolbarSpacer(.fixed, placement: .topBarTrailing)
+        OkouCloseToolbarItem(action: close)
       }
     }
     .navigationDestination(isPresented: $guide) {

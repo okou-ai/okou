@@ -103,6 +103,88 @@ impl Access {
 // refresh, halfway through the existing one-minute revocation window.
 const MAX_AGE: Duration = Duration::from_secs(60);
 
+// The subscriber owns reattachment, token renewal and re-entering with
+// current presence data. Only devices consume access and update messages.
+pub(crate) async fn listen(
+    mut config: SubscribeConfig,
+    device: Option<&Client>,
+    stop: impl Future<Output = ()>,
+) -> Result<(), ably_subscriber::Error> {
+    config.enter_presence = true;
+    tokio::pin!(stop);
+    let mut subscription = tokio::select! {
+        biased;
+        _ = &mut stop => return Ok(()),
+        result = ably_subscriber::subscribe(config) => result?,
+    };
+    tokio::select! {
+        _ = listen_events(device, stream::unfold(&mut subscription, |sub| async move {
+            sub.next().await.map(|event| (event, sub))
+        })) => {},
+        _ = stop => {
+            if subscription.close_and_wait().await.is_err() {
+                tracing::warn!("V3 presence transport did not close cleanly");
+            }
+        }
+    }
+    Ok(())
+}
+
+async fn listen_events(device: Option<&Client>, events: impl Stream<Item = Event>) {
+    tokio::pin!(events);
+    // Device grants alone have a revocation window. Run tokens never
+    // create a periodic access check.
+    let mut checks = device.map(|_| {
+        let mut timer = tokio::time::interval_at(Instant::now() + MAX_AGE / 2, MAX_AGE / 2);
+        timer.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+        timer
+    });
+    loop {
+        let event = tokio::select! {
+            event = events.next() => event,
+            Some(client) = async {
+                checks.as_mut()?.tick().await;
+                device
+            } => {
+                client.check_access().await;
+                continue;
+            }
+        };
+        match event {
+            None | Some(Event::Error { .. }) => return,
+            Some(Event::Disconnected { .. }) => {
+                tracing::info!("V3 presence disconnected");
+                if let Some(client) = device {
+                    client.attached.store(false, Ordering::Release);
+                    client.notify("v3Offline");
+                }
+            }
+            Some(Event::Connected) => {
+                tracing::info!("V3 presence attached");
+                if let Some(client) = device {
+                    client.attached.store(true, Ordering::Release);
+                    client.notify("v3Ready");
+                    client.notify("accessChanged");
+                    client.check_access().await;
+                }
+            }
+            Some(Event::Message(message)) => {
+                if let Some(client) = device {
+                    match message.name.as_deref() {
+                        Some("accessChanged") => {
+                            client.notify("accessChanged");
+                            client.check_access().await;
+                        }
+                        Some("workspacesChanged") => client.notify("workspacesChanged"),
+                        Some("updateRequested") => client.notify("updateRequested"),
+                        _ => {}
+                    }
+                }
+            }
+        }
+    }
+}
+
 impl Client {
     pub fn start(channel: String) -> Subscription {
         let (client, rx) = Self::new();
@@ -115,7 +197,7 @@ impl Client {
         (client, rx, AbortOnDropHandle::new(task))
     }
 
-    fn new() -> (Arc<Self>, mpsc::Receiver<Request>) {
+    pub(crate) fn new() -> (Arc<Self>, mpsc::Receiver<Request>) {
         let (requests, rx) = mpsc::channel(64);
         let client = Arc::new(Self {
             requests,
@@ -140,7 +222,7 @@ impl Client {
             .ok()
     }
 
-    async fn listen(self: Arc<Self>, channel: String) -> Option<()> {
+    pub(crate) fn config(self: &Arc<Self>, channel: String) -> SubscribeConfig {
         let auth = self.clone();
         let mut config = SubscribeConfig::new(
             Box::new(move || {
@@ -155,59 +237,17 @@ impl Client {
             }),
             channel,
         );
-        config.enter_presence = true;
         config.report_presence_latency = true;
-        let mut subscription = tokio::select! {
-            _ = self.requests.closed() => return None,
-            result = ably_subscriber::subscribe(config) => result.ok()?,
-        };
-        // Closing the host request channel also interrupts a pending access
-        // refresh. Wait for Ably's background transport before returning.
-        tokio::select! {
-            result = self.listen_events(stream::unfold(&mut subscription, |sub| async move {
-                sub.next().await.map(|event| (event, sub))
-            })) => result,
-            _ = self.requests.closed() => {
-                if subscription.close_and_wait().await.is_err() {
-                    tracing::warn!("V3 presence transport did not close cleanly");
-                }
-                None
-            }
-        }
+        config
     }
 
-    async fn listen_events(&self, events: impl Stream<Item = Event>) -> Option<()> {
-        tokio::pin!(events);
-        let mut checks = tokio::time::interval(MAX_AGE / 2);
-        checks.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
-        checks.tick().await;
-        loop {
-            tokio::select! {
-                event = events.next() => match event? {
-                    Event::Disconnected { .. } => {
-                        self.attached.store(false, Ordering::Release);
-                        self.notify("v3Offline");
-                    }
-                    Event::Error { .. } => return None,
-                    Event::Connected => {
-                        self.attached.store(true, Ordering::Release);
-                        self.notify("v3Ready");
-                        self.notify("accessChanged");
-                        self.check_access().await;
-                    }
-                    Event::Message(message) => match message.name.as_deref() {
-                        Some("accessChanged") => {
-                            self.notify("accessChanged");
-                            self.check_access().await;
-                        }
-                        Some("workspacesChanged") => self.notify("workspacesChanged"),
-                        Some("updateRequested") => self.notify("updateRequested"),
-                        _ => {}
-                    },
-                },
-                _ = checks.tick() => self.check_access().await,
-            }
-        }
+    async fn listen(self: Arc<Self>, channel: String) {
+        let _ = listen(self.config(channel), Some(&self), self.requests.closed()).await;
+    }
+
+    #[cfg(test)]
+    async fn listen_events(&self, events: impl Stream<Item = Event>) {
+        listen_events(Some(self), events).await;
     }
 
     async fn check_access(&self) {

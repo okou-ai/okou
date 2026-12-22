@@ -12,6 +12,7 @@ mod exec_preview;
 pub mod frame;
 #[cfg(not(target_os = "android"))]
 pub mod fs_search;
+pub(crate) mod host_runtime;
 pub mod http;
 pub mod iroh;
 

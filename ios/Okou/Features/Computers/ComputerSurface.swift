@@ -112,10 +112,93 @@ struct ComputerSurface: UIViewRepresentable {
     stream.attach(orientation: orientation)
   }
 
-  func updateUIView(_ view: UIView, context: Context) {}
+  func updateUIView(_ view: UIView, context: Context) {
+    (view as? ComputerTerminalContainer)?.update(stream.frame)
+  }
 
   static func dismantleUIView(_ view: UIView, coordinator: ComputerStream) {
     coordinator.detach(view)
+  }
+}
+
+/// Move the whole row with the keyboard so a button's press feedback cannot
+/// change its position. The terminal ends at the same row, including during dismissal.
+private final class ComputerTerminalContainer: UIView {
+  private let terminal: ComputerTerminal
+  private let tools = UIStackView()
+  private let keyboard = UIButton(type: .system)
+  private lazy var restingEdge = tools.bottomAnchor.constraint(equalTo: bottomAnchor)
+
+  init(terminal: ComputerTerminal, input: ComputerInput) {
+    self.terminal = terminal
+    super.init(frame: .zero)
+    backgroundColor = UIColor(OkouColor.background)
+    let create = UIButton(type: .system)
+    configure(create, title: computerText("New terminal")) { input.send("create") }
+    configure(keyboard, title: computerText("Keyboard")) { input.send("keyboard") }
+    tools.addArrangedSubview(create)
+    tools.addArrangedSubview(UIView())
+    tools.addArrangedSubview(keyboard)
+    tools.spacing = OkouSpace.sm
+    terminal.translatesAutoresizingMaskIntoConstraints = false
+    tools.translatesAutoresizingMaskIntoConstraints = false
+    addSubview(terminal)
+    addSubview(tools)
+    let keyboardEdge = tools.bottomAnchor.constraint(equalTo: keyboardLayoutGuide.topAnchor)
+    keyboardEdge.priority = .defaultHigh
+    NSLayoutConstraint.activate([
+      terminal.topAnchor.constraint(equalTo: topAnchor),
+      terminal.leadingAnchor.constraint(equalTo: leadingAnchor),
+      terminal.trailingAnchor.constraint(equalTo: trailingAnchor),
+      terminal.bottomAnchor.constraint(equalTo: tools.topAnchor, constant: -OkouSpace.sm),
+      tools.leadingAnchor.constraint(equalTo: leadingAnchor, constant: OkouSpace.lg),
+      tools.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -OkouSpace.lg),
+      tools.heightAnchor.constraint(greaterThanOrEqualToConstant: OkouControl.minimumTarget),
+      keyboardEdge, restingEdge
+    ])
+    let notifications = [
+      UIResponder.keyboardWillChangeFrameNotification, UIResponder.keyboardWillHideNotification
+    ]
+    for name in notifications {
+      NotificationCenter.default.addObserver(
+        self, selector: #selector(keyboardWillChangeFrame(_:)), name: name, object: nil)
+    }
+  }
+
+  @available(*, unavailable)
+  required init?(coder: NSCoder) { nil }
+
+  func update(_ frame: ComputerFrame) {
+    tools.isHidden = frame.phase != "ready"
+    keyboard.isHidden = !frame.canType
+  }
+
+  @objc private func keyboardWillChangeFrame(_ notification: Notification) {
+    // On dismissal the guide can still reserve the input accessory, even after the
+    // keys disappear. Return to the safe-area edge in the same keyboard animation.
+    let resting = !terminal.hasKeyboardFocus
+    guard window != nil, restingEdge.isActive != resting else { return }
+    restingEdge.isActive = resting
+    guard
+      let duration = notification.userInfo?[UIResponder.keyboardAnimationDurationUserInfoKey]
+        as? Double,
+      let curve = notification.userInfo?[UIResponder.keyboardAnimationCurveUserInfoKey] as? UInt
+    else { return }
+    let options = UIView.AnimationOptions(rawValue: curve << 16)
+      .union([.beginFromCurrentState, .allowUserInteraction])
+    UIView.animate(withDuration: duration, delay: 0, options: options) {
+      self.layoutIfNeeded()
+    }
+  }
+
+  private func configure(_ button: UIButton, title: String, action: @escaping () -> Void) {
+    button.setTitle(title, for: .normal)
+    button.tintColor = UIColor(OkouColor.foreground)
+    button.titleLabel?.font = UIFontMetrics(forTextStyle: .subheadline).scaledFont(
+      for: OkouTypography.font(ofSize: 15, weight: .medium))
+    button.titleLabel?.adjustsFontForContentSizeCategory = true
+    button.titleLabel?.numberOfLines = 0
+    button.addAction(UIAction { _ in action() }, for: .primaryActionTriggered)
   }
 }
 
@@ -154,27 +237,26 @@ final class ComputerStream: Identifiable {
   }
 
   func attach(orientation: ComputerOrientation?) -> UIView {
-    let container = UIView()
-    guard !closed, let resources else { return container }
+    guard !closed, let resources else { return UIView() }
     resources.viewer.mount(self)
     input.orientation = orientation
     input.stream = self
-    let view: UIView
     switch mode {
     case .desktop:
+      let container = UIView()
       let surface = viewport ?? ComputerViewport(stream: self)
       viewport = surface
-      view = surface
+      input.view = surface
+      surface.frame = container.bounds
+      surface.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+      container.addSubview(surface)
+      return container
     case .terminal:
       let client = terminal ?? ComputerTerminal(stream: self, resume: resume)
       terminal = client
-      view = client
+      input.view = client
+      return ComputerTerminalContainer(terminal: client, input: input)
     }
-    input.view = view
-    view.frame = container.bounds
-    view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
-    container.addSubview(view)
-    return container
   }
 
   func detach(_ container: UIView) {

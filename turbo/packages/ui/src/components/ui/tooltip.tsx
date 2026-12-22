@@ -49,7 +49,9 @@ type TooltipPositionerProps = Pick<
 >;
 
 type TooltipContentProps = TooltipPrimitive.Popup.Props &
-  TooltipPositionerProps;
+  TooltipPositionerProps & {
+    portalContainer?: TooltipPrimitive.Portal.Props["container"];
+  };
 
 const TooltipContent = React.forwardRef<HTMLDivElement, TooltipContentProps>(
   (
@@ -60,6 +62,7 @@ const TooltipContent = React.forwardRef<HTMLDivElement, TooltipContentProps>(
       children,
       className,
       collisionPadding,
+      portalContainer,
       side = "top",
       sideOffset = 4,
       ...props
@@ -67,7 +70,7 @@ const TooltipContent = React.forwardRef<HTMLDivElement, TooltipContentProps>(
     ref,
   ) => {
     return (
-      <TooltipPrimitive.Portal>
+      <TooltipPrimitive.Portal container={portalContainer}>
         <SafeAreaCollisionPadding requested={collisionPadding}>
           {(padding) => {
             return (
@@ -102,4 +105,102 @@ const TooltipContent = React.forwardRef<HTMLDivElement, TooltipContentProps>(
 );
 TooltipContent.displayName = "TooltipContent";
 
-export { Tooltip, TooltipTrigger, TooltipContent, TooltipProvider };
+type HintPayload = Pick<
+  TooltipContentProps,
+  "children" | "className" | "role" | "side"
+> & { disabled?: boolean };
+
+const SharedTooltipContext = React.createContext<
+  TooltipPrimitive.Handle<HintPayload> | undefined
+>(undefined);
+
+function SharedTooltipContent({
+  disabled,
+  ...content
+}: HintPayload & Pick<TooltipContentProps, "portalContainer">) {
+  const handle = React.useContext(SharedTooltipContext);
+
+  // A trigger disabled while open stops listening for pointer leave and blur.
+  React.useLayoutEffect(() => {
+    if (disabled) handle?.close();
+  }, [disabled, handle]);
+
+  return <TooltipContent {...content} />;
+}
+
+// Share the popup within an app. Delay groups still belong to their triggers.
+function SharedTooltipProvider({ children }: { children: React.ReactNode }) {
+  const [handle] = React.useState(TooltipPrimitive.createHandle<HintPayload>);
+  const [portalContainer, setPortalContainer] = React.useState<HTMLElement>();
+
+  return (
+    <SharedTooltipContext.Provider value={handle}>
+      {children}
+      <TooltipPrimitive.Root
+        handle={handle}
+        onOpenChange={(open, { trigger }) => {
+          if (open) {
+            // Detached triggers inside a dialog need its stacking context.
+            setPortalContainer(
+              trigger?.closest<HTMLElement>("[data-base-ui-portal]") ??
+                undefined,
+            );
+          }
+        }}
+        onOpenChangeComplete={(open) => {
+          if (!open) setPortalContainer(undefined);
+        }}
+      >
+        {({ payload }) => {
+          return (
+            payload && (
+              <SharedTooltipContent
+                {...payload}
+                portalContainer={portalContainer}
+              />
+            )
+          );
+        }}
+      </TooltipPrimitive.Root>
+    </SharedTooltipContext.Provider>
+  );
+}
+
+function TooltipHint({
+  render,
+  delay,
+  ...payload
+}: HintPayload & {
+  render: React.ReactElement;
+  delay?: number;
+}) {
+  const handle = React.useContext(SharedTooltipContext);
+  const trigger = (
+    <TooltipTrigger
+      render={render}
+      delay={delay}
+      disabled={payload.disabled}
+      handle={handle}
+      payload={payload}
+    />
+  );
+  if (handle) return trigger;
+
+  // Standalone UI consumers don't need to mount an app provider.
+  const { disabled, ...content } = payload;
+  return (
+    <Tooltip disabled={disabled}>
+      {trigger}
+      <TooltipContent {...content} />
+    </Tooltip>
+  );
+}
+
+export {
+  SharedTooltipProvider,
+  Tooltip,
+  TooltipHint,
+  TooltipTrigger,
+  TooltipContent,
+  TooltipProvider,
+};

@@ -45,10 +45,12 @@ describe("isFeatureEnabled", () => {
     }
   });
 
-  it("requires opt-in for Desktop Chrome even for staff", () => {
-    const key = FeatureSwitchKey.OkouChromeExtension;
+  it.each([
+    [FeatureSwitchKey.OkouChromeExtension, "okouChromeExtension"],
+    [FeatureSwitchKey.IosComposerComputers, "iosComposerComputers"],
+  ] as const)("requires opt-in for %s even for staff", (key, name) => {
     const orgId = "org_3ANttyrbWYJk6JKRSTRLEsbsDLe";
-    expect(key).toBe("okouChromeExtension");
+    expect(key).toBe(name);
     expect(isFeatureEnabled(key, {})).toBe(false);
     expect(isFeatureEnabled(key, { orgId })).toBe(false);
     const overrides = filterFeatureSwitchOverrides({ [key]: true });

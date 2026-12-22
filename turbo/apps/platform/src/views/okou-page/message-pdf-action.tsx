@@ -1,12 +1,4 @@
-import {
-  Button,
-  buttonVariants,
-  cn,
-  Tooltip,
-  TooltipContent,
-  TooltipProvider,
-  TooltipTrigger,
-} from "@okouai/ui";
+import { Button, buttonVariants, cn, TooltipHint } from "@okouai/ui";
 import { useGet, useSet } from "ccstate-react";
 import { useLoadableSet } from "ccstate-react/experimental";
 import type { Root } from "hast";
@@ -56,59 +48,58 @@ export function MessagePdfAction({
       data-message-pdf-action
       className="inline-flex items-center gap-1"
     >
-      <TooltipProvider delay={300}>
-        <Tooltip>
-          <TooltipTrigger
-            render={
-              operation.state === "hasData" ? (
-                <a
-                  ref={operation.data.ref}
-                  download={operation.data.filename}
-                  aria-label={label}
-                  className={cn(
-                    buttonVariants({
-                      variant: "quiet",
-                      size: "icon-xs",
-                      iconSize: "sm",
-                    }),
-                    "text-muted-foreground/60",
-                  )}
-                >
-                  <Download aria-hidden />
-                </a>
-              ) : (
-                <Button
-                  type="button"
-                  variant="quiet"
-                  size="icon-xs"
-                  iconSize="sm"
-                  pending={generating}
-                  className="text-muted-foreground/60"
-                  aria-label={label}
-                  onClick={(event) => {
-                    const trigger = event.currentTarget;
-                    trigger.dispatchEvent(
-                      new GenerateMessagePdfEvent((ownerSignal) => {
-                        detach(
-                          generate(
-                            { threadId, eventIds, contents, trees, trigger },
-                            AbortSignal.any([pageSignal, ownerSignal]),
-                          ),
-                          Reason.DomCallback,
-                          "generate message PDF",
-                        );
-                      }),
+      <TooltipHint
+        delay={300}
+        side="bottom"
+        render={
+          operation.state === "hasData" ? (
+            <a
+              ref={operation.data.ref}
+              download={operation.data.filename}
+              aria-label={label}
+              className={cn(
+                buttonVariants({
+                  variant: "quiet",
+                  size: "icon-xs",
+                  iconSize: "sm",
+                }),
+                "text-muted-foreground/60",
+              )}
+            >
+              <Download aria-hidden />
+            </a>
+          ) : (
+            <Button
+              type="button"
+              variant="quiet"
+              size="icon-xs"
+              iconSize="sm"
+              pending={generating}
+              className="text-muted-foreground/60"
+              aria-label={label}
+              onClick={(event) => {
+                const trigger = event.currentTarget;
+                trigger.dispatchEvent(
+                  new GenerateMessagePdfEvent((ownerSignal) => {
+                    detach(
+                      generate(
+                        { threadId, eventIds, contents, trees, trigger },
+                        AbortSignal.any([pageSignal, ownerSignal]),
+                      ),
+                      Reason.DomCallback,
+                      "generate message PDF",
                     );
-                  }}
-                >
-                  <FileType2 aria-hidden />
-                </Button>
-              )
-            }
-          />
-          <TooltipContent side="bottom">{label}</TooltipContent>
-        </Tooltip>
-      </TooltipProvider>
+                  }),
+                );
+              }}
+            >
+              <FileType2 aria-hidden />
+            </Button>
+          )
+        }
+      >
+        {label}
+      </TooltipHint>
       {operation.state === "hasError" ? (
         <span role="alert" className="text-xs text-destructive">
           {t(($) => {

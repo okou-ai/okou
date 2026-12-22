@@ -10,22 +10,49 @@ import {
 } from "zod";
 import { authHeadersSchema, initContract } from "./base";
 import { apiErrorSchema } from "./errors";
+import { artifactUrlSchema } from "./artifact-references";
 import {
-  importedFileSchema,
-  marketingHandoffFileSchema,
-} from "./marketing-handoffs";
-import {
-  MARKETING_HANDOFF_MAX_FILES,
-  MARKETING_HANDOFF_PROMPT_MAX_CHARS,
-} from "../validators/marketing-handoffs";
+  PREFILL_MAX_FILES,
+  PREFILL_MAX_FILE_BYTES,
+  PREFILL_PROMPT_MAX_CHARS,
+} from "../validators/prefill-limits";
+
+const prefillFileSchema = object({
+  hash: string().regex(/^[a-f0-9]{64}$/u),
+  filename: string()
+    .min(1)
+    .max(255)
+    .refine(
+      (filename) => {
+        return (
+          filename !== "." &&
+          filename !== ".." &&
+          [...filename].every((character) => {
+            return character >= " " && character !== "/" && character !== "\\";
+          })
+        );
+      },
+      { message: "Invalid filename" },
+    ),
+  contentType: string().min(1).max(200),
+  size: number().int().min(0).max(PREFILL_MAX_FILE_BYTES),
+}).strict();
+
+const importedFileSchema = object({
+  id: string(),
+  filename: string(),
+  contentType: string(),
+  size: number(),
+  url: artifactUrlSchema,
+});
 
 // v1/<uuid>/manifest.json is written last. File N is v1/<uuid>/files/N.
 // A fresh UUIDv4 is a bearer capability; there is no guest cookie or grants row.
 // Only these fields can reach the review form. Unknown manifest keys are stripped.
 export const prefillManifestSchema = object({
   version: literal(1),
-  prompt: string().max(MARKETING_HANDOFF_PROMPT_MAX_CHARS),
-  files: array(marketingHandoffFileSchema).max(MARKETING_HANDOFF_MAX_FILES),
+  prompt: string().max(PREFILL_PROMPT_MAX_CHARS),
+  files: array(prefillFileSchema).max(PREFILL_MAX_FILES),
   model: string().min(1).max(200).optional(),
   connector: string()
     .max(200)
@@ -60,9 +87,9 @@ export const prefillsContract = c.router({
         number()
           .int()
           .min(0)
-          .max(MARKETING_HANDOFF_MAX_FILES - 1),
+          .max(PREFILL_MAX_FILES - 1),
       )
-        .max(MARKETING_HANDOFF_MAX_FILES)
+        .max(PREFILL_MAX_FILES)
         .refine((indices) => {
           return new Set(indices).size === indices.length;
         }),

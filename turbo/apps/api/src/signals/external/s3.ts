@@ -328,7 +328,7 @@ const privateArtifactsPublicS3Client$ = computed((get): S3Client => {
     : get(privateArtifactsS3Client$);
 });
 
-// Dedicated read-only credentials for immutable drafts. Do not share legacy handoff write credentials.
+// Dedicated read-only credentials for immutable drafts.
 function prefillReaderCredentials(): S3Credentials {
   const accessKeyId = env("R2_PREFILL_ACCESS_KEY_ID");
   const secretAccessKey = env("R2_PREFILL_SECRET_ACCESS_KEY");
@@ -342,32 +342,12 @@ const prefillReader$ = computed(() => {
   return prefillReader();
 });
 
-function isHandoffBucket(bucket: string): boolean {
-  return bucket === env("R2_MARKETING_HANDOFF_BUCKET_NAME");
-}
-
-function handoffCredentials(): S3Credentials {
-  const accessKeyId = env("R2_MARKETING_HANDOFF_ACCESS_KEY_ID");
-  const secretAccessKey = env("R2_MARKETING_HANDOFF_SECRET_ACCESS_KEY");
-  if (!accessKeyId || !secretAccessKey) {
-    throw new Error("Marketing handoff storage credentials are not configured");
-  }
-  return { accessKeyId, secretAccessKey };
-}
-const marketingHandoffS3Client = createS3ClientGetter(handoffCredentials);
-const marketingHandoffS3Client$ = computed(() => {
-  return marketingHandoffS3Client();
-});
-
 function s3ClientForBucket(
   bucket: string,
   usePublicEndpoint = false,
 ): Computed<S3Client> {
   if (bucket === env("R2_STATIC_BUCKET_NAME")) {
     return staticS3Client$;
-  }
-  if (isHandoffBucket(bucket)) {
-    return marketingHandoffS3Client$;
   }
   if (bucket === env("R2_PRIVATE_ARTIFACTS_BUCKET_NAME")) {
     return usePublicEndpoint
@@ -1869,7 +1849,6 @@ function streamingS3Client(credentials: () => S3Credentials) {
 }
 
 const prefillStreamReader$ = streamingS3Client(prefillReaderCredentials);
-const handoffStreamReader$ = streamingS3Client(handoffCredentials);
 const privateStreamWriter$ = streamingS3Client(privateArtifactsS3Credentials);
 
 interface AttachmentTransfer {
@@ -1932,9 +1911,7 @@ export const streamPrivateAttachment$ = command(
     const reader$ =
       sourceBucket === env("R2_PREFILL_BUCKET_NAME")
         ? prefillStreamReader$
-        : isHandoffBucket(sourceBucket)
-          ? handoffStreamReader$
-          : undefined;
+        : undefined;
     if (
       !reader$ ||
       destination.bucket !== env("R2_PRIVATE_ARTIFACTS_BUCKET_NAME")

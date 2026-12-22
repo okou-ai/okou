@@ -242,14 +242,21 @@ final class NodeProcessManagerTests: XCTestCase {
     defer { try? FileManager.default.removeItem(at: root) }
     let helper = URL(fileURLWithPath: "/bin/sh")
     XCTAssertNil(ChromeRegistration(extensionID: "../bad", development: true, helper: helper, support: root))
-    let id = String(repeating: "a", count: 32)
-    let registration = try XCTUnwrap(ChromeRegistration(
-      extensionID: id, development: true, helper: helper, support: root))
-    try registration.install()
-    let manifest = root.appendingPathComponent("Google/Chrome/NativeMessagingHosts/ai.okou.chrome.dev.json")
-    let value = try JSONDecoder().decode(JSONValue.self, from: Data(contentsOf: manifest))
-    XCTAssertEqual(value["path"].string, helper.path)
-    XCTAssertEqual(value["allowed_origins"], .array([.string("chrome-extension://\(id)/")]))
+    let production = String(repeating: "a", count: 32)
+    let preview = String(repeating: "b", count: 32)
+    for (id, development) in [(production, false), (preview, true)] {
+      let registration = try XCTUnwrap(ChromeRegistration(
+        extensionID: id, development: development, helper: helper, support: root))
+      try registration.install()
+    }
+    let directory = root.appendingPathComponent("Google/Chrome/NativeMessagingHosts")
+    for (host, id) in [("ai.okou.chrome", production), ("ai.okou.chrome.dev", preview)] {
+      let data = try Data(contentsOf: directory.appendingPathComponent("\(host).json"))
+      let value = try JSONDecoder().decode(JSONValue.self, from: data)
+      XCTAssertEqual(value["name"].string, host)
+      XCTAssertEqual(value["path"].string, helper.path)
+      XCTAssertEqual(value["allowed_origins"], .array([.string("chrome-extension://\(id)/")]))
+    }
   }
 
   func testNativeScreenTracksHostAndSystemPermissions() async throws {

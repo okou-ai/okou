@@ -58,10 +58,8 @@ import {
   useChatListFilterOptions,
 } from "./sidebar-shared.tsx";
 import {
-  Tooltip,
-  TooltipContent,
+  TooltipHint,
   TooltipProvider,
-  TooltipTrigger,
   Button,
   Input,
   DropdownMenu,
@@ -443,18 +441,16 @@ function ChatThreadMenuTrigger({
       payload={threadRowKey(signals.threadId)}
       render={<ChatThreadMenuButton signals={signals} touch={touch} />}
     >
-      <Tooltip>
-        <TooltipTrigger
-          render={<ChatThreadMenuGlyph signals={signals} rowIndex={rowIndex} />}
-        />
-        <TooltipContent side="bottom">
-          <p className="text-xs">
-            {t(($) => {
-              return $.chat.actions.more;
-            })}
-          </p>
-        </TooltipContent>
-      </Tooltip>
+      <TooltipHint
+        side="bottom"
+        render={<ChatThreadMenuGlyph signals={signals} rowIndex={rowIndex} />}
+      >
+        <p className="text-xs">
+          {t(($) => {
+            return $.chat.actions.more;
+          })}
+        </p>
+      </TooltipHint>
     </DropdownMenuTrigger>
   );
 }
@@ -1175,22 +1171,20 @@ function ChatThreads({
 function ChatThreadsListMenuTooltip() {
   const { t } = useTranslation();
   return (
-    <Tooltip>
-      <TooltipTrigger
-        render={
-          <span>
-            <Ellipsis size={18} />
-          </span>
-        }
-      />
-      <TooltipContent side="bottom">
-        <p className="text-xs">
-          {t(($) => {
-            return $.chat.actions.more;
-          })}
-        </p>
-      </TooltipContent>
-    </Tooltip>
+    <TooltipHint
+      side="bottom"
+      render={
+        <span>
+          <Ellipsis size={18} />
+        </span>
+      }
+    >
+      <p className="text-xs">
+        {t(($) => {
+          return $.chat.actions.more;
+        })}
+      </p>
+    </TooltipHint>
   );
 }
 

@@ -1706,6 +1706,7 @@ describe("thread email list", () => {
       mails: [
         {
           mailDraftId,
+          provider: "gmail",
           status: "draft",
           subject: "Attachment review",
           from: "sender@example.com",

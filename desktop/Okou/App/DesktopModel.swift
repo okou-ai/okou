@@ -572,21 +572,16 @@ final class DesktopModel: ObservableObject {
 
   func openChromeInstallation() {
     guard chromeAvailable, let registration = chromeRegistration else { return }
+    let directory = Bundle.main.bundleURL.appendingPathComponent("Contents/Resources/ChromeExtension")
+    let manifest = directory.appendingPathComponent("manifest.json")
+    guard FileManager.default.isReadableFile(atPath: manifest.path) else {
+      chromeNotice = "The bundled Chrome extension is missing. Reinstall Okou Desktop."
+      return
+    }
     do {
       try registration.install()
-      if registration.development {
-        let directory = Bundle.main.bundleURL.appendingPathComponent("Contents/Resources/ChromeExtension")
-        NSWorkspace.shared.selectFile(directory.path, inFileViewerRootedAtPath: "")
-        chromeNotice = "In the test profile, open chrome://extensions, enable Developer mode and load the selected folder."
-      } else if let store = URL(string: "https://chromewebstore.google.com/detail/" + registration.extensionID) {
-        guard let chrome = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.google.Chrome")
-        else {
-          chromeNotice = "Install Google Chrome to connect a profile."
-          return
-        }
-        chromeNotice = "Confirm installation in the Chrome profile you want to connect."
-        NSWorkspace.shared.open([store], withApplicationAt: chrome, configuration: .init(), completionHandler: nil)
-      }
+      chromeNotice = nil
+      NSWorkspace.shared.activateFileViewerSelecting([directory])
     } catch {
       chromeNotice = error.localizedDescription
     }

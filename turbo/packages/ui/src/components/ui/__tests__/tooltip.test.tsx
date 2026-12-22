@@ -4,8 +4,11 @@ import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
 import { Button } from "../button";
+import { Dialog, DialogContent, DialogTitle, DialogTrigger } from "../dialog";
 import {
   Tooltip,
+  SharedTooltipProvider,
+  TooltipHint,
   TooltipContent,
   TooltipProvider,
   TooltipTrigger,
@@ -100,5 +103,130 @@ describe("Tooltip", () => {
     await user.keyboard("{Enter} ");
     expect(onButtonClick).toHaveBeenCalledTimes(3);
     expect(onTriggerClick).toHaveBeenCalledTimes(3);
+  });
+});
+
+describe("SharedTooltipProvider", () => {
+  it("follows the focused button, updates the active label and dismisses on Escape", async () => {
+    const user = userEvent.setup();
+    const ref = createRef<HTMLButtonElement>();
+    function Actions({ copied = false }: { copied?: boolean }) {
+      return (
+        <SharedTooltipProvider>
+          <Button showTooltip aria-label="Share" ref={ref}>
+            Share link
+          </Button>
+          <TooltipHint role="tooltip" render={<button>Copy</button>}>
+            {copied ? "Copied" : "Copy message"}
+          </TooltipHint>
+        </SharedTooltipProvider>
+      );
+    }
+    const { rerender } = render(<Actions />);
+    await user.tab();
+    expect(ref.current).toHaveFocus();
+    expect(ref.current).toHaveAccessibleName("Share");
+    expect(await screen.findByText("Share")).toBeVisible();
+    await user.tab();
+    const copy = screen.getByRole("button", { name: "Copy" });
+    expect(copy).toHaveFocus();
+    expect(await screen.findByRole("tooltip")).toHaveTextContent(
+      "Copy message",
+    );
+    expect(screen.queryByText("Share")).not.toBeInTheDocument();
+    rerender(<Actions copied />);
+    expect(await screen.findByText("Copied")).toBeVisible();
+    await user.keyboard("{Escape}");
+    await waitFor(() => {
+      expect(screen.queryByRole("tooltip")).not.toBeInTheDocument();
+    });
+    expect(copy).toHaveFocus();
+  });
+
+  it("clears a removed trigger and still shows the hint for a disabled control", async () => {
+    const user = userEvent.setup();
+    function Actions({ showFirst }: { showFirst: boolean }) {
+      return (
+        <SharedTooltipProvider>
+          {showFirst && (
+            <TooltipHint delay={0} render={<button>First</button>}>
+              First message
+            </TooltipHint>
+          )}
+          <Button showTooltip disabled aria-label="Upload unavailable">
+            Upload
+          </Button>
+        </SharedTooltipProvider>
+      );
+    }
+    const { rerender } = render(<Actions showFirst />);
+    await user.hover(screen.getByText("First"));
+    expect(await screen.findByText("First message")).toBeVisible();
+    rerender(<Actions showFirst={false} />);
+    await waitFor(() => {
+      expect(screen.queryByText("First message")).not.toBeInTheDocument();
+    });
+    const upload = screen.getByRole("button", { name: "Upload unavailable" });
+    expect(upload).toBeDisabled();
+    await user.hover(upload);
+    expect(await screen.findByText("Upload unavailable")).toBeVisible();
+  });
+
+  it("dismisses the active hint when its trigger becomes disabled", async () => {
+    const user = userEvent.setup();
+    function Action({ disabled }: { disabled: boolean }) {
+      return (
+        <SharedTooltipProvider>
+          <TooltipHint
+            delay={0}
+            disabled={disabled}
+            render={<button disabled={disabled}>Save</button>}
+          >
+            Save changes
+          </TooltipHint>
+        </SharedTooltipProvider>
+      );
+    }
+    const { rerender } = render(<Action disabled={false} />);
+    const save = screen.getByText("Save");
+    await user.hover(save);
+    expect(await screen.findByText("Save changes")).toBeVisible();
+    rerender(<Action disabled />);
+    await waitFor(() => {
+      expect(screen.queryByText("Save changes")).not.toBeInTheDocument();
+    });
+    expect(save).toBeDisabled();
+  });
+
+  it("keeps hints in the dialog portal and returns focus when the dialog closes", async () => {
+    const user = userEvent.setup();
+    render(
+      <SharedTooltipProvider>
+        <Dialog>
+          <DialogTrigger>Settings</DialogTrigger>
+          <DialogContent aria-describedby={undefined}>
+            <DialogTitle>Preferences</DialogTitle>
+            <TooltipHint delay={0} render={<button>Rename</button>}>
+              Rename workspace
+            </TooltipHint>
+          </DialogContent>
+        </Dialog>
+      </SharedTooltipProvider>,
+    );
+    const settings = screen.getByRole("button", { name: "Settings" });
+    await user.click(settings);
+    const dialog = await screen.findByRole("dialog");
+    await user.hover(screen.getByText("Rename"));
+    const hint = await screen.findByText("Rename workspace");
+    expect(dialog.closest("[data-base-ui-portal]")).toContainElement(hint);
+    await user.keyboard("{Escape}");
+    await waitFor(() => {
+      expect(hint).not.toBeInTheDocument();
+    });
+    expect(dialog).toBeVisible();
+    await user.keyboard("{Escape}");
+    await waitFor(() => {
+      expect(settings).toHaveFocus();
+    });
   });
 });

@@ -1,6 +1,7 @@
 import { StrictMode } from "react";
 import type { Store } from "ccstate";
 import { StoreProvider, useGet, useSet } from "ccstate-react";
+import { SharedTooltipProvider } from "@okouai/ui";
 import { Toaster } from "@okouai/ui/components/ui/sonner";
 import { ErrorBoundary } from "./error-boundary.tsx";
 import { BillingFeedbackSurvey } from "./okou-page/components/billing-feedback-survey.tsx";
@@ -70,16 +71,18 @@ export const setupRouter = (
   render(
     <StrictMode>
       <StoreProvider value={store}>
-        <ErrorBoundary>
-          <ClerkOptionsProvider>
-            <Router />
-          </ClerkOptionsProvider>
-          <FeatureGuideDialog />
-          <AuthorizationWindowDialog />
-          <BillingFeedbackSurvey />
-          <InstatusStatusNotice />
-        </ErrorBoundary>
-        <AppToaster />
+        <SharedTooltipProvider>
+          <ErrorBoundary>
+            <ClerkOptionsProvider>
+              <Router />
+            </ClerkOptionsProvider>
+            <FeatureGuideDialog />
+            <AuthorizationWindowDialog />
+            <BillingFeedbackSurvey />
+            <InstatusStatusNotice />
+          </ErrorBoundary>
+          <AppToaster />
+        </SharedTooltipProvider>
       </StoreProvider>
     </StrictMode>,
   );

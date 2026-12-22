@@ -583,7 +583,7 @@ class ArtifactMarkdownHtmlPreviewTest {
     private fun openFind(source: String) {
         val document = ArtifactMarkdownDocument(source)
         val actions =
-            ChatArtifactDocumentActions(
+            ArtifactDocumentActions(
                 media = ChatArtifactActions({ _, _ -> }, null, {}),
                 links = ConversationLinkActions({ _, _ -> }, null, {}),
                 code = ConversationCodeActions({ _, _ -> }, null, {}, {}),

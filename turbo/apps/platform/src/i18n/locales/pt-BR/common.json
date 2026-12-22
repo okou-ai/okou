@@ -1814,13 +1814,19 @@
       "decline": "Recusar",
       "declineAnswer": "Recusar responder",
       "gmail": {
+        "allowAnyRecipient": "Sempre permitir para qualquer destinatário",
+        "allowOnce": "Permitir uma vez",
+        "allowRecipient": "Sempre permitir apenas para este destinatário",
+        "allowRecipients": "Sempre permitir apenas para estes destinatários",
         "createDraft": "Criar rascunhos de e-mail",
+        "denySend": "Não permitir",
         "name": "Gmail",
         "policyReason": "Sua organização exige aprovação antes que o Okou possa ler estes e-mails.",
         "readConversation": "Ler uma conversa por e-mail",
         "readEmail": "Ler um e-mail",
         "reviewRequest": "Revisar esta solicitação do Gmail",
-        "searchEmails": "Pesquisar seus e-mails"
+        "searchEmails": "Pesquisar seus e-mails",
+        "sendEmail": "Permitir que o Okou envie este e-mail pelo Gmail?"
       },
       "grantAnswered": "Solicitação respondida",
       "grantScope": "Vale para todas as suas contas e conversas neste espaço de trabalho, incluindo todas as rotas com este nome de ferramenta.",

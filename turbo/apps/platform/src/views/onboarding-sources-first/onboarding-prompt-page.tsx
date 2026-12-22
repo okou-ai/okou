@@ -6,9 +6,9 @@ import { useLoadableSet } from "ccstate-react/experimental";
 import { Button, IconButton, Textarea, cn } from "@okouai/ui";
 import { X } from "lucide-react";
 import {
-  MARKETING_HANDOFF_MAX_FILES,
-  MARKETING_HANDOFF_PROMPT_MAX_CHARS,
-} from "@okouai/api-contracts/validators/marketing-handoffs";
+  PREFILL_MAX_FILES,
+  PREFILL_PROMPT_MAX_CHARS,
+} from "@okouai/api-contracts/validators/prefill-limits";
 import { useTranslation } from "react-i18next";
 import { runPromptOnboarding$ } from "../../signals/onboarding/onboarding-actions.ts";
 import { onboardingMakeConnectorSlugs$ } from "../../signals/onboarding/onboarding-connector-items.ts";
@@ -193,7 +193,7 @@ function OnboardingPromptFeedback({
           ($) => {
             return $.onboarding.sourcesFirst.prompt.characterCount;
           },
-          { current: characterCount, max: MARKETING_HANDOFF_PROMPT_MAX_CHARS },
+          { current: characterCount, max: PREFILL_PROMPT_MAX_CHARS },
         )}
       </p>
       {tooLong && (
@@ -217,7 +217,7 @@ function OnboardingPromptFeedback({
             },
             {
               filename: pasteRejection.filename,
-              max: MARKETING_HANDOFF_MAX_FILES,
+              max: PREFILL_MAX_FILES,
             },
           )}
         </p>

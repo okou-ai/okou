@@ -1,15 +1,10 @@
-import {
-  loadMarketingHandoff$,
-  createMarketingHandoffDraft$,
-  finishLegacyPrompt$,
-} from "./marketing-handoff.ts";
+import { discardRetiredTaskLink$ } from "./retired-task-link.ts";
 import { isAutoSelectedModel } from "@okouai/core/auto-run-model";
 import { command } from "ccstate";
 import {
   builtinTemplateCatalog$,
   type BuiltinTemplateCatalog,
 } from "../external/builtin-template-catalog.ts";
-import type { MarketingHandoffManifest } from "@okouai/api-contracts/contracts/marketing-handoffs";
 import type { GenerationTemplateRequest } from "@okouai/api-contracts/contracts/chat-threads";
 import { i18n } from "../../i18n/index.ts";
 import { sendNewThread$ } from "../chat-page/optimistic-chat-thread-page.ts";
@@ -135,28 +130,6 @@ function generationTemplateFromSearchParam(
   return undefined;
 }
 
-function promptRequestContent(
-  params: URLSearchParams,
-  manifest?: MarketingHandoffManifest,
-) {
-  if (manifest) {
-    const prompt = manifest.prompt.trim();
-    return {
-      prompt,
-      requestedModel: manifest.options.model,
-      template: manifest.options.template ?? null,
-      hasContent: Boolean(prompt) || manifest.files.length > 0,
-    };
-  }
-  const prompt = params.get("prompt")?.trim();
-  return {
-    prompt,
-    requestedModel: params.get("model")?.trim(),
-    template: params.get("template")?.trim() ?? null,
-    hasContent: Boolean(prompt),
-  };
-}
-
 /**
  * Lightweight prompt deep-link endpoint.
  *
@@ -200,18 +173,11 @@ export const setupPromptPage$ = command(
       }),
     );
 
+    set(discardRetiredTaskLink$);
     const params = get(searchParams$);
-    const handoff = await set(loadMarketingHandoff$, signal);
-    signal.throwIfAborted();
-    if (params.get("handoff") && !handoff) {
-      set(detachedNavigateTo$, "/", {
-        searchParams: get(searchParams$),
-        replace: true,
-      });
-      return;
-    }
-    const { prompt, requestedModel, template, hasContent } =
-      promptRequestContent(params, handoff?.manifest);
+    const prompt = params.get("prompt")?.trim();
+    const requestedModel = params.get("model")?.trim();
+    const template = params.get("template")?.trim() ?? null;
     const resolvedGenerationTemplate = await set(
       resolvePromptGenerationTemplate$,
       template,
@@ -221,12 +187,10 @@ export const setupPromptPage$ = command(
     // video style) keeps its brief as an editable draft instead of running it.
     const unresolvedTemplate =
       Boolean(template) && resolvedGenerationTemplate === undefined;
-    if (!hasContent || unresolvedTemplate) {
+    if (!prompt || unresolvedTemplate) {
       set(detachedNavigateTo$, "/", {
         replace: true,
-        searchParams: handoff
-          ? new URLSearchParams({ handoff: handoff.hash })
-          : new URLSearchParams(prompt ? { prompt } : {}),
+        searchParams: new URLSearchParams(prompt ? { prompt } : {}),
       });
       return;
     }
@@ -235,35 +199,14 @@ export const setupPromptPage$ = command(
 
     const cleaned = new URLSearchParams(params);
     cleaned.delete("prompt");
-    cleaned.delete("handoff");
     cleaned.delete("model");
     cleaned.delete("template");
     cleaned.delete("connector");
-    const draft = handoff
-      ? await set(createMarketingHandoffDraft$, handoff.hash, signal)
-      : undefined;
-    signal.throwIfAborted();
-    if (handoff && !draft) {
-      set(detachedNavigateTo$, "/", {
-        searchParams: get(searchParams$),
-        replace: true,
-      });
-      return;
-    }
     const rootSignal = get(rootSignal$);
     await set(
       sendNewThread$,
       {
-        prompt: prompt ?? "",
-        ...(draft ? { draft, preserveWorkspaceDraft: true } : {}),
-        ...(handoff
-          ? {
-              onOptimisticSend: () => {
-                // The durable optimistic event now owns the imported attachments.
-                set(finishLegacyPrompt$, handoff);
-              },
-            }
-          : {}),
+        prompt,
         modelSelection,
         generationTemplate: resolvedGenerationTemplate?.template,
         generationTemplateTitleSnapshot:

@@ -4,7 +4,6 @@ import { prefillsContract } from "@okouai/api-contracts/contracts/prefills";
 import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse } from "msw";
-import { marketingHandoffsContract as legacyHandoffsContract } from "@okouai/api-contracts/contracts/marketing-handoffs";
 import { uploadsContract } from "@okouai/api-contracts/contracts/uploads";
 import { webFilesContract } from "@okouai/api-contracts/contracts/web-files";
 import { composerDraftContract } from "@okouai/api-contracts/contracts/composer-draft";
@@ -30,7 +29,7 @@ const hash = "a".repeat(64);
 const task = "Keep this draft. ";
 const storage = "https://onboarding-upload.example.test";
 
-function legacyTask(template?: string) {
+function prefilledTask() {
   const file = {
     hash,
     filename: "reference.txt",
@@ -48,18 +47,17 @@ function legacyTask(template?: string) {
     needsOnboarding: true,
     onboardingComplete: false,
   });
-  context.mocks.api(legacyHandoffsContract.resolve, ({ respond }) => {
+  context.mocks.api(prefillsContract.resolve, ({ respond }) => {
     return respond(200, {
       version: 1,
       prompt: task,
-      options: { template },
       files: [file],
     });
   });
-  context.mocks.api(legacyHandoffsContract.import, ({ respond }) => {
+  context.mocks.api(prefillsContract.importFiles, ({ respond }) => {
     return respond(200, { files: [attachment] });
   });
-  return "/onboarding?handoff=" + hash;
+  return "/onboarding?prefill=c7897d85-46e8-452a-ba78-c22f1053e0af";
 }
 
 function artifactUploads(
@@ -217,139 +215,110 @@ test.each([false, true])(
     expect(new URL(location.href).searchParams.has("handoff")).toBeFalsy();
   },
 );
-test.each(["handoff", "prefill"] as const)(
-  "an edited %s task sends the selected original file and pasted artifact together",
-  async (transport) => {
-    const upload = artifactUploads();
-    const originalFiles = ["removed.txt", "retained.txt"].map(
-      (filename, index) => {
-        return {
-          hash: String(index).repeat(64),
-          filename,
-          contentType: "text/plain",
-          size: 4,
-        };
-      },
-    );
-    const imported = originalFiles.map((file) => {
+test("an edited prefilled task sends the selected original file and pasted artifact together", async () => {
+  const upload = artifactUploads();
+  const originalFiles = ["removed.txt", "retained.txt"].map(
+    (filename, index) => {
       return {
-        id: crypto.randomUUID(),
-        url: "https://cdn.okou.io/artifacts/" + file.filename,
-        filename: file.filename,
-        contentType: file.contentType,
-        size: file.size,
+        hash: String(index).repeat(64),
+        filename,
+        contentType: "text/plain",
+        size: 4,
       };
+    },
+  );
+  const imported = originalFiles.map((file) => {
+    return {
+      id: crypto.randomUUID(),
+      url: "https://cdn.okou.io/artifacts/" + file.filename,
+      filename: file.filename,
+      contentType: file.contentType,
+      size: file.size,
+    };
+  });
+  const id = "c7897d85-46e8-452a-ba78-c22f1053e0af";
+  context.mocks.data.onboardingStatus({
+    needsOnboarding: true,
+    onboardingComplete: false,
+  });
+  context.mocks.data.availableRunModels([
+    mockAutoRunModel(),
+    mockSubscriptionRunModel("gpt-6-astra"),
+  ]);
+  context.mocks.api(prefillsContract.resolve, ({ respond }) => {
+    return respond(200, {
+      version: 1,
+      prompt: task,
+      model: "gpt-6-astra",
+      files: originalFiles,
     });
-    const id = "c7897d85-46e8-452a-ba78-c22f1053e0af";
-    context.mocks.data.onboardingStatus({
-      needsOnboarding: true,
-      onboardingComplete: false,
+  });
+  context.mocks.api(prefillsContract.importFiles, ({ body, respond }) => {
+    return respond(200, {
+      files: body.indices.map((index) => {
+        return imported[index]!;
+      }),
     });
-    context.mocks.data.availableRunModels([
-      mockAutoRunModel(),
-      mockSubscriptionRunModel("gpt-6-astra"),
-    ]);
-    const importedSources: { hash: string; indices: number[] | undefined }[] =
-      [];
-    if (transport !== "prefill") {
-      context.mocks.api(legacyHandoffsContract.resolve, ({ respond }) => {
-        return respond(200, {
-          version: 1,
-          prompt: task,
-          options: { model: "gpt-6-astra" },
-          files: originalFiles,
-        });
-      });
-      context.mocks.api(
-        legacyHandoffsContract.import,
-        ({ body, params, respond }) => {
-          importedSources.push({ hash: params.hash, indices: body.indices });
-          return respond(200, { files: [imported[1]!] });
-        },
-      );
-    } else {
-      context.mocks.api(prefillsContract.resolve, ({ respond }) => {
-        return respond(200, {
-          version: 1,
-          prompt: task,
-          model: "gpt-6-astra",
-          files: originalFiles,
-        });
-      });
-      context.mocks.api(prefillsContract.importFiles, ({ body, respond }) => {
-        return respond(200, {
-          files: body.indices.map((index) => {
-            return imported[index]!;
-          }),
-        });
-      });
+  });
+  const sent = context.mocks.deferred<ChatEventSendBody>();
+  context.mocks.api(chatEventsContract.send, ({ body, respond }) => {
+    if (!sent.settled()) {
+      sent.resolve(body);
     }
-    const sent = context.mocks.deferred<ChatEventSendBody>();
-    context.mocks.api(chatEventsContract.send, ({ body, respond }) => {
-      if (!sent.settled()) {
-        sent.resolve(body);
-      }
-      return respond(201, {
-        threadId: body.threadId!,
-        createdAt: "2026-12-11T00:00:00Z",
-      });
+    return respond(201, {
+      threadId: body.threadId!,
+      createdAt: "2026-12-11T00:00:00Z",
     });
-    await setupPage({
-      context,
-      path:
-        "/onboarding?" +
-        new URLSearchParams({
-          [transport === "prefill" ? "prefill" : "handoff"]:
-            transport === "prefill" ? id : hash,
-        }),
-    });
-    const editor = await screen.findByLabelText("Onboarding prompt");
-    click(getAction("button", "Remove removed.txt"));
-    const user = userEvent.setup();
-    await user.click(editor);
-    await user.paste("Synthetic appendix ".repeat(1000));
-    await upload.received.promise;
-    await fill(editor, "Summarize the corrected figures");
-    click(getAction("button", "Presentation"));
-    await waitFor(() => {
-      return expect(getAction("button", "Next")).toBeEnabled();
-    });
-    click(getAction("button", "Next"));
-    const body = await sent.promise;
-    expect(importedSources).toStrictEqual(
-      transport === "prefill" ? [] : [{ hash, indices: [1] }],
-    );
-    const parts = body.userMessage!.parts;
-    expect(body.prompt).toBe(
-      "Summarize the corrected figures\n\nPresent the findings as a concise presentation with key results, recommendations, and next steps.",
-    );
-    expect(
-      parts.filter((part) => {
-        return part.type === "file";
+  });
+  await setupPage({
+    context,
+    path:
+      "/onboarding?" +
+      new URLSearchParams({
+        prefill: id,
       }),
-    ).toStrictEqual([
-      expect.objectContaining({
-        fileId: imported[1]!.id,
-        filenameSnapshot: "retained.txt",
-      }),
-      expect.objectContaining({
-        fileId: [...upload.files.keys()][0],
-        filenameSnapshot: "Pasted text-1.txt",
-      }),
-    ]);
-    expect(parts).toContainEqual({
-      type: "model",
-      selectedModel: "gpt-6-astra",
-    });
-    await expect(
-      screen.findByText("retained.txt"),
-    ).resolves.toBeInTheDocument();
-    expect(location.pathname).toBe("/chats/" + body.threadId);
-  },
-);
+  });
+  const editor = await screen.findByLabelText("Onboarding prompt");
+  click(getAction("button", "Remove removed.txt"));
+  const user = userEvent.setup();
+  await user.click(editor);
+  await user.paste("Synthetic appendix ".repeat(1000));
+  await upload.received.promise;
+  await fill(editor, "Summarize the corrected figures");
+  click(getAction("button", "Presentation"));
+  await waitFor(() => {
+    return expect(getAction("button", "Next")).toBeEnabled();
+  });
+  click(getAction("button", "Next"));
+  const body = await sent.promise;
+  const parts = body.userMessage!.parts;
+  expect(body.prompt).toBe(
+    "Summarize the corrected figures\n\nPresent the findings as a concise presentation with key results, recommendations, and next steps.",
+  );
+  expect(
+    parts.filter((part) => {
+      return part.type === "file";
+    }),
+  ).toStrictEqual([
+    expect.objectContaining({
+      fileId: imported[1]!.id,
+      filenameSnapshot: "retained.txt",
+    }),
+    expect.objectContaining({
+      fileId: [...upload.files.keys()][0],
+      filenameSnapshot: "Pasted text-1.txt",
+    }),
+  ]);
+  expect(parts).toContainEqual({
+    type: "model",
+    selectedModel: "gpt-6-astra",
+  });
+  await expect(screen.findByText("retained.txt")).resolves.toBeInTheDocument();
+  expect(location.pathname).toBe("/chats/" + body.threadId);
+});
 
-test("an unavailable legacy attachment can be removed before retrying the edited task", async () => {
-  const path = legacyTask();
+test("an unavailable prefilled attachment can be removed before retrying the edited task", async () => {
+  const path = prefilledTask();
   context.mocks.api(webFilesContract.fileUrl, ({ respond }) => {
     return respond(404, {
       error: { code: "NOT_FOUND", message: "File unavailable" },
@@ -388,12 +357,21 @@ test("an unavailable legacy attachment can be removed before retrying the edited
 });
 
 test("a retired legacy style leaves the edited task and attachment in an editable composer", async () => {
-  const path = legacyTask("retired-onboarding-style");
+  const path = "/onboarding?prompt=Draft&template=retired-onboarding-style";
+  const user = userEvent.setup();
+  artifactUploads();
+  context.mocks.data.onboardingStatus({
+    needsOnboarding: true,
+    onboardingComplete: false,
+  });
   context.mocks.api(composerDraftContract.get, ({ respond }) => {
     return respond(200, textContinuityDraft("Existing workspace draft"));
   });
   await setupPage({ context, path });
   const editor = await screen.findByLabelText("Onboarding prompt");
+  await user.click(editor);
+  await user.paste("X".repeat(10_001));
+  await findAction("button", "Remove Pasted text-1.txt");
   await fill(editor, "Keep the revised brief");
   click(getAction("button", "Next"));
   const composer = await screen.findByRole("textbox", { name: "Message" });
@@ -401,7 +379,7 @@ test("a retired legacy style leaves the edited task and attachment in an editabl
     expect(composer).toHaveTextContent("Keep the revised brief");
     expect(composer).toHaveTextContent("Existing workspace draft");
   });
-  expect(getAction("button", "Remove reference.txt")).toBeInTheDocument();
+  expect(getAction("button", "Remove Pasted text-1.txt")).toBeInTheDocument();
   await fill(composer, "The recovered task is editable");
   expect(composer).toHaveTextContent("The recovered task is editable");
   expect(location.pathname).toBe("/");
@@ -473,8 +451,8 @@ test("onboarding-pasted-text-009 a reserved final attachment slot leaves the nex
     needsOnboarding: true,
     onboardingComplete: false,
   });
-  context.mocks.api(legacyHandoffsContract.resolve, ({ respond }) => {
-    return respond(200, { version: 1, prompt: task, options: {}, files });
+  context.mocks.api(prefillsContract.resolve, ({ respond }) => {
+    return respond(200, { version: 1, prompt: task, files });
   });
   const held = context.mocks.deferred<void>();
   const release = context.mocks.deferred<void>();
@@ -487,7 +465,10 @@ test("onboarding-pasted-text-009 a reserved final attachment slot leaves the nex
       error: { code: "PROVIDER_UNAVAILABLE", message: "Cancelled upload" },
     });
   });
-  await setupPage({ context, path: "/onboarding?handoff=" + hash });
+  await setupPage({
+    context,
+    path: "/onboarding?prefill=c7897d85-46e8-452a-ba78-c22f1053e0af",
+  });
   const editor = await screen.findByLabelText("Onboarding prompt");
   const fallback = "Q".repeat(10_001);
   await user.click(editor);

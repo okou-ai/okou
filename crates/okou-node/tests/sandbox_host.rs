@@ -101,6 +101,55 @@ enum Failure {
     Register,
     Presence,
     Refresh,
+    Relay,
+}
+
+async fn rejecting_relay(
+    authorization: &'static str,
+) -> (httpmock::MockServer, tokio::sync::mpsc::Receiver<()>) {
+    let relay = httpmock::MockServer::start_async().await;
+    relay
+        .mock_async(|when, then| {
+            when.path("/ping");
+            then.status(200);
+        })
+        .await;
+    let (seen, rx) = tokio::sync::mpsc::channel(1);
+    relay
+        .mock_async(|when, then| {
+            when.path("/relay").header("Authorization", authorization);
+            then.respond_with(move |_: &httpmock::HttpMockRequest| {
+                let _ = seen.try_send(());
+                httpmock::HttpMockResponse::builder().status(401).build()
+            });
+        })
+        .await;
+    (relay, rx)
+}
+
+async fn renew_relay(api: &TcpListener, mut reply: Value, endpoint: &Value) -> TcpStream {
+    // A 401 must fetch a new credential even when hints haven't changed.
+    let (mut hints, first) = request(api, "register").await;
+    hints
+        .write_all(&json_response("200 OK", &reply.to_string()))
+        .await
+        .unwrap();
+    let (mut renewal, second) = request(api, "register").await;
+    for key in ["endpointId", "relayUrls", "directAddrs"] {
+        assert_eq!(first["irohTransport"][key], second["irohTransport"][key]);
+    }
+    let (replacement, mut seen) = rejecting_relay("Bearer okr1.fresh").await;
+    reply["irohRelayToken"] = json!("okr1.fresh");
+    reply["irohRelays"] = json!([replacement.base_url()]);
+    renewal
+        .write_all(&json_response("200 OK", &reply.to_string()))
+        .await
+        .unwrap();
+    let (update, hints) = request(api, "register").await;
+    assert_eq!(&hints["irohTransport"]["endpointId"], endpoint);
+    assert_eq!(hints["irohTransport"]["relayUrls"], reply["irohRelays"]);
+    seen.recv().await.unwrap();
+    update
 }
 
 async fn exercise(failure: Failure) {
@@ -144,8 +193,16 @@ async fn exercise(failure: Failure) {
     let mut failing = if failure == Failure::Register {
         register
     } else {
-        let reply = json!({"runId":run,"nodeId":thread,"subject":"org:user","keys":[],
+        let mut reply = json!({"runId":run,"nodeId":thread,"subject":"org:user","keys":[],
             "v3Channel":"test","irohRelays":["https://127.0.0.1:1"],"irohRelayToken":"test"});
+        let expired = if failure == Failure::Relay {
+            let (relay, _) = rejecting_relay("Bearer okr1.expired").await;
+            reply["irohRelays"] = json!([relay.base_url()]);
+            reply["irohRelayToken"] = json!("okr1.expired");
+            Some(relay)
+        } else {
+            None
+        };
         register
             .write_all(&json_response("200 OK", &reply.to_string()))
             .await
@@ -155,7 +212,11 @@ async fn exercise(failure: Failure) {
             presence
         } else {
             pending = Some(presence);
-            request(&api, "register").await.0
+            if expired.is_some() {
+                renew_relay(&api, reply, endpoint).await
+            } else {
+                request(&api, "register").await.0
+            }
         }
     };
     failing
@@ -177,7 +238,7 @@ async fn exercise(failure: Failure) {
     let stage = match failure {
         Failure::Register => "register",
         Failure::Presence => "realtime-token",
-        Failure::Refresh => "refresh",
+        Failure::Refresh | Failure::Relay => "refresh",
     };
     assert_eq!(
         serde_json::from_str::<Value>(&report).unwrap(),
@@ -212,6 +273,14 @@ async fn presence_failure_keeps_remote_dials() {
 #[tokio::test]
 async fn refresh_failure_keeps_remote_dials() {
     timeout(Duration::from_secs(15), exercise(Failure::Refresh))
+        .await
+        .unwrap();
+}
+
+#[cfg(feature = "dev-relay")]
+#[tokio::test]
+async fn relay_rejection_renews_the_same_endpoint_while_presence_is_pending() {
+    timeout(Duration::from_secs(15), exercise(Failure::Relay))
         .await
         .unwrap();
 }

@@ -8,7 +8,6 @@ import { integrationsEmailRoutes } from "./routes/integrations-email";
 import { integrationsEmailUploadCompleteRoutes } from "./routes/integrations-email-upload-complete";
 import { integrationsEmailSessionRoutes } from "./routes/integrations-email-session";
 import { prefillRoutes } from "./routes/prefills";
-import { marketingHandoffsRoutes } from "./routes/marketing-handoffs";
 import { integrationsWechatFileRoutes } from "./routes/integrations-wechat-files";
 import { integrationsWechatMessagesRoutes } from "./routes/integrations-wechat-messages";
 import type { RouteEntry } from "./route-entry";
@@ -514,7 +513,6 @@ export const ROUTES: readonly RouteEntry[] = [
   ...integrationsTelegramUploadInitRoutes,
   ...uploadsCompleteRoutes,
   ...uploadsMultipartRoutes,
-  ...marketingHandoffsRoutes,
   ...prefillRoutes,
   ...uploadsPrepareRoutes,
   ...presentationTemplatesRoutes,

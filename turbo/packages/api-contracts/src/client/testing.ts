@@ -187,11 +187,13 @@ import {
   computerUseAuthorizationRequestsContract as OriginalComputerUseAuthorizationRequestsContract,
   computerUseHostsContract as OriginalComputerUseHostsContract,
   computerUseSessionHostsContract as OriginalComputerUseSessionHostsContract,
+  deviceNodeContract as OriginalDeviceNodeContract,
 } from "../contracts/computer-use";
 import {
   computerUseAuthorizationRequestsContract,
   computerUseHostsContract,
   computerUseSessionHostsContract,
+  deviceNodeContract,
 } from "./computer-use";
 import { connectedConnectorsContract as OriginalConnectedConnectorsContract } from "../contracts/connected-connectors";
 import { connectedConnectorsContract } from "./connected-connectors";
@@ -510,8 +512,6 @@ import { linkApprovalWorkflowContract as OriginalLinkApprovalWorkflowContract } 
 import { linkApprovalWorkflowContract } from "./link-approval-workflow";
 import { mailContract as OriginalMailContract } from "../contracts/mail";
 import { mailContract } from "./mail";
-import { marketingHandoffsContract as OriginalMarketingHandoffsContract } from "../contracts/marketing-handoffs";
-import { marketingHandoffsContract } from "./marketing-handoffs";
 import { mcpProjectChatSearchContract as OriginalMcpProjectChatSearchContract } from "../contracts/mcp-chat-search";
 import { mcpProjectChatSearchContract } from "./mcp-chat-search";
 import { mcpThreadSnapshotContract as OriginalMcpThreadSnapshotContract } from "../contracts/mcp-chat-snapshots";
@@ -914,6 +914,7 @@ export const clientDescriptorContracts: readonly (readonly [
   ],
   [computerUseHostsContract, OriginalComputerUseHostsContract],
   [computerUseSessionHostsContract, OriginalComputerUseSessionHostsContract],
+  [deviceNodeContract, OriginalDeviceNodeContract],
   [connectedConnectorsContract, OriginalConnectedConnectorsContract],
   [connectorAccountsContract, OriginalConnectorAccountsContract],
   [connectorCatalogContract, OriginalConnectorCatalogContract],
@@ -1223,7 +1224,6 @@ export const clientDescriptorContracts: readonly (readonly [
   [larkOfficialEventsContract, OriginalLarkOfficialEventsContract],
   [linkApprovalWorkflowContract, OriginalLinkApprovalWorkflowContract],
   [mailContract, OriginalMailContract],
-  [marketingHandoffsContract, OriginalMarketingHandoffsContract],
   [mcpProjectChatSearchContract, OriginalMcpProjectChatSearchContract],
   [mcpThreadSnapshotContract, OriginalMcpThreadSnapshotContract],
   [mcpChatCommandContract, OriginalMcpChatCommandContract],

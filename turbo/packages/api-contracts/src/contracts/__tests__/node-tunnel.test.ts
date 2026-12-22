@@ -99,10 +99,11 @@ describe("Thread node requests", () => {
     );
   });
 
-  it("selects a single exact service on the current instance", () => {
+  it("selects a single service on the current instance", () => {
     for (const target of [
       "svc:agent:context",
       "svc:agent",
+      "svc:network",
       "tcp://127.0.0.1:1",
       "tcp://127.0.0.1:65535",
     ]) {

@@ -20,6 +20,14 @@ private final class TerminalInputPermission: Sendable {
 private final class RemoteTerminalView: UITerminalView {
   var canType = false
   override var canBecomeFirstResponder: Bool { canType }
+  private(set) var isResigning = false
+
+  override func resignFirstResponder() -> Bool {
+    // UIKit can announce the dismissal before it clears isFirstResponder.
+    isResigning = true
+    defer { isResigning = false }
+    return super.resignFirstResponder()
+  }
 }
 
 /// One host-managed terminal. No process is launched on the phone.
@@ -95,6 +103,11 @@ final class ComputerTerminal: UIView, TerminalSurfaceGridResizeDelegate {
         }
       }
     }
+  }
+
+  var hasKeyboardFocus: Bool {
+    guard let terminal else { return false }
+    return terminal.isFirstResponder && !terminal.isResigning
   }
 
   func send(_ action: String, _ value: String) {

@@ -26,6 +26,11 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.job
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.testTimeSource
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
@@ -574,6 +579,128 @@ internal class ConnectorReadTimingAndCacheTest : ConnectorModelTestFixture() {
                 it.detail.data?.entry?.slug == "slack" && it.accounts.data != null
             }
             assertNull(loaded.accounts.data?.single { it.id == CONNECTOR_SLACK_ACCOUNT }?.policy)
+        }
+
+    @Test
+    fun keywordMatchesTrailingRefreshStartsWithoutDebounceAnd404StopsQueuedRerun() =
+        runTest(timeout = 15.seconds) {
+            withMainModel(
+                main = StandardTestDispatcher(testScheduler),
+                clock = testTimeSource,
+                snapshotClock = testTimeSource,
+            ) { fixture, model ->
+                model.setOpen(true)
+                model.select(ConnectorTarget.Builtin(CONNECTOR_CALENDAR))
+                model.uiState.first {
+                    it.browse.data != null &&
+                        it.connected.data != null &&
+                        it.detail.data != null &&
+                        it.accounts.data != null
+                }
+                runCurrent()
+                val query = ConnectorBrowseFilter("calendar", null)
+                val firstMatch = CountDownLatch(1)
+                val firstGate = CountDownLatch(1)
+                val secondMatch = CountDownLatch(1)
+                val secondGate = CountDownLatch(1)
+                fixture.keywordDiscoveryRequested = firstMatch
+                fixture.keywordDiscoveryGate = firstGate
+                try {
+                    // Interactive keyword edit waits out 250ms debounce before marking startedAt.
+                    model.setFilter(query)
+                    runCurrent()
+                    assertNull(model.uiState.value.matches?.entries?.startedAt)
+                    assertEquals(0, fixture.keywordDiscoveryRequests.get())
+
+                    advanceTimeBy(249)
+                    runCurrent()
+                    assertNull(model.uiState.value.matches?.entries?.startedAt)
+                    assertEquals(0, fixture.keywordDiscoveryRequests.get())
+
+                    advanceTimeBy(1)
+                    runCurrent()
+                    firstMatch.awaitReady()
+                    assertNotNull(model.uiState.value.matches?.entries?.startedAt)
+                    assertEquals(1, fixture.keywordDiscoveryRequests.get())
+
+                    // Overlapping tab refresh queues a trailing read that starts without
+                    // re-debouncing (zero virtual time advance required after request #1 replies).
+                    model.enterDirectoryTab(ConnectorDirectoryScope.All)
+                    fixture.keywordDiscoveryRequested = secondMatch
+                    fixture.keywordDiscoveryGate = secondGate
+                    val beforeTrailingTime = testScheduler.currentTime
+                    firstGate.countDown()
+
+                    model.uiState.first {
+                        it.matches?.entries?.data != null && it.matches.entries.startedAt != null
+                    }
+                    assertEquals(beforeTrailingTime, testScheduler.currentTime)
+                    secondMatch.awaitReady()
+                    assertEquals(2, fixture.keywordDiscoveryRequests.get())
+
+                    // Queue another trailing refresh while the 404 attempt is in flight; 404 must
+                    // stop the queued rerun cleanly.
+                    fixture.discoveryStatusForKeyword = { keyword ->
+                        if (keyword == query.keyword) 404 else null
+                    }
+                    model.enterDirectoryTab(ConnectorDirectoryScope.All)
+                    fixture.keywordDiscoveryGate = null
+                    secondGate.countDown()
+
+                    val unavailable =
+                        model.uiState.first {
+                            it.matches?.entries?.failure == ConnectorReadFailure.Unavailable &&
+                                it.matches.entries.startedAt == null
+                        }
+                    runCurrent()
+                    assertNull(unavailable.matches?.entries?.data)
+                    assertEquals(2, fixture.keywordDiscoveryRequests.get())
+                } finally {
+                    fixture.keywordDiscoveryRequested = null
+                    fixture.keywordDiscoveryGate = null
+                    fixture.discoveryStatusForKeyword = null
+                    firstGate.countDown()
+                    secondGate.countDown()
+                }
+            }
+        }
+
+    @Test
+    fun firewallCatalogAndGrants403ClearStateWithoutLeakingStartedAt() =
+        withModel(CONNECTOR_CALENDAR) { fixture, model ->
+            model.showPermissions()
+            model.await { it.permissions.data != null && it.permissionGrants.data != null }
+            model.editPermissions(listOf("创建和更新日程"), ConnectorFirewallChoice.Deny)
+            assertFalse(model.uiState.value.permissionDraft.edits.isEmpty())
+
+            // Direct grants 403 clears grants and draft while keeping the catalog readable.
+            fixture.firewallGrantReadStatus = 403
+            model.pauseAndResume()
+            val grantsDenied = model.await {
+                it.permissionGrants.failure == ConnectorReadFailure.Unavailable &&
+                    it.permissionGrants.startedAt == null
+            }
+            assertNull(grantsDenied.permissionGrants.data)
+            assertTrue(grantsDenied.permissionDraft.edits.isEmpty())
+            assertNotNull(grantsDenied.permissions.data)
+
+            // Recover grants, then verify catalog 403 cancels grants and clears both slices.
+            fixture.firewallGrantReadStatus = null
+            model.pauseAndResume()
+            model.await { it.permissionGrants.data != null }
+            model.editPermissions(listOf("创建和更新日程"), ConnectorFirewallChoice.Deny)
+            assertFalse(model.uiState.value.permissionDraft.edits.isEmpty())
+
+            fixture.denyPermissionReads = true
+            model.pauseAndResume()
+            val catalogDenied = model.await {
+                it.permissions.failure == ConnectorReadFailure.Unavailable &&
+                    it.permissions.startedAt == null &&
+                    it.permissionGrants.startedAt == null
+            }
+            assertNull(catalogDenied.permissions.data)
+            assertNull(catalogDenied.permissionGrants.data)
+            assertTrue(catalogDenied.permissionDraft.edits.isEmpty())
         }
 
     private fun ConnectorUiState.selectedPolicy(id: String) =

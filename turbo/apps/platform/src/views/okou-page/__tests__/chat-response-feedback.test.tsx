@@ -598,6 +598,62 @@ test("A home composer's first canonical batch keeps its claimed reply unrated an
   }
 });
 
+test("Action hints follow the hovered reply and reflect which message was copied", async () => {
+  const user = userEvent.setup({ delay: null });
+  context.mocks.browser.clipboardWrite();
+  context.mocks.browser.clipboardWriteText();
+  const nextRun = "b0000000-0000-4000-a000-000000000831";
+  const nextReply = "The checklist has been updated.";
+  installRunChat({
+    chatEvents: [
+      ...persistedResponseEvents(),
+      completedEvent({ id: COMPLETED_ID, runId: RUN_ID, seqId: 3 }),
+      promptEvent({
+        id: "b0000000-0000-4000-a000-000000000832",
+        runId: nextRun,
+        seqId: 4,
+        text: "Update the checklist.",
+      }),
+      assistantEvent({
+        id: "b0000000-0000-4000-a000-000000000833",
+        runId: nextRun,
+        seqId: 5,
+        text: nextReply,
+      }),
+      completedEvent({
+        id: "b0000000-0000-4000-a000-000000000834",
+        runId: nextRun,
+        seqId: 6,
+      }),
+    ],
+  });
+  mockResponseFeedback({ eligibleRunIds: [RUN_ID, nextRun] });
+  await openConversation();
+  const first = await responseActions();
+  const second = await responseActions(nextReply);
+  const copy = await findEnabledButton("Copy message", first);
+  await user.hover(copy);
+  await expect(screen.findByText("Copy message")).resolves.toBeVisible();
+  await user.click(copy);
+  const share = await findEnabledButton("Share message", second);
+  await user.hover(share);
+  await expect(screen.findByText("Share message")).resolves.toBeVisible();
+  expect(screen.queryByText("Copy message")).not.toBeInTheDocument();
+  await user.hover(copy);
+  await expect(screen.findByText("Copied!")).resolves.toBeVisible();
+  await user.hover(await findEnabledButton("Copy message", second));
+  await expect(screen.findByText("Copy message")).resolves.toBeVisible();
+  expect(screen.queryByText("Copied!")).not.toBeInTheDocument();
+
+  // Navigate without moving the pointer off the active message action.
+  window.history.pushState(null, "", "/");
+  window.dispatchEvent(new PopStateEvent("popstate"));
+  await waitFor(() => {
+    expect(second).not.toBeInTheDocument();
+    expect(screen.queryByText("Copy message")).not.toBeInTheDocument();
+  });
+});
+
 test("Response ratings are available alongside copy, share and PDF actions", async () => {
   const clipboard = context.mocks.browser.clipboardWrite();
   const plainClipboard = context.mocks.browser.clipboardWriteText();

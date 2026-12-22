@@ -48,6 +48,66 @@ describe("Codex expiry metadata resilience", () => {
     expect(control.detailsCalls).toBe(2);
   });
 
+  it.each([
+    {
+      failure: "a network error",
+      respond: () => {
+        return HttpResponse.error();
+      },
+    },
+    {
+      failure: "invalid JSON",
+      respond: () => {
+        return HttpResponse.text("{");
+      },
+    },
+    {
+      failure: "invalid credit details",
+      respond: () => {
+        return HttpResponse.json({ credits: "invalid" });
+      },
+    },
+  ])(
+    "keeps the count and retries expiry after $failure",
+    async ({ respond }) => {
+      const control = upstream();
+      const owner = await codexOwner();
+      const validDetails = control.details;
+      control.details = respond;
+      expectExpiry(await owner.list(), null, 2);
+
+      control.details = validDetails;
+      expectExpiry(await owner.list(), control.expiry, 3);
+      expect(control.detailsCalls).toBe(3);
+    },
+  );
+
+  it.each([
+    { status: 429, headers: { "Retry-After": "120" }, cooldownMs: 120_000 },
+    { status: 503, headers: undefined, cooldownMs: 60_000 },
+  ])(
+    "respects the expiry cooldown after HTTP $status",
+    async ({ status, headers, cooldownMs }) => {
+      const start = now();
+      mockNow(start);
+      const control = upstream();
+      const owner = await codexOwner();
+      const validDetails = control.details;
+      control.details = () => {
+        return new HttpResponse(null, { status, headers });
+      };
+      expectExpiry(await owner.list(), null, 2);
+
+      control.details = validDetails;
+      mockNow(start + cooldownMs - 1);
+      expectExpiry(await owner.list(), null, 3);
+      expect(control.detailsCalls).toBe(2);
+
+      mockNow(start + cooldownMs);
+      expectExpiry(await owner.list(), control.expiry, 4);
+    },
+  );
+
   it("codex-reset-credit-expiry-002 omits past expiry both on a cache hit and in upstream details", async () => {
     const start = now();
     mockNow(start);

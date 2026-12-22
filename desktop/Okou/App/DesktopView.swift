@@ -1167,6 +1167,12 @@ struct DesktopView: View {
           Button(model.chromeProfiles.isEmpty ? "Install Chrome Extension" : "Connect Another Profile") {
             model.openChromeInstallation()
           }
+          settingsFootnote(
+            "In your Chrome profile, open chrome://extensions and turn on Developer mode. "
+              + "Click Load unpacked, then drag the ChromeExtension folder selected in Finder "
+              + "into the dialog and confirm."
+          )
+          .textSelection(.enabled)
           ForEach(model.chromeProfiles) { profile in
             ChromeProfileRow(profile: profile, model: model)
           }
@@ -1176,15 +1182,13 @@ struct DesktopView: View {
             }
           }
           if let notice = model.chromeNotice { settingsFootnote(notice) }
-          if model.chromeProfiles.isEmpty {
-            settingsFootnote(model.online
-              ? "Open Chrome and enable the extension in each profile."
-              : "Go online to connect Chrome.")
+          if !model.online {
+            settingsFootnote("Go online to connect Chrome.")
           }
         } header: {
           Text("Chrome")
         } footer: {
-          settingsFootnote("Computer Control includes signed-in Chrome pages. Requested content may reach your agent. Chrome manages extension updates.")
+          settingsFootnote("Computer Control includes signed-in Chrome pages. Requested content may reach your agent.")
         }
       }
       if model.antigravityAvailable {

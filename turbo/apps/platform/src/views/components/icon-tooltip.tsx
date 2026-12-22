@@ -1,10 +1,5 @@
 import type { ComponentPropsWithRef, ReactElement } from "react";
-import {
-  Tooltip,
-  TooltipContent,
-  TooltipProvider,
-  TooltipTrigger,
-} from "@okouai/ui";
+import { TooltipHint } from "@okouai/ui";
 
 export function IconTooltip({
   children,
@@ -21,14 +16,9 @@ export function IconTooltip({
   );
 
   return (
-    <TooltipProvider delay={200}>
-      <Tooltip>
-        <TooltipTrigger render={trigger} />
-        <TooltipContent side="top">
-          <p className="text-xs">{children.props["aria-label"]}</p>
-        </TooltipContent>
-      </Tooltip>
-    </TooltipProvider>
+    <TooltipHint delay={200} side="top" render={trigger}>
+      <p className="text-xs">{children.props["aria-label"]}</p>
+    </TooltipHint>
   );
 }
 
