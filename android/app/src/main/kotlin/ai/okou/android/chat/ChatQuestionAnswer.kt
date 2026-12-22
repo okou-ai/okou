@@ -34,6 +34,8 @@ internal data class ChatQuestionAnswerLabels(
     val yes: String = "Yes",
     val no: String = "No",
     val skipped: String = "Skipped",
+    val approved: String = "I approved this request.",
+    val declined: String = "I declined this request.",
 )
 
 internal val McpElicitationPayload.isChatQuestion: Boolean

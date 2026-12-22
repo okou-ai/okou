@@ -1,6 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="mail_review_draft">郵件草稿</string>
+    <string name="mail_review_allow_any_recipient">一律允許寄給任何收件人</string>
+    <string name="mail_review_allow_once">僅允許這一次</string>
+    <string name="mail_review_allow_recipient">一律允許寄給這位收件人</string>
+    <string name="mail_review_allow_recipients">一律允許寄給這些收件人</string>
+    <string name="mail_review_deny_send">不允許</string>
+    <string name="mail_review_send_email">允許 Okou 透過 Gmail 寄出這封郵件嗎？</string>
     <string name="mail_review_batch">批次郵件</string>
     <string name="mail_review_no_subject">（無主旨）</string>
     <string name="mail_review_loading">正在載入郵件草稿…</string>

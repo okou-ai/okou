@@ -153,8 +153,8 @@ internal class MemberConfirmationElicitationCardTest : ConversationActionCardTes
         }
         render { ElicitationActionCard(grant) }
         try {
-            await("Allow gmail to use create_label?")
-            compose.onNodeWithText("Allow gmail to use create_label?").assertIsDisplayed()
+            await("Allow “Create a label” in Gmail?")
+            compose.onNodeWithText("Allow “Create a label” in Gmail?").assertIsDisplayed()
             compose.onNodeWithText("Allow and continue").assertDoesNotExist()
             compose.runOnIdle {
                 assertEquals(1, backend.reads.size)
@@ -293,7 +293,11 @@ internal class MemberConfirmationElicitationCardTest : ConversationActionCardTes
         assertTrue(title.bottom <= account.top && account.bottom < reason.top)
         val once = compose.onNodeWithText("Allow once").getUnclippedBoundsInRoot()
         assertTrue(reason.bottom <= once.top)
-        val always = compose.onNodeWithText("Always allow this tool").getUnclippedBoundsInRoot()
+        compose.onNodeWithText("Always allow this tool").assertDoesNotExist()
+        val always =
+            compose
+                .onNodeWithText("Always allow Okou to read email conversations")
+                .getUnclippedBoundsInRoot()
         val deny = compose.onNodeWithText("Don't allow")
         assertTrue(
             once.bottom <= always.top && always.bottom <= deny.getUnclippedBoundsInRoot().top,
@@ -306,6 +310,10 @@ internal class MemberConfirmationElicitationCardTest : ConversationActionCardTes
             val response = answer.response as ElicitationResponse.Accept
             assertEquals(JsonPrimitive("DENY_ONCE"), response.content["approval_choice"])
             assertEquals("Refused by the member.", composer.writes.single().prompt)
+            assertEquals(
+                questionAnswerDocument("Refused by the member.", "I declined this request."),
+                composer.writes.single().userMessage,
+            )
             assertEquals(request.requestId, composer.writes.single().clientEventId)
         }
     }
@@ -386,7 +394,7 @@ internal class MemberConfirmationElicitationCardTest : ConversationActionCardTes
         compose.onNode(hasSetTextAction()).performTextInput("Audit")
         compose.onNode(hasText("Submit") and inSheet).performClick()
 
-        await("Send saved approval to chat")
+        await("Tell Okou I approved")
         compose.onNodeWithTag("elicitation-action-sheet").assertDoesNotExist()
         val colors = resolvePalette(OkouColorPalette.DEFAULT, dark = false)
         compose
@@ -400,7 +408,7 @@ internal class MemberConfirmationElicitationCardTest : ConversationActionCardTes
 
         val retryGate = CompletableDeferred<Unit>()
         composer.send = { retryGate.await() }
-        compose.onNodeWithText("Send saved approval to chat").performClick()
+        compose.onNodeWithText("Tell Okou I approved").performClick()
         try {
             await("Sending…")
             compose.onNodeWithText("Sending…").assertIsNotEnabled()
@@ -426,10 +434,10 @@ internal class MemberConfirmationElicitationCardTest : ConversationActionCardTes
         }
         render { ElicitationActionCard(request) }
 
-        await("Send saved refusal to chat")
+        await("Tell Okou I declined")
         compose.onNodeWithText("Allow once").assertDoesNotExist()
         compose.onNodeWithText("Decline to answer").assertDoesNotExist()
-        compose.onNodeWithText("Send saved refusal to chat").performClick()
+        compose.onNodeWithText("Tell Okou I declined").performClick()
         await("Response submitted")
         compose.runOnIdle {
             assertTrue(backend.answers.isEmpty())
@@ -502,7 +510,7 @@ internal class MemberConfirmationElicitationCardTest : ConversationActionCardTes
             )
         }
         compose.onNodeWithText("Submit").performClick()
-        await("Send saved approval to chat")
+        await("Tell Okou I approved")
         compose.runOnIdle { assertTrue(composer.writes.isEmpty()) }
     }
 
@@ -529,10 +537,10 @@ internal class MemberConfirmationElicitationCardTest : ConversationActionCardTes
         }
         render(fontScale = 2f) { ElicitationActionCard(request) }
         val rootWidth = compose.onRoot().getUnclippedBoundsInRoot().right
-        await("Send saved approval to chat")
+        await("Tell Okou I approved")
         val notifyBounds =
             compose
-                .onNodeWithText("Send saved approval to chat")
+                .onNodeWithText("Tell Okou I approved")
                 .assertIsDisplayed()
                 .getUnclippedBoundsInRoot()
         assertTrue(notifyBounds.right <= rootWidth)
@@ -568,9 +576,9 @@ internal class MemberConfirmationElicitationCardTest : ConversationActionCardTes
             compose.onNode(hasSetTextAction()).performTextInput("Audit")
             compose.onNode(hasText("Submit") and inSheet).performClick()
 
-            await("Send saved approval to chat")
+            await("Tell Okou I approved")
             compose.onNodeWithTag("elicitation-action-sheet").assertDoesNotExist()
-            compose.onNodeWithText("Send saved approval to chat").assertIsFocused()
+            compose.onNodeWithText("Tell Okou I approved").assertIsFocused()
         }
 }
 

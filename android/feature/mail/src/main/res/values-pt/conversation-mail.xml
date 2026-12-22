@@ -1,6 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="mail_review_draft">Rascunho de e-mail</string>
+    <string name="mail_review_allow_any_recipient">Sempre permitir para qualquer destinatário</string>
+    <string name="mail_review_allow_once">Permitir uma vez</string>
+    <string name="mail_review_allow_recipient">Sempre permitir apenas para este destinatário</string>
+    <string name="mail_review_allow_recipients">Sempre permitir apenas para estes destinatários</string>
+    <string name="mail_review_deny_send">Não permitir</string>
+    <string name="mail_review_send_email">Permitir que o Okou envie este e-mail pelo Gmail?</string>
     <string name="mail_review_batch">Lote de e-mails</string>
     <string name="mail_review_no_subject">(Sem assunto)</string>
     <string name="mail_review_loading">Carregando rascunho…</string>

@@ -10,6 +10,10 @@ struct WorkspaceApprovalCard<Status: View>: View {
   let choose: (ChatElicitation.Option) -> Void
   @ViewBuilder let status: () -> Status
 
+  private var action: WorkspaceApprovalAction? {
+    WorkspaceApprovalAction(source: form.source, context: form.toolContext)
+  }
+
   var body: some View {
     ChatActionCard {
       VStack(alignment: .leading, spacing: OkouSpace.sm) {
@@ -60,7 +64,7 @@ struct WorkspaceApprovalCard<Status: View>: View {
     Button {
       choose(choice)
     } label: {
-      Text(verbatim: choice.label)
+      Text(verbatim: action?.label(choice) ?? choice.label)
         .multilineTextAlignment(.center)
         .fixedSize(horizontal: false, vertical: true)
         .frame(maxWidth: .infinity)
@@ -104,15 +108,8 @@ struct WorkspaceApprovalCard<Status: View>: View {
     let generic =
       tool.map { approval.title?.hasSuffix(" to use \($0)?") == true } == true
       && approval.title?.hasPrefix("Allow ") == true
-    if approval.title == nil || generic {
-      switch tool {
-      case "search_threads":
-        return String(localized: "Search your emails", table: "ElicitationFeedback")
-      case "get_thread":
-        return String(localized: "Read an email conversation", table: "ElicitationFeedback")
-      case "get_message": return String(localized: "Read an email", table: "ElicitationFeedback")
-      default: break
-      }
+    if approval.title == nil || generic, let name = WorkspaceApprovalAction.gmailName(tool) {
+      return name
     }
     return approval.title
       ?? String(localized: "Review this Gmail request", table: "ElicitationFeedback")

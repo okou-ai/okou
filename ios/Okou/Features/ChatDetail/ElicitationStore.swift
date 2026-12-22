@@ -271,7 +271,7 @@ final class ElicitationStore {
   func notify(_ callback: ChatMemberConfirmation.Callback) async {
     guard current.confirmation == .saved(callback) else { return }
     await perform { store in
-      try await store.deliver(callback.message, checkingReceipt: true)
+      try await store.deliver(callback, checkingReceipt: true)
     }
   }
 
@@ -343,16 +343,32 @@ final class ElicitationStore {
     let callback = try await client.answerMemberConfirmation(member, action: action, values: values)
     guard !closed, !Task.isCancelled, !current.submitted else { return }
     install(.saved(callback))
-    try await deliver(callback.message, checkingReceipt: false)
+    try await deliver(callback, checkingReceipt: false)
   }
 
-  private func deliver(_ prompt: String, checkingReceipt: Bool) async throws {
+  private func deliver(_ callback: ChatMemberConfirmation.Callback, checkingReceipt: Bool)
+    async throws
+  {
+    let decision =
+      callback.refused
+      ? String(localized: "I declined this request.", table: "ElicitationFeedback")
+      : String(localized: "I approved this request.", table: "ElicitationFeedback")
+    let document = ChatDraftDocument(parts: [
+      .object(["type": .string("additional_info"), "text": .string(callback.message)]),
+      .object(["type": .string("text"), "text": .string(decision)])
+    ])
+    try await deliver(callback.message, checkingReceipt: checkingReceipt, document: document)
+  }
+
+  private func deliver(_ prompt: String, checkingReceipt: Bool, document: ChatDraftDocument? = nil)
+    async throws
+  {
     let submitted = checkingReceipt ? try await checkReceipt() : false
     guard !closed, current.active, !current.submitted, !Task.isCancelled else { return }
     if !submitted {
       update { $0.unconfirmed = true }
       _ = try await commands.send(
-        threadID: form.threadID, text: prompt, clientEventID: form.requestID,
+        threadID: form.threadID, text: prompt, document: document, clientEventID: form.requestID,
         chatThreadSortEventID: form.requestID)
       try Task.checkCancellation()
     }

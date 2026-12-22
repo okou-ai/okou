@@ -499,7 +499,10 @@ internal constructor(
         )
     }
 
-    internal fun notifySavedDecision(request: ElicitationActionRequest) {
+    internal fun notifySavedDecision(
+        request: ElicitationActionRequest,
+        labels: ChatQuestionAnswerLabels = ChatQuestionAnswerLabels(),
+    ) {
         if (retired || !request.payload.requiresMemberConfirmation) return
         val key = request.receiptKey
         if (!effectiveEntry(key).canSend) return
@@ -511,7 +514,7 @@ internal constructor(
             onFinally = { finishSending(key) },
         ) {
             if (reconcileRecorded(key)) return@launchExclusive
-            deliverMemberConfirmationCallback(key, answered.callback)
+            deliverMemberConfirmationCallback(key, answered.callback, labels)
         }
     }
 
@@ -621,7 +624,11 @@ internal constructor(
         }
     }
 
-    internal fun chooseApproval(request: ElicitationActionRequest, option: McpElicitationOption) {
+    internal fun chooseApproval(
+        request: ElicitationActionRequest,
+        option: McpElicitationOption,
+        labels: ChatQuestionAnswerLabels = ChatQuestionAnswerLabels(),
+    ) {
         val key = request.receiptKey
         if (retired || !effectiveEntry(key).canSend || activeEditor(state.value) != null) return
         val pending = pendingMemberConfirmation(request) ?: return
@@ -629,7 +636,7 @@ internal constructor(
         if (option !in approval.choices) return
         val selection = mapOf("approval_choice" to JsonPrimitive(option.value))
         mutable.update { it.copy(inlineChoices = it.inlineChoices + (key to selection)) }
-        submitDraft(request, pending.payload.schema, selection, ChatQuestionAnswerLabels())
+        submitDraft(request, pending.payload.schema, selection, labels)
     }
 
     internal fun submit(
@@ -711,8 +718,11 @@ internal constructor(
         respond(request, ElicitationResponse.Decline, labels)
     }
 
-    internal fun cancelRequest(request: ElicitationActionRequest) {
-        respond(request, ElicitationResponse.Cancel)
+    internal fun cancelRequest(
+        request: ElicitationActionRequest,
+        labels: ChatQuestionAnswerLabels = ChatQuestionAnswerLabels(),
+    ) {
+        respond(request, ElicitationResponse.Cancel, labels)
     }
 
     private fun updateEditorDraft(
@@ -869,7 +879,7 @@ internal constructor(
         if (retired || !effectiveEntry(key).canSend || isReadBlocked(request)) return
         if (request.payload.requiresMemberConfirmation) {
             if (pendingMemberConfirmation(request) == null) return
-            respondMemberConfirmation(request, response)
+            respondMemberConfirmation(request, response, labels)
             return
         }
         val pendingAction =
@@ -919,6 +929,7 @@ internal constructor(
     private fun respondMemberConfirmation(
         request: ElicitationActionRequest,
         response: ElicitationResponse,
+        labels: ChatQuestionAnswerLabels,
     ) {
         val key = request.receiptKey
         val service = memberConfirmations ?: return
@@ -993,7 +1004,7 @@ internal constructor(
                     return@launchExclusive
                 }
             setMemberConfirmation(key, MemberConfirmationState.Answered(pending.payload, callback))
-            deliverMemberConfirmationCallback(key, callback)
+            deliverMemberConfirmationCallback(key, callback, labels)
         }
     }
 
@@ -1051,9 +1062,17 @@ internal constructor(
     private suspend fun deliverMemberConfirmationCallback(
         key: ElicitationReceiptKey,
         callback: MemberConfirmationCallback,
+        labels: ChatQuestionAnswerLabels,
     ) {
         try {
-            val delivery = continuation.send(key.threadId, key.requestId, callback.message)
+            val decision = if (callback.refused) labels.declined else labels.approved
+            val delivery =
+                continuation.sendDocument(
+                    key.threadId,
+                    key.requestId,
+                    callback.message,
+                    questionAnswerDocument(callback.message, decision),
+                )
             setEntry(key, delivery.toFollowupState())
             if (delivery == FollowupDelivery.Sent) onAccepted(key.threadId)
         } catch (error: ApiFailure) {

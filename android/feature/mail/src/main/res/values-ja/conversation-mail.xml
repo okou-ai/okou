@@ -1,6 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="mail_review_draft">メールの下書き</string>
+    <string name="mail_review_allow_any_recipient">すべての宛先への送信を常に許可</string>
+    <string name="mail_review_allow_once">今回のみ許可</string>
+    <string name="mail_review_allow_recipient">この宛先への送信のみ常に許可</string>
+    <string name="mail_review_allow_recipients">これらの宛先への送信のみ常に許可</string>
+    <string name="mail_review_deny_send">許可しない</string>
+    <string name="mail_review_send_email">Okou が Gmail でこのメールを送信することを許可しますか？</string>
     <string name="mail_review_batch">一括メール</string>
     <string name="mail_review_no_subject">（件名なし）</string>
     <string name="mail_review_loading">下書きを読み込み中…</string>

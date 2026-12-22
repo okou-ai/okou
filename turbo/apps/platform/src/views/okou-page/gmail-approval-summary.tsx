@@ -1,3 +1,4 @@
+import { gmailActionName } from "./google-approval-copy.ts";
 import { useTranslation } from "react-i18next";
 import {
   ConnectorIcon,
@@ -25,20 +26,7 @@ export function GmailApprovalSummary({
   const gmailContext = parts.length === 4 && parts[0] === "google-gmail-mcp";
   const tool = gmailContext ? parts[1] : undefined;
   const account = gmailContext ? parts[3] : context;
-  const toolTitle =
-    tool === "search_threads"
-      ? t(($) => {
-          return $.chat.elicitation.gmail.searchEmails;
-        })
-      : tool === "get_thread"
-        ? t(($) => {
-            return $.chat.elicitation.gmail.readConversation;
-          })
-        : tool === "get_message"
-          ? t(($) => {
-              return $.chat.elicitation.gmail.readEmail;
-            })
-          : undefined;
+  const toolTitle = gmailActionName(tool, t);
   const genericPrompt =
     prompt !== undefined &&
     tool !== undefined &&

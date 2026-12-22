@@ -1,4 +1,5 @@
 import { mcpConnectorsContract } from "@okouai/api-contracts/client/mcp-connectors";
+import type { UserMessageInputDocument } from "@okouai/api-contracts/contracts/chat-threads";
 import type { ToolConfirmation } from "@okouai/api-contracts/contracts/mcp-connectors";
 import { chatInputStatusContract } from "@okouai/api-contracts/client/chat-input-status";
 import {
@@ -22,6 +23,7 @@ import { command, computed, state, type Command, type Computed } from "ccstate";
 import type { UserPermissionGrantExpiresIn } from "@okouai/api-contracts/validators/user-permission-grants";
 import { detach, Reason } from "../utils.ts";
 import { DEFAULT_USER_PERMISSION_GRANT_EXPIRES_IN } from "../permission-allow/permission-grant-expiration.ts";
+import { i18n } from "../../i18n/index.ts";
 import { accept } from "../../lib/accept.ts";
 import { reverify$ } from "../reverification.ts";
 import { apiClient$ } from "../api-client.ts";
@@ -669,6 +671,27 @@ function createReceiptSignal(
   });
 }
 
+function memberDecisionDocument(
+  prompt: string,
+  decision: "approved" | "refused",
+): UserMessageInputDocument {
+  const text =
+    decision === "refused"
+      ? i18n.t(($) => {
+          return $.chat.elicitation.decisionDeclined;
+        })
+      : i18n.t(($) => {
+          return $.chat.elicitation.decisionApproved;
+        });
+  return {
+    version: 1,
+    parts: [
+      { type: "additional_info", text: prompt },
+      { type: "text", text },
+    ],
+  };
+}
+
 function createElicitationFormSignals(
   descriptor: ElicitationForm,
   answeredInTranscript$: Computed<boolean>,
@@ -693,7 +716,7 @@ function createElicitationFormSignals(
 
   const performSendOutcome$ = command(
     async (
-      { set },
+      { get, set },
       result: McpElicitationResult | "notify",
       signal: AbortSignal,
     ): Promise<void> => {
@@ -704,15 +727,20 @@ function createElicitationFormSignals(
       if (callbackPrompt === null) {
         return;
       }
+      // A provider refusal can arrive as an accepted DENY_ONCE. Use the
+      // saved server decision for both first delivery and notification retries.
+      const decision = get(savedDecision$);
+      const userMessage = decision
+        ? memberDecisionDocument(callbackPrompt, decision)
+        : result !== "notify" && chatQuestion
+          ? questionAnswerDocument(requestId, payload, result)
+          : undefined;
       await set(
         runChatActionCallback$,
         {
           threadId,
           callbackPrompt,
-          userMessage:
-            result !== "notify" && chatQuestion
-              ? questionAnswerDocument(requestId, payload, result)
-              : undefined,
+          userMessage,
           callbackIds: {
             clientEventId: requestId,
             chatThreadSortEventId: requestId,

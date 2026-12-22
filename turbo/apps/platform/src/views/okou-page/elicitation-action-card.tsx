@@ -67,6 +67,11 @@ import {
 } from "./components/settings/connector-icons.tsx";
 import { PermissionGrantDurationSelect } from "../components/permission-grant-duration-select.tsx";
 import { ChatCard } from "./components/chat-card.tsx";
+import {
+  gmailActionName,
+  isGmail,
+  workspaceAction,
+} from "./google-approval-copy.ts";
 import { GmailApprovalSummary } from "./gmail-approval-summary.tsx";
 
 export type ElicitationActionCardVariant = "inline" | "standalone" | "question";
@@ -256,14 +261,26 @@ function ToolGrantCard({
   readonly standalone: boolean;
 }) {
   const { t } = useTranslation();
+  const { slug, toolName } = grant.target;
+  const gmail = isGmail(slug);
   const decided = useGet(form?.decided$ ?? signals.answeredInTranscript$);
   const locked = useGet(form?.locked$ ?? signals.answeredInTranscript$);
   return (
     <div className="min-w-0 space-y-3 wrap-anywhere">
       <h3 className="text-base font-medium leading-5">
-        {t(($) => {
-          return $.chat.elicitation.grantTitle;
-        }, grant.target)}
+        {t(
+          ($) => {
+            return $.chat.elicitation.grantTitle;
+          },
+          {
+            slug: gmail
+              ? t(($) => {
+                  return $.chat.elicitation.gmail.name;
+                })
+              : slug,
+            toolName: (gmail && gmailActionName(toolName, t)) || toolName,
+          },
+        )}
       </h3>
       <p className="text-sm text-muted-foreground">
         {t(($) => {
@@ -367,7 +384,7 @@ function GrantActions({
             }}
           >
             {t(($) => {
-              return $.chat.permissions.deny;
+              return $.chat.elicitation.gmail.denySend;
             })}
           </Button>
           <Button
@@ -930,6 +947,10 @@ function useWorkspaceApproval(
   const google: GoogleChoiceProps | undefined = choices
     ? {
         choices,
+        action:
+          toolContext && payload.source
+            ? workspaceAction(payload.source, toolContext)
+            : undefined,
         showTitle: payload.source !== "google-gmail-mcp",
         submitting:
           inFlightAction === "accept" && typeof selected === "string"

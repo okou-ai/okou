@@ -288,6 +288,10 @@ class MemberConfirmationElicitationModelTest {
         assertEquals(grant.requestId, sent.clientEventId)
         assertEquals(grant.requestId, sent.chatThreadSortEventId)
         assertEquals("Authoritative callback text", sent.prompt)
+        assertEquals(
+            questionAnswerDocument("Authoritative callback text", "I approved this request."),
+            sent.userMessage,
+        )
         assertEquals(Sent, card(grant).entry)
         assertEquals(listOf(grant.threadId), accepted)
     }
@@ -412,6 +416,10 @@ class MemberConfirmationElicitationModelTest {
         assertEquals(1, backend.answers.size)
         assertEquals(2, composer.writes.size)
         assertEquals("Saved approval body", composer.writes.last().prompt)
+        assertEquals(
+            questionAnswerDocument("Saved approval body", "I approved this request."),
+            composer.writes.last().userMessage,
+        )
         assertEquals(request.requestId, composer.writes.last().clientEventId)
     }
 

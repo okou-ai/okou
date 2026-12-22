@@ -50,6 +50,44 @@ import org.robolectric.annotation.GraphicsMode
 @Config(sdk = [35], application = MailTestApplication::class, qualifiers = "en-rUS-w412dp-h892dp")
 class MailReviewBatchBulkTest : MailReviewPanelFixture() {
     @Test
+    fun standardSendDistinguishesRecipientsAndPreservesGoogleValues() =
+        withBatch(
+            draft = mailDraft().copy(gmailMessageId = "revision"),
+            waitFor = hasText("Quarterly follow-up"),
+            configure = { fixture ->
+                fixture.reviewedGmail = true
+                fixture.onReviewed = { _, _, answer ->
+                    if (answer == null) {
+                        val prompt = gmailPrompt()
+                        prompt.copy(
+                            title = "Allow Okou to use send_message for this recipient?",
+                            persistent =
+                                listOf(
+                                    GmailChoice(
+                                        "ALLOW_AUDIENCE_ALWAYS",
+                                        "Always allow for this recipient",
+                                    ),
+                                ) + prompt.persistent,
+                        )
+                    } else {
+                        assertEquals(GmailAnswer("first", "ALLOW_AUDIENCE_ALWAYS"), answer)
+                        GmailSendResult.Declined
+                    }
+                }
+            },
+        ) {
+            checkbox(firstMailId).performClick()
+            panelText("Send 1").performClick()
+            dialogAction("Send 1").performClick()
+            waitText("Allow Okou to send this email via Gmail?")
+            text("Approve in Google Workspace").assertExists()
+            panelText("More actions").performClick()
+            text("Always allow for any recipient").assertExists()
+            text("Always allow for this recipient only").performClick()
+            waitNode(hasText("1 skipped"))
+        }
+
+    @Test
     fun reviewedBatchShowsRecipientsAndOffersOnlyThisChallengeScope() =
         withBatch(
             draft = mailDraft().copy(gmailMessageId = "revision"),

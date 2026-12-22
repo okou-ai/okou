@@ -1,6 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="mail_review_draft">Bozza di email</string>
+    <string name="mail_review_allow_any_recipient">Consenti sempre per qualsiasi destinatario</string>
+    <string name="mail_review_allow_once">Consenti una volta</string>
+    <string name="mail_review_allow_recipient">Consenti sempre solo per questo destinatario</string>
+    <string name="mail_review_allow_recipients">Consenti sempre solo per questi destinatari</string>
+    <string name="mail_review_deny_send">Non consentire</string>
+    <string name="mail_review_send_email">Vuoi consentire a Okou di inviare questa email tramite Gmail?</string>
     <string name="mail_review_batch">Gruppo di email</string>
     <string name="mail_review_no_subject">(Nessun oggetto)</string>
     <string name="mail_review_loading">Caricamento della bozza…</string>

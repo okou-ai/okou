@@ -6,6 +6,10 @@ struct GmailSendReviewFooter: View {
   let card: MailDraftCardStore
   private var approval: ChatGmailApproval { prompt.approval }
 
+  private var action: WorkspaceApprovalAction? {
+    WorkspaceApprovalAction(sendQuestion: approval.title)
+  }
+
   var body: some View {
     VStack(alignment: .leading, spacing: OkouSpace.sm) {
       ScrollView {
@@ -24,7 +28,14 @@ struct GmailSendReviewFooter: View {
             .foregroundStyle(OkouColor.mutedForeground)
           }
           if let title = approval.title {
-            Text(verbatim: title).font(.okou(.subheadline).weight(.medium))
+            Text(
+              verbatim: action == nil
+                ? title
+                : String(
+                  localized: "Allow Okou to send this email via Gmail?",
+                  table: "ElicitationFeedback")
+            )
+            .font(.okou(.subheadline).weight(.medium))
           }
           Text(verbatim: approval.message)
           if let description = approval.description {
@@ -55,7 +66,7 @@ struct GmailSendReviewFooter: View {
           Button {
             card.choose(choice, for: prompt)
           } label: {
-            Text(verbatim: choice.label)
+            Text(verbatim: action?.label(choice) ?? choice.label)
           }
         }
       } label: {
@@ -74,7 +85,7 @@ struct GmailSendReviewFooter: View {
     Button {
       card.choose(choice, for: prompt)
     } label: {
-      Text(verbatim: choice.label)
+      Text(verbatim: action?.label(choice) ?? choice.label)
         .opacity(prompt.submitting == choice ? 0 : 1)
         .overlay {
           if prompt.submitting == choice { ProgressView() }

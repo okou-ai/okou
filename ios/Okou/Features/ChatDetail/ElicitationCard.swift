@@ -141,16 +141,20 @@ private struct ElicitationReview: View {
   }
 
   private func grantCard(_ grant: ChatElicitation.Grant) -> some View {
-    ChatActionCard {
+    let gmail = WorkspaceApprovalAction.isGmail(grant.slug)
+    let app = gmail ? String(localized: "Gmail") : grant.slug
+    let action =
+      gmail ? WorkspaceApprovalAction.gmailName(grant.toolName) ?? grant.toolName : grant.toolName
+    return ChatActionCard {
       VStack(alignment: .leading, spacing: OkouSpace.sm) {
         ChatCardHeader(
           title: String(
-            localized: "Allow \(grant.slug) to use \(grant.toolName)?", table: "ElicitationFeedback"
+            localized: "Allow “\(action)” in \(app)?", table: "ElicitationFeedback"
           ),
           icon: "file-text"
         ) {
           Text(
-            "Applies to all your accounts and chats in this workspace, including every route with this tool name.",
+            "This covers every action with this name across all your accounts and chats in this workspace.",
             tableName: "ElicitationFeedback")
         }
         PermissionDurationPicker(
@@ -170,7 +174,7 @@ private struct ElicitationReview: View {
           Button {
             respond(.decline)
           } label: {
-            Text("Decline", tableName: "ElicitationFeedback")
+            Text("Don't allow", tableName: "ElicitationFeedback")
           }
         }
       } else {
@@ -190,9 +194,9 @@ private struct ElicitationReview: View {
           requireAIDataSharing { Task { await store.notify(callback) } }
         } label: {
           if callback.refused {
-            Text("Send saved refusal to chat", tableName: "ElicitationFeedback")
+            Text("Tell Okou I declined", tableName: "ElicitationFeedback")
           } else {
-            Text("Send saved approval to chat", tableName: "ElicitationFeedback")
+            Text("Tell Okou I approved", tableName: "ElicitationFeedback")
           }
         }
       } else {

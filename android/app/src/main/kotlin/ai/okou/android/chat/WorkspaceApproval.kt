@@ -41,7 +41,21 @@ internal data class WorkspaceApproval(
     val context: String,
     val field: McpElicitationField,
     val choices: List<McpElicitationOption>,
+    val action: WorkspaceAction?,
 )
+
+internal fun String.isGmailConnector(): Boolean = this == GmailMcp || this == "gmail"
+
+internal data class WorkspaceAction(val name: String, val gmail: Boolean)
+
+private fun workspaceAction(source: String, context: String): WorkspaceAction? {
+    val parts = context.split(" · ")
+    if (parts.size != 4 || parts.any { it.isEmpty() }) return null
+    val (slug, name) = parts
+    val gmail = source.isGmailConnector() && slug.isGmailConnector()
+    if (source != slug && !(gmail && source == "gmail" && name == "forward")) return null
+    return WorkspaceAction(name, gmail)
+}
 
 /** Only a signed-in member form can provide tool context. Never promote a chat-supplied prompt. */
 internal fun McpElicitationPayload.workspaceApproval(
@@ -57,7 +71,12 @@ internal fun McpElicitationPayload.workspaceApproval(
     val deny = options.singleOrNull { it.value == "DENY_ONCE" } ?: return null
     val persistent = options.filter { it.value in persistentChoices }
     if (options.size != persistent.size + 2) return null
-    return WorkspaceApproval(toolContext, field, listOf(allow) + persistent + deny)
+    return WorkspaceApproval(
+        toolContext,
+        field,
+        listOf(allow) + persistent + deny,
+        workspaceAction(source, toolContext),
+    )
 }
 
 private const val GmailPolicyMessage =
@@ -122,10 +141,8 @@ private fun gmailTitle(tool: String?, prompt: String?): String {
         prompt == null ||
             (tool != null && prompt.startsWith("Allow ") && prompt.endsWith(" to use $tool?"))
     ) {
-        when (tool) {
-            "get_thread" -> return stringResource(R.string.elicitation_gmail_read_conversation)
-            "get_message" -> return stringResource(R.string.elicitation_gmail_read_email)
-            "search_threads" -> return stringResource(R.string.elicitation_gmail_search_emails)
+        gmailActionName(tool)?.let {
+            return it
         }
     }
     return prompt ?: stringResource(R.string.elicitation_gmail_review_request)
@@ -144,8 +161,9 @@ internal fun WorkspaceApprovalButtons(
             val pending =
                 state.pendingAction == ElicitationPendingAction.Submit &&
                     state.inlineDraft["approval_choice"] == JsonPrimitive(option.value)
+            val label = approval.optionLabel(option)
             OkouActionButton(
-                label = if (pending) submitting else option.label,
+                label = if (pending) submitting else label,
                 modifier = Modifier.fillMaxWidth(),
                 onClick = { choose(option) },
                 enabled = enabled,
@@ -155,9 +173,47 @@ internal fun WorkspaceApprovalButtons(
                         "DENY_ONCE" -> OkouActionTreatment.Text
                         else -> OkouActionTreatment.Outline
                     },
-                layoutLabels = listOf(option.label, submitting),
+                layoutLabels = listOf(label, submitting),
                 pending = pending,
             )
         }
     }
+}
+
+@Composable
+internal fun gmailActionName(tool: String?): String? =
+    when (tool) {
+        "get_thread" -> stringResource(R.string.elicitation_gmail_read_conversation)
+        "get_message" -> stringResource(R.string.elicitation_gmail_read_email)
+        "search_threads" -> stringResource(R.string.elicitation_gmail_search_emails)
+        "create_label" -> stringResource(R.string.elicitation_gmail_create_label)
+        "create_filter" -> stringResource(R.string.elicitation_gmail_create_filter)
+        else -> null
+    }
+
+// Only change the presentation of a known value/label pair. Choose the original option.
+@Composable
+private fun WorkspaceApproval.optionLabel(option: McpElicitationOption): String {
+    val operation = action ?: return option.label
+    return when (option.value to option.label) {
+        "ALLOW_ONCE" to "Allow once" -> stringResource(MailR.string.mail_review_allow_once)
+        "DENY_ONCE" to "Don't allow" -> stringResource(MailR.string.mail_review_deny_send)
+        "ALLOW_TOOL_ALWAYS" to "Always allow this tool" -> operation.persistentLabel()
+        else -> option.label
+    }
+}
+
+@Composable
+private fun WorkspaceAction.persistentLabel(): String {
+    if (gmail) {
+        when (name) {
+            "get_thread" -> return stringResource(R.string.elicitation_gmail_allow_conversation)
+            "get_message" -> return stringResource(R.string.elicitation_gmail_allow_email)
+            "search_threads" -> return stringResource(R.string.elicitation_gmail_allow_search)
+            "forward" -> return stringResource(R.string.elicitation_gmail_allow_forward)
+            "send_message" -> return stringResource(MailR.string.mail_review_allow_any_recipient)
+        }
+    }
+    val action = if (gmail) gmailActionName(name) ?: name else name
+    return stringResource(R.string.elicitation_allow_action, action)
 }

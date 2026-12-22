@@ -4,6 +4,11 @@ import {
   type McpElicitationPayload,
 } from "@okouai/api-contracts/validators/mcp-elicitation";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
+import { useTranslation } from "react-i18next";
+import {
+  workspaceLabel,
+  type workspaceAction,
+} from "./google-approval-copy.ts";
 import { Button } from "@okouai/ui";
 import { useLastResolved } from "ccstate-react";
 import { ArrowRight, ShieldCheck } from "lucide-react";
@@ -65,6 +70,7 @@ export interface GoogleChoiceProps {
   readonly choose: (value: string) => void;
   readonly submitting?: string;
   readonly showTitle?: boolean;
+  readonly action?: ReturnType<typeof workspaceAction>;
 }
 
 export function GoogleApprovalButtons({
@@ -73,7 +79,9 @@ export function GoogleApprovalButtons({
   busy,
   submitting,
   showTitle = true,
+  action,
 }: GoogleChoiceProps & { readonly busy: boolean }) {
+  const { t } = useTranslation();
   const options = [choices.allow, ...choices.persistent, choices.deny];
   return (
     <>
@@ -106,7 +114,9 @@ export function GoogleApprovalButtons({
                 choose(option.value);
               }}
             >
-              <span className="min-w-0">{option.label}</span>
+              <span className="min-w-0">
+                {workspaceLabel(option, action, t)}
+              </span>
               <ArrowRight aria-hidden className="shrink-0" />
             </Button>
           );

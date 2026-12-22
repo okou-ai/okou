@@ -1403,9 +1403,33 @@ fun MailReviewPanel(
     }
 }
 
+// Send reviews can include a separate read challenge or custom policy text.
+@Composable
+private fun GmailChoice.reviewLabel(standardSend: Boolean): String {
+    if (!standardSend) return label
+    return when (value to label) {
+        "ALLOW_ONCE" to "Allow once" -> stringResource(MailR.string.mail_review_allow_once)
+        "DENY_ONCE" to "Don't allow" -> stringResource(MailR.string.mail_review_deny_send)
+        "ALLOW_AUDIENCE_ALWAYS" to "Always allow for this recipient" ->
+            stringResource(MailR.string.mail_review_allow_recipient)
+        "ALLOW_AUDIENCE_ALWAYS" to "Always allow for these recipients" ->
+            stringResource(MailR.string.mail_review_allow_recipients)
+        "ALLOW_TOOL_ALWAYS" to "Always allow this tool" ->
+            stringResource(MailR.string.mail_review_allow_any_recipient)
+        else -> label
+    }
+}
+
 @Composable
 private fun GmailApprovalFooter(review: GmailReview, choose: (GmailChoice) -> Unit) {
     val approval = review.approval
+    val standardSend =
+        when (approval.title) {
+            "Allow Okou to use send_message?",
+            "Allow Okou to use send_message for this recipient?",
+            "Allow Okou to use send_message for these recipients?" -> true
+            else -> false
+        }
     val draft = review.draft
     val busy = review.submitting != null
     OkouFormFooter(
@@ -1423,7 +1447,13 @@ private fun GmailApprovalFooter(review: GmailReview, choose: (GmailChoice) -> Un
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
-                approval.title?.let { Text(it, style = MaterialTheme.typography.titleSmall) }
+                approval.title?.let {
+                    Text(
+                        if (standardSend) stringResource(MailR.string.mail_review_send_email)
+                        else it,
+                        style = MaterialTheme.typography.titleSmall,
+                    )
+                }
                 Text(approval.message, style = MaterialTheme.typography.bodyMedium)
                 approval.description?.let {
                     Text(
@@ -1441,14 +1471,14 @@ private fun GmailApprovalFooter(review: GmailReview, choose: (GmailChoice) -> Un
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             OkouActionButton(
-                label = approval.deny.label,
+                label = approval.deny.reviewLabel(standardSend),
                 onClick = { choose(approval.deny) },
                 enabled = !busy,
                 treatment = OkouActionTreatment.Text,
                 pending = review.submitting == approval.deny,
             )
             OkouActionButton(
-                label = approval.allow.label,
+                label = approval.allow.reviewLabel(standardSend),
                 onClick = { choose(approval.allow) },
                 enabled = !busy,
                 pending = review.submitting == approval.allow,
@@ -1469,7 +1499,10 @@ private fun GmailApprovalFooter(review: GmailReview, choose: (GmailChoice) -> Un
                         close = { expanded = false },
                         items =
                             approval.persistent.map { option ->
-                                WorkspaceMenuItem(label = option.label, key = option.value) {
+                                WorkspaceMenuItem(
+                                    label = option.reviewLabel(standardSend),
+                                    key = option.value,
+                                ) {
                                     expanded = false
                                     choose(option)
                                 }

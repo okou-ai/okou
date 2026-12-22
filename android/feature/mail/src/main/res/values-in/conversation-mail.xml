@@ -1,6 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="mail_review_draft">Draf email</string>
+    <string name="mail_review_allow_any_recipient">Selalu izinkan untuk semua penerima</string>
+    <string name="mail_review_allow_once">Izinkan sekali</string>
+    <string name="mail_review_allow_recipient">Selalu izinkan hanya untuk penerima ini</string>
+    <string name="mail_review_allow_recipients">Selalu izinkan hanya untuk para penerima ini</string>
+    <string name="mail_review_deny_send">Jangan izinkan</string>
+    <string name="mail_review_send_email">Izinkan Okou mengirim email ini melalui Gmail?</string>
     <string name="mail_review_batch">Kumpulan email</string>
     <string name="mail_review_no_subject">(Tanpa subjek)</string>
     <string name="mail_review_loading">Memuat draf email…</string>
