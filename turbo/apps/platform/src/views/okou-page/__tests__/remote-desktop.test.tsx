@@ -318,7 +318,10 @@ test("an authorized desktop keeps the browser cursor visible and takes keyboard 
   expect(display).not.toHaveFocus();
 });
 
-async function switchingDesktop(shared: boolean) {
+async function switchingDesktop(
+  shared: boolean,
+  renderer?: Parameters<typeof context.mocks.browser.dedicatedWorker>[0],
+) {
   context.mocks.browser.secureContext();
   const connectionId = crypto.randomUUID();
   mockDevice(connectionId, shared);
@@ -333,15 +336,20 @@ async function switchingDesktop(shared: boolean) {
       }
       return undefined;
     },
-    ["displaySwitch"],
+    renderer ? ["displaySwitch", "videoFeedback"] : ["displaySwitch"],
   );
+  if (renderer) {
+    context.mocks.browser.dedicatedWorker(renderer);
+  }
   await setupPage({
     context,
     path: `/connectors?scope=remote-control&desktop=${connectionId}`,
   });
   const { send, receive } = await connection.promise;
   await send(Buffer.from("OKS2"));
-  await expect(receive()).resolves.toStrictEqual(Buffer.of(33));
+  await expect(receive()).resolves.toStrictEqual(
+    Buffer.of(renderer ? 105 : 41),
+  );
   await send(Buffer.of(0, 8, 0, 8, 1, 0));
   await expect(receive()).resolves.toStrictEqual(Buffer.alloc(4));
   async function catalog(
@@ -415,6 +423,55 @@ function mockPointerTarget(display: HTMLElement) {
   });
 }
 
+test("a stalled decoder reselects once and resumes the same canvas with a fresh key frame", async () => {
+  const sizes: number[] = [];
+  let resumes = 0;
+  const { receive, send, catalog, draw } = await switchingDesktop(
+    false,
+    (message, emit) => {
+      if (message && typeof message === "object") {
+        if ("resume" in message) {
+          resumes += 1;
+        }
+        if ("data" in message && message.data instanceof ArrayBuffer) {
+          sizes.push(message.data.byteLength);
+          if (sizes.length === 3) {
+            emit("recover");
+            emit("recover");
+            emit("ack");
+            return Promise.resolve(undefined);
+          }
+          emit("ack");
+          return Promise.resolve("paint");
+        }
+      }
+      return Promise.resolve(undefined);
+    },
+  );
+  await catalog(1, 0, 1, true);
+  await draw(1);
+  const canvas = await controlledCanvas();
+  // The worker receives only the access unit. Its ACK carries receive time.
+  await send(
+    Buffer.concat([
+      Buffer.of(5, 0, 0, 112, 4, 0, 0, 32, 0),
+      Buffer.alloc(28 * 1024),
+    ]),
+  );
+  const timing = await receive();
+  expect(timing).toHaveLength(5);
+  expect(timing?.[0]).toBe(7);
+  await send(Buffer.of(2, 0, 0, 0, 1, 42));
+  await expect(receive()).resolves.toStrictEqual(Buffer.of(4, 0, 0, 0, 1));
+  expect(canvas).toHaveAttribute("tabindex", "-1");
+  await send(Buffer.of(2, 0, 0, 0, 1, 43));
+  await catalog(2, 1, 1, true);
+  await draw(2);
+  await expect(controlledCanvas()).resolves.toBe(canvas);
+  expect(resumes).toBe(1);
+  expect(sizes).toStrictEqual([4, 8192, 1, 4]);
+});
+
 test("the latest display stays selected and waits for paint before accepting input", async () => {
   const { receive, send, catalog, ready, paint, draw } =
     await switchingDesktop(false);
@@ -432,6 +489,8 @@ test("the latest display stays selected and waits for paint before accepting inp
   click(within(await picker()).getByText("Display 1"));
   await expect(receive()).resolves.toStrictEqual(Buffer.of(4, 0, 0, 0, 1));
 
+  // A final in-flight delta belongs to the retired decoder.
+  await send(Buffer.of(2, 0, 0, 0, 1, 43));
   await catalog(2, 1, 2, true);
   // A probe on the same stream confirms that the intermediate reply was processed.
   await send(Buffer.alloc(5));
@@ -571,13 +630,15 @@ test("changing the capture limit opens a new desktop without taking control", as
   click(await screen.findByLabelText("Remote input"));
   const old = screen.getByRole("application");
   click(screen.getByLabelText("Capture resolution"));
-  const choices = within(await screen.findByRole("menu"));
-  expect(choices.getByText("Automatic")).toBeChecked();
+  const menu = await screen.findByRole("menu");
+  const choices = within(menu);
+  expect(queryAllByRoleFast("menuitemradio", menu)).toHaveLength(3);
+  expect(choices.getByText("1080p")).toBeChecked();
   click(choices.getByText("1440p"));
   await waitFor(() => {
     expect(screen.getByRole("application")).not.toBe(old);
   });
-  expect(requests).toStrictEqual([0, 2]);
+  expect(requests).toStrictEqual([1, 2]);
   expect(screen.getByLabelText("Remote input")).toHaveAttribute(
     "aria-pressed",
     "false",
@@ -617,11 +678,11 @@ test("capture preferences survive tab changes only until the computer sidebar cl
   click(await findFastControl("link", "Desktop"));
   await expect(
     screen.findByLabelText("Capture resolution"),
-  ).resolves.toHaveTextContent("Automatic");
-  expect(requests).toStrictEqual([0, 3, 0]);
+  ).resolves.toHaveTextContent("1080p");
+  expect(requests).toStrictEqual([1, 3, 1]);
 });
 
-test("a failed manual resolution can reconnect automatically without taking control", async () => {
+test("a failed higher resolution can reconnect at 1080p without taking control", async () => {
   context.mocks.browser.secureContext();
   const requests: number[] = [];
   arrangeDesktop(undefined, async (stream) => {
@@ -642,12 +703,12 @@ test("a failed manual resolution can reconnect automatically without taking cont
   click(await screen.findByLabelText("Remote input"));
   click(screen.getByLabelText("Capture resolution"));
   click(within(await screen.findByRole("menu")).getByText("4K"));
-  click(await findFastControl("button", "Reconnect with automatic resolution"));
+  click(await findFastControl("button", "Reconnect at 1080p"));
   await expect(screen.findByLabelText("Remote input")).resolves.toHaveAttribute(
     "aria-pressed",
     "false",
   );
-  expect(requests).toStrictEqual([0, 3, 0]);
+  expect(requests).toStrictEqual([1, 3, 1]);
 });
 
 test("a Mac receives frame acknowledgments and restores its pointer when control ends", async () => {
@@ -792,7 +853,7 @@ test("a host selecting an unoffered codec leaves the desktop disconnected", asyn
   arrangeDesktop(undefined, async (stream) => {
     const { receive, send } = await quicPeer(stream);
     await send(Buffer.from("OKS2"));
-    await expect(receive()).resolves.toStrictEqual(Buffer.of(1));
+    await expect(receive()).resolves.toStrictEqual(Buffer.of(9));
     await send(Buffer.of(0, 8, 0, 8, 2, 0));
     return undefined;
   });

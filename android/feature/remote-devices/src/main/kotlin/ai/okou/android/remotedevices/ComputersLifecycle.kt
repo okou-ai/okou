@@ -5,6 +5,7 @@ import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.feature.remotedevices.R
 import ai.okou.android.formatRemainingDuration
+import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -33,6 +34,14 @@ fun ComputersVisibilityLifecycle(model: RemoteDeviceDirectoryModel?, open: Boole
 
 internal fun formatRemoteDeviceLastSeen(value: String?, dates: LocalActivityDates): String? =
     parseRemoteDeviceInstant(value)?.let { dates.timestamp(it.toEpochMilliseconds()) }
+
+@DrawableRes
+fun RemoteDeviceItem.iconResource(): Int =
+    when {
+        isAndroidHost -> UiR.drawable.okou_ic_smartphone
+        sharedWithMe -> UiR.drawable.okou_ic_group
+        else -> UiR.drawable.okou_ic_computer
+    }
 
 @Composable
 fun remoteDeviceSummaryText(

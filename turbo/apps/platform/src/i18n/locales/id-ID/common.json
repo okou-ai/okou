@@ -5145,7 +5145,6 @@
     "resourceUnavailable": "Konfigurasi ini tidak tersedia atau Anda tidak lagi memiliki akses."
   },
   "remoteDesktop": {
-    "automatic": "Otomatis",
     "browserRelay": "Relai utama browser",
     "clipCopy": "Salin dari perangkat jarak jauh",
     "clipDisconnected": "Koneksi papan klip terputus",
@@ -5185,7 +5184,7 @@
     "resolutionFailed": "Tidak dapat terhubung dengan resolusi yang dipilih.",
     "resolutionHint": "Mengubah batas ini akan menyambungkan ulang desktop.",
     "retry": "Hubungkan lagi",
-    "retryAutomatic": "Hubungkan ulang dengan resolusi otomatis",
+    "retry1080p": "Hubungkan ulang pada 1080p",
     "sent": "Dikirim",
     "stats": "Statistik koneksi",
     "title": "Desktop",
@@ -5206,6 +5205,7 @@
     "agentAccess": "Izin agen",
     "allowDuration": "Izinkan {{duration}}",
     "alwaysAllowed": "Selalu diizinkan",
+    "androidPhone": "Ponsel Android",
     "applyProfiles": "Terapkan pilihan",
     "approval": "Akses perangkat jarak jauh",
     "approvalReason": "Alasan akses",

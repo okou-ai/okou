@@ -7,11 +7,11 @@ import ai.okou.android.FakeMediaPlayerRegistry
 import ai.okou.android.LiveDestinationBackHandler
 import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.OkouTheme
-import ai.okou.android.R
 import ai.okou.android.TestOkouApplication
 import ai.okou.android.WorkspaceTwoPaneLayout
 import ai.okou.android.core.media.R as MediaR
 import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.feature.artifacts.R as ArtifactsR
 import ai.okou.android.httpStatusResponse
 import ai.okou.android.jsonResponse
 import ai.okou.android.own
@@ -188,6 +188,7 @@ class ArtifactPresentationAndAvatarTest {
                             saveLauncher = saveLauncher,
                             onBack = {},
                             backLabel = UiR.string.okou_back,
+                            actions = rememberArtifactPreviewActions(),
                         )
                     }
                 }
@@ -1012,7 +1013,7 @@ class ArtifactPresentationAndAvatarTest {
         env: SlidesEnv,
         visit: ArtifactPreviewVisit = env.visit,
         wide: Boolean = false,
-        backLabel: Int = R.string.artifact_return_list,
+        backLabel: Int = ArtifactsR.string.artifact_return_list,
         standalone: Boolean = false,
     ) = SlidesSequenceHost(env.model, visit, env.page, env.lifecycle, wide, backLabel, standalone)
 
@@ -1023,7 +1024,7 @@ class ArtifactPresentationAndAvatarTest {
         page: ArtifactPageState,
         lifecycle: TestLifecycleOwner? = null,
         wide: Boolean = false,
-        backLabel: Int = R.string.artifact_return_list,
+        backLabel: Int = ArtifactsR.string.artifact_return_list,
         standalone: Boolean = false,
     ) {
         val content: @Composable () -> Unit = {
@@ -1032,7 +1033,7 @@ class ArtifactPresentationAndAvatarTest {
                     rememberLauncherForActivityResult(
                         ActivityResultContracts.StartActivityForResult(),
                     ) {}
-                ArtifactPreviewSequence(
+                ArtifactDocumentHost(
                     model = model,
                     visit = visit,
                     wide = wide,
@@ -1044,6 +1045,7 @@ class ArtifactPresentationAndAvatarTest {
                     standalone =
                         if (standalone) StandalonePreviewOptions(ArtifactPreviewMode.Presentation)
                         else null,
+                    actions = rememberArtifactPreviewActions(),
                 )
             }
         }
@@ -1180,14 +1182,15 @@ class ArtifactPresentationAndAvatarTest {
                                 detail = { modifier ->
                                     Box(modifier) {
                                         detailOverlay()
-                                        ArtifactPreviewSequence(
+                                        ArtifactDocumentHost(
                                             model = model,
                                             visit = visit,
                                             wide = true,
                                             onBack = onBack,
-                                            backLabel = R.string.artifact_return_list,
+                                            backLabel = ArtifactsR.string.artifact_return_list,
                                             page = page,
                                             saveLauncher = saveLauncher,
+                                            actions = rememberArtifactPreviewActions(),
                                         )
                                     }
                                 },

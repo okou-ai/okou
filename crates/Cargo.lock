@@ -151,7 +151,7 @@ dependencies = [
 
 [[package]]
 name = "api-contracts"
-version = "0.90.1"
+version = "0.90.2"
 dependencies = [
  "serde",
  "serde_json",
@@ -921,9 +921,9 @@ dependencies = [
 
 [[package]]
 name = "cipher"
-version = "0.5.2"
+version = "0.5.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e8cf2a2c93cd704877c0858356ed03480ff301ee950b43f1cbe4573b088bfa6c"
+checksum = "45b4c992923b8e9b6bbf40cbc26a6e531c07c128d8baf2ec9ff67fddbfaf88b5"
 dependencies = [
  "block-buffer 0.12.3",
  "crypto-common 0.2.2",
@@ -972,7 +972,7 @@ checksum = "e0921b3876b3a1df8a1c9f912e7f94342458022c2e84288015893d83c4d62a79"
 
 [[package]]
 name = "claude-mock"
-version = "0.23.43"
+version = "0.23.44"
 dependencies = [
  "api-contracts",
  "cli-test-support",
@@ -1041,7 +1041,7 @@ dependencies = [
 
 [[package]]
 name = "codex-mock"
-version = "0.13.44"
+version = "0.13.45"
 dependencies = [
  "chrono",
  "clap",
@@ -1908,7 +1908,7 @@ dependencies = [
 
 [[package]]
 name = "guest-agent"
-version = "0.142.0"
+version = "0.142.1"
 dependencies = [
  "api-contracts",
  "base64 0.23.1",
@@ -1957,7 +1957,7 @@ dependencies = [
 
 [[package]]
 name = "guest-agent-tests"
-version = "0.13.9"
+version = "0.13.10"
 dependencies = [
  "api-contracts",
  "base64 0.23.1",
@@ -1984,7 +1984,7 @@ dependencies = [
 
 [[package]]
 name = "guest-contracts"
-version = "0.51.0"
+version = "0.51.1"
 dependencies = [
  "api-contracts",
  "base64 0.23.1",
@@ -2007,7 +2007,7 @@ dependencies = [
 
 [[package]]
 name = "guest-control-client"
-version = "0.25.12"
+version = "0.25.13"
 dependencies = [
  "guest-contracts",
  "guest-control-proto",
@@ -2025,7 +2025,7 @@ dependencies = [
 
 [[package]]
 name = "guest-control-proto"
-version = "0.23.64"
+version = "0.23.65"
 dependencies = [
  "guest-contracts",
  "proptest",
@@ -2033,7 +2033,7 @@ dependencies = [
 
 [[package]]
 name = "guest-control-server"
-version = "0.25.67"
+version = "0.25.68"
 dependencies = [
  "bytes",
  "chrono",
@@ -2055,7 +2055,7 @@ dependencies = [
 
 [[package]]
 name = "guest-control-tests"
-version = "0.12.333"
+version = "0.12.334"
 dependencies = [
  "cli-test-support",
  "guest-contracts",
@@ -2073,7 +2073,7 @@ dependencies = [
 
 [[package]]
 name = "guest-home-mount"
-version = "0.2.181"
+version = "0.2.182"
 dependencies = [
  "guest-contracts",
  "libc",
@@ -2085,7 +2085,7 @@ dependencies = [
 
 [[package]]
 name = "guest-init"
-version = "0.20.229"
+version = "0.20.230"
 dependencies = [
  "guest-contracts",
  "guest-control-server",
@@ -2098,7 +2098,7 @@ dependencies = [
 
 [[package]]
 name = "guest-state-restore"
-version = "0.4.132"
+version = "0.4.133"
 dependencies = [
  "guest-contracts",
  "guest-storage-apply",
@@ -2110,7 +2110,7 @@ dependencies = [
 
 [[package]]
 name = "guest-storage-apply"
-version = "0.33.73"
+version = "0.33.74"
 dependencies = [
  "cli-test-support",
  "flate2",
@@ -2133,7 +2133,7 @@ dependencies = [
 
 [[package]]
 name = "guest-task-exec"
-version = "0.2.184"
+version = "0.2.185"
 dependencies = [
  "guest-contracts",
  "libc",
@@ -2144,7 +2144,7 @@ dependencies = [
 
 [[package]]
 name = "guest-telemetry"
-version = "0.3.315"
+version = "0.3.316"
 dependencies = [
  "chrono",
  "cli-test-support",
@@ -2156,7 +2156,7 @@ dependencies = [
 
 [[package]]
 name = "guest-tool-exec"
-version = "0.3.187"
+version = "0.3.188"
 dependencies = [
  "cli-test-support",
  "guest-contracts",
@@ -2170,7 +2170,7 @@ dependencies = [
 
 [[package]]
 name = "guest-write-file"
-version = "0.1.410"
+version = "0.1.411"
 dependencies = [
  "cli-test-support",
  "guest-contracts",
@@ -3323,7 +3323,7 @@ dependencies = [
  "mac-addr",
  "ndk-context",
  "netlink-packet-core",
- "netlink-packet-route",
+ "netlink-packet-route 0.33.0",
  "netlink-sys",
  "objc2-core-foundation",
  "objc2-system-configuration",
@@ -3352,6 +3352,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "netlink-packet-route"
+version = "0.34.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d3c407d8e95c0128ee5729728482a369f3ba9a0d9ba8335c20949a8d8989cf6b"
+dependencies = [
+ "bitflags",
+ "libc",
+ "log",
+ "netlink-packet-core",
+ "zerocopy",
+]
+
+[[package]]
 name = "netlink-proto"
 version = "0.13.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3364,6 +3377,20 @@ dependencies = [
  "netlink-packet-core",
  "netlink-sys",
  "thiserror 2.0.21",
+]
+
+[[package]]
+name = "netlink-proto"
+version = "0.14.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "deb648c817503ada468a15b8fb7a37d2061079dc0905f2c6552392850279dd85"
+dependencies = [
+ "bytes",
+ "futures-channel",
+ "futures-util",
+ "log",
+ "netlink-packet-core",
+ "netlink-sys",
 ]
 
 [[package]]
@@ -3398,8 +3425,8 @@ dependencies = [
  "n0-watcher",
  "netdev",
  "netlink-packet-core",
- "netlink-packet-route",
- "netlink-proto",
+ "netlink-packet-route 0.33.0",
+ "netlink-proto 0.13.0",
  "netlink-sys",
  "noq-udp",
  "objc2-core-foundation",
@@ -3687,7 +3714,7 @@ dependencies = [
 
 [[package]]
 name = "okou-node"
-version = "1.37.1"
+version = "1.38.0"
 dependencies = [
  "ably-subscriber",
  "aws-lc-rs",
@@ -3708,8 +3735,8 @@ dependencies = [
  "jsonwebtoken",
  "libc",
  "netlink-packet-core",
- "netlink-packet-route",
- "netlink-proto",
+ "netlink-packet-route 0.34.0",
+ "netlink-proto 0.14.1",
  "nix",
  "noq-proto",
  "nucleo-matcher",
@@ -3742,7 +3769,7 @@ dependencies = [
 
 [[package]]
 name = "okou-node-android"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "iroh",
  "jni 0.22.5",
@@ -4047,7 +4074,7 @@ dependencies = [
 
 [[package]]
 name = "process-control-ipc"
-version = "0.5.183"
+version = "0.5.184"
 dependencies = [
  "guest-contracts",
  "libc",
@@ -4394,7 +4421,7 @@ dependencies = [
 
 [[package]]
 name = "runner"
-version = "0.281.1"
+version = "0.281.2"
 dependencies = [
  "api-contracts",
  "async-trait",
@@ -4469,7 +4496,7 @@ dependencies = [
 
 [[package]]
 name = "runner-browser"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "async-trait",
  "base64 0.23.1",
@@ -4486,7 +4513,7 @@ dependencies = [
 
 [[package]]
 name = "runner-executor"
-version = "0.38.5"
+version = "0.38.6"
 dependencies = [
  "api-contracts",
  "async-trait",
@@ -4533,7 +4560,7 @@ dependencies = [
 
 [[package]]
 name = "runner-host"
-version = "0.13.0"
+version = "0.13.1"
 dependencies = [
  "chrono",
  "cli-test-support",
@@ -4558,7 +4585,7 @@ dependencies = [
 
 [[package]]
 name = "runner-lifecycle"
-version = "0.23.0"
+version = "0.23.1"
 dependencies = [
  "api-contracts",
  "async-trait",
@@ -4594,7 +4621,7 @@ dependencies = [
 
 [[package]]
 name = "runner-network"
-version = "0.15.11"
+version = "0.15.12"
 dependencies = [
  "api-contracts",
  "async-trait",
@@ -4626,7 +4653,7 @@ dependencies = [
 
 [[package]]
 name = "runner-provider"
-version = "0.31.0"
+version = "0.31.1"
 dependencies = [
  "ably-subscriber",
  "api-contracts",
@@ -4673,7 +4700,7 @@ dependencies = [
 
 [[package]]
 name = "runner-remote"
-version = "0.37.35"
+version = "0.37.36"
 dependencies = [
  "ably-subscriber",
  "api-contracts",
@@ -4737,7 +4764,7 @@ dependencies = [
 
 [[package]]
 name = "runner-storage"
-version = "0.18.0"
+version = "0.18.1"
 dependencies = [
  "api-contracts",
  "async-trait",
@@ -4785,7 +4812,7 @@ dependencies = [
 
 [[package]]
 name = "runner-supervisor"
-version = "0.37.0"
+version = "0.37.1"
 dependencies = [
  "api-contracts",
  "async-trait",
@@ -4836,7 +4863,7 @@ dependencies = [
 
 [[package]]
 name = "runner-types"
-version = "0.27.3"
+version = "0.27.4"
 dependencies = [
  "api-contracts",
  "guest-contracts",
@@ -4894,15 +4921,15 @@ dependencies = [
 
 [[package]]
 name = "rustix"
-version = "1.1.6"
+version = "1.1.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e5e76742e5294153d4dde1207dbec5bdd81eef6fabdc0d2118babadabfd858aa"
+checksum = "78fc28619c8989d5a51b5e9d2aa50debdfbb0ede0659b117f31a1bf800072f51"
 dependencies = [
  "bitflags",
  "errno",
  "libc",
  "linux-raw-sys",
- "windows-sys 0.61.2",
+ "windows-sys 0.101.0",
 ]
 
 [[package]]
@@ -5045,7 +5072,7 @@ dependencies = [
 
 [[package]]
 name = "sandbox"
-version = "0.31.13"
+version = "0.31.14"
 dependencies = [
  "async-trait",
  "guest-contracts",
@@ -5062,7 +5089,7 @@ dependencies = [
 
 [[package]]
 name = "sandbox-firecracker"
-version = "0.57.16"
+version = "0.57.17"
 dependencies = [
  "api-contracts",
  "async-trait",
@@ -5100,7 +5127,7 @@ dependencies = [
 
 [[package]]
 name = "sandbox-mock"
-version = "0.18.40"
+version = "0.18.41"
 dependencies = [
  "async-trait",
  "guest-contracts",

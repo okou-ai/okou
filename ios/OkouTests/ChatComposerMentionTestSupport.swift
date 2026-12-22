@@ -46,8 +46,6 @@ final class MentionNavigationFixture: Sendable {
         let path = request.url!.path
         if path == "/api/chat-threads/snapshot" { try requireListSnapshotRead(request) }
         switch path {
-        case "/api/workflows/recent":
-          return ChatHTTPResponse(body: #"{"workflowIds":null}"#)
         case "/api/feature-switches/enabled":
           return ChatHTTPResponse(body: "{\"enabled\":[]}")
         case "/api/chat-threads/snapshot":

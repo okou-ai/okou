@@ -67,6 +67,7 @@ export function consumeRecurringWorkflowScheduleCtes(
     sql`workflow_consumed_claim AS (
       UPDATE ${workflowAutomations}
       SET next_run_at = NULL,
+        pending_schedule_event_id = (SELECT id FROM inserted),
         ${occurrence},
         updated_at = ${sql.param(claim.claimedAt, workflowAutomations.updatedAt)}
       FROM workflow_current_schedule

@@ -9,23 +9,18 @@ import {
   resolveBuiltinRuntimeConfiguration,
   type BuiltinRuntimeConfiguration,
   type BuiltinRuntimeValues,
-  type BuiltinTargetTiming,
 } from "./builtin-connector-runtime-configuration";
 import { computed, type Computed } from "ccstate";
 
 import { badRequestMessage } from "../../lib/error";
 import { logger } from "../../lib/log";
-import { now, nowDate } from "../../lib/time";
-import { joinAll, safeSync } from "../utils";
+import { nowDate } from "../../lib/time";
+import { joinAll } from "../utils";
 import type {
   AgentRunContextSignals,
   BootstrapConnectorAccount,
-  BootstrapConnectorObservation,
 } from "./agent-run-context.signals";
-import type {
-  ApiDispatchTimingCollector,
-  ApiDispatchTimingDimensions,
-} from "./api-dispatch-timing.service";
+
 import {
   type BuiltinConnectorCredentialAccess,
   resolveBuiltinConnectorCredentialAccess,
@@ -62,15 +57,13 @@ import {
   customConnectorMissingRequiredFieldKeys,
   customConnectorValueMarkerKey,
 } from "./custom-connector.service";
-import { countBucket } from "./dispatch-count-bucket";
+
 import type { RunConnectorScope } from "./execution-connector-selection";
 import type { ConnectorSourceSnapshot } from "./execution-connector-sources.service";
 import { memberConnectorAccountAllowed } from "./member-connector-account-access";
 import type { PickedThreadInputEvent } from "./thread-run-prompt/types";
 
 const log = logger("api:thread-connected-accounts");
-
-type DispatchTiming$ = Computed<ApiDispatchTimingCollector>;
 
 export type ConnectedAccountsError = ReturnType<typeof badRequestMessage>;
 
@@ -112,13 +105,8 @@ export interface ConnectedAccounts {
 export function createConnectedAccountsSignals(
   execution: AgentRunContextSignals,
   pickedEvent$: Computed<Promise<PickedThreadInputEvent | null>>,
-  dispatchTiming$: DispatchTiming$,
 ): ConnectedAccounts {
-  const inputs = createConnectorInputSignals(
-    pickedEvent$,
-    execution,
-    dispatchTiming$,
-  );
+  const inputs = createConnectorInputSignals(pickedEvent$, execution);
   const accounts = createThreadAccountSignals(inputs);
   const materialized = createConnectorMaterialization(
     execution,
@@ -145,7 +133,7 @@ function createConnectorMaterialization(
     accounts,
     prepared,
   );
-  const stored = createStoredConnectorSnapshotSignals(inputs, storedRows);
+  const stored = createStoredConnectorSnapshotSignals(storedRows);
   const customStorage = createCustomConnectorStorageSignals(
     execution,
     inputs,
@@ -158,7 +146,7 @@ function createConnectorMaterialization(
     prepared,
     customStorage,
   );
-  const { connectorInput$ } = inputs;
+
   const { preparation$ } = prepared;
   const { storedConnectorSnapshot$ } = stored;
   const { customConnectorContext$ } = custom;
@@ -166,36 +154,25 @@ function createConnectorMaterialization(
     async (
       get,
     ): Promise<RunConnectorContextSnapshot | ConnectedAccountsError> => {
-      const { timing } = await get(connectorInput$);
-      const startedAt = performance.now();
-      return await (async () => {
-        const [preparation, storedConnectorSnapshot, customConnectorContext] =
-          await Promise.all([
-            get(preparation$),
-            get(storedConnectorSnapshot$),
-            get(customConnectorContext$),
-          ]);
-        if (isConnectedAccountsError(preparation)) {
-          return preparation;
-        }
-        if (isConnectedAccountsError(storedConnectorSnapshot)) {
-          return storedConnectorSnapshot;
-        }
-        if (isConnectedAccountsError(customConnectorContext)) {
-          return customConnectorContext;
-        }
-        return {
-          storedConnectorSnapshot,
-          customConnectorContext,
-        };
-      })().finally(() => {
-        timing.recordDuration(
-          "api_dispatch_prepare_context_load_connector_contexts",
-          "nested",
-          performance.now() - startedAt,
-          now(),
-        );
-      });
+      const [preparation, storedConnectorSnapshot, customConnectorContext] =
+        await Promise.all([
+          get(preparation$),
+          get(storedConnectorSnapshot$),
+          get(customConnectorContext$),
+        ]);
+      if (isConnectedAccountsError(preparation)) {
+        return preparation;
+      }
+      if (isConnectedAccountsError(storedConnectorSnapshot)) {
+        return storedConnectorSnapshot;
+      }
+      if (isConnectedAccountsError(customConnectorContext)) {
+        return customConnectorContext;
+      }
+      return {
+        storedConnectorSnapshot,
+        customConnectorContext,
+      };
     },
   );
   return {
@@ -229,7 +206,6 @@ function createChatAccountInputSignals(
 function createConnectorInputSignals(
   pickedEvent$: Computed<Promise<PickedThreadInputEvent | null>>,
   execution: AgentRunContextSignals,
-  dispatchTiming$: DispatchTiming$,
 ) {
   const connectorInput$ = computed(async (get) => {
     const [event, sources] = await Promise.all([
@@ -242,7 +218,6 @@ function createConnectorInputSignals(
     return {
       threadSelectionRows: sources?.selections ?? [],
       hasThreadSources: sources !== null,
-      timing: get(dispatchTiming$),
     };
   });
   const effectiveAccounts$ = createChatAccountInputSignals(execution);
@@ -279,25 +254,13 @@ function createConnectorInputSignals(
       return runConnectorCatalogSelection(scope, catalog);
     },
   );
-  const customConnectorDefinitions$ = computed(async (get) => {
-    const { timing } = await get(connectorInput$);
-    const startedAt = performance.now();
-    return await (async () => {
-      return await get(execution.customConnectorDefinitions$);
-    })().finally(() => {
-      timing.recordDuration(
-        "api_dispatch_prepare_context_load_custom_connector_rows",
-        "nested",
-        performance.now() - startedAt,
-        now(),
-      );
-    });
-  });
   return {
     connectorInput$,
     connectorScope$,
     connectorCatalog$,
-    customConnectorDefinitions$,
+    customConnectorDefinitions$: computed((get) => {
+      return get(execution.customConnectorDefinitions$);
+    }),
     effectiveAccounts$,
   };
 }
@@ -543,10 +506,8 @@ function createStoredConnectorRowSignals(
 }
 
 function createStoredConnectorSnapshotSignals(
-  inputs: ConnectorInputSignals,
   storedRows: StoredConnectorRowSignals,
 ) {
-  const { connectorInput$ } = inputs;
   const { selectedStoredConnectorRows$ } = storedRows;
   const storedConnectorSnapshot$ = computed(
     async (
@@ -558,10 +519,7 @@ function createStoredConnectorSnapshotSignals(
       if (!selected || isConnectedAccountsError(selected)) {
         return selected;
       }
-      return materializeStoredConnectorSnapshotRows(
-        selected,
-        (await get(connectorInput$)).timing,
-      );
+      return materializeStoredConnectorSnapshotRows(selected);
     },
   );
   const selectedStoredConnectorAccounts$ = computed(
@@ -586,7 +544,7 @@ function createCustomConnectorStorageSignals(
   inputs: ConnectorInputSignals,
   accounts: ThreadAccountSignals,
 ) {
-  const { connectorInput$, connectorScope$ } = inputs;
+  const { connectorScope$ } = inputs;
   const { selectedConnectionByTarget$ } = accounts;
   const customConnectorSources$ = computed(async (get) => {
     const [selectedConnections, scope] = await Promise.all([
@@ -610,47 +568,16 @@ function createCustomConnectorStorageSignals(
           result.kind === "available" ? result.snapshot.source : result.source;
         return source.kind === "custom" && ids.has(source.sourceId);
       }),
-      observation: context.observation,
-      requestedCustomCount: scope.allowedCustomConnectorIds.length,
     };
   });
   const customConnectorSelectionRows$ = computed(
     async (get): Promise<readonly CustomConnectorSelectionRow[]> => {
-      const { timing } = await get(connectorInput$);
-      const startedAt = now();
       const result = await get(customConnectorSources$);
-      const finishedAt = now();
-      safeSync(() => {
-        const dimensions = connectorContextTimingDimensions(result);
-        timing.recordElapsed(
-          "api_dispatch_prepare_context_load_custom_connector_value_rows",
-          "nested",
-          startedAt,
-          finishedAt,
-          dimensions,
-        );
-        recordConnectorContextObservation(
-          timing,
-          result.observation,
-          dimensions,
-        );
-      });
-      const projectionStartedAt = performance.now();
-      const rows = result.sources.flatMap((source) => {
+      return result.sources.flatMap((source) => {
         return source.kind === "available"
           ? customConnectorSourceSelectionRows(source.snapshot)
           : [];
       });
-      safeSync(() => {
-        timing.recordDuration(
-          "api_dispatch_prepare_context_project_custom_connector_value_rows",
-          "nested",
-          performance.now() - projectionStartedAt,
-          now(),
-          connectorContextTimingDimensions(result),
-        );
-      });
-      return rows;
     },
   );
   return { customConnectorSelectionRows$ };
@@ -663,7 +590,7 @@ function createCustomConnectorContextSignals(
   prepared: ConnectorPreparationSignals,
   customStorage: CustomConnectorStorageSignals,
 ) {
-  const { connectorInput$, customConnectorDefinitions$ } = inputs;
+  const { customConnectorDefinitions$ } = inputs;
   const { selectedConnectionByTarget$ } = accounts;
   const { preparation$ } = prepared;
   const { customConnectorSelectionRows$ } = customStorage;
@@ -724,20 +651,11 @@ function createCustomConnectorContextSignals(
         get(execution.permissionPolicies$),
       ]);
       const permissionBundlesByConnectorId = new Map(bundleEntries);
-      return (await get(connectorInput$)).timing.measureSync(
-        "api_dispatch_prepare_context_build_custom_connector_firewalls",
-        "nested",
-        () => {
-          // Active targets call the shared builder directly so credential loss
-          // does not remove their pinned firewall. Only new runs apply the
-          // admissibility gate above.
-          return buildCustomConnectorRuntimeContext({
-            rows,
-            permissionBundlesByConnectorId,
-            memberPermissionPolicies,
-          });
-        },
-      );
+      return buildCustomConnectorRuntimeContext({
+        rows,
+        permissionBundlesByConnectorId,
+        memberPermissionPolicies,
+      });
     },
   );
   return { customConnectorContext$ };
@@ -871,7 +789,6 @@ export interface ConnectorEnvBindingSet extends BuiltinRuntimeConfiguration {
 
 export interface StoredConnectorMaterializationSnapshot {
   readonly bindingSets: readonly ConnectorEnvBindingSet[];
-  readonly timing: BuiltinTargetTiming;
 }
 
 function allowedStoredConnectorRows(
@@ -937,70 +854,35 @@ function materializeStoredConnectorSnapshotRows(
     readonly runtime: StoredConnectorRuntimeRow;
     readonly firewalls: ConnectorExecutionRuntimeSelection["serverFirewalls"];
   }[],
-  timing?: ApiDispatchTimingCollector,
 ): StoredConnectorMaterializationSnapshot | null {
-  const startedAt = now();
-  const result = safeSync(() => {
-    const targetTiming = { metadataLookupMs: 0, baseUrlValidationMs: 0 };
-    const bindingSets: ConnectorEnvBindingSet[] = [];
-    for (const { stored, runtime, firewalls } of entries) {
-      const configuration = resolveBuiltinRuntimeConfiguration(
-        runtime.runtimeMethod,
-        stored,
-        firewalls,
-        targetTiming,
-      );
-      if ("reason" in configuration) {
-        log.warn("Connector excluded from Run admission", {
-          connectorSlug: runtime.connectorSlug,
-          sourceId: stored.connectorId,
-          reason: configuration.reason,
-        });
-        continue;
-      }
-      bindingSets.push({
-        ...configuration,
-        account: stored,
-        secretNames: stored.secretNames.filter((name) => {
-          return configuration.runtimeBindings.some(({ source }) => {
-            return source.kind === "connector-secret" && source.name === name;
-          });
-        }),
-        connectorSlug: runtime.connectorSlug,
-        mcpOnly: runtime.mcpOnly,
-      });
-    }
-    return { bindingSets, timing: targetTiming };
-  });
-  if ("error" in result) {
-    timing?.recordElapsed(
-      "api_dispatch_prepare_context_materialize_stored_connector_snapshot",
-      "nested",
-      startedAt,
-      now(),
-      {
-        stored_connector_candidate_count_bucket: countBucket(entries.length),
-      },
+  const bindingSets: ConnectorEnvBindingSet[] = [];
+  for (const { stored, runtime, firewalls } of entries) {
+    const configuration = resolveBuiltinRuntimeConfiguration(
+      runtime.runtimeMethod,
+      stored,
+      firewalls,
     );
-    throw result.error;
+    if ("reason" in configuration) {
+      log.warn("Connector excluded from Run admission", {
+        connectorSlug: runtime.connectorSlug,
+        sourceId: stored.connectorId,
+        reason: configuration.reason,
+      });
+      continue;
+    }
+    bindingSets.push({
+      ...configuration,
+      account: stored,
+      secretNames: stored.secretNames.filter((name) => {
+        return configuration.runtimeBindings.some(({ source }) => {
+          return source.kind === "connector-secret" && source.name === name;
+        });
+      }),
+      connectorSlug: runtime.connectorSlug,
+      mcpOnly: runtime.mcpOnly,
+    });
   }
-  const snapshot = result.ok;
-  timing?.recordElapsed(
-    "api_dispatch_prepare_context_materialize_stored_connector_snapshot",
-    "nested",
-    startedAt,
-    now(),
-    {
-      stored_connector_candidate_count_bucket: countBucket(entries.length),
-      stored_connector_count_bucket: countBucket(snapshot.bindingSets.length),
-      stored_connector_secret_count_bucket: countBucket(
-        snapshot.bindingSets.reduce((count, entry) => {
-          return count + entry.secretNames.length;
-        }, 0),
-      ),
-    },
-  );
-  return snapshot;
+  return { bindingSets };
 }
 
 function customConnectorRequiredMemberCredentialsAreComplete(
@@ -1024,103 +906,6 @@ function customConnectorNewRunRowIsAdmissible(
       customConnectorManualAuthReferencesMemberField(row.connector)) &&
     customConnectorRequiredMemberCredentialsAreComplete(row)
   );
-}
-
-function connectorContextTimingDimensions(args: {
-  readonly observation: BootstrapConnectorObservation | undefined;
-  readonly requestedCustomCount: number;
-  readonly sources: readonly unknown[];
-}): ApiDispatchTimingDimensions {
-  const observation = args.observation;
-  return {
-    connector_context_schema: "shared_v2",
-    connector_value_rows_semantics: "shared_context_wait_v1",
-    connector_context_requested_custom_count_bucket: countBucket(
-      args.requestedCustomCount,
-    ),
-    connector_context_candidate_custom_count_bucket: countBucket(
-      args.sources.length,
-    ),
-    connector_context_observation: !observation
-      ? "missing"
-      : observation.foldedIntoPublication
-        ? observation.materialize && observation.sources
-          ? "folded"
-          : "partial"
-        : observation.query && observation.materialize && observation.sources
-          ? "complete"
-          : "partial",
-    ...(observation
-      ? {
-          connector_context_returned_row_count_bucket: countBucket(
-            observation.returnedRowCount,
-          ),
-          connector_context_account_count_bucket: countBucket(
-            observation.accountCount,
-          ),
-          connector_context_custom_account_count_bucket: countBucket(
-            observation.customAccountCount,
-          ),
-          connector_context_stored_value_count_bucket: countBucket(
-            observation.storedValueCount,
-          ),
-          connector_context_pool_capture: observation.foldedIntoPublication
-            ? "folded"
-            : observation.acquisitions.length === 1
-              ? "single"
-              : observation.acquisitions.length === 0
-                ? "missing"
-                : "multiple",
-        }
-      : {}),
-  };
-}
-
-function recordConnectorContextObservation(
-  timing: ApiDispatchTimingCollector,
-  observation: BootstrapConnectorObservation | undefined,
-  dimensions: ApiDispatchTimingDimensions,
-): void {
-  if (!observation) {
-    return;
-  }
-  const stages = [
-    [
-      "api_dispatch_prepare_context_connector_context_environment_query",
-      observation.query,
-    ],
-    [
-      "api_dispatch_prepare_context_connector_context_environment_materialize",
-      observation.materialize,
-    ],
-    [
-      "api_dispatch_prepare_context_connector_context_sources_materialize",
-      observation.sources,
-    ],
-  ] as const;
-  for (const [actionType, duration] of stages) {
-    if (duration) {
-      timing.recordDuration(
-        actionType,
-        "nested",
-        duration.durationMs,
-        duration.finishedAt,
-        dimensions,
-      );
-    }
-  }
-  // This canonical statement should acquire exactly one client. Do not invent
-  // zero wait or combine multiple acquisition intervals if coverage differs.
-  const [acquisition] = observation.acquisitions;
-  if (observation.acquisitions.length === 1 && acquisition) {
-    timing.recordDuration(
-      "api_dispatch_prepare_context_connector_context_pool_acquire",
-      "nested",
-      acquisition.durationMs,
-      acquisition.finishedAt,
-      { ...dimensions, connector_context_pool_acquire_path: acquisition.path },
-    );
-  }
 }
 
 export interface RunConnectorSelection {

@@ -23,6 +23,7 @@ export function workflowAutomationColumns() {
     deferredAnchorAt: workflowAutomations.deferredAnchorAt,
     deferredUntil: workflowAutomations.deferredUntil,
     deferredReason: workflowAutomations.deferredReason,
+    pendingScheduleEventId: workflowAutomations.pendingScheduleEventId,
     lastRunAt: workflowAutomations.lastRunAt,
     lastRunId: workflowAutomations.lastRunId,
     lastCronInputId: workflowAutomations.lastCronInputId,

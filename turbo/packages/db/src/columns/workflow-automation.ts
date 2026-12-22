@@ -65,6 +65,8 @@ export function workflowAutomationColumns(
     deferredAnchorAt: timestamp("deferred_anchor_at"),
     deferredUntil: timestamp("deferred_until"),
     deferredReason: varchar("deferred_reason", { length: 32 }),
+    /** The queued input that owns the next occurrence, including while its Run is active. */
+    pendingScheduleEventId: uuid("pending_schedule_event_id"),
     lastRunAt: timestamp("last_run_at"),
     lastRunId: uuid("last_run_id"),
     // The latest ordinary cron occurrence either entered chat or skipped for credit.

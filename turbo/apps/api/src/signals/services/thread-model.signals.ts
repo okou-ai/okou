@@ -2,7 +2,7 @@ import {
   launchFrameworkForProviderType,
   type LaunchFramework,
 } from "./launch-framework";
-import { performance } from "node:perf_hooks";
+
 import type { ChatInputModelSelection } from "@okouai/api-contracts/contracts/chat-input-model";
 import {
   getFrameworkForType,
@@ -26,12 +26,12 @@ import {
   insufficientCredits,
   providerUnavailable,
 } from "../../lib/error";
-import { now } from "../../lib/time";
+
 import { safeSync, settle } from "../utils";
 import { hasSpendableCredits } from "./execution-credit-balance.service";
 import type { AgentRunContextSignals } from "./agent-run-context.signals";
 import type { ResolvedModelProviderEnvironment } from "./agent-run-contracts";
-import type { ApiDispatchTimingCollector } from "./api-dispatch-timing.service";
+
 import {
   builtInModelRuntimeRouteFromSnapshot,
   unpricedBuiltInModelMessage,
@@ -150,7 +150,6 @@ export function createThreadModelSignals(
   chatThreadId: string,
   effectiveSelection$: Computed<Promise<ChatInputModelSelection | null>>,
   isProactiveRun$: Computed<Promise<boolean>>,
-  dispatchTiming$: Computed<ApiDispatchTimingCollector>,
 ): ThreadModelSignals {
   const queuedModel$ = createQueuedModel(
     bootstrap,
@@ -165,12 +164,10 @@ export function createThreadModelSignals(
   const subscriptionSelection$ = createSubscriptionSelection(
     bootstrap,
     selection$,
-    dispatchTiming$,
   );
   const providerContext$ = createProviderContext(
     bootstrap,
     subscriptionSelection$,
-    dispatchTiming$,
   );
   const requestedFramework$ = computed(
     async (get): Promise<SupportedFramework | ThreadModelError> => {
@@ -447,7 +444,6 @@ function createModelSelection(
 function createSubscriptionSelection(
   bootstrap: AgentRunContextSignals,
   selection$: ThreadModelSelectionSignal,
-  dispatchTiming$: Computed<ApiDispatchTimingCollector>,
 ) {
   const subscriptionSelection$ = computed(
     async (get): Promise<ThreadModelSelection | ThreadModelError> => {
@@ -460,35 +456,24 @@ function createSubscriptionSelection(
         return selection;
       }
       const providerType = pin.modelProviderType;
-      const collector = get(dispatchTiming$);
-      const startedAt = performance.now();
-      return await (async () => {
-        const candidates = personalSubscriptionAccountCandidates({
-          providerType,
-          modelProviderId: pin.modelProviderId,
-          snapshot: await get(bootstrap.memberModels$),
-        });
-        const account =
-          candidates.find((candidate) => {
-            return candidate.id === pin.modelProviderId;
-          }) ?? candidates[0];
-        if (!account || account.type !== providerType) {
-          return conflict(
-            "The selected subscription account is unavailable. Reconnect it before starting another run.",
-          );
-        }
-        return {
-          ...selection,
-          pin: { ...pin, modelProviderId: account.id },
-        };
-      })().finally(() => {
-        collector.recordDuration(
-          "api_dispatch_pre_create_agent_capture_subscription_account",
-          "nested",
-          performance.now() - startedAt,
-          now(),
-        );
+      const candidates = personalSubscriptionAccountCandidates({
+        providerType,
+        modelProviderId: pin.modelProviderId,
+        snapshot: await get(bootstrap.memberModels$),
       });
+      const account =
+        candidates.find((candidate) => {
+          return candidate.id === pin.modelProviderId;
+        }) ?? candidates[0];
+      if (!account || account.type !== providerType) {
+        return conflict(
+          "The selected subscription account is unavailable. Reconnect it before starting another run.",
+        );
+      }
+      return {
+        ...selection,
+        pin: { ...pin, modelProviderId: account.id },
+      };
     },
   );
   return subscriptionSelection$;
@@ -497,16 +482,14 @@ function createSubscriptionSelection(
 function createProviderContext(
   bootstrap: AgentRunContextSignals,
   subscriptionSelection$: ThreadModelSignals["subscriptionSelection$"],
-  dispatchTiming$: Computed<ApiDispatchTimingCollector>,
 ) {
   const providerContext$ = computed(async (get) => {
     const selection = await get(subscriptionSelection$);
     if ("status" in selection) {
       return selection;
     }
-    const timing = get(dispatchTiming$);
     const framework = getFrameworkForType(selection.pin.modelProviderType);
-    return { selection, timing, framework };
+    return { selection, framework };
   });
   return providerContext$;
 }
@@ -589,22 +572,13 @@ function createModelRoute(
       if ("status" in context) {
         return context;
       }
-      const collector = context.timing;
-      const startedAt = performance.now();
       const result = await settle(
         (async () => {
           return (
             (await get(modelEnvironment$)) ??
             providerUnavailable("No model provider is available for this run")
           );
-        })().finally(() => {
-          collector.recordDuration(
-            "api_dispatch_prepare_context_resolve_model_provider",
-            "nested",
-            performance.now() - startedAt,
-            now(),
-          );
-        }),
+        })(),
       );
       if (!result.ok) {
         return piConfigurationRouteError(result.error);

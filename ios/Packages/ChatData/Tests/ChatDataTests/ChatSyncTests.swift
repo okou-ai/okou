@@ -84,9 +84,7 @@ final class ChatSyncTests: XCTestCase {
     _ = try await app.eventHistory(threadID: syncThreadID)
     later.withLock { $0 = true }
     let nse = ChatSync(client: fixture.client, cache: directory.cache(scope: scope))
-    let receipt = try await nse.prefetchHistoryTail(threadID: syncThreadID, runID: syncSecondRunID)
-    XCTAssertTrue(receipt.containsRun)
-    XCTAssertEqual(receipt.lastSeqID, 4)
+    try await nse.prefetchHistoryTail(threadID: syncThreadID)
     offline.withLock { $0 = true }
     let cached = await app.cachedHistory(threadID: syncThreadID)
     XCTAssertEqual(cached?.messages.map(\.text), ["First answer", "New answer"])

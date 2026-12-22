@@ -1,5 +1,5 @@
 {
-  "id": "39e86bf5-1258-46d8-a635-3fd2d41a8f7a",
+  "id": "df6ba822-bb56-436b-a9ad-129ee69ccccf",
   "prevId": "903dae68-0e5f-4f20-baab-f4bf9f50ed58",
   "version": "7",
   "dialect": "postgresql",
@@ -34943,6 +34943,12 @@
           "primaryKey": false,
           "notNull": false
         },
+        "pending_schedule_event_id": {
+          "name": "pending_schedule_event_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
         "last_run_at": {
           "name": "last_run_at",
           "type": "timestamp",
@@ -34952,18 +34958,6 @@
         "last_run_id": {
           "name": "last_run_id",
           "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "last_cron_input_id": {
-          "name": "last_cron_input_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "last_credit_skip_at": {
-          "name": "last_credit_skip_at",
-          "type": "timestamp",
           "primaryKey": false,
           "notNull": false
         },

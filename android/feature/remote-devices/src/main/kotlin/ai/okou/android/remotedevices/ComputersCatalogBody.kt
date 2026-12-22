@@ -1093,10 +1093,7 @@ internal fun ComputerDirectoryRow(
         segmented = segmented,
         leading = {
             Icon(
-                painterResource(
-                    if (device.sharedWithMe) UiR.drawable.okou_ic_group
-                    else UiR.drawable.okou_ic_computer,
-                ),
+                painterResource(device.iconResource()),
                 contentDescription = null,
                 modifier = Modifier.size(20.dp),
             )

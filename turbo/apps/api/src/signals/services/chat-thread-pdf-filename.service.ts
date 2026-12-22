@@ -7,7 +7,7 @@ import { and, eq } from "drizzle-orm";
 
 import { OPENROUTER_TEXT_MODEL } from "../external/openrouter-models";
 import {
-  generateOpenRouterTextWithUsage,
+  generateOpenRouterText,
   OPENROUTER_AUXILIARY_MAX_TOKENS,
 } from "../external/openrouter-text";
 import { generateAuxiliary } from "./auxiliary-generation.service";
@@ -124,8 +124,8 @@ export const generateChatThreadPdfFilename$ = command(
         usable: (value) => {
           return Boolean(value);
         },
-        generate: async (key, record) => {
-          const generation = await generateOpenRouterTextWithUsage(
+        generate: async (key) => {
+          const text = await generateOpenRouterText(
             { key, model: OPENROUTER_TEXT_MODEL },
             [
               { role: "system", content: SYSTEM_PROMPT },
@@ -135,11 +135,7 @@ export const generateChatThreadPdfFilename$ = command(
             { temperature: 0.3 },
             signal,
           );
-          record({
-            truncated: generation.truncated === true,
-            tokens: generation.tokens,
-          });
-          return sanitizeFilename(generation.text);
+          return sanitizeFilename(text);
         },
       },
       signal,

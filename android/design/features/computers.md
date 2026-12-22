@@ -124,6 +124,11 @@ unfiltered `Computers` tab when the search query is empty:
   status` inside the Cloud Computers card while keeping linked computers fully
   usable (no manual retry button).
 
+A linked Android host uses the `smartphone` glyph in the directory and detail
+header. It counts toward the owner's device limit. Show presence, last seen,
+rename and delete. Keep desktop sessions, New chat, computer updates, sharing
+and general computer access controls off the phone entry.
+
 ## Computer detail
 
 Selecting a computer opens its detail screen (full screen on phone with

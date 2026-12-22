@@ -112,8 +112,6 @@ final class AppLifecycle {
       if !authentication.isLoading {
         await notifications.refreshNotificationState(userID: authentication.userID)
       }
-      guard ownsScope(scopeID), !Task.isCancelled else { return }
-      if phase == .active { await notifications.flushPrefetchReports() }
     }
     lifecycleTasks.track(task)
     scopeTask = task
@@ -161,7 +159,6 @@ final class AppLifecycle {
         await notifications.refreshNotificationState(userID: authentication.userID)
       }
       guard ownsScope(scopeID), !Task.isCancelled, self.phase == .active else { return }
-      await notifications.flushPrefetchReports()
       await refresh?.value
     }
     if let foregroundTask { lifecycleTasks.track(foregroundTask) }

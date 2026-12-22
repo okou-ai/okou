@@ -88,6 +88,8 @@ with more pages show `N+` with lower-bound TalkBack wording).
   non-empty group across `Chats`, `Messages`, `Workflows`, `Artifacts`,
   `Connectors`, and `Computers` with a trailing `View all` `TextButton`
   switching to that category.
+- Android hosts appear in `Computers` with the same phone icon as the directory.
+  A promoted phone shows the `Android` label and opens its device detail.
 
 | Domain    | Row presentation & action                                         | Data behavior                                                                                                                               |
 | --------- | ----------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |

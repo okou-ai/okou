@@ -7,6 +7,7 @@ import ai.okou.android.artifacts.ArtifactKind
 import ai.okou.android.artifacts.ArtifactPreviewVisit
 import ai.okou.android.connectors.ConnectorEntry
 import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.remotedevices.RemoteDeviceItem
 import ai.okou.android.resolvePalette
 import ai.okou.android.runWithManualClock
 import ai.okou.android.state.ChatSearchState
@@ -172,10 +173,12 @@ internal abstract class WorkspaceSearchScreenTestFixture {
         remote: () -> WorkspaceSearchResults? = { null },
         workflowResults: () -> SearchRead<SearchWorkflowHit>? = { null },
         connectorResults: SearchRead<SearchConnectorHit>? = null,
+        computerResults: SearchRead<SearchComputerHit>? = null,
         restoreResultFocus: () -> Boolean = { true },
         onOpenWorkflow: ((SearchWorkflowHit) -> Unit)? = null,
         onOpenArtifact: ((String, ArtifactPreviewVisit?) -> Unit)? = null,
         onOpenConnector: ((SearchConnectorHit) -> Unit)? = null,
+        onOpenComputer: ((SearchComputerHit) -> Unit)? = null,
         visible: () -> Boolean = { true },
         width: () -> Dp? = { null },
         height: () -> Dp? = { null },
@@ -199,10 +202,12 @@ internal abstract class WorkspaceSearchScreenTestFixture {
                                 remote = remote(),
                                 workflowResults = workflowResults(),
                                 connectorResults = connectorResults,
+                                computerResults = computerResults,
                                 restoreResultFocus = restoreResultFocus(),
                                 onOpenWorkflow = onOpenWorkflow,
                                 onOpenArtifact = onOpenArtifact,
                                 onOpenConnector = onOpenConnector,
+                                onOpenComputer = onOpenComputer,
                             )
                         }
                         val w = width()
@@ -748,6 +753,31 @@ internal class WorkspaceSearchPresentationTest : WorkspaceSearchScreenTestFixtur
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "en-rUS-w400dp-h800dp", application = TestOkouApplication::class)
 internal class WorkspaceSearchScreenTest : WorkspaceSearchScreenTestFixture() {
+
+    @Test
+    fun topMatchesDistinguishAndroidPhonesFromComputers() {
+        val phone =
+            SearchComputerHit(
+                RemoteDeviceItem(
+                    "phone",
+                    "Work Pixel",
+                    accessAllowed = false,
+                    isAndroidHost = true,
+                ),
+            )
+        val computer = SearchComputerHit(RemoteDeviceItem("mac", "Work Mac", accessAllowed = false))
+        var opened: SearchComputerHit? = null
+        setSearchContent(
+            ChatSearchState("Work"),
+            remote = { remoteResults("Work", messages = ready()) },
+            computerResults = readyOf(phone, computer),
+            onOpenComputer = { opened = it },
+        )
+
+        text("Work Mac").assertIsDisplayed().assertTextContains("Computer")
+        text("Work Pixel").assertIsDisplayed().assertTextContains("Android").performClick()
+        assertEquals(phone, opened)
+    }
 
     @Test
     fun allScopeShowsConnectorsAndUpdatesPlaceholderPerTab() {

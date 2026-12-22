@@ -101,6 +101,7 @@ enum OkouIconAssets {
     "shield-alert",
     "shield-check",
     "sliders-horizontal",
+    "smartphone",
     "square",
     "square-pen",
     "sun-moon",

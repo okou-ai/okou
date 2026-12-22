@@ -1,5 +1,4 @@
 import { accept, HttpStatusError } from "@okouai/connectors/accept";
-import { number, object, unknown as zUnknown } from "zod";
 import {
   onRejection,
   readBoundedResponseText,
@@ -32,11 +31,6 @@ export type OpenRouterTextMessage = {
     }
 );
 
-export interface OpenRouterTextTokens {
-  readonly completionTokens?: number;
-  readonly reasoningTokens?: number;
-}
-
 type OpenRouterTextFailureReason =
   | "rate_limited"
   | "upstream_timeout"
@@ -52,7 +46,6 @@ export class OpenRouterTextError extends Error {
   constructor(
     readonly reason: OpenRouterTextFailureReason,
     readonly status?: number,
-    readonly tokens: OpenRouterTextTokens = {},
   ) {
     super("OpenRouter text generation failed");
     this.name = "OpenRouterTextError";
@@ -75,23 +68,6 @@ interface OpenRouterTextOptions {
 interface OpenRouterTextGeneration {
   readonly text: string;
   readonly truncated: boolean;
-  readonly tokens: OpenRouterTextTokens;
-}
-
-const usageSchema = object({
-  completion_tokens: zUnknown().optional(),
-  completion_tokens_details: object({
-    reasoning_tokens: zUnknown().optional(),
-  }).nullish(),
-});
-const tokenCountSchema = number()
-  .int()
-  .nonnegative()
-  .max(Number.MAX_SAFE_INTEGER);
-
-function optionalTokenCount(value: unknown): number | undefined {
-  const parsed = tokenCountSchema.safeParse(value);
-  return parsed.success ? parsed.data : undefined;
 }
 
 function parseGeneration(
@@ -102,34 +78,23 @@ function parseGeneration(
   if (!result) {
     throw new OpenRouterTextError("invalid_output");
   }
-  const usage = usageSchema.safeParse(result.usage);
-  const tokens: OpenRouterTextTokens = usage.success
-    ? {
-        completionTokens: optionalTokenCount(usage.data.completion_tokens),
-        reasoningTokens: optionalTokenCount(
-          usage.data.completion_tokens_details?.reasoning_tokens,
-        ),
-      }
-    : {};
   if (result.tools) {
-    throw new OpenRouterTextError("unexpected_tool_calls", undefined, tokens);
+    throw new OpenRouterTextError("unexpected_tool_calls");
   }
   const truncated = result.finish === "length";
   if (truncated && !acceptTruncatedText) {
-    throw new OpenRouterTextError("output_truncated", undefined, tokens);
+    throw new OpenRouterTextError("output_truncated");
   }
   if (result.refused || (!truncated && result.finish !== "stop")) {
-    throw new OpenRouterTextError("invalid_output", undefined, tokens);
+    throw new OpenRouterTextError("invalid_output");
   }
   const text = result.text;
   if (!text) {
     throw new OpenRouterTextError(
       truncated ? "output_truncated" : "invalid_output",
-      undefined,
-      tokens,
     );
   }
-  return { text, truncated, tokens };
+  return { text, truncated };
 }
 
 function httpReason(status: number): OpenRouterTextFailureReason {
@@ -171,7 +136,7 @@ function createOpenRouterRequestSignal(
   return { requestSignal, throwIfAborted };
 }
 
-export async function generateOpenRouterTextWithUsage(
+export async function generateOpenRouterTextResult(
   { key, model }: TextTarget,
   messages: readonly OpenRouterTextMessage[],
   maxTokens: number,
@@ -252,7 +217,7 @@ export async function generateOpenRouterText(
   signal?: AbortSignal,
 ): Promise<string> {
   return (
-    await generateOpenRouterTextWithUsage(
+    await generateOpenRouterTextResult(
       target,
       messages,
       maxTokens,
