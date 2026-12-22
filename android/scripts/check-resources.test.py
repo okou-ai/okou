@@ -105,6 +105,13 @@ class ResourcePolicyTest(unittest.TestCase):
         self.assertEqual(1, len(errors))
         self.assertIn("broken.xml", errors[0])
 
+    def test_rejects_document_types_in_values_and_drawables(self):
+        self.write(f"{APP}/values/a.xml", "<!DOCTYPE resources><resources/>")
+        self.write(f"{CORE}/drawable/okou_b.xml", "<!DOCTYPE vector><vector/>")
+        errors = audit.violations(self.root)
+        self.assertEqual(2, len(errors))
+        self.assertTrue(all("DOCTYPE" in error for error in errors))
+
 
 if __name__ == "__main__":
     unittest.main()

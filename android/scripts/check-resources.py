@@ -17,6 +17,11 @@ ANDROID_TINT = "{http://schemas.android.com/apk/res/android}tint"
 Key = tuple[str, str]
 
 
+class ResourceTreeBuilder(ElementTree.TreeBuilder):
+    def doctype(self, name, public_id, system_id):
+        raise ValueError("DOCTYPE is prohibited in Android resources")
+
+
 def resources(path: Path, errors: list[str]) -> Iterator[tuple[Key, bool]]:
     """Yield resource identities and whether they participate in locale parity."""
     folder = path.parent.name.split("-", 1)[0]
@@ -27,8 +32,9 @@ def resources(path: Path, errors: list[str]) -> Iterator[tuple[Key, bool]]:
         return
 
     try:
-        root = ElementTree.parse(path).getroot()
-    except ElementTree.ParseError as error:
+        parser = ElementTree.XMLParser(target=ResourceTreeBuilder())
+        root = ElementTree.fromstring(path.read_bytes(), parser=parser)
+    except (ElementTree.ParseError, ValueError) as error:
         errors.append(f"{path}: {error}")
         return
     if folder == "drawable":

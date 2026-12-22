@@ -462,6 +462,7 @@ class CheckComposeEffectsTest(unittest.TestCase):
             ("kotlinx.coroutines.runBlocking(Dispatchers.IO) {}", "runBlocking"),
             ("Json { ignoreUnknownKeys = true }", "OkouJson"),
             ("Json(OkouJson) { encodeDefaults = true }", "OkouJson"),
+            ("saved ?: Json { ignoreUnknownKeys = true }", "OkouJson"),
             ("JSONObject(raw)", "org.json"),
             ("org.json.JSONArray(raw)", "org.json"),
             ("android.text.format.DateUtils.formatDateTime(ctx, time, flags)", "LocalActivityDates"),

@@ -206,7 +206,7 @@ CALL_ALIAS = re.compile(
     rf"({BUTTON_NAME}|WebView|Json|DateUtils|Instant|runCatching|println|TODO)\s+as\s+(\w+)"
 )
 JSON_RETURN_TYPE = re.compile(
-    r"(:\s*(?:kotlinx\s*\.\s*serialization\s*\.\s*json\s*\.\s*)?)Json(?=\s*\{)"
+    r"(\)\s*:\s*(?:kotlinx\s*\.\s*serialization\s*\.\s*json\s*\.\s*)?)Json(?=\s*\{)"
 )
 
 RULES = (
