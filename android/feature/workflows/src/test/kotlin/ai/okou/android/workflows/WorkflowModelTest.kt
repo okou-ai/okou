@@ -2616,7 +2616,6 @@ internal class WorkflowToggleModelTest : WorkflowModelTestFixture() {
                 val held = service.holdDetail()
                 val readsBefore = service.detailReads
                 if (ui.detail == null) {
-                    service.detailRead = { service.detail }
                     selectAndRun(null)
                     service.detailRead = { held.await() }
                     selectAndRun(workflowId, WorkflowTab.Instructions)

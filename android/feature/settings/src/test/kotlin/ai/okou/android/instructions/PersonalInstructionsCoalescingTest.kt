@@ -672,4 +672,138 @@ internal class PersonalInstructionsCoalescingTest : PersonalInstructionsModelTes
                 }
             }
         }
+
+    @Test
+    fun multiWindowPendingRefreshAndHandoffSurviveActiveWindowOverwriteAndScopeCancel() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        Dispatchers.setMain(dispatcher)
+        val service = Service()
+        val store =
+            PersonalInstructionsDraftStore(
+                ApplicationProvider.getApplicationContext(),
+                temporary.newFolder(),
+                dispatcher,
+                nowMillis = { testScheduler.currentTime },
+            )
+        val storeA = ViewModelStore()
+        val storeB = ViewModelStore()
+        val observed = mutableListOf<PersonalInstructionsState>()
+        val collector = CoroutineScope(SupervisorJob() + UnconfinedTestDispatcher())
+        try {
+            fun createIn(owner: ViewModelStore) =
+                ViewModelProvider(
+                    owner,
+                    viewModelFactory {
+                        initializer {
+                            PersonalInstructionsModel(service, store, identity, { true }, {})
+                        }
+                    },
+                )[PersonalInstructionsModel::class.java]
+
+            val windowA = createIn(storeA)
+            val windowB = createIn(storeB)
+            windowA.open()
+            windowB.open()
+            runCurrent()
+            collector.launch { windowB.uiState.collect { observed += it } }
+
+            // 1) Window B queues refresh, then active Window A also calls refresh and detaches;
+            // Window B must still receive handoff without flashing Failed.
+            val heldFirst = CompletableDeferred<PersonalInstructions>()
+            val heldHandoff = CompletableDeferred<PersonalInstructions>()
+            service.reads = 0
+            service.read = { if (service.reads == 1) heldFirst.await() else heldHandoff.await() }
+            windowA.refresh()
+            runCurrent()
+            windowB.refresh()
+            windowA.refresh()
+            observed.clear()
+
+            storeA.clear()
+            runCurrent()
+            assertEquals(2, service.reads)
+            assertEquals(InstructionsRequest.Refreshing, windowB.state.request)
+            assertTrue(
+                "Unexpected Failed flash after active-window overwrite + detach: $observed",
+                observed.none {
+                    it.read == InstructionsRead.Failed || it.request == InstructionsRequest.None
+                },
+            )
+            val _ =
+                heldHandoff.complete(service.saved.copy(content = "Window B v2", version = "v2"))
+            runCurrent()
+            assertEquals("Window B v2", windowB.state.content)
+            val _ = heldFirst.complete(service.saved)
+
+            // 2) Window B absorbed into handoffs on attempt 2; active Window A queues
+            // pendingRefresh,
+            // then scopeA cancels directly (connA.current() == false) -> must fall back to Window
+            // B.
+            val scope1 = CoroutineScope(SupervisorJob() + dispatcher)
+            val scope2 = CoroutineScope(SupervisorJob() + dispatcher)
+            val conn1 = PersonalInstructionsOwner.Connection(service, scope1, { true }, {})
+            val conn2 = PersonalInstructionsOwner.Connection(service, scope2, { true }, {})
+            val owner = store.attach(identity, conn1)
+            store.attach(identity, conn2)
+            try {
+                val heldAttempt2 = CompletableDeferred<PersonalInstructions>()
+                val heldFallback = CompletableDeferred<PersonalInstructions>()
+                service.reads = 0
+                service.read = {
+                    when (service.reads) {
+                        1 -> throw httpError(503)
+                        2 -> heldAttempt2.await()
+                        else -> heldFallback.await()
+                    }
+                }
+                owner.refresh(conn1)
+                runCurrent()
+                testScheduler.advanceTimeBy(1_000)
+                runCurrent()
+                owner.refresh(conn2)
+                testScheduler.advanceTimeBy(2_000)
+                runCurrent()
+                assertEquals(2, service.reads)
+
+                owner.refresh(conn1)
+                observed.clear()
+                scope1.cancel()
+                runCurrent()
+
+                assertEquals(3, service.reads)
+                assertEquals(InstructionsRequest.Refreshing, owner.uiState.value.request)
+                assertTrue(
+                    "Unexpected Failed flash when cancelled pendingRefresh shadowed live handoff: $observed",
+                    observed.none {
+                        it.read == InstructionsRead.Failed || it.request == InstructionsRequest.None
+                    },
+                )
+                val _ =
+                    heldFallback.complete(
+                        service.saved.copy(content = "Fallback handoff v3", version = "v3"),
+                    )
+                runCurrent()
+                assertEquals("Fallback handoff v3", owner.uiState.value.content)
+                assertEquals(InstructionsPhase.Ready, owner.uiState.value.phase)
+                val _ = heldAttempt2.complete(service.saved)
+            } finally {
+                conn1.retire()
+                store.detach(identity, conn1, owner)
+                conn2.retire()
+                store.detach(identity, conn2, owner)
+                scope1.cancel()
+                scope2.cancel()
+            }
+        } finally {
+            collector.cancel()
+            try {
+                storeA.clear()
+                storeB.clear()
+                runCurrent()
+            } finally {
+                withContext(NonCancellable) { store.close() }
+                Dispatchers.resetMain()
+            }
+        }
+    }
 }

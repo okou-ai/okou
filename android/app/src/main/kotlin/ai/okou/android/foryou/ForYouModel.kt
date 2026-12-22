@@ -180,8 +180,6 @@ internal constructor(
                         } catch (error: Exception) {
                             if (error.isAuthorizationLostFailure()) {
                                 evictAuthorizationLost(error, owner)
-                            } else {
-                                report(error)
                             }
                         }
                     } while (summaryDirty && foreground && authorized())

@@ -58,8 +58,8 @@ internal class PersonalInstructionsOwner(
     private val connections = mutableSetOf<Connection>()
     private val openPanels = mutableSetOf<Connection>()
     private var operation: Operation? = null
-    private var pendingRefresh: Connection? = null
-    private var handoff: Connection? = null
+    private val pendingRefreshes = linkedSetOf<Connection>()
+    private val handoffs = linkedSetOf<Connection>()
     private var restored = false
     private var journalPresent = false
     private var pendingJournal: Deferred<InstructionsCommit>? = null
@@ -68,8 +68,8 @@ internal class PersonalInstructionsOwner(
 
     fun attach(next: WorkspaceIdentity, connection: Connection) {
         if (identity != next) {
-            pendingRefresh = null
-            handoff = null
+            pendingRefreshes.clear()
+            handoffs.clear()
             store.forgetConfirmed(identity)
             connections.forEach(Connection::retire)
             openPanels.clear()
@@ -91,8 +91,8 @@ internal class PersonalInstructionsOwner(
     }
 
     fun evictConfirmed() {
-        pendingRefresh = null
-        handoff = null
+        pendingRefreshes.clear()
+        handoffs.clear()
         operation?.let(::interrupt)
         val state = mutable.value
         if (
@@ -227,12 +227,8 @@ internal class PersonalInstructionsOwner(
 
     fun closePanel(connection: Connection, clearFeedback: Boolean = false) {
         openPanels -= connection
-        if (pendingRefresh === connection || pendingRefresh?.current() == false) {
-            pendingRefresh = null
-        }
-        if (handoff === connection || handoff?.current() == false) {
-            handoff = null
-        }
+        pendingRefreshes.removeAll { it === connection || !it.current() }
+        handoffs.removeAll { it === connection || !it.current() }
         if (
             clearFeedback &&
                 openPanels.none { it.current() } &&
@@ -250,12 +246,12 @@ internal class PersonalInstructionsOwner(
                 before.request == InstructionsRequest.Reading ||
                     before.request == InstructionsRequest.Refreshing
             ) {
-                pendingRefresh = connection
+                pendingRefreshes += connection
             }
             return
         }
-        pendingRefresh = null
-        handoff = null
+        pendingRefreshes.clear()
+        handoffs.clear()
         startRefresh(connection, continuing = null)
     }
 
@@ -356,8 +352,8 @@ internal class PersonalInstructionsOwner(
         if (!connection.current() || !before.canSave) return
         val attempt =
             checkNotNull(before.draft).copy(base = checkNotNull(before.saved), attempted = true)
-        pendingRefresh = null
-        handoff = null
+        pendingRefreshes.clear()
+        handoffs.clear()
         val op = Operation(connection, before)
         val refresh = operation
         operation = op
@@ -457,10 +453,11 @@ internal class PersonalInstructionsOwner(
         requireCurrent(op)
         suspend fun attempt(): Exception? =
             try {
-                val queued = pendingRefresh
-                if (queued != null) {
-                    if (queued !== op.connection) handoff = queued
-                    pendingRefresh = null
+                if (pendingRefreshes.isNotEmpty()) {
+                    for (queued in pendingRefreshes) {
+                        if (queued !== op.connection && queued.current()) handoffs += queued
+                    }
+                    pendingRefreshes.clear()
                 }
                 val saved = op.connection.service.personalInstructions()
                 requireCurrent(op)
@@ -483,9 +480,9 @@ internal class PersonalInstructionsOwner(
         val denied = status == 403 || status == 404
         val sessionFailure = error.isWorkspaceSessionFailure()
         if (sessionFailure || denied) {
-            pendingRefresh = null
-            handoff = null
-        } else if (pendingRefresh?.current() == true) {
+            pendingRefreshes.clear()
+            handoffs.clear()
+        } else if (pendingRefreshes.any { it.current() }) {
             finish(op)
             return
         }
@@ -526,13 +523,31 @@ internal class PersonalInstructionsOwner(
         val reading =
             state.request == InstructionsRequest.Reading ||
                 state.request == InstructionsRequest.Refreshing
-        val queued = if (reading) pendingRefresh ?: handoff.takeIf { interrupted } else null
+        val queued =
+            if (reading) {
+                pendingRefreshes.firstOrNull { it.current() }
+                    ?: handoffs.takeIf { interrupted }?.firstOrNull { it.current() }
+            } else null
+        val carryHandoffs =
+            if (reading && queued != null) {
+                buildList {
+                    for (candidate in pendingRefreshes) {
+                        if (candidate !== queued && candidate.current()) add(candidate)
+                    }
+                    if (interrupted) {
+                        for (candidate in handoffs) {
+                            if (candidate !== queued && candidate.current()) add(candidate)
+                        }
+                    }
+                }
+            } else emptyList()
         if (reading) {
-            pendingRefresh = null
-            handoff = null
+            pendingRefreshes.clear()
+            handoffs.clear()
         }
         operation = null
-        if (queued != null && queued.current()) {
+        if (queued != null) {
+            handoffs.addAll(carryHandoffs)
             startRefresh(queued, continuing = state)
             return
         }
