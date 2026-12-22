@@ -1,6 +1,7 @@
 {
   "android": "0.196.4",
   "turbo/apps/browser-extension": "0.5.9",
+  "turbo/apps/desktop-browser-extension": "0.2.0",
   "turbo/packages/browser-extension-client": "0.4.7",
   "turbo/packages/core": "8.1022.0",
   "turbo/apps/cli": "11.57.2",

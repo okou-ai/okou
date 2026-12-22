@@ -148,6 +148,7 @@ Dir.mktmpdir("desktop-version-inputs") do |dir|
 
   {
     "desktop-change" => "desktop/scripts/build.py",
+    "extension-change" => "turbo/apps/desktop-browser-extension/src/worker.js",
     "workflow-change" => ".github/workflows/release-please.yml",
     "artifact-change" => ".github/scripts/artifacts/build-okou-desktop-artifact.sh"
   }.each do |branch, path|
@@ -165,6 +166,7 @@ Dir.mktmpdir("desktop-version-inputs") do |dir|
     ["changed", base, "true", "1.3.0", "true", false],
     ["unchanged", base, "false", "1.2.3", "false", true],
     ["desktop-change", base, "false", "1.2.3", "true", false],
+    ["extension-change", base, "false", "1.2.3", "true", false],
     ["workflow-change", base, "false", "1.2.3", "true", false],
     ["artifact-change", base, "false", "1.2.3", "true", false],
     ["desktop-delete", base, "false", "1.2.3", "true", false],
@@ -299,6 +301,40 @@ Dir.mktmpdir("desktop-artifact-reuse") do |dir|
     raise "unexpected artifact reuse result: #{output}" unless status.success? == complete
     raise "invalid artifact was selected for rebuild/reuse" unless File.read(output_file) == expected
   end
+end
+# Exercise the upload step with a local release asset and no GitHub credentials.
+extension = release.fetch("publish-desktop-browser-extension")
+attach = extension.fetch("steps").find { |step| step["name"] == "Attach the verified ZIP to the extension release" }.fetch("run")
+Dir.mktmpdir("extension-release") do |dir|
+  dist = "#{dir}/turbo/apps/desktop-browser-extension/dist"
+  FileUtils.mkdir_p(dist)
+  asset = "desktop-browser-extension-0.2.1.zip"
+  File.write("#{dist}/#{asset}", "archive bytes")
+  mock = <<~'SH'
+    gh() {
+      case "$1 $2" in
+        "api repos/owner/repo/commits/desktop-browser-extension-v0.2.1") echo "$MOCK_SHA" ;;
+        "release view") if test -f remote; then echo "desktop-browser-extension-0.2.1.zip"; fi ;;
+        "release upload") echo upload >> calls; cp "$4" remote ;;
+        "release download") cat remote ;;
+        *) return 99 ;;
+      esac
+    }
+  SH
+  env = {"EXTENSION_VERSION" => "0.2.1", "EXTENSION_TAG" => "desktop-browser-extension-v0.2.1",
+    "RELEASE_TARGET" => "a" * 40, "MOCK_SHA" => "a" * 40, "GITHUB_REPOSITORY" => "owner/repo"}
+  run = lambda do |overrides, expected|
+    output, status = Open3.capture2e(env.merge(overrides), "bash", "-c", mock + attach, chdir: dir)
+    raise "Unexpected extension upload result: #{output}" unless status.success? == expected
+  end
+  run.call({"MOCK_SHA" => "b" * 40}, false)
+  run.call({"EXTENSION_TAG" => "desktop-browser-extension-v0.2.0"}, false)
+  raise "Uploaded before checking the tag" if File.exist?("#{dir}/calls")
+  run.call({}, true)
+  run.call({}, true)
+  File.write("#{dir}/remote", "different bytes")
+  run.call({}, false)
+  raise "Extension release assets must be immutable" unless File.readlines("#{dir}/calls") == ["upload\n"]
 end
 # Run the actual promotion step against the external GitHub CLI boundary.
 # A retry preserves signed assets already published and fills partial uploads.

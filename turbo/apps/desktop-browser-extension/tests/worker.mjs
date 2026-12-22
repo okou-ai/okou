@@ -1,12 +1,12 @@
 // Exercise the installed worker entry point with a deterministic Chrome host.
-// Run with Node 24+ using node --test desktop/scripts/chrome_extension_test.mjs.
+// Run with Node 24+ using pnpm test.
 import assert from "node:assert/strict";
 import { createHash, createPublicKey, randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
 import { runInNewContext } from "node:vm";
-import { webOrigin } from "../ChromeExtension/common.js";
-import { controller } from "../ChromeExtension/driver.js";
+import { webOrigin } from "../src/common.js";
+import { controller } from "../src/driver.js";
 
 function event() {
   const listeners = new Set();
@@ -22,9 +22,7 @@ function event() {
 
 test("the installed package declares the exact browser task permissions", async () => {
   const manifest = JSON.parse(
-    await readFile(
-      new URL("../ChromeExtension/manifest.json", import.meta.url),
-    ),
+    await readFile(new URL("../manifest.json", import.meta.url)),
   );
   assert.equal(manifest.manifest_version, 3);
   assert.deepEqual(manifest.permissions.slice().sort(), [
@@ -247,7 +245,9 @@ test("a shared edit stays on its resolved node and is consumed even if the user 
 });
 
 async function chromeId(variant) {
-  const pem = await readFile(new URL(`chrome-${variant}.pub`, import.meta.url));
+  const pem = await readFile(
+    new URL(`../keys/chrome-${variant}.pub`, import.meta.url),
+  );
   const publicKey = createPublicKey(pem).export({
     type: "spki",
     format: "der",
@@ -642,7 +642,7 @@ for (const [variant, host] of [
     t.after(() => {
       delete globalThis.chrome;
     });
-    await import(`../ChromeExtension/worker.js?${variant}`);
+    await import(`../src/worker.js?${variant}`);
     assert.equal((await ready.promise).protocol, 2);
     const fromPage = (page, message) =>
       new Promise((resolve) => {
