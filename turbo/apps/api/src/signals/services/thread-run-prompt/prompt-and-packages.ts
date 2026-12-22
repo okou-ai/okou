@@ -128,7 +128,6 @@ function createIntegrationPrompts(
     email: createEmailThreadPrompt(
       threadContext.emailContext$,
       featureSwitches$,
-      threadContext.emailMailboxConnections$,
     ),
     agentphone: createAgentPhoneThreadPrompt(
       pickedEvent$,

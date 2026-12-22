@@ -22,7 +22,6 @@ import {
   type EmailMailboxConnection,
   type EmailPromptContext,
 } from "./email-prompt";
-import { resolveIntegrationNotePrompt } from "./integration-note-prompt.service";
 import {
   activeMemberConnectorPermissionCondition,
   memberConnectorPermissionColumns,
@@ -201,16 +200,9 @@ export const loadActiveEmailIntegrationContext$ = command(
         signal,
       );
     }
-    const mailboxes = selection?.mailboxes ?? [];
-    return buildEmailPrompt(
-      args.email,
-      resolveIntegrationNotePrompt({
-        triggerSource: "email",
-        featureSwitchContext: args.featureSwitchContext,
-      }),
-      mailboxes,
+    return buildEmailPrompt(args.email, args.featureSwitchContext, {
+      mailboxes: selection?.mailboxes ?? [],
       messageContext,
-      { includeHeaders: true, mcpOnly },
-    );
+    });
   },
 );

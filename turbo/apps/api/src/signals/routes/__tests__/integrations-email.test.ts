@@ -2843,6 +2843,7 @@ describe("Email integration runs", () => {
       expect(runContext).toContain("okou email status --json");
       expect(runContext).toContain("okou email switch --workspace-id <id>");
       expect(runContext).toContain("okou email logout");
+      expect(runContext).toContain("okou mail list");
     },
   );
 
@@ -3542,6 +3543,7 @@ describe("Email integration runs", () => {
         input.eventId,
       );
       expect(input?.prompt).toContain("Exact message retained");
+      expect(input?.prompt).toContain("Connected mailbox for this Run");
       expect(input?.prompt).toContain("HISTORY_STATUS: permission-required");
       expect(historyReads).toStrictEqual([]);
     },
@@ -3871,7 +3873,7 @@ describe("Email integration runs", () => {
   );
 
   it(
-    "integrations-email-015 starts from the received message when Gmail lookup is unavailable",
+    "integrations-email-015 defers Gmail discovery while retaining the received message and runtime binding",
     { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const harness = createEmailRunHarness();
@@ -3885,11 +3887,13 @@ describe("Email integration runs", () => {
         { permission: "messages.detail", action: "allow" },
         { permission: "threads.read", action: "allow" },
       ]);
+      let reads = 0;
       server.use(
         http.get(
           "https://gmail.googleapis.com/gmail/v1/users/me/messages",
           () => {
-            return HttpResponse.json({}, { status: 503 });
+            reads++;
+            return HttpResponse.error();
           },
         ),
       );
@@ -3905,12 +3909,17 @@ describe("Email integration runs", () => {
       expect(execution.prompt).toContain(sent.messageId);
       expect(execution.prompt).toContain(parent);
       expect(execution.prompt).toContain("Fwd: Customer discussion");
-      expect(execution.platformEnvironment.OKOU_RUN_CONTEXT).toContain(
-        login.connectionId,
+      expect(reads).toBe(0);
+      expect(execution.firewalls).toContainEqual(
+        expect.objectContaining({
+          name: "gmail",
+          sourceId: login.connectionId,
+        }),
       );
-      expect(execution.platformEnvironment.OKOU_RUN_CONTEXT).toContain(
-        "GMAIL_TOKEN",
-      );
+      const runContext = execution.platformEnvironment.OKOU_RUN_CONTEXT;
+      expect(runContext).not.toContain(login.connectionId);
+      expect(runContext).toContain("okou mail list");
+      expect(runContext).toContain("single exact match for the RFC Message-ID");
     },
   );
 
@@ -3954,22 +3963,30 @@ describe("Email integration runs", () => {
       expect(execution.prompt).toContain(sent.messageId);
       expect(execution.prompt).toContain(parent);
       expect(execution.prompt).toContain("Fwd: Customer discussion");
-      expect(execution.platformEnvironment.OKOU_RUN_CONTEXT).toContain(
-        login.connectionId,
-      );
-      expect(execution.platformEnvironment.OKOU_RUN_CONTEXT).not.toContain(
-        "GMAIL_TOKEN",
-      );
-      expect(reads).toBe(0);
-      expect(execution.platformEnvironment.OKOU_RUN_CONTEXT).toContain(
-        "Gmail MCP",
-      );
+      const runContext = execution.platformEnvironment.OKOU_RUN_CONTEXT;
+      expect(runContext).not.toContain(login.connectionId);
+      expect(runContext).toContain("okou mcp list --json");
+      expect(runContext).not.toContain("GMAIL_TOKEN");
+      expect(runContext).toContain("Gmail MCP");
       expect(execution.platformEnvironment.OKOU_WORKSPACE_MCP_ONLY).toBe("1");
+
+      await harness.deliverInboundEmail({
+        from: admin.email,
+        headers: { "In-Reply-To": sent.messageId },
+        text: "Check the earlier replies",
+      });
+      const { input } = await runsApi.nextSteerableInput(
+        execution.sandboxToken,
+        execution.runId,
+      );
+      expect(input?.prompt).toContain(login.connectionId);
+      expect(input?.prompt).toContain("Gmail MCP");
+      expect(reads).toBe(0);
     },
   );
 
   it(
-    "integrations-email-016 keeps forwarded content and references usable with Outlook lookup unavailable",
+    "integrations-email-016 keeps forwarded content and references without embedding the Outlook account",
     { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const harness = createEmailRunHarness();
@@ -3977,10 +3994,13 @@ describe("Email integration runs", () => {
         harness.configureRunner(),
         harness.provisionProAdmin(),
       ]);
-      const account = await harness.connectOutlookMailbox(admin, admin.email);
+      const mailboxEmail = `outlook-${randomUUID()}@external.test`;
+      const account = await harness.connectOutlookMailbox(admin, mailboxEmail);
+      let reads = 0;
       server.use(
         http.get("https://graph.microsoft.com/v1.0/me/messages", () => {
-          return HttpResponse.json({}, { status: 503 });
+          reads++;
+          return HttpResponse.error();
         }),
       );
       const parent = `<outlook-parent-${randomUUID()}@example.test>`;
@@ -3994,15 +4014,16 @@ describe("Email integration runs", () => {
       expect(run.prompt).toContain("Original message content from Outlook");
       expect(run.prompt).toContain(sent.messageId);
       expect(run.prompt).toContain(parent);
-      expect(run.platformEnvironment.OKOU_RUN_CONTEXT).toContain(
-        "X-Okou-Connector-Intent: outlook-mail",
-      );
-      expect(run.platformEnvironment.OKOU_RUN_CONTEXT).toContain(
+      expect(reads).toBe(0);
+      expect(run.secretConnectorMetadataMap?.OUTLOOK_MAIL_TOKEN?.sourceId).toBe(
         account.connectionId,
       );
-      expect(run.platformEnvironment.OKOU_RUN_CONTEXT).toContain(
-        "OUTLOOK_MAIL_TOKEN",
-      );
+      const runContext = run.platformEnvironment.OKOU_RUN_CONTEXT;
+      expect(runContext).toContain(`Verified sender: "${admin.email}"`);
+      expect(runContext).not.toContain(account.connectionId);
+      expect(runContext).not.toContain(mailboxEmail);
+      expect(runContext).not.toContain("Outlook Sender");
+      expect(runContext).toContain("okou mail list");
     },
   );
 });
