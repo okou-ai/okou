@@ -98,12 +98,13 @@ SemiBold header row, alternating `SurfaceContainerLow` body rows, Find
 content-awarely (`64–240dp`, minimum `168dp` for inline images and `240dp` for
 visible image artifact cards so thumbnails and labels fit cleanly).
 
-In interactive replies (including provisional first-send replies), show a fixed
-card header (`Table` + `Copy table` icon button) outside horizontal scroll.
-Copy outputs tab- and line-separated text including headers, empty cells, and
-permitted image descriptions/links (`Table copied` on Android 12L and earlier;
-system confirmation on Android 13+; `Couldn’t copy table.` on failure). Keep
-tables read-only in share selection and preview.
+In interactive replies (including provisional first-send replies) and Markdown
+document previews, show a fixed card header (`Table` + `Copy table` icon button)
+outside horizontal scroll and outside outer text selection while keeping table
+cells selectable. Copy outputs tab- and line-separated text including headers,
+empty cells, and permitted image descriptions/links (`Table copied` on Android
+12L and earlier; system confirmation on Android 13+; `Couldn’t copy table.` on
+failure). Keep tables read-only in share selection and preview.
 
 ## Inline images and video
 
@@ -164,7 +165,9 @@ syntax-highlighted across common languages at `>= 4.5:1` contrast).
   show the first 12 plus a footer (`Showing 12 / N lines` and `View full code`)
   updating live as lines stream (including unclosed fences on stop/interruption).
   `Copy code` copies the complete current source (`Code copied` on Android 12L
-  and earlier; `Couldn’t copy code.` on failure).
+  and earlier; `Couldn’t copy code.` on failure). Keep card headers (language
+  labels) and 12-line truncation footers outside outer text selection, Copy, and
+  Quote while keeping code source selectable.
 - **Full Code reader:** Opens full screen on phone/compact height and inside
   the detail pane on wide screens (with expand/collapse to full window).
   Scrolls independently on both axes with native selection, following streamed
@@ -189,7 +192,10 @@ syntax-highlighted across common languages at `>= 4.5:1` contrast).
   zoomable diagram viewer (re-rendering cleanly for zoom and PNG `Share image`
   / `Save image` export; deferring high-res redraw until interactive after Back
   previews). Invalid, unsupported, or oversized diagrams keep copyable source
-  with `Couldn’t render this diagram`.
+  with `Couldn’t render this diagram`. Keep Mermaid card headers, `Show source`
+  / `Hide source` controls, and unavailable notices outside outer text
+  selection, Copy, and Quote while keeping expanded or fallback source
+  selectable.
 
 | Element           | Specification                                                                                                                                                                    |
 | ----------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
