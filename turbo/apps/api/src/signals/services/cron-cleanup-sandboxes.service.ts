@@ -282,6 +282,7 @@ const cleanupSingleRun$ = command(
             orgId: committed.orgId,
             userId: committed.userId,
             status: "timeout",
+            terminalEvent: committed.terminalEvent,
             failureReason: "unknown",
             modelProvider: run.modelProvider,
             modelRuntimeProvider: run.modelRuntimeProvider,

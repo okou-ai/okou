@@ -29,6 +29,7 @@ import { getDatasetName } from "./signals/external/axiom";
 import {
   admitQueueMonitor$,
   runQueueMonitor$,
+  runWorkflowProgress$,
 } from "./signals/services/api-task.service";
 import { settleIncludingAbort } from "./signals/utils";
 
@@ -133,14 +134,19 @@ function workerRuntime(
 
 const admitMonitor = rpcSignalHandler(admitQueueMonitor$);
 const consumeMonitor = rpcSignalHandler(runQueueMonitor$);
+const consumeProgress = rpcSignalHandler(runWorkflowProgress$);
 
 // Only the private Workflow service binding reaches this named entrypoint.
 // Every RPC owns its own graph, signal and Hyperdrive clients. No work or
 // connection may escape into a later Workflow step.
 export class ApiTaskRunner extends WorkerEntrypoint<WorkerBindings> {
-  #invoke<T extends string>(operation: (signal: AbortSignal) => Promise<T>) {
+  #invoke<T extends string>(
+    kind: string,
+    operation: (signal: AbortSignal) => Promise<T>,
+  ) {
     return tracing.enterSpan("api.task", (span) => {
       span.setAttribute("okou.api.commit_sha", env("GIT_COMMIT_SHA"));
+      span.setAttribute("okou.task.kind", kind);
       const signal = AbortSignal.timeout(40_000);
       const runtime = workerRuntime(this.env, span, signal, () => {
         throw new Error("Background work cannot escape an API task");
@@ -153,7 +159,7 @@ export class ApiTaskRunner extends WorkerEntrypoint<WorkerBindings> {
         });
         if (!result.ok) {
           span.setAttribute("okou.task.outcome", "error");
-          throw new Error("Queue monitor RPC failed");
+          throw new Error("API task RPC failed");
         }
         span.setAttribute("okou.task.outcome", result.value);
         return result.value;
@@ -161,14 +167,21 @@ export class ApiTaskRunner extends WorkerEntrypoint<WorkerBindings> {
     });
   }
 
-  admitMonitor(scheduledTime: number) {
-    return this.#invoke((signal) => {
+  async admitMonitor(scheduledTime: number, capabilities = false) {
+    const outcome = await this.#invoke("monitor-chat-event-queue", (signal) => {
       return admitMonitor(signal, scheduledTime);
     });
+    // Older Workflows only know the admission outcome. An older API ignores
+    // the extra argument and makes the new Workflow skip the extra RPC.
+    return capabilities ? { outcome, workflowProgress: true } : outcome;
+  }
+
+  consumeWorkflowProgress() {
+    return this.#invoke("refresh-workflow-progress", consumeProgress);
   }
 
   consumeMonitor(scheduledTime?: number) {
-    return this.#invoke((signal) => {
+    return this.#invoke("monitor-chat-event-queue", (signal) => {
       return consumeMonitor(signal, scheduledTime);
     });
   }

@@ -845,13 +845,23 @@ test("a scheduled Workflow admits the UTC occurrence and bounds recovery work pe
           script: `
             import { WorkerEntrypoint } from "cloudflare:workers";
             let pending = 0;
+            let progress = 0;
+            export default { fetch() { return Response.json({ progress }); } };
             export class ApiTaskRunner extends WorkerEntrypoint {
-              admitMonitor(time) {
+              admitMonitor(time, capabilities) {
+                // A pre-upgrade API returns a scalar and has no progress RPC.
+                if (time === 1_800_000_060_000) return "duplicate";
                 if (time !== 1_800_000_000_000) throw new Error("Wrong occurrence");
+                if (!capabilities) throw new Error("Missing capability check");
                 pending += 5;
-                return "admitted";
+                return { outcome: "admitted", workflowProgress: true };
+              }
+              consumeWorkflowProgress() {
+                progress++;
+                return "completed";
               }
               consumeMonitor(time) {
+                if (time === 1_800_000_060_000 && pending === 0) return "idle";
                 if (pending === 5 && time !== 1_800_000_000_000) throw new Error("Expected current occurrence");
                 if (pending < 5 && time !== undefined) throw new Error("Expected backlog scan");
                 if (pending === 0) return "idle";
@@ -885,6 +895,16 @@ test("a scheduled Workflow admits the UTC occurrence and bounds recovery work pe
     "completed",
     "completed",
   ]);
+  const api = await runtime.getWorker("api");
+  async function progressBatches() {
+    return (await api.fetch("https://fixture.test/")).json();
+  }
+  assert.deepEqual(await progressBatches(), { progress: 4 });
   assert.deepEqual(await run({}), ["completed"]);
   assert.deepEqual(await run({}), []);
+  assert.deepEqual(
+    await run({ schedule: { ...schedule, scheduledTime: 1_800_000_060_000 } }),
+    [],
+  );
+  assert.deepEqual(await progressBatches(), { progress: 4 });
 });
