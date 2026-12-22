@@ -368,14 +368,23 @@ internal class ChatDraftAttachmentLayoutTest : ComposeRuleFixture {
                 val convert = compose.onAllNodesWithContentDescription("To text")
                 play[0].assertIsEnabled()
                 convert[0].assertIsEnabled()
-                val playable = play[0].captureToImage().asAndroidBitmap()
-                val convertible = convert[0].captureToImage().asAndroidBitmap()
+                // The transition layer hides the actions in the merged tree while drawing them.
+                fun firstIcon(label: String) =
+                    compose
+                        .onAllNodesWithContentDescription(
+                            label,
+                            useUnmergedTree = true,
+                        )[0]
+                        .captureToImage()
+                        .asAndroidBitmap()
+                val playable = firstIcon("Play voice message")
+                val convertible = firstIcon("To text")
 
                 compose.runOnIdle { interactive.value = false }
-                play[0].assertIsNotEnabled()
-                convert[0].assertIsNotEnabled()
-                assertTrue(playable.sameAs(play[0].captureToImage().asAndroidBitmap()))
-                assertTrue(convertible.sameAs(convert[0].captureToImage().asAndroidBitmap()))
+                play.assertCountEquals(0)
+                convert.assertCountEquals(0)
+                assertTrue(playable.sameAs(firstIcon("Play voice message")))
+                assertTrue(convertible.sameAs(firstIcon("To text")))
                 assertTrue(local.delete())
                 compose.runOnIdle { interactive.value = true }
                 waitExists(hasText("Upload failed"))

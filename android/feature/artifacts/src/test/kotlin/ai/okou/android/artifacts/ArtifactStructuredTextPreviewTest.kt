@@ -627,7 +627,9 @@ class ArtifactStructuredTextPreviewTest {
         }
         val wrap = compose.onNodeWithContentDescription("Wrap lines")
         val jump = compose.onNodeWithContentDescription("Jump to change")
-        wrap.performClick().assertIsOn()
+        // Set up the checked state without a touch ripple in the reference image.
+        wrap.performSemanticsAction(SemanticsActions.OnClick) { assertTrue(it()) }
+        wrap.assertIsOn()
         val wrapIcon = compose.onNodeWithContentDescription("Wrap lines", useUnmergedTree = true)
         val jumpAction =
             compose.onNodeWithContentDescription("Jump to change", useUnmergedTree = true)
