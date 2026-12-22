@@ -24,9 +24,12 @@ import ai.okou.android.entry.WorkspaceAppEntry
 import ai.okou.android.remotedevices.ActiveCloudChat
 import ai.okou.android.remotedevices.CloudComputersUsage
 import ai.okou.android.remotedevices.ComputersCatalogBody
+import ai.okou.android.remotedevices.RemoteDeviceDirectoryModel
+import ai.okou.android.remotedevices.RemoteDeviceDirectoryService
 import ai.okou.android.remotedevices.RemoteDeviceDirectoryUiState
 import ai.okou.android.remotedevices.RemoteDeviceHostLiveState
 import ai.okou.android.remotedevices.RemoteDeviceItem
+import ai.okou.android.remotedevices.RemoteDeviceSharingAudience
 import ai.okou.android.remotedevices.WorkspaceMemberSummary
 import ai.okou.android.remotedevices.activeCloudChatRowKey
 import ai.okou.android.remotedevices.computerRowKey
