@@ -52,27 +52,61 @@ with tempfile.TemporaryDirectory() as temp:
             return
         assert result.returncode == 0, result.stderr
         return dict(line.split('=', 1) for line in result.stdout.splitlines())
-    def expect(ios_only, ts_needed, codeql_needed, **args):
-        assert detect(**args) == {'ios-only': str(ios_only).lower(),
-                                  'turbo-ts-checks-needed': str(ts_needed).lower(),
-                                  'codeql-needed': str(codeql_needed).lower()}
+    def expect(ios_only, ts_needed, codeql_needed, *, scripts=True, desktop=True, **args):
+        actual = detect(**args)
+        assert actual == {'ios-only': str(ios_only).lower(),
+                          'turbo-ts-checks-needed': str(ts_needed).lower(),
+                          'codeql-needed': str(codeql_needed).lower(),
+                          'workflow-script-tests-needed': str(scripts).lower(),
+                          'desktop-needed': str(desktop).lower()}, actual
 
     expect(False, True, True)  # Empty diffs are not an exemption.
     branch('ios')
     write('ios/App.swift', 'changed')
     write('ios/name\nwith-newline.swift', 'changed')
     ios_head = commit('ios')
-    expect(True, False, False)
-    expect(True, False, False, event='merge_group')
+    expect(True, False, False, scripts=False, desktop=False)
+    expect(True, False, False, scripts=False, desktop=False, event='merge_group')
     expect(False, True, True, event='push')
     git('rm', '--quiet', 'ios/App.swift')
     commit('delete ios')
-    expect(True, False, False, ref=ios_head)
+    expect(True, False, False, scripts=False, desktop=False, ref=ios_head)
+
+    branch('ios-docs')
+    write('docs/ios/mobile-design-system.md', '# Design')
+    commit('iOS guidance')
+    expect(True, False, False, scripts=False, desktop=False)
+    write('ios/App.swift', 'follow-up')
+    write('ios/Tools/ComputerClient/README.md', '# Controls')
+    commit('iOS app')
+    for event in ['pull_request', 'merge_group']:
+        expect(True, False, False, scripts=False, desktop=False, event=event)
+    write('ios/Okou/Resources/Chat.xcstrings', '{}')
+    commit('catalog still requires CodeQL')
+    expect(True, False, True, scripts=False, desktop=False)
+    write('docs/ios/example.js', 'example()')
+    commit('executable documentation input')
+    expect(False, True, True)
+
+    branch('desktop-cache')
+    write('ios/scripts/build-cache.py', 'shared')
+    commit('cache input')
+    write('ios/App.swift', 'unrelated head')
+    commit('app')
+    expect(True, False, False, event='merge_group')
+    git('mv', 'ios/scripts/build-cache.py', 'ios/cache.swift')
+    commit('move cache helper')
+    expect(True, False, False, ref='HEAD^')
 
     branch('ios-mjs')
     write('ios/scripts/testflight.mjs', 'console.log(1)\n')
     commit('ios js script')
-    expect(True, False, True)  # JS/TS files under native roots still require CodeQL.
+    expect(True, False, True, desktop=False)  # Native scripts still require CodeQL and workflow tests.
+
+    branch('ios-package')
+    write('ios/Packages/ChatData/Package.swift', 'package')
+    commit('package configuration')
+    expect(True, False, False, desktop=False)
 
     branch('crates')
     write('crates/lib.rs', 'changed')
@@ -131,9 +165,9 @@ with tempfile.TemporaryDirectory() as temp:
     write('turbo/app.ts', 'main advanced')
     advanced = commit('main change')
     git('merge', '--quiet', '--no-ff', ios_head, '-m', 'synthetic PR merge')
-    expect(True, False, False, checkout='refs/pull/1/merge')
+    expect(True, False, False, scripts=False, desktop=False, checkout='refs/pull/1/merge')
     git('switch', '--quiet', '--detach', ios_head)
-    expect(True, False, False, ref=advanced)  # Direct PR heads use their merge base.
+    expect(True, False, False, scripts=False, desktop=False, ref=advanced)  # Direct PR heads use their merge base.
     detect(event='merge_group', ref=advanced, reject=True)
     detect(event='merge_group', ref='missing-ref', reject=True)
     detect(event='merge_group', ref=None, reject=True)

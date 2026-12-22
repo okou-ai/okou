@@ -48,6 +48,7 @@ def context(ios=True, ts=False, event='pull_request', release=False, codeql=None
         'needs.detect-turbo-ts-checks.outputs.turbo-ts-checks-needed': str(ts).lower(),
         'needs.detect-native-only.outputs.ios-only': str(ios).lower(),
         'needs.detect-native-only.outputs.codeql-needed': str(codeql).lower(),
+        'needs.detect-native-only.outputs.workflow-script-tests-needed': 'true',
         'needs.prepare.outputs.api-changed': str(api).lower(),
         'needs.prepare.outputs.crates-changed': str(crates).lower(),
         'needs.prepare.outputs.ci-changed': str(ci).lower(),
@@ -237,6 +238,18 @@ for job in ['detect-release', 'action-pins', 'detect-native-only', 'pr-title', '
     for failure in ['failure', 'cancelled']:
         gate(security, 'ci-gate-security', native | {f'needs.{job}.result': failure}, False)
 gate(security, 'ci-gate-security', native | {'needs.detect-native-only.result': 'skipped'}, False)
+for event in ['pull_request', 'merge_group']:
+    for needed in ['false', 'true', '']:
+        selection = native | {
+            'github.event_name': event,
+            'needs.detect-native-only.outputs.workflow-script-tests-needed': needed,
+            'needs.workflow-script-tests.result': 'skipped',
+        }
+        assert condition(script_tests, selection) == (needed != 'false')
+        gate(security, 'ci-gate-security', selection, needed == 'false')
+        for job in ['detect-native-only', 'workflow-script-tests']:
+            for result in ['failure', 'cancelled']:
+                gate(security, 'ci-gate-security', selection | {f'needs.{job}.result': result}, False)
 for ios in ['false', '']:
     gate(security, 'ci-gate-security', native | {'needs.detect-native-only.outputs.ios-only': ios}, False)
 for codeql_needed in ['true', '']:

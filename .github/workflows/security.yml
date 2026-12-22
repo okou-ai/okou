@@ -80,6 +80,7 @@ jobs:
     outputs:
       ios-only: ${{ steps.detect.outputs.ios-only }}
       codeql-needed: ${{ steps.detect.outputs.codeql-needed }}
+      workflow-script-tests-needed: ${{ steps.detect.outputs.workflow-script-tests-needed }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -337,6 +338,7 @@ jobs:
             .github/scripts/tests/runner-image-operation-test.sh \
             .github/scripts/checks/codeql-overlay-cache.sh \
             .github/scripts/tests/codeql-overlay-cache-test.sh \
+            .github/scripts/checks/classify-native-changes.sh \
             .github/scripts/checks/detect-native-only.sh \
             .github/scripts/tests/native-only-ci-test.sh \
             .github/scripts/tests/native-only-gates-test.sh \
@@ -483,10 +485,9 @@ jobs:
         run: ./actionlint
 
   workflow-script-tests:
-    needs: [detect-release]
+    needs: [detect-release, detect-native-only]
     name: Workflow Script Tests (${{ matrix.shard }}/6)
-    # Skip for release-please PRs, commits, and merge queue entries
-    if: needs.detect-release.outputs.skip != 'true'
+    if: needs.detect-release.outputs.skip != 'true' && needs.detect-native-only.outputs.workflow-script-tests-needed != 'false'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     strategy:
@@ -628,7 +629,8 @@ jobs:
           fi
           check_result "pnpm-audit" "${{ needs.pnpm-audit.result }}" "$IOS_ONLY"
           check_result "actionlint" "${{ needs.actionlint.result }}"
-          check_result "workflow-script-tests" "${{ needs.workflow-script-tests.result }}"
+          check_result "workflow-script-tests" "${{ needs.workflow-script-tests.result }}" \
+            "${{ needs.detect-native-only.outputs.workflow-script-tests-needed == 'false' }}"
           check_result "gitleaks" "${{ needs.gitleaks.result }}"
 
           echo "::endgroup::"
