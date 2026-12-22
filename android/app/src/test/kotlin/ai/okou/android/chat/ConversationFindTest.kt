@@ -152,6 +152,26 @@ class ConversationFindTest {
     }
 
     @Test
+    fun cachedReplyShowsOnlyProseInCopyAndFindUntilTheCardModelIsAvailable() = runTest {
+        val row = HistoryEvent.decode(historyEventWire(seq = 1))
+        val messages = listOf(textMessage(row, "Choose\n\n$PlanOptionsFence\n\nAfter"))
+        val model: OptionsActionModel? = null
+        val pending = model.textFor(row.threadId, enabled = true)
+        suspend fun find(keyword: String) =
+            conversationFindResults(
+                messages,
+                listOf(row),
+                false,
+                emptyMap(),
+                keyword,
+                optionsText = pending,
+            )
+        assertEquals("Choose\n\nAfter", messages.copyText("Image", null, null, pending))
+        assertTrue(find("First preview").isEmpty())
+        assertEquals(2, find("After").single().passage?.index)
+    }
+
+    @Test
     fun inlineOptionsIndexOnlyVisibleTextAndKeepTheOriginalBlockPosition() = runTest {
         val row = HistoryEvent.decode(historyEventWire(seq = 1))
         val body = "Choose\n\n$PlanOptionsFence\n\nAfter"

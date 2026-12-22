@@ -159,9 +159,12 @@ internal data class OptionsText(
     val threadId: String,
     private val selected: Map<String, String> = emptyMap(),
     private val unavailable: Set<String> = emptySet(),
+    private val hasModel: Boolean = true,
 ) {
     fun content(request: OptionsActionRequest): MarkdownContent {
-        if (request.requestId in unavailable) return MarkdownContent(AnnotatedString(""))
+        // Cached chat can render a placeholder before the workspace attaches its card models.
+        if (!hasModel || request.requestId in unavailable)
+            return MarkdownContent(AnnotatedString(""))
         val payload = request.payload
         val option = payload.selectedOption(selected[request.requestId])
         val preview =

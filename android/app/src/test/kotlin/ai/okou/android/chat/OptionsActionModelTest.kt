@@ -496,6 +496,33 @@ class OptionsActionModelTest {
         }
 
     @Test
+    fun inlineOptionsCopyMatchesTheCardWhenRevocationArrivesBeforeThePrompt() = runWithModel {
+        val thread = request.threadId
+        val inline = checkNotNull(parseOptionsFence(PlanOptionsJson, thread, "reply/0", 0))
+        api.observe = { chat, event -> InputObservation(chat, event, TextDisposition.Revoked) }
+        model.activate(inline)
+        runCurrent()
+
+        // The transcript has received the prompt, but not yet its revocation.
+        val selection = formatChatOptionsSelectionMessage(inline.requestId, "Plan", "two", "Long")
+        val parts = part("additional_info", selection) + "," + part("text", "Plan\nLong")
+        val transcript = projectHistory(checkpoint(promptRow(id = inline.requestId, parts = parts)))
+        history.value = uiStateWithTranscript(thread, transcript)
+        val visible = card(inline)
+        assertEquals(FollowupState.Revoked, visible.followup)
+        assertEquals("Brief", visible.selectedOption.label)
+        assertEquals(
+            "Plan\nBrief\nFirst preview",
+            conversationMarkdownForCopy(
+                PlanOptionsFence,
+                "Image",
+                messageKey = "reply/0",
+                optionsText = model.textSnapshot(thread),
+            ),
+        )
+    }
+
+    @Test
     fun unavailableInlineOptionsLeaveOnlyTheSurroundingReplyText() = runWithModel {
         val inline =
             checkNotNull(parseOptionsFence(PlanOptionsJson, request.threadId, "reply/0", 0))

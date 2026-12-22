@@ -333,9 +333,11 @@ malformed and nested examples retain ordinary code behavior.
 
 For these inline cards, Copy reply, conversation Find and the local Share
 preview use the title, visible choice label, active preview text and optional
-note in reading order. Omit JSON, internal identifiers, inactive previews and
-content replaced by an unavailable card. Each occurrence keeps its own
-selection. Returning to Find after changing a choice refreshes the matches.
+note in reading order. Omit JSON, internal identifiers and inactive previews.
+While a cached chat shows a placeholder or the card is unavailable, omit
+that card's text. Each occurrence keeps its own selection. A delayed prompt
+must not restore a choice that the card has already marked rejected or
+revoked. Returning to Find after changing a choice refreshes the matches.
 If there is no text to copy, leave the clipboard intact and show the copy
 error. Share remains read-only and these text operations never activate a card.
 

@@ -17,7 +17,11 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 
 internal fun OptionsActionModel?.textFor(threadId: String, enabled: Boolean): OptionsText? =
-    if (enabled) this?.textSnapshot(threadId) ?: OptionsText(threadId) else null
+    when {
+        !enabled -> null
+        this == null -> OptionsText(threadId, hasModel = false)
+        else -> textSnapshot(threadId)
+    }
 
 internal data class OptionsReceiptKey(val threadId: String, val requestId: String)
 
@@ -103,8 +107,11 @@ internal constructor(
             if (entry.readStatus == OptionsReadStatus.Unavailable && !followup.isReceipt) {
                 unavailable.add(key.requestId)
             }
-            val confirmed = entry.confirmedSelection(followup, receipt)
-            (confirmed?.optionId ?: entry.selectedOptionId)?.let { selected[key.requestId] = it }
+            // A rejection or revocation can arrive before history catches up. With no local
+            // choice, the card shows the first option even if history still has a selection.
+            val choice =
+                entry.confirmedSelection(followup, receipt)?.optionId ?: entry.selectedOptionId
+            if (choice == null) selected.remove(key.requestId) else selected[key.requestId] = choice
         }
         return OptionsText(threadId, selected, unavailable)
     }
