@@ -192,6 +192,7 @@
     "src/signals/services/proactive-cadence.ts",
     "src/signals/services/proactive-nightly-schedule.ts",
     "src/signals/services/workflow-automation.service.ts",
+    "src/signals/services/workflow-schedule-occurrence.ts",
     "src/signals/services/workflow-delete.service.ts",
     "src/signals/services/workflow-webhook-automation-config.service.ts",
     "src/signals/services/workflow-webhook-automation-entitlement.service.ts",

@@ -1,5 +1,38 @@
 # Changelog
 
+## [11.57.0](https://github.com/okou-ai/okou/compare/cli-v11.56.2...cli-v11.57.0) (2026-12-22)
+
+
+### Features
+
+* **desktop:** name new chrome tab groups after the task ([#58544](https://github.com/okou-ai/okou/issues/58544)) ([8bf6592](https://github.com/okou-ai/okou/commit/8bf6592b68ddb792d1b0c1b59321a9708e02c79a))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @okouai/api-contracts bumped to 3.97.2
+    * @okouai/core bumped to 8.1020.0
+    * @okouai/pi-agent-runtime bumped to 1.59.30
+
+## [11.56.2](https://github.com/okou-ai/okou/compare/cli-v11.56.1...cli-v11.56.2) (2026-12-22)
+
+
+### Refactoring
+
+* **api:** remove cross-request memory caches ([#58440](https://github.com/okou-ai/okou/issues/58440)) ([3417fa4](https://github.com/okou-ai/okou/commit/3417fa4d35779161d5e2d179549d88d00c030f97))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @okouai/api-contracts bumped to 3.97.1
+    * @okouai/connectors bumped to 3.37.3
+    * @okouai/core bumped to 8.1019.2
+    * @okouai/pi-agent-runtime bumped to 1.59.29
+
 ## [11.56.1](https://github.com/okou-ai/okou/compare/cli-v11.56.0...cli-v11.56.1) (2026-12-22)
 
 

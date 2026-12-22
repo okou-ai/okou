@@ -6,13 +6,18 @@ import ai.okou.android.OkouTheme
 import ai.okou.android.RecordingChatComposerService
 import ai.okou.android.TestOkouApplication
 import ai.okou.android.api.ApiFailure
+import ai.okou.android.auth.FeatureSwitchSnapshot
 import ai.okou.android.connectors.MemberConfirmationCallback
 import ai.okou.android.connectors.MemberConfirmationForm
 import ai.okou.android.connectors.MemberConfirmationSource
 import ai.okou.android.resolvePalette
+import ai.okou.android.textLayoutResult
 import ai.okou.android.withKeyboardInput
 import androidx.activity.ComponentActivity
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -43,6 +48,7 @@ import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performFirstLinkClick
 import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.pressKey
@@ -64,25 +70,78 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 
-@RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35], application = TestOkouApplication::class, qualifiers = "en-rUS-w412dp-h892dp")
-class MemberConfirmationElicitationCardTest {
+internal abstract class ConversationActionCardTestFixture {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
 
     private val store = ViewModelStore()
-    private val composer = RecordingChatComposerService()
-    private val backend = FakeMemberConfirmationBackend()
-    private val request = memberConfirmationFixtureRequest()
-    private val inCard = hasAnyAncestor(hasTestTag("elicitation-action-card"))
-    private val inSheet = hasAnyAncestor(hasTestTag("elicitation-action-sheet"))
-    private val politeLiveRegion =
-        SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite)
+    protected val composer = RecordingChatComposerService()
+    protected val backend = FakeMemberConfirmationBackend()
 
     @After
     fun dispose() {
         compose.runOnUiThread { store.clear() }
     }
+
+    protected fun render(
+        history: MutableStateFlow<ConversationUiState> = MutableStateFlow(ConversationUiState()),
+        fontScale: Float = 1f,
+        onFollowup: ((String) -> Unit)? = null,
+        switches: MutableStateFlow<FeatureSwitchSnapshot> =
+            MutableStateFlow(FeatureSwitchSnapshot()),
+        content: @Composable () -> Unit,
+    ): ConversationActionCards {
+        val cards = ConversationActionCards.forTesting { scope ->
+            ConversationActionCardStores(
+                elicitationActions =
+                    ElicitationActionModel(
+                        composer = composer,
+                        history = history,
+                        onAccepted = {},
+                        onSessionFailure = { throw it },
+                        scope = scope,
+                        memberConfirmations = backend.service(),
+                        featureSwitches = switches,
+                    ),
+                optionsActions =
+                    OptionsActionModel(
+                        composer = composer,
+                        history = history,
+                        onAccepted = {},
+                        onSessionFailure = { throw it },
+                        scope = scope,
+                    ),
+            )
+        }
+        store.put("cards", cards)
+        compose.setContent {
+            val baseDensity = LocalDensity.current
+            CompositionLocalProvider(
+                LocalDensity provides Density(baseDensity.density, fontScale),
+                LocalConversationActionCards provides cards,
+                LocalConversationFollowup provides onFollowup,
+            ) {
+                OkouTheme(dark = false) {
+                    content()
+                    ConversationCardOverlayHost(cards)
+                }
+            }
+        }
+        return cards
+    }
+
+    protected fun await(label: String) {
+        compose.waitUntilAtLeastOneExists(hasText(label), 5_000)
+    }
+}
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35], application = TestOkouApplication::class, qualifiers = "en-rUS-w412dp-h892dp")
+internal class MemberConfirmationElicitationCardTest : ConversationActionCardTestFixture() {
+    private val request = memberConfirmationFixtureRequest()
+    private val inCard = hasAnyAncestor(hasTestTag("elicitation-action-card"))
+    private val inSheet = hasAnyAncestor(hasTestTag("elicitation-action-sheet"))
 
     @Test
     fun grantShowsItsScopeWhileWaitingForTheVerifiedFormAndOnlySubmitsOnTap() {
@@ -94,8 +153,8 @@ class MemberConfirmationElicitationCardTest {
         }
         render { ElicitationActionCard(grant) }
         try {
-            await("Allow gmail to use create_label?")
-            compose.onNodeWithText("Allow gmail to use create_label?").assertIsDisplayed()
+            await("Allow “Create a label” in Gmail?")
+            compose.onNodeWithText("Allow “Create a label” in Gmail?").assertIsDisplayed()
             compose.onNodeWithText("Allow and continue").assertDoesNotExist()
             compose.runOnIdle {
                 assertEquals(1, backend.reads.size)
@@ -164,6 +223,135 @@ class MemberConfirmationElicitationCardTest {
         }
     }
 
+    private fun gmailRead(account: String, includeOwner: Boolean = false) {
+        val ownerChoice = if (includeOwner) "\"ALLOW_OWNER_ALWAYS\"," else ""
+        val ownerLabel = if (includeOwner) "\"Always allow for this owner\"," else ""
+        backend.onRead = { _, _ ->
+            MemberConfirmationForm.Pending(
+                memberPayload(
+                    source = "google-gmail-mcp",
+                    toolContext = "google-gmail-mcp · get_thread · primary · $account",
+                    message = "Check the latest reply?",
+                    fields =
+                        """"approval_choice":{"type":"string","title":"Allow Okou to use get_thread?","enum":["DENY_ONCE",${ownerChoice}"ALLOW_TOOL_ALWAYS","ALLOW_ONCE"],"enumNames":["Don't allow",${ownerLabel}"Always allow this tool","Allow once"]}""",
+                ),
+                MemberConfirmationTestToken,
+                MemberConfirmationSource.Provider,
+            )
+        }
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w320dp-h568dp")
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun longGmailAccountWrapsAtLargeTextWithoutHidingActions() {
+        val account = "project-updates-and-notifications@example.org"
+        gmailRead(account, includeOwner = true)
+        render(fontScale = 2f) {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                ElicitationActionCard(request)
+            }
+        }
+        await("Read email conversations")
+        val address = compose.onNodeWithText("Gmail · $account").textLayoutResult()
+        assertTrue(
+            "Expected the Gmail account to wrap at ${address.size.width}px",
+            address.lineCount > 1,
+        )
+        assertFalse("Gmail account clipped at ${address.size}", address.hasVisualOverflow)
+        compose.onNodeWithText("Check the latest reply?").performScrollTo().assertIsDisplayed()
+        compose
+            .onNodeWithText("Always allow access to items owned by this person")
+            .performScrollTo()
+            .assertIsDisplayed()
+        compose.onNodeWithText("Always allow").assertDoesNotExist()
+        val permission =
+            compose
+                .onNodeWithText("Always allow Okou to read email conversations")
+                .performScrollTo()
+                .assertIsDisplayed()
+                .textLayoutResult()
+        assertTrue("Expected the permission label to wrap", permission.lineCount > 1)
+        assertFalse("Permission clipped at ${permission.size}", permission.hasVisualOverflow)
+        compose
+            .onNodeWithText("Don't allow")
+            .performScrollTo()
+            .assertIsDisplayed()
+            .assertIsEnabled()
+    }
+
+    @Test
+    fun gmailReadShowsAccountAndSubmitsDenialAsTheSelectedProviderValue() {
+        gmailRead("inbox@example.org")
+        backend.onAnswer = { _, _, _, _ ->
+            MemberConfirmationCallback("Refused by the member.", refused = true)
+        }
+        render { ElicitationActionCard(request) }
+        await("Read email conversations")
+        val title =
+            compose
+                .onNodeWithText("Read email conversations")
+                .assert(SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading))
+                .getUnclippedBoundsInRoot()
+        val account =
+            compose
+                .onNodeWithText("Gmail · inbox@example.org")
+                .assertIsDisplayed()
+                .getUnclippedBoundsInRoot()
+        val reason =
+            compose
+                .onNodeWithText("Check the latest reply?")
+                .assertIsDisplayed()
+                .getUnclippedBoundsInRoot()
+        assertEquals(title.left, account.left)
+        assertEquals(title.left, reason.left)
+        assertTrue(title.bottom <= account.top && account.bottom < reason.top)
+        val once = compose.onNodeWithText("Allow once").getUnclippedBoundsInRoot()
+        assertTrue(reason.bottom <= once.top)
+        compose.onNodeWithText("Always allow this tool").assertDoesNotExist()
+        compose.onNodeWithText("Always allow Okou to read email conversations").assertDoesNotExist()
+        val always =
+            compose
+                .onNodeWithText("Always allow")
+                .assertIsDisplayed()
+                .assertIsEnabled()
+                .getUnclippedBoundsInRoot()
+        val deny = compose.onNodeWithText("Don't allow")
+        assertTrue(
+            once.bottom <= always.top && always.bottom <= deny.getUnclippedBoundsInRoot().top,
+        )
+        deny.assertIsEnabled().performClick()
+        await("Response submitted")
+        compose.runOnIdle {
+            val answer = backend.answers.single()
+            assertEquals(MemberConfirmationTestToken, answer.token)
+            val response = answer.response as ElicitationResponse.Accept
+            assertEquals(JsonPrimitive("DENY_ONCE"), response.content["approval_choice"])
+            assertEquals("Refused by the member.", composer.writes.single().prompt)
+            assertEquals(
+                questionAnswerDocument("Refused by the member.", "I declined this request."),
+                composer.writes.single().userMessage,
+            )
+            assertEquals(request.requestId, composer.writes.single().clientEventId)
+        }
+    }
+
+    @Test
+    fun workspaceSwitchEnablesDirectActionsForTheScopesOfferedByThisForm() {
+        val switches = MutableStateFlow(FeatureSwitchSnapshot())
+        render(switches = switches) { ElicitationActionCard(request) }
+        await("Share file?")
+        compose.onNodeWithText("Submit").assertIsNotEnabled()
+        switches.value = FeatureSwitchSnapshot(full = setOf("_googleOAuthRemediation"))
+        compose.waitUntilDoesNotExist(hasText("Submit"), 5_000)
+        compose.onNodeWithText("Always allow this file").performClick()
+        await("Response submitted")
+        compose.runOnIdle {
+            val answer = backend.answers.single().response as ElicitationResponse.Accept
+            assertEquals(JsonPrimitive("ALLOW_RESOURCE_ALWAYS"), answer.content["approval_choice"])
+        }
+    }
+
     @Test
     fun loadFailureUsesSupportingColorAndRecoversOnResyncWithoutManualRetry() {
         backend.onRead = { _, _ -> throw ApiFailure.Http(503, null, null, retryAfterSeconds = 0L) }
@@ -225,7 +413,7 @@ class MemberConfirmationElicitationCardTest {
         compose.onNode(hasSetTextAction()).performTextInput("Audit")
         compose.onNode(hasText("Submit") and inSheet).performClick()
 
-        await("Send saved approval to chat")
+        await("Tell Okou I approved")
         compose.onNodeWithTag("elicitation-action-sheet").assertDoesNotExist()
         val colors = resolvePalette(OkouColorPalette.DEFAULT, dark = false)
         compose
@@ -239,7 +427,7 @@ class MemberConfirmationElicitationCardTest {
 
         val retryGate = CompletableDeferred<Unit>()
         composer.send = { retryGate.await() }
-        compose.onNodeWithText("Send saved approval to chat").performClick()
+        compose.onNodeWithText("Tell Okou I approved").performClick()
         try {
             await("Sending…")
             compose.onNodeWithText("Sending…").assertIsNotEnabled()
@@ -265,10 +453,10 @@ class MemberConfirmationElicitationCardTest {
         }
         render { ElicitationActionCard(request) }
 
-        await("Send saved refusal to chat")
+        await("Tell Okou I declined")
         compose.onNodeWithText("Allow once").assertDoesNotExist()
         compose.onNodeWithText("Decline to answer").assertDoesNotExist()
-        compose.onNodeWithText("Send saved refusal to chat").performClick()
+        compose.onNodeWithText("Tell Okou I declined").performClick()
         await("Response submitted")
         compose.runOnIdle {
             assertTrue(backend.answers.isEmpty())
@@ -341,7 +529,7 @@ class MemberConfirmationElicitationCardTest {
             )
         }
         compose.onNodeWithText("Submit").performClick()
-        await("Send saved approval to chat")
+        await("Tell Okou I approved")
         compose.runOnIdle { assertTrue(composer.writes.isEmpty()) }
     }
 
@@ -368,10 +556,10 @@ class MemberConfirmationElicitationCardTest {
         }
         render(fontScale = 2f) { ElicitationActionCard(request) }
         val rootWidth = compose.onRoot().getUnclippedBoundsInRoot().right
-        await("Send saved approval to chat")
+        await("Tell Okou I approved")
         val notifyBounds =
             compose
-                .onNodeWithText("Send saved approval to chat")
+                .onNodeWithText("Tell Okou I approved")
                 .assertIsDisplayed()
                 .getUnclippedBoundsInRoot()
         assertTrue(notifyBounds.right <= rootWidth)
@@ -407,10 +595,17 @@ class MemberConfirmationElicitationCardTest {
             compose.onNode(hasSetTextAction()).performTextInput("Audit")
             compose.onNode(hasText("Submit") and inSheet).performClick()
 
-            await("Send saved approval to chat")
+            await("Tell Okou I approved")
             compose.onNodeWithTag("elicitation-action-sheet").assertDoesNotExist()
-            compose.onNodeWithText("Send saved approval to chat").assertIsFocused()
+            compose.onNodeWithText("Tell Okou I approved").assertIsFocused()
         }
+}
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35], application = TestOkouApplication::class, qualifiers = "en-rUS-w412dp-h892dp")
+internal class ConversationOptionsCardTest : ConversationActionCardTestFixture() {
+    private val politeLiveRegion =
+        SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite)
 
     @Test
     fun switcherSheetDisplaysDescriptionsSwitchesPreviewAndPrefillsComposer() {
@@ -668,53 +863,5 @@ class MemberConfirmationElicitationCardTest {
                 confirmBounds.top < prefillBounds.bottom &&
                 prefillBounds.top < confirmBounds.bottom,
         )
-    }
-
-    private fun render(
-        history: MutableStateFlow<ConversationUiState> = MutableStateFlow(ConversationUiState()),
-        fontScale: Float = 1f,
-        onFollowup: ((String) -> Unit)? = null,
-        content: @Composable () -> Unit,
-    ): ConversationActionCards {
-        val cards = ConversationActionCards.forTesting { scope ->
-            ConversationActionCardStores(
-                elicitationActions =
-                    ElicitationActionModel(
-                        composer = composer,
-                        history = history,
-                        onAccepted = {},
-                        onSessionFailure = { throw it },
-                        scope = scope,
-                        memberConfirmations = backend.service(),
-                    ),
-                optionsActions =
-                    OptionsActionModel(
-                        composer = composer,
-                        history = history,
-                        onAccepted = {},
-                        onSessionFailure = { throw it },
-                        scope = scope,
-                    ),
-            )
-        }
-        store.put("cards", cards)
-        compose.setContent {
-            val baseDensity = LocalDensity.current
-            CompositionLocalProvider(
-                LocalDensity provides Density(baseDensity.density, fontScale),
-                LocalConversationActionCards provides cards,
-                LocalConversationFollowup provides onFollowup,
-            ) {
-                OkouTheme(dark = false) {
-                    content()
-                    ConversationCardOverlayHost(cards)
-                }
-            }
-        }
-        return cards
-    }
-
-    private fun await(label: String) {
-        compose.waitUntilAtLeastOneExists(hasText(label), 5_000)
     }
 }

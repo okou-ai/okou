@@ -13,6 +13,7 @@ export interface NodeTunnelWelcome {
   readonly kind: NodeKind;
   readonly nodeVersion: string;
   readonly screenFeatures?: readonly string[];
+  readonly chromeTabGroupTitle?: boolean;
   readonly streamGrants?: boolean;
   readonly services: string[];
   readonly limits: {
@@ -182,6 +183,7 @@ function parseWelcome(
     nodeId: value.nodeId,
     kind,
     nodeVersion: value.nodeVersion,
+    chromeTabGroupTitle: value.chromeTabGroupTitle === true,
     streamGrants: value.streamGrants === true,
     screenFeatures: Array.isArray(value.screenFeatures)
       ? value.screenFeatures.filter((feature): feature is string => {

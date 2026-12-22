@@ -13,6 +13,7 @@ struct ChatCardHeader<Details: View>: View {
   let title: String
   let icon: String
   var titleLineLimit: Int?
+  var titleAccessibilityTraits: AccessibilityTraits = []
   @ViewBuilder let details: () -> Details
   /// One line of callout Geist, so the glyph centres on the title's first line.
   @ScaledMetric(relativeTo: .callout) private var titleLineHeight: CGFloat = 21
@@ -33,6 +34,7 @@ struct ChatCardHeader<Details: View>: View {
         }
         .font(.okou(.callout).weight(.medium))
         .foregroundStyle(OkouColor.foreground)
+        .accessibilityAddTraits(titleAccessibilityTraits)
         details()
           .font(.okou(.subheadline))
           .foregroundStyle(OkouColor.mutedForeground)

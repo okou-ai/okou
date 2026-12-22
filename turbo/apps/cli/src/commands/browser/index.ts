@@ -431,6 +431,10 @@ const useCommand = new Command()
     "--new-tab",
     "Open a background tab in the selected profile (default on Mac)",
   )
+  .option(
+    "--title <title>",
+    "Short, non-sensitive task name for a new Chrome tab group. Omit the Okou prefix.",
+  )
   .option("--json", "Print machine-readable output without connection secrets")
   .addHelpText(
     "after",
@@ -458,6 +462,7 @@ const useCommand = new Command()
         options.connectionId !== undefined ||
         options.profileId !== undefined ||
         options.tab !== undefined ||
+        options.title !== undefined ||
         options.newTab
       ) {
         await attachChrome(options, connectAgentBrowser);

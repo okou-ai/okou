@@ -1,5 +1,5 @@
 {
-  "id": "88f1d83f-cd8d-4878-99e2-acae13b25a4c",
+  "id": "30149cd4-5966-49cd-9b70-69b6211d9ae3",
   "prevId": "b40d9df3-e235-47e2-ac86-b06b24df121e",
   "version": "7",
   "dialect": "postgresql",
@@ -23407,69 +23407,6 @@
       "checkConstraints": {},
       "isRLSEnabled": false
     },
-    "public.onboarding_suggestion_drafts": {
-      "name": "onboarding_suggestion_drafts",
-      "schema": "",
-      "columns": {
-        "job_id": {
-          "name": "job_id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true
-        },
-        "sources": {
-          "name": "sources",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "title": {
-          "name": "title",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "rationale": {
-          "name": "rationale",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "label": {
-          "name": "label",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "prompt": {
-          "name": "prompt",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {
-        "onboarding_suggestion_drafts_job_id_background_jobs_id_fk": {
-          "name": "onboarding_suggestion_drafts_job_id_background_jobs_id_fk",
-          "tableFrom": "onboarding_suggestion_drafts",
-          "tableTo": "background_jobs",
-          "columnsFrom": [
-            "job_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
     "public.openai_image_webhook_receipts": {
       "name": "openai_image_webhook_receipts",
       "schema": "",
@@ -35113,6 +35050,18 @@
         "last_run_id": {
           "name": "last_run_id",
           "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "last_cron_input_id": {
+          "name": "last_cron_input_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "last_credit_skip_at": {
+          "name": "last_credit_skip_at",
+          "type": "timestamp",
           "primaryKey": false,
           "notNull": false
         },

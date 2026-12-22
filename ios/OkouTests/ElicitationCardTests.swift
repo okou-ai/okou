@@ -28,6 +28,10 @@ final class ElicitationCardTests: XCTestCase {
     let payload = """
       {"v":1,"source":"Example","message":"Review","requestedSchema":\(schema)}
       """
+    return actionLink(requestID, payload: payload)
+  }
+
+  private func actionLink(_ requestID: String, payload: String) -> String {
     let encoded = Data(payload.utf8).base64EncodedString()
       .replacingOccurrences(of: "=", with: "")
       .replacingOccurrences(of: "/", with: "_")
@@ -304,9 +308,81 @@ final class ElicitationCardTests: XCTestCase {
     }
   }
 
+  private struct MemberFixture: Sendable {
+    var grant = false
+    var tool = "read"
+    var dropAnswerResponse = false
+    let token = "11111111-2222-4333-8444-555555555555"
+
+    var marker: String {
+      grant
+        ? #"{"v":1,"confirmation":"member","grant":{"slug":"drive","toolName":"read"}}"#
+        : #"{"v":1,"confirmation":"member"}"#
+    }
+
+    var payload: String {
+      if grant {
+        return """
+          {"v":1,"source":"Okou","grant":{"slug":"drive","toolName":"\(tool)"},"message":"Allow tool?",
+           "requestedSchema":{"type":"object","properties":{"duration":{"type":"string",
+           "enum":["1h","24h","7d","always"],"default":"1h"}},"required":["duration"]}}
+          """
+      }
+      return """
+        {"v":1,"source":"google-gmail-mcp","message":"Read this email?",
+         "toolContext":"google-gmail-mcp · get_thread · primary · test@example.org",
+         "requestedSchema":{"type":"object","properties":{"approval_choice":{"type":"string",
+         "enum":["ALLOW_ONCE","DENY_ONCE","ALLOW_TOOL_ALWAYS"],
+         "enumNames":["Allow once","Don't allow","Always allow this tool"]}},"required":["approval_choice"]}}
+        """
+    }
+
+    func handle(_ request: URLRequest, thread: String, id: String, server: Responses) throws
+      -> ChatHTTPResponse?
+    {
+      if matchesChatRequest(request, method: "GET", path: "/api/org/reverification") {
+        return ChatHTTPResponse(body: #"{"required":true}"#)
+      }
+      if matchesChatRequest(
+        request, method: "GET", path: "/api/mcp-connectors/tools/form",
+        query: ["threadId": thread, "requestId": id])
+      {
+        if let callback = server.state.withLock({ $0.callback }) {
+          return ChatHTTPResponse(body: #"{"payload":\#(payload),"callback":\#(callback)}"#)
+        }
+        let source = grant ? "okou" : "provider"
+        return ChatHTTPResponse(
+          body: #"{"payload":\#(payload),"token":"\#(token)","source":"\#(source)"}"#)
+      }
+      guard matchesChatRequest(request, method: "POST", path: "/api/mcp-connectors/tools/answer")
+      else { return nil }
+      let body = try JSONDecoder().decode(
+        [String: MessageJSON].self, from: chatRequestBody(request))
+      XCTAssertEqual(body["threadId"], .string(thread))
+      XCTAssertEqual(body["requestId"], .string(id))
+      XCTAssertEqual(body["token"], .string(token))
+      let callback =
+        grant
+        ? #"{"message":"Resume the saved request.","refused":false}"#
+        : #"{"message":"Refused by the member.","refused":true}"#
+      server.state.withLock {
+        $0.answers.append(body)
+        $0.callback = callback
+      }
+      if dropAnswerResponse {
+        return ChatHTTPResponse(status: 503, body: #"{"error":{"message":"Busy"}}"#)
+      }
+      return ChatHTTPResponse(body: callback)
+    }
+  }
+
   private struct Server {
+    var answers: [[String: MessageJSON]] = []
+    var callback: String?
+    var verifications = 0
     var reads = 0
     var prompts: [String] = []
+    var parts: [MessageJSON] = []
     var answered = false
     var loseResponse = false
     var accept = true
@@ -323,13 +399,19 @@ final class ElicitationCardTests: XCTestCase {
     let events: CCState.State<Set<String>>
   }
 
-  private func setup(schema: String? = nil, beforeRead: @escaping @Sendable () async -> Void = {})
+  private func setup(
+    schema: String? = nil, member: MemberFixture? = nil,
+    beforeRead: @escaping @Sendable () async -> Void = {}
+  )
     throws -> Scope
   {
     let thread = thread
     let id = id
     let server = Responses()
     let fixture = ChatHTTPFixture.api { request in
+      if let result = try member?.handle(request, thread: thread, id: id, server: server) {
+        return result
+      }
       if matchesChatRequest(
         request, method: "GET", path: "/api/chat-threads/\(thread)/inputs/\(id)/status")
       {
@@ -350,8 +432,10 @@ final class ElicitationCardTests: XCTestCase {
       XCTAssertEqual(event["clientEventId"], .string(id))
       XCTAssertEqual(event["chatThreadSortEventId"], .string(id))
       let prompt = try XCTUnwrap(event["prompt"]?.string)
+      let parts = try XCTUnwrap(event["userMessage"]?["parts"])
       let lost = server.state.withLock {
         $0.prompts.append(prompt)
+        $0.parts.append(parts)
         $0.answered = $0.accept
         return $0.loseResponse
       }
@@ -359,7 +443,11 @@ final class ElicitationCardTests: XCTestCase {
       return ChatHTTPResponse(status: 201, body: #"{"threadId":"\#(thread)"}"#)
     }
     let graph = makeTestWorkspaceGraph()
-    let client = fixture.client
+    let client = APIClient(
+      baseURL: fixture.baseURL, clientVersion: fixture.clientVersion, session: fixture.session,
+      member: fixture.client.member,
+      reverify: { server.state.withLock { $0.verifications += 1 } },
+      bearerToken: { "local-test-session" })
     let sync = ChatSync(client: client)
     let events = CCState.State(Set<String>())
     let registry = ApprovalCardRegistry(
@@ -367,6 +455,9 @@ final class ElicitationCardTests: XCTestCase {
       commands: ChatCommands(client: client, sync: sync), sync: sync, graph: graph,
       persistedEventIDs: Computed { try $0(events) },
       didFail: { error in
+        if member?.dropAnswerResponse == true, (error as? APIClientError)?.statusCode == 503 {
+          return
+        }
         guard case ChatError.sendUncertain = error else { return XCTFail("\(error)") }
       }, didContinue: {})
     addTeardownBlock { @MainActor in
@@ -374,9 +465,177 @@ final class ElicitationCardTests: XCTestCase {
       fixture.session.invalidateAndCancel()
     }
     registry.activate()
-    let url = schema.map { link(id, schema: $0) } ?? link()
+    let url =
+      member.map { actionLink(id, payload: $0.marker) } ?? schema.map { link(id, schema: $0) }
+      ?? link()
     let form = try XCTUnwrap(ChatElicitation(value: url, webURL: web, threadID: thread))
     let card = try XCTUnwrap(registry.elicitation(form))
     return Scope(registry: registry, card: card, server: server, events: events)
+  }
+}
+
+extension ElicitationCardTests {
+  func testGmailDraftUsesShortLabelOnlyWithOneStandardScope() throws {
+    let request = """
+      {"requestId":"\(id)","payload":{"v":1,"source":"gmail","message":"Review the draft",
+       "requestedSchema":{"type":"object","properties":{"approval_choice":{
+       "type":"string","title":"Allow Okou to use get_draft?",
+       "enum":["ALLOW_ONCE","ALLOW_TOOL_ALWAYS","DENY_ONCE"],
+       "enumNames":["Allow once","Always allow this tool","Don't allow"]}},
+       "required":["approval_choice"]}}}
+      """
+    let approval = try JSONDecoder().decode(ChatGmailApproval.self, from: Data(request.utf8))
+    let action = try XCTUnwrap(WorkspaceApprovalAction(sendQuestion: approval.title))
+    let choice = try XCTUnwrap(approval.persistent.first)
+    XCTAssertEqual(action.label(choice, in: approval), "Always allow")
+    XCTAssertEqual(approval.answer(choice)?.choice, "ALLOW_TOOL_ALWAYS")
+    let custom = request.replacingOccurrences(
+      of: "Always allow this tool", with: "Allow in this account only")
+    let restricted = try JSONDecoder().decode(ChatGmailApproval.self, from: Data(custom.utf8))
+    XCTAssertEqual(
+      action.label(try XCTUnwrap(restricted.persistent.first), in: restricted),
+      "Allow in this account only")
+    XCTAssertNil(
+      WorkspaceApprovalAction.gmailHeading("get_thread", prompt: "Review a custom policy"))
+  }
+
+  func testGmailSendLabelsDistinguishTheRecipientSetFromAnyRecipient() throws {
+    let request = """
+      {"requestId":"\(id)","payload":{"v":1,"source":"gmail","message":"Review the draft",
+       "requestedSchema":{"type":"object","properties":{"approval_choice":{
+       "type":"string","title":"Allow Okou to use send_message for these recipients?",
+       "enum":["ALLOW_ONCE","ALLOW_AUDIENCE_ALWAYS","ALLOW_TOOL_ALWAYS","DENY_ONCE"],
+       "enumNames":["Allow once","Always allow for these recipients","Always allow this tool","Deny"]}},
+       "required":["approval_choice"]}}}
+      """
+    let approval = try JSONDecoder().decode(ChatGmailApproval.self, from: Data(request.utf8))
+    let action = try XCTUnwrap(WorkspaceApprovalAction(sendQuestion: approval.title))
+    XCTAssertEqual(
+      approval.persistent.map { action.label($0, in: approval) },
+      ["Always allow for these recipients only", "Always allow for any recipient"])
+    XCTAssertEqual(action.label(approval.deny, in: approval), "Deny")
+    XCTAssertEqual(
+      approval.persistent.compactMap { approval.answer($0)?.choice },
+      ["ALLOW_AUDIENCE_ALWAYS", "ALLOW_TOOL_ALWAYS"])
+    let read = try XCTUnwrap(WorkspaceApprovalAction(sendQuestion: "Allow Okou to use get_draft?"))
+    XCTAssertEqual(read.reviewTitle, "Read an email draft")
+    XCTAssertEqual(
+      read.label(try XCTUnwrap(approval.persistent.last), in: approval),
+      "Always allow Okou to read email drafts")
+    XCTAssertEqual(
+      read.label(try XCTUnwrap(approval.persistent.first), in: approval),
+      "Always allow for these recipients")
+    let forward = try XCTUnwrap(
+      WorkspaceApprovalAction(
+        source: "gmail", context: "google-gmail-mcp · forward · primary · test@example.org"))
+    XCTAssertEqual(
+      approval.persistent.map { forward.label($0, in: approval) },
+      [
+        "Always allow forwarding to these recipients only",
+        "Always allow forwarding to any recipient"
+      ])
+    XCTAssertNil(WorkspaceApprovalAction(sendQuestion: "Approve this custom policy?"))
+  }
+
+  func testGmailMemberChoiceSendsTheWireValueAndKeepsCommandsOutOfTheReceipt() async throws {
+    let scope = try setup(member: MemberFixture())
+    let card = scope.card
+    _ = try await card.graph.get(card.receipt).value
+    let pending = try XCTUnwrap(card.current.pending)
+    let approval = try XCTUnwrap(card.current.googleApproval)
+    XCTAssertEqual(
+      pending.form.toolContext, "google-gmail-mcp · get_thread · primary · test@example.org")
+    XCTAssertEqual(approval.persistent.map(\.label), ["Always allow this tool"])
+    let action = try XCTUnwrap(
+      WorkspaceApprovalAction(source: pending.form.source, context: pending.form.toolContext))
+    XCTAssertEqual(
+      approval.persistent.map { action.label($0, in: approval) }, ["Always allow"])
+    XCTAssertEqual(
+      WorkspaceApprovalAction.gmailHeading("get_thread", prompt: approval.title),
+      "Read email conversations")
+    XCTAssertEqual(
+      approval.answer(try XCTUnwrap(approval.persistent.first))?.choice, "ALLOW_TOOL_ALWAYS")
+    XCTAssertEqual(action.label(approval.deny, in: approval), "Don't allow")
+    await card.respond(.accept, member: pending, choice: approval.deny)
+    await card.respond(.accept, member: pending, choice: approval.allow)
+    XCTAssertTrue(card.current.submitted)
+    let requests = scope.server.state.withLock { $0 }
+    XCTAssertEqual(requests.answers.count, 1)
+    let body = try XCTUnwrap(requests.answers.first)
+    XCTAssertEqual(
+      body["answer"],
+      .object([
+        "action": .string("accept"), "content": .object(["approval_choice": .string("DENY_ONCE")])
+      ]))
+    XCTAssertEqual(requests.prompts, ["Refused by the member."])
+    XCTAssertEqual(
+      requests.parts,
+      [
+        .array([
+          .object(["type": .string("additional_info"), "text": .string("Refused by the member.")]),
+          .object(["type": .string("text"), "text": .string("I declined this request.")])
+        ])
+      ])
+    XCTAssertEqual(requests.reads, 0)
+    XCTAssertEqual(requests.verifications, 0)
+  }
+
+  func testGrantKeepsSelectedDurationAndReverifiesOnlyOnAccept() async throws {
+    let scope = try setup(member: MemberFixture(grant: true))
+    let card = scope.card
+    card.setDuration(.week)
+    _ = try await card.graph.get(card.receipt).value
+    let pending = try XCTUnwrap(card.current.pending)
+    XCTAssertEqual(scope.server.state.withLock { $0.verifications }, 0)
+    await card.respond(.accept, member: pending)
+    let requests = scope.server.state.withLock { $0 }
+    XCTAssertEqual(requests.verifications, 1)
+    let body = try XCTUnwrap(requests.answers.first)
+    XCTAssertEqual(body["grant"], .object(["slug": .string("drive"), "toolName": .string("read")]))
+    XCTAssertEqual(body["answer"]?["content"], .object(["duration": .string("7d")]))
+    XCTAssertEqual(requests.prompts, ["Resume the saved request."])
+    XCTAssertEqual(
+      requests.parts,
+      [
+        .array([
+          .object(["type": .string("additional_info"), "text": .string("Resume the saved request.")]
+          ),
+          .object(["type": .string("text"), "text": .string("I approved this request.")])
+        ])
+      ])
+  }
+
+  func testGrantDoesNotAuthorizeADifferentTool() async throws {
+    let scope = try setup(member: MemberFixture(grant: true, tool: "write"))
+    _ = try await scope.card.graph.get(scope.card.receipt).value
+    XCTAssertEqual(scope.card.current.confirmation, .unavailable)
+    await scope.card.respond(.accept)
+    XCTAssertTrue(scope.server.state.withLock { $0.answers.isEmpty })
+  }
+
+  func testLostMemberAnswerRecoversOnlyTheSavedCallback() async throws {
+    let scope = try setup(member: MemberFixture(dropAnswerResponse: true))
+    let card = scope.card
+    _ = try await card.graph.get(card.receipt).value
+    let pending = try XCTUnwrap(card.current.pending)
+    await card.respond(.decline, member: pending)
+    guard case .saved(let callback) = card.current.confirmation else {
+      return XCTFail("The saved decision should be available to deliver")
+    }
+    XCTAssertTrue(callback.refused)
+    XCTAssertTrue(scope.server.state.withLock { $0.prompts.isEmpty })
+    await card.notify(callback)
+    let requests = scope.server.state.withLock { $0 }
+    XCTAssertEqual(requests.answers.map { $0["answer"] }, [.object(["action": .string("decline")])])
+    XCTAssertEqual(requests.prompts, ["Refused by the member."])
+    XCTAssertEqual(
+      requests.parts,
+      [
+        .array([
+          .object(["type": .string("additional_info"), "text": .string("Refused by the member.")]),
+          .object(["type": .string("text"), "text": .string("I declined this request.")])
+        ])
+      ])
+    XCTAssertTrue(card.current.submitted)
   }
 }

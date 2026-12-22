@@ -690,11 +690,29 @@ const workflowAutomationSummaryBaseSchema = object({
     .nullable(),
 });
 
+/** Latest scheduled cron attempt, independent of the last Run that actually started. */
+export const workflowScheduleOccurrenceSchema = object({
+  triggeredAt: iso.datetime(),
+  status: zEnum([
+    "queued",
+    "insufficient_credits",
+    "rejected",
+    "running",
+    "completed",
+    "failed",
+    "cancelled",
+  ]),
+});
+export type WorkflowScheduleOccurrence = zInfer<
+  typeof workflowScheduleOccurrenceSchema
+>;
+
 export const workflowScheduleAutomationSummarySchema =
   workflowAutomationSummaryBaseSchema.extend({
     kind: literal("schedule"),
     schedule: workflowScheduleSchema,
     scheduleSummary: string(),
+    lastOccurrence: workflowScheduleOccurrenceSchema.optional(),
   });
 
 export const workflowChatRunFinishedAutomationSummarySchema =
@@ -916,6 +934,7 @@ export const chatThreadWorkflowScheduleAutomationSchema =
     kind: literal("schedule"),
     schedule: workflowScheduleSchema,
     scheduleSummary: string(),
+    lastOccurrence: workflowScheduleOccurrenceSchema.optional(),
   });
 
 export const chatThreadWorkflowChatRunFinishedAutomationSchema =
