@@ -1,6 +1,7 @@
 package ai.okou.android.workflows
 
 import ai.okou.android.OkouActionButton
+import ai.okou.android.OkouActionSurface
 import ai.okou.android.OkouActionTreatment
 import ai.okou.android.WorkspaceMenuItem
 import ai.okou.android.api.generated.workflows.WorkflowDetail
@@ -14,7 +15,6 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -88,9 +88,10 @@ internal fun WorkflowFileRow(
     val ready = enabled && content != null
     var deleting by remember(detail.id, path, content) { mutableStateOf(false) }
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        TextButton(
+        OkouActionSurface(
             enabled = ready,
             modifier = Modifier.weight(1f),
+            treatment = OkouActionTreatment.Text,
             onClick = {
                 if (content != null)
                     model.edit(

@@ -13,6 +13,7 @@
     <string name="workflow_calendar_id">Kalender-ID</string>
     <string name="workflow_chat">Chat</string>
     <string name="workflow_chat_finished">Chat-Ausführung beendet</string>
+    <string name="workflow_command_unavailable">Befehl nicht verfügbar</string>
     <string name="workflow_connect_provider">Verbinde %1$s, um die Regel zu aktivieren.</string>
     <string name="workflow_create_uncertain">Erstellung konnte nicht bestätigt werden. Schließe den Editor und prüfe die Regeln, bevor du es erneut versuchst.</string>
     <string name="workflow_daily">Täglich</string>

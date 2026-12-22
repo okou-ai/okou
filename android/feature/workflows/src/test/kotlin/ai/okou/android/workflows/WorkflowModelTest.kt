@@ -1398,6 +1398,76 @@ internal class ChatAutomationsModelTest : WorkflowModelTestFixture() {
 
 internal class WorkflowCommandDirectoryTest : WorkflowModelTestFixture() {
     @Test
+    fun aCommandRefreshCanOverrideAndRestoreAnOpenDetailWithoutChangingItsPermissions() =
+        workflowTest {
+            val mine = catalogList.single().command
+            val shared = mine.copy(id = "shared", displayName = "Team review")
+            service.catalogRead = {
+                listOf(
+                    service.summary.copy(
+                        id = shared.id,
+                        displayName = shared.displayName,
+                        visibility = WorkflowSummaryVisibility.PUBLIC,
+                        canManage = false,
+                    ),
+                )
+            }
+            service.detail =
+                service.detail.copy(
+                    id = shared.id,
+                    displayName = shared.displayName,
+                    visibility = WorkflowDetailVisibility.PUBLIC,
+                    canManage = false,
+                )
+            openWorkflow(shared.id)
+            val repository = model.repository
+            val shown = checkNotNull(repository.state.value.commandFor(checkNotNull(ui.detail)))
+            showDirectory(false)
+            val response = CompletableDeferred<List<ComposerWorkflow>>()
+            service.commandRead = { response.await() }
+            repository.refresh()
+            runCurrent()
+            val _ = service.holdCatalog()
+            val _ = service.holdDetail()
+            showDirectory()
+            assertEquals(WorkflowUseTarget(shared.id, shared.name), model.useTarget(shown))
+            completeAndRun(response, listOf(mine))
+            assertNull(model.useTarget(shown))
+            assertNull(repository.state.value.commandFor(checkNotNull(ui.detail)))
+            assertFalse(checkNotNull(ui.detail).canManage)
+            showDirectory(false)
+            repository.recordUse(setOf(shared.name))
+            runCurrent()
+            assertEquals(listOf(listOf(mine.id)), service.usageWrites)
+
+            val restored = shared.copy(displayName = "Updated team review")
+            service.commandRead = { listOf(restored) }
+            repository.refresh()
+            runCurrent()
+            showDirectory()
+            val detail = checkNotNull(ui.detail)
+            assertEquals(restored, repository.state.value.commandFor(detail))
+            assertEquals(WorkflowUseTarget(shared.id, shared.name), model.useTarget(restored))
+            assertFalse(detail.canManage)
+            assertEquals(2, service.commandReads)
+        }
+
+    @Test
+    fun renamingACommandRejectsTheOldTapAndPreservesUnsavedInstructions() = workflowTest {
+        openWorkflow()
+        val original = catalogList.single().command
+        val draft = editableInstructions().withInstruction("Keep my draft")
+        model.edit(draft)
+        val renamed = original.copy(name = "review-today")
+        service.commandRead = { listOf(renamed) }
+        model.repository.refresh()
+        runCurrent()
+        assertNull(model.useTarget(original))
+        assertEquals(WorkflowUseTarget(original.id, renamed.name), model.useTarget(renamed))
+        assertEquals(draft, ui.editor)
+    }
+
+    @Test
     fun aSharedDetailReplacesThePrivateCommandEvenWhenTheOldCatalogArrivesLast() {
         for (catalogFirst in listOf(true, false)) {
             workflowTest {

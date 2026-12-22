@@ -710,7 +710,12 @@ internal fun ChatComposerField(
     val inputMode = LocalInputModeManager.current
     val workflowPosition = rememberLazyListState()
     var highlightedWorkflow by
-        remember(workflowOpen, workflowPresentation, workflowState.accessGeneration) {
+        remember(
+            workflowOpen,
+            workflowPresentation,
+            workflowState.accessGeneration,
+            displayedWorkflowState.snapshot,
+        ) {
             mutableStateOf<String?>(null)
         }
     LaunchedEffect(workflowOpen, workflowPresentation, workflowState.accessGeneration) {
@@ -787,6 +792,10 @@ internal fun ChatComposerField(
         currentController.synchronize()
         val editor = currentController.editor
         if (token != null && editor.state.activeWorkflowToken() != token) return
+        if (workflowCatalog?.state?.value?.snapshot?.matches(item) != true) {
+            dismissSuggestions()
+            return
+        }
         val previousText = editor.text
         val previousSelection = editor.selection
         val updated = insertWorkflow(previousText, previousSelection, item.name, token)

@@ -13,6 +13,7 @@
     <string name="workflow_calendar_id">캘린더 ID</string>
     <string name="workflow_chat">채팅</string>
     <string name="workflow_chat_finished">채팅 실행 종료</string>
+    <string name="workflow_command_unavailable">이 명령어를 사용할 수 없습니다</string>
     <string name="workflow_connect_provider">이 규칙을 활성화하려면 %1$s에 연결하세요.</string>
     <string name="workflow_create_uncertain">생성을 확인할 수 없습니다. 편집기를 닫고 규칙을 확인한 후 다시 시도하세요.</string>
     <string name="workflow_daily">매일</string>

@@ -1,6 +1,7 @@
 package ai.okou.android.workflows
 
 import ai.okou.android.api.ApiFailure
+import ai.okou.android.api.generated.workflows.WorkflowDetail
 import ai.okou.android.api.isWorkspaceSessionFailure
 import ai.okou.android.api.readWithBoundedRetry
 import ai.okou.android.api.retryBoundedRead
@@ -28,7 +29,23 @@ import kotlinx.serialization.json.Json
 data class ComposerWorkflowSnapshot(
     val workflows: List<ComposerWorkflow>,
     val recent: List<String>,
-)
+) {
+    // Derived from the confirmed commands. Keep server order for multi-command sends.
+    private val byName by lazy { workflows.associateBy { it.name } }
+
+    fun matches(command: ComposerWorkflow) = byName[command.name]?.id == command.id
+
+    internal fun commandFor(id: String) = byName.values.firstOrNull { it.id == id }
+
+    internal fun covers(names: Set<String>) = byName.keys.containsAll(names)
+
+    internal fun idsFor(names: Set<String>) =
+        byName.values.mapNotNull { if (it.name in names) it.id else null }
+
+    internal fun reassigns(previous: ComposerWorkflowSnapshot): Boolean =
+        workflows !== previous.workflows &&
+            previous.workflows.any { old -> byName[old.name]?.let { it.id != old.id } == true }
+}
 
 data class WorkflowDirectoryState(
     val snapshot: ComposerWorkflowSnapshot? = null,
@@ -36,7 +53,19 @@ data class WorkflowDirectoryState(
     // A stopped collector can miss the denial and see only a subsequent successful read.
     val accessGeneration: Long = 0,
     internal val catalog: List<WorkflowCatalogItem>? = null,
-)
+) {
+    fun canRetain(previous: WorkflowDirectoryState): Boolean =
+        accessGeneration == previous.accessGeneration &&
+            snapshot != null &&
+            previous.snapshot != null &&
+            !snapshot.reassigns(previous.snapshot)
+
+    internal fun commandFor(detail: WorkflowDetail): ComposerWorkflow? {
+        // A direct link can load its detail before either list has ever been read.
+        if (snapshot != null) return snapshot.commandFor(detail.id)
+        return if (detail.shadowedBy == null) detail.toCommand() else null
+    }
+}
 
 /** One directory per authorized workspace. Only command fields and confirmed recents reach disk. */
 class WorkflowRepository(
@@ -93,14 +122,9 @@ class WorkflowRepository(
         val rows = catalog?.updated(id, update)
         val previous = state.value.snapshot?.workflows
         val commands = rows?.commands() ?: previous?.updatedCommands(id, update) ?: return
-        val item = update?.item
-        val replaced =
-            commands != previous &&
-                item != null &&
-                previous.orEmpty().any {
-                    it.name == item.name && it.id != (item.shadowedBy?.id ?: item.id)
-                }
-        publish(rows, commands, removed = update == null || replaced)
+        // A detail can retire a command without supplying the replacement's full command.
+        val removed = update == null || (update.item.shadowedBy != null && commands != previous)
+        publish(rows, commands, removed)
     }
 
     internal fun denyAccess() {
@@ -252,12 +276,11 @@ class WorkflowRepository(
                 val pending = commandRead?.takeIf { it.isActive }
                 when {
                     pending != null -> pending.join()
-                    mutable.value.snapshot?.workflows.orEmpty().count { it.name in commands } <
-                        commands.size -> refreshCatalog()?.join()
+                    mutable.value.snapshot?.covers(commands) != true -> refreshCatalog()?.join()
                     else -> catalogRead.job?.join()
                 }
                 val snapshot = mutable.value.snapshot ?: return@withLock
-                val ids = snapshot.workflows.filter { it.name in commands }.map { it.id }
+                val ids = snapshot.idsFor(commands)
                 if (!authorized() || ids.isEmpty()) return@withLock
                 // Recording returns the full order, superseding even a read still awaiting IDs.
                 recentRead?.cancel()

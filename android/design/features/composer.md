@@ -219,9 +219,11 @@ Trigger on a single caret inside an ASCII `/` token at start of text or after
 whitespace (ignoring full-width `／`, URLs/paths, or selections). Rank exact →
 prefix → contiguous → fuzzy (`>= 3` chars) matches case-insensitively with
 recent use tie-breaking (bare `/` shows up to 3 recent uses, then remaining
-workflows; private supersedes same-name shared). Retain the active query's
-displayed list while unchanged (adopting background cache updates on query edit
-or reopen; retiring immediately on access loss).
+workflows; private supersedes same-name shared). Keep the current results
+stable through ordinary label and ordering updates until the query changes or
+reopens. Refresh visible suggestions immediately on access loss or when the
+same command now refers to a different workflow ID. Check the selected name
+and ID against the current directory before inserting text.
 
 - **Popup presentation:** Floating `Surface` panel (`1dp` `OutlineVariant`,
   `12dp` corners, max `240dp` high, `8dp` above composer / below app bar,

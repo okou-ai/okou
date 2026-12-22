@@ -69,7 +69,6 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -1139,7 +1138,8 @@ private fun WorkflowDate(
         DatePickerDialog(
             onDismissRequest = { showing = false },
             confirmButton = {
-                TextButton(
+                OkouActionButton(
+                    stringResource(android.R.string.ok),
                     onClick = {
                         picker.selectedDateMillis?.let {
                             pick(Instant.ofEpochMilli(it).atZone(ZoneOffset.UTC).toLocalDate())
@@ -1147,14 +1147,15 @@ private fun WorkflowDate(
                         showing = false
                     },
                     enabled = picker.selectedDateMillis != null,
-                ) {
-                    Text(stringResource(android.R.string.ok))
-                }
+                    treatment = OkouActionTreatment.Text,
+                )
             },
             dismissButton = {
-                TextButton(onClick = { showing = false }) {
-                    Text(stringResource(UiR.string.settings_cancel))
-                }
+                OkouActionButton(
+                    stringResource(UiR.string.settings_cancel),
+                    onClick = { showing = false },
+                    treatment = OkouActionTreatment.Text,
+                )
             },
         ) {
             DatePicker(

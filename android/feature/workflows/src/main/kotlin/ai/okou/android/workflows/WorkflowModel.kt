@@ -619,8 +619,14 @@ class WorkflowModel(
     // Cached details only carry metadata. Render each range from the same confirmed rules.
     private fun cachedDetail(id: String): WorkflowDetail? {
         val detail = details.getFresh(id)?.withRules(ruleStore.forWorkflow(id)) ?: return null
-        val command = repository.state.value.snapshot?.workflows?.firstOrNull { it.id == id }
-        return if (command == null) detail else detail.withCommand(command)
+        return detail.withCommand(repository.state.value.commandFor(detail))
+    }
+
+    internal fun useTarget(shown: ComposerWorkflow): WorkflowUseTarget? {
+        val detail = state.value.detail ?: return null
+        val current = repository.state.value.commandFor(detail) ?: return null
+        if (current.id != shown.id || current.name != shown.name) return null
+        return WorkflowUseTarget(current.id, current.name)
     }
 
     private fun publishRules(
@@ -1801,9 +1807,11 @@ internal class WorkflowDirectoryUpdate(
         }
 }
 
+internal fun WorkflowDetail.toCommand() = ComposerWorkflow(id, name, displayName, description)
+
 private fun WorkflowDetail.toCatalogItem() =
     WorkflowCatalogItem(
-        command = ComposerWorkflow(id, name, displayName, description),
+        command = toCommand(),
         visibility =
             when (visibility) {
                 WorkflowDetailVisibility.PUBLIC -> WorkflowVisibility.Public
@@ -1815,8 +1823,14 @@ private fun WorkflowDetail.toCatalogItem() =
 
 private fun WorkflowDetail.chatOwner() = ChatWorkflow(id, name, displayName, description)
 
-private fun WorkflowDetail.withCommand(command: ComposerWorkflow) =
-    copy(name = command.name, displayName = command.displayName, description = command.description)
+internal fun WorkflowDetail.withCommand(command: ComposerWorkflow?) =
+    if (command == null) this
+    else
+        copy(
+            name = command.name,
+            displayName = command.displayName,
+            description = command.description,
+        )
 
 private fun WorkflowDetail.withSummary(summary: WorkflowCatalogItem): WorkflowDetail =
     copy(

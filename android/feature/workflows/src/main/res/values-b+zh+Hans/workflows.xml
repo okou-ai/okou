@@ -13,6 +13,7 @@
     <string name="workflow_calendar_id">日历 ID</string>
     <string name="workflow_chat">聊天</string>
     <string name="workflow_chat_finished">聊天运行结束</string>
+    <string name="workflow_command_unavailable">此命令不可用</string>
     <string name="workflow_connect_provider">连接 %1$s 后才能启用。</string>
     <string name="workflow_create_uncertain">未能确认是否已添加。请退出编辑并查看现有规则。</string>
     <string name="workflow_daily">每天</string>

@@ -13,6 +13,7 @@
     <string name="workflow_calendar_id">ID da agenda</string>
     <string name="workflow_chat">Chat</string>
     <string name="workflow_chat_finished">Execução do chat encerrada</string>
+    <string name="workflow_command_unavailable">Comando indisponível</string>
     <string name="workflow_connect_provider">Conecte %1$s para ativar esta regra.</string>
     <string name="workflow_create_uncertain">Não foi possível confirmar a criação. Feche o editor e verifique as regras antes de tentar novamente.</string>
     <string name="workflow_daily">Todos os dias</string>

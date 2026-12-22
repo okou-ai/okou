@@ -720,6 +720,32 @@ internal class WorkflowPaneRootTest : WorkflowRootTestFixture() {
 )
 internal class WorkflowRootTest : WorkflowRootTestFixture() {
     @Test
+    fun openSharedDetailTracksTheCurrentCommandWhileManagementDataStaysCached() {
+        openWorkflowDetail(WORKFLOW_SHARED)
+        val use = tag("workflow_use").assertIsEnabled()
+        val repository = checkNotNull(readySession().workflows).repository
+        app.fixture.chats.interceptCommandPath("/api/workflows/recent") {
+            jsonResponse("""{"workflowIds":[]}""")
+        }
+        fun refresh(id: String, title: String) {
+            app.fixture.chats.interceptCommandPath("/api/workflows/for-composer") {
+                jsonResponse(
+                    """[{"id":"$id","name":"release-follow-up","displayName":"$title","description":null}]""",
+                )
+            }
+            compose.runOnIdle { repository.refresh() }
+        }
+        refresh(WORKFLOW_RELEASE, "Private follow-up")
+        awaitText("Command unavailable")
+        use.assertIsNotEnabled()
+        tag("workflow_detail_title").assertTextContains(app.fixture.sharedTitle)
+        refresh(WORKFLOW_SHARED, "Updated follow-up")
+        awaitNode(hasTestTag("workflow_detail_title") and hasText("Updated follow-up"))
+        use.assertIsEnabled().performClick()
+        awaitTag("message_input").assertTextContains("/release-follow-up Keep my existing draft")
+    }
+
+    @Test
     fun blankWorkflowNameUsesTheCommandWithoutRenamingOnPurposeSave() {
         val blankTitle = "   "
         val command = "release-review"

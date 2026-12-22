@@ -59,7 +59,12 @@ the workspace directory and prevents earlier save responses from restoring it.
 - **`Use in chat`:** Pinned filled bottom `Button` inserting an editable
   command into the new-chat draft (never auto-sending; surviving rotation while
   in flight, cancelling if leaving the workflow, restoring the prior tab on
-  return).
+  return). Use the same command list as suggestions and recent usage. A direct
+  link can use the detail's command before the first list arrives. Once a
+  list is available, show its current command and label for this ID. Disable
+  the button if this ID has no command, even while a detail refresh is pending
+  or has failed. Recheck the ID and command on tap. Keep permissions and
+  unsaved edits independent of command availability.
 
 ## Management and access
 

@@ -13,7 +13,7 @@ internal class WorkflowSuggestionPresentation {
         val previous = retained
         return when {
             current.snapshot == null -> current
-            previous != null && previous.accessGeneration == current.accessGeneration ->
+            previous != null && current.canRetain(previous) ->
                 current.copy(snapshot = previous.snapshot)
             hasPendingInput -> current.copy(snapshot = null)
             else -> current

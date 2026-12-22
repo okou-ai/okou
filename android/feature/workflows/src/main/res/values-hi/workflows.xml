@@ -13,6 +13,7 @@
     <string name="workflow_calendar_id">कैलेंडर आईडी</string>
     <string name="workflow_chat">चैट</string>
     <string name="workflow_chat_finished">चैट रन पूरा हुआ</string>
+    <string name="workflow_command_unavailable">कमांड उपलब्ध नहीं है</string>
     <string name="workflow_connect_provider">इस नियम को चालू करने के लिए %1$s कनेक्ट करें।</string>
     <string name="workflow_create_uncertain">बनाने की पुष्टि नहीं हो सकी। दोबारा कोशिश करने से पहले संपादक बंद करके नियम देखें।</string>
     <string name="workflow_daily">हर दिन</string>

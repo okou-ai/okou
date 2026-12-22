@@ -13,6 +13,7 @@
     <string name="workflow_calendar_id">Calendar ID</string>
     <string name="workflow_chat">Chat</string>
     <string name="workflow_chat_finished">Chat run finished</string>
+    <string name="workflow_command_unavailable">Command unavailable</string>
     <string name="workflow_connect_provider">Connect %1$s to enable this rule.</string>
     <string name="workflow_create_uncertain">Couldn’t confirm creation. Close the editor and check the rules before trying again.</string>
     <string name="workflow_daily">Daily</string>

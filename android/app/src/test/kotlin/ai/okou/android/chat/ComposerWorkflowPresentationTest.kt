@@ -134,6 +134,23 @@ internal class ComposerWorkflowPresentationTest : ComposeRuleFixture {
     }
 
     @Test
+    fun theSameCommandWithANewIdReplacesTheVisibleRowWithoutTyping() {
+        Picker(listOf(alpha, beta)).use { picker ->
+            picker.mount()
+            picker.awaitIdle()
+            val replacement = alpha.copy(id = "private", displayName = "My deployment")
+            picker.refresh(listOf(replacement, beta), emptyList())
+            text("My deployment").assertIsDisplayed()
+            text("/deploy-alpha").performClick()
+            assertEquals(replacement, picker.selected)
+            picker.refresh(listOf(alpha, beta), emptyList())
+            text("My deployment").assertDoesNotExist()
+            text("/deploy-alpha").performClick()
+            assertEquals(alpha, picker.selected)
+        }
+    }
+
+    @Test
     fun reopeningTheSameQueryAdoptsTheRefreshedCatalog() {
         Picker(listOf(alpha)).use { picker ->
             picker.mount()

@@ -13,6 +13,7 @@
     <string name="workflow_calendar_id">ID kalender</string>
     <string name="workflow_chat">Chat</string>
     <string name="workflow_chat_finished">Eksekusi chat selesai</string>
+    <string name="workflow_command_unavailable">Perintah tidak tersedia</string>
     <string name="workflow_connect_provider">Hubungkan %1$s untuk mengaktifkan aturan ini.</string>
     <string name="workflow_create_uncertain">Pembuatan tidak dapat dikonfirmasi. Tutup editor dan periksa aturan sebelum mencoba lagi.</string>
     <string name="workflow_daily">Setiap hari</string>
