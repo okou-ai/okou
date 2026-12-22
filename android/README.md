@@ -391,7 +391,7 @@ the native build.
 
 The computer viewer and the restricted Node host use one
 `libokou_node_android.so` per ABI. Local Gradle builds compile only `arm64-v8a`
-for Release. Debug and Play also build `armeabi-v7a`, `x86_64` and `x86`.
+for Release. Debug and Play also build `armeabi-v7a` and `x86_64`.
 Keep the JVM verifier coordinate in
 `gradle/libs.versions.toml` aligned with `rustls-platform-verifier-android`
 in `crates/Cargo.lock` and pin the verifier's Maven archive in settings.
@@ -911,10 +911,10 @@ target. It consumes only native artifacts from its own run.
 Android CI, Android Capture, Release Please and manual APK builds call
 [the Android Node workflow](../.github/workflows/android-node.yml) with the
 same commit used for APK assembly. Its read-only matrix prepares `arm64-v8a`,
-`armeabi-v7a`, `x86_64` and `x86` in parallel. Each job uploads its library as
+`armeabi-v7a` and `x86_64` in parallel. Each job uploads its library as
 a three-day artifact for the current run. Device shards, Release smoke,
 captures and signed builds wait for the matrix and pass the merged directory to Gradle
-via `okouNodeJniDir`. Gradle checks all four libraries during variant
+via `okouNodeJniDir`. Gradle checks all three libraries during variant
 configuration. Only `arm64-v8a` libraries go into the Release APK.
 
 The four workflows cache each compressed library in the private R2 development
@@ -1068,7 +1068,7 @@ Run either command from `android/` with complete Git history.
 | Google Play bundle | `./gradlew :app:bundlePlay` | `app/build/outputs/bundle/play/app-play.aab` |
 
 Play and Release share the application ID, version and R8 optimization.
-The bundle includes `arm64-v8a`, `armeabi-v7a`, `x86_64` and `x86`. Google Play
+The bundle includes `arm64-v8a`, `armeabi-v7a` and `x86_64`. Google Play
 delivers the native libraries for the device's ABI. The Play mapping is
 `app/build/outputs/mapping/play/mapping.txt`.
 Android CI checks the bundle on the same changes that trigger shallow dependency
@@ -1125,7 +1125,7 @@ locales plus matching third-party library region configs (`pt-rBR`, `zh-rCN`,
 `jniLibs` via the Release variant API. Compression reduces the download size.
 At install time Android extracts native libraries for the device ABI. To
 estimate their storage, sum the uncompressed sizes under `lib/<abi>/` in
-the APK. Debug builds keep all four ABIs uncompressed for
+the APK. Debug builds keep all three ABIs uncompressed for
 emulator and instrumentation tests. The build leaves
 `useLegacyPackagingFromBundle` false for Google Play App Bundle builds.
 Debug stays unoptimized. Run

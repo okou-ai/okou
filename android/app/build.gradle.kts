@@ -107,7 +107,7 @@ val gitCommitSha =
         }
 
 val releaseAbis = listOf("arm64-v8a")
-val allAbis = releaseAbis + listOf("armeabi-v7a", "x86_64", "x86")
+val allAbis = releaseAbis + listOf("armeabi-v7a", "x86_64")
 
 android {
     namespace = "ai.okou.android"
@@ -143,7 +143,10 @@ android {
             )
     }
     buildTypes {
-        debug { applicationIdSuffix = ".debug" }
+        debug {
+            applicationIdSuffix = ".debug"
+            ndk { abiFilters += allAbis }
+        }
         release {
             optimization { enable = true }
             ndk { abiFilters += releaseAbis }
@@ -171,7 +174,7 @@ android {
         // fatal-only release lint during assembleRelease so PR and publishing builds stay fast
         // and identical.
         checkReleaseBuilds = false
-        // Direct-distribution Release APKs intentionally exclude x86/x86_64 ABIs.
+        // Only Debug and Play include x86_64. The website APK is arm64-only.
         informational += "ChromeOsAbiSupport"
     }
     testOptions {

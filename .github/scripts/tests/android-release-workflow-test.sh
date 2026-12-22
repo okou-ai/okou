@@ -1028,7 +1028,7 @@ assert native_workflow['on']['workflow_call']['inputs']['read_only_cache']['defa
 assert native_workflow['permissions'] == {'contents': 'read'}
 node = native_workflow['jobs']['build']
 assert 'environment' not in node
-assert set(node['strategy']['matrix']['abi']) == {'arm64-v8a', 'armeabi-v7a', 'x86', 'x86_64'}
+assert set(node['strategy']['matrix']['abi']) == {'arm64-v8a', 'armeabi-v7a', 'x86_64'}
 node_steps = node['steps']
 validate_source, = (s for s in node_steps if s.get('name') == 'Validate immutable source')
 node_checkout, = (s for s in node_steps if s.get('uses', '').startswith('actions/checkout@'))
