@@ -283,8 +283,6 @@ jobs:
       fail-fast: false
       matrix:
         abi: [arm64-v8a, armeabi-v7a, x86_64, x86]
-    env:
-      ANDROID_NDK_VERSION: "29.0.14206865"
     steps:
       - *android-checkout
       - name: Reuse the native library for identical inputs
@@ -292,7 +290,7 @@ jobs:
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/node-jni
-          key: node-jni-v2-${{ matrix.abi }}-ndk-${{ env.ANDROID_NDK_VERSION }}-${{ hashFiles('rust-toolchain.toml', 'crates/Cargo.toml', 'crates/Cargo.lock', 'crates/okou-node-android/**', 'crates/okou-node/src/**', 'crates/okou-node/build.rs', 'crates/okou-node/Cargo.toml', 'crates/ably-subscriber/src/**', 'crates/ably-subscriber/Cargo.toml', 'crates/ably-subscriber/build.rs', 'android/scripts/build-node.py') }}
+          key: node-jni-v2-${{ matrix.abi }}-${{ hashFiles('rust-toolchain.toml', 'crates/Cargo.toml', 'crates/Cargo.lock', 'crates/okou-node-android/**', 'crates/okou-node/src/**', 'crates/okou-node/build.rs', 'crates/okou-node/Cargo.toml', 'crates/ably-subscriber/src/**', 'crates/ably-subscriber/Cargo.toml', 'crates/ably-subscriber/build.rs', 'android/ndk-version.txt', 'android/scripts/build-node.py') }}
       - name: Install sccache
         if: >-
           steps.node-cache.outputs.cache-hit != 'true' &&
@@ -323,10 +321,12 @@ jobs:
         env:
           ABI: ${{ matrix.abi }}
         run: |
-          if [[ ! -d "$ANDROID_HOME/ndk/$ANDROID_NDK_VERSION" ]]; then
-            "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$ANDROID_HOME" "ndk;$ANDROID_NDK_VERSION"
+          ndk=$(tr -d '[:space:]' < android/ndk-version.txt)
+          [[ "$ndk" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          if [[ ! -d "$ANDROID_HOME/ndk/$ndk" ]]; then
+            "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$ANDROID_HOME" "ndk;$ndk"
           fi
-          python3 android/scripts/build-node.py "$ANDROID_HOME/ndk/$ANDROID_NDK_VERSION" "$RUNNER_TEMP/node-jni" "$ABI"
+          python3 android/scripts/build-node.py "$ANDROID_HOME/ndk/$ndk" "$RUNNER_TEMP/node-jni" "$ABI"
       - name: Report sccache statistics
         if: always() && steps.sccache.outputs.started == 'true'
         run: .github/scripts/report-sccache-stats.sh
