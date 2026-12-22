@@ -425,7 +425,7 @@ RULES = (
 )
 
 
-CODE_MARKER = re.compile(r'''//[^\n]*|/\*|"""|["'{}]''')
+CODE_MARKER = re.compile(r'''//[^\n]*|/\*|`[^`\n]*`|\$*(?:"""|")|['{}]''')
 
 
 def code_only(source: str) -> str:
@@ -444,6 +444,10 @@ def code_only(source: str) -> str:
             braces += 1 if token == "{" else -1
             continue
 
+        if token.startswith("`") and token[1:-1].isidentifier():
+            # Keep escaped API names visible, but never scan words within a longer quoted name.
+            result[start] = result[i - 1] = " "
+            continue
         if token == "/*":
             depth = 1
             while i < len(source) and depth:
@@ -455,17 +459,20 @@ def code_only(source: str) -> str:
                     i += 2
                 else:
                     i += 1
-        elif token in ('"', '"""', "'"):
+        elif token[0] in ('"', "'", "$"):
+            quote = token.lstrip("$")
+            # An explicit dollar prefix sets the number required to open an expression.
+            interpolation = (token.removesuffix(quote) or "$") + "{"
             while i < len(source):
-                if token != '"""' and source[i] == "\\":
+                if quote != '"""' and source[i] == "\\":
                     i += 2
-                elif token != "'" and source.startswith("${", i):
+                elif quote != "'" and source.startswith(interpolation, i):
                     templates.append((braces, token))
-                    i += 2
+                    i += len(interpolation)
                     break
-                elif source.startswith(token, i):
-                    i += len(token)
-                    if token == '"""':
+                elif source.startswith(quote, i):
+                    i += len(quote)
+                    if quote == '"""':
                         while i < len(source) and source[i] == '"':
                             i += 1
                     break
@@ -577,7 +584,7 @@ def violations(root: Path) -> list[str]:
     errors = []
     for path in main_source_files(root):
         relative = path.relative_to(root)
-        source = normalize_calls(code_only(path.read_text()).replace("`", ""))
+        source = normalize_calls(code_only(path.read_text()))
         for pattern, allowed, message in RULES:
             if relative in allowed:
                 continue

@@ -505,6 +505,35 @@ class CheckComposeEffectsTest(unittest.TestCase):
             for line, message in ((1, "TODO"), (3, "Instant.parseOrNull"), (6, "org.json")):
                 self.assertTrue(any(f"Message.kt:{line}:" in item and message in item for item in findings))
 
+    def test_observes_the_interpolation_prefix_of_each_string(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            self.write_source(
+                root,
+                "app/src/main/kotlin/Message.kt",
+                'val text = $$"${Thread.sleep(1)} $${Thread.sleep(2)}"\n'
+                'val raw = $$$"""${TODO()} $$${name.ifBlank { "TODO()" }}\n'
+                '$${WebView(context)} $$${println(value)}"""\n',
+            )
+            findings = MODULE.violations(root)
+            self.assertEqual(2, len(findings), findings)
+            self.assertTrue(any("Message.kt:1:" in item and "Thread.sleep" in item for item in findings))
+            self.assertTrue(any("Message.kt:3:" in item and "println" in item for item in findings))
+
+    def test_quoted_identifiers_do_not_hide_calls_or_expose_words_as_code(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            self.write_source(
+                root,
+                "app/src/main/kotlin/Example.kt",
+                "fun `example with runBlocking`() = Unit\n"
+                "fun `doesn't block`() { `TODO`() }\n",
+            )
+            findings = MODULE.violations(root)
+            self.assertEqual(1, len(findings), findings)
+            self.assertIn("Example.kt:2:", findings[0])
+            self.assertIn("TODO", findings[0])
+
     def test_exceptions_are_scoped_to_the_exact_file_and_rule(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
