@@ -227,7 +227,7 @@ jobs:
             echo "::warning::Unable to fetch the Android build cache helper"
             exit 0
           fi
-          # Do not leak GH_TOKEN into the detached proxy daemon's environment; keep capture read-only.
+          # Do not leak GH_TOKEN into the detached proxy daemon; disable Gradle remote cache pushes for captures.
           unset GH_TOKEN
           python3 -I "$RUNNER_TEMP/r2-ci-cache.py" start-gradle-proxy
           if [[ -n "${GITHUB_ENV:-}" ]]; then

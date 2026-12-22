@@ -673,9 +673,13 @@ if endpoint.startswith('repos/owner/repo/contents/android/scripts/r2-ci-cache.py
     if config.get('empty_content'):
         sys.exit(0)
     print(
-        'import os, sys; '
-        'assert sys.argv[1:] == ["start-gradle-proxy"]; '
-        'assert "GH_TOKEN" not in os.environ, "GH_TOKEN leaked to proxy"; '
+        'import os, sys\\n'
+        'assert sys.argv[1:] == ["start-gradle-proxy"]\\n'
+        'assert "GH_TOKEN" not in os.environ, "GH_TOKEN leaked to proxy"\\n'
+        'gh_env = os.environ.get("GITHUB_ENV")\\n'
+        'if gh_env:\\n'
+        '    with open(gh_env, "a", encoding="utf-8") as env_out:\\n'
+        '        env_out.write("OKOU_GRADLE_REMOTE_CACHE_PUSH=true\\\\n")\\n'
         f'print("trusted r2-proxy:{ref}")'
     )
     sys.exit(0)
@@ -858,7 +862,12 @@ raise AssertionError(f'unexpected gh api endpoint: {endpoint}')
         f'repos/owner/repo/git/commits/{merge_sha}',
         f'repos/owner/repo/contents/android/scripts/r2-ci-cache.py?ref={tested_base}',
     ], calls
-    assert 'OKOU_GRADLE_REMOTE_CACHE_PUSH=false' in gh_env_log.read_text().splitlines()
+    gh_env_lines = gh_env_log.read_text().splitlines()
+    assert gh_env_lines == [
+        'OKOU_GRADLE_REMOTE_CACHE_PUSH=true',
+        'OKOU_GRADLE_REMOTE_CACHE_PUSH=false',
+    ], gh_env_lines
+    assert dict(line.split('=', 1) for line in gh_env_lines)['OKOU_GRADLE_REMOTE_CACHE_PUSH'] == 'false'
 
     # Cross-SHA target-trust provenance gate (shared by r2-gradle-cache and authorize-gmd-avd):
     # allow same-SHA non-Dependabot, main ancestors, and non-Dependabot repo branch heads;

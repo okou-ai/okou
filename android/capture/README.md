@@ -13,13 +13,13 @@ Reusable callers can pass the repository secrets `R2_ACCESS_KEY_ID` and
 read-only native JNI libraries (`node-jni-v1` via `android-node.yml`) and Gradle
 dependencies (`dependencies-v2`), plus—when `commit_sha` is verified on `main` or
 the head of a non-Dependabot branch in this repository—the clean Pixel 2 API 35
-Quick Boot snapshot (`gmd-avd-v1`), read-only Gradle Build Cache
-(`gradle-cache-v1`), and `r2-sccache` on native misses. Captures run
-`android-node.yml` with `read_only_cache: true` and `OKOU_GRADLE_REMOTE_CACHE_PUSH=false`
-so they never publish into `node-jni-v1`, Actions Cache, or `gradle-cache-v1`.
-Without an R2 secret grant, the capture skips R2, builds the native libraries in
-parallel across the four ABIs, downloads Gradle dependencies online, and uses a
-cold managed device.
+Quick Boot snapshot (`gmd-avd-v1`), Gradle Build Cache reads (`gradle-cache-v1`,
+with client-side Gradle pushes disabled via `OKOU_GRADLE_REMOTE_CACHE_PUSH=false`),
+and `r2-sccache` on native misses. Captures run `android-node.yml` with
+`read_only_cache: true` so they never publish into `node-jni-v1` or `refs/heads/main`'s
+Actions Cache. Without an R2 secret grant, the capture skips R2, builds the native
+libraries in parallel across the four ABIs, downloads Gradle dependencies online,
+and uses a cold managed device.
 
 Each PR uses its own directory, with no shared scenario registry:
 

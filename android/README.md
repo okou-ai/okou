@@ -1018,13 +1018,15 @@ Build Cache artifacts across `build`, `lint`, `build-test`, `instrumentation`,
 `android/scripts/r2-ci-cache.py` runs under the same runner trust boundary as
 `setup-r2-sccache` (trusted same-repo non-Dependabot PRs, `merge_group`, and
 `main`) and writes entries immutably with `If-None-Match: *`. For Android Capture,
-the proxy runs read-only (`OKOU_GRADLE_REMOTE_CACHE_PUSH=false`, with `GH_TOKEN`
-unset before spawning the daemon), fetches `r2-ci-cache.py` from the trusted
-driver revision, and—along with `gmd-avd-v1` snapshot authorization—starts only
-when `commit_sha` is verified as an ancestor of `main` or the head of a
-non-Dependabot repository branch (unverified/fork targets fall back to pre-target
-read-only `dependencies-v2` and `node-jni-v1` restores that exit before target
-code executes, plus a cold managed device).
+`GH_TOKEN` is unset before spawning the detached proxy daemon, `r2-ci-cache.py` is
+fetched from the trusted driver revision, and Gradle disables client-side remote
+cache pushes (`OKOU_GRADLE_REMOTE_CACHE_PUSH=false`, appended after
+`start-gradle-proxy`; the proxy itself stays unchanged). Both the proxy and
+`gmd-avd-v1` snapshot authorization start only when `commit_sha` is verified as
+an ancestor of `main` or the head of a non-Dependabot repository branch
+(unverified/fork targets fall back to pre-target read-only `dependencies-v2` and
+`node-jni-v1` restores that exit before target code executes, plus a cold managed
+device).
 `start-gradle-proxy` runs a localhost-only (`127.0.0.1`) HTTP/1.1 SigV4 proxy
 in a dedicated step that holds the R2 credentials and exports
 `OKOU_GRADLE_REMOTE_CACHE_URL` and `OKOU_GRADLE_REMOTE_CACHE_PUSH=true` to
