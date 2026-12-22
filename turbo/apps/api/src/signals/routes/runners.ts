@@ -409,7 +409,12 @@ const nextSteerableInputInner$ = command(
     set(writeDb$);
     const result = await set(
       loadNextSteerableInput$,
-      { runId, userId: auth.userId, orgId: auth.orgId },
+      {
+        runId,
+        userId: auth.userId,
+        orgId: auth.orgId,
+        readThreadId: auth.chatThreadId,
+      },
       signal,
     );
     if (result.outcome === "forbidden") {
