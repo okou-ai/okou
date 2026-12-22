@@ -83,3 +83,51 @@ export function inferMimetype(filename: string): string {
     ? contentType
     : resolveAudioUploadContentType(filename, "application/octet-stream");
 }
+
+const ARTIFACT_FORMAT_BY_MIME: Readonly<Record<string, string>> = {
+  ...Object.fromEntries(
+    Object.entries(EXT_MIMETYPE_MAP).map(([extension, mime]) => {
+      return [mime, extension];
+    }),
+  ),
+  // Use one label for each MIME type shared by several extensions.
+  "text/html": "html",
+  "application/json": "json",
+  "application/yaml": "yaml",
+  "application/gzip": "gz",
+  "application/vnd.sqlite3": "sqlite",
+  "image/jpeg": "jpeg",
+  "image/tiff": "tiff",
+  "audio/aac": "aac",
+  "audio/flac": "flac",
+  "audio/mp4": "m4a",
+  "audio/mpeg": "mp3",
+  "audio/ogg": "ogg",
+  "audio/opus": "opus",
+  "audio/wav": "wav",
+  "audio/wave": "wav",
+};
+
+/** Prefer a known suffix over a generic upload type. Never return untrusted text. */
+export function inferArtifactFormat(
+  filename: string,
+  contentType?: string | null,
+): string {
+  const dot = filename.lastIndexOf(".");
+  if (dot > 0) {
+    const extension = filename.slice(dot + 1).toLowerCase();
+    if (extension === "markdown") {
+      return "md";
+    }
+    if (extension === "har" || extension === "tgz") {
+      return extension;
+    }
+    const format = ARTIFACT_FORMAT_BY_MIME[inferMimetype(filename)];
+    if (format) {
+      return format;
+    }
+  }
+  const mime = contentType?.split(";", 1)[0]?.trim().toLowerCase();
+  const format = ARTIFACT_FORMAT_BY_MIME[mime ?? ""];
+  return typeof format === "string" ? format : "other";
+}

@@ -378,7 +378,7 @@ export const notifyArtifactCatalogChanged$ = command(
   },
 );
 
-/** Synchronously register or update a file deliverable in `artifacts`. */
+/** Return the new catalog ID only for the first publication, including concurrent completions. */
 export const upsertFileArtifact$ = command(
   async (
     { set },
@@ -394,7 +394,7 @@ export const upsertFileArtifact$ = command(
       readonly createdAt?: Date;
     },
     signal: AbortSignal,
-  ): Promise<void> => {
+  ): Promise<string | undefined> => {
     const ownership = await set(
       resolveAuthorAndThread$,
       {
@@ -450,6 +450,7 @@ export const upsertFileArtifact$ = command(
       .onConflictDoNothing()
       .returning(ARTIFACT_UPSERT_RETURNING);
     signal.throwIfAborted();
+    const createdArtifactId = row?.id;
     if (!row) {
       [row] = await db
         .update(artifacts)
@@ -470,6 +471,7 @@ export const upsertFileArtifact$ = command(
     }
     await set(notifyArtifactCatalogChanged$, { ...row, orgId: args.orgId });
     signal.throwIfAborted();
+    return createdArtifactId;
   },
 );
 
