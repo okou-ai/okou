@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.123.0](https://github.com/okou-ai/okou/compare/ios-v0.122.0...ios-v0.123.0) (2026-12-22)
+
+
+### Features
+
+* **ios:** add sticky modifier keys to remote desktops ([#58498](https://github.com/okou-ai/okou/issues/58498)) ([7f6e4c4](https://github.com/okou-ai/okou/commit/7f6e4c4e46d8562158056c77ca0a23ceadb866c0))
+* **mail:** preview emails and move drafts to trash through gmail mcp ([#58489](https://github.com/okou-ai/okou/issues/58489)) ([c3b5bd4](https://github.com/okou-ai/okou/commit/c3b5bd4687fc9b6036c24d3fc61a9893391d4993))
+
 ## [0.122.0](https://github.com/okou-ai/okou/compare/ios-v0.121.0...ios-v0.122.0) (2026-12-22)
 
 

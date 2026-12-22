@@ -1,5 +1,24 @@
 # Changelog
 
+## [0.196.0](https://github.com/okou-ai/okou/compare/android-v0.195.0...android-v0.196.0) (2026-12-22)
+
+
+### Features
+
+* **mail:** preview emails and move drafts to trash through gmail mcp ([#58489](https://github.com/okou-ai/okou/issues/58489)) ([c3b5bd4](https://github.com/okou-ai/okou/commit/c3b5bd4687fc9b6036c24d3fc61a9893391d4993))
+
+
+### Bug Fixes
+
+* **android:** clarify the warning when turning off developer options ([#58511](https://github.com/okou-ai/okou/issues/58511)) ([382a057](https://github.com/okou-ai/okou/commit/382a05717013fedf8af23f5dbd14e63c81659a0f))
+* **android:** shorten chat menus by grouping management actions ([#58478](https://github.com/okou-ai/okou/issues/58478)) ([c03be4b](https://github.com/okou-ai/okou/commit/c03be4b50fc9f8ad182318b1a0c35eadae705b21))
+* **android:** skip recommended follow-ups for replies with options cards ([#58502](https://github.com/okou-ai/okou/issues/58502)) ([ef311ea](https://github.com/okou-ai/okou/commit/ef311ea1014f48cac9f7cfb43d50e9ff66ec020b))
+
+
+### Refactoring
+
+* **auth:** keep only conditional permissions in run tokens ([#58481](https://github.com/okou-ai/okou/issues/58481)) ([f7c1a21](https://github.com/okou-ai/okou/commit/f7c1a2191a937a2ae5641cdcfac0f18a4212c72f))
+
 ## [0.195.0](https://github.com/okou-ai/okou/compare/android-v0.194.0...android-v0.195.0) (2026-12-22)
 
 
