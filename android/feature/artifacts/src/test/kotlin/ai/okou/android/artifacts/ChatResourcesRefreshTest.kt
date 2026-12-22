@@ -268,6 +268,8 @@ class ChatResourcesRefreshTest {
 
                 override suspend fun deleteArtifactCatalog(threadId: String?) = Unit
 
+                override suspend fun invalidateArtifactCatalogs(ids: Set<String>) = Unit
+
                 override suspend fun loadRelatedResources(threadId: String) = null
 
                 override suspend fun saveRelatedResources(

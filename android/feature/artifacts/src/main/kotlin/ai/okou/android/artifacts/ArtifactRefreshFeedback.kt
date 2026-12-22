@@ -34,10 +34,12 @@ fun ResourcesRefreshFeedbackHost(
     relatedFailure: ArtifactRefreshFailure?,
     announcements: PaneReadAnnouncements,
     modifier: Modifier = Modifier,
+    favoriteFailure: PaneReadNotice? = null,
 ) {
     PaneReadFeedbackHost(
         notices =
             listOfNotNull(
+                favoriteFailure,
                 artifactFailure?.let {
                     PaneReadNotice(it.order, R.string.artifact_catalog_refresh_failed)
                 },

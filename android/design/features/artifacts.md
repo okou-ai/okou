@@ -13,7 +13,7 @@ Host the artifact catalog inside the `Artifacts` category of
 (`Search artifacts`),
 [segmented directory rows](../shared/components.md#tool-directories-and-actions),
 and [ten-minute catalog memory cache](../shared/state-and-feedback.md#catalog-memory-cache).
-Expose type filtering (`All`, `Files`, `Websites`, `Images`, `Presentations`)
+Expose `All`, `Favorites`, `Files`, `Websites`, `Images`, and `Presentations`
 in the trailing `filter_list`
 [secondary-filter menu](../shared/components.md#search-bars-and-filters).
 
@@ -29,6 +29,59 @@ in the trailing `filter_list`
   file row type/icon and open in the image, video, or PDF viewer based on
   resolved media type. Audio remains reachable in `All`, search, and mixed
   message sequences.
+
+## Favorites and deletion
+
+- **Directory:** Choose `Favorites` instead of a type in `Filter artifacts`.
+  Keep the search keyword and group by local time added to Favorites, newest
+  first. Show `No favorites yet` for an empty collection. Use the same
+  [catalog memory cache](../shared/state-and-feedback.md#catalog-memory-cache)
+  and paging as the other filters. Skip unavailable items when browsing
+  previews. An `Unavailable` favorite hides its previous name and image and
+  offers only `Remove from favorites`. When any page confirms lost access,
+  including during continuous preview browsing, clear the previous metadata
+  and content across views immediately, even if a later page fails to load.
+  While the input method composes a search, keep the displayed order but
+  remove withdrawn results from All and Artifacts immediately. In Favorites,
+  show only the unavailable row where the saved relation remains.
+- **Chat previews:** Keep the server-confirmed artifact ID with each retained
+  preview, including links opened by readers who cannot manage sharing.
+  On deletion or loss of access, clear all previews confirmed to reference
+  that artifact. Keep unrelated previews and their reading positions. A late
+  lookup for an evicted preview cannot identify a new visit to the same URL.
+  The ID alone grants no access, export or management rights.
+- **Saved files:** For an owner's file, use its canonical reference to check
+  [export and link permissions](sharing.md#artifact-sharing-export-and-access)
+  just as in the directory. A temporary preview URL alone grants neither
+  export nor access management.
+- **Hosted favorites:** Open a saved website or presentation with the temporary
+  preview address authorized by its detail response. Keep that address out of
+  [link sharing](sharing.md#artifact-sharing-export-and-access). Resolve the
+  owner's current site address separately, including any custom domain.
+- **Actions:** In Artifacts and [Chat resources](conversation.md#conversation-resources),
+  tapping a readable row opens its preview. A trailing `more_vert` button opens
+  the [shared action menu](../shared/components.md#menus-panels-and-confirmation-dialogs).
+  Mark favorites with a `star` on the leading tile without moving text. Append
+  the same actions to the remote preview menu after link actions. Only include
+  chat links with a confirmed, readable artifact identity. Local attachments,
+  extracted files and external links keep their existing actions.
+- **Favorites:** Offer `Add to favorites` or `Remove from favorites` to readers
+  once the current state is known. Show the change immediately across views,
+  disable repeated actions while saving and keep the open preview. On failure
+  restore the last confirmed state and show `Couldn’t update favorites.` in
+  the originating pane.
+- **Delete:** Only confirmed owners see `Delete` last. Use the shared destructive
+  confirmation dialog (`Delete artifact?`, `Cancel`, `Delete`). Name the target.
+  Explain that files leave Artifacts and sharing stops while chat history and
+  downloaded copies remain, a hosted site or presentation goes offline with
+  all published versions, or a shared chat link expires and the original chat
+  remains. Lock the dialog during `Deleting…`. On failure retain it with
+  `Couldn’t delete artifact.` and allow another attempt. On confirmation remove
+  the artifact across directories, search and chat resources and close only
+  its preview. Clear cached previews and sharing controls for chat links
+  confirmed to reference the same artifact. Reopen the original chat file
+  with a fresh access check. A saved favorite becomes unavailable until
+  explicitly removed.
 
 ## Preview framing and containers
 
@@ -205,6 +258,22 @@ conversation's [composer draft](composer.md#quoted-passages).
 
 ## Verification
 
+- Check favorite status and failure recovery across lists and previews, search
+  and page through favorites, and remove unavailable entries. Compare an
+  owner's saved file with a viewer's preview and verify that Save and Manage
+  access follow the confirmed permissions. Open a shared
+  presentation from Favorites in the viewer and browser. For an owned site,
+  verify that Copy link uses the confirmed custom domain. Check owner and
+  editor menus, cancellation and failure. Refresh a cached chat row during
+  deletion and verify that the pending dialog and retry survive. Open a file
+  from chat, delete it from the directory, then reopen the chat file. Verify
+  its content is still readable for the owner and the old share link is gone.
+  In two panes, delete an earlier directory row and verify that the preview
+  keeps its reading position and active Find query. Check the same behavior
+  when an earlier search result becomes unavailable. In a chat
+  gallery with a repeated link, check that the same occurrence stays selected
+  when another item disappears. Verify stable rows and reachable actions at
+  narrow widths, large text and in both themes.
 - Verify Artifact catalog date grouping, type filter, pagination, and phone vs.
   wide two-pane preview framing (`fullscreen` / `fullscreen_exit`).
 - Verify continuous browsing across mixed sequences, horizontal boundary gesture

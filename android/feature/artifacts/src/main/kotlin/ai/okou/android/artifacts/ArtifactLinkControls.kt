@@ -153,12 +153,17 @@ private suspend fun Clipboard.copyArtifactLink(link: ArtifactLink): CopyFeedback
         UiR.string.okou_link_copy_failed,
     )
 
-private fun ArtifactLinkActions.toViewerOverflowActions(): ViewerOverflowActions =
+private fun ArtifactLinkActions.toViewerOverflowActions(
+    artifactActions: ViewerOverflowActions = ViewerOverflowActions.None,
+): ViewerOverflowActions =
     ViewerOverflowActions(
         hasActions = true,
-        panelOpen = panelOpen,
-        onOpen = refresh,
-        menuItems = { menuItems() },
+        panelOpen = panelOpen || artifactActions.panelOpen,
+        onOpen = {
+            refresh()
+            artifactActions.onOpen()
+        },
+        menuItems = { menuItems() + artifactActions.menuItems() },
     )
 
 @Composable
@@ -182,6 +187,7 @@ fun ImageViewerToolbar(
     onOpenInBrowser: (() -> Unit)? = null,
     onOpenWith: (() -> Unit)? = null,
     onFind: (() -> Unit)? = null,
+    artifactActions: ViewerOverflowActions = ViewerOverflowActions.None,
 ) {
     ImageViewerToolbar(
         backLabel = backLabel,
@@ -193,7 +199,7 @@ fun ImageViewerToolbar(
         onSave = onSave,
         onShare = onShare,
         onSource = onSource,
-        overflowActions = links?.toViewerOverflowActions() ?: ViewerOverflowActions.None,
+        overflowActions = links?.toViewerOverflowActions(artifactActions) ?: artifactActions,
         restoreSourceFocus = restoreSourceFocus,
         onSourceFocusRestored = onSourceFocusRestored,
         scopeTitle = scopeTitle,

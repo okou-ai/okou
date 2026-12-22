@@ -1928,7 +1928,7 @@ private fun ProjectRow(
                     add(
                         WorkspaceMenuItem(
                             stringResource(R.string.chat_project_delete),
-                            R.drawable.ic_delete,
+                            UiR.drawable.okou_ic_delete,
                             enabled = canDelete,
                             destructive = true,
                         ) {
@@ -2330,7 +2330,7 @@ internal fun ChatRowAction.icon(): Int =
         ChatRowAction.Unmute -> UiR.drawable.okou_ic_notifications
         ChatRowAction.Archive -> R.drawable.ic_archive
         ChatRowAction.Unarchive -> R.drawable.ic_unarchive
-        ChatRowAction.Delete -> R.drawable.ic_delete
+        ChatRowAction.Delete -> UiR.drawable.okou_ic_delete
         ChatRowAction.Rename -> R.drawable.ic_edit
         ChatRowAction.MoveProject -> R.drawable.ic_folder_open
         ChatRowAction.Pin -> R.drawable.ic_keep

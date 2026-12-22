@@ -487,6 +487,45 @@ internal class ColdStartArtifactPreviewTest : ComposeRuleFixture {
     }
 
     @Test
+    fun revokedFavoriteLosesItsTitleWhileSearchTextIsStillComposing() {
+        ChatListApiFixture().use { api ->
+            val fixture = ArtifactApiFixture(api)
+            fixture.favoriteIds = setOf(fixture.checklist.id, fixture.summary.id)
+            fixture.install()
+            val model = artifactOwner(api)
+            val ime = TestImeController()
+            setSearchContent(ime) {
+                WorkspaceHubStandalone(
+                    initialType = WorkspaceSearchType.Artifacts,
+                    artifacts = model,
+                    listWidth = null,
+                    onClose = {},
+                )
+            }
+            tag("artifact_type_filter").performClick()
+            text("Favorites").performClick()
+            waitSearchText(fixture.checklist.title)
+            val query = tag("chat_search_query")
+            query.performTouchInput { click() }.assertIsFocused()
+            compose.waitUntil(5_000) { ime.connection != null }
+            ime.runConnection { setComposingText("bu", 1) }
+            query.assertTextContains("bu").assertIsFocused()
+            text(fixture.checklist.title).assertIsDisplayed()
+
+            fixture.removedCatalogIds = setOf(fixture.checklist.id)
+            compose.runOnIdle {
+                model.pause()
+                model.resume()
+            }
+
+            waitSearchText("Unavailable")
+            text(fixture.checklist.title).assertDoesNotExist()
+            text(fixture.summary.title).assertIsDisplayed()
+            query.assertTextContains("bu").assertIsFocused()
+        }
+    }
+
+    @Test
     fun artifactsShowCommittedResultsWhileTheImeOffersSuggestionsForTheSameText() {
         ChatListApiFixture().use { api ->
             val fixture = ArtifactApiFixture(api)

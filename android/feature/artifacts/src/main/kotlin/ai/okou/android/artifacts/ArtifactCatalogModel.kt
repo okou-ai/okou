@@ -139,6 +139,8 @@ class ArtifactCatalogModel(
     private val onCatalogRefreshed: (ArtifactQuery) -> Unit = {},
     sharedInlineImages: InlineArtifactImages? = null,
     sharedLinkEditors: ArtifactLinkCache? = null,
+    sharedActions: ArtifactActions? = null,
+    onArtifactsUnavailable: (Set<String>) -> Unit = {},
     private val authorized: () -> Boolean = { true },
     private val sessionFailure: (Exception) -> Unit,
 ) : ViewModel() {
@@ -153,10 +155,16 @@ class ArtifactCatalogModel(
     private val workflowsCache =
         LinkedHashMap<String, Pair<Set<String>, ConfirmedWorkflowResources>>(8, 0.75f, true)
 
+    val actions = sharedActions ?: ArtifactActions(this, onArtifactsUnavailable)
     private val ownsLinkEditors = sharedLinkEditors == null
     val linkEditors =
         sharedLinkEditors
-            ?: ArtifactLinkCache(service.links, viewModelScope, ::handleSessionFailure)
+            ?: ArtifactLinkCache(
+                service.links,
+                viewModelScope,
+                ::handleSessionFailure,
+                beginLinkLookup = actions::beginLinkLookup,
+            )
 
     private data class ThumbnailKey(val url: String, val item: String?, val revision: String?)
 
@@ -224,6 +232,7 @@ class ArtifactCatalogModel(
 
     override fun onCleared() {
         cleared = true
+        actions.detach(this)
         active = false
         catalogVisible = false
         catalogJob?.cancel()
@@ -245,6 +254,7 @@ class ArtifactCatalogModel(
     }
 
     init {
+        actions.attach(this)
         viewModelScope.launch {
             catalogChanges.collect { changes ->
                 if (!isAuthorized()) return@collect
@@ -314,8 +324,10 @@ class ArtifactCatalogModel(
             else -> null
         }
 
-    fun evictThumbnailsFor(id: String) {
-        for (key in thumbnails.snapshot().keys.filter { it.item == id }) {
+    fun evictThumbnailsFor(id: String) = evictThumbnails(setOf(id))
+
+    private fun evictThumbnails(ids: Set<String>) {
+        for (key in thumbnails.snapshot().keys.filter { it.item in ids }) {
             thumbnails.remove(key)
         }
         thumbnailRevision++
@@ -570,6 +582,65 @@ class ArtifactCatalogModel(
             }
         }
         refreshWorkflows()
+    }
+
+    internal fun retainedArtifactIds(): Sequence<String> = sequence {
+        for (cached in catalogs.values) {
+            for (item in cached.catalog.page.items) yield(item.id)
+        }
+        for (entry in previewVisit?.entries.orEmpty()) {
+            entry.item?.let { yield(it.id) }
+        }
+        yieldAll(previewStore.retainedArtifactIds())
+    }
+
+    internal fun favoriteChanged(id: String, added: Boolean) {
+        if (added) {
+            // A new relation changes ordering and may match any keyword. Only the server
+            // knows its timestamp and the file name used for search.
+            catalogs.keys.removeAll { it.filter == ArtifactFilter.Favorites }
+        } else {
+            updateRows(setOf(id), removeFavorite = true)
+        }
+        if (activeCatalogState.query.filter == ArtifactFilter.Favorites) {
+            if (added || catalogJob?.isActive == true) readCatalog()
+        }
+        catalogObservers.syncAll()
+    }
+
+    internal fun invalidateArtifacts(
+        ids: Set<String>,
+        restart: Boolean = true,
+    ) {
+        updateRows(ids, removeFavorite = false)
+        evictThumbnails(ids)
+        previewStore.evictArtifacts(ids)
+        cache?.let { store -> storeCatalog { store.invalidateArtifactCatalogs(ids) } }
+        if (restart && catalogJob?.isActive == true) readCatalog()
+        syncAll()
+    }
+
+    private fun updateRows(ids: Set<String>, removeFavorite: Boolean) {
+        fun ConfirmedArtifactCatalog.updated(query: ArtifactQuery): ConfirmedArtifactCatalog {
+            val favorites = query.filter == ArtifactFilter.Favorites
+            if (removeFavorite && !favorites) return this
+            if (page.items.none { it.id in ids }) return this
+            val items =
+                page.items.mapNotNull {
+                    when {
+                        it.id !in ids -> it
+                        favorites && !removeFavorite && query.keyword.isBlank() ->
+                            unavailableFavorite(it.id, it.listedAt)
+                        else -> null
+                    }
+                }
+            return copy(page = page.copy(items = items))
+        }
+        catalogs.replaceAll { query, cached ->
+            cached.copy(catalog = cached.catalog.updated(query))
+        }
+        val active = activeCatalogState
+        activeCatalogState = active.copy(catalog = active.catalog?.updated(active.query))
     }
 
     fun loadNext() {
@@ -929,7 +1000,7 @@ class ArtifactCatalogModel(
                 val fresh = loadPages(query, cursor, targetSize)
                 val snapshot =
                     if (append) {
-                        val confirmed = checkNotNull(base)
+                        val confirmed = checkNotNull(activeCatalogState.catalog)
                         confirmed.copy(
                             page =
                                 ArtifactPage(
@@ -971,6 +1042,7 @@ class ArtifactCatalogModel(
                     catalogObservers.sync(query)
                 }
                 if (!append) onCatalogRefreshed(query)
+                actions.pageLoaded(fresh, query.filter == ArtifactFilter.Favorites)
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
@@ -1069,6 +1141,7 @@ class ArtifactCatalogModel(
 
     fun evictDeniedCatalogs() {
         workspaceCatalogDenied = true
+        actions.clear()
         catalogJob?.cancel()
         relatedRefresh.cancel()
         workflowRefresh.cancel()
@@ -1121,6 +1194,22 @@ class ArtifactCatalogModel(
         }
     }
 
+    internal suspend fun readPage(
+        query: ArtifactQuery,
+        cursor: String?,
+        forPreview: Boolean,
+    ): ArtifactPage {
+        val page = retryArtifactOperation(canRetry = ::isAuthorized) { service.page(query, cursor) }
+        currentCoroutineContext().ensureActive()
+        if (!isAuthorized()) throw CancellationException()
+        // A preview can page independently and a later page in a catalog refresh can fail.
+        // Revoke access as soon as this response confirms it.
+        if (query.filter == ArtifactFilter.Favorites) {
+            actions.invalidateUnavailableFavorites(page, refreshed = if (forPreview) null else this)
+        }
+        return page
+    }
+
     private suspend fun loadPages(
         query: ArtifactQuery,
         cursor: String?,
@@ -1132,11 +1221,10 @@ class ArtifactCatalogModel(
         do {
             if (!isAuthorized()) break
             if (!visited.add(next)) throw ApiFailure.IncompatibleResponse()
-            val page =
-                retryArtifactOperation(canRetry = ::isAuthorized) { service.page(query, next) }
+            val page = readPage(query, next, forPreview = false)
             page.items.forEach { items.putIfAbsent(it.id, it) }
             next = page.nextCursor
-        } while (next != null && items.size < targetSize && isAuthorized())
+        } while (next != null && items.size < maxOf(1, targetSize) && isAuthorized())
         return ArtifactPage(items.values.toList(), next)
     }
 

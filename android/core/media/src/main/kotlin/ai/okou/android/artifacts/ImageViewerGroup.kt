@@ -44,6 +44,7 @@ fun ImageViewerGroup(
     lockPaging: Boolean = false,
     settlement: PagerSettlement = rememberPagerSettlement(pager),
     activeKey: Any = settlement.settledPage,
+    itemKey: ((Int) -> Any)? = null,
     expandedState: MutableState<Boolean> = rememberImageViewerExpanded(),
     toolbar: @Composable (Boolean, () -> Unit) -> Unit,
     content:
@@ -110,6 +111,7 @@ fun ImageViewerGroup(
             }
             HorizontalPager(
                 state = pager,
+                key = itemKey,
                 beyondViewportPageCount = if (keepNeighbors) 1 else 0,
                 userScrollEnabled = !lockPaging && (activeUnavailable || !zoom.zoomable.isZoomed),
                 modifier =

@@ -478,7 +478,9 @@ Opens from More via [250ms slide-over](../shared/motion.md#page-transitions-and-
 (`768dp` cap) using
 [segmented list groups](../shared/components.md#list-rows-and-segmented-lists)
 (`40dp` leading tile, `24dp` trailing icon) in section order: `Artifacts`
-(newest-first with tail pagination), `Origin`, `Previously triggered workflows`, and `Related chats`.
+(newest-first with tail pagination and the same
+[artifact actions](artifacts.md#favorites-and-deletion) as the directory),
+`Origin`, `Previously triggered workflows`, and `Related chats`.
 Display persisted per-chat cache immediately and sync on open. Show full empty
 only when every section is confirmed empty (`No artifacts yet` if only
 Artifacts is empty); report section refresh failures on confirmed content via

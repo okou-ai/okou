@@ -128,6 +128,41 @@ class SavedUiStateTest {
     }
 
     @Test
+    fun composingSearchDropsWithdrawnArtifactsWithoutShowingNewResults() {
+        val search = ChatSearchState("Release")
+        val ime = TestImeController()
+        val removed = SearchArtifactHit("a", "Release notes", ArtifactKind.File)
+        val kept = SearchArtifactHit("b", "Release plan", ArtifactKind.File)
+        val added = SearchArtifactHit("c", "Release log", ArtifactKind.File)
+        var hits by mutableStateOf(listOf(removed, kept))
+        compose.setContent {
+            TestSearchScreen(
+                search = search,
+                ime = ime,
+                remote =
+                    WorkspaceSearchResults(
+                        keyword = "Release",
+                        messages = SearchRead.Ready(emptyList()),
+                        artifacts = SearchRead.Ready(hits),
+                    ),
+                openArtifact = true,
+            )
+        }
+        compose.onNodeWithText(removed.title).assertIsDisplayed()
+        focusSearchWithIme(ime)
+        idle { ime.compose("bu") }
+        idle { hits = listOf(kept, added) }
+        compose.onNodeWithText(removed.title).assertDoesNotExist()
+        compose.onNodeWithText(kept.title).assertIsDisplayed()
+        compose.onNodeWithText(added.title).assertDoesNotExist()
+        idle {
+            assertEquals("Releasebu", search.input.text.toString())
+            ime.commit("")
+        }
+        compose.onNodeWithText(added.title).assertIsDisplayed()
+    }
+
+    @Test
     fun searchDistinguishesWorkspacePreparationFromEmptyMessageResults() {
         val search = ChatSearchState("Release", type = WorkspaceSearchType.Messages)
         var preparation by mutableStateOf<SearchRead<Nothing>?>(SearchRead.Loading)

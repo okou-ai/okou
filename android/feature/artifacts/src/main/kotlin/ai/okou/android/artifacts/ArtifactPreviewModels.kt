@@ -34,6 +34,8 @@ interface ArtifactCatalogCache {
 
     suspend fun deleteArtifactCatalog(threadId: String? = null)
 
+    suspend fun invalidateArtifactCatalogs(ids: Set<String>)
+
     suspend fun loadRelatedResources(threadId: String): ConfirmedRelatedChats?
 
     suspend fun saveRelatedResources(threadId: String, data: ConfirmedRelatedChats?)
@@ -119,8 +121,6 @@ class ArtifactPreviewVisit(
     autoPlayInitial: Boolean = false,
     @param:StringRes val scopeTitleRes: Int? = null,
 ) {
-    private val initialIndex = start
-    private var pendingAutoPlay = autoPlayInitial
     private val mediaStates = mutableMapOf<String, ArtifactPreviewMediaState>()
     private val webScrollStates = mutableMapOf<String, MutableIntState>()
     val initialLink = entries[start].source
@@ -129,6 +129,31 @@ class ArtifactPreviewVisit(
     var selectedIndex = start
     var entries by mutableStateOf(entries)
         private set
+
+    // Fixed galleries can repeat a URL. Keep each occurrence's opening index across removals.
+    private var originalIndices: List<Int>? = null
+    private var autoPlayKey = if (autoPlayInitial) pageKey(start) else null
+
+    internal fun pageKey(index: Int): Any =
+        if (query == null) originalIndices?.get(index) ?: index else entries[index].source
+
+    private val retired = mutableSetOf<String>()
+    internal var removals by mutableStateOf(0)
+        private set
+
+    internal fun retire(ids: Set<String>) {
+        retired.addAll(ids)
+        if (entries[selectedIndex].source in ids) {
+            denyAccess()
+            return
+        }
+        if (entries.none { it.source in ids }) return
+        val kept = entries.indices.filter { entries[it].source !in ids }
+        if (query == null) originalIndices = kept.map { originalIndices?.get(it) ?: it }
+        selectedIndex = kept.indexOf(selectedIndex)
+        entries = kept.map(entries::get)
+        removals++
+    }
 
     var nextCursor by mutableStateOf(cursor)
         private set
@@ -152,8 +177,8 @@ class ArtifactPreviewVisit(
         webScrollStates.getOrPut(source) { mutableIntStateOf(0) }
 
     fun consumeInitialAutoPlay(index: Int): Boolean {
-        if (!pendingAutoPlay || index != initialIndex) return false
-        pendingAutoPlay = false
+        if (autoPlayKey == null || pageKey(index) != autoPlayKey) return false
+        autoPlayKey = null
         return true
     }
 
@@ -170,7 +195,13 @@ class ArtifactPreviewVisit(
     internal fun applyAppend() {
         val page = receivedPage ?: return
         val ids = entries.mapTo(mutableSetOf()) { it.source }
-        entries = entries + page.items.filter { ids.add(it.id) }.map(ArtifactItem::previewEntry)
+        entries =
+            entries +
+                page.items
+                    .filter {
+                        it.kind != ArtifactKind.Unavailable && it.id !in retired && ids.add(it.id)
+                    }
+                    .map(ArtifactItem::previewEntry)
         nextCursor = page.nextCursor
         receivedPage = null
         edge = ArtifactPreviewEdge.Idle
@@ -203,12 +234,13 @@ fun List<ArtifactItem>.artifactVisit(
     query: ArtifactQuery? = null,
     cursor: String? = null,
 ): ArtifactPreviewVisit? {
-    val start = indexOfFirst { it.id == selectedId }
+    val available = filterNot { it.kind == ArtifactKind.Unavailable }
+    val start = available.indexOfFirst { it.id == selectedId }
     return if (start < 0) null
     else {
         ArtifactPreviewVisit(
             query?.chatThreadId,
-            map(ArtifactItem::previewEntry),
+            available.map(ArtifactItem::previewEntry),
             start,
             query,
             cursor,

@@ -221,7 +221,10 @@ internal abstract class ArtifactCatalogRootTestFixture : MainActivityComposeFixt
 
     internal fun selectArtifactFilter(label: String) {
         tag("artifact_type_filter").performClick()
-        compose.onNode(hasText(label) and hasAnyAncestor(isPopup())).performClick()
+        compose
+            .onNode(hasText(label) and hasAnyAncestor(isPopup()))
+            .performScrollTo()
+            .performClick()
     }
 
     protected fun assertArtifactFilterSelected(label: String) {
@@ -365,6 +368,12 @@ private val ArtifactCatalogRootTestFixture.realtime
 
 private fun ArtifactCatalogRootTestFixture.row(title: String) =
     hasText(title) and hasTestTag("artifact_row")
+
+private fun ArtifactCatalogRootTestFixture.actionsFor(title: String) {
+    val button = hasContentDescription("Artifact actions") and hasAnyAncestor(row(title))
+    waitExists(button)
+    compose.onNode(button).performClick()
+}
 
 private fun ArtifactCatalogRootTestFixture.toolbarMore() =
     hasContentDescription("More actions") and hasAnyAncestor(hasTestTag("artifact_image_toolbar"))
@@ -695,6 +704,125 @@ class ArtifactWorkflowResourcesApplication : ChatListApplication() {
     override fun onCreate() {
         super.onCreate()
         workflows = fixture.service.workflowService
+    }
+}
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35], qualifiers = "en-rUS-w411dp-h850dp", application = ChatListApplication::class)
+internal class ArtifactActionsRootTest : ArtifactCatalogRootTestFixture() {
+    @Test
+    fun editorCanFavoriteFromResourcesAndRemoveFromTheDirectoryWithoutOwnerControls() {
+        val api = installAndOpen(openResources = true) { editorIds = setOf(checklist.id) }
+        actionsFor(api.checklist.title)
+        awaitText("Add to favorites")
+        text("Delete").assertDoesNotExist()
+        text("Add to favorites").performClick()
+        waitUntilMainIdle("favorite confirmed") { api.checklist.id in api.favoriteIds }
+        waitExists(row(api.checklist.title) and hasContentDescription("Favorites"))
+        back()
+        back()
+        openArtifactsHub()
+        selectArtifactFilter("Favorites")
+        actionsFor(api.checklist.title)
+        awaitText("Remove from favorites")
+        text("Delete").assertDoesNotExist()
+        text("Remove from favorites").performClick()
+        awaitText("No favorites yet")
+        assertFalse(api.checklist.id in api.removedCatalogIds)
+    }
+
+    @Test
+    fun ownerDeletionRequiresConfirmationAndKeepsTheUnavailableRelation() {
+        val api = installAndOpen(openHub = true) { favoriteIds = setOf(site.id) }
+        actionsFor(api.site.title)
+        clickAfter("Delete")
+        awaitText("“${api.site.title}” and all its published versions will go offline.")
+        text("Cancel").performClick()
+        waitTextGone("Delete artifact?")
+        actionsFor(api.site.title)
+        clickAfter("Delete")
+        awaitText("Delete artifact?")
+        assertTrue(api.removedCatalogIds.isEmpty())
+        text("Delete").performClick()
+        waitTextGone(api.site.title)
+        selectArtifactFilter("Favorites")
+        actionsFor("Unavailable")
+        assertMissing(api.site.title, "Delete")
+        clickAfter("Remove from favorites")
+        awaitText("No favorites yet")
+        assertTrue(api.favoriteIds.isEmpty())
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w1180dp-h640dp")
+    fun deletingAnEarlierRowKeepsTheOpenWebsiteReadingPosition() {
+        val api =
+            installAndOpen(
+                ArtifactApiFixture(app.fixture, websiteCover = testPngBytes(240, 680)),
+                openHub = true,
+                clickItem = { it.site.title },
+            )
+        val cover = hasTestTag("artifact_website_cover")
+        waitExists(cover)
+        val displayed = node(cover)
+        val top = displayed.bounds().top
+        node(verticalScrollParent(cover)).scrollBy(180f)
+        val reading = displayed.bounds()
+        assertTrue(reading.top < top)
+
+        actionsFor(api.checklist.title)
+        clickAfter("Delete")
+        awaitText("Delete artifact?")
+        text("Delete").performClick()
+        awaitRemovedFromCatalog(api.checklist.id)
+        waitTextGone("Delete artifact?")
+        displayed.assertIsDisplayed()
+        assertEquals(reading, displayed.bounds())
+    }
+
+    @Test
+    fun sharedFavoriteShowsTheFileWithoutGrantingExportOrManagement() {
+        val api =
+            installAndOpen(openHub = true, filter = "Favorites") {
+                favoriteIds = setOf(checklist.id)
+                editorIds = setOf(checklist.id)
+            }
+        clickAfter(api.checklist.title)
+        awaitText("Check the release notes", partial = true)
+        openArtifactActions()
+        awaitText("Remove from favorites")
+        assertMissing("Save file", "Share file", "Manage access", "Delete")
+    }
+
+    @Test
+    fun favoritePreviewKeepsFailedDeleteOpenAndReturnsToTheDirectoryOnRetry() {
+        val api =
+            installAndOpen(openHub = true, filter = "Favorites") {
+                favoriteIds = setOf(checklist.id)
+            }
+        failPath("/api/artifacts/catalog/${api.checklist.id}", 403, oneShot = true)
+        app.fixture.interceptCommandPath("/api/artifacts/${api.checklist.id}/visibility") {
+            jsonResponse(
+                """{"artifactId":"${api.checklist.id}","kind":"file","visibility":"private","ownerUrl":"https://app.okou.ai/artifacts/checklist1.md","shareUrl":null,"shortUrl":null,"organization":{"id":"org","name":"Launch team"}}""",
+            )
+        }
+        clickAfter(api.checklist.title)
+        awaitText("Check the release notes", partial = true)
+        openArtifactActions()
+        awaitText("Remove from favorites")
+        text("Save file").assertIsEnabled()
+        text("Share file").assertIsEnabled()
+        awaitText("Manage access")
+        text("Delete").performScrollTo().performClick()
+        awaitText("Delete artifact?")
+        text("Delete").performClick()
+        awaitText("Couldn’t delete artifact.")
+        assertTrue(api.removedCatalogIds.isEmpty())
+        text("Delete").assertIsEnabled().performClick()
+        awaitText("Unavailable")
+        assertArtifactFilterSelected("Favorites")
+        assertMissing(api.checklist.title, "Delete artifact?")
+        assertTrue(api.checklist.id in api.removedCatalogIds)
     }
 }
 
@@ -1755,6 +1883,41 @@ internal class ArtifactCatalogAccessRootTest : ArtifactCatalogRootTestFixture() 
             item,
             runBlocking { cache.loadArtifactCatalog(CHAT_PERSONAL)?.page?.items?.single() },
         )
+    }
+
+    @Test
+    fun refreshingACachedChatRowKeepsThePendingDeleteAndItsFailure() {
+        val fresh = CountDownLatch(1)
+        val deleting = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        val api = installAndOpen { beforeCatalog = { fresh.waitOrFail(15) } }
+        val cached = ArtifactItem(api.checklist.id, api.checklist.title, ArtifactKind.File, 1_000)
+        seedChatCatalog(listOf(cached), ageMinutes = 1)
+        failPath(
+            "/api/artifacts/catalog/${cached.id}",
+            403,
+            oneShot = true,
+            latch = release,
+            onHit = { deleting.countDown() },
+        )
+        releaseLatches(fresh, release) {
+            openChatResources(api.sourceTitle)
+            actionsFor(cached.title)
+            clickAfter("Delete")
+            awaitText("Delete artifact?")
+            text("Delete").performClick()
+            awaitLatch(deleting, "delete request started")
+
+            fresh.countDown()
+            waitUntilMainIdle("live catalog confirms the cached row's owner") {
+                chatCatalog.value.page?.items?.any { it.id == cached.id && it.isOwner == true } ==
+                    true
+            }
+            text("Cancel").assertIsNotEnabled()
+            release.countDown()
+            awaitText("Couldn’t delete artifact.")
+            text("Delete").assertIsEnabled()
+        }
     }
 
     @Test
