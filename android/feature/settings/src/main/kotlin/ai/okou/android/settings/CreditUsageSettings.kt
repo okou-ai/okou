@@ -144,7 +144,7 @@ class CreditUsageSettings(
         if (active) {
             refreshActive()
         } else {
-            cancelReads()
+            stopForegroundReads()
         }
     }
 
@@ -268,6 +268,10 @@ class CreditUsageSettings(
 
     fun hide() {
         visible = false
+        stopForegroundReads()
+    }
+
+    private fun stopForegroundReads() {
         cancelReads()
         mutable.update {
             it.copy(

@@ -80,7 +80,7 @@ class ModelUsageSettings(
             val tz = current.timezone ?: return
             refresh(ModelUsageQuery(current.selectedRange, tz))
         } else {
-            reader.cancel()
+            stopForegroundReads()
         }
     }
 
@@ -121,6 +121,10 @@ class ModelUsageSettings(
 
     fun hide() {
         visible = false
+        stopForegroundReads()
+    }
+
+    private fun stopForegroundReads() {
         reader.cancel()
         mutable.update { it.copy(data = it.data.copy(refreshFailure = null)) }
     }
