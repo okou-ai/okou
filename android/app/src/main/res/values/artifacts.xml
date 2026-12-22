@@ -7,7 +7,6 @@
     <string name="artifact_return_list">Back to artifacts</string>
     <string name="artifact_return_preview">Back to artifact preview</string>
     <string name="artifact_select_prompt">Select an artifact to preview it</string>
-    <string name="artifact_preview_loading_more">Loading more artifacts…</string>
     <string name="chat_resources_wechat">WeChat</string>
     <string name="chat_resources_feishu">Feishu</string>
     <string name="chat_resources_messages">Messages</string>
