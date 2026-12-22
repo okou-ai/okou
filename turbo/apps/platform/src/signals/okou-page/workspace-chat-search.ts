@@ -15,6 +15,7 @@ export interface WorkspaceSearchChatThread {
   readonly id: string;
   readonly title: string;
   readonly sortAt: string;
+  readonly projectId: string | null;
 }
 
 interface WorkspaceSearchChatMessageResult {
@@ -33,6 +34,7 @@ function workspaceSearchChatThread(
         return $.chat.newChat;
       }),
     sortAt: thread.sortAt,
+    projectId: thread.projectId,
   };
 }
 

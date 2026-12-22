@@ -388,6 +388,9 @@ internal fun threadDraftFlags(
     }
 }
 
+internal fun List<ConfirmedChat>.confirmedDraftIds(): Set<String> =
+    mapNotNullTo(mutableSetOf()) { if (it.hasDraft == true) it.id else null }
+
 internal fun draftThreadIdsFromFlags(
     confirmedIds: Set<String>?,
     localThreadDrafts: Map<String, ThreadDraftFlag>,

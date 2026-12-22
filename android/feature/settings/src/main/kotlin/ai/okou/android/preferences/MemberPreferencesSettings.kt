@@ -84,7 +84,7 @@ fun MemberPreferencesSettings(
             SettingsPickerRow(
                 colorTitle,
                 value = stringResource(paletteLabel(colorTheme)),
-                leading = { SettingsIcon(R.drawable.ic_palette) },
+                leading = { SettingsIcon(UiR.drawable.okou_ic_palette) },
                 enabled = state != null,
             ) { dismiss ->
                 if (state == null) return@SettingsPickerRow

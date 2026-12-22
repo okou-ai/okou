@@ -3,7 +3,7 @@ import { useTranslation } from "react-i18next";
 import { cn, PopoverContent, Skeleton } from "@okouai/ui";
 import { FileText, Folder, Laptop, MessageCircle, Package } from "lucide-react";
 import type { ComposerChatThreadSuggestion } from "../../signals/okou-page/chat-thread-suggestion-domain.ts";
-import { ProjectIcon } from "../projects/project-icon.tsx";
+import { ChatProjectLabel } from "../projects/project-icon.tsx";
 import { SLASH_ROW_MARKED } from "./slash-template-panel.tsx";
 
 function scrollSelectedSuggestionIntoView(
@@ -115,17 +115,7 @@ function ComposerMentionSuggestionItem({
       >
         {suggestion.title}
       </span>
-      {project && (
-        <span className="flex min-w-0 max-w-[46%] shrink-0 items-center gap-1.5 text-xs text-muted-foreground">
-          <span
-            aria-hidden="true"
-            className="flex size-4 shrink-0 scale-[0.875] items-center"
-          >
-            <ProjectIcon project={project} />
-          </span>
-          <span className="min-w-0 truncate">{project.name}</span>
-        </span>
-      )}
+      {project && <ChatProjectLabel project={project} />}
       <ArtifactSource suggestion={suggestion} />
     </button>
   );

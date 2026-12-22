@@ -148,9 +148,6 @@ export function installChatListStream(
       hasMore: false,
     });
   });
-  context.mocks.api(chatThreadsContract.drafts, ({ respond }) => {
-    return respond(200, { draftThreadIds: [] });
-  });
   context.mocks.api(chatThreadsContract.indicators, ({ respond }) => {
     return respond(200, { threads: {}, unreadAt: {} });
   });

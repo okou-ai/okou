@@ -52,7 +52,7 @@ async fn connect(ctx: &Arc<NodeContext>, profile: Uuid, protocol: u32) -> UnixSt
 fn client(ctx: &Arc<NodeContext>, expiry: watch::Receiver<u64>) -> tokio::io::DuplexStream {
     let (mut server, client) = tokio::io::duplex(16384);
     let ctx = ctx.clone();
-    tokio::spawn(async move { serve(&ctx, &mut server, expiry, None).await });
+    tokio::spawn(async move { serve(&ctx, &mut server, expiry, None, Some(Uuid::nil())).await });
     client
 }
 
@@ -94,7 +94,7 @@ fn requires_desktop_permissions_switch_and_valid_extension_id() {
 async fn duplicate_port_cannot_steal_identity_and_incompatible_profiles_cannot_bind() {
     let ctx = context(NodeKind::Desktop);
     let id = Uuid::new_v4();
-    let _first = connect(&ctx, id, 2).await;
+    let _first = connect(&ctx, id, 1).await;
     let (node, mut duplicate) = UnixStream::pair().unwrap();
     post(
         &mut duplicate,
@@ -120,8 +120,8 @@ async fn distinct_ports_route_replies_by_binding_and_drop_late_input_at_expiry()
     let ctx = context(NodeKind::Desktop);
     let a = Uuid::new_v4();
     let b = Uuid::new_v4();
-    let mut work = connect(&ctx, a, 1).await;
-    let mut personal = connect(&ctx, b, 1).await;
+    let mut work = connect(&ctx, a, 2).await;
+    let mut personal = connect(&ctx, b, 2).await;
     let (tx, rx) = watch::channel(200);
     let mut first = client(&ctx, rx);
     let (_second_tx, rx) = watch::channel(300);
@@ -199,7 +199,7 @@ async fn rejects_oversized_frame_and_ambiguous_or_spoofed_tab_selection() {
     assert!(read_native(&mut b).await.is_err());
     let ctx = context(NodeKind::Desktop);
     let id = Uuid::new_v4();
-    let _peer = connect(&ctx, id, 1).await;
+    let _peer = connect(&ctx, id, 2).await;
     for req in [
         json!({"kind":"bind","profileId":id,"tab":Uuid::new_v4(),"newTab":true}),
         json!({"kind":"bind","profileId":id,"newTab":false}),
@@ -215,4 +215,52 @@ async fn rejects_oversized_frame_and_ambiguous_or_spoofed_tab_selection() {
                 .is_err()
         );
     }
+}
+
+#[tokio::test]
+async fn actions_are_bound_to_one_run_and_cannot_change_target_between_chunks() {
+    let ctx = context(NodeKind::Desktop);
+    let id = Uuid::new_v4();
+    let mut peer = connect(&ctx, id, PROTOCOL).await;
+    let (_tx, rx) = watch::channel(200);
+    let request =
+        json!({"kind":"action","profileId":id,"op":"content.export","args":{"format":"text"}});
+    let mut session = client(&ctx, rx.clone());
+    write_json(&mut session, &request).await.unwrap();
+    let first = next(&mut peer).await;
+    assert_eq!(first["run"], json!(Uuid::nil()));
+    assert_eq!(first["op"], "content.export");
+    post(
+        &mut peer,
+        json!({"id":first["id"],"body":{"next":"read","chunk":"YQ=="}}),
+    )
+    .await;
+    assert_eq!(
+        read_json::<Value>(&mut session).await.unwrap()["next"],
+        "read"
+    );
+    write_json(
+        &mut session,
+        &json!({"kind":"action","op":"bookmarks.remove","binding":Uuid::new_v4(),"offset":1}),
+    )
+    .await
+    .unwrap();
+    let part = next(&mut peer).await;
+    assert_eq!(part["kind"], "continue");
+    assert_eq!(part["binding"], first["binding"]);
+    assert_eq!(part["offset"], 1);
+    assert!(part.get("op").is_none());
+    post(
+        &mut peer,
+        json!({"id":part["id"],"body":{"result":{"size":1}}}),
+    )
+    .await;
+    assert_eq!(
+        read_json::<Value>(&mut session).await.unwrap()["result"]["size"],
+        1
+    );
+    assert_eq!(next(&mut peer).await["kind"], "release");
+    let (mut server, mut caller) = tokio::io::duplex(2048);
+    write_json(&mut caller, &request).await.unwrap();
+    assert!(serve(&ctx, &mut server, rx, None, None).await.is_err());
 }

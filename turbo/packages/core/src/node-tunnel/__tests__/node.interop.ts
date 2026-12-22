@@ -1,4 +1,6 @@
 import { startGuest } from "./guest-node";
+import { createConnection, createServer } from "node:net";
+import { localChannel } from "../local-channel";
 import { once } from "node:events";
 import { object, string, array } from "zod";
 import { dialGuestIrohV3, dialProcessIrohV3 } from "../v3/local";
@@ -52,7 +54,10 @@ function processRuns(pid: number): boolean {
   }
 }
 
-function ticket(overrides: Record<string, unknown> = {}): string {
+function ticket(
+  overrides: Record<string, unknown> = {},
+  key = privateKey,
+): string {
   const now = Math.floor(Date.now() / 1000);
   const b64 = (value: unknown) => {
     return Buffer.from(JSON.stringify(value)).toString("base64url");
@@ -70,7 +75,7 @@ function ticket(overrides: Record<string, unknown> = {}): string {
       ...overrides,
     },
   )}`;
-  return `${input}.${sign(null, Buffer.from(input), privateKey).toString("base64url")}`;
+  return `${input}.${sign(null, Buffer.from(input), key).toString("base64url")}`;
 }
 async function readAll(stream: ReadableStream<Uint8Array>): Promise<string> {
   return new Response(stream).text();
@@ -176,3 +181,88 @@ it.each(["guest", "process"])(
     expect((await download.exit).code).toBe(0);
   },
 );
+
+it("reuses a Guest QUIC network session for a later Sandbox publication", async () => {
+  const source = randomUUID();
+  const runId = randomUUID();
+  await startGuest(source);
+  const host = await startGuest(runId);
+  await expect
+    .poll(
+      () => {
+        return host.state?.directAddrs.length;
+      },
+      { timeout: 10000 },
+    )
+    .toBeGreaterThan(0);
+  const target = host.state;
+  if (!target) throw new Error("Guest did not publish transport hints");
+  const grant = () => {
+    return ticket(
+      {
+        aud: host.threadId,
+        runId,
+        sub: "org:user",
+        eid: target.endpointId,
+        scope: ["svc:network"],
+        operations: ["tcp"],
+        exp: Math.floor(Date.now() / 1000) + 55,
+      },
+      host.privateKey,
+    );
+  };
+  const listener = async (message: string) => {
+    const server = createServer((socket) => {
+      socket.end(message);
+    });
+    server.listen(0, "127.0.0.1");
+    await once(server, "listening");
+    onTestFinished(() => {
+      server.close();
+    });
+    const address = server.address();
+    if (!address || typeof address === "string")
+      throw new Error("Expected TCP address");
+    return address.port;
+  };
+  const publish = async (port: number) => {
+    const socket = createConnection("/tmp/okou-node-" + runId + ".sock");
+    onTestFinished(() => {
+      socket.destroy();
+    });
+    const channel = localChannel(socket);
+    await channel.sendHeader({ ports: [port], context: false });
+    expect(await channel.readHeader()).toMatchObject({
+      runId,
+      threadId: host.threadId,
+    });
+  };
+  const first = await listener("first");
+  const second = await listener("second");
+  await publish(first);
+  const session = await dialGuestIrohV3(source)({
+    target: {
+      endpointId: target.endpointId,
+      directAddrs: target.directAddrs,
+      relayUrls: [],
+    },
+    ticket: grant(),
+    expectedNodeId: host.threadId,
+    client,
+    signal: AbortSignal.timeout(10000),
+  });
+  onTestFinished(() => {
+    session.close();
+  });
+  const read = async (port: number) => {
+    const stream = await session.openStream("tcp://127.0.0.1:" + port);
+    await stream.writable.close();
+    return readAll(stream.readable);
+  };
+  expect(await read(first)).toBe("first");
+  await expect(read(second)).rejects.toThrow();
+  await publish(second);
+  expect(await read(second)).toBe("second");
+  await session.reauth(grant());
+  expect(await read(first)).toBe("first");
+});

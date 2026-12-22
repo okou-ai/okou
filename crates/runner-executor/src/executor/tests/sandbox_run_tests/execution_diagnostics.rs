@@ -397,7 +397,7 @@ async fn execute_inner_marks_stdout_incomplete_on_wait_process_error() {
             assert_eq!(timeout_ms, 7_200_000);
             assert_eq!(guest_duration_ms, None);
         }
-        ExecutionFailureKind::Generic => panic!("expected runner job timeout failure kind"),
+        other => panic!("expected runner job timeout failure kind, got {other:?}"),
     }
     assert_eq!(
         outcome.sandbox_reuse_disposition,
@@ -586,7 +586,7 @@ async fn execute_inner_guest_process_timeout_marks_failure_kind() {
             assert_eq!(timeout_ms, 7_200_000);
             assert_eq!(guest_duration_ms, Some(7_200_084));
         }
-        ExecutionFailureKind::Generic => panic!("expected runner job timeout failure kind"),
+        other => panic!("expected runner job timeout failure kind, got {other:?}"),
     }
     assert_eq!(
         outcome.sandbox_reuse_disposition,
@@ -627,7 +627,7 @@ async fn execute_inner_guest_process_timeout_waits_for_terminal_grace_and_copies
             assert_eq!(timeout_ms, JOB_TIMEOUT.as_millis());
             assert_eq!(guest_duration_ms, Some(7_200_084));
         }
-        ExecutionFailureKind::Generic => panic!("expected runner job timeout failure kind"),
+        other => panic!("expected runner job timeout failure kind, got {other:?}"),
     }
 
     let copy_calls = overrides.copy_file_calls();
@@ -674,7 +674,7 @@ async fn execute_inner_timeout_without_stderr_uses_timeout_message() {
             assert_eq!(timeout_ms, 7_200_000);
             assert_eq!(guest_duration_ms, Some(7_200_084));
         }
-        ExecutionFailureKind::Generic => panic!("expected runner job timeout failure kind"),
+        other => panic!("expected runner job timeout failure kind, got {other:?}"),
     }
     assert!(
         overrides
@@ -737,7 +737,7 @@ async fn execute_inner_structured_guest_execution_timeout_marks_failure_kind() {
             assert_eq!(timeout_ms, JOB_TIMEOUT.as_millis());
             assert_eq!(guest_duration_ms, None);
         }
-        ExecutionFailureKind::Generic => panic!("expected runner job timeout failure kind"),
+        other => panic!("expected runner job timeout failure kind, got {other:?}"),
     }
     assert_eq!(
         outcome.sandbox_reuse_disposition,

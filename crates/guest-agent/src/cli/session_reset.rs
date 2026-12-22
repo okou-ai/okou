@@ -207,7 +207,6 @@ mod tests {
             codex_home_dir: Cow::Owned(codex_dir),
             api_url: Cow::Borrowed(""),
             api_start_time: Cow::Borrowed(""),
-            anthropic_model: Cow::Borrowed(""),
             openai_model: Cow::Borrowed(""),
             codex_runtime_config: None,
             codex_oauth_mode: false,

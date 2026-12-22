@@ -94,9 +94,11 @@ final class RealtimeSocketFixture: Sendable {
     try send(["action": 11, "channel": name, "flags": 0], to: try subscriber(name))
   }
 
-  func notify(_ topic: String, channel: String) throws {
+  func notify(_ topic: String, channel: String, data: [String: Any]? = nil) throws {
+    var message: [String: Any] = ["name": topic]
+    message["data"] = data
     try send(
-      ["action": 15, "channel": channel, "messages": [["name": topic]]], to: try subscriber(channel)
+      ["action": 15, "channel": channel, "messages": [message]], to: try subscriber(channel)
     )
   }
 

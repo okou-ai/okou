@@ -1,5 +1,29 @@
 import Foundation
 
+/// The published server version is a hint only. It never supplies an editor or merge base.
+struct DraftVersion: Decodable, Hashable, Sendable {
+  let epoch: Int
+  let revision: Int
+  let signature: String
+
+  static func decode(_ payload: Any?) -> Self? {
+    let data: Data
+    if let text = payload as? String {
+      data = Data(text.utf8)
+    } else if let object = payload as? [String: Any], JSONSerialization.isValidJSONObject(object),
+      let encoded = try? JSONSerialization.data(withJSONObject: object)
+    {
+      data = encoded
+    } else {
+      return nil
+    }
+    guard let version = try? JSONDecoder().decode(Self.self, from: data),
+      version.epoch >= 0, version.revision >= 0, version.signature.utf8.count == 64
+    else { return nil }
+    return version
+  }
+}
+
 /// Realtime signals select durable reads; their payloads are never chat state.
 enum ChatInvalidation: Hashable, Sendable {
   case startup
@@ -9,7 +33,7 @@ enum ChatInvalidation: Hashable, Sendable {
   case realtimeGap
   case computerAccess
   case connectorAccounts
-  case draft(String)
+  case draft(String, DraftVersion?)
   case mailDraft(id: String)
   case remoteDevices
   case runModels
@@ -37,7 +61,7 @@ enum ChatInvalidation: Hashable, Sendable {
     self == .foregroundResume || self == .realtimeResume || self == .realtimeGap
   }
 
-  init?(notification: String) {
+  init?(notification: String, data: Any? = nil) {
     switch notification {
     case "computerUseHostsChanged", "desktopShellAuthorizationChanged",
       "browserSessionChanged", "bankingAccessChanged", "wallet:changed",
@@ -56,7 +80,7 @@ enum ChatInvalidation: Hashable, Sendable {
       if notification.hasPrefix(draftPrefix) {
         let id = String(notification.dropFirst(draftPrefix.count))
         guard id == "new" || UUID(uuidString: id) != nil else { return nil }
-        self = .draft(id.lowercased())
+        self = .draft(id.lowercased(), DraftVersion.decode(data))
         return
       }
       let mailPrefix = "mailDraftChanged:"

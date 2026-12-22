@@ -222,9 +222,7 @@ fn runner_job_timeout_zero_exit_code_normalizes_to_timeout_failure() {
             assert_eq!(elapsed_ms, 7_201_000);
             assert_eq!(guest_duration_ms, None);
         }
-        executor::ExecutionFailureKind::Generic => {
-            panic!("expected runner job timeout failure kind")
-        }
+        other => panic!("expected runner job timeout failure kind, got {other:?}"),
     }
 }
 

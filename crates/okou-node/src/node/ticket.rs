@@ -73,6 +73,8 @@ pub struct BridgeGrant {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TicketClaims {
+    /// Device control scope, independent of the sandbox endpoint's Run binding.
+    pub chrome_run: Option<uuid::Uuid>,
     pub run_id: Option<uuid::Uuid>,
     pub epoch: Option<uuid::Uuid>,
     pub service: Option<Service>,
@@ -138,6 +140,7 @@ impl TicketError {
 
 #[derive(Debug, Deserialize)]
 struct Payload {
+    chrome_run: Option<uuid::Uuid>,
     #[serde(rename = "runId")]
     run_id: Option<uuid::Uuid>,
     epoch: Option<uuid::Uuid>,
@@ -314,6 +317,7 @@ fn check_claims(payload: Payload, node_id: &str, now: u64) -> Result<TicketClaim
         _ => return Err(TicketError::Invalid),
     };
     Ok(TicketClaims {
+        chrome_run: payload.chrome_run,
         run_id: payload.run_id,
         epoch: payload.epoch,
         service,

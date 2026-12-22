@@ -130,10 +130,12 @@ Agent, Context and exact-port tickets name the authorized target directly.
 
 For a new dial, native agents and verified loopback adapters can use registered
 direct addresses if the relay directory is unavailable. Browser WASM needs a
-current relay grant. Renew on the same connection with the original service
-and `renewEndpoint=<endpoint ID>`. The API verifies current access and the
-endpoint again and returns a ticket without fetching new routes or relay
-credentials.
+current relay grant. Device clients renew on the same connection with the
+original service and `renewEndpoint=<endpoint ID>`. The API verifies current
+access and the endpoint again and returns a ticket without fetching new
+routes or relay credentials. Thread clients repeat the original Sandbox dial
+request on demand and check the Thread, Run and endpoint before sending
+`reauth` on the existing connection.
 
 | Service       | Operations                                                                            | Example stream header                                                   |
 | ------------- | ------------------------------------------------------------------------------------- | ----------------------------------------------------------------------- |
@@ -170,7 +172,7 @@ with Network available through the CLI and explicit requests.
 Each Chrome session has a single signed Control operation. Web clients may
 only request `chrome-profiles`. Both operations use the effective agent grant,
 including its original deadline and revocation version. The API checks
-`okouChromeExtension` and `node.chrome.v1` on issue and renewal. A Desktop
+`okouChromeExtension` and `node.chrome.v2` on issue and renewal. A Desktop
 that has both system permissions advertises this capability after the
 bundled Node acknowledges the local Native Messaging listener. The Node
 closes active Chrome streams on ticket expiry even if the grant is longer.
@@ -178,12 +180,36 @@ closes active Chrome streams on ticket expiry even if the grant is longer.
 After `opened`, frames contain a four-byte big-endian length and UTF-8 JSON.
 The maximum request size is 64 KiB and the maximum reply size is 1 MiB.
 `chrome-profiles` sends one array of profile summaries and ends. A `chrome`
-stream starts with `tabs` for one profile or `bind` with its profile ID and
+stream starts with `tabs` for one profile, `action` for one operation, or
+`bind` with its profile ID and
 either an opaque tab handle or a request for a new tab. Binding pins the
 stream to one connection generation. Further frames are method and parameter
 pairs with one outstanding request at a time. The extension reconstructs
 supported actions on that tab. Closing the stream releases the debugger
 without closing the tab. A reconnect requires a new binding.
+
+The Native Messaging protocol version is 2. The API includes `chrome_run` in
+the signed agent ticket for `svc:chrome`. Renewals must preserve this identity.
+The Node supplies it to the extension for both bindings and actions. A stream
+label or caller-provided thread ID cannot authorize access to task state.
+
+An action begins with `{kind: "action", profileId, op, args}`. Node assigns
+a binding and pins it to this profile connection. The extension validates
+the operation and fields before dispatch. A reply ends with `result` or
+`error`, or includes one continuation in `next`.
+
+| next | Caller frame | Meaning |
+| --- | --- | --- |
+| `approve` | `{}` | Wait for a decision from the extension panel |
+| `wait` | `{}` | Poll the outstanding operation |
+| `write` | `{offset, chunk}` | Send base64 bytes at the requested byte offset |
+| `read` | `{offset}` | Acknowledge bytes received and request more |
+
+Only the offset and chunk pass through on continuations. The final read
+includes a byte count. Closing a stream cancels pending consent and frees
+transfer state. The action channel cannot invoke arbitrary debugger methods,
+supply executable code, or read a Mac path. Use `capabilities.get` to list
+the available actions and their fields.
 
 ## Session
 
@@ -796,8 +822,9 @@ device, replacing the installation ID in the signed message with
 `thread:<threadId>:<runId>:<runnerId>:<heartbeatGeneration>` from the signed
 Run claims. The API checks those claims against the currently running,
 attached Run. `POST /api/node-tunnel/v3/state` accepts the same signed body
-and updates only a currently registered endpoint. A repeated `register` can
-also refresh hints for the same endpoint. Withdraw an
+and updates only a currently registered endpoint. Use it for address and
+relay credential changes. Older Guests can still repeat `register` to
+refresh hints for the same endpoint. Withdraw an
 endpoint by sending its `endpointId` to `POST /api/node-tunnel/v3/unregister`
 before registering a replacement. Reassignment clears the binding.
 
@@ -841,7 +868,8 @@ data after reconnect and never receives any port inventory.
 In the target Run, keep `okou remote publish --port 3000 --json` running.
 In the calling Run, use the returned Thread ID in
 `okou remote pipe 4000 --thread-id <thread-id> --remote-port 3000 --reason "Preview"`.
-New TCP connections share the session. A new stream near ticket expiry
+The CLI requests `svc:network` once and sends the destination port only
+when opening a stream. New TCP connections share the session. A new stream near ticket expiry
 requests a fresh ticket on demand. A different Run or endpoint requires
 a new pipe. With `--thread-id`, `--service svc:agent` addresses only a
 custom agent port. `--service svc:agent:context` selects the built-in

@@ -52,6 +52,7 @@ function receiptSql(input: ClientUpdate) {
     AND a.title IS NOT DISTINCT FROM ${input.set.title ?? null}::text
     AND a.pin_order IS NOT DISTINCT FROM ${event.pinOrder ?? null}::text
     AND a.muted IS NOT DISTINCT FROM ${event.muted ?? null}::boolean
+    AND a.has_draft IS NULL
     AND a.hidden IS NULL
     AND a.workspace IS NOT DISTINCT FROM ${input.set.workspace ? JSON.stringify(input.set.workspace) : null}::jsonb
     AND a.selected_model IS NOT DISTINCT FROM ${input.set.selectedModel ?? null}::text

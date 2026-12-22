@@ -215,6 +215,7 @@ struct ChatDetailView: View {
     }
     .onChange(of: scenePhase) { _, phase in
       if phase == .active {
+        scrolling.confirmLatest()
         localDay = .now
         Task { await conversation.connectorActions.refreshKnown() }
       }

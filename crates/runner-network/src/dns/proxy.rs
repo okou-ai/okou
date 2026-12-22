@@ -1,7 +1,10 @@
 use std::future::Future;
+use std::os::fd::OwnedFd;
 use std::process::Stdio;
 
+use rustix::process::{Pid, PidfdFlags, pidfd_open};
 use tokio::io::AsyncReadExt;
+use tokio::io::unix::AsyncFd;
 use tokio_util::sync::CancellationToken;
 use tracing::info;
 
@@ -16,6 +19,8 @@ use crate::network_log_process::NetworkLogProcess;
 /// Handle to the dnsmasq process and its log monitor.
 pub struct DnsProxy {
     process: NetworkLogProcess,
+    // Only test proxies run without a private PID namespace.
+    init_exit: Option<AsyncFd<OwnedFd>>,
     port: u16,
 }
 
@@ -38,7 +43,13 @@ impl DnsProxy {
 
     /// Stop the DNS proxy and wait for cleanup.
     pub async fn stop(self) -> crate::error::RunnerResult<()> {
-        self.process.stop().await?;
+        let result = self.process.stop().await;
+        // The waiter and stderr can both disappear before the last listener
+        // closes. Namespace init exits only after the kernel reaps its workers.
+        if let Some(exit) = self.init_exit {
+            let _ready = exit.readable().await?;
+        }
+        result?;
         info!("dns proxy stopped");
         Ok(())
     }
@@ -66,12 +77,14 @@ impl DnsProxy {
     pub fn noop_on_port(port: u16) -> Self {
         Self {
             process: NetworkLogProcess::noop("dnsmasq", "dns"),
+            init_exit: None,
             port,
         }
     }
 
     async fn from_started_child(
         mut child: tokio::process::Child,
+        init_exit: Option<AsyncFd<OwnedFd>>,
         port: u16,
         network_log_manager: NetworkLogManager,
     ) -> std::io::Result<Self> {
@@ -89,6 +102,7 @@ impl DnsProxy {
                 CancellationToken::new(),
                 |cancel, drain_rx| tail_stderr(stderr, network_log_manager, cancel, drain_rx),
             ),
+            init_exit,
             port,
         })
     }
@@ -98,7 +112,7 @@ impl DnsProxy {
         child: tokio::process::Child,
         network_log_manager: NetworkLogManager,
     ) -> std::io::Result<Self> {
-        Self::from_started_child(child, 0, network_log_manager).await
+        Self::from_started_child(child, None, 0, network_log_manager).await
     }
 
     /// Replace the stderr monitor with a task that panics when triggered.
@@ -133,7 +147,10 @@ async fn try_start(
     interface_pattern: &str,
     network_log_manager: NetworkLogManager,
 ) -> std::io::Result<DnsProxy> {
-    let mut command = tokio::process::Command::new("dnsmasq");
+    // TCP workers inherit the wildcard listeners. Make dnsmasq PID 1 in a
+    // private PID namespace so killing the waiter tears down every worker,
+    // including when Runner dies. Keep the host network namespace.
+    let mut command = tokio::process::Command::new("unshare");
     command
         .args(dnsmasq_args(port, interface_pattern))
         .stdout(Stdio::null())
@@ -145,8 +162,7 @@ async fn try_start(
     runner_host::parent_death::configure_parent_death_signal(&mut command);
 
     // Give dnsmasq a moment to bind, then verify it's still running.
-    // Catches port-already-in-use, missing binary (spawn itself errors),
-    // and bad config that causes immediate exit.
+    // The waiter propagates dnsmasq startup failures and shares its stderr.
     try_start_with_grace(command, port, network_log_manager, |_| async {
         tokio::time::sleep(std::time::Duration::from_millis(100)).await;
     })
@@ -180,9 +196,46 @@ where
         Ok(None) => {} // still running — good
     }
 
-    let proxy = DnsProxy::from_started_child(child, port, network_log_manager).await?;
+    let init_exit = match watch_namespace_init(&child).await {
+        Ok(exit) => exit,
+        Err(error) => {
+            let _ = child.kill().await;
+            return Err(std::io::Error::other(format!(
+                "failed to track dnsmasq namespace init: {error}"
+            )));
+        }
+    };
+    let proxy =
+        DnsProxy::from_started_child(child, Some(init_exit), port, network_log_manager).await?;
     info!(port, "dns proxy started");
     Ok(proxy)
+}
+
+async fn watch_namespace_init(waiter: &tokio::process::Child) -> std::io::Result<AsyncFd<OwnedFd>> {
+    let waiter_pid = waiter
+        .id()
+        .ok_or_else(|| std::io::Error::other("unshare has exited"))?;
+    // unshare --fork waits for exactly one child. Pin it before validating
+    // its parent so PID reuse cannot make shutdown wait for another process.
+    let children =
+        tokio::fs::read_to_string(format!("/proc/{waiter_pid}/task/{waiter_pid}/children")).await?;
+    let child = children
+        .trim()
+        .parse::<u32>()
+        .map_err(|_| std::io::Error::other("expected one unshare child"))?;
+    let pid = i32::try_from(child)
+        .ok()
+        .and_then(Pid::from_raw)
+        .ok_or_else(|| std::io::Error::other("invalid dnsmasq pid"))?;
+    let pidfd = pidfd_open(pid, PidfdFlags::empty())?;
+    if runner_host::process::read_process_stat(child)
+        .await
+        .is_none_or(|stat| stat.ppid != waiter_pid)
+    {
+        return Err(std::io::Error::other("dnsmasq parent changed"));
+    }
+    // SAFETY: AsyncFd owns the pidfd and it stays fixed until deregistration.
+    unsafe { AsyncFd::register(pidfd) }.map_err(std::io::Error::from)
 }
 
 fn dnsmasq_immediate_exit_error(status: std::process::ExitStatus, stderr: &str) -> std::io::Error {
@@ -219,7 +272,21 @@ async fn read_child_stderr(child: &mut tokio::process::Child) -> String {
 
 fn dnsmasq_args(port: u16, interface_pattern: &str) -> Vec<String> {
     vec![
-        "--no-daemon".into(),
+        "--pid".into(),
+        "--fork".into(),
+        "--kill-child".into(),
+        "--".into(),
+        "dnsmasq".into(),
+        // Debug mode handles TCP inline, blocking UDP until the client closes.
+        "--keep-in-foreground".into(),
+        // The host config can override even explicit user/group options.
+        // dnsmasq 2.91 still reads it with an empty --conf-file=.
+        "--conf-file=/dev/null".into(),
+        "--pid-file=".into(),
+        // Preserve the previous credentials. Changing uid/gid would clear
+        // the parent-death signal installed by unshare --kill-child.
+        "--user=".into(),
+        "--group=".into(),
         "--no-resolv".into(),
         "--port".into(),
         port.to_string(),

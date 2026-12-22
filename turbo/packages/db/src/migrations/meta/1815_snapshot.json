@@ -1,5 +1,5 @@
 {
-  "id": "7f0a65e7-d6e2-4f1a-95c6-98dfe5c470cc",
+  "id": "903dae68-0e5f-4f20-baab-f4bf9f50ed58",
   "prevId": "e4e47acd-5402-4ca1-8c93-4ad01fcbc588",
   "version": "7",
   "dialect": "postgresql",
@@ -7882,6 +7882,12 @@
           "primaryKey": false,
           "notNull": false
         },
+        "has_draft": {
+          "name": "has_draft",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": false
+        },
         "hidden": {
           "name": "hidden",
           "type": "boolean",
@@ -8490,6 +8496,13 @@
         },
         "muted": {
           "name": "muted",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
+        "has_draft": {
+          "name": "has_draft",
           "type": "boolean",
           "primaryKey": false,
           "notNull": true,
@@ -34927,12 +34940,6 @@
         "deferred_reason": {
           "name": "deferred_reason",
           "type": "varchar(32)",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "pending_schedule_event_id": {
-          "name": "pending_schedule_event_id",
-          "type": "uuid",
           "primaryKey": false,
           "notNull": false
         },

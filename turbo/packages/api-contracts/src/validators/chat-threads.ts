@@ -235,6 +235,8 @@ export const chatThreadSnapshotProjectionSchema = object({
   archived: boolean(),
   hidden: boolean().optional(),
   muted: boolean().optional(),
+  // Sparse snapshot flag. Only nonempty owner drafts need a field.
+  hasDraft: boolean().optional(),
   renamedAt: string().nullable(),
   selectedModel: string().nullable().default(null),
   modelSettings: modelSettingsSchema.optional(),
@@ -277,6 +279,7 @@ const ordinaryChatThreadEventSchema = object({
   pinOrder: string().nullable().optional(),
   /** On sort_touched, a metadata-only mute change, not an activity touch. */
   muted: boolean().optional(),
+  hasDraft: boolean().optional(),
   /** System visibility metadata; omitted events leave it unchanged. */
   hidden: boolean().optional(),
   selectedModel: string().nullable().default(null),

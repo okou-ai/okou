@@ -90,6 +90,45 @@ internal class ConversationFeedbackOverlayTest : ConversationRouteTestFixture() 
         )
 
     @Test
+    fun streamingCopyKeepsVisibleProseAndNeverReplacesTheClipboardWithAHiddenCard() {
+        val clipboard = ConversationTestClipboard()
+        val partial = PlanOptionsFence.substringBeforeLast("```")
+        val body = mutableStateOf("Choose\n\n$partial")
+        val failure = AtomicInteger()
+        compose.setContent {
+            val message =
+                HistoryMessage(
+                    "reply",
+                    HISTORY_RUN,
+                    HistoryRole.Assistant,
+                    listOf(HistoryBlock(HistoryBlockKind.Text, body.value)),
+                    streaming = true,
+                )
+            OkouTheme {
+                CompositionLocalProvider(LocalClipboard provides clipboard) {
+                    ConversationReplyActions(
+                        ResolvedTurnActions(copyReply = listOf(message)),
+                        optionsText = { OptionsText(CHAT_PERSONAL) },
+                        onCopyFeedback = { if (it.isError) failure.set(it.message) },
+                    )
+                }
+            }
+        }
+        val copy = compose.onNodeWithContentDescription("Copy reply")
+        copy.performClick()
+        compose.waitUntil(5_000) { compose.runOnIdle { clipboard.attempts == 1 } }
+        fun clip() = runBlocking { clipboard.getClipEntry()?.clipData?.getItemAt(0)?.text }
+        assertEquals("Choose", clip())
+
+        compose.runOnIdle { body.value = partial }
+        copy.performClick()
+        compose.waitUntil(5_000) { failure.get() != 0 }
+        assertEquals(R.string.conversation_reply_copy_failed, failure.get())
+        assertEquals(1, clipboard.attempts)
+        assertEquals("Choose", clip())
+    }
+
+    @Test
     @Config(sdk = [32, 35], qualifiers = "en-rUS-w400dp-h800dp")
     fun copyReplyWithoutACodeReaderUsesTheConversationSnackbar() {
         if (Build.VERSION.SDK_INT == 32) {

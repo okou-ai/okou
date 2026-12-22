@@ -165,7 +165,7 @@ private fun familyIcon(id: String): Int =
         "creators-partners" -> R.drawable.ic_handshake
         "social" -> UiR.drawable.okou_ic_share
         "product-research" -> R.drawable.ic_shopping_bag
-        "finance" -> R.drawable.ic_bar_chart
+        "finance" -> UiR.drawable.okou_ic_bar_chart
         "places-weather" -> R.drawable.ic_location_on
         else -> R.drawable.ic_build
     }

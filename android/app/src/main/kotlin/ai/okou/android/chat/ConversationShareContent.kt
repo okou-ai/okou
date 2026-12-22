@@ -96,6 +96,7 @@ internal fun ConversationShareChoice(
     selected: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    optionsText: OptionsText? = null,
 ) {
     val colors = MaterialTheme.colorScheme
     val shape = MaterialTheme.shapes.medium
@@ -123,7 +124,12 @@ internal fun ConversationShareChoice(
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 Checkbox(checked = selected, onCheckedChange = null)
-                ConversationShareMessage(message, Modifier.weight(1f), selected = selected)
+                ConversationShareMessage(
+                    message,
+                    Modifier.weight(1f),
+                    selected = selected,
+                    optionsText = optionsText,
+                )
             }
         }
     }
@@ -135,6 +141,7 @@ internal fun ConversationShareMessage(
     modifier: Modifier = Modifier,
     selected: Boolean = false,
     sharedNames: Map<String, String> = emptyMap(),
+    optionsText: OptionsText? = null,
 ) {
     val colors = MaterialTheme.colorScheme
     val foreground = if (selected) colors.onSecondaryContainer else colors.onSurface
@@ -203,6 +210,7 @@ internal fun ConversationShareMessage(
                                 artifactTurnKey = message.id,
                                 compactReply = true,
                                 readOnlyLabels = true,
+                                readOnlyOptions = optionsText,
                                 onHighlightedContainer = selected,
                             )
                         } else {
@@ -245,6 +253,7 @@ internal fun ConversationShareMessage(
 internal fun ConversationShareActions(
     visit: ConversationShareVisit,
     workspaceName: String?,
+    chatFormsEnabled: Boolean = false,
     onDone: () -> Unit,
 ) {
     val state = visit.state.collectAsStateWithLifecycle().value
@@ -308,7 +317,7 @@ internal fun ConversationShareActions(
             )
         }
     }
-    ConversationShareSheet(visit, workspaceName, onDone)
+    ConversationShareSheet(visit, workspaceName, chatFormsEnabled, onDone)
 }
 
 @Composable
@@ -341,10 +350,16 @@ internal fun ConversationShareChrome(
 internal fun ConversationShareSheet(
     visit: ConversationShareVisit,
     workspaceName: String?,
+    chatFormsEnabled: Boolean = false,
     onDone: () -> Unit,
 ) {
     val state = visit.state.collectAsStateWithLifecycle().value
     val panel = state.panel ?: return
+    val options = LocalConversationActionCards.current?.optionsActions
+    val optionsText =
+        remember(visit, options, chatFormsEnabled) {
+            options.textFor(visit.threadId, chatFormsEnabled)
+        }
     val selected =
         remember(state.rows, state.selected) {
             state.rows.filter { it.message.id in state.selected }
@@ -505,6 +520,7 @@ internal fun ConversationShareSheet(
                                     Modifier.fillMaxWidth()
                                         .padding(horizontal = ShareLinkTextInset, vertical = 8.dp),
                                     sharedNames = sharedNames,
+                                    optionsText = optionsText,
                                 )
                             }
                             HorizontalDivider()
