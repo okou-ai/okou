@@ -14,6 +14,28 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [0.1345.0](https://github.com/okou-ai/okou/compare/app-v0.1344.1...app-v0.1345.0) (2026-12-22)
+
+
+### Features
+
+* **chat:** continue with approved gmail attachments in a new run ([#58507](https://github.com/okou-ai/okou/issues/58507)) ([1fa85d0](https://github.com/okou-ai/okou/commit/1fa85d0db374f8f271e348b770ca903b3398c0ea))
+
+
+### Bug Fixes
+
+* **billing:** make usage packs optional for team subscriptions ([#58626](https://github.com/okou-ai/okou/issues/58626)) ([2a0adc6](https://github.com/okou-ai/okou/commit/2a0adc692a13b5d4978bdfcf317428c4d5bd38a5))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.98.0
+    * @okouai/connectors bumped to 3.38.1
+    * @okouai/core bumped to 8.1024.0
+    * @okouai/ui bumped to 1.33.20
+
 ## [0.1344.1](https://github.com/okou-ai/okou/compare/app-v0.1344.0...app-v0.1344.1) (2026-12-22)
 
 

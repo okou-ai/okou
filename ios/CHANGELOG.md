@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.125.1](https://github.com/okou-ai/okou/compare/ios-v0.125.0...ios-v0.125.1) (2026-12-22)
+
+
+### Bug Fixes
+
+* **ios:** cache returned chat updates before rebuilding snapshots ([#58648](https://github.com/okou-ai/okou/issues/58648)) ([c575893](https://github.com/okou-ai/okou/commit/c57589330560192572beef810e6fc288ca29f1e8))
+* **ios:** focus the composer when tapping follow-up text ([#58677](https://github.com/okou-ai/okou/issues/58677)) ([3eb5b48](https://github.com/okou-ai/okou/commit/3eb5b48c01026b0eae773eec2476dc0cc96b234c))
+* **ios:** keep pending chat questions below the latest reply ([#58668](https://github.com/okou-ai/okou/issues/58668)) ([9f193c0](https://github.com/okou-ai/okou/commit/9f193c03f983710518719af347e44db759bdb26b))
+
 ## [0.125.0](https://github.com/okou-ai/okou/compare/ios-v0.124.1...ios-v0.125.0) (2026-12-22)
 
 

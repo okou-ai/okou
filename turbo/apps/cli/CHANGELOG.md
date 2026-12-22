@@ -1,5 +1,27 @@
 # Changelog
 
+## [11.58.0](https://github.com/okou-ai/okou/compare/cli-v11.57.3...cli-v11.58.0) (2026-12-22)
+
+
+### Features
+
+* **api:** authorize android hosts through standard control and network grants ([#58535](https://github.com/okou-ai/okou/issues/58535)) ([21a263d](https://github.com/okou-ai/okou/commit/21a263dd97f6236c44071b24b2663266c1731472))
+
+
+### Bug Fixes
+
+* **desktop:** reuse computer control for all chrome extension actions ([#58667](https://github.com/okou-ai/okou/issues/58667)) ([213c8dc](https://github.com/okou-ai/okou/commit/213c8dcf520bd79071dfaa0b4b9e6527397e612d))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @okouai/api-contracts bumped to 3.98.0
+    * @okouai/connectors bumped to 3.38.1
+    * @okouai/core bumped to 8.1024.0
+    * @okouai/pi-agent-runtime bumped to 1.59.34
+
 ## [11.57.3](https://github.com/okou-ai/okou/compare/cli-v11.57.2...cli-v11.57.3) (2026-12-22)
 
 

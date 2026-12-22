@@ -11,6 +11,45 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [3.105.0](https://github.com/okou-ai/okou/compare/api-v3.104.1...api-v3.105.0) (2026-12-22)
+
+
+### Features
+
+* **api:** authorize android hosts through standard control and network grants ([#58535](https://github.com/okou-ai/okou/issues/58535)) ([21a263d](https://github.com/okou-ai/okou/commit/21a263dd97f6236c44071b24b2663266c1731472))
+* **api:** capture committed template usage in posthog ([#58644](https://github.com/okou-ai/okou/issues/58644)) ([fc67bfb](https://github.com/okou-ai/okou/commit/fc67bfbb493daca9e06d39a82ca391e162c04484))
+* **api:** record artifact format on upload completion requests ([#58621](https://github.com/okou-ai/okou/issues/58621)) ([3ec3287](https://github.com/okou-ai/okou/commit/3ec328724618d98ec4732fd4464f7631f5b42918))
+* **chat:** continue with approved gmail attachments in a new run ([#58507](https://github.com/okou-ai/okou/issues/58507)) ([1fa85d0](https://github.com/okou-ai/okou/commit/1fa85d0db374f8f271e348b770ca903b3398c0ea))
+
+
+### Bug Fixes
+
+* **api:** honor packed worker settings for vercel and mercury oauth ([#58664](https://github.com/okou-ai/okou/issues/58664)) ([d0d1739](https://github.com/okou-ai/okou/commit/d0d1739780ecd349e36b1c2b5d04b4809ca768f2))
+* **api:** persist workflow progress refreshes on enqueue and run admission ([#58684](https://github.com/okou-ai/okou/issues/58684)) ([06243b6](https://github.com/okou-ai/okou/commit/06243b60b04842a552eae4fb1f22e8c6fb58c714)) [#58524](https://github.com/okou-ai/okou/issues/58524)
+* **billing:** make usage packs optional for team subscriptions ([#58626](https://github.com/okou-ai/okou/issues/58626)) ([2a0adc6](https://github.com/okou-ai/okou/commit/2a0adc692a13b5d4978bdfcf317428c4d5bd38a5))
+* **desktop:** reuse computer control for all chrome extension actions ([#58667](https://github.com/okou-ai/okou/issues/58667)) ([213c8dc](https://github.com/okou-ai/okou/commit/213c8dcf520bd79071dfaa0b4b9e6527397e612d))
+
+
+### Refactoring
+
+* **api:** keep worker logs and traces in cloudflare only ([#58595](https://github.com/okou-ai/okou/issues/58595)) ([6a65ae3](https://github.com/okou-ai/okou/commit/6a65ae3606586dc1cc0f2f8ba54872dbaa3e3648))
+
+
+### Performance Improvements
+
+* **api:** inline empty initial project snapshots ([#58666](https://github.com/okou-ai/okou/issues/58666)) ([22bf253](https://github.com/okou-ai/okou/commit/22bf25348c754b07fc808c06bd1fd12e62bcf4e4))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.98.0
+    * @okouai/connectors bumped to 3.38.1
+    * @okouai/core bumped to 8.1024.0
+    * @okouai/db bumped to 3.51.0
+    * @okouai/pi-agent-runtime bumped to 1.59.34
+
 ## [3.104.1](https://github.com/okou-ai/okou/compare/api-v3.104.0...api-v3.104.1) (2026-12-22)
 
 

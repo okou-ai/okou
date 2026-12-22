@@ -17,6 +17,21 @@ Older releases are archived by month:
 - [2025-11](changelog/2025-11/CHANGELOG.md)
 - [2025-08](changelog/2025-08/CHANGELOG.md)
 
+## [8.1024.0](https://github.com/okou-ai/okou/compare/core-v8.1023.0...core-v8.1024.0) (2026-12-22)
+
+
+### Features
+
+* **api:** capture committed template usage in posthog ([#58644](https://github.com/okou-ai/okou/issues/58644)) ([fc67bfb](https://github.com/okou-ai/okou/commit/fc67bfbb493daca9e06d39a82ca391e162c04484))
+* **api:** record artifact format on upload completion requests ([#58621](https://github.com/okou-ai/okou/issues/58621)) ([3ec3287](https://github.com/okou-ai/okou/commit/3ec328724618d98ec4732fd4464f7631f5b42918))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.98.0
+
 ## [8.1023.0](https://github.com/okou-ai/okou/compare/core-v8.1022.0...core-v8.1023.0) (2026-12-22)
 
 

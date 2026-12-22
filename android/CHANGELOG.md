@@ -1,5 +1,34 @@
 # Changelog
 
+## [0.197.1](https://github.com/okou-ai/okou/compare/android-v0.197.0...android-v0.197.1) (2026-12-22)
+
+
+### Bug Fixes
+
+* **android:** clarify how to keep advanced connector credentials ([#58625](https://github.com/okou-ai/okou/issues/58625)) ([8da0868](https://github.com/okou-ai/okou/commit/8da0868db08a003afc50f3f3ff2d4b6bcbfd6c7c))
+* **android:** keep card source out of workspace search excerpts ([#58661](https://github.com/okou-ai/okou/issues/58661)) ([4088e28](https://github.com/okou-ai/okou/commit/4088e2824f000f8a706701122fa3067e59142636))
+
+
+### Refactoring
+
+* **android:** decouple chat list ordering and receipts from composer payloads ([#58649](https://github.com/okou-ai/okou/issues/58649)) ([dd0ad01](https://github.com/okou-ai/okou/commit/dd0ad01c697435c9f1b2ecd1495346025ba71cc5))
+* **android:** decouple per-chat model edits from settings ([#58650](https://github.com/okou-ai/okou/issues/58650)) ([ddb8425](https://github.com/okou-ai/okou/commit/ddb84251851551fdcee68a8303332433721ace14))
+* **android:** derive draft indicators outside the chat list ([#58653](https://github.com/okou-ai/okou/issues/58653)) ([92df4b8](https://github.com/okou-ai/okou/commit/92df4b84eded07a32b616ec40610b2574b073e57))
+* **android:** let the workspace own the shared chat cache lease ([#58678](https://github.com/okou-ai/okou/issues/58678)) ([3143b09](https://github.com/okou-ai/okou/commit/3143b09c1be1c1f27a9f34d6dfdcafb9dd134f87))
+* **android:** route connector permission changes through the workspace ([#58652](https://github.com/okou-ai/okou/issues/58652)) ([62c0cc4](https://github.com/okou-ai/okou/commit/62c0cc46c09f6dc0dcc4c6977da95e685676e2cd))
+* **android:** separate chat list, selected history and warming services ([#58654](https://github.com/okou-ai/okou/issues/58654)) ([bc61b79](https://github.com/okou-ai/okou/commit/bc61b796470d418df1f3b2a0638cbe284fdef5f9))
+
+
+### Performance Improvements
+
+* **android:** bring android capture workflow to full ci cache parity ([#58651](https://github.com/okou-ai/okou/issues/58651)) ([7da3a53](https://github.com/okou-ai/okou/commit/7da3a53fa1202f4a22c820411ced7e26b74916d9))
+* **android:** ship the release apk for arm64 only ([#58676](https://github.com/okou-ai/okou/issues/58676)) ([db267a7](https://github.com/okou-ai/okou/commit/db267a7601b76886b038dd0b21c4f7ba7a189ed8))
+
+
+### Reverts
+
+* **android:** remove automatic reopening after in-app updates ([#58671](https://github.com/okou-ai/okou/issues/58671)) ([acfd3af](https://github.com/okou-ai/okou/commit/acfd3af6e1ae95657a22f298eb0486d3f11b9ec3))
+
 ## [0.197.0](https://github.com/okou-ai/okou/compare/android-v0.196.4...android-v0.197.0) (2026-12-22)
 
 
