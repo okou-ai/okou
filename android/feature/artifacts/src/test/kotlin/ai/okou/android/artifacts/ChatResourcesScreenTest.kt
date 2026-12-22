@@ -3,7 +3,7 @@ package ai.okou.android.artifacts
 import ai.okou.android.OkouTheme
 import ai.okou.android.chat.ConversationLink
 import ai.okou.android.chat.MessageLinkAnchor
-import ai.okou.android.state.rememberArtifactPageState
+import ai.okou.android.feature.artifacts.R
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -31,6 +31,21 @@ import org.robolectric.annotation.Config
 class ChatResourcesScreenTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
 
+    private val previewActions =
+        ArtifactPreviewActions(
+            attachmentsLabel = R.string.artifact_title,
+            replyContentLabel = R.string.artifact_title,
+            unavailableChatLabel = R.string.artifact_title,
+            returnPreviewLabel = R.string.artifact_title,
+            resolveSourceChat = { error("Unexpected preview") },
+            onSource = null,
+            chatReturn = null,
+            markdown = { error("Unexpected preview") },
+            forwardQuoteToDocumentOverlay = false,
+            textSelectionModifier = { _, _ -> error("Unexpected preview") },
+            pdfSelectionQuote = { _, _ -> error("Unexpected preview") },
+        )
+
     @Test
     fun emptyCatalogWaitsForHistoryAndHidesAForwardedChatWhenItLeavesTheVisibleList() {
         ArtifactsTestApi().use { api ->
@@ -54,7 +69,6 @@ class ChatResourcesScreenTest {
                 OkouTheme {
                     ChatResourcesScreen(
                         model = model,
-                        page = rememberArtifactPageState(),
                         threadId = TEST_CHAT_PERSONAL,
                         wide = false,
                         onClose = {},
@@ -63,12 +77,8 @@ class ChatResourcesScreenTest {
                         availableRelatedChats = visible,
                         onResourceFocusTaken = {},
                         onOpenLink = { link, key -> opened = link to key },
-                        handleRootBack = true,
-                        chatReturn = null,
-                        retainedPreviewVisit = null,
-                    ) { _, _, _ ->
-                        error("Unexpected preview")
-                    }
+                        actions = previewActions,
+                    )
                 }
             }
             val query = ArtifactQuery(chatThreadId = TEST_CHAT_PERSONAL)

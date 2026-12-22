@@ -70,6 +70,25 @@ data class ArtifactChatSourceRequest(
     val origin: ArtifactDocumentChatOrigin,
 )
 
+/** Workspace actions shared by catalog, conversation and resource previews. */
+class ArtifactPreviewActions(
+    @StringRes internal val attachmentsLabel: Int,
+    @StringRes internal val replyContentLabel: Int,
+    @StringRes internal val unavailableChatLabel: Int,
+    @StringRes internal val returnPreviewLabel: Int,
+    internal val resolveSourceChat: (String) -> ArtifactSourceChat?,
+    internal val onSource: ((ArtifactChatSourceRequest) -> Unit)?,
+    internal val chatReturn: ArtifactChatReturnChannel?,
+    internal val markdown: @Composable () -> ReadOnlyPreviewMarkdown,
+    internal val forwardQuoteToDocumentOverlay: Boolean,
+    internal val textSelectionModifier:
+        @Composable
+        (ArtifactPreviewState?, () -> Unit) -> (@Composable (SelectionState) -> Modifier)?,
+    internal val pdfSelectionQuote:
+        @Composable
+        (ArtifactPreviewState?, () -> Unit) -> PdfSelectionQuoteAction?,
+)
+
 /** Keep root Find across overlays. Each linked document has its own pager, Find and save picker. */
 @Composable
 fun ArtifactDocumentHost(
@@ -80,19 +99,9 @@ fun ArtifactDocumentHost(
     @StringRes backLabel: Int,
     page: ArtifactPageState,
     saveLauncher: ActivityResultLauncher<Intent>,
-    resolveSourceChat: (String) -> ArtifactSourceChat?,
-    onSource: ((ArtifactChatSourceRequest) -> Unit)?,
-    @StringRes unavailableChatLabel: Int,
-    @StringRes returnPreviewLabel: Int,
-    scopeTitle: String?,
-    chatReturn: ArtifactChatReturnChannel?,
-    standalone: StandalonePreviewOptions?,
-    markdown: @Composable () -> ReadOnlyPreviewMarkdown,
-    forwardQuoteToDocumentOverlay: Boolean,
-    textSelectionModifier:
-        @Composable
-        (ArtifactPreviewState?, () -> Unit) -> (@Composable (SelectionState) -> Modifier)?,
-    pdfSelectionQuote: @Composable (ArtifactPreviewState?, () -> Unit) -> PdfSelectionQuoteAction?,
+    actions: ArtifactPreviewActions,
+    scopeTitle: String? = null,
+    standalone: StandalonePreviewOptions? = null,
 ) {
     val rootFind = remember(visit) { PreviewFindStore() }
     val pages: @Composable (ArtifactDocumentOverlay.Visit?, () -> Unit) -> Unit = { linked, back ->
@@ -104,21 +113,21 @@ fun ArtifactDocumentHost(
             visit = current,
             wide = wide,
             onBack = back,
-            backLabel = if (root) backLabel else returnPreviewLabel,
+            backLabel = if (root) backLabel else actions.returnPreviewLabel,
             page = state,
             saveLauncher = if (root) saveLauncher else rememberArtifactSaveLauncher(model, state),
-            resolveSourceChat = resolveSourceChat,
-            onSource = onSource.takeIf { root },
-            unavailableChatLabel = unavailableChatLabel,
+            resolveSourceChat = actions.resolveSourceChat,
+            onSource = actions.onSource.takeIf { root },
+            unavailableChatLabel = actions.unavailableChatLabel,
             scopeTitle =
                 scopeTitle.takeIf { root } ?: current.scopeTitleRes?.let { stringResource(it) },
             overlay = linked,
-            chatReturn = chatReturn.takeIf { root },
+            chatReturn = actions.chatReturn.takeIf { root },
             standalone = standalone.takeIf { root },
             findStore = if (root) rootFind else remember(current) { PreviewFindStore() },
-            allowQuote = root || forwardQuoteToDocumentOverlay,
-            textSelectionModifier = textSelectionModifier,
-            pdfSelectionQuote = pdfSelectionQuote,
+            allowQuote = root || actions.forwardQuoteToDocumentOverlay,
+            textSelectionModifier = actions.textSelectionModifier,
+            pdfSelectionQuote = actions.pdfSelectionQuote,
         )
     }
     if (standalone == null && !visit.canHostDocumentOverlay) {
@@ -130,7 +139,7 @@ fun ArtifactDocumentHost(
     val rootReading = rememberArtifactPageHolder()
     PreviewOverlayHost(
         overlays = model.previewStore.overlays,
-        markdown = markdown(),
+        markdown = actions.markdown(),
         wide = wide,
         overlay = overlay,
         closeDocument = { model.previewStore.closeDocumentOverlay(it) },

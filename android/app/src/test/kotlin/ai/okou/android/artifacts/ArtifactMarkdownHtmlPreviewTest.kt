@@ -228,6 +228,7 @@ class ArtifactMarkdownHtmlPreviewTest {
             saveLauncher = saveLauncher,
             onBack = {},
             backLabel = UiR.string.okou_back,
+            actions = rememberArtifactPreviewActions(),
         )
     }
 

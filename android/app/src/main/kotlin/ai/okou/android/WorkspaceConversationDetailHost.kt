@@ -1,10 +1,12 @@
 package ai.okou.android
 
 import ai.okou.android.artifacts.ChatArtifactLinkPreview
-import ai.okou.android.artifacts.ChatArtifactResources
 import ai.okou.android.artifacts.ChatArtifactSequence
+import ai.okou.android.artifacts.ChatResourcesScreen
 import ai.okou.android.artifacts.isComposerDraftAttachmentPreview
+import ai.okou.android.artifacts.rememberArtifactPreviewActions
 import ai.okou.android.artifacts.rememberChatArtifactQuoteHandler
+import ai.okou.android.artifacts.resourceHistory
 import ai.okou.android.chat.AssistantRecoveryPanel
 import ai.okou.android.chat.ChatArtifactActions
 import ai.okou.android.chat.ChatComposerField
@@ -641,17 +643,22 @@ internal fun WorkspaceConversationSubpageHost(
                             actions.closeResources(returnToActions = false, returnToCard = false)
                         },
                     )
+                val previewActions =
+                    rememberArtifactPreviewActions(
+                        threads = models.threadsState.value,
+                        onSource = inlineSource,
+                        chatReturn = chrome.chatDocumentReturn,
+                        quoteHandler = quoteHandler,
+                        forwardQuoteToDocumentOverlay = quoteHandler != null,
+                    )
                 if (page.visit != null) {
                     ChatArtifactSequence(
                         chatArtifacts,
                         page.visit,
                         listWidth != null,
                         close,
-                        threads = models.threadsState.value,
-                        onSource = inlineSource,
+                        actions = previewActions,
                         handleSystemBack = detailBackAction == null,
-                        chatReturn = chrome.chatDocumentReturn,
-                        quoteHandler = quoteHandler,
                     )
                 } else {
                     ChatArtifactLinkPreview(
@@ -660,11 +667,8 @@ internal fun WorkspaceConversationSubpageHost(
                         listWidth != null,
                         onClose = close,
                         threadId = page.threadId,
-                        threads = models.threadsState.value,
-                        onSource = inlineSource,
+                        actions = previewActions,
                         handleSystemBack = detailBackAction == null,
-                        chatReturn = chrome.chatDocumentReturn,
-                        quoteHandler = quoteHandler,
                     )
                 }
             }
@@ -747,31 +751,40 @@ internal fun WorkspaceConversationSubpageHost(
                 resourcesPageKey(resourcesId),
                 retain = { actions.retainResourcesPage(resourcesId) },
             ) {
-                ChatArtifactResources(
+                val currentHistory =
+                    resourcesHistory.takeIf {
+                        it.thread?.id == resourcesId || it.phase == HistoryPhase.Missing
+                    } ?: HistoryConversationUiState()
+                ChatResourcesScreen(
                     chatArtifacts,
                     resourcesId,
                     listWidth != null,
                     onClose = { actions.closeResources(returnToActions = true) },
                     history =
-                        resourcesHistory.takeIf {
-                            it.thread?.id == resourcesId || it.phase == HistoryPhase.Missing
-                        } ?: HistoryConversationUiState(),
+                        currentHistory.resourceHistory(
+                            onOpenWorkflow =
+                                if (models.workflows != null) {
+                                    { id, key ->
+                                        actions.openWorkflows(id, WorkflowTab.Automations, key)
+                                    }
+                                } else null,
+                        ),
                     resourceFocusKey = chrome.linkFocusKey.takeIf { interactive },
                     availableRelatedChats = availableChats,
-                    threads = threads,
-                    onSource = actions::showArtifactSource,
+                    actions =
+                        rememberArtifactPreviewActions(
+                            threads = threads,
+                            onSource = actions::showArtifactSource,
+                            chatReturn = chrome.chatDocumentReturn,
+                            quoteHandler = quoteHandler,
+                            forwardQuoteToDocumentOverlay = quoteHandler != null,
+                        ),
                     onResourceFocusTaken = { chrome.linkFocusKey = null },
                     onOpenLink = { link, key ->
                         actions.openMessageLink(link, ConversationLinkSource(key, null))
                     },
-                    onOpenWorkflow =
-                        if (models.workflows != null) {
-                            { id, key -> actions.openWorkflows(id, WorkflowTab.Automations, key) }
-                        } else null,
                     handleRootBack = detailBackAction == null,
-                    chatReturn = chrome.chatDocumentReturn,
                     retainedPreviewVisit = page.retainedPreviewVisit,
-                    quoteHandler = quoteHandler,
                 )
             }
         }
