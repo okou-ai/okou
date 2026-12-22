@@ -147,6 +147,7 @@ final class TurnContractTests: XCTestCase {
       .retryable, retry: true,
       reasons: [
         "guest_root_filesystem_full", "guest_home_filesystem_full", "guest_memory_oom_killed",
+        "sandbox_dns_readiness_failed",
         "provider_rate_limited", "provider_stream_timeout", "provider_queue_timeout",
         "provider_request_timeout", "provider_bad_request", "provider_server_error",
         "response_connection_lost", "codex_access_program_unavailable"

@@ -59,7 +59,9 @@ fn log_job_execution_failed(
     );
     let resource_fields = JobResourceLogFields::from(failure.resource_diagnostics);
     let (timeout_ms, elapsed_ms, guest_duration_ms) = match failure.kind {
-        ExecutionFailureKind::Generic => (None, None, None),
+        ExecutionFailureKind::Generic | ExecutionFailureKind::SandboxDnsReadinessFailed => {
+            (None, None, None)
+        }
         ExecutionFailureKind::RunnerJobTimeout {
             timeout_ms,
             elapsed_ms,
@@ -265,7 +267,7 @@ fn log_job_execution_failed(
         {
             emit_job_execution_failed!(tracing::Level::INFO, "job execution failed");
         }
-        ExecutionFailureKind::Generic => {
+        ExecutionFailureKind::Generic | ExecutionFailureKind::SandboxDnsReadinessFailed => {
             emit_job_execution_failed!(tracing::Level::ERROR, "job execution failed");
         }
     }
