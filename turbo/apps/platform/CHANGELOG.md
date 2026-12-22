@@ -14,6 +14,27 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [0.1346.0](https://github.com/okou-ai/okou/compare/app-v0.1345.0...app-v0.1346.0) (2026-12-22)
+
+
+### Features
+
+* **subscriptions:** collect usage during runs and report codex credit expiry ([#58597](https://github.com/okou-ai/okou/issues/58597)) ([fdb6294](https://github.com/okou-ai/okou/commit/fdb62946143731b195b7423f51ec597e0b08d8eb))
+
+
+### Refactoring
+
+* remove expired deployment compatibility ([#58731](https://github.com/okou-ai/okou/issues/58731)) ([e4c47bf](https://github.com/okou-ai/okou/commit/e4c47bf5141f75e12d828adf842e26029063e3bf))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.99.0
+    * @okouai/core bumped to 8.1025.0
+    * @okouai/ui bumped to 1.33.21
+
 ## [0.1345.0](https://github.com/okou-ai/okou/compare/app-v0.1344.1...app-v0.1345.0) (2026-12-22)
 
 

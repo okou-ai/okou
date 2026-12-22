@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.23.3](https://github.com/okou-ai/okou/compare/runner-lifecycle-v0.23.2...runner-lifecycle-v0.23.3) (2026-12-22)
+
+
+### Bug Fixes
+
+* **runner:** hand off home when a direct successor arrives before finalization ([#58683](https://github.com/okou-ai/okou/issues/58683)) ([35cf0f6](https://github.com/okou-ai/okou/commit/35cf0f60ba8fb5d581da6d53b1b1bc3eec61f7fc))
+
 ## [0.23.2](https://github.com/okou-ai/okou/compare/runner-lifecycle-v0.23.1...runner-lifecycle-v0.23.2) (2026-12-22)
 
 

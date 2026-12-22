@@ -1,5 +1,35 @@
 # Changelog
 
+## [0.198.0](https://github.com/okou-ai/okou/compare/android-v0.197.1...android-v0.198.0) (2026-12-22)
+
+
+### Features
+
+* **android:** add mac trackpad gestures to remote desktop ([#58688](https://github.com/okou-ai/okou/issues/58688)) ([bcc4990](https://github.com/okou-ai/okou/commit/bcc49906fad0234e1341047efa63f1c1519be67a))
+* **android:** build the google play bundle separately from the website apk ([#58619](https://github.com/okou-ai/okou/issues/58619)) ([bacdc81](https://github.com/okou-ai/okou/commit/bacdc81ac0f7641e06e700756bf020884364c6b7))
+* **android:** manage artifact favorites and delete owned artifacts ([#58575](https://github.com/okou-ai/okou/issues/58575)) ([bcf854d](https://github.com/okou-ai/okou/commit/bcf854d97aff4a2828733706e952ad8ec5ffdaec))
+* **subscriptions:** collect usage during runs and report codex credit expiry ([#58597](https://github.com/okou-ai/okou/issues/58597)) ([fdb6294](https://github.com/okou-ai/okou/commit/fdb62946143731b195b7423f51ec597e0b08d8eb))
+
+
+### Bug Fixes
+
+* **android:** align account profile colors and keep actions together ([#58680](https://github.com/okou-ai/okou/issues/58680)) ([d99d3e2](https://github.com/okou-ai/okou/commit/d99d3e2f57281690915872b7423e98ac99656687))
+* **android:** keep controls visually stable during back and paging transitions ([#58699](https://github.com/okou-ai/okou/issues/58699)) ([4ab8251](https://github.com/okou-ai/okou/commit/4ab825102109e67269e8c71ba5ca52ad4f762d66))
+* **android:** warn about incomplete options share previews ([#58663](https://github.com/okou-ai/okou/issues/58663)) ([057e3ef](https://github.com/okou-ai/okou/commit/057e3ef9697005cb7d0b3ea34326e26d7719dcfd))
+
+
+### Refactoring
+
+* **android:** route chat artifact changes through the workspace ([#58675](https://github.com/okou-ai/okou/issues/58675)) ([88376a0](https://github.com/okou-ai/okou/commit/88376a0aa8b9c8ccda2468271bca4c4086e9e745))
+* **android:** route for you refreshes through the workspace ([#58673](https://github.com/okou-ai/okou/issues/58673)) ([a8aa34c](https://github.com/okou-ai/okou/commit/a8aa34ce43907c7856dbf55b44536ff4a3390393))
+* remove expired deployment compatibility ([#58731](https://github.com/okou-ai/okou/issues/58731)) ([e4c47bf](https://github.com/okou-ai/okou/commit/e4c47bf5141f75e12d828adf842e26029063e3bf))
+
+
+### Performance Improvements
+
+* **android:** remove non-android false triggers from ci-changed.sh ([#58692](https://github.com/okou-ai/okou/issues/58692)) ([e89af84](https://github.com/okou-ai/okou/commit/e89af84ea9432b972d276a6743d2e92f95c0df40))
+* **android:** skip managed device snapshot refresh after warm boots ([#58712](https://github.com/okou-ai/okou/issues/58712)) ([024065d](https://github.com/okou-ai/okou/commit/024065de8ba6c91ef79efd335f49593b9dd14ec1))
+
 ## [0.197.1](https://github.com/okou-ai/okou/compare/android-v0.197.0...android-v0.197.1) (2026-12-22)
 
 

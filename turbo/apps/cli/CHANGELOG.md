@@ -1,5 +1,31 @@
 # Changelog
 
+## [11.59.0](https://github.com/okou-ai/okou/compare/cli-v11.58.0...cli-v11.59.0) (2026-12-22)
+
+
+### Features
+
+* **subscriptions:** collect usage during runs and report codex credit expiry ([#58597](https://github.com/okou-ai/okou/issues/58597)) ([fdb6294](https://github.com/okou-ai/okou/commit/fdb62946143731b195b7423f51ec597e0b08d8eb))
+
+
+### Bug Fixes
+
+* **desktop:** prevent silent corruption of chrome number fields ([#58720](https://github.com/okou-ai/okou/issues/58720)) ([b8eb3b8](https://github.com/okou-ai/okou/commit/b8eb3b8d0f194935db2546e01e179a6a30090e5a))
+
+
+### Refactoring
+
+* remove expired deployment compatibility ([#58731](https://github.com/okou-ai/okou/issues/58731)) ([e4c47bf](https://github.com/okou-ai/okou/commit/e4c47bf5141f75e12d828adf842e26029063e3bf))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @okouai/api-contracts bumped to 3.99.0
+    * @okouai/core bumped to 8.1025.0
+    * @okouai/pi-agent-runtime bumped to 1.59.35
+
 ## [11.58.0](https://github.com/okou-ai/okou/compare/cli-v11.57.3...cli-v11.58.0) (2026-12-22)
 
 
