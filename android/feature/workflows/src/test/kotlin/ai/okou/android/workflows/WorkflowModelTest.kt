@@ -2177,9 +2177,7 @@ internal class WorkflowToggleModelTest : WorkflowModelTestFixture() {
         model.edit(checkNotNull(initial.editableRule("UTC")))
         val editing = ui.editing as WorkflowEditSession.Rule
         editing.interval.edit { replace(0, length, "60") }
-        model.editRuleOptions(editing) {
-            it.withSchedule(it.value.schedule.copy(intervalUnit = IntervalUnit.Minutes))
-        }
+        editing.editSchedule { it.copy(intervalUnit = IntervalUnit.Minutes) }
         assertFalse(editing.draft.canSave)
 
         service.setSingleRule(service.intervalRule(7200))
@@ -2204,11 +2202,9 @@ internal class WorkflowToggleModelTest : WorkflowModelTestFixture() {
         val editing = ui.editing as WorkflowEditSession.Rule
         val weeklyDays = setOf(1, 3)
         editing.selectFrequency(RuleFrequency.Weekly)
-        model.editRuleOptions(editing) {
-            it.withSchedule(it.value.schedule.copy(weeklyDays = weeklyDays))
-        }
+        editing.editSchedule { it.copy(weeklyDays = weeklyDays) }
         editing.selectFrequency(RuleFrequency.Monthly)
-        model.editRuleOptions(editing) { it.withSchedule(it.value.schedule.copy(monthDay = 31)) }
+        editing.editSchedule { it.copy(monthDay = 31) }
         editing.selectFrequency(RuleFrequency.Weekdays)
         assertFalse(editing.draft.canSave)
         fun update(cron: String): WorkflowEdit.Rule {
@@ -2224,14 +2220,16 @@ internal class WorkflowToggleModelTest : WorkflowModelTestFixture() {
         editing.selectFrequency(RuleFrequency.Monthly)
         assertEquals(31, editing.draft.value.schedule.monthDay)
         editing.selectFrequency(RuleFrequency.Weekdays)
-        val local = pristine.value.schedule.copy(time = "10:00")
-        model.editRuleOptions(editing) { it.withSchedule(local) }
+        editing.editSchedule { it.copy(time = "10:00") }
         val draft = update("15 9 * * 1-5")
-        assertEquals(local, draft.value.schedule)
+        assertEquals(
+            cronSchedule("0 10 * * 1-5").scheduleFields("UTC")?.request,
+            draft.value.schedule.request,
+        )
         assertEquals("09:15", draft.original.schedule.time)
         assertTrue(draft.canSave)
         val matching = update("0 10 * * 1-5")
-        assertEquals(local, matching.value.schedule)
+        assertEquals(matching.original.schedule, matching.value.schedule)
         assertFalse(matching.canSave)
 
         val monthly = update("0 10 29 * *")

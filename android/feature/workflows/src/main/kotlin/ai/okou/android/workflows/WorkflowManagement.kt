@@ -920,7 +920,7 @@ private fun WorkflowRuleFields(
                 fieldFocus,
                 selectFrequency = { if (model.canEdit(editing)) editing.selectFrequency(it) },
             ) { change ->
-                model.editRuleOptions(editing) { it.withSchedule(change(it.value.schedule)) }
+                if (model.canEdit(editing)) editing.editSchedule(change)
             }
         EditableTrigger.Gmail ->
             WorkflowMailFields(
@@ -1020,7 +1020,7 @@ private fun WorkflowScheduleFields(
                     Column(Modifier.padding(top = OkouFormLayout.GroupGap)) {
                         WorkflowDate(fields.date, enabled, fieldFocus) { date ->
                             if (date != fields.date) {
-                                edit { it.copy(date = date, offset = null, subMinuteNanos = 0) }
+                                edit { it.copy(date = date) }
                             }
                         }
                     }
@@ -1080,7 +1080,7 @@ private fun WorkflowScheduleFields(
                 else ->
                     WorkflowTime(fields.time, enabled, fieldFocus) { time ->
                         if (time != fields.time) {
-                            edit { it.copy(time = time, offset = null, subMinuteNanos = 0) }
+                            edit { it.copy(time = time) }
                         }
                     }
             }
@@ -1091,7 +1091,7 @@ private fun WorkflowScheduleFields(
                     fieldFocus,
                     fields.once?.instant?.toEpochMilli(),
                 ) { timezone ->
-                    edit { it.copy(timezone = timezone, offset = null) }
+                    edit { it.copy(timezone = timezone) }
                 }
             val offsets = fields.once?.offsets.orEmpty()
             if (offsets.size > 1) {

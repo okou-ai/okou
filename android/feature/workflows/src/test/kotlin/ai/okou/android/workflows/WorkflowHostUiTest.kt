@@ -392,7 +392,7 @@ class WorkflowHostUiTest {
         save.assertIsNotEnabled()
         compose.onNodeWithText("Choose a valid future date and time.").assertExists()
         compose.runOnIdle {
-            editing.editOptions { it.withSchedule(fields.copy(time = "09:01")) }
+            editing.editSchedule { it.copy(time = "09:01") }
         }
         save.assertIsEnabled()
         compose.onNodeWithText("Choose a valid future date and time.").assertDoesNotExist()

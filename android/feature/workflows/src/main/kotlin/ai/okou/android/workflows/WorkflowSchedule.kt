@@ -39,6 +39,24 @@ internal fun scheduleZone(id: String): ZoneId? =
         null
     }
 
+// Each frequency starts with its own defaults until the first confirmed value arrives.
+internal data class ScheduleDraft(
+    val baseline: ScheduleFields,
+    val input: ScheduleFields = baseline,
+) {
+    fun edit(next: ScheduleFields): ScheduleDraft {
+        if (next.frequency != RuleFrequency.Once) return copy(input = next)
+        val clockChanged = next.date != input.date || next.time != input.time
+        val edited =
+            when {
+                clockChanged -> next.copy(offset = null, subMinuteNanos = 0)
+                next.timezone != input.timezone -> next.copy(offset = null)
+                else -> next
+            }
+        return copy(input = if (edited.sameEditorInput(baseline)) baseline else edited)
+    }
+}
+
 internal data class ScheduleFields(
     val timezone: String,
     val frequency: RuleFrequency = RuleFrequency.Weekdays,
@@ -70,13 +88,50 @@ internal data class ScheduleFields(
     private fun sameSchedule(other: ScheduleFields): Boolean =
         if (request == null) this == other else request == other.request
 
-    // The frequency and interval spelling are visible even when the requests are equal.
-    // A carried clock time or an inferred Once offset is not a separate edit.
+    // Once exposes minutes and an explicit offset only for repeated times. Matching
+    // that selection restores the confirmed instant, including its hidden precision.
     fun sameEditorInput(other: ScheduleFields): Boolean =
         frequency == other.frequency &&
-            if (frequency == RuleFrequency.Interval)
-                interval == other.interval && intervalUnit == other.intervalUnit
-            else sameSchedule(other)
+            when (frequency) {
+                RuleFrequency.Interval ->
+                    interval == other.interval && intervalUnit == other.intervalUnit
+                RuleFrequency.Once ->
+                    date == other.date &&
+                        time == other.time &&
+                        timezone == other.timezone &&
+                        (once?.offsets?.size == 1 || offset == other.offset)
+                else -> sameSchedule(other)
+            }
+
+    // A duration and a single instant each have to stay together. Calendar controls
+    // and the custom expression can follow independent confirmed changes.
+    fun refreshed(
+        before: ScheduleFields,
+        next: ScheduleFields,
+        composing: Boolean,
+    ): ScheduleFields {
+        val zone = if (timezone == before.timezone) next.timezone else timezone
+        return when (frequency) {
+            RuleFrequency.Interval -> if (!composing && sameEditorInput(before)) next else this
+            RuleFrequency.Once ->
+                if (sameEditorInput(before) || sameEditorInput(next)) next else this
+            RuleFrequency.Custom ->
+                next.copy(
+                    timezone = zone,
+                    expression =
+                        if (composing || expression != before.expression) expression
+                        else next.expression,
+                )
+            else ->
+                next.copy(
+                    timezone = zone,
+                    time = if (time == before.time) next.time else time,
+                    weeklyDays =
+                        if (weeklyDays == before.weeklyDays) next.weeklyDays else weeklyDays,
+                    monthDay = if (monthDay == before.monthDay) next.monthDay else monthDay,
+                )
+        }
+    }
 }
 
 internal enum class IntervalUnit(val seconds: Long) {

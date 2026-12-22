@@ -124,7 +124,12 @@ internal sealed class WorkflowEditSession {
     class Rule(initial: WorkflowEdit.Rule) : WorkflowEditSession() {
         val subject = TextFieldState(initial.value.subject)
         val calendarId = TextFieldState(initial.value.calendarId)
-        val expression = TextFieldState(initial.value.schedule.expression)
+        val expression =
+            TextFieldState(
+                if (initial.value.schedule.frequency == RuleFrequency.Custom)
+                    initial.value.schedule.expression
+                else "",
+            )
         val interval = TextFieldState(initial.value.schedule.interval)
         var conditions by
             mutableStateOf(
@@ -139,10 +144,11 @@ internal sealed class WorkflowEditSession {
         }
 
         private var options by mutableStateOf(initial)
-        // Compare a frequency with its own starting input until the server supplies a value.
-        private val scheduleBaselines =
-            mutableStateMapOf(initial.original.schedule.frequency to initial.original.schedule)
-        private val inactiveSchedules = mutableStateMapOf<RuleFrequency, ScheduleFields>()
+        private var frequency by mutableStateOf(initial.value.schedule.frequency)
+        private val schedules =
+            mutableStateMapOf(
+                frequency to ScheduleDraft(initial.original.schedule, initial.value.schedule),
+            )
 
         override val draft by
             derivedStateOf(structuralEqualityPolicy()) {
@@ -150,7 +156,9 @@ internal sealed class WorkflowEditSession {
                 val value =
                     when (fields.trigger) {
                         EditableTrigger.Schedule ->
-                            fields.copy(schedule = fields.schedule.withInput())
+                            fields.copy(
+                                schedule = schedules.getValue(frequency).input.withEditorText(),
+                            )
                         EditableTrigger.Calendar,
                         EditableTrigger.CalendarUpdated,
                         EditableTrigger.CalendarCancelled ->
@@ -167,7 +175,7 @@ internal sealed class WorkflowEditSession {
                 options.copy(value = value)
             }
 
-        private fun ScheduleFields.withInput() =
+        private fun ScheduleFields.withEditorText() =
             when (frequency) {
                 RuleFrequency.Custom -> copy(expression = this@Rule.expression.text.toString())
                 RuleFrequency.Interval -> copy(interval = this@Rule.interval.text.toString())
@@ -178,26 +186,17 @@ internal sealed class WorkflowEditSession {
             options = change(options)
         }
 
-        fun selectFrequency(frequency: RuleFrequency) {
-            val current = draft.value.schedule
-            if (frequency == current.frequency) return
-            if (!current.sameEditorInput(scheduleBaselines.getValue(current.frequency)))
-                inactiveSchedules[current.frequency] = current
-            val next =
-                inactiveSchedules.remove(frequency)
-                    ?: scheduleBaselines.getOrPut(frequency) {
-                        ScheduleFields(current.timezone, frequency, time = current.time)
-                    }
-            showSchedule(next)
-            options = options.withSchedule(next)
+        fun selectFrequency(next: RuleFrequency) {
+            schedules.getOrPut(next) {
+                val current = schedules.getValue(frequency).input
+                ScheduleDraft(ScheduleFields(current.timezone, next, time = current.time))
+            }
+            frequency = next
         }
 
-        private fun showSchedule(next: ScheduleFields) {
-            when (next.frequency) {
-                RuleFrequency.Interval -> interval.replaceTextPreservingSelection(next.interval)
-                RuleFrequency.Custom -> expression.replaceTextPreservingSelection(next.expression)
-                else -> Unit
-            }
+        fun editSchedule(change: (ScheduleFields) -> ScheduleFields) {
+            val current = schedules.getValue(frequency)
+            schedules[frequency] = current.edit(change(current.input))
         }
 
         override fun receiveConfirmed(detail: WorkflowDetail, contentEditable: Boolean): Boolean =
@@ -216,7 +215,10 @@ internal sealed class WorkflowEditSession {
                 }
                 val value =
                     when (confirmed.trigger) {
-                        EditableTrigger.Schedule -> refreshSchedule(current, confirmed)
+                        EditableTrigger.Schedule -> {
+                            refreshSchedule(current, confirmed.schedule)
+                            confirmed
+                        }
                         EditableTrigger.Gmail -> refreshMail(current, confirmed)
                         else -> {
                             if (
@@ -234,23 +236,34 @@ internal sealed class WorkflowEditSession {
                 true
             }
 
-        private fun refreshSchedule(current: WorkflowEdit.Rule, confirmed: RuleFields): RuleFields {
-            val local = current.value.schedule
-            val composing =
-                when (local.frequency) {
-                    RuleFrequency.Custom -> expression.composition
-                    RuleFrequency.Interval -> interval.composition
-                    else -> null
-                }
-            val keep = composing != null || !local.sameEditorInput(current.original.schedule)
-            val next = confirmed.schedule
-            scheduleBaselines[next.frequency] = next
-            // A parked edit can also become clean while another frequency is visible.
-            if (!keep || inactiveSchedules[next.frequency]?.sameEditorInput(next) == true)
-                inactiveSchedules.remove(next.frequency)
-            if (keep) return current.value
-            showSchedule(next)
-            return confirmed
+        private fun composing(frequency: RuleFrequency): Boolean =
+            when (frequency) {
+                RuleFrequency.Custom -> expression.composition != null
+                RuleFrequency.Interval -> interval.composition != null
+                else -> false
+            }
+
+        private fun refreshSchedule(current: WorkflowEdit.Rule, next: ScheduleFields) {
+            // A clean editor follows a remote frequency change, even if that frequency
+            // had an old draft. Otherwise merge only the incoming frequency's inputs.
+            val follow =
+                frequency != next.frequency &&
+                    current.value.schedule.sameEditorInput(current.original.schedule) &&
+                    !composing(frequency)
+            val entry = schedules[next.frequency]
+            val input =
+                if (follow || entry == null) next
+                else
+                    entry.input
+                        .withEditorText()
+                        .refreshed(entry.baseline, next, composing(next.frequency))
+            schedules[next.frequency] = ScheduleDraft(next, input)
+            when (next.frequency) {
+                RuleFrequency.Interval -> interval.replaceTextPreservingSelection(input.interval)
+                RuleFrequency.Custom -> expression.replaceTextPreservingSelection(input.expression)
+                else -> Unit
+            }
+            if (follow) frequency = next.frequency
         }
 
         private fun refreshMail(current: WorkflowEdit.Rule, confirmed: RuleFields): RuleFields {

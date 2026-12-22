@@ -22,6 +22,7 @@ import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsNotFocused
+import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.click
@@ -37,6 +38,7 @@ import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.isFocused
 import androidx.compose.ui.test.isPopup
 import androidx.compose.ui.test.isSelectable
+import androidx.compose.ui.test.isSelected
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
@@ -1297,6 +1299,31 @@ internal class WorkflowRootTest : WorkflowRootTestFixture() {
     application = WorkflowRootApplication::class,
 )
 internal class WorkflowManagementRootTest : WorkflowRootTestFixture() {
+    @Test
+    fun weeklyEditorAcceptsANewDayOnResumeAndRetainsOnlyTheEditedTime() {
+        val fixture = app.fixture
+        fixture.additionalRules = listOf(fixture.schedule("weekly", cron = "0 9 * * 1"))
+        openAutomations()
+        ruleNode("weekly", "Edit").performClick()
+        desc("Monday").assertIsSelected()
+        desc("Time").performScrollTo().performClick()
+        confirmWorkflowTime(10, 0)
+        tag("workflow_save").assertIsEnabled()
+
+        val scenario = compose.activityRule.scenario
+        scenario.moveToState(Lifecycle.State.CREATED)
+        fixture.additionalRules = listOf(fixture.schedule("weekly", cron = "0 9 * * 2"))
+        scenario.moveToState(Lifecycle.State.RESUMED)
+        awaitAny(hasContentDescription("Tuesday") and isSelected())
+        desc("Monday").assertIsNotSelected()
+        desc("Time").assertTextContains("10:00").performScrollTo().performClick()
+        confirmWorkflowTime(9, 0)
+        tag("workflow_save").assertIsNotEnabled()
+        text("Cancel").performClick()
+        waitForTag("workflow_rule_weekly")
+        ruleNode("weekly", "Edit").assertIsDisplayed()
+    }
+
     @Test
     fun repeatedHourRulesWithLowercaseZoneKeepOffsetsInListConfirmationAndEditor() {
         app.fixture.useRepeatedHourRules()

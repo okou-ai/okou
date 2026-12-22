@@ -335,7 +335,7 @@ internal class WorkflowApiFixture(
             )
     }
 
-    private fun schedule(
+    fun schedule(
         id: String = "weekday",
         enabled: Boolean = active.get(),
         cron: String = "0 9 * * 1-5",

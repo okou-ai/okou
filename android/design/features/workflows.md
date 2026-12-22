@@ -175,22 +175,36 @@ including on return to the app. Reject nonexistent local times and distinguish
 repeated times. Once a valid instant is selected, use it as the reference
 for the zone field and picker. Confirming an unchanged date, time or zone
 preserves the chosen offset and any seconds in the original timestamp.
+When the chosen date, time and zone match the latest confirmation, keep
+its precision, whether the user returned to that time or a refresh caught up.
+For repeated times, require the user to pick the occurrence again after a
+date, time or zone change. Restore precision only for the confirmed occurrence.
+
 When first switching frequencies, start with the previous wall time and zone.
 On return, restore that frequency's edits, including across refreshes of
 another frequency. An untouched frequency follows its latest confirmed values,
 even if you opened it earlier and saw the defaults. If the current frequency
 has no outstanding edit and a refresh changes the frequency, show the newly
 confirmed schedule with Save disabled.
+
+Refresh each frequency against its own previous inputs, including while
+another frequency is visible. Selecting a frequency does not count as editing
+its defaults. Keep edited inputs and accept updates to untouched inputs.
+For calendar presets, compare the time, zone, set of weekdays and day of
+month independently. For custom cron, compare the expression and zone
+independently. Keep the interval number and unit together, and treat a
+one-time schedule as one instant. When a confirmed value matches an edit,
+that input follows later updates even if a different input is still edited.
+
 Compare only the submitted schedule for `Save` eligibility. When switching from
 a preset to custom cron, both the stored expression and the preset's generated
 expression leave Save disabled in the same time zone. For example, a stored
 `00 09 * * *` also matches `0 9 * * *`. Changing interval units without
 changing the duration leaves Save disabled. On refresh, keep the edited interval
 number and unit even if they describe the previous duration. Compare that
-input with the latest confirmed duration. Once the confirmed frequency and
-its inputs match a draft, follow later updates even if the draft was hidden
-when the values matched. A clock time carried over to Interval or Custom cron
-and an automatically determined Once offset do not count as edits.
+input with the latest confirmed duration. A clock time carried over to
+Interval or Custom cron and an automatically determined Once offset do
+not count as edits.
 
 ## Verification
 
@@ -202,7 +216,9 @@ and an automatically determined Once offset do not count as edits.
 - Verify weekly chip wrapping, monthly `1–31` selection, canonical dirty-state
   checking, custom expression preservation, and `320dp` / `200%` font layout.
 - Change a schedule elsewhere while alternate frequencies have unsaved inputs.
-  Reopen each frequency and verify its inputs and Save state. Change a Gmail
+  Reopen each frequency and verify its inputs and Save state. Edit only the
+  time while another client changes the weekday. Verify the submitted schedule
+  includes both changes and reverting the time disables Save. Change a Gmail
   sender while another client adds a body exclusion and verify both are saved.
 - Exercise interval and one-time editing, compound Gmail conditions, sharing
   and deletion boundaries, file replacement and import expiry. Verify failed
