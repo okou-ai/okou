@@ -1,6 +1,17 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="mail_review_draft">Email draft</string>
+    <string name="mail_review_allow_any_recipient">Always allow for any recipient</string>
+    <string name="mail_review_allow_once">Allow once</string>
+    <string name="mail_review_always_allow">Always allow</string>
+    <string name="mail_review_allow_recipient">Always allow for this recipient only</string>
+    <string name="mail_review_allow_recipients">Always allow for these recipients only</string>
+    <string name="mail_review_deny_send">Don\'t allow</string>
+    <string name="mail_review_send_email">Allow Okou to send this email via Gmail?</string>
+    <string name="mail_review_read_draft">Read an email draft</string>
+    <string name="mail_review_allow_draft">Always allow Okou to read email drafts</string>
+    <string name="mail_review_allow_owner">Always allow access to items owned by this person</string>
+    <string name="mail_review_allow_owners">Always allow access to items owned by these people</string>
     <string name="mail_review_batch">Batch email</string>
     <string name="mail_review_no_subject">(No subject)</string>
     <string name="mail_review_loading">Loading email draft…</string>

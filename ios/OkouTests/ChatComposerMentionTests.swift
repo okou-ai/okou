@@ -108,6 +108,59 @@ final class ChatComposerMentionTests: XCTestCase {
     XCTAssertEqual(sends[0].clientEventId, sends[1].clientEventId)
   }
 
+  func testKeyboardSelectsTheIntendedDesktopAndSendsItsIdentityAfterEditing() async throws {
+    let fixture = AttachmentFlowFixture(computerDirectory: { request in
+      XCTAssertEqual(request.value(forHTTPHeaderField: "X-Okou-Service-Access"), "1")
+      return ChatHTTPResponse(
+        body: """
+          {"devices":[
+            {"id":"19000000-0000-4000-8000-000000000001","displayName":"Mac","connections":[]},
+            {"id":"19000000-0000-4000-8000-000000000002","displayName":"Mac","connections":[
+              {"id":"29000000-0000-4000-8000-000000000002","kind":"desktop","hostKind":"android","displayName":"Phone"}]},
+            {"id":"19000000-0000-4000-8000-000000000003","displayName":"Mac","connections":[
+              {"id":"29000000-0000-4000-8000-000000000003","kind":"desktop","displayName":"Studio"}]},
+            {"id":"19000000-0000-4000-8000-000000000004","displayName":"Mac","connections":[
+              {"id":"29000000-0000-4000-8000-000000000004","kind":"desktop","displayName":"Work"}]}
+          ]}
+          """)
+    })
+    let workspace = fixture.http.workspace()
+    defer { await workspace.close().value }
+    await workspace.prepareWorkspaceComposer()
+    await workspace.newModelSelection.open()
+    let host = UIHostingController(
+      rootView: MentionComposerHarness(workspace: workspace, models: workspace.newModelSelection))
+    let window = try await mountMentionHost(host)
+    defer { unmount(window) }
+    let input = try XCTUnwrap(mentionInputs(in: host.view).first)
+    try await focusMentionInput(input)
+    let composer = workspace.newComposer
+    input.insertText("@mAc")
+    try await waitForBusinessResult { !composer.editor.mentionSuggestions.isEmpty }
+    try mentionKey(UIKeyCommand.inputDownArrow, input: input, host: host.view)
+    input.insertText("\n")
+    try await waitForBusinessResult(watching: composer) {
+      composer.document.parts.first?["type"]?.string == "remote_device"
+    }
+    input.insertText("Check the report")
+    try await waitForBusinessResult(watching: composer) {
+      composer.document.text == " Check the report"
+    }
+    await workspace.sendNewChat()
+    let request = try XCTUnwrap(fixture.state.value.withLock { $0.messages.first })
+    let body = try JSONDecoder().decode(MessageJSON.self, from: request)
+    XCTAssertEqual(
+      body["userMessage"]?["parts"],
+      .array([
+        .object([
+          "type": .string("remote_device"), "nameSnapshot": .string("Mac"),
+          "deviceId": .string("19000000-0000-4000-8000-000000000004")
+        ]),
+        .object(["type": .string("text"), "text": .string(" Check the report")])
+      ]))
+    XCTAssertEqual(body["hasTextContent"], .bool(true))
+  }
+
   private func mentionKey(
     _ key: String, input: ComposerTextView, host: UIView,
     file: StaticString = #filePath, line: UInt = #line

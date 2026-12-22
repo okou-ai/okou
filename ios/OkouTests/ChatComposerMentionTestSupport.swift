@@ -122,7 +122,13 @@ struct MentionComposerHarness: View {
   let conversation: ConversationStore?
   let source: ComposerMentionSource?
 
-  init(workspace: WorkspaceStore, source: ComposerMentionSource? = nil) {
+  private var models: ChatModelSelectionStore?
+
+  init(
+    workspace: WorkspaceStore, source: ComposerMentionSource? = nil,
+    models: ChatModelSelectionStore? = nil
+  ) {
+    self.models = models
     self.workspace = workspace
     state = workspace.newComposer
     conversation = nil
@@ -156,7 +162,8 @@ struct MentionComposerHarness: View {
           draftState: composer,
           submit: {
             if let workspace { await workspace.sendNewChat() } else { await conversation?.send() }
-          }, refresh: nil, mentionSource: source ?? workspace?.mentionTestSource
+          }, refresh: nil, modelSelection: models, connectorSelection: models?.connectors,
+          mentionSource: source ?? workspace?.mentionTestSource
         )
         .transaction {
           $0.animation = nil

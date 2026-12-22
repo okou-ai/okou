@@ -1,5 +1,7 @@
-import type { McpElicitationOption } from "@okouai/api-contracts/validators/mcp-elicitation";
-import type { TFunction } from "i18next";
+import {
+  workspaceLabel,
+  type WorkspaceAction,
+} from "./google-approval-copy.ts";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import type { WorkspaceApproval } from "../../signals/chat-page/workspace-approval.ts";
 import { useTranslation } from "react-i18next";
@@ -16,52 +18,16 @@ export function useGoogleRemediation() {
   );
 }
 
-// Custom policy labels can narrow a scope. Translate only known pairs.
-function scopeLabel(
-  { value, label }: McpElicitationOption,
-  t: TFunction<"common">,
-) {
-  if (value === "ALLOW_RESOURCE_ALWAYS") {
-    if (label === "Always allow for this email") {
-      return t(($) => {
-        return $.chat.permissions.allowEmail;
-      });
-    }
-    if (label === "Always allow for this conversation") {
-      return t(($) => {
-        return $.chat.permissions.allowConversation;
-      });
-    }
-    if (label === "Always allow this file") {
-      return t(($) => {
-        return $.chat.permissions.allowFile;
-      });
-    }
-  }
-  if (value === "ALLOW_TOOL_ALWAYS" && label === "Always allow this tool") {
-    return t(($) => {
-      return $.chat.permissions.allowTool;
-    });
-  }
-  if (
-    value === "ALLOW_AUDIENCE_ALWAYS" &&
-    label === "Always allow for this recipient"
-  ) {
-    return t(($) => {
-      return $.chat.permissions.allowRecipient;
-    });
-  }
-  return label;
-}
-
 interface GoogleChoiceProps {
   readonly choices: WorkspaceApproval;
+  readonly action?: WorkspaceAction;
   readonly choose: (value: string) => void;
   readonly submitting?: string;
 }
 
 export function GoogleApprovalActions({
   choices,
+  action,
   choose,
   busy,
   submitting,
@@ -92,7 +58,10 @@ export function GoogleApprovalActions({
           items={[
             allow,
             ...choices.persistent.map((item) => {
-              return { value: item.value, label: scopeLabel(item, t) };
+              return {
+                value: item.value,
+                label: workspaceLabel(item, action, t),
+              };
             }),
           ]}
           value={scope}

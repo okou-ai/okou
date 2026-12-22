@@ -2,7 +2,7 @@ import {
   automationWorkflowJoinCondition,
   dispatchableWorkflowCondition,
 } from "./workflow-visibility";
-import { dueLoopCreditCondition } from "./workflow-loop-credit";
+import { dueLoopCreditCondition } from "./workflow-schedule-credit";
 import { workflowAutomationSnapshot } from "./workflow-automation-snapshot";
 import { orgMembersCache } from "@okouai/db/schema/org-members-cache";
 import { orgMembersMetadata } from "@okouai/db/runtime/org-members-metadata";

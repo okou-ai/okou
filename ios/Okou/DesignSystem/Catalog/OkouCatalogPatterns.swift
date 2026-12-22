@@ -90,10 +90,7 @@
         }
         OkouCatalogSection("Composer suggestions") {
           OkouSuggestionPanel(
-            title: "Chats",
-            availableHeight: OkouControl.suggestionListHeight + OkouControl.minimumTarget,
-            dismissLabel: "Dismiss chat suggestions", dismissIdentifier: "catalog-dismiss-chats",
-            dismiss: {},
+            availableHeight: OkouControl.suggestionListHeight,
             content: { _ in
               VStack(alignment: .leading, spacing: 0) {
                 ForEach(
@@ -104,14 +101,14 @@
                     .padding(.vertical, OkouSpace.sm)
                 }
               }
-              .padding(.bottom, OkouSpace.sm)
+              .padding(.vertical, OkouSpace.sm)
             }
           )
           OkouSuggestionPanel(
-            title: "Workflows",
             availableHeight: OkouControl.suggestionListHeight + OkouControl.minimumTarget,
-            dismissLabel: "Dismiss Workflow suggestions",
-            dismissIdentifier: "catalog-dismiss-workflows", dismiss: {},
+            header: OkouSuggestionHeader(
+              title: "Workflows", dismissLabel: "Dismiss Workflow suggestions",
+              dismissIdentifier: "catalog-dismiss-workflows", dismiss: {}),
             content: { _ in
               OkouSuggestionRow(
                 title: "Daily error review", detail: "Review production errors",

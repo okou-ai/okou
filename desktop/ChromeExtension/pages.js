@@ -37,6 +37,20 @@ export const pages = {
 // This function is serialized by Chrome into the target document's isolated world.
 // It takes data only. Never return input values, HTML or arbitrary attributes.
 function documentAction(op, a) {
+  const activity = globalThis.okouActivity;
+  const visual = (kind, x, y, rect) => activity?.show({ kind, x, y, rect });
+  function editing(node) {
+    const field = node.closest("label")?.control ?? node;
+    return (
+      field.matches("input,textarea,select,[contenteditable=true]") &&
+      (field.matches(":focus,:user-valid,:user-invalid") ||
+        activity?.edited.has(field))
+    );
+  }
+  function skipEdit() {
+    visual("skip");
+    return { dispatched: false, skipped: "user-edit" };
+  }
   const result = (el) => {
     const rect = el.getBoundingClientRect();
     return {
@@ -64,6 +78,7 @@ function documentAction(op, a) {
     "input[type=password],input[type=file],input[autocomplete~=one-time-code],input[autocomplete~=current-password],input[autocomplete~=new-password]";
   const controls = "a,button,input:not([type=hidden]),textarea,select,[role]";
   if (op === "tabs.context" || op === "tabs.read" || op === "page.read") {
+    visual("read");
     return {
       title: document.title.slice(0, 512),
       selection: active?.matches("input,textarea")
@@ -76,13 +91,16 @@ function documentAction(op, a) {
           : document.body.innerText.slice(0, a.limit),
     };
   }
-  if (op === "page.snapshot")
+  if (op === "page.snapshot") {
+    visual("read");
     return {
       items: Array.from(document.querySelectorAll(controls))
         .slice(0, 200)
         .map(result),
     };
+  }
   if (op === "input.scroll") {
+    visual("scroll");
     scrollBy({ left: a.x, top: a.y, behavior: "instant" });
     return { x: scrollX, y: scrollY };
   }
@@ -90,6 +108,8 @@ function documentAction(op, a) {
     const el = document.elementFromPoint(a.x, a.y);
     if (!el || el.closest(sensitive + ",:disabled,[aria-disabled=true]"))
       return null;
+    if (op === "input.click" && editing(el)) return skipEdit();
+    visual(op === "input.move" ? "move" : "click", a.x, a.y);
     if (op === "input.move")
       el.dispatchEvent(
         new MouseEvent("mousemove", {
@@ -116,6 +136,7 @@ function documentAction(op, a) {
   );
   const matches = candidates.filter(
     (el) =>
+      el !== activity?.host &&
       (!a.role ||
         el.getAttribute("role") === a.role ||
         (Object.hasOwn(roles, a.role) && el.matches(roles[a.role]))) &&
@@ -152,11 +173,16 @@ function documentAction(op, a) {
       viewportHeight: innerHeight,
     };
   if (result(el).disabled) return null;
+  if (editing(el)) return skipEdit();
+  const point = (kind) =>
+    visual(kind, rect.left + rect.width / 2, rect.top + rect.height / 2, rect);
   switch (op) {
     case "element.click":
+      point("click");
       el.click();
       break;
     case "element.dblclick":
+      point("click");
       el.click();
       el.click();
       el.dispatchEvent(
@@ -165,7 +191,10 @@ function documentAction(op, a) {
       break;
     case "element.check":
       if (!el.matches("input[type=checkbox],input[type=radio]")) return null;
-      if (el.checked !== a.checked) el.click();
+      if (el.checked !== a.checked) {
+        point("click");
+        el.click();
+      }
       return { checked: el.checked };
     case "element.select": {
       if (
@@ -180,6 +209,7 @@ function documentAction(op, a) {
         )
       )
         return null;
+      point("click");
       for (const opt of options) opt.selected = a.values.includes(opt.value);
       el.dispatchEvent(new Event("input", { bubbles: true }));
       el.dispatchEvent(new Event("change", { bubbles: true }));
@@ -187,11 +217,13 @@ function documentAction(op, a) {
     }
     case "element.fill":
       if (!el.matches("textarea,input") || el.readOnly) return null;
+      point("type");
       el.value = a.value;
       el.dispatchEvent(new Event("input", { bubbles: true }));
       el.dispatchEvent(new Event("change", { bubbles: true }));
       break;
     case "input.key":
+      point("type");
       for (const type of ["keydown", "keyup"])
         el.dispatchEvent(
           new KeyboardEvent(type, {
@@ -204,6 +236,8 @@ function documentAction(op, a) {
     case "element.drag": {
       const targets = document.querySelectorAll(a.to);
       if (targets.length !== 1 || !result(targets[0]).visible) return null;
+      if (editing(targets[0])) return skipEdit();
+      point("move");
       const dataTransfer = new DataTransfer();
       for (const type of [
         "dragstart",

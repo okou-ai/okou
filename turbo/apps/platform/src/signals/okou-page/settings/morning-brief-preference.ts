@@ -27,7 +27,7 @@ function preferenceState(
   result:
     | { readonly status: 200; readonly body: MorningBriefPreferenceResponse }
     | {
-        readonly status: 400 | 409;
+        readonly status: 409;
         readonly body: {
           readonly error: {
             readonly code: MorningBriefPreferenceErrorCode;
@@ -62,7 +62,12 @@ export const {
         body: { enabled },
         fetchOptions: { signal },
       }),
-      [200, 400, 409],
+      [200, 409],
+      signal,
+      {
+        expectedErrors: { 400: ["BAD_REQUEST"] },
+        showExpectedErrorToast: false,
+      },
     );
     return { saved: result.status === 200, value: preferenceState(result) };
   },

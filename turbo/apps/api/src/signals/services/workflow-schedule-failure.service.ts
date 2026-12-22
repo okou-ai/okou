@@ -217,7 +217,10 @@ export const recordPreRunFailure$ = command(
           ...(failure.isCreditError
             ? { nextRunAt }
             : scheduleFailurePauseValues(threshold, nextRunAt)),
-          lastRunAt: recurringScheduleClaim?.claimedAt,
+          lastRunAt:
+            automation.scheduleType === "loop"
+              ? recurringScheduleClaim?.claimedAt
+              : undefined,
           updatedAt: failureTime,
         },
         where: and(

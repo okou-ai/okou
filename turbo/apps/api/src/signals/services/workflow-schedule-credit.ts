@@ -8,7 +8,7 @@ import { QueryBuilder } from "drizzle-orm/pg-core";
 import { executionHasCreditsSql } from "./execution-credit-balance.service";
 
 /** Reuse the run admission expiry boundaries for the current automation owner. */
-export function workflowLoopHasCredits(at: Date) {
+export function workflowScheduleHasCredits(at: Date) {
   const db = new QueryBuilder();
   const owner = {
     orgId: workflowAutomations.orgId,
@@ -42,5 +42,5 @@ export function dueLoopCreditCondition(at: Date) {
   return sql`CASE WHEN ${workflowAutomations.scheduleType} = 'loop'
     AND ${workflowAutomations.officialBlueprintKey} IS NULL
     AND (${autoForCurrentMember})
-    THEN ${workflowLoopHasCredits(at)} ELSE true END`;
+    THEN ${workflowScheduleHasCredits(at)} ELSE true END`;
 }
