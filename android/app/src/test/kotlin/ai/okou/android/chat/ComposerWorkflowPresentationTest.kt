@@ -138,6 +138,29 @@ internal class ComposerWorkflowPresentationTest : ComposeRuleFixture {
     }
 
     @Test
+    fun deletingOneCommandRetainsOtherMatchesUntilTheNextQuery() {
+        Picker(listOf(alpha, beta)).use { picker ->
+            picker.mount()
+            picker.awaitIdle()
+            text("/deploy-alpha").assertIsDisplayed()
+            text("/deploy-beta").assertIsDisplayed()
+
+            val updated = beta.copy(displayName = "New title")
+            picker.refresh(listOf(updated, item("gamma")), emptyList())
+            text("/deploy-alpha").assertDoesNotExist()
+            text("/deploy-beta").assertIsDisplayed()
+            text("New title").assertDoesNotExist()
+            text("/deploy-gamma").assertDoesNotExist()
+
+            tag("composer-workflow-search").performClick().performTextInput("deploy")
+            waitExists(hasText("/deploy-gamma"), 5_000)
+            text("New title").assertIsDisplayed()
+            text("/deploy-beta").performClick()
+            assertEquals(updated, picker.selected)
+        }
+    }
+
+    @Test
     fun theSameCommandWithANewIdReplacesTheVisibleRowWithoutTyping() {
         Picker(listOf(alpha, beta)).use { picker ->
             picker.mount()
