@@ -1993,6 +1993,7 @@
     "gmailAttachment": {
       "approve": "Permitir una vez y continuar",
       "closed": "Esta solicitud está cerrada.",
+      "connect": "Conecta Gmail para {{email}}. La cuenta seguirá conectada. Solo la próxima ejecución podrá acceder a estos archivos durante un máximo de 24 horas.",
       "failed": "No se pudo confirmar el envío. Revisa este chat antes de volver a intentarlo.",
       "review": "Okou descargará estos archivos de Gmail y continuará en este chat. Solo la siguiente ejecución tendrá acceso a las copias privadas, durante un máximo de 24 horas.",
       "submitted": "Archivos enviados para una sola ejecución.",

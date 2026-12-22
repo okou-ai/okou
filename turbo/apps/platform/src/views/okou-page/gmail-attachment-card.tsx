@@ -1,5 +1,5 @@
 import { useLoadableSet } from "ccstate-react/experimental";
-import { useGet, useSet } from "ccstate-react";
+import { useGet, useLoadable, useSet } from "ccstate-react";
 import { useTranslation } from "react-i18next";
 import { Button, cn } from "@okouai/ui";
 import { Check, Paperclip } from "lucide-react";
@@ -12,23 +12,53 @@ import {
   connectorCatalogIcon,
 } from "./components/settings/connector-icons.tsx";
 
+function useAttachmentApproval(signals: GmailAttachmentSignals) {
+  const status = useGet(signals.status$);
+  const pageSignal = useGet(pageSignal$);
+  const cancel = useSet(signals.cancel$);
+  const [operation, approve] = useLoadableSet(signals.approve$);
+  const access = useLoadable(signals.access$);
+  const account = access.state === "hasData" ? access.data : null;
+  const busy = status === "busy" || operation.state === "loading";
+  const submitted =
+    status === "submitted" ||
+    (status === "ready" && account?.kind === "submitted");
+  const closed = status === "closed";
+  const done = submitted || closed;
+  const unavailable =
+    account?.kind === "unavailable" ||
+    (operation.state === "hasData" && operation.data === "unavailable");
+  const failed =
+    !done &&
+    !busy &&
+    (unavailable ||
+      operation.state === "hasError" ||
+      access.state === "hasError");
+  const retryCheck =
+    access.state === "hasError" || account?.kind === "unavailable";
+  return {
+    busy,
+    done,
+    submitted,
+    unavailable,
+    failed,
+    cancel,
+    connecting: account?.kind === "connect" ? account.email : null,
+    checking: access.state === "loading",
+    onApprove: () => {
+      detach(approve(retryCheck, pageSignal), Reason.DomCallback);
+    },
+  };
+}
+
 export function GmailAttachmentCard({
   signals,
 }: {
   signals: GmailAttachmentSignals;
 }) {
   const { t } = useTranslation();
-  const status = useGet(signals.status$);
-  const pageSignal = useGet(pageSignal$);
-  const cancel = useSet(signals.cancel$);
-  const [operation, approve] = useLoadableSet(signals.approve$);
-  const busy = status === "busy" || operation.state === "loading";
-  const submitted = status === "submitted";
-  const closed = status === "closed";
-  const done = submitted || closed;
-  const unavailable =
-    operation.state === "hasData" && operation.data === "unavailable";
-  const failed = !done && (unavailable || operation.state === "hasError");
+  const approval = useAttachmentApproval(signals);
+  const { busy, done, submitted, failed } = approval;
   return (
     <ChatCard className="flex w-full min-w-0 flex-col gap-3 p-4 text-left">
       <div className="flex items-center gap-3">
@@ -71,18 +101,25 @@ export function GmailAttachmentCard({
       <div className="grid text-sm leading-5">
         <p
           className={cn(
-            "col-start-1 row-start-1 text-muted-foreground",
+            "col-start-1 row-start-1 break-words text-muted-foreground",
             failed && "invisible",
           )}
         >
-          {t(($) => {
-            return $.chat.gmailAttachment.review;
-          })}
+          {!done && approval.connecting
+            ? t(
+                ($) => {
+                  return $.chat.gmailAttachment.connect;
+                },
+                { email: approval.connecting },
+              )
+            : t(($) => {
+                return $.chat.gmailAttachment.review;
+              })}
         </p>
         {failed && (
           <p className="col-start-1 row-start-1 text-destructive" role="alert">
             {t(($) => {
-              return unavailable
+              return approval.unavailable
                 ? $.chat.gmailAttachment.unavailable
                 : $.chat.gmailAttachment.failed;
             })}
@@ -102,7 +139,7 @@ export function GmailAttachmentCard({
             variant="neutral"
             disabled={busy || done}
             onClick={() => {
-              cancel();
+              approval.cancel();
             }}
           >
             {t(($) => {
@@ -112,11 +149,9 @@ export function GmailAttachmentCard({
           <Button
             type="button"
             pending={busy}
-            disabled={done}
+            disabled={done || approval.checking}
             className="h-auto min-h-9 max-w-full whitespace-normal py-2"
-            onClick={() => {
-              detach(approve(pageSignal), Reason.DomCallback);
-            }}
+            onClick={approval.onApprove}
           >
             {t(($) => {
               return $.chat.gmailAttachment.approve;

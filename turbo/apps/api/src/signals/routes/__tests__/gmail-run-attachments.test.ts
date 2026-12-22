@@ -57,6 +57,7 @@ async function requestFiles(
     oversized?: boolean;
     missing?: boolean;
     regular?: boolean;
+    expired?: boolean;
   } = {},
 ) {
   const { actor } = await fixture.entitledNativeChatActor();
@@ -74,11 +75,35 @@ async function requestFiles(
   const sourceUrl = `${options.external ? "https://example.org" : ""}/chats/${threadId}#gmail-attachment?connectionId=${account.connectionId}&messageId=${messageId}&from=billing%40example.com&file=invoice.pdf&file=items.csv`;
   const body = { decision: "allow_once", sourceUrl } as const;
   const calls: string[] = [];
+  let restToken = options.regular ? account.token : null;
+  async function authorizeGmail(grantedScope?: string) {
+    const oauth = await connectGmail(actor, { grantedScope });
+    restToken = oauth.token;
+    return oauth;
+  }
   server.use(
     http.get(messageUrl, ({ request }) => {
       calls.push("message");
-      if (request.headers.get("authorization") !== "Bearer " + account.token) {
+      if (
+        !restToken ||
+        request.headers.get("authorization") !== "Bearer " + restToken
+      ) {
         return new HttpResponse(null, { status: 401 });
+      }
+      if (options.expired) {
+        return HttpResponse.json(
+          {
+            error: {
+              details: [
+                {
+                  domain: "googleapis.com",
+                  reason: "ACCESS_TOKEN_SCOPE_INSUFFICIENT",
+                },
+              ],
+            },
+          },
+          { status: 403 },
+        );
       }
       return HttpResponse.json({
         id: messageId,
@@ -125,7 +150,8 @@ async function requestFiles(
       const value = String(params.id);
       calls.push(value);
       if (
-        request.headers.get("authorization") !== "Bearer " + account.token ||
+        !restToken ||
+        request.headers.get("authorization") !== "Bearer " + restToken ||
         (options.missing && value === "items")
       ) {
         return new HttpResponse(null, { status: 404 });
@@ -165,6 +191,7 @@ async function requestFiles(
   return {
     actor,
     account,
+    authorizeGmail,
     body,
     calls,
     storage,
@@ -252,6 +279,104 @@ test("a denied Chat account cannot resolve attachments", async () => {
   );
   await accept(
     files.continueWithGmailAttachments({ headers, params, body }),
+    [409],
+  );
+  expect(calls).toStrictEqual([]);
+  await fixture.completeChatRunOk(runId, original.sandboxHeaders, {
+    lastEventSequence: 0,
+  });
+});
+
+test.each(["missing scope", "provider rejection"])(
+  "requests the exact Gmail OAuth reconnect after %s",
+  async (reason) => {
+    const expired = reason === "provider rejection";
+    const {
+      authorizeGmail,
+      params,
+      headers,
+      calls,
+      storage,
+      body,
+      runId,
+      original,
+    } = await requestFiles({ expired });
+    const oauth = await authorizeGmail(expired ? undefined : "openid email");
+    const connect = {
+      kind: "connect",
+      email: "sender@example.com",
+      account: { intent: "reconnect", connectionId: oauth.connectionId },
+    };
+    const check = () => {
+      return accept(files.gmailAttachmentAccess({ headers, params }), [200]);
+    };
+    expect((await check()).body).toStrictEqual(
+      expired ? { kind: "ready" } : connect,
+    );
+    expect(calls).toStrictEqual([]);
+    expect(
+      (
+        await accept(
+          files.continueWithGmailAttachments({ params, headers, body }),
+          [200],
+        )
+      ).body,
+    ).toStrictEqual(connect);
+    expect((await check()).body).toStrictEqual(connect);
+    expect(calls).toStrictEqual(expired ? ["message"] : []);
+    expect(storage.size).toBe(0);
+    await fixture.completeChatRunOk(runId, original.sandboxHeaders, {
+      lastEventSequence: 0,
+    });
+  },
+);
+
+test("a temporary Gmail token refresh outage does not ask the user to authorize again", async () => {
+  const { actor, params, headers, body, calls, storage, runId, original } =
+    await requestFiles();
+  await connectGmail(actor, { expiringRefreshTo: "unused-token" });
+  server.use(
+    http.post("https://oauth2.googleapis.com/token", () => {
+      return HttpResponse.json(
+        { error: "temporarily_unavailable" },
+        { status: 503 },
+      );
+    }),
+  );
+  await accept(
+    files.continueWithGmailAttachments({ params, headers, body }),
+    [503],
+  );
+  expect(calls).toStrictEqual([]);
+  expect(storage.size).toBe(0);
+  await fixture.completeChatRunOk(runId, original.sandboxHeaders, {
+    lastEventSequence: 0,
+  });
+});
+
+test("an explicitly disabled Gmail OAuth account cannot be reactivated by the card", async () => {
+  const {
+    actor,
+    authorizeGmail,
+    params,
+    headers,
+    body,
+    calls,
+    runId,
+    original,
+  } = await requestFiles();
+  const oauth = await authorizeGmail();
+  await access.setPolicy(
+    actor,
+    {
+      target: { kind: "builtin", connectorSlug: "gmail" },
+      connectionId: oauth.connectionId,
+    },
+    false,
+  );
+  await accept(files.gmailAttachmentAccess({ params, headers }), [409]);
+  await accept(
+    files.continueWithGmailAttachments({ params, headers, body }),
     [409],
   );
   expect(calls).toStrictEqual([]);
@@ -350,6 +475,7 @@ test("approval after completion resumes the same chat once with the requested Gm
 test("one approved card queues an isolated file input, even when the original run is live", async () => {
   const {
     actor,
+    authorizeGmail,
     body,
     calls,
     storage,
@@ -390,11 +516,53 @@ test("one approved card queues an isolated file input, even when the original ru
   );
   expect(calls).toStrictEqual([]);
   expect(storage.size).toBe(0);
+  await accept(
+    files.gmailAttachmentAccess({
+      headers: { authorization: "Bearer " + agentToken },
+      params,
+    }),
+    [401, 403],
+  );
+  // A different Google subject, even one with the same email, cannot grant
+  // access. Adding the correct non-default account must be sufficient.
+  const other = await connectGmail(actor, { subject: "other-" + actor.userId });
+  const connect = {
+    kind: "connect",
+    email: "sender@example.com",
+    account: { intent: "add" },
+  };
+  expect(
+    (await accept(files.gmailAttachmentAccess({ headers, params }), [200]))
+      .body,
+  ).toStrictEqual(connect);
+  expect(
+    (
+      await accept(
+        files.continueWithGmailAttachments({ headers, params, body }),
+        [200],
+      )
+    ).body,
+  ).toStrictEqual(connect);
+  const oauth = await authorizeGmail();
+  await accept(
+    files.continueWithGmailAttachments({
+      headers,
+      params,
+      body: { ...body, authorizedConnectionId: other.connectionId },
+    }),
+    [409],
+  );
+  expect(
+    (await accept(files.gmailAttachmentAccess({ headers, params }), [200]))
+      .body,
+  ).toStrictEqual({ kind: "ready" });
+  expect(calls).toStrictEqual([]);
+  expect(storage.size).toBe(0);
   const approved = () => {
     return files.continueWithGmailAttachments({
       headers,
       params,
-      body,
+      body: { ...body, authorizedConnectionId: oauth.connectionId },
     });
   };
   await accept(approved(), [201]);

@@ -7,10 +7,22 @@ import type { ClientDescriptor } from "./types";
 export const webFilesContract: ClientDescriptor<
   typeof OriginalWebFilesContract
 > = {
+  gmailAttachmentAccess: {
+    method: "GET",
+    path: "/api/web/chats/:threadId/gmail-attachments/:sourceEventId",
+    statuses: {
+      200: true,
+      401: true,
+      403: true,
+      404: true,
+      409: true,
+    },
+  },
   continueWithGmailAttachments: {
     method: "POST",
     path: "/api/web/chats/:threadId/gmail-attachments/:sourceEventId",
     statuses: {
+      200: true,
       201: true,
       400: true,
       401: true,

@@ -1975,6 +1975,7 @@
     "gmailAttachment": {
       "approve": "Einmal erlauben und fortfahren",
       "closed": "Diese Anfrage ist abgeschlossen.",
+      "connect": "Verbinde Gmail für {{email}}. Das Konto bleibt verbunden. Nur der nächste Lauf kann auf diese Dateien zugreifen, für bis zu 24 Stunden.",
       "failed": "Versand unbestätigt. Prüfe vor einem erneuten Versuch diesen Chat.",
       "review": "Okou lädt diese Dateien aus Gmail herunter und fährt in diesem Chat fort. Nur der nächste Durchlauf kann auf die privaten Kopien zugreifen, höchstens 24 Stunden lang.",
       "submitted": "Dateien für einen Durchlauf übermittelt.",

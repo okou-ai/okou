@@ -1,3 +1,13 @@
+import { cronCheckMailBouncesContract } from "@okouai/api-contracts/contracts/cron";
+import { setupApp } from "../../../__tests__/test-helpers";
+import { mockNow } from "../../../lib/time";
+import { cronCheckMailBouncesRoutes } from "../cron-check-mail-bounces";
+import {
+  CRON_HEADERS,
+  bounceCheck,
+  checked,
+  gmailBounceThread,
+} from "./helpers/mail-bounce";
 import { randomUUID } from "node:crypto";
 import { http, HttpResponse } from "msw";
 import { expect, test } from "vitest";
@@ -16,6 +26,8 @@ const {
   connectors,
   chats,
   accounts,
+  GMAIL,
+  gmailDraftResource,
   mail,
   as,
   connectGmail,
@@ -201,6 +213,99 @@ test("links from a Run with only Gmail MCP, then reads and sends the same review
     },
     { token, tool: "send_message", args: { draftId } },
   ]);
+});
+
+test("the signed-in attachment reader uses only the OAuth grant for the MCP draft owner", async () => {
+  const { actor, mcp, linkFrom } = await mcpMember();
+  mockGmailMcp();
+  const { mailDraftId } = (await accept(linkFrom(mcp.connectionId), [200]))
+    .body;
+  const tokens: (string | null)[] = [];
+  const draft = gmailDraftResource(draftId);
+  server.use(
+    http.get(GMAIL + "/drafts/" + draftId, ({ request }) => {
+      tokens.push(request.headers.get("authorization"));
+      return HttpResponse.json({
+        ...draft,
+        message: {
+          ...draft.message,
+          payload: {
+            ...draft.message.payload,
+            partId: "1",
+            filename: "sample.txt",
+          },
+        },
+      });
+    }),
+  );
+  const download = () => {
+    return mail.getAttachment({
+      headers: as(actor),
+      params: { mailDraftId, partId: "1" },
+    });
+  };
+  await accept(download(), [409]);
+  const other = await connectGmail(actor, { subject: "other-" + actor.userId });
+  await accept(download(), [409]);
+  const oauth = await connectGmail(actor);
+  const result = await accept(download(), [200]);
+  await expect(result.body.text()).resolves.toBe(
+    "Please review the attachment.",
+  );
+  expect(tokens).toStrictEqual(["Bearer " + oauth.token]);
+  expect(other.connectionId).not.toBe(oauth.connectionId);
+});
+
+const cron = setupApp({ context, routes: cronCheckMailBouncesRoutes })(
+  cronCheckMailBouncesContract,
+);
+
+test("bounce checks skip MCP-only mailboxes and use the matching OAuth connection when it becomes available", async () => {
+  const start = Date.parse("2026-11-04T08:00:00Z");
+  mockNow(start);
+  const { actor, mcp, linkFrom } = await mcpMember();
+  const calls = mockGmailMcp();
+  const { mailDraftId } = (await accept(linkFrom(mcp.connectionId), [200]))
+    .body;
+  await accept(
+    mail.sendReviewedDraft({
+      headers: as(actor),
+      params: { mailDraftId },
+      body: { messageId },
+    }),
+    [200],
+  );
+  expect(calls.at(-1)).toMatchObject({
+    tool: "send_message",
+    token: "Bearer " + mcp.token,
+  });
+  const tokens: (string | null)[] = [];
+  const threadId = draftId + "-thread";
+  const { threadMessage } = gmailBounceThread(threadId);
+  server.use(
+    http.get(GMAIL + "/threads/" + threadId, ({ request }) => {
+      tokens.push(request.headers.get("authorization"));
+      return HttpResponse.json({
+        id: threadId,
+        messages: [
+          threadMessage("sent", ["SENT"], start, {
+            "Message-ID": "<sent@example.com>",
+            To: "recipient@example.com",
+          }),
+        ],
+      });
+    }),
+  );
+  const check = () => {
+    return bounceCheck(cron.check({ headers: CRON_HEADERS }));
+  };
+  mockNow(start + 60_000);
+  await expect(check()).resolves.toStrictEqual(checked({ due: 1, skipped: 1 }));
+  expect(tokens).toStrictEqual([]);
+  mockNow(start + 24 * 60 * 60_000);
+  const oauth = await connectGmail(actor);
+  await expect(check()).resolves.toStrictEqual(checked({ due: 1, checked: 1 }));
+  expect(tokens).toStrictEqual(["Bearer " + oauth.token]);
 });
 
 test("requires the exact Chat connection when Gmail IDs collide across accounts and never probes another grant", async () => {

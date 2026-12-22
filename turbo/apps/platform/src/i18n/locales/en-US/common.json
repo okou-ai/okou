@@ -1975,6 +1975,7 @@
     "gmailAttachment": {
       "approve": "Allow once and continue",
       "closed": "This request is closed.",
+      "connect": "Connect Gmail for {{email}}. The account stays connected. Only the next run can access these files, for up to 24 hours.",
       "failed": "Couldn’t confirm submission. Check this chat before trying again.",
       "review": "Okou will download these files from Gmail and continue in this chat. The private copies are available only to the next run, for up to 24 hours.",
       "submitted": "Files submitted for one run.",

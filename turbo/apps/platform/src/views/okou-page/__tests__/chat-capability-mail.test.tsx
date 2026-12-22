@@ -2,6 +2,15 @@ import {
   mailContract,
   type MailDraft,
 } from "@okouai/api-contracts/contracts/mail";
+import { connectorAccountFixture } from "../../../mocks/handlers/connector-account-fixtures.ts";
+import { connectorAccountsContract } from "@okouai/api-contracts/contracts/connector-accounts";
+import { builtinConnectorOauthStartContract } from "@okouai/api-contracts/contracts/connectors";
+import { connectorCatalogContract } from "@okouai/api-contracts/contracts/connector-catalog";
+import { mockOAuthCompletions } from "./connector-page-test-helpers.ts";
+import {
+  browserAuthMethod,
+  catalogConnector,
+} from "./chat-capability-connector-test-helpers.ts";
 import { gmailAttachmentInputId } from "@okouai/api-contracts/validators/gmail-attachments";
 import { webFilesContract } from "@okouai/api-contracts/contracts/web-files";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
@@ -149,6 +158,9 @@ test("a single inline Gmail approval continues without a dialog or upload", asyn
     events: [events[0]!, { ...events[1]!, id: sourceEventId }],
   });
   const submitted: unknown[] = [];
+  context.mocks.api(webFilesContract.gmailAttachmentAccess, ({ respond }) => {
+    return respond(200, { kind: "ready" });
+  });
   context.mocks.api(
     webFilesContract.continueWithGmailAttachments,
     ({ params, body, respond }) => {
@@ -170,6 +182,9 @@ test("a single inline Gmail approval continues without a dialog or upload", asyn
   });
   await readyChat();
   const approve = await findButton("Allow once and continue");
+  await waitFor(() => {
+    return expect(approve).toBeEnabled();
+  });
   expect(approve.closest('[role="dialog"]')).toBeNull();
   await screen.findByText("From: billing@example.com");
   await screen.findByText("invoice #1.pdf");
@@ -196,6 +211,9 @@ test("a Gmail fetch failure stays inline and cancelling makes no further request
     events: [events[0]!, { ...events[1]!, id: sourceEventId }],
   });
   let submitted = 0;
+  context.mocks.api(webFilesContract.gmailAttachmentAccess, ({ respond }) => {
+    return respond(200, { kind: "ready" });
+  });
   context.mocks.api(
     webFilesContract.continueWithGmailAttachments,
     ({ respond }) => {
@@ -212,7 +230,11 @@ test("a Gmail fetch failure stays inline and cancelling makes no further request
     featureSwitches: { [FeatureSwitchKey.GoogleOAuthRemediation]: true },
   });
   await readyChat();
-  click(await findButton("Allow once and continue"));
+  const approve = await findButton("Allow once and continue");
+  await waitFor(() => {
+    return expect(approve).toBeEnabled();
+  });
+  click(approve);
   await screen.findByText(/Couldn’t retrieve these files/u);
   expect(screen.getByText("invoice #1.pdf")).toBeInTheDocument();
   click(await findButton("Cancel"));
@@ -220,6 +242,127 @@ test("a Gmail fetch failure stays inline and cancelling makes no further request
   expect(screen.getByText("Allow once and continue")).toBeDisabled();
   expect(submitted).toBe(1);
 });
+
+test.each(["add", "reconnect", "revoked", "cancel"] as const)(
+  "Gmail attachment approval opens OAuth for the mailbox and continues only after confirmation (%s)",
+  async (scenario) => {
+    const events = completedConversation(attachmentRequest);
+    const sourceEventId = crypto.randomUUID();
+    installCapabilityChat({
+      events: [events[0]!, { ...events[1]!, id: sourceEventId }],
+    });
+    const connectionId = crypto.randomUUID();
+    const account =
+      scenario === "add" || scenario === "cancel"
+        ? { intent: "add" as const }
+        : { intent: "reconnect" as const, connectionId };
+    const required = {
+      kind: "connect" as const,
+      email: "work@example.com",
+      account,
+    };
+    context.mocks.api(webFilesContract.gmailAttachmentAccess, ({ respond }) => {
+      return respond(
+        200,
+        scenario === "revoked" ? { kind: "ready" } : required,
+      );
+    });
+    const popup = Object.assign(context.mocks.browser.authWindow(), {
+      location: { href: "about:blank" },
+    });
+    const opened = context.mocks.browser.open(popup);
+    const auth = "https://accounts.example.org/gmail-oauth";
+    const attempt = crypto.randomUUID();
+    const completions = mockOAuthCompletions(context);
+    context.mocks.api(connectorCatalogContract.get, ({ params, respond }) => {
+      expect(params.connectorSlug).toBe("gmail");
+      return respond(200, {
+        connector: catalogConnector({
+          slug: "gmail",
+          label: "Gmail",
+          method: browserAuthMethod(),
+        }),
+      });
+    });
+    context.mocks.api(
+      builtinConnectorOauthStartContract.start,
+      ({ params, body, respond }) => {
+        expect(params.connectorSlug).toBe("gmail");
+        expect(body.authMethod).toBe("oauth");
+        expect(body.account).toStrictEqual(account);
+        return respond(200, {
+          authorizationUrl: auth,
+          oauthAttemptId: attempt,
+        });
+      },
+    );
+    context.mocks.api(
+      connectorAccountsContract.connection,
+      ({ params, respond }) => {
+        expect(params.connectionId).toBe(connectionId);
+        return respond(
+          200,
+          connectorAccountFixture(
+            { kind: "builtin", connectorSlug: "gmail" },
+            { id: connectionId },
+          ),
+        );
+      },
+    );
+    const approved: string[] = [];
+    context.mocks.api(
+      webFilesContract.continueWithGmailAttachments,
+      ({ body, params, respond }) => {
+        expect(params.sourceEventId).toBe(sourceEventId);
+        expect(body.sourceUrl).toBe(attachmentUrl);
+        if (!body.authorizedConnectionId && scenario === "revoked") {
+          return respond(200, required);
+        }
+        expect(body.authorizedConnectionId).toBe(connectionId);
+        approved.push(connectionId);
+        return respond(201, { threadId: RUN_THREAD_ID });
+      },
+    );
+    await setupPage({
+      context,
+      path: RUN_PATH,
+      host: "app.okou.ai",
+      featureSwitches: { [FeatureSwitchKey.GoogleOAuthRemediation]: true },
+    });
+    await readyChat();
+    const approve = await findButton("Allow once and continue");
+    await waitFor(() => {
+      return expect(approve).toBeEnabled();
+    });
+    if (scenario !== "revoked") {
+      await screen.findByText(/Connect Gmail for work@example.com/u);
+    }
+    expect(opened.calls).toHaveLength(0);
+    click(approve);
+    fireEvent.click(approve);
+    await waitFor(() => {
+      return expect(popup.location.href).toBe(auth);
+    });
+    expect(opened.calls).toHaveLength(1);
+    expect(approved).toStrictEqual([]);
+    if (scenario === "cancel") {
+      popup.close();
+    } else {
+      completions.set(attempt, connectionId);
+      context.mocks.ably.trigger("connector:changed", {
+        connectorSlug: "gmail",
+      });
+    }
+    await waitFor(() => {
+      expect(approve).toHaveProperty("disabled", scenario !== "cancel");
+      expect(screen.queryByText("Files submitted for one run.") !== null).toBe(
+        scenario !== "cancel",
+      );
+    });
+    expect(approved).toStrictEqual(scenario === "cancel" ? [] : [connectionId]);
+    expect(opened.calls).toHaveLength(1);
+  },
+);
 
 test("a restored approval receipt does not offer another upload or a permanent preview", async () => {
   const sourceEventId = "a0000000-0000-4000-a000-000000000712";

@@ -1567,7 +1567,10 @@ function createPagedEventResources({
   const { eventTrees$, ensureEventTrees$, diagramCodesForEvents$ } =
     createEventTreeSignals({
       chatActionContext,
-      gmailAttachments: createGmailAttachmentRegistry(receipts$),
+      gmailAttachments: createGmailAttachmentRegistry(
+        receipts$,
+        threadConnectors,
+      ),
       subscriptionResetCardSignals,
       artifactCardSignals,
       threadConnectors,
