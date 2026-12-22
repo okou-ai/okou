@@ -4,11 +4,12 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
 import { once } from "node:events";
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
+import { prepareProfile } from "./profile.mjs";
 
 const documents = {
   "/writer": "<textarea autofocus>unfinished draft</textarea>",
@@ -343,6 +344,7 @@ test(
     const outcome = Promise.withResolvers();
     const server = createServer(async (request, response) => {
       if (request.method === "POST" && request.url === "/upgrade") {
+        t.diagnostic("Task finished. Staging an unpacked extension update.");
         await writeFile(
           join(dir, "manifest.json"),
           JSON.stringify({ ...manifest, version: "0.2.10" }),
@@ -385,23 +387,22 @@ test(
     manifest.background.service_worker = "entry.js";
     manifest.version = "0.2.9";
     await writeFile(join(dir, "manifest.json"), JSON.stringify(manifest));
-    const profile = join(root, "profile", "Default");
-    await mkdir(profile, { recursive: true });
-    await writeFile(
-      join(profile, "Preferences"),
-      JSON.stringify({ extensions: { ui: { developer_mode: true } } }),
-    );
     const bin =
       process.env.CHROME_BIN ??
       "/Applications/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing";
+    const flags = [
+      "--user-data-dir=" + join(root, "profile"),
+      "--no-first-run",
+      "--no-default-browser-check",
+      "--disable-background-networking",
+      "--no-proxy-server",
+    ];
+    await prepareProfile(bin, flags, t.signal);
+    t.diagnostic("Developer mode enabled in a temporary Chrome profile.");
     browser = spawn(
       bin,
       [
-        "--user-data-dir=" + join(root, "profile"),
-        "--no-first-run",
-        "--no-default-browser-check",
-        "--disable-background-networking",
-        "--no-proxy-server",
+        ...flags,
         "--disable-extensions-except=" + dir,
         "--load-extension=" + dir,
         "about:blank",
