@@ -232,7 +232,9 @@ struct UserMessageInlineText: View {
 }
 
 extension ChatUserMessage.Part {
-  var isInlineReference: Bool { ["chat_thread", "project", "template"].contains(type) }
+  var isInlineReference: Bool {
+    ["chat_thread", "project", "template", "remote_device"].contains(type)
+  }
 }
 
 private struct UserMessageAnnotation: View {

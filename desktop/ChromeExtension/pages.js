@@ -41,7 +41,8 @@ export function documentAction(op, a) {
     const explicit = op === "element.openBackground";
     const link = el.closest("a[href],area[href]");
     const unsafe = { dispatched: false, skipped: "unsafe-navigation" };
-    const base = document.querySelector("base[target]")?.getAttribute("target");
+    const baseTarget = () =>
+      el.ownerDocument.querySelector("base[target]")?.getAttribute("target");
     function opensWindow(target) {
       return (
         !!target && !["_self", "_top", "_parent"].includes(target.toLowerCase())
@@ -73,14 +74,14 @@ export function documentAction(op, a) {
         opensWindow(
           submit?.getAttribute("formtarget") ||
             form.getAttribute("target") ||
-            base,
+            baseTarget(),
         )
       )
         return unsafe;
       return;
     }
     // As in Blink, an empty anchor target inherits the document's base target.
-    const target = link.getAttribute("target") || base || "";
+    const target = link.getAttribute("target") || baseTarget() || "";
     if (
       !(link instanceof HTMLAnchorElement || link instanceof HTMLAreaElement) ||
       !["https:", "http:"].includes(link.protocol) ||
@@ -133,6 +134,20 @@ export function documentAction(op, a) {
       this.removeEventListener("click", receive, true);
     }
   }
+  const activity = globalThis.okouActivity;
+  const visual = (kind, x, y, rect) => activity?.show({ kind, x, y, rect });
+  function editing(node) {
+    const field = node.closest("label")?.control ?? node;
+    return (
+      field.matches("input,textarea,select,[contenteditable=true]") &&
+      (field.matches(":focus,:user-valid,:user-invalid") ||
+        activity?.edited.has(field))
+    );
+  }
+  function skipEdit() {
+    visual("skip");
+    return { dispatched: false, skipped: "user-edit" };
+  }
   const result = (el) => {
     const rect = el.getBoundingClientRect();
     return {
@@ -160,6 +175,7 @@ export function documentAction(op, a) {
     "input[type=password],input[type=file],input[autocomplete~=one-time-code],input[autocomplete~=current-password],input[autocomplete~=new-password]";
   const controls = "a,button,input:not([type=hidden]),textarea,select,[role]";
   if (op === "tabs.context" || op === "tabs.read" || op === "page.read") {
+    visual("read");
     return {
       title: document.title.slice(0, 512),
       selection: active?.matches("input,textarea")
@@ -172,13 +188,16 @@ export function documentAction(op, a) {
           : document.body.innerText.slice(0, a.limit),
     };
   }
-  if (op === "page.snapshot")
+  if (op === "page.snapshot") {
+    visual("read");
     return {
       items: Array.from(document.querySelectorAll(controls))
         .slice(0, 200)
         .map(result),
     };
+  }
   if (op === "input.scroll") {
+    visual("scroll");
     scrollBy({ left: a.x, top: a.y, behavior: "instant" });
     return { x: scrollX, y: scrollY };
   }
@@ -186,6 +205,8 @@ export function documentAction(op, a) {
     const el = document.elementFromPoint(a.x, a.y);
     if (!el || el.closest(sensitive + ",:disabled,[aria-disabled=true]"))
       return null;
+    if (op === "input.click" && editing(el)) return skipEdit();
+    visual(op === "input.move" ? "move" : "click", a.x, a.y);
     if (op === "input.move")
       el.dispatchEvent(
         new MouseEvent("mousemove", {
@@ -216,6 +237,7 @@ export function documentAction(op, a) {
   );
   const matches = candidates.filter(
     (el) =>
+      el !== activity?.host &&
       (!a.role ||
         el.getAttribute("role") === a.role ||
         (Object.hasOwn(roles, a.role) && el.matches(roles[a.role]))) &&
@@ -252,6 +274,9 @@ export function documentAction(op, a) {
       viewportHeight: innerHeight,
     };
   if (result(el).disabled) return null;
+  if (editing(el)) return skipEdit();
+  const point = (kind) =>
+    visual(kind, rect.left + rect.width / 2, rect.top + rect.height / 2, rect);
   if (
     [
       "element.openBackground",
@@ -262,13 +287,18 @@ export function documentAction(op, a) {
     (op === "input.key" && ["Enter", " "].includes(a.key))
   ) {
     const route = navigation(el);
-    if (route) return route;
+    if (route) {
+      point(route.backgroundUrl ? "click" : "skip");
+      return route;
+    }
   }
   switch (op) {
     case "element.click":
+      point("click");
       el.click();
       break;
     case "element.dblclick":
+      point("click");
       el.click();
       el.click();
       el.dispatchEvent(
@@ -277,7 +307,10 @@ export function documentAction(op, a) {
       break;
     case "element.check":
       if (!el.matches("input[type=checkbox],input[type=radio]")) return null;
-      if (el.checked !== a.checked) el.click();
+      if (el.checked !== a.checked) {
+        point("click");
+        el.click();
+      }
       return { checked: el.checked };
     case "element.select": {
       if (
@@ -292,6 +325,7 @@ export function documentAction(op, a) {
         )
       )
         return null;
+      point("click");
       for (const opt of options) opt.selected = a.values.includes(opt.value);
       el.dispatchEvent(new Event("input", { bubbles: true }));
       el.dispatchEvent(new Event("change", { bubbles: true }));
@@ -299,11 +333,13 @@ export function documentAction(op, a) {
     }
     case "element.fill":
       if (!el.matches("textarea,input") || el.readOnly) return null;
+      point("type");
       el.value = a.value;
       el.dispatchEvent(new Event("input", { bubbles: true }));
       el.dispatchEvent(new Event("change", { bubbles: true }));
       break;
     case "input.key":
+      point("type");
       for (const type of ["keydown", "keyup"])
         el.dispatchEvent(
           new KeyboardEvent(type, {
@@ -316,6 +352,8 @@ export function documentAction(op, a) {
     case "element.drag": {
       const targets = document.querySelectorAll(a.to);
       if (targets.length !== 1 || !result(targets[0]).visible) return null;
+      if (editing(targets[0])) return skipEdit();
+      point("move");
       const dataTransfer = new DataTransfer();
       for (const type of [
         "dragstart",

@@ -33,8 +33,11 @@ keys stable across builds so Chrome retains profile settings.
 
 Chrome shows the debugger banner during use. Use the short profile codes to
 distinguish identical names. Desktop can rename a profile or stop its work.
-Use the extension popup to mark an existing tab. Opening a controlled background
-tab releases that tab.
+Use the extension popup to mark an existing tab. A blue and violet glow marks
+the page Okou is using. Its labeled pointer shows where it clicks or types.
+Switching tabs or windows, scrolling and typing keep the task connected.
+Stop a task from the side panel, stop the profile from the popup, or cancel
+Chrome debugging to disconnect a tab.
 
 Computer Control covers signed-in pages. Requested page content may reach
 the agent. Use temporary profiles and synthetic data for tests. The extension
@@ -82,9 +85,9 @@ okou browser action changes.list "${profile_args[@]}"
 - Use `browser use --tab` to claim a tab for interaction. For `element.*`,
   select by role and text or a simple tag, class or ID selector. Use
   `page.frames` to select a subframe. Synthetic events require checking the
-  resulting state. Pass the task back to the user if the page requires a
-  trusted gesture. The user resumes a paused task from the side panel.
-  A new tab binding is required after takeover.
+  resulting state. Leave fields the user is editing alone and continue with
+  other targets. If a trusted gesture is required, ask the user to do it
+  directly on the same page. Use `tabs.release` or `task.finish` when done.
 - On a held tab, use `element.openBackground` with a link locator to open
   its HTTP(S) address in the background in the source window and task group.
   Plain new-tab links take this path on click too. This skips page click

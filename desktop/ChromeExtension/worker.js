@@ -1,4 +1,5 @@
 import { actionManager } from "./actions.js";
+import { installActivity } from "./activity.js";
 import { check, safeName, webOrigin } from "./common.js";
 import { observeBindings, releasePolicy, resetRules } from "./pages.js";
 import { controller } from "./driver.js";
@@ -111,7 +112,7 @@ async function createTab(windowId, url, guard, owner) {
     guard();
     await new Promise((resolve) => setTimeout(resolve, 100));
     tab = await chrome.tabs.get(tab.id);
-    check(tab && !tab.active, "Tab taken over. Check it manually.");
+    check(tab, "Tab closed. Check the new tab before continuing.");
   }
   const frame = await chrome.webNavigation.getFrame({
     tabId: tab.id,
@@ -121,8 +122,7 @@ async function createTab(windowId, url, guard, owner) {
   guard();
   const ready =
     allowed(live) &&
-    !live.active &&
-    live.windowId === windowId &&
+    (!owner || live.windowId === windowId) &&
     live.status === "complete" &&
     frame?.url === live.url &&
     !frame.errorOccurred;
@@ -160,6 +160,73 @@ async function openBackground(b, url, guard, reference) {
   return createTab(source.windowId, url, checkSource, b);
 }
 
+// A port belongs to one binding and one document. Closing the port also
+// clears the overlay if the service worker or native connection goes away.
+chrome.runtime.onConnect.addListener((channel) => {
+  const { tab, frameId, documentId } = channel.sender;
+  const b = bindings.get(owned.get(tab?.id));
+  if (
+    !b?.attached ||
+    !b.activityKey ||
+    frameId !== 0 ||
+    b.document !== documentId ||
+    channel.name !== b.activityKey
+  ) {
+    channel.disconnect();
+    return;
+  }
+  b.channel?.disconnect();
+  b.channel = channel;
+  channel.onDisconnect.addListener(() => {
+    if (b.channel === channel) b.channel = undefined;
+  });
+});
+async function showActivity(b, page) {
+  const { tabId } = b;
+  try {
+    const doc =
+      page ?? (await chrome.webNavigation.getFrame({ tabId, frameId: 0 }));
+    if (
+      !doc?.documentId ||
+      doc.errorOccurred ||
+      !webOrigin(doc.url) ||
+      bindings.get(owned.get(tabId)) !== b ||
+      (!page && b.document) ||
+      b.document === doc.documentId
+    )
+      return;
+    b.channel?.disconnect();
+    b.channel = undefined;
+    b.document = doc.documentId;
+    b.activityKey = crypto.randomUUID();
+    await chrome.scripting.executeScript({
+      target: { tabId, documentIds: [b.document] },
+      world: "ISOLATED",
+      func: installActivity,
+      args: [b.activityKey],
+    });
+  } catch {
+    // Chrome can deny injection or replace the document during navigation.
+    // Never retry an action on a different page to show its indicator.
+  }
+}
+
+chrome.webNavigation.onCommitted.addListener((page) => {
+  const b = bindings.get(owned.get(page.tabId));
+  if (b?.attached && page.frameId === 0) void showActivity(b, page);
+});
+
+async function hideForCapture(tabId, documentId, hidden) {
+  await chrome.scripting.executeScript({
+    target: { tabId, documentIds: [documentId] },
+    world: "ISOLATED",
+    func: function setCaptureMode(hide) {
+      const activity = globalThis.okouActivity;
+      if (activity) activity.capture(hide);
+    },
+    args: [hidden],
+  });
+}
 function context(run, current, pin) {
   const belongs = (b) =>
     b && b.run === run && b.attached && bindings.get(owned.get(b.tabId)) === b;
@@ -192,6 +259,7 @@ function context(run, current, pin) {
     const existing = bindings.get(owned.get(tabId));
     const owner = crypto.randomUUID();
     let attached = false;
+    let hidden = false;
     if (!existing) {
       check(!owned.has(tabId), "Tab busy.");
       owned.set(tabId, owner);
@@ -230,6 +298,11 @@ function context(run, current, pin) {
         clip = { ...size, scale: 1 };
         await recheck();
       }
+      if (existing?.channel) {
+        await hideForCapture(tabId, doc, true);
+        hidden = true;
+        await recheck();
+      }
       const { data } = pdf
         ? await send("Page.printToPDF", { printBackground: true })
         : await send("Page.captureScreenshot", {
@@ -240,6 +313,8 @@ function context(run, current, pin) {
       await recheck();
       return data;
     } finally {
+      if (hidden && belongs(existing))
+        await hideForCapture(tabId, doc, false).catch(() => {});
       if (!existing && owned.get(tabId) === owner) {
         try {
           if (attached) await chrome.debugger.detach({ tabId });
@@ -306,6 +381,7 @@ async function release(id, detach = true) {
   if (!b) return actions.release(id);
   actions.unpin(b);
   bindings.delete(id);
+  b.channel?.disconnect();
   b.driver?.invalidate();
   if (b.tabId != null && owned.get(b.tabId) === id) {
     try {
@@ -330,21 +406,16 @@ async function stop() {
 async function blankTab(id) {
   let tab = await chrome.tabs.get(id);
   const limit = Date.now() + 3000;
-  while (
-    !tab.active &&
-    (!tab.url || tab.status === "loading") &&
-    Date.now() < limit
-  ) {
+  while ((!tab.url || tab.status === "loading") && Date.now() < limit) {
     await new Promise((resolve) => setTimeout(resolve, 30));
     tab = await chrome.tabs.get(id);
   }
-  if (tab.active || tab.url !== "about:blank" || tab.pendingUrl)
+  if (tab.url !== "about:blank" || tab.pendingUrl)
     throw new Error("Tab changed");
   return tab;
 }
 async function bind({ binding: id, tab: reference, group, run, title }) {
-  if (bindings.has(id) || !actions.permitted(run))
-    throw new Error("Already bound");
+  if (bindings.has(id)) throw new Error("Already bound");
   if (run) actions.register(run, group);
   const b = { run, group, title };
   bindings.set(id, b);
@@ -386,17 +457,30 @@ async function bind({ binding: id, tab: reference, group, run, title }) {
     if (
       reference
         ? !allowed(actual) || handle(actual) !== reference
-        : actual.active || actual.url !== "about:blank"
+        : actual.url !== "about:blank" || actual.pendingUrl
     )
       throw new Error("Tab changed");
-    b.driver = controller(tab.id, current, async (url, guard) => {
-      const result = await openBackground(b, url, guard);
-      check(result.ready, result.reason);
-    });
+    b.driver = controller(
+      tab.id,
+      current,
+      (point) => {
+        try {
+          b.channel?.postMessage(point);
+        } catch {
+          // Navigation can close the indicator before the debugger responds.
+          b.channel = undefined;
+        }
+      },
+      async (url, guard) => {
+        const result = await openBackground(b, url, guard);
+        check(result.ready, result.reason);
+      },
+    );
     await chrome.debugger.sendCommand({ tabId: tab.id }, "Page.enable");
     if (!current()) throw new Error("Tab released");
     await chrome.debugger.sendCommand({ tabId: tab.id }, "Log.enable");
     if (!current()) throw new Error("Tab released");
+    if (webOrigin(actual.url)) void showActivity(b);
     status();
     return {
       origin: webOrigin(actual.url) ?? "about:blank",
@@ -510,14 +594,6 @@ async function connect() {
 chrome.debugger.onDetach.addListener(
   ({ tabId }) => void release(owned.get(tabId), false),
 );
-chrome.tabs.onActivated.addListener(
-  ({ tabId }) => void release(owned.get(tabId)),
-);
-chrome.windows.onFocusChanged.addListener(async (windowId) => {
-  if (windowId === chrome.windows.WINDOW_ID_NONE || !owned.size) return;
-  const [tab] = await chrome.tabs.query({ windowId, active: true });
-  if (tab) await release(owned.get(tab.id));
-});
 chrome.tabs.onRemoved.addListener((tabId) => {
   handles.delete(tabId);
   void release(owned.get(tabId), false);
