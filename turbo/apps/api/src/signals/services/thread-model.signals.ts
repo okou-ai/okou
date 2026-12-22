@@ -15,6 +15,7 @@ import {
 import {
   AUTO_RUN_KEY_VENDOR,
   PROACTIVE_RUN_KEY_VENDOR,
+  PROACTIVE_RUN_UPSTREAM_MODEL,
   isAutoSelectedModel,
 } from "@okouai/core/auto-run-model";
 import type { SupportedFramework } from "@okouai/core/frameworks";
@@ -48,6 +49,7 @@ import { isMemberSubscriptionRoute } from "./effective-model-route.service";
 import { memberSubscriptionModelRoutesFromCatalog } from "./member-subscription-models.service";
 import {
   catalogSubscriptionUpstreamModel,
+  modelCatalogWithAutoPreset,
   type ModelCatalog,
 } from "./model-catalog.service";
 import {
@@ -220,10 +222,22 @@ function createQueuedModel(
     });
     return "status" in pin ? pin : { pin, selection };
   });
+  const managedRoute$ = computed(async (get) => {
+    const catalog = await get(bootstrap.modelCatalog$);
+    return (await get(isProactiveRun$))
+      ? {
+          catalog: modelCatalogWithAutoPreset(
+            catalog,
+            PROACTIVE_RUN_UPSTREAM_MODEL,
+          ),
+          vendor: PROACTIVE_RUN_KEY_VENDOR,
+        }
+      : { catalog, vendor: AUTO_RUN_KEY_VENDOR };
+  });
   const pricedBuiltInRoute$ = createPricedBuiltInRoute(
     bootstrap,
     modelPin$,
-    isProactiveRun$,
+    managedRoute$,
   );
   const providerAdmission$ = createProviderAdmission(
     bootstrap,
@@ -247,7 +261,7 @@ function createQueuedModel(
       pricedBuiltInRoute === null && pin.selectedModel
         ? unpricedBuiltInModelRejection(
             {
-              catalog: await get(bootstrap.modelCatalog$),
+              catalog: (await get(managedRoute$)).catalog,
               model: pin.selectedModel,
               serviceTier: undefined,
             },
@@ -276,7 +290,7 @@ function createQueuedModel(
 function createPricedBuiltInRoute(
   bootstrap: AgentRunContextSignals,
   modelPin$: QueuedModelPinSignal,
-  isProactiveRun$: Computed<Promise<boolean>>,
+  managedRoute$: Computed<Promise<{ catalog: ModelCatalog; vendor: string }>>,
 ) {
   const pricedBuiltInRoute$ = computed(async (get) => {
     const resolved = await get(modelPin$);
@@ -287,16 +301,11 @@ function createPricedBuiltInRoute(
     ) {
       return undefined;
     }
-    const [catalog, modelPricing, keys, isProactiveRun] = await Promise.all([
-      get(bootstrap.modelCatalog$),
+    const [{ catalog, vendor }, modelPricing, keys] = await Promise.all([
+      get(managedRoute$),
       get(bootstrap.modelPricing$),
       get(bootstrap.managedModelKeys$),
-      get(isProactiveRun$),
     ]);
-    // Proactive Runs spend from their own managed key and are priced at 0 via @preset/okou-proactive.
-    const vendor = isProactiveRun
-      ? PROACTIVE_RUN_KEY_VENDOR
-      : AUTO_RUN_KEY_VENDOR;
     const pricing = builtInRoutePricingFromSnapshot(
       { serviceTier: undefined },
       modelPricing,

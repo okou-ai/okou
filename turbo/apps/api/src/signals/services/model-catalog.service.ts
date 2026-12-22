@@ -65,8 +65,8 @@ export type ModelCatalog<Model extends CatalogModel = CatalogModel> = Readonly<{
   byModel: ReadonlyMap<string, Model>;
 }>;
 
-/** Project an org's preset without mutating the shared global catalog. */
-export function modelCatalogForOrg(
+/** Project an Auto preset without mutating the shared catalog. */
+export function modelCatalogWithAutoPreset(
   catalog: ModelCatalog,
   openrouterPreset: string | null | undefined,
 ): ModelCatalog {

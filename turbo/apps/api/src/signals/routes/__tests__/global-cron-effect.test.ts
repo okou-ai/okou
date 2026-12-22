@@ -51,10 +51,7 @@ import {
   parseElicitationActionUrlParts,
 } from "@okouai/api-contracts/validators/mcp-elicitation";
 import { SUPPORTED_CONNECTOR_CATALOG_SCHEMA_VERSION } from "@okouai/connectors/connector-catalog/artifacts/artifacts";
-import {
-  AUTO_RUN_PROVIDER,
-  PROACTIVE_USAGE_PRICING_PROVIDER,
-} from "@okouai/core/auto-run-model";
+import { AUTO_RUN_PROVIDER } from "@okouai/core/auto-run-model";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { createStore } from "ccstate";
 import { escapeUTF8 } from "entities";
@@ -4834,12 +4831,16 @@ describe("proactive billing", () => {
         memberUsage: [],
       });
 
-      // 1. Sandbox JWT carries @preset/okou-proactive
+      // The Runner and the billing claims must agree on the proactive preset.
+      expect(claimed.piModelConfig).toMatchObject({
+        provider: "openrouter",
+        model: "@preset/okou-proactive",
+      });
       const claims = sandboxBillingClaimsSchema.parse(
         decodeSandboxClaims(claimed.sandboxToken),
       );
       expect(claims.modelBillable).toBeTruthy();
-      expect(claims.modelUsageProvider).toBe(PROACTIVE_USAGE_PRICING_PROVIDER);
+      expect(claims.modelUsageProvider).toBe("@preset/okou-proactive");
 
       // 2. At 0 credits, managed built-in OpenRouter model auth succeeds
       const managedSecret = MODEL_PROVIDER_TYPES[AUTO_RUN_PROVIDER].secretName;
@@ -5465,6 +5466,7 @@ describe("Nightly Learning", () => {
         throw new Error("Expected the member's hidden Learning thread");
       }
       const run = await takeRun(learning.chatThreadId);
+      expect(run.piModelConfig?.model).toBe("@preset/okou-proactive");
       const content =
         "You often ask who will read a report before choosing the format. I'll start there next time.";
       const auth = { authorization: `Bearer ${run.sandboxToken}` };
