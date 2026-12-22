@@ -38,9 +38,7 @@ struct ComputerKeys: View {
             key("Esc", "Escape")
             key("Tab", "Tab")
             if keys.isMac {
-              Button {
-                keys.arrows.toggle()
-              } label: {
+              Button(action: keys.toggleArrows) {
                 Group {
                   if keys.arrows {
                     Text(verbatim: "ABC")
@@ -149,7 +147,7 @@ struct ComputerKeyPanel: View {
         }
         HStack(spacing: 0) {
           key("←", "ArrowLeft")
-          button("ABC") { keys.arrows = false }
+          button("ABC", action: keys.toggleArrows)
           key("→", "ArrowRight")
         }
         HStack(spacing: 0) {

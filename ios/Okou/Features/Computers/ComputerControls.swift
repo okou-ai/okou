@@ -49,7 +49,7 @@ struct ComputerTrackpad: View {
 final class ComputerKeyInput {
   let desktop: ComputerDesktopInput
   let isMac: Bool
-  var arrows = false
+  private(set) var arrows = false
   private var active: (() -> Bool)?
 
   init(desktop: ComputerDesktopInput, isMac: Bool, active: @escaping () -> Bool) {
@@ -59,6 +59,11 @@ final class ComputerKeyInput {
   }
 
   var showsPanel: Bool { isMac && (arrows || !desktop.modifiers.isEmpty) }
+
+  func toggleArrows() {
+    guard isMac, active?() == true else { return }
+    arrows.toggle()
+  }
 
   func close() {
     guard active != nil else { return }
@@ -99,8 +104,8 @@ struct ComputerKeyboard: UIViewRepresentable {
   let close: () -> Void
 
   func makeUIView(context: Context) -> Receiver {
-    let keys = ComputerKeyInput(desktop: desktop, isMac: stream.selection.computer.isMac) {
-      [weak stream, desktop] in
+    let isMac = stream.selection.computer.isMac
+    let keys = ComputerKeyInput(desktop: desktop, isMac: isMac) { [weak stream, desktop] in
       guard let stream else { return false }
       return stream.acceptsInput && stream.hasVideo && stream.desktop === desktop
     }
