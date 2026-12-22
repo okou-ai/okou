@@ -7,7 +7,7 @@ import UniformTypeIdentifiers
 /// What the composer opens once "Add to chat" has closed: a sheet cannot present the camera or
 /// a picker while it is still on screen.
 enum ComposerAddAction {
-  case camera, photos, scan, files, connectors
+  case camera, photos, scan, files, connectors, computers
 }
 
 /// Camera and recent media share a strip above the other attachment sources. Pick several
@@ -15,6 +15,7 @@ enum ComposerAddAction {
 struct ComposerAddSheet: View {
   let attachments: AttachmentDraftStore
   let connectorSelection: ComposerConnectorStore?
+  let canOpenComputers: Bool
   let clearDraft: (() -> Void)?
   let choose: (ComposerAddAction) -> Void
   /// Whether a connector write still needs confirmation, kept in the session Store.
@@ -40,6 +41,14 @@ struct ComposerAddSheet: View {
             if let connectorSelection {
               Divider().padding(.horizontal, OkouSpace.lg).padding(.vertical, OkouSpace.xs)
               connectorsRow(connectorSelection)
+              if canOpenComputers {
+                OkouActionRow(
+                  LocalizedStringResource("Computers", table: "Computers"), icon: "monitor"
+                ) {
+                  choose(.computers)
+                }
+                .accessibilityIdentifier("composer-computers")
+              }
             }
             if let clearDraft {
               Divider().padding(.horizontal, OkouSpace.lg).padding(.vertical, OkouSpace.xs)
@@ -116,10 +125,11 @@ struct ComposerAddSheet: View {
 
   init(
     attachments: AttachmentDraftStore, connectorSelection: ComposerConnectorStore?,
-    clearDraft: (() -> Void)?, choose: @escaping (ComposerAddAction) -> Void
+    canOpenComputers: Bool, clearDraft: (() -> Void)?, choose: @escaping (ComposerAddAction) -> Void
   ) {
     self.attachments = attachments
     self.connectorSelection = connectorSelection
+    self.canOpenComputers = canOpenComputers
     self.clearDraft = clearDraft
     self.choose = choose
     _connectorStatus = ResolvedValue(ComposerConnectorStore.status(of: connectorSelection))

@@ -82,6 +82,10 @@ private struct ChatComposerContent: View {
   private var models: ChatModelSelectionStore.Presentation? {
     resolvedModels ?? modelSelection?.presentation
   }
+  private var composerComputers: RemoteDeviceResources? {
+    guard models?.canOpenComputersFromComposer == true else { return nil }
+    return connectorSelection?.remoteDevices
+  }
   /// The connector choices' graph value for this render, with the same fallback.
   private var connectors: ComposerConnectorStore.Status {
     resolvedConnectors
@@ -99,6 +103,7 @@ private struct ChatComposerContent: View {
   @State private var sharedFiles: [URL] = []
   @State private var showsFiles = false
   @State private var showsConnectors = false
+  @State private var showsComputers = false
   @State private var showsModels = false
   @State private var selectedPhotos: [PhotosPickerItem] = []
   @State private var showsCamera = false
@@ -158,8 +163,8 @@ private struct ChatComposerContent: View {
       || current.draft.document.hasFeedback || showsModels
   }
   private var presentsTool: Bool {
-    showsAddSheet || pendingAdd != nil || showsModels || showsConnectors || showsPhotos
-      || showsFiles || showsCamera || showsScanner
+    showsAddSheet || pendingAdd != nil || showsModels || showsConnectors || showsComputers
+      || showsPhotos || showsFiles || showsCamera || showsScanner
   }
   private var showsStop: Bool { canStop && !hasContent }
   private var voiceActive: Bool {
@@ -209,10 +214,14 @@ private struct ChatComposerContent: View {
     .onChange(of: connectorSelection.map(ObjectIdentifier.init), initial: true) { _, _ in
       showsConnectors = false
     }
+    .onChange(of: composerComputers.map(ObjectIdentifier.init)) { _, _ in
+      if pendingAdd == .computers { pendingAdd = nil }
+      showsComputers = false
+    }
     .sheet(isPresented: $showsAddSheet, onDismiss: openPendingAdd) {
       ComposerAddSheet(
         attachments: attachments, connectorSelection: connectorSelection,
-        clearDraft: clearDraftAction
+        canOpenComputers: composerComputers != nil, clearDraft: clearDraftAction
       ) { action in
         pendingAdd = action
         showsAddSheet = false
@@ -227,6 +236,19 @@ private struct ChatComposerContent: View {
           .presentationDetents([.medium, .large])
           .presentationDragIndicator(.visible)
           .okouSheetBackground()
+      }
+    }
+    .sheet(isPresented: $showsComputers) {
+      if let resources = composerComputers {
+        NavigationStack {
+          ComputersView(resources: resources)
+            .toolbar { OkouCloseToolbarItem { showsComputers = false } }
+        }
+        .presentationDragIndicator(.visible)
+        .okouSheetBackground()
+        .onChange(of: resources.viewer.floating?.id) { _, id in
+          if id != nil { showsComputers = false }
+        }
       }
     }
     // Model settings decide whether the draft can be sent, so a mounted composer loads them
@@ -262,6 +284,7 @@ private struct ChatComposerContent: View {
       pendingAdd = nil
       showsAddSheet = false
       showsConnectors = false
+      showsComputers = false
       showsModels = false
       showsCamera = false
       showsScanner = false
@@ -426,6 +449,7 @@ private struct ChatComposerContent: View {
     case .scan: showsScanner = true
     case .files: showsFiles = true
     case .connectors: showsConnectors = true
+    case .computers: showsComputers = composerComputers != nil
     }
   }
 }
