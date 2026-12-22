@@ -343,9 +343,9 @@ class MemberConfirmationElicitationModelTest {
             val afterCancel = card(grant)
             assertEquals(Idle, afterCancel.entry)
             assertEquals(JsonPrimitive("7d"), afterCancel.inlineDraft["duration"])
-            assertFalse(
-                (afterCancel.memberConfirmation as MemberConfirmationState.Pending)
-                    .answerUnconfirmed,
+            assertEquals(
+                MemberAnswerStatus.Ready,
+                (afterCancel.memberConfirmation as MemberConfirmationState.Pending).answerStatus,
             )
             assertTrue(backend.answers.isEmpty())
 
@@ -355,9 +355,9 @@ class MemberConfirmationElicitationModelTest {
             val afterError = card(grant)
             assertEquals(Failed, afterError.entry)
             assertEquals(JsonPrimitive("7d"), afterError.inlineDraft["duration"])
-            assertFalse(
-                (afterError.memberConfirmation as MemberConfirmationState.Pending)
-                    .answerUnconfirmed,
+            assertEquals(
+                MemberAnswerStatus.Ready,
+                (afterError.memberConfirmation as MemberConfirmationState.Pending).answerStatus,
             )
             assertTrue(backend.answers.isEmpty())
 
@@ -426,8 +426,9 @@ class MemberConfirmationElicitationModelTest {
             runCurrent()
             val afterDrop = card(grant)
             assertEquals(Failed, afterDrop.entry)
-            assertTrue(
-                (afterDrop.memberConfirmation as MemberConfirmationState.Pending).answerUnconfirmed,
+            assertEquals(
+                MemberAnswerStatus.Unconfirmed,
+                (afterDrop.memberConfirmation as MemberConfirmationState.Pending).answerStatus,
             )
 
             // Server already recorded the answer: reconcile without re-verifying or re-POSTing.
@@ -533,6 +534,23 @@ class MemberConfirmationElicitationModelTest {
             runCurrent()
             assertEquals(1, backend.answers.size)
         }
+    }
+
+    @Test
+    fun rejectionSurvivesAnInterruptedStatusReadWithoutRepeatingTheGrant() = runWithModel {
+        val grant = activateGrant()
+        backend.onAnswer = { _, _, _, _ -> throw ApiFailure.Http(409, null, null, null) }
+        backend.onRead = { _, _ -> throw ApiFailure.Network(IOException("Offline")) }
+        model.submit(grant)
+        runCurrent()
+        assertEquals(Failed, card(grant).entry)
+        backend.onRead = { _, _ -> memberGrantForm() }
+        model.submit(grant)
+        runCurrent()
+        assertTrue(card(grant).isUnavailable)
+        assertEquals(1, backend.reverifyCount)
+        assertEquals(1, backend.answers.size)
+        assertTrue(composer.writes.isEmpty())
     }
 
     @Test

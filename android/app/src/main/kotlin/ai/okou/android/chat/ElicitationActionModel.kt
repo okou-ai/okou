@@ -127,6 +127,12 @@ internal enum class ElicitationReadStatus {
     LoadFailed,
 }
 
+internal enum class MemberAnswerStatus {
+    Ready,
+    Unconfirmed,
+    Rejected,
+}
+
 internal sealed interface MemberConfirmationState {
     data object Unloaded : MemberConfirmationState
 
@@ -140,10 +146,10 @@ internal sealed interface MemberConfirmationState {
         val payload: McpElicitationPayload,
         val token: String,
         val source: MemberConfirmationSource,
-        val answerUnconfirmed: Boolean = false,
+        val answerStatus: MemberAnswerStatus = MemberAnswerStatus.Ready,
     ) : MemberConfirmationState {
         override fun toString() =
-            "MemberConfirmationState.Pending(source=$source, answerUnconfirmed=$answerUnconfirmed)"
+            "MemberConfirmationState.Pending(source=$source, answerStatus=$answerStatus)"
     }
 
     data class Answered(
@@ -459,8 +465,7 @@ internal constructor(
                         setMemberConfirmation(key, MemberConfirmationState.Unloaded)
                         onSessionFailure(error)
                     }
-                    error.isAccessDeniedFailure() ||
-                        (error is ApiFailure.Http && error.status == 404) ->
+                    error.targetUnavailable() ->
                         setMemberConfirmation(
                             key,
                             MemberConfirmationState.Unavailable,
@@ -479,7 +484,11 @@ internal constructor(
     ) {
         val receipt =
             if (form is MemberConfirmationForm.Answered) {
-                composer.observeInput(key.threadId, key.requestId).disposition?.toFollowupState()
+                readWithBoundedRetry({ !retired && !reconcileRecorded(key) }) {
+                        composer.observeInput(key.threadId, key.requestId)
+                    }
+                    .disposition
+                    ?.toFollowupState()
             } else null
         if (retired || reconcileRecorded(key)) return
         setMemberConfirmation(
@@ -926,7 +935,7 @@ internal constructor(
         ) {
             if (reconcileRecorded(key)) return@launchExclusive
             var pending = pendingMemberConfirmation(request) ?: return@launchExclusive
-            if (pending.answerUnconfirmed) {
+            if (pending.answerStatus != MemberAnswerStatus.Ready) {
                 pending =
                     reconcileMemberConfirmation(key, service, pending) ?: return@launchExclusive
             }
@@ -952,7 +961,7 @@ internal constructor(
                 }
                 if (reconcileRecorded(key)) return@launchExclusive
             }
-            setMemberConfirmation(key, pending.copy(answerUnconfirmed = true))
+            setMemberConfirmation(key, pending.copy(answerStatus = MemberAnswerStatus.Unconfirmed))
             val callback =
                 try {
                     service.answerForm(
@@ -972,8 +981,13 @@ internal constructor(
                                 entry = FollowupState.Idle,
                                 closeEditor = true,
                             )
-                        error is ApiFailure.Http && (error.status == 404 || error.status == 409) ->
-                            reconcileMemberConfirmation(key, service, null)
+                        error is ApiFailure.Http &&
+                            (error.status == 404 || error.status == 409) -> {
+                            // Preserve the rejection even if reading the winning decision fails.
+                            val rejected = pending.copy(answerStatus = MemberAnswerStatus.Rejected)
+                            setMemberConfirmation(key, rejected)
+                            reconcileMemberConfirmation(key, service, rejected)
+                        }
                         else -> handleMemberWriteFailure(key, error, closeEditor = false)
                     }
                     return@launchExclusive
@@ -986,7 +1000,7 @@ internal constructor(
     private suspend fun reconcileMemberConfirmation(
         key: ElicitationReceiptKey,
         service: MemberConfirmationService,
-        retry: MemberConfirmationState.Pending?,
+        previous: MemberConfirmationState.Pending,
     ): MemberConfirmationState.Pending? {
         if (reconcileRecorded(key)) return null
         return try {
@@ -998,8 +1012,11 @@ internal constructor(
             when (form) {
                 is MemberConfirmationForm.Pending -> {
                     // Only an ambiguous write may be retried, and only against the same decision.
-                    val refreshed = retry?.copy(answerUnconfirmed = false)
-                    if (refreshed == null || refreshed != form.toMemberConfirmationState()) {
+                    val refreshed = previous.copy(answerStatus = MemberAnswerStatus.Ready)
+                    if (
+                        previous.answerStatus != MemberAnswerStatus.Unconfirmed ||
+                            refreshed != form.toMemberConfirmationState()
+                    ) {
                         setMemberConfirmation(
                             key,
                             MemberConfirmationState.Unavailable,
@@ -1017,11 +1034,7 @@ internal constructor(
             }
         } catch (error: ApiFailure) {
             currentCoroutineContext().ensureActive()
-            if (
-                !error.isWorkspaceSessionFailure() &&
-                    (error.isAccessDeniedFailure() ||
-                        (error is ApiFailure.Http && error.status == 404))
-            ) {
+            if (error.targetUnavailable()) {
                 setMemberConfirmation(
                     key,
                     MemberConfirmationState.Unavailable,
