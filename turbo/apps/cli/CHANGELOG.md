@@ -1,5 +1,22 @@
 # Changelog
 
+## [11.56.0](https://github.com/okou-ai/okou/compare/cli-v11.55.0...cli-v11.56.0) (2026-12-22)
+
+
+### Features
+
+* recognize restricted android node hosts across device directories ([#58417](https://github.com/okou-ai/okou/issues/58417)) ([35c7303](https://github.com/okou-ai/okou/commit/35c7303e6c0ef5cbfcd4bad4930e6d0d62d5253d))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @okouai/api-contracts bumped to 3.96.0
+    * @okouai/connectors bumped to 3.37.2
+    * @okouai/core bumped to 8.1019.0
+    * @okouai/pi-agent-runtime bumped to 1.59.27
+
 ## [11.55.0](https://github.com/okou-ai/okou/compare/cli-v11.54.2...cli-v11.55.0) (2026-12-22)
 
 

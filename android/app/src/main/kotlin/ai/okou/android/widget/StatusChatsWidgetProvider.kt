@@ -52,7 +52,7 @@ internal fun formatWidgetBusySummary(
     return when {
         unreadCount > 0 && workingCount > 0 ->
             context.getString(
-                UiR.string.artifact_metadata,
+                UiR.string.okou_metadata,
                 resources.getQuantityString(
                     R.plurals.widget_summary_unread,
                     unreadCount,

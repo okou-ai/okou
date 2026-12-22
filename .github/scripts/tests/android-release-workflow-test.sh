@@ -710,6 +710,40 @@ assert android['ci-gate-android']['if'] == 'always()'
 assert android['node']['needs'] == 'detect'
 assert 'node' in android['ci-gate-android']['needs']
 assert set(android['node']['strategy']['matrix']['abi']) == {'arm64-v8a', 'armeabi-v7a', 'x86', 'x86_64'}
+ndk_version_text = (root / 'android/ndk-version.txt').read_text().strip()
+assert ndk_version_text and len(ndk_version_text.split('.')) == 3 and all(p.isdigit() for p in ndk_version_text.split('.')), ndk_version_text
+app_build_lines = [line.strip() for line in (root / 'android/app/build.gradle.kts').read_text().splitlines()]
+assert 'val androidNdkVersion = rootProject.file("ndk-version.txt").readText().trim()' in app_build_lines
+assert 'ndkVersion = androidNdkVersion' in app_build_lines
+assert all(ndk_version_text not in line for line in app_build_lines), 'app/build.gradle.kts must read android/ndk-version.txt'
+assert ndk_version_text not in (root / '.github/workflows/android.yml').read_text(), 'android.yml must read android/ndk-version.txt'
+node_steps = android['node']['steps']
+node_cache, = (s for s in node_steps if s.get('id') == 'node-cache')
+install_sccache, = (s for s in node_steps if s.get('name') == 'Install sccache')
+setup_sccache, = (s for s in node_steps if s.get('id') == 'sccache')
+build_node, = (s for s in node_steps if s.get('name') == 'Build viewer and host together')
+report_sccache, = (s for s in node_steps if s.get('run') == '.github/scripts/report-sccache-stats.sh')
+assert (
+    node_steps.index(node_cache)
+    < node_steps.index(install_sccache)
+    < node_steps.index(setup_sccache)
+    < node_steps.index(build_node)
+    < node_steps.index(report_sccache)
+)
+assert "'android/ndk-version.txt'" in node_cache['with']['key'], node_cache['with']['key']
+assert 'android/app/build.gradle.kts' not in node_cache['with']['key'], node_cache['with']['key']
+assert ndk_version_text not in node_cache['with']['key'], node_cache['with']['key']
+assert install_sccache['with']['tool'] == 'sccache@0.18.0'
+assert setup_sccache['uses'] == './.github/actions/setup-r2-sccache'
+assert setup_sccache['with']['architecture'] == 'x86_64'
+for step in (install_sccache, setup_sccache):
+    cond = step['if']
+    assert "steps.node-cache.outputs.cache-hit != 'true'" in cond, cond
+    assert "github.actor != 'dependabot[bot]'" in cond, cond
+    assert "github.event.pull_request.user.login != 'dependabot[bot]'" in cond, cond
+    assert 'github.event.pull_request.head.repo.full_name == github.repository' in cond, cond
+assert 'android/ndk-version.txt' in build_node['run'] and ndk_version_text not in build_node['run'], build_node['run']
+assert report_sccache['if'] == "always() && steps.sccache.outputs.started == 'true'"
 for native in validation_jobs:
     if native in ('instrumentation', 'release-smoke'):
         assert android[native]['needs'] == ['detect', 'node']

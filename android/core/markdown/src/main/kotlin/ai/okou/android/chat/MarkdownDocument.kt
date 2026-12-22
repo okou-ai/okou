@@ -429,6 +429,12 @@ private fun MarkdownBlock.indexedContents(path: String): Sequence<Pair<String, M
             } else emptySequence()
     }
 
+/** Checks the actions that survived Markdown parsing, including those in lists and quotes. */
+fun List<MarkdownBlock>.hasAction(predicate: (MarkdownInsert.Action) -> Boolean): Boolean =
+    any { block ->
+        block.indexedContents("").any { (_, content) -> content.actions.any(predicate) }
+    }
+
 fun List<MarkdownBlock>.hasRenderedLinkFocusKey(
     messageBlock: String,
     targetKey: String,

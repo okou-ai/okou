@@ -85,7 +85,6 @@
     <string name="elicitation_yes">예</string>
     <string name="elicitation_no">아니요</string>
     <string name="elicitation_skipped">건너뜀</string>
-    <string name="authenticated_web_open_in_browser">브라우저에서 열기</string>
     <string name="authenticated_web_loading">페이지 불러오는 중…</string>
-    <string name="authenticated_web_load_failed">페이지를 불러오지 못했습니다.</string>
+    <string name="authenticated_web_load_failed">페이지를 불러오지 못했습니다</string>
 </resources>

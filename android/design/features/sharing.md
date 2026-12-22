@@ -93,6 +93,9 @@ selected messages in conversation order.
 | Share image & Share file   | Verify original/export access; hand off readable local draft original or authorized remote original via temporary read-only content grant to Android's share chooser.                                               |
 | Save image & Save file     | Confirm export access and save via Android's system file picker (`Saving file…`); show `File saved` once when still on that preview if no system confirmation is shown.                                            |
 
+- For **website aliases**, show `Current version` and share the confirmed
+  address, including a custom domain. For a fixed deployment, keep the
+  selected version and its original address across later publications.
 - **Access preloading & revalidation:** Prefetch link visibility when an
   interactive artifact preview becomes active (not on adjacent pager pages or
   Back underlays) and retain confirmed access in workspace session memory so

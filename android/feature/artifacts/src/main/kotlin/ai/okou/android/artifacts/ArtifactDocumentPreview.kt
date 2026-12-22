@@ -261,7 +261,7 @@ fun rememberDocumentActions(
             } else {
                 model.previewStore.replaceDocumentOverlayVisit(overlay, visit, latestExpanded)
             }
-        if (opened) onOverlayOpened() else failure(R.string.artifact_link_unavailable)
+        if (opened) onOverlayOpened() else failure(UiR.string.okou_link_unavailable)
     }
     fun openMedia(focus: String, autoPlay: Boolean) {
         if (
@@ -274,7 +274,7 @@ fun rememberDocumentActions(
     fun openArtifact(item: MessageArtifact, focus: String) {
         val destination = item.previewLink
         if (destination == id) {
-            failure(R.string.artifact_link_unavailable)
+            failure(UiR.string.okou_link_unavailable)
             return
         }
         val entry = ArtifactItem(destination, item.defaultTitle, item.kind, null).previewEntry()
@@ -292,7 +292,7 @@ fun rememberDocumentActions(
         if (!latestInteractive) return
         val item = model.parseArtifact(link)
         if (item == null) {
-            failure(R.string.artifact_link_unavailable)
+            failure(UiR.string.okou_link_unavailable)
             return
         }
         openArtifact(item, focus)

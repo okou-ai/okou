@@ -1,5 +1,5 @@
 {
-  "id": "505f3a96-8780-4643-9a96-1556d36f30fa",
+  "id": "1e27135e-ae2a-4bf6-9d17-da9b4c87007e",
   "prevId": "df6ba822-bb56-436b-a9ad-129ee69ccccf",
   "version": "7",
   "dialect": "postgresql",
@@ -19799,6 +19799,12 @@
           "primaryKey": false,
           "notNull": false
         },
+        "followup": {
+          "name": "followup",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        },
         "runner_group": {
           "name": "runner_group",
           "type": "varchar(255)",
@@ -34958,18 +34964,6 @@
         "last_run_id": {
           "name": "last_run_id",
           "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "last_cron_input_id": {
-          "name": "last_cron_input_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "last_credit_skip_at": {
-          "name": "last_credit_skip_at",
-          "type": "timestamp",
           "primaryKey": false,
           "notNull": false
         },

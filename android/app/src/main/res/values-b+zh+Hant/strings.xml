@@ -85,7 +85,6 @@
     <string name="elicitation_yes">是</string>
     <string name="elicitation_no">否</string>
     <string name="elicitation_skipped">已略過</string>
-    <string name="authenticated_web_open_in_browser">在瀏覽器中開啟</string>
     <string name="authenticated_web_loading">正在載入頁面…</string>
-    <string name="authenticated_web_load_failed">無法載入頁面。</string>
+    <string name="authenticated_web_load_failed">無法載入頁面</string>
 </resources>

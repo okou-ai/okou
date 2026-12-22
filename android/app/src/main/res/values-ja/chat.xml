@@ -27,6 +27,7 @@
     <string name="chat_pinned">ピン留め済み</string>
     <string name="chat_active">アクティブ</string>
     <string name="chat_actions">チャットの操作</string>
+    <string name="chat_manage">チャットを管理</string>
     <string name="chat_mark_read">既読にする</string>
     <string name="chat_mark_unread">未読にする</string>
     <string name="chat_read_action_pending">既読状態を更新しています…</string>
@@ -87,7 +88,6 @@
     <string name="chat_project_delete_rejected">プロジェクトを削除できませんでした。</string>
     <string name="chat_row_action_rejected_named">「%1$s」を完了できませんでした。</string>
     <string name="chat_row_action_offline_named">「%1$s」を完了できませんでした。接続を確認してから、もう一度お試しください。</string>
-    <string name="chat_rename_required">名前を入力してください。</string>
     <string name="inline_image_loading_short">読み込み中</string>
     <string name="inline_image_no_thumbnail">サムネイルを表示できません</string>
     <string name="inline_image_view_original">元の画像を表示</string>

@@ -26,12 +26,9 @@
     <string name="connector_permissions_other_endpoints">其他端點</string>
     <string name="connector_permissions_other_endpoints_copy">未符合任何已列出權限的要求。</string>
     <string name="connector_permissions_all">所有權限</string>
-    <string name="connector_permissions_ask">每次詢問</string>
     <string name="connector_permissions_allowed">已允許</string>
     <string name="connector_permissions_denied">已拒絕</string>
     <string name="connector_permissions_mixed">混合</string>
-    <string name="connector_permissions_expanded">已展開</string>
-    <string name="connector_permissions_collapsed">已摺疊</string>
     <string name="connector_permissions_group_actions">變更%1$s的權限策略</string>
     <string name="connector_permissions_reset">還原預設設定</string>
     <string name="connector_permissions_apply">套用</string>
@@ -125,11 +122,6 @@
     <string name="connector_device_failed">暫時無法完成裝置授權。</string>
     <string name="connector_access_scope">存取政策適用於你在此工作區的所有對話。</string>
     <string name="connector_access_policy">存取政策</string>
-    <string name="connector_access_timed">允許 · 剩餘 %1$s</string>
-    <string name="connector_access_allow_always">始終允許</string>
-    <string name="connector_access_allow_hour">允許 1 小時</string>
-    <string name="connector_access_allow_day">允許 24 小時</string>
-    <string name="connector_access_allow_week">允許 7 天</string>
     <string name="connector_field_configured">已配置</string>
     <string name="connector_custom">自訂</string>
     <string name="connector_empty_custom">尚無自訂連接器</string>

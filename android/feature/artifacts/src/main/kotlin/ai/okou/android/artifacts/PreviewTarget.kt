@@ -1,5 +1,6 @@
 package ai.okou.android.artifacts
 
+import ai.okou.android.api.parseHttpsUrl
 import ai.okou.android.chat.ChatAttachmentReference
 import android.net.Uri
 import okhttp3.HttpUrl
@@ -77,7 +78,7 @@ fun parsePreviewTarget(
 ): PreviewTarget {
     if (rawId.startsWith(ExternalImagePreviewPrefix)) {
         val rawUrl = rawId.removePrefix(ExternalImagePreviewPrefix)
-        val url = artifactHttpsUrl(rawUrl)
+        val url = parseHttpsUrl(rawUrl)
         return PreviewTarget.ExternalMedia(
             rawId = rawId,
             rawUrl = rawUrl,

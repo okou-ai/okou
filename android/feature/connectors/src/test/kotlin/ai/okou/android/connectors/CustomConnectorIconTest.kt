@@ -113,13 +113,11 @@ class CustomConnectorIconTest {
                 "a" to 0,
             )
         for ((id, expectedBucket) in vectors) {
-            val actual = customConnectorMonogramColorIndex(id)
-            assertEquals("Color bucket mismatch for $id", expectedBucket, actual)
             for (dark in listOf(false, true)) {
                 val scheme = resolvePalette(OkouColorPalette.DEFAULT, dark = dark)
                 assertEquals(
                     CustomConnectorMonogramColors(
-                        container = OkouCategoricalPalette.colorForIndex(actual, dark),
+                        container = OkouCategoricalPalette.colorForIndex(expectedBucket, dark),
                         content = OkouCategoricalPalette.foregroundColor(dark, scheme),
                     ),
                     customConnectorMonogramColors(id, dark = dark, colorScheme = scheme),

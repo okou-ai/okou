@@ -200,13 +200,13 @@ internal fun DesktopViewer(
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 ViewerIcon(
-                    R.drawable.ic_keyboard,
+                    R.drawable.okou_ic_keyboard,
                     R.string.computer_viewer_keyboard,
                     { keyboard = !keyboard },
                     enabled = controlling,
                 )
                 ViewerIcon(
-                    R.drawable.ic_fit_screen,
+                    R.drawable.okou_ic_fit_screen,
                     R.string.computer_viewer_fit,
                     zoom::fit,
                     enabled = zoom.scale > 1f,

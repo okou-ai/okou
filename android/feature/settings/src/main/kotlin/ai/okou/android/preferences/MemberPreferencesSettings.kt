@@ -67,7 +67,7 @@ fun MemberPreferencesSettings(
             SettingsPickerRow(
                 appearanceTitle,
                 value = stringResource(appearanceLabel(theme)),
-                leading = { SettingsIcon(R.drawable.ic_brightness_6) },
+                leading = { SettingsIcon(R.drawable.okou_ic_brightness_6) },
                 enabled = state != null,
             ) { dismiss ->
                 if (state == null) return@SettingsPickerRow
@@ -112,7 +112,7 @@ fun MemberPreferencesSettings(
             SettingsPickerRow(
                 languageTitle,
                 value = stringResource(languageLabel(locale)),
-                leading = { SettingsIcon(R.drawable.ic_translate) },
+                leading = { SettingsIcon(R.drawable.okou_ic_translate) },
                 enabled = state != null && state.supportedLocales.size > 1,
             ) { dismiss ->
                 if (state == null) return@SettingsPickerRow

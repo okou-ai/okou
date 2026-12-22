@@ -584,7 +584,7 @@ private fun BrowserFileField(
             label =
                 stringResource(
                     if (allowMultiple) BrowserR.string.browser_input_choose_files
-                    else BrowserR.string.browser_input_choose_file,
+                    else UiR.string.okou_action_choose_file,
                 ),
             onClick = {
                 val types = browserPickerMimeTypes(field.control.accept)

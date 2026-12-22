@@ -11,15 +11,6 @@ import kotlin.math.log10
 import kotlin.math.pow
 import kotlin.math.roundToLong
 
-internal object ModelUsageSeriesPalette {
-    val light: List<Color> = OkouCategoricalPalette.light
-
-    val dark: List<Color> = OkouCategoricalPalette.dark
-
-    fun colorForIndex(index: Int, dark: Boolean): Color =
-        OkouCategoricalPalette.colorForIndex(index, dark)
-}
-
 internal data class ModelUsageSeries(
     val model: ModelUsageModelSummary,
     val color: Color,
@@ -132,7 +123,7 @@ internal fun buildModelSeries(
     models: List<ModelUsageModelSummary>,
     dark: Boolean,
 ): List<ModelUsageSeries> = models.mapIndexed { index, item ->
-    ModelUsageSeries(model = item, color = ModelUsageSeriesPalette.colorForIndex(index, dark))
+    ModelUsageSeries(model = item, color = OkouCategoricalPalette.colorForIndex(index, dark))
 }
 
 internal fun buildBucketBreakdown(

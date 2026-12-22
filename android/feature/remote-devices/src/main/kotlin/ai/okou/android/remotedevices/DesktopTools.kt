@@ -140,7 +140,11 @@ internal fun ViewerMenu(
 @Composable
 internal fun FullscreenDisplays(target: DesktopTarget, targets: DesktopTargets) {
     var open by remember { mutableStateOf(false) }
-    ViewerIcon(R.drawable.ic_desktop_windows, R.string.computer_viewer_displays, { open = true })
+    ViewerIcon(
+        R.drawable.okou_ic_desktop_windows,
+        R.string.computer_viewer_displays,
+        { open = true },
+    )
     if (open) DisplaySheet(target, targets) { open = false }
 }
 

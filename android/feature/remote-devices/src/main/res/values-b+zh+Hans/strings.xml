@@ -1,6 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="conversation_action_allow_hour">允许访问 1 小时</string>
     <string name="chat_remote_access">远程设备访问</string>
     <string name="chat_remote_approval_failed">无法允许访问。</string>
     <string name="chat_remote_allowed">已授权访问</string>
@@ -85,20 +84,14 @@
     <string name="computers_update_manual_desktop">请在这台电脑上的 Okou Desktop 应用内直接更新。</string>
     <string name="computers_update_manual_node">请直接在这台电脑上更新 Okou Node。</string>
     <string name="computers_agent_access">Agent 访问权限</string>
-    <string name="computers_policy_ask">每次询问</string>
     <string name="computers_policy_stop_and_ask">停止访问并改为每次询问</string>
-    <string name="computers_policy_allow_always">始终允许</string>
-    <string name="computers_policy_allow_24h">允许 24 小时</string>
-    <string name="computers_policy_allow_7d">允许 7 天</string>
     <string name="computers_policy_allow_14d">允许 14 天</string>
     <string name="computers_policy_allow_30d">允许 30 天</string>
-    <string name="computers_policy_allowed_remaining">已允许 · 剩余 %1$s</string>
     <string name="computers_policy_active">访问已开启</string>
     <string name="computers_policy_blocked">已阻止</string>
     <string name="computers_policy_block">阻止访问</string>
     <string name="computers_policy_stop_network">停止网络访问</string>
     <string name="computers_sharing">共享</string>
-    <string name="computers_sharing_only_me">仅自己</string>
     <string name="computers_sharing_organization">整个组织</string>
     <string name="computers_sharing_specific_members">指定成员</string>
     <string name="computers_sharing_choose_members">选择成员</string>
@@ -109,13 +102,10 @@
     <string name="computers_connections_empty">暂无连接</string>
     <string name="computers_rename">重命名</string>
     <string name="computers_rename_label">电脑名称</string>
-    <string name="computers_rename_required">请输入名称。</string>
     <string name="computers_rename_too_long">名称过长。</string>
     <string name="computers_delete">删除电脑</string>
     <string name="computers_delete_title">删除电脑？</string>
     <string name="computers_delete_body">删除“%1$s”将撤销此工作区的 Agent 访问权限。</string>
-    <string name="computers_delete_confirm">删除</string>
-    <string name="computers_deleting">正在删除…</string>
     <string name="computers_feedback_access_limit">请选择更短的访问时长。</string>
     <string name="computers_feedback_revocation_pending">正在关闭先前的访问权限，请稍后再试。</string>
     <string name="computers_feedback_policy_failed">无法保存访问策略更改。</string>

@@ -837,7 +837,7 @@ private fun RemoteDeviceDirectoryEntry.approvalTarget(
     }
 
 private fun parseExpiry(value: String?): Instant? = value?.let {
-    runCatching { Instant.parse(it) }.getOrNull() ?: Instant.DISTANT_PAST
+    Instant.parseOrNull(it) ?: Instant.DISTANT_PAST
 }
 
 private fun RemoteDeviceDirectoryEntry.matches(item: RemoteBatchItem): Boolean {

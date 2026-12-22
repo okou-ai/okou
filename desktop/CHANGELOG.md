@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.41.0](https://github.com/okou-ai/okou/compare/desktop-v1.40.0...desktop-v1.41.0) (2026-12-22)
+
+
+### Features
+
+* recognize restricted android node hosts across device directories ([#58417](https://github.com/okou-ai/okou/issues/58417)) ([35c7303](https://github.com/okou-ai/okou/commit/35c7303e6c0ef5cbfcd4bad4930e6d0d62d5253d))
+
 ## [1.40.0](https://github.com/okou-ai/okou/compare/desktop-v1.39.1...desktop-v1.40.0) (2026-12-22)
 
 

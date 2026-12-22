@@ -2,7 +2,6 @@ package ai.okou.android
 
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.WorkspaceTokenProvider
-import ai.okou.android.api.generated.AndroidUpdates
 import ai.okou.android.api.generated.ChatArchive
 import ai.okou.android.api.generated.ChatEvents
 import ai.okou.android.api.generated.ComposerDraft
@@ -48,6 +47,7 @@ import ai.okou.android.settings.ModelProvider
 import ai.okou.android.settings.UserModelCatalog
 import ai.okou.android.updates.ControlledUpdates
 import ai.okou.android.updates.UpdateCheck
+import ai.okou.android.updates.UpdateInfo
 import ai.okou.android.updates.updateRelease
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.SemanticsActions
@@ -543,7 +543,7 @@ internal class PendingWorkspaceRootTest : PendingWorkspaceStartupFixture() {
             await { app.updates.state.value.check == UpdateCheck.Checked }
             onIdle {
                 app.updateService =
-                    ControlledUpdates().apply { response = AndroidUpdates(null, release) }
+                    ControlledUpdates().apply { response = UpdateInfo(null, release) }
                 app.updates.check()
             }
             waitAny(hasContentDescription(action))

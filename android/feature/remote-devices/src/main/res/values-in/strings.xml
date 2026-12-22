@@ -1,6 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="conversation_action_allow_hour">Izinkan selama 1 jam</string>
     <string name="chat_remote_access">Akses perangkat jarak jauh</string>
     <string name="chat_remote_approval_failed">Tidak dapat mengizinkan akses.</string>
     <string name="chat_remote_allowed">Akses diizinkan</string>
@@ -85,20 +84,14 @@
     <string name="computers_update_manual_desktop">Perbarui Okou Desktop langsung dari aplikasi di komputer ini.</string>
     <string name="computers_update_manual_node">Perbarui Okou Node langsung di komputer ini.</string>
     <string name="computers_agent_access">Akses agen</string>
-    <string name="computers_policy_ask">Tanya setiap kali</string>
     <string name="computers_policy_stop_and_ask">Hentikan akses dan tanya setiap kali</string>
-    <string name="computers_policy_allow_always">Selalu izinkan</string>
-    <string name="computers_policy_allow_24h">Izinkan selama 24 jam</string>
-    <string name="computers_policy_allow_7d">Izinkan selama 7 hari</string>
     <string name="computers_policy_allow_14d">Izinkan selama 14 hari</string>
     <string name="computers_policy_allow_30d">Izinkan selama 30 hari</string>
-    <string name="computers_policy_allowed_remaining">Diizinkan · tersisa %1$s</string>
     <string name="computers_policy_active">Akses aktif</string>
     <string name="computers_policy_blocked">Diblokir</string>
     <string name="computers_policy_block">Blokir akses</string>
     <string name="computers_policy_stop_network">Hentikan akses jaringan</string>
     <string name="computers_sharing">Berbagi</string>
-    <string name="computers_sharing_only_me">Hanya saya</string>
     <string name="computers_sharing_organization">Seluruh organisasi</string>
     <string name="computers_sharing_specific_members">Anggota tertentu</string>
     <string name="computers_sharing_choose_members">Pilih anggota</string>
@@ -109,13 +102,10 @@
     <string name="computers_connections_empty">Tidak ada koneksi</string>
     <string name="computers_rename">Ubah nama</string>
     <string name="computers_rename_label">Nama komputer</string>
-    <string name="computers_rename_required">Masukkan nama.</string>
     <string name="computers_rename_too_long">Nama terlalu panjang.</string>
     <string name="computers_delete">Hapus komputer</string>
     <string name="computers_delete_title">Hapus komputer?</string>
     <string name="computers_delete_body">Menghapus “%1$s” mencabut akses agen dari workspace ini.</string>
-    <string name="computers_delete_confirm">Hapus</string>
-    <string name="computers_deleting">Menghapus…</string>
     <string name="computers_feedback_access_limit">Pilih durasi akses yang lebih singkat.</string>
     <string name="computers_feedback_revocation_pending">Masih menutup akses sebelumnya. Coba lagi sebentar lagi.</string>
     <string name="computers_feedback_policy_failed">Tidak dapat menyimpan perubahan kebijakan akses.</string>

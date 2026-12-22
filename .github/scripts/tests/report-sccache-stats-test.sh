@@ -4,7 +4,7 @@ set -euo pipefail
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
 
 # The reporter has no credential input. Its subprocesses inherit workflow env.
-for workflow in crates desktop runner-image-architecture release-please; do
+for workflow in android crates desktop runner-image-architecture release-please; do
   yq -o=json '.' "${REPO_ROOT}/.github/workflows/${workflow}.yml" | jq -e '
     .env as $workflow_env |
     ([.jobs[].steps[]? | select(.run == ".github/scripts/report-sccache-stats.sh")] | length) > 0 and

@@ -347,7 +347,7 @@ internal fun ConversationReplyActions(
             val usageTextStyle =
                 MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum")
             if (credits != null) {
-                val label = stringResource(R.string.conversation_credit_usage)
+                val label = stringResource(UiR.string.okou_credit_usage)
                 val total = formatRunCredits(credits)
                 TextButton(
                     onClick = {

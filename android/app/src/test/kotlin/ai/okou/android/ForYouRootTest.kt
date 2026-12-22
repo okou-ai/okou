@@ -821,7 +821,7 @@ internal class ForYouChromeAndNavigationRootTest : ForYouRootFixture() {
         val size = Formatter.formatShortFileSize(compose.activity, content.size.toLong())
         val ready =
             label(
-                UiR.string.artifact_metadata,
+                UiR.string.okou_metadata,
                 label(R.string.chat_attachment_type_text),
                 size,
             )
