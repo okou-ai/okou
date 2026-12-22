@@ -56,6 +56,7 @@ function traceWorkerQuery(
   });
 }
 
+// (no-op API release marker for Ably startup preview QA on 2026-12-22)
 // Share the compiled router across the isolate. Resolve the root signal only
 // when dispatching a request, including work that outlives the HTTP response.
 const app = createProductionApp(() => {
