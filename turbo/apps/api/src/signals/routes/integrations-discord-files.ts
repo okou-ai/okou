@@ -205,24 +205,23 @@ const fileUrl$ = command(async ({ set }, signal: AbortSignal) => {
   };
 });
 
-const writeAuth = {
+const fileAuth = {
   requireOrganization: true,
   missingOrganizationStatus: 401,
   agentAccess: true,
 } as const;
-const readAuth = { ...writeAuth, agentAccess: true } as const;
 
 export const integrationsDiscordFileRoutes: readonly RouteEntry[] = [
   {
     route: integrationsDiscordUploadInitContract.init,
-    handler: authRoute(writeAuth, init$),
+    handler: authRoute(fileAuth, init$),
   },
   {
     route: integrationsDiscordUploadCompleteContract.complete,
-    handler: authRoute(writeAuth, complete$),
+    handler: authRoute(fileAuth, complete$),
   },
   {
     route: integrationsDiscordDownloadFileContract.fileUrl,
-    handler: authRoute(readAuth, fileUrl$),
+    handler: authRoute(fileAuth, fileUrl$),
   },
 ];

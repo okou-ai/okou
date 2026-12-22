@@ -235,7 +235,7 @@ const reauthorizeMcpOAuthInner$ = command(
   },
 );
 
-const agentReadAuth = {
+const agentAuth = {
   accept: ["agent"],
   requireOrganization: true,
   missingOrganizationStatus: 401,
@@ -313,7 +313,7 @@ export const mcpConnectorsRoutes: readonly RouteEntry[] = [
   {
     route: mcpConnectorsContract.tools,
     requestBodyPolicy,
-    handler: authRoute({ ...agentReadAuth, agentAccess: true }, toolAction$),
+    handler: authRoute(agentAuth, toolAction$),
   },
   {
     route: mcpConnectorsContract.toolForm,
@@ -330,7 +330,7 @@ export const mcpConnectorsRoutes: readonly RouteEntry[] = [
       maxBytes: MCP_ELICITATION_MAX_INVOCATION_BYTES + 1024,
       tooLargeMessage: "MCP elicitation request is too large",
     },
-    handler: authRoute(agentReadAuth, saveMcpElicitationInner$),
+    handler: authRoute(agentAuth, saveMcpElicitationInner$),
   },
   {
     route: mcpConnectorsContract.consumeElicitation,
@@ -338,17 +338,14 @@ export const mcpConnectorsRoutes: readonly RouteEntry[] = [
       maxBytes: MCP_ELICITATION_MAX_INVOCATION_BYTES,
       tooLargeMessage: "MCP elicitation answer is too large",
     },
-    handler: authRoute(agentReadAuth, consumeMcpElicitationInner$),
+    handler: authRoute(agentAuth, consumeMcpElicitationInner$),
   },
   {
     route: mcpConnectorsContract.list,
-    handler: authRoute(agentReadAuth, listRunMcpConnectorsInner$),
+    handler: authRoute(agentAuth, listRunMcpConnectorsInner$),
   },
   {
     route: mcpConnectorsContract.reauthorizeOAuth,
-    handler: authRoute(
-      { ...agentReadAuth, agentAccess: true },
-      reauthorizeMcpOAuthInner$,
-    ),
+    handler: authRoute(agentAuth, reauthorizeMcpOAuthInner$),
   },
 ];

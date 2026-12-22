@@ -41,24 +41,23 @@ function updateRecent(operation: "use" | "import") {
   });
 }
 
-const readAuth = {
+const recencyAuth = {
   requireOrganization: true,
   missingOrganizationStatus: 401,
   agentAccess: true,
 } as const;
-const writeAuth = { ...readAuth, agentAccess: true } as const;
 
 export const workflowRecencyRoutes: readonly RouteEntry[] = [
   {
     route: workflowsCollectionContract.recent,
-    handler: authRoute(readAuth, readRecent$),
+    handler: authRoute(recencyAuth, readRecent$),
   },
   {
     route: workflowsCollectionContract.recordRecentUse,
-    handler: authRoute(writeAuth, updateRecent("use")),
+    handler: authRoute(recencyAuth, updateRecent("use")),
   },
   {
     route: workflowsCollectionContract.importRecent,
-    handler: authRoute(writeAuth, updateRecent("import")),
+    handler: authRoute(recencyAuth, updateRecent("import")),
   },
 ];
