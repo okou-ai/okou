@@ -56,40 +56,42 @@ class ChangeSelectionTest(unittest.TestCase):
             git("mv", "android/app/source.kt", "moved.kt")
             commit()
             expect(first, "true")
-            current = git("rev-parse", "HEAD")
-            write("turbo/packages/ui/src/styles/globals.css")
-            write("turbo/apps/platform/src/views/css/index.css")
-            commit()
-            expect(current, "false")
-            for path in ["android/core/database/src/main/kotlin/Db.kt",
-                         "rust-toolchain.toml",
-                         "crates/Cargo.lock",
-                         "crates/Cargo.toml",
-                         "crates/okou-node-android/src/lib.rs",
-                         "crates/okou-node/src/node/iroh/endpoint.rs",
-                         "crates/ably-subscriber/src/connection/transport.rs",
-                         "turbo/packages/api-contracts/src/contracts/user-preferences.ts",
-                         ".github/workflows/android-node.yml",
-                         ".github/workflows/android-release-apk.yml",
-                         ".github/scripts/release/r2-cache-credentials.sh",
-                         ".github/scripts/tests/release-r2-credential-mask-test.sh",
-                         ".github/workflows/android-capture.yml",
-                         ".node-version",
-                         "AGENTS.md",
-                         "ios/Okou/DesignSystem/Foundations/Lucide-LICENSE.txt",
-                         "turbo/packages/api-contracts/src/kotlin-bindings/bindings.ts",
-                         "turbo/packages/api-contracts/src/validators/user-preferences.ts",
-                         ".github/scripts/artifacts/sign-okou-android-apk.sh",
-                         ".github/scripts/release/archive-android-mapping.py",
-                         ".github/scripts/tests/android-release-workflow-test.sh"]:
-                current = git("rev-parse", "HEAD")
-                write(path)
-                commit()
-                expect(current, "true")
-            current = git("rev-parse", "HEAD")
-            write(".github/scripts/checks/android_launcher.py")
-            commit()
-            expect(current, "true")
+            for path in (
+                "turbo/packages/ui/src/styles/globals.css",
+                "turbo/apps/platform/src/views/css/index.css",
+                "turbo/packages/api-contracts/src/contracts/billing.ts",
+                "turbo/packages/api-contracts/src/validators/billing.ts",
+                ".github/workflows/release-please.yml",
+                ".github/scripts/checks/semgrep-results.py",
+                ".github/scripts/release/publish-android-update.py",
+                "docs/testing.md",
+            ):
+                with self.subTest(excluded=path):
+                    current = git("rev-parse", "HEAD")
+                    write(path)
+                    commit()
+                    expect(current, "false")
+            for path in (
+                "android/core/database/src/main/kotlin/Db.kt",
+                "rust-toolchain.toml",
+                "crates/Cargo.lock",
+                "crates/Cargo.toml",
+                "crates/okou-node-android/src/lib.rs",
+                "crates/okou-node/src/node/iroh/endpoint.rs",
+                "crates/ably-subscriber/src/connection/transport.rs",
+                ".github/workflows/android-node.yml",
+                ".node-version",
+                "docs/android/android-development.md",
+                "docs/docs.md",
+                ".github/scripts/artifacts/sign-okou-android-apk.sh",
+                ".github/scripts/checks/android_launcher.py",
+                "turbo/packages/api-contracts/src/validators/fixtures/android-versions.json",
+            ):
+                with self.subTest(included=path):
+                    current = git("rev-parse", "HEAD")
+                    write(path)
+                    commit()
+                    expect(current, "true")
             for path in (
                 "android/settings.gradle.kts", "android/app/build.gradle.kts",
                 "android/app/gradle.properties", "android/core/api/build.gradle.kts",

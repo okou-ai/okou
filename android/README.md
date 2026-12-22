@@ -934,9 +934,12 @@ upload failure leaves the fresh library available to this run. Fork and Dependab
 PRs, as well as reusable capture callers that omit R2 secrets, build from source
 without R2 credentials.
 
-Ordinary change selection includes
-Android sources/docs, CI inputs, Web semantic colors, and shared font/color-evaluator
-assets. Three jobs run the Debug JVM suite. Separate Linux/KVM jobs run the
+Ordinary change selection (`scripts/ci-changed.sh`) includes Android sources and
+linked docs (`docs/android/`, `docs/docs.md`), native JNI crate inputs,
+`android.yml` / `android-node.yml` workflow and APK/launcher scripts, shared
+Geist font assets, and Android version validator fixtures
+(`turbo/packages/api-contracts/src/validators/fixtures/`). Three jobs run the
+Debug JVM suite. Separate Linux/KVM jobs run the
 three Debug device shards and the Release smoke tests. Device shard 2 retains
 the Debug application APK as `okou-android-debug-<revision>` for one day,
 including when device tests fail after packaging. The Release job
