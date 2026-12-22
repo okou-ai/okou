@@ -235,6 +235,7 @@ export const chatThreadSnapshotProjectionSchema = object({
   archived: boolean(),
   hidden: boolean().optional(),
   muted: boolean().optional(),
+  // Sparse snapshot flag. Only nonempty owner drafts need a field.
   hasDraft: boolean().optional(),
   renamedAt: string().nullable(),
   selectedModel: string().nullable().default(null),

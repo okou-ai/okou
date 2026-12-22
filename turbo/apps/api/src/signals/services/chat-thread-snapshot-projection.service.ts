@@ -158,7 +158,7 @@ export const loadChatThreadSnapshotProjection$ = command(
             archived: thread.archived,
             hidden: thread.hidden,
             muted: thread.muted,
-            hasDraft: thread.hasDraft,
+            ...(thread.hasDraft ? { hasDraft: true } : {}),
             renamedAt: thread.renamedAt,
             selectedModel: thread.selectedModel,
             modelSettings: modelSettingsSchema.parse(
