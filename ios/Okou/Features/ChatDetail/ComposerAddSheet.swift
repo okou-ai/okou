@@ -26,6 +26,11 @@ struct ComposerAddSheet: View {
   @State private var cameraAvailable = false
   @State private var scannerAvailable = false
 
+  // Leave room for Clear draft below the additional action on a compact sheet.
+  private var compactDetent: PresentationDetent {
+    canOpenComputers && clearDraft != nil ? .fraction(0.6) : .medium
+  }
+
   var body: some View {
     NavigationStack {
       ScrollView {
@@ -86,7 +91,7 @@ struct ComposerAddSheet: View {
         await library.load()
       }
     }
-    .presentationDetents([.medium, .large])
+    .presentationDetents([compactDetent, .large])
     .presentationDragIndicator(.visible)
     .okouSheetBackground(OkouColor.background)
   }
