@@ -45,6 +45,9 @@ Expose scope filtering (`All`, `Only me`, `Workspace shared`) in the trailing
   (`Only me`, workspace viewers or workspace editors). Confirm with Save.
   Keep the dialog open and disable changes while a new workspace role loads.
   Load the role when the catalog or a content save first confirms sharing.
+  If an older role response says `Only me` after a newer catalog confirms
+  sharing, keep the workflow shared and request the current role. Reuse
+  a pending detail refresh for that check.
   Apply confirmed access changes to the open detail, cached detail and
   directory together, preserving unrelated changes such as a new title.
   Keep an unsaved choice across refreshes until it matches the confirmed role.

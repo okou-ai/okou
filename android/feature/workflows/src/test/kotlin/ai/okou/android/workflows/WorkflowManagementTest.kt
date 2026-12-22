@@ -159,6 +159,61 @@ internal class WorkflowManagementTest : WorkflowModelTestFixture() {
     }
 
     @Test
+    fun aPrivateRoleResponseCannotUndoSharingFromANewerCatalog() = workflowTest {
+        service.detail = service.detail.copy(visibility = WorkflowDetailVisibility.PUBLIC)
+        val catalog = service.holdCatalog()
+        val first = CompletableDeferred<WorkflowAccess>()
+        val latest = CompletableDeferred<WorkflowAccess>()
+        var reads = 0
+        service.access = {
+            reads++
+            if (reads == 1) first.await() else latest.await()
+        }
+        openWorkflow()
+        assertEquals(1, reads)
+
+        // The catalog retry starts after the first role request and confirms workspace sharing.
+        val shared =
+            service.summary.copy(
+                visibility = WorkflowSummaryVisibility.PUBLIC,
+                displayName = "Renamed",
+            )
+        service.catalogRead = { listOf(shared) }
+        failAndRun(catalog, httpError(503, retryAfter = 0))
+        assertEquals(2, service.catalogReads)
+        assertEquals("Renamed", ui.detail?.displayName)
+
+        val privateAccess =
+            WorkflowAccess(
+                WorkflowAccessVisibility.PRIVATE,
+                WorkflowAccessOrganizationRole.VIEWER,
+                true,
+                true,
+            )
+        completeAndRun(first, privateAccess)
+        assertEquals(WorkflowDetailVisibility.PUBLIC, ui.detail?.visibility)
+        assertEquals(WorkflowVisibility.Public, ui.catalog?.single()?.visibility)
+        assertNull(ui.access)
+        assertEquals(2, reads)
+        val sharedAccess =
+            privateAccess.copy(
+                visibility = WorkflowAccessVisibility.ORGANIZATION,
+                organizationRole = WorkflowAccessOrganizationRole.EDITOR,
+            )
+        completeAndRun(latest, sharedAccess)
+        assertEquals(sharedAccess, ui.access)
+        assertEquals(1, service.detailReads)
+        assertNull(ui.detailReadStart)
+
+        val _ = service.holdCatalog()
+        selectAndRun(null)
+        val _ = service.holdDetail()
+        selectAndRun()
+        assertEquals(WorkflowDetailVisibility.PUBLIC, ui.detail?.visibility)
+        assertEquals("Renamed", ui.detail?.displayName)
+    }
+
+    @Test
     fun privateAccessUpdatesTheCacheWithoutOverwritingALaterTitle() = workflowTest {
         val detail = service.holdDetail()
         val catalog = service.holdCatalog()

@@ -1104,42 +1104,42 @@ class WorkflowModel(
 
     private suspend fun loadAccess(id: String) {
         retryReads({ if (!detailPendingRefresh) publishDetailFailure(it) }) {
+            readCurrentAccess(id)
+        }
+    }
+
+    private suspend fun readCurrentAccess(id: String): Throwable? {
+        do {
             val sequence = ++readSequence
             val result = read { operations.workflowAccess(id) }
-            if (!authorized() || selected != id || mutable.value.detail?.id != id)
-                return@retryReads null
+            val detail = mutable.value.detail
+            if (!authorized() || selected != id || detail?.id != id) return null
             val failure = result.exceptionOrNull()
-            when {
+            val access = result.getOrNull()
+            if (
                 failure?.isAccessDeniedFailure() == true ||
-                    (failure as? ApiFailure.Http)?.status == 404 -> {
-                    detailPendingRefresh = false
-                    recordDetailUpdate(id, null, sequence)
-                    publishUnavailableWorkflow(id)
-                }
-                failure?.isWorkspaceSessionFailure() == true -> {
-                    detailPendingRefresh = false
-                    return@retryReads failure
-                }
-                failure != null -> return@retryReads failure
-                else -> {
-                    val detail = mutable.value.detail ?: return@retryReads null
-                    val access = result.getOrThrow()
-                    if (
-                        access.visibility == WorkflowAccessVisibility.PRIVATE && !access.canManage
-                    ) {
-                        detailPendingRefresh = false
-                        recordDetailUpdate(id, null, sequence)
-                        publishUnavailableWorkflow(id)
-                    } else if (
-                        !catalogRead.isNewerThan(sequence) ||
-                            detail.visibility == WorkflowDetailVisibility.PUBLIC
-                    ) {
-                        publishAccess(detail, access, sequence)
-                    }
-                }
+                    (failure as? ApiFailure.Http)?.status == 404 ||
+                    access?.visibility == WorkflowAccessVisibility.PRIVATE && !access.canManage
+            ) {
+                detailPendingRefresh = false
+                recordDetailUpdate(id, null, sequence)
+                publishUnavailableWorkflow(id)
+                return null
             }
-            null
-        }
+            if (access == null) {
+                if (failure?.isWorkspaceSessionFailure() == true) detailPendingRefresh = false
+                return failure
+            }
+            if (catalogRead.isNewerThan(sequence)) {
+                if (detail.visibility == WorkflowDetailVisibility.PRIVATE) return null
+                // A newer catalog confirms sharing but has no role. Discard a stale private
+                // response and read only the role unless a queued detail will do so.
+                if (access.visibility == WorkflowAccessVisibility.PRIVATE) continue
+            }
+            publishAccess(detail, access, sequence)
+            return null
+        } while (!detailPendingRefresh)
+        return null
     }
 
     private fun publishAccess(detail: WorkflowDetail, access: WorkflowAccess, sequence: Long) {
