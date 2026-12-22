@@ -3,6 +3,16 @@ use std::fmt;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+#[derive(Clone, Copy, Debug, Default)]
+enum ErrorOrigin {
+    #[default]
+    Provider,
+    Local,
+    RequestTimeout,
+    InvalidResponse,
+    TransportError,
+}
+
 /// A CDP error returned on the same channel as the corresponding request.
 #[derive(Clone, Debug, Deserialize, Serialize, thiserror::Error)]
 #[error("Browser protocol operation failed (code {code})")]
@@ -12,7 +22,7 @@ pub struct ProtocolError {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub data: Option<Value>,
     #[serde(skip)]
-    synthetic: bool,
+    origin: ErrorOrigin,
 }
 
 impl ProtocolError {
@@ -21,7 +31,7 @@ impl ProtocolError {
             code,
             message: message.into(),
             data: None,
-            synthetic: true,
+            origin: ErrorOrigin::Local,
         }
     }
 
@@ -29,12 +39,41 @@ impl ProtocolError {
         Self::synthetic(-32000, message)
     }
 
-    pub(crate) fn provider_code(&self) -> Option<i64> {
-        (!self.synthetic).then_some(self.code)
+    pub(crate) fn cdp_failure_reason(&self) -> ExtensionFailureReason {
+        match self.origin {
+            ErrorOrigin::Provider => ExtensionFailureReason::CdpRequestFailed {
+                code: Some(self.code),
+            },
+            ErrorOrigin::Local => ExtensionFailureReason::CdpRequestFailed { code: None },
+            ErrorOrigin::RequestTimeout => ExtensionFailureReason::CdpRequestTimeout,
+            ErrorOrigin::InvalidResponse => ExtensionFailureReason::CdpInvalidResponse,
+            ErrorOrigin::TransportError => ExtensionFailureReason::CdpTransportError,
+        }
     }
 
     pub(crate) fn unconfirmed() -> Self {
         Self::scoped("Scoped Browser operation could not be confirmed; inspect before retrying")
+    }
+
+    pub(crate) fn request_timeout() -> Self {
+        Self {
+            origin: ErrorOrigin::RequestTimeout,
+            ..Self::unconfirmed()
+        }
+    }
+
+    pub(crate) fn invalid_response() -> Self {
+        Self {
+            origin: ErrorOrigin::InvalidResponse,
+            ..Self::unconfirmed()
+        }
+    }
+
+    pub(crate) fn transport_error() -> Self {
+        Self {
+            origin: ErrorOrigin::TransportError,
+            ..Self::unconfirmed()
+        }
     }
 
     pub(crate) fn unavailable_target() -> Self {
@@ -89,6 +128,10 @@ impl ExtensionStartupStage {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ExtensionFailureReason {
     CdpRequestFailed { code: Option<i64> },
+    CdpRequestTimeout,
+    CdpInvalidResponse,
+    CdpConnectionClosed,
+    CdpTransportError,
     ReadinessTimeout,
     WorkerUnobserved,
     BridgeMissing,
@@ -115,6 +158,10 @@ impl ExtensionFailureReason {
     pub const fn as_str(self) -> &'static str {
         match self {
             Self::CdpRequestFailed { .. } => "cdp-request-failed",
+            Self::CdpRequestTimeout => "cdp-request-timeout",
+            Self::CdpInvalidResponse => "cdp-invalid-response",
+            Self::CdpConnectionClosed => "cdp-connection-closed",
+            Self::CdpTransportError => "cdp-transport-error",
             Self::ReadinessTimeout => "worker-readiness-timeout",
             Self::WorkerUnobserved => "worker-unobserved",
             Self::BridgeMissing => "bridge-missing",

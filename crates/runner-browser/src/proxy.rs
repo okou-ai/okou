@@ -14,8 +14,8 @@ use crate::extension::ExtensionClient;
 use crate::scope::WindowScope;
 use crate::wire::ControlWire;
 use crate::{
-    BrowserPolicy, ExtensionStartupDiagnostic, ExtensionStartupStage, ProxyExit, ProxyExitReason,
-    ProxyLimits, ProxyStartupError, TimedProxyExit, peer, upgrade,
+    BrowserPolicy, ExtensionFailureReason, ExtensionStartupDiagnostic, ExtensionStartupStage,
+    ProxyExit, ProxyExitReason, ProxyLimits, ProxyStartupError, TimedProxyExit, peer, upgrade,
 };
 
 /// The provider connection supplied by the Runner.
@@ -253,15 +253,24 @@ fn startup_error_for_lifecycle(
     if let Some(diagnostic) = state.extension_abort {
         return ProxyStartupError::ExtensionUnavailable(diagnostic);
     }
-    match state.exit.as_ref().map(|exit| exit.reason) {
-        Some(ProxyExitReason::OwnerCancelled) => ProxyStartupError::Cancelled,
-        Some(
-            ProxyExitReason::UpstreamSocketClosed
-            | ProxyExitReason::UpstreamSocketError
-            | ProxyExitReason::ControlTransportRetired,
-        ) => ProxyStartupError::UpstreamUnavailable,
-        _ => ProxyStartupError::WindowUnavailable,
-    }
+    let reason = match state.exit.as_ref().map(|exit| exit.reason) {
+        Some(ProxyExitReason::OwnerCancelled) => return ProxyStartupError::Cancelled,
+        Some(ProxyExitReason::UpstreamSocketClosed) => ExtensionFailureReason::CdpConnectionClosed,
+        Some(ProxyExitReason::UpstreamSocketError | ProxyExitReason::ControlTransportRetired) => {
+            ExtensionFailureReason::CdpTransportError
+        }
+        _ => return ProxyStartupError::WindowUnavailable,
+    };
+    // A reply and a close frame may both arrive before the startup task runs.
+    let reason = match state.browser_attach {
+        None => reason,
+        Some(Ok(())) => return ProxyStartupError::UpstreamUnavailable,
+        Some(Err(failure)) => failure,
+    };
+    ProxyStartupError::ExtensionUnavailable(ExtensionStartupDiagnostic {
+        stage: ExtensionStartupStage::AttachBrowser,
+        reason,
+    })
 }
 
 impl Drop for StartupGuard {
@@ -276,6 +285,7 @@ impl Drop for StartupGuard {
 struct State {
     exit: Option<TimedProxyExit>,
     extension_abort: Option<ExtensionStartupDiagnostic>,
+    browser_attach: Option<Result<(), ExtensionFailureReason>>,
     active: usize,
     deadline: Option<Instant>,
 }
@@ -313,6 +323,10 @@ impl Lifecycle {
 
     pub(crate) fn stop(&self, exit: ProxyExit) {
         self.stop_locked(&mut self.lock(), exit);
+    }
+
+    pub(crate) fn record_browser_attach(&self, result: Result<(), ExtensionFailureReason>) {
+        self.lock().browser_attach = Some(result);
     }
 
     pub(crate) fn abort_extension(&self, diagnostic: ExtensionStartupDiagnostic) {
