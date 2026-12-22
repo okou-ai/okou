@@ -107,6 +107,8 @@ internal abstract class ConversationRouteTestFixture : ComposeRuleFixture {
                     initializer {
                         ChatListModel(
                             fixture.service,
+                            historyService = fixture.service,
+                            warmingService = fixture.service,
                             storage,
                             fixture.identity,
                             { true },

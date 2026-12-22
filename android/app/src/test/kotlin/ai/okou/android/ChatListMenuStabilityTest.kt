@@ -1449,6 +1449,8 @@ internal class ChatListMenuStabilityTest : ChatListInteractionFixture() {
                         initializer {
                             ChatListModel(
                                 TestChatService(),
+                                historyService = TestChatService(),
+                                warmingService = TestChatService(),
                                 cacheStore,
                                 identity,
                                 authorized = { true },

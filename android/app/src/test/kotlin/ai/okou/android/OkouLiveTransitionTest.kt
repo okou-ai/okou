@@ -630,7 +630,16 @@ internal class OkouLiveTransitionTest : OkouLiveTransitionFixture() {
             val chats =
                 viewModels.own(
                     "chats",
-                    ChatListModel(chatService, cache, testIdentity, { true }, {}, Dispatchers.IO),
+                    ChatListModel(
+                        chatService,
+                        historyService = chatService,
+                        warmingService = chatService,
+                        cache,
+                        testIdentity,
+                        { true },
+                        {},
+                        Dispatchers.IO,
+                    ),
                 )
             val composer = viewModels.createComposer(TestChatComposerService(), journal)
             val forYou =

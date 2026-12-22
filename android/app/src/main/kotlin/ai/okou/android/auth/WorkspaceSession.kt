@@ -48,6 +48,7 @@ import ai.okou.android.chat.CanonicalVoiceService
 import ai.okou.android.chat.ChatAttachmentReference
 import ai.okou.android.chat.ChatAttachmentService
 import ai.okou.android.chat.ChatComposerService
+import ai.okou.android.chat.ChatHistoryWarmingService
 import ai.okou.android.chat.ChatListService
 import ai.okou.android.chat.ConversationFollowup
 import ai.okou.android.chat.ConversationFollowupKind
@@ -115,6 +116,7 @@ import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 interface WorkspaceSession :
     Closeable,
     ChatListService,
+    ChatHistoryWarmingService,
     PersonalInstructionsService,
     MemberPreferencesService,
     WorkspaceSettingsService,

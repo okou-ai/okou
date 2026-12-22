@@ -251,9 +251,19 @@ class ForYouSingleShotReadRetryTest {
             }
         try {
             val chats =
-                ChatListModel(chatService, cache, identity, { true }, {}, dispatcher).also {
-                    store.put("chats", it)
-                }
+                ChatListModel(
+                        chatService,
+                        historyService = chatService,
+                        warmingService = chatService,
+                        cache,
+                        identity,
+                        { true },
+                        {},
+                        dispatcher,
+                    )
+                    .also {
+                        store.put("chats", it)
+                    }
             val composer =
                 ChatComposerModel(
                         composerService,

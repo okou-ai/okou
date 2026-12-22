@@ -10,6 +10,7 @@ import ai.okou.android.CHAT_PROJECT
 import ai.okou.android.ContentReadFreshnessMillis
 import ai.okou.android.HISTORY_LAST_EVENT
 import ai.okou.android.MemorySnapshotClock
+import ai.okou.android.TestChatBackend
 import ai.okou.android.TestChatService
 import ai.okou.android.TestOkouApplication
 import ai.okou.android.TestRealtimeService
@@ -672,7 +673,7 @@ internal abstract class ChatListModelTestFixture {
 
     internal fun createModel(
         store: ViewModelStore,
-        service: ChatListService,
+        service: TestChatBackend,
         chatCache: ChatCacheStore,
         dispatcher: CoroutineDispatcher,
         workspace: WorkspaceIdentity = identity,
@@ -688,7 +689,9 @@ internal abstract class ChatListModelTestFixture {
             viewModelFactory {
                 initializer {
                     ChatListModel(
-                        service,
+                        service = object : ChatListService by service {},
+                        historyService = service,
+                        warmingService = service,
                         chatCache,
                         workspace,
                         authorized,
@@ -735,7 +738,7 @@ internal abstract class ChatListModelTestFixture {
     }
 
     protected suspend fun TestScope.withCatchUpModel(
-        service: ChatListService,
+        service: TestChatBackend,
         realtime: TestRealtimeService? = null,
         authorized: () -> Boolean = { true },
         chatCache: ChatCacheStore? = null,
@@ -764,7 +767,7 @@ internal abstract class ChatListModelTestFixture {
     }
 
     internal suspend fun TestScope.withRefreshedModel(
-        service: ChatListService,
+        service: TestChatBackend,
         settle: Boolean = false,
         realtime: TestRealtimeService? = null,
         authorized: () -> Boolean = { true },
@@ -788,7 +791,7 @@ internal abstract class ChatListModelTestFixture {
             exercise(model)
         }
 
-    protected fun <S : ChatListService> refreshedModelTest(
+    protected fun <S : TestChatBackend> refreshedModelTest(
         service: S,
         settle: Boolean = false,
         realtime: TestRealtimeService? = null,
@@ -3611,7 +3614,7 @@ internal class ChatListProjectMembershipModelTest : ChatListModelTestFixture() {
         val source = ProjectOrganizationService(additionalProjectId = otherProject)
         val otherDeletes = mutableListOf<String>()
         val service =
-            object : ChatListService by source {
+            object : TestChatBackend by source {
                 override suspend fun deleteProject(projectId: String, eventId: String) {
                     if (projectId == otherProject) {
                         otherDeletes += eventId
@@ -4835,7 +4838,7 @@ internal class ChatListPinModelTest : ChatListModelTestFixture() {
         val readback = gate()
         var blockReadback = false
         val wrapped =
-            object : ChatListService by source {
+            object : TestChatBackend by source {
                 override suspend fun chatEvents(since: Long?): ChatEvents {
                     if (blockReadback && since != null) readback.await()
                     return source.chatEvents(since)

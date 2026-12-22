@@ -14,7 +14,6 @@ import ai.okou.android.auth.WorkspaceIdentity
 import ai.okou.android.auth.WorkspaceSession
 import ai.okou.android.chat.ChatComposerModel
 import ai.okou.android.chat.ChatListModel
-import ai.okou.android.chat.ChatListService
 import ai.okou.android.chat.ChatReadPhase
 import ai.okou.android.chat.HistoryCursor
 import ai.okou.android.chat.HistoryEvent
@@ -194,7 +193,7 @@ internal class OkouAppTest : ComposeRuleFixture {
         fontScale: Float = 1f,
         updateState: () -> UpdateUiState? = { null },
         failPreferenceSave: () -> Boolean = { false },
-        chatService: ChatListService = TestChatService(),
+        chatService: TestChatService = TestChatService(),
         inputModeManager: InputModeManager? = null,
         defaultModel: DefaultModelSettings? = null,
         namePresentation: WorkspaceNamePresentation? = null,
@@ -217,7 +216,15 @@ internal class OkouAppTest : ComposeRuleFixture {
                     owners,
                     viewModelFactory {
                         initializer {
-                            ChatListModel(chatService, app.chatCache, shellIdentity, { true }, {})
+                            ChatListModel(
+                                chatService,
+                                historyService = chatService,
+                                warmingService = chatService,
+                                app.chatCache,
+                                shellIdentity,
+                                { true },
+                                {},
+                            )
                         }
                         initializer {
                             ChatComposerModel(

@@ -390,6 +390,8 @@ internal sealed interface ThreadResolution {
 /** Workspace-retained HTTP observations; no row collector owns synchronization or durable state. */
 class ChatListModel(
     private val service: ChatListService,
+    historyService: ConversationHistoryService,
+    warmingService: ChatHistoryWarmingService,
     cacheStore: ChatCacheStore,
     private val identity: WorkspaceIdentity,
     private val authorized: () -> Boolean,
@@ -448,11 +450,13 @@ class ChatListModel(
             },
             indicatorsReading = { indicatorsJob?.isActive == true },
             readIndicatorsAfterWrite = ::readIndicatorsAfterWrite,
+            automaticReadSubmission = { history.automaticReadSubmission(it) },
+            stopAutomaticRead = { history.stopAutomaticRead(it) },
             readDetail = { history.readBackgroundDetail(it) },
         )
     val history: ConversationHistoryModel =
         ConversationHistoryModel(
-            service,
+            historyService,
             cache,
             viewModelScope,
             { current() },
@@ -461,8 +465,12 @@ class ChatListModel(
             dispatcher,
             precedingReadWrite = readMutations::precedingWrite,
             wallMillis = wallMillis,
-            markRead = readMutations::acknowledgeDisplayedRead,
-            projectRead = readMutations::projectAutomaticRead,
+            markRead = { id, displayed ->
+                readMutations.acknowledgeDisplayedRead(id, displayed.readBoundary)
+            },
+            projectRead = { id, displayed ->
+                readMutations.projectAutomaticRead(id, displayed.readBoundary)
+            },
             canConfirmCachedRead = { id, confirmation ->
                 mutable.value.canConfirmCachedRead(id, confirmation.readBoundary)
             },
@@ -643,7 +651,7 @@ class ChatListModel(
     private var indicatorsStartedAt: Long? = null
     val warming =
         ChatHistoryWarming(
-            service,
+            warmingService,
             cache,
             viewModelScope,
             { current() },
@@ -954,7 +962,7 @@ class ChatListModel(
         val index = pinGroup?.threads?.indexOf(thread) ?: -1
         if (action !in state.rowActions(thread, pinGroup, index)) return false
         if (!action.updatesChat) {
-            readMutations.submit(threadId, action, undoRequest, fromConversation, history)
+            readMutations.submit(threadId, action, undoRequest, fromConversation)
             return true
         }
         if (movingProject) {

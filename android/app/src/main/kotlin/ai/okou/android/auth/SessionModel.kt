@@ -1281,9 +1281,11 @@ class SessionModel(
         verification: CompletableDeferred<Unit>? = null,
     ) = workspaceModel {
         ChatListModel(
-            owner,
-            chatCache,
-            identity,
+            service = owner,
+            historyService = owner,
+            warmingService = owner,
+            cacheStore = chatCache,
+            identity = identity,
             authorized = { current(ticket, snapshot) },
             onFailure = { error -> workspaceFailure(ticket, snapshot, error) },
             dispatcher = dispatcher,

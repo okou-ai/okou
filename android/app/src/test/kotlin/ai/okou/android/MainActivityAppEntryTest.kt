@@ -16,7 +16,6 @@ import ai.okou.android.auth.WorkspaceIdentity
 import ai.okou.android.auth.WorkspaceMembership
 import ai.okou.android.auth.WorkspaceSession
 import ai.okou.android.auth.awaitClerkWorkspaceSelection
-import ai.okou.android.chat.ChatListService
 import ai.okou.android.chat.HistoryCursor
 import ai.okou.android.chat.HistoryEvent
 import ai.okou.android.chat.HistoryPage
@@ -68,14 +67,14 @@ import org.robolectric.android.controller.ActivityController
 import org.robolectric.annotation.Config
 
 open class AppEntryTestApplication : TestOkouApplication() {
-    var chatServicesByWorkspace: Map<String, ChatListService> = emptyMap()
+    var chatServicesByWorkspace: Map<String, TestChatBackend> = emptyMap()
 
     override fun createWorkspaceSession(
         identity: WorkspaceIdentity,
         tokens: WorkspaceTokenProvider,
     ): WorkspaceSession {
         val scoped = chatServicesByWorkspace[identity.workspaceId]
-        if (scoped != null) chatService = scoped
+        if (scoped != null) testChats = scoped
         return super.createWorkspaceSession(identity, tokens)
     }
 }
@@ -140,7 +139,7 @@ internal class MainActivityAppEntryTest : ComposeRuleFixture {
     private fun workspaceChatService(
         threads: List<Triple<String, String, Pair<String, String>>>,
         indicatorsResponse: Indicators = Indicators(emptyMap(), emptyMap()),
-    ): ChatListService {
+    ): TestChatBackend {
         val replies = threads.associate { (threadId, _, runPair) -> threadId to runPair }
         return object : TestChatService() {
             override suspend fun threadDetail(threadId: String) = ThreadDetail(null)
@@ -229,7 +228,7 @@ internal class MainActivityAppEntryTest : ComposeRuleFixture {
     private fun seedSingleWorkspace(
         threads: List<Triple<String, String, Pair<String, String>>> = listOf(defaultThreadA()),
         indicatorsResponse: Indicators = Indicators(emptyMap(), emptyMap()),
-        wrap: (ChatListService) -> ChatListService = { it },
+        wrap: (TestChatBackend) -> TestChatBackend = { it },
     ) {
         app.chatServicesByWorkspace =
             mapOf("org-a" to wrap(workspaceChatService(threads, indicatorsResponse)))
@@ -458,7 +457,7 @@ internal class MainActivityAppEntryTest : ComposeRuleFixture {
             )
         val allowChatEvents = CompletableDeferred<Unit>()
         seedSingleWorkspace { delegate ->
-            object : ChatListService by delegate {
+            object : TestChatBackend by delegate {
                 override suspend fun chatEvents(since: Long?): ChatEvents {
                     allowChatEvents.await()
                     return delegate.chatEvents(since)
@@ -797,7 +796,7 @@ internal class MainActivityAppEntryTest : ComposeRuleFixture {
         val allowResolveFinish = CompletableDeferred<Unit>()
         val openChatSent = AtomicBoolean(false)
         seedSingleWorkspace(listOf(defaultThreadA(), defaultThreadB())) { delegate ->
-            object : ChatListService by delegate {
+            object : TestChatBackend by delegate {
                 override suspend fun chatEvents(since: Long?): ChatEvents {
                     if (since == null) {
                         val firstOnly = delegate.chatEvents(null)
