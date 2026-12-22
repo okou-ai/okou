@@ -141,7 +141,7 @@ private val BaseConversationParseHooks =
         resolveInlineImage = ::inlineImageSource,
     )
 
-internal val SharedOptionsPreviewHooks = MarkdownParseHooks(linkLabelsOnly = true)
+private val SharePreviewHooks = MarkdownParseHooks(linkLabelsOnly = true)
 
 internal data class OptionsText(
     val threadId: String,
@@ -149,18 +149,15 @@ internal data class OptionsText(
     private val unavailable: Set<String> = emptySet(),
     private val hasModel: Boolean = true,
 ) {
-    fun selectedOption(request: OptionsActionRequest): ChatOptionsOption? {
-        // Cached chat can render a placeholder before the workspace attaches its card models.
-        if (!hasModel || request.requestId in unavailable) return null
-        return request.payload.selectedOption(selected[request.requestId])
-    }
-
     fun content(
         request: OptionsActionRequest,
         previewHooks: MarkdownParseHooks? = null,
     ): MarkdownContent {
-        val option = selectedOption(request) ?: return MarkdownContent(AnnotatedString(""))
+        // Cached chat can render a placeholder before the workspace attaches its card models.
+        if (!hasModel || request.requestId in unavailable)
+            return MarkdownContent(AnnotatedString(""))
         val payload = request.payload
+        val option = payload.selectedOption(selected[request.requestId])
         // Match the card's link labels, then discard the link annotations for read-only text.
         val preview =
             optionsPreviewBlocks(option.preview, interactiveLinks = true, parseHooks = previewHooks)
@@ -190,18 +187,15 @@ private fun conversationParseHooks(
     actionContext: ConversationActionContext?,
     messageKey: String? = null,
     optionsText: OptionsText? = null,
-    sharedOptions: ShareOptions? = null,
+    optionsPreviewHooks: MarkdownParseHooks? = null,
 ): MarkdownParseHooks {
-    if (actionContext == null && optionsText == null && sharedOptions == null)
-        return BaseConversationParseHooks
+    if (actionContext == null && optionsText == null) return BaseConversationParseHooks
     val threadId = optionsText?.threadId ?: actionContext?.takeIf { it.chatFormsEnabled }?.threadId
     val optionsFence: ((String, Int) -> MarkdownContent?)? =
-        if (sharedOptions != null && messageKey != null) {
-            { _, index -> sharedOptions.content(messageKey, index) }
-        } else if (threadId != null && messageKey != null) {
+        if (threadId != null && messageKey != null) {
             { json, index ->
                 parseOptionsFence(json, threadId, messageKey, index)?.let { request ->
-                    optionsText?.content(request) ?: request.cardContent(json)
+                    optionsText?.content(request, optionsPreviewHooks) ?: request.cardContent(json)
                 }
             }
         } else null
@@ -299,7 +293,7 @@ internal class ReplyMarkdown(
     showCode: Boolean = false,
     readOnlyImageLabel: String? = null,
     messageId: String? = null,
-    readOnlyOptions: ShareOptions? = null,
+    readOnlyOptions: OptionsText? = null,
 ) {
     private val parsed = blocks.mapIndexed { index, block ->
         if (block.kind != HistoryBlockKind.Text) emptyList()
@@ -316,7 +310,8 @@ internal class ReplyMarkdown(
                         actionContext,
                         // Share already supplies the original message/block key.
                         if (readOnlyOptions != null) messageId else messageId?.let { "$it/$index" },
-                        sharedOptions = readOnlyOptions,
+                        readOnlyOptions,
+                        optionsPreviewHooks = SharePreviewHooks,
                     ),
                 readOnlyImageLabel = readOnlyImageLabel,
                 timeFormat = timeFormat,
@@ -454,7 +449,7 @@ private data class HistoryMarkdownLayoutInput(
     val actionContext: ConversationActionContext?,
     val readOnlyImageLabel: String?,
     val timeFormat: MarkdownTimeFormat?,
-    val readOnlyOptions: ShareOptions?,
+    val readOnlyOptions: OptionsText?,
 )
 
 /** Lay out the first visible reply with formatting and keep it while the next chunk is parsed. */
@@ -470,7 +465,7 @@ internal fun rememberReplyMarkdown(
     actionContext: ConversationActionContext?,
     beforeParsedLayout: (() -> Unit)?,
     readOnlyImageLabel: String? = null,
-    readOnlyOptions: ShareOptions? = null,
+    readOnlyOptions: OptionsText? = null,
 ): Pair<ReplyMarkdown, Boolean> {
     val timeFormat =
         if (blocks.any { it.kind == HistoryBlockKind.Text && it.text.mayContainMarkdownTime() })
@@ -536,7 +531,7 @@ internal fun HistoryMarkdown(
     restoreLinkReply: (() -> Unit)? = null,
     readOnlyLabels: Boolean = false,
     onHighlightedContainer: Boolean = false,
-    readOnlyOptions: ShareOptions? = null,
+    readOnlyOptions: OptionsText? = null,
 ) {
     val readOnlyImageLabel =
         if (readOnlyLabels) stringResource(ArtifactsR.string.artifact_image) else null

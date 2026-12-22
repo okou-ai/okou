@@ -381,11 +381,10 @@ Ordinary and provider forms use these controls.
 With ChatForms enabled, a valid top-level `okou-options` fenced block in an
 assistant reply uses the same Options card. Keep an unfinished block hidden
 while streaming, including in Copy reply and conversation Find. Disabled,
-malformed and nested examples retain ordinary code behavior in chat.
+malformed and nested examples retain ordinary code behavior.
 
-For these inline cards, Copy reply, conversation Find and the [shared
-snapshot and preview](sharing.md#snapshot-preview-creation-and-access-management)
-use the title, visible choice label, active preview text and optional
+For these inline cards, Copy reply, conversation Find and the local Share
+preview use the title, visible choice label, active preview text and optional
 note in reading order. Keep visible URLs and the labels of links without
 adding hidden destinations. Omit JSON, internal identifiers and inactive previews.
 While a cached chat shows a placeholder or the card is unavailable, omit

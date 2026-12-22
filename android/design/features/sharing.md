@@ -71,18 +71,11 @@ selected messages in conversation order.
   can’t preview.` in the status slot above `Create link` whenever selected
   content contains unsupported placeholders or titles that may rewrite into
   managed file links.
-- **Inline Options:** Each [Options card](conversation-cards.md#options-preview-and-confirmation)
-  contributes only the title, visible choice label, active preview text and
-  optional note shown in Preview. Keep link labels and image descriptions
-  without their destinations. Show template names without braces and preserve
-  braces in code.
-  Omit unavailable cards, including when ChatForms is off. Preview and link
-  creation use the same cards, identified by their opening lines in the
-  original reply. Freeze the selection and positions across retries, even
-  for identical cards. If a card cannot be matched to the original message
-  or distinguished from a code example, creation fails without publishing.
-  Never publish the card JSON, other choices or action fields. Keep ordinary
-  code examples intact.
+- **Inline Options:** With ChatForms enabled, show the visible choice as
+  read-only text. Keep link labels and image descriptions without adding
+  hidden destinations. Show the same incomplete-preview warning when a
+  selected reply contains a valid inline card. The link uses the original
+  message and can include other choices and internal card fields.
 - **Creation & transitions:** `Create link` reconciles uncertain outcomes using
   the original share ID, selection, and audience under
   [shared write rules](../shared/state-and-feedback.md#write-results-and-reconciliation)

@@ -13,10 +13,7 @@ import {
 } from "@okouai/api-contracts/contracts/chat-threads";
 import { runnerDispatchEnvelopeSchema } from "@okouai/api-contracts/contracts/runner-dispatch";
 import { runnersHeartbeatContract } from "@okouai/api-contracts/contracts/runners";
-import {
-  sharedThreadVisibilityContract,
-  type SharedThreadCard,
-} from "@okouai/api-contracts/contracts/shared-thread-visibility";
+import { sharedThreadVisibilityContract } from "@okouai/api-contracts/contracts/shared-thread-visibility";
 import { sharedThreadsContract } from "@okouai/api-contracts/contracts/shared-threads";
 import { uploadsContract } from "@okouai/api-contracts/contracts/uploads";
 import {
@@ -613,9 +610,7 @@ async function sharedCatalogEntries(member: ApiTestUser, threadId: string) {
   return listed.body.artifacts;
 }
 
-async function turnWithDelayedConfirmation(
-  answer = "The monthly plan costs less",
-) {
+async function turnWithDelayedConfirmation() {
   const owner = await publicChatActor(context);
   const { actor } = owner;
   const { runId, threadId } = await owner.sendChatRun(actor, {
@@ -654,7 +649,7 @@ async function turnWithDelayedConfirmation(
   }
 
   const early = await submit("Include the cost");
-  await reply(answer, 0);
+  await reply("The monthly plan costs less", 0);
   await runs.declareSteeredInput(sandboxToken, runId, early);
   const late = await submit("What about support?");
   await runs.declareSteeredInput(sandboxToken, runId, late);
@@ -676,11 +671,6 @@ async function turnWithDelayedConfirmation(
 
   return {
     ids,
-    actor,
-    threadId,
-    replyId: listed.body.rows.find((row) => {
-      return row.eventType === "output.message";
-    })?.id,
     async finish(laterAnswer?: string) {
       if (laterAnswer) {
         await reply(laterAnswer, 1);
@@ -714,190 +704,6 @@ async function turnWithDelayedConfirmation(
     },
   };
 }
-
-const card = [
-  "```okou-options",
-  JSON.stringify({
-    title: "Plan",
-    options: [
-      {
-        id: "one",
-        label: "Brief",
-        preview: "First **preview**\nwraps  \nhere\n\n- Review\n  - draft",
-      },
-      {
-        id: "two",
-        label: "Long",
-        preview:
-          "[Hidden detail](/chats/private) for {{name}} ![Chart](https://example.org/private.png) [Report](relative.pdf) `{{code}}`",
-      },
-    ],
-    actions: [{ type: "confirm", label: "Use it" }],
-  }),
-  "```",
-].join("\n");
-
-test("refuses ambiguous Options cards before publication even with matching counts", async () => {
-  // CommonMark sees only the first card and marked sees only the second.
-  const turn = await turnWithDelayedConfirmation(
-    ["<project_name>", card, "", "<preview>", card].join("\n"),
-  );
-  await turn.finish();
-  installSharedThreadStorage(context);
-  const { actor, threadId, replyId } = turn;
-  if (!replyId) {
-    throw new Error("Missing assistant reply");
-  }
-  const requests = titleModel("Plan");
-  const params = { threadId };
-  const headers = signIn(actor);
-  await accept(
-    shares.create({ headers, params, body: { eventIds: [replyId] } }),
-    [400],
-  );
-  await accept(
-    visibility.create({
-      headers,
-      params,
-      body: { audience: "public", eventIds: [replyId] },
-    }),
-    [400],
-  );
-  for (const choice of [
-    { startLine: 1, optionId: "two" },
-    { startLine: 6, optionId: null },
-  ]) {
-    await accept(
-      visibility.create({
-        headers,
-        params,
-        body: {
-          audience: "public",
-          events: [{ id: replyId, cards: [choice] }],
-        },
-      }),
-      [400],
-    );
-  }
-  expect(requests).toHaveLength(0);
-});
-
-test("distinguishes a real Options card after HTML from literal code examples", async () => {
-  // The first outer marker belongs to HTML. The blank line ends that block.
-  const before = "<preview>\r\n````markdown\r\n\r\n";
-  const examples = [
-    "List",
-    "- Example",
-    ...card.split("\n").map((line) => {
-      return "  " + line;
-    }),
-    "",
-    ...card.split("\n").map((line) => {
-      return "> " + line;
-    }),
-  ].join("\r\n");
-  const source = before + card.replaceAll("\n", "\r\n") + "\r\n" + examples;
-  const turn = await turnWithDelayedConfirmation(source);
-  await turn.finish();
-  installSharedThreadStorage(context);
-  titleModel("Examples");
-  if (!turn.replyId) {
-    throw new Error("Missing assistant reply");
-  }
-  const messages = await turn.share([turn.replyId]);
-  expect(messages).toStrictEqual([
-    {
-      role: "assistant",
-      messageIndex: 0,
-      runIndex: 0,
-      content: before + examples,
-    },
-  ]);
-});
-
-test("publishes only the choices in the Android Options share preview", async () => {
-  const example =
-    "Example\n\n````markdown\n" +
-    card.replaceAll("Hidden detail", "Literal example") +
-    "\n````\n\n```okou-options\n{}\n```";
-  // Android treats a standalone break as a paragraph, so the next fence is a card.
-  const intro = "Choose\n\n<br />";
-  // CommonMark allows trailing tabs on closing fences and decodes the info string.
-  const source = [
-    intro,
-    card + "\t",
-    "Then",
-    card.replaceAll("okou-options", "okou-options&#32;"),
-    example,
-  ].join("\n");
-  const turn = await turnWithDelayedConfirmation(source);
-  await turn.finish();
-  installSharedThreadStorage(context);
-  const { actor, threadId, replyId } = turn;
-  if (!replyId) {
-    throw new Error("Missing assistant reply");
-  }
-  const requests = titleModel("Plan");
-  const params = { threadId };
-  const create = (...cards: SharedThreadCard[]) => {
-    return visibility.create({
-      headers: signIn(actor),
-      params,
-      body: { audience: "public", events: [{ id: replyId, cards }] },
-    });
-  };
-  async function checkSnapshot(id: string, lines: string[]) {
-    const content = [...lines, example].join("\n");
-    const read = await accept(
-      shares.get({ headers: signIn(null), params: { id } }),
-      [200],
-    );
-    expect(read.body.messages).toStrictEqual([
-      { role: "assistant", messageIndex: 0, runIndex: 0, content },
-    ]);
-    expect(requests.at(-1)?.messages.at(-1)?.content).toContain(
-      "assistant: " + [...lines, "Example"].join("\n"),
-    );
-  }
-  const first = "Plan\nBrief\nFirst preview wraps\nhere\n\nReview draft";
-  const second = "Plan\nLong\nHidden detail for name Chart Report {{code}}";
-  const a = { startLine: 3, optionId: "one" };
-  const b = { startLine: 7, optionId: "two" };
-  const both = await accept(create(a, b), [201]);
-  await checkSnapshot(both.body.id, [intro, first, "Then", second]);
-  const one = await accept(
-    create({ ...a, optionId: "two" }, { ...b, optionId: null }),
-    [201],
-  );
-  await checkSnapshot(one.body.id, [intro, second, "Then"]);
-  await accept(create({ ...a, optionId: "missing" }, b), [400]);
-  await accept(create(a), [400]);
-  await accept(create(a, a), [400]);
-  await accept(create(a, { ...b, startLine: 8 }), [400]);
-  await accept(create(a, b, { startLine: 13, optionId: null }), [400]);
-  const legacy = await accept(
-    shares.create({
-      headers: signIn(actor),
-      params,
-      body: { eventIds: [replyId] },
-    }),
-    [201],
-  );
-  await checkSnapshot(legacy.body.id, [intro, "Then"]);
-  const original = await accept(
-    threadEvents.rows({
-      headers: signIn(actor),
-      params,
-      query: { sinceSeqId: 0 },
-    }),
-    [200],
-  );
-  expect(
-    original.body.rows.find((row) => {
-      return row.id === replyId;
-    })?.payload?.content,
-  ).toBe(source);
-});
 
 test("only moves the completed reply past prompts submitted before it", async () => {
   const turn = await turnWithDelayedConfirmation();

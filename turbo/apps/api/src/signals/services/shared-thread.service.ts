@@ -4,10 +4,7 @@ import {
   formatWorkflowRecap,
   readWorkflowRecap,
 } from "@okouai/api-contracts/validators/workflow-recap";
-import type {
-  SharedThreadAudience,
-  SharedThreadCard,
-} from "@okouai/api-contracts/contracts/shared-thread-visibility";
+import type { SharedThreadAudience } from "@okouai/api-contracts/contracts/shared-thread-visibility";
 import { randomUUID } from "node:crypto";
 import type { SharedMessage } from "@okouai/api-contracts/contracts/shared-threads";
 import { joinAll, onRejection, settle } from "../utils";
@@ -32,7 +29,6 @@ import {
   type SharedThreadAttachmentCopy,
 } from "./shared-thread-attachments.service";
 import { generateSharedThreadTitle } from "./chat-title.service";
-import { projectSharedOptions } from "./shared-thread-options";
 import {
   projectUserMessageForPublicShare,
   type PublicShareSegment,
@@ -63,11 +59,7 @@ export interface CreateSharedThreadArgs {
   readonly orgId: string;
   readonly userId: string;
   readonly threadId: string;
-  readonly eventIds?: readonly string[];
-  readonly events?: readonly {
-    readonly id: string;
-    readonly cards: readonly SharedThreadCard[];
-  }[];
+  readonly eventIds: readonly string[];
   readonly audience?: SharedThreadAudience;
   /** Client-generated ID, so the caller can copy the link before creation. */
   readonly id?: string;
@@ -76,14 +68,12 @@ export interface CreateSharedThreadArgs {
 type CreateSharedThreadResult =
   | { readonly kind: "created"; readonly id: string }
   | { readonly kind: "thread-not-found" }
-  | { readonly kind: "invalid-options" }
   | { readonly kind: "no-shareable-messages" }
   | { readonly kind: "artifact-unavailable" }
   | { readonly kind: "too-large" }
   | { readonly kind: "id-conflict" };
 
 interface SharedThreadSourceRow {
-  readonly id: string;
   readonly eventType: ChatEventRow["eventType"];
   readonly content: string | null;
   readonly userMessage: ReturnType<typeof canonicalChatEventRowUserMessage>;
@@ -141,7 +131,6 @@ export const loadSelectedChatMessageRows$ = command(
       }
       return [
         {
-          id: row.id,
           eventType: row.eventType,
           content: canonicalChatEventRowContent(row),
           userMessage: canonicalChatEventRowUserMessage(row),
@@ -536,14 +525,7 @@ export const createSharedThread$ = command(
       }
     }
 
-    const choices = new Map(
-      args.events?.map(({ id, cards }) => {
-        return [id.toLowerCase(), cards];
-      }),
-    );
-    const selectedEventIds = args.eventIds
-      ? [...new Set(args.eventIds)]
-      : [...choices.keys()];
+    const selectedEventIds = [...new Set(args.eventIds)];
     const rows = await set(
       loadSelectedChatMessageRows$,
       {
@@ -554,35 +536,11 @@ export const createSharedThread$ = command(
     );
     signal.throwIfAborted();
 
-    // Check every selected event before resolving any attachments or generating a title.
-    if (
-      args.events &&
-      (choices.size !== args.events.length || choices.size !== rows.length)
-    ) {
-      return { kind: "invalid-options" };
-    }
-    const projected: SharedThreadSourceRow[] = [];
-    for (const row of rows) {
-      const cards = choices.get(row.id);
-      if (row.eventType !== "output.message" || row.content === null) {
-        if (cards?.length) {
-          return { kind: "invalid-options" };
-        }
-        projected.push(row);
-        continue;
-      }
-      const content = projectSharedOptions(row.content, cards);
-      if (content === null) {
-        return { kind: "invalid-options" };
-      }
-      projected.push({ ...row, content });
-    }
-
     const shareId = args.id?.toLowerCase() ?? randomUUID();
     const prepared = await set(
       prepareSharedThreadMessages$,
       args,
-      projected,
+      rows,
       shareId,
       signal,
     );

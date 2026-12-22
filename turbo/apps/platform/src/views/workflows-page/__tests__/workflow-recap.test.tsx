@@ -76,7 +76,7 @@ async function savedWorkflowConversation() {
   const cardId = crypto.randomUUID();
   const confirmationId = crypto.randomUUID();
   context.mocks.browser.clipboardWriteText();
-  const shared = context.mocks.deferred<string[] | undefined>();
+  const shared = context.mocks.deferred<string[]>();
   context.mocks.api(
     sharedThreadVisibilityContract.create,
     ({ body, respond }) => {

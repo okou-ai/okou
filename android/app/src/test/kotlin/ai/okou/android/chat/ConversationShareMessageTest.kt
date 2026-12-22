@@ -243,24 +243,21 @@ internal class ConversationShareMessageTest : ComposeRuleFixture {
     @Test
     fun inlineOptionsInShareUseTheOriginalBlockSelectionWithoutCardControls() {
         val json =
-            PlanOptionsJson.replace(
-                "Hidden detail",
-                "[Hidden detail](/chats/$CHAT_PERSONAL) for {{name}} " +
-                    "![Chart](https://example.org/private.png) [Report](relative.pdf) `{{code}}`",
-            )
+            PlanOptionsJson.replace("Brief", "Inactive")
+                .replace(
+                    "Hidden detail",
+                    "[Hidden detail](/chats/$CHAT_PERSONAL) for {{name}} " +
+                        "![Chart](https://example.org/private.png) [Report](relative.pdf) `{{code}}`",
+                )
         val reply =
             shareMessage(
                 "reply",
                 HistoryRole.Assistant,
                 textBlock("Choose"),
-                textBlock("```okou-options\n$json\n```"),
+                textBlock("```okou-options\n$json\n```\n$PlanOptionsFence"),
             )
         val card = checkNotNull(parseOptionsFence(json, CHAT_PERSONAL, "reply/1", 0))
-        val optionsText =
-            ShareOptions(
-                listOf(ConversationMessage(reply)).shareCards(CHAT_PERSONAL),
-                OptionsText(CHAT_PERSONAL, mapOf(card.requestId to "two")),
-            )
+        val optionsText = OptionsText(CHAT_PERSONAL, mapOf(card.requestId to "two"))
         compose.setContent {
             OkouTheme(dark = false) { ConversationShareMessage(reply, optionsText = optionsText) }
         }
@@ -268,8 +265,14 @@ internal class ConversationShareMessageTest : ComposeRuleFixture {
         text("Plan\nLong\nHidden detail for name Chart Report {{code}}")
             .assertIsDisplayed()
             .assertHasNoClickAction()
-        assertSubstringsAbsent("https://example.org/private.png", "relative.pdf", "/chats/")
-        text("Brief", substring = true).assertDoesNotExist()
+        assertSubstringsAbsent(
+            "Inactive",
+            "https://example.org/private.png",
+            "relative.pdf",
+            "/chats/",
+        )
+        text("Plan\nBrief\nFirst preview").assertIsDisplayed().assertHasNoClickAction()
+        text("Plan\nLong\nHidden detail").assertDoesNotExist()
         text("confirm", substring = true).assertDoesNotExist()
         tag("options-action-card").assertDoesNotExist()
     }

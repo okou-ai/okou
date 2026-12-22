@@ -27,18 +27,6 @@ data class ConversationShareCreated(
 )
 
 @Serializable
-data class CreateConversationShareRequestEventsItemCardsItem(
-    val `startLine`: Long,
-    val `optionId`: String?,
-)
-
-@Serializable
-data class CreateConversationShareRequestEventsItem(
-    val `id`: String,
-    val `cards`: List<CreateConversationShareRequestEventsItemCardsItem>,
-)
-
-@Serializable
 enum class CreateConversationShareRequestAudience {
     @SerialName("private") PRIVATE,
     @SerialName("organization") ORGANIZATION,
@@ -47,8 +35,7 @@ enum class CreateConversationShareRequestAudience {
 
 @Serializable
 data class CreateConversationShareRequest(
-    val `eventIds`: List<String>? = null,
-    val `events`: List<CreateConversationShareRequestEventsItem>? = null,
+    val `eventIds`: List<String>,
     val `id`: String? = null,
     val `audience`: CreateConversationShareRequestAudience,
 )

@@ -23,14 +23,6 @@ internal fun OptionsActionModel?.textFor(threadId: String, enabled: Boolean): Op
         else -> textSnapshot(threadId)
     }
 
-// A share must omit cards without a visible choice, even while ChatForms is unavailable.
-internal fun OptionsActionModel?.shareTextFor(
-    threadId: String,
-    enabled: Boolean,
-    cards: Map<String, List<ShareCard?>>,
-): ShareOptions =
-    ShareOptions(cards, textFor(threadId, enabled) ?: OptionsText(threadId, hasModel = false))
-
 internal data class OptionsReceiptKey(val threadId: String, val requestId: String)
 
 internal val OptionsActionRequest.receiptKey: OptionsReceiptKey

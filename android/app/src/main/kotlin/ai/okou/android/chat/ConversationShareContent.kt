@@ -95,7 +95,7 @@ internal fun ConversationShareChoice(
     selected: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    optionsText: ShareOptions? = null,
+    optionsText: OptionsText? = null,
 ) {
     val colors = MaterialTheme.colorScheme
     val shape = MaterialTheme.shapes.medium
@@ -140,7 +140,7 @@ internal fun ConversationShareMessage(
     modifier: Modifier = Modifier,
     selected: Boolean = false,
     sharedNames: Map<String, String> = emptyMap(),
-    optionsText: ShareOptions? = null,
+    optionsText: OptionsText? = null,
 ) {
     val colors = MaterialTheme.colorScheme
     val foreground = if (selected) colors.onSecondaryContainer else colors.onSurface
@@ -356,18 +356,18 @@ internal fun ConversationShareSheet(
     val panel = state.panel ?: return
     val options = LocalConversationActionCards.current?.optionsActions
     val optionsText =
-        remember(visit, state.cards, options, chatFormsEnabled) {
-            options.shareTextFor(visit.threadId, chatFormsEnabled, state.cards)
+        remember(visit, options, chatFormsEnabled) {
+            options.textFor(visit.threadId, chatFormsEnabled)
         }
     val selected =
         remember(state.rows, state.selected) {
             state.rows.filter { it.message.id in state.selected }
         }
     val previewWarning =
-        remember(panel, selected) {
+        remember(panel, state.rows, state.selected, state.inlineOptionsIds, chatFormsEnabled) {
             R.string.conversation_share_incomplete.takeIf {
                 panel == ConversationSharePanel.Review &&
-                    selected.any { row -> row.message.hasIncompleteSharePreview() }
+                    state.hasIncompletePreview(chatFormsEnabled)
             }
         }
     val inputMode = LocalInputModeManager.current
@@ -471,13 +471,12 @@ internal fun ConversationShareSheet(
                         !state.outcomeUnconfirmed && state.link?.accessConfirmed != false
                     else linkNotice?.isError == true,
                 pending = busy,
-                onClick = {
+                onClick =
                     when (panel) {
-                        ConversationSharePanel.Review -> visit.create(optionsText)
-                        ConversationSharePanel.Link -> onDone()
-                        ConversationSharePanel.Access -> visit.saveAccess()
-                    }
-                },
+                        ConversationSharePanel.Review -> visit::create
+                        ConversationSharePanel.Link -> onDone
+                        ConversationSharePanel.Access -> visit::saveAccess
+                    },
                 enabled =
                     !busy &&
                         when (panel) {

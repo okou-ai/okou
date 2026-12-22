@@ -105,7 +105,7 @@ test("chat-sharing-001 / chat-sharing-007 Selecting message groups creates and c
 test("sharing selects whole rows and freezes the selection after creating a link", async () => {
   context.mocks.browser.clipboardWriteText();
   const snapshot = crypto.randomUUID();
-  const payload = context.mocks.deferred<string[] | undefined>();
+  const payload = context.mocks.deferred<string[]>();
   context.mocks.api(
     sharedThreadVisibilityContract.create,
     ({ body, respond }) => {
@@ -245,7 +245,7 @@ test("chat-sharing-006 a new prompt makes the previously selected group mixed", 
     promptEvent({ id: first, runId, seqId: 1, text: "April count" }),
   ];
   createChatRunFixtures(context).installRunChat({ chatEvents: events });
-  const payload = context.mocks.deferred<string[] | undefined>();
+  const payload = context.mocks.deferred<string[]>();
   const snapshot = crypto.randomUUID();
   context.mocks.api(
     sharedThreadVisibilityContract.create,
@@ -310,7 +310,7 @@ test("deselecting a merged prompt group excludes a previously selected follow-up
     chatEvents: events,
   });
   context.mocks.browser.clipboardWriteText();
-  const payload = context.mocks.deferred<string[] | undefined>();
+  const payload = context.mocks.deferred<string[]>();
   context.mocks.api(
     sharedThreadVisibilityContract.create,
     ({ body, respond }) => {
@@ -410,7 +410,7 @@ test.each(["013", "014"] as const)(
       ],
     });
     const snapshot = crypto.randomUUID();
-    const payload = context.mocks.deferred<string[] | undefined>();
+    const payload = context.mocks.deferred<string[]>();
     context.mocks.api(
       sharedThreadVisibilityContract.create,
       ({ body, respond }) => {
@@ -464,7 +464,7 @@ test.each([
     const clipboard = context.mocks.browser.clipboardWriteText();
     const choice = context.mocks.deferred<{
       audience: string;
-      eventIds?: string[];
+      eventIds: string[];
       id?: string;
     }>();
     const release = context.mocks.deferred<void>();

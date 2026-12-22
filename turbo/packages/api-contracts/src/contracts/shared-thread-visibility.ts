@@ -1,8 +1,7 @@
-import { array, enum as zEnum, number, object, string, uuid } from "zod";
+import { array, enum as zEnum, object, string, uuid } from "zod";
 import type { infer as zInfer } from "zod";
 import { authHeadersSchema, initContract } from "./base";
 import { apiErrorSchema } from "./errors";
-import { CHAT_OPTIONS_MAX_OPTION_ID_LENGTH } from "../validators/chat-options";
 
 export const sharedThreadAudienceSchema = zEnum([
   "private",
@@ -18,13 +17,6 @@ const statusSchema = object({
   organization: object({ id: string(), name: string() }),
 });
 export type SharedThreadVisibility = zInfer<typeof statusSchema>;
-
-const sharedThreadCardSchema = object({
-  // Zero-based opening line in the original event. CRLF counts as one break.
-  startLine: number().int().nonnegative(),
-  optionId: string().min(1).max(CHAT_OPTIONS_MAX_OPTION_ID_LENGTH).nullable(),
-});
-export type SharedThreadCard = zInfer<typeof sharedThreadCardSchema>;
 
 const errors = {
   400: apiErrorSchema,
@@ -43,23 +35,10 @@ export const sharedThreadVisibilityContract = c.router({
     path: "/api/chat-threads/:threadId/shared-threads/visibility",
     headers: authHeadersSchema,
     pathParams: object({ threadId: uuid() }),
-    // Never send the legacy eventIds alongside choices. An older API would
-    // ignore the choices and publish the full assistant messages.
     body: object({
-      eventIds: array(uuid()).min(1).optional(),
-      events: array(
-        object({
-          id: uuid(),
-          // Include every top-level card in source order, even when unavailable.
-          cards: array(sharedThreadCardSchema),
-        }),
-      )
-        .min(1)
-        .optional(),
+      eventIds: array(uuid()).min(1),
       id: uuid().optional(),
       audience: sharedThreadAudienceSchema,
-    }).refine(({ eventIds, events }) => {
-      return (eventIds === undefined) !== (events === undefined);
     }),
     responses: { 201: object({ id: uuid() }), 413: apiErrorSchema, ...errors },
     summary:

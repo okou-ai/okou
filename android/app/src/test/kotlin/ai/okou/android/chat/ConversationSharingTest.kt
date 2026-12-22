@@ -24,85 +24,52 @@ import org.junit.Test
 @OptIn(ExperimentalCoroutinesApi::class)
 class ConversationSharingTest {
     @Test
-    fun createKeepsThePreviewChoiceForEachOptionsCardAcrossRetries() = runTest {
-        val json =
-            PlanOptionsJson.replace(
-                    "First **preview**",
-                    """First **preview**\nwraps  \nhere\n\n- Review\n  - draft""",
-                )
-                .replace("Hidden detail", "[Hidden detail](/chats/private)")
-        val card = "```okou-options\n$json\n```"
-        val example =
-            "Example\n\n````markdown\n${card.replace("Hidden detail", "Literal example")}\n````\n\n```okou-options\n{}\n```"
-        val other = card.replace("okou-options", "okou-options&#32;")
-        val text = "Choose\n\n<br />\n$card\t\nThen\n$other\n$example".replace("\n", "\r\n")
-        val reply =
-            message(2, HistoryRole.Assistant)
-                .copy(blocks = listOf(HistoryBlock(HistoryBlockKind.Text, text)))
-        val key = "${reply.id}/0"
-        val second = checkNotNull(parseOptionsFence(json, CHAT_PERSONAL, key, 1))
-        val service = ShareService().apply { failBeforeCreate = true }
-        val visit = createVisit(service) { transcript(message(1, HistoryRole.User), reply) }
-        visit.prepare()
-        val cards = visit.settled().cards
-        val preview =
-            ShareOptions(cards, OptionsText(CHAT_PERSONAL, mapOf(second.requestId to "two")))
-        assertEquals(
-            "Plan\nBrief\nFirst preview wraps\nhere\n\nReview draft",
-            preview.content(key, 0)?.text?.text,
-        )
-        assertEquals("Plan\nLong\nHidden detail", preview.content(key, 1)?.text?.text)
-        assertNull(preview.content(key, 2))
+    fun inlineOptionsWarnOnlyForSelectedCardsAndKeepTheOriginalShareRequest() = runTest {
+        val prompt = message(1, HistoryRole.User, PlanOptionsFence)
+        val text = "Before\n$PlanOptionsFence\nAfter\n$PlanOptionsFence"
+        val reply = message(2, HistoryRole.Assistant, text)
+        val history = transcript(prompt, reply)
+        val service = ShareService()
+        val picker = createVisit(service) { history }
+        picker.prepare()
+        val _ = picker.settled()
+        picker.toggle(prompt.id)
+        assertFalse(picker.state.value.hasIncompletePreview(chatFormsEnabled = true))
+        picker.toggle(reply.id)
+        picker.review()
+        assertTrue(picker.state.value.hasIncompletePreview(chatFormsEnabled = true))
+        assertFalse(picker.state.value.hasIncompletePreview(chatFormsEnabled = false))
+        picker.create()
+        assertEquals(ConversationSharePanel.Link, picker.settled().panel)
+        assertEquals(listOf(prompt.id, reply.id), service.attempts.single().eventIds)
 
-        visit.toggle(reply.id)
-        visit.review()
-        visit.create(preview)
-        assertEquals(ConversationShareProblem.Unconfirmed, visit.settled().problem)
-        val request = service.attempts.single()
-        assertNull(request.eventIds)
-        val event = checkNotNull(request.events).single()
-        assertEquals(reply.id, event.id)
-        assertEquals(
-            listOf(3L to "one", 7L to "two"),
-            event.cards.map { it.startLine to it.optionId },
-        )
-        service.failBeforeCreate = false
-        visit.create(ShareOptions(cards, OptionsText(CHAT_PERSONAL)))
-        assertEquals(ConversationSharePanel.Link, visit.settled().panel)
-        assertEquals(request, service.attempts.last())
-
-        val hidden =
-            createVisit(service, replyId = reply.id) {
-                transcript(message(1, HistoryRole.User), reply)
-            }
-        hidden.prepare()
-        val unavailable =
-            null.shareTextFor(CHAT_PERSONAL, enabled = false, cards = hidden.settled().cards)
-        assertEquals("", unavailable.content(key, 0)?.text?.text)
-        hidden.create(unavailable)
-        assertEquals(ConversationSharePanel.Link, hidden.settled().panel)
-        val omitted = checkNotNull(service.attempts.last().events).last().cards
-        assertEquals(listOf(3L to null, 7L to null), omitted.map { it.startLine to it.optionId })
+        val direct = createVisit(service, replyId = reply.id) { history }
+        direct.prepare()
+        assertTrue(direct.settled().hasIncompletePreview(chatFormsEnabled = true))
     }
 
     @Test
-    fun identicalCardsInDifferentMarkdownContextsKeepTheOriginalSourceLine() = runTest {
-        val text = "<project_name>\n$PlanOptionsFence\n\n<preview>\n$PlanOptionsFence"
+    fun literalOptionsExamplesDoNotTriggerThePreviewWarning() = runTest {
+        val examples =
+            listOf(
+                "````markdown\n$PlanOptionsFence\n````",
+                PlanOptionsFence.prependIndent("> "),
+                "```okou-options\n{}\n```",
+                PlanOptionsFence.removeSuffix("```"),
+            )
         val reply =
             message(2, HistoryRole.Assistant)
-                .copy(blocks = listOf(HistoryBlock(HistoryBlockKind.Text, text)))
-        val service = ShareService()
-        val visit = createVisit(service) { transcript(message(1, HistoryRole.User), reply) }
+                .copy(
+                    blocks = examples.map { HistoryBlock(HistoryBlockKind.Text, it) },
+                )
+        val visit =
+            createVisit(ShareService(), replyId = reply.id) {
+                transcript(message(1, HistoryRole.User), reply)
+            }
         visit.prepare()
-        val preview = ShareOptions(visit.settled().cards, OptionsText(CHAT_PERSONAL))
-        assertEquals("Plan\nBrief\nFirst preview", preview.content("${reply.id}/0", 0)?.text?.text)
-        visit.toggle(reply.id)
-        visit.review()
-        visit.create(preview)
-        assertEquals(ConversationSharePanel.Link, visit.settled().panel)
-        val event = checkNotNull(service.attempts.single().events).single()
-        assertEquals(1L, event.cards.single().startLine)
-        assertEquals("one", event.cards.single().optionId)
+        val preview = visit.settled()
+        assertTrue(reply.id in preview.selected)
+        assertFalse(preview.hasIncompletePreview(chatFormsEnabled = true))
     }
 
     @Test
@@ -455,12 +422,12 @@ class ConversationSharingTest {
     private fun transcript(vararg messages: HistoryMessage) =
         HistoryTranscript(messages.toList(), HistoryExecution.Completed, workSteps = 0)
 
-    private fun message(sequence: Long, role: HistoryRole) =
+    private fun message(sequence: Long, role: HistoryRole, text: String = "Message $sequence") =
         HistoryMessage(
             sequence.toString(),
             "run",
             role,
-            listOf(HistoryBlock(HistoryBlockKind.Text, "Message $sequence")),
+            listOf(HistoryBlock(HistoryBlockKind.Text, text)),
             sourceSeqId = sequence,
         )
 
