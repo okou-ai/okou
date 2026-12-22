@@ -74,10 +74,7 @@ internal constructor(
                 page.items
                     .filter { it.kind == ArtifactKind.Unavailable }
                     .mapTo(mutableSetOf()) { it.id }
-            if (unavailable.isNotEmpty()) {
-                catalogs.forEach { it.invalidateArtifacts(unavailable, restart = it !== catalog) }
-                onUnavailable(unavailable)
-            }
+            if (unavailable.isNotEmpty()) invalidate(unavailable, refreshed = catalog)
             return
         }
         ids.chunked(200).forEach { batch ->
@@ -99,6 +96,28 @@ internal constructor(
         }
     }
 
+    private fun invalidate(
+        ids: Set<String>,
+        source: String? = null,
+        refreshed: ArtifactCatalogModel? = null,
+    ) {
+        catalogs.forEach { it.invalidateArtifacts(ids, source, restart = it !== refreshed) }
+        onUnavailable(ids)
+    }
+
+    internal suspend fun favoriteInfo(id: String): ArtifactInfo {
+        val ticket = generation
+        try {
+            return owner.service.favoriteInfo(id)
+        } catch (error: ApiFailure.Http) {
+            currentCoroutineContext().ensureActive()
+            if (current(ticket) && (error.status == 403 || error.status == 404)) {
+                invalidate(setOf(id))
+            }
+            throw error
+        }
+    }
+
     /** Only canonical links or authorized catalog rows can reach this lookup. */
     internal suspend fun resolve(item: ArtifactItem, link: String?): ArtifactItem {
         val ticket = generation
@@ -112,7 +131,7 @@ internal constructor(
         if (status == null) throw ApiFailure.IncompatibleResponse()
         record(id, status, read)
         if (item.isOwner != null || item.kind == ArtifactKind.Unavailable) return item
-        val target = owner.service.favoriteInfo(id).item
+        val target = favoriteInfo(id).item
         currentCoroutineContext().ensureActive()
         if (!current(ticket)) throw CancellationException()
         return target
@@ -149,9 +168,7 @@ internal constructor(
             }
             if (!current(ticket)) return@launch
             if (action == Write.Delete) {
-                val ids = setOf(id)
-                catalogs.forEach { it.invalidateArtifacts(ids, source) }
-                onUnavailable(ids)
+                invalidate(setOf(id), source)
             } else {
                 val added = action == Write.Add
                 statuses[id] = Status(added, ++revision)

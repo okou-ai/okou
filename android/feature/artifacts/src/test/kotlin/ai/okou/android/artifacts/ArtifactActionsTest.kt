@@ -1,5 +1,6 @@
 package ai.okou.android.artifacts
 
+import ai.okou.android.api.ApiFailure
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.first
 import okhttp3.mockwebserver.MockResponse
@@ -74,6 +75,30 @@ class ArtifactActionsTest {
             failure.await()
             assertEquals(false, actions.favorite(target))
             assertFalse(actions.busy(id))
+        }
+
+    @Test
+    fun accessLostAfterListingRedactsTheFavoriteAndStillAllowsRemovingIt() =
+        withArtifactCatalogModel { api, model, _ ->
+            api.onPath("/api/artifact-favorites") {
+                artifactJsonResponse("""{"favorites":[$relation],"nextCursor":null}""")
+            }
+            api.onPath("/api/artifact-favorites/$id") { request ->
+                if (request.method == "DELETE")
+                    artifactJsonResponse("""{"artifactId":"$id","favorited":false}""")
+                else MockResponse().setResponseCode(404)
+            }
+            val favorites = ArtifactQuery(ArtifactFilter.Favorites)
+            model.setActive(true, favorites)
+            val catalog = model.observeCatalog(favorites)
+            val item = checkNotNull(catalog.first { it.page != null }.page).items.single()
+            val failure = runCatching { model.actions.resolve(item, null) }.exceptionOrNull()
+            assertEquals(404, (failure as ApiFailure.Http).status)
+            val unavailable = checkNotNull(catalog.value.page).items.single()
+            assertTrue(unavailable.title.isEmpty())
+            assertEquals(ArtifactKind.Unavailable, unavailable.kind)
+            model.actions.setFavorite(unavailable, false) { error("Could not remove favorite") }
+            catalog.first { it.page?.items?.isEmpty() == true }
         }
 
     @Test

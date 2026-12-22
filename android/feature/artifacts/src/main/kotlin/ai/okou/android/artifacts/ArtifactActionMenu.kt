@@ -25,11 +25,11 @@ internal fun artifactMenuActions(
     link: String? = null,
     onFavoriteFailure: () -> Unit,
 ): ViewerOverflowActions =
-    key(model, item.id) {
+    key(model, item, link) {
         val actions = model.actions
         val scope = rememberCoroutineScope()
         var lookup by remember { mutableStateOf<Job?>(null) }
-        var resolved by remember(item) { mutableStateOf<ArtifactItem?>(null) }
+        var resolved by remember { mutableStateOf<ArtifactItem?>(null) }
         var failed by remember { mutableStateOf(false) }
         var confirmation by remember { mutableStateOf<ArtifactItem?>(null) }
         val target = resolved ?: item.takeIf { link == null }
@@ -89,7 +89,7 @@ internal fun artifactMenuActions(
                     }
                     if (
                         favorite == null ||
-                            (target?.isOwner == null && item.kind != ArtifactKind.Unavailable)
+                            (target.isOwner == null && item.kind != ArtifactKind.Unavailable)
                     ) {
                         add(
                             WorkspaceMenuItem(

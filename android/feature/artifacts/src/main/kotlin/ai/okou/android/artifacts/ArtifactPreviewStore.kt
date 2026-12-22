@@ -301,6 +301,7 @@ class ArtifactPreviewStore(private val catalog: ArtifactCatalogModel) {
     }
 
     internal fun evictArtifacts(ids: Set<String>) {
+        ids.forEach { evictPreviewLinkEditors(it) }
         listOfNotNull(previewVisit, overlayPreviewVisit, sourceReturnVisit).forEach {
             it.retire(ids)
         }
@@ -1570,7 +1571,7 @@ class ArtifactPreviewStore(private val catalog: ArtifactCatalogModel) {
                 (visit?.query?.filter == ArtifactFilter.Favorites &&
                     visit.entries.any { it.source == id })
         ) {
-            service.favoriteInfo(id)
+            catalog.actions.favoriteInfo(id)
         } else service.info(id)
     }
 
