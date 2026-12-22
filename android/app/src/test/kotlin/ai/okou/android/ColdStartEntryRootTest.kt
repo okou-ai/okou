@@ -15,6 +15,7 @@ import ai.okou.android.feature.settings.R as SettingsR
 import ai.okou.android.instructions.PersonalInstructions
 import ai.okou.android.settings.ConfirmedSetting
 import ai.okou.android.settings.UsagePackCredits
+import ai.okou.android.settings.testAccountProfile
 import android.os.Looper
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
@@ -48,6 +49,7 @@ class UnverifiedColdStartEntryApplication : PendingWorkspaceApplication() {
 class UnscopedSettingsColdStartApplication : PendingWorkspaceApplication() {
     override val selectedAccess = MembershipAccess("org-a", "org:member", permissions = null)
     override val seedChats = false
+    override val accountProfile = testAccountProfile
 }
 
 class ColdStartInstructionsApplication : PendingWorkspaceApplication() {
@@ -279,6 +281,23 @@ internal class ColdStartEntryRootTest : PendingWorkspaceStartupFixture() {
 
     @Test
     @Config(application = UnscopedSettingsColdStartApplication::class)
+    fun accountPageWaitsForWorkspaceReadinessBeforeShowingProfileActions() {
+        desc("Settings").performClick()
+        val title = str(SettingsR.string.settings_account_security)
+        text(title).performScrollTo().assertIsEnabled().performClick()
+        val loading = desc(str(R.string.auth_preparing_workspace))
+        advance(ContentReadFeedbackDelayMillis + 48)
+        assertDisplayed(text(title), loading)
+        text("Close profile").assertDoesNotExist()
+
+        completeWorkspace()
+        loading.assertDoesNotExist()
+        text("Close profile").assertIsDisplayed().performClick()
+        assertDisplayed(text("Settings"), text(title))
+    }
+
+    @Test
+    @Config(application = UnscopedSettingsColdStartApplication::class)
     fun unavailableSettingsSubpagesShowTheSharedFailureAndReturnToSettings() {
         val session = compose.runOnIdle {
             ViewModelProvider(compose.activity)[SessionModel::class.java]
@@ -300,6 +319,7 @@ internal class ColdStartEntryRootTest : PendingWorkspaceStartupFixture() {
                 SettingsR.string.settings_credit_balance,
                 SettingsR.string.settings_built_in_tools,
                 SettingsR.string.settings_proactive_services,
+                SettingsR.string.settings_account_security,
             )
             .forEach { destination ->
                 val title = str(destination)

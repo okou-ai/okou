@@ -51,6 +51,7 @@ import ai.okou.android.preferences.toUiColorPalette
 import ai.okou.android.preferences.toUiThemeMode
 import ai.okou.android.push.NotificationTapInbox
 import ai.okou.android.push.WorkspaceNotificationTap
+import ai.okou.android.rememberPreparationSkeleton
 import ai.okou.android.rememberSystemTimeFormatRevision
 import ai.okou.android.settings.BuiltInToolsPage
 import ai.okou.android.settings.ConversationDebugVisibility
@@ -61,6 +62,7 @@ import ai.okou.android.settings.EmailSubscriptionSetting
 import ai.okou.android.settings.ModelUsagePage
 import ai.okou.android.settings.ProactiveSettingsPage
 import ai.okou.android.settings.SettingsDetailStatus
+import ai.okou.android.settings.SettingsPlaceholder
 import ai.okou.android.settings.WorkspaceSettingsDataPage
 import ai.okou.android.settings.WorkspaceSettingsFeedback
 import ai.okou.android.settings.WorkspaceSettingsProgress
@@ -766,7 +768,9 @@ private fun WorkspaceSettingsContent(
             returnFocus.page = null
         }
     }
-    if (!hasPageContent && !waitingForSettings) {
+    val accountUnavailable =
+        destination == SettingsDestination.Account && state.stage == SessionStage.Unavailable
+    if (accountUnavailable || (!hasPageContent && !waitingForSettings)) {
         ContentReadFailure(
             UiR.string.chat_list_first_load_failed,
             Modifier.fillMaxWidth().heightIn(min = viewportHeight),
@@ -774,7 +778,11 @@ private fun WorkspaceSettingsContent(
         return
     }
     when (destination) {
-        SettingsDestination.Account,
+        SettingsDestination.Account ->
+            SettingsPlaceholder(
+                loadingLabel = stringResource(R.string.auth_preparing_workspace),
+                visible = rememberPreparationSkeleton(preparing = true),
+            )
         SettingsDestination.OpenSourceLicenses,
         SettingsDestination.OpenSourceLicenseDetail -> Unit // The app shell owns these pages.
         SettingsDestination.ModelAccounts,

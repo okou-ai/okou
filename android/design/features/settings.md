@@ -141,8 +141,12 @@ text model settings.
 ## Account and security
 
 Show the signed-in user's primary email below `Account and security` when
-available. Tapping the row opens Clerk's native profile directly. The profile
-uses the current theme and owns its toolbar, account details and security
+available. Tapping the row or the email help action opens the same page
+immediately. During [workspace preparation](workspace.md#cold-start-entry-and-readiness),
+show the shared delayed skeleton, or the shared read failure if preparation
+fails. Show Clerk's native profile in place once the workspace is ready so
+edits and account switching wait for access verification. The profile uses
+the current theme and owns its toolbar, account details and security
 controls. Keep the profile scrollable in short windows and at large font
 sizes. Available actions depend on the account and provider
 configuration. Back navigates within the profile first. Closing the profile

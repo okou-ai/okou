@@ -117,7 +117,8 @@ internal fun WorkspaceSettingsScreenHost(
         ) -> Unit,
 ) {
     val onBack = { state.actions.back(backStep) }
-    if (destination == SettingsDestination.Account) {
+    // Clerk owns editing and account switching and cannot disable them during startup.
+    if (destination == SettingsDestination.Account && state.workspaceReady) {
         AccountProfilePage {
             if (state.navigation.settings == destination) onBack()
         }

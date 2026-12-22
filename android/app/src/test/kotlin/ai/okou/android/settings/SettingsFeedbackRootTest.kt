@@ -31,17 +31,18 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
+internal val testAccountProfile: @Composable (onDismiss: () -> Unit) -> Unit = { onDismiss ->
+    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
+        Button(onClick = onDismiss) { Text("Close profile") }
+    }
+}
+
 class SettingsFeedbackApplication : TestOkouApplication() {
     internal val transport = ChatListApiFixture()
     internal val settings = SettingsApiFixture(transport)
     internal val failAccounts = AtomicBoolean(false)
     internal val fixtureReady = CountDownLatch(1)
-
-    override val accountProfile: @Composable (onDismiss: () -> Unit) -> Unit = { onDismiss ->
-        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
-            Button(onClick = onDismiss) { Text("Close profile") }
-        }
-    }
+    override val accountProfile = testAccountProfile
 
     override fun onCreate() {
         // MainActivity can warm default history and read settings before the test method runs.
@@ -157,6 +158,7 @@ class SettingsFeedbackRootTest {
     fun backDuringChildEntryRestoresTheOriginatingSettingsRow() = compose.withKeyboardInput {
         try {
             openSettings()
+            awaitIdle("Workspace ready before pausing the clock") { sessionReady() != null }
             val row = text("Account and security").performScrollTo()
             row.performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused()
             compose.mainClock.autoAdvance = false
@@ -188,6 +190,7 @@ class SettingsFeedbackRootTest {
     fun shortWindowCanReachProfileActionsAndDismissBackToSettings() {
         openSettings()
         openSection("Account and security")
+        await("Close profile")
         text("Close profile").performScrollTo().assertIsDisplayed().performClick()
         text("Account and security").assertIsDisplayed()
     }
@@ -200,6 +203,7 @@ class SettingsFeedbackRootTest {
         row.performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused()
         row.performKeyInput { pressKey(Key.Enter) }
         awaitClick("Check your account email")
+        await("Close profile")
         text("Close profile").performScrollTo().performClick()
         row.assertIsFocused()
     }
@@ -208,7 +212,7 @@ class SettingsFeedbackRootTest {
     fun switchingAccountsInTheProfileRetiresThePreviousWorkspace() {
         openSettings()
         openSection("Account and security")
-        shown("Close profile")
+        awaitShown("Close profile")
         compose.runOnIdle {
             val auth = app.authentication as TestAuthentication
             auth.state.value = testAuthenticationState("user-b", "session-b", workspace = null)
