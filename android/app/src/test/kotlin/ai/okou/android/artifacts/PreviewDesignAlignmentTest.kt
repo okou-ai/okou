@@ -789,9 +789,11 @@ class PreviewDesignAlignmentTest {
                     visitState.value,
                     false,
                     {},
-                    listOf(sourceThread),
-                    { openedSources += it },
-                    actions = rememberArtifactPreviewActions(),
+                    actions =
+                        rememberArtifactPreviewActions(
+                            threads = listOf(sourceThread),
+                            onSource = { openedSources += it },
+                        ),
                 )
             }
 
