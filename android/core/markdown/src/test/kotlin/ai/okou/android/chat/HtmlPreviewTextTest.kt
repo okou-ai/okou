@@ -75,6 +75,21 @@ class HtmlPreviewTextTest {
     }
 
     @Test
+    fun staticPreviewOmitsDocumentTitlesSuggestionsAndUnopenedPopovers() {
+        val html =
+            """
+            <h2>Regions</h2>
+            <title>Dashboard metadata</title>
+            <input list="regions">
+            <datalist id="regions"><option>Draft West</option><option>Draft East</option></datalist>
+            <aside popover>Filter suggestions</aside>
+            <p>North</p>
+            """
+                .trimIndent()
+        assertPreviewCopyAndFind("Regions North", html)
+    }
+
+    @Test
     fun staticPreviewKeepsSummariesAndOnlyShowsOpenContent() {
         val html =
             """
