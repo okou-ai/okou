@@ -1708,7 +1708,7 @@
       "emptyPromptCompact": "What can I help with?",
       "followupAcceptLabel": "Accept",
       "followupTabLabel": "Tab",
-      "followupTouchLabel": "OK",
+      "followupTouchLabel": "Use",
       "mentionArtifactHint": "Search chats, projects, and artifacts…",
       "mentionComputersHint": "Search chats, projects and computers…",
       "message": "Message",
