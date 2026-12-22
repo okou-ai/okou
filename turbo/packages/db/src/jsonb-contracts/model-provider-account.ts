@@ -3,18 +3,14 @@ import type { ModelProviderResponse } from "@okouai/api-contracts/contracts/mode
 export interface ModelProviderSubscriptionUsageCache {
   // Time of the last Guest grant, including failed attempts.
   readonly lastUsageRequestAtMs?: number;
-  // Timestamp of the last non-quota metadata observation (such as a
-  // credits-only Codex response) when subscriptionUsageCachedAt did not move.
+  // Capture time of the latest Codex credit summary or Google AI plan.
   readonly metadataObservedAtMs?: number;
   // A Codex profile can be newer than both the quota and the credit count.
   readonly profileObservedAtMs?: number;
-  // Generic automatic usage-read backoff deadline (epoch ms). Reuse this key
-  // across providers and backoff states instead of adding provider-specific
-  // retry fields.
+  // Account rate limit and credential rejection expire independently. Token
+  // rotation can resolve a 401 without lifting a concurrent Retry-After.
   readonly usageRetryAfterMs?: number;
-  // Suppress repeat 401/403 reports only after an authorization rejection
-  // during this cooldown. A 429 alone does not establish that.
-  readonly usageAuthRejected?: boolean;
+  readonly usageAuthRetryAfterMs?: number;
   readonly accountEmail?: string | null;
   readonly workspaceName?: string | null;
   readonly planType?: string | null;
@@ -26,6 +22,6 @@ export interface ModelProviderSubscriptionUsageCache {
   readonly subscriptionResetCreditsNextExpiresAt?: string | null;
   // The two Codex responses arrive independently, in either order.
   readonly resetCreditExpiryObservedAtMs?: number;
-  // Retain a past deadline until a summary at or after it replaces the count.
+  // Counts captured before a prior credit deadline cannot inherit a later expiry.
   readonly resetCreditCountValidFromMs?: number;
 }

@@ -272,7 +272,6 @@ const persistCodexGroupRefresh$ = command(
           clearReconnectState: false,
           tokenExpiresAt: args.tokenExpiresAt,
           secretWrites: args.secretWrites,
-          clearUsageReadState: true,
           featureSwitchContext: {},
         },
         signal,

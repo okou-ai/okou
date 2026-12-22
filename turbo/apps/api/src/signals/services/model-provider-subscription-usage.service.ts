@@ -123,7 +123,7 @@ export const consumePersonalCodexRateLimitResetCredit$ = command(
           subscriptionUsageCache: sql`(
             SELECT jsonb_object_agg(key, value)
             FROM jsonb_each(${modelProviderAccounts.subscriptionUsageCache})
-            WHERE key IN ('lastUsageRequestAtMs', 'usageRetryAfterMs', 'usageAuthRejected')
+            WHERE key IN ('lastUsageRequestAtMs', 'usageRetryAfterMs', 'usageAuthRetryAfterMs')
           )`,
           subscriptionUsageCachedAt: null,
           updatedAt: nowDate(),

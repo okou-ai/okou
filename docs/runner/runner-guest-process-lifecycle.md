@@ -249,7 +249,9 @@ The heartbeat loop owns a single background task for these reads. It sends
 fixed HTTPS requests with placeholders through the host proxy, which injects
 credentials and reports responses through the subscription usage webhook.
 For a 429 with a Retry-After header, the proxy forwards the bounded header
-without the error body. The API applies an account cooldown. Host reports can update
+without the error body. The API tracks that account deadline separately
+from the one-hour cooldown for rejected credentials. A successful Codex
+token rotation clears only the credential cooldown. Host reports can update
 quota during a cooldown without shortening it. Each window stays visible
 with its observation time until its reset. An account without a measurement
 has unknown usage.

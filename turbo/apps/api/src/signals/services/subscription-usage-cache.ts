@@ -35,7 +35,6 @@ const storedSubscriptionUsageCacheSchema = object({
   metadataObservedAtMs: number().optional(),
   profileObservedAtMs: number().optional(),
   lastUsageRequestAtMs: number().optional(),
-  usageRetryAfterMs: number().optional(),
   accountEmail: string().nullable().optional(),
   workspaceName: string().nullable().optional(),
   planType: string().nullable().optional(),
@@ -285,19 +284,6 @@ export interface ObservedSubscription {
 
 type StoredSnapshot = ReturnType<typeof storedSubscription>["snapshot"];
 
-function identityFields(
-  profile: ModelProviderSubscriptionUsageCache | undefined,
-  prior: StoredSnapshot,
-  planType: string | undefined,
-) {
-  return {
-    accountEmail: profile?.accountEmail ?? prior?.accountEmail ?? null,
-    workspaceName: profile?.workspaceName ?? prior?.workspaceName ?? null,
-    planType: planType ?? prior?.planType ?? null,
-    profileObservedAtMs: prior?.profileObservedAtMs,
-  };
-}
-
 function resetFromWindows(
   account: AccountRow,
   fiveHour: UsageWindow | null,
@@ -316,184 +302,141 @@ function isPresent<T>(value: T | null | undefined): value is T {
   return value !== null && value !== undefined;
 }
 
-// A deadline only applies to counts observed before it, in either arrival order.
-function expiryForCount(
-  expiry: string | null | undefined,
-  countObservedAtMs: number,
+// Keep the most recent details. An older report can still establish that
+// the previous balance expired before the next set of details was captured.
+function creditExpiryFields(
+  prior: StoredSnapshot,
+  observed: ObservedSubscription,
 ) {
-  return expiry && Date.parse(expiry) <= countObservedAtMs ? null : expiry;
-}
-
-function codexCredits(ctx: CacheUpdateContext) {
-  const { observed, prior } = ctx;
-  const validFrom = prior?.resetCreditCountValidFromMs;
-  const stale = validFrom !== undefined && observed.startedAtMs < validFrom;
-  const count = stale
-    ? null
-    : (observed.snapshot.subscriptionResetCredits ?? null);
-  const expiry = prior?.subscriptionResetCreditsNextExpiresAt;
-  // A zero balance ends the old entitlement. Don't discard details from a
-  // newer observation that arrived ahead of this summary.
-  const clearedByZero =
-    count === 0 &&
-    (prior?.resetCreditExpiryObservedAtMs ?? 0) <= observed.startedAtMs;
+  const { snapshot, startedAtMs } = observed;
+  const previousAt = prior?.resetCreditExpiryObservedAtMs ?? 0;
+  const newer = startedAtMs > previousAt;
+  const earlierExpiry = newer
+    ? prior?.subscriptionResetCreditsNextExpiresAt
+    : snapshot.subscriptionResetCreditsNextExpiresAt;
+  const deadline = earlierExpiry ? Date.parse(earlierExpiry) : 0;
+  const crossed =
+    deadline > (prior?.resetCreditCountValidFromMs ?? 0) &&
+    deadline <= Math.max(startedAtMs, previousAt);
+  if (!newer && !crossed) {
+    return;
+  }
   return {
-    subscriptionCredits: observed.snapshot.subscriptionCredits ?? null,
-    subscriptionResetCredits: count,
-    resetCreditCountValidFromMs: stale ? validFrom : undefined,
-    subscriptionResetCreditsNextExpiresAt: clearedByZero
-      ? null
-      : expiryForCount(expiry, observed.startedAtMs),
-    resetCreditExpiryObservedAtMs: clearedByZero
-      ? observed.startedAtMs
-      : prior?.resetCreditExpiryObservedAtMs,
+    ...(newer
+      ? {
+          resetCreditExpiryObservedAtMs: startedAtMs,
+          subscriptionResetCreditsNextExpiresAt:
+            snapshot.subscriptionResetCreditsNextExpiresAt,
+        }
+      : {}),
+    ...(crossed ? { resetCreditCountValidFromMs: deadline } : {}),
   };
 }
 
-function liveResetCredits(snapshot: StoredSnapshot, nowMs: number) {
-  const count = snapshot?.subscriptionResetCredits;
-  const expiry = snapshot?.subscriptionResetCreditsNextExpiresAt;
-  const deadline = expiry ? Date.parse(expiry) : undefined;
-  const expired = deadline !== undefined && deadline <= nowMs;
-  return {
-    subscriptionResetCredits:
-      count && expired ? undefined : (count ?? undefined),
-    // New details replace the date. A summary captured before that date
-    // can still be in flight, even if the quota itself is newer.
-    resetCreditCountValidFromMs: expired
-      ? deadline
-      : snapshot?.resetCreditCountValidFromMs,
-  };
+function creditCountObservedAt({ snapshot, cachedAtMs }: StoredSubscription) {
+  return Math.max(cachedAtMs ?? 0, snapshot?.metadataObservedAtMs ?? 0);
 }
 
-function metadataOnlyFields(ctx: CacheUpdateContext) {
-  const { account, observed, planType } = ctx;
-  if (account.type === "antigravity" && planType !== undefined) {
-    return { metadataObservedAtMs: observed.startedAtMs };
+function quotaFields(
+  { account, snapshot, cachedAtMs }: StoredSubscription,
+  { usage, startedAtMs }: ObservedSubscription,
+  nowMs: number,
+) {
+  if (!usage || startedAtMs <= (cachedAtMs ?? 0)) {
+    return;
   }
-  const { snapshot } = observed;
-  if (snapshot.resetCreditExpiryObservedAtMs !== undefined) {
-    const countObservedAtMs = Math.max(
-      account.subscriptionUsageCachedAt?.getTime() ?? 0,
-      ctx.prior?.metadataObservedAtMs ?? 0,
-    );
-    return {
-      resetCreditExpiryObservedAtMs: snapshot.resetCreditExpiryObservedAtMs,
-      subscriptionResetCreditsNextExpiresAt: expiryForCount(
-        snapshot.subscriptionResetCreditsNextExpiresAt,
-        countObservedAtMs,
-      ),
-      ...liveResetCredits(ctx.prior, ctx.nowMs),
-    };
-  }
-  if (account.type !== "codex-oauth-token") {
-    return {};
-  }
+  const short = serializeWindow(usage.fiveHour, startedAtMs);
+  const week = serializeWindow(usage.weekly, startedAtMs);
+  const models = serializeModelWindows(usage.modelWindows, startedAtMs);
   if (
-    isPresent(snapshot.subscriptionCredits) ||
-    isPresent(snapshot.subscriptionResetCredits)
+    !hasPercentage(short) &&
+    !hasPercentage(week) &&
+    !models.some(hasPercentage)
   ) {
-    return { ...codexCredits(ctx), metadataObservedAtMs: observed.startedAtMs };
+    const reset = resetFromWindows(account, short, week, nowMs);
+    return reset ? { reset, usage: undefined } : undefined;
   }
-  // A profile-only report must not advance the quota or credit timestamp.
-  if (planType !== undefined || ctx.profile?.workspaceName) {
-    return { profileObservedAtMs: observed.startedAtMs };
-  }
-  return observed.usage ? {} : null;
-}
 
-interface CacheUpdateContext {
-  readonly account: AccountRow;
-  readonly prior: StoredSnapshot;
-  readonly observed: ObservedSubscription;
-  readonly obsFiveHour: UsageWindow | null;
-  readonly obsWeekly: UsageWindow | null;
-  readonly obsModelWindows: readonly ModelUsageWindow[];
-  readonly planType: string | undefined;
-  readonly profile: ModelProviderSubscriptionUsageCache | undefined;
-  readonly nowMs: number;
-  readonly backoff: ReturnType<typeof activeUsageBackoff>;
-}
-
-function measuredQuotaUpdate(ctx: CacheUpdateContext) {
-  const { account, observed, planType, nowMs } = ctx;
-  // An exhausted shared week from a previous Claude report masks model quotas.
+  // A prior shared Claude week must not mask a new set of model quotas.
   const prior =
-    account.type === "claude-code-oauth-token" ? undefined : ctx.prior;
-  const fiveHour = resolveWindow(
-    ctx.obsFiveHour,
-    prior?.subscriptionUsage?.fiveHour,
-    nowMs,
-  );
-  const weekly = resolveWindow(
-    ctx.obsWeekly,
-    prior?.subscriptionUsage?.weekly,
-    nowMs,
-  );
-  const modelWindows = resolveModelWindows(
-    ctx.obsModelWindows,
-    prior?.subscriptionUsage?.modelWindows,
-    nowMs,
-  );
+    account.type === "claude-code-oauth-token"
+      ? undefined
+      : snapshot?.subscriptionUsage;
+  const fiveHour = resolveWindow(short, prior?.fiveHour, nowMs);
+  const weekly = resolveWindow(week, prior?.weekly, nowMs);
+  const modelWindows = resolveModelWindows(models, prior?.modelWindows, nowMs);
   const reset =
     resetFromWindows(account, fiveHour, weekly, nowMs) ??
     accountResetFields(account, nowMs);
-  const antigravityMetadataObservedAtMs =
-    account.type === "antigravity"
-      ? planType !== undefined
-        ? Math.max(prior?.metadataObservedAtMs ?? 0, observed.startedAtMs)
-        : prior?.metadataObservedAtMs
-      : undefined;
-  const subscriptionUsageCache: ModelProviderSubscriptionUsageCache = {
-    ...identityFields(ctx.profile, prior, planType),
-    lastUsageRequestAtMs: ctx.prior?.lastUsageRequestAtMs,
-    ...ctx.backoff,
-    ...reset,
-    ...(antigravityMetadataObservedAtMs !== undefined
-      ? { metadataObservedAtMs: antigravityMetadataObservedAtMs }
-      : {}),
-    subscriptionUsage: {
+  return {
+    reset,
+    usage: {
       fiveHour,
       weekly,
       ...(modelWindows.length > 0 ? { modelWindows } : {}),
     },
-    ...(account.type === "codex-oauth-token" ? codexCredits(ctx) : {}),
-  };
-  return {
-    planType,
-    ...persistedResetColumns(reset),
-    subscriptionUsageCache,
-    subscriptionUsageCachedAt: new Date(observed.startedAtMs),
   };
 }
 
-function metadataOnlyUpdate(ctx: CacheUpdateContext) {
-  const { account, prior, observed, planType, nowMs } = ctx;
-  const observedReset = resetFromWindows(
-    account,
-    ctx.obsFiveHour,
-    ctx.obsWeekly,
-    nowMs,
-  );
-  const reset =
-    observedReset ??
-    (observed.usage ? accountResetFields(account, nowMs) : undefined);
-  const metadata = metadataOnlyFields(ctx);
-  if (metadata === null) {
-    return null;
+function profileFields(
+  { account, snapshot: prior }: StoredSubscription,
+  { snapshot, startedAtMs }: ObservedSubscription,
+) {
+  const planType = boundedText(snapshot.planType, PLAN_TYPE_MAX_LENGTH);
+  if (account.type === "antigravity") {
+    if (planType && startedAtMs > (prior?.metadataObservedAtMs ?? 0)) {
+      return { planType, metadataObservedAtMs: startedAtMs };
+    }
+    return;
   }
-  const subscriptionUsageCache: ModelProviderSubscriptionUsageCache = {
-    ...prior,
-    ...identityFields(ctx.profile, prior, planType),
-    ...reset,
-    ...metadata,
-    ...ctx.backoff,
-  };
+  if (
+    (!planType && !snapshot.workspaceName) ||
+    startedAtMs <= (prior?.profileObservedAtMs ?? 0)
+  ) {
+    return;
+  }
   return {
-    planType,
-    ...persistedResetColumns(reset),
-    subscriptionUsageCache,
-    subscriptionUsageCachedAt: account.subscriptionUsageCachedAt,
+    ...(planType ? { planType } : {}),
+    ...(snapshot.workspaceName
+      ? { workspaceName: snapshot.workspaceName }
+      : {}),
+    profileObservedAtMs: startedAtMs,
+  };
+}
+
+function creditFields(
+  stored: StoredSubscription,
+  observed: ObservedSubscription,
+  measured: boolean,
+) {
+  if (stored.account.type !== "codex-oauth-token") {
+    return;
+  }
+  const { snapshot, startedAtMs } = observed;
+  if (snapshot.subscriptionResetCreditsNextExpiresAt !== undefined) {
+    return creditExpiryFields(stored.snapshot, observed);
+  }
+  if (
+    startedAtMs <= creditCountObservedAt(stored) ||
+    (!measured &&
+      !isPresent(snapshot.subscriptionCredits) &&
+      !isPresent(snapshot.subscriptionResetCredits))
+  ) {
+    return;
+  }
+  const zeroClearsExpiry =
+    snapshot.subscriptionResetCredits === 0 &&
+    startedAtMs >= (stored.snapshot?.resetCreditExpiryObservedAtMs ?? 0);
+  return {
+    metadataObservedAtMs: startedAtMs,
+    subscriptionCredits: snapshot.subscriptionCredits ?? null,
+    subscriptionResetCredits: snapshot.subscriptionResetCredits ?? null,
+    ...(zeroClearsExpiry
+      ? {
+          subscriptionResetCreditsNextExpiresAt: null,
+          resetCreditExpiryObservedAtMs: startedAtMs,
+        }
+      : {}),
   };
 }
 
@@ -503,75 +446,54 @@ export function subscriptionCacheUpdate(args: {
   readonly nowMs: number;
   readonly backoff: ReturnType<typeof activeUsageBackoff>;
 }) {
-  const { account, observed, nowMs } = args;
-  const { snapshot: prior } = storedSubscription(account);
-
+  const { account, observed, nowMs, backoff } = args;
+  const stored = storedSubscription(account);
+  const prior = stored.snapshot;
   if (!observed) {
-    return {
-      subscriptionUsageCache: {
-        ...prior,
-        ...args.backoff,
-      },
-      subscriptionUsageCachedAt: account.subscriptionUsageCachedAt,
-    };
+    return { subscriptionUsageCache: { ...prior, ...backoff } };
   }
 
-  const obsFiveHour = serializeWindow(
-    observed.usage?.fiveHour,
-    observed.startedAtMs,
-  );
-  const obsWeekly = serializeWindow(
-    observed.usage?.weekly,
-    observed.startedAtMs,
-  );
-  const obsModelWindows = serializeModelWindows(
-    observed.usage?.modelWindows,
-    observed.startedAtMs,
-  );
-  // A late summary can still supply a missing measurement.
-  const profile =
-    prior?.profileObservedAtMs !== undefined &&
-    observed.startedAtMs <= prior.profileObservedAtMs
-      ? undefined
-      : observed.snapshot;
-  const ctx: CacheUpdateContext = {
-    account,
-    prior,
-    observed,
-    obsFiveHour,
-    obsWeekly,
-    obsModelWindows,
-    profile,
-    planType: boundedText(profile?.planType, PLAN_TYPE_MAX_LENGTH),
-    nowMs,
-    backoff: args.backoff,
-  };
-  if (
-    hasPercentage(obsFiveHour) ||
-    hasPercentage(obsWeekly) ||
-    obsModelWindows.some(hasPercentage)
-  ) {
-    return measuredQuotaUpdate(ctx);
+  const quota = quotaFields(stored, observed, nowMs);
+  const profile = profileFields(stored, observed);
+  const credits = creditFields(stored, observed, quota?.usage !== undefined);
+  if (!quota && !profile && !credits) {
+    return null;
   }
-  // Non-quota metadata (e.g. Codex credits-only or
-  // reset-only) updates those fields without advancing quota freshness.
-  return metadataOnlyUpdate(ctx);
+  return {
+    planType: profile?.planType,
+    ...persistedResetColumns(quota?.reset),
+    subscriptionUsageCachedAt: quota?.usage
+      ? new Date(observed.startedAtMs)
+      : account.subscriptionUsageCachedAt,
+    subscriptionUsageCache: {
+      ...prior,
+      ...quota?.reset,
+      subscriptionUsage: quota?.usage ?? prior?.subscriptionUsage,
+      ...profile,
+      ...credits,
+      ...backoff,
+    },
+  };
 }
 
-function visibleCredits(
-  accountType: string,
-  snapshot: StoredSnapshot,
-  nowMs: number,
-) {
-  const { subscriptionResetCredits: count } = liveResetCredits(snapshot, nowMs);
+function visibleCredits(stored: StoredSubscription, nowMs: number) {
+  const { account, snapshot } = stored;
+  const countAt = creditCountObservedAt(stored);
+  const count = snapshot?.subscriptionResetCredits;
   const expiry = snapshot?.subscriptionResetCreditsNextExpiresAt;
+  const deadline = expiry ? Date.parse(expiry) : 0;
+  const expired =
+    countAt < (snapshot?.resetCreditCountValidFromMs ?? 0) ||
+    (countAt < deadline && deadline <= nowMs);
   return {
     subscriptionCredits: subscriptionCreditsField(
-      accountType,
+      account.type,
       snapshot?.subscriptionCredits,
     ),
-    subscriptionResetCredits: count,
-    subscriptionResetCreditsNextExpiresAt: count && expiry ? expiry : null,
+    subscriptionResetCredits:
+      count && expired ? undefined : (count ?? undefined),
+    subscriptionResetCreditsNextExpiresAt:
+      count && !expired && deadline > countAt ? expiry : null,
   };
 }
 
@@ -639,6 +561,6 @@ export function subscriptionResponse(
       hasVisibleUsage && cachedAtMs !== undefined
         ? new Date(cachedAtMs).toISOString()
         : null,
-    ...visibleCredits(account.type, snapshot, nowMs),
+    ...visibleCredits(stored, nowMs),
   };
 }

@@ -10,18 +10,17 @@ export function activeUsageBackoff(
   cache: ModelProviderSubscriptionUsageCache | null,
   nowMs: number,
 ) {
-  const active = (cache?.usageRetryAfterMs ?? 0) > nowMs;
+  const active = (deadline: number | undefined) => {
+    return deadline !== undefined && deadline > nowMs ? deadline : undefined;
+  };
   return {
-    usageRetryAfterMs: active ? cache?.usageRetryAfterMs : undefined,
-    usageAuthRejected: active ? cache?.usageAuthRejected : undefined,
+    usageRetryAfterMs: active(cache?.usageRetryAfterMs),
+    usageAuthRetryAfterMs: active(cache?.usageAuthRetryAfterMs),
   };
 }
 
-export function usageAuthBackoff(nowMs: number) {
-  return {
-    usageRetryAfterMs: nowMs + USAGE_AUTH_RETRY_AFTER_MS,
-    usageAuthRejected: true,
-  };
+export function usageAuthRetryAfterMs(nowMs: number) {
+  return nowMs + USAGE_AUTH_RETRY_AFTER_MS;
 }
 
 export function usageRateLimitRetryAfterMs(
