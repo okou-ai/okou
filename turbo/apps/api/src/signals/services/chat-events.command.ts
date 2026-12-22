@@ -154,6 +154,7 @@ import {
   canonicalChatInputModelSelection,
 } from "./canonical-chat-event-read.service";
 import { chatEventTypeIn } from "./chat-event-type.service";
+import { reconcileRecurringSchedules$ } from "./workflow-schedule-recovery.service";
 import { reportChatEventSideEffect } from "./chat-event-write-side-effects.service";
 import {
   prepareChatEvent,
@@ -3050,6 +3051,21 @@ export const appendRecallChatEvent$ = command(
     );
     signal.throwIfAborted();
     if (inserted) {
+      if (target.eventType === "input.automation") {
+        // The recall is already durable. A failed advance remains discoverable
+        // by the schedule poller without replaying the user's request.
+        const startedAt = performance.now();
+        const result = await settleIncludingAbort(
+          set(reconcileRecurringSchedules$, target.id, signal),
+        );
+        signal.throwIfAborted();
+        reportChatEventSideEffect(
+          "advance-recalled-schedule",
+          params.threadId,
+          startedAt,
+          result,
+        );
+      }
       return appendEventSuccess(inserted);
     }
     const [resolved] = await db
