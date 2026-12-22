@@ -2670,6 +2670,29 @@ internal class WorkflowToggleModelTest : WorkflowModelTestFixture() {
             assertNull(ui.catalogFailure)
             assertNull(ui.catalogStartedAt)
 
+            // First catalog succeeding while a trailing refresh is queued keeps catalogRefreshing
+            // true.
+            val firstSuccess = CompletableDeferred<List<WorkflowSummary>>()
+            val trailingCatalog = CompletableDeferred<List<WorkflowSummary>>()
+            val readsBeforeCoalescedSuccess = service.catalogReads
+            service.catalogRead = {
+                if (service.catalogReads == readsBeforeCoalescedSuccess + 1) firstSuccess.await()
+                else trailingCatalog.await()
+            }
+            model.searchVisibilityChanged(false)
+            openSearch()
+            model.visibilityChanged(false)
+            model.visibilityChanged(true)
+            runCurrent()
+            val coalescedStart = checkNotNull(ui.catalogStartedAt)
+            completeAndRun(firstSuccess, summaryList)
+            assertEquals(readsBeforeCoalescedSuccess + 2, service.catalogReads)
+            assertTrue(ui.catalogRefreshing)
+            assertSame(coalescedStart, ui.catalogStartedAt)
+            completeAndRun(trailingCatalog, summaryList)
+            assertFalse(ui.catalogRefreshing)
+            assertNull(ui.catalogStartedAt)
+
             val heldCatalog = service.holdCatalog()
             val readsBefore = service.catalogReads
             model.searchVisibilityChanged(false)

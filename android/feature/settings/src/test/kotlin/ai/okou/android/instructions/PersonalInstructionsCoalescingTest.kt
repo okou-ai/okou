@@ -9,8 +9,10 @@ import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import androidx.test.core.app.ApplicationProvider
+import kotlin.coroutines.CoroutineContext
 import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -951,6 +953,129 @@ internal class PersonalInstructionsCoalescingTest : PersonalInstructionsModelTes
                 withContext(NonCancellable) { store.close() }
                 Dispatchers.resetMain()
             }
+        }
+    }
+
+    @Test
+    fun cancelledNonCancellationFailuresStillRunInterruptedHandoffAndSaveRecovery() = runTest {
+        val mainDispatcher = StandardTestDispatcher(testScheduler)
+        Dispatchers.setMain(mainDispatcher)
+        val dir = temporary.newFolder()
+        val service = Service()
+
+        // Seed a corrupt draft document so connA's store.load() throws on manualIo.
+        val seedStore =
+            PersonalInstructionsDraftStore(
+                ApplicationProvider.getApplicationContext(),
+                dir,
+                UnconfinedTestDispatcher(testScheduler),
+                nowMillis = { testScheduler.currentTime },
+            )
+        seedStore
+            .persist(identity, InstructionsDraft("seed", service.saved, attempted = true))
+            .await()
+        withContext(NonCancellable) { seedStore.close() }
+        val draftFile = dir.listFiles()!!.single()
+        draftFile.writeText("{corrupt")
+
+        val pendingIo = ArrayDeque<Runnable>()
+        val manualIo =
+            object : CoroutineDispatcher() {
+                override fun dispatch(context: CoroutineContext, block: Runnable) {
+                    pendingIo += block
+                }
+            }
+        val store =
+            PersonalInstructionsDraftStore(
+                ApplicationProvider.getApplicationContext(),
+                dir,
+                manualIo,
+                nowMillis = { testScheduler.currentTime },
+            )
+        val scopeA = CoroutineScope(SupervisorJob() + mainDispatcher)
+        val scopeB = CoroutineScope(SupervisorJob() + mainDispatcher)
+        val scopeS = CoroutineScope(SupervisorJob() + mainDispatcher)
+        val connA = PersonalInstructionsOwner.Connection(service, scopeA, { true }, {})
+        val connB = PersonalInstructionsOwner.Connection(service, scopeB, { true }, {})
+        val connS = PersonalInstructionsOwner.Connection(service, scopeS, { true }, {})
+        val owner = store.attach(identity, connA)
+        store.attach(identity, connB)
+        store.attach(identity, connS)
+        val observed = mutableListOf<PersonalInstructionsState>()
+        val collector = CoroutineScope(SupervisorJob() + UnconfinedTestDispatcher())
+        val heldWrite = CompletableDeferred<PersonalInstructions>()
+        try {
+            collector.launch { owner.uiState.collect { observed += it } }
+
+            // 1) store.load() throws on manualIo while scopeA cancels before Main resumes;
+            // finally must pass interrupted = true so joining connB takes over without Idle/Failed.
+            owner.open(connA, restoring = false)
+            owner.open(connB, restoring = false)
+            runCurrent()
+            assertEquals(1, pendingIo.size)
+            observed.clear()
+
+            pendingIo.removeFirst().run()
+            assertTrue(draftFile.delete())
+            scopeA.cancel()
+            runCurrent()
+
+            assertEquals(InstructionsRequest.Reading, owner.uiState.value.request)
+            assertEquals(1, pendingIo.size)
+            assertTrue(
+                "Unexpected Failed/Idle flash on cancelled store.load failure: $observed",
+                observed.none {
+                    it.read == InstructionsRead.Failed || it.request == InstructionsRequest.None
+                },
+            )
+            while (pendingIo.isNotEmpty()) pendingIo.removeFirst().run()
+            runCurrent()
+            assertEquals(1, service.reads)
+            assertEquals(InstructionsPhase.Ready, owner.uiState.value.phase)
+
+            // 2) save() in Sending throws ApiFailure after scopeS cancels; finally must pass
+            // interrupted = true so saveRejected and refreshBeforeSave are set for surviving connB.
+            owner.edit(connS, "Edited before cancel")
+            service.write = { _, _ -> withContext(NonCancellable) { heldWrite.await() } }
+            owner.save(connS)
+            while (pendingIo.isNotEmpty()) pendingIo.removeFirst().run()
+            runCurrent()
+            assertEquals(InstructionsRequest.Sending, owner.uiState.value.request)
+
+            scopeS.cancel()
+            val _ = heldWrite.completeExceptionally(ApiFailure.IncompatibleResponse())
+            runCurrent()
+            assertEquals(InstructionsRequest.None, owner.uiState.value.request)
+            assertTrue(owner.uiState.value.saveRejected)
+
+            service.updateSaved("Changed on server", "v2")
+            service.write = { content, version ->
+                assertEquals("v2", version)
+                service.updateSaved(content = content, version = "v3")
+            }
+            owner.save(connB)
+            runCurrent()
+            while (pendingIo.isNotEmpty()) pendingIo.removeFirst().run()
+            runCurrent()
+            assertEquals(2, service.reads)
+            assertEquals("Edited before cancel" to "v2", service.writes.last())
+            assertTrue(owner.uiState.value.saveConfirmed)
+            assertEquals("v3", owner.uiState.value.saved?.version)
+        } finally {
+            collector.cancel()
+            heldWrite.cancel()
+            connA.retire()
+            store.detach(identity, connA, owner)
+            connB.retire()
+            store.detach(identity, connB, owner)
+            connS.retire()
+            store.detach(identity, connS, owner)
+            scopeA.cancel()
+            scopeB.cancel()
+            scopeS.cancel()
+            while (pendingIo.isNotEmpty()) pendingIo.removeFirst().run()
+            withContext(NonCancellable) { store.close() }
+            Dispatchers.resetMain()
         }
     }
 }

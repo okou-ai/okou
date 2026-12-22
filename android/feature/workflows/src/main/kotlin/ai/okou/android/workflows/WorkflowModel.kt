@@ -872,7 +872,7 @@ class WorkflowModel(
         publishRules(
             current.copy(
                 catalog = rows,
-                catalogStartedAt = null,
+                catalogStartedAt = current.catalogStartedAt.takeIf { catalogRead.pendingRefresh },
                 catalogFailure = null,
                 detail = detail,
                 detailReadStart = current.detailReadStart.takeUnless { lostSelected },

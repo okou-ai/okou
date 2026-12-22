@@ -588,31 +588,36 @@ class ForYouSingleShotReadRetryTest {
                 else liveSummary.await()
             }
 
-            model.foreground(true)
-            model.visible(true)
-            runCurrent()
-            assertEquals(1, service.cardAttempts)
-            assertEquals(1, service.unreadAttempts)
+            try {
+                model.foreground(true)
+                model.visible(true)
+                runCurrent()
+                assertEquals(1, service.cardAttempts)
+                assertEquals(1, service.unreadAttempts)
 
-            // Cancel first deck & summary via foreground(false), then start replacement reads.
-            model.foreground(false)
-            model.foreground(true)
-            runCurrent()
-            assertEquals(2, service.cardAttempts)
-            assertEquals(2, service.unreadAttempts)
+                // Cancel first deck & summary via foreground(false), then start replacement reads.
+                model.foreground(false)
+                model.foreground(true)
+                runCurrent()
+                assertEquals(2, service.cardAttempts)
+                assertEquals(2, service.unreadAttempts)
 
-            // Late 403 failures from the cancelled deck and summary must be ignored.
-            val _ = staleDeck.completeExceptionally(ApiFailure.Http(403, null, null, null))
-            val _ = staleSummary.completeExceptionally(ApiFailure.Http(403, null, null, null))
-            runCurrent()
-            assertFalse(model.state.value.readFailed)
+                // Late 403 failures from the cancelled deck and summary must be ignored.
+                val _ = staleDeck.completeExceptionally(ApiFailure.Http(403, null, null, null))
+                val _ = staleSummary.completeExceptionally(ApiFailure.Http(403, null, null, null))
+                runCurrent()
+                assertFalse(model.state.value.readFailed)
 
-            val _ = liveSummary.complete(4L)
-            val _ = liveDeck.complete(cards(suggestion("live")))
-            runCurrent()
-            assertEquals(4L, model.state.value.unreadCount)
-            assertEquals(listOf("live"), model.state.value.cards?.map { it.id })
-            assertFalse(model.state.value.readFailed)
-            assertNull(model.state.value.refreshFailure)
+                val _ = liveSummary.complete(4L)
+                val _ = liveDeck.complete(cards(suggestion("live")))
+                runCurrent()
+                assertEquals(4L, model.state.value.unreadCount)
+                assertEquals(listOf("live"), model.state.value.cards?.map { it.id })
+                assertFalse(model.state.value.readFailed)
+                assertNull(model.state.value.refreshFailure)
+            } finally {
+                staleDeck.cancel()
+                staleSummary.cancel()
+            }
         }
 }
