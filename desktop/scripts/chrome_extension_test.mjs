@@ -164,11 +164,20 @@ async function verifyTabGroups(send, t) {
     return tab;
   };
   chrome.tabs.get = async (id) => tabs.get(id);
-  chrome.tabs.group = async ({ tabIds, groupId = groups.size + 1 }) => {
-    for (const id of tabIds) tabs.get(id).groupId = groupId;
+  chrome.tabs.group = async ({
+    tabIds,
+    groupId = groups.size + 1,
+    createProperties,
+  }) => {
+    const windowId =
+      groups.get(groupId)?.windowId ?? createProperties?.windowId ?? 2;
+    if (!groups.has(groupId)) groups.set(groupId, { windowId });
+    for (const id of tabIds) Object.assign(tabs.get(id), { windowId, groupId });
     return groupId;
   };
-  chrome.tabGroups.update = async (id, options) => groups.set(id, options);
+  chrome.tabGroups.get = async (id) => groups.get(id);
+  chrome.tabGroups.update = async (id, options) =>
+    Object.assign(groups.get(id), options);
   chrome.debugger.attach = async ({ tabId }) => assert.ok(tabs.has(tabId));
   chrome.debugger.sendCommand = async ({ tabId }) => assert.ok(tabs.has(tabId));
 

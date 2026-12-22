@@ -13,14 +13,25 @@ const captures = new Map();
 const handles = new Map();
 const groups = new Map();
 let grouping = Promise.resolve();
-async function groupTab(tab, thread, title) {
+async function groupTab(tab, thread, title, guard) {
   const key = thread && tab.windowId + "/" + thread;
   const groupId = key && groups.get(key);
-  if (groupId != null) {
+  const group = groupId != null && (await chrome.tabGroups.get(groupId));
+  const live = await chrome.tabs.get(tab.id);
+  guard();
+  check(
+    live && !live.active && live.windowId === tab.windowId,
+    "New tab changed. Inspect it before continuing.",
+  );
+  if (group && group.windowId === tab.windowId) {
     await chrome.tabs.group({ tabIds: [tab.id], groupId });
     return;
   }
-  const created = await chrome.tabs.group({ tabIds: [tab.id] });
+  // Chrome otherwise moves the new tab into the foreground window's group.
+  const created = await chrome.tabs.group({
+    tabIds: [tab.id],
+    createProperties: { windowId: tab.windowId },
+  });
   if (key) groups.set(key, created);
   const task = safeName(title).trim();
   await chrome.tabGroups.update(created, {
@@ -30,15 +41,7 @@ async function groupTab(tab, thread, title) {
   });
 }
 async function groupBackground(tab, group, title, guard) {
-  const next = grouping.then(async () => {
-    const live = await chrome.tabs.get(tab.id);
-    check(
-      live && !live.active && live.windowId === tab.windowId,
-      "New tab changed. Inspect it before continuing.",
-    );
-    guard();
-    await groupTab(live, group, title);
-  });
+  const next = grouping.then(() => groupTab(tab, group, title, guard));
   grouping = next.catch(() => {});
   await next;
 }
