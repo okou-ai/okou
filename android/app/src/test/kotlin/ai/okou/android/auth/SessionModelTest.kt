@@ -160,6 +160,9 @@ abstract class SessionModelTestFixture {
         override var remoteDevices: RemoteDeviceActionService? = null
         override var conversationActions: WorkspaceConversationActionService? = null
         override var connectors: ai.okou.android.connectors.ConnectorService? = null
+        override var forYou: ai.okou.android.foryou.ForYouService? = null
+        override var proactivePreferences: ai.okou.android.settings.ProactivePreferencesService? =
+            null
         override var mailDrafts: ai.okou.android.chat.MailDraftService? = null
 
         fun enableMailDrafts() {

@@ -934,6 +934,7 @@ class SessionModel(
                         val cache = openCache(preparedIdentity)
                         val chats =
                             store.chatList(owner, preparedIdentity, cache, ticket, snapshot, gate)
+                        val forYou = store.forYou(owner, chats, forYouComposer, ticket, snapshot)
                         val cached =
                             OpeningWorkspace.Cached(
                                 preparedIdentity,
@@ -942,13 +943,14 @@ class SessionModel(
                                     ProjectExpansionModel(projectExpansionStore, preparedIdentity)
                                 },
                                 checkNotNull(draftComposer),
-                                store.forYou(owner, chats, forYouComposer, ticket, snapshot),
+                                forYou,
                                 store.entryModels(
                                     owner,
                                     preparedIdentity,
                                     checkNotNull(knownAccess).role,
                                     chats,
                                     cache,
+                                    forYou,
                                     ticket,
                                     snapshot,
                                 ),
@@ -1125,7 +1127,16 @@ class SessionModel(
                     cached?.forYou ?: store.forYou(owner, chats, forYouComposer, ticket, snapshot)
                 val entries =
                     cached?.entries
-                        ?: store.entryModels(owner, identity, role, chats, cache, ticket, snapshot)
+                        ?: store.entryModels(
+                            owner,
+                            identity,
+                            role,
+                            chats,
+                            cache,
+                            forYou,
+                            ticket,
+                            snapshot,
+                        )
                 val featureSwitches = store.workspaceFeatureSwitches(owner, ticket, snapshot)
                 val connectorAuthorization =
                     owner.connectors?.let { service ->
@@ -1344,6 +1355,10 @@ class SessionModel(
                     composer,
                     { current(ticket, snapshot) },
                     { workspaceFailure(ticket, snapshot, it) },
+                    realtimeInvalidations =
+                        chats.chatChanges.mapNotNull { changes ->
+                            if (changes.forYou || changes.resync) Unit else null
+                        },
                 )
             }
         }
@@ -1665,6 +1680,7 @@ class SessionModel(
         role: String,
         chats: ChatListModel,
         cache: ArtifactCatalogCache,
+        forYou: ai.okou.android.foryou.ForYouModel?,
         ticket: Long,
         snapshot: AuthenticationState,
     ): WorkspaceEntryModels {
@@ -1734,7 +1750,7 @@ class SessionModel(
                     { current(ticket, snapshot) },
                     { workspaceFailure(ticket, snapshot, it) },
                     cache = settingsCache,
-                    onFeedSourcesChanged = chats::invalidateForYou,
+                    onFeedSourcesChanged = { forYou?.refresh() },
                     workspaceFeatureSwitches = featureSwitches,
                     realtimeInvalidations =
                         chats.chatChanges.mapNotNull { changes ->
