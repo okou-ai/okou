@@ -214,6 +214,23 @@ private fun conversationParseHooks(
     )
 }
 
+internal fun HistoryMessage.hasOptionsCard(context: ConversationActionContext): Boolean {
+    for ((index, block) in blocks.withIndex()) {
+        if (block.kind != HistoryBlockKind.Text) continue
+        // CommonMark can decode numeric character references in a link destination or fence info.
+        if ("options" !in block.text && "&#" !in block.text) continue
+        val markdown =
+            markdownBlocks(
+                block.text,
+                requireUrlTerminator = streaming,
+                parseHooks = conversationParseHooks(context, "$id/$index"),
+                htmlPreview = context.htmlPreviewEnabled,
+            )
+        if (markdown.hasAction { it.payload is ConversationActionBlock.Options }) return true
+    }
+    return false
+}
+
 internal fun imageFocusReply(focusKey: String?): String? =
     focusKey?.takeIf { it.startsWith("image/") }?.substringAfter('/')?.substringBefore('/')
 

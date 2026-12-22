@@ -1,7 +1,10 @@
 package ai.okou.android.chat
 
+import ai.okou.android.CHAT_PERSONAL
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 internal const val PlanOptionsJson =
@@ -10,6 +13,32 @@ internal const val PlanOptionsJson =
 internal const val PlanOptionsFence = "```okou-options\n$PlanOptionsJson\n```"
 
 class OptionsFenceTest {
+    @Test
+    fun onlyRecognizedOptionsActionsSuppressSuggestions() {
+        fun hasCard(text: String, enabled: Boolean = true): Boolean =
+            HistoryMessage(
+                    "reply",
+                    "run",
+                    HistoryRole.Assistant,
+                    listOf(HistoryBlock(HistoryBlockKind.Text, text)),
+                )
+                .hasOptionsCard(
+                    ConversationActionContext(CHAT_PERSONAL, chatFormsEnabled = enabled),
+                )
+
+        val link = optionsFixtureLink()
+        assertTrue(hasCard(PlanOptionsFence))
+        assertTrue(hasCard("- [Choose]($link)", enabled = false))
+        assertTrue(hasCard("[Choose](${link.replace("/options/", "/&#111;ptions/")})"))
+        assertFalse(hasCard(PlanOptionsFence, enabled = false))
+        assertFalse(hasCard(PlanOptionsFence.prependIndent("> ")))
+        assertFalse(hasCard(PlanOptionsFence.removeSuffix("```")))
+        assertFalse(hasCard("```okou-options\n{}\n```"))
+        assertFalse(hasCard("`$link`"))
+        assertFalse(hasCard("| Plan |\n| --- |\n| [Choose]($link) |"))
+        assertFalse(hasCard(optionsFixtureLink(thread = thread)))
+    }
+
     private val thread = "b0000000-0000-4000-a000-000000000801"
     private val spec =
         """{"title":"Plan","options":[{"id":"one","label":"Brief","preview":"First preview"}],"actions":[{"type":"confirm","label":"Use brief"}]}"""

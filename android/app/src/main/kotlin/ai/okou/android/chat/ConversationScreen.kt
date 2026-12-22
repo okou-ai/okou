@@ -331,12 +331,35 @@ internal fun ConversationRoute(
             val nextModelNotice = nextModelChange?.let {
                 conversationModelNoticeLabel(it, modelOptions, preview = true)
             }
+            val rowActionContext =
+                remember(
+                    threadId,
+                    actionOrgId,
+                    actionUserId,
+                    htmlPreviewEnabled,
+                    chatFormsEnabled,
+                ) {
+                    ConversationActionContext(
+                        threadId = threadId,
+                        orgId = actionOrgId,
+                        userId = actionUserId,
+                        htmlPreviewEnabled = htmlPreviewEnabled,
+                        chatFormsEnabled = chatFormsEnabled,
+                    )
+                }
             val completion = presentation?.completion?.takeIf { activity == null }
-            // Request a follow-up only where it can be inserted, and show it only for the current
-            // key.
-            val followupKey =
-                completion?.followupKey?.takeIf { onFollowup != null && shareVisit == null }
-            LaunchedWhenInteractive(visit, followupKey) { visit?.showFollowup(followupKey) }
+            val candidate = completion?.takeIf {
+                it.followupKey != null && onFollowup != null && shareVisit == null
+            }
+            // A fixed suggestion can contradict a preview the reader can still change.
+            val hasOptions =
+                remember(candidate, rowActionContext) {
+                    candidate?.replies?.any { it.hasOptionsCard(rowActionContext) } == true
+                }
+            val followupKey = candidate?.followupKey.takeUnless { hasOptions }
+            LaunchedWhenInteractive(visit, followupKey, hasOptions) {
+                if (hasOptions) visit?.clearFollowup() else visit?.showFollowup(followupKey)
+            }
             // A cached transcript can be laid out before the foreground read visit attaches.
             val followupResult =
                 visit?.followup?.collectAsStateWithLifecycle()?.value?.takeIf {
@@ -1476,22 +1499,6 @@ internal fun ConversationRoute(
                                                         Modifier.padding(bottom = 12.dp),
                                                     )
                                                 }
-                                                val rowActionContext =
-                                                    remember(
-                                                        threadId,
-                                                        actionOrgId,
-                                                        actionUserId,
-                                                        htmlPreviewEnabled,
-                                                        chatFormsEnabled,
-                                                    ) {
-                                                        ConversationActionContext(
-                                                            threadId = threadId,
-                                                            orgId = actionOrgId,
-                                                            userId = actionUserId,
-                                                            htmlPreviewEnabled = htmlPreviewEnabled,
-                                                            chatFormsEnabled = chatFormsEnabled,
-                                                        )
-                                                    }
                                                 CompositionLocalProvider(
                                                     LocalConversationCopy provides copyActions,
                                                     LocalMarkdownTimeFormat provides

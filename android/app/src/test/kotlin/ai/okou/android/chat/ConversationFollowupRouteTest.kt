@@ -5,6 +5,7 @@ import ai.okou.android.CHAT_PERSONAL
 import ai.okou.android.ChatListApiFixture
 import ai.okou.android.HISTORY_RUN
 import ai.okou.android.OkouTheme
+import ai.okou.android.RecordingChatComposerService
 import ai.okou.android.TestOkouApplication
 import ai.okou.android.api.generated.ConversationShareCreated
 import ai.okou.android.api.generated.ConversationShareVisibility
@@ -28,6 +29,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -52,6 +54,7 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
+import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import java.util.concurrent.CopyOnWriteArrayList
@@ -200,6 +203,143 @@ internal abstract class ConversationRouteTestFixture {
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "en-rUS-w412dp-h892dp", application = TestOkouApplication::class)
 internal class ConversationFollowupRouteTest : ConversationRouteTestFixture() {
+
+    @Test
+    fun optionsLinkKeepsTheSelectedActionsAndOnlyTheNextPlainTurnRequestsASuggestion() {
+        val first = completedTurn(1, "Choose a draft.", optionsFixtureLink())
+        fixture.setHistoryEvents(CHAT_PERSONAL, first)
+        val requests = CopyOnWriteArrayList<String>()
+        fixture.followup = { request ->
+            val key = request.jsonBody().getValue("userEventId").jsonPrimitive.content
+            requests += key
+            jsonResponse(
+                """{"userEventId":"$key","followup":{"prompt":"Review the draft","kind":"talk"},"status":"available"}""",
+            )
+        }
+        val composer = RecordingChatComposerService()
+        var inserted: String? = null
+        val model = openRoute { chats, list ->
+            val cards = viewModel {
+                ConversationActionCards.forTesting { scope ->
+                    ConversationActionCardStores(
+                        optionsActions =
+                            OptionsActionModel(
+                                composer,
+                                chats.history.uiState,
+                                {},
+                                { throw it },
+                                scope,
+                            ),
+                    )
+                }
+            }
+            OkouTheme {
+                CompositionLocalProvider(LocalConversationActionCards provides cards) {
+                    ConversationRoute(
+                        chats.history,
+                        CHAT_PERSONAL,
+                        list,
+                        onFollowup = { inserted = it },
+                    )
+                    ConversationCardOverlayHost(cards)
+                }
+            }
+        }
+        compose.waitUntilExactlyOneExists(hasTestTag("options-action-prefill"), 5_000)
+        compose.onNodeWithTag("conversation_finish_mark").assertIsDisplayed()
+        compose.onNodeWithTag("conversation_followup").assertDoesNotExist()
+        compose.onNodeWithTag("options-action-selector").performClick()
+        compose.onNodeWithText("Warm intro").performClick()
+        compose.onNodeWithTag("options-action-prefill").performClick()
+        compose.runOnIdle { assertEquals("Tweak Warm intro to sound more casual", inserted) }
+        compose.onNodeWithTag("options-action-confirm").performClick()
+        compose.waitUntilExactlyOneExists(hasTestTag("options-action-confirmed"), 5_000)
+        compose.onNodeWithTag("options-action-confirmed").assert(hasText("Warm intro"))
+        compose.onNodeWithTag("conversation_followup").assertDoesNotExist()
+        assertTrue(requests.isEmpty())
+
+        val next =
+            completedTurn(4, "Continue.", "Draft saved.", "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb")
+        fixture.setHistoryEvents(CHAT_PERSONAL, first + next)
+        compose.runOnIdle { model.history.refresh() }
+        compose.waitUntilExactlyOneExists(hasText("Review the draft") and hasClickAction(), 5_000)
+        compose.onNodeWithTag("conversation_followup").assertIsDisplayed()
+        assertEquals(listOf(eventId(4)), requests)
+    }
+
+    @Test
+    fun inlineOptionsHideACachedSuggestionWithAndWithoutAnAttachedVisit() {
+        fixture.setHistoryEvents(CHAT_PERSONAL, completedTurn(1, "Choose.", PlanOptionsFence))
+        val requests = AtomicInteger()
+        fixture.followup = {
+            requests.incrementAndGet()
+            jsonResponse(
+                """{"userEventId":"${eventId(1)}","followup":{"prompt":"Use Brief","kind":"talk"},"status":"available"}""",
+            )
+        }
+        val enabled = mutableStateOf(false)
+        val showing = mutableStateOf(true)
+        val visit = mutableStateOf<ConversationReadSession?>(null)
+        val model =
+            openConversation(readVisit = visit, showing = showing, chatFormsEnabled = enabled) {}
+        compose.runOnIdle {
+            visit.value =
+                checkNotNull(
+                    model.history.beginVisit(CHAT_PERSONAL, model.history.uiState.value.generation),
+                )
+        }
+        val chip = hasText("Use Brief") and hasClickAction()
+        compose.waitUntilExactlyOneExists(chip, 5_000)
+        compose.runOnIdle { enabled.value = true }
+        compose.onNodeWithTag("conversation_finish_row").assertIsDisplayed()
+        compose.onNode(chip).assertDoesNotExist()
+        compose.runOnIdle {
+            model.history.endVisit(checkNotNull(visit.value))
+            visit.value = null
+            showing.value = false
+        }
+        compose.onNodeWithTag("conversation").assertDoesNotExist()
+        compose.runOnIdle { showing.value = true }
+        compose.onNodeWithTag("conversation_finish_row").assertIsDisplayed()
+        compose.onNode(chip).assertDoesNotExist()
+        compose.runOnIdle { enabled.value = false }
+        compose.onNode(chip).assertIsDisplayed()
+        assertEquals(1, requests.get())
+    }
+
+    @Test
+    fun inlineOptionsRetireAnInFlightSuggestionForTheSameInput() {
+        fixture.setHistoryEvents(CHAT_PERSONAL, completedTurn(1, "Choose.", PlanOptionsFence))
+        val enabled = mutableStateOf(true)
+        val requests = AtomicInteger()
+        val delayed = CountDownLatch(1)
+        fixture.followup = {
+            val attempt = requests.incrementAndGet()
+            if (attempt == 1) {
+                check(delayed.await(5, TimeUnit.SECONDS)) { "The card did not replace the code" }
+            }
+            jsonResponse(
+                """{"userEventId":"${eventId(1)}","followup":{"prompt":"Suggestion $attempt","kind":"talk"},"status":"available"}""",
+            )
+        }
+        releaseLatches(delayed) {
+            val _ = openConversation(chatFormsEnabled = enabled) {}
+            compose.onNodeWithTag("conversation_finish_row").assertIsDisplayed()
+            assertEquals(0, requests.get())
+            compose.runOnIdle { enabled.value = false }
+            compose.waitUntil("follow-up request started for ordinary code", 5_000) {
+                compose.runOnIdle { requests.get() == 1 }
+            }
+            compose.runOnIdle { enabled.value = true }
+            compose.onNodeWithTag("conversation_followup").assertDoesNotExist()
+        }
+
+        // Returning to ordinary code must not reuse the request retired by the card.
+        compose.runOnIdle { enabled.value = false }
+        compose.waitUntilExactlyOneExists(hasTestTag("conversation_followup"), 5_000)
+        compose.onNodeWithTag("conversation_followup").assert(hasText("Suggestion 2"))
+        assertEquals(2, requests.get())
+    }
 
     @Test
     @Config(qualifiers = "en-rUS-w412dp-h500dp")
@@ -740,6 +880,7 @@ internal class ConversationFollowupRouteTest : ConversationRouteTestFixture() {
     private fun openConversation(
         readVisit: State<ConversationReadSession?>? = null,
         showing: State<Boolean>? = null,
+        chatFormsEnabled: State<Boolean>? = null,
         onFollowup: ((String) -> Unit)? = null,
     ): ChatListModel = openRoute { model, list ->
         OkouTheme {
@@ -749,6 +890,7 @@ internal class ConversationFollowupRouteTest : ConversationRouteTestFixture() {
                     CHAT_PERSONAL,
                     list,
                     readVisit = readVisit,
+                    chatFormsEnabled = chatFormsEnabled?.value == true,
                     onFollowup = onFollowup,
                 )
             }
