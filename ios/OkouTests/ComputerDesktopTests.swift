@@ -1,3 +1,4 @@
+import AVFoundation
 import Foundation
 import UIKit
 import XCTest
@@ -260,6 +261,85 @@ final class ComputerDesktopTests: XCTestCase {
       XCTAssertNil(zoom.point(outside))
       XCTAssertEqual(zoom.point(outside, clamp: true), CGPoint(x: 0, y: 1))
     }
+  }
+
+  func testRepeatedPinchesAndPanningMapBackToTheSameDesktopPoint() throws {
+    let fitted = CGRect(x: 0, y: 50, width: 320, height: 180)
+    let zoom = DesktopGeometry(fitted: fitted, scale: 2, anchor: CGPoint(x: 0.5, y: 0.5))
+    let start = CGPoint(x: 80, y: 185)
+    let target = try XCTUnwrap(zoom.point(start))
+    let pinch = zoom.placing(target, at: start, magnification: 3)
+    XCTAssertEqual(pinch.point(start), target)
+    XCTAssertEqual(pinch.point(CGPoint(x: 240, y: 185)), CGPoint(x: 0.5, y: 0.625))
+
+    let end = CGPoint(x: 240, y: 95)
+    let pan = pinch.placing(target, at: end, magnification: 1)
+    XCTAssertEqual(pan.point(end), target)
+    let edge = pan.placing(target, at: CGPoint(x: 1000, y: 1000), magnification: 1)
+    XCTAssertEqual(edge.point(fitted.origin), .zero)
+    let fit = edge.placing(target, at: end, magnification: 0.1)
+    XCTAssertEqual(fit.point(end), CGPoint(x: 0.75, y: 0.25))
+  }
+
+  func testDoubleTapReusesTheFirstPixelAndSecondaryTapTargetsItsOwnPoint() async {
+    let peer = DesktopPeer()
+    let desktop = input(peer)
+    defer { desktop.close() }
+    desktop.tap(at: .zero, secondary: false, repeated: false)
+    await desktop.flush()
+    let first = await peer.received
+    let click = Data([3, 0, 0, 0, 0, 0, 3, 1, 0, 0, 0, 0, 3, 0, 0, 0, 0, 0])
+    XCTAssertEqual(first, click)
+    desktop.tap(at: CGPoint(x: 0.01, y: 0.02), secondary: false, repeated: true)
+    desktop.tap(at: CGPoint(x: 0.5, y: 0.5), secondary: true, repeated: false)
+    await desktop.flush()
+    let bytes = await peer.received
+    let middle = Data([3, 0, 3, 192, 2, 28])
+    let right = Data([3, 4, 3, 192, 2, 28])
+    XCTAssertEqual(bytes, click + click + middle + right + middle)
+  }
+
+  func testWatchSuppressesPointerEventsAndBreaksTheDoubleTapSequence() async {
+    let peer = DesktopPeer()
+    let desktop = input(peer)
+    defer { desktop.close() }
+    desktop.tap(at: .zero, secondary: false, repeated: false)
+    await desktop.flush()
+    desktop.control(false)
+    desktop.tap(at: .zero, secondary: true, repeated: false)
+    desktop.scroll(CGSize(width: 1, height: 2))
+    desktop.control(true)
+    desktop.tap(at: CGPoint(x: 0.5, y: 0.5), secondary: false, repeated: true)
+    await desktop.flush()
+    let bytes = await peer.received
+    XCTAssertEqual(
+      bytes,
+      Data([
+        3, 0, 0, 0, 0, 0, 3, 1, 0, 0, 0, 0, 3, 0, 0, 0, 0, 0,
+        3, 0, 3, 192, 2, 28, 3, 1, 3, 192, 2, 28, 3, 0, 3, 192, 2, 28
+      ]))
+  }
+
+  func testLandscapeCanvasResizesWithTheKeyboardWithoutNeedingAnotherFrameOrTouch() {
+    let viewport = UIView(frame: CGRect(x: 0, y: 0, width: 800, height: 400))
+    let canvas = DesktopCanvas(frame: viewport.bounds)
+    viewport.addSubview(canvas)
+    canvas.dimensions = CGSize(width: 1600, height: 800)
+    canvas.layoutIfNeeded()
+    XCTAssertEqual(canvas.video.frame, viewport.bounds)
+
+    canvas.frame.size.height = 200
+    canvas.layoutIfNeeded()
+    XCTAssertEqual(canvas.video.frame, CGRect(x: 200, y: 0, width: 400, height: 200))
+    XCTAssertEqual(canvas.geometry.point(CGPoint(x: 400, y: 100)), CGPoint(x: 0.5, y: 0.5))
+    XCTAssertNil(canvas.geometry.point(CGPoint(x: 400, y: 300)))
+
+    canvas.frame = viewport.bounds
+    canvas.layoutIfNeeded()
+    XCTAssertEqual(canvas.video.frame, viewport.bounds)
+    canvas.frame = .zero
+    canvas.layoutIfNeeded()
+    XCTAssertEqual(canvas.video.frame, viewport.bounds, "PiP keeps the last nonempty video size")
   }
 
   func testKeyboardPreservesTouchMappingUntilItWouldCoverTheDesktop() {

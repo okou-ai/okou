@@ -20,7 +20,7 @@ let package = Package(
     .target(
       name: "ScreenClipboard",
       path: "ScreenHelper",
-      exclude: ["Capture.swift", "Input.swift"]),
+      exclude: ["Capture.swift"]),
     .testTarget(
       name: "OkouCoreTests",
       dependencies: ["OkouCore", "ScreenClipboard", .product(name: "Sentry", package: "sentry-cocoa")]),
