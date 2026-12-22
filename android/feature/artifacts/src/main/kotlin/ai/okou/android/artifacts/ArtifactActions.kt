@@ -61,7 +61,7 @@ internal constructor(
         }
     }
 
-    internal fun pageLoaded(catalog: ArtifactCatalogModel, page: ArtifactPage, favorites: Boolean) {
+    internal fun pageLoaded(page: ArtifactPage, favorites: Boolean) {
         val read = ++revision
         val ticket = generation
         val ids = page.items.map { it.id }
@@ -70,11 +70,6 @@ internal constructor(
         statuses.keys.removeAll { it !in retained && !busy(it) }
         if (favorites) {
             ids.forEach { record(it, true, read) }
-            val unavailable =
-                page.items
-                    .filter { it.kind == ArtifactKind.Unavailable }
-                    .mapTo(mutableSetOf()) { it.id }
-            if (unavailable.isNotEmpty()) invalidate(unavailable, refreshed = catalog)
             return
         }
         ids.chunked(200).forEach { batch ->
@@ -94,6 +89,17 @@ internal constructor(
                 }
             }
         }
+    }
+
+    internal fun invalidateUnavailableFavorites(
+        page: ArtifactPage,
+        refreshed: ArtifactCatalogModel?,
+    ) {
+        val unavailable =
+            page.items.mapNotNullTo(mutableSetOf()) {
+                if (it.kind == ArtifactKind.Unavailable) it.id else null
+            }
+        if (unavailable.isNotEmpty()) invalidate(unavailable, refreshed = refreshed)
     }
 
     private fun invalidate(

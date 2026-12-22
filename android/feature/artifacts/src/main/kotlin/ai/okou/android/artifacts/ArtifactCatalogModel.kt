@@ -993,7 +993,7 @@ class ArtifactCatalogModel(
                 val fresh = loadPages(query, cursor, targetSize)
                 val snapshot =
                     if (append) {
-                        val confirmed = checkNotNull(base)
+                        val confirmed = checkNotNull(activeCatalogState.catalog)
                         confirmed.copy(
                             page =
                                 ArtifactPage(
@@ -1035,11 +1035,7 @@ class ArtifactCatalogModel(
                     catalogObservers.sync(query)
                 }
                 if (!append) onCatalogRefreshed(query)
-                actions.pageLoaded(
-                    this@ArtifactCatalogModel,
-                    fresh,
-                    query.filter == ArtifactFilter.Favorites,
-                )
+                actions.pageLoaded(fresh, query.filter == ArtifactFilter.Favorites)
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
@@ -1191,6 +1187,22 @@ class ArtifactCatalogModel(
         }
     }
 
+    internal suspend fun readPage(
+        query: ArtifactQuery,
+        cursor: String?,
+        forPreview: Boolean,
+    ): ArtifactPage {
+        val page = retryArtifactOperation(canRetry = ::isAuthorized) { service.page(query, cursor) }
+        currentCoroutineContext().ensureActive()
+        if (!isAuthorized()) throw CancellationException()
+        // A preview can page independently and a later page in a catalog refresh can fail.
+        // Revoke access as soon as this response confirms it.
+        if (query.filter == ArtifactFilter.Favorites) {
+            actions.invalidateUnavailableFavorites(page, refreshed = if (forPreview) null else this)
+        }
+        return page
+    }
+
     private suspend fun loadPages(
         query: ArtifactQuery,
         cursor: String?,
@@ -1202,8 +1214,7 @@ class ArtifactCatalogModel(
         do {
             if (!isAuthorized()) break
             if (!visited.add(next)) throw ApiFailure.IncompatibleResponse()
-            val page =
-                retryArtifactOperation(canRetry = ::isAuthorized) { service.page(query, next) }
+            val page = readPage(query, next, forPreview = false)
             page.items.forEach { items.putIfAbsent(it.id, it) }
             next = page.nextCursor
         } while (next != null && items.size < maxOf(1, targetSize) && isAuthorized())

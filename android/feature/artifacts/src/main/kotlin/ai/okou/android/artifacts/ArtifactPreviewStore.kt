@@ -844,13 +844,7 @@ class ArtifactPreviewStore(private val catalog: ArtifactCatalogModel) {
         if (!visit.beginAppend()) return
         previewPageJob = scope.launch {
             try {
-                val page =
-                    retryArtifactOperation(canRetry = catalog::isAuthorized) {
-                        service.page(query, cursor)
-                    }
-                currentCoroutineContext().ensureActive()
-                if (!catalog.isAuthorized()) return@launch
-                visit.receive(page)
+                visit.receive(catalog.readPage(query, cursor, forPreview = true))
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {

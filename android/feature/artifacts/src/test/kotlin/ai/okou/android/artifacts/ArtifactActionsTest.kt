@@ -22,6 +22,10 @@ class ArtifactActionsTest {
     private val summary =
         """{"id":"$id","kind":"file","title":"Notes","createdAt":"$generated","updatedAt":"$generated","thumbnail":null}"""
     private val relation = """{"artifactId":"$id","createdAt":"$saved","artifact":$summary}"""
+    private val revokedRelation = """{"artifactId":"$id","createdAt":"$saved","artifact":null}"""
+    private val otherId = "23456789-1234-4234-8234-123456789012"
+    private val otherRelation =
+        """{"artifactId":"$otherId","createdAt":"$generated","artifact":{"id":"$otherId","kind":"file","title":"Report","createdAt":"$generated","updatedAt":"$generated","thumbnail":null}}"""
     private val siteId = "43215678-1234-4234-8234-123456789012"
     private val previewUrl = "https://pv-temporary.okou.app/"
 
@@ -94,6 +98,70 @@ class ArtifactActionsTest {
             assertEquals(parseArtifactTimestamp(generated), item.createdAt)
             assertNull(item.isOwner)
             assertEquals(true, model.actions.favorite(item))
+        }
+
+    @Test
+    fun previewPagingClearsRevokedFavoritesFromRetainedSearchResults() =
+        withArtifactCatalogModel { api, model, _ ->
+            api.onPath("/api/artifact-favorites") { request ->
+                val url = checkNotNull(request.requestUrl)
+                when {
+                    url.queryParameter("keyword") == "Notes" ->
+                        artifactJsonResponse("""{"favorites":[$relation],"nextCursor":null}""")
+                    url.queryParameter("cursor") == "page-2" ->
+                        artifactJsonResponse(
+                            """{"favorites":[$revokedRelation],"nextCursor":null}""",
+                        )
+                    else ->
+                        artifactJsonResponse(
+                            """{"favorites":[$otherRelation],"nextCursor":"page-2"}""",
+                        )
+                }
+            }
+            val filtered = ArtifactQuery(ArtifactFilter.Favorites, "Notes")
+            model.setActive(true, filtered)
+            val search = model.observeCatalog(filtered)
+            assertEquals("Notes", search.first { it.page != null }.page?.items?.single()?.title)
+
+            val all = ArtifactQuery(ArtifactFilter.Favorites)
+            model.query(all, debounce = false)
+            val page = checkNotNull(model.observeCatalog(all).first { it.page != null }.page)
+            val visit = checkNotNull(page.items.artifactVisit(otherId, all, page.nextCursor))
+            model.showArtifactVisit(visit)
+            model.previewStore.loadPreviewEdge(visit)
+            search.first { it.page?.items?.isEmpty() == true }
+            visit.applyAppend()
+            assertNull(visit.nextCursor)
+            assertEquals(otherId, visit.entries.single().source)
+        }
+
+    @Test
+    fun failedRefreshKeepsTheRedactionConfirmedByTheFirstPage() =
+        withArtifactCatalogModel { api, model, _ ->
+            api.onPath("/api/artifact-favorites") {
+                artifactJsonResponse(
+                    """{"favorites":[$relation,$otherRelation],"nextCursor":null}""",
+                )
+            }
+            val favorites = ArtifactQuery(ArtifactFilter.Favorites)
+            model.setActive(true, favorites)
+            val catalog = model.observeCatalog(favorites)
+            assertEquals("Notes", catalog.first { it.page != null }.page?.items?.first()?.title)
+
+            model.pause()
+            api.onPath("/api/artifact-favorites") { request ->
+                if (request.requestUrl?.queryParameter("cursor") == null) {
+                    artifactJsonResponse(
+                        """{"favorites":[$revokedRelation],"nextCursor":"page-2"}""",
+                    )
+                } else MockResponse().setResponseCode(400)
+            }
+            model.resume()
+            val failed = catalog.first { it.failedRead == ArtifactCatalogFailure.Refresh }
+            val rows = checkNotNull(failed.page).items
+            assertEquals(ArtifactKind.Unavailable, rows.first().kind)
+            assertTrue(rows.first().title.isEmpty())
+            assertEquals(otherId, rows.last().id)
         }
 
     @Test
@@ -220,7 +288,7 @@ class ArtifactActionsTest {
             api.onVisibility(id) { sitePolicy(id, "private", null, "https://fixture.okou.app/") }
             api.onPath("/api/artifact-favorites") {
                 artifactJsonResponse(
-                    """{"favorites":[{"artifactId":"$id","createdAt":"$saved","artifact":null}],"nextCursor":null}""",
+                    """{"favorites":[$revokedRelation],"nextCursor":null}""",
                 )
             }
             model.setActive(true, showCatalog = false)

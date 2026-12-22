@@ -38,7 +38,9 @@ in the trailing `filter_list`
   [catalog memory cache](../shared/state-and-feedback.md#catalog-memory-cache)
   and paging as the other filters. Skip unavailable items when browsing
   previews. An `Unavailable` favorite hides its previous name and image and
-  offers only `Remove from favorites`.
+  offers only `Remove from favorites`. When any page confirms lost access,
+  including during continuous preview browsing, clear the previous metadata
+  and content across views immediately, even if a later page fails to load.
 - **Saved files:** For an owner's file, use its canonical reference to check
   [export and link permissions](sharing.md#artifact-sharing-export-and-access)
   just as in the directory. A temporary preview URL alone grants neither
