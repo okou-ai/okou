@@ -458,14 +458,17 @@ internal class WorkspaceChromeAndSkeletonTest : ComposeRuleFixture {
                 )
             var remountGeneration by mutableIntStateOf(0)
             compose.setOkouContent {
-                InterceptPlatformTextInput(ime.interceptor) {
-                    val pickerState = rememberComposerSuggestionPickerState()
-                    key(remountGeneration) {
-                        ComposerWorkflowPickerContent(
-                            catalog = catalog,
-                            pickerState = pickerState,
-                            select = {},
-                        )
+                val pickerState = rememberComposerSuggestionPickerState()
+                // The sheet supplies the viewport for both the retained and the retiring row.
+                SettingsSheet("Workflows", onDismiss = {}, alwaysFullScreen = true) {
+                    InterceptPlatformTextInput(ime.interceptor) {
+                        key(remountGeneration) {
+                            ComposerWorkflowPickerContent(
+                                catalog = catalog,
+                                pickerState = pickerState,
+                                select = {},
+                            )
+                        }
                     }
                 }
             }
@@ -484,9 +487,9 @@ internal class WorkspaceChromeAndSkeletonTest : ComposeRuleFixture {
             compose.waitUntil(5_000) { ime.connection != null }
 
             ime.runConnection { commitText("deploy", 1) }
-            waitExists(hasText("/deploy-alpha"), 5_000)
+            waitGone(hasText("/aaa-triage"), 5_000)
+            text("/deploy-alpha").assertIsDisplayed()
             text("/deploy-old").assertIsDisplayed()
-            text("/aaa-triage").assertDoesNotExist()
 
             ime.runConnection { setComposingText("xyz", 1) }
             compose.waitForIdle()
