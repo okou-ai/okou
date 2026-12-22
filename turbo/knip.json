@@ -1,6 +1,9 @@
 {
   "$schema": "https://unpkg.com/knip@6/schema.json",
-  "entry": ["scripts/check-db-transactions.mts"],
+  "entry": [
+    "scripts/check-db-transactions.mts",
+    "scripts/check-wait-until.mts"
+  ],
   "workspaces": {
     ".": {
       "ignoreBinaries": ["caddy"],

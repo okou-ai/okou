@@ -25,6 +25,7 @@ import { noTestOnlyRoutes } from "./rules/no-test-only-routes.ts";
 import { noTestPrivateAccess } from "./rules/no-test-private-access.ts";
 import { noTestViMocks } from "./rules/no-test-vi-mocks.ts";
 import { noUnownedUsagePricing } from "./rules/no-unowned-usage-pricing.ts";
+import { noWaitUntil } from "./rules/no-wait-until.ts";
 import { noUnsafeSqlInterpolation } from "./rules/no-unsafe-sql-interpolation.ts";
 import { preferDrizzleApis } from "./rules/prefer-drizzle-apis.ts";
 import { requireExecuteRowSchema } from "./rules/require-execute-row-schema.ts";
@@ -70,6 +71,7 @@ export const apiLintPlugin = {
     "no-test-only-routes": noTestOnlyRoutes,
     "no-test-private-access": noTestPrivateAccess,
     "no-unowned-usage-pricing": noUnownedUsagePricing,
+    "no-wait-until": noWaitUntil,
     "no-unsafe-sql-interpolation": noUnsafeSqlInterpolation,
     "prefer-drizzle-apis": preferDrizzleApis,
     "require-execute-row-schema": requireExecuteRowSchema,

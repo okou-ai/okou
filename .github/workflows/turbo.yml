@@ -563,7 +563,7 @@ jobs:
           ref: ${{ github.sha }}
           fetch-depth: 1
       - uses: ./.github/actions/toolchain-init
-      - name: Check reduction-only database dependency inventories
+      - name: Check reduction-only database and API inventories
         working-directory: turbo
         shell: bash
         env:
@@ -574,6 +574,7 @@ jobs:
           git fetch --no-tags --depth=1 origin "$POLICY_BASE_SHA"
           pnpm lint:transactions "$POLICY_BASE_SHA"
           pnpm lint:storage "$POLICY_BASE_SHA"
+          pnpm lint:wait-until "$POLICY_BASE_SHA"
 
   lint-style:
     needs: [detect-turbo-ts-checks]
@@ -1281,6 +1282,9 @@ jobs:
       - name: Test database transaction policy
         working-directory: turbo
         run: pnpm -F @okouai/eslint-rules exec vitest run src/api/__tests__/no-db-transaction.test.ts src/api/__tests__/db-transaction-policy.test.ts --maxWorkers=1
+      - name: Test API waitUntil policy
+        working-directory: turbo
+        run: pnpm -F @okouai/eslint-rules exec vitest run src/api/__tests__/no-wait-until.test.ts src/api/__tests__/wait-until-policy.test.ts --maxWorkers=1
       - name: Upload coverage to Codecov
         if: success() || failure()
         continue-on-error: true

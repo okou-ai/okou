@@ -8,6 +8,12 @@ import { apiLintPlugin, transactionSqlParser } from "@okouai/eslint-rules/api";
 import ccstatePlugin from "@okouai/eslint-rules/ccstate";
 
 const packageRoot = dirname(fileURLToPath(import.meta.url));
+const waitUntilBaseline = JSON.parse(
+  fs.readFileSync(
+    resolve(packageRoot, "../../wait-until-baseline.json"),
+    "utf8",
+  ),
+);
 
 // The gateway type-check project (tsconfig.gateways.json) is the single source
 // of truth for which modules are allowed to resolve the isolated SDKs, so read
@@ -410,6 +416,10 @@ export default [
     rules: {
       "api/isolate-pg-setup-app-only": "error",
       "api/no-db-transaction": "error",
+      "api/no-wait-until": [
+        "error",
+        { root: packageRoot, sites: waitUntilBaseline.sites },
+      ],
       "api/db-transaction-exemptions": "error",
     },
   },
