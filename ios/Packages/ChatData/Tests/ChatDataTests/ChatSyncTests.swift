@@ -360,6 +360,51 @@ final class ChatSyncTests: XCTestCase {
     XCTAssertEqual(updated?.messages.map(\.text), ["Stored", "New tail"])
   }
 
+  func testWarmingPersistsReturnedMessagesWhileAnotherSnapshotIsPending() async throws {
+    let directory = CacheTestDirectory(owner: self)
+    let readyID = "62000000-0000-4000-8000-000000000001"
+    let started = expectation(description: "Snapshot request started")
+    let release = HTTPResponseGate()
+    let fixture = ChatHTTPFixture.api { request in
+      switch request.url?.path {
+      case "/api/chat/events/catch-up":
+        guard matchesChatRequest(request, method: "POST", path: "/api/chat/events/catch-up"),
+          let batch = try JSONSerialization.jsonObject(with: chatRequestBody(request)) as? NSArray,
+          batch.isEqual(to: [[syncThreadID, 0], [readyID, 0]])
+        else { throw URLError(.unsupportedURL) }
+        let row = syncRow(1, text: "Available offline", threadID: readyID)
+        return ChatHTTPResponse(
+          body: """
+            {"events":{"\(readyID)":[\(row)]},"notFoundThreads":["\(syncThreadID)"]}
+            """)
+      case syncPath + "/event-snapshot":
+        started.fulfill()
+        await release.wait()
+        throw URLError(.timedOut)
+      default: throw URLError(.unsupportedURL)
+      }
+    }
+    let scope = syncScope(fixture)
+    let service = ChatSync(client: fixture.client, cache: directory.cache(scope: scope))
+    let warming = Task { try await service.warmHistories(threadIDs: [syncThreadID, readyID]) }
+    addTeardownBlock {
+      warming.cancel()
+      release.open()
+      _ = await warming.result
+    }
+    await fulfillment(of: [started], timeout: 2)
+    let reopened = ChatSync(client: fixture.client, cache: directory.cache(scope: scope))
+    let cached = await reopened.cachedHistory(threadID: readyID)
+    XCTAssertEqual(cached?.messages.map(\.text), ["Available offline"])
+    release.open()
+    do {
+      try await warming.value
+      XCTFail("The snapshot timeout must reach the caller")
+    } catch let error as URLError {
+      XCTAssertEqual(error.code, .timedOut)
+    }
+  }
+
   func testForegroundCanOvertakeWarmingWhileAnotherChatRebuildsFromSnapshot() async throws {
     let directory = CacheTestDirectory(owner: self)
     let other = "62000000-0000-4000-8000-000000000001"

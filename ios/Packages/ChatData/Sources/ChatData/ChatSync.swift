@@ -325,7 +325,9 @@ extension ChatSync {
       try ChatHistoryIO.validate(rows: rows, threadID: id, after: cursors[id]?.lastSeqId ?? 0)
       guard rawEvents[id]?.count == rows.count else { throw APIClientError.incompatibleData }
     }
-    for id in ids {
+    // Save the validated updates before a slow or failed snapshot can hold up other chats.
+    let ready = missing.isEmpty ? ids : ids.filter { !missing.contains($0) }
+    for id in ready + response.notFoundThreads {
       try Task.checkCancellation()
       let cursor = cursors[id] ?? .start
       var rebuilt: CachedHistory?
