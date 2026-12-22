@@ -259,7 +259,7 @@
     <string name="settings_feature_switches_reset_body">Deine Überschreibungen und die gemeinsamen Überschreibungen in %1$s löschen. Serverstandards werden angewendet. Entwickleroptionen können ausgeblendet werden.</string>
     <string name="settings_feature_switches_debug_off_title">Entwickleroptionen ausschalten?</string>
     <string name="settings_feature_switches_debug_off">Ausschalten</string>
-    <string name="settings_feature_switches_debug_off_body">Dies schließt und verbirgt die Entwickleroptionen. Bei verfügbarem Web Lab kannst du dort den Schalter _debug erneut aktivieren.</string>
+    <string name="settings_feature_switches_debug_off_body">Die Entwickleroptionen werden in den Einstellungen ausgeblendet. Du kannst sie in der App nicht wieder einschalten.</string>
     <string name="settings_feature_switches_empty">Keine passenden Funktionsschalter</string>
     <string name="settings_feature_switches_refreshing">Funktionsschalter werden aktualisiert</string>
     <string name="settings_feature_switches_save_failed">Die Änderungen an den Funktionsschaltern konnten nicht bestätigt werden.</string>

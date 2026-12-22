@@ -261,7 +261,7 @@
     <string name="settings_feature_switches_reset_body">Borrar tus ajustes y los compartidos de %1$s. Se aplicarán los valores del servidor. Las opciones para desarrolladores podrían ocultarse.</string>
     <string name="settings_feature_switches_debug_off_title">¿Desactivar las opciones para desarrolladores?</string>
     <string name="settings_feature_switches_debug_off">Desactivar</string>
-    <string name="settings_feature_switches_debug_off_body">Se cerrarán y ocultarán las opciones para desarrolladores. Puedes volver a activar el interruptor _debug en Web Lab si está disponible.</string>
+    <string name="settings_feature_switches_debug_off_body">Las opciones para desarrolladores se ocultarán en Ajustes. No podrás volver a activarlas desde la app.</string>
     <string name="settings_feature_switches_empty">No hay funciones coincidentes</string>
     <string name="settings_feature_switches_refreshing">Actualizando funciones</string>
     <string name="settings_feature_switches_save_failed">No se pudieron confirmar los cambios en los interruptores de funciones.</string>

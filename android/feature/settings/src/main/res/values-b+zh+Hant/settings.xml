@@ -257,7 +257,7 @@
     <string name="settings_feature_switches_reset_body">清除你在 %1$s 的個人覆寫設定及工作區共用覆寫設定，套用伺服器預設值。開發人員選項可能會被隱藏。</string>
     <string name="settings_feature_switches_debug_off_title">關閉開發人員選項？</string>
     <string name="settings_feature_switches_debug_off">關閉</string>
-    <string name="settings_feature_switches_debug_off_body">這會關閉開發人員選項並隱藏入口。如可使用 Web Lab，可在那裡重新開啟 _debug 開關。</string>
+    <string name="settings_feature_switches_debug_off_body">關閉後，設定中的開發人員選項會被隱藏，且無法在應用程式內重新開啟。</string>
     <string name="settings_feature_switches_empty">沒有符合的功能開關</string>
     <string name="settings_feature_switches_refreshing">正在重新整理功能開關</string>
     <string name="settings_feature_switches_save_failed">未能確認功能開關設定是否儲存。</string>

@@ -259,7 +259,7 @@
     <string name="settings_feature_switches_reset_body">%1$s में आपके और कार्यक्षेत्र के साझा ओवरराइड हटाएँ। सर्वर के डिफ़ॉल्ट लागू होंगे। डेवलपर विकल्प छिप सकते हैं।</string>
     <string name="settings_feature_switches_debug_off_title">डेवलपर विकल्प बंद करें?</string>
     <string name="settings_feature_switches_debug_off">बंद करें</string>
-    <string name="settings_feature_switches_debug_off_body">इससे डेवलपर विकल्प बंद और छिप जाएँगे। उपलब्ध होने पर Web Lab में _debug स्विच फिर चालू कर सकते हैं।</string>
+    <string name="settings_feature_switches_debug_off_body">सेटिंग में डेवलपर विकल्प छिप जाएँगे। आप उन्हें ऐप से दोबारा चालू नहीं कर पाएँगे।</string>
     <string name="settings_feature_switches_empty">कोई मेल खाता फ़ीचर स्विच नहीं</string>
     <string name="settings_feature_switches_refreshing">फ़ीचर स्विच रीफ़्रेश हो रहे हैं</string>
     <string name="settings_feature_switches_save_failed">फ़ीचर स्विच में बदलावों की पुष्टि नहीं हो पाई।</string>

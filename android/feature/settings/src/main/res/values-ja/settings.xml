@@ -257,7 +257,7 @@
     <string name="settings_feature_switches_reset_body">%1$s の個人設定とワークスペースの共有設定を削除し、サーバーの既定値を適用します。開発者向けオプションが非表示になる場合があります。</string>
     <string name="settings_feature_switches_debug_off_title">開発者向けオプションをオフにしますか？</string>
     <string name="settings_feature_switches_debug_off">オフにする</string>
-    <string name="settings_feature_switches_debug_off_body">開発者向けオプションを閉じて非表示にします。Web Lab を利用できる場合は、そこで _debug スイッチを再度オンにできます。</string>
+    <string name="settings_feature_switches_debug_off_body">設定で「開発者向けオプション」が非表示になり、アプリ内では再度オンにできなくなります。</string>
     <string name="settings_feature_switches_empty">一致する機能スイッチはありません</string>
     <string name="settings_feature_switches_refreshing">機能スイッチを更新中</string>
     <string name="settings_feature_switches_save_failed">機能スイッチの変更を確認できませんでした。</string>
