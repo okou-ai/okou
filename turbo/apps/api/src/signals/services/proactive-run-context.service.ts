@@ -4,16 +4,26 @@ import {
   pgTextDecoder,
   pgBooleanDecoder,
 } from "../../lib/db-structured-result";
-import { activePlatformScheduleOwnerQuery } from "./platform-schedule-activity.service";
+import {
+  activePlatformScheduleOwnerQuery,
+  activityWindowStart,
+} from "./platform-schedule-activity.service";
 import { nowDate } from "../../lib/time";
 import {
   proactiveTasks,
   type ProactiveTask,
 } from "@okouai/api-contracts/contracts/proactive";
 import { userLocaleSchema } from "@okouai/api-contracts/contracts/user-preferences";
+import { isFeatureEnabled } from "@okouai/core/feature-switch";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
+import {
+  chatEvents,
+  chatEventTerminalPredicate,
+} from "@okouai/db/schema/chat-event";
 import { proactiveOccurrences } from "@okouai/db/schema/proactive-schedule";
 import { command, computed, type Computed } from "ccstate";
-import { and, eq, sql } from "drizzle-orm";
+import { and, desc, eq, gte, lt, sql } from "drizzle-orm";
+import { alias, QueryBuilder } from "drizzle-orm/pg-core";
 import { boolean, date, object, string, enum as zEnum } from "zod";
 import { db$ } from "../external/db";
 import type { AgentRunContextSignals } from "./agent-run-context.signals";
@@ -32,6 +42,7 @@ export const proactiveInstructions = Object.freeze({
 } satisfies Record<Exclude<ProactiveTask, "reflection">, string>);
 const inputSchema = object({
   scheduledAt: date(),
+  previousCheckAt: date().nullable(),
   task: zEnum(proactiveTasks).exclude(["reflection"]),
   suggestionsEnabled: boolean(),
   cardDeliveryEnabled: boolean(),
@@ -56,7 +67,7 @@ export function proactiveInputSql(
   },
 ) {
   const suggestions = sql`coalesce(m.proactive_suggestions_enabled,false)`;
-  return sql`SELECT o.task,o.scheduled_at,${suggestions} AS "suggestionsEnabled",coalesce(f.suggestions,true) AS "cardDeliveryEnabled",
+  return sql`SELECT o.task,o.scheduled_at,o.preference_revision,${suggestions} AS "suggestionsEnabled",coalesce(f.suggestions,true) AS "cardDeliveryEnabled",
     gate.enabled AS "includeReflection",m.locale,r.content AS "previousReflection"
     FROM proactive_occurrences o JOIN proactive_schedules s USING (org_id,user_id,task)
     JOIN chat_threads t ON t.id=o.chat_thread_id AND t.org_id=o.org_id AND t.user_id=o.user_id AND t.hidden
@@ -76,6 +87,46 @@ export function proactiveInputSql(
       ${commit ? sql`AND gate.enabled=${commit.includeReflection} AND ${suggestions}=${commit.suggestionsEnabled} AND coalesce(f.suggestions,true)=${commit.cardDeliveryEnabled} FOR UPDATE OF s,o` : sql.empty()}`;
 }
 
+// Use the previous successful check's input timestamp, not its completion time.
+// Work arriving while that check ran still belongs to the next discovery window.
+function previousSuggestionsCheck(identity: ProactiveIdentity, cutoff: Date) {
+  const occurrence = proactiveOccurrences;
+  const queued = alias(chatEvents, "queued_input");
+  return new QueryBuilder()
+    .select({ createdAt: queued.createdAt })
+    .from(occurrence)
+    .innerJoin(queued, eq(queued.id, occurrence.id))
+    .innerJoin(
+      chatEvents,
+      and(
+        eq(chatEvents.runId, occurrence.runId),
+        chatEventTerminalPredicate(chatEvents.eventType),
+        eq(chatEvents.eventType, "run.completed"),
+      ),
+    )
+    .where(
+      and(
+        sql`source.task = 'suggestions'`,
+        eq(occurrence.orgId, identity.orgId),
+        eq(occurrence.userId, identity.userId),
+        eq(occurrence.chatThreadId, identity.chatThreadId),
+        eq(occurrence.task, "suggestions"),
+        eq(occurrence.preferenceRevision, sql`source.preference_revision`),
+        gte(occurrence.scheduledAt, activityWindowStart(cutoff)),
+        lt(occurrence.scheduledAt, sql`source.scheduled_at`),
+      ),
+    )
+    .orderBy(desc(occurrence.scheduledAt))
+    .limit(1);
+}
+
+function suggestionsDiscoveryWindow(previous: Date | null, cutoff: Date) {
+  const start = previous
+    ? new Date(previous.getTime() - 15 * 60_000)
+    : new Date(cutoff.getTime() - 24 * 60 * 60_000);
+  return `Discovery window (UTC): from ${start.toISOString()} inclusive to ${cutoff.toISOString()} exclusive.`;
+}
+
 export function createProactiveInput(
   bootstrap: AgentRunContextSignals,
   pickedEvent$: Computed<Promise<PickedThreadInputEvent | null>>,
@@ -89,8 +140,19 @@ export function createProactiveInput(
     ) {
       return null;
     }
+    const identity = { ...bootstrap, id: event.id };
+    const activityCadence = isFeatureEnabled(
+      FeatureSwitchKey.ProactiveActivityCadence,
+      await get(bootstrap.featureSwitches$),
+    );
+    const previous = activityCadence
+      ? sql`(${previousSuggestionsCheck(identity, event.createdAt)})`
+      : sql`NULL`;
     const [input] = await get(db$)
       .select({
+        previousCheckAt: previous.mapWith(
+          nullableDriverValueDecoder(chatEvents.createdAt),
+        ),
         scheduledAt: sql`source.scheduled_at`.mapWith(
           proactiveOccurrences.scheduledAt,
         ),
@@ -111,10 +173,18 @@ export function createProactiveInput(
           nullableDriverValueDecoder(pgTextDecoder),
         ),
       })
-      .from(
-        sql`(${proactiveInputSql({ ...bootstrap, id: event.id })}) AS source`,
-      );
-    return input ? inputSchema.parse(input) : null;
+      .from(sql`(${proactiveInputSql(identity)}) AS source`);
+    if (!input) {
+      return null;
+    }
+    const source = inputSchema.parse(input);
+    return {
+      ...source,
+      discoveryWindow:
+        activityCadence && source.task === "suggestions"
+          ? suggestionsDiscoveryWindow(source.previousCheckAt, event.createdAt)
+          : null,
+    };
   });
 }
 
