@@ -151,6 +151,8 @@ boundaries even when the visible text stays the same.
 
 Keep each reference tied to its original item, including the skill's scope and
 the template's settings, through edits around it, reopening and failed sends.
+When editing on two devices, typing beside a reference must not bring back
+a reference or attachment removed on the other device.
 Opening a draft does not request access to those items. As on Web, omit retired
 video and avatar selections from editable drafts while keeping the surrounding
 content and sent history intact.
@@ -362,6 +364,7 @@ hides inline Stop optimistically (`Couldn’t stop the task.` on failure).
   `/` / `@` suggestion popups and full-screen fallbacks.
 - Resume a mixed draft from another device in New Chat and existing chats.
   Edit around same-title references, remove one in a quote note, and verify
-  the remaining selections after reopening and sending a reference alone.
+  the remaining selections after concurrent attachment removal, reopening,
+  and sending a reference alone.
 - Verify paste/drop/camera/picker attachment staging, skip-failed confirmation,
   pending bubble retry/reconciliation, and Queue skip / Stop error recovery.

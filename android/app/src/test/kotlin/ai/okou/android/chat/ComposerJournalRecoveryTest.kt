@@ -10,6 +10,7 @@ import ai.okou.android.api.ApiFailure
 import ai.okou.android.auth.WorkspaceIdentity
 import ai.okou.android.auth.workspaceStorageKey
 import ai.okou.android.cancelAndJoinFixtureJobs
+import ai.okou.android.jsonBody
 import ai.okou.android.runAllCleanups
 import ai.okou.android.workflows.ComposerWorkflow
 import ai.okou.android.workflows.ComposerWorkflowService
@@ -46,8 +47,10 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import okhttp3.mockwebserver.MockResponse
 import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
@@ -403,18 +406,33 @@ class ComposerJournalRecoveryTest {
     @Test
     fun webReferencesSurviveQuoteEditsSyncAndReopeningTheJournal() = check { f ->
         val path = "/api/chat-threads/$CHAT_PERSONAL/draft"
+        val sync =
+            Json.parseToJsonElement(
+                """{"epoch":1,"revision":4,"ydoc":"AAA=","signature":"${"a".repeat(64)}"}""",
+            )
         fun snapshot(suffix: String) =
             Json.parseToJsonElement(
                     """{"draftUserMessage":{"version":1,"parts":[
+                {"type":"file","fileId":"first","filenameSnapshot":"Notes","contentType":"text/plain"},
                 {"type":"artifact","artifactId":"$CHAT_EVENT","titleSnapshot":"Spec"},
                 {"type":"feedback","quote":"Check","note":[
                     {"type":"workspace_skill","workspaceId":"$CHAT_PROJECT","name":"review","path":"review/SKILL.md","scope":"workspace"},
                     {"type":"text","text":"$suffix"}
-                ]}
-            ]},"draftAttachments":null}""",
+                ]},
+                {"type":"file","fileId":"last","filenameSnapshot":"Plan","contentType":"text/plain"}
+            ]},"draftAttachments":[
+                {"id":"first","filename":"Notes","contentType":"text/plain","size":8,"url":"/artifacts/notes"},
+                {"id":"last","filename":"Plan","contentType":"text/plain","size":7,"url":"/artifacts/plan"}
+            ]}""",
                 )
                 .jsonObject
-        f.api.drafts[path] = snapshot(" it")
+        f.api.drafts[path] = JsonObject(snapshot(" it") + ("sync" to sync))
+        f.api.chats.interceptCommandPath(path, "PUT") { request ->
+            f.api.drafts[path] = request.jsonBody()
+            MockResponse()
+                .setHeader("Content-Type", "application/json")
+                .setBody("""{"sync":$sync,"refresh":false}""")
+        }
         val model = f.open()
         val draft = checkNotNull(model.awaitSync(durable = true).draft(target))
         assertEquals("Spec", draft.textGaps.first().text)
@@ -423,7 +441,10 @@ class ComposerJournalRecoveryTest {
         model.editBlock(target, block.id, block.noteText + "!", block.noteMentions)
         model.awaitSync(durable = true)
         val expected = snapshot(" it!")
-        assertEquals(expected, f.api.drafts[path])
+        assertEquals(
+            JsonObject(expected + mapOf("sync" to sync, "sent" to JsonPrimitive(false))),
+            f.api.drafts[path],
+        )
         f.reopen()
         assertEquals(expected, f.journal().drafts.getValue(target.key).draftDocument())
         assertEquals(0, f.posts())

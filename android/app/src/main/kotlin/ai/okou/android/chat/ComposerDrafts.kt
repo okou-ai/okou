@@ -25,6 +25,7 @@ data class EditableComposerDraft(
     val textGaps: List<ComposerTextGap> = emptyList(),
     val sync: JsonObject? = null,
     val resetAfterSend: Boolean = false,
+    val leadingFileIds: Set<String> = emptySet(),
 )
 
 internal fun EditableComposerDraft.editedText(
@@ -75,6 +76,7 @@ internal data class EditableDraftContent(
     val mentions: List<ComposerInlineMention> = emptyList(),
     val feedbackBlocks: List<ComposerFeedbackBlock> = emptyList(),
     val textGaps: List<ComposerTextGap> = emptyList(),
+    val leadingFileIds: Set<String> = emptySet(),
 ) {
     val hasContent: Boolean
         get() =
@@ -132,6 +134,7 @@ private fun hydrateEditableDraftParts(
     files: List<ChatAttachmentReference>,
 ): EditableDraftContent? {
     var fileIndex = 0
+    val leadingFileIds = mutableSetOf<String>()
     val voice = mutableListOf<ChatAttachmentReference>()
     val feedbackBlocks = mutableListOf<ComposerFeedbackBlock>()
     val textGaps = mutableListOf<ComposerTextGap>()
@@ -160,6 +163,8 @@ private fun hydrateEditableDraftParts(
             JsonPrimitive("file") -> {
                 val file = files.getOrNull(fileIndex++) ?: return null
                 if (part != file.draftPart()) return null
+                // Web puts uploads after voice. Native clients can append more after the body.
+                if (currentText.isEmpty() && feedbackBlocks.isEmpty()) leadingFileIds.add(file.id)
             }
             JsonPrimitive("feedback") -> {
                 val block = parseFeedbackPart(part) ?: return null
@@ -175,6 +180,7 @@ private fun hydrateEditableDraftParts(
             text = currentText.toString(),
             attachments = files + voice,
             mentions = currentMentions.toList(),
+            leadingFileIds = leadingFileIds,
         )
     }
     flushGap()
@@ -183,6 +189,7 @@ private fun hydrateEditableDraftParts(
         attachments = files + voice,
         feedbackBlocks = feedbackBlocks.toList(),
         textGaps = textGaps.toList(),
+        leadingFileIds = leadingFileIds,
     )
 }
 
@@ -423,8 +430,31 @@ internal fun plainDraftDocument(
     attachments: List<ChatAttachmentReference> = emptyList(),
     structuredParts: List<JsonObject>? = null,
     mentions: List<ComposerInlineMention> = emptyList(),
+): JsonObject =
+    draftDocument(composerMessageParts(text, mentions, attachments, structuredParts), attachments)
+
+internal fun EditableComposerDraft.draftDocument(
+    files: List<ChatAttachmentReference> = attachments.mapNotNull { it.reference },
+): JsonObject {
+    // Reordering unchanged parts in a realtime edit is a delete and reinsert. The
+    // reinsert can survive a concurrent deletion on another device.
+    val parts =
+        if (sync != null && leadingFileIds.isNotEmpty() && structuredParts == null) {
+            val (clips, uploads) = files.partition { it.voice }
+            val (leading, trailing) = uploads.partition { it.id in leadingFileIds }
+            buildList {
+                if (clips.isNotEmpty()) add(voicePart(clips))
+                leading.forEach { add(it.draftPart()) }
+                addAll(messageParts(trailing))
+            }
+        } else messageParts(files)
+    return draftDocument(parts, files)
+}
+
+private fun draftDocument(
+    parts: List<JsonObject>,
+    attachments: List<ChatAttachmentReference>,
 ): JsonObject = buildJsonObject {
-    val parts = composerMessageParts(text, mentions, attachments, structuredParts)
     val files = attachments.filterNot { it.voice }
     put(
         "draftUserMessage",

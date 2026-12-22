@@ -5,7 +5,6 @@ import java.util.UUID
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonArray
-import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
@@ -518,6 +517,7 @@ internal fun EditableComposerDraft.cleared(): EditableComposerDraft =
     copy(
         text = "",
         attachments = emptyList(),
+        leadingFileIds = emptySet(),
         structuredParts = null,
         mentions = emptyList(),
         feedbackBlocks = emptyList(),
@@ -530,6 +530,7 @@ internal fun EditableComposerDraft.sameContentAs(remote: EditableDraftContent): 
     if (
         text != remote.text ||
             mentions != remote.mentions ||
+            (sync != null && leadingFileIds != remote.leadingFileIds) ||
             attachments.map { it.reference } != remote.attachments ||
             structuredParts != remote.structuredParts
     )
@@ -608,48 +609,6 @@ internal fun feedbackDraftParts(
         files.forEach { add(it.draftPart()) }
     }
 }
-
-internal fun EditableComposerDraft.draftDocument(
-    files: List<ChatAttachmentReference> = attachments.mapNotNull { it.reference },
-): JsonObject =
-    if (!hasFeedback) plainDraftDocument(text, files, structuredParts, mentions)
-    else {
-        val parts =
-            feedbackDraftParts(
-                feedbackBlocks = feedbackBlocks,
-                textGaps = normalizedTextGaps(),
-                attachments = files,
-                trimForSend = false,
-            )
-        val nonVoiceFiles = files.filterNot { it.voice }
-        buildJsonObject {
-            put(
-                "draftUserMessage",
-                if (parts.isEmpty()) JsonNull
-                else
-                    buildJsonObject {
-                        put("version", JsonPrimitive(1))
-                        put("parts", JsonArray(parts))
-                    },
-            )
-            put(
-                "draftAttachments",
-                if (nonVoiceFiles.isEmpty()) JsonNull
-                else
-                    JsonArray(
-                        nonVoiceFiles.map {
-                            buildJsonObject {
-                                put("id", JsonPrimitive(it.id))
-                                put("url", JsonPrimitive(checkNotNull(it.url)))
-                                put("filename", JsonPrimitive(it.filename))
-                                put("contentType", JsonPrimitive(it.contentType))
-                                put("size", JsonPrimitive(checkNotNull(it.size)))
-                            }
-                        },
-                    ),
-            )
-        }
-    }
 
 internal fun EditableComposerDraft.sendMessageParts(
     files: List<ChatAttachmentReference> = attachments.mapNotNull { it.reference },

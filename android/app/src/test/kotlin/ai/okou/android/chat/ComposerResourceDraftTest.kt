@@ -45,6 +45,7 @@ internal class ComposerResourceDraftTest {
             feedbackBlocks = content.feedbackBlocks,
             textGaps = content.textGaps,
             attachments = content.restoreAttachments(emptyList()),
+            leadingFileIds = content.leadingFileIds,
         )
     }
 
@@ -80,6 +81,38 @@ internal class ComposerResourceDraftTest {
             "看看 Report🚀 @src/main.kt @docs/设计 notes /review Select Style presentation template",
             composerPromptText(draft.text, draft.mentions),
         )
+    }
+
+    @Test
+    fun realtimeEditsLeaveFilesOnTheSameSideOfTheReferences() {
+        val upload =
+            """{"type":"file","fileId":"file-1","filenameSnapshot":"note","contentType":"text/plain"}"""
+        val voice = """{"type":"voice","clips":[{"fileId":"$id"}]}"""
+        val quote = """{"type":"feedback","quote":"Review","note":[$skill]}"""
+        val edit = """{"type":"text","text":"!"}"""
+        for (leading in listOf(true, false)) {
+            fun snapshot(body: String): JsonObject {
+                val parts = if (leading) "$upload,$body" else "$body,$upload"
+                return Json.parseToJsonElement(
+                        """{"draftUserMessage":{"version":1,"parts":[$voice,$parts]},
+                        "draftAttachments":[{"id":"file-1","filename":"note","contentType":"text/plain","size":8,"url":"/artifacts/note"}]}""",
+                    )
+                    .jsonObject
+            }
+            val draft = snapshot(artifact).restore().copy(sync = JsonObject(emptyMap()))
+            val edited = draft.editedText(draft.text + "!", draft.mentions)
+            assertEquals(snapshot("$artifact,$edit"), edited.draftDocument())
+            val quoted = snapshot("$artifact,$quote").restore().copy(sync = draft.sync)
+            val note = quoted.feedbackBlocks.single()
+            val updated =
+                checkNotNull(
+                    quoted.withEditedBlock(note.id, note.noteText + "!", note.noteMentions),
+                )
+            assertEquals(
+                snapshot("$artifact," + quote.replace(skill, "$skill,$edit")),
+                updated.draftDocument(),
+            )
+        }
     }
 
     @Test
