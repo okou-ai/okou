@@ -804,8 +804,7 @@ internal class ElicitationOptionalQuestionTest : ElicitationActionCardFixture() 
     private fun renderQuestion(form: ElicitationActionRequest, fontScale: Float = 1f) =
         render(fontScale = fontScale) {
             val blocks = receipt
-            if (blocks == null) ElicitationActionCard(form)
-            else RenderQaBlocks(blocks)
+            if (blocks == null) ElicitationActionCard(form) else RenderQaBlocks(blocks)
         }
 
     private fun checkQuestionReceipt(action: String, content: String?) {
