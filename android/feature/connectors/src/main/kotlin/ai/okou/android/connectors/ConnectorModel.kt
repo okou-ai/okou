@@ -4,11 +4,11 @@ import ai.okou.android.MemorySnapshotClock
 import ai.okou.android.TimedLruSnapshots
 import ai.okou.android.TimedMemorySnapshot
 import ai.okou.android.api.ApiFailure
+import ai.okou.android.api.CoalescedRead
 import ai.okou.android.api.isUnauthenticatedFailure
 import ai.okou.android.api.isWorkspaceSessionFailure
 import ai.okou.android.freshestMemorySnapshotMark
 import ai.okou.android.markContentReadStart
-import ai.okou.android.nextPaneFeedbackOrder
 import ai.okou.android.normalizedRenameName
 import ai.okou.android.state.ConnectorDirectoryScope
 import androidx.compose.runtime.getValue
@@ -17,11 +17,8 @@ import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import kotlin.time.Clock
-import kotlin.time.TimeMark
 import kotlin.time.TimeSource
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
@@ -31,68 +28,10 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.update
-import kotlinx.coroutines.isActive
-import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import okhttp3.HttpUrl
 
 private const val RECENT_READ_LIMIT = 8
-
-internal class ConnectorReadRunner(
-    private val scope: CoroutineScope,
-    private val mutableState: MutableStateFlow<ConnectorUiState>,
-    private val snapshotClock: TimeSource,
-    private val canLoad: () -> Boolean,
-    private val reportSessionFailure: (Exception, Job?) -> Unit,
-) {
-    fun clearColdReadFailure(
-        read: ConnectorRead<*>,
-        update: (ConnectorUiState) -> ConnectorUiState,
-    ) {
-        if (read.data == null && read.failureRound != null) mutableState.update(update)
-    }
-
-    fun launchTracked(assign: (Job) -> Unit, block: suspend CoroutineScope.() -> Unit): Job =
-        scope
-            .launch(start = CoroutineStart.LAZY) { block() }
-            .also {
-                assign(it)
-                it.start()
-            }
-
-    fun <T> launchTimedRead(
-        assign: (Job) -> Unit,
-        state: (ConnectorUiState) -> ConnectorRead<T>,
-        replace: (ConnectorUiState, ConnectorRead<T>) -> ConnectorUiState,
-        read: suspend () -> Unit,
-    ): Job =
-        launchTracked(assign) {
-            if (!canLoad()) return@launchTracked
-            withConnectorReadClock<T>(
-                snapshotClock,
-                update = { transform ->
-                    mutableState.update { replace(it, transform(state(it))) }
-                },
-            ) {
-                read()
-            }
-        }
-
-    suspend fun <T : Any> load(read: suspend () -> T, publish: (ConnectorRead<T>) -> Unit) {
-        val callerJob = currentCoroutineContext()[Job]
-        retryConnectorRead(
-            read,
-            canRead = canLoad,
-            onError = { reportSessionFailure(it, callerJob) },
-            publish = {
-                publish(
-                    if (it.isConfirmed) it.copy(confirmedAt = snapshotClock.markNow())
-                    else it.copy(failureRound = nextPaneFeedbackOrder()),
-                )
-            },
-        )
-    }
-}
 
 internal fun cancelOtherJob(job: Job?, callerJob: Job?): Job? {
     if (job != null && job !== callerJob) {
@@ -127,18 +66,9 @@ class ConnectorModel(
         )
     private val recentServices =
         TimedLruSnapshots<ConnectorTarget, ServiceReadSnapshot>(RECENT_READ_LIMIT, snapshotClock)
-    private var browseJob: Job? = null
-    private var connectedJob: Job? = null
-    private var customConnectorsJob: Job? = null
-    private var browseRefreshPending = false
-    private var connectedRefreshPending = false
-    private var customConnectorsRefreshPending = false
     private var accountsDeniedDuringOverview = emptySet<ConnectorTarget>()
-    private var inspectionJob: Job? = null
-    private var matchesJob: Job? = null
-    private var detailJob: Job? = null
-    private var accountsJob: Job? = null
-    private var impactJob: Job? = null
+    private var pendingInspection: Map<ConnectorTarget, ConnectedService>? = null
+    private var matchesDebouncePending = false
     private var customEditorIconJob: Job? = null
     private var customEditorSaveJob: Job? = null
     private var pendingOAuthWrite: Pair<CustomConnectorEditorSession, CustomConnectorWriteInput>? =
@@ -157,15 +87,6 @@ class ConnectorModel(
         uiState.value.permissionSavePlan(wallClock.now()) != null
 
     private var filter: ConnectorBrowseFilter? = null
-
-    private val reads: ConnectorReadRunner =
-        ConnectorReadRunner(
-            scope = viewModelScope,
-            mutableState = mutableState,
-            snapshotClock = snapshotClock,
-            canLoad = ::canLoad,
-            reportSessionFailure = ::reportSessionFailure,
-        )
 
     val customAuthorization: CustomConnectorAuthorization =
         CustomConnectorAuthorization(
@@ -212,7 +133,7 @@ class ConnectorModel(
     private val permissions: ConnectorPermissionsController =
         ConnectorPermissionsController(
             service = service,
-            reads = reads,
+            scope = viewModelScope,
             mutableState = mutableState,
             snapshotClock = snapshotClock,
             wallClock = wallClock,
@@ -236,13 +157,441 @@ class ConnectorModel(
             isForeground = { foreground },
             onAccountChanged = onAccountChanged,
             reportSessionFailure = ::reportSessionFailure,
-            readAccounts = ::readAccounts,
-            publishAccounts = { target, accounts -> publishAccounts(target, accounts) },
+            readAccounts = { target -> readAccounts(target, fromReceipt = true) },
+            publishAccounts = ::publishAccounts,
             invalidateConnectionReads = ::invalidateConnectionReads,
             cancelAccountReads = ::cancelAccountReads,
             refreshDirectory = { browse -> refreshDirectory(browse = browse) },
             refreshDetail = ::refreshDetail,
             cancelPolicyAccount = memberPolicies::cancelAccount,
+        )
+
+    private val browseRead =
+        CoalescedRead<ConnectorBrowse>(
+            scope = viewModelScope,
+            canRead = { canLoad() && loadBrowse },
+            onStart = {
+                val startedAt = markContentReadStart(snapshotClock)
+                mutableState.update { state ->
+                    state.copy(browse = state.browse.starting(state.browse.startedAt ?: startedAt))
+                }
+            },
+            read = { service.discover(null, null) },
+            onSuccess = { data ->
+                val confirmedAt = snapshotClock.markNow()
+                mutableState.update { state ->
+                    state.copy(browse = ConnectorRead(data, confirmedAt = confirmedAt))
+                }
+            },
+            onFailure = { error, denied ->
+                val read = error.toConnectorRead<ConnectorBrowse>(snapshotClock)
+                if (denied) {
+                    matchesRead.cancel()
+                    recentMatches.clear()
+                }
+                mutableState.update { state ->
+                    state.copy(
+                        browse = read.retaining(state.browse),
+                        selectedPreview =
+                            state.selectedPreview?.takeUnless { denied && !it.isCustom },
+                        matches =
+                            if (denied) state.matches?.copy(entries = read) else state.matches,
+                    )
+                }
+            },
+            onFinish = {
+                mutableState.update { state ->
+                    if (state.browse.startedAt == null) state
+                    else state.copy(browse = state.browse.copy(startedAt = null))
+                }
+            },
+            onSessionFailure = ::reportSessionFailure,
+            isAccessDenied = Exception::isConnectorUnavailable,
+        )
+
+    private val customConnectorsRead =
+        CoalescedRead<List<CustomConnectorDefinition>>(
+            scope = viewModelScope,
+            canRead = { canLoad() && loadCustom },
+            onStart = {
+                val startedAt = markContentReadStart(snapshotClock)
+                mutableState.update { state ->
+                    state.copy(
+                        customConnectors =
+                            state.customConnectors.starting(
+                                state.customConnectors.startedAt ?: startedAt,
+                            ),
+                    )
+                }
+            },
+            read = service::customConnectors,
+            onSuccess = { list ->
+                val confirmedAt = snapshotClock.markNow()
+                val editorSession = mutableState.value.customEditor?.session
+                val confirmedEditorUpdate =
+                    if (editorSession != null && editorSession.isEditing) {
+                        list
+                            .firstOrNull {
+                                !it.integrationManaged &&
+                                    it.id.equals(editorSession.editingId, ignoreCase = true)
+                            }
+                            ?.let(::receiveConfirmedCustomEditor)
+                    } else null
+                mutableState.update { state ->
+                    state.copy(
+                        customConnectors = ConnectorRead(list, confirmedAt = confirmedAt),
+                        customEditor =
+                            reconcileCustomEditorAfterRead(
+                                editor = state.customEditor,
+                                confirmed = confirmedEditorUpdate,
+                            ),
+                    )
+                }
+            },
+            onFailure = { error, denied ->
+                val read = error.toConnectorRead<List<CustomConnectorDefinition>>(snapshotClock)
+                mutableState.update { state ->
+                    state.copy(
+                        customConnectors = read.retaining(state.customConnectors),
+                        selectedPreview =
+                            state.selectedPreview?.takeUnless { denied && it.isCustom },
+                    )
+                }
+            },
+            onFinish = {
+                mutableState.update { state ->
+                    if (state.customConnectors.startedAt == null) state
+                    else
+                        state.copy(
+                            customConnectors = state.customConnectors.copy(startedAt = null),
+                        )
+                }
+            },
+            onSessionFailure = ::reportSessionFailure,
+            isAccessDenied = Exception::isConnectorUnavailable,
+        )
+
+    private val connectedRead =
+        CoalescedRead<Map<ConnectorTarget, ConnectedService>>(
+            scope = viewModelScope,
+            canRead = { canLoad() && authorization.pendingTarget() == null },
+            onStart = {
+                val startedAt = markContentReadStart(snapshotClock)
+                mutableState.update { state ->
+                    state.copy(
+                        connected =
+                            state.connected.starting(state.connected.startedAt ?: startedAt),
+                    )
+                }
+            },
+            read = {
+                accountsDeniedDuringOverview = emptySet()
+                service.connected()
+            },
+            onSuccess = { incoming ->
+                val confirmedAt = snapshotClock.markNow()
+                // Keep any denial (or subsequent confirmation) newer than this request.
+                val denied = accountsDeniedDuringOverview
+                val value =
+                    if (denied.isEmpty()) incoming
+                    else
+                        (incoming - denied) +
+                            mutableState.value.connected.data.orEmpty().filterKeys { it in denied }
+                mutableState.update { state ->
+                    val connected = value.mapValues { (target, service) ->
+                        val statuses =
+                            state.connected.data?.get(target)?.accounts.orEmpty().associate {
+                                it.id to it.status
+                            }
+                        service.withStatuses(statuses)
+                    }
+                    state.copy(connected = ConnectorRead(connected, confirmedAt = confirmedAt))
+                }
+                inspectConnected(value)
+                permissions.syncAccountAccess()
+            },
+            onFailure = { error, denied ->
+                val read =
+                    error.toConnectorRead<Map<ConnectorTarget, ConnectedService>>(snapshotClock)
+                if (denied) {
+                    inspectionRead.cancel()
+                    memberPolicies.clearAll()
+                    clearRecentServiceAccounts()
+                }
+                mutableState.update { state ->
+                    state.copy(
+                        connected = read.retaining(state.connected),
+                        cachedAccounts = state.cachedAccounts.takeUnless { denied },
+                    )
+                }
+                if (denied) permissions.syncAccountAccess()
+            },
+            onFinish = {
+                accountsDeniedDuringOverview = emptySet()
+                mutableState.update { state ->
+                    if (state.connected.startedAt == null) state
+                    else state.copy(connected = state.connected.copy(startedAt = null))
+                }
+            },
+            onSessionFailure = ::reportSessionFailure,
+            isAccessDenied = Exception::isConnectorUnavailable,
+        )
+
+    private val inspectionRead =
+        CoalescedRead<Map<String, ConnectorAccountStatus>>(
+            scope = viewModelScope,
+            canRead = { canLoad() && pendingInspection != null },
+            read = { pendingInspection?.let { service.inspect(it) } },
+            onSuccess = { statuses ->
+                mutableState.update { state ->
+                    val data =
+                        state.connected.data?.mapValues { (_, service) ->
+                            service.withStatuses(statuses, preserveScopeMismatch = true)
+                        }
+                    state.copy(connected = state.connected.copy(data = data))
+                }
+            },
+            onFailure = { _, _ -> },
+            onFinish = { pendingInspection = null },
+            onSessionFailure = ::reportSessionFailure,
+        )
+
+    private val matchesRead =
+        CoalescedRead<ConnectorBrowse>(
+            scope = viewModelScope,
+            canRead = { canLoad() && filter != null },
+            onStart = {
+                val selected = filter ?: return@CoalescedRead
+                if (!matchesDebouncePending) markMatchesStarted(selected)
+            },
+            read = {
+                val selected = filter ?: return@CoalescedRead null
+                if (matchesDebouncePending) {
+                    matchesDebouncePending = false
+                    delay(250)
+                    currentCoroutineContext().ensureActive()
+                    if (!canLoad() || filter != selected) return@CoalescedRead null
+                }
+                markMatchesStarted(selected)
+                service.discover(selected.keyword, selected.category)
+            },
+            onSuccess = { data ->
+                val selected = filter ?: return@CoalescedRead
+                val confirmedAt = snapshotClock.markNow()
+                val read = ConnectorRead(data, confirmedAt = confirmedAt)
+                recentMatches.putSnapshot(selected, TimedMemorySnapshot(read, confirmedAt))
+                mutableState.update { state ->
+                    state.copy(matches = ConnectorMatches(selected, read))
+                }
+            },
+            onFailure = { error, denied ->
+                val selected = filter ?: return@CoalescedRead
+                val read = error.toConnectorRead<ConnectorBrowse>(snapshotClock)
+                if (denied) {
+                    read.confirmedAt?.let { confirmedAt ->
+                        recentMatches.putSnapshot(selected, TimedMemorySnapshot(read, confirmedAt))
+                    }
+                }
+                mutableState.update { state ->
+                    val previous = state.matches?.takeIf { it.filter == selected }
+                    state.copy(
+                        matches = ConnectorMatches(selected, read.retaining(previous?.entries)),
+                        selectedPreview =
+                            state.selectedPreview?.takeUnless { denied && !it.isCustom },
+                    )
+                }
+            },
+            onFinish = {
+                matchesDebouncePending = false
+                mutableState.update { state ->
+                    val matches = state.matches ?: return@update state
+                    if (matches.entries.startedAt == null) state
+                    else
+                        state.copy(
+                            matches =
+                                matches.copy(entries = matches.entries.copy(startedAt = null)),
+                        )
+                }
+            },
+            onSessionFailure = ::reportSessionFailure,
+            isAccessDenied = Exception::isConnectorUnavailable,
+        )
+
+    private val detailRead =
+        CoalescedRead<ConnectorServiceDetail>(
+            scope = viewModelScope,
+            canRead = { canLoad() && mutableState.value.target != null },
+            onStart = {
+                val startedAt = markContentReadStart(snapshotClock)
+                mutableState.update { state ->
+                    state.copy(detail = state.detail.starting(state.detail.startedAt ?: startedAt))
+                }
+            },
+            read = {
+                val target = mutableState.value.target ?: return@CoalescedRead null
+                service.detail(target)
+            },
+            onSuccess = { data ->
+                val target = mutableState.value.target ?: return@CoalescedRead
+                val confirmedAt = snapshotClock.markNow()
+                val read = ConnectorRead(data, confirmedAt = confirmedAt)
+                val deniedPermissions =
+                    if (!data.hasPermissions)
+                        ConnectorRead<ConnectorPermissionCatalog>(
+                            failure = ConnectorReadFailure.Unavailable,
+                            confirmedAt = confirmedAt,
+                        )
+                    else null
+                if (deniedPermissions != null) {
+                    permissions.cancelCatalog()
+                    permissions.forgetGrants(target)
+                    updateRecentService(target) { cached ->
+                        cached.copy(detail = read, permissions = deniedPermissions)
+                    }
+                }
+                val confirmedEditorUpdate =
+                    data.customDefinition?.let(::receiveConfirmedCustomEditor)
+                mutableState.update { state ->
+                    state.copy(
+                        detail = read,
+                        permissions = deniedPermissions ?: state.permissions,
+                        customEditor =
+                            reconcileCustomEditorAfterRead(
+                                editor = state.customEditor,
+                                confirmed = confirmedEditorUpdate,
+                            ),
+                    )
+                }
+            },
+            onFailure = { error, denied ->
+                val target = mutableState.value.target ?: return@CoalescedRead
+                val read = error.toConnectorRead<ConnectorServiceDetail>(snapshotClock)
+                val deniedPermissions =
+                    if (denied)
+                        ConnectorRead<ConnectorPermissionCatalog>(
+                            failure = ConnectorReadFailure.Unavailable,
+                            confirmedAt = read.confirmedAt,
+                        )
+                    else null
+                if (denied) invalidateRename(target)
+                if (deniedPermissions != null) {
+                    permissions.cancelCatalog()
+                    permissions.forgetGrants(target)
+                    updateRecentService(target) { cached ->
+                        cached.copy(detail = read, permissions = deniedPermissions)
+                    }
+                }
+                val unavailableCustom = (target as? ConnectorTarget.Custom)?.takeIf { denied }
+                if (
+                    unavailableCustom != null &&
+                        mutableState.value.customEditor?.let {
+                            !it.saving &&
+                                it.session.editingId?.equals(
+                                    unavailableCustom.id,
+                                    ignoreCase = true,
+                                ) == true
+                        } == true
+                ) {
+                    pendingOAuthWrite = null
+                }
+                mutableState.update { state ->
+                    state.copy(
+                        detail = read.retaining(state.detail),
+                        selectedPreview = state.selectedPreview.takeUnless { denied },
+                        permissions = deniedPermissions ?: state.permissions,
+                        customEditor =
+                            reconcileCustomEditorAfterRead(
+                                editor = state.customEditor,
+                                unavailableTarget = unavailableCustom,
+                            ),
+                    )
+                }
+            },
+            onFinish = {
+                mutableState.update { state ->
+                    if (state.detail.startedAt == null) state
+                    else state.copy(detail = state.detail.copy(startedAt = null))
+                }
+            },
+            onSessionFailure = ::reportSessionFailure,
+            isAccessDenied = Exception::isConnectorUnavailable,
+        )
+
+    private val accountsRead =
+        CoalescedRead<List<ConnectorSavedAccount>>(
+            scope = viewModelScope,
+            canRead = {
+                val target = mutableState.value.target
+                canLoad() && target != null && authorization.pendingTarget()?.target != target
+            },
+            onStart = {
+                val startedAt = markContentReadStart(snapshotClock)
+                mutableState.update { state ->
+                    val base =
+                        if (state.selectedAccountContent == null) state.accounts.confirmed()
+                        else state.accounts
+                    state.copy(accounts = base.copy(startedAt = base.startedAt ?: startedAt))
+                }
+            },
+            read = {
+                val target = mutableState.value.target ?: return@CoalescedRead null
+                readAccounts(target, fromAccountsRead = true)
+            },
+            onSuccess = { accounts ->
+                val target = mutableState.value.target ?: return@CoalescedRead
+                publishAccounts(target, accounts)
+            },
+            onFailure = { error, denied ->
+                if (!denied) {
+                    val read = error.toConnectorRead<List<ConnectorSavedAccount>>(snapshotClock)
+                    mutableState.update { state ->
+                        state.copy(accounts = read.retaining(state.accounts))
+                    }
+                }
+            },
+            onFinish = {
+                mutableState.update { state ->
+                    if (state.accounts.startedAt == null) state
+                    else state.copy(accounts = state.accounts.copy(startedAt = null))
+                }
+            },
+            onSessionFailure = ::reportSessionFailure,
+            isAccessDenied = Exception::isConnectorUnavailable,
+        )
+
+    private val impactRead =
+        CoalescedRead<Long>(
+            scope = viewModelScope,
+            canRead = {
+                canLoad() && mutableState.value.target != null && mutableState.value.impact != null
+            },
+            read = {
+                val state = mutableState.value
+                val target = state.target
+                val id = state.impact?.accountId
+                if (target == null || id == null) null else service.impact(target, id)
+            },
+            onSuccess = { count ->
+                mutableState.update { state ->
+                    val current = state.impact ?: return@update state
+                    state.copy(impact = ConnectorImpact(current.accountId, ConnectorRead(count)))
+                }
+            },
+            onFailure = { error, _ ->
+                val failure = error.toConnectorReadFailure()
+                mutableState.update { state ->
+                    val current = state.impact ?: return@update state
+                    state.copy(
+                        impact =
+                            ConnectorImpact(
+                                current.accountId,
+                                ConnectorRead<Long>(failure = failure).retaining(current.read),
+                            ),
+                    )
+                }
+            },
+            onSessionFailure = ::reportSessionFailure,
+            isAccessDenied = Exception::isConnectorUnavailable,
         )
 
     init {
@@ -335,25 +684,8 @@ class ConnectorModel(
         this.loadCustom = loadCustom
         if (this.open == open) {
             if (open && (browseChanged || customChanged)) {
-                if (browseChanged && !loadBrowse) {
-                    browseRefreshPending = false
-                    browseJob?.cancel()
-                    mutableState.update { state ->
-                        if (state.browse.startedAt == null) state
-                        else state.copy(browse = state.browse.copy(startedAt = null))
-                    }
-                }
-                if (customChanged && !loadCustom) {
-                    customConnectorsRefreshPending = false
-                    customConnectorsJob?.cancel()
-                    mutableState.update { state ->
-                        if (state.customConnectors.startedAt == null) state
-                        else
-                            state.copy(
-                                customConnectors = state.customConnectors.copy(startedAt = null),
-                            )
-                    }
-                }
+                if (browseChanged && !loadBrowse) browseRead.cancel()
+                if (customChanged && !loadCustom) customConnectorsRead.cancel()
                 if (foreground) {
                     val refreshBrowse = browseChanged && loadBrowse
                     val refreshCustom = customChanged && loadCustom
@@ -414,7 +746,7 @@ class ConnectorModel(
 
     private fun pauseReads() {
         cancelReads()
-        impactJob?.cancel()
+        impactRead.cancel()
         authorization.pauseVerification()
         customAuthorization.pause()
     }
@@ -448,7 +780,7 @@ class ConnectorModel(
         refreshMatches()
         refreshDetail()
         if (permissions.requested) permissions.refresh()
-        mutableState.value.impact?.let { refreshImpact(it.accountId) }
+        if (mutableState.value.impact != null) impactRead.join()
         authorization.refreshPendingVerification()
         customAuthorization.resume()
     }
@@ -458,267 +790,42 @@ class ConnectorModel(
         accounts: Boolean = true,
         custom: Boolean = true,
     ) {
-        if (loadBrowse && browse) {
-            if (browseJob?.isActive == true) {
-                browseRefreshPending = true
-            } else {
-                browseRefreshPending = false
-                reads.launchTracked({ browseJob = it }) {
-                    if (!canLoad()) return@launchTracked
-                    val startedAt = markContentReadStart(snapshotClock)
-                    mutableState.update { it.copy(browse = it.browse.starting(startedAt)) }
-                    try {
-                        do {
-                            browseRefreshPending = false
-                            reads.load({ service.discover(null, null) }) { read ->
-                                val unavailable = read.failure == ConnectorReadFailure.Unavailable
-                                if (unavailable) {
-                                    browseRefreshPending = false
-                                    matchesJob?.cancel()
-                                    recentMatches.clear()
-                                }
-                                mutableState.update { state ->
-                                    state.copy(
-                                        browse = read.retaining(state.browse),
-                                        selectedPreview =
-                                            state.selectedPreview?.takeUnless {
-                                                unavailable && !it.isCustom
-                                            },
-                                        matches =
-                                            if (unavailable) state.matches?.copy(entries = read)
-                                            else state.matches,
-                                    )
-                                }
-                            }
-                        } while (isActive && canLoad() && loadBrowse && browseRefreshPending)
-                    } finally {
-                        if (browseJob === coroutineContext.job) browseJob = null
-                        mutableState.update { state ->
-                            if (state.browse.startedAt === startedAt)
-                                state.copy(browse = state.browse.copy(startedAt = null))
-                            else state
-                        }
-                    }
-                }
-            }
-        }
-        if (loadCustom && custom) {
-            if (customConnectorsJob?.isActive == true) {
-                customConnectorsRefreshPending = true
-            } else {
-                customConnectorsRefreshPending = false
-                reads.launchTracked({ customConnectorsJob = it }) {
-                    if (!canLoad()) return@launchTracked
-                    val startedAt = markContentReadStart(snapshotClock)
-                    mutableState.update {
-                        it.copy(customConnectors = it.customConnectors.starting(startedAt))
-                    }
-                    try {
-                        do {
-                            customConnectorsRefreshPending = false
-                            reads.load(service::customConnectors) { read ->
-                                val unavailable = read.failure == ConnectorReadFailure.Unavailable
-                                if (unavailable) customConnectorsRefreshPending = false
-                                val confirmedEditorUpdate =
-                                    read.data?.let { list ->
-                                        val editorSession = mutableState.value.customEditor?.session
-                                        if (editorSession != null && editorSession.isEditing) {
-                                            list
-                                                .firstOrNull {
-                                                    !it.integrationManaged &&
-                                                        it.id.equals(
-                                                            editorSession.editingId,
-                                                            ignoreCase = true,
-                                                        )
-                                                }
-                                                ?.let(::receiveConfirmedCustomEditor)
-                                        } else null
-                                    }
-                                mutableState.update { state ->
-                                    state.copy(
-                                        customConnectors = read.retaining(state.customConnectors),
-                                        selectedPreview =
-                                            state.selectedPreview?.takeUnless {
-                                                unavailable && it.isCustom
-                                            },
-                                        customEditor =
-                                            reconcileCustomEditorAfterRead(
-                                                editor = state.customEditor,
-                                                confirmed = confirmedEditorUpdate,
-                                            ),
-                                    )
-                                }
-                            }
-                        } while (
-                            isActive && canLoad() && loadCustom && customConnectorsRefreshPending
-                        )
-                    } finally {
-                        if (customConnectorsJob === coroutineContext.job) {
-                            customConnectorsJob = null
-                        }
-                        mutableState.update { state ->
-                            if (state.customConnectors.startedAt === startedAt)
-                                state.copy(
-                                    customConnectors =
-                                        state.customConnectors.copy(startedAt = null),
-                                )
-                            else state
-                        }
-                    }
-                }
-            }
-        }
-        if (accounts && authorization.pendingTarget() == null) {
-            if (connectedJob?.isActive == true) {
-                connectedRefreshPending = true
-            } else {
-                connectedRefreshPending = false
-                reads.launchTracked({ connectedJob = it }) {
-                    if (!canLoad()) return@launchTracked
-                    val startedAt = markContentReadStart(snapshotClock)
-                    mutableState.update { it.copy(connected = it.connected.starting(startedAt)) }
-                    try {
-                        do {
-                            connectedRefreshPending = false
-                            accountsDeniedDuringOverview = emptySet()
-                            reads.load(service::connected) { read ->
-                                val value =
-                                    read.data?.let { incoming ->
-                                        // Keep any denial (or subsequent confirmation) newer than
-                                        // this request.
-                                        val denied = accountsDeniedDuringOverview
-                                        if (denied.isEmpty()) incoming
-                                        else
-                                            (incoming - denied) +
-                                                mutableState.value.connected.data
-                                                    .orEmpty()
-                                                    .filterKeys { it in denied }
-                                    }
-                                val unavailable = read.failure == ConnectorReadFailure.Unavailable
-                                if (unavailable) {
-                                    connectedRefreshPending = false
-                                    inspectionJob?.cancel()
-                                    memberPolicies.clearAll()
-                                    clearRecentServiceAccounts()
-                                }
-                                mutableState.update { state ->
-                                    val connected = value?.mapValues { (target, service) ->
-                                        val statuses =
-                                            state.connected.data
-                                                ?.get(target)
-                                                ?.accounts
-                                                .orEmpty()
-                                                .associate {
-                                                    it.id to it.status
-                                                }
-                                        service.withStatuses(statuses)
-                                    }
-                                    state.copy(
-                                        connected =
-                                            read.copy(data = connected).retaining(state.connected),
-                                        cachedAccounts =
-                                            state.cachedAccounts.takeUnless { unavailable },
-                                    )
-                                }
-                                if (value != null) inspectConnected(value)
-                                if (value != null || unavailable) permissions.syncAccountAccess()
-                            }
-                        } while (
-                            isActive &&
-                                canLoad() &&
-                                authorization.pendingTarget() == null &&
-                                connectedRefreshPending
-                        )
-                    } finally {
-                        if (connectedJob === coroutineContext.job) {
-                            connectedJob = null
-                            accountsDeniedDuringOverview = emptySet()
-                        }
-                        mutableState.update { state ->
-                            if (state.connected.startedAt === startedAt)
-                                state.copy(connected = state.connected.copy(startedAt = null))
-                            else state
-                        }
-                    }
-                }
-            }
-        }
+        if (loadBrowse && browse) browseRead.refresh()
+        if (loadCustom && custom) customConnectorsRead.refresh()
+        if (accounts && authorization.pendingTarget() == null) connectedRead.refresh()
     }
 
     private fun inspectConnected(connected: Map<ConnectorTarget, ConnectedService>) {
-        inspectionJob?.cancel()
-        reads.launchTracked({ inspectionJob = it }) {
-            reads.load({ service.inspect(connected) }) { read ->
-                val statuses = read.data
-                if (statuses != null) {
-                    mutableState.update { state ->
-                        val data =
-                            state.connected.data?.mapValues { (_, service) ->
-                                service.withStatuses(statuses, preserveScopeMismatch = true)
-                            }
-                        state.copy(connected = state.connected.copy(data = data))
-                    }
-                }
-            }
-        }
+        pendingInspection = connected
+        inspectionRead.replace()
     }
 
     fun setFilter(next: ConnectorBrowseFilter?) {
         if (next == filter) return
+        matchesRead.cancel()
         filter = next
-        matchesJob?.cancel()
-        matchesJob = null
         val matches = next?.let {
             ConnectorMatches(it, recentMatches.getFresh(it)?.forEntry() ?: ConnectorRead())
         }
         mutableState.update { it.copy(matches = matches) }
-        if (open && foreground) refreshMatches()
+        if (canLoad() && next != null) {
+            matchesDebouncePending = next.keyword != null
+            matchesRead.refresh()
+        }
     }
 
     private fun refreshMatches() {
-        val selected = filter ?: return
-        if (matchesJob?.isActive == true) return
-        reads.launchTracked({ matchesJob = it }) {
-            if (selected.keyword != null) delay(250)
-            if (!canLoad()) return@launchTracked
-            val startedAt = markContentReadStart(snapshotClock)
-            mutableState.update { state ->
-                val matches = state.matches?.takeIf { it.filter == selected } ?: return@update state
-                state.copy(matches = matches.copy(entries = matches.entries.starting(startedAt)))
-            }
-            try {
-                reads.load({ service.discover(selected.keyword, selected.category) }) { read ->
-                    if (filter != selected) return@load
-                    if (read.isConfirmed) {
-                        read.confirmedAt?.let { confirmedAt ->
-                            recentMatches.putSnapshot(
-                                selected,
-                                TimedMemorySnapshot(read, confirmedAt),
-                            )
-                        }
-                    }
-                    mutableState.update { state ->
-                        val previous = state.matches?.takeIf { it.filter == selected }
-                        state.copy(
-                            matches = ConnectorMatches(selected, read.retaining(previous?.entries)),
-                            selectedPreview =
-                                state.selectedPreview?.takeUnless {
-                                    read.failure == ConnectorReadFailure.Unavailable && !it.isCustom
-                                },
-                        )
-                    }
-                }
-            } finally {
-                mutableState.update { state ->
-                    val matches = state.matches ?: return@update state
-                    if (matches.entries.startedAt === startedAt)
-                        state.copy(
-                            matches =
-                                matches.copy(entries = matches.entries.copy(startedAt = null)),
-                        )
-                    else state
-                }
-            }
+        if (filter != null) matchesRead.refresh()
+    }
+
+    private fun markMatchesStarted(selected: ConnectorBrowseFilter) {
+        val current = mutableState.value.matches?.takeIf { it.filter == selected } ?: return
+        if (current.entries.startedAt != null) return
+        val startedAt = markContentReadStart(snapshotClock)
+        mutableState.update { state ->
+            val matches = state.matches?.takeIf { it.filter == selected } ?: return@update state
+            if (matches.entries.startedAt != null) state
+            else state.copy(matches = matches.copy(entries = matches.entries.starting(startedAt)))
         }
     }
 
@@ -760,8 +867,7 @@ class ConnectorModel(
         }
         cancelDetailReads()
         hidePermissions()
-        impactJob?.cancel()
-        impactJob = null
+        impactRead.cancel()
         val cached = target?.let(recentServices::getFresh)
         val accounts = cached?.accounts?.forEntry()
         val detail = cached?.detail?.forEntry() ?: ConnectorRead()
@@ -784,105 +890,42 @@ class ConnectorModel(
 
     private fun refreshDetail() {
         val target = mutableState.value.target ?: return
-        if (detailJob?.isActive != true) {
-            reads.clearColdReadFailure(mutableState.value.detail) {
-                it.copy(detail = it.detail.confirmed())
-            }
-            reads.launchTimedRead(
-                { detailJob = it },
-                { it.detail },
-                { state, read -> state.copy(detail = read) },
-            ) {
-                reads.load({ service.detail(target) }) { read ->
-                    val unavailable = read.failure == ConnectorReadFailure.Unavailable
-                    val deniedPermissions =
-                        if (unavailable || read.data?.hasPermissions == false)
-                            ConnectorRead<ConnectorPermissionCatalog>(
-                                failure = ConnectorReadFailure.Unavailable,
-                                confirmedAt = read.confirmedAt,
-                            )
-                        else null
-                    if (unavailable) invalidateRename(target)
-                    if (deniedPermissions != null) {
-                        permissions.cancelCatalog()
-                        permissions.forgetGrants(target)
-                        updateRecentService(target) { cached ->
-                            cached.copy(detail = read, permissions = deniedPermissions)
-                        }
-                    }
-                    val confirmedEditorUpdate =
-                        read.data?.customDefinition?.let(::receiveConfirmedCustomEditor)
-                    val unavailableCustom =
-                        (target as? ConnectorTarget.Custom)?.takeIf { unavailable }
-                    if (
-                        unavailableCustom != null &&
-                            mutableState.value.customEditor?.let {
-                                !it.saving &&
-                                    it.session.editingId?.equals(
-                                        unavailableCustom.id,
-                                        ignoreCase = true,
-                                    ) == true
-                            } == true
-                    ) {
-                        pendingOAuthWrite = null
-                    }
-                    mutableState.update { state ->
-                        state.copy(
-                            detail = read.retaining(state.detail),
-                            selectedPreview = state.selectedPreview.takeUnless { unavailable },
-                            permissions = deniedPermissions ?: state.permissions,
-                            customEditor =
-                                reconcileCustomEditorAfterRead(
-                                    editor = state.customEditor,
-                                    confirmed = confirmedEditorUpdate,
-                                    unavailableTarget = unavailableCustom,
-                                ),
-                        )
-                    }
-                }
-            }
-        }
+        detailRead.join()
         refreshAccounts(target)
     }
 
     private fun refreshAccounts(target: ConnectorTarget) {
-        if (authorization.pendingTarget()?.target != target && accountsJob?.isActive != true) {
-            val state = mutableState.value
-            if (state.selectedAccountContent == null) {
-                reads.clearColdReadFailure(state.accounts) {
-                    it.copy(accounts = it.accounts.confirmed())
-                }
-            }
-            reads.launchTimedRead(
-                { accountsJob = it },
-                { it.accounts },
-                { state, read -> state.copy(accounts = read) },
-            ) {
-                reads.load({ readAccounts(target) }) { read ->
-                    if (read.data != null) publishAccounts(target, read.data)
-                    else if (read.failure != ConnectorReadFailure.Unavailable) {
-                        mutableState.update { state ->
-                            state.copy(accounts = read.retaining(state.accounts))
-                        }
-                    }
-                }
-            }
+        if (
+            mutableState.value.target == target && authorization.pendingTarget()?.target != target
+        ) {
+            accountsRead.join()
         }
     }
 
-    private suspend fun readAccounts(target: ConnectorTarget): List<ConnectorSavedAccount> {
-        val callerJob = currentCoroutineContext().job
+    private suspend fun readAccounts(
+        target: ConnectorTarget,
+        fromAccountsRead: Boolean = false,
+        fromReceipt: Boolean = false,
+    ): List<ConnectorSavedAccount> {
         try {
             return service.accounts(target) {
                 if (authorized()) {
-                    evictServicePolicies(target, callerJob)
+                    evictServicePolicies(
+                        target,
+                        fromAccountsRead = fromAccountsRead,
+                        fromReceipt = fromReceipt,
+                    )
                     memberPolicies.cancelService(target)
                 }
             }
         } catch (error: ApiFailure.Http) {
             currentCoroutineContext().ensureActive()
             if (error.status in 403..404 && authorized()) {
-                evictServiceAccounts(target, callerJob)
+                evictServiceAccounts(
+                    target,
+                    fromAccountsRead = fromAccountsRead,
+                    fromReceipt = fromReceipt,
+                )
                 memberPolicies.cancelService(target)
             }
             throw error
@@ -903,50 +946,27 @@ class ConnectorModel(
 
     fun savePermissions() = permissions.save()
 
-    private fun clearMissingPermissionAccounts(target: ConnectorTarget, callerJob: Job? = null) {
-        authorization.invalidateReceiptAccountRead(target, callerJob)
+    private fun clearMissingPermissionAccounts(target: ConnectorTarget) {
+        authorization.invalidateReceiptAccountRead(target)
         invalidateRename(target)
-        if (connectedJob?.isActive == true) accountsDeniedDuringOverview += target
-        if (mutableState.value.target == target && accountsJob !== callerJob) {
-            accountsJob?.cancel()
-            accountsJob = null
+        if (connectedRead.running) accountsDeniedDuringOverview += target
+        if (mutableState.value.target == target) {
+            accountsRead.cancel()
         }
-        publishAccounts(target, emptyList(), callerJob)
+        publishAccounts(target, emptyList())
         memberPolicies.cancelService(target)
     }
 
     fun prepareDisconnect(id: String) {
         if (!canStartAction() || mutableState.value.currentAccount(id) == null) return
-        impactJob?.cancel()
-        impactJob = null
+        impactRead.cancel()
         mutableState.update { it.copy(impact = ConnectorImpact(id, ConnectorRead())) }
-        refreshImpact(id)
+        impactRead.join()
     }
 
     fun clearImpact() {
-        impactJob?.cancel()
-        impactJob = null
+        impactRead.cancel()
         mutableState.update { it.copy(impact = null) }
-    }
-
-    private fun refreshImpact(id: String) {
-        val target = mutableState.value.target ?: return
-        if (impactJob?.isActive == true) return
-        reads.launchTracked({ impactJob = it }) {
-            val callerJob = coroutineContext.job
-            retryConnectorRead(
-                read = { service.impact(target, id) },
-                canRead = { authorized() && open && foreground },
-                onError = { reportSessionFailure(it, callerJob) },
-                publish = { read ->
-                    mutableState.update { state ->
-                        state.copy(
-                            impact = ConnectorImpact(id, read.retaining(state.impact?.read)),
-                        )
-                    }
-                },
-            )
-        }
     }
 
     fun openRename(id: String, fallbackName: String) {
@@ -1684,8 +1704,7 @@ class ConnectorModel(
         clearSelectedPreview: Boolean,
     ) {
         invalidateConnectionReads()
-        impactJob?.cancel()
-        impactJob = null
+        impactRead.cancel()
         invalidateRename(target)
         if (customAuthorization.state.value?.connector?.target == target) {
             customAuthorization.clear()
@@ -1754,57 +1773,33 @@ class ConnectorModel(
     fun dismissAction() = authorization.dismissAction()
 
     private fun invalidateConnectionReads() {
-        detailJob?.cancel()
-        accountsJob?.cancel()
+        detailRead.cancel()
+        accountsRead.cancel()
         invalidateDirectoryConnectionReads()
     }
 
     private fun invalidateDirectoryConnectionReads() {
-        browseRefreshPending = false
-        customConnectorsRefreshPending = false
-        connectedRefreshPending = false
-        browseJob?.cancel()
-        customConnectorsJob?.cancel()
-        connectedJob?.cancel()
-        inspectionJob?.cancel()
-        mutableState.update {
-            if (
-                it.browse.startedAt == null &&
-                    it.connected.startedAt == null &&
-                    it.customConnectors.startedAt == null
-            )
-                it
-            else
-                it.copy(
-                    browse = it.browse.copy(startedAt = null),
-                    connected = it.connected.copy(startedAt = null),
-                    customConnectors = it.customConnectors.copy(startedAt = null),
-                )
-        }
+        browseRead.cancel()
+        customConnectorsRead.cancel()
+        connectedRead.cancel()
+        inspectionRead.cancel()
     }
 
     private fun cancelAccountReads() {
-        connectedRefreshPending = false
-        connectedJob?.cancel()
-        inspectionJob?.cancel()
-        accountsJob?.cancel()
+        connectedRead.cancel()
+        inspectionRead.cancel()
+        accountsRead.cancel()
     }
 
     private fun cancelReads() {
         invalidateConnectionReads()
-        matchesJob?.cancel()
+        matchesRead.cancel()
         permissions.cancelReads()
-        mutableState.update { state ->
-            val matches = state.matches ?: return@update state
-            if (matches.entries.startedAt == null) state
-            else
-                state.copy(matches = matches.copy(entries = matches.entries.copy(startedAt = null)))
-        }
     }
 
     private fun cancelDetailReads() {
-        detailJob?.cancel()
-        accountsJob?.cancel()
+        detailRead.cancel()
+        accountsRead.cancel()
     }
 
     private fun replaceAccount(
@@ -1851,7 +1846,6 @@ class ConnectorModel(
     private fun publishAccounts(
         target: ConnectorTarget,
         accounts: List<ConnectorSavedAccount>,
-        callerJob: Job? = null,
     ) {
         val editor = renameEditor
         if (
@@ -1896,8 +1890,8 @@ class ConnectorModel(
                     else state.permissionGrants,
             )
         }
-        if (accounts.isEmpty()) permissions.forgetGrants(target, callerJob)
-        if (mutableState.value.target == target) permissions.syncAccountAccess(callerJob)
+        if (accounts.isEmpty()) permissions.forgetGrants(target)
+        if (mutableState.value.target == target) permissions.syncAccountAccess()
     }
 
     fun invalidateExternalChange(target: ConnectorTarget, connectionId: String?) {
@@ -1905,23 +1899,16 @@ class ConnectorModel(
         connectionId?.let { memberPolicies.cancelAccount(target, it) }
         recentServices.remove(target)
         authorization.invalidateReceiptAccountRead(target)
-        connectedRefreshPending = false
-        connectedJob?.cancel()
-        connectedJob = null
-        inspectionJob?.cancel()
-        inspectionJob = null
+        connectedRead.cancel()
+        inspectionRead.cancel()
         if (target is ConnectorTarget.Custom) {
-            customConnectorsRefreshPending = false
-            customConnectorsJob?.cancel()
-            customConnectorsJob = null
+            customConnectorsRead.cancel()
         }
         val selected = mutableState.value.target == target
         if (selected) {
-            accountsJob?.cancel()
-            accountsJob = null
+            accountsRead.cancel()
             if (target is ConnectorTarget.Custom) {
-                detailJob?.cancel()
-                detailJob = null
+                detailRead.cancel()
             }
         }
         mutableState.update { state ->
@@ -1961,22 +1948,15 @@ class ConnectorModel(
                 authorization.invalidateReceiptAccountRead(target)
             }
         }
-        connectedRefreshPending = false
-        connectedJob?.cancel()
-        connectedJob = null
-        inspectionJob?.cancel()
-        inspectionJob = null
+        connectedRead.cancel()
+        inspectionRead.cancel()
         if (resync || accountAccessChanged || hasCustomTarget) {
-            customConnectorsRefreshPending = false
-            customConnectorsJob?.cancel()
-            customConnectorsJob = null
+            customConnectorsRead.cancel()
         }
         if (selectedAffected && selectedTarget != null) {
-            accountsJob?.cancel()
-            accountsJob = null
+            accountsRead.cancel()
             if (resync || selectedTarget is ConnectorTarget.Custom) {
-                detailJob?.cancel()
-                detailJob = null
+                detailRead.cancel()
             }
         }
         if (canLoad()) {
@@ -2017,20 +1997,23 @@ class ConnectorModel(
         }
     }
 
-    private fun evictServiceAccounts(target: ConnectorTarget, callerJob: Job? = null) {
-        authorization.invalidateReceiptAccountRead(target, callerJob)
+    private fun evictServiceAccounts(
+        target: ConnectorTarget,
+        fromAccountsRead: Boolean = false,
+        fromReceipt: Boolean = false,
+    ) {
+        if (!fromReceipt) authorization.invalidateReceiptAccountRead(target)
         invalidateRename(target)
-        permissions.forgetGrants(target, callerJob)
-        if (connectedJob?.isActive == true) accountsDeniedDuringOverview += target
+        permissions.forgetGrants(target)
+        if (connectedRead.running) accountsDeniedDuringOverview += target
         val denied =
             ConnectorRead<List<ConnectorSavedAccount>>(
                 failure = ConnectorReadFailure.Unavailable,
                 confirmedAt = snapshotClock.markNow(),
             )
         updateRecentService(target) { cached -> cached.copy(accounts = denied) }
-        if (mutableState.value.target == target && accountsJob !== callerJob) {
-            accountsJob?.cancel()
-            accountsJob = null
+        if (mutableState.value.target == target && !fromAccountsRead) {
+            accountsRead.cancel()
         }
         mutableState.update { state ->
             state.copy(
@@ -2041,20 +2024,19 @@ class ConnectorModel(
         }
     }
 
-    private fun evictServicePolicies(target: ConnectorTarget, callerJob: Job? = null) {
-        authorization.invalidateReceiptAccountRead(target, callerJob)
+    private fun evictServicePolicies(
+        target: ConnectorTarget,
+        fromAccountsRead: Boolean = false,
+        fromReceipt: Boolean = false,
+    ) {
+        if (!fromReceipt) authorization.invalidateReceiptAccountRead(target)
         fun clearPolicies(accounts: List<ConnectorSavedAccount>) = accounts.map {
             if (it.policy == null) it else it.copy(policy = null)
         }
 
         val restartAccounts =
-            mutableState.value.target == target &&
-                accountsJob !== callerJob &&
-                accountsJob?.isActive == true
-        if (restartAccounts) {
-            accountsJob?.cancel()
-            accountsJob = null
-        }
+            mutableState.value.target == target && !fromAccountsRead && accountsRead.running
+        if (restartAccounts) accountsRead.cancel()
         updateRecentService(target) { cached -> cached.copy(accounts = ConnectorRead()) }
         mutableState.update { state ->
             val overview = state.connected.data
@@ -2100,11 +2082,8 @@ class ConnectorModel(
             else account
         }
 
-        val restartAccounts = mutableState.value.target == target && accountsJob?.isActive == true
-        if (restartAccounts) {
-            accountsJob?.cancel()
-            accountsJob = null
-        }
+        val restartAccounts = mutableState.value.target == target && accountsRead.running
+        if (restartAccounts) accountsRead.cancel()
         updateRecentService(target) { cached ->
             val updatedAccounts =
                 cached.accounts.copy(
@@ -2150,21 +2129,12 @@ class ConnectorModel(
         }
     }
 
-    private fun cancelReadsExcept(callerJob: Job?) {
-        browseRefreshPending = false
-        connectedRefreshPending = false
-        customConnectorsRefreshPending = false
-        browseJob = cancelOtherJob(browseJob, callerJob)
-        connectedJob = cancelOtherJob(connectedJob, callerJob)
-        customConnectorsJob = cancelOtherJob(customConnectorsJob, callerJob)
-        inspectionJob = cancelOtherJob(inspectionJob, callerJob)
-        matchesJob = cancelOtherJob(matchesJob, callerJob)
-        detailJob = cancelOtherJob(detailJob, callerJob)
-        accountsJob = cancelOtherJob(accountsJob, callerJob)
-        permissions.cancelJobsExcept(callerJob)
-        impactJob = cancelOtherJob(impactJob, callerJob)
+    private fun cancelWorkExcept(callerJob: Job?) {
+        cancelReads()
+        impactRead.cancel()
         customEditorIconJob = cancelOtherJob(customEditorIconJob, callerJob)
         customEditorSaveJob = cancelOtherJob(customEditorSaveJob, callerJob)
+        permissions.cancelWritesExcept(callerJob)
         authorization.cancelJobsExcept(callerJob)
     }
 
@@ -2174,33 +2144,28 @@ class ConnectorModel(
         pendingOAuthWrite = null
         mutableState.value.customEditor?.session?.clearSensitiveInput()
         permissions.resetOnEviction()
-        cancelReadsExcept(callerJob)
+        cancelWorkExcept(callerJob)
         val keepCallerAction = authorization.isCallerAction(callerJob)
         authorization.resetOnEviction(keepCallerAction)
         recentMatches.clear()
         recentServices.clear()
         if (evictPolicies) memberPolicies.clearAll(callerJob)
         mutableState.update { state ->
-            fun <T> ConnectorRead<T>.evicted(keepStartedAt: Boolean) =
-                ConnectorRead<T>(startedAt = startedAt.takeIf { keepStartedAt })
-            fun <T> ConnectorRead<T>.evicted(job: Job?) =
-                evicted(callerJob != null && job === callerJob)
             state.copy(
-                browse = state.browse.evicted(browseJob),
-                connected = state.connected.evicted(connectedJob),
-                customConnectors = state.customConnectors.evicted(customConnectorsJob),
-                matches = state.matches?.let { it.copy(entries = it.entries.evicted(matchesJob)) },
+                browse = ConnectorRead(),
+                connected = ConnectorRead(),
+                customConnectors = ConnectorRead(),
+                matches = state.matches?.copy(entries = ConnectorRead()),
                 selectedPreview = null,
-                detail = state.detail.evicted(detailJob),
-                accounts = state.accounts.evicted(accountsJob),
+                detail = ConnectorRead(),
+                accounts = ConnectorRead(),
                 cachedAccounts = null,
-                permissions = state.permissions.evicted(permissions.isCallerCatalogJob(callerJob)),
-                permissionGrants =
-                    state.permissionGrants.evicted(permissions.isCallerGrantJob(callerJob)),
+                permissions = ConnectorRead(),
+                permissionGrants = ConnectorRead(),
                 permissionDraft = ConnectorFirewallDraft(),
                 permissionSave = ConnectorPermissionSave.Idle,
                 permissionsOpen = false,
-                impact = state.impact?.let { it.copy(read = it.read.evicted(impactJob)) },
+                impact = state.impact?.copy(read = ConnectorRead()),
                 action = state.action.takeIf { keepCallerAction },
                 customEditor = null,
                 createdCustomConnector = null,
@@ -2245,9 +2210,6 @@ class ConnectorModel(
         }
     }
 }
-
-private fun <T> ConnectorRead<T>.starting(startedAt: TimeMark): ConnectorRead<T> =
-    (if (data == null) confirmed() else this).copy(startedAt = startedAt)
 
 private fun ConnectedService.withStatuses(
     statuses: Map<String, ConnectorAccountStatus>,

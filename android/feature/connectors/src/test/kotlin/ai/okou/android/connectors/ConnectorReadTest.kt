@@ -5,133 +5,84 @@ import ai.okou.android.api.RequiredUpdate
 import java.net.ConnectException
 import java.net.SocketTimeoutException
 import kotlin.time.TestTimeSource
-import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.test.advanceTimeBy
-import kotlinx.coroutines.test.runCurrent
-import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-@OptIn(ExperimentalCoroutinesApi::class)
 class ConnectorReadTest {
     @Test
-    fun theThirdFailureEndsTheReadAndKeepsConfirmedEmptyContent() = runTest {
-        var attempts = 0
-        var state = ConnectorRead(emptyList<String>())
-        val read = launch {
-            retryConnectorRead<List<String>>(
-                read = {
-                    attempts++
-                    throw unavailable()
-                },
-                canRead = { true },
-                onError = {},
-                publish = { state = it.retaining(state) },
-            )
-        }
+    fun connectorUnavailableAndFailureMappingDistinguish403_404_NetworkAndSustained() {
+        val clock = TestTimeSource()
+        val forbidden = ApiFailure.Http(403, null, null, 8)
+        val missing = ApiFailure.Http(404, null, null, 8)
+        val offline = ApiFailure.Network(ConnectException())
+        val timeout = ApiFailure.Network(SocketTimeoutException())
+        val unauthenticated = ApiFailure.Http(401, null, null, 8)
+        val incompatible = ApiFailure.IncompatibleResponse()
 
-        runCurrent()
-        assertEquals(1, attempts)
-        advanceTimeBy(2_999)
-        runCurrent()
-        assertEquals(1, attempts)
-        assertNull(state.failure)
-        advanceTimeBy(1)
-        runCurrent()
-        assertEquals(2, attempts)
-        assertNull(state.failure)
-        advanceTimeBy(3_000)
-        runCurrent()
-        read.join()
-        assertEquals(3, attempts)
-        assertEquals(ConnectorRead(emptyList<String>(), ConnectorReadFailure.Sustained), state)
-        advanceTimeBy(60_000)
-        assertEquals(3, attempts)
+        assertTrue(forbidden.isConnectorUnavailable())
+        assertTrue(missing.isConnectorUnavailable())
+        assertFalse(unauthenticated.isConnectorUnavailable())
+        assertFalse(offline.isConnectorUnavailable())
+
+        assertEquals(ConnectorReadFailure.Unavailable, forbidden.toConnectorReadFailure())
+        assertEquals(ConnectorReadFailure.Unavailable, missing.toConnectorReadFailure())
+        assertEquals(ConnectorReadFailure.Network, offline.toConnectorReadFailure())
+        assertEquals(ConnectorReadFailure.Sustained, timeout.toConnectorReadFailure())
+        assertEquals(ConnectorReadFailure.Sustained, unauthenticated.toConnectorReadFailure())
+        assertEquals(ConnectorReadFailure.Sustained, incompatible.toConnectorReadFailure())
+
+        val deniedRead = forbidden.toConnectorRead<List<String>>(clock)
+        assertEquals(ConnectorReadFailure.Unavailable, deniedRead.failure)
+        assertNotNull(deniedRead.confirmedAt)
+        assertNull(deniedRead.failureRound)
+        assertTrue(deniedRead.isConfirmed)
+
+        val previousEmpty = ConnectorRead(emptyList<String>(), confirmedAt = clock.markNow())
+        val transientRead = timeout.toConnectorRead<List<String>>(clock).retaining(previousEmpty)
+        assertEquals(emptyList<String>(), transientRead.data)
+        assertEquals(ConnectorReadFailure.Sustained, transientRead.failure)
+        assertEquals(previousEmpty.confirmedAt, transientRead.confirmedAt)
+        assertNotNull(transientRead.failureRound)
+
+        val evictedByDenied = deniedRead.retaining(previousEmpty)
+        assertNull(evictedByDenied.data)
+        assertEquals(ConnectorReadFailure.Unavailable, evictedByDenied.failure)
     }
 
     @Test
-    fun connectionFailureAndResponseTimeoutShowDifferentFeedback() = runTest {
-        val cases =
-            listOf(
-                ConnectException() to ConnectorReadFailure.Network,
-                SocketTimeoutException() to ConnectorReadFailure.Sustained,
-            )
-        for ((cause, expected) in cases) {
-            val failure = ApiFailure.Network(cause)
-            val published = mutableListOf<ConnectorRead<String>>()
-            retryConnectorRead<String>(
-                read = { throw failure },
-                canRead = { true },
-                onError = {},
-                publish = { published += it },
-            )
-            assertEquals(listOf(ConnectorRead<String>(failure = expected)), published)
-        }
-    }
+    fun startingClearsColdTransientFailureWhileKeepingCachedDataAndUnavailable() {
+        val clock = TestTimeSource()
+        val mark = clock.markNow()
 
-    @Test
-    fun aPendingThirdReadDoesNotCountAsAFailure() = runTest {
-        val thirdRead = CompletableDeferred<Unit>()
-        var attempts = 0
-        var state = ConnectorRead<List<String>>()
-        val read = launch {
-            withConnectorReadClock(TestTimeSource(), update = { state = it(state) }) {
-                retryConnectorRead<List<String>>(
-                    read = {
-                        if (++attempts == 3) thirdRead.await()
-                        throw unavailable()
-                    },
-                    canRead = { true },
-                    onError = {},
-                    publish = { state = it },
-                )
-            }
-        }
-        runCurrent()
-        val startedAt = checkNotNull(state.startedAt)
-        advanceTimeBy(30_000)
-        runCurrent()
-        assertEquals(3, attempts)
-        assertNull(state.failure)
-        assertTrue(state.startedAt === startedAt)
+        val coldTransient =
+            ConnectorRead<String>(failure = ConnectorReadFailure.Network, failureRound = 7L)
+        val startedCold = coldTransient.starting(mark)
+        assertNull(startedCold.failure)
+        assertNull(startedCold.failureRound)
+        assertEquals(mark, startedCold.startedAt)
 
-        thirdRead.complete(Unit)
-        runCurrent()
-        assertEquals(ConnectorReadFailure.Sustained, state.failure)
-        assertNull(state.startedAt)
-        read.join()
-        advanceTimeBy(60_000)
-        assertEquals(3, attempts)
-    }
+        val warmTransient =
+            ConnectorRead(
+                data = "cached",
+                failure = ConnectorReadFailure.Sustained,
+                confirmedAt = mark,
+                failureRound = 9L,
+            )
+        val startedWarm = warmTransient.starting(mark)
+        assertEquals("cached", startedWarm.data)
+        assertEquals(ConnectorReadFailure.Sustained, startedWarm.failure)
+        assertEquals(9L, startedWarm.failureRound)
+        assertEquals(mark, startedWarm.startedAt)
 
-    @Test
-    fun authorizationAndIncompatibleResponsesAreTerminal() = runTest {
-        val failures =
-            listOf(
-                ApiFailure.Http(401, null, null, 8) to ConnectorReadFailure.Sustained,
-                ApiFailure.Http(403, null, null, 8) to ConnectorReadFailure.Unavailable,
-                ApiFailure.Http(404, null, null, 8) to ConnectorReadFailure.Unavailable,
-                ApiFailure.IncompatibleResponse() to ConnectorReadFailure.Sustained,
-            )
-        for ((failure, expected) in failures) {
-            val startedAt = testScheduler.currentTime
-            val reported = mutableListOf<Exception>()
-            val published = mutableListOf<ConnectorRead<String>>()
-            retryConnectorRead<String>(
-                read = { throw failure },
-                canRead = { true },
-                onError = { reported += it },
-                publish = { published += it },
-            )
-            assertEquals(listOf(failure), reported)
-            assertEquals(listOf(ConnectorRead<String>(failure = expected)), published)
-            assertEquals(startedAt, testScheduler.currentTime)
-        }
+        val unavailable =
+            ConnectorRead<String>(failure = ConnectorReadFailure.Unavailable, confirmedAt = mark)
+        val startedUnavailable = unavailable.starting(mark)
+        assertEquals(ConnectorReadFailure.Unavailable, startedUnavailable.failure)
+        assertEquals(mark, startedUnavailable.startedAt)
     }
 
     @Test
@@ -172,6 +123,4 @@ class ConnectorReadTest {
         assertFalse(ApiFailure.Network(ConnectException()).isDefinitiveAuthorizationFailure())
         assertFalse(ApiFailure.Network(SocketTimeoutException()).isDefinitiveAuthorizationFailure())
     }
-
-    private fun unavailable() = ApiFailure.Http(503, null, null, null)
 }
