@@ -82,7 +82,8 @@ test("org-billing-tab-003 Pro and Team show their starting prices before member 
   expect(pro).toHaveTextContent("Scheduled & app automations");
   expect(pro).toHaveTextContent("from $20/month · 21,234 credits");
   expect(pro).toHaveTextContent("Member packages $20–$200 each");
-  expect(team).toHaveTextContent("from $420/month · 21,234 credits");
+  expect(team).toHaveTextContent("from $400/month");
+  expect(team).not.toHaveTextContent("21,234 credits");
   expect(team).toHaveTextContent("Member packages $20–$200 each");
   expect(chooser).toHaveTextContent(
     "Choose a paid package for each member in the next step, or select No package.",
@@ -113,7 +114,7 @@ test("Plan chooser hides fallback prices and Pro slot counts until billing and c
   catalogReady.resolve();
   await action("Start with Pro", chooser);
   expect(pro).toHaveTextContent("Up to 2 active Okou Computers");
-  expect(team).toHaveTextContent("from $420/month · 21,234 credits");
+  expect(team).toHaveTextContent("from $400/month");
 });
 test("Enterprise links to sales in a new tab alongside the self-service plans", async () => {
   setBilling(context, () => {
@@ -139,7 +140,7 @@ function workspaceCheckout() {
   setBilling(context, () => {
     return billing("limited-free-1");
   });
-  packages(context);
+  packages(context, Promise.resolve(), 400);
   addParticipants(context);
 }
 async function checkDefaultPackages() {
@@ -189,22 +190,53 @@ test("org-billing-tab-004 A Pro review includes both members and the pending inv
   });
   await expect(action("Upgrade to Pro")).resolves.toBeEnabled();
 });
+test("Team can review just the base fee for members and pending invitations", async () => {
+  workspaceCheckout();
+  context.mocks.api(
+    billingUsagePackCheckoutContract.create,
+    ({ body, respond }) => {
+      expect(body.tier).toBe("team");
+      expect(body.memberUsagePacks).toStrictEqual([
+        { memberId: "alex", usagePackUsd: 0 },
+        { memberId: "beck", usagePackUsd: 0 },
+        { memberId: "pending-finance", usagePackUsd: 0 },
+      ]);
+      return respond(200, {
+        status: "preview",
+        purchaseType: "usage_pack",
+        tier: body.tier,
+        immediateAmountCents: 40_000,
+        nextRecurringAmountCents: 40_000,
+        currency: "usd",
+        expiresAt: "2031-01-01T00:00:00.000Z",
+        previewToken: "team-base-review",
+      });
+    },
+  );
+  const config = await chooseCard("Team", "Start with Team");
+  await expect(
+    within(config).findByRole("combobox", { name: "Usage for Alex" }),
+  ).resolves.toHaveTextContent("No package");
+  click(await action("Upgrade to Team", config));
+  const review = await screen.findByRole("dialog", { name: "Order summary" });
+  expect(review).toHaveTextContent("$400");
+});
+
 test("org-billing-tab-006 Editing Alex and the invited Team member updates both the bill and bonus", async () => {
   workspaceCheckout();
   const chooser = await compare();
   click(await action("Start with Team", chooser));
-  await checkDefaultPackages();
   expect(
     screen.getByText(
       "Member packages are optional. Any overage uses pay-as-you-go credits.",
     ),
   ).toBeInTheDocument();
   await pick("Alex", /^\$50 ·/);
-  await expect(screen.findByText("$250")).resolves.toBeInTheDocument();
+  await expect(screen.findByText("$450")).resolves.toBeInTheDocument();
   await pick("invite@example.org", /^\$100 ·/);
-  await expect(screen.findByText("$330")).resolves.toBeInTheDocument();
+  await expect(screen.findByText("$550")).resolves.toBeInTheDocument();
   expect(
-    screen.getByText("185,554 credits · 15,554 bonus"),
+    screen.getByText("164,320 credits · 14,320 bonus"),
   ).toBeInTheDocument();
   for (const select of screen.getAllByRole("combobox")) {
     expect(select).toBeEnabled();
@@ -635,7 +667,7 @@ function changes(
   allocations: UsagePackManagementResponse["allocations"],
   status = billing(tier),
 ) {
-  packages(context);
+  packages(context, Promise.resolve(), 400);
   setBilling(context, () => {
     return status;
   });
@@ -659,7 +691,8 @@ function changes(
         sourceTier: tier,
         targetTier: body.targetTier,
         immediateAmountCents: 0,
-        nextRecurringAmountCents: (requested ?? 0) * 100,
+        nextRecurringAmountCents:
+          ((body.targetTier === "team" ? 400 : 0) + (requested ?? 0)) * 100,
         currency: "usd",
         effectiveAt: april,
         prorationDate: april,
@@ -821,6 +854,18 @@ test("org-billing-tab-017 A second selection replaces the scheduled amount for t
     screen.getByText("Downgrades to $100 on Apr 1, 2026."),
   ).toBeInTheDocument();
 });
+test("Team can review removing its last package without changing plans", async () => {
+  changes("team", [allocation("alex", 20)]);
+  const dialog = await chooseCard("Team", "Manage");
+  await pick("Alex", "No package");
+  amounts(await comparison(400), "Monthly total", "$420/month", "$400/month");
+  click(await action("Confirm", dialog));
+  const review = await screen.findByRole("dialog", {
+    name: "Review package change",
+  });
+  expect(review).toHaveTextContent("$400");
+});
+
 test("org-billing-tab-022 A sole member needs a paid package before Team can downgrade", async () => {
   changes("team", [allocation("alex", 20)]);
   const dialog = await chooseCard("Pro", "Downgrade");
@@ -854,7 +899,7 @@ test("org-billing-tab-023 Reviewing the April Team downgrade preserves the billi
   const dialog = await chooseCard("Pro", "Downgrade");
   const url = window.location.href;
   const table = await comparison(20);
-  amounts(table, "Monthly total", "$180/month", "$20/month");
+  amounts(table, "Monthly total", "$420/month", "$20/month");
   expect(
     within(dialog).getByText(
       "Lower package starts Apr 1, 2026 · Existing credits remain available until they expire",
@@ -1039,6 +1084,9 @@ test.each(["Team", "Pro"] as const)(
       return refreshing ? refreshed.promise : Promise.resolve();
     });
     const config = await chooseCard(tier, "Convert plan");
+    if (tier === "Team") {
+      await pick("Alex", /^\$20 ·/);
+    }
     await pick("Beck", /^\$50 ·/);
     click(await action("Review conversion", config));
     const review = await screen.findByRole("dialog", {
@@ -1065,22 +1113,12 @@ test.each(["Team", "Pro"] as const)(
 test("org-billing-tab-011 / org-billing-tab-012 Reviewing and confirming the new Team bill keeps Legacy active until September", async () => {
   conversion();
   const config = await chooseCard("Team", "Convert plan");
-  await expect(
-    within(config).findByRole("combobox", { name: "Usage for Alex" }),
-  ).resolves.toHaveTextContent("21,234 credits");
-  await expect(
-    within(config).findByRole("combobox", { name: "Usage for Beck" }),
-  ).resolves.toHaveTextContent("21,234 credits");
+  for (const member of ["Alex", "Beck"]) {
+    await expect(
+      within(config).findByRole("combobox", { name: `Usage for ${member}` }),
+    ).resolves.toHaveTextContent("No package");
+  }
   await expect(action("Review conversion", config)).resolves.toBeEnabled();
-  await pick("Alex", "No package");
-  await expect(action("Review conversion", config)).resolves.toBeEnabled();
-  await pick("Beck", "No package");
-  await expect(
-    within(config).findByText(
-      "Select a paid package for at least one member to continue.",
-    ),
-  ).resolves.toBeInTheDocument();
-  await expect(action("Review conversion", config)).resolves.toBeDisabled();
   await pick("Alex", /^\$20 ·/);
   await expect(action("Review conversion", config)).resolves.toBeEnabled();
   await pick("Beck", /^\$50 ·/);

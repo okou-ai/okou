@@ -432,6 +432,29 @@ describe("POST /api/billing/usage-pack-checkout", () => {
     });
   });
 
+  it("checks out just the Team base plan when all members and invitations opt out", async () => {
+    const invitationId = `inv_${randomUUID()}`;
+    const { admin, checkout } = setup({ invitations: [invitationId] });
+    trackedCheckoutSessions();
+
+    await accept(
+      checkout.create({
+        headers,
+        body: {
+          tier: "team",
+          memberUsagePacks: packs([admin.userId, 0], [invitationId, 0]),
+          ...redirects,
+        },
+      }),
+      [200],
+    );
+    expect(
+      context.mocks.stripe.checkout.sessions.create.mock.calls[0]?.[0],
+    ).toMatchObject({
+      line_items: [{ price: PLAN_TEAM, quantity: 1 }],
+    });
+  });
+
   it("billing-usage-pack-checkout-004 checks out Pro charging only the member with a paid pack", async () => {
     const { admin, members, checkout } = setup({ otherMembers: 1 });
     trackedCheckoutSessions();
