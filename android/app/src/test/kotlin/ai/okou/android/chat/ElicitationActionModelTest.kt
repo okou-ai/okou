@@ -237,6 +237,32 @@ class ElicitationActionModelTest {
     }
 
     @Test
+    fun staleSheetActionsCannotDiscardAnswersOrSubmitAnEmptyAcceptance() = runWithModel {
+        val question = elicitationFixtureRequest(ElicitationFixtureFields)
+        openForm(question)
+        submit(question)
+        assertTrue(api.writes.isEmpty())
+
+        model.edit(question, "include", JsonPrimitive(false))
+        model.edit(question, "limit", JsonPrimitive("0"))
+        model.submit(question, skipAll = true)
+        runCurrent()
+        assertTrue(api.writes.isEmpty())
+        submit(question)
+        assertPromptContains(""""action":"accept","content":{"include":false,"limit":0}""")
+    }
+
+    @Test
+    fun emptyProviderApprovalKeepsItsOriginalSubmitDecision() = runWithModel {
+        val form =
+            elicitationFixtureRequest(""""decision":{"type":"string","enum":["allow","deny"]}""")
+        val approval = form.copy(payload = form.payload.copy(source = "google-drive"))
+        openForm(approval)
+        submit(approval)
+        assertPromptContains(""""action":"accept","content":{}""")
+    }
+
+    @Test
     fun invalidFormStaysEditableAndRejectedSendPreservesTheDraft() = runWithModel {
         openForm()
         model.submit(form)

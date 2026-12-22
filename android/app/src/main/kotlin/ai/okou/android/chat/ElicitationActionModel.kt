@@ -47,6 +47,9 @@ internal val ElicitationActionRequest.receiptKey: ElicitationReceiptKey
 
 internal const val ElicitationRadioLimit = 4
 
+internal val McpElicitationPayload.isOptionalChatForm: Boolean
+    get() = schema.required.isEmpty() && isChatQuestion
+
 internal val McpElicitationSchema.inlineChoice: Map.Entry<String, McpElicitationField>?
     get() =
         fields.entries.singleOrNull()?.takeIf { (key, field) ->
@@ -642,6 +645,7 @@ internal constructor(
         request: ElicitationActionRequest,
         currentValues: Map<String, JsonElement> = emptyMap(),
         labels: ChatQuestionAnswerLabels = ChatQuestionAnswerLabels(),
+        skipAll: Boolean = false,
     ) {
         if (retired) return
         val key = request.receiptKey
@@ -652,6 +656,7 @@ internal constructor(
             } else {
                 request.payload
             }
+        if (skipAll && !payload.isOptionalChatForm) return
         val schema = payload.schema
         if (schema.fields.isEmpty()) {
             submitDraft(request, schema, currentValues, labels)
@@ -695,7 +700,12 @@ internal constructor(
                 )
             }
         }
-        validSubmission?.let { respond(request, ElicitationResponse.Accept(it.content), labels) }
+        val content = validSubmission?.content ?: return
+        // A text edit can change the intended action before the footer recomposes.
+        if (skipAll != (payload.isOptionalChatForm && content.isEmpty())) return
+        val response =
+            if (skipAll) ElicitationResponse.Decline else ElicitationResponse.Accept(content)
+        respond(request, response, labels)
     }
 
     private fun submitDraft(

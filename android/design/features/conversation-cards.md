@@ -339,6 +339,13 @@ Ordinary and provider forms use these controls.
   [mixed form sheet](../shared/components.md#outlined-fields-forms-and-mixed-form-sheets)
   (`Cancel` / `Submit`) supporting strings, numbers, choices, checkboxes, and
   native date/date-time pickers (applying device time-zone offsets).
+- **Optional chat questions.** Use `Clear` below a selected radio group or
+  dropdown to remove only that answer. Keep other edits intact. When all
+  questions are optional and the form is valid with no answers, replace
+  `Submit` with `Skip all`. Reserve space for both labels. `Skip all` declines
+  the questions without sending values. `Submit` sends only the answers
+  provided. The receipt shows `Skipped` for each unanswered question.
+  The sheet’s `Cancel` closes it without sending a decision.
 - `Decline` or `Decline to answer` refuses the request. `Cancel request`
   dismisses it without answering. Neither sends field values. Show
   `Response submitted`, `Follow-up rejected`, or `Follow-up revoked` on
@@ -479,6 +486,8 @@ and a primary filled `Choose file` button:
   and batch grants (including offline/reconnect transitions), builtin/custom
   connector auth modes and exclusive overlay locking, firewall batch review,
   and banking selection/revocation.
+- Clear an optional radio or dropdown choice while editing another answer.
+  Verify the receipt after submitting that answer and after skipping all.
 - Verify Cloud Browser input forms, MCP inline/sheet forms and member
   confirmation (automatic activation/foreground/resync recovery with
   `OnSurfaceVariant` load failure and no manual retry button, reverification,

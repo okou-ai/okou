@@ -115,7 +115,10 @@ internal fun ElicitationActionCard(
         }
         val submitPending =
             !opensSheet && sending && state.pendingAction == ElicitationPendingAction.Submit
-        val declinePending = sending && state.pendingAction == ElicitationPendingAction.Decline
+        val declinePending =
+            state.editor == null &&
+                sending &&
+                state.pendingAction == ElicitationPendingAction.Decline
         val cancelPending = sending && state.pendingAction == ElicitationPendingAction.Cancel
         val notifyPending = sending && state.pendingAction == ElicitationPendingAction.Notify
         val inlinePendingButtonShown =
