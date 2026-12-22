@@ -2,14 +2,26 @@ import { randomUUID } from "node:crypto";
 import { http, HttpResponse } from "msw";
 import { builtinConnectorOauthStartContract } from "@okouai/api-contracts/contracts/connectors";
 import { builtinConnectorsSlugCallbackContract } from "@okouai/api-contracts/contracts/connectors-slug-callback";
-import { onboardingRecommendationContract } from "@okouai/api-contracts/contracts/onboarding";
+import { chatConnectorAccessContract } from "@okouai/api-contracts/contracts/chat-connector-access";
+import { feedContract } from "@okouai/api-contracts/contracts/feed";
+import {
+  onboardingCompleteContract,
+  onboardingDraftContract,
+  onboardingRecommendationContract,
+} from "@okouai/api-contracts/contracts/onboarding";
 import { expect, test } from "vitest";
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
+import { now } from "../../../lib/time";
 import { server } from "../../../mocks/server";
 import { flushWaitUntilForTest } from "../../context/wait-until";
 import { builtinConnectorsRoutes } from "../connectors";
 import { builtinConnectorsSlugCallbackRoutes } from "../connectors-slug-callback";
+import { chatConnectorAccessRoutes } from "../chat-connector-access";
+import { feedRoutes } from "../feed";
+import { onboardingCompleteRoutes } from "../onboarding-complete";
+import { onboardingDraftRoutes } from "../onboarding-draft";
+import { mockClerkUsers } from "./helpers/clerk-users";
 import { onboardingRecommendationRoutes } from "../onboarding-recommendations";
 import { createBddApi, type ApiTestUser } from "./helpers/api-bdd";
 import {
@@ -177,29 +189,47 @@ interface CapturedModelRequest {
   raw: string;
 }
 
-function mockRecommendationModel() {
+const card = Object.freeze({
+  title: "Group unread email by urgency",
+  rationale: "Seven inbox messages are unread.",
+  label: "Make a triage list",
+  prompt:
+    "Group my seven unread inbox messages by urgency and list the next step for each. Do not send anything.",
+});
+
+type ModelCard = Readonly<Record<keyof typeof card, string>>;
+
+function mockRecommendationModel(forYou?: ModelCard) {
   const captured: { latest?: CapturedModelRequest } = {};
   server.use(
     http.post(OPENROUTER_URL, async ({ request }) => {
       const raw = await request.text();
       captured.latest = { body: JSON.parse(raw), raw };
-      return openRouterTextResponse(JSON.stringify(expectedRecommendation()));
+      return openRouterTextResponse(
+        JSON.stringify({ ...expectedRecommendation(), forYou }),
+      );
     }),
   );
   return captured;
 }
 
-async function runGmailWithFailingGithubRecommendation(mcpOnly = false) {
+async function runGmailWithFailingGithubRecommendation(
+  mcpOnly = false,
+  forYou?: ModelCard,
+) {
   mockGmailConnectorOAuth();
   mockGitHubConnectorOAuth();
   const admin = createBddApi(context).user();
   await Promise.all([connect(admin, "gmail"), connect(admin, "github")]);
   mockGmailInbox();
   let mailboxReads = 0;
-  if (mcpOnly) {
+  if (mcpOnly || forYou) {
     await createConnectorBddApi(context).updateFeatureSwitches(admin, {
-      _googleOAuthRemediation: true,
+      _googleOAuthRemediation: mcpOnly,
+      onboardingForYou: forYou !== undefined,
     });
+  }
+  if (mcpOnly) {
     server.use(
       http.get("https://gmail.googleapis.com/*", () => {
         mailboxReads++;
@@ -207,7 +237,7 @@ async function runGmailWithFailingGithubRecommendation(mcpOnly = false) {
       }),
     );
   }
-  const captured = mockRecommendationModel();
+  const captured = mockRecommendationModel(forYou);
   createRouteMocks(context).clerk.session(
     admin.userId,
     admin.orgId,
@@ -221,7 +251,7 @@ async function runGmailWithFailingGithubRecommendation(mcpOnly = false) {
     [202],
   );
   await flushWaitUntilForTest();
-  return { started, captured, mailboxReads };
+  return { admin, started, captured, mailboxReads };
 }
 
 test("onboarding-recommendations-002 (1/2) returns the completed recommendation when GitHub fails and Gmail succeeds", async () => {
@@ -354,3 +384,232 @@ test.each(["connector", "model"])(
     ).toStrictEqual([`user-org:${owner.userId}:${owner.orgId}:member`]);
   },
 );
+
+const feed = setupApp({ context, routes: feedRoutes })(feedContract);
+const complete = setupApp({ context, routes: onboardingCompleteRoutes })(
+  onboardingCompleteContract,
+);
+
+async function listCards() {
+  return (await accept(feed.list({ headers: authHeaders(), query: {} }), [200]))
+    .body.items;
+}
+
+async function finish(
+  actor: ApiTestUser,
+  recommendationJobId: string | null,
+  edited = "",
+  format = false,
+) {
+  const startingPromptDraft = format
+    ? edited + "\n\nPrepare a report."
+    : edited;
+  createRouteMocks(context).clerk.session(
+    actor.userId,
+    actor.orgId,
+    actor.orgRole,
+  );
+  mockClerkUsers(context, [{ id: actor.userId, createdAt: now() }]);
+  const headers = authHeaders();
+  if (recommendationJobId) {
+    await accept(
+      setupApp({ context, routes: onboardingDraftRoutes })(
+        onboardingDraftContract,
+      ).save({
+        headers,
+        body: {
+          revision: null,
+          step: "ready",
+          answers: {
+            industry: "operations",
+            provider: null,
+            experienced: false,
+            recommendationJobId,
+            recommendationStartedAt: now(),
+            startingPromptDraft,
+            startingPromptKey: startingPromptDraft
+              ? `recommendation:${recommendationJobId}`
+              : "",
+            startingPromptOutput: format
+              ? {
+                  format: "report",
+                  start: edited.length,
+                  end: startingPromptDraft.length,
+                }
+              : null,
+          },
+        },
+      }),
+      [200],
+    );
+  }
+  await accept(
+    complete.complete({
+      headers,
+      body: recommendationJobId ? { industry: "operations" } : {},
+    }),
+    [200],
+  );
+  return await listCards();
+}
+
+test("keeps the complementary card private until completion and publishes only to the recommendation owner", async () => {
+  const { admin, started, captured } =
+    await runGmailWithFailingGithubRecommendation(false, card);
+  const { jobId } = started.body;
+  const status = await accept(
+    recommendations.get({
+      headers: authHeaders(),
+      params: { jobId },
+    }),
+    [200],
+  );
+  expect(status.body).toStrictEqual({
+    jobId,
+    status: "completed",
+    recommendation: expectedRecommendation(),
+  });
+  expect(
+    openRouterTextRequest(captured.latest?.body).response_format?.json_schema
+      .schema.required,
+  ).toContain("forYou");
+  await expect(listCards()).resolves.toHaveLength(0);
+
+  const peer = createBddApi(context).user({
+    orgId: admin.orgId,
+    orgRole: "org:member",
+  });
+  await createConnectorBddApi(context).updateFeatureSwitches(peer, {
+    onboardingForYou: true,
+  });
+  await expect(finish(peer, jobId)).resolves.toMatchObject([
+    {
+      content: { title: "Draft a handover template for a recurring task" },
+    },
+  ]);
+  await expect(finish(admin, jobId)).resolves.toMatchObject([
+    {
+      type: "suggestion",
+      content: {
+        title: card.title,
+        rationale: card.rationale,
+        options: [
+          {
+            label: card.label,
+            threadId: null,
+            draft: { draftUserMessage: { parts: [{ text: card.prompt }] } },
+          },
+        ],
+        customOption: {
+          draft: {
+            draftUserMessage: {
+              parts: [{ type: "feedback", quote: card.rationale, note: [] }],
+            },
+          },
+        },
+      },
+    },
+  ]);
+});
+
+test("drops a generated suggestion if the member revokes its source before completion", async () => {
+  const { admin, started } = await runGmailWithFailingGithubRecommendation(
+    false,
+    card,
+  );
+  const account = await createConnectorBddApi(
+    context,
+  ).readDefaultBuiltinAccount(admin, "gmail");
+  await accept(
+    setupApp({ context, routes: chatConnectorAccessRoutes })(
+      chatConnectorAccessContract,
+    ).updateAccountPolicy({
+      headers: authHeaders(),
+      params: { connectionId: account.id },
+      body: {
+        target: { kind: "builtin", connectorSlug: "gmail" },
+        policy: "deny",
+      },
+    }),
+    [200],
+  );
+  await expect(finish(admin, started.body.jobId)).resolves.toMatchObject([
+    {
+      content: { title: "Draft a handover template for a recurring task" },
+    },
+  ]);
+});
+
+test.each(["generated", "edited", "formatted"])(
+  "avoids repeating the %s first task",
+  async (kind) => {
+    const prompt =
+      kind === "generated" ? expectedRecommendation().prompt : card.prompt;
+    const { admin, started } = await runGmailWithFailingGithubRecommendation(
+      false,
+      { ...card, prompt },
+    );
+    await expect(
+      finish(
+        admin,
+        started.body.jobId,
+        kind === "generated" ? "" : card.prompt.toUpperCase(),
+        kind === "formatted",
+      ),
+    ).resolves.toMatchObject([
+      {
+        content: { title: "Draft a handover template for a recurring task" },
+      },
+    ]);
+  },
+);
+
+test("keeps the first task usable when the extra card is invalid", async () => {
+  const { admin, started } = await runGmailWithFailingGithubRecommendation(
+    false,
+    { ...card, label: "" },
+  );
+  const { jobId } = started.body;
+  const status = await accept(
+    recommendations.get({
+      headers: authHeaders(),
+      params: { jobId },
+    }),
+    [200],
+  );
+  expect(status.body).toStrictEqual({
+    jobId,
+    status: "completed",
+    recommendation: expectedRecommendation(),
+  });
+  await expect(finish(admin, jobId)).resolves.toMatchObject([
+    {
+      content: { title: "Draft a handover template for a recurring task" },
+    },
+  ]);
+});
+
+test("uses only a preset if the model returns a card without readable evidence", async () => {
+  const { admin, started, mailboxReads } =
+    await runGmailWithFailingGithubRecommendation(true, card);
+  expect(mailboxReads).toBe(0);
+  await expect(finish(admin, started.body.jobId)).resolves.toMatchObject([
+    {
+      content: { title: "Draft a handover template for a recurring task" },
+    },
+  ]);
+});
+
+test("suggests a tool-specific exercise without inferring activity from a connection alone", async () => {
+  mockGitHubConnectorOAuth();
+  const actor = createBddApi(context).user();
+  await connect(actor, "github");
+  await createConnectorBddApi(context).updateFeatureSwitches(actor, {
+    onboardingForYou: true,
+  });
+  await expect(finish(actor, null)).resolves.toMatchObject([
+    {
+      content: { title: "Design a five-minute weekly review for GitHub" },
+    },
+  ]);
+});

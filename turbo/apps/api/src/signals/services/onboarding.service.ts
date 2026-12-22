@@ -19,6 +19,7 @@ import { nowDate } from "../../lib/time";
 import { settle } from "../utils";
 import type { WorkflowMember } from "./workflow-data.service";
 import { markOrgOnboardingComplete$ } from "./onboarding-completion.command";
+import { deliverFirstSuggestion$ } from "./onboarding-first-suggestion.service";
 import { shouldEnableOnboardingSuggestions$ } from "./onboarding-suggestions.service";
 import { syncSuggestionSchedules$ } from "./proactive-dispatch-state.service";
 
@@ -280,6 +281,16 @@ export const completeOnboarding$ = command(
         updated,
         error: timezone.error,
       });
+    }
+    // Completion is the durable once-only boundary, even after Feed expiry.
+    if (updated) {
+      const delivery = await settle(
+        set(deliverFirstSuggestion$, owner, args.industry, signal),
+        signal,
+      );
+      if (!delivery.ok) {
+        L.warn("Could not deliver the first onboarding suggestion", owner);
+      }
     }
     if (enableSuggestions) {
       // The saved preference also makes the owner eligible for scheduled reconciliation.

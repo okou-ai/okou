@@ -13,10 +13,12 @@ import {
 } from "@okouai/ui";
 import type { ConnectorSlug } from "@okouai/api-contracts/contracts/connector-identity";
 import { onboardingRecommendationLocaleSchema } from "@okouai/api-contracts/validators/onboarding";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import type { OnboardingIndustry } from "@okouai/core/onboarding-industry";
 import { platformStaticAssetUrl } from "../../lib/static-assets.ts";
 import { captureSourceOnboardingConnectStarted$ } from "../../signals/bootstrap/source-onboarding-telemetry.ts";
 import type { PlatformConnectorCatalogConnectItem } from "../../signals/connector-domain.ts";
+import { featureSwitches$ } from "../../signals/external/feature-switch.ts";
 import { onboardingSourceConnectors$ } from "../../signals/onboarding/onboarding-sources-first-catalog.ts";
 import { startOnboardingRecommendation$ } from "../../signals/onboarding/onboarding-recommendation.ts";
 import { rootSignal$ } from "../../signals/root-signal.ts";
@@ -146,6 +148,13 @@ export function OnboardingSourcesPage() {
   const rootSignal = useGet(rootSignal$);
   const startRecommendation = useSet(startOnboardingRecommendation$);
   const catalogLoadable = useLastLoadable(onboardingSourceConnectors$);
+  const switches = useLastLoadable(featureSwitches$);
+  const permissions = t(($) => {
+    return switches.state === "hasData" &&
+      switches.data[FeatureSwitchKey.OnboardingForYou]
+      ? $.onboarding.sourcesFirst.sources.permissionsWithForYou
+      : $.onboarding.sourcesFirst.sources.permissions;
+  });
   const explanation = useSourceExplanation(
     flow.draft.industry,
     catalogLoadable.state === "hasData" ? catalogLoadable.data : [],
@@ -176,19 +185,11 @@ export function OnboardingSourcesPage() {
                 return $.onboarding.sourcesFirst.mobile.permissionsLabel;
               })}
             </summary>
-            <p className="mt-1 leading-6">
-              {t(($) => {
-                return $.onboarding.sourcesFirst.sources.permissions;
-              })}
-            </p>
+            <p className="mt-1 leading-6">{permissions}</p>
             <OnboardingSecurityLink />
           </details>
         }
-        trustPoints={[
-          t(($) => {
-            return $.onboarding.sourcesFirst.sources.permissions;
-          }),
-        ]}
+        trustPoints={[permissions]}
         footnote={
           <a
             className="text-brand-text hover:text-brand-text-hover"
