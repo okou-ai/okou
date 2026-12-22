@@ -23,7 +23,7 @@ http-body = { workspace = true }
 http-body-util = { workspace = true }
 hyper = { workspace = true, features = ["client", "server", "http1"] }
 hyper-util = { workspace = true, features = ["tokio"] }
-iroh = { workspace = true, features = ["tls-aws-lc-rs", "fast-apple-datapath", "platform-verifier"] }
+iroh = { workspace = true, features = ["tls-aws-lc-rs", "fast-apple-datapath"] }
 iroh-relay = { workspace = true, optional = true, features = ["server"] }
 jsonwebtoken = { workspace = true, features = ["aws_lc_rs"] }
 libc = { workspace = true, features = ["std"] }
@@ -53,6 +53,8 @@ zeroize = { workspace = true }
 [target.'cfg(not(target_os = "android"))'.dependencies]
 ignore = { workspace = true }
 nucleo-matcher = { workspace = true, features = ["unicode-casefold", "unicode-normalization"] }
+# Keep the system relay verifier out of Android's iroh build.
+iroh = { workspace = true, features = ["platform-verifier"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 netlink-packet-core = { workspace = true }
