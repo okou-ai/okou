@@ -8,6 +8,7 @@ import { mayUseSharedHost$ } from "./remote-sharing";
 import type { RemoteServiceChange } from "@okouai/api-contracts/contracts/remote-devices";
 import { isNodeHostSessionId } from "./computer-use-host-auth.service";
 import {
+  isAndroidHost,
   NODE_SCREEN_CAPABILITY,
   NODE_RESOURCES_CAPABILITY,
   NODE_TUNNEL_V3_CAPABILITY,
@@ -288,7 +289,7 @@ export const changeRemoteService$ = command(
       )
       .limit(1);
     signal.throwIfAborted();
-    if (!host?.sessionId) {
+    if (!host?.sessionId || isAndroidHost(host.capabilities)) {
       return undefined;
     }
     const node = isNodeHostSessionId(host.sessionId);

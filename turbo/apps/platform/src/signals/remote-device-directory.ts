@@ -15,7 +15,7 @@ export const invalidateRemoteDeviceDirectory$ = command(({ set }) => {
   });
 });
 
-export const remoteDeviceDirectory$ = computed(async (get) => {
+export const remoteDeviceInventory$ = computed(async (get) => {
   const session = get(authenticatedSessionKey$);
   get(directoryRevision$);
   if (!session) {
@@ -26,4 +26,15 @@ export const remoteDeviceDirectory$ = computed(async (get) => {
     [200],
   );
   return body.devices.map(readDirectoryItem);
+});
+
+// Phone entries count toward the owner's allowance but cannot be used by
+// the computer dashboard, project folders, chat mentions or grant pickers.
+export const remoteDeviceDirectory$ = computed(async (get) => {
+  const devices = await get(remoteDeviceInventory$);
+  return devices.filter((device) => {
+    return !device.connections.some((connection) => {
+      return connection.hostKind === "android";
+    });
+  });
 });

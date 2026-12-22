@@ -78,6 +78,7 @@ import {
   MoreHorizontal,
   ChevronRight,
   Laptop,
+  Smartphone,
   LockKeyhole,
   LockKeyholeOpen,
   Pencil,
@@ -112,6 +113,7 @@ import {
   mountRemoteHostStatus$,
   openRemoteDeviceRename$,
   remoteDeviceDirectory$,
+  remoteDeviceInventory$,
   remoteDeviceRenameDraft$,
   remoteDeviceRenameRequest$,
   renameRemoteDevice$,
@@ -1141,7 +1143,11 @@ function DirectoryIdentity({
   return (
     <span className="flex min-w-0 flex-1 items-center gap-3 py-3">
       <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-nested-fill text-muted-foreground">
-        <Laptop size={20} aria-hidden />
+        {paired?.hostKind === "android" ? (
+          <Smartphone size={20} aria-hidden />
+        ) : (
+          <Laptop size={20} aria-hidden />
+        )}
       </span>
       <span className="grid min-w-0 gap-0.5">
         <span className="flex min-w-0 items-center gap-1.5">
@@ -1151,12 +1157,14 @@ function DirectoryIdentity({
           >
             {device.displayName}
           </span>
-          {paired?.kind === "desktop" && host?.status !== "offline" && (
-            <ChevronRight
-              aria-hidden
-              className="size-3.5 shrink-0 text-muted-foreground"
-            />
-          )}
+          {paired?.kind === "desktop" &&
+            paired.hostKind !== "android" &&
+            host?.status !== "offline" && (
+              <ChevronRight
+                aria-hidden
+                className="size-3.5 shrink-0 text-muted-foreground"
+              />
+            )}
         </span>
         <span className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-muted-foreground">
           {host && (
@@ -1175,19 +1183,23 @@ function DirectoryIdentity({
               {status}
             </span>
           )}
-          <span className="inline-flex min-w-0 items-center gap-1">
-            {row.allowed ? (
-              <LockKeyholeOpen className="size-3 shrink-0" aria-hidden />
-            ) : (
-              <LockKeyhole className="size-3 shrink-0" aria-hidden />
-            )}
-            <span className="sr-only">
-              {t(($) => {
-                return $.remoteDevices.agentAccess;
-              })}{" "}
+          {paired?.hostKind === "android" ? (
+            <span>Android</span>
+          ) : (
+            <span className="inline-flex min-w-0 items-center gap-1">
+              {row.allowed ? (
+                <LockKeyholeOpen className="size-3 shrink-0" aria-hidden />
+              ) : (
+                <LockKeyhole className="size-3 shrink-0" aria-hidden />
+              )}
+              <span className="sr-only">
+                {t(($) => {
+                  return $.remoteDevices.agentAccess;
+                })}{" "}
+              </span>
+              {row.summary}
             </span>
-            {row.summary}
-          </span>
+          )}
         </span>
       </span>
     </span>
@@ -1269,7 +1281,9 @@ function DeviceCardContent({ device, row }: DeviceOptionsProps) {
   return (
     <>
       <ComputerIdentityWithVersion device={device} host={host}>
-        {host?.status === "offline" ? (
+        {paired?.hostKind === "android" ? (
+          identity
+        ) : host?.status === "offline" ? (
           <OfflineNode
             guidance
             name={device.displayName}
@@ -1332,7 +1346,7 @@ function ComputerRowActions({
   const desktop = paired?.kind === "desktop";
   return (
     <>
-      {(desktop || device.services) && (
+      {paired?.hostKind !== "android" && (desktop || device.services) && (
         // 40px of inset puts the New chat glyph (12px into the button) on the
         // name's 52px column: the 40px tile plus its 12px gap.
         <div className="col-span-full row-start-2 -mt-1 flex min-w-0 flex-wrap items-center gap-1 pb-3 pl-10 @xl:col-span-1 @xl:col-start-2 @xl:row-start-1 @xl:mt-0 @xl:flex-nowrap @xl:pb-0 @xl:pl-0 @3xl:col-start-3">
@@ -1662,8 +1676,8 @@ export function ComputerGroups({
 export function RemoteDeviceDirectory() {
   const { t } = useTranslation();
   const monitor = useSet(mountRemoteHostStatus$);
-  const load = useLoadable(remoteDeviceDirectory$);
-  const devices = useLastResolved(remoteDeviceDirectory$);
+  const load = useLoadable(remoteDeviceInventory$);
+  const devices = useLastResolved(remoteDeviceInventory$);
   const search = useGet(connectorsSearch$);
   const term = search.trim().toLocaleLowerCase();
   const visible = devices?.filter((d) => {

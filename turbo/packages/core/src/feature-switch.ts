@@ -94,6 +94,12 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
+  [FeatureSwitchKey.AndroidNodeHost]: {
+    maintainer: "liangyou@okou.ai",
+    description:
+      "Register and list this Android phone as a restricted Okou Node host.",
+    enabled: false,
+  },
   [FeatureSwitchKey.RunEstimate]: {
     maintainer: "bingjie@okou.ai",
     description:

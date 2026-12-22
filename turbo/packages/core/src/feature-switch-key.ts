@@ -45,5 +45,6 @@ export enum FeatureSwitchKey {
   UsageSubscriptionTokens = "usageSubscriptionTokens",
   ChatForms = "chatForms",
   ChatRunActivity = "chatRunActivity",
+  AndroidNodeHost = "androidNodeHost",
   RunEstimate = "runEstimate",
 }

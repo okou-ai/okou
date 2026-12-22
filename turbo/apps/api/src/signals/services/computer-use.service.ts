@@ -10,6 +10,7 @@ import { REMOTE_SHARE_CAPABILITY } from "@okouai/api-contracts/contracts/remote-
 
 import { remoteShares } from "@okouai/db/schema/remote-sharing";
 import {
+  isAndroidHost,
   supportsTunnelV3,
   supportsV3ServiceSessions,
   NODE_RESOURCES_CAPABILITY,
@@ -42,6 +43,14 @@ import {
   desktopMinimumSupportedVersion,
   nodeMinimumSupportedVersion,
 } from "../../lib/desktop-compatibility";
+import { androidMinimumSupportedVersion } from "../../lib/android-client-compatibility";
+import { compareAndroidVersions } from "@okouai/api-contracts/validators/android-version";
+import {
+  androidHostCondition,
+  androidNodeEnabled$,
+  validAndroidHost,
+  visibleHost$,
+} from "./android-node-host";
 import { desktopVersionIsSupported } from "../../lib/desktop-version";
 import { providerUnavailable } from "../../lib/error";
 import { logger } from "../../lib/log";
@@ -51,7 +60,7 @@ import {
   clerkReadUnavailable,
   verifyClerkComputerUseMembership,
 } from "../external/clerk";
-import { db$, writeDb$ } from "../external/db";
+import { db$, writeDb$, type Db } from "../external/db";
 import {
   computerUseHostPresence,
   type HostAvailability,
@@ -99,7 +108,16 @@ interface StartComputerUseHostResult {
   readonly connectionGeneration: number;
 }
 
+type InvalidHostProfile = { readonly status: "invalid_host_profile" };
+
+type AndroidUpgradeRequired = {
+  readonly status: "android_upgrade_required";
+  readonly minimumSupportedVersion: string;
+};
+
 type SyncComputerUseHostStateResult =
+  | InvalidHostProfile
+  | AndroidUpgradeRequired
   | DesktopUpgradeRequired
   | {
       readonly status: "ok";
@@ -222,12 +240,6 @@ function normalizeHostPermissions(
   };
 }
 
-function hostMinimumSupportedVersion(sessionId: string | null): string | null {
-  return sessionId !== null && isNodeHostSessionId(sessionId)
-    ? nodeMinimumSupportedVersion()
-    : desktopMinimumSupportedVersion();
-}
-
 export const hostAvailabilityFields = Object.freeze({
   supportedCapabilities: computerUseHosts.supportedCapabilities,
   id: computerUseHosts.id,
@@ -246,11 +258,29 @@ type AvailabilityHost = Pick<
 >;
 
 export function requiredHostUpgrade(
-  host: Pick<AvailabilityHost, "sessionId" | "appVersion">,
-) {
+  host: Pick<
+    StartComputerUseHostParams,
+    "appVersion" | "supportedCapabilities"
+  > & { sessionId: string | null },
+): DesktopUpgradeRequired | AndroidUpgradeRequired | null {
+  if (isAndroidHost(host.supportedCapabilities)) {
+    const minimum = androidMinimumSupportedVersion();
+    if (minimum === null) {
+      return null;
+    }
+    const comparison = compareAndroidVersions(host.appVersion, minimum);
+    return comparison !== null && comparison >= 0
+      ? null
+      : {
+          status: "android_upgrade_required",
+          minimumSupportedVersion: minimum,
+        };
+  }
   return checkMinimumHostVersion(
     host.appVersion,
-    hostMinimumSupportedVersion(host.sessionId),
+    host.sessionId !== null && isNodeHostSessionId(host.sessionId)
+      ? nodeMinimumSupportedVersion()
+      : desktopMinimumSupportedVersion(),
   );
 }
 
@@ -498,6 +528,20 @@ type RegisterInstallationParams = (
   readonly verifiedIrohTransport?: ComputerUseIrohTransport | null;
 };
 
+function computerPlan(db: Db, orgId: string) {
+  return db.$with("computer_plan").as(
+    db
+      .select({
+        maxHosts:
+          sql`COALESCE(${orgPlanEntitlements.computerLimit}, ${ORG_PLAN_ENTITLEMENT_TIER_VALUES["limited-free-1"].computerLimit}::int)`
+            .mapWith(pgIntegerDecoder)
+            .as("max_hosts"),
+      })
+      .from(sql`(SELECT 1) AS workspace`)
+      .leftJoin(orgPlanEntitlements, eq(orgPlanEntitlements.orgId, orgId)),
+  );
+}
+
 const registerInstallation$ = command(
   async ({ set }, params: RegisterInstallationParams, signal: AbortSignal) => {
     const db = set(writeDb$);
@@ -517,20 +561,7 @@ const registerInstallation$ = command(
       id: hosts.id,
       connectionGeneration: hosts.connectionGeneration,
     };
-    const plan = db.$with("computer_plan").as(
-      db
-        .select({
-          maxHosts:
-            sql`COALESCE(${orgPlanEntitlements.computerLimit}, ${ORG_PLAN_ENTITLEMENT_TIER_VALUES["limited-free-1"].computerLimit}::int)`
-              .mapWith(pgIntegerDecoder)
-              .as("max_hosts"),
-        })
-        .from(sql`(SELECT 1) AS workspace`)
-        .leftJoin(
-          orgPlanEntitlements,
-          eq(orgPlanEntitlements.orgId, params.orgId),
-        ),
-    );
+    const plan = computerPlan(db, params.orgId);
     const active = db.$with("active_hosts").as(
       db
         .select({
@@ -608,7 +639,14 @@ const registerInstallation$ = command(
         lastSeenAt: now,
         updatedAt: now,
       })
-      .where(and(owned, eq(hosts.installationId, params.installationId)))
+      // Recheck the winning row under the update lock, including concurrent first starts.
+      .where(
+        and(
+          owned,
+          eq(hosts.installationId, params.installationId),
+          sql`(${androidHostCondition()}) = ${isAndroidHost(supportedCapabilities)}`,
+        ),
+      )
       .returning({
         ...fields,
         auditEventId: remoteConnectionAuditSql(
@@ -618,9 +656,54 @@ const registerInstallation$ = command(
         ).as("audit_event_id"),
       });
     signal.throwIfAborted();
-    return host
-      ? { status: "registered" as const, ...host }
+    if (host) {
+      return { status: "registered" as const, ...host };
+    }
+    const [conflict] = await db
+      .select({ id: hosts.id })
+      .from(hosts)
+      .where(and(owned, eq(hosts.installationId, params.installationId)))
+      .limit(1);
+    signal.throwIfAborted();
+    return conflict
+      ? { status: "invalid_host_profile" as const }
       : { status: "computer_limit_reached" as const, limit: row.limit };
+  },
+);
+
+type HostRuntime = Omit<StartComputerUseHostParams, "installationId"> & {
+  readonly installationId?: string;
+};
+
+const verifyRuntime$ = command(
+  async (
+    { set },
+    params: HostRuntime,
+    installationId: string | null,
+    signal: AbortSignal,
+  ) => {
+    const android = isAndroidHost(params.supportedCapabilities);
+    if (
+      android &&
+      (params.installationId !== installationId ||
+        !validAndroidHost(params) ||
+        !(await set(androidNodeEnabled$, params, signal)))
+    ) {
+      return { status: "invalid_host_profile" as const };
+    }
+    const upgrade = requiredHostUpgrade(params);
+    if (upgrade) {
+      return upgrade;
+    }
+    const transport = verifyHostIrohTransport(
+      params.irohTransport,
+      installationId,
+      nowDate(),
+    );
+    if (!transport.ok || (android && !transport.value)) {
+      return { status: "invalid_iroh_transport" as const };
+    }
+    return { status: "verified" as const, value: transport.value };
   },
 );
 
@@ -632,6 +715,8 @@ export const startComputerUseHost$ = command(
   ): Promise<
     | StartComputerUseHostResult
     | ComputerLimitReached
+    | InvalidHostProfile
+    | AndroidUpgradeRequired
     | DesktopUpgradeRequired
     | { readonly status: "invalid_session" }
     | { readonly status: "invalid_iroh_transport" }
@@ -640,27 +725,21 @@ export const startComputerUseHost$ = command(
     if (!(await set(verifyComputerUseHostSession$, params, signal))) {
       return { status: "invalid_session" };
     }
-    const upgradeRequired = checkMinimumHostVersion(
-      params.appVersion,
-      desktopMinimumSupportedVersion(),
-    );
-    if (upgradeRequired) {
-      return upgradeRequired;
-    }
-    const verifiedIroh = verifyHostIrohTransport(
-      params.irohTransport,
+    const verified = await set(
+      verifyRuntime$,
+      params,
       params.installationId,
-      nowDate(),
+      signal,
     );
-    if (!verifiedIroh.ok) {
-      return { status: "invalid_iroh_transport" };
+    if (verified.status !== "verified") {
+      return verified;
     }
     const host = await set(
       registerInstallation$,
-      { ...params, verifiedIrohTransport: verifiedIroh.value },
+      { ...params, verifiedIrohTransport: verified.value },
       signal,
     );
-    if (host.status === "computer_limit_reached") {
+    if (host.status !== "registered") {
       return host;
     }
     await publishComputerUseHostsChanged(params);
@@ -689,6 +768,7 @@ interface EnrollNodeHostParams {
 }
 
 type EnrollNodeHostResult =
+  | InvalidHostProfile
   | ComputerLimitReached
   | {
       readonly status: "enrolled";
@@ -708,6 +788,9 @@ export const enrollNodeComputerUseHost$ = command(
     if (!(await verifyClerkComputerUseMembership(params, signal))) {
       return { status: "invalid_session" };
     }
+    if (isAndroidHost(params.supportedCapabilities)) {
+      return { status: "invalid_host_profile" };
+    }
     const upgradeRequired = checkMinimumHostVersion(
       params.appVersion,
       nodeMinimumSupportedVersion(),
@@ -722,7 +805,7 @@ export const enrollNodeComputerUseHost$ = command(
       { ...params, credentialHash: hash },
       signal,
     );
-    if (host.status === "computer_limit_reached") {
+    if (host.status !== "registered") {
       return host;
     }
     await set(clearHostShares$, host.id, signal);
@@ -758,6 +841,7 @@ export const startNodeComputerUseHost$ = command(
     signal: AbortSignal,
   ): Promise<
     | StartComputerUseHostResult
+    | InvalidHostProfile
     | DesktopUpgradeRequired
     | { readonly status: "invalid_session" }
     | { readonly status: "invalid_iroh_transport" }
@@ -765,6 +849,9 @@ export const startNodeComputerUseHost$ = command(
     signal.throwIfAborted();
     if (!(await verifyClerkComputerUseMembership(params, signal))) {
       return { status: "invalid_session" };
+    }
+    if (isAndroidHost(params.supportedCapabilities)) {
+      return { status: "invalid_host_profile" };
     }
     const upgradeRequired = checkMinimumHostVersion(
       params.appVersion,
@@ -834,6 +921,7 @@ export const startNodeComputerUseHost$ = command(
           eq(computerUseHosts.orgId, params.orgId),
           eq(computerUseHosts.userId, params.userId),
           eq(computerUseHosts.nodeCredentialHash, params.credentialHash),
+          sql`NOT (${androidHostCondition()})`,
           isNull(computerUseHosts.revokedAt),
         ),
       )
@@ -987,7 +1075,9 @@ const resolveOnlineTargetHost$ = command(
       )
       .limit(1);
     signal.throwIfAborted();
-    if (!host) {
+    // All admission paths cross here, including owner sessions and renewals.
+    // A phone has no eligible ticket until operation-specific grants are available.
+    if (!host || isAndroidHost(host.supportedCapabilities)) {
       return { status: "not_found" as const };
     }
     const availability = await set(computerUseHostAvailability$, host, signal, {
@@ -1153,14 +1243,7 @@ export const resolveBrowserNodeAccess$ = command(
 export const syncComputerUseHostState$ = command(
   async (
     { set },
-    params: ComputerUseHostAuthority & {
-      readonly hostName: string;
-      readonly appVersion: string;
-      readonly osVersion: string;
-      readonly supportedCapabilities: readonly string[];
-      readonly permissions: ComputerUseHostRow["permissions"];
-      readonly irohTransport?: IrohHostTransport | null;
-    },
+    params: ComputerUseHostAuthority & HostRuntime,
     signal: AbortSignal,
   ): Promise<SyncComputerUseHostStateResult> => {
     const db = set(writeDb$);
@@ -1173,22 +1256,22 @@ export const syncComputerUseHostState$ = command(
       return { status: "invalid_connection" };
     }
 
-    const upgradeRequired = checkMinimumHostVersion(
-      appVersion,
-      hostMinimumSupportedVersion(host.sessionId),
+    if (
+      isAndroidHost(host.supportedCapabilities) !==
+      isAndroidHost(supportedCapabilities)
+    ) {
+      return { status: "invalid_host_profile" };
+    }
+    const verifiedIroh = await set(
+      verifyRuntime$,
+      params,
+      host.installationId,
+      signal,
     );
-    if (upgradeRequired) {
-      return upgradeRequired;
+    if (verifiedIroh.status !== "verified") {
+      return verifiedIroh;
     }
     const now = nowDate();
-    const verifiedIroh = verifyHostIrohTransport(
-      params.irohTransport,
-      host.installationId,
-      now,
-    );
-    if (!verifiedIroh.ok) {
-      return { status: "invalid_iroh_transport" };
-    }
     const irohChanged =
       verifiedIroh.value !== undefined &&
       !sameIrohTransport(host.irohTransport, verifiedIroh.value);
@@ -1309,7 +1392,7 @@ function registeredAvailability(host: ComputerUseHostRow): HostAvailability {
 /** Inventory without presence, so one unreachable host cannot fail the list. */
 export const listComputerUseHosts$ = command(
   async (
-    { get },
+    { get, set },
     params: {
       readonly orgId: string;
       readonly userId: string;
@@ -1323,8 +1406,17 @@ export const listComputerUseHosts$ = command(
       .where(ownedHostsCondition(params))
       .orderBy(desc(computerUseHosts.lastSeenAt));
     signal.throwIfAborted();
+    const hideAndroid =
+      hosts.some((host) => {
+        return isAndroidHost(host.supportedCapabilities);
+      }) && !(await set(androidNodeEnabled$, params, signal));
+    const visible = hideAndroid
+      ? hosts.filter((host) => {
+          return !isAndroidHost(host.supportedCapabilities);
+        })
+      : hosts;
     return {
-      hosts: hosts.map((host) => {
+      hosts: visible.map((host) => {
         return serializeHost(host, registeredAvailability(host));
       }),
     };
@@ -1353,7 +1445,7 @@ export const readComputerUseHost$ = command(
         ),
       );
     signal.throwIfAborted();
-    if (!host) {
+    if (!host || !(await set(visibleHost$, host, signal))) {
       return null;
     }
     // Reuse this snapshot's validated session instead of re-reading the host.

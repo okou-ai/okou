@@ -1,3 +1,4 @@
+import { isAndroidHost } from "@okouai/api-contracts/contracts/node-tunnel";
 import { remotesContract } from "@okouai/api-contracts/contracts/remotes";
 import { command } from "ccstate";
 
@@ -28,15 +29,20 @@ const overview$ = command(async ({ get, set }, signal: AbortSignal) => {
   return {
     status: 200 as const,
     body: {
-      computerUseHosts: hosts.hosts.map((host) => {
-        return {
-          id: host.id,
-          hostName: host.hostName ?? host.displayName,
-          displayName: host.displayName,
-          lastSeenAt: host.lastSeenAt,
-          status: host.status,
-        };
-      }),
+      // This overview lists targets for general computer use.
+      computerUseHosts: hosts.hosts
+        .filter((host) => {
+          return !isAndroidHost(host.supportedCapabilities);
+        })
+        .map((host) => {
+          return {
+            id: host.id,
+            hostName: host.hostName ?? host.displayName,
+            displayName: host.displayName,
+            lastSeenAt: host.lastSeenAt,
+            status: host.status,
+          };
+        }),
       // Use the same capacity calculation as managed browser admission. Do not
       // confuse this with free slots, session state or the user's preference.
       cloudBrowserAvailable:

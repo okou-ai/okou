@@ -8,7 +8,10 @@ import {
   queryAllByRoleFast,
 } from "../../../__tests__/page-helper.ts";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
-import { findFastControl } from "./chat-message-experience-test-helpers.ts";
+import {
+  findFastControl,
+  queryFastControl,
+} from "./chat-message-experience-test-helpers.ts";
 import { billing, packages, setBilling } from "./workspace-billing-fixtures.ts";
 
 const context = testContext();
@@ -56,6 +59,49 @@ async function openComputers(
   });
   return await findFastControl("button", "Connect device");
 }
+
+test("phones count toward the limit without offering computer actions", async () => {
+  context.mocks.data.org({
+    computerLimit: 2,
+    role: "admin",
+    tier: "limited-free-1",
+  });
+  context.mocks.api(remoteDevicesContract.list, ({ respond }) => {
+    const devices = (["desktop", "android"] as const).map((hostKind) => {
+      const id = crypto.randomUUID();
+      const displayName = hostKind === "android" ? "Pixel" : "Work Mac";
+      return {
+        id,
+        displayName,
+        accessAllowed: false,
+        accessExpiresAt: null,
+        services: [],
+        connections: [
+          {
+            id,
+            displayName,
+            kind: "desktop" as const,
+            hostKind,
+            lastSeenAt: null,
+            sshDependencyIds: [],
+          },
+        ],
+      };
+    });
+    return respond(200, { devices });
+  });
+  await setupPage({ context, path: "/computers" });
+  await screen.findByText("2 of 2 registered");
+  expect(screen.getByText("Pixel")).toBeVisible();
+  expect(screen.getByText("Android")).toBeVisible();
+  await expect(findFastControl("link", /Work Mac/)).resolves.toBeVisible();
+  expect(queryFastControl("link", /Pixel/)).toBeNull();
+  expect(
+    queryAllByRoleFast("button").filter((button) => {
+      return button.getAttribute("aria-label") === "New chat";
+    }),
+  ).toHaveLength(1);
+});
 
 test("a Free admin at the computer limit can open the plan chooser", async () => {
   const connect = await openComputers();
