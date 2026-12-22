@@ -105,7 +105,7 @@ function printSensitivePermissionGuidance(
 
 function accessGuidance(
   connectorSlug: string,
-  permission: string,
+  permission?: string,
 ): readonly string[] | undefined {
   if (connectorSlug === "browser") {
     return [
@@ -159,7 +159,10 @@ export const permissionRequestCommand = addAwsDiagnosticOptions(
       "Connector slug, custom UUID, unique display name, browser, or computer-use; builtin:/custom: prefixes accepted",
     )
     .addOption(
-      new Option("--permission <name>", "The permission name to request"),
+      new Option(
+        "--permission <name>",
+        "Required for a single connector grant",
+      ),
     )
     .addOption(
       new Option(
@@ -204,8 +207,11 @@ Example: --callback-prompt "Please run the three tests and summarize the results
 Use one approval link per turn. Batch related permissions with --batch-file
 or request separate actions in successive turns.
 Return the URL verbatim with all query parameters and end the turn.
-Accounts and authorization resolve from your workspace execution context; switching
-accounts never resets permissions. For cloud browser access use okou browser use.
+Accounts and authorization resolve from your workspace execution context.
+Switching accounts never resets permissions.
+
+The browser and computer-use selectors print access instructions without --permission.
+To open the cloud browser, run okou browser use.
 Browser input requests and Computer Use access have separate approval flows.
 `,
   )
@@ -285,10 +291,8 @@ Browser input requests and Computer Use access have separate approval flows.
           }
           return;
         }
-        if (selector === undefined || opts.permission === undefined) {
-          throw new Error(
-            "Supply a selector and --permission for a single request, or use --batch-file <path>.",
-          );
+        if (selector === undefined) {
+          throw new Error("Supply a selector or use --batch-file <path>.");
         }
         if (opts.url !== undefined) {
           validateDiagnosticUrl(opts.url);
@@ -308,6 +312,9 @@ Browser input requests and Computer Use access have separate approval flows.
           }
           for (const line of guidance) console.log(line);
           return;
+        }
+        if (opts.permission === undefined) {
+          throw new Error("Supply --permission for a single connector grant.");
         }
 
         const result = await diagnosePermissionRequest(

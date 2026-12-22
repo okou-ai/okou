@@ -949,16 +949,10 @@ describe("okou connector permission-request command", () => {
     },
   );
 
-  it("guides computer-use permission requests directly to Remote Devices", async () => {
+  it("directs computer-use to Remote Devices without a connector permission", async () => {
     vi.stubEnv("OKOU_TOKEN", "run-token");
 
-    await permissionRequestCommand.parseAsync([
-      "node",
-      "cli",
-      "computer-use",
-      "--permission",
-      "computer-use:write",
-    ]);
+    await permissionRequestCommand.parseAsync(["node", "cli", "computer-use"]);
 
     const logCalls = mockConsoleLog.mock.calls.flat().join("\n");
     expect(logCalls).toContain(
@@ -1015,8 +1009,6 @@ describe("okou connector permission-request command", () => {
         "node",
         "cli",
         "browser",
-        "--permission",
-        "browser:write",
         ...args,
       ]);
 
@@ -1037,8 +1029,6 @@ describe("okou connector permission-request command", () => {
           "node",
           "cli",
           target,
-          "--permission",
-          `${target}:write`,
           "--callback-prompt",
           "Continue",
         ]),
@@ -1048,6 +1038,22 @@ describe("okou connector permission-request command", () => {
       );
     },
   );
+
+  it("requires a named permission for a connector even with a diagnostic URL", async () => {
+    await expect(
+      permissionRequestCommand.parseAsync([
+        "node",
+        "cli",
+        "slack",
+        "--url",
+        SLACK_READ_URL,
+      ]),
+    ).rejects.toThrow("process.exit called");
+    expect(mockConsoleError.mock.calls.flat().join("\n")).toContain(
+      "--permission",
+    );
+    expect(mockConsoleLog).not.toHaveBeenCalled();
+  });
 
   it("exits with an error for an invalid permission name", async () => {
     await expect(async () => {
