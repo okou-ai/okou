@@ -38,12 +38,12 @@ import {
   slackMessageClientFailure,
   type SlackClient,
 } from "../external/slack-message-client";
-import { settle, tapError } from "../utils";
+import { joinAll, settle, tapError } from "../utils";
 import {
   canonicalInputMessageFiles,
-  materializeCanonicalSlackInputAssets$,
   type CanonicalSlackInputAsset,
 } from "./canonical-asset.service";
+import { materializeCanonicalSlackInputAssets$ } from "./integration-input-assets.service";
 import {
   canonicalSlackThreadStatusTargetForIngress$,
   clearCanonicalSlackThreadStatusIfIdle$,
@@ -603,7 +603,7 @@ async function loadCanonicalSlackEnrichment(
   signal: AbortSignal,
 ) {
   const { client, ingressId, event, messageContent, userInfoResolver } = args;
-  return await Promise.all([
+  return await joinAll([
     (async () => {
       const read = enrichMessageContent({
         messageContent,
@@ -697,26 +697,27 @@ const persistClaimedCanonicalSlackIngress$ = command(
     signal.throwIfAborted();
     const userInfoResolver = client.createUserInfoResolver();
     const messageContent = event.text.trim();
-    const canonicalAssets = await set(
-      materializeCanonicalSlackInputAssets$,
-      {
-        userId: ingress.userId,
-        orgId,
-        chatThreadId,
-        workspaceId: ingress.workspaceId,
-        channelId: ingress.channelId,
-        messageTs: event.ts,
-        botToken,
-        files: event.files ?? [],
-      },
-      signal,
-    );
-    signal.throwIfAborted();
-    const [enriched, context, permalinkResult] =
-      await loadCanonicalSlackEnrichment(
-        { client, ingressId, event, messageContent, userInfoResolver },
-        signal,
-      );
+    const [canonicalAssets, [enriched, context, permalinkResult]] =
+      await joinAll([
+        set(
+          materializeCanonicalSlackInputAssets$,
+          {
+            userId: ingress.userId,
+            orgId,
+            chatThreadId,
+            workspaceId: ingress.workspaceId,
+            channelId: ingress.channelId,
+            messageTs: event.ts,
+            botToken,
+            files: event.files ?? [],
+          },
+          signal,
+        ),
+        loadCanonicalSlackEnrichment(
+          { client, ingressId, event, messageContent, userInfoResolver },
+          signal,
+        ),
+      ]);
     signal.throwIfAborted();
     const messagePermalink =
       permalinkResult.kind === "ok" ? permalinkResult.permalink : null;

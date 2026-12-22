@@ -20,7 +20,10 @@ import {
 } from "@aws-sdk/client-s3";
 import { FetchHttpHandler } from "@smithy/fetch-http-handler";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
-import type { R2Bucket } from "@cloudflare/workers-types";
+import type {
+  R2Bucket,
+  ReadableStream as R2ReadableStream,
+} from "@cloudflare/workers-types";
 import {
   CURRENT_LINK_LAYOUT,
   linkLayoutSegment,
@@ -1901,9 +1904,58 @@ async function verifyExistingAttachment(
 
 // Workers derives Content-Length from the body, ignoring the signed header.
 // The SDK's checksum stream can lose the source stream's known length.
-declare const FixedLengthStream: new (
-  size: number,
-) => TransformStream<Uint8Array, Uint8Array>;
+declare const FixedLengthStream: new (size: number) => TransformStream<
+  Uint8Array,
+  Uint8Array
+> & {
+  readonly readable: R2ReadableStream;
+};
+
+/** Preserve the credential check when selecting the native private binding. */
+export function privateInputBinding(bucket: string) {
+  if (s3ClientForBucket(bucket) !== privateArtifactsS3Client$) {
+    throw new Error("Invalid private input bucket");
+  }
+  return boundBucket(privateArtifactsS3Client$, bucket);
+}
+
+export const putPrivateInputStream$ = command(
+  async (
+    { get },
+    args: {
+      readonly bucket: string;
+      readonly key: string;
+      readonly contentType: string;
+      readonly metadata: Readonly<Record<string, string>>;
+      readonly body: ReadableStream<Uint8Array>;
+      readonly size: number;
+    },
+    signal: AbortSignal,
+  ) => {
+    const binding = privateInputBinding(args.bucket);
+    const fixed = new FixedLengthStream(args.size);
+    const body = args.body.pipeThrough(fixed, { signal });
+    if (binding) {
+      await binding.put(args.key, fixed.readable, {
+        customMetadata: args.metadata,
+        httpMetadata: { contentType: args.contentType },
+      });
+      signal.throwIfAborted();
+      return;
+    }
+    await get(privateStreamWriter$).send(
+      new PutObjectCommand({
+        Bucket: args.bucket,
+        Key: args.key,
+        Body: body,
+        ContentLength: args.size,
+        ContentType: args.contentType,
+        Metadata: args.metadata,
+      }),
+      { abortSignal: signal },
+    );
+  },
+);
 
 export const streamPrivateAttachment$ = command(
   async ({ get }, args: AttachmentTransfer, signal: AbortSignal) => {
