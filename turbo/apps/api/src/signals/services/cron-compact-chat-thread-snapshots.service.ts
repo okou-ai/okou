@@ -44,7 +44,7 @@ import {
 import { isAbortError, settleIncludingAbort } from "../utils";
 import { createChatThreadReplay } from "@okouai/core/chat-thread-event-replay";
 import {
-  chatThreadReplayPage,
+  chatThreadReplayPage$,
   chatThreadSnapshotHeadSelection,
 } from "./chat-thread-event.service";
 import { isIncrementalChatThreadSnapshot } from "./chat-thread-snapshot-object";
@@ -227,8 +227,10 @@ const compactCandidate$ = command(
       ) {
         throw new Error("Chat thread snapshot digest mismatch");
       }
+      const uncompressed = await gunzipAsync(bytes);
+      signal.throwIfAborted();
       const archive = chatThreadSnapshotArchiveSchema.parse(
-        JSON.parse((await gunzipAsync(bytes)).toString("utf8")),
+        JSON.parse(uncompressed.toString("utf8")),
       );
       replay = createChatThreadReplay(archive.chatThreads);
     }
@@ -240,13 +242,15 @@ const compactCandidate$ = command(
     let lastId: string | undefined;
     while (after < candidate.latestSeqId) {
       signal.throwIfAborted();
-      const events = await get(
-        chatThreadReplayPage({
+      const events = await set(
+        chatThreadReplayPage$,
+        {
           userId: candidate.userId,
           orgId: candidate.orgId,
           after,
           through: candidate.latestSeqId,
-        }),
+        },
+        signal,
       );
       signal.throwIfAborted();
       const last = events.at(-1);
