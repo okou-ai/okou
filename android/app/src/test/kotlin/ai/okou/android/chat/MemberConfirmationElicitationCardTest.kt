@@ -258,6 +258,14 @@ internal class MemberConfirmationElicitationCardTest : ConversationActionCardTes
         )
         assertFalse("Gmail account clipped at ${address.size}", address.hasVisualOverflow)
         compose.onNodeWithText("Check the latest reply?").performScrollTo().assertIsDisplayed()
+        val permission =
+            compose
+                .onNodeWithText("Always allow Okou to read email conversations")
+                .performScrollTo()
+                .assertIsDisplayed()
+                .textLayoutResult()
+        assertTrue("Expected the permission label to wrap", permission.lineCount > 1)
+        assertFalse("Permission clipped at ${permission.size}", permission.hasVisualOverflow)
         compose
             .onNodeWithText("Don't allow")
             .performScrollTo()

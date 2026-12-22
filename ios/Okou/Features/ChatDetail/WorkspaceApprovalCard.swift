@@ -64,14 +64,16 @@ struct WorkspaceApprovalCard<Status: View>: View {
     Button {
       choose(choice)
     } label: {
-      Text(verbatim: action?.label(choice) ?? choice.label)
-        .multilineTextAlignment(.center)
-        .fixedSize(horizontal: false, vertical: true)
-        .frame(maxWidth: .infinity)
-        .opacity(state.submittingChoice == choice ? 0 : 1)
-        .overlay {
-          if state.submittingChoice == choice { ProgressView() }
-        }
+      ApprovalLabelLayout {
+        Text(verbatim: action?.label(choice) ?? choice.label)
+          .multilineTextAlignment(.center)
+          .fixedSize(horizontal: false, vertical: true)
+      }
+      .frame(maxWidth: .infinity)
+      .opacity(state.submittingChoice == choice ? 0 : 1)
+      .overlay {
+        if state.submittingChoice == choice { ProgressView() }
+      }
     }
     .buttonStyle(ChatCardButtonStyle(emphasis: emphasis))
   }
@@ -115,5 +117,37 @@ struct WorkspaceApprovalCard<Status: View>: View {
     }
     return approval.title
       ?? String(localized: "Review this Gmail request", table: "ElicitationFeedback")
+  }
+}
+
+/// Keep the full tap target and the height measured at the current Dynamic Type size.
+/// For two-line labels, narrow the text only when both lines still fit.
+private struct ApprovalLabelLayout: Layout {
+  func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+    subviews.first?.sizeThatFits(proposal) ?? .zero
+  }
+
+  func placeSubviews(
+    in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()
+  ) {
+    guard let label = subviews.first else { return }
+    let natural = label.sizeThatFits(.unspecified)
+    var width = bounds.width
+    var lower = natural.width / 2
+    if natural.width > width && lower < width {
+      // Bound the number of measurements on the chat layout path.
+      for _ in 0..<4 {
+        let candidate = (lower + width) / 2
+        let size = label.sizeThatFits(ProposedViewSize(width: candidate, height: nil))
+        if size.height <= bounds.height {
+          width = candidate
+        } else {
+          lower = candidate
+        }
+      }
+    }
+    label.place(
+      at: CGPoint(x: bounds.midX, y: bounds.midY), anchor: .center,
+      proposal: ProposedViewSize(width: width, height: nil))
   }
 }

@@ -24,6 +24,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.LineBreak
 import androidx.compose.ui.unit.dp
 import kotlinx.serialization.json.JsonPrimitive
 
@@ -193,6 +194,7 @@ internal fun WorkspaceApprovalButtons(
                         else -> OkouActionTreatment.Outline
                     },
                 layoutLabels = listOf(label, submitting),
+                labelLineBreak = LineBreak.Heading,
                 pending = pending,
             )
         }
