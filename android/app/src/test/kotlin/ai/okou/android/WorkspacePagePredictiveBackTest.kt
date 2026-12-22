@@ -174,8 +174,7 @@ internal class WorkspacePagePredictiveBackTest : ComposeRuleFixture {
                 ) { entryPage ->
                     val color =
                         when (entryPage) {
-                            0 ->
-                                if (useThemeColor) MaterialTheme.colorScheme.primary else Color.Red
+                            0 -> if (useThemeColor) MaterialTheme.colorScheme.primary else Color.Red
                             1 -> Color.Blue
                             else -> Color.Green
                         }

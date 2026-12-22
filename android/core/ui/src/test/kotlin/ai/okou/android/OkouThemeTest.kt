@@ -1,5 +1,6 @@
 package ai.okou.android
 
+import ai.okou.android.core.ui.R
 import android.content.Context
 import android.content.res.Configuration
 import android.graphics.Typeface
@@ -48,11 +49,11 @@ class OkouThemeTest {
             assertEquals(weight >= FontWeight.SemiBold, italic.isBold)
             assertTrue(italic.isItalic)
         }
-        val first = GeistVariableFont(1, FontWeight.Medium)
-        val same = GeistVariableFont(1, FontWeight.Medium)
+        val first = GeistVariableFont(R.font.geist, FontWeight.Medium)
+        val same = GeistVariableFont(R.font.geist, FontWeight.Medium)
         assertEquals(first, same)
         assertEquals(first.hashCode(), same.hashCode())
-        assertNotEquals(first, GeistVariableFont(1, FontWeight.Bold))
+        assertNotEquals(first, GeistVariableFont(R.font.geist, FontWeight.Bold))
     }
 
     @Test

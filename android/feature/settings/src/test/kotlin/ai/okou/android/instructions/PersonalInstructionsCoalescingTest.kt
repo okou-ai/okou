@@ -161,7 +161,9 @@ internal class PersonalInstructionsCoalescingTest : PersonalInstructionsModelTes
 
         fun tearDown() {
             collector.cancel()
-            deferreds.forEach { val _ = it.complete(service.saved) }
+            deferreds.forEach {
+                val _ = it.complete(service.saved)
+            }
             for ((_, connection, owner) in connections) {
                 connection.retire()
                 store.detach(identity, connection, owner)

@@ -415,12 +415,11 @@ class BuiltInToolsSettingsTest {
         val dir =
             if (withCache) Files.createTempDirectory("built-in-tools-cache").toFile() else null
         try {
-            val cache =
-                dir?.let {
-                    WorkspaceSettingsCache.create(backgroundScope) {
-                        it.resolve("settings.preferences_pb")
-                    }
+            val cache = dir?.let {
+                WorkspaceSettingsCache.create(backgroundScope) {
+                    it.resolve("settings.preferences_pb")
                 }
+            }
             val fixture = ToolFixture()
             val notices = mutableListOf<SettingsNotice>()
             val sessionFailures = mutableListOf<Exception>()

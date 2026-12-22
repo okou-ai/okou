@@ -74,6 +74,59 @@ internal class ChatListReadAndRetryModelTest : ChatListModelTestFixture() {
         }
     }
 
+    @Test
+    fun deleteRetries429WithRetryAfterAndShortCircuitsWhenFeedConfirmsDeletion() = runTest {
+        val events = mutableListOf(chatEventWire())
+        val deletes = mutableListOf<Pair<Long, String>>()
+        val source =
+            Service().apply {
+                listRead = { page(events) }
+                deleteWrite = { _, eventId ->
+                    deletes += testScheduler.currentTime to eventId
+                    when (deletes.size) {
+                        1 -> throw tooMany(2L)
+                        2 -> throw ApiFailure.Network(ConnectException("Offline"))
+                        else -> events += chatEventWire(eventId, 18, kind = "deleted")
+                    }
+                }
+            }
+        withRefreshedModel(source) { model ->
+            val started = testScheduler.currentTime
+            runRowAction(model, ChatRowAction.Delete)
+            assertEquals(1, deletes.size)
+            assertAtBoundary(2_000, 1, 2) { deletes.size }
+            advance(3_000)
+            assertEquals(listOf(0L, 2_000L, 5_000L), deletes.map { it.first - started })
+            assertEquals(1, deletes.map { it.second }.distinct().size)
+            assertTrue(model.uiState.value.threads.isEmpty())
+            assertTrue(model.uiState.value.rowActionFailures.isEmpty())
+        }
+
+        // Concurrent canonical deletion during backoff settles without retrying the delete write.
+        val concurrentEvents = mutableListOf(chatEventWire())
+        val concurrentDeletes = mutableListOf<String>()
+        val concurrent =
+            Service().apply {
+                listRead = { page(concurrentEvents) }
+                deleteWrite = { _, eventId ->
+                    concurrentDeletes += eventId
+                    throw tooMany(3L)
+                }
+            }
+        withRefreshedModel(concurrent) { model ->
+            runRowAction(model, ChatRowAction.Delete)
+            assertEquals(1, concurrentDeletes.size)
+            concurrentEvents +=
+                chatEventWire("77777777-7777-4777-8777-777777777777", 18, kind = "deleted")
+            model.refreshList()
+            runCurrent()
+            advance(3_000)
+            assertEquals(1, concurrentDeletes.size)
+            assertTrue(model.uiState.value.threads.isEmpty())
+            assertTrue(model.uiState.value.rowActionFailures.isEmpty())
+        }
+    }
+
     private fun cachedCheckpoint(): HistoryCheckpoint {
         val event =
             HistoryEvent.decode(
@@ -170,7 +223,9 @@ internal class ChatListReadAndRetryModelTest : ChatListModelTestFixture() {
 
     @Test
     fun leavingAfterCachedDisplayKeepsProjectionThroughRetriesAndRollsBackOnTerminalFailure() =
-        cachedVisitTest(setup = { mark = { throw ApiFailure.Network(ConnectException("Offline")) } }) {
+        cachedVisitTest(
+            setup = { mark = { throw ApiFailure.Network(ConnectException("Offline")) } },
+        ) {
             confirm()
             assertReadState(1, unread = false)
             model.history.endVisit(visit)

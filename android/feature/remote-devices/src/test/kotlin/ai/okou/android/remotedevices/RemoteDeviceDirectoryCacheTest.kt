@@ -207,64 +207,64 @@ internal class RemoteDeviceDirectoryCacheTest : RemoteDeviceDirectoryFixture() {
 
     @Test
     fun supersededAndCancelledReadsCannotPublishStaleState() = runHarness { h ->
-            val device = ownedDevice()
-            h.service.listDevicesHandler = { listOf(device) }
-            h.model.setOpen(open = true, catalogOpen = true)
-            runCurrent()
+        val device = ownedDevice()
+        h.service.listDevicesHandler = { listOf(device) }
+        h.model.setOpen(open = true, catalogOpen = true)
+        runCurrent()
 
-            // First orgMembers call stays in flight; a forced refresh supersedes it. Even if the
-            // cancelled call surfaces a non-cancellation error, it must not clobber the newer read.
-            val firstMembers = CompletableDeferred<List<WorkspaceMemberSummary>>()
-            val secondMembers = CompletableDeferred<List<WorkspaceMemberSummary>>()
-            var memberAttempts = 0
-            h.service.orgMembersHandler = {
-                memberAttempts++
-                if (memberAttempts == 1) {
-                    try {
-                        firstMembers.await()
-                    } catch (_: CancellationException) {
-                        throw ApiFailure.Http(400, "BAD", "Stale", null)
-                    }
-                } else {
-                    secondMembers.await()
-                }
-            }
-            h.model.loadOrgMembers(force = true)
-            runCurrent()
-            h.model.loadOrgMembers(force = true)
-            runCurrent()
-
-            assertTrue(h.model.uiState.value.orgMembersLoading)
-            assertNotNull(h.model.uiState.value.orgMembersStartedAt)
-            assertFalse(h.model.uiState.value.orgMembersFailed)
-
-            val freshMembers =
-                listOf(WorkspaceMemberSummary("u2", "bob@example.com", "Bob", null, "", false))
-            secondMembers.complete(freshMembers)
-            runCurrent()
-            assertEquals(freshMembers, h.model.uiState.value.orgMembers)
-            assertFalse(h.model.uiState.value.orgMembersLoading)
-            assertNull(h.model.uiState.value.orgMembersStartedAt)
-
-            // Closing cancels an in-flight cloud read; a late non-cancellation failure must not
-            // publish stale cloudFailed state.
-            val cloudGate = CompletableDeferred<CloudComputersUsage>()
-            h.service.cloudUsageHandler = {
+        // First orgMembers call stays in flight; a forced refresh supersedes it. Even if the
+        // cancelled call surfaces a non-cancellation error, it must not clobber the newer read.
+        val firstMembers = CompletableDeferred<List<WorkspaceMemberSummary>>()
+        val secondMembers = CompletableDeferred<List<WorkspaceMemberSummary>>()
+        var memberAttempts = 0
+        h.service.orgMembersHandler = {
+            memberAttempts++
+            if (memberAttempts == 1) {
                 try {
-                    cloudGate.await()
+                    firstMembers.await()
                 } catch (_: CancellationException) {
                     throw ApiFailure.Http(400, "BAD", "Stale", null)
                 }
+            } else {
+                secondMembers.await()
             }
-            h.model.foregroundChanged(false)
-            h.model.foregroundChanged(true)
-            runCurrent()
-            h.model.setOpen(open = false)
-            runCurrent()
-
-            assertNull(h.model.uiState.value.directoryFailure)
-            assertFalse(h.model.uiState.value.cloudFailed)
         }
+        h.model.loadOrgMembers(force = true)
+        runCurrent()
+        h.model.loadOrgMembers(force = true)
+        runCurrent()
+
+        assertTrue(h.model.uiState.value.orgMembersLoading)
+        assertNotNull(h.model.uiState.value.orgMembersStartedAt)
+        assertFalse(h.model.uiState.value.orgMembersFailed)
+
+        val freshMembers =
+            listOf(WorkspaceMemberSummary("u2", "bob@example.com", "Bob", null, "", false))
+        secondMembers.complete(freshMembers)
+        runCurrent()
+        assertEquals(freshMembers, h.model.uiState.value.orgMembers)
+        assertFalse(h.model.uiState.value.orgMembersLoading)
+        assertNull(h.model.uiState.value.orgMembersStartedAt)
+
+        // Closing cancels an in-flight cloud read; a late non-cancellation failure must not
+        // publish stale cloudFailed state.
+        val cloudGate = CompletableDeferred<CloudComputersUsage>()
+        h.service.cloudUsageHandler = {
+            try {
+                cloudGate.await()
+            } catch (_: CancellationException) {
+                throw ApiFailure.Http(400, "BAD", "Stale", null)
+            }
+        }
+        h.model.foregroundChanged(false)
+        h.model.foregroundChanged(true)
+        runCurrent()
+        h.model.setOpen(open = false)
+        runCurrent()
+
+        assertNull(h.model.uiState.value.directoryFailure)
+        assertFalse(h.model.uiState.value.cloudFailed)
+    }
 
     @Test
     fun externalChangeInvalidatesCacheAndRefreshesWhenOpen() = runHarness { h ->

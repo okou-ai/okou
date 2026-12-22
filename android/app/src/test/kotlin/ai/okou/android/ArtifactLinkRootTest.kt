@@ -29,6 +29,7 @@ import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.json.Json
 import okhttp3.mockwebserver.MockResponse
@@ -467,6 +468,62 @@ internal class ArtifactLinkRootTest : ArtifactCatalogRootTestFixture() {
         desc("More actions").performClick()
         awaitText("Copy link")
         text("Manage access").assertDoesNotExist()
+    }
+
+    @Test
+    fun reopeningMenuAndPreviewShowsConfirmedActionsWithoutLoadingWhileRevalidating() {
+        val fixture = installFixture()
+        val reads = AtomicInteger()
+        val releaseSecond = CountDownLatch(1)
+        val releaseThird = CountDownLatch(1)
+        interceptVisibility(fixture.checklist.id) { request ->
+            assertEquals("GET", request.method)
+            when (reads.incrementAndGet()) {
+                1 -> policy(fixture.checklist.id, "private")
+                2 ->
+                    policy(fixture.checklist.id, "public").also {
+                        check(releaseSecond.await(15, TimeUnit.SECONDS))
+                    }
+                else ->
+                    httpStatusResponse(404).also {
+                        check(releaseThird.await(15, TimeUnit.SECONDS))
+                    }
+            }
+        }
+        releaseLatches(releaseSecond, releaseThird) {
+            openArtifact(fixture, fixture.checklist.title)
+            fixture.checklistBody.lines().forEach { awaitText(it.substringAfter(". ")) }
+            compose.waitUntil(5_000) { reads.get() == 1 }
+            compose.waitForIdle()
+            fun assertConfirmedMenu(action: String) {
+                text(action).assertIsDisplayed()
+                text("Checking access…").assertDoesNotExist()
+            }
+            // First menu open reuses the prefetched access without a duplicate read.
+            desc("More actions").performClick()
+            awaitText("Copy link")
+            assertConfirmedMenu("Manage access")
+            assertEquals(1, reads.get())
+            closeArtifactActions()
+            // Reopening the menu keeps confirmed actions usable while revalidating in the
+            // background.
+            desc("More actions").performClick()
+            compose.waitUntil(5_000) { reads.get() == 2 }
+            assertConfirmedMenu("Copy link")
+            releaseSecond.countDown()
+            awaitText("Share link")
+            closeArtifactActions()
+            // Leaving and reopening the preview keeps confirmed access while revalidating.
+            desc("Back to artifacts").performClick()
+            clickAfter(fixture.checklist.title)
+            compose.waitUntil(5_000) { reads.get() == 3 }
+            desc("More actions").performClick()
+            assertConfirmedMenu("Share link")
+            // Background revocation clears stale actions immediately.
+            releaseThird.countDown()
+            awaitText("Link access is unavailable.")
+            assertMissing("Copy link", "Share link")
+        }
     }
 
     private fun option(title: String, subtitle: String) = node(hasText(title) and hasText(subtitle))

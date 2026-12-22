@@ -3726,6 +3726,7 @@ internal class ChatListProjectMetadataModelTest : ChatListModelTestFixture() {
         }
 
     private fun cachedRenameTest(
+        setup: HeldProjectRenameService.() -> Unit = {},
         exercise:
             suspend TestScope.(
                 HeldProjectRenameService,
@@ -3735,7 +3736,7 @@ internal class ChatListProjectMetadataModelTest : ChatListModelTestFixture() {
             ) -> Unit,
     ) = runTest {
         val initialRead = gate()
-        val service = HeldProjectRenameService(initialRead)
+        val service = HeldProjectRenameService(initialRead).apply(setup)
         withCachedProjectRename(service) { model, diskCache ->
             exercise(service, initialRead, model, diskCache)
         }
@@ -3918,6 +3919,28 @@ internal class ChatListProjectMetadataModelTest : ChatListModelTestFixture() {
 
             release(readback, settle = true)
             assertEquals("Latest name", model.singleProject.name)
+        }
+    }
+
+    @Test
+    fun projectRenameKeepsItsReceiptWhileAnEarlierFeedResponseArrives() {
+        val readback = gate()
+        // An earlier rename and the write receipt can share the same wire timestamp.
+        val earlierEvent = projectEvent(name = "Earlier remote name")
+        cachedRenameTest(setup = { receipt = earlierEvent }) { service, earlierRead, model, _ ->
+            assertNotNull(renameProject(model, "After"))
+            assertEquals("Before", model.singleProject.name)
+            release(service.response)
+            assertEquals(Phase.Loading, model.state.projectsPhase)
+            assertEquals("After", model.singleProject.name)
+            service.nextProjectRead = readback
+            service.receipt =
+                earlierEvent.copy(id = service.sent.single(), seqId = 2, name = "After")
+            release(earlierRead)
+            assertEquals(Phase.Loading, model.state.projectsPhase)
+            assertEquals("After", model.singleProject.name)
+            release(readback, settle = true)
+            assertEquals("After", model.singleProject.name)
         }
     }
 
@@ -4221,6 +4244,38 @@ internal class ChatListProjectMetadataModelTest : ChatListModelTestFixture() {
                 val saved = checkNotNull(it.loadProjects())
                 assertEquals(17L, saved.checkpoint.cursor.seqId)
                 assertEquals("After", checkNotNull(saved.rows).single().name)
+            }
+        }
+    }
+
+    @Test
+    fun unchangedSyncRestoresBothListsAfterTheSharedDatabaseIsRecreated() = runTest {
+        var corruptNextHistoryRead = false
+        val service = researchProjectService()
+        withInterceptedCache(
+            this@ChatListProjectMetadataModelTest,
+            onPrepare = { sql ->
+                if (corruptNextHistoryRead && sql.startsWith("SELECT * FROM history_scopes")) {
+                    corruptNextHistoryRead = false
+                    throw SQLException("Error code: 11, message: malformed database")
+                }
+            },
+        ) { cache ->
+            withRefreshedModel(service, chatCache = cache, settle = true) { model ->
+                val chats = checkNotNull(model.cache.load()).checkpoint
+                val projects = checkNotNull(model.cache.loadProjects()).checkpoint
+
+                corruptNextHistoryRead = true
+                assertNull(model.cache.loadHistory(CHAT_PERSONAL))
+                assertNull(model.cache.load())
+                assertNull(model.cache.loadProjects())
+                assertEquals("Personal chat", model.singleThread.title)
+                assertEquals("Research", model.singleProject.name)
+
+                service.listRead = { EmptyChatEvents }
+                refreshAll(model, settle = true)
+                assertEquals(chats, model.cache.load()?.checkpoint)
+                assertEquals(projects, model.cache.loadProjects()?.checkpoint)
             }
         }
     }

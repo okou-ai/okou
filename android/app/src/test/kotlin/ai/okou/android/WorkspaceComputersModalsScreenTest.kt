@@ -619,133 +619,131 @@ class WorkspaceComputersModalsScreenTest {
         sessionId: String,
         orgId: String,
         block: (ChatListModel, (WorkspaceAppEntry?) -> Unit) -> Unit,
-    ) =
-        compose.withKeyboardInput {
-            val app = compose.activity.application as TestOkouApplication
-            val identity = WorkspaceIdentity("https://api.okou.ai", "user-1", sessionId, orgId)
-            val json = Json { ignoreUnknownKeys = true }
-            var deletedEventId: String? = null
-            val chatService =
-                object : TestChatService() {
-                    override suspend fun chatEvents(since: Long?): ChatEvents =
-                        when {
-                            since == null ->
-                                json.decodeFromString(
-                                    """{"events":[${chatEventWire()},${chatEventWire(id = "77777777-7777-4777-8777-777777777777", seq = 23, thread = CHAT_IN_PROJECT, title = "Project chat")}],"hasMore":false}""",
-                                )
-                            deletedEventId != null && since < 24L ->
-                                json.decodeFromString(
-                                    """{"events":[${chatEventWire(id = checkNotNull(deletedEventId), seq = 24, thread = CHAT_IN_PROJECT, kind = "deleted", title = "Project chat")}],"hasMore":false}""",
-                                )
-                            else -> ChatEvents(emptyList(), false)
-                        }
-
-                    override suspend fun indicators() =
-                        Indicators(
-                            threads = mapOf(CHAT_PERSONAL to IndicatorsThreadsValue.ACTIVE),
-                            unreadAt = emptyMap(),
-                        )
-
-                    override suspend fun deleteThread(threadId: String, eventId: String) {
-                        deletedEventId = eventId
-                    }
-
-                    override suspend fun historySnapshot(threadId: String) =
-                        throw ApiFailure.Http(
-                            404,
-                            "CHAT_EVENT_SNAPSHOT_NOT_FOUND",
-                            "Not archived",
-                            null,
-                        )
-
-                    override suspend fun historyRows(
-                        threadId: String,
-                        cursor: HistoryCursor,
-                    ) = HistoryPage(emptyList(), HistoryCursor(null, 0L), false)
-
-                    override suspend fun threadDetail(threadId: String) =
-                        ThreadDetail(lastReadAt = null)
-
-                    override suspend fun markRead(
-                        threadId: String,
-                        throughEventId: String?,
-                    ) = ReadState(lastReadAt = CHAT_DATE)
-                }
-            val cache = ChatCacheStore(app, temporary.newFolder(), Dispatchers.Unconfined)
-            val owners = ViewModelStore()
-            try {
-                val (chats, composer) =
-                    compose.runOnUiThread {
-                        val provider =
-                            ViewModelProvider(
-                                owners,
-                                viewModelFactory {
-                                    initializer {
-                                        val lease = owners.openChatCache(cache, identity)
-                                        ChatListModel(
-                                            chatService,
-                                            historyService = chatService,
-                                            warmingService = chatService,
-                                            cache = lease,
-                                            projectCache = lease,
-                                            historyCache = lease,
-                                            warmingCache = lease,
-                                            identity,
-                                            { true },
-                                            { throw it },
-                                            dispatcher = Dispatchers.Unconfined,
-                                        )
-                                    }
-                                    initializer {
-                                        ChatComposerModel(
-                                            TestChatComposerService(),
-                                            app.composerJournal,
-                                            identity,
-                                            { true },
-                                            {},
-                                            {},
-                                        )
-                                    }
-                                },
+    ) = compose.withKeyboardInput {
+        val app = compose.activity.application as TestOkouApplication
+        val identity = WorkspaceIdentity("https://api.okou.ai", "user-1", sessionId, orgId)
+        val json = Json { ignoreUnknownKeys = true }
+        var deletedEventId: String? = null
+        val chatService =
+            object : TestChatService() {
+                override suspend fun chatEvents(since: Long?): ChatEvents =
+                    when {
+                        since == null ->
+                            json.decodeFromString(
+                                """{"events":[${chatEventWire()},${chatEventWire(id = "77777777-7777-4777-8777-777777777777", seq = 23, thread = CHAT_IN_PROJECT, title = "Project chat")}],"hasMore":false}""",
                             )
-                        val list =
-                            provider[ChatListModel::class.java].apply {
-                                activityForegroundChanged(true)
-                            }
-                        list to provider[ChatComposerModel::class.java]
+                        deletedEventId != null && since < 24L ->
+                            json.decodeFromString(
+                                """{"events":[${chatEventWire(id = checkNotNull(deletedEventId), seq = 24, thread = CHAT_IN_PROJECT, kind = "deleted", title = "Project chat")}],"hasMore":false}""",
+                            )
+                        else -> ChatEvents(emptyList(), false)
                     }
-                val computers = buildModel(StubDirectoryService())
-                val pendingAppEntry = mutableStateOf<WorkspaceAppEntry?>(null)
-                compose.setContent {
-                    OkouTheme(false) {
-                        OkouApp(
-                            models =
-                                OkouAppModels(
-                                    chats = chats,
-                                    composer = composer,
-                                    computers = computers,
-                                ),
-                            host = OkouAppHost(settingsContent = { _, _, _, _, _, _ -> }),
-                            config =
-                                OkouAppConfig(
-                                    sessionStage = SessionStage.Ready,
-                                    actionOrgId = identity.workspaceId,
-                                    actionUserId = identity.userId,
-                                    pendingAppEntry = pendingAppEntry.value,
-                                ),
-                        )
-                    }
+
+                override suspend fun indicators() =
+                    Indicators(
+                        threads = mapOf(CHAT_PERSONAL to IndicatorsThreadsValue.ACTIVE),
+                        unreadAt = emptyMap(),
+                    )
+
+                override suspend fun deleteThread(threadId: String, eventId: String) {
+                    deletedEventId = eventId
                 }
-                compose.waitUntil(timeoutMillis = 5_000) {
-                    chats.uiState.value.threads.isNotEmpty() &&
-                        chats.uiState.value.indicators != null
-                }
-                compose.waitForIdle()
-                block(chats) { entry -> compose.runOnIdle { pendingAppEntry.value = entry } }
-            } finally {
-                compose.runOnUiThread { owners.clear() }
+
+                override suspend fun historySnapshot(threadId: String) =
+                    throw ApiFailure.Http(
+                        404,
+                        "CHAT_EVENT_SNAPSHOT_NOT_FOUND",
+                        "Not archived",
+                        null,
+                    )
+
+                override suspend fun historyRows(
+                    threadId: String,
+                    cursor: HistoryCursor,
+                ) = HistoryPage(emptyList(), HistoryCursor(null, 0L), false)
+
+                override suspend fun threadDetail(threadId: String) =
+                    ThreadDetail(lastReadAt = null)
+
+                override suspend fun markRead(
+                    threadId: String,
+                    throughEventId: String?,
+                ) = ReadState(lastReadAt = CHAT_DATE)
             }
+        val cache = ChatCacheStore(app, temporary.newFolder(), Dispatchers.Unconfined)
+        val owners = ViewModelStore()
+        try {
+            val (chats, composer) =
+                compose.runOnUiThread {
+                    val provider =
+                        ViewModelProvider(
+                            owners,
+                            viewModelFactory {
+                                initializer {
+                                    val lease = owners.openChatCache(cache, identity)
+                                    ChatListModel(
+                                        chatService,
+                                        historyService = chatService,
+                                        warmingService = chatService,
+                                        cache = lease,
+                                        projectCache = lease,
+                                        historyCache = lease,
+                                        warmingCache = lease,
+                                        identity,
+                                        { true },
+                                        { throw it },
+                                        dispatcher = Dispatchers.Unconfined,
+                                    )
+                                }
+                                initializer {
+                                    ChatComposerModel(
+                                        TestChatComposerService(),
+                                        app.composerJournal,
+                                        identity,
+                                        { true },
+                                        {},
+                                        {},
+                                    )
+                                }
+                            },
+                        )
+                    val list =
+                        provider[ChatListModel::class.java].apply {
+                            activityForegroundChanged(true)
+                        }
+                    list to provider[ChatComposerModel::class.java]
+                }
+            val computers = buildModel(StubDirectoryService())
+            val pendingAppEntry = mutableStateOf<WorkspaceAppEntry?>(null)
+            compose.setContent {
+                OkouTheme(false) {
+                    OkouApp(
+                        models =
+                            OkouAppModels(
+                                chats = chats,
+                                composer = composer,
+                                computers = computers,
+                            ),
+                        host = OkouAppHost(settingsContent = { _, _, _, _, _, _ -> }),
+                        config =
+                            OkouAppConfig(
+                                sessionStage = SessionStage.Ready,
+                                actionOrgId = identity.workspaceId,
+                                actionUserId = identity.userId,
+                                pendingAppEntry = pendingAppEntry.value,
+                            ),
+                    )
+                }
+            }
+            compose.waitUntil(timeoutMillis = 5_000) {
+                chats.uiState.value.threads.isNotEmpty() && chats.uiState.value.indicators != null
+            }
+            compose.waitForIdle()
+            block(chats) { entry -> compose.runOnIdle { pendingAppEntry.value = entry } }
+        } finally {
+            compose.runOnUiThread { owners.clear() }
         }
+    }
 
     @Test
     fun activeCloudChatOpenAndBackRestoresFocusViaOkouAppAndUnrelatedEntryClearsReturnKey() =

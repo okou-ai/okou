@@ -2802,6 +2802,18 @@ internal class ChatConversationLinkRootTest : ChatListRootTestFixture() {
                 "Closing width $closing lies between $open and $closed",
                 closing.right > closed.right && closing.right < open.right,
             )
+
+            compose.runOnIdle { motion.scaleFactor = 0f }
+            entry.performClick()
+            advance(48)
+            assertEquals(open, field.bounds())
+            tag("chat_search_query").assertIsFocused()
+            tag("chat_list").assertDoesNotExist()
+            pressSystemBack()
+            advance(48)
+            assertEquals(closed, entry.bounds())
+            tag("chat_list").assertIsDisplayed()
+            field.assertDoesNotExist()
         }
     }
 

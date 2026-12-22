@@ -1795,8 +1795,7 @@ private fun historyRow(
 
 private fun emptyPage(cursor: HistoryCursor): HistoryPage = HistoryPage(emptyList(), cursor, false)
 
-private fun httpError(status: Int, code: String? = null, retryAfter: Long? = null) =
-    ApiFailure.Http(status, code, null, retryAfter)
+private fun httpError(status: Int, code: String? = null) = ApiFailure.Http(status, code, null, null)
 
 @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 private fun TestScope.advance(millis: Long) {

@@ -19,6 +19,8 @@ import ai.okou.android.auth.SessionModel
 import ai.okou.android.auth.SessionStage
 import ai.okou.android.chat.ChatChanges
 import ai.okou.android.chat.ConversationHistorySync
+import ai.okou.android.chat.SearchRead
+import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.state.SavedStatePolicy
 import android.app.Activity
 import android.content.Intent
@@ -712,6 +714,8 @@ internal class ArtifactSearchCatalogRootTest : ArtifactCatalogRootTestFixture() 
         return fixture
     }
 
+    private fun denyCatalog() = failPath("/api/artifacts/catalog", 403)
+
     private fun assertNoArtifactCount() {
         assertNull(
             artifactsTab
@@ -734,6 +738,39 @@ internal class ArtifactSearchCatalogRootTest : ArtifactCatalogRootTestFixture() 
                 SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Results: 0"),
         )
         text(fixture.summary.title).assertDoesNotExist()
+    }
+
+    @Test
+    fun directoryDenialWithdrawsTheAllCountBeforeReturningAndAllowsRecovery() {
+        val fixture = findSummary()
+        val respond = denyCatalog()
+        selectTab("Artifacts")
+        awaitText("You don’t have access to this artifact catalog")
+        assertNoArtifactCount()
+        assertEquals(SearchRead.AccessLost, ready.search.results.value.artifacts)
+        assertEquals(ArtifactCatalogFailure.Denied, chatCatalog.value.failedRead)
+        app.fixture.commandResponse = respond
+        selectTab("All")
+        awaitText(fixture.summary.title)
+    }
+
+    @Test
+    fun allDenialWithdrawsTheRetainedDirectoryAndChatCatalogs() {
+        val fixture = findSummary()
+        selectTab("Artifacts")
+        waitExists(row(fixture.summary.title))
+        denyCatalog()
+        selectTab("All")
+        waitExists(
+            hasText(app.getString(UiR.string.chat_list_first_load_failed)) and
+                hasAnyAncestor(hasTestTag("chat_search_results")),
+        )
+        assertEquals(SearchRead.AccessLost, ready.search.results.value.artifacts)
+        assertNoArtifactCount()
+        val searchCatalog = artifactModel.observeCatalog(ArtifactQuery(keyword = "summary")).value
+        assertNull(searchCatalog.page)
+        assertEquals(ArtifactCatalogFailure.Denied, searchCatalog.failedRead)
+        assertEquals(ArtifactCatalogFailure.Denied, chatCatalog.value.failedRead)
     }
 
     @Test
@@ -3493,6 +3530,26 @@ internal class ArtifactPresentationRootTest : ArtifactCatalogRootTestFixture() {
     }
 
     @Test
+    fun browserReturnKeepsManualFocusWhenWebsiteAccessIsLost() {
+        val release = CountDownLatch(1)
+        withInputMode(release) {
+            val fixture = openSite(coverless = true)
+            val browser = text("Open in browser")
+            browser.performClick()
+            assertExternalBrowserLaunched()
+            failPath("/api/artifacts/catalog/${fixture.site.id}", 403, latch = release)
+            resumeArtifactRoute()
+            browser.assertIsFocused()
+            val back = desc("Back to artifacts").focus().assertIsFocused()
+            release.countDown()
+            waitGone(hasText("Open in browser"))
+            awaitText("You don’t have access to this artifact")
+            tag("artifact_preview_title").assertTextContains(fixture.site.title)
+            back.assertIsFocused()
+        }
+    }
+
+    @Test
     fun browserReturnKeepsLinkedWebsiteFocusUntilAccessIsLost() {
         val recheckStarted = CountDownLatch(1)
         val release = CountDownLatch(1)
@@ -3571,6 +3628,25 @@ internal class ArtifactPresentationRootTest : ArtifactCatalogRootTestFixture() {
         waitExists(website)
         assertEquals(start, source.assertIsNotFocused().bounds())
         tag("artifact_preview_scope_title").assertTextEquals("Chat resources")
+    }
+
+    @Test
+    fun websiteDeniedOnSourceReturnKeepsKeyboardPagingAvailable() {
+        val fixture = openSite(coverless = true)
+        val source = tag("artifact_source_conversation")
+        waitTag("artifact_source_conversation", 8_000)
+        source.performClick()
+        val back = desc("Back to artifact preview").assertIsDisplayed()
+        failPath("/api/artifacts/catalog/${fixture.site.id}", 403)
+        back.performClick()
+        awaitText("You don’t have access to this artifact")
+        source.assertDoesNotExist()
+        text("Open in browser").assertDoesNotExist()
+        desc(fixture.site.title).assertIsFocused()
+        tag("image_viewer_pager").press(Key.DirectionRight)
+        val next = hasContentDescription(fixture.coverlessSite.title)
+        waitExists(next, 8_000)
+        node(next).assertIsFocused()
     }
 
     @Test
