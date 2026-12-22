@@ -48,6 +48,7 @@ internal class PersonalInstructionsOwner(
 
     private class Operation(val connection: Connection, val before: PersonalInstructionsState) {
         var job: Job? = null
+        var handoffEligible = true
     }
 
     private var mutable = MutableStateFlow(PersonalInstructionsState())
@@ -214,11 +215,14 @@ internal class PersonalInstructionsOwner(
         val state = mutable.value
         if (restoring || state.busy) {
             if (
-                (state.request == InstructionsRequest.Reading ||
-                    state.request == InstructionsRequest.Refreshing) &&
-                    operation?.connection !== connection
+                state.request == InstructionsRequest.Reading ||
+                    state.request == InstructionsRequest.Refreshing
             ) {
-                handoffs += connection
+                if (operation?.connection === connection) {
+                    operation?.handoffEligible = true
+                } else {
+                    handoffs += connection
+                }
             }
             return
         }
@@ -236,6 +240,9 @@ internal class PersonalInstructionsOwner(
 
     fun closePanel(connection: Connection, clearFeedback: Boolean = false) {
         openPanels -= connection
+        if (operation?.connection === connection) {
+            operation?.handoffEligible = false
+        }
         pendingRefreshes.removeAll { it === connection || !it.current() }
         handoffs.removeAll { it === connection || !it.current() }
         if (
@@ -255,6 +262,9 @@ internal class PersonalInstructionsOwner(
                 before.request == InstructionsRequest.Reading ||
                     before.request == InstructionsRequest.Refreshing
             ) {
+                if (operation?.connection === connection) {
+                    operation?.handoffEligible = true
+                }
                 pendingRefreshes += connection
             }
             return
@@ -540,6 +550,9 @@ internal class PersonalInstructionsOwner(
         val carryHandoffs =
             if (reading && queued != null) {
                 buildList {
+                    if (op.handoffEligible && op.connection !== queued && op.connection.current()) {
+                        add(op.connection)
+                    }
                     for (candidate in pendingRefreshes) {
                         if (candidate !== queued && candidate.current()) add(candidate)
                     }

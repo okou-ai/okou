@@ -1123,4 +1123,99 @@ internal class PersonalInstructionsCoalescingTest : PersonalInstructionsModelTes
                 }
             }
         }
+
+    @Test
+    fun trailingRefreshInterruptHandsBackToOriginatingOpenWindowOnlyIfStillOpen() =
+        runIsolatedMainTest { dispatcher ->
+            val service = Service()
+            withDraftStore(dispatcher) { store ->
+                val storeA = ViewModelStore()
+                val storeB = ViewModelStore()
+                val storeC = ViewModelStore()
+                val observed = mutableListOf<PersonalInstructionsState>()
+                val collector = CoroutineScope(SupervisorJob() + UnconfinedTestDispatcher())
+                try {
+                    val windowA = createIn(storeA, service, store)
+                    val windowB = createIn(storeB, service, store)
+                    windowA.open()
+                    windowB.open()
+                    runCurrent()
+                    collector.launch { windowA.uiState.collect { observed += it } }
+
+                    // 1) Window A starts refresh, Window B queues trailing refresh, Window A's
+                    // read succeeds -> trailing opB starts on Window B with Window A in handoffs;
+                    // detaching Window B hands back to still-open Window A without Failed flash.
+                    val heldA = CompletableDeferred<PersonalInstructions>()
+                    val heldB = CompletableDeferred<PersonalInstructions>()
+                    val heldHandback = CompletableDeferred<PersonalInstructions>()
+                    service.reads = 0
+                    service.read = {
+                        when (service.reads) {
+                            1 -> heldA.await()
+                            2 -> heldB.await()
+                            else -> heldHandback.await()
+                        }
+                    }
+                    windowA.refresh()
+                    runCurrent()
+                    windowB.refresh()
+                    observed.clear()
+
+                    val _ = heldA.complete(service.saved.copy(content = "First v2", version = "v2"))
+                    runCurrent()
+                    assertEquals(2, service.reads)
+                    assertEquals(InstructionsRequest.Refreshing, windowA.state.request)
+
+                    storeB.clear()
+                    runCurrent()
+                    assertEquals(3, service.reads)
+                    assertEquals(InstructionsRequest.Refreshing, windowA.state.request)
+                    assertTrue(
+                        "Unexpected Failed flash when handing back to Window A: $observed",
+                        observed.none {
+                            it.read == InstructionsRead.Failed ||
+                                it.request == InstructionsRequest.None
+                        },
+                    )
+                    val _ =
+                        heldHandback.complete(
+                            service.saved.copy(content = "Handback v3", version = "v3"),
+                        )
+                    runCurrent()
+                    assertEquals("Handback v3", windowA.state.content)
+                    assertEquals(InstructionsPhase.Ready, windowA.state.phase)
+                    val _ = heldB.complete(service.saved)
+
+                    // 2) If Window A closed its panel before its read switched to Window C's
+                    // trailing refresh, detaching Window C must NOT hand back to closed Window A.
+                    val windowC = createIn(storeC, service, store)
+                    windowC.open()
+                    runCurrent()
+                    val heldA2 = CompletableDeferred<PersonalInstructions>()
+                    val heldC = CompletableDeferred<PersonalInstructions>()
+                    service.reads = 0
+                    service.read = { if (service.reads == 1) heldA2.await() else heldC.await() }
+                    windowA.refresh()
+                    runCurrent()
+                    windowC.refresh()
+                    windowA.closePanel()
+                    val _ = heldA2.complete(service.saved)
+                    runCurrent()
+                    assertEquals(2, service.reads)
+
+                    storeC.clear()
+                    runCurrent()
+                    assertEquals(2, service.reads)
+                    assertEquals(InstructionsRead.Failed, windowA.state.read)
+                    assertEquals(InstructionsRequest.None, windowA.state.request)
+                    val _ = heldC.complete(service.saved)
+                } finally {
+                    collector.cancel()
+                    storeA.clear()
+                    storeB.clear()
+                    storeC.clear()
+                    runCurrent()
+                }
+            }
+        }
 }

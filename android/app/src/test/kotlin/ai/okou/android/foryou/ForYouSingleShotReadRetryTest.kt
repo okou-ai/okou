@@ -620,4 +620,94 @@ class ForYouSingleShotReadRetryTest {
                 staleSummary.cancel()
             }
         }
+
+    @Test
+    fun summaryAuthorizationLossCancelsActiveActionAndClearsBusyWithoutEmptyDeckOverwrite() {
+        var authorized = true
+        var stateAtSessionFailure: ForYouState? = null
+        var modelRef: ForYouModel? = null
+        check(
+            authorized = { authorized },
+            sessionFailure = {
+                stateAtSessionFailure = modelRef?.state?.value
+                authorized = false
+            },
+        ) { service, model ->
+            modelRef = model
+            service.unreadRead = { 2L }
+            service.cardsRead = { cards(suggestion("live"), suggestion("other")) }
+            model.foreground(true)
+            model.visible(true)
+            runCurrent()
+
+            // Trace A: refreshSummary 401 while act(OpenDirection) is suspended inside source()
+            // must cancel the action and clear busy before invoking sessionFailure.
+            val heldSummary401 = CompletableDeferred<Long>()
+            val heldSource = CompletableDeferred<ChatThreadMetadata?>()
+            service.unreadRead = { heldSummary401.await() }
+            service.sourceRead = { heldSource.await() }
+            try {
+                model.shown("live")
+                runCurrent()
+                model.act("live", ForYouAction.OpenDirection)
+                runCurrent()
+                assertTrue(model.state.value.busy)
+
+                val _ = heldSummary401.completeExceptionally(ApiFailure.Http(401, null, null, null))
+                runCurrent()
+                val observedAtCallback = checkNotNull(stateAtSessionFailure)
+                assertFalse(observedAtCallback.busy)
+                assertNull(observedAtCallback.cards)
+                assertTrue(observedAtCallback.readFailed)
+                assertEquals(0L, observedAtCallback.unreadCount)
+                assertFalse(model.state.value.busy)
+                assertNull(model.state.value.cards)
+            } finally {
+                heldSummary401.cancel()
+                heldSource.cancel()
+            }
+
+            // Trace B: refreshSummary 403 while act(Respond) is suspended in feedback() must
+            // cancel the action so late write completion cannot overwrite cards = null with
+            // emptyList.
+            authorized = true
+            service.unreadRead = { 3L }
+            service.cardsRead = { cards(suggestion("live"), suggestion("other")) }
+            model.foreground(false)
+            model.foreground(true)
+            runCurrent()
+
+            val heldSummary403 = CompletableDeferred<Long>()
+            val heldFeedback = CompletableDeferred<Unit>()
+            service.unreadRead = { heldSummary403.await() }
+            service.feedbackWrite = { withContext(NonCancellable) { heldFeedback.await() } }
+            try {
+                model.selectPage("live", "other")
+                model.shown("other")
+                runCurrent()
+                model.act(
+                    "other",
+                    ForYouAction.Respond(ForYouFeedbackRequestKind.LATER, inPanel = false),
+                )
+                runCurrent()
+                assertTrue(model.state.value.busy)
+
+                val _ = heldSummary403.completeExceptionally(ApiFailure.Http(403, null, null, null))
+                runCurrent()
+                assertFalse(model.state.value.busy)
+                assertNull(model.state.value.cards)
+                assertTrue(model.state.value.readFailed)
+                assertNull(model.state.value.notice)
+
+                val _ = heldFeedback.complete(Unit)
+                runCurrent()
+                assertNull(model.state.value.cards)
+                assertTrue(model.state.value.readFailed)
+                assertFalse(model.state.value.busy)
+            } finally {
+                heldSummary403.cancel()
+                heldFeedback.cancel()
+            }
+        }
+    }
 }

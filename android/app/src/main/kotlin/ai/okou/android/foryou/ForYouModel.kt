@@ -35,6 +35,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonArray
@@ -110,6 +111,7 @@ internal constructor(
     private var summaryDirty = false
     private var deck: Job? = null
     private var deckDirty = false
+    private var actionJob: Job? = null
     private val read = mutableSetOf<String>()
     private val reading = mutableSetOf<String>()
     private val checkedSources = mutableSetOf<String>()
@@ -183,7 +185,9 @@ internal constructor(
                                 evictAuthorizationLost(error, owner)
                             }
                         }
-                    } while (summaryDirty && foreground && authorized())
+                    } while (
+                        isActive && summary === owner && summaryDirty && foreground && authorized()
+                    )
                 } finally {
                     if (summary === owner) summary = null
                 }
@@ -217,7 +221,7 @@ internal constructor(
                         if (mutable.value.cards != null || mutable.value.readFailed) {
                             burstStartedAt = null
                         }
-                    } while (deckDirty && canReadDeck())
+                    } while (isActive && deck === owner && deckDirty && canReadDeck())
                 } finally {
                     if (deck === owner) deck = null
                     val started = burstStartedAt
@@ -413,130 +417,145 @@ internal constructor(
         deck?.cancel()
         deck = null
         mutable.value = state.copy(busy = true, notice = null)
-        viewModelScope.launch {
-            val composer = composerReady.await()
-            var sendingDirection = action is ForYouAction.SendDirection
-            try {
-                val attempt =
-                    if (action is ForYouAction.Source) ComposerEntry()
-                    else composer.suggestionAttempt(card.id)
-                requireCurrent()
-                val option =
-                    when (action) {
-                        is ForYouAction.Choose -> action.option.id
-                        is ForYouAction.SendDirection,
-                        ForYouAction.OpenDirection -> "custom"
-                        else -> null
-                    }
-                if (attempt.suggestionOption != null && attempt.suggestionOption != option) {
-                    announce(R.string.for_you_pending_action, inPanel = state.feedbackOpen)
-                    return@launch
-                }
-                if (
-                    action is ForYouAction.Choose &&
-                        attempt.suggestionOption == null &&
-                        action.option !in (card as ForYouCard.Suggestion).content.options
-                )
-                    return@launch
-                when (action) {
-                    is ForYouAction.Source -> {
-                        openChat(requiredSource(action.id))
-                    }
-                    ForYouAction.OpenDirection -> {
-                        val suggestion = card as ForYouCard.Suggestion
-                        val id = suggestion.content.customOption.threadId
-                        val pending = attempt.pending
-                        val chat =
-                            when {
-                                pending == null -> id?.let { source(it) }
-                                pending.create != null -> null
-                                else ->
-                                    ChatThreadMetadata(
-                                        pending.threadId,
-                                        state.sourceTitles[pending.threadId]
-                                            ?: chats.uiState.value.threads
-                                                .firstOrNull { it.id == pending.threadId }
-                                                ?.title,
-                                    )
-                            }
-                        mutable.update { it.copy(direction = ForYouDirection(card.id, chat)) }
-                        if (pending != null || attempt.receipt != null) {
-                            sendingDirection = true
-                            sendDirection(composer, suggestion, attempt, skip = null)
+        val job =
+            viewModelScope.launch(start = CoroutineStart.LAZY) {
+                val owner = currentCoroutineContext()[Job]
+                val composer = composerReady.await()
+                var sendingDirection = action is ForYouAction.SendDirection
+                try {
+                    val attempt =
+                        if (action is ForYouAction.Source) ComposerEntry()
+                        else composer.suggestionAttempt(card.id)
+                    requireCurrent()
+                    val option =
+                        when (action) {
+                            is ForYouAction.Choose -> action.option.id
+                            is ForYouAction.SendDirection,
+                            ForYouAction.OpenDirection -> "custom"
+                            else -> null
                         }
-                    }
-                    is ForYouAction.SendDirection ->
-                        sendDirection(composer, card as ForYouCard.Suggestion, attempt, action.skip)
-                    is ForYouAction.Choose ->
-                        choose(composer, card as ForYouCard.Suggestion, action.option, attempt)
-                    is ForYouAction.Respond -> {
-                        val suggestion = card as ForYouCard.Suggestion
-                        val id = feedbackIds.getOrPut(card.id to action.kind) { action.requestId }
-                        settleIfGone {
-                            service.feedback(
-                                card.id,
-                                ForYouFeedbackRequest(
-                                    id,
-                                    action.kind,
-                                    snapshot = suggestion.snapshot,
-                                ),
-                            )
-                        }
-                        remove(card)
-                    }
-                    ForYouAction.EnableAutomation,
-                    ForYouAction.DismissEvent -> {
-                        if (action == ForYouAction.EnableAutomation) {
-                            service.enableAutomation(
-                                (card as ForYouCard.Automation).content.automationId,
-                            )
-                        }
-                        settleIfGone { service.dismissEvent(card.id) }
-                        remove(
-                            card,
-                            R.string.for_you_automation_enabled.takeIf {
-                                action == ForYouAction.EnableAutomation
-                            },
-                        )
-                    }
-                }
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (error: Exception) {
-                report(error)
-                if (authorized()) {
-                    if (sendingDirection) {
-                        val target = ComposerTarget(suggestionId = card.id)
-                        val attempt = composer.uiState.value.entry(target)
-                        if (attempt.pending == null && attempt.receipt == null) {
-                            deckDirty = true
-                            announce(R.string.composer_first_send_rejected, cardId = card.id)
-                        }
+                    if (attempt.suggestionOption != null && attempt.suggestionOption != option) {
+                        announce(R.string.for_you_pending_action, inPanel = state.feedbackOpen)
                         return@launch
                     }
-                    val creditAcknowledgement =
-                        card is ForYouCard.CreditExpiry && action == ForYouAction.DismissEvent
-                    val message =
-                        when {
-                            creditAcknowledgement ->
-                                R.string.for_you_credit_expiry_acknowledge_failed
-                            action is ForYouAction.Source || action is ForYouAction.OpenDirection ->
-                                R.string.for_you_chat_failed
-                            else -> R.string.for_you_action_failed
-                        }
-                    announce(
-                        message,
-                        inPanel = action is ForYouAction.Respond && action.inPanel,
-                        cardId = card.id,
+                    if (
+                        action is ForYouAction.Choose &&
+                            attempt.suggestionOption == null &&
+                            action.option !in (card as ForYouCard.Suggestion).content.options
                     )
-                }
-            } finally {
-                if (authorized()) {
-                    mutable.update { it.copy(busy = false) }
-                    if (deckDirty) load()
+                        return@launch
+                    when (action) {
+                        is ForYouAction.Source -> {
+                            openChat(requiredSource(action.id))
+                        }
+                        ForYouAction.OpenDirection -> {
+                            val suggestion = card as ForYouCard.Suggestion
+                            val id = suggestion.content.customOption.threadId
+                            val pending = attempt.pending
+                            val chat =
+                                when {
+                                    pending == null -> id?.let { source(it) }
+                                    pending.create != null -> null
+                                    else ->
+                                        ChatThreadMetadata(
+                                            pending.threadId,
+                                            state.sourceTitles[pending.threadId]
+                                                ?: chats.uiState.value.threads
+                                                    .firstOrNull { it.id == pending.threadId }
+                                                    ?.title,
+                                        )
+                                }
+                            mutable.update { it.copy(direction = ForYouDirection(card.id, chat)) }
+                            if (pending != null || attempt.receipt != null) {
+                                sendingDirection = true
+                                sendDirection(composer, suggestion, attempt, skip = null)
+                            }
+                        }
+                        is ForYouAction.SendDirection ->
+                            sendDirection(
+                                composer,
+                                card as ForYouCard.Suggestion,
+                                attempt,
+                                action.skip,
+                            )
+                        is ForYouAction.Choose ->
+                            choose(composer, card as ForYouCard.Suggestion, action.option, attempt)
+                        is ForYouAction.Respond -> {
+                            val suggestion = card as ForYouCard.Suggestion
+                            val id =
+                                feedbackIds.getOrPut(card.id to action.kind) { action.requestId }
+                            settleIfGone {
+                                service.feedback(
+                                    card.id,
+                                    ForYouFeedbackRequest(
+                                        id,
+                                        action.kind,
+                                        snapshot = suggestion.snapshot,
+                                    ),
+                                )
+                            }
+                            remove(card)
+                        }
+                        ForYouAction.EnableAutomation,
+                        ForYouAction.DismissEvent -> {
+                            if (action == ForYouAction.EnableAutomation) {
+                                service.enableAutomation(
+                                    (card as ForYouCard.Automation).content.automationId,
+                                )
+                            }
+                            settleIfGone { service.dismissEvent(card.id) }
+                            remove(
+                                card,
+                                R.string.for_you_automation_enabled.takeIf {
+                                    action == ForYouAction.EnableAutomation
+                                },
+                            )
+                        }
+                    }
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (error: Exception) {
+                    currentCoroutineContext().ensureActive()
+                    report(error)
+                    if (authorized()) {
+                        if (sendingDirection) {
+                            val target = ComposerTarget(suggestionId = card.id)
+                            val attempt = composer.uiState.value.entry(target)
+                            if (attempt.pending == null && attempt.receipt == null) {
+                                deckDirty = true
+                                announce(R.string.composer_first_send_rejected, cardId = card.id)
+                            }
+                            return@launch
+                        }
+                        val creditAcknowledgement =
+                            card is ForYouCard.CreditExpiry && action == ForYouAction.DismissEvent
+                        val message =
+                            when {
+                                creditAcknowledgement ->
+                                    R.string.for_you_credit_expiry_acknowledge_failed
+                                action is ForYouAction.Source ||
+                                    action is ForYouAction.OpenDirection ->
+                                    R.string.for_you_chat_failed
+                                else -> R.string.for_you_action_failed
+                            }
+                        announce(
+                            message,
+                            inPanel = action is ForYouAction.Respond && action.inPanel,
+                            cardId = card.id,
+                        )
+                    }
+                } finally {
+                    if (actionJob === owner) {
+                        actionJob = null
+                        if (authorized()) {
+                            mutable.update { it.copy(busy = false) }
+                            if (deckDirty) load()
+                        }
+                    }
                 }
             }
-        }
+        actionJob = job
+        job.start()
     }
 
     private suspend fun sendDirection(
@@ -695,6 +714,7 @@ internal constructor(
                     notice = message?.takeIf { visible }?.let { FeedbackReceipt(ForYouNotice(it)) },
                 )
         refreshSummary()
+        currentCoroutineContext().ensureActive()
         deckDirty = true
     }
 
@@ -739,6 +759,8 @@ internal constructor(
             deck?.cancel()
             deck = null
         }
+        actionJob?.cancel()
+        actionJob = null
         sourceReads.values.toList().forEach(Job::cancel)
         sourceReads.clear()
         mutable.value =
@@ -747,7 +769,10 @@ internal constructor(
                     cards = null,
                     readFailed = true,
                     unreadCount = 0,
+                    busy = false,
+                    notice = null,
                     refreshFailure = null,
+                    openChat = null,
                     initialReadStartedAt = null,
                 )
         report(error)
