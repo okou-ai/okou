@@ -214,14 +214,14 @@ const listRecentWorkspacesInner$ = command(
 const readAuth = {
   requireOrganization: true,
   missingOrganizationStatus: 401,
-  requiredCapability: "chat-thread:read",
+  agentAccess: true,
   oauthScope: "okou:chat:read",
 } as const;
 
 const writeAuth = {
   requireOrganization: true,
   missingOrganizationStatus: 401,
-  requiredCapability: "chat-thread:write",
+  agentAccess: true,
   oauthScope: "okou:chat:send",
 } as const;
 

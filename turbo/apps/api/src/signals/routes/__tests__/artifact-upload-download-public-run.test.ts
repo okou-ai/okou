@@ -212,7 +212,7 @@ test(
 );
 
 test(
-  "uploads-prepare-023 requires file write capability to reserve an upload",
+  "uploads-prepare-023 rejects a sandbox credential when reserving an upload",
   { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
   async () => {
     const { execution } = await paidScene();
@@ -225,7 +225,7 @@ test(
     );
     expect(excluded.body.error).toMatchObject({
       code: "FORBIDDEN",
-      message: expect.stringContaining("file:write"),
+      message: expect.stringContaining("not available for sandbox tokens"),
     });
   },
 );

@@ -156,7 +156,7 @@ const completeInner$ = command(async ({ get, set }, signal: AbortSignal) => {
 });
 
 const telegramWriteAuth = {
-  requiredCapability: "telegram:write",
+  agentAccess: true,
 } as const;
 
 export const integrationsTelegramUploadCompleteRoutes: readonly RouteEntry[] = [

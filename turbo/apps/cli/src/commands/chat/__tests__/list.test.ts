@@ -32,7 +32,7 @@ function okouToken(): string {
       runId: "00000000-0000-4000-8000-000000000401",
       orgId: "org_test",
       scope: "okou",
-      capabilities: ["chat-thread:read"],
+      capabilities: [],
       iat: 1,
       exp: 4_102_444_800,
     }),

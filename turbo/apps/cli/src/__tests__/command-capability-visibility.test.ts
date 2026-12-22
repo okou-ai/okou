@@ -86,7 +86,7 @@ describe("decodeSandboxTokenPayload", () => {
       runId: "run-1",
       orgId: "org-1",
       scope: "okou",
-      capabilities: ["chat-thread:read", "connector:read"],
+      capabilities: ["data-search:read", "sandbox-node:publish"],
       iat: 1000,
       exp: 2000,
     });
@@ -96,19 +96,19 @@ describe("decodeSandboxTokenPayload", () => {
       runId: "run-1",
       orgId: "org-1",
       scope: "okou",
-      capabilities: ["chat-thread:read", "connector:read"],
+      capabilities: ["data-search:read", "sandbox-node:publish"],
       iat: 1000,
       exp: 2000,
     });
   });
 
-  it("should decode payload from a valid okou-scoped token", () => {
+  it("decodes a Run with no conditional grants", () => {
     const token = buildOkouToken({
       userId: "user-okou",
       runId: "run-okou",
       orgId: "org-okou",
       scope: "okou",
-      capabilities: ["instructions:read"],
+      capabilities: [],
       iat: 1000,
       exp: 2000,
     });
@@ -116,7 +116,7 @@ describe("decodeSandboxTokenPayload", () => {
     expect(decodeSandboxTokenPayload(token)).toMatchObject({
       userId: "user-okou",
       scope: "okou",
-      capabilities: ["instructions:read"],
+      capabilities: [],
     });
   });
 
@@ -133,7 +133,7 @@ describe("decodeSandboxTokenPayload", () => {
   it("should return undefined for a non-okou scope", () => {
     const token = buildOkouToken({
       scope: "sandbox",
-      capabilities: ["instructions:read"],
+      capabilities: [],
     });
     expect(decodeSandboxTokenPayload(token)).toBeUndefined();
   });
@@ -184,87 +184,16 @@ describe("registerCommands", () => {
     expect(visibleCommandNames(prog)).toContain("presentation");
   });
 
-  it("exposes template retrieval to readers without exposing publishing", () => {
+  it("keeps unknown commands and conditional tools hidden for a Run", () => {
     vi.stubEnv(
       "OKOU_TOKEN",
-      buildOkouToken({ scope: "okou", capabilities: ["agent:read"] }),
+      buildOkouToken({ scope: "okou", capabilities: [] }),
     );
-    const prog = new Command();
-    registerCommands(prog);
-    expect(visibleCommandNames(prog)).toContain("template");
-    expect(hiddenCommandNames(prog)).toEqual(
-      expect.arrayContaining(["presentation-template", "user-template"]),
-    );
-  });
-
-  it("shows both template publishers with the Custom catalog capability", () => {
-    vi.stubEnv(
-      "OKOU_TOKEN",
-      buildOkouToken({ scope: "okou", capabilities: ["user-template:write"] }),
-    );
-    const prog = new Command();
-
-    registerCommands(prog);
-
-    expect(visibleCommandNames(prog)).toEqual(
-      expect.arrayContaining(["presentation-template", "user-template"]),
-    );
-  });
-
-  it("hides both template publishers with only the legacy catalog capability", () => {
-    vi.stubEnv(
-      "OKOU_TOKEN",
-      buildOkouToken({
-        scope: "okou",
-        capabilities: ["presentation-template:write"],
-      }),
-    );
-    const prog = new Command();
-
-    registerCommands(prog);
-
-    expect(hiddenCommandNames(prog)).toEqual(
-      expect.arrayContaining(["presentation-template", "user-template"]),
-    );
-  });
-
-  it("should hide unmapped commands and show capable ones with valid token", () => {
-    const token = buildOkouToken({
-      scope: "okou",
-      capabilities: ["instructions:read"],
-    });
-    vi.stubEnv("OKOU_TOKEN", token);
-
-    const prog = buildProgram();
-
-    expect(visibleCommandNames(prog)).toEqual([
-      "model",
-      "run",
-      "upgrade",
-      "resource",
-      "whoami",
-      "generate",
-      "web",
-    ]);
-    expect(hiddenCommandNames(prog)).toEqual([
+    expect(hiddenCommandNames(buildProgram())).toEqual([
       "org",
-      "connector",
-      "mcp",
-      "notify",
-      "credit",
-      "chat",
       "schedule",
-      "github",
-      "slack",
-      "feishu",
-      "teams",
-      "telegram",
-      "phone",
-      "browser",
-      "host",
       "data",
       "banking",
-      "wallet",
     ]);
   });
 
@@ -281,7 +210,7 @@ describe("registerCommands", () => {
   it("should hide run-only commands and keep global commands visible outside the Okou run scope", () => {
     const token = buildOkouToken({
       scope: "sandbox",
-      capabilities: ["instructions:read"],
+      capabilities: [],
     });
     vi.stubEnv("OKOU_TOKEN", token);
 
@@ -317,532 +246,94 @@ describe("registerCommands", () => {
     expect(helpOutput).toMatch(/^\s+run\s/m);
   });
 
-  it("should show globally enabled commands when capabilities array is empty", () => {
-    const token = buildOkouToken({
-      scope: "okou",
-      capabilities: [],
-    });
-    vi.stubEnv("OKOU_TOKEN", token);
-
-    const prog = buildProgram();
-
-    expect(visibleCommandNames(prog)).toEqual([
-      "model",
-      "run",
-      "upgrade",
-      "resource",
-      "whoami",
-      "generate",
-      "web",
-    ]);
-  });
-
-  it("shows the data namespace with the Data Search capability", () => {
+  it("shows ordinary Run tools without additional grants", () => {
     vi.stubEnv(
       "OKOU_TOKEN",
-      buildOkouToken({ scope: "okou", capabilities: ["data-search:read"] }),
+      buildOkouToken({ scope: "okou", capabilities: [] }),
     );
-    expect(visibleCommandNames(buildProgram())).toContain("data");
-    expect(buildHelpText()).toContain("okou data tools");
-  });
-
-  it("should show credit with either billing read or billing write capability", () => {
-    for (const capability of ["billing:read", "billing:write"]) {
-      const token = buildOkouToken({
-        scope: "okou",
-        capabilities: [capability],
-      });
-      vi.stubEnv("OKOU_TOKEN", token);
-
-      const prog = buildProgram();
-
-      expect(visibleCommandNames(prog)).toContain("credit");
+    const program = new Command();
+    registerCommands(program);
+    expect(visibleCommandNames(program)).toEqual(
+      expect.arrayContaining([
+        "template",
+        "presentation-template",
+        "user-template",
+        "connector",
+        "mcp",
+        "chat",
+        "remote",
+        "credit",
+        "upgrade",
+        "feed",
+        "proactive",
+        "instructions",
+        "slack",
+        "github",
+        "feishu",
+        "telegram",
+        "teams",
+        "phone",
+        "whatsapp",
+        "notify",
+        "browser",
+        "generate",
+        "host",
+        "artifact",
+        "wallet",
+        "workflow",
+      ]),
+    );
+    expect(hiddenCommandNames(program)).toEqual(
+      expect.arrayContaining([
+        "transcribe",
+        "banking",
+        "data",
+        "lark",
+        "wechat",
+        "usage",
+      ]),
+    );
+    const help = buildHelpText();
+    for (const example of [
+      "okou credit",
+      "okou credit 20000",
+      "okou upgrade pro",
+      "okou host ./dist",
+      "okou host clone",
+      "okou generate website",
+      "okou artifact --help",
+      "okou wallet",
+      "okou proactive --help",
+    ]) {
+      expect(help).toContain(example);
     }
+    expect(help).not.toContain("okou banking accounts");
+    expect(help).not.toContain("okou data tools");
   });
 
-  it("should show the model command without any capabilities", () => {
-    const token = buildOkouToken({
-      scope: "okou",
-      capabilities: [],
-    });
-    vi.stubEnv("OKOU_TOKEN", token);
-
-    const prog = buildProgram();
-
-    expect(visibleCommandNames(prog)).toContain("model");
-  });
-
-  it.each(["slack:read", "slack:write"])(
-    "should show slack when %s capability is present",
-    (capability) => {
-      const token = buildOkouToken({
-        scope: "okou",
-        capabilities: [capability],
-      });
-      vi.stubEnv("OKOU_TOKEN", token);
-
-      const prog = buildProgram();
-
-      expect(visibleCommandNames(prog)).toContain("slack");
-      expect(visibleCommandNames(prog)).toContain("whoami");
-    },
-  );
-
-  it("should show feishu when feishu:write capability is present", () => {
-    const token = buildOkouToken({
-      scope: "okou",
-      capabilities: ["feishu:write"],
-    });
-    vi.stubEnv("OKOU_TOKEN", token);
-
-    const prog = buildProgram();
-    expect(visibleCommandNames(prog)).toContain("feishu");
-    expect(hiddenCommandNames(prog)).not.toContain("feishu");
-  });
-
-  it("should show github when github:read capability is present", () => {
-    const token = buildOkouToken({
-      scope: "okou",
-      capabilities: ["github:read"],
-    });
-    vi.stubEnv("OKOU_TOKEN", token);
-
-    const prog = buildProgram();
-
-    expect(visibleCommandNames(prog)).toContain("github");
-    expect(visibleCommandNames(prog)).toContain("whoami");
-  });
-
-  it("should show github when github:write capability is present", () => {
-    const token = buildOkouToken({
-      scope: "okou",
-      capabilities: ["github:write"],
-    });
-    vi.stubEnv("OKOU_TOKEN", token);
-
-    const prog = buildProgram();
-
-    expect(visibleCommandNames(prog)).toContain("github");
-    expect(visibleCommandNames(prog)).toContain("whoami");
-  });
-
-  it("should show chat when chat-thread:read capability is present", () => {
-    const token = buildOkouToken({
-      scope: "okou",
-      capabilities: ["chat-thread:read"],
-    });
-    vi.stubEnv("OKOU_TOKEN", token);
-
-    const prog = buildProgram();
-
-    expect(visibleCommandNames(prog)).toContain("chat");
-    expect(visibleCommandNames(prog)).toContain("whoami");
-  });
-
-  it("should show chat when chat-thread:write capability is present", () => {
-    const token = buildOkouToken({
-      scope: "okou",
-      capabilities: ["chat-thread:write"],
-    });
-    vi.stubEnv("OKOU_TOKEN", token);
-
-    const prog = buildProgram();
-
-    expect(visibleCommandNames(prog)).toContain("chat");
-    expect(visibleCommandNames(prog)).toContain("whoami");
-  });
-
-  it("should show chat when chat-event:read capability is present", () => {
-    const token = buildOkouToken({
-      scope: "okou",
-      capabilities: ["chat-event:read"],
-    });
-    vi.stubEnv("OKOU_TOKEN", token);
-
-    const prog = buildProgram();
-
-    expect(visibleCommandNames(prog)).toContain("chat");
-    expect(visibleCommandNames(prog)).toContain("whoami");
-  });
-
-  it("should show chat and remote when chat-event:write capability is present", () => {
-    const token = buildOkouToken({
-      scope: "okou",
-      capabilities: ["chat-event:write"],
-    });
-    vi.stubEnv("OKOU_TOKEN", token);
-
-    const prog = new Command();
-    registerCommands(prog);
-
-    expect(visibleCommandNames(prog)).toContain("chat");
-    expect(visibleCommandNames(prog)).toContain("remote");
-    expect(visibleCommandNames(prog)).toContain("whoami");
-  });
-
-  it("should show telegram when telegram:read capability is present", () => {
-    const token = buildOkouToken({
-      scope: "okou",
-      capabilities: ["telegram:read"],
-    });
-    vi.stubEnv("OKOU_TOKEN", token);
-
-    const prog = buildProgram();
-
-    expect(visibleCommandNames(prog)).toContain("telegram");
-    expect(visibleCommandNames(prog)).toContain("whoami");
-  });
-
-  it("should show telegram when telegram:write capability is present", () => {
-    const token = buildOkouToken({
-      scope: "okou",
-      capabilities: ["telegram:write"],
-    });
-    vi.stubEnv("OKOU_TOKEN", token);
-
-    const prog = buildProgram();
-
-    expect(visibleCommandNames(prog)).toContain("telegram");
-    expect(visibleCommandNames(prog)).toContain("whoami");
-  });
-
-  it("should show phone when phone:read capability is present", () => {
-    const token = buildOkouToken({
-      scope: "okou",
-      capabilities: ["phone:read"],
-    });
-    vi.stubEnv("OKOU_TOKEN", token);
-
-    const prog = buildProgram();
-
-    expect(visibleCommandNames(prog)).toContain("phone");
-    expect(visibleCommandNames(prog)).toContain("whoami");
-  });
-
-  it("should show phone when phone:write capability is present", () => {
-    const token = buildOkouToken({
-      scope: "okou",
-      capabilities: ["phone:write"],
-    });
-    vi.stubEnv("OKOU_TOKEN", token);
-
-    const prog = buildProgram();
-
-    expect(visibleCommandNames(prog)).toContain("phone");
-    expect(visibleCommandNames(prog)).toContain("whoami");
-  });
-
-  it("should hide telegram when only file:read capability is present", () => {
-    const token = buildOkouToken({
-      scope: "okou",
-      capabilities: ["file:read"],
-    });
-    vi.stubEnv("OKOU_TOKEN", token);
-
-    const prog = buildProgram();
-
-    expect(hiddenCommandNames(prog)).toContain("telegram");
-    expect(hiddenCommandNames(prog)).toContain("phone");
-  });
-
-  it("should hide telegram when only file:write capability is present", () => {
-    const token = buildOkouToken({
-      scope: "okou",
-      capabilities: ["file:write"],
-    });
-    vi.stubEnv("OKOU_TOKEN", token);
-
-    const prog = buildProgram();
-
-    expect(hiddenCommandNames(prog)).toContain("telegram");
-    expect(hiddenCommandNames(prog)).toContain("phone");
-  });
-
-  it("should show generate when file:write capability is present", () => {
-    const token = buildOkouToken({
-      scope: "okou",
-      capabilities: ["file:write"],
-    });
-    vi.stubEnv("OKOU_TOKEN", token);
-
-    const prog = buildProgram();
-
-    expect(visibleCommandNames(prog)).toContain("generate");
-    expect(visibleCommandNames(prog)).toContain("whoami");
-  });
-
-  it("should show host when host:write capability is present", () => {
-    const token = buildOkouToken({
-      scope: "okou",
-      capabilities: ["host:write"],
-    });
-    vi.stubEnv("OKOU_TOKEN", token);
-
-    const prog = buildProgram();
-
-    expect(visibleCommandNames(prog)).toContain("host");
-    expect(visibleCommandNames(prog)).toContain("whoami");
-  });
-
-  it("should show host when host:read capability is present", () => {
-    const token = buildOkouToken({
-      scope: "okou",
-      capabilities: ["host:read"],
-    });
-    vi.stubEnv("OKOU_TOKEN", token);
-
-    const prog = buildProgram();
-
-    expect(visibleCommandNames(prog)).toContain("host");
-    expect(visibleCommandNames(prog)).toContain("whoami");
-  });
-
-  it("should show generate when file capabilities are missing", () => {
-    const token = buildOkouToken({
-      scope: "okou",
-      capabilities: [],
-    });
-    vi.stubEnv("OKOU_TOKEN", token);
-
-    const prog = buildProgram();
-
-    expect(visibleCommandNames(prog)).toContain("generate");
-    expect(visibleCommandNames(prog)).toContain("whoami");
-  });
-
-  it.each([true, false])(
-    "gates notify visibility on notify:write (enabled=%s)",
-    (enabled) => {
+  it.each([
+    ["data-search:read", "data", "okou data tools"],
+    ["banking:read", "banking", "okou banking accounts"],
+    ["subscription-usage:read", "usage", "okou usage --range"],
+    ["lark:write", "lark", "okou lark message send"],
+  ])(
+    "advertises %s only for its corresponding command",
+    (grant, command, example) => {
       vi.stubEnv(
         "OKOU_TOKEN",
-        buildOkouToken({
-          scope: "okou",
-          capabilities: enabled ? ["notify:write"] : [],
+        buildOkouToken({ scope: "okou", capabilities: [grant] }),
+      );
+      const program = new Command();
+      registerCommands(program);
+      const visible = visibleCommandNames(program);
+      expect(
+        visible.filter((name) => {
+          return ["data", "banking", "usage", "lark", "wechat"].includes(name);
         }),
-      );
-      expect(visibleCommandNames(buildProgram()).includes("notify")).toBe(
-        enabled,
-      );
+      ).toEqual([command]);
+      expect(buildHelpText()).toContain(example);
     },
   );
-
-  it("advertises the wallet only with its capability and hides it without that capability", () => {
-    for (const capability of ["file:write", "wallet:read", "wallet:write"]) {
-      const enabled = capability.startsWith("wallet:");
-      const token = buildOkouToken({
-        scope: "okou",
-        capabilities: [capability],
-      });
-      vi.stubEnv("OKOU_TOKEN", token);
-      const names = visibleCommandNames(buildProgram());
-      expect(names.includes("wallet")).toBe(enabled);
-      expect(
-        buildHelpText(decodeSandboxTokenPayload(token)).includes("okou wallet"),
-      ).toBe(enabled);
-    }
-  });
-
-  it("should show banking when banking:read capability is present", () => {
-    const token = buildOkouToken({
-      scope: "okou",
-      capabilities: ["banking:read"],
-    });
-    vi.stubEnv("OKOU_TOKEN", token);
-
-    const prog = buildProgram();
-
-    expect(visibleCommandNames(prog)).toContain("banking");
-    expect(visibleCommandNames(prog)).toContain("whoami");
-  });
-
-  it("should hide banking when banking:read capability is missing", () => {
-    const token = buildOkouToken({
-      scope: "okou",
-      capabilities: ["file:write"],
-    });
-    vi.stubEnv("OKOU_TOKEN", token);
-
-    const prog = buildProgram();
-
-    expect(hiddenCommandNames(prog)).toContain("banking");
-  });
-
-  it("should show credit when billing:write capability is present", () => {
-    const token = buildOkouToken({
-      scope: "okou",
-      capabilities: ["billing:write"],
-    });
-    vi.stubEnv("OKOU_TOKEN", token);
-
-    const prog = buildProgram();
-
-    expect(visibleCommandNames(prog)).toContain("credit");
-    expect(visibleCommandNames(prog)).toContain("whoami");
-  });
-
-  it("should hide credit but keep globally enabled upgrade guidance when billing capabilities are missing", () => {
-    const token = buildOkouToken({
-      scope: "okou",
-      capabilities: ["instructions:read"],
-    });
-    vi.stubEnv("OKOU_TOKEN", token);
-
-    const prog = buildProgram();
-
-    expect(hiddenCommandNames(prog)).toContain("credit");
-    expect(registeredCommandNames(prog)).toContain("upgrade");
-  });
-
-  it("should show upgrade guidance", () => {
-    vi.stubEnv("OKOU_TOKEN", undefined);
-
-    const prog = buildProgram();
-
-    expect(visibleCommandNames(prog)).toContain("upgrade");
-    expect(buildHelpText()).toContain("Upgrade plan?");
-  });
-
-  it("should expose browser when its capability is enabled", () => {
-    const enabledToken = buildOkouToken({
-      scope: "okou",
-      userId: "user-1",
-      orgId: "org-1",
-      capabilities: ["browser:read"],
-    });
-    vi.stubEnv("OKOU_TOKEN", enabledToken);
-
-    expect(visibleCommandNames(buildProgram())).toContain("browser");
-  });
-
-  it("should show billing help examples only for billing capabilities", () => {
-    const token = buildOkouToken({
-      scope: "okou",
-      capabilities: ["billing:read", "billing:write"],
-    });
-    const help = buildHelpText(decodeSandboxTokenPayload(token));
-
-    expect(help).toContain("Check credits?");
-    expect(help).toContain("Buy credits?");
-  });
-
-  it("should show only credit status help for billing read capability", () => {
-    const token = buildOkouToken({
-      scope: "okou",
-      capabilities: ["billing:read"],
-    });
-    const help = buildHelpText(decodeSandboxTokenPayload(token));
-
-    expect(help).toContain("Check credits?");
-    expect(help).toContain("okou credit");
-    expect(help).not.toContain("Buy credits?");
-    expect(help).toContain("Upgrade plan?");
-  });
-
-  it("should show only credit purchase help for billing write capability", () => {
-    const token = buildOkouToken({
-      scope: "okou",
-      capabilities: ["billing:write"],
-    });
-    const help = buildHelpText(decodeSandboxTokenPayload(token));
-
-    expect(help).not.toContain("Check credits?");
-    expect(help).toContain("Buy credits?");
-  });
-
-  it("should hide billing help examples when billing capabilities are missing", () => {
-    const token = buildOkouToken({
-      scope: "okou",
-      capabilities: ["instructions:read"],
-    });
-    const help = buildHelpText(decodeSandboxTokenPayload(token));
-
-    expect(help).not.toContain("Check credits?");
-    expect(help).not.toContain("Buy credits?");
-  });
-
-  it("should show the banking help example when banking:read capability is present", () => {
-    const token = buildOkouToken({
-      scope: "okou",
-      capabilities: ["banking:read"],
-    });
-
-    expect(buildHelpText(decodeSandboxTokenPayload(token))).toContain(
-      "Read bank data?",
-    );
-  });
-
-  it("should hide the banking help example when banking:read capability is missing", () => {
-    const token = buildOkouToken({
-      scope: "okou",
-      capabilities: ["file:write"],
-    });
-
-    expect(buildHelpText(decodeSandboxTokenPayload(token))).not.toContain(
-      "Read bank data?",
-    );
-  });
-
-  it("should show the host help example when host:write capability is present", () => {
-    const token = buildOkouToken({
-      scope: "okou",
-      capabilities: ["host:write"],
-    });
-
-    expect(buildHelpText(decodeSandboxTokenPayload(token))).toContain(
-      "Host a static site?",
-    );
-  });
-
-  it("should show the hosted site clone help example when host:read capability is present", () => {
-    const token = buildOkouToken({
-      scope: "okou",
-      capabilities: ["host:read"],
-    });
-
-    expect(buildHelpText(decodeSandboxTokenPayload(token))).toContain(
-      "Clone hosted site?",
-    );
-    expect(buildHelpText(decodeSandboxTokenPayload(token))).not.toContain(
-      "Host a static site?",
-    );
-  });
-
-  it("should show the website help example", () => {
-    const token = buildOkouToken({
-      scope: "okou",
-      capabilities: [],
-    });
-
-    expect(buildHelpText(decodeSandboxTokenPayload(token))).toContain(
-      "Generate website?",
-    );
-  });
-
-  it("should hide host when host:write capability is missing", () => {
-    const token = buildOkouToken({
-      scope: "okou",
-      capabilities: ["file:write"],
-    });
-    vi.stubEnv("OKOU_TOKEN", token);
-
-    const prog = buildProgram();
-
-    expect(hiddenCommandNames(prog)).toContain("host");
-  });
-
-  it("should hide the host help example when host:write capability is missing", () => {
-    const token = buildOkouToken({
-      scope: "okou",
-      capabilities: ["file:write"],
-    });
-
-    expect(buildHelpText(decodeSandboxTokenPayload(token))).not.toContain(
-      "Host a static site?",
-    );
-    expect(buildHelpText(decodeSandboxTokenPayload(token))).not.toContain(
-      "Clone hosted site?",
-    );
-  });
 
   it("should show fixed Auto and personal model help in sandbox help", () => {
     const token = buildOkouToken({
@@ -856,102 +347,6 @@ describe("registerCommands", () => {
     expect(buildHelpText(decodeSandboxTokenPayload(token))).not.toContain(
       "Personal models?",
     );
-  });
-
-  it("should hide telegram when file read and telegram write capabilities are missing", () => {
-    const token = buildOkouToken({
-      scope: "okou",
-      capabilities: ["instructions:read"],
-    });
-    vi.stubEnv("OKOU_TOKEN", token);
-
-    const prog = buildProgram();
-
-    expect(hiddenCommandNames(prog)).toContain("telegram");
-    expect(hiddenCommandNames(prog)).toContain("teams");
-    expect(hiddenCommandNames(prog)).toContain("phone");
-  });
-
-  it("should show teams when teams:write capability is present", () => {
-    const token = buildOkouToken({
-      scope: "okou",
-      capabilities: ["teams:write"],
-    });
-    vi.stubEnv("OKOU_TOKEN", token);
-
-    const prog = buildProgram();
-
-    expect(visibleCommandNames(prog)).toContain("teams");
-    expect(buildHelpText(decodeSandboxTokenPayload(token))).toContain(
-      "Send Teams?",
-    );
-    expect(buildHelpText(decodeSandboxTokenPayload(token))).toContain(
-      "Download Teams?",
-    );
-  });
-
-  it("shows workflows in a Run without a CLI capability gate", () => {
-    vi.stubEnv(
-      "OKOU_TOKEN",
-      buildOkouToken({ scope: "okou", capabilities: [] }),
-    );
-    const program = new Command();
-    registerCommands(program, [new Command("workflow")]);
-    expect(visibleCommandNames(program)).toContain("workflow");
-  });
-
-  it("should show connector when connector:read capability is present", () => {
-    const token = buildOkouToken({
-      scope: "okou",
-      capabilities: ["connector:read"],
-    });
-    vi.stubEnv("OKOU_TOKEN", token);
-
-    const prog = buildProgram();
-
-    expect(visibleCommandNames(prog)).toContain("connector");
-    expect(visibleCommandNames(prog)).toContain("whoami");
-  });
-
-  it("should show run-only mcp only with connector:read capability", () => {
-    const readToken = buildOkouToken({
-      scope: "okou",
-      capabilities: ["connector:read"],
-    });
-    vi.stubEnv("OKOU_TOKEN", readToken);
-    expect(visibleCommandNames(buildProgram())).toContain("mcp");
-
-    const writeToken = buildOkouToken({
-      scope: "okou",
-      capabilities: ["connector:write"],
-    });
-    vi.stubEnv("OKOU_TOKEN", writeToken);
-    expect(hiddenCommandNames(buildProgram())).toContain("mcp");
-
-    vi.stubEnv("OKOU_TOKEN", undefined);
-    expect(hiddenCommandNames(buildProgram())).toContain("mcp");
-  });
-
-  it("should show connector when connector:write capability is present", () => {
-    const token = buildOkouToken({
-      scope: "okou",
-      capabilities: ["connector:write"],
-    });
-    vi.stubEnv("OKOU_TOKEN", token);
-
-    expect(visibleCommandNames(buildProgram())).toContain("connector");
-  });
-
-  it("should hide connector when connector capabilities are missing", () => {
-    const token = buildOkouToken({
-      scope: "okou",
-      capabilities: ["instructions:read"],
-    });
-    vi.stubEnv("OKOU_TOKEN", token);
-
-    const prog = buildProgram();
-
-    expect(hiddenCommandNames(prog)).toContain("connector");
   });
 });
 
@@ -977,28 +372,14 @@ describe("Email upload command visibility", () => {
   afterEach(() => {
     vi.unstubAllEnvs();
   });
-  it.each([
-    { capabilities: ["file:write"], visible: false },
-    { capabilities: ["file:write", "email:write"], visible: true },
-  ])(
-    "shows the Email channel only with its capability ($visible)",
-    ({ capabilities, visible }) => {
-      vi.stubEnv(
-        "OKOU_TOKEN",
-        buildOkouToken({
-          userId: "user-email",
-          orgId: "org-email",
-          runId: "run-email",
-          scope: "okou",
-          capabilities,
-          iat: 1000,
-          exp: 2000,
-        }),
-      );
-      const program = new Command();
-      registerCommands(program, [createEmailCommand()]);
-      expect(visibleCommandNames(program).includes("email")).toBe(visible);
-      expect(buildHelpText().includes("okou email upload-file")).toBe(visible);
-    },
-  );
+  it("shows Email tools in a Run without additional grants", () => {
+    vi.stubEnv(
+      "OKOU_TOKEN",
+      buildOkouToken({ scope: "okou", capabilities: [] }),
+    );
+    const program = new Command();
+    registerCommands(program, [createEmailCommand()]);
+    expect(visibleCommandNames(program)).toContain("email");
+    expect(buildHelpText()).toContain("okou email upload-file");
+  });
 });

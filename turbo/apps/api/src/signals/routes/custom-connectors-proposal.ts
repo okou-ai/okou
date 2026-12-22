@@ -43,7 +43,7 @@ export const customConnectorProposalRoutes: readonly RouteEntry[] = [
     handler: authRoute(
       {
         requireOrganization: true,
-        requiredCapability: "connector:write",
+        agentAccess: true,
         missingOrganizationStatus: 401,
       },
       saveProposalInner$,

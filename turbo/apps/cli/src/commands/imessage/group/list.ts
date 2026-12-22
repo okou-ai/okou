@@ -31,7 +31,7 @@ Notes:
   - Last message time is the latest archived message visible to your account.
   - Use groupId (grp_...), not conversationId, for sending and history.
   - Use agentphoneAgentId with message send --as when choosing between phone agents.
-  - Requires phone:read. Each call checks one bounded page of candidates.
+  - Each call checks one bounded page of candidates.
   - Continue with --cursor whenever nextCursor is present, even if this page is empty.`,
   )
   .action(

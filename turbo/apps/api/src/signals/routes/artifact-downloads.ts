@@ -15,7 +15,7 @@ import {
 } from "../services/artifact-paywall.service";
 
 const download$ = authRoute(
-  { requiredCapability: "artifact:read" },
+  { agentAccess: true },
   command(async ({ get, set }, signal: AbortSignal) => {
     const auth = get(authContext$);
     if (await set(appDownloadPaywalled$, signal)) {
@@ -45,7 +45,7 @@ const download$ = authRoute(
 );
 
 const files$ = authRoute(
-  { requiredCapability: "host:read" },
+  { agentAccess: true },
   command(async ({ get, set }, signal: AbortSignal) => {
     const auth = get(authContext$);
     if (await set(appDownloadPaywalled$, signal)) {

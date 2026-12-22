@@ -600,7 +600,7 @@ const nodeTunnelAuth = {
   requireOrganization: true,
   missingOrganizationStatus: 401,
   accept: ["session", "agent"],
-  requiredCapability: "computer-use:shell:write",
+  agentAccess: "computer-use:shell:write",
 } as const;
 
 const sessionTunnelAuth = {
@@ -615,7 +615,7 @@ const connectThread$ = authRoute(
     requireOrganization: true,
     missingOrganizationStatus: 401,
     accept: ["session", "agent"],
-    requiredCapability: "sandbox-node:publish",
+    agentAccess: "sandbox-node:publish",
   },
   command(async ({ get, set }, signal: AbortSignal) => {
     set(setResHeader$, "Cache-Control", "private, no-store");

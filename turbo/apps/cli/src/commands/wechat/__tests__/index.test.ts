@@ -8,14 +8,14 @@ import { api, conversation, directory } from "./conversation";
 const cli = testContext();
 
 describe("finding a WeChat destination", () => {
-  it.each(["wechat:write", "discord:read", "wechat:read"])(
+  it.each(["wechat:write", "lark:read", "wechat:read"])(
     "advertises only authorized commands with %s",
     async (capability) => {
       vi.stubEnv("OKOU_TOKEN", capturedRunToken([capability]));
       const help = await cli.runCli(["--help"]);
       expect(help.code).toBe(0);
       expect(/^\s+wechat\b/m.test(help.stdout)).toBe(
-        capability !== "discord:read",
+        capability !== "lark:read",
       );
     },
   );

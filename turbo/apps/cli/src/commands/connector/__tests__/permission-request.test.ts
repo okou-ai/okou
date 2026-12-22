@@ -461,7 +461,7 @@ describe("okou connector permission-request command", () => {
   });
 
   it("includes the current thread and callback prompt in the Run member grant URL", async () => {
-    vi.stubEnv("OKOU_TOKEN", capturedRunToken(["connector:read"]));
+    vi.stubEnv("OKOU_TOKEN", capturedRunToken());
     vi.stubEnv("OKOU_API_BACKEND_URL", "https://app.okou.ai");
     vi.stubEnv("OKOU_CHAT_THREAD_ID", CHAT_THREAD_ID);
 

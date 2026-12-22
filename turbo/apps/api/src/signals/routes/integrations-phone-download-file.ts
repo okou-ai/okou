@@ -187,7 +187,7 @@ const download$ = command(async ({ get, set }, signal: AbortSignal) => {
 const phoneReadAuth = {
   requireOrganization: true,
   missingOrganizationStatus: 401,
-  requiredCapability: "phone:read",
+  agentAccess: true,
 } as const;
 
 export const integrationsPhoneDownloadFileRoutes: readonly RouteEntry[] = [

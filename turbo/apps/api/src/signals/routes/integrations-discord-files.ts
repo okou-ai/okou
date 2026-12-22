@@ -208,9 +208,9 @@ const fileUrl$ = command(async ({ set }, signal: AbortSignal) => {
 const writeAuth = {
   requireOrganization: true,
   missingOrganizationStatus: 401,
-  requiredCapability: "discord:write",
+  agentAccess: true,
 } as const;
-const readAuth = { ...writeAuth, requiredCapability: "discord:read" } as const;
+const readAuth = { ...writeAuth, agentAccess: true } as const;
 
 export const integrationsDiscordFileRoutes: readonly RouteEntry[] = [
   {

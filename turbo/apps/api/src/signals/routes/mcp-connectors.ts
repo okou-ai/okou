@@ -239,7 +239,7 @@ const agentReadAuth = {
   accept: ["agent"],
   requireOrganization: true,
   missingOrganizationStatus: 401,
-  requiredCapability: "connector:read",
+  agentAccess: true,
 } as const;
 
 const toolAction$ = command(async ({ get, set }, signal: AbortSignal) => {
@@ -313,10 +313,7 @@ export const mcpConnectorsRoutes: readonly RouteEntry[] = [
   {
     route: mcpConnectorsContract.tools,
     requestBodyPolicy,
-    handler: authRoute(
-      { ...agentReadAuth, requiredCapability: "connector:write" },
-      toolAction$,
-    ),
+    handler: authRoute({ ...agentReadAuth, agentAccess: true }, toolAction$),
   },
   {
     route: mcpConnectorsContract.toolForm,
@@ -350,7 +347,7 @@ export const mcpConnectorsRoutes: readonly RouteEntry[] = [
   {
     route: mcpConnectorsContract.reauthorizeOAuth,
     handler: authRoute(
-      { ...agentReadAuth, requiredCapability: "connector:write" },
+      { ...agentReadAuth, agentAccess: true },
       reauthorizeMcpOAuthInner$,
     ),
   },

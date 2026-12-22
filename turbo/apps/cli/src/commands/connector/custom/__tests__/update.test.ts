@@ -22,9 +22,7 @@ import { customConnectorIconDataUrlSchema } from "@okouai/api-contracts/validato
 
 const CONNECTOR_ID = "33333333-3333-4333-8333-333333333333";
 
-function buildOkouToken(
-  capabilities: readonly string[] = ["connector:write"],
-): string {
+function buildOkouToken(capabilities: readonly string[] = []): string {
   const header = Buffer.from(JSON.stringify({ alg: "HS256" })).toString(
     "base64url",
   );
@@ -520,33 +518,6 @@ describe("okou connector custom update", () => {
       }
     },
   );
-
-  it("requires write capability before resolving a slug", async () => {
-    vi.stubEnv("OKOU_TOKEN", buildOkouToken([]));
-    const error = vi.spyOn(console, "error").mockImplementation(() => {});
-    const exit = vi.spyOn(process, "exit").mockImplementation(() => {
-      throw new Error("process.exit called");
-    });
-    try {
-      await expect(
-        customConnectorCommand.parseAsync([
-          "node",
-          "okou",
-          "update",
-          "_acme-mcp",
-          "--file",
-          writeDefinition(manualMcpDefinition()),
-        ]),
-      ).rejects.toThrow("process.exit called");
-      expect(error.mock.calls.flat().join("\n")).toContain(
-        "Custom connector update is not enabled for this Run",
-      );
-      expect(mockConsoleLog).not.toHaveBeenCalled();
-    } finally {
-      error.mockRestore();
-      exit.mockRestore();
-    }
-  });
 
   it("documents OAuth secret preservation", () => {
     let help = "";

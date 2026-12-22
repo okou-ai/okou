@@ -64,7 +64,7 @@ describe("okou credit command", () => {
   beforeEach(() => {
     chalk.level = 0;
     vi.stubEnv("OKOU_API_BACKEND_URL", "http://localhost:3000");
-    vi.stubEnv("OKOU_TOKEN", "test-token");
+    vi.stubEnv("OKOU_TOKEN", buildOkouToken([]));
     server.use(stubBillingStatus());
   });
 
@@ -208,52 +208,6 @@ describe("okou credit command", () => {
       const errorOutput = mockConsoleError.mock.calls.flat().join("\n");
       expect(errorOutput).toContain(
         "--auto-recharge-threshold and --auto-recharge-amount require --auto-recharge",
-      );
-      expect(mockExit).toHaveBeenCalledWith(1);
-    } finally {
-      mockConsoleError.mockRestore();
-      mockExit.mockRestore();
-    }
-  });
-
-  it("rejects okou-token credit status without billing:read", async () => {
-    const mockExit = vi.spyOn(process, "exit").mockImplementation(() => {
-      return undefined as never;
-    });
-    const mockConsoleError = vi
-      .spyOn(console, "error")
-      .mockImplementation(() => {});
-    vi.stubEnv("OKOU_TOKEN", buildOkouToken(["billing:write"]));
-
-    try {
-      await creditCommand.parseAsync(["node", "cli"]);
-
-      const errorOutput = mockConsoleError.mock.calls.flat().join("\n");
-      expect(errorOutput).toContain(
-        "checking credit status requires billing:read capability",
-      );
-      expect(mockExit).toHaveBeenCalledWith(1);
-    } finally {
-      mockConsoleError.mockRestore();
-      mockExit.mockRestore();
-    }
-  });
-
-  it("rejects okou-token credit checkout without billing:write", async () => {
-    const mockExit = vi.spyOn(process, "exit").mockImplementation(() => {
-      return undefined as never;
-    });
-    const mockConsoleError = vi
-      .spyOn(console, "error")
-      .mockImplementation(() => {});
-    vi.stubEnv("OKOU_TOKEN", buildOkouToken(["billing:read"]));
-
-    try {
-      await creditCommand.parseAsync(["node", "cli", "20000"]);
-
-      const errorOutput = mockConsoleError.mock.calls.flat().join("\n");
-      expect(errorOutput).toContain(
-        "buying credits requires billing:write capability",
       );
       expect(mockExit).toHaveBeenCalledWith(1);
     } finally {

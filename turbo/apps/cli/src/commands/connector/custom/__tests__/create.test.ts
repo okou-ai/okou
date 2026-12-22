@@ -127,7 +127,7 @@ describe("okou connector custom create", () => {
     createCustomConnectorCommand.setOptionValue("callbackPrompt", undefined);
     tempDir = mkdtempSync(join(tmpdir(), "custom-connector-create-"));
     vi.stubEnv("OKOU_API_BACKEND_URL", "http://localhost:3000");
-    vi.stubEnv("OKOU_TOKEN", buildOkouToken(["connector:write"]));
+    vi.stubEnv("OKOU_TOKEN", buildOkouToken([]));
     vi.stubEnv("OKOU_CHAT_THREAD_ID", "");
   });
 
@@ -728,35 +728,6 @@ describe("okou connector custom create", () => {
     ]);
 
     expect(createBody).toStrictEqual(definition);
-  });
-
-  it("rejects a Run without custom connector write access", async () => {
-    const definitionPath = writeDefinition(manualDefinition());
-    const mockConsoleError = vi
-      .spyOn(console, "error")
-      .mockImplementation(() => {});
-    const mockExit = vi.spyOn(process, "exit").mockImplementation(() => {
-      return undefined as never;
-    });
-    vi.stubEnv("OKOU_TOKEN", buildOkouToken(["connector:read"]));
-
-    try {
-      await customConnectorCommand.parseAsync([
-        "node",
-        "okou",
-        "create",
-        "--file",
-        definitionPath,
-      ]);
-
-      expect(mockConsoleError.mock.calls.flat().join("\n")).toContain(
-        "Custom connector creation is not enabled for this Run",
-      );
-      expect(mockExit).toHaveBeenCalledWith(1);
-    } finally {
-      mockConsoleError.mockRestore();
-      mockExit.mockRestore();
-    }
   });
 
   it("documents definition-only creation without requesting credentials", () => {

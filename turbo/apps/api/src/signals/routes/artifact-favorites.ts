@@ -172,39 +172,35 @@ const get$ = command(async ({ get, set }, signal: AbortSignal) => {
     : notFound("Artifact not found");
 });
 
-const favoritesAuth = (
-  requiredCapability: "artifact:write" | "artifact:read",
-) => {
-  return {
-    requireOrganization: true,
-    missingOrganizationStatus: 401 as const,
-    requiredCapability,
-  };
-};
+const favoritesAuth = {
+  requireOrganization: true,
+  missingOrganizationStatus: 401,
+  agentAccess: true,
+} as const;
 
 export const artifactFavoritesRoutes: readonly RouteEntry[] = [
   {
     route: artifactFavoritesContract.create,
-    handler: authRoute(favoritesAuth("artifact:write"), create$),
+    handler: authRoute(favoritesAuth, create$),
   },
   {
     route: artifactFavoritesContract.remove,
-    handler: authRoute(favoritesAuth("artifact:write"), remove$),
+    handler: authRoute(favoritesAuth, remove$),
   },
   {
     route: artifactFavoritesContract.list,
-    handler: authRoute(favoritesAuth("artifact:read"), list$),
+    handler: authRoute(favoritesAuth, list$),
   },
   {
     route: artifactFavoritesContract.status,
-    handler: authRoute(favoritesAuth("artifact:read"), readStatus$),
+    handler: authRoute(favoritesAuth, readStatus$),
   },
   {
     route: artifactFavoritesContract.resolve,
-    handler: authRoute(favoritesAuth("artifact:read"), resolve$),
+    handler: authRoute(favoritesAuth, resolve$),
   },
   {
     route: artifactFavoritesContract.get,
-    handler: authRoute(favoritesAuth("artifact:read"), get$),
+    handler: authRoute(favoritesAuth, get$),
   },
 ];

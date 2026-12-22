@@ -22,7 +22,7 @@ const transcribe$ = command(async ({ get, set }, signal: AbortSignal) => {
   if (auth.tokenType === "agent" || auth.tokenType === "sandbox") {
     const read = await set(
       requiredAuthContext$,
-      { requireOrganization: true, requiredCapability: "file:read" },
+      { requireOrganization: true, agentAccess: true },
       signal,
     );
     if ("status" in read) {
@@ -88,7 +88,7 @@ export const transcribeRoutes: readonly RouteEntry[] = [
   {
     route: transcribeContract.transcribe,
     handler: authRoute(
-      { requireOrganization: true, requiredCapability: "file:write" },
+      { requireOrganization: true, agentAccess: true },
       transcribe$,
     ),
   },

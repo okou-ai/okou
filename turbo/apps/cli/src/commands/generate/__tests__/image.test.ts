@@ -86,7 +86,7 @@ function buildRunToken(): string {
       runId: "run-image",
       orgId: "org-image",
       scope: "okou",
-      capabilities: ["file:write"],
+      capabilities: [],
       iat: 1000,
       exp: 2000,
     }),

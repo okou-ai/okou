@@ -60,7 +60,7 @@ export const builtInGenerationRoutes: readonly RouteEntry[] = [
     handler: authRoute(
       {
         requireOrganization: true,
-        requiredCapability: "file:write",
+        agentAccess: true,
       },
       reconcileBuiltInGenerationInner$,
     ),
@@ -70,7 +70,7 @@ export const builtInGenerationRoutes: readonly RouteEntry[] = [
     handler: authRoute(
       {
         requireOrganization: true,
-        requiredCapability: "file:write",
+        agentAccess: true,
       },
       getBuiltInGenerationInner$,
     ),

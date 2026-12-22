@@ -92,7 +92,7 @@ const sendMessageInner$ = command(async ({ get, set }, signal: AbortSignal) => {
 const telegramWriteAuth = {
   requireOrganization: true,
   missingOrganizationStatus: 401,
-  requiredCapability: "telegram:write",
+  agentAccess: true,
 } as const;
 
 export const integrationsTelegramMessageRoutes: readonly RouteEntry[] = [

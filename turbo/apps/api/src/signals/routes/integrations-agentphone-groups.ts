@@ -201,7 +201,7 @@ export const integrationsAgentPhoneGroupRoutes: readonly RouteEntry[] = [
       {
         requireOrganization: true,
         missingOrganizationStatus: 401,
-        requiredCapability: "phone:read",
+        agentAccess: true,
       },
       listGroups$,
     ),

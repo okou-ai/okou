@@ -49,7 +49,7 @@ Examples:
   Machine readable:      okou host clone my-site --json
 
 Notes:
-  - Authenticates via OKOU_TOKEN (requires host:read capability)
+  - Authenticates via OKOU_TOKEN
   - Uses the site's current only-me, organization, or public visibility
   - Shared sites download only the selected shared version, including its snapshot assets
   - Downloads files directly from R2 and verifies size/hash

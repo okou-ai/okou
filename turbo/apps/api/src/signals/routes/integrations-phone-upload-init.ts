@@ -11,7 +11,7 @@ export const integrationsPhoneUploadInitRoutes: readonly RouteEntry[] = [
   {
     route: integrationsPhoneUploadInitContract.init,
     handler: authRoute(
-      { requiredCapability: "phone:write" },
+      { agentAccess: true },
       presignedUploadInitHandler(
         bodyResultOf(integrationsPhoneUploadInitContract.init),
         {

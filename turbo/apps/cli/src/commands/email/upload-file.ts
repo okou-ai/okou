@@ -66,7 +66,7 @@ Notes:
   - After an uncertain result, reuse --upload-id; do not upload again or change the original caption
   - Pending means queued; accepted means Resend accepted the message, not that the recipient received it
   - Your final text reply is delivered separately; use this command only for requested files
-  - Requires email:write and file:write capabilities on OKOU_TOKEN`,
+  - Authenticates via OKOU_TOKEN`,
     )
     .action(
       withErrorHandler(async (options: UploadFileOptions) => {

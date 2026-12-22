@@ -34,25 +34,6 @@ import { logger } from "../../lib/log";
 import { startLinkApprovalWorkflow } from "../services/link-approval-config.service";
 import type { LinkWalletReadRequest } from "../external/link-wallet-client";
 
-// Payment-capable runs may also inspect their wallet. Read access alone never
-// authorizes payment operations, which continue to require wallet:write.
-const readOwner$ = computed(async (get) => {
-  const auth = get(organizationAuthContext$);
-  if (
-    auth.tokenType !== "agent" ||
-    !auth.capabilities.some((capability) => {
-      return capability === "wallet:read" || capability === "wallet:write";
-    })
-  ) {
-    throw new LinkWalletError(
-      403,
-      "MISSING_CAPABILITY",
-      "This operation requires wallet:read",
-    );
-  }
-  return await get(walletRunOwner$);
-});
-
 const userOwner$ = computed((get): WalletOwner => {
   const { orgId, userId } = get(organizationAuthContext$);
   return { orgId, userId };
@@ -183,35 +164,24 @@ const connectStatus$ = command(async ({ get, set }, signal: AbortSignal) => {
 });
 
 const status$ = walletRoute(
-  { owner$: readOwner$, noStore: true },
+  { owner$: walletRunOwner$, noStore: true },
   command(async ({ get }) => {
     return await get(walletStatus$);
   }),
 );
 const connect$ = walletRoute(
-  { owner$: readOwner$, noStore: true },
+  { owner$: walletRunOwner$, noStore: true },
   command(async ({ get, set }, owner: WalletOwner, signal: AbortSignal) => {
     const input = await get(connectBody$);
     signal.throwIfAborted();
     if (!input.ok) {
       return input.response;
     }
-    const auth = get(organizationAuthContext$);
-    if (
-      auth.tokenType !== "agent" ||
-      !auth.capabilities.includes("wallet:write")
-    ) {
-      throw new LinkWalletError(
-        403,
-        "MISSING_CAPABILITY",
-        "Connecting Link requires wallet:write; wallet:read only permits reads using existing consent",
-      );
-    }
     return await set(startWalletOAuth$, owner, signal);
   }),
 );
 const disconnect$ = walletRoute(
-  { owner$: readOwner$, noStore: true },
+  { owner$: walletRunOwner$, noStore: true },
   disconnectWallet$,
 );
 const userStatus$ = walletRoute(
@@ -295,11 +265,13 @@ const createSpend$ = walletRoute(
   ),
 );
 const getSpend$ = walletRoute(
-  { owner$: readOwner$, noStore: true },
+  { owner$: walletRunOwner$, noStore: true },
   command(
     async (
       { get, set },
-      owner: typeof readOwner$ extends Computed<Promise<infer O>> ? O : never,
+      owner: typeof walletRunOwner$ extends Computed<Promise<infer O>>
+        ? O
+        : never,
       signal: AbortSignal,
     ) => {
       return await set(
@@ -373,11 +345,13 @@ const callback$ = walletRoute(
   }),
 );
 const listSpends$ = walletRoute(
-  { owner$: readOwner$, noStore: true },
+  { owner$: walletRunOwner$, noStore: true },
   command(
     async (
       { get, set },
-      owner: typeof readOwner$ extends Computed<Promise<infer O>> ? O : never,
+      owner: typeof walletRunOwner$ extends Computed<Promise<infer O>>
+        ? O
+        : never,
       signal: AbortSignal,
     ) => {
       const value = await set(
@@ -391,19 +365,19 @@ const listSpends$ = walletRoute(
   ),
 );
 const transactions$ = walletReadRoute(
-  readOwner$,
+  walletRunOwner$,
   computed((get) => {
     return transactionsReadRequest(get(transactionsQuery$));
   }),
   walletContract.transactions.responses[200],
 );
 const paymentMethods$ = walletReadRoute(
-  readOwner$,
+  walletRunOwner$,
   { operation: "payment_methods_read" },
   walletContract.paymentMethods.responses[200],
 );
 const paymentMethod$ = walletReadRoute(
-  readOwner$,
+  walletRunOwner$,
   computed((get) => {
     return {
       operation: "payment_method_read",
@@ -413,21 +387,15 @@ const paymentMethod$ = walletReadRoute(
   walletContract.paymentMethod.responses[200],
 );
 const userInfo$ = walletReadRoute(
-  readOwner$,
+  walletRunOwner$,
   { operation: "user_info_read" },
   walletContract.userInfo.responses[200],
 );
 
-const readAuth = {
-  requireOrganization: true,
-  missingOrganizationStatus: 401,
-  acceptAnySandboxCapability: true,
-  accept: ["agent"],
-} as const;
 const agentAuth = {
   requireOrganization: true,
   missingOrganizationStatus: 401,
-  requiredCapability: "wallet:write",
+  agentAccess: true,
   accept: ["agent"],
 } as const;
 const userAuth = {
@@ -467,36 +435,36 @@ export const walletRoutes: readonly RouteEntry[] = [
   },
   {
     route: walletContract.listSpends,
-    handler: authRoute(readAuth, listSpends$),
+    handler: authRoute(agentAuth, listSpends$),
   },
   {
     route: walletContract.transactions,
-    handler: authRoute(readAuth, transactions$),
+    handler: authRoute(agentAuth, transactions$),
   },
   {
     route: walletContract.paymentMethods,
-    handler: authRoute(readAuth, paymentMethods$),
+    handler: authRoute(agentAuth, paymentMethods$),
   },
   {
     route: walletContract.paymentMethod,
-    handler: authRoute(readAuth, paymentMethod$),
+    handler: authRoute(agentAuth, paymentMethod$),
   },
-  { route: walletContract.userInfo, handler: authRoute(readAuth, userInfo$) },
+  { route: walletContract.userInfo, handler: authRoute(agentAuth, userInfo$) },
   {
     route: walletUserContract.connectStatus,
     handler: authRoute(userAuth, connectStatus$),
   },
-  { route: walletContract.status, handler: authRoute(readAuth, status$) },
-  { route: walletContract.connect, handler: authRoute(readAuth, connect$) },
+  { route: walletContract.status, handler: authRoute(agentAuth, status$) },
+  { route: walletContract.connect, handler: authRoute(agentAuth, connect$) },
   {
     route: walletContract.disconnect,
-    handler: authRoute(readAuth, disconnect$),
+    handler: authRoute(agentAuth, disconnect$),
   },
   {
     route: walletContract.createSpend,
     handler: authRoute(agentAuth, createSpend$),
   },
-  { route: walletContract.getSpend, handler: authRoute(readAuth, getSpend$) },
+  { route: walletContract.getSpend, handler: authRoute(agentAuth, getSpend$) },
   {
     route: walletContract.cancelSpend,
     handler: authRoute(agentAuth, cancelSpend$),

@@ -164,40 +164,27 @@ const deleteArtifactInner$ = command(
   },
 );
 
-const catalogAuth = (
-  requiredCapability: "chat-event:read" | "artifact:write",
-) => {
-  return {
-    requireOrganization: true,
-    missingOrganizationStatus: 401 as const,
-    requiredCapability,
-  };
-};
+const catalogAuth = {
+  requireOrganization: true,
+  missingOrganizationStatus: 401,
+  agentAccess: true,
+} as const;
 
 export const artifactCatalogRoutes: readonly RouteEntry[] = [
   {
     route: artifactLibraryPreviewsContract.resolve,
-    handler: authRoute(
-      catalogAuth("chat-event:read"),
-      resolveLibraryPreviewsInner$,
-    ),
+    handler: authRoute(catalogAuth, resolveLibraryPreviewsInner$),
   },
   {
     route: artifactCatalogContract.list,
-    handler: authRoute(
-      catalogAuth("chat-event:read"),
-      listArtifactCatalogInner$,
-    ),
+    handler: authRoute(catalogAuth, listArtifactCatalogInner$),
   },
   {
     route: artifactCatalogContract.get,
-    handler: authRoute(
-      catalogAuth("chat-event:read"),
-      getArtifactCatalogEntryInner$,
-    ),
+    handler: authRoute(catalogAuth, getArtifactCatalogEntryInner$),
   },
   {
     route: artifactCatalogContract.delete,
-    handler: authRoute(catalogAuth("artifact:write"), deleteArtifactInner$),
+    handler: authRoute(catalogAuth, deleteArtifactInner$),
   },
 ];

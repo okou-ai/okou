@@ -49,24 +49,10 @@ const SKILL_IMPORT_TOKEN_PREFIX = "vm0_skillimport_v2_";
 // finalization, and terminal report time.
 const RUN_CONTROL_TOKEN_TTL_SECONDS = 3 * 60 * 60;
 
-const CONDITIONAL_CAPABILITIES = [
-  ["banking:read", FeatureSwitchKey.Banking],
-  ["subscription-usage:read", FeatureSwitchKey.UsageSubscriptionTokens],
-  ["lark:write", FeatureSwitchKey.LarkIntegration],
-  ["lark:read", FeatureSwitchKey.LarkOfficialBot],
-  ["wechat:read", FeatureSwitchKey.WechatIntegration],
-  ["wechat:write", FeatureSwitchKey.WechatIntegration],
-] as const satisfies readonly (readonly [Capability, FeatureSwitchKey])[];
-
-const AGENT_EXCLUDED_CAPABILITIES = [
-  "agent:delete",
-] as const satisfies readonly Capability[];
-
 interface OkouTokenOptions {
   readonly chatThreadId?: string;
-  readonly personalExecution?: boolean;
-  readonly nodeAccess?: boolean;
-  readonly dataSearchEnabled?: boolean;
+  readonly nodeAccess: boolean;
+  readonly dataSearchEnabled: boolean;
 }
 
 const jwtBaseSchema = object({
@@ -127,7 +113,6 @@ const okouTokenPayloadSchema = jwtBaseSchema.extend({
     heartbeatGeneration: runnerHeartbeatGenerationSchema,
   }).optional(),
   capabilities: agentCapabilitiesSchema,
-  cloudBrowserEnabled: literal(true).optional(),
 });
 
 const cliTokenPayloadSchema = jwtBaseSchema.extend({
@@ -166,79 +151,32 @@ function deriveJwtKey(): Buffer {
   );
 }
 
-function featureSwitchForCapability(
-  capabilitySwitches: readonly (readonly [Capability, FeatureSwitchKey])[],
-  capability: Capability,
-): FeatureSwitchKey | undefined {
-  return capabilitySwitches.find(([entryCapability]) => {
-    return entryCapability === capability;
-  })?.[1];
-}
-
-/**
- * Answers whether a feature switch is enabled for the token's user. The
- * caller evaluates switches; this module only maps capabilities to keys.
- */
 type FeatureEnabled = (key: FeatureSwitchKey) => boolean;
 
-function isAgentCapabilityEnabled(
-  capability: Capability,
+function runCapabilities(
   featureEnabled: FeatureEnabled,
-): boolean {
-  if (
-    capability === "lark:write" &&
-    featureEnabled(FeatureSwitchKey.LarkOfficialBot)
-  ) {
-    return true;
-  }
-  const featureSwitch = featureSwitchForCapability(
-    CONDITIONAL_CAPABILITIES,
-    capability,
-  );
-  if (featureSwitch === undefined) {
-    return true;
-  }
-
-  return featureEnabled(featureSwitch);
-}
-
-function isCapabilityAvailableToAgent(
-  capability: Capability,
-  options: OkouTokenOptions | undefined,
-): boolean {
-  if (
-    capability === "instructions:read" ||
-    capability === "instructions:write" ||
-    capability === "project:read" ||
-    capability === "project:write" ||
-    capability === "suggestion:read" ||
-    capability === "suggestion:write"
-  ) {
-    return options?.personalExecution === true;
-  }
-  if (
-    AGENT_EXCLUDED_CAPABILITIES.some((excludedCapability) => {
-      return excludedCapability === capability;
-    })
-  ) {
-    return false;
-  }
-  if (
-    options?.nodeAccess === false &&
-    (capability === "sandbox-node:publish" ||
-      capability === "computer-use:shell:write" ||
-      capability === "computer-use:update" ||
-      capability === "computer-use:write")
-  ) {
-    return false;
-  }
-  if (capability === "data-search:read") {
-    return options?.dataSearchEnabled !== false;
-  }
-  if (capability === "browser:read" || capability === "browser:write") {
-    return true;
-  }
-  return true;
+  { nodeAccess, dataSearchEnabled }: OkouTokenOptions,
+): Capability[] {
+  const wechat = featureEnabled(FeatureSwitchKey.WechatIntegration);
+  const larkBot = featureEnabled(FeatureSwitchKey.LarkOfficialBot);
+  const enabled: Record<Capability, boolean> = {
+    "subscription-usage:read": featureEnabled(
+      FeatureSwitchKey.UsageSubscriptionTokens,
+    ),
+    "wechat:read": wechat,
+    "wechat:write": wechat,
+    "lark:read": larkBot,
+    "lark:write": larkBot || featureEnabled(FeatureSwitchKey.LarkIntegration),
+    "banking:read": featureEnabled(FeatureSwitchKey.Banking),
+    "data-search:read": dataSearchEnabled,
+    "computer-use:write": nodeAccess,
+    "computer-use:update": nodeAccess,
+    "computer-use:shell:write": nodeAccess,
+    "sandbox-node:publish": nodeAccess,
+  };
+  return CAPABILITIES.filter((capability) => {
+    return enabled[capability];
+  });
 }
 
 const getJwtKey = singleton((): Buffer => {
@@ -389,9 +327,6 @@ export function verifyOkouToken(token: string): AgentAuth | null {
       ? { nodeAssignment: parsed.data.nodeAssignment }
       : {}),
     capabilities: parsed.data.capabilities,
-    ...(parsed.data.cloudBrowserEnabled
-      ? { cloudBrowserEnabled: parsed.data.cloudBrowserEnabled }
-      : {}),
   };
 }
 
@@ -458,28 +393,16 @@ export function generateOkouToken(
   runId: string,
   orgId: string,
   featureEnabled: FeatureEnabled,
-  options?: OkouTokenOptions,
+  options: OkouTokenOptions,
 ): string {
   const nowSeconds = Math.floor(now() / 1000);
-  const capabilities: Capability[] = [];
-  for (const capability of CAPABILITIES) {
-    if (!isCapabilityAvailableToAgent(capability, options)) {
-      continue;
-    }
-    if (isAgentCapabilityEnabled(capability, featureEnabled)) {
-      capabilities.push(capability);
-    }
-  }
   const payload: zInfer<typeof okouTokenPayloadSchema> = {
     scope: "okou",
     userId,
     runId,
     orgId,
-    ...(options?.chatThreadId ? { chatThreadId: options.chatThreadId } : {}),
-    capabilities,
-    ...(capabilities.includes("browser:write")
-      ? { cloudBrowserEnabled: true as const }
-      : {}),
+    ...(options.chatThreadId ? { chatThreadId: options.chatThreadId } : {}),
+    capabilities: runCapabilities(featureEnabled, options),
     iat: nowSeconds,
     exp: nowSeconds + 2 * 60 * 60,
   };

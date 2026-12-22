@@ -231,17 +231,11 @@ const retiredApproval$ = command(() => {
 export const runConnectorAccountRoutes: readonly RouteEntry[] = [
   {
     route: runConnectorAccountsContract.list,
-    handler: authRoute(
-      { ...runAuth, requiredCapability: "connector:read" },
-      list$,
-    ),
+    handler: authRoute({ ...runAuth, agentAccess: true }, list$),
   },
   {
     route: runConnectorAccountsContract.select,
-    handler: authRoute(
-      { ...runAuth, requiredCapability: "connector:write" },
-      select$,
-    ),
+    handler: authRoute({ ...runAuth, agentAccess: true }, select$),
   },
   {
     route: runConnectorAccountsContract.approve,

@@ -114,12 +114,12 @@ const consume$ = command(async ({ get, set }, signal: AbortSignal) => {
 const readAuth = {
   accept: ["session", "agent"],
   requireOrganization: true,
-  requiredCapability: "suggestion:read",
+  agentAccess: true,
 } as const;
 const writeAuth = {
   accept: ["agent"],
   requireOrganization: true,
-  requiredCapability: "suggestion:write",
+  agentAccess: true,
 } as const;
 const sourcesAccess$ = command(async ({ get, set }, signal: AbortSignal) => {
   const auth = get(organizationAuthContext$);
@@ -162,7 +162,7 @@ export const feedRoutes: readonly RouteEntry[] = [
   {
     route: feedContract.updateSources,
     handler: authRoute(
-      { ...readAuth, requiredCapability: "suggestion:write" },
+      { ...readAuth, agentAccess: true },
       command(async ({ get, set }, signal: AbortSignal) => {
         const owner = await set(sourcesAccess$, signal);
         if ("status" in owner) {

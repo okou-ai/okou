@@ -44,9 +44,9 @@ function updateRecent(operation: "use" | "import") {
 const readAuth = {
   requireOrganization: true,
   missingOrganizationStatus: 401,
-  requiredCapability: "agent:read",
+  agentAccess: true,
 } as const;
-const writeAuth = { ...readAuth, requiredCapability: "agent:write" } as const;
+const writeAuth = { ...readAuth, agentAccess: true } as const;
 
 export const workflowRecencyRoutes: readonly RouteEntry[] = [
   {

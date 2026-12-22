@@ -49,7 +49,7 @@ export const chatThreadsArtifactsSyncRoutes: readonly RouteEntry[] = [
       {
         requireOrganization: true,
         missingOrganizationStatus: 401,
-        requiredCapability: "file:write",
+        agentAccess: true,
         accept: ["session", "pat", "agent"],
       },
       uploadFromChatInner$,

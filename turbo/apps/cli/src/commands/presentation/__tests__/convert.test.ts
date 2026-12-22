@@ -2,7 +2,7 @@
  * Tests for okou presentation convert.
  *
  * Mocks only the external binaries (agent-browser and the npm/tar fetch of the
- * renderer bundle). Command parsing, the capability guard, artifact transfer,
+ * renderer bundle). Command parsing, artifact transfer,
  * and coverage grading run unchanged. Browser layout and renderer fidelity need
  * real-browser comparisons using the focused HTML fixtures beside this test.
  */
@@ -399,7 +399,7 @@ describe("okou presentation convert", () => {
     deckPath = join(workDir, "deck.html");
     outPath = join(workDir, "out.pptx");
     writeFileSync(deckPath, "<html></html>");
-    vi.stubEnv("OKOU_TOKEN", okouToken(["presentation-convert:write"]));
+    vi.stubEnv("OKOU_TOKEN", okouToken([]));
     vi.stubEnv("XDG_CACHE_HOME", cacheHome);
     vi.spyOn(console, "log").mockImplementation(() => {});
     errorSpy.mockClear();
@@ -427,12 +427,6 @@ describe("okou presentation convert", () => {
     rmSync(cacheHome, { force: true, recursive: true });
     vi.unstubAllEnvs();
     errorSpy.mockClear();
-  });
-
-  it("refuses a run whose token lacks the conversion capability", async () => {
-    vi.stubEnv("OKOU_TOKEN", okouToken(["artifact:read"]));
-    await expect(convert([])).rejects.toThrow(/process\.exit/u);
-    expect(stderr()).toContain("not enabled for this Run");
   });
 
   it("rejects a slide width that is not a positive number", async () => {
