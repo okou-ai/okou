@@ -140,12 +140,12 @@ internal suspend fun <T : ConnectorCardEntry> StateFlow<Map<String, T>>.awaitCon
     followup: FollowupState,
 ): T = awaitConnectorEntry(id) { it.followup == followup }
 
+private val threadId = "01a24a49-3810-796a-a869-67ff8a19c3ee"
+private val calendarPermission = Permission(CONNECTOR_CALENDAR, "读取日历与日程")
+private val gmailPermission = Permission("gmail", "读取邮件")
+
 @OptIn(ExperimentalCoroutinesApi::class)
 class ConnectorConversationModelTest {
-    private val threadId = "01a24a49-3810-796a-a869-67ff8a19c3ee"
-    private val calendarPermission = Permission(CONNECTOR_CALENDAR, "读取日历与日程")
-    private val gmailPermission = Permission("gmail", "读取邮件")
-
     @Test
     fun keepsAnActiveAuthorizationAndFailedPolicyAcrossDeactivation() =
         fixtureTest(
@@ -530,6 +530,14 @@ class ConnectorConversationModelTest {
         }
     }
 
+    private fun TestScope.virtualClock(start: Instant): Clock =
+        object : Clock {
+            override fun now() = start + testScheduler.currentTime.milliseconds
+        }
+}
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class ConnectorConversationReceiptTest {
     @Test
     fun receiptDuringBatchApplySettlesFollowupWithoutSending() = runConnectorTest {
         for ((scrollOffscreen, failure) in listOf(false to null, true to null, true to 400)) {
@@ -852,6 +860,42 @@ class ConnectorConversationModelTest {
         }
     }
 
+    private fun ConnectorApiFixture.holdFirstCalendarWrite(
+        entered: CompletableDeferred<Unit>,
+        release: CountDownLatch,
+        failure: Int? = null,
+    ) {
+        authorizeGmail()
+        firewallWriteStatusForSlug = { slug ->
+            if (slug == CONNECTOR_CALENDAR) {
+                entered.complete(Unit)
+                check(release.await(5, TimeUnit.SECONDS))
+            }
+            failure
+        }
+    }
+
+    private fun chatHistory() =
+        MutableStateFlow(
+            ConversationUiState(thread = testConfirmedChat(threadId, title = "Calendar")),
+        )
+
+    private fun promptInput(id: String, text: String) = promptInputHistoryEvent(id, threadId, text)
+
+    private fun revokedInput(requestId: String) = revokedInputHistoryEvent(requestId, threadId)
+
+    private fun MutableStateFlow<ConversationUiState>.record(vararg events: HistoryEvent) {
+        val chat = checkNotNull(value.thread)
+        value =
+            ConversationUiState(
+                thread = chat,
+                transcript = projectEvents(events.toList(), threadId = chat.id),
+            )
+    }
+}
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class ConnectorConversationAuthorizationTest {
     @Test
     fun reuseAccountBypassesOccupiedAuthorizationOverlay() {
         val id = "30000000-0000-4000-8000-000000000027"
@@ -906,146 +950,108 @@ class ConnectorConversationModelTest {
             }
         }
     }
-
-    private fun runConnectorTest(block: suspend TestScope.() -> Unit) =
-        runTest(timeout = 5.seconds, testBody = block)
-
-    private fun fixtureTest(
-        includeGrantExamples: Boolean = false,
-        composer: ChatComposerService = TestChatComposerService(),
-        clock: TestScope.() -> Clock = { Clock.System },
-        invalidations: Flow<ChatChanges> = emptyFlow(),
-        history: MutableStateFlow<ConversationUiState>? = null,
-        permissionInvalidations: Flow<ConnectorPermissionInvalidation> = emptyFlow(),
-        onPermissionsChanged: (String) -> Unit = {},
-        onError: (Throwable) -> Unit = { throw it },
-        configureFixture: suspend (ConnectorApiFixture) -> Unit = {},
-        verify: suspend TestScope.(ConnectorApiFixture, ConnectorModelEnv) -> Unit,
-    ) = runConnectorTest {
-        ConnectorApiFixture(includeGrantExamples = includeGrantExamples).use { fixture ->
-            configureFixture(fixture)
-            withConnectorModelEnv(
-                service = fixture.service,
-                composer = composer,
-                clock = clock(),
-                invalidations = invalidations,
-                history = history,
-                permissionInvalidations = permissionInvalidations,
-                onPermissionsChanged = onPermissionsChanged,
-                onError = onError,
-            ) { env ->
-                verify(fixture, env)
-            }
-        }
-    }
-
-    private fun TestScope.virtualClock(start: Instant): Clock =
-        object : Clock {
-            override fun now() = start + testScheduler.currentTime.milliseconds
-        }
-
-    private suspend fun awaitLatch(latch: CountDownLatch) =
-        withContext(Dispatchers.IO) { assertTrue(latch.await(5, TimeUnit.SECONDS)) }
-
-    private fun ConnectorApiFixture.holdFirstCalendarWrite(
-        entered: CompletableDeferred<Unit>,
-        release: CountDownLatch,
-        failure: Int? = null,
-    ) {
-        authorizeGmail()
-        firewallWriteStatusForSlug = { slug ->
-            if (slug == CONNECTOR_CALENDAR) {
-                entered.complete(Unit)
-                check(release.await(5, TimeUnit.SECONDS))
-            }
-            failure
-        }
-    }
-
-    private suspend fun ConnectorApiFixture.denyCalendarAccount(account: String) =
-        service.setAccountPolicy(
-            CONNECTOR_CALENDAR,
-            account,
-            ConnectorAccountPolicyChoice.Deny,
-        )
-
-    private fun permissionRequest(
-        items: List<Permission>,
-        prompt: String? = null,
-        batch: Boolean = items.size > 1,
-    ) =
-        ConnectorConversationRequest(
-            threadId,
-            prompt,
-            ConnectorConversationAction.Permissions(
-                items,
-                allow = true,
-                duration = PermissionDuration.Hour,
-                batch = batch,
-            ),
-        )
-
-    private fun authorizeRequest(slug: String, prompt: String? = null) =
-        ConnectorConversationRequest(
-            threadId,
-            prompt,
-            ConnectorConversationAction.Authorize(slug, null),
-        )
-
-    private fun memberApprovalRequest(
-        requestId: String,
-        connectionId: String,
-        prompt: String,
-        connector: String = CONNECTOR_CALENDAR,
-        custom: Boolean = false,
-    ) =
-        ConnectorConversationRequest(
-            threadId,
-            prompt,
-            ConnectorConversationAction.MemberApproval(connector, custom, connectionId, requestId),
-        )
-
-    private fun recordingComposer(
-        onSend: suspend (SendRequestVariant1) -> AcceptedInput = { AcceptedInput(threadId) },
-    ): Pair<MutableList<SendRequestVariant1>, ChatComposerService> {
-        val sent = mutableListOf<SendRequestVariant1>()
-        val service = TestChatComposerService { request ->
-            sent += request
-            onSend(request)
-        }
-        return sent to service
-    }
-
-    private fun unexpectedSendComposer(): ChatComposerService = recordingComposer {
-        error("Unexpected continuation send")
-    }
-        .second
-
-    private fun chatHistory() =
-        MutableStateFlow(
-            ConversationUiState(thread = testConfirmedChat(threadId, title = "Calendar")),
-        )
-
-    private fun promptInput(id: String, text: String) = promptInputHistoryEvent(id, threadId, text)
-
-    private fun revokedInput(requestId: String) = revokedInputHistoryEvent(requestId, threadId)
-
-    private fun MutableStateFlow<ConversationUiState>.record(vararg events: HistoryEvent) {
-        val chat = checkNotNull(value.thread)
-        value =
-            ConversationUiState(
-                thread = chat,
-                transcript = projectEvents(events.toList(), threadId = chat.id),
-            )
-    }
-
-    private suspend fun ConnectorPolicyApprovalStore.activateReady(
-        id: String,
-        request: ConnectorConversationRequest,
-    ) = activate(id, request).let { entries.awaitConnectorPhase(id, Phase.Ready) }
-
-    private suspend fun ConnectorAuthorizationCardStore.activateReady(
-        id: String,
-        request: ConnectorConversationRequest,
-    ) = activate(id, request).let { entries.awaitConnectorPhase(id, Phase.Ready) }
 }
+
+private fun runConnectorTest(block: suspend TestScope.() -> Unit) =
+    runTest(timeout = 5.seconds, testBody = block)
+
+private fun fixtureTest(
+    includeGrantExamples: Boolean = false,
+    composer: ChatComposerService = TestChatComposerService(),
+    clock: TestScope.() -> Clock = { Clock.System },
+    invalidations: Flow<ChatChanges> = emptyFlow(),
+    history: MutableStateFlow<ConversationUiState>? = null,
+    permissionInvalidations: Flow<ConnectorPermissionInvalidation> = emptyFlow(),
+    onPermissionsChanged: (String) -> Unit = {},
+    onError: (Throwable) -> Unit = { throw it },
+    configureFixture: suspend (ConnectorApiFixture) -> Unit = {},
+    verify: suspend TestScope.(ConnectorApiFixture, ConnectorModelEnv) -> Unit,
+) = runConnectorTest {
+    ConnectorApiFixture(includeGrantExamples = includeGrantExamples).use { fixture ->
+        configureFixture(fixture)
+        withConnectorModelEnv(
+            service = fixture.service,
+            composer = composer,
+            clock = clock(),
+            invalidations = invalidations,
+            history = history,
+            permissionInvalidations = permissionInvalidations,
+            onPermissionsChanged = onPermissionsChanged,
+            onError = onError,
+        ) { env ->
+            verify(fixture, env)
+        }
+    }
+}
+
+private suspend fun awaitLatch(latch: CountDownLatch) =
+    withContext(Dispatchers.IO) { assertTrue(latch.await(5, TimeUnit.SECONDS)) }
+
+private suspend fun ConnectorApiFixture.denyCalendarAccount(account: String) =
+    service.setAccountPolicy(
+        CONNECTOR_CALENDAR,
+        account,
+        ConnectorAccountPolicyChoice.Deny,
+    )
+
+private fun permissionRequest(
+    items: List<Permission>,
+    prompt: String? = null,
+    batch: Boolean = items.size > 1,
+) =
+    ConnectorConversationRequest(
+        threadId,
+        prompt,
+        ConnectorConversationAction.Permissions(
+            items,
+            allow = true,
+            duration = PermissionDuration.Hour,
+            batch = batch,
+        ),
+    )
+
+private fun authorizeRequest(slug: String, prompt: String? = null) =
+    ConnectorConversationRequest(
+        threadId,
+        prompt,
+        ConnectorConversationAction.Authorize(slug, null),
+    )
+
+private fun memberApprovalRequest(
+    requestId: String,
+    connectionId: String,
+    prompt: String,
+    connector: String = CONNECTOR_CALENDAR,
+    custom: Boolean = false,
+) =
+    ConnectorConversationRequest(
+        threadId,
+        prompt,
+        ConnectorConversationAction.MemberApproval(connector, custom, connectionId, requestId),
+    )
+
+private fun recordingComposer(
+    onSend: suspend (SendRequestVariant1) -> AcceptedInput = { AcceptedInput(threadId) },
+): Pair<MutableList<SendRequestVariant1>, ChatComposerService> {
+    val sent = mutableListOf<SendRequestVariant1>()
+    val service = TestChatComposerService { request ->
+        sent += request
+        onSend(request)
+    }
+    return sent to service
+}
+
+private fun unexpectedSendComposer(): ChatComposerService = recordingComposer {
+    error("Unexpected continuation send")
+}
+    .second
+
+private suspend fun ConnectorPolicyApprovalStore.activateReady(
+    id: String,
+    request: ConnectorConversationRequest,
+) = activate(id, request).let { entries.awaitConnectorPhase(id, Phase.Ready) }
+
+private suspend fun ConnectorAuthorizationCardStore.activateReady(
+    id: String,
+    request: ConnectorConversationRequest,
+) = activate(id, request).let { entries.awaitConnectorPhase(id, Phase.Ready) }
